@@ -629,18 +629,15 @@ theorem wf_written {st b s : State σ} {site : String} (hw : st.WellFormed = tru
       | val x =>
         cases x with
         | row r args =>
-          have hq' : (args.all s.isVal && s.truthOperands r args) = true := hq
-          show (args.all b.isVal && b.truthOperands r args) = true
+          have hq' : (args.all s.isVal && s.operandTypes r args) = true := hq
+          show (args.all b.isVal && b.operandTypes r args) = true
           rw [Bool.and_eq_true] at hq' ⊢
           refine ⟨List.all_eq_true.2 fun y hy => ?_, ?_⟩
           · rw [← hval' y (hr y hy)]
             exact List.all_eq_true.1 hq'.1 y hy
-          · have ht := hq'.2
-            unfold State.truthOperands at ht ⊢
-            rw [Bool.or_eq_true] at ht ⊢
-            refine ht.imp_right fun ha => List.all_eq_true.2 fun y hy => ?_
+          · refine operandTypes_mono (fun y hy ty ht => ?_) hq'.2
             rw [← hty' y (hr y hy)]
-            exact List.all_eq_true.1 ha y hy
+            exact ht
         | construct tag fields =>
           have hq' : (fields.all fun f => s.isVal f.2) = true := hq
           show (fields.all fun f => b.isVal f.2) = true

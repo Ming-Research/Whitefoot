@@ -1310,9 +1310,18 @@ def RefTarget.given (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo :
         Held.ref ⟨p.root, p.path ++ q⟩ (((v.own name).map Held.selectors).getD [])
     | _, _, _ => none
 
+/-- What a row's operand gives the row: its content, where that is a value of the
+operand's own type. A row is defined on operands of the types its table gives
+[OP-17], and its spelling alone does not say them: `==` of a `u8` and a `u64`
+holding one number is no row. -/
+def operandValue (σ : StateSetting) (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty)
+    (x : String) : Option Owned :=
+  (contentValue memo x).filter fun w => (tyOf x).any (σ.typed w)
+
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
-of its own the valuation's, a row's result its Result value at its operands, the result
+of its own the valuation's, a row's result its Result value at its operands, none where
+an operand holds no value of its type (`operandValue`), the result
 of a table row's call what the row gives, or its own value where it gives none,
 a construction the aggregate of its fields' values,
 a read the part of its version's content its path selects, the content
@@ -1343,7 +1352,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   match n.kind with
   | .val .own => v.own n.name
   | .val (.lit w) => some (.owned w)
-  | .val (.row r args) => ((args.mapM (contentValue memo)).bind (σ.apply r)).map Held.owned
+  | .val (.row r args) => ((args.mapM (operandValue σ memo tyOf)).bind (σ.apply r)).map Held.owned
   | .val (.construct tag fields) =>
     ((fields.map (·.2)).mapM (contentValue memo)).map fun ws => .owned (.agg false tag (Parts.ofList (ws.map some)))
   | .val (.read ver path) => readContent σ memo tyOf ver path

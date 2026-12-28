@@ -31,10 +31,12 @@ def ChapterRowFacts : Prop := ChapterLaw fun σ =>
 def ChapterRowCommutes : Prop := ChapterLaw fun σ =>
   ∀ (r : String) (x y : Owned), σ.commutes r = true → σ.apply r [y, x] = σ.apply r [x, y]
 
-/-- A comparison's row gives the truth of the relation it is read as. -/
+/-- A comparison's row gives the truth of the relation it is read as, at two
+values of one type [OP-17]. -/
 def ChapterRowCmp : Prop := ChapterLaw fun σ =>
   ∀ (r : String) (op : Cmp) (x y z : Owned) (a b : Term) (f : RelFrame σ.toRelSetting),
     σ.rowCmp r = some op → σ.apply r [x, y] = some z →
+    (∃ ty, σ.typed x ty = true ∧ σ.typed y ty = true) →
     evalVal σ.toRelSetting f a = some (Val.ofOwned x) → evalVal σ.toRelSetting f b = some (Val.ofOwned y) →
     ∃ t, evalRel σ.toRelSetting f (.cmp op a b) = some t ∧ z = Owned.bool t
 
@@ -44,10 +46,12 @@ def ChapterRowTruth : Prop := ChapterLaw fun σ =>
     σ.rowTruth r = some k → σ.apply r ws = some z →
     ∃ bs t, ws = bs.map Owned.bool ∧ k.apply bs = some t ∧ z = Owned.bool t
 
-/-- A query's row gives the truth of the relation that names it. -/
+/-- A query's row gives the truth of the relation that names it, where the
+relation reads each operand at the type of its value (`ReadTyped`). -/
 def ChapterRowQuery : Prop := ChapterLaw fun σ =>
   ∀ (r : String) (ws : List Owned) (z : Owned) (args : Terms) (f : RelFrame σ.toRelSetting),
     σ.rowQuery r = true → σ.apply r ws = some z → evalVals σ.toRelSetting f args = some (ws.map Val.ofOwned) →
+    (∀ p ∈ args.toList.zip ws, ReadTyped σ f p.1 p.2) →
     ∃ t, evalRel σ.toRelSetting f (.bare (.row r [] args)) = some t ∧ z = Owned.bool t
 
 /-- A row's facts name only its operands and its result. -/
