@@ -23,7 +23,11 @@ theorem strand_origin (st : Strand P) : (mapped st).origin = st.origin := by
     rw [show stack n (f :: rest) = push n f (stack n rest) from rfl]
     cases stack n rest with
     | nil => rfl
-    | cons g gs => rw [push]; split <;> rfl
+    | cons g gs =>
+      rw [push]
+      by_cases h : (f.act != f.readAct && f.readAct == g.act && f.dests.isEmpty && f.children.isEmpty) = true
+      · rw [ite_eq_left h]; rfl
+      · rw [ite_eq_right h]; rfl
 
 theorem project_origin (m : Machine P) (s : StrandId) :
     (projected m).originOf s = m.originOf s := by
@@ -74,10 +78,87 @@ theorem project_terminate [Code C P] (c : C) (env : Env) (m : Machine P) :
       rw [show (environment clock env).inputs.termination = some pair from h]
       rcases pair with ⟨k, status⟩
       by_cases le : k ≤ m.hostDone
-      · simp only [show (projected m).hostDone = m.hostDone from rfl, if_pos le]
+      · simp only [show (projected m).hostDone = m.hostDone from rfl, ite_eq_left le]
         rfl
-      · simp only [show (projected m).hostDone = m.hostDone from rfl, if_neg le]
+      · simp only [show (projected m).hostDone = m.hostDone from rfl, ite_eq_right le]
         rfl
+  · rfl
+
+theorem project_emit (m : Machine P) (s : StrandId) (events : List EvKind) :
+    (projected m).emit s events = projected (m.emit s events) := by
+  unfold Machine.emit
+  rw [show (projected m).record = m.record from rfl]
+  split
+  · simp only [project_origin]
+    rfl
+  · rfl
+
+theorem project_write (m : Machine P) (s : StrandId) (holding : List ObjId) (p : Place) (v : Held) :
+    lifecycleWrite (projected m) s holding p v =
+      (lifecycleWrite m s holding p v).map (projected) := by
+  simp only [lifecycleWrite, show (projected m).store = m.store from rfl]
+  cases (Access.mk .write p false false).defined m.store holding <;> cases m.store.put p (some v) <;> try rfl
+  rename_i store
+  rw [show ({ projected m with store } : Machine (Point P)) = projected { m with store } from rfl,
+    project_emit]
+  rfl
+
+theorem project_pairs (m : Machine P) (s : StrandId) (holding : List ObjId)
+    (writes : List (Place × Held)) :
+    writePairs (projected m) s holding writes = (writePairs m s holding writes).map (projected) := by
+  induction writes generalizing m with
+  | nil => rfl
+  | cons h rest ih =>
+    obtain ⟨p, v⟩ := h
+    rw [writePairs, writePairs, project_write]
+    cases lifecycleWrite m s holding p v with
+    | error => rfl
+    | ok u => exact ih u
+
+theorem project_produce (m : Machine P) (s : StrandId) (holding : List ObjId) (k : Nat)
+    (v : Held) (writes : List (Place × Held)) :
+    produce (projected m) s holding k v writes =
+      (produce m s holding k v writes).map (projected) := by
+  unfold produce
+  rw [project_emit, project_pairs]
+  cases writePairs (m.emit s [.hostProduce k v (writes.map Prod.snd)]) s holding writes <;> rfl
+
+theorem project_produceStep (env : Env) (m : Machine P) (s : StrandId) :
+    produceStep (environment clock env) (projected m) s =
+      (produceStep env m s).map (projected) := by
+  have look : (projected m).strand? s = (m.strand? s).map (mapped) := lookup _ _ _ _ _
+  unfold produceStep
+  rw [look]
+  cases m.strand? s with
+  | none => rfl
+  | some st =>
+    have md : (mapped st).mode = mode Point.own st.mode := rfl
+    cases h : st.mode with
+    | run | joining | atomic => simp only [Option.map_some, md, h, mode]
+    | host k dest writes next produced =>
+      cases produced with
+      | some => simp only [Option.map_some, md, h, mode]
+      | none =>
+        simp only [Option.map_some, md, h, mode, project_turns, strand_origin,
+          show (mapped st).completed = st.completed from rfl,
+          show (mapped st).writes = st.writes from rfl,
+          show (mapped st).reached = st.reached from rfl,
+          show (environment clock env).inputs = env.inputs from rfl, project_produce]
+        split
+        · cases produce m s st.writes k (env.inputs.hostOutcome st.origin k)
+            ((writes.map st.reached).zip (env.inputs.hostWrites st.origin k)) with
+          | error => rfl
+          | ok u =>
+            simp only [Except.map, Option.map_some, project_commit, project_set]
+            rfl
+        · rfl
+
+theorem project_host [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) :
+    stepAt (Program.mk c) (environment clock env) (projected m) (.host s) =
+      (stepAt c env m (.host s)).map (projected) := by
+  rw [stepAt, stepAt, project_hostMay]
+  split
+  · exact project_produceStep clock n env m s
   · rfl
 
 end Kernel.InOrder
