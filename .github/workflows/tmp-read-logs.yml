@@ -48,3 +48,21 @@ jobs:
           awk 'NR>=2586 && NR<=2602 {print NR ": " substr($0,1,600)}' 160381463409.log
           echo ---- all jobs of that run that mention the slowest class
           grep -n 'slowest Linux' *.log | cut -c1-600 || true
+      - name: The earlier run and the runners' models
+        run: |
+          for run in 51875212826 51873970348; do
+            echo "######## run $run"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.path, .head_sha, .run_attempt] | @tsv'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[].name'
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100&filter=all" \
+              --jq '.jobs[] | select(.conclusion != "skipped") | [.id, .name, .run_attempt] | @tsv' > j.tsv
+            cat j.tsv
+            while IFS=$'\t' read -r id name attempt; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" --allow-escape-sequences > raw.log || continue
+              grep -nE 'slowest Linux|repository-invariants|CPU model|Model name' raw.log | cut -c30-500 || true
+              grep -c . raw.log
+            done < j.tsv
+            mkdir -p a$run && gh run download "$run" -R "$GITHUB_REPOSITORY" -D a$run || true
+            find a$run -name 'machine*' -o -name '*budget*' -o -name 'stages*' | head -20
+            find a$run -name '*.csv' | while read -r c; do echo "== $c"; grep -E 'repository-invariants|model|cpu|EPYC|Xeon|XEON' "$c" | head -5; done
+          done
