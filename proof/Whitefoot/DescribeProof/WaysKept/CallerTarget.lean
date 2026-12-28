@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.WaysKept.WindowLayout
 import Whitefoot.DescribeProof.WaysKept.Occupancy
 import Whitefoot.DescribeProof.WaysKept.Slots
 
@@ -44,7 +45,7 @@ theorem changed_argument (wf : WF st) (formed : info.formedIn st = true)
 /-- The information for a changed layout word along the particular walk.
 A change must be to the length, and a decrease past the selected offset
 must have consumed the physical slot. -/
-def LayoutChanges (st : State σ) (v : SValuation) (tg : RefTarget) (s t : Store) (held : Held)
+def LayoutChanges {T : Type} (tc : TypeCells T) (placeTy : σ.Ty → Option T) (st : State σ) (v : SValuation) (tg : RefTarget) (s t : Store) (held : Held)
     (passed : List (String × Held)) (callee : String) (history : History) (i : Nat) (p : Place) (ty : σ.Ty) (path : SPath) (r : Path) (a b : Owned) : Prop :=
   WalkOrigin st v tg p ty path → ownedAt s p = some a → ownedAt t p = some b → LiesAlong held (p.below r) →
   ∀ tp, walkPath σ (contentIndex (evalAll σ v st)) a ty path = some (r, tp) →
@@ -53,8 +54,7 @@ def LayoutChanges (st : State σ) (v : SValuation) (tg : RefTarget) (s t : Store
     ∀ word ∈ layoutPaths σ el c (.slot z), c.at? word ≠ d.at? word →
       (∃ name arg, (name, arg) ∈ passed ∧ (∃ row, (name, row) ∈ σ.rowWrites callee) ∧
         ∃ q ∈ heldPlaces arg, q.overlaps ((p.below u).below word) = true) →
-      σ.measurePath el c "len" = some word ∧
-      LengthChange σ history i (p.below (u ++ σ.toRelSetting.slotPath el k)) el c d z
+      WindowEdit (σ := σ) tc placeTy history i (p.below u) el c d
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
@@ -88,8 +88,9 @@ theorem body_target (h : DescribePremises w permits src env start received)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
     (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
+    {placeTy : (R.setting src).Ty → Option R.BodyTy} (layout : WindowSteps (R.setting src) (R.cells src) placeTy)
     (changes : ∀ i, lastBind atEnd.trace (.binding act root) = some (i, heldPlaces held, held.support) →
-      ∀ p el path r a b, LayoutChanges (st.applyAll before) v tg a1.store a2.store held passed info.callee atEnd.trace i p el path r a b)
+      ∀ p el path r a b, LayoutChanges (R.cells src) placeTy (st.applyAll before) v tg a1.store a2.store held passed info.callee atEnd.trace i p el path r a b)
     (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   refine heads.target_from (body_present h know free ex direct row ends leaves actual into state taken admits covers
@@ -120,11 +121,17 @@ theorem body_target (h : DescribePremises w permits src env start received)
     unfold Place.below
     rw [StateProof.ownedAt_suffix, there, Option.bind_some, right]
   obtain ⟨sent, given, passedAt⟩ := actual.2 _ _ _ _ into state v admits covers
+  have below := RowLastBinding.below_below p u ((R.setting src).toRelSetting.slotPath t k)
+  have above : ((p.below u).below ((R.setting src).toRelSetting.slotPath t k)).covers (p.below r) = true := by
+    rw [below]
+    exact ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj p.path).mpr pre⟩
   have changed := fun (word : Path) (hw : word ∈ layoutPaths (R.setting src) t c (.slot z))
-      (diff : c.at? word ≠ d.at? word) => change word hw diff (by
-    obtain ⟨e, he, row', writes, q', hq, over⟩ := changed_argument (wellFormed_iff.mp well)
-      (ClauseReads.continuation_formed know.formed into state) returned given left' right' diff
-    exact ⟨e.name, e.held, passedAt e he, ⟨row', writes⟩, q', hq, over⟩)
+      (diff : c.at? word ≠ d.at? word) =>
+    WindowEdit.keeps h.laws layout still bound heads along left' right' element slot above hw diff
+      (change word hw diff (by
+          obtain ⟨e, he, row', writes, q', hq, over⟩ := changed_argument (wellFormed_iff.mp well)
+            (ClauseReads.continuation_formed know.formed into state) returned given left' right' diff
+          exact ⟨e.name, e.held, passedAt e he, ⟨row', writes⟩, q', hq, over⟩))
   constructor
   · intro word hw
     refine Classical.byContradiction fun diff => ?_
@@ -135,6 +142,7 @@ theorem body_target (h : DescribePremises w permits src env start received)
   · by_cases same : ∀ word, (R.setting src).measurePath t c "len" = some word → c.at? word = d.at? word
     · exact .inl same
     refine Classical.byContradiction fun no => same fun word len => Classical.byContradiction fun diff => ?_
+    rw [← below] at no
     exact no (changed word (List.mem_append_left _ (Option.mem_toList.mpr len)) diff).2
 
 end Kernel.WaysKept

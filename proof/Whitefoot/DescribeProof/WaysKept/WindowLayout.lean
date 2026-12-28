@@ -91,5 +91,56 @@ theorem window_length_change {σ : StateSetting} {tc : TypeCells T} {placeTy : �
   obtain ⟨n', hn', _, lt'⟩ := ObligationProblem.slot_within laws element (eq.symm.trans selected)
   exact .inr ⟨n, n', hn, hn', lt, fun le => False.elim (Int.not_le.mpr lt' le)⟩
 
+/-- What a change to a descriptor leaves at a stored window. All
+indices and lengths here are the machine's, before applying the
+setting's bounds on measures. -/
+def WindowEdit {σ : StateSetting} (tc : TypeCells T) (placeTy : σ.Ty → Option T)
+    (history : History) (i : Nat) (p : Place) (t : σ.Ty) (a b : Owned) : Prop :=
+  ∃ u h c l l', placeTy t = some u ∧ tc.window u = true ∧
+    a.wordAt Layout.head = some h ∧ a.wordAt Layout.cap = some c ∧
+    a.wordAt Layout.len = some l ∧ b.wordAt Layout.len = some l' ∧
+    a.at? [Layout.cap] = b.at? [Layout.cap] ∧ a.at? [Layout.head] = b.at? [Layout.head] ∧
+    ∀ j, l' ≤ j → j < l →
+      ConsumedSince history i (p.below [Layout.slots, (tc.subscript u).slot h c j])
+
+/-- A changed lookup word on this walk can only be the length. The
+walk supplies strict ancestry at this step, including when its endpoint
+is the base of an empty range. -/
+theorem WindowEdit.keeps {σ : StateSetting} {tc : TypeCells T} {placeTy : σ.Ty → Option T}
+    (laws : StateLaws σ) (layout : WindowSteps σ tc placeTy)
+    {history : History} {root : Root} {i : Nat} {held : Held}
+    (valid : refValid history root = true) (bound : lastBind history root = some (i, heldPlaces held, held.support))
+    {s t : Store} (heads : HeadsKept s t held) {p q : Place} (along : LiesAlong held q)
+    {ty : σ.Ty} {a b : Owned} {z : Int} {k : Nat}
+    (left : ownedAt s p = some a) (right : ownedAt t p = some b)
+    (element : (σ.element ty).isSome = true) (selected : σ.slot ty a z = some k)
+    (above : (p.below (σ.toRelSetting.slotPath ty k)).covers q = true)
+    {word : Path} (lookup : word ∈ layoutPaths σ ty a (.slot z)) (diff : a.at? word ≠ b.at? word)
+    (edit : WindowEdit (σ := σ) tc placeTy history i p ty a b) :
+    σ.measurePath ty a "len" = some word ∧
+    LengthChange σ history i (p.below (σ.toRelSetting.slotPath ty k)) ty a b z := by
+  obtain ⟨u, h, c, l, l', known, window, head, cap, len, len', sameCap, sameHead, lost⟩ := edit
+  have support : ∀ d ∈ σ.layoutSupport ty a (.slot z), a.at? d = b.at? d := by
+    intro d mem
+    rcases layout.support ty a z d mem with rfl | rfl
+    · exact sameCap
+    · exact sameHead
+  refine ⟨?_, ?_⟩
+  · rcases List.mem_append.mp lookup with path | path
+    · exact Option.mem_toList.mp path
+    · exact absurd (support word path) diff
+  have over := ov_covers_trans (ov_covers_below p _) above
+  have ne : p ≠ q := by
+    have le := (ov_covers_iff.mp above).2.length_le
+    simp only [Place.below, RelSetting.slotPath, List.length_append, List.length_singleton] at le
+    rintro rfl
+    omega
+  have eq := head_eq (heads.along along over (.inr ne))
+  rw [left, right, Option.map_some, Option.map_some] at eq
+  obtain ⟨tag, count⟩ := Prod.mk.inj (Option.some.inj eq.symm)
+  obtain ⟨el, he⟩ := Option.isSome_iff_exists.mp element
+  exact window_length_change laws layout valid bound along known window he selected above head cap len len'
+    tag count support lost
+
 end WaysKept
 end Kernel
