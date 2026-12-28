@@ -2,9 +2,11 @@ import Whitefoot.CallProof.RowHits
 import Whitefoot.CallProof.RowNodes
 import Whitefoot.CallProof.Launches
 
-/-! # Comparing adjacent stores of a member before a contribution [EFF-1] -/
+/-! # Comparing adjacent stores of a member through the access [EFF-1] -/
 
 namespace Kernel.CallProof
+
+open Joins RowComparison StrandLocal
 
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
   {prog : Prog T K} {c : C} {env : Env} {r : Realization T P} {ms : Nat → Machine P} {p : Nat}
@@ -28,23 +30,23 @@ private theorem steps_same_store {tc : TypeCells T} {val : Valuation} {E S S' : 
 
 /-- Use the node's values and captured targets throughout. The restored
 entry binding of the parameter agrees with the actual store because the
-frame persists from its launch to the node. -/
+frame persists from its launch to the access. -/
 theorem RowPremises.member_step (R : RowPremises prog c r env ms p)
-    {j u q : Nat} {st : Strand P} {g : Frame P} {members cells next y k}
+    {j u q t : Nat} {st : Strand P} {g : Frame P} {members cells next y k}
     (L : MemberLaunch c env ms p j st g members cells next y k)
     {s : StrandId} {z : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
-    (after : j < u) (before : u < q) (lt : q < p) (run : RunningFrame c env (ms q) s z fr)
-    (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
+    (after : j < u) (before : u < t) (qt : q ≤ t) (lt : t < p) (run : RunningFrame c env (ms q) s z fr)
+    (live : (ms t).hasFrame fr.act) (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
     {a : CodePath} {l : Loc T} (named : NamedPath prog f b i a) {x : String}
     (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some l) :
     LocAlike (r.states fn i).tc (r.val (ms q) fr) (ms u).store (ms (u + 1)).store
       (Touched ms u (u + 1) 0) fr.act (r.targets (ms q) fr) l := by
   have initial : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun
-  have current := running_has run
-  have has := frame_between R.run after (Nat.le_of_lt before) (Nat.le_of_lt lt) initial current
-  have later := frame_between R.run (show j + 1 ≤ u + 1 by omega) before (Nat.le_of_lt lt) initial current
-  have same := root_store_same root (R.same_entry (Nat.le_of_lt lt) (by omega) current later x)
-  have cross := R.crossed (Nat.le_succ u) (Nat.le_of_lt lt) (by omega) has
+  have qp := Nat.le_trans qt (Nat.le_of_lt lt)
+  have has := frame_between R.run after (Nat.le_of_lt before) (Nat.le_of_lt lt) initial live
+  have later := frame_between R.run (show j + 1 ≤ u + 1 by omega) before (Nat.le_of_lt lt) initial live
+  have same := root_store_same root (R.same_entry qp (by omega) (running_has run) later x)
+  have cross := R.crossed (Nat.le_succ u) qp (by omega) has
     (n := 0) (.inl ⟨rfl, rfl⟩) run at_ named root res
   have eq := root_same same fr.act l.known.root
   refine ⟨cross.root.trans eq, ?_, fun a t ss m e => steps_same_store (cross.suffix a t ss m e) same⟩
@@ -74,29 +76,29 @@ def StableCuts (ms : Nat → Machine P) (j q : Nat) (tc : TypeCells T) (val : Va
         wordAt (ms u).store w Layout.len = wordAt (ms (u + 1)).store w Layout.len)
 
 theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
-    {j q : Nat} {st : Strand P} {g : Frame P} {members cells next y k}
+    {j q t : Nat} {st : Strand P} {g : Frame P} {members cells next y k}
     (L : MemberLaunch c env ms p j st g members cells next y k)
     {s : StrandId} {z : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
-    (after : j < q) (lt : q < p) (run : RunningFrame c env (ms q) s z fr)
-    (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
+    (after : j < q) (qt : q ≤ t) (lt : t < p) (run : RunningFrame c env (ms q) s z fr)
+    (live : (ms t).hasFrame fr.act) (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
     {a : CodePath} {l : Loc T} (named : NamedPath prog f b i a) {x : String}
     (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some l)
     {d : Place} {write : Bool} {endSel : Sel}
-    (stable : StableCuts ms j q (r.states fn i).tc (r.val (ms q) fr)
+    (stable : StableCuts ms j t (r.states fn i).tc (r.val (ms q) fr)
       (walkBase (ms q).store fr.act (r.targets (ms q) fr) l) (walkSteps l) d)
-    (sel : l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act
+    (sel : l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms t).store fr.act
       (r.targets (ms q) fr) = some endSel)
     (hit : ∃ w ∈ endSel.accessed write, w.covers d = true) :
     ∃ startSel, l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms (j + 1)).store fr.act
       (r.targets (ms q) fr) = some startSel ∧
       (∃ w ∈ startSel.accessed write, w.covers d = true) ∧ (∀ w, endSel = .one w → startSel = .one w) := by
   have initial : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun
-  have base : ∀ u, j < u → u ≤ q →
+  have base : ∀ u, j < u → u ≤ t →
       walkBase (ms u).store fr.act (r.targets (ms q) fr) l =
         walkBase (ms q).store fr.act (r.targets (ms q) fr) l := by
     intro u lo hi
-    have has := frame_between R.run lo hi (Nat.le_of_lt lt) initial (running_has run)
-    have same := R.same_entry (Nat.le_of_lt lt) (Nat.le_trans hi (Nat.le_of_lt lt)) (running_has run) has x
+    have has := frame_between R.run lo hi (Nat.le_of_lt lt) initial live
+    have same := R.same_entry (Nat.le_trans qt (Nat.le_of_lt lt)) (Nat.le_trans hi (Nat.le_of_lt lt)) (running_has run) has x
     have rooted := (R.paths.rooted fn i a l res).trans root
     cases l with
     | cover => rfl
@@ -107,14 +109,14 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
   let stores := fun h : Nat => (ms (j + 1 + h)).store
   let touch := fun h : Nat => Touched ms (j + 1 + h) (j + 1 + h + 1) 0
   let start := walkBase (ms q).store fr.act (r.targets (ms q) fr) l
-  let n := q - (j + 1)
-  have end_ : j + 1 + n = q := Nat.add_sub_of_le after
+  let n := t - (j + 1)
+  have end_ : j + 1 + n = t := Nat.add_sub_of_le (Nat.le_trans after qt)
   have alike : ∀ h < n, StepsAlike (r.states fn i).tc (r.val (ms q) fr)
       (stores h) (stores (h + 1)) (touch h) start (walkSteps l) := by
     intro h bound
     have lo : j < j + 1 + h := by omega
-    have hi : j + 1 + h < q := by omega
-    have cross := R.member_step L lo hi lt run first at_ named root res
+    have hi : j + 1 + h < t := by omega
+    have cross := R.member_step L lo hi qt lt run live first at_ named root res
     unfold start
     rw [← base (j + 1 + h + 1) (by omega) hi]
     cases l with
@@ -123,15 +125,81 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
   have wide : stepsDuringCall (walkSteps l) = walkSteps l := by
     cases l <;> exact during_twice _
   have last : (walkSteps l).foldl (ovStep (r.states fn i).tc (r.val (ms q) fr) (stores n)) start = some endSel := by
-    unfold stores
+    unfold stores start
     rw [end_]
+    rw [← base t (Nat.lt_of_lt_of_le after qt) (Nat.le_refl _)]
     cases l <;> exact sel
   obtain ⟨startSel, selected, covered, same⟩ := StepsAlike.backToLaunch alike
     (fun h bound ⟨_, touched, covers⟩ =>
-      stable _ (by omega) (show j + 1 + h < q by omega) (touched.under covers)) wide last hit
+      stable _ (by omega) (show j + 1 + h < t by omega) (touched.under covers)) wide last hit
   refine ⟨startSel, ?_, covered, same⟩
   unfold start at selected
-  rw [← base (j + 1) (Nat.lt_succ_self _) after] at selected
+  rw [← base (j + 1) (Nat.lt_succ_self _) (Nat.le_trans after qt)] at selected
   cases l <;> exact selected
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] in
+/-- A walk without dereferences reads only roots in its starting selection. -/
+theorem walk_roots_same {tc : TypeCells T} {val : Valuation} {S E : Store} {ss : List (StepR T)}
+    {start : Option Sel} (plain : .deref ∉ ss)
+    (same : ∀ u, start = some u → u.RootsIn (fun R => S.root? R = E.root? R)) :
+    ss.foldl (ovStep tc val S) start = ss.foldl (ovStep tc val E) start := by
+  induction ss generalizing start with
+  | nil => rfl
+  | cons step ss ih =>
+    cases start with
+    | none => rw [walk_sees.foldl_none, walk_sees.foldl_none]
+    | some z =>
+      have roots := same z rfl
+      have one : ovStep tc val S (some z) step = ovStep tc val E (some z) step := by
+        apply sel_store
+        rintro q rfl
+        exact roots.1 q List.mem_cons_self
+      rw [List.foldl_cons, List.foldl_cons, ← one]
+      exact ih (fun mem => plain (List.mem_cons_of_mem _ mem))
+        (fun _ hx => step_roots roots (fun e => plain (e ▸ List.mem_cons_self)) hx)
+
+/-- Recalling the member's references at the contributing node cannot
+change the selected storage at the access. A captured target is checked
+against its anchor where the node ran. -/
+theorem RowPremises.member_select (R : RowPremises prog c r env ms p)
+    {q t : Nat} {s : StrandId} {z : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (qt : q ≤ t) (tp : t ≤ p) (run : RunningFrame c env (ms q) s z fr)
+    (live : (ms t).hasFrame fr.act) (at_ : AtNode prog r fr.point fn i f b)
+    {a : CodePath} {l : Loc T} (named : NamedPath prog f b i a) {x : String}
+    (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some l)
+    (held : l.heldAt (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true)
+    (target : l.targetHeld (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true) :
+    l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) ((ms q).store.recall (ms t).store fr.act)
+      fr.act (r.targets (ms q) fr) =
+    l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms t).store fr.act (r.targets (ms q) fr) := by
+  have qp := Nat.le_trans qt tp
+  have known := (R.paths.rooted fn i a l res).trans root
+  have plain := (R.parts fn f b i a l at_.fn at_.body named res).1
+  have roots : ∀ u, rootSel (ms q).store fr.act l.known.root = some u →
+      u.RootsIn (fun w => ((ms q).store.recall (ms t).store fr.act).root? w = (ms t).store.root? w) := by
+    rw [known]
+    intro u hu
+    exact roots_imp (roots_and (R.refs.referents q q fr.act x u qp qp (running_has run) hu)
+      (R.refs.referents q t fr.act x u qp tp (running_has run) hu))
+      (fun _ no => recall_other (recalls_none no.1 no.2))
+  cases l with
+  | path path =>
+    change path.root = _ at known
+    change (stepsDuringCall path.steps).foldl (ovStep (r.states fn i).tc (r.val (ms q) fr)
+      ((ms q).store.recall (ms t).store fr.act)) (rootSel ((ms q).store.recall (ms t).store fr.act) fr.act path.root) =
+      (stepsDuringCall path.steps).foldl (ovStep (r.states fn i).tc (r.val (ms q) fr) (ms t).store)
+        (rootSel (ms t).store fr.act path.root)
+    rw [rootSel_recall]
+    have same : rootSel (ms t).store fr.act path.root = rootSel (ms q).store fr.act path.root := by
+      rw [known]
+      exact referent_congr (R.same_entry qp tp (running_has run) live x)
+    rw [same]
+    exact walk_roots_same (deref_during plain) roots
+  | cover anchor key suffix m =>
+    refine walk_roots_same (ss := stepsDuringCall suffix) (start := r.targets (ms q) fr key)
+      (deref_during (fun h => plain (List.mem_append_right _ h))) ?_
+    intro u hu
+    obtain ⟨v, hv, below⟩ := target_roots held target hu
+    exact below _ (roots v hv)
 
 end Kernel.CallProof
