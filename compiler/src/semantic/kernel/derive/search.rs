@@ -401,17 +401,29 @@ impl Problem {
     }
 
     /// Whether the problem is refuted at [`TRIAL_LEVELS`] [DER-1].
+    #[track_caller]
     pub(crate) fn contradictory(&self) -> (bool, Work) {
         self.contradictory_within(TRIAL_LEVELS)
     }
 
     /// Whether the problem is refuted at `level`.
+    #[track_caller]
     pub(crate) fn contradictory_within(&self, level: u8) -> (bool, Work) {
         let mut run = self.run();
+        #[cfg(test)]
+        let trace = counted::trace_reads() && run.paired;
+        #[cfg(test)]
+        if trace {
+            eprintln!("read-trace decide level={level} at {}", std::panic::Location::caller());
+        }
         let refuted = match run.root() {
             Err(_) => true,
             Ok(mut root) => run.refuted(&mut root, level, 0).is_err(),
         };
+        #[cfg(test)]
+        if trace {
+            eprintln!("read-trace decided refuted={refuted} trials={}", run.work.trials);
+        }
         (refuted, run.work)
     }
 
@@ -433,6 +445,10 @@ impl Problem {
     /// newest first [DER-1].
     pub(crate) fn undecided(&self) -> (Vec<u32>, Work) {
         let mut run = self.run();
+        #[cfg(test)]
+        if counted::trace_reads() && run.paired {
+            eprintln!("read-trace undecided");
+        }
         let Ok(mut root) = run.root() else {
             return (Vec::new(), run.work);
         };
@@ -1228,3 +1244,5 @@ impl Separated {
 mod counted;
 #[cfg(test)]
 pub(crate) use counted::{set_read_trace, take_pairs_compared};
+#[cfg(test)]
+pub(super) use counted::trace_reads;

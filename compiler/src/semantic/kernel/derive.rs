@@ -623,6 +623,10 @@ fn decide_with(
     let Some(formed) = form(state, point, iterations, extra, goal)? else {
         return Ok(None);
     };
+    #[cfg(test)]
+    if search::trace_reads() {
+        eprintln!("read-trace obligation goal={goal:?} point={point:?}");
+    }
     decide_formed(formed, shortcuts == Shortcuts::On && goal.is_some(), || {
         format!("{goal:?} at {point:?}")
     })
@@ -729,6 +733,10 @@ pub(crate) fn surely_meeting(
     reached: &[(u8, Point)],
     condition: &(Condition, (u8, u8)),
 ) -> Result<bool, StateFailure> {
+    #[cfg(test)]
+    if search::trace_reads() {
+        eprintln!("read-trace surely_meeting condition={condition:?} at={point:?} reached={reached:?}");
+    }
     let (point, mut former) = meeting_former(state, point, iterations, reached, &[])?;
     let (all, failing) = meeting_sides(&mut former, condition)?;
     let formed = close(former, Closing::Sides((all, failing.clone())))?
@@ -740,6 +748,10 @@ pub(crate) fn surely_meeting(
         return Ok(false);
     };
     if matches!(shortcut::decide(affirmed, &failing), Some((false, _))) {
+        #[cfg(test)]
+        if search::trace_reads() {
+            eprintln!("read-trace surely_meeting shortcut open");
+        }
         return Ok(false);
     }
     // Contradictory facts derive the condition and its negation, and then the
@@ -829,6 +841,10 @@ pub(crate) fn meeting_with(
     extra: &[Fact],
     condition: &(Condition, (u8, u8)),
 ) -> Result<(Outcome, Work), StateFailure> {
+    #[cfg(test)]
+    if search::trace_reads() {
+        eprintln!("read-trace meeting_with condition={condition:?} at={point:?} reached={reached:?}");
+    }
     let (point, mut former) = meeting_former(state, point, iterations, reached, extra)?;
     let (all, failing) = meeting_sides(&mut former, condition)?;
     let goal = || format!("the meeting of {condition:?} at {point:?}");

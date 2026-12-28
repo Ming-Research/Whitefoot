@@ -21,7 +21,7 @@ pub(crate) fn take_pairs_compared() -> usize {
     PAIRS_COMPARED.take()
 }
 
-pub(super) fn trace_reads() -> bool {
+pub(crate) fn trace_reads() -> bool {
     TRACE_READS.get()
 }
 
