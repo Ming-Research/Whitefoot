@@ -1544,6 +1544,7 @@ import Whitefoot.SafetyPremises.Composition
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
+import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.States
@@ -1653,9 +1654,16 @@ import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
 import Whitefoot.DescribeProof.Headers.Apart
+import Whitefoot.DescribeProof.Headers.Back
 import Whitefoot.DescribeProof.Headers.Binder
+import Whitefoot.DescribeProof.Headers.Body
+import Whitefoot.DescribeProof.Headers.Carry
 import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Headers.Entries
+import Whitefoot.DescribeProof.Headers.Further
+import Whitefoot.DescribeProof.Headers.Placing
+import Whitefoot.DescribeProof.Headers.Records
+import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.DescribeProof.ClauseReads.CallsKeep

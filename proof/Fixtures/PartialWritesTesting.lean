@@ -48,11 +48,11 @@ private structure Loop where
 private def Loop.text (l : Loop) : String :=
   program decls (l.before ++ [s!"  for (i in {l.bounds}) \{"] ++ l.body ++ ["  }", s!"  let e = {l.read};", "  let g = e;"])
 
-/-- What the header of a loop of a function lists. -/
+/-- What the header of a loop of a function lists but the loop's counter. -/
 private def listed (text fn : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn, pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, placeText p))
+    | .header _ _ h => some ((h.writes.filter fun w => h.counted.map (·.root) != some w.1).map fun (r, p) => (r, placeText p))
     | _ => none
 
 private def sameLists (got : Option (List (String × List String))) (want : List (String × List String)) : Bool :=
