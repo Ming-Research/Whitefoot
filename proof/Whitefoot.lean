@@ -865,6 +865,7 @@ import Whitefoot.OwnProofs.RowWrites
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.SlotOfFit
 import Whitefoot.OwnProofs.WriteSource
+import Whitefoot.OwnProofs.WrittenFits
 import Whitefoot.OwnProofs.WrittenRoots
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.StoreEdits
@@ -1706,6 +1707,7 @@ import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.Positions
 import Whitefoot.DescribeProof.Returns.Reads
 import Whitefoot.DescribeProof.Returns.Restore
+import Whitefoot.DescribeProof.Returns.RootFits
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Signature
@@ -1714,6 +1716,7 @@ import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Returns.Turns
 import Whitefoot.DescribeProof.Returns.Physical
 import Whitefoot.DescribeProof.Returns.Written
+import Whitefoot.DescribeProof.Returns.WrittenArguments
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Others.Begun
 import Whitefoot.DescribeProof.Others.Proved

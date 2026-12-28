@@ -67,7 +67,7 @@ theorem protected_of_proper {c q : Place} (no : machineRel.properPrefix c q = fa
 
 /-- What a reference passed for a written parameter selects has a type, which
 its value fits before the call and after it. -/
-private theorem hole_typed {tc : TypeCells Ty} {s t : Store} {rt : Root → Option Ty} {T : Ty} {u : Held}
+theorem hole_typed {tc : TypeCells Ty} {s t : Store} {rt : Root → Option Ty} {T : Ty} {u : Held}
     (value : ReferenceAt tc s rt T u) (part : ∀ q ks, u = .ref q ks → TargetAt tc s rt T q)
     (after : selFitsExcept tc t [] T u.sel? = true) {a : Place} (ha : a ∈ u.targets.getD []) :
     ∃ A, typedAt tc s rt A a = true ∧ holdsFitExcept tc s A a [] = true ∧ holdsFitExcept tc t A a [] = true := by
