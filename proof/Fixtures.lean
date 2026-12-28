@@ -395,6 +395,7 @@ import Fixtures.SummaryCoverTesting
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.RunSlots
+import Fixtures.ParentPlaces
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
