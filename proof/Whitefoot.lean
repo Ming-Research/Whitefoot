@@ -1772,6 +1772,7 @@ import Whitefoot.DescribeProof.Expressions.RunWalks
 import Whitefoot.DescribeProof.Expressions.ReadsFound
 import Whitefoot.DescribeProof.Expressions.ThroughFound
 import Whitefoot.DescribeProof.Expressions.RunForms
+import Whitefoot.DescribeProof.Expressions.RunTaken
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
