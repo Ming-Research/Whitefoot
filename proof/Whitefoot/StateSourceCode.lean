@@ -477,8 +477,9 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
       | [x] =>
         let root := binderName x (q ++ [0])
         let writes := if countsOn q head edges then [(root, ({ path := [] } : ChangedPlace))] else []
-        opened { base with writes, counted := some { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
-                                             lower := "#lower", upper := "#upper", next := root } }
+        let counter : Counted := { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
+                                   lower := "#lower", upper := "#upper", next := root }
+        opened { base with writes, counted := some counter }
       | _ => none
     else none
   | none => none
