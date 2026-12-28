@@ -194,6 +194,27 @@ def update : Lowered :=
 #eval expectEq "an update by a source function" (checkAt update (0, 2) updated "set c = f(w: move c, a: &d[0_u64]);")
   (some [true])
 
+/-- `set i = g(w: i, a: &c[0_u64])`, whose target is copied. -/
+def copyUpdate : Lowered :=
+  program [.update (B "i") 1 [.ref (slot "c" 0)] []] [] (some
+    { params := [("w", "u64", .own), ("a", "u64", .ref)], results := ["u64"], host := some ⟨"g", true⟩ })
+
+/-! A row that copies its target is also the walk of all the call's arguments,
+the target first, so `ArgumentPhase` reads it as an update and as a call. Both
+readings compare the same borrow with the same argument. -/
+
+#eval expectEq "a copying update by an instance"
+  (one copyUpdate updated "set i = g(w: i, a: &c[0_u64]);") yes
+#eval expectEq "a copying update by an instance, read as a call"
+  (one copyUpdate instance_ "set i = g(w: i, a: &c[0_u64]);") yes
+#eval expectEq "a copying update by a source function"
+  (one copyUpdate updated "set i = f(w: i, a: &c[0_u64]);") yes
+#eval expectEq "a copying update by a source function, read as a call"
+  (one copyUpdate called "set i = f(w: i, a: &c[0_u64]);") yes
+#eval expectEq "a copying update whose row borrows another element"
+  ([updated, instance_].map fun read => checkAt copyUpdate (0, 2) read "set i = g(w: i, a: &c[1_u64]);")
+  [some [false], some [false]]
+
 /-- Two calls, the second at node 3. -/
 def two : Lowered :=
   program [.call 1 [.ref (slot "c" 0), n0] [] ["got"] false, .call 1 [.ref (slot "d" 1), n0] [] ["more"] false]
