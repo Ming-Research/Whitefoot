@@ -533,9 +533,10 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- Headers judged at formation and those with rebound reference summaries. -/
+  formedHeaders : Nat × Nat
   /-- The headers whose lists of writes the premises judged, each with one of
   its next-header inputs. -/
-  formedHeaders : Nat × Nat
   headers : Nat
   listings : Nat
   /-- Each invariant's relation that acceptance refuses as not formed in the
