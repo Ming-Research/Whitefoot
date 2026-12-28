@@ -105,15 +105,56 @@ theorem writing_rootless (q : PlaceAt) (v ver : String) :
   · exact gives_some rfl
   · exact gives_map (gives_any _) fun _ _ => rfl
 
-/-- What the acts of the walks within `fuel` are. -/
-structure WalksRootless (rd : ActReads σ) (fuel : Nat) : Prop where
-  atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Rootless x.1
-  run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Rootless x.1
-  measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) Rootless
-  place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Rootless x.1
-  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Rootless x.1
+/-! ## Acts that only read, or move a value out -/
 
-theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
+/-- Whether an act changes the store by no more than a consumption, and neither
+places a root nor lets one leave: it is one that evaluates an operand. -/
+def operand : Act σ → Bool
+  | .write _ _ .consumed _ | .through _ _ .consumed _ => true
+  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .constant .. => false
+  | _ => true
+
+/-- Every act of a list is one of an operand's evaluation. -/
+def Operands (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operand a = true
+
+theorem Operands.rootless {acts : List (Act σ)} (h : Operands acts) : Rootless acts := fun a mem => by
+  have := h a mem
+  cases a with
+  | write _ _ w _ | through _ _ w _ => cases w <;> first | rfl | cases this
+  | _ => first | rfl | cases this
+
+theorem operands_nil : Operands ([] : List (Act σ)) := fun _ h => by cases h
+
+theorem operands_append {xs ys : List (Act σ)} (h : Operands xs) (h' : Operands ys) : Operands (xs ++ ys) :=
+  fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)
+
+theorem operands_cons {a : Act σ} {xs : List (Act σ)} (h : operand a = true) (h' : Operands xs) :
+    Operands (a :: xs) :=
+  fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
+
+theorem operands_one {a : Act σ} (h : operand a = true) : Operands [a] := operands_cons h operands_nil
+
+theorem operands_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h : ∀ x ∈ l, Operands (f x)) :
+    Operands (l.flatMap f) := by
+  intro a mem
+  obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
+  exact h x hx a mem
+
+theorem reading_operand (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ) name) fun a => operand a = true := by
+  unfold PlaceAt.reading
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
+/-- What the acts of the walks within `fuel` are. -/
+structure WalksOperands (rd : ActReads σ) (fuel : Nat) : Prop where
+  atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Operands x.1
+  run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Operands x.1
+  measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) Operands
+  place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Operands x.1
+  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Operands x.1
+
+theorem walks_operands (rd : ActReads σ) : ∀ fuel, WalksOperands rd fuel
   | 0 => by
     refine ⟨fun _ _ => ?_, fun _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ => ?_, fun _ _ _ => ?_⟩
     · unfold atomActs; exact gives_none
@@ -122,12 +163,12 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
     · unfold placeActs; exact gives_none
     · unfold stepsActs; exact gives_none
   | fuel + 1 => by
-    have ih := walks_rootless rd fuel
+    have ih := walks_operands rd fuel
     refine ⟨fun name a => ?_, fun name run e => ?_, fun name p b how => ?_, fun name p => ?_, fun name j ss => ?_⟩
     · unfold atomActs
       split
       · split
-        · exact gives_map (gives_any _) fun _ _ => rootless_one rfl
+        · exact gives_map (gives_any _) fun _ _ => operands_one rfl
         · exact gives_none
       · split
         · exact gives_map (ih.run _ _ _) fun _ h => h
@@ -135,22 +176,22 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
           refine gives_bind (gives_any _) fun _ _ => ?_
           dsimp only
           split
-          · exact gives_bind (Q := fun a => rooting a = false) (gives_some rfl) fun _ h' =>
-              gives_some (rootless_append h (rootless_one h'))
-          · exact gives_bind (Q := fun a => rooting a = false) (gives_map (gives_any _) fun _ _ => rfl) fun _ h' =>
-              gives_some (rootless_append h (rootless_one h'))
+          · exact gives_bind (Q := fun a => operand a = true) (gives_some rfl) fun _ h' =>
+              gives_some (operands_append h (operands_one h'))
+          · exact gives_bind (Q := fun a => operand a = true) (gives_map (gives_any _) fun _ _ => rfl) fun _ h' =>
+              gives_some (operands_append h (operands_one h'))
       · exact gives_none
       · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
         split
         · split
-          · exact gives_some (rootless_append h (rootless_cons rfl (rootless_one rfl)))
+          · exact gives_some (operands_append h (operands_cons rfl (operands_one rfl)))
           · exact gives_none
         · exact gives_none
       · split
         · exact gives_map (ih.measure _ _ _ _) fun _ h => h
         · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          exact gives_bind (reading_rootless _ name) fun _ h' => gives_some (rootless_append h (rootless_one h'))
+          exact gives_bind (reading_operand _ name) fun _ h' => gives_some (operands_append h (operands_one h'))
       · exact gives_none
     · unfold runActs
       refine gives_bind (ih.place _ _) fun ⟨_, _⟩ ha => ?_
@@ -158,32 +199,32 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
       refine gives_bind (ih.atom _ _) fun ⟨_, _⟩ hu => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
-      have all : ∀ form : List (Act σ), Rootless form → Rootless (_ ++ form) := fun _ h' =>
-        rootless_append (rootless_append (rootless_append ha hl) hu) h'
+      have all : ∀ form : List (Act σ), Operands form → Operands (_ ++ form) := fun _ h' =>
+        operands_append (operands_append (operands_append ha hl) hu) h'
       dsimp only
       split
-      · exact gives_bind (Q := Rootless) (gives_some (rootless_one rfl)) fun form h' => gives_some (all form h')
+      · exact gives_bind (Q := Operands) (gives_some (operands_one rfl)) fun form h' => gives_some (all form h')
       · split
-        · exact gives_bind (Q := Rootless) (gives_some (rootless_one rfl)) fun form h' => gives_some (all form h')
-        · exact gives_bind (Q := Rootless)
-            (gives_map (gives_any _) fun _ _ => rootless_cons rfl (rootless_one rfl)) fun form h' => gives_some (all form h')
-      · exact gives_bind (Q := Rootless) gives_none fun form h' => gives_some (all form h')
+        · exact gives_bind (Q := Operands) (gives_some (operands_one rfl)) fun form h' => gives_some (all form h')
+        · exact gives_bind (Q := Operands)
+            (gives_map (gives_any _) fun _ _ => operands_cons rfl (operands_one rfl)) fun form h' => gives_some (all form h')
+      · exact gives_bind (Q := Operands) gives_none fun form h' => gives_some (all form h')
     · cases how with
       | elements | entries =>
         unfold measureActs
         split
-        · exact gives_map (ih.run _ _ _) fun _ h => rootless_append h (rootless_one rfl)
+        · exact gives_map (ih.run _ _ _) fun _ h => operands_append h (operands_one rfl)
         · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (gives_any _) fun _ _ => gives_some (rootless_append h (rootless_one rfl))
+          exact gives_bind (gives_any _) fun _ _ => gives_some (operands_append h (operands_one rfl))
       | _ =>
         unfold measureActs
         refine gives_bind (gives_any _) fun _ _ => ?_
         refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
         split
-        · exact gives_some (rootless_append h (rootless_one rfl))
-        · exact gives_bind (gives_any _) fun _ _ => gives_some (rootless_append h (rootless_one rfl))
+        · exact gives_some (operands_append h (operands_one rfl))
+        · exact gives_bind (gives_any _) fun _ _ => gives_some (operands_append h (operands_one rfl))
     · unfold placeActs
       split
       · refine gives_bind (gives_any _) fun _ _ => ?_
@@ -191,28 +232,41 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
         split
         · refine gives_bind (gives_any _) fun _ _ => ?_
           refine gives_bind (ih.run _ _ _) fun ⟨_, _⟩ h => ?_
-          exact gives_bind (ih.steps _ _ _) fun ⟨_, _⟩ h' => gives_some (rootless_append h h')
+          exact gives_bind (ih.steps _ _ _) fun ⟨_, _⟩ h' => gives_some (operands_append h h')
         · split
           · split
-            · exact gives_map (ih.steps _ _ _) fun _ h => rootless_cons rfl h
+            · exact gives_map (ih.steps _ _ _) fun _ h => operands_cons rfl h
             · exact gives_map (ih.steps _ _ _) fun _ h => h
-          · exact gives_some rootless_nil
+          · exact gives_some operands_nil
       · exact gives_none
     · cases ss with
-      | nil => unfold stepsActs; exact gives_some rootless_nil
+      | nil => unfold stepsActs; exact gives_some operands_nil
       | cons s rest =>
         unfold stepsActs
         split
         · split
           · split
             · rename_i one two
-              exact gives_some (rootless_append (ih.atom _ _ _ one) (ih.steps _ _ _ _ two))
+              exact gives_some (operands_append (ih.atom _ _ _ one) (ih.steps _ _ _ _ two))
             · exact gives_none
           · split
             · exact gives_none
             · exact gives_none
             · exact gives_map (ih.steps _ _ _) fun _ h => h
         · exact gives_none
+
+theorem Gives.mono {α : Type _} {o : Option α} {P Q : α → Prop} (h : Gives o P) (more : ∀ x, P x → Q x) : Gives o Q :=
+  fun x e => more x (h x e)
+
+/-- So none of them places a root or lets one leave. -/
+structure WalksRootless (rd : ActReads σ) (fuel : Nat) : Prop where
+  atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Rootless x.1
+  place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Rootless x.1
+
+theorem walks_rootless (rd : ActReads σ) (fuel : Nat) : WalksRootless rd fuel :=
+  have walks := walks_operands rd fuel
+  ⟨fun name a => (walks.atom name a).mono fun _ h => h.rootless,
+    fun name p => (walks.place name p).mono fun _ h => h.rootless⟩
 
 theorem place_rootless {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
     (h : placeActs rd name fuel p = some (acts, q)) : Rootless acts :=

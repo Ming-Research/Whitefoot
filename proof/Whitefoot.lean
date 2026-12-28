@@ -1891,6 +1891,17 @@ import Whitefoot.ReadRecords.ItemsProof
 import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.SourceCallRows
+import Whitefoot.DescribeProof.WaysKept.CallActs
+import Whitefoot.DescribeProof.WaysKept.Callers
+import Whitefoot.DescribeProof.WaysKept.Heads
+import Whitefoot.DescribeProof.WaysKept.HostEvents
+import Whitefoot.DescribeProof.WaysKept.Operands
+import Whitefoot.DescribeProof.WaysKept.Paths
+import Whitefoot.DescribeProof.WaysKept.Returned
+import Whitefoot.DescribeProof.WaysKept.Returns
+import Whitefoot.DescribeProof.WaysKept.Stack
+import Whitefoot.DescribeProof.WaysKept.Waiting
 
 /-!
 The model of the specification
