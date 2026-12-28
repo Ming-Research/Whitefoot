@@ -212,7 +212,7 @@ private theorem life_write {sid : StrandId} {holding : List ObjId} {dest : Place
     cases hp : dest.path <;> simp [EvKind.ofWrite, RowEvent.ofWrite, hp, hv, RowEvent.toEvKind]
   · cases he
 
-private theorem pairs_silent {sid : StrandId} {holding : List ObjId} :
+theorem pairs_silent {sid : StrandId} {holding : List ObjId} :
     ∀ {xs : List (Place × Held)} {m n : Machine P}, writePairs m sid holding xs = .ok n →
       (∀ q ∈ xs, q.2.targets = none) → Silent m.trace n.trace := by
   intro xs

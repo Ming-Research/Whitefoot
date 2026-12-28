@@ -34,6 +34,11 @@ theorem produced_writes {hs : List ObjId} {call : Nat} {v : Held}
     obtain ⟨old, here, rfl⟩ := List.mem_map.mp mem
     exact ⟨old, here, kind⟩
 
+private theorem succeeded {last : Machine SourcePt} {x : Except String (Machine SourcePt)}
+    (ok : x.toOption = some last) : x = .ok last := by
+  revert ok
+  cases x <;> simp [Except.toOption]
+
 theorem immediate_writes {after seen last : Machine SourcePt} {origin : StrandId}
     {strand : Strand SourcePt} {events : List RowEvent} {fn : HostFn} {args : List Owned} {v : Held}
     (record : after.record = true)
@@ -47,10 +52,7 @@ theorem immediate_writes {after seen last : Machine SourcePt} {origin : StrandId
       rfl rfl rfl).trans (wrote_silent s
         (ks := [.hostNow fn args (after.counts origin).hostCalls v (pairs.map Prod.snd) (RowEvent.accesses events)])
         record fun _ no => by cases List.mem_singleton.mp no)
-    have success : ∀ {x : Except String (Machine SourcePt)}, x.toOption = some last → x = .ok last := by
-      intro x
-      cases x <;> simp [Except.toOption]
-    exact first.trans (wrote_writes (first.record.trans record) (success ok))
+    exact first.trans (wrote_writes (first.record.trans record) (succeeded ok))
   · cases ok
 
 /-- A delayed outcome retains the actual machine immediately before
@@ -100,5 +102,65 @@ theorem host_heads {r : Root} {i : Nat} {h : Held} (wrote : SerialRowStore.Wrote
     rw [StepHeads.spared_since valid bound old mem e he ev is] at ends
     cases ends
   · exact StepHeads.spared_support valid bound old mem he kind rfl (ov_covers_trans covers above)
+
+open FrameSteps DescribeProof Others
+
+/-- Even a partial answer contains only owned values. Use the type
+of the corresponding target before redirecting its place. -/
+theorem host_pair_typed {σ : StateSetting} {targets : List (Place × σ.Ty)}
+    {values : List Held} {redirect : Place → Place} (fit : hostWritesFit σ targets values = true)
+    {x : Place × Held} (hx : x ∈ ((targets.map Prod.fst).map redirect).zip values) :
+    ∃ p ty b, ((p, ty), .owned b) ∈ targets.zip values ∧ x = (redirect p, .owned b) ∧
+      σ.typed b ty = true := by
+  rw [List.map_map, List.zip_map_left] at hx
+  obtain ⟨⟨⟨p, ty⟩, v⟩, mem, rfl⟩ := List.mem_map.mp hx
+  have ok := List.all_eq_true.mp fit _ mem
+  cases v with
+  | owned b => exact ⟨p, ty, b, mem, rfl, (Bool.and_eq_true_iff.mp ok).2⟩
+  | _ => cases ok
+
+theorem immediate_silent {after seen last : Machine SourcePt} {origin : StrandId}
+    {strand : Strand SourcePt} {events : List RowEvent} {fn : HostFn} {args : List Owned} {v : Held}
+    (plain : ∀ x ∈ pairs, x.2.targets = none)
+    (ok : hostNowEnd? after seen s origin strand events fn args v pairs = some last) :
+    Silent after.trace last.trace := by
+  unfold hostNowEnd? at ok
+  dsimp only at ok
+  split at ok
+  · exact (emit_silent (by rfl) _ _ (by simp)).trans (pairs_silent (succeeded ok) plain)
+  · cases ok
+
+/-- In the delayed case the production itself belongs to the execution
+prefix. In the immediate case the destination write has yet to happen. -/
+theorem host_quiet {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (sub : prior <:+ ms) {act : ActId} {now made last : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt} {v : Held} {values : List Held}
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (given : HostGives R src made g strand store fn args writes params v values)
+    (ok : HostWrote (now :: prior) s made earlier g strand store events fn args waits dest writes next v values last) :
+    FrameSteps.Quiet act made.trace last.trace := by
+  unfold HostWrote at ok
+  dsimp only at ok
+  split at ok
+  · obtain ⟨before, later, _, _, within, lt, _⟩ := ok
+    exact (called_quiet h free ex sub trivial row (later := before :: later) within
+      (Nat.lt_succ_of_lt lt)).1
+  · obtain ⟨_, _, run⟩ := ok
+    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+    have reached := (owned_reached h free reach).1
+    refine (row_unbound (R := w.realized src env start received) (u := store) reached s
+      (calls_bind_none trivial row.row) act).trans ((immediate_silent ?_ run).quiet act)
+    obtain ⟨_, _, _, targets, _, passed, fit, _⟩ := given
+    rw [← passed.2.2.2.2]
+    intro x hx
+    obtain ⟨_, _, _, _, rfl, _⟩ := host_pair_typed fit hx
+    rfl
 
 end Kernel.WaysKept
