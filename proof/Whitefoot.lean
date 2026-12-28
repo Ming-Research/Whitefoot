@@ -1705,6 +1705,10 @@ import Whitefoot.DescribeProof.Forms.SharingCases
 import Whitefoot.DescribeProof.Forms.SharingHead
 import Whitefoot.DescribeProof.Forms.SharingJumps
 import Whitefoot.DescribeProof.Forms.SharingRows
+import Whitefoot.DescribeProof.Forms.OpeningFollows
+import Whitefoot.DescribeProof.Forms.WaitingOpened
+import Whitefoot.DescribeProof.Forms.AtomicEnters
+import Whitefoot.DescribeProof.Forms.SharingGroup
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.PassedArguments

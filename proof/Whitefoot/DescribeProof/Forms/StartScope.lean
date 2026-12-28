@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.OwedJoins
+import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.RootTypes.Roots
 import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.SourceStarts
@@ -10,7 +11,9 @@ The result of a started call is bound at its join, which comes in the statement'
 own block. So control goes on in that block, at a later statement or at a join
 point (`started_next`), and each binding in scope at the statement is in scope
 there (`started_quiet`). A statement's binding there is another one, since its key
-has the statement's position (`position_inj`).
+has the statement's position (`position_inj`). Nor does a binding leave on the way
+into an atomic statement's block, which goes to a statement of the block or to the
+statement's own end (`entering_quiet`).
 -/
 
 namespace Kernel
@@ -564,6 +567,189 @@ theorem block_of_roots (reads : StateReading src prm sp bound) (hf : fn ∈ src.
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 param
     exact absurd eq (param_binder reads hf (List.mem_reverse.1 hp) _ _)
   · exact under
+
+/-! ## Entering an atomic statement's block -/
+
+private theorem scope_short {keeps : Tree → SPos → List (String × String)}
+    (kept : ∀ s q, ∀ e ∈ keeps s q, ∃ y, e.2 = binderName y q) :
+    ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)), ∀ e ∈ scopeIn keeps ss b pos env,
+      e ∈ env ∨ ∃ y h t, e.2 = binderName y (h :: t) ∧ (h :: t).length ≤ b.length + pos.length
+  | [], _, _, _, _, mem => .inl mem
+  | [i], ss, b, env, e, mem => by
+    rcases lets_bound ss b 0 i env e mem with hit | ⟨n, _, eq⟩
+    · exact .inl hit
+    · obtain ⟨h, t, shape⟩ : ∃ h t, b ++ [n] = h :: t := by cases b <;> exact ⟨_, _, rfl⟩
+      refine .inr ⟨e.1, h, t, by rw [← shape]; exact eq, ?_⟩
+      rw [← shape]
+      simp
+  | i :: k :: rest, ss, b, env, e, mem => by
+    have named : ∀ y (q : SPos), e.2 = binderName y (b ++ q) → q ≠ [] → q.length ≤ rest.length + 2 →
+        ∃ y h t, e.2 = binderName y (h :: t) ∧ (h :: t).length ≤ b.length + (i :: k :: rest).length := by
+      intro y q eq some_ short
+      obtain ⟨h, t, shape⟩ : ∃ h t, b ++ q = h :: t := by
+        cases b with
+        | nil => cases q with
+          | nil => exact absurd rfl some_
+          | cons h t => exact ⟨h, t, rfl⟩
+        | cons h t => exact ⟨h, t ++ q, rfl⟩
+      refine ⟨y, h, t, by rw [← shape]; exact eq, ?_⟩
+      rw [← shape, List.length_append]
+      simp only [List.length_cons]
+      omega
+    have before : e ∈ letsBefore ss b 0 i env → e ∈ env ∨
+        ∃ y h t, e.2 = binderName y (h :: t) ∧ (h :: t).length ≤ b.length + (i :: k :: rest).length := by
+      intro inside
+      rcases lets_bound ss b 0 i env e inside with hit | ⟨n, _, eq⟩
+      · exact .inl hit
+      · exact .inr (named e.1 [n] eq (by simp) (by simp))
+    rw [scopeIn] at mem
+    split at mem
+    · next s there =>
+      have outer : e ∈ boundIn s k (b ++ [i, k]) ++ (keeps s (b ++ [i]) ++ letsBefore ss b 0 i env) → e ∈ env ∨
+          ∃ y h t, e.2 = binderName y (h :: t) ∧ (h :: t).length ≤ b.length + (i :: k :: rest).length := by
+        intro inside
+        rcases List.mem_append.1 inside with bound | other
+        · obtain ⟨y, _, rfl⟩ := List.mem_map.1 bound
+          exact .inr (named y [i, k] rfl (by simp) (by simp))
+        rcases List.mem_append.1 other with extra | prev
+        · obtain ⟨y, eq⟩ := kept _ _ _ extra
+          exact .inr (named y [i] eq (by simp) (by simp))
+        · exact before prev
+      split at mem
+      · next inner block =>
+        rcases scope_short kept rest inner (b ++ [i, k]) _ e mem with hit | ⟨y, h, t, eq, short⟩
+        · exact outer hit
+        · refine .inr ⟨y, h, t, eq, short.trans ?_⟩
+          simp only [List.length_append, List.length_cons, List.length_nil]
+          omega
+      · exact outer mem
+    · exact before mem
+
+private theorem scope_inside (keeps : Tree → SPos → List (String × String)) (k : Nat) (tail : SPos) :
+    ∀ (c : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)) {t : Tree}, stmtAt ss c = some t →
+      ∀ e ∈ scopeIn keeps ss b c env, e ∈ scopeIn keeps ss b (c ++ k :: tail) env
+  | [], _, _, _, _, at_, _, _ => by cases at_
+  | [i], ss, b, env, t, at_, e, mem => by
+    have found : ss[i]? = some t := at_
+    have mem : e ∈ letsBefore ss b 0 i env := mem
+    simp only [List.cons_append, List.nil_append, scopeIn, found]
+    split
+    · exact scope_keeps keeps tail _ _ _ _ (List.mem_append_right _ (List.mem_append_right _ mem))
+    · exact List.mem_append_right _ (List.mem_append_right _ mem)
+  | i :: j :: rest, ss, b, env, t, at_, e, mem => by
+    rw [stmtAt] at at_
+    split at at_
+    · next s there =>
+      split at at_
+      · next inner block =>
+        simp only [scopeIn, there, block] at mem
+        simp only [List.cons_append, scopeIn, there, block]
+        exact scope_inside keeps k tail rest inner _ _ at_ e mem
+      · cases at_
+    · cases at_
+
+/-- Control enters an atomic statement's block at its first statement that runs, or
+at the statement's end. Where a call's join is reached first, the call was started
+before, and so not in this block. -/
+theorem atomic_entered {pos : SPos} (at_ : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "atomic_stmt")
+    {a : Arrival} (entered : enterWith fn.body pos 0 = some a) :
+    (∃ j, a.1 = (pos ++ [0] ++ [j], 0)) ∨ a.1 = (pos, 7) := by
+  unfold enterWith resumeAtWith at entered
+  cases block : blockAt fn.body (pos ++ [0]) with
+  | none =>
+    simp only [resumeCore, block] at entered
+    cases entered
+  | some ss =>
+    simp only [resumeCore, block, List.drop_zero, Formed.no_first_join, ↓reduceIte] at entered
+    cases key : firstRunnable ss 0 with
+    | some j =>
+      simp only [key] at entered
+      cases entered
+      exact .inl ⟨j, rfl⟩
+    | none =>
+      simp only [key, List.getLast?_concat, List.dropLast_concat, at_, Option.map_some, kind] at entered
+      cases entered
+      exact .inr rfl
+
+/-- No root leaves scope on the way into an atomic statement's block. -/
+theorem entering_quiet (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) {pos : SPos}
+    (at_ : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "atomic_stmt") {a : Arrival}
+    (entered : enterWith fn.body pos 0 = some a) : leavingRootsBy posInfo fn pos 0 a.1.1 a.1.2 [] = [] := by
+  obtain ⟨info, known, here, header, stmt⟩ : ∃ info, posInfo fn pos = some info ∧
+      info.here = scopeOfPoint fn pos 0 ∧ info.header = scopeOfPoint fn pos 2 ∧ info.stmt = s0.stmt := by
+    unfold posInfo
+    rw [at_]
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
+  unfold leavingRootsBy
+  refine List.filter_eq_nil_iff.2 fun x mem => ?_
+  have scope : x ∈ rootsBefore fn pos := by
+    have own : pointScopeBy posInfo fn pos 0 = scopeOfPoint fn pos 0 := by
+      simp [pointScopeBy, known, here, leavePhase]
+    have ordinary : (s0.stmt.prod == "give_stmt") = false := by
+      rw [kind]
+      decide
+    simp only [own, known, stmt, ordinary, show ¬ leavePhase 0 ≤ 0 by decide, ↓reduceIte, List.nil_append,
+      Bool.false_eq_true] at mem
+    have whole : x ∈ scopeOfPoint fn pos 0 := by
+      split at mem
+      · cases mem
+      · split at mem
+        · exact List.mem_of_mem_drop mem
+        · exact mem
+    have none_ : bindsAfter s0 = [] := by simp [bindsAfter, kind]
+    unfold scopeOfPoint at whole
+    simpa [at_, none_] using whole
+  suffices x ∈ (if a.1.2 == 0 then
+      match posInfo fn a.1.1 with
+      | some i => i.here.filter fun b => !((bindsAfter i.stmt).map (binderName · a.1.1)).contains b
+      | none => rootsBefore fn a.1.1
+    else pointScopeBy posInfo fn a.1.1 a.1.2) by
+    have has := List.contains_iff_mem.2 this
+    intro no
+    rw [Bool.not_eq_true'] at no
+    exact Bool.noConfusion (has.symm.trans no)
+  rcases atomic_entered at_ kind entered with ⟨j, eq⟩ | eq
+  · rw [eq]
+    simp only [BEq.rfl, ↓reduceIte]
+    have later : x ∈ rootsBefore fn (pos ++ [0] ++ [j]) := by
+      unfold rootsBefore at scope ⊢
+      obtain ⟨e, inner, rfl⟩ := List.mem_map.1 scope
+      rw [List.append_assoc]
+      exact List.mem_map.2 ⟨e, scope_inside _ 0 [j] pos fn.body [] _ at_ e inner, rfl⟩
+    split
+    · next info' known' =>
+      have here' : info'.here = scopeOfPoint fn (pos ++ [0] ++ [j]) 0 := by
+        unfold posInfo at known'
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 known'
+        rfl
+      refine List.mem_filter.2 ⟨by rw [here']; exact List.mem_append_right _ later, ?_⟩
+      rw [Bool.not_eq_true', Bool.eq_false_iff]
+      intro mem
+      obtain ⟨z, _, same⟩ := List.mem_map.1 (List.contains_iff_mem.1 mem)
+      unfold rootsBefore at scope
+      obtain ⟨e, inner, rfl⟩ := List.mem_map.1 scope
+      rcases scope_short (fun s q e h => by
+          split at h
+          · obtain ⟨v, one, key⟩ := List.mem_map.1 h
+            rw [← key]
+            simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at one
+            rcases one with one | one <;> exact ⟨_, one⟩
+          · cases h) pos fn.body [] _ e inner with param | ⟨y, h, t, eq, short⟩
+      · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 param
+        exact param_binder reads hf (List.mem_reverse.1 hp) _ _ same.symm
+      · obtain ⟨h', t', shape⟩ : ∃ h t, pos ++ [0] ++ [j] = h :: t := by cases pos <;> exact ⟨_, _, rfl⟩
+        have same : binderName y (h :: t) = binderName z (h' :: t') := by
+          rw [← shape]
+          exact eq.symm.trans same.symm
+        have len := congrArg List.length (binder_position same)
+        rw [← shape] at len
+        simp only [List.length_append, List.length_cons, List.length_nil] at len short
+        omega
+    · exact later
+  · rw [eq]
+    have point : pointScopeBy posInfo fn pos 7 = info.header := by simp [pointScopeBy, known, leavePhase]
+    simp only [show ((7 : Nat) == 0) = false by decide, Bool.false_eq_true, ↓reduceIte, point, header]
+    exact List.mem_append_right _ scope
 
 end Scope
 

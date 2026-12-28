@@ -115,8 +115,8 @@ private theorem test_end {W : (Held → Row Bool) → Row Bool} {o : ObjId} {a :
     {st : State σ} {acts : List (Act σ)} {held : SValuation → Prop}
     {says : ArrivalAt σ → SValuation → Held → Prop} {fin fin' : WalkEnd Held}
     (walk : TestWalks [o] a.store W fin) (other : TestWalks [o] a.store W fin')
-    (taken : WalkTaken st acts a held (fun _ _ => True) says [] fin) :
-    WalkTaken st acts a held (fun _ _ => True) says [] fin' := by
+    (taken : WalkTaken st acts a held (fun _ a1 => a1 = a) says [] fin) :
+    WalkTaken st acts a held (fun _ a1 => a1 = a) says [] fin' := by
   have same := TestWalks.unique walk other
   cases fin <;> cases fin'
   · obtain ⟨rfl, rfl⟩ := same

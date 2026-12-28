@@ -33,7 +33,8 @@ def ValuesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
           (fun _ v h => StandsFor rd (st.applyAll acts) e x v h) [] fin)
 
 /-- The test of the guard at a waiting frame. It can be checked again
-at this same point after another strand has changed the object. -/
+at this same point after another strand has changed the object. A guard only
+reads, so its acts leave the arrival what it was. -/
 def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   m.ended = none →
@@ -50,7 +51,7 @@ def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ((∀ r, a.store.root? r = m.store.root? r) → (∀ i, i ∈ a.store.acts ↔ i ∈ m.store.acts) →
       ∀ fin : WalkEnd Held, TestWalks [o] a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
-        WalkTaken st acts a held (fun _ _ => True) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
+        WalkTaken st acts a held (fun _ a1 => a1 = a) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
 
 /-- Resolution of a handle while the strand waits. The object can still
 be held by another strand. -/

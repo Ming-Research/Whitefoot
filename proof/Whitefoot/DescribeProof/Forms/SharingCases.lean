@@ -15,7 +15,8 @@ namespace Kernel.FormsProof
 
 open DescribeProof
 
-private theorem begins_only {P : Type} {row : Row P} {Q : Place → Held → Control P → Prop}
+/-- A row that ends only with the begin of an atomic statement. -/
+theorem begins_only {P : Type} {row : Row P} {Q : Place → Held → Control P → Prop}
     (binds : Began.Binds Q row) (begins : ∀ p v c, Q p v c → ∃ o hd n, c = .atomicBegin o hd n) :
     RowFinishes (fun c => ∃ o hd n, c = .atomicBegin o hd n) row := by
   induction binds with

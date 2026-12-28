@@ -84,7 +84,7 @@ private theorem guard_result (o : ObjId) (t : Store) (acc : List Access) (x : He
     decide +kernel
 
 /-- Only a true test reaches the branch act. A stopped test reaches its
-operation within the expression, before the branch. Neither changes the store. -/
+operation within the expression, before the branch. Neither changes the arrival. -/
 theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsTake R src env start m prior)
     (live : m.ended = none) {strand : Strand SourcePt} {callers : List (Frame SourcePt)}
     {o : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
@@ -106,7 +106,7 @@ theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsT
     (∀ accesses, evalTest [o] test m.store [] = .ok (true, accesses) →
       ∃ b out, Along R src m prior s f st0 inputs (done ++ acts ++ [.branch x true site]) b out ∧
         ActsTaken (R.setting src) (st0.applyAll done) (acts ++ [.branch x true site]) a b held out ∧
-        b.store = a.store) ∧
+        b = a) ∧
     (∀ why, evalTest [o] test m.store [] = .error why → stuckOwner why = some .operations → R.SiteReached src) := by
   intro test
   have edge' := OnEdge.before edge
@@ -124,7 +124,7 @@ theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsT
     cases eq
     exact stop why rfl
   | gives t events h =>
-    obtain ⟨b, out, further, taken, store, _, content⟩ := value t events h rfl
+    obtain ⟨b, out, further, taken, _, left, content⟩ := value t events h rfl
     obtain ⟨acc, result⟩ := walk.2 guardResult []
     have result : evalTest [o] test a.store [] = evalTest [o] (rowTest (guardResult h)) a.store acc := result
     rw [result]
@@ -132,7 +132,7 @@ theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsT
     obtain rfl := (guard_result o a.store acc h).1 accesses ok
     have branch : ActsTaken (R.setting src) ((st0.applyAll done).applyAll acts) [.branch x true site] b b out _ :=
       taken_branch (type _ typed) (fun v hv cover => (content v hv (by rw [State.applyAll_append]; exact cover)).1)
-    refine ⟨b, _, ?_, taken.append branch, store.trans walk.1⟩
+    refine ⟨b, _, ?_, taken.append branch, left⟩
     apply branch_along further
     rw [State.applyAll_append]
     exact branch
@@ -266,7 +266,7 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
     let result := evalTest (header.held o) (header.test (seen.map (·.1))) m.store []
     (∀ accesses, result = .ok (true, accesses) →
       ∃ b out, Along R src m prior s f st0 inputs (done ++ acts) b out ∧
-        ActsTaken (R.setting src) (st0.applyAll done) acts a b held out ∧ b.store = a.store) ∧
+        ActsTaken (R.setting src) (st0.applyAll done) acts a b held out ∧ b = a) ∧
     (∀ why, result = .error why → stuckOwner why = some .operations → R.SiteReached src) := by
   have idempotent : s0.stmt.stmt = s0.stmt := by
     cases eq : s0.stmt with

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Forms.AtomicTaken
 import Whitefoot.DescribeProof.Forms.Stores
 import Whitefoot.DescribeProof.Forms.WaitingEdge
@@ -93,7 +94,7 @@ theorem opened_typed (laws : StateLaws σ) {name : String} {rty : σ.Ty} (versio
   refine ⟨fun t type => ?_, addValue_roots _ _ _ _⟩
   rw [addValue_canon_self (ValueActs.fresh_alias fresh), addValue_tyOf (fresh_parts fresh).1] at type
   cases type
-  exact reference_typed laws refers p []
+  exact Forming.reference_typed laws refers p []
 
 /-- From an arrival with the store of the machine that tests the guard, the acts
 that open the block are taken. -/
