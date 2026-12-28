@@ -260,26 +260,26 @@ private theorem target_life {c : Ctx Ty} {s : AState Ty} {p : RPlace Ty} {j : As
     cases hl : s.live.contains x with
     | true =>
       have e : (lifeIn s).live.contains x = true := hl
-      rw [if_pos hl] at h
-      rw [if_pos e]
+      rw [ite_eq_left hl] at h
+      rw [ite_eq_left e]
       refine ⟨fun x e => ?_, fun _ => rfl⟩
       subst e
       repeat' split at h
       all_goals cases h
     | false =>
       have e : (lifeIn s).live.contains x = false := hl
-      rw [if_neg (Bool.eq_false_iff.mp hl)] at h
-      rw [if_neg (Bool.eq_false_iff.mp e)]
+      rw [ite_eq_right (Bool.eq_false_iff.mp hl)] at h
+      rw [ite_eq_right (Bool.eq_false_iff.mp e)]
       cases he : p.steps.isEmpty with
       | true =>
-        rw [if_pos he] at h
+        rw [ite_eq_left he] at h
         subst h
-        rw [if_pos rfl]
-        exact ⟨fun y e => by cases e; rfl, fun e => by cases e⟩
+        rw [ite_eq_left rfl]
+        exact ⟨fun y e => (by cases e; rfl), fun e => (by cases e)⟩
       | false =>
-        rw [if_neg (Bool.eq_false_iff.mp he)] at h
+        rw [ite_eq_right (Bool.eq_false_iff.mp he)] at h
         subst h
-        exact ⟨fun y e => by cases e, fun e => by cases e⟩
+        exact ⟨fun y e => (by cases e), fun e => (by cases e)⟩
 
 private theorem ref_life (c : Ctx Ty) (s : AState Ty) (r : String) (p : RPlace Ty) :
     lifeIn (formRef c s r p).1 = lifeIn s := by
@@ -473,7 +473,7 @@ private theorem step_life (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (
   have before := (List.append_eq_nil_iff.mp before).1
   let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
   let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
-  have lookup : ∀ i, ((acc.outs[i]?).bind id).map lifeIn = (l.outs[i]?).bind id := by
+  have lookup : ∀ i : Nat, ((acc.outs[i]?).bind id).map lifeIn = (l.outs[i]?).bind id := by
     intro i
     rw [← outs, List.getElem?_map]
     cases acc.outs[i]? with
