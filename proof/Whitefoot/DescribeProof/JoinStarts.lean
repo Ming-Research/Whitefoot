@@ -142,7 +142,7 @@ theorem created_step {prior earlier later0 : List (Machine SourcePt)} {made n0 n
   have same := (List.cons.inj eq).1
   subst other
   have step := execution_suffix _ next (n0 :: later0) ex ((created.trans before).trans (List.suffix_cons _ _))
-  exact ⟨step.1, changed⟩
+  exact ⟨(execution_tail step).1, changed⟩
 
 /-- What the points of a source's code owe is kept by its rows, which settle. -/
 theorem code_kept (h : DescribePremises w permits src env start received) :
