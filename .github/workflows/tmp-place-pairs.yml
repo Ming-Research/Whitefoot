@@ -6,61 +6,35 @@ permissions:
   contents: read
   actions: read
 jobs:
-  log:
+  sets:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Read the failed job's log
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for job in 161858692171; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" --jq '{name, run_id, head_sha, conclusion, runner_name, completed_at}'
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > log.txt
-            grep -n -B14 -A4 'two_iterations_through_a_descent\|levels: Work\|panicked' log.txt | head -80
-          done
-          echo "--- run 52295315691"
-          for job in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/52295315691/jobs?per_page=100&filter=all" --jq '.jobs[] | select(.conclusion=="failure") | .id'); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > log.txt
-            echo "job $job"; grep -n 'levels: Work\|panicked\|Work {' log.txt | head -20
-          done
-  audit:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - run: sudo sysctl -w kernel.core_pattern=core
       - run: cargo fetch --manifest-path compiler/Cargo.toml --locked
-      - name: Which test counters are written on a checker worker
+      - name: Which fields of the set counter a worker writes, and from where
         run: |
           cat > probe.py <<'PY'
-          import re
-          src='compiler/src/semantic/'
-          def probe(path, pattern, name):
-              s=open(path).read()
-              mark=f'if std::thread::current().name().is_none() {{ eprintln!("ONWORKER {name}"); }}\n'
-              s,n=re.subn(pattern, lambda m: m.group(0)+mark, s)
-              assert n, (path, pattern)
-              open(path,'w').write(s)
-          probe(src+'place_graph.rs', r'pub\(crate\) fn add\(pairs: usize, problems: usize\) \{\n', 'place_graph')
-          probe(src+'places/sets.rs', r'fn change\(change: impl FnOnce\(&mut Work\)\) \{\n', 'sets')
-          probe(src+'kernel/permission/alone.rs', r'fn add\(instructions: usize, values: usize\) \{\n', 'alone')
-          probe(src+'kernel/state/facts.rs', r'pub\(super\) fn add\(more: \[usize; 3\]\) \{\n', 'facts')
-          probe(src+'kernel/state/conditions.rs', r'pub\(crate\) fn add\(more: usize\) \{\n', 'conditions')
-          probe(src+'kernel/derive/theory.rs', r'pub\(super\) fn add\(literals: usize\) \{\n', 'theory')
-          probe(src+'check/behavior.rs', r'pub\(crate\) fn add\(change: impl FnOnce\(&mut Counts\)\) \{\n', 'behavior')
-          probe(src+'check/relation_formation.rs', r'if let Some\(all\) = self\.met \{\n', 'reads_met')
-          probe(src+'kernel/derive/join.rs', r'(?=        AFFINE_COMPUTED\.with)', 'affine')
-          probe(src+'kernel/derive/census.rs', r'pub\(crate\) fn problem\(over_ceiling: bool, size: usize\) \{\n', 'census')
+          p='compiler/src/semantic/places/sets.rs'
+          s=open(p).read()
+          a='                change(&mut now);\n'
+          assert a in s
+          s=s.replace(a,'                let before = now;\n'+a+'''                if std::thread::current().name().is_none() {
+                              let d = [now.pairs - before.pairs, now.records - before.records, now.key - before.key, now.questions - before.questions, now.handed_over - before.handed_over, now.written - before.written, now.own - before.own, now.header - before.header];
+                              let trace = std::backtrace::Backtrace::force_capture().to_string();
+                              let at = trace.lines().filter(|l| l.contains("whitefoot::") && !l.contains("counted")).take(7).map(|l| l.trim().split_once(": ").map_or(l.trim(), |p| p.1)).collect::<Vec<_>>().join(" < ");
+                              let fields = d.iter().enumerate().filter(|(_, v)| **v > 0).map(|(i, _)| ["pairs","records","key","questions","handed_over","written","own","header"][i]).collect::<Vec<_>>();
+                              eprintln!("ONWORKER {fields:?} {at}");
+                          }
+          ''',1)
+          open(p,'w').write(s)
           PY
           python3 -I probe.py
           perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run 2>&1 | tail -3
-          for round in 1 2 3 4 5; do
+          for round in 1 2 3 4 5 6; do
             cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --test-threads=1 --nocapture \
-              semantic::tests::kernel_permission:: semantic::tests::kernel_state:: semantic::tests::kernel_derive:: \
-              semantic::tests::place_graph:: semantic::tests::place_sets:: semantic::tests::shared_references:: \
-              semantic::tests::suggested_rows:: semantic::kernel::sources::tests:: semantic::check::references:: \
-              driver::rule_tests::moved_clauses:: driver::tests::receipts:: lowering::rewrite::tests:: 2>&1 \
-            | awk '/^test [a-z_0-9:]+ /{t=$2} /ONWORKER/{for(i=1;i<NF;i++) if($i ~ /ONWORKER$/) print t, $(i+1)} /^test result/{print}' >> seen.txt || true
+              semantic::tests::shared_references:: semantic::tests::suggested_rows:: semantic::tests::place_sets:: semantic::check::references:: \
+              driver::tests::receipts::a_borrow_of_joined_places_is_keyed_by_the_places 2>&1 | grep -o 'ONWORKER.*\|^test result.*' >> seen.txt || true
           done
-          sort seen.txt | uniq -c
+          sort seen.txt | uniq -c | sort -rn | head -40
