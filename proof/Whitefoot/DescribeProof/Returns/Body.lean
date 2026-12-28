@@ -47,7 +47,11 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       (.call entry passed dests resume) a1 args)
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (running : atEnd.strand? s = some under)
-    (entries : EveryDescribed EntryComparedApart) (frames : FramesAgree) (reach : ParametersReachStorage)
+    (entries : EveryDescribed EntryComparedApart)
+    (supplied : SuppliedAt R src g.point entry →
+      (∃ sig, R.SignatureOf src info.callee sig) ∧
+      comparedApart (R.setting src) info.sig store (parameters k.act info passed) = true)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
     {D : Place → Prop}
     (inside : ∀ d, D d → KeptRoot s under.holding k.act d.root)
     (mutableRoot : ∀ d, D d → ∀ x, d.root ≠ .constant x)
@@ -105,9 +109,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
-  obtain ⟨gives, ⟨fn, mem, name⟩, roots, distinct, compared⟩ :=
-    source_row_compared h covered free so passes row at_ given ends entries
-  obtain ⟨sig, entrySig, _⟩ := h.reads.entry fn mem
+  obtain ⟨gives, ⟨sig, signature⟩, roots, distinct, compared⟩ :=
+    row_compared h covered free so passes row at_ given ends entries supplied
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
@@ -130,7 +133,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     cases hc
     rw [eq] at held tp
     obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
-    obtain ⟨_, typedCapture⟩ := captured sig (.inl ⟨fn, mem, name, entrySig⟩)
+    obtain ⟨_, typedCapture⟩ := captured sig signature
     obtain ⟨_, found⟩ := EntryFrame.captured_present typedCapture p hp
     obtain ⟨root, clear⟩ := roots under running e.name e.held
       ((at_entry (info := info) (passed := passed) k.act).2 e he) p hp

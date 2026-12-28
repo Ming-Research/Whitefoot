@@ -2,6 +2,7 @@ import Fixtures.BodyReturns
 import Fixtures.RowCover
 import Fixtures.States
 import Whitefoot.CallProof.Unopened
+import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.WaysKept.Paths
@@ -341,3 +342,23 @@ example {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgra
 
 end Carried
 end ReturnedStores
+
+namespace Kernel.DescribeProof.Returns
+
+/-- Freeze the old CalleesNamed.functions premise. A node at a supplied
+entry refutes that premise, even when the call names the right function. -/
+theorem supplied_refutes_old_functions {R : Reader} {w : Witness R} {src : SourceProgram}
+    (reads : R.Reads src) (decls : DeclarationsAgree R src)
+    {entry : SourcePt} {fa : Nat} (enter : w.nodeOf.node entry = some (fa, 0))
+    {caller : String} {offset : Nat} {t : CallTarget}
+    (there : (R.params src).target caller offset = some t) (kind : t.kind = .supplied entry) :
+    ¬ (∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
+      ∃ f ∈ (R.source src).fns, f.name = w.views.name k ∧ p.fn = f.name) := by
+  intro old
+  obtain ⟨_, mem, _, eq⟩ := old entry fa 0 enter
+  obtain ⟨_, _, _, _, _, _, agrees⟩ := decls _ _ _ there
+  have missing := (agrees.entered entry kind).2.2
+  rw [eq, CallEdges.found_fn reads mem] at missing
+  cases missing
+
+end Kernel.DescribeProof.Returns
