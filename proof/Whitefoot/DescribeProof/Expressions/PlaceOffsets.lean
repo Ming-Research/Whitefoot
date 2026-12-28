@@ -139,10 +139,11 @@ theorem run_own {o p : Tree} {run : RunBorrow} (found : runBorrow? p = some run)
     unfold typedTrees
     dsimp only
     refine List.mem_append_right _ (List.mem_filterMap.2 ⟨a, List.mem_append.2 ha, ?_⟩)
-    unfold borrowedRun
-    rw [kids]
-    dsimp only
-    rw [found] <;> rfl
+    have borrowed : borrowedRun a = some run := by
+      unfold borrowedRun
+      rw [kids]
+      exact found
+    rw [borrowed] <;> rfl
   have atoms : Own t (.node "atom" [.node "borrow_expr" [o, p]]) → p.prod = "place" ∧ StepsOwn t p ∧
       placeExpr run.base ∈ typedTrees t := fun own =>
     done (a := atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) rfl
@@ -170,6 +171,24 @@ theorem run_own {o p : Tree} {run : RunBorrow} (found : runBorrow? p = some run)
 
 end Own
 
+/-- What a run's fields are, by the last step of its place. -/
+theorem run_fields {p s : Tree} {o : Tok} {lo : Tree} {rest : List Tree} (last : p.kids.getLast? = some s)
+    (kids : s.kids = .leaf o :: lo :: rest) {d hi : Tree}
+    (tail : rest.find? (fun k => k.prod == "range_tail") = some (.node "range_tail" [d, hi])) {run : RunBorrow}
+    (h : runBorrow? p = some run) : run.step = s ∧ run.lo = lo ∧ run.hi = hi := by
+  unfold runBorrow? at h
+  rw [last] at h
+  simp only [Option.bind_eq_bind, Option.bind_some, kids, tail] at h
+  cases h
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- The operands of a borrow of a run are its endpoints. -/
+theorem run_operands {prm : RowParams} {src : Source} {o p : Tree} {run : RunBorrow} (h : runBorrow? p = some run) :
+    valueOperands prm src (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = [run.lo, run.hi] := by
+  have borrowed : borrowedRun (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some run := h
+  show ((borrowedRun (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map fun run => [run.lo, run.hi]).getD [] = _
+  rw [borrowed] <;> rfl
+
 section Reading
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -196,13 +215,46 @@ theorem steps_seen {p : Tree} (is : p.prod = "place") (mem : (q, m.written (plac
   have prod := (written_prod atoms s).trans step
   exact seen_of_own W all (own _ (List.mem_map_of_mem hs) prod) prod
 
+omit reads hf in
+/-- The written tree of a place that ends in a run does too, in the written trees of its
+parts. -/
+theorem run_written {p : Tree} {run : RunBorrow} (is : p.prod = "place") (found : runBorrow? p = some run)
+    (prod : run.step.prod = "psuffix") : ∃ run', runBorrow? (m.written p) = some run' ∧
+      run'.base = m.written run.base ∧ run'.lo = m.written run.lo ∧ run'.hi = m.written run.hi := by
+  obtain ⟨ks, rfl⟩ := node_of is (by decide)
+  have shape : m.written (.node "place" ks) = .node "place" (ks.map m.written) := written_node (by decide) (by decide)
+  have mapped : (m.written (.node "place" ks)).kids = ks.map m.written := by rw [shape] <;> rfl
+  obtain ⟨s, o, lo, rest, d, hi, last, step, tail⟩ := run_parts found
+  obtain ⟨stepIs, loIs, hiIs⟩ := run_fields last step tail found
+  have last' : (m.written (.node "place" ks)).kids.getLast? = some (m.written s) := by
+    have last : ks.getLast? = some s := last
+    rw [mapped, List.getLast?_map, last] <;> rfl
+  have step' : (m.written s).kids = .leaf o :: m.written lo :: rest.map m.written := by
+    rw [suffix_kids (by rw [← stepIs]; exact prod), step, List.map_cons, List.map_cons, written_leaf]
+  have tail' : (rest.map m.written).find? (fun k => k.prod == "range_tail") =
+      some (.node "range_tail" [m.written d, m.written hi]) := by
+    have whole : m.written (.node "range_tail" [d, hi]) = .node "range_tail" [m.written d, m.written hi] :=
+      written_node (by decide) (by decide)
+    rw [← whole, List.find?_map]
+    have same : ((fun k : Tree => k.prod == "range_tail") ∘ m.written) = fun k => k.prod == "range_tail" := by
+      funext k
+      exact congrArg (· == "range_tail") (written_prod atoms k)
+    rw [same, tail] <;> rfl
+  obtain ⟨run', is'⟩ := Option.isSome_iff_exists.1 (run_of_range last' step' tail')
+  obtain ⟨_, lo', hi'⟩ := run_fields last' step' tail' is'
+  refine ⟨run', is', ?_, by rw [lo', loIs], by rw [hi', hiIs]⟩
+  rw [run_base is', run_base found, mapped, shape]
+  show Tree.node "place" (ks.map m.written).dropLast = m.written (.node "place" ks.dropLast)
+  rw [written_node (by decide) (by decide), List.map_dropLast]
+
 /-- The range step of a run the reading types is seen, and the place it is taken of is
 typed. -/
-theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (found : borrowedRun e = some run)
+theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
     (mem : (q, m.written e) ∈ typedExprs f) :
     run.base.prod = "place" ∧ (q, m.written (placeExpr run.base)) ∈ typedExprs f ∧ run.step.prod = "psuffix" ∧
       Seen f q (m.written run.step) := by
-  obtain ⟨o, p, kids, found⟩ := borrowed_shape found
+  obtain ⟨o, p, kids, found⟩ := borrowed_shape borrowed
+  clear borrowed
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
   have kids : ks = _ := kids
   subst kids
@@ -255,38 +307,11 @@ theorem run_seen {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (found : bo
         rw [written_node atom callee]
         exact (has_written atoms _ _).trans ranged
       exact kept.symm.trans (fit_range own.self tailed)
-  -- The written tree is a run to borrow too.
   have mapped : (m.written (.node "place" ks)).kids = ks.map m.written := by rw [shape] <;> rfl
-  obtain ⟨run', found'⟩ : ∃ run', runBorrow? (m.written (.node "place" ks)) = some run' ∧
-      run'.base = m.written run.base := by
-    have lastIs : ks.getLast? = some run.step := by
-      unfold runBorrow? at found
-      obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.1 found
-      split at h
-      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-        split at h
-        · cases h
-          exact hl
-        · cases h
-      · cases h
-    have tail' : (rest.map m.written).find? (fun k => k.prod == "range_tail") =
-        some (.node "range_tail" [m.written d, m.written run.hi]) := by
-      rw [← written_node (p := "range_tail") (kids := [d, run.hi]) (by decide) (by decide), List.find?_map]
-      have same : ((fun k : Tree => k.prod == "range_tail") ∘ m.written) = fun k => k.prod == "range_tail" := by
-        funext k
-        exact congrArg (· == "range_tail") (written_prod atoms k)
-      rw [same, tail] <;> rfl
-    have isRun := run_of_range (p := m.written (.node "place" ks)) (s := m.written run.step) (o := o')
-      (lo := m.written run.lo) (rest := rest.map m.written) (by rw [mapped, List.getLast?_map, lastIs] <;> rfl)
-      (by rw [suffix_kids prod, step, List.map_cons, List.map_cons, written_leaf]) tail'
-    obtain ⟨run', is'⟩ := Option.isSome_iff_exists.1 isRun
-    refine ⟨run', is', ?_⟩
-    rw [run_base is', run_base found, mapped, shape, written_node (p := "place") (by decide) (by decide)]
-    show Tree.node "place" (ks.map m.written).dropLast = .node "place" (ks.dropLast.map m.written)
-    rw [List.map_dropLast]
-  obtain ⟨_, own, base⟩ := run_own W found'.1 he
+  obtain ⟨run', found', based, _, _⟩ := run_written atoms place found prod
+  obtain ⟨_, own, base⟩ := run_own W found' he
   refine ⟨by rw [run_base found] <;> rfl, ?_, prod, ?_⟩
-  · rw [found'.2] at base
+  · rw [based] at base
     show (q, m.written (atomExpr (.node "atom" [run.base]))) ∈ _
     rw [written_expr, written_single]
     exact all _ base
@@ -312,7 +337,9 @@ theorem ends_typed {s a d hi : Tree} {o : Tok} {rest : List Tree} (seen : Seen f
   have mapped : (m.written s).kids = .leaf o :: m.written a :: rest.map m.written := by
     rw [suffix_kids step, kids, List.map_cons, List.map_cons, written_leaf]
   have member : Tree.node "range_tail" [m.written d, m.written hi] ∈ (m.written s).kids := by
-    rw [mapped, ← written_node (p := "range_tail") (kids := [d, hi]) (by decide) (by decide)]
+    have whole : m.written (.node "range_tail" [d, hi]) = .node "range_tail" [m.written d, m.written hi] :=
+      written_node (by decide) (by decide)
+    rw [mapped, ← whole]
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map_of_mem (List.mem_of_find?_eq_some tail)))
   have lo : a.prod = "atom" := (written_prod atoms a).symm.trans
     (lower_atom (seen.derived.imp fun _ h => h.fit) mapped (RootTypes.has_kid member rfl))
@@ -322,6 +349,34 @@ theorem ends_typed {s a d hi : Tree} {o : Tok} {rest : List Tree} (seen : Seen f
     (written_prod atoms hi).symm.trans upper, ?_⟩
   rw [written_expr]
   exact (below.kid (a := m.written hi) (List.mem_cons_of_mem _ List.mem_cons_self) (by rw [upper]; decide)).atom upper
+
+/-- The endpoints of a run the reading types are atoms it types, and borrow no place. -/
+theorem run_ends {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, m.written e) ∈ typedExprs f) :
+    (run.lo.prod = "atom" ∧ (q, m.written (atomExpr run.lo)) ∈ typedExprs f ∧ borrowedOutright (atomExpr run.lo) = none) ∧
+      run.hi.prod = "atom" ∧ (q, m.written (atomExpr run.hi)) ∈ typedExprs f ∧
+        borrowedOutright (atomExpr run.hi) = none := by
+  obtain ⟨_, _, prod, seen⟩ := run_seen reads hf atoms is borrowed mem
+  obtain ⟨o, p, kids, found⟩ := borrowed_shape borrowed
+  clear borrowed
+  obtain ⟨ks, rfl⟩ := node_of is (by decide)
+  have kids : ks = _ := kids
+  subst kids
+  obtain ⟨_, _, _, _, step, tail⟩ := run_step found
+  obtain ⟨⟨lo, loTyped⟩, hi, hiTyped⟩ := ends_typed atoms seen prod step tail
+  have place : p.prod = "place" := (borrow_back reads hf atoms (o := o) mem).1
+  obtain ⟨run', found', _, lo', hi'⟩ := run_written atoms place found prod
+  have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
+    written_node (by decide) (by decide)
+  have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
+  rw [written_expr, written_single, inner] at mem
+  have plain := (reads.borrows f hf _ mem).1
+  rw [run_operands found'] at plain
+  refine ⟨⟨lo, loTyped, outright_back reads hf atoms loTyped ?_⟩, hi, hiTyped, outright_back reads hf atoms hiTyped ?_⟩
+  · rw [written_expr, ← lo']
+    exact plain _ List.mem_cons_self
+  · rw [written_expr, ← hi']
+    exact plain _ (List.mem_cons_of_mem _ List.mem_cons_self)
 
 end Reading
 
