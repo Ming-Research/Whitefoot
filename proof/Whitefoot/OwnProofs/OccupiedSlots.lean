@@ -756,7 +756,7 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Ow
   | state x => cases root
   | refParam x =>
     simp only [slotRootTyped, Bool.and_eq_true, beq_iff_eq] at root
-    refine ⟨0, Nat.zero_le _, entry_start fits.1.2 root.1 root.2, ?_⟩
+    refine ⟨0, Nat.zero_le _, entry_start fits.2 root.1 root.2, ?_⟩
     intro n _ h
     obtain ⟨_, x, eq, _⟩ := deref n h
     cases eq
@@ -782,7 +782,7 @@ private theorem start {trace : History} {rootTy : Root → Option Ty} {prog : Ow
         obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hm
         exact nd n hn
       have live := ready.2 x (by simp [ownRoot, ctxAt, own, no]) nonempty
-      have fit := List.all_eq_true.mp fits.1.1 x live
+      have fit := List.all_eq_true.mp fits.1 x live
       refine ⟨0, Nat.zero_le _, ?_, fun n _ => nd n⟩
       intro sel hc
       cases hc
