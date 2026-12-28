@@ -57,7 +57,7 @@ theorem Paths.keysAt (D : Paths R src (sourceFixes (R.stateParams src)))
     rw [formal_known wt, gt.known]
     cases lookup : (sourceFixes (R.stateParams src) f).known.lookup (binderName x (frame.point.pos ++ [0])) with
     | none => rfl
-    | some d => exact absurd (formal _ (mem_of_lookup _ lookup)).2 (RootTypes.binder_no_referent _ _ _)
+    | some d => exact absurd (formal _ (mem_of_lookup _ lookup)).2.1 (RootTypes.binder_no_referent _ _ _)
   obtain ⟨z, hv⟩ := Option.isSome_iff_exists.1 present
   rw [plain_keys (plain pre post eq)]
   apply binds.noKeys D.laws wf plain eq formed taken z hv v admit h

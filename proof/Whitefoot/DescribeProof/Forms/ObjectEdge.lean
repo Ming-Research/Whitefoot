@@ -581,13 +581,19 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
     (row : Code.rowAt (R.code src) f.point f.act = .finish (.atomicEnd n))
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (acts : e.acts = bs.map fun b => .leave b.1) (dst : e.dst = n) (passed : e.passed = []) (noCall : e.call = none)
-    (noExit : e.exit = none) (noState : e.opens = []) (caller : n.caller = none)
+    (noExit : e.exit = none) (caller : n.caller = none)
     (slots : ∀ q ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) n f.act) n f.readAct, q ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
     (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
     (on : st1.goesOn = some g) :
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
+  have noState : e.opens = [] := by
+    unfold SymEdge.opens
+    rw [acts, List.filterMap_eq_nil_iff]
+    intro a mem
+    obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    rfl
   obtain ⟨run, callers, frames⟩ := ready_running reach H.ready H.at_
   have mine : f.readAct.1 = s := by
     rw [H.own, ExitHistory.frame_ids (Others.owned_reached h free reach).1 run.2.1 (List.mem_of_find?_eq_some H.at_) f
@@ -703,7 +709,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
         rw [eq]
         exact states_own h.accepts h.reads h.laws H.state _ _)
       (fun b inside => (refers b inside).imp' _ fun _ eq => eq) held place row mem (leaves_named names)
-      rfl rfl rfl rfl rfl rfl ?_ step found on⟩
+      rfl rfl rfl rfl rfl ?_ step found on⟩
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 8 } f.act) := by
       refine unread_coded rfl (by simp [runLeavePhase]) ?_
       obtain ⟨pi, _, _, whole, _, row⟩ := late_stands (prm := R.params src) (sp := R.stateParams src)
@@ -747,7 +753,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
         rw [eq]
         exact states_own h.accepts h.reads h.laws H.state _ _)
       (fun b inside => (refers b inside).imp' _ fun _ eq => eq) held place row mem (leaves_named names)
-      rfl rfl rfl rfl rfl rfl ?_ step found on⟩
+      rfl rfl rfl rfl rfl ?_ step found on⟩
     rw [row, eq, slots_after (ctl := .atomicEnd { fn := name, pos, phase := 13 }) unread]
     exact fun _ mem => mem
 
