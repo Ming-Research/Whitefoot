@@ -10,7 +10,9 @@ The first part applies the results of `DescribeProof/Prefix.lean` and
 one execution. The second part constructs, on executed prefixes of the first
 overlap case, what those results take of a site: the step that launches its
 members, a member that calls in order, a member's return to the next member and
-to the starter, and the first step that takes the site's permission.
+to the starter, and the first step that takes the site's permission. A variant whose
+two calls name references declared before them has the step that reads those
+references first.
 
 The case runs with `listedParams`: a callee that resolves to nothing gives a
 listed reason, and no call of the case is one.
@@ -113,6 +115,16 @@ example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (co
       ArrivalsReached R src env start m prior ∧ R.DescribedBefore src env start (m :: prior) :=
   have here := local_of_prefix facts covered h so parts
   ⟨h.launchFree, here.others, here.incoming, prefix_description facts so calls here⟩
+
+/-- **A strand that has just read what a run's members are given is described with
+no arrival of its own**: its record, state and slots are those of the machine
+before it. Of the run only its first statement is asked, and of the other strands
+nothing about a launch: `PlainReady` is no premise. -/
+example {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m) (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f) (comes : Reader.Prepares (m :: prior) s f) (launch : SiteSteps.RunLaunch R src f) :
+    f.readAct = f.act ∧ StepKeepsArrival R src m prior s f ∧ Others.OthersLocal R src m prior :=
+  ⟨Others.read_ready h ready, SiteSteps.prepares h covered so ready comes launch, Others.others_local h covered so⟩
 
 /-- What the last step did to the shared objects, atomic completion and creation
 included, comes from the same evidence and the description of its source. -/
@@ -221,27 +233,28 @@ theorem rows (env : Env) : SourceRows subject env :=
   .of_calls (ty := firstCaseTyping) calls accepts formed (listed_texts _) once
 
 /-- The machine after `k` steps of the entry's strand. -/
-def after (env : Env) : Nat → Option (Machine SourcePt)
-  | 0 => some (Machine.start subject)
-  | k + 1 => (after env k).bind fun m => stepAt subject env m (.strand [])
+def after (c : Started SiteCode) (env : Env) : Nat → Option (Machine SourcePt)
+  | 0 => some (Machine.start c)
+  | k + 1 => (after c env k).bind fun m => stepAt c env m (.strand [])
 
-private theorem after_reaches {env : Env} : ∀ {k : Nat} {m : Machine SourcePt}, after env k = some m →
-    Reaches subject env (Machine.start subject) m
+private theorem after_reaches {c : Started SiteCode} {env : Env} : ∀ {k : Nat} {m : Machine SourcePt},
+    after c env k = some m → Reaches c env (Machine.start c) m
   | 0, m, h => by
-    have h : some (Machine.start subject) = some m := h
+    have h : some (Machine.start c) = some m := h
     rw [Option.some.inj h]
     exact .refl _
   | k + 1, m, h => by
-    have h : ((after env k).bind fun m => stepAt subject env m (.strand [])) = some m := h
+    have h : ((after c env k).bind fun m => stepAt c env m (.strand [])) = some m := h
     obtain ⟨a, before, step⟩ := Option.bind_eq_some_iff.mp h
     exact (after_reaches before).tail step
 
-/-- A step of the case within its first twenty that passes a test. -/
-def passes (env : Env) (test : Machine SourcePt → Machine SourcePt → Bool) : Bool :=
-  (List.range 20).any fun k => (after env k).any fun a => (stepAt subject env a (.strand [])).any fun n => test a n
+/-- A step of a code within its first twenty that passes a test. -/
+def passes (c : Started SiteCode) (env : Env) (test : Machine SourcePt → Machine SourcePt → Bool) : Bool :=
+  (List.range 20).any fun k => (after c env k).any fun a => (stepAt c env a (.strand [])).any fun n => test a n
 
-private theorem edge_of {env : Env} {test : Machine SourcePt → Machine SourcePt → Bool} (h : passes env test = true) :
-    ∃ a n, Reaches subject env (Machine.start subject) a ∧ stepAt subject env a (.strand []) = some n ∧
+private theorem edge_of {c : Started SiteCode} {env : Env} {test : Machine SourcePt → Machine SourcePt → Bool}
+    (h : passes c env test = true) :
+    ∃ a n, Reaches c env (Machine.start c) a ∧ stepAt c env a (.strand []) = some n ∧
       test a n = true := by
   obtain ⟨_, _, found⟩ := List.any_eq_true.mp h
   obtain ⟨a, at_, found⟩ := any_some found
@@ -264,7 +277,7 @@ reads it. Of the rows it takes those of the steps up to the members' entry. -/
 theorem launched : ∃ a n s x f0 callers site fn ms cells next, Reaches subject {} (Machine.start subject) a ∧
     stepAt subject {} a (.strand []) = some n ∧ NoneTaken n ∧
     LaunchStep subject.code {} a n s x f0 callers site fn ms cells next := by
-  obtain ⟨a, n, reach, step, ok⟩ := edge_of (env := {}) (test := launches) (by decide +kernel)
+  obtain ⟨a, n, reach, step, ok⟩ := edge_of (c := subject) (env := {}) (test := launches) (by decide +kernel)
   obtain ⟨none_, ok⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨arr, mem, ok⟩ := List.any_eq_true.mp ok
   obtain ⟨enter, member⟩ := Bool.and_eq_true_iff.mp ok
@@ -283,19 +296,19 @@ private theorem readAct_of {g : Frame SourcePt} {act : ActId} (called : g.point.
 activation. -/
 private def otherCaller (g : Frame SourcePt) : Bool := g.point.callAct?.any fun act => act != g.act
 
-private def rowOf (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Option (Control SourcePt) :=
+private def rowOf (c : Started SiteCode) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Option (Control SourcePt) :=
   (m.strand? s).bind fun st =>
-    match execRow st.reach (Code.rowAt subject f.point f.act) m.store [] with
+    match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
     | .ok _ _ ctl => some ctl
     | _ => none
 
 private def callsNow (a _n : Machine SourcePt) : Bool :=
   inOrder a && (readyOf a).any fun x => otherCaller x.2 &&
-    (rowOf a x.1 x.2).any fun | .call .. => true | _ => false
+    (rowOf subject a x.1 x.2).any fun | .call .. => true | _ => false
 
-private theorem row_of {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {ctl : Control SourcePt}
-    (h : rowOf m s f = some ctl) : ∃ st store events, m.strand? s = some st ∧
-      execRow st.reach (Code.rowAt subject f.point f.act) m.store [] = .ok store events ctl := by
+private theorem row_of {c : Started SiteCode} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {ctl : Control SourcePt}
+    (h : rowOf c m s f = some ctl) : ∃ st store events, m.strand? s = some st ∧
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl := by
   obtain ⟨st, look, h⟩ := Option.bind_eq_some_iff.mp h
   split at h
   · rename_i store events c row
@@ -314,9 +327,9 @@ private theorem running_of {env : Env} {m : Machine SourcePt} {s : StrandId} {f 
 is not its own, and calls the statement's callee. -/
 theorem member_calls : ∃ a s g act entry args h, Reaches subject {} (Machine.start subject) a ∧ SiteFrames a ∧
     Ready a s g ∧ g.point.callAct? = some act ∧ g.readAct = act ∧ g.act ≠ act ∧
-    rowOf a s g = some (.call entry args [] (memberReturn code.base.params h g.point.fn g.point.pos act)) ∧
+    rowOf subject a s g = some (.call entry args [] (memberReturn code.base.params h g.point.fn g.point.pos act)) ∧
     code.MemberCallee g.point h := by
-  obtain ⟨a, n, reach, step, ok⟩ := edge_of (env := {}) (test := callsNow) (by decide +kernel)
+  obtain ⟨a, n, reach, step, ok⟩ := edge_of (c := subject) (env := {}) (test := callsNow) (by decide +kernel)
   obtain ⟨none_, ok⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨⟨s, g⟩, mem, ok⟩ := List.any_eq_true.mp ok
   obtain ⟨other, calls_⟩ := Bool.and_eq_true_iff.mp ok
@@ -369,7 +382,7 @@ theorem member_returns (last : Bool) : ∃ a n s g act f, Reaches subject {} (Ma
     stepAt subject {} a (.strand []) = some n ∧ Ready a s g ∧ g.point.callAct? = some act ∧ g.act ≠ act ∧
     g.readAct = act ∧ Below code act g.point f ∧ Ready n s f ∧ f.readAct = act ∧
     f.point.callAct?.isNone = last ∧ SameOn (AboveOrigin act.1) a.store n.store := by
-  obtain ⟨a, n, reach, step, ok⟩ := edge_of (env := {}) (test := returns last) (by cases last <;> decide +kernel)
+  obtain ⟨a, n, reach, step, ok⟩ := edge_of (c := subject) (env := {}) (test := returns last) (by cases last <;> decide +kernel)
   obtain ⟨none_, ok⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨live, ok⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨bound, ok⟩ := Bool.and_eq_true_iff.mp ok
@@ -411,7 +424,7 @@ private theorem onward_reaches {env : Env} {a : Machine SourcePt} : ∀ {k : Nat
 
 /-- The row a strand runs next launches the site. -/
 private def launchRow (a : Machine SourcePt) : Bool :=
-  (readyOf a).any fun x => (rowOf a x.1 x.2).any fun | .overlap .. => true | _ => false
+  (readyOf a).any fun x => (rowOf subject a x.1 x.2).any fun | .overlap .. => true | _ => false
 
 private theorem launchRow_launches {env : Env} {a : Machine SourcePt} (reach : Reaches subject env (Machine.start subject) a)
     (h : launchRow a = true) : ¬ PlainPoints.LaunchFreeAt subject env a := by
@@ -445,7 +458,7 @@ private theorem moved_leaves {a n : Machine SourcePt} (h : allMoved a n = true) 
 
 /-- A test of a step some steps past the machine where the site is launched in order. -/
 private def pastLaunch (test : Machine SourcePt → Machine SourcePt → Bool) : Bool :=
-  (List.range 20).any fun k => (after {} k).any fun a => launchRow a && (List.range 20).any fun i =>
+  (List.range 20).any fun k => (after subject {} k).any fun a => launchRow a && (List.range 20).any fun i =>
     (onward {} a i).any fun b => (stepAt subject {} b (.strand [])).any fun n => test b n
 
 private theorem past_of {test : Machine SourcePt → Machine SourcePt → Bool} (h : pastLaunch test = true) :
@@ -512,7 +525,7 @@ example {R : Reader} {src : SourceProgram} {b n : Machine SourcePt} {before : Li
 
 private def takes (a n : Machine SourcePt) : Bool :=
   inOrder a && (!inOrder n && (readyOf a).any fun x => x.2.point.callAct?.isNone &&
-    (rowOf a x.1 x.2).any fun | .overlap .. => true | _ => false)
+    (rowOf subject a x.1 x.2).any fun | .overlap .. => true | _ => false)
 
 /-- The machine before the first permission is taken has the frames of an
 execution in order, and the row it executes next launches the site. The frames
@@ -522,7 +535,7 @@ theorem first_permission : ∃ a n s f st store events ms cells next site g last
     NoneTaken a ∧ ¬ NoneTaken n ∧ SiteFrames a ∧ RunningFrame subject overlapTaken a s st f ∧
     execRow st.reach (Code.rowAt subject f.point f.act) a.store [] = .ok store events (.overlap ms cells next) ∧
     Launch code f.act ms next site g last target := by
-  obtain ⟨a, n, reach, step, ok⟩ := edge_of (env := overlapTaken) (test := takes) (by decide +kernel)
+  obtain ⟨a, n, reach, step, ok⟩ := edge_of (c := subject) (env := overlapTaken) (test := takes) (by decide +kernel)
   obtain ⟨none_, ok⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨taken, ok⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨⟨s, f⟩, mem, ok⟩ := List.any_eq_true.mp ok
@@ -555,16 +568,126 @@ example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {prog
   obtain rfl : st.id = s := by simpa using List.find?_some look
   exact ⟨a, st, f, _, running, ran, fun _ _ _ _ real => PlainPoints.overlap_unrealized real⟩
 
+/-! ### A run that names references declared before it -/
+
+/-- The case with each call given a reference variable declared before both. -/
+def outerLines : List String := [
+  "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {",
+  "  set slot^ = value;",
+  "  return unit;",
+  "}",
+  "",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let left = 0_u64;",
+  "  let right = 0_u64;",
+  "  let l = &left;",
+  "  let r = &right;",
+  "  store(slot: l, value: 3_u64);",
+  "  store(slot: r, value: 5_u64);",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+def outerItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes outerLines))
+
+def outerSource : Source := readSource (.node "program" (CTree.toTreeList outerItems))
+
+/-- The run of the two calls. -/
+def outerSites : List SourceSite := [{ fn := "main", first := [4], count := 2 }]
+
+def outerCode : SiteCode := ⟨{ source := outerSource, params := listedParams }, outerSites⟩
+
+def outerSubject : Started SiteCode := ⟨outerCode, {}, EntryStart.formed_empty⟩
+
+private theorem outer_formed : SitesFormed outerCode := fun s hs =>
+  sitesFormed_of_sitesOf outerCode.base s
+    ((show ∀ s ∈ outerSites, s ∈ sitesOf listedParams outerSource by decide +kernel) s hs)
+
+/-- The entry's strand reads the references: at the run's first statement, which is
+no atomic statement, its row goes on. -/
+private def readsOuter (a _n : Machine SourcePt) : Bool :=
+  (readyOf a).any fun x => x.1 == [] && (x.2.point.caller.isNone && ((outerCode.siteAt x.2.point).isSome &&
+    ((outerSource.fns.all fun fn => Formed.prodAt fn.body x.2.point.pos != some "atomic_stmt") &&
+      (rowOf outerSubject a x.1 x.2).any fun | .goto _ => true | _ => false)))
+
+/-- **The executed step to the launch keeps the arrival.** For every reader of this
+program's code, the machine after the step is one at which a strand stands before a
+launch (`Reader.Prepares`), and the step is of the kind `StepKeepsArrival` asks.
+The step, its row and the launch point are the program's own; what is assumed is
+the reader's acceptance and laws, and nothing of the machine. -/
+theorem outer_keeps {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    (same : R.started src start received = outerSubject) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (validity : ReadsTrace (R.setting src) (R.history src)) :
+    ∃ a n earlier s f, Execution (R.started src start received) {} (n :: a :: earlier) ∧ Ready n s f ∧
+      Reader.Prepares (n :: a :: earlier) s f ∧ ¬ Others.PlainReady n ∧ StepKeepsArrival R src n (a :: earlier) s f := by
+  obtain ⟨a, n, reach, step, ok⟩ := edge_of (c := outerSubject) (env := {}) (test := readsOuter) (by decide +kernel)
+  obtain ⟨⟨s, g⟩, mem, ok⟩ := List.any_eq_true.mp ok
+  obtain ⟨entry, ok⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨plain, ok⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨site, ok⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨waits, ok⟩ := Bool.and_eq_true_iff.mp ok
+  obtain rfl : s = [] := beq_iff_eq.mp entry
+  obtain ⟨ctl, row, goes⟩ := any_some ok
+  have ready := (readyOf_iff (strandIds_nodup reach)).mp mem
+  have plain : g.point.caller = none := Option.isNone_iff_eq_none.mp plain
+  obtain ⟨st, store, events, look, ran⟩ := row_of row
+  have code_ : R.code src = outerCode := congrArg Started.code same
+  have source_ : R.source src = outerSource := congrArg (fun c : SiteCode => c.base.source) code_
+  have site : ((R.code src).siteAt g.point).isSome = true := by rw [code_]; exact site
+  rw [← same] at reach step ran
+  cases ctl with
+  | goto q =>
+    obtain ⟨earlier, ex0⟩ := execution_of_reaches reach
+    have ex : Execution (R.started src start received) {} (n :: a :: earlier) := ⟨⟨_, step⟩, ex0⟩
+    have by_ := SiteSteps.prepared_of (sc := R.code src) (fun _ _ => rfl) ready plain look ran site step
+    have there := goto_ready ready look ran step
+    obtain ⟨refs, point⟩ := by_.point
+    have role : q.caller = some (.launch none refs g.point.inside) := congrArg SourcePt.caller point
+    have uncalled : q.callAct? = none := by simp only [SourcePt.callAct?, role]
+    have comes : Reader.Prepares (n :: a :: earlier) [] { g with point := q } := by
+      rcases same_or_arrives ex there with ⟨a', _, eq, before, _⟩ | ⟨_, _, _, _, _, member⟩ | comes | arrives
+      · obtain ⟨rfl, _⟩ := List.cons.inj eq
+        have eq := congrArg (fun f : Frame SourcePt => f.point.caller) (ready_unique ready before)
+        have eq : g.point.caller = q.caller := eq
+        rw [plain, role] at eq
+        cases eq
+      · have member : q.callAct?.isSome = true := member
+        rw [uncalled] at member
+        cases member
+      · exact comes
+      · obtain ⟨_, _, _, _, _, away⟩ := arrives
+        exact absurd ⟨none, refs, g.point.inside, role⟩ away
+    refine ⟨a, n, earlier, [], _, ex, there, comes, fun all => ?_,
+      SiteSteps.keeps_prepared accepts reads laws validity (by rw [code_]; exact outer_formed) ex by_ (fun fn hf _ => ?_)
+        comes.1⟩
+    · have none_ : q.caller = none := all _ _ there
+      rw [role] at none_
+      cases none_
+    · rw [source_] at hf
+      have here := bne_iff_ne.mp (List.all_eq_true.mp waits fn hf)
+      have pos : q.pos = g.point.pos := congrArg SourcePt.pos point
+      show Formed.prodAt fn.body q.pos ≠ some "atomic_stmt"
+      rw [pos]
+      exact here
+  | _ => cases goes
+
+-- Without a reference declared before the run there is no such step: the first
+-- case launches its site from the statement itself.
+#guard (List.range 20).all fun k => (after subject {} k).all fun a => (readyOf a).all fun x =>
+  x.2.point.caller.isNone || x.2.point.callAct?.isSome
+
 -- The controls: no step in order takes the permission, and where it is taken no
 -- step begins the members in order.
-#guard !passes {} takes
-#guard !passes overlapTaken launches
+#guard !passes subject {} takes
+#guard !passes subject overlapTaken launches
 
 #print axioms Kernel.DescribeProof.prefix_pieces
 #print axioms Kernel.DescribeProof.prefixes_described
 #print axioms Kernel.DescribeProof.ObjectPrefix.guarded_at
 #print axioms Kernel.DescribeProof.local_of_prefix
 #print axioms Kernel.DescribeProof.landed_guards
+#print axioms Kernel.DescribeProof.SiteSteps.prepares
+#print axioms outer_keeps
 #print axioms launch_edge
 #print axioms return_edge
 #print axioms member_returns
