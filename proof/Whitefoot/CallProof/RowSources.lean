@@ -207,11 +207,6 @@ theorem actor_frame {y : Strand P} (owes : y.pending = []) {a : ActId} (act : y.
     cases act
   | cons f rest => exact ⟨f, rest, rfl, Option.some.inj ((actor_head owes frames).symm.trans act)⟩
 
-theorem running_mem {s : StrandId} {st : Strand P} {fr : Frame P} (run : RunningFrame c env m s st fr) :
-    st ∈ m.strands ∧ fr ∈ st.frames := by
-  obtain ⟨_, _, look, _, _, rest, frames⟩ := run
-  exact ⟨List.mem_of_find?_eq_some look, by rw [frames]; exact List.mem_cons_self⟩
-
 theorem running_actor {s : StrandId} {st : Strand P} {fr : Frame P} (run : RunningFrame c env m s st fr) :
     st.actor = some fr.act := by
   obtain ⟨_, _, _, owes, _, rest, frames⟩ := run
