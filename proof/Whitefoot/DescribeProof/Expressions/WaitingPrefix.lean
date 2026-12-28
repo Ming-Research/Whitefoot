@@ -73,6 +73,4 @@ theorem cut_reads (h : DescribePremises w permits src env start received)
   · cases Option.some.inj (placed.symm.trans eq)
     exact outside o
 
-#print axioms cut_reads
-
 end Kernel.DescribeProof.WaitingCuts

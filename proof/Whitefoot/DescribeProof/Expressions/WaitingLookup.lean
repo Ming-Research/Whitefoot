@@ -86,7 +86,9 @@ theorem found_target {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
 open StrandLocal
 
 /-- Carry the matched prefix through the final write and the subsequent
-wait. Only the begin machine must have executed a row. -/
+wait. Only the begin machine must have executed a row. The later store may
+differ from the waiting machine's at the binding just written and at the
+reserved names, since the prefix reads none of them. -/
 theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     (d : RowDone D SourcePt Ty) (attempts : RowsAttemptTheirNode d.R)
     (headers : HeadersMatchTheirStatements d.R)
@@ -103,11 +105,22 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     {u : Store} {es : List RowEvent} {place : KeyedPlace}
     (passes : FormsProof.Passes d.st.reach d.m.store W (.gives u es place))
     {fetch bind : Access} (events : RowEvent.accesses d.events = RowEvent.accesses es ++ [fetch, bind])
-    (since : SameOn (Readable d.f.act.1 []) d.store m.store) :
-    HandleReads m d.f.readAct m.store (W fun _ => .outside "end of handle resolution") := by
+    {b : String} (written : bind = { kind := .write, place := Place.binding d.f.act b })
+    (since : SameOn (Readable d.f.act.1 []) d.store m.store)
+    (within : ReadsOpen (W fun _ => .outside "end of handle resolution")) (store : StorePlain d.m.store)
+    {t : Store} (cut : ∀ q : Place, Readable d.f.act.1 [] q.root → q.root ≠ .binding d.f.act b → q.Open →
+      ∀ v, t.get? q = some v → m.store.get? q = some v) :
+    HandleReads m d.f.readAct t (W fun _ => .outside "end of handle resolution") := by
   have split : RowEvent.accesses d.events = (RowEvent.accesses es ++ [fetch]) ++ [bind] := by
     rw [List.append_assoc]; exact events
-  let Z := fun r => Readable d.f.act.1 [] r ∧ r ≠ Root.binding d.f.act n
+  obtain rfl : b = n := by
+    obtain ⟨x, eq⟩ := SelectionKept.access_of d.toRowRun
+      (show bind ∈ RowEvent.accesses d.events by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
+    have dest := (RowShares.begin_write d.toRowContext only x
+      (by rw [eq, written]; intro read; cases read)).1
+    rw [eq, written] at dest
+    exact (Root.binding.inj (congrArg Place.root dest)).2
+  let Z := fun r => Readable d.f.act.1 [] r ∧ r ≠ Root.binding d.f.act b
   have row := d.result
   rw [d.starts] at row
   have kept : SameOn Z d.m.store d.store := by
@@ -125,9 +138,12 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
   have count := resolution_count d.toRowRun only events
   have same := resolution_unchanged part headers named states only path (Nat.le_of_eq count) unheld
     (kept.trans later) (fun a mem => begin_apart d named only split (List.mem_append_left _ mem))
+  have reads := (resolution_prefix part headers named states only path (Nat.le_of_eq count)).2
+  have opened := (prefix_open (passes fun _ => .outside "end of handle resolution") plain within store
+    fun a mem => (reads a mem).1).2.2
   exact resolution_walk part headers named states only reach live hs hp hm hf rfl localAct localAct
-    plain start passes (Nat.le_of_eq count) fun a mem h got => (same a mem).symm.trans got
-
-#print axioms resolution_done
+    plain start passes (Nat.le_of_eq count) fun a mem h got =>
+      (same a mem).symm.trans (cut a.place ((reads a mem).2.1 unheld)
+        (begin_apart d named only split (List.mem_append_left _ mem)) (opened a mem) h got)
 
 end Kernel.DescribeProof

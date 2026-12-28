@@ -126,6 +126,4 @@ theorem atomic_changes {bound : List (String × Owned)} (reads : StateReading sr
     · exact .inr ⟨x, pos, eq⟩
   exact own.own reads hf
 
-#print axioms atomic_changes
-
 end Kernel.DescribeProof.WaitingCuts

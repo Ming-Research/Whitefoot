@@ -74,7 +74,4 @@ theorem waiting_holder (d : RowPart C P Ty) {m : Machine P} {s : StrandId} {st :
   cases state
   exact holder_trace agree valid
 
-#print axioms resolution_holder
-#print axioms waiting_holder
-
 end Kernel.DescribeProof

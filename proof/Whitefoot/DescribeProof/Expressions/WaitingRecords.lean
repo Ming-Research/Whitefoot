@@ -143,6 +143,4 @@ theorem previous_opening (h : DescribePremises w permits src env entryStart rece
       exact .inr (all _ _ found)
     · exact .inl (Option.some.inj placed).symm
 
-#print axioms previous_opening
-
 end Kernel.DescribeProof.WaitingCuts

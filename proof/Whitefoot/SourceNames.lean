@@ -722,7 +722,16 @@ private def Holds (held : List (String × Tree)) : Prop := ∀ e ∈ held, OpenN
 
 private theorem heldName (n : Nat) : OpenName s!"#held{n}" := by
   show OpenName ("#held" ++ toString n)
-  exact openName_append (openName_of (by decide +kernel)) (by decide +kernel) _
+  have free : '@' ∉ ("#held" ++ toString n).toList := by
+    rw [String.toList_append]
+    intro mem
+    rcases List.mem_append.mp mem with start | digit
+    · exact absurd start (by decide +kernel)
+    · have digit : '@' ∈ n.repr.toList := digit
+      rw [Nat.toList_repr] at digit
+      exact absurd (Nat.isDigit_of_mem_toDigits (by decide) (by decide) digit) (by decide)
+  refine openName_append (openName_of (by decide +kernel)) (by decide +kernel) _ ?_
+  exact Bool.and_eq_false_iff.mpr (.inl (Bool.eq_false_iff.mpr fun has => free (List.contains_iff_mem.mp has)))
 
 private theorem moveOf {x : String} (h : OpenName x) : (Kernel.moveOf x).Clean := by
   refine node fun y hy => ?_

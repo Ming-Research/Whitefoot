@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.DescribeProof.Expressions.BeginResolution
+import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.Walks
 
 /-!
@@ -14,6 +15,38 @@ make on this path must still find the original value.
 namespace Kernel.DescribeProof
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- Each place the operands read is in the scope of the source or selected
+by an open reference, so none is at a reserved name. -/
+def ReadsOpen {Q : Type} : Row Q → Prop
+  | .read p k => p.Open ∧ ∀ h : Held, h.Plain → ReadsOpen (k h)
+  | .consume p k _ => p.Open ∧ ∀ h : Held, h.Plain → ReadsOpen (k h)
+  | .outside _ | .finish _ | .write .. | .claim .. => True
+
+theorem readsOpen_closed {Q : Type} : SourceCopies.WalkClosed (ReadsOpen (Q := Q)) where
+  outside := fun _ => by rw [ReadsOpen]; trivial
+  read := fun open_ go => by rw [ReadsOpen]; exact ⟨open_, go⟩
+  consume := fun open_ go => by rw [ReadsOpen]; exact ⟨open_, go⟩
+
+theorem prefix_open {Q : Type} {r : StrandReach} {start row : Row Q} {s u : Store} {es : List RowEvent}
+    (path : RowPrefix r start s row u es) (plain : r.redirect = []) (first : ReadsOpen start) (store : StorePlain s)
+    (reads : ∀ a ∈ RowEvent.accesses es, a.kind = .read) :
+    ReadsOpen row ∧ StorePlain u ∧ ∀ a ∈ RowEvent.accesses es, a.place.Open := by
+  induction path with
+  | entry => exact ⟨first, store, fun _ mem => by cases mem⟩
+  | @step before v prior a added next last path move ih =>
+    rw [RowEvent.accesses_append, move.one_access] at reads ⊢
+    obtain ⟨here, held, old⟩ := ih fun b mem => reads b (List.mem_append_left _ mem)
+    have kind := reads a (List.mem_append_right _ List.mem_cons_self)
+    cases move with
+    | read eq _ got =>
+      rw [ReadsOpen] at here
+      refine ⟨here.2 _ (held.get got), held, fun b mem => ?_⟩
+      rcases List.mem_append.mp mem with mem | mem
+      · exact old b mem
+      · rw [List.mem_singleton.mp mem, eq, plain]
+        exact here.1
+    | consume eq _ _ _ | write eq _ _ | claim eq _ _ _ _ => rw [eq] at kind; cases kind
 
 /-- Remove the fetch and the binder write by their positions, even if
 the fetch is of a place already encountered during resolution. -/
@@ -153,7 +186,5 @@ theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty)
   · right
     have now := waiting_holder d reach live hs hp hm hf point valid
     rwa [localAct]
-
-#print axioms resolution_walk
 
 end Kernel.DescribeProof

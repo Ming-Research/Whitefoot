@@ -30,7 +30,9 @@ private theorem begin_source {c : SiteCode} {pt : SourcePt} {act : ActId}
     simp only [SiteCode.rowAt, site, caller, SiteCode.plainRow]
     split <;> simp [phase, runLeavePhase]
 
-theorem waiting_lookup {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+/-- The lookup in a store `t` whose values at the places the walk reads are
+the waiting machine's. -/
+theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {s : StrandId} {strand : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic}
@@ -42,8 +44,11 @@ theorem waiting_lookup {R : Reader} {w : Witness R} {permits : HostPermits} {src
     (mode : strand.mode = .atomic o hd seen next) (frames : strand.frames = f :: callers)
     (phase : f.point.phase = 0) {fn : SourceFn} {tree : Tree}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body f.point.pos = some tree)
-    (kind : tree.stmt.prod = "atomic_stmt") {x : String} {p : Tree} (target : (x, p) ∈ atomicTargets tree.stmt) :
-    HandleReads m f.readAct (R.reading src m prior s f).store
+    (kind : tree.stmt.prod = "atomic_stmt") {x : String} {p : Tree} (target : (x, p) ∈ atomicTargets tree.stmt)
+    {t : Store} (cut : atomicTargets tree.stmt = [(x, p)] → ∀ q : Place, Readable f.readAct.1 [] q.root →
+      q.root ≠ .binding f.readAct (binderName x (f.point.pos ++ [0])) → q.Open →
+      ∀ v, t.get? q = some v → m.store.get? q = some v) :
+    HandleReads m f.readAct t
       (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
         (tree.stmt.tokens.length * 4 + 8) p fun _ => .outside "end of handle resolution") := by
   letI := R.bodyTypes src
@@ -106,14 +111,40 @@ theorem waiting_lookup {R : Reader} {w : Witness R} {permits : HostPermits} {src
     refine ⟨fun root near => kept.root root ?_, fun act y near => kept.act act y near⟩
     cases root <;> first | exact near | cases near
   conv => arg 4; rw [own]
+  rw [own] at cut
+  have within : ReadsOpen (withPlace (R.params src) (R.source src) f.act (scopeAt fn f.point.pos)
+      (tree.stmt.tokens.length * 4 + 8) p fun _ => (.outside "end of handle resolution" : Row SourcePt)) :=
+    SourceCopies.closed_withPlace readsOpen_closed
+      (SourceNames.scopeAt (h.contexts.names.source fn (List.mem_of_find?_eq_some found)) f.point.pos)
+      fun _ _ => readsOpen_closed.outside _
   refine resolution_done d (h.ownership.attempts free) (h.ownership.headers free) h.ownership.named
     h.ownership.states only (owned_reached h free (newest_reached ex)).1 live look pending mode frames
     own plain empty (code.trans startRow) passes (fetch := {kind := .read, place := place.place})
-    (bind := {kind := .write, place := Place.binding f.act (binderName x (f.point.pos ++ [0]))}) ?_ since
+    (bind := {kind := .write, place := Place.binding f.act (binderName x (f.point.pos ++ [0]))}) ?_ rfl since
+    within (FormsProof.machine_plain h free reach).store (cut targets)
   change RowEvent.accesses evs = _
   rw [log, RowEvent.accesses_append, RowEvent.accesses_append, List.append_assoc]
   rfl
 
-#print axioms waiting_lookup
+/-- The lookup at the waiting machine's own reading. It takes no valuation,
+no test of the guard and no exclusion of another holder. -/
+theorem waiting_lookup {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {strand : Strand SourcePt}
+    {f : Frame SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic}
+    {seen : List (Held × Nat)} {next : SourcePt}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior)) (live : m.ended = none)
+    (look : m.strand? s = some strand) (pending : strand.pending = [])
+    (mode : strand.mode = .atomic o hd seen next) (frames : strand.frames = f :: callers)
+    (phase : f.point.phase = 0) {fn : SourceFn} {tree : Tree}
+    (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body f.point.pos = some tree)
+    (kind : tree.stmt.prod = "atomic_stmt") {x : String} {p : Tree} (target : (x, p) ∈ atomicTargets tree.stmt) :
+    HandleReads m f.readAct (R.reading src m prior s f).store
+      (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
+        (tree.stmt.tokens.length * 4 + 8) p fun _ => .outside "end of handle resolution") :=
+  waiting_lookup_at h free ex live look pending mode frames phase found stands kind target
+    fun _ _ _ _ _ _ got => got
 
 end Kernel.DescribeProof

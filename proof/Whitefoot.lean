@@ -1768,6 +1768,7 @@ import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.DescribeProof.Expressions.BeginResolution
 import Whitefoot.DescribeProof.Expressions.ResolutionWalk
 import Whitefoot.DescribeProof.Expressions.WaitingEdge
+import Whitefoot.DescribeProof.Expressions.WaitingHandles
 import Whitefoot.DescribeProof.Expressions.WaitingLookup
 import Whitefoot.DescribeProof.Expressions.WaitingMachine
 import Whitefoot.DescribeProof.Expressions.WaitingOperands

@@ -405,7 +405,4 @@ theorem guards_of_reads (places : PlacesStep) (forms : ReferencesForm)
     EveryDescribed GuardsTake :=
   guards_taken places forms covered formed typed ways selects refs led keys others guardPositions_of_reads
 
-#print axioms guardPositions_of_reads
-#print axioms guards_of_reads
-
 end Kernel.DescribeProof

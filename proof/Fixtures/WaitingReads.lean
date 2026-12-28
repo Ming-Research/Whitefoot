@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.GuardPositions
+import Whitefoot.DescribeProof.Expressions.WaitingHandles
 import Fixtures.GuardEntry
 import Fixtures.DeclaredPlaces
 
@@ -19,6 +20,16 @@ example (places : PlacesStep) (forms : ReferencesForm)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
     EveryDescribed GuardsTake :=
   guards_of_reads places forms covered formed typed ways selects refs led keys others
+
+example : StepStaysCovered → EveryDescribed HandlesRead := handlesRead_of_waiting
+
+-- #2154 has the coverage in scope and passes no separate handle premise.
+example (places : PlacesStep) (forms : ReferencesForm)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
+    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
+    EveryDescribed HandlesTake :=
+  handles_of_waiting places forms covered formed typed ways selects refs led keys others
 
 -- The two occurrences spell the same expression. Only their positions
 -- differ. This probes the parsed tree, independently of type acceptance.
