@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.LedProduced
+import Whitefoot.DescribeProof.LedCounts
 
 /-!
 # Type of an offset read again from a version (#2191)
@@ -59,13 +59,35 @@ theorem version_part_typed (laws : StateLaws σ) (well : st.WellFormed = true)
     obtain ⟨_, _, _, _, fits⟩ := follows_walk_typed follows [] base V (some V) q ty u rfl typed walk found
     exact fits laws
 
+/-- The two version constructors that let a read skip past a write. -/
+def MaySkip (st : State σ) (ver : String) : Prop :=
+  (∃ old place w t, WriteNode st ver old place w t) ∨
+  ∃ c ch x y t, (⟨ver, .ver (.cond c ch x y), t⟩ : SNode σ) ∈ st.nodes
+
+theorem linked_read (laws : StateLaws σ) (well : st.WellFormed = true) {n : SNode σ}
+    (mem : n ∈ st.nodes) (link : HoldsRead st ver path n)
+    (present : path ≠ [] → MaySkip st ver → (contentValue (evalAll σ v st) ver).isSome = true)
+    (content : contentIn (evalAll σ v st) n.name = some (.owned u)) :
+    readContent σ (evalAll σ v st) st.tyOf ver path = some (.owned u) := by
+  by_cases same : n.kind = .val (.read ver path)
+  · have value := val_content well mem same content
+    unfold nodeContent at value
+    rw [same] at value
+    exact value
+  refine holdsRead_content laws well mem link (fun ne => present ne ?_) content
+  cases link with
+  | read eq => exact absurd eq same
+  | whole => exact absurd rfl ne
+  | kept _ h | written _ h | part _ h => exact .inl ⟨_, _, _, _, h⟩
+  | chosen _ h | unmet _ h => exact .inr ⟨_, _, _, _, _, h⟩
+
 /-- For a nonempty path the older read can cross intervening writes.
 The link to the current version needs that version to have a value. -/
 theorem direct_reused (laws : StateLaws σ) (well : st.WellFormed = true)
     (covers : CoversUnder σ st a v) (formed : (Act.read i root path).formedIn st = true)
     (known : st.versionRead root path = true) (version : st.rootVer root = some ver)
     (plain : st.projectionOf root = none)
-    (present : path ≠ [] → (contentValue (evalAll σ v st) ver).isSome = true)
+    (present : path ≠ [] → MaySkip st ver → (contentValue (evalAll σ v st) ver).isSome = true)
     (old : st.has ((st.perform (.read i root path)).canon i) = true)
     (content : contentIn (evalAll σ v st) ((st.perform (.read i root path)).canon i) = some (.owned u))
     (type : st.tyOf ((st.perform (.read i root path)).canon i) = some ty) :
@@ -98,6 +120,6 @@ theorem direct_reused (laws : StateLaws σ) (well : st.WellFormed = true)
     rw [tyOf_of_mem (wf_parts well).1 mem] at type
     cases type
     exact version_part_typed laws well covers version ht plain canonical (fun x h => canon_of_has well (has x h))
-      pathType (holdsRead_content laws well mem link (fun ne => present (by simpa using ne)) content)
+      pathType (linked_read laws well mem link (fun ne => present (fun empty => ne (by rw [empty]; rfl))) content)
 
 end Kernel.LedAlike
