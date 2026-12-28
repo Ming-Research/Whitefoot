@@ -29,6 +29,7 @@ import Whitefoot.Delivery
 import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Rows
+import Whitefoot.RowExpressions
 import Whitefoot.Forms
 import Whitefoot.Example
 import Whitefoot.Embed
