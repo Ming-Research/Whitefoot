@@ -116,14 +116,14 @@ JUnit; this script reads what libtest and cargo print and writes it.
     What the machines of a divided Lean build found, where one of them did not
     pass and nothing more is built (fast.yml). --parts, --dir and --left are
     the `parts.txt`, `parts` and `parts-left` that its step `Put the parts'
-    products together` leaves, with the log of each part under `N/logs/`. The text has each diagnostic of Lake's once,
-    with its place, its whole message and the parts that reported it; a failed
-    module with none, with what Lake printed of it; how each part ended that did
-    not pass or left no products or log; each module that is not built, with the
-    reason; and the stages that did not run. The XML has the same in a testsuite
-    for each diagnostic, of `type="recurs"` where a log that holds it shows that
-    Lean rejected the code, and one for the rest, which names the first modules
-    of each reason.
+    products together` leaves, with the log of each part under `N/logs/`. The
+    text has each diagnostic of Lake's once, with its place, its whole message
+    and the parts that reported it; a failed module with none, with what Lake
+    printed of it; how each part ended that did not pass or left no products or
+    log; each module that is not built, with the reason; and the stages that did
+    not run. The XML has the same in a testsuite for each diagnostic, of
+    `type="recurs"` where a log that holds it shows that Lean rejected the code,
+    and one for the rest, which names the first modules of each reason.
 
   junit.py --self-test
 
@@ -344,7 +344,6 @@ def lean_unplaced(lines):
 def lean_parts_report(proof, parts, directory, left):
     """The text and the testsuites of `lean-parts`."""
     found, unplaced, ends = {}, {}, []
-    numbers = []
     try:
         with open(parts, encoding="utf-8") as handle:
             listed_parts = [line.split() for line in handle if line.strip()]
@@ -355,7 +354,6 @@ def lean_parts_report(proof, parts, directory, left):
     if os.path.isdir(directory):
         listed_parts += [[number, "unknown"] for number in sorted(os.listdir(directory)) if number not in known]
     for number, conclusion, *_ in sorted(listed_parts, key=lambda line: (len(line[0]), line[0])):
-        numbers.append(number)
         products = os.path.join(directory, number)
         logs = os.path.join(products, "logs")
         paths = sorted(os.path.join(logs, name) for name in (os.listdir(logs) if os.path.isdir(logs) else [])
@@ -2389,6 +2387,12 @@ class Tests(unittest.TestCase):
         self.assertNotIn("step proof", whole.get("message") + (whole.text or ""))
         # A report that failed is named too.
         self.assertIn("the step Report what the parts found failed", named(SAID=said, REPORT="failure").get("message"))
+        # So it is where the workflow's scripts could not be taken: the checked
+        # commit's own junit.py writes the result.
+        subprocess.run(git + ["checkout", "-q", "new"], check=True)
+        os.remove(os.path.join(temp, "junit", "proof.xml"))
+        self.assertIn("the step Report what the parts found failed",
+                      named(PROOF_CHECK="", JOIN="skipped", REPORT="failure", SAID=said).get("message"))
 
     def test_a_failed_part_writes_its_result_with_the_workflows_script(self):
         [steps] = results_job_steps("\n  part:\n" + self.proof_jobs()["part"], "part")

@@ -1134,7 +1134,7 @@ jobs:
         run: |
           # The file is there where a stage was stopped for memory. The checked
           # commit's junit.py may be older than the option, so the workflow's
-          # own, which `Write the stage seconds` took, reads it.
+          # own, which `Take the check's scripts` took, reads it.
           junit=.github/junit.py
           note=()
           if [ -s "$RUNNER_TEMP/proof-logs/memory" ]; then
@@ -1142,11 +1142,12 @@ jobs:
             note=(--note "$RUNNER_TEMP/proof-logs/memory")
           fi
           # Where a part did not pass, the stages did not run and the logs are the
-          # parts'; the report names the errors in a file of its own.
+          # parts'; the report names the errors in a file of its own. Where that
+          # step failed there is no other junit.py than the checked commit's.
           stage=(--tests-step proof --step "$STAGE" proof)
           found=("$RUNNER_TEMP"/proof-logs/proof-build*.log)
           if [ "$REPORT" != skipped ]; then
-            junit=$PROOF_CHECK/junit.py
+            if [ -s "$PROOF_CHECK/junit.py" ]; then junit=$PROOF_CHECK/junit.py; fi
             stage=(--step "$REPORT" 'Report what the parts found')
             found=("$RUNNER_TEMP"/parts/*/logs/proof-build*.log)
           fi
