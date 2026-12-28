@@ -67,16 +67,17 @@ def idle : Owned := .agg false 0 (Parts.ofList [some (u 5), some (u 6)])
 
 /-- `op` holds a `Branch`, and `r` a reference a loop's header saved, below `op`. -/
 def start : Cx :=
-  ((({} : Cx).applyAll [.lit "b" (branch 1 2) T.insn, .declare "op" "op" "b" "op0", .lit "other" (branch 3 4) T.insn,
-      .lit "idle" idle T.insn, .lit "w" (u 9) u64]).addNode "h"
-    (.val (.summary [{ cond := [], root := "op", ver := "op0", path := [], capture := .saved { root := "op", steps := [], cover := true } }])) (T.ref u64)).perform
+  (((({} : Cx).applyAll [.lit "b" (branch 1 2) T.insn, .declare "op" "op" "b" "op0", .lit "other" (branch 3 4) T.insn,
+      .lit "idle" idle T.insn, .lit "w" (u 9) u64]).addNode "choice" (.val .own) (T.ref u64)).addNode "h"
+    (.val (.summary [{ cond := [], root := "op", ver := "op0", path := [], choice := some "choice",
+      capture := .saved { root := "op", steps := [], cover := true } }])) (T.ref u64)).perform
     (.declare "r" "r" "h" "r0")
 
 def entered : ArrivalAt cx :=
   let s := storeOf [("op", .owned (branch 1 2)), ("r", .ref second)]
   { store := s, entry := s, history := ([rootOf "op", rootOf "r"] : List Root), took := fun _ => none, place := fun x => some (pl x) }
 
-def values : SValuation := val entered [] [("h", .ref second)]
+def values : SValuation := val entered [] [("choice", .ref second), ("h", .ref second)]
 
 /-- What a write of `op` leaves of the history: `r` has ended. -/
 def recorded : HistoryOf cx := fun act _ _ (t : List Root) =>
