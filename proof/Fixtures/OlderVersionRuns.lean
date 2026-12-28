@@ -87,6 +87,44 @@ def missingUpper (via : Bool) : Bool :=
 #guard missingUpper false
 #guard missingUpper true
 
+/-- Unlike an interval, a selection of all segments has no endpoint
+obligation. Use the segment cells of SavedStorage and the same two
+parameters as above. The only change between cases is the new capacity. -/
+def allSegments (grow : Bool) : Option (List Bool) := do
+  let env := { StoreWays.σ with rangeCells := some (TerminalIndex.cells false) }
+  let entry : EntrySig env :=
+    { fn := "f", params := refs, ctx := { params := refs.map fun (x, t, _) => (x, t) },
+      contract := { params := ["x", "r"], result := "result", requires := [], ensures := [] } }
+  let a : ArrivalAt env :=
+    { store := entered.store, entry := entered.entry, history := entered.history, took := entered.took,
+      place := entered.place }
+  let add : HistoryOf env := fun act _ _ old => match act with
+    | .declare _ r .. => rootOf r :: old
+    | _ => old
+  let zs := if grow then [5, 6, 7, 8] else [5, 6]
+  let n := zs.length
+  let v := { values zs with
+    base := fun x => if x == "size" then some (u (Int.ofNat n)) else (values zs).base x
+    own := fun x => if x == "run" then some (elements 0 n) else none }
+  let initial := stateAtEntry env entry
+  let pre : List (Act env) := [.lit "z" (arrV zs) (T.arr u64), .write "x^" [] (.value "z") "x1"]
+  let acts := pre ++ [.formRange "run" "size" "r^" [] arrTy .all (lit (Int.ofNat n)),
+    .declare "s" "s" "run" "s0"]
+  let st := initial.applyAll acts
+  let h := { loop with summaries := [("s", [runOf "r^" .segAll])] }
+  guard (initial.actsFormed acts && initial.temporariesKept [] acts && h.formedIn st [] && h.describesInput st)
+  guard (judgeRange (ObligationProblem.derives (σ := env)) (initial.applyAll pre) "r^" [] .all).isEmpty
+  let (b, w) ← takeActsWith add v initial acts a v
+  guard (coversB st b w)
+  let [t] := incomingTargets st w "s" | none
+  let some g := b.store.get? (pl "s") | none
+  guard (targetAt env st w b.store t g (T.arr u64))
+  return (SavedPlaces.placesAt st st h w b).map (·.placed)
+
+#guard allSegments false == some [true, true]
+#eval allSegments true
+#guard allSegments true == some [true, true, true, true]
+
 open DeclaredPlaces Fixture
 
 /-- The source fragment has fixed arrays. Use a run parameter to test a
