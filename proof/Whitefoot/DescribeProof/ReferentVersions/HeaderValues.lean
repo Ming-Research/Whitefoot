@@ -1,3 +1,5 @@
+import Whitefoot.StateProof.Header.Backedge
+import Whitefoot.DescribeProof.ClauseReads.HeaderReads
 import Whitefoot.DescribeProof.ReferentVersions.Headers
 
 /-!
@@ -57,12 +59,72 @@ theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c 
 
 variable {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
 
+private theorem not_binder (formed : h.formedIn entering nexts = true)
+    (formal : entering.formal? r = some d) :
+    ∀ b, h.counted = some b → r ≠ b.root :=
+  fun b hb => (Extend.headerOk_of formed).binder b hb (r, d) (known_of_formal formal)
+
+private theorem no_write_lookup (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (hE : entering.WellFormed = true) (formed : h.formedIn entering nexts = true)
+    (formal : entering.formal? r = some d) (unsummed : h.summaries.any (·.1 == r) = false)
+    (empty : patterns h r = []) :
+    (header σ derives entering h).readMeasures.rootVer r = entering.rootVer r := by
+  have ok := Extend.headerOk_of formed
+  have wf := (Extend.headerValues_wf laws derives (Extend.wellFormed_iff.1 hE) ok).2
+  have quiet := header_quiet laws derives wf
+  have reads := ClauseReads.headerReads laws derives hE formed
+  rw [rootVer_of_roots (readMeasures_kept _).roots, rootVer_of_roots quiet.roots,
+    reads.roots r (not_binder formed formal)]
+  apply HeaderBinder.headerSummaries_rootVer unsummed
+  intro c hc eq
+  have mem : c.2 ∈ patterns h r :=
+    List.mem_map.mpr ⟨c, List.mem_filter.mpr ⟨hc, beq_iff_eq.mpr eq⟩, rfl⟩
+  rw [empty] at mem
+  cases mem
+
+private theorem no_write_value (laws : StateLaws σ)
+    (hE : entering.WellFormed = true) (formed : h.formedIn entering nexts = true)
+    (formal : entering.formal? r = some d) (unsummed : h.summaries.any (·.1 == r) = false)
+    (empty : patterns h r = []) (kept : h.keptByNexts entering nexts = true)
+    (edge : input = entering ∨ input ∈ nexts)
+    (wi : input.WellFormed = true) (cover : CoversUnder σ input a v)
+    {first last : String} (start : entering.rootVer r = some first) (finish : input.rootVer r = some last)
+    (present : (contentValue (evalAll σ v entering) first).isSome = true)
+    (now : (contentValue (evalAll σ v input) last).isSome = true) :
+    contentValue (evalAll σ v entering) first = contentValue (evalAll σ v input) last := by
+  rcases edge with eq | next
+  · subst input
+    rw [Option.some.inj (start.symm.trans finish)]
+  have other : h.counted.map (·.root) ≠ some r := by
+    intro eq
+    obtain ⟨b, hb, same⟩ := Option.map_eq_some_iff.mp eq
+    exact not_binder formed formal b hb same.symm
+  have none_ : h.writes.any (fun c => c.1 == r && c.2.whole) = false := by
+    apply Bool.eq_false_iff.mpr
+    intro yes
+    obtain ⟨c, hc, both⟩ := List.any_eq_true.mp yes
+    have mem : c.2 ∈ patterns h r :=
+      List.mem_map.mpr ⟨c, List.mem_filter.mpr ⟨hc, (Bool.and_eq_true_iff.mp both).1⟩, rfl⟩
+    rw [empty] at mem
+    cases mem
+  have part : h.takesPart r = true := by
+    unfold HeaderInfo.takesPart
+    rw [unsummed, bne_iff_ne.2 other, none_]
+    rfl
+  obtain ⟨t, type⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.1 hE) start
+  obtain ⟨x, old⟩ := Option.isSome_iff_exists.mp present
+  obtain ⟨y, current⟩ := Option.isSome_iff_exists.mp now
+  have diff := HeaderPlaces.backedge_differs laws hE wi formed kept next cover part start finish type old current
+  rw [show h.placesOf r = [] from empty] at diff
+  rw [old, current, unchanged_header diff]
+
 theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     (hE : entering.WellFormed = true) (formed : h.formedIn entering nexts = true)
     (shares : SharesRoots entering input) (rooted : entering.knownRooted = true)
     (values : ∀ n ∈ entering.nodes, n ∈ input.nodes)
-    (unwritten : ∀ r e, (r, e) ∈ entering.roots → (entering.formal? r).isSome = true →
-      r ∉ h.overlayRoots → input.rootVer r = some e)
+    (kept : h.keptByNexts entering nexts = true) (edge : input = entering ∨ input ∈ nexts)
+    (present : ∀ r d ver, entering.formal? r = some d → entering.rootVer r = some ver →
+      (contentValue (evalAll σ v entering) ver).isSome = true)
     (cover : CoversUnder σ input a v) (incoming : AtFormals input v (ValueAt σ row a.store))
     (keeps : KeepsInputs entering v w)
     (own : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2)
@@ -82,7 +144,7 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
     AtFormals (header σ derives entering h).readMeasures w (ValueAt σ row a.store) := by
   have made := header_made laws derives hE formed
   have parts := headerParts_of laws formed
-  generalize (header σ derives entering h).readMeasures = T at made ⊢
+  generalize dest : (header σ derives entering h).readMeasures = T at made ⊢
   have same := JoinCovered.formal_same hE shares.wf shares.known
   have older : ∀ {y : String}, entering.has y = true →
       contentIn (evalAll σ w T) y = contentIn (evalAll σ v input) y := by
@@ -122,16 +184,15 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
   rcases root_cases hE parts summed unsummarized with
     ⟨root, unchanged⟩ | ⟨written, ev, partTy, root, typed, named, node⟩
   · -- The loop does not write the referent.
-    have apart : r ∉ h.overlayRoots := by
-      intro written
-      obtain ⟨x, hx, eq⟩ := List.mem_map.1 (List.mem_eraseDups.1 (List.mem_filter.1 written).1)
-      have : x.2 ∈ patterns h r := List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, beq_iff_eq.2 eq⟩, rfl⟩
-      rw [show patterns h r = [] from unchanged] at this
-      cases this
-    have eq := Option.some.inj (prevRoot.symm.trans (unwritten r ver root (by rw [formalE]; rfl) apart))
-    subst prev
-    unfold contentValue
-    rw [older (has_of_isVer (wf_rootVer hE (r, ver) root))]
+    have oldRoot := no_write_lookup laws derives hE formed formalE unsummarized unchanged
+    rw [dest] at oldRoot
+    have first := oldRoot.symm.trans found
+    have eq := no_write_value laws hE formed formalE unsummarized unchanged kept edge shares.wf cover
+      first prevRoot (present r d ver formalE first) before.present
+    have content : contentValue (evalAll σ w T) ver = contentValue (evalAll σ v entering) ver := by
+      unfold contentValue
+      rw [content_carried hE made.wf made.enters keeps (has_of_isVer (wf_rootVer hE (r, ver) root))]
+    rw [content, eq]
     exact before
   · have named : ver = versionName h r := named
     have value : w.own (versionName h r) = rootContent entering a r := by
