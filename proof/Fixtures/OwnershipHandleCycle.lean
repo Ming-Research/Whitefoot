@@ -74,7 +74,7 @@ def lostHandle : Report :=
 holds a handle of a frozen `u64`. The objects are the `u64`'s, the one over it
 and the shared one, in the order they are made. -/
 def frozenCycle : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("a", "Frozen<u64>", .own), ("f", "Frozen<Frozen<u64>>", .own), ("h", "Shared<FrozenLink>", .own),
       ("g", "Shared<FrozenLink>", .own), ("x", "FrozenLink", .own), ("v", "FrozenLink", .ref)],
     nodes := [

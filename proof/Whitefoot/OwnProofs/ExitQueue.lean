@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ExitWholeNames
 import Whitefoot.OwnProofs.DistinctReleases
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitGuards
@@ -268,13 +269,16 @@ theorem close_handle {s : StrandId} {st : Strand P} {f : Frame P} {store : Store
       exact ⟨th, dy⟩
     · cases typed
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reach.1
-  have apart := apart_from_parameters (x := y)
-    (.inl (ExitPlaces.sourceNames names (List.mem_of_getElem? hb) y (by rw [decl]; rfl)))
-  refine ⟨fn, j, b, node, x, y, t, point, hb, hn, last, from_, place, decl, ?_, apart.1, apart.2⟩
-  intro binder
-  obtain ⟨_, ref⟩ := Guards.binder_ref reach.1.2.2.2.1 hb binder
-  rw [decl] at ref
-  cases ref
+  have source := ExitPlaces.sourceNames names (List.mem_of_getElem? hb) y (by rw [decl]; rfl)
+  refine ⟨fn, j, b, node, x, y, t, point, hb, hn, last, from_, place, decl, ?_,
+    apart_from_parameters (.inl source), ?_⟩
+  · intro binder
+    obtain ⟨_, ref⟩ := Guards.binder_ref reach.1.2.2.2.1 hb binder
+    rw [decl] at ref
+    cases ref
+  · intro i eq
+    rw [eq, WholeNames.machineName_tempName] at source
+    cases source
 
 omit [Code C P] in
 private theorem close_binds (c : Ctx Ty) (s : AState Ty) (x y : String) :

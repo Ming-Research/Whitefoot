@@ -25,7 +25,7 @@ open Kernel
 /-! ## The accepted programs -/
 
 def freezesBody : Body T :=
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("f", "Frozen<u64>", .own)]
     nodes := [
       nd [.share "f" (.leaf (lit (u 1))) "u64"] [1],
@@ -37,7 +37,7 @@ def freezes : Lowered :=
   { prog := [freezesBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) freezesBody).pass.ins)] }
 
 def sharesFrozenBody : Body T :=
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("f", "Frozen<u64>", .own), ("g", "Frozen<u64>", .own)]
     nodes := [
       nd [.share "f" (.leaf (lit (u 1))) "u64"] [1],
@@ -50,7 +50,7 @@ def sharesFrozen : Lowered :=
   { prog := [sharesFrozenBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) sharesFrozenBody).pass.ins)] }
 
 def decidesBody : Body T :=
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("cell", "DecisionCell", .own)]
     nodes := [
       nd [.share "cell" (.leaf (lit (.agg false 0 .nil))) "DecisionState"] [1],
@@ -62,7 +62,7 @@ def decides : Lowered :=
   { prog := [decidesBody], ins := [(0, lit% (analyzeBody cells (noFacts 0) decidesBody).pass.ins)] }
 
 def closesBody : Body T :=
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("h", "Shared", .own), ("g", "Shared", .own), ("first", "Option<u64>", .own),
       ("second", "Option<u64>", .own)]
     nodes := [
@@ -203,7 +203,7 @@ def closesWith (x t : String) : OwnProgram T :=
 
 /-- A statement begun on the handle of an object made with `v`, a `content`. -/
 def beginsOn (handle content : T) (v : Owned) : OwnProgram T := [
-  { result := some "Status"
+  { results := ["Status"]
     locals := [("h", handle, .own), ("x", content, .ref)]
     nodes := [
       nd [.share "h" (.leaf (lit v)) content] [1],
