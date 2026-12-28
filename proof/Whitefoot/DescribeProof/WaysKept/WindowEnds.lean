@@ -164,8 +164,8 @@ theorem slots_standing {σ : StateSetting} {placeTy : σ.Ty → Option T} (laws 
   subst d'
   rcases words u el c d z k leads left right element selected pre with same | stands
   · exact (laws.layout_stable el c d (.slot z) tag.symm count.symm same).2.symm.trans selected
-  obtain ⟨t, h, n, l, h', n', l', known, window, elem, before, after, ⟨head, cap, len⟩, ⟨head, cap', len'⟩, start⟩ :=
-    stands
+  obtain ⟨t, h, n, l, h', n', l', known, window, elem, before, after, ⟨head, cap, len⟩, ⟨head', cap', len'⟩,
+    start⟩ := stands
   have path := (layout.physical el t c z k known selected).1
   have base : u ++ [Layout.slots] <+: r := by
     refine List.IsPrefix.trans ⟨[k], ?_⟩ pre
@@ -185,7 +185,7 @@ theorem slots_standing {σ : StateSetting} {placeTy : σ.Ty → Option T} (laws 
     rw [rel_at?_append, rel_at?_append, left, right, Option.bind_some, Option.bind_some, Option.map_map,
       Option.map_map] at eq
     exact eq
-  refine window_kept laws cells layout known window elem selected before after head cap len head cap' len'
+  refine window_kept laws cells layout known window elem selected before after head cap len head' cap' len'
     tag.symm count.symm slots start ?_
   obtain ⟨rest, eq⟩ := pre
   rw [← eq, List.append_assoc, rel_at?_append, right, Option.bind_some, rel_at?_append] at full
