@@ -37,14 +37,14 @@ private theorem older_typed (laws : StateLaws σ) (well : st.WellFormed = true)
   refine typed_moved formal (older u (has_of_isVer (wf_rootVer well _ mem)))
     (fun d hd x hx => older _ (parameters_held cover rooted mem hd x (List.mem_cons_of_mem _ hx)).1) ?_
   obtain ⟨q, at_, agree⟩ := cover.2.2.2.1 (r, u) mem
-  have same : (placeState a root p).place r = a.place r := if_neg ne
+  have same : (placeState a root p).place r = a.place r := ite_eq_right ne
   refine typed_agreement laws (a := placeState a root p) (p := q) (same.trans at_) agree fun d hd x hx => ?_
   obtain ⟨has, value⟩ := parameters_held cover rooted mem hd x hx
   have off : x ≠ root := by
     rintro rfl
     rw [fresh] at has
     cases has
-  have kept : (placeState a root p).place x = a.place x := if_neg off
+  have kept : (placeState a root p).place x = a.place x := ite_eq_right off
   rw [kept]
   exact value
 
@@ -65,7 +65,7 @@ theorem atomic_store (laws : StateLaws σ) (well : st.WellFormed = true)
     unfold RootTyped
     rw [shape.own]
     intro q h t' placed got ht
-    have at_ : (placeState a root p).place root = some p := if_pos rfl
+    have at_ : (placeState a root p).place root = some p := ite_eq_left rfl
     obtain rfl := Option.some.inj (at_.symm.trans placed)
     obtain rfl := Option.some.inj (read.symm.trans got)
     obtain rfl := Option.some.inj (verTy.symm.trans ht)
