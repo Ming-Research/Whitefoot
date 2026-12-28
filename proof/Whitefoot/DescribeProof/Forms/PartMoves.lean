@@ -378,7 +378,10 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       (s0.stmt.tokens.length * 4 + 8) f.point.pos move nm = some acts)
     (edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
       [{ src := f.point, k := 0, dst := { f.point with phase := second }, passed := [], acts }])
-    (held : HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
+    (held : ∀ {fuel : Nat} {nm : String → String} {acts : List (Act (R.setting src))},
+      partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel f.point.pos move nm =
+        some acts → OnEdge R src f st0 acts →
+          HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :
@@ -432,7 +435,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     exact hold_takes (pi := pi) (pt := f.point) (second := second)
       (h.atReads premises expressions writes (base_reads h.stands)) scope fuels
       recording premises.validity apart remains (premises.reads.places.remains _ _ _ _ remains) presence gives ends
-      distinct (HeldRead.atom held) (partMove_covers moves one) own plain edge h.along stood
+      distinct (HeldRead.atom (held gives edge)) (partMove_covers moves one) own plain edge h.along stood
       (List.mem_singleton.2 rfl) rfl rfl rfl rfl ((partMoveActs_within gives).opens (roots := []) (by simp))
 
 /-- The first row of a statement that moves a part goes on by the point's
@@ -445,7 +448,10 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (first : f.point.phase = 0)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
-    (held : HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
+    (held : ∀ {fuel : Nat} {nm : String → String} {acts : List (Act (R.setting src))},
+      partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel f.point.pos move nm =
+        some acts → OnEdge R src f st0 acts →
+          HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
@@ -482,7 +488,8 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     | some acts =>
       refine hold_point h premises expressions writes free so borrows described info
         (by unfold HeldStatement; rw [stmt, listed]; exact ⟨first, rfl⟩) scope fuels holds moves
-        (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_ held plain placed
+        (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_
+        (fun made on => held made on) plain placed
       unfold actReads at gives
       unfold symEdgesOf
       simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
@@ -603,7 +610,10 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     {es : List Tree} {i : Nat} {e : Tree}
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, false))
     (at_ : es[i]? = some e) (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)
-    (held : HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
+    (held : ∀ {fuel : Nat} {nm : String → String} {acts : List (Act (R.setting src))},
+      partMoveActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel f.point.pos move nm =
+        some acts → OnEdge R src f st0 acts →
+          HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
@@ -656,7 +666,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     | some acts =>
       refine hold_point h premises expressions writes free so borrows described info
         (by unfold HeldStatement; rw [stmt, stage]; exact ⟨rfl, e, at_, rfl⟩) scope fuels holds moves one coded gives ?_
-        held plain placed
+        (fun made on => held made on) plain placed
       rw [stages]
       unfold listEdges
       simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]

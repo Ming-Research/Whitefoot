@@ -1646,6 +1646,7 @@ import Whitefoot.DescribeProof.Forms.TupleAfter
 import Whitefoot.DescribeProof.Forms.TupleNames
 import Whitefoot.DescribeProof.Forms.ResumedForms
 import Whitefoot.DescribeProof.Forms.StageForms
+import Whitefoot.DescribeProof.Forms.HeldSources
 import Whitefoot.DescribeProof.Forms.SetTargets
 import Whitefoot.DescribeProof.Forms.SetHistory
 import Whitefoot.DescribeProof.Forms.SetResult
