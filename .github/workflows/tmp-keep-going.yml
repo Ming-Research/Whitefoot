@@ -50,7 +50,7 @@ jobs:
             let mod := name.splitOn "." |>.foldl (fun n s => Name.mkStr n s) Name.anonymous
             initSearchPath (← findSysroot) [".lake/build/lib/lean"]
             enableInitializersExecution
-            let opts : Options := KVMap.setBool {} `autoImplicit false
+            let opts : Options := Lean.Elab.autoImplicit.set {} false
             let input ← IO.FS.readFile src
             let ctx := Parser.mkInputContext input src
             let (header, state, messages) ← Parser.parseHeader ctx
