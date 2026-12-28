@@ -259,11 +259,18 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant R m
       | ref | range => rfl
       | owned v => exact (copied.value v value).2
 
-/-- A strand reads each place a frame of it writes on its return. -/
+omit [DecidableEq Ty] in
+/-- A root outside every frame that frames write on their return is in no
+frozen value. -/
+theorem Outer.unfrozen {r : Root} (out : Outer R r) : r.isFrozen = false := by
+  rcases out with ⟨o, rfl⟩ | ⟨a, x, rfl, _⟩ <;> rfl
+
+/-- A strand reads each place outside frozen values a frame of it writes on its return. -/
 theorem dest_read (reach : R.Reached m) (live : m.ended = none) {y : Strand P} (hy : y ∈ m.strands) {k : Frame P}
-    (hk : k ∈ y.frames) {q : Place} (hq : q ∈ k.dests) : StrandLocal.Readable y.id y.holding q.root :=
+    (hk : k ∈ y.frames) {q : Place} (hq : q ∈ k.dests) (nf : q.root.isFrozen = false) :
+    StrandLocal.Readable y.id y.holding q.root :=
   ExitOthers.dests_readable stateRootsHeld reach live
-    (strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hy) k hk q hq
+    (strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hy) k hk q hq nf
 
 /-- Two strands read no root outside every frame both. -/
 theorem read_apart (reach : R.Reached m) {y z : Strand P} (hy : y ∈ m.strands) (hz : z ∈ m.strands)
@@ -328,7 +335,7 @@ theorem set_vacant {st' : Strand P} {extra : List (Strand P)} (reach : R.Reached
   · exact own
   · rcases List.mem_append.mp hy' with h | h
     · exact vacant_same (fun k hk q hq out => others y h (by rw [← id]; exact ne) (List.ne_nil_of_mem hk) q.root
-        (dest_read reach live h hk hq) out) (old y h)
+        (dest_read reach live h hk hq out.unfrozen) out) (old y h)
     · exact added y h
 
 theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = none) (old : AllVacant R m)
@@ -440,10 +447,10 @@ theorem waiting_clear {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
 the others read. -/
 theorem others_written (reach : R.Reached m) {ps : List Place} {t t' : Store}
     (wrote : HostPlaces.Written ps t t') {x y : Strand P} (hx : x ∈ m.strands) (hy : y ∈ m.strands) (ne : y.id ≠ x.id)
-    (read : ∀ p ∈ ps, StrandLocal.Readable x.id x.holding p.root) :
+    (read : ∀ p ∈ ps, p.root.isFrozen = false → StrandLocal.Readable x.id x.holding p.root) :
     ∀ r, StrandLocal.Readable y.id y.holding r → Outer R r → RootKept.Same r t t' :=
   fun r mine out => wrote.same fun p hp _ root => by
-    have right := read p hp
+    have right := read p hp (by rw [root]; exact out.unfrozen)
     rw [root] at right
     exact read_apart reach hy hx ne out mine right
 
@@ -460,8 +467,8 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
     rw [← S.hM1]
     exact HostPlaces.call_written hss S.hred
   have ids := ExitHistory.frame_ids reach live S.hmem f (by rw [stack]; exact List.mem_cons_self)
-  have read : ∀ q ∈ d :: ws, StrandLocal.Readable st.id st.holding q.root := fun q hq =>
-    OtherRoots.readable_of (StackOrder.hostPlaces reach running res q hq)
+  have read : ∀ q ∈ d :: ws, q.root.isFrozen = false → StrandLocal.Readable st.id st.holding q.root := fun q hq nf =>
+    OtherRoots.readable_of nf (StackOrder.hostPlaces reach running res q hq)
       (StateHeld.host_held atomicStackHolds reach running stack res q hq) ids
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
       Outer R r → RootKept.Same r m.store m₂.store :=
@@ -500,11 +507,11 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     intro y hy ne _ r read out
     refine (row_other reach run running stack res hy ne read).trans (control_outer reach S hss own noHost hy read out ?_)
     rintro _ _ d hd rfl
-    exact read_apart reach hy S.hmem ne out read (dest_read reach live S.hmem top hd)
+    exact read_apart reach hy S.hmem ne out read (dest_read reach live S.hmem top hd out.unfrozen)
   have kept : (∀ r, ctl ≠ .ret r) → Vacant R m₂.store (f :: callers) := by
     intro other
     refine vacant_same (fun k hk q hq out => ?_) base
-    exact control_outer reach S hss own noHost S.hmem (dest_read reach live S.hmem (by rw [stack]; exact hk) hq) out
+    exact control_outer reach S hss own noHost S.hmem (dest_read reach live S.hmem (by rw [stack]; exact hk) hq out.unfrozen) out
       fun r eq => (other r eq).elim
   cases ctl with
   | goto n =>
@@ -596,7 +603,8 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
           refine ⟨fun k hk q hq => ?_, by simp, base.bottom⟩
           rw [List.mem_singleton.mp hk, none_] at hq
           cases hq
-        · exact vacant_same (fun k hk q hq out => others y hy same (List.ne_nil_of_mem hk) q.root (dest_read reach live hy hk hq) out)
+        · exact vacant_same (fun k hk q hq out => others y hy same (List.ne_nil_of_mem hk) q.root
+            (dest_read reach live hy hk hq out.unfrozen) out)
             (old y hy)
       · rw [S.hM1s] at h2
         exact set_vacant_one (st := st) reach live old h2 rfl others (vacant_nil _)
@@ -623,7 +631,8 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     by_cases same : y.id = st.id
     · rw [strand_eq_of_id reach hy S.hmem same, stack]
       exact kept fun _ h => nomatch h
-    · exact vacant_same (fun k hk q hq out => others y hy same (List.ne_nil_of_mem hk) q.root (dest_read reach live hy hk hq) out) (old y hy)
+    · exact vacant_same (fun k hk q hq out => others y hy same (List.ne_nil_of_mem hk) q.root
+            (dest_read reach live hy hk hq out.unfrozen) out) (old y hy)
   | tail entry args rel =>
     have h2 := tail_strands hss
     rw [S.hM1s] at h2
@@ -682,7 +691,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
   have mine : (∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
       Outer R r → RootKept.Same r m.store m₂.store) → Vacant R m₂.store st.frames := fun same =>
     vacant_same (fun k hk q hq out => same st mem (List.ne_nil_of_mem hk) q.root
-      (dest_read reach hend mem hk hq) out) (old st mem)
+      (dest_read reach hend mem hk hq out.unfrozen) out) (old st mem)
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss

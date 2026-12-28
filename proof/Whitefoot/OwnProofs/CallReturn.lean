@@ -301,7 +301,8 @@ theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
   obtain ⟨G, now, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
   have ready := updateReady (accepted_last_event d.reached.1.1 d.toRowWhole.nodeAtNode last)
   obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (old := old)
-    (split_last last) cut good shared ready pending selected matched
+    (split_last last) cut good shared ready pending
+    (d.pendingUnfrozen (by rw [pending]; exact List.mem_singleton_self _)) selected matched
   have formed := call.rowBefore (d := d) (e := .update p fa actuals ws) last (fa := fa) (ws := ws) rfl body cut
     _ _ _ _ a
   have entry := a.substituted hr

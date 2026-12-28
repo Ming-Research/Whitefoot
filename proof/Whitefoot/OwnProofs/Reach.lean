@@ -117,6 +117,12 @@ theorem append {x : ObjId} {xs ys : List ObjId} (h : Leads st p xs x) (rest : Le
   | last h => exact .past h rest
   | past h _ ih => exact .past h (ih rest)
 
+/-- A chain ends at an object some stored handle names. -/
+theorem held {xs : List ObjId} (h : Leads st p xs o) : ∃ q, HandleIn st q o := by
+  induction h with
+  | last h => exact ⟨_, h⟩
+  | past _ _ ih => exact ih
+
 /-- A chain is one in another store, from a place whose value holds the same
 handles there, where the frozen values the chain can reach are kept. -/
 theorem carry {st' : Store} {xs : List ObjId} (h : Leads st p xs o) {p' : Place}
@@ -234,6 +240,24 @@ theorem EnteredFrom.carry {st' : Store} {p' : Place} (h : EnteredFrom st p q)
   obtain ⟨xs, o, eq, chain⟩ := h
   exact ⟨xs, o, eq, chain.carry start kept⟩
 
+/-- Store `u` has the frozen values store `s` has handles of. It may lack one
+no stored handle names, as after the end of the object's life, and may have
+one more, as after a creation. -/
+def HandlesKept (s u : Store) : Prop :=
+  ∀ p x, HandleIn s p x → u.root? (.frozen x) = s.root? (.frozen x)
+
+theorem HandlesKept.of_all {s u : Store} (same : ∀ x, u.root? (.frozen x) = s.root? (.frozen x)) : HandlesKept s u :=
+  fun _ x _ => same x
+
+/-- What is reached from a place that holds the same in another store with the
+frozen values the first has handles of is reached there. -/
+theorem enters_kept {u : Store} (here : u.get? p = st.get? p) (kept : HandlesKept st u) (h : p.enters st q = true) :
+    p.enters u q = true := by
+  refine entered_iff.mpr ((entered_iff.mp h).carry (fun _ ⟨v, get, mem⟩ => ⟨v, here.trans get, mem⟩) ?_)
+  intro x _ root ⟨_, chain⟩
+  obtain ⟨q', held⟩ := chain.held
+  exact (kept q' x held).trans root
+
 end
 
 section
@@ -247,15 +271,20 @@ theorem EnteredO.frozen {o : Option Sel} {q : Place} (h : EnteredO st o q) : q.r
   exact h.frozen
 
 /-- What a selection reaches is still reached in a store that agrees at the
-roots the selection lies in and at every frozen value. -/
+roots the selection lies in and at each frozen value the first store has
+handles of. -/
+theorem EnteredO.carried {u : Store} {o : Option Sel} {q : Place}
+    (same : ∀ p ∈ ovReach o, u.root? p.root = st.root? p.root) (kept : HandlesKept st u) (h : EnteredO st o q) :
+    EnteredO u o q := by
+  obtain ⟨p, hp, entered⟩ := h
+  have eq : u.get? p = st.get? p := by simp only [Store.get?, same p hp]
+  exact ⟨p, hp, entered_iff.mp (enters_kept eq kept (entered_iff.mpr entered))⟩
+
+/-- The same in a store that agrees at every frozen value. -/
 theorem EnteredO.kept {u : Store} {o : Option Sel} {q : Place}
     (same : ∀ p ∈ ovReach o, u.root? p.root = st.root? p.root)
-    (frozen : ∀ x, u.root? (.frozen x) = st.root? (.frozen x)) (h : EnteredO st o q) : EnteredO u o q := by
-  obtain ⟨p, hp, entered⟩ := h
-  refine ⟨p, hp, entered.carry (fun x held => ?_) fun x v root _ => (frozen x).trans root⟩
-  obtain ⟨v, get, mem⟩ := held
-  have eq : u.get? p = st.get? p := by simp only [Store.get?, same p hp]
-  exact ⟨v, eq.trans get, mem⟩
+    (frozen : ∀ x, u.root? (.frozen x) = st.root? (.frozen x)) (h : EnteredO st o q) : EnteredO u o q :=
+  h.carried same (.of_all frozen)
 
 /-- What a step other than a referent step selects lies under what the
 selection it steps from reaches, or in a frozen value reached from there. -/

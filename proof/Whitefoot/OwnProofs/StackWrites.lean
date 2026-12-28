@@ -47,6 +47,7 @@ structure Write (tc : TypeCells Ty) (rt : Root → Option Ty) (s t : Store) (tr 
   fit : fitsTy tc ty v = true
   ranges : rangesWellFormed s = true
   nd : (t.roots.map (·.1)).Nodup
+  closed : RowEdit.ClosedTypes rt
   recorded : ∀ r w ts, s.root? r = some w → w.targets = some ts → ∃ i, lastBind tr r = some (i, ts, w.support)
   trace : ∃ x a, tr' = tr.push ⟨x, Creation.written q, a, false⟩
 
@@ -79,19 +80,21 @@ theorem slots_untyped {o : Place} {T A : Ty} (storage : RowEdit.storageAt tc s r
     have bad := RowEdit.route_cut short long
     simp [RowEdit.route, elem] at bad
 
-/-- A place that covers a live key set holds release work: the set's own
-storage. -/
+/-- A place that covers a live key set or handle holds release work: the set's
+own storage or the handle. -/
 theorem selector_work {y : Place} (live : selectorBacked (s.get? y) = true) (cover : q.covers y = true) :
     ∃ w, s.get? q = some w ∧ w.releaseWork = true := by
-  obtain ⟨ps, get⟩ : ∃ ps, s.get? y = some (.owned (.agg true 0 ps)) := by
+  obtain ⟨o, get, work⟩ : ∃ o, s.get? y = some (.owned o) ∧ o.releaseWork = true := by
     unfold selectorBacked at live
     split at live
-    · exact ⟨_, by assumption⟩
+    · rename_i ps get
+      refine ⟨_, get, ?_⟩
+      cases h : (Owned.agg true 0 ps).releaseWork with
+      | true => rfl
+      | false => cases (RowOwners.empty_agg.mp h).1
+    · rename_i x get
+      exact ⟨_, get, by simp [Owned.releaseWork, Owned.handles]⟩
     · cases live
-  have work : (Owned.agg true 0 ps).releaseWork = true := by
-    cases h : (Owned.agg true 0 ps).releaseWork with
-    | true => rfl
-    | false => cases (RowOwners.empty_agg.mp h).1
   have above : ∀ {u w : Owned} {l : Path}, u.at? l = some w → w.releaseWork = true → u.releaseWork = true := by
     intro u w l part full
     cases h : u.releaseWork with
@@ -195,7 +198,8 @@ structure Facts (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root →
   declared : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u
   resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l
   named : ∀ x p ks, s.root? (.binding act x) = some (.ref p ks) → ReferenceNames.MayHoldRef b x
-  known : ∀ z ∈ a.holders, z.invalid = none → ∃ w : RowSelection Ty, w.Known tc val act s rt b z
+  binders : ∀ n ∈ b.atomicBinders, ReferenceNames.MayHoldRef b n
+  stands : ∀ z ∈ a.holders, z.invalid = none → Stands tc val s rt b act z
 
 /-- What a frame asks of a place a value is written to: it is in none of the
 frame's bindings that is not live and no proper ancestor of an entry target
@@ -225,9 +229,8 @@ theorem Facts.ref_dead (facts : Facts tc val s rt b act a) {x : String} (ref : R
 /-- A valid reference is held by a binding that is not live. -/
 theorem Facts.holder_dead (facts : Facts tc val s rt b act a) {z : Holder Ty} (mem : z ∈ a.holders)
     (valid : z.invalid = none) : z.name ∉ a.live := by
-  obtain ⟨w, known⟩ := facts.known z mem valid
-  obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-  exact facts.ref_dead (.inl ⟨t, decl⟩)
+  obtain ⟨_, _, u, _, _, decl, _⟩ := (facts.stands z mem valid).holds
+  exact facts.ref_dead (.inl ⟨u, decl⟩)
 
 end Facts
 
@@ -255,7 +258,10 @@ include h
 
 theorem typed : typedAt tc s rt ty q = true := (Bool.and_eq_true_iff.mp h.position).1
 
-theorem address : RowEdit.addressTy tc s rt q = some ty := CallFill.address_of_typed h.fixed h.typed
+theorem unfrozen : q.root.isFrozen = false := pending_unfrozen h.position
+
+theorem address : RowEdit.addressTy tc s rt q = some ty :=
+  CallFill.address_of_typed h.fixed (RowEdit.typedAt_some h.fixed h.unfrozen h.typed) h.typed
 
 theorem value : t.get? q = some (.owned v) := StateProof.get?_put_self h.put
 
@@ -275,7 +281,9 @@ theorem chain : Chain (around q) tc rt s t :=
     protect := fun _ kept => kept
     clear := fun _ apart => apart
     under := fun _ _ _ => ⟨q, List.mem_singleton_self _, ov_covers_refl q, ty, h.typed⟩
-    form := .inr (.inl ⟨ty, h.address⟩) }
+    form := .inr (.inl ⟨ty, h.address⟩)
+    closed := h.closed
+    unfrozen := h.unfrozen }
 
 theorem root_kept {r : Root} (ne : q.root ≠ r) : t.root? r = s.root? r := h.chain.root (still_around ne)
 
@@ -292,8 +300,10 @@ theorem fits {u : Ty} {L : List Place} (kept : Protected q z) (typed : typedAt t
     (old : holdsFitExcept tc s u z (q :: L) = true) : holdsFitExcept tc t u z L = true := by
   refine CallFill.fill (.inr ⟨_, h.put⟩) h.fixed h.position h.value h.fit typed (fun cover _ => ?_)
     (fun cover => same_of_protected cover kept) old
-  refine CallFill.address_of_typed (fun c eq => h.fixed c ?_) typed
-  exact (ov_covers_iff.mp cover).1.trans eq
+  have root := (ov_covers_iff.mp cover).1
+  have plain : ∀ c, z.root ≠ .constant c := fun c eq => h.fixed c (root.trans eq)
+  exact CallFill.address_of_typed plain
+    (RowEdit.typedAt_some plain (by rw [← root]; exact h.unfrozen) typed) typed
 
 /-- A kept descriptor word keeps its value: the write is at a part of a type. -/
 theorem word_fits {u : Ty} {L : List Place} (kept : Protected q z) (word : wordTyped tc s rt u z = true)
@@ -356,6 +366,46 @@ theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w
 
 variable {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty}
 
+/-- The write keeps each key set and handle a valid reference of the frame depends on. -/
+theorem keys_kept (site : Site s b act a q) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none)
+    {w : Held} (root : s.root? (.binding act z.name) = some w) :
+    ∀ o ∈ w.selectors, Protected q (o.below [Layout.slots]) := fun o ho => protect fun cover => by
+  rcases cover_one cover with above | here
+  · rw [site.keys z mem valid w root o ho] at above
+    cases above
+  · rw [here]
+    exact Nat.le_refl _
+
+/-- A valid reference of the frame stands after the write where it did. -/
+theorem stands (facts : Facts tc val s rt b act a) (site : Site s b act a q) {z : Holder Ty} (mem : z ∈ a.holders)
+    (valid : z.invalid = none) : Stands tc val t rt b act z := by
+  rcases facts.stands z mem valid with ⟨w, known⟩ | ⟨G, v, root, inside, ref, frozen⟩
+  · obtain ⟨kept, base, _⟩ := clear_targets h.ranges known h.address (site.clear z mem valid _ known.1)
+    exact .inl ⟨w, WaitingKept.known_after h.law h.chain (fun x ref => still_around (site.dead x (facts.ref_dead ref)))
+      facts.named (facts.resolved z mem) known kept base⟩
+  · exact .inr ⟨G, v, (h.root_kept (site.dead _ (facts.holder_dead mem valid))).trans root, inside, ref,
+      frozen_after h.law h.chain h.ranges (fun x may => still_around (site.dead x (facts.ref_dead may))) facts.binders
+        (facts.resolved z mem) (h.keys_kept site mem valid root) frozen⟩
+
+/-- The write is no proper ancestor of what such a reference selects, and covers no base of one. -/
+theorem targets_kept (facts : Facts tc val s rt b act a) (site : Site s b act a q) {z : Holder Ty}
+    (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held} {ts : List Place}
+    (root : s.root? (.binding act z.name) = some v) (targets : v.targets = some ts) :
+    (∀ x ∈ ts, Protected q x) ∧ ∀ o ∈ v.base, q.covers o = false := by
+  rcases facts.stands z mem valid with ⟨w, known⟩ | ⟨G, v', root', inside, _⟩
+  · obtain rfl := Option.some.inj (known.1.symm.trans root)
+    obtain rfl := Option.some.inj (known.2.1.symm.trans targets)
+    obtain ⟨kept, _, base⟩ := clear_targets h.ranges known h.address (site.clear z mem valid _ known.1)
+    exact ⟨kept, base⟩
+  · obtain rfl := Option.some.inj (root'.symm.trans root)
+    obtain ⟨places, bases⟩ := frozen_places h.ranges root inside
+    have ne {x : Root} (frozen : x.isFrozen = true) : q.root ≠ x := fun eq => by
+      rw [← eq, h.unfrozen] at frozen
+      cases frozen
+    refine ⟨fun x hx => protect fun cover => ?_, fun o ho => Bool.eq_false_iff.mpr fun cover => ?_⟩
+    · exact absurd (ov_covers_iff.mp cover).1 (ne (places x (by rw [targets]; exact hx)))
+    · exact absurd (ov_covers_iff.mp cover).1 (ne (bases o ho))
+
 /-- What a frame keeps across the write, where it bears it (`Site`). -/
 theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L₀ L : List Place}
     (sub : ∀ p ∈ L₀, p ∈ q :: L)
@@ -374,20 +424,16 @@ theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L
   entryTypes _ _ _ _ _ _ _ _ := rfl
   resolved := facts.resolved
   named := facts.named
-  known z mem valid := by
-    obtain ⟨w, known⟩ := facts.known z mem valid
-    obtain ⟨kept, base, _⟩ := clear_targets h.ranges known h.address (site.clear z mem valid _ known.1)
-    exact ⟨w, known, fun x hx => ⟨kept x hx, rfl⟩, base⟩
-  keys z mem valid w root o ho := protect fun cover => by
-    rcases cover_one cover with above | here
-    · rw [site.keys z mem valid w root o ho] at above
-      cases above
-    · rw [here]
-      exact Nat.le_refl _
+  holders z mem valid := by
+    obtain ⟨v, ts, u, now, targets, decl, l, hl, holds⟩ := (h.stands facts site mem valid).holds
+    have root := (h.root_kept (site.dead _ (facts.holder_dead mem valid))).symm.trans now
+    exact ⟨v, ts, u, root, targets, decl, fun x hx => ⟨(h.targets_kept facts site mem valid root targets).1 x hx, rfl⟩,
+      l, hl, holds⟩
+  keys z mem valid w root := h.keys_kept site mem valid root
   valid z mem valid ref := by
-    obtain ⟨w, known⟩ := facts.known z mem valid
-    obtain ⟨kept, _, base⟩ := clear_targets h.ranges known h.address (site.clear z mem valid _ known.1)
-    exact h.valid known.1 known.2.1 kept base (site.keys z mem valid _ known.1) ref
+    obtain ⟨v, ts, _, root, targets, _⟩ := (facts.stands z mem valid).holds
+    obtain ⟨kept, base⟩ := h.targets_kept facts site mem valid root targets
+    exact h.valid root targets kept base (site.keys z mem valid _ root) ref
   fit _ _ kept typed old := h.fits kept typed (holdsFit_mono sub old)
   word _ _ kept word old := h.word_fits kept word (holdsFit_mono sub old)
   quiet := quiet
@@ -405,11 +451,8 @@ theorem facts (facts : Facts tc val s rt b act a) (site : Site s b act a q) : Fa
       cases held
     · rw [h.root_kept same] at held
       exact facts.named x p ks held
-  known z mem valid := by
-    obtain ⟨w, known⟩ := facts.known z mem valid
-    obtain ⟨kept, base, _⟩ := clear_targets h.ranges known h.address (site.clear z mem valid _ known.1)
-    exact ⟨w, WaitingKept.known_after h.law h.chain (fun x ref => still_around (site.dead x (facts.ref_dead ref)))
-      facts.named (facts.resolved z mem) known kept base⟩
+  binders := facts.binders
+  stands _ mem valid := h.stands facts site mem valid
 
 /-- A place the frame bears a write at, it bears one at after a write at another. -/
 theorem site (facts : Facts tc val s rt b act a) (site : Site s b act a q) {q' : Place}
@@ -553,10 +596,11 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       refine ⟨fa, ja, ba, u, pointA, bodyA, result, ?_⟩
       rw [low above g rest suffix]
       obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp position
-      obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
+      obtain ⟨filled, both⟩ := Bool.and_eq_true_iff.mp both
+      obtain ⟨last, nf⟩ := Bool.and_eq_true_iff.mp both
       obtain ⟨⟨safe, _⟩, eq⟩ := saved p (List.mem_of_getElem? hp) u typed
       refine Bool.and_eq_true_iff.mpr ⟨w.chain.typed safe typed,
-        Bool.and_eq_true_iff.mpr ⟨?_, (w.chain.last safe).trans last⟩⟩
+        Bool.and_eq_true_iff.mpr ⟨?_, Bool.and_eq_true_iff.mpr ⟨(w.chain.last safe).trans last, nf⟩⟩⟩
       rw [← filled_root eq, w.chain.filled safe, filled_root eq]
       exact filled
     · exact below_write w vals types low bears rest (holes₀ ++ above.dests) (holes ++ above.dests) g suf sub' sup'

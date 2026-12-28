@@ -444,17 +444,6 @@ for `q`, and any other for what it does. -/
 def TargetMap.atKey (G : TargetMap) (q : Place) : TargetMap :=
   fun t => if machineName t.2 then some (.one q) else G t
 
-/-- Whether a step can lie on a resolved location: no referent step and no
-part of a window [REF-1, TYPE-10]. -/
-def StepR.placed : StepR Ty → Bool
-  | .deref | .part .. => false
-  | _ => true
-
-/-- Whether a reference may record a place of type `t` as one it depends on: a
-key set [PRE-1], or a handle of a frozen object [SHARE-1]. -/
-def TypeCells.selects (tc : TypeCells Ty) (t : Ty) : Bool :=
-  tc.keySet t || tc.handle t && (tc.object t).any (·.1 == .frozen)
-
 /-- Whether location `l`, read under valuation `v`, selects the key set at
 `q`, reads below its target under the map `G`, and `q` has the type of a key set
 [PRE-1] or of a handle of a frozen object [SHARE-1]. -/
@@ -497,16 +486,15 @@ def FrozenAt (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Op
 
 /-- A frozen key set and the handle that selects it use one assignment
 of the dependency's identities [PRE-1, REF-1]. The map itself can be
-outside frozen storage. An argument already inside a frozen value
-inherits its entry dependency. -/
+outside frozen storage. The handle is one of the places `hs` the reference
+records, and it leads to the key set. A location that starts in a frozen
+value inherits its handle from an argument. -/
 def Loc.selectsFrozenKey (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
     (act : ActId) (G : TargetMap) (hs : List Place) (q : Place) (l : Loc Ty) : Bool :=
-  let types := RowEdit.reachTy tc s rt hs
-  l.selectsKey tc v s types act G q && (RowEdit.addressTy tc s types q).any tc.keySet &&
+  ((l.known.steps.all fun | .deref => false | _ => true) && locHolds tc v s act l [q] none) &&
     ((rootSel s act l.known.root).any (fun z => (z.capture []).intoFrozen) ||
       l.handlePart.any fun k => hs.any fun p =>
-        k.selectsKey tc v s types act G p &&
-        (RowEdit.addressTy tc s types p).any tc.handle && p.enters s q)
+        (k.selectsKey tc v s rt act G p && (RowEdit.addressTy tc s rt p).any tc.handle) && p.enters s q)
 
 /-- Each dependency has its own keyed symbols. Its other symbols retain
 the frame's values, including any used to reach its handle. -/
@@ -2184,7 +2172,7 @@ def EdgeKeepsSharing : Prop :=
     b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
     R.stateAt fn k = some a → CapturesCarried R.tc (reboundAt b k) a val val' store act →
     frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
-    HeaderLayouts R.tc (reboundAt b k) a val' store rootTy act →
+    HeaderLayouts R.tc b (reboundAt b k) a val' store rootTy act →
     targetsShared R.tc val store rootTy b act G o = true →
     ∃ G', targetsShared R.tc val' store rootTy b act G' a = true
 

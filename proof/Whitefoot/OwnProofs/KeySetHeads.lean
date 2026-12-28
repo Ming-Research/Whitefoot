@@ -263,13 +263,15 @@ theorem analysis_keyed {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {b :
 step carries it to and the map renewed there. -/
 theorem stay_keys {tc : TypeCells Ty} {val val' : Valuation} {s : Store} {rt : Root → Option Ty} {act : ActId}
     {G : TargetMap} {k : Nat} {a : AState Ty} {b : Body Ty} (keyed : HeadKeyed rb a.holders)
-    (sep : AllSeparate (k + 1) k a.holders) (hc : CapturesCarried tc rb a val val' s act)
+    (own : OnEntry k rb a.holders) (sep : AllSeparate (k + 1) k a.holders)
+    (resolved : ∀ x ∈ a.holders, ∀ l ∈ x.targets, Resolved l) (hc : CapturesCarried tc rb a val val' s act)
+    (layouts : HeaderLayouts tc b rb a val' s rt act)
     (hs : keysShared tc val s rt b act G a) : keysShared tc val' s rt b act (renew k s act G) a := by
-  intro x hx hv held root q hq
-  refine (hs x hx hv held root q hq).imp id ?_
-  rintro ⟨d, hd, rooted, v, vals, reads⟩
-  refine ⟨d, hd, rooted, rekey val' v, rekey_vals _ _, reads_iff.mpr (reads_congr ?_
-    (renewed ((sep x hx).selectors d hd)) (reads_iff.mp reads))⟩
+  intro x hx hv
+  refine holder_kept rfl (fun _ _ _ old => old) (fun _ _ _ _ v old => ⟨v, old⟩) ?_ (own x hx) (resolved x hx)
+    (fun hm => ((hc x hx hv).2 hm).1) (fun named => (layouts x hx hv named).2) (hs x hx hv)
+  rintro T carried ⟨d, hd, v, vals, old⟩
+  refine ⟨d, hd, rekey val' v, rekey_vals _ _, carried.moved ((sep x hx).selectors d hd) (carried.congr ?_ old)⟩
   intro i hi
   cases hk : i.keyed with
   | true => exact rekey_keyed hk

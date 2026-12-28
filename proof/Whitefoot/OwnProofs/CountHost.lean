@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.OwnProofs.CountControls
 import Whitefoot.ConcurrencyProof.ReplayEffects
+import Whitefoot.OwnProofs.FrozenSteps
 import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.OwnProofs.SourceHandles
 
@@ -504,10 +505,11 @@ theorem waiting_bare (premise : HostValuesHoldNoHandle R) {m : Machine P} (reach
     rcases List.mem_cons.mp hq with rfl | hq
     · exact dest_empty here agreed made.running made.frames res List.mem_cons_self o
     · exact held q hq o
-  · intro m m' x here _ before _ waits same old k d ws n p mode
+  · intro m m' x here run before _ waits same old k d ws n p mode
     obtain ⟨outcome, written, empty⟩ := old k d ws n p mode
     refine ⟨outcome, written, fun q hq o => ?_⟩
-    rw [FrameStep.get?_of_root (same q.root (OtherRoots.host_readable here before mode q hq))]
+    rw [FrameStep.get?_of_root (same q.root (OtherRoots.host_readable here before mode q hq
+      (FrozenSteps.waiting_unfrozen here run before mode q hq)))]
     exact empty q hq o
   · intro m m' x k d ws n here _ step before mode old k' d' ws' n' p mode'
     cases (show (Mode.host k d ws n (some (R.env.inputs.hostOutcome x.origin k)) : Mode P) = .host k' d' ws' n' p
@@ -525,7 +527,7 @@ theorem host_mine (reach : R.Reached m) {x : Strand P} (hx : x ∈ m.strands) {k
     {writes : List Place} {next : P} {produced : Option Held} (mode : x.mode = .host k dest writes next produced) :
     ∀ q ∈ dest :: writes, ∀ a z, q.root = .binding a z → a.1 = x.id := by
   intro q hq a z root
-  have read := OtherRoots.host_readable reach hx mode q hq
+  have read := OtherRoots.host_readable reach hx mode q hq (by rw [root]; rfl)
   rw [root] at read
   exact read
 

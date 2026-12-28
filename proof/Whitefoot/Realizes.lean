@@ -4654,32 +4654,75 @@ def Held.intoFrozen : Held → Bool
   | .range b _ _ => b.root.isFrozen
   | .owned _ => false
 
+/-- Whether a step can lie on a resolved location: no referent step and no
+part of a window [REF-1, TYPE-10]. -/
+def StepR.placed : StepR Ty → Bool
+  | .deref | .part .. => false
+  | _ => true
+
+/-- Whether a reference may record a place of type `t` as one it depends on: a
+key set [PRE-1], or a handle of a frozen object [SHARE-1]. -/
+def TypeCells.selects (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.keySet t || tc.handle t && (tc.object t).any (·.1 == .frozen)
+
+/-- Location `k` of a key set or a handle that a reference variable of body `b`
+depends on selects place `q`, as a loop head describes such a location: it
+starts at a parameter, a binding, a constant or the state of a statement of
+`b`, its steps are formed, and a cover has an identity of the head's own for
+such places and no suffix [REF-1]. -/
+def Loc.standsAt (tc : TypeCells Ty) (b : Body Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (q : Place) (k : Loc Ty) : Bool :=
+  ((match k.known.root with
+    | .state n => b.atomicBinders.contains n
+    | _ => true) &&
+   (match k with
+    | .path _ => true
+    | .cover _ t suf _ => machineName t.2 && suf.isEmpty)) &&
+    (k.known.steps.all StepR.placed && (locHolds tc v s act k [q] none && k.knownTyped tc v s rt act))
+
 /-- The outer handle used by a path into frozen storage [REF-1]. A
 parameter already inside that storage inherits its caller's dependency.
 A covered crossing checks the recorded place under the known prefix. -/
-def Loc.viaHandle (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
+def Loc.viaHandle (tc : TypeCells Ty) (b : Body Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
     (act : ActId) (held : Held) (l : Loc Ty) : Bool :=
   (rootSel s act l.known.root).any (fun z => (z.capture []).intoFrozen) ||
     l.handlePart.any fun k => held.selectors.any fun q =>
-      locHolds tc v s act k [q] none && k.knownTyped tc v s rt act &&
-      (RowEdit.addressTy tc s rt q).any tc.handle &&
-      (held.targets.getD []).all (q.enters s) && held.basePlace.all (q.enters s)
+      (k.standsAt tc b v s rt act q && (RowEdit.addressTy tc s rt q).any fun t => tc.selects t && tc.handle t) &&
+      ((held.targets.getD []).all (q.enters s) && held.basePlace.all (q.enters s))
 
 /-- At a rebound target the same assignment must select the frozen
 places and the handle captured when the reference was formed [REF-1].
 Two handles of one object need not survive the same writes [REF-2]. -/
-def holderWithHandle (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
+def holderWithHandle (tc : TypeCells Ty) (b : Body Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
     (act : ActId) (g : Holder Ty) : Bool :=
   (s.root? (.binding act g.name)).any fun held =>
     held.intoFrozen && g.targets.any fun l =>
-      locHolds tc v s act l (held.targets.getD []) held.base &&
-      l.knownTyped tc v s rt act && l.viaHandle tc v s rt act held
+      locHolds tc v s act l (held.targets.getD []) held.base && l.viaHandle tc b v s rt act held
 
-def HeaderLayouts (tc : TypeCells Ty) (rb : List String) (a : AState Ty) (v : Valuation)
+/-- A recorded handle that some assignment of a rebound variable's offsets
+selects through a location that enters a frozen value is one the activation
+was passed, or one the arrival's values select: through such a location, or as
+a part of a key set's dependency, which has values of its own (`KeyVals`). A
+reference can record a key set's handle beside its own, and an assignment can
+take the one for the other. -/
+def handlesCarried (tc : TypeCells Ty) (b : Body Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (g : Holder Ty) : Prop :=
+  ∀ held, s.root? (.binding act g.name) = some held → ∀ q ∈ held.selectors, q.root.isFrozen = false →
+    (∃ w, ∃ l ∈ g.targets, ∃ k, l.handlePart = some k ∧ k.standsAt tc b w s rt act q = true) →
+    EntryKey s b act q ∨ ∃ k ∈ g.supports, ∃ w, KeyVals v w ∧ k.standsAt tc b w s rt act q = true
+
+/-- What an arrival at a loop head owes of the offsets the head gave a variable
+of body `b` that the loop may rebind, beside `CapturesCarried`: where some
+assignment selects what the variable holds through typed storage
+(`holderLocated`), or a frozen value together with the handle recorded for it
+(`holderWithHandle`), the arrival's values do too, and they keep each recorded
+handle (`handlesCarried`) [REF-1, SHARE-1]. -/
+def HeaderLayouts (tc : TypeCells Ty) (b : Body Ty) (rb : List String) (a : AState Ty) (v : Valuation)
     (s : Store) (rt : Root → Option Ty) (act : ActId) : Prop :=
   ∀ g ∈ a.holders, g.invalid = none → g.name ∈ rb →
     ((∃ w, holderLocated tc w s rt act g = true) → holderLocated tc v s rt act g = true) ∧
-    ((∃ w, holderWithHandle tc w s rt act g = true) → holderWithHandle tc v s rt act g = true)
+    ((∃ w, holderWithHandle tc b w s rt act g = true) → holderWithHandle tc b v s rt act g = true) ∧
+      handlesCarried tc b v s rt act g
 
 /-- A step of a run carries the values of the captured symbols a frame's
 valid references name (`CapturesCarried`), against the frame of the same activation
@@ -4703,12 +4746,12 @@ def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
       (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
-      HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
+      HeaderLayouts tc b (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
     (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
       ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
       (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
-      HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
+      HeaderLayouts tc b (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
       val m' g' = val m g)
 
@@ -4842,6 +4885,21 @@ completes, so the object stays live until then [SHARE-2, EXEC-2]. -/
 def Machine.statementsLive {P : Type} (m : Machine P) : Prop :=
   ∀ st ∈ m.strands, ∀ (o : ObjId), (o ∈ st.holding ∨ st.mode.begun o = true) →
     ∃ ob, m.obj? o = some ob ∧ ob.live = true
+
+/-- Each handle the store of a machine holds names a live object, which counts
+it: an object ends its life only after its last handle has ended [EXEC-2,
+SHARE-2]. -/
+def Machine.handlesLive {P : Type} (m : Machine P) : Prop :=
+  ∀ h ∈ m.store.roots, ∀ o ∈ h.2.handleList, ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ ob.handles ≠ 0
+
+/-- `Machine.handlesLive` decided (`handlesLiveB_iff`). -/
+def handlesLiveB {P : Type} (m : Machine P) : Bool :=
+  m.store.roots.all fun h => h.2.handleList.all fun o => (m.obj? o).any fun ob => ob.live && ob.handles != 0
+
+theorem handlesLiveB_iff {P : Type} {m : Machine P} : handlesLiveB m = true ↔ m.handlesLive := by
+  simp only [handlesLiveB, Machine.handlesLive, List.all_eq_true]
+  refine forall_congr' fun _ => forall_congr' fun _ => forall_congr' fun o => forall_congr' fun _ => ?_
+  cases m.obj? o <;> simp
 
 /-- `Machine.statementsLive` decided at one machine
 (`statementObjectsLiveB_iff`). -/
@@ -4994,6 +5052,8 @@ structure MachineFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCel
   contents : ContentsFit c env tc pr prog nodeOf m
   /-- The values of the frozen objects fit their creation types. -/
   frozen : FrozenContentsFit c env tc prog nodeOf m
+  /-- The objects the stored handles name live, and count a handle. -/
+  handles : m.ended = none → m.handlesLive
 
 /-- Every machine an execution passes on its way to `m`, by whatever path and
 `m` included, has the facts of `MachineFacts`. It says nothing of a later

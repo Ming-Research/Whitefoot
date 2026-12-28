@@ -613,7 +613,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
           held.selectsInside (Place.binding g.act name) = false := by
       intro z hz valid held root
       have shares := same_keeps reach live hfrom.2.1 hfrom.2.2.2.2.1 hs (u := x.store)
-        (fun r reads => dropped_reads m.store notMine reads) g top
+        (fun r reads => dropped_reads m.store notMine reads) (dropped_frozen _ m.store) g top
       obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')
@@ -621,7 +621,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
       have old := keptIn z hz valid
       rcases RowShares.witness_of_shared shared.1 old valid with ⟨v, hv, inside, _⟩ | ⟨witness, holds⟩
       · rw [Option.some.inj (root.symm.trans hv)]
-        exact SharesKept.frozen_clear inside rfl
+        exact WaitingKept.frozen_clear inside rfl
       obtain rfl := Option.some.inj (root.symm.trans holds.1.1)
       exact SharesKept.surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl hz valid holds
         (WaitingKept.state_paths reach body state z old witness.loc holds.1.2.2.1).1 ranges' receives.stack outside

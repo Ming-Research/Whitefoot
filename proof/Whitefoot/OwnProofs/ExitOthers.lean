@@ -184,12 +184,12 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
   simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde, hla]
 
 /-- A waiting frame keeps ready the places the frame above it saved for its
-return, where the store agrees at the bindings of the frames, and
-at those places. -/
+return, where the store agrees at the bindings of the frames, and at those of
+these places in no frozen value, as a place ready for a result is. -/
 theorem pendingHeld_roots {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     {Z : Root → Prop} (hSame : SameOn Z m.store m'.store)
     (hframes : ∀ g ∈ frames, ∀ n, Z (.binding g.act n))
-    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, Z d.root) :
+    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, d.root.isFrozen = false → Z d.root) :
     ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
   intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend, distinct⟩
@@ -206,19 +206,20 @@ theorem pendingHeld_roots {C : Type} {R : Realized C P Ty} {m m' : Machine P} {f
     have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
       stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
         (fun x hx => .of_all (hframes x (hsub x hx)))
-    rw [hrt, pendingPosition_same hSame (hdests above habove d (List.mem_of_getElem? hd))]
+    rw [hrt, pendingPosition_same hSame
+      (hdests above habove d (List.mem_of_getElem? hd) (pending_unfrozen hpos))]
     exact hpos
 
 end ExitOthers
 
 open StrandLocal ExitSeparate
 
-/-- A strand reads each place a frame of it saved for its return. -/
+/-- A strand reads each place outside frozen values a frame of it saved for its return. -/
 theorem ExitOthers.dests_readable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {m : Machine P} {t : StrandId} {other : Strand P} (states : StateRootsHeld) (reach : R.Reached m)
     (live : m.ended = none) (found : m.strand? t = some other) :
-    ∀ above ∈ other.frames, ∀ d ∈ above.dests, Readable t other.holding d.root := by
-  intro above here d saved
+    ∀ above ∈ other.frames, ∀ d ∈ above.dests, d.root.isFrozen = false → Readable t other.holding d.root := by
+  intro above here d saved nf
   have mem : other ∈ m.strands := List.mem_of_find?_eq_some found
   have near := (StackOrder.destsBelow reach mem above here d saved).1
   have held := (states C P Ty R m t other reach live found above here).1 d saved
@@ -232,8 +233,8 @@ theorem ExitOthers.dests_readable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R
     rw [root] at held
     exact held
   | frozen o =>
-    rw [root] at near
-    exact near.elim
+    rw [root] at nf
+    cases nf
   | word o =>
     rw [root] at near
     exact near.elim

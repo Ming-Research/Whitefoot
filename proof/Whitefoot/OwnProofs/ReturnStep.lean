@@ -75,7 +75,7 @@ private def unedited : StoreEdits.Limits where
 /-- A caller that agrees with the store the row left under the types of the
 whole stack agrees with it under those of the callers. -/
 private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet : d.node.beginsAtomic = false)
-    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
+    (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup) {tr : History}
     (old : frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
@@ -103,11 +103,11 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
         rcases CallScope.row_reference d.reached d.running d.ran held rfl with prior | ⟨⟨n, eq⟩, _⟩
         · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) prior rfl
         · exact ((h.outside (Foot.own x)).own n eq).elim
-      known := by
+      holders := by
         intro z mem valid
-        obtain ⟨w, before, after⟩ := h.known_after share mem valid
-        exact ⟨w, after, fun q hq => ⟨trivial, same_type h (holder_foot d.reached d.running h.suf h.waits.point
-          h.waits.body h.waits.state mem valid before.1 before.2.1 (.inl (.inl ⟨q, hq, rfl⟩)))⟩, fun _ _ => trivial⟩
+        obtain ⟨v, ts, u, before, after, targets, decl, _, _, holds⟩ := h.holds_after share mem valid
+        exact ⟨v, ts, u, after, targets, decl, fun q hq => ⟨trivial, same_type h (holder_foot d.reached d.running h.suf
+          h.waits.point h.waits.body h.waits.state mem valid before targets (.inl (.inl ⟨q, hq, rfl⟩)))⟩, holds⟩
       keys := fun _ _ _ _ _ _ _ => trivial
       valid := fun _ _ _ ref => ref
       fit := fun _ _ _ _ fits => fits
@@ -286,7 +286,7 @@ include stack before point body state in
 /-- What a frame of the callers is and rests on where the row starts. -/
 theorem caller_at {k : Frame P} {b : Body Ty} {a : AState Ty} (here : (callerFrames d g fs bg ag).At d.R k b a) :
     ∃ above rest fn r, (above :: k :: rest) <:+ (d.f :: g :: fs) ∧ Here d (g :: fs) above k rest fn r b a ∧
-      (∃ G, targetsShared d.R.tc (d.R.val d.m k) d.m.store (startTy d.toRowContext) b k.act G a = true) ∧
+      (∃ G, frameShared d.R.tc (d.R.val d.m k) d.m.store (startTy d.toRowContext) b k.act G a) ∧
       ∃ L, frameAgrees d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d.toRowContext) b k.act L [] a = true := by
   obtain ⟨mem, fn, r, point', body', state'⟩ : k ∈ g :: fs ∧ ∃ fn r, d.R.nodeOf k.point = some (fn, r) ∧
       d.R.prog[fn]? = some b ∧ d.R.stateAt fn r = some a := by
@@ -303,12 +303,13 @@ include stack ctl before nd in
 has ended. -/
 theorem saved_typed {above k : Frame P} {rest : List (Frame P)} (suf : (above :: k :: rest) <:+ (g :: fs))
     {p : Place} (hp : p ∈ above.dests) :
-    ∃ t, typedAt d.R.tc (dropped d).store (d.R.rootTy (k :: rest) (dropped d).store) t p = true := by
+    p.root.isFrozen = false ∧
+      ∃ t, typedAt d.R.tc (dropped d).store (d.R.rootTy (k :: rest) (dropped d).store) t p = true := by
   obtain ⟨_, _, older⟩ := popped stack ctl before nd
   obtain ⟨younger, eq⟩ := suf
   obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended (R := d.R.valuedAt d.m) fs d.f.dests g
     older younger above k rest eq.symm p hp
-  exact ⟨t, (Bool.and_eq_true_iff.mp position).1⟩
+  exact ⟨pending_unfrozen position, t, (Bool.and_eq_true_iff.mp position).1⟩
 
 include stack ctl before nd dropNd point body state in
 /-- Every caller agrees and rests on what it needs once the activation has
@@ -348,9 +349,9 @@ theorem ended_level
     rw [state] at state₂
     obtain rfl := Option.some.inj state₂
     exact ⟨G, held⟩
-  · obtain ⟨t, typed⟩ := saved_typed stack ctl before nd suf hp
+  · obtain ⟨nf, t, typed⟩ := saved_typed stack ctl before nd suf hp
     obtain ⟨_, _, _, _, h', _⟩ := callers_here stack before (by rw [stack]; exact suf.trans (List.suffix_cons _ _))
-    exact k.saved_root h' hp typed
+    exact k.saved_root h' hp nf typed
   · exact (ReturnPlaces.caller_type d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
       (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz)
       (StackOrder.callerAct_of_typed d.reached typed) _ x).trans typed
@@ -402,7 +403,7 @@ theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point₁ body₁ state₁
       obtain ⟨apart, wf⟩ := parts agree
       exact k.site here (fun _ out => source_live here src typed wf out)
-        (fun _ row _ root _ hz => source_entries here src apart wf row root hz)
+        (fun _ row _ root _ hz => source_entries here src apart wf row root hz (pending_unfrozen position))
         (fun z mem valid w root => by
           have all := List.all_eq_true.mp (clear z mem valid w root) q hq
           simpa using all)
@@ -416,12 +417,12 @@ theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
         pending_clear (d := q) fs d.f.dests g (List.mem_append_left _ hq) older _ mem
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h' point₁ body₁ state₁
       exact k.site h' (fun _ out => dead_apart h'.waits (place suf) out)
-        (fun _ row _ root _ hz => entry_protects d.reached d.running h'.suf h'.order h'.waits (place suf) apart wf row
-          root hz)
+        (fun _ row _ root _ hz => entry_protects d.reached d.running h'.suf h'.order h'.waits (place suf)
+          (pending_unfrozen position) apart wf row root hz)
         clear (keys _ (List.mem_cons_of_mem _ mem) point' body' state')
-  · obtain ⟨u, typedP⟩ := saved_typed stack ctl before nd suf hp
+  · obtain ⟨nf, u, typedP⟩ := saved_typed stack ctl before nd suf hp
     obtain ⟨_, _, _, _, h', _⟩ := callers_here stack before (by rw [stack]; exact suf.trans (List.suffix_cons _ _))
-    exact k.saved h' (place suf) hp typedP fixed typed
+    exact k.saved h' (place suf) hp nf typedP fixed typed
 
 end Level
 

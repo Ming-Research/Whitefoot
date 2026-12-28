@@ -494,7 +494,7 @@ theorem waiting_enters (headers : HeadersMatchTheirStatements R) (readOnly : rea
   intro q hq
   refine ⟨fun o root => ?_, fun y root => ?_⟩
   rotate_left
-  · have read := OtherRoots.host_readable reach mem mode q hq
+  · have read := OtherRoots.host_readable reach mem mode q hq (by rw [root]; rfl)
     rw [root] at read
     exact (show ([] : StrandId) = x.id from read).symm
   have held : o ∈ x.holding := by

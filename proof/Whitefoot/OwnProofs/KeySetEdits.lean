@@ -81,5 +81,40 @@ theorem chain_reads (law : LawfulCells tc) (chain : StoreEdits.Chain k tc rt s t
     · exact StoreEdits.edit_root st.edit (st.root ((still n).1 eq))
     · exact StoreEdits.edit_root st.edit (st.root ((still n).2 eq))
 
+/-- One edit within limits that keep the slots of a handle's place keeps the
+handle. -/
+theorem step_handle (st : StoreEdits.Step k tc rt s p t) (kept : k.kept (q.below [Layout.slots]))
+    (handle : (RowEdit.addressTy tc s rt q).any tc.handle = true) :
+    (RowEdit.addressTy tc t rt q).any tc.handle = true ∧ t.get? q = s.get? q := by
+  refine ⟨by rw [st.part kept]; exact handle, ?_⟩
+  obtain ⟨T, typed, is⟩ := (Option.any_eq_true _ _).mp handle
+  rcases st.edit with rfl | ⟨w, put⟩
+  · rfl
+  refine RowEdit.handle_put put typed is
+    (StoreEdits.not_covers (st.protect _ kept) (ov_covers_below q _) StoreEdits.below_lt) ?_
+  rcases st.form with whole | typed | ⟨b, T', len, storage, _⟩
+  · exact .inl whole
+  · exact .inr (.inl typed)
+  · exact .inr (.inr ⟨b, _, len, T', storage⟩)
+
+/-- A chain of such edits keeps the handle. -/
+theorem chain_handle (chain : StoreEdits.Chain k tc rt s t) (kept : k.kept (q.below [Layout.slots]))
+    (handle : (RowEdit.addressTy tc s rt q).any tc.handle = true) :
+    (RowEdit.addressTy tc t rt q).any tc.handle = true ∧ t.get? q = s.get? q := by
+  induction chain with
+  | refl => exact ⟨handle, rfl⟩
+  | step _ st ih =>
+    have now := step_handle st kept ih.1
+    exact ⟨now.1, now.2.trans ih.2⟩
+
+/-- No edit of a chain writes a frozen value. -/
+theorem chain_frozen (chain : StoreEdits.Chain k tc rt s t) : t.frozenRoots = s.frozenRoots := by
+  induction chain with
+  | refl => rfl
+  | step _ st ih =>
+    rcases st.edit with rfl | ⟨w, put⟩
+    · exact ih
+    · exact (RowEdit.frozen_put st.unfrozen put).trans ih
+
 end KeySets
 end Kernel

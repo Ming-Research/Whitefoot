@@ -371,7 +371,7 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
     refine (row_other (r := callerRoot x) reach run running stack res hy ne root.symm).trans
       (control_caller reach S hss own noHost lent ?_)
     intro _ _ d hd eq
-    have read := ExitOthers.dests_readable stateRootsHeld reach running.2.1 running.2.2.1 f here d hd
+    have read := ExitOthers.dests_readable stateRootsHeld reach running.2.1 running.2.2.1 f here d hd (by rw [eq]; rfl)
     rw [eq] at read
     have id : [] = s := read
     exact ne (root.trans (id.trans (ExitOthers.strand_id running.2.2.1).symm))

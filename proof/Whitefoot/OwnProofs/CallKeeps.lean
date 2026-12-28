@@ -42,11 +42,11 @@ section Positions
 variable {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {p z : Place}
 
 /-- A place with a position in the declared types: at a typed address, a part of
-a storage, the slots of a live key set, or a descriptor word. -/
+a storage, the slots of a live key set or handle, or a descriptor word. -/
 def Formed (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Place) : Prop :=
   (∃ t, RowEdit.addressTy tc s rt z = some t) ∨
     (∃ b i t, z = b.below [i] ∧ RowEdit.storageAt tc s rt b = some t) ∨
-    (∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy tc s rt y = some t ∧ tc.keySet t = true ∧
+    (∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy tc s rt y = some t ∧ tc.selects t = true ∧
       EntryKeys.Backed s y) ∨
     RowEdit.wordPos tc s rt z = true
 

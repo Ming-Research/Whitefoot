@@ -627,7 +627,7 @@ theorem writes_fill {rt : Root → Option Ty} {t : Ty} {x : Root} {L : List Plac
         · have nc : ∀ c, d.root ≠ .constant c := fun c h => plain c (root.symm.trans h)
           have here : typedAt R.tc M.store rt t ⟨x, []⟩ = true := typed_root type
           exact CallFill.fill (.inr ⟨_, put⟩) nc position (StateProof.get?_put_self put) value here
-            (fun _ _ => CallFill.address_of_typed plain here)
+            (fun _ _ => CallFill.address_of_typed (q := ⟨x, []⟩) plain (by rw [type]; rfl) here)
             (fun cover => by
               have short := List.prefix_nil.mp (ov_covers_iff.mp cover).2
               obtain ⟨droot, dpath⟩ := d

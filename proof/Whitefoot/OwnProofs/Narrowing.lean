@@ -292,15 +292,20 @@ theorem tail_passed (d : RowWhole C P Ty) {entry : P} {args : List (String × He
   have params := StackOrder.tail_params d.reached.1 d.nodeAtNode first
   obtain ⟨h, p, sel, i, t, mem, hsel, formed, written, passed, param, ts, ht, l, hl, holds⟩ := all r hr
   rw [hw] at written
-  have through : l.throughMeasure = false := by
-    refine PassesArgs.noMeasure_at (off := 0) (.inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩)
-      (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
-      passed (by simpa using param) (List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩) ?_
-    rw [stEq, (d.capturePositions pre).2.2.1] at hl
-    exact hl
+  have passes : PassesArgs d.R.prog (.call d.fn eargs ws dest true) d.b eargs 0 :=
+    .inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩
+  have writes : d.b.writesParam r.path.param = true := List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩
+  have here := hl
+  rw [stEq, (d.capturePositions pre).2.2.1] at here
+  have through : l.throughMeasure = false := passes.noMeasure_at
+    (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
+    passed (by simpa using param) writes here
+  have outside : l.throughContent = false := passes.noContent_at
+    (frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
+    passed (by simpa using param) writes here
   refine ⟨h, p, sel, i, t, mem, hsel, formed, passed, param, written, fun row under q hq => ?_⟩
   have covered := under _ (resolve_subst hl r.path)
-  have stored := FirstEvent.extend_stored ht holds through hq
+  have stored := FirstEvent.extend_stored ht holds through outside hq
   have nd : (l.extend (r.path.steps.map RowStep.toStepR)).known.hasDeref = false := by
     have h := covered
     unfold underRow at h

@@ -77,7 +77,7 @@ def runningAll (m : M) (test : Strand Pt → F → Bool) : Bool :=
 def node (m : M) : Bool :=
   envFree secondCaseLowered m && m.record &&
     (m.strands.all fun s => noStatement m s && noDelivery s && s.frames.tail.all fun f => (captures m f).isEmpty) &&
-    statementObjectsLiveB m &&
+    (statementObjectsLiveB m && handlesLiveB m) &&
     runningAll m fun s f =>
       frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } (valuation m f)
         ins m s f && noCreation (rowResult m s f) &&

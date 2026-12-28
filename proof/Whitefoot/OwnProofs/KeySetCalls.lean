@@ -127,7 +127,7 @@ theorem argument_keyed
         held (by rw [name]; exact stored)).1 z hk with frozen | entry | ⟨k, hk, selects⟩
       · exact Or.inl frozen
       · exact Or.inr (Or.inl entry)
-      · exact Or.inr (Or.inr ⟨k, supports_through hh found hk, selects⟩)
+      · exact Or.inr (Or.inr ⟨k, FrozenBindings.supports_through hh found hk, selects⟩)
     · exact absurd root (direct x)
   · have good := RowEdit.prefix_good (d := d.toRowRun) hp
     have plain := SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun hp)

@@ -3218,7 +3218,7 @@ included. -/
 theorem CheckedCall.passed (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args) {Q : Held → Prop} (owned : ∀ w, Q (.owned w))
     (refs : ∀ (i : Nat) x p v t, (x, v) ∈ args → written[i]? = some (.ref p) →
-      TypedArgument c t p → SelectedArgument c val store act sa p v → Q v) :
+      b.params[i + off]? = some (x, t, .ref) → TypedArgument c t p → SelectedArgument c val store act sa p v → Q v) :
     ∀ n v, (n, v) ∈ args → Q v := by
   intro n v hv
   have bound : n ∈ b.boundNames := by
@@ -3235,18 +3235,18 @@ theorem CheckedCall.passed (h : CheckedCall c val st store act sa b args written
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
     obtain ⟨w', hm', i, p, eq, ha, ht, hs, _⟩ := h.atParam hb hk
     rw [Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hm'))]
-    exact refs i y p w' t hm' ha ht hs
+    exact refs i y p w' t hm' ha (eq ▸ hk) ht hs
 
 /-- Each value the call passes has its key sets live where each reference
 argument's are: a value parameter's is owned, and an entry copy is its
 parameter's reference. -/
 theorem CheckedCall.passedKeys (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args)
-    (keys : ∀ (i : Nat) p v t, written[i]? = some (.ref p) →
+    (keys : ∀ (i : Nat) p v t, written[i]? = some (.ref p) → (∃ x, b.params[i + off]? = some (x, t, .ref)) →
       TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive store v = true) :
     ∀ n v, (n, v) ∈ args → selectorRootsLive store v = true :=
   h.passed hb (Q := fun v => selectorRootsLive store v = true) (fun _ => rfl)
-    fun i _ p v t _ ha ht hs => keys i p v t ha ht hs
+    fun i x p v t _ ha hp ht hs => keys i p v t ha ⟨x, hp⟩ ht hs
 
 /-- A substituted row keeps the position in the written argument list,
 even on an update where the first parameter has no written argument. -/

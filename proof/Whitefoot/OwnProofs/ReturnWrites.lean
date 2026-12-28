@@ -371,7 +371,7 @@ theorem caller_fit (stack : d.st.frames = d.f :: callers) {results : List Owned}
   have out : ReturnPlaces.Outer d.R q.root := .inr ⟨act, x, root, outer⟩
   have away := ReturnPlaces.outer_binding d.reached mem here out
   obtain ⟨rfl, _⟩ := id outer
-  have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem here hq
+  have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem here hq (by rw [root]; rfl)
   rw [root] at read typed away ⊢
   have top : d.st.id = [] := (show ([] : StrandId) = d.st.id from read).symm
   refine ⟨?_, ?_, fun p hp => ?_⟩
@@ -417,7 +417,7 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
   have opened : d.R.OpenAs k T := ⟨fnk, jk, bk, x, point, body, atomic, label, decl⟩
   have held : o ∈ d.st.holding := by
     have read := ReturnPlaces.dest_read d.reached d.running.2.1 mem (k := d.f)
-      (by rw [stack]; exact List.mem_cons_self) hq
+      (by rw [stack]; exact List.mem_cons_self) hq (by rw [root]; rfl)
     rw [root] at read
     exact read
   have free : d.st.readOnly = false := by

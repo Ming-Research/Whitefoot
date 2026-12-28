@@ -127,12 +127,13 @@ def strandRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat
     | _, _, _ => true
 
 /-- Whether every frame of `m` that runs a row (`RunningFrame`) realizes its
-node under the valuation `v`, with the states on entry read from `ins`, and
-the shared states are as `strandRealizedB` asks; a machine whose execution has ended runs none. -/
+node under the valuation `v`, with the states on entry read from `ins`, the
+shared states are as `strandRealizedB` asks and the objects of the stored
+handles live; a machine whose execution has ended runs none. -/
 def realizedAt (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
     (nodeOf : NodeMap P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) : Bool :=
-  m.ended.isSome || m.strands.all fun st => strandRealizedB c tc prog pr nodeOf v ins m st
+  m.ended.isSome || handlesLiveB m && m.strands.all fun st => strandRealizedB c tc prog pr nodeOf v ins m st
 
 /-! ## The creations on a walked path
 
@@ -274,7 +275,7 @@ theorem realizedAt_strand {ins : Nat → Body Ty → List (Option (AState Ty))} 
   unfold realizedAt at h
   rw [hend] at h
   have hall := (Bool.or_eq_true_iff.mp h).resolve_left (by decide)
-  have hs := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st hmem)).2
+  have hs := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hall).2 st hmem)).2
   rw [hpend, hmode, hframes] at hs
   exact Bool.and_eq_true_iff.mp hs
 
@@ -405,7 +406,7 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
     CapturesKept c env tc pr prog nodeOf (fun _ _ => v) := by
   have key : ∀ fn j b a, prog[fn]? = some b → (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
       ∀ store act rt, CapturesCarried tc (reboundAt b j) a v v store act ∧
-        HeaderLayouts tc (reboundAt b j) a v store rt act := by
+        HeaderLayouts tc b (reboundAt b j) a v store rt act := by
     intro fn j b a hb ha store act rt
     constructor
     · intro g hg hinv
@@ -739,14 +740,20 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     unfold realizedAt at checked
     rw [live] at checked
     have hall := (Bool.or_eq_true_iff.mp checked).resolve_left (by decide)
-    exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st mem)).1
+    exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hall).2 st mem)).1
   refine ⟨statementObjectsLive_of_walk hw hfree hlive env m reach,
     fun s st f fn j run point => (rows s st f fn j run point).1,
     ⟨⟨fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).1,
       fun s st f fn j run point => (rows s st f fn j run point).2,
       fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩,
     fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok reach live ht mem beginAt⟩⟩,
-    frozen_of_walk hw hfree fit reach⟩
+    frozen_of_walk hw hfree fit reach, fun live => ?_⟩
+  rotate_left
+  · have checked := (hnode m (walk_live_node hw hfree (reaches_unordered reach) live)).2.2
+    unfold realizedAt at checked
+    rw [live] at checked
+    exact handlesLiveB_iff.mp
+      (Bool.and_eq_true_iff.mp ((Bool.or_eq_true_iff.mp checked).resolve_left (by decide))).1
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture
   exact capture

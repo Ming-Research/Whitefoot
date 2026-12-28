@@ -366,6 +366,10 @@ handles stored under admitted roots need to be included [SHARE-1]. -/
 def ClosedUnderHandles (s : Store) (ok : Root → Prop) : Prop :=
   ∀ (q : Place) (o : ObjId), ok q.root → s.get? q = some (.owned (.handle o)) → ok (.frozen o)
 
+/-- Two stores with the same frozen values. -/
+theorem closed_of_frozen {s u : Store} (same : ∀ o, s.root? (.frozen o) = u.root? (.frozen o)) :
+    ClosedUnderHandles s fun R => s.root? R = u.root? R := fun _ o _ _ => same o
+
 omit [DecidableEq T] in
 /-- A resolved step stays under roots closed under frozen handles. -/
 theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsIn ok) (nd : a ≠ .deref)
@@ -765,6 +769,11 @@ theorem recall_other {r : Root} (h : before.recalls now act r = false) :
     (before.recall now act).root? r = now.root? r := by
   rw [recall_root, h]
   rfl
+
+/-- What two activations recall of a store has the same frozen values. -/
+theorem recall_closed {before' : Store} {act' : ActId} :
+    ClosedUnderHandles (before.recall now act) fun R => (before.recall now act).root? R = (before'.recall now act').root? R :=
+  closed_of_frozen fun _ => (recall_other rfl).trans (recall_other rfl).symm
 
 theorem recall_self (r : Root) : (now.recall now act).root? r = now.root? r := by
   rw [recall_root]

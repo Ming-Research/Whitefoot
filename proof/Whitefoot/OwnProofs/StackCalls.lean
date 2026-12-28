@@ -599,7 +599,7 @@ theorem writesNotFrozen {frames : List (Frame P)}
     (fa ja : Nat) (ba : Body Ty) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some ba) :
     ∀ q ∈ writeEntryPlaces m.store ba above.act, q.root.isFrozen = false := by
   intro q hq
-  refine (Bool.not_eq_true' _).mp (writesExcludedRoot (fun r => r.isFrozen = true) ?_ (by simp [Root.isFrozen]) callers holes above k agree
+  refine Bool.eq_false_iff.mpr (writesExcludedRoot (fun r => r.isFrozen = true) ?_ (by simp [Root.isFrozen]) callers holes above k agree
     stack fa ja ba point body q hq)
   intro act opened writes q root
   cases e : q.root with

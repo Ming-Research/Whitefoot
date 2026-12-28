@@ -343,6 +343,47 @@ theorem crossed_typed {p : RPlace Ty} (nd : .deref ∉ (writtenSteps c p).2)
       obtain ⟨handle, enters⟩ := Bool.and_eq_true_iff.mp slot
       exact ⟨t, rfl, content_selects handle enters⟩
 
+omit [DecidableEq Ty] in
+/-- The handle a resolved place crosses is held where the place resolves. -/
+theorem crossed_backed {p : RPlace Ty} {sel : Sel} (nd : .deref ∉ (writtenSteps c p).2)
+    (raw : resolvePlaceWith (selStep c.tc val s) c.body s act [] p = some sel) {q : Place}
+    (cross : q ∈ crossedHandle c.tc c.body val s s act [] p) : selectorBacked (s.get? q) = true := by
+  rcases p with ⟨r, steps⟩
+  unfold crossedHandle at cross
+  cases cut : beforeContent steps with
+  | none => simp [cut] at cross
+  | some front =>
+    obtain ⟨rest, rfl⟩ := beforeContent_split cut
+    obtain ⟨_, holder, written⟩ := cut_steps nd
+    have same : startSel c s act [] ⟨r, front⟩ = startSel c s act [] ⟨r, front ++ .content :: rest⟩ := by
+      unfold startSel
+      rw [holder]
+    simp only [cut, Option.bind_some] at cross
+    cases found : resolvePlaceWith (selStep c.tc val s) c.body s act [] ⟨r, front⟩ with
+    | none => simp [found] at cross
+    | some m =>
+      cases m with
+      | elems => simp [found] at cross
+      | one q' =>
+        have whole := found
+        rw [resolve_split] at whole
+        rw [resolve_split, written, List.foldl_append, List.foldl_cons, ← same, whole, Option.bind_some] at raw
+        simp only [found] at cross
+        split at cross
+        · cases cross
+        obtain rfl := List.mem_singleton.mp cross
+        cases next : selStep c.tc val s (.one q) (.content : StepR Ty) with
+        | none =>
+          rw [next, foldl_none] at raw
+          cases raw
+        | some y =>
+          simp only [selStep] at next
+          split at next
+          · rename_i get
+            rw [get]
+            rfl
+          · cases next
+
 /-- The handle a written place crosses is selected by the part of one of its
 locations that leads to it, and the places the location selects lie in the
 values the handle leads to. -/
@@ -604,18 +645,33 @@ section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {s u : Store} {act : ActId}
   {rt rt' : Root → Option Ty} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {held : Held}
 
-/-- A location leads a reference variable to the same places of a frozen value
-in another store with the same frozen values and parameters, where each handle
-the variable depends on keeps its place and value. -/
-theorem frozenAt_kept (wf : rangesWellFormed s = true)
-    (frozen : ∀ x, u.root? (.frozen x) = s.root? (.frozen x))
-    (param : ∀ name, rootSel u act (.refParam name) = rootSel s act (.refParam name))
-    (nd : ∀ l ∈ h.targets, .deref ∉ l.known.steps)
-    (keys : ∀ k ∈ h.supports, k.stateIn b → ∀ q ∈ held.selectors, Reads tc val s rt act G q k →
+/-- Stores with the same frozen values agree at each root of one. -/
+theorem frozen_same (same : ∀ x, u.root? (.frozen x) = s.root? (.frozen x)) {r : Root} (h : r.isFrozen = true) :
+    u.root? r = s.root? r := by
+  cases r with
+  | frozen x => exact same x
+  | _ => cases h
+
+/-- Store `u` has the frozen values the handles in `s` name and those the
+arguments of activation `act` select places in. -/
+def FrozenKept (s u : Store) (act : ActId) : Prop :=
+  HandlesKept s u ∧ ∀ name z, rootSel s act (.refParam name) = some z → z.storage.root.isFrozen = true →
+    u.root? z.storage.root = s.root? z.storage.root
+
+theorem FrozenKept.of_all (same : ∀ x, u.root? (.frozen x) = s.root? (.frozen x)) : FrozenKept s u act :=
+  ⟨.of_all same, fun _ _ _ at_ => frozen_same same at_⟩
+
+/-- A location leads a reference to the same places of a frozen value in
+another store with the same parameters and the frozen values handles and
+parameters name, where the handle it crosses keeps its place and value. -/
+theorem crosses_kept (wf : rangesWellFormed s = true) (kept : FrozenKept s u act)
+    (param : ∀ name, rootSel u act (.refParam name) = rootSel s act (.refParam name)) {l : Loc Ty}
+    (keys : ∀ k, l.handlePart = some k → k.stateIn b → ∀ q ∈ held.selectors, Reads tc val s rt act G q k →
       (RowEdit.addressTy tc s rt q).any tc.handle = true →
       Reads tc val u rt' act G q k ∧ (RowEdit.addressTy tc u rt' q).any tc.handle = true ∧ u.get? q = s.get? q)
-    (old : FrozenAt tc val s rt b act G h held) : FrozenAt tc val u rt' b act G h held := by
-  obtain ⟨l, hl, holds, cross⟩ := old
+    (old : Crosses tc s rt b act held val G l) : Crosses tc u rt' b act held val G l := by
+  obtain ⟨⟨plain, holds⟩, cross⟩ := old
+  have nd : .deref ∉ l.known.steps := fun m => plain _ m rfl
   rcases cross with ⟨z, root, inner⟩ | ⟨k, q, hk, hq, state, key, handle, enters⟩
   · have same : rootSel u act l.known.root = rootSel s act l.known.root := by
       cases hr : l.known.root with
@@ -628,22 +684,193 @@ theorem frozenAt_kept (wf : rangesWellFormed s = true)
         · cases root
           cases inner
         · cases root
-    have inside : Inside (rootSel s act l.known.root) := by
+    have inside : Inside s u (rootSel s act l.known.root) := by
       intro z' hz'
       obtain rfl : z = z' := Option.some.inj (root.symm.trans hz')
       have rooted := under_of_sibs (root ▸ (ov_root_sibs (act := act) wf l.known.root).1)
       have at_ : z.storage.root.isFrozen = true := (capture_frozen z []).symm.trans inner
       cases hr : z.storage.root with
-      | frozen x => exact ⟨x, hr ▸ rooted⟩
+      | frozen x =>
+        refine ⟨x, hr ▸ rooted, ?_⟩
+        cases start : l.known.root with
+        | refParam name =>
+          rw [← hr]
+          exact kept.2 name z (start ▸ root) at_
+        | binding | constant =>
+          rw [start] at root
+          cases root
+          cases inner
+        | state name =>
+          rw [start] at root
+          simp only [rootSel] at root
+          split at root
+          · cases root
+            cases inner
+          · cases root
       | _ => rw [hr] at at_; cases at_
-    exact ⟨l, hl, located_kept (nd l hl) frozen holds (.inl ⟨same, inside⟩), .inl ⟨z, same.trans root, inner⟩⟩
-  · have mem : k ∈ h.supports :=
-      List.mem_append_right _ (List.mem_filterMap.mpr ⟨l, List.mem_append_left _ hl, hk⟩)
-    have before := reads_iff.mp key
-    obtain ⟨after, handle', value⟩ := keys k mem state q hq before handle
-    exact ⟨l, hl, located_kept (nd l hl) frozen holds (.inr ⟨k, q, hk, before.selects, after.selects, value, enters⟩),
+    exact ⟨⟨plain, located_kept nd kept.1 holds (.inl ⟨same, inside⟩)⟩, .inl ⟨z, same.trans root, inner⟩⟩
+  · have before := reads_iff.mp key
+    obtain ⟨after, handle', value⟩ := keys k hk state q hq before handle
+    exact ⟨⟨plain, located_kept nd kept.1 holds (.inr ⟨k, q, hk, before.selects, after.selects, value, enters⟩)⟩,
       .inr ⟨k, q, hk, hq, state, reads_iff.mpr after, handle',
-        fun p hp => (enters_same value frozen).trans (enters p hp)⟩⟩
+        fun p hp => enters_kept value kept.1 (enters p hp)⟩⟩
+
+/-- A location leads a reference variable to the same places of a frozen value
+in another store with the same parameters and the frozen values handles and
+parameters name, where each handle the variable depends on keeps its place and value. -/
+theorem frozenAt_kept (wf : rangesWellFormed s = true) (kept : FrozenKept s u act)
+    (param : ∀ name, rootSel u act (.refParam name) = rootSel s act (.refParam name))
+    (nd : ∀ l ∈ h.targets, .deref ∉ l.known.steps)
+    (keys : ∀ k ∈ h.supports, k.stateIn b → ∀ q ∈ held.selectors, Reads tc val s rt act G q k →
+      (RowEdit.addressTy tc s rt q).any tc.handle = true →
+      Reads tc val u rt' act G q k ∧ (RowEdit.addressTy tc u rt' q).any tc.handle = true ∧ u.get? q = s.get? q)
+    (old : FrozenAt tc val s rt b act G h held) : FrozenAt tc val u rt' b act G h held := by
+  obtain ⟨l, hl, holds, cross⟩ := old
+  have now := crosses_kept wf kept param (fun k hk => keys k (List.mem_append_right _
+    (List.mem_filterMap.mpr ⟨l, List.mem_append_left _ hl, hk⟩))) ⟨⟨fun x hx eq => nd l hl (eq ▸ hx), holds⟩, cross⟩
+  exact ⟨l, hl, now.1.2, now.2⟩
+
+/-- What the invariant says of the reference `held` of one reference variable
+(`HolderKeys`), where `Entry` tells the arguments' key sets. -/
+def KeysOf (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
+    (G : TargetMap) (Entry : Place → Prop) (h : Holder Ty) (held : Held) : Prop :=
+  (∀ q ∈ held.selectors, Entry q ∨
+    if q.root.isFrozen then
+      ∃ d ∈ h.dependencies, d.selector.stateIn b ∧ FrozenKeyAt tc val s rt act G held.selectors q d.selector
+    else ∃ l ∈ h.supports, l.stateIn b ∧ KeyAt tc val s rt act G q l) ∧
+    (held.intoFrozen = true → b.isRef h.name = true → FrozenAt tc val s rt b act G h held)
+
+/-- What selects each key set and handle of a reference still does in another
+store with the same parameters and the frozen values handles and parameters
+name, where each location that selects one outside them still selects it and each handle keeps its value. -/
+theorem keysOf_kept {Entry Entry' : Place → Prop} (wf : rangesWellFormed s = true) (kept : FrozenKept s u act)
+    (param : ∀ name, rootSel u act (.refParam name) = rootSel s act (.refParam name))
+    (nd : ∀ l ∈ h.targets, .deref ∉ l.known.steps) (entries : ∀ q ∈ held.selectors, Entry q → Entry' q)
+    (keys : ∀ k ∈ h.supports, k.stateIn b → ∀ q ∈ held.selectors, ∀ v, KeyVals val v →
+      Reads tc v s rt act G q k → Reads tc v u rt' act G q k ∧
+        ((RowEdit.addressTy tc s rt q).any tc.handle = true →
+          (RowEdit.addressTy tc u rt' q).any tc.handle = true ∧ u.get? q = s.get? q))
+    (old : KeysOf tc val s rt b act G Entry h held) : KeysOf tc val u rt' b act G Entry' h held := by
+  refine ⟨fun q hq => (old.1 q hq).imp (entries q hq) fun sel => ?_, fun inside ref =>
+    frozenAt_kept wf kept param nd (fun k hk state q hq reads handle =>
+      have ⟨after, more⟩ := keys k hk state q hq val (KeyVals.refl _) reads
+      ⟨after, more handle⟩) (old.2 inside ref)⟩
+  by_cases nf : q.root.isFrozen = true
+  · rw [ite_eq_left nf] at sel ⊢
+    obtain ⟨d, hd, state, v, vals, reads⟩ := sel
+    refine ⟨d, hd, state, v, vals, (crosses_iff state).mpr (crosses_kept wf kept param
+      (fun k hk stateK p hp reads handle => ?_) ((crosses_iff state).mp reads))⟩
+    have mem : k ∈ h.supports := List.mem_append_right _ (List.mem_filterMap.mpr
+      ⟨d.selector, List.mem_append_right _ (List.mem_map.mpr ⟨d, hd, rfl⟩), hk⟩)
+    obtain ⟨after, more⟩ := keys k mem stateK p hp v vals reads
+    exact ⟨after, more handle⟩
+  · rw [ite_eq_right nf] at sel ⊢
+    obtain ⟨l, hl, state, v, vals, reads⟩ := sel
+    exact ⟨l, hl, state, v, vals, reads_iff.mpr (keys l hl state q hq v vals (reads_iff.mp reads)).1⟩
+
+/-- A key set or handle of a reference lies in a frozen value, is an
+argument's, or is selected by one of the locations the reference stands on. -/
+theorem KeysOf.cases {Entry : Place → Prop} (keys : KeysOf tc val s rt b act G Entry h held) {q : Place}
+    (hq : q ∈ held.selectors) :
+    q.root.isFrozen = true ∨ Entry q ∨ ∃ l ∈ h.supports, l.stateIn b ∧ KeyAt tc val s rt act G q l := by
+  by_cases nf : q.root.isFrozen = true
+  · exact .inl nf
+  · have := keys.1 q hq
+    rw [ite_eq_right nf] at this
+    exact .inr this
+
+end
+
+/-! ## The locations a written place stands on -/
+
+section
+variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {P : Loc Ty → Prop} {g h : Holder Ty}
+
+omit [DecidableEq Ty] in
+/-- A place read through a reference variable depends on the variable's key
+sets. -/
+theorem deps_through {r : String} (hr : holderOf c p = some r) (found : a.holders.find? (·.name == r) = some g)
+    (has : HasSet P g.dependencies) : HasSet P (dependenciesOf a p) := by
+  obtain ⟨rest, rfl, _⟩ := RowBinding.holder_shape hr
+  obtain ⟨d, hd, at'⟩ := has
+  refine ⟨{ d with target := d.target.extend rest }, ?_, at'⟩
+  simp only [dependenciesOf, found]
+  exact List.mem_map.mpr ⟨d, hd, rfl⟩
+
+omit [DecidableEq Ty] in
+/-- And stands on each location the variable stands on. -/
+theorem supports_through {r : String} (hr : holderOf c p = some r) (found : a.holders.find? (·.name == r) = some g)
+    (has : Has P g.supports) : Has P (supportsOf a p) := by
+  obtain ⟨l, hl, at'⟩ := has
+  have sets : ∀ {x : Loc Ty}, x ∈ g.dependencies.map (·.selector) → x ∈ (dependenciesOf a p).map (·.selector) := by
+    intro x hx
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hx
+    obtain ⟨d', hd', eq⟩ := deps_through hr found (P := (· = d.selector)) ⟨d, hd, rfl⟩
+    exact List.mem_map.mpr ⟨d', hd', eq⟩
+  rcases List.mem_append.mp hl with set | part
+  · exact ⟨l, List.mem_append_left _ (sets set), at'⟩
+  · obtain ⟨u, hu, hk⟩ := List.mem_filterMap.mp part
+    rcases List.mem_append.mp hu with target | set
+    · obtain ⟨rest, rfl, _⟩ := RowBinding.holder_shape hr
+      refine ⟨l, List.mem_append_right _ (List.mem_filterMap.mpr ⟨u.extend rest, List.mem_append_left _ ?_,
+        handlePart_extend rest hk⟩), at'⟩
+      simp only [resolve, found]
+      exact List.mem_map.mpr ⟨u, target, rfl⟩
+    · exact ⟨l, List.mem_append_right _ (List.mem_filterMap.mpr ⟨u, List.mem_append_right _ (sets set), hk⟩), at'⟩
+
+omit [DecidableEq Ty] in
+/-- A holder with the targets and the key sets of a place stands on what the
+place does. -/
+theorem supports_formed (targets : h.targets = resolve a p)
+    (deps : ∀ P, HasSet P (dependenciesOf a p) → HasSet P h.dependencies)
+    (has : Has P (supportsOf a p)) : Has P h.supports := by
+  obtain ⟨l, hl, at'⟩ := has
+  have sets : ∀ {x : Loc Ty}, x ∈ (dependenciesOf a p).map (·.selector) → x ∈ h.dependencies.map (·.selector) := by
+    intro x hx
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hx
+    obtain ⟨d', hd', eq⟩ := deps (· = d.selector) ⟨d, hd, rfl⟩
+    exact List.mem_map.mpr ⟨d', hd', eq⟩
+  rcases List.mem_append.mp hl with set | part
+  · exact ⟨l, List.mem_append_left _ (sets set), at'⟩
+  · obtain ⟨u, hu, hk⟩ := List.mem_filterMap.mp part
+    refine ⟨l, List.mem_append_right _ (List.mem_filterMap.mpr ⟨u, ?_, hk⟩), at'⟩
+    rcases List.mem_append.mp hu with target | set
+    · exact List.mem_append_left _ (by rw [targets]; exact target)
+    · exact List.mem_append_right _ (sets set)
+
+omit [DecidableEq Ty] in
+/-- A holder whose key sets include a place's locations and its key sets
+stands on what the place does. -/
+theorem supports_keys (kept : ∀ P, Has P (resolve a p) ∨ HasSet P (dependenciesOf a p) → HasSet P h.dependencies)
+    (has : Has P (supportsOf a p)) : Has P h.supports := by
+  obtain ⟨l, hl, at'⟩ := has
+  rcases List.mem_append.mp hl with set | part
+  · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp set
+    obtain ⟨d', hd', eq⟩ := kept (· = d.selector) (.inr ⟨d, hd, rfl⟩)
+    exact ⟨d.selector, eq ▸ Holder.selector_supports hd', at'⟩
+  · obtain ⟨u, hu, hk⟩ := List.mem_filterMap.mp part
+    have : HasSet (· = u) h.dependencies := by
+      rcases List.mem_append.mp hu with target | set
+      · exact kept _ (.inl ⟨u, target, rfl⟩)
+      · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp set
+        exact kept _ (.inr ⟨d, hd, rfl⟩)
+    obtain ⟨d', hd', rfl⟩ := this
+    exact ⟨l, List.mem_append_right _ (List.mem_filterMap.mpr ⟨d'.selector,
+      List.mem_append_right _ (List.mem_map.mpr ⟨d', hd', rfl⟩), hk⟩), at'⟩
+
+omit [DecidableEq Ty] in
+/-- A handle a formation records lies outside every frozen value. -/
+theorem crossed_outside {tc : TypeCells Ty} {b : Body Ty} {val : Valuation} {st s : Store} {act : ActId}
+    {refs : List (String × Option Sel)} {q : Place} (cross : q ∈ crossedHandle tc b val st s act refs p) :
+    q.root.isFrozen = false := by
+  unfold crossedHandle at cross
+  split at cross
+  · split at cross
+    · cases cross
+    · rename_i nf
+      rw [List.mem_singleton.mp cross]
+      exact Bool.eq_false_iff.mpr nf
+  · cases cross
 
 end
 end Kernel.FrozenBindings

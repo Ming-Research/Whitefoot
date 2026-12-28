@@ -55,6 +55,30 @@ private theorem agreed (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandl
   have run := allAgree_of_agreeing returnAgrees R m reach
   exact ⟨run, (CountSteps.counted keeps bare exits starts reach run).elim StrandCount.Count.counted fun h => h.2.1⟩
 
+/-- At a machine each before which is reached, the objects the stored handles
+name live and count a handle. -/
+private theorem counted_live (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
+    (keeps : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
+    (starts : StartsWalkTheirType R) {m : Machine P} (bare : R.ReachedWith (fun _ => True) m)
+    (passed : ∀ u src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some m →
+      R.Reached u) (live : m.ended = none) : m.handlesLive := by
+  intro h mem o named
+  obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
+  have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
+    trail passed live
+  have stored : 0 < (storeHandles m.store).count o :=
+    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨h, mem, named⟩)
+  have balance := count.balance o
+  obtain ⟨ob, found, some_⟩ := HandleCount.counted_object (m := m) (o := o) (by omega)
+  refine ⟨ob, found, ?_, some_⟩
+  have bound := ((Reachability.reached bare.2.2.1).balance o).2
+  cases alive : ob.live with
+  | true => rfl
+  | false =>
+    rw [found] at bound
+    simp only [Reachability.positive, Reachability.live, alive, some_, ↓reduceIte, Bool.false_eq_true] at bound
+    omega
+
 /-- At a machine each before which is reached, a begin names an object some
 creation made, at each type a creation on a path to the machine made it with. -/
 private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
@@ -102,7 +126,8 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
       ⟨less, real, holds, before, constants, fun w start path =>
         ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
     refine ⟨?_, outside, ⟨contents m reach,
-      begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩, sorry⟩
+      begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩, sorry,
+      counted_live rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u src before last

@@ -242,7 +242,7 @@ theorem written (law : LawfulCells R.tc) (at' : Level R T N L) (place : Lands R 
     (fit : fitsTy R.tc ty v = true) (ok : lifecycleWrite N s h q (.owned v) = .ok N') :
     Write R.tc (R.rootTy T.all N.store) N.store N'.store N.trace N'.trace q ty v := by
   obtain ⟨put, trace⟩ := owned_write at'.record ok
-  refine { law, put, fixed := place.fixed, position := place.position, fit, ranges := at'.rests.ranges, nd := ?_
+  refine { law, closed := fun _ => rfl, put, fixed := place.fixed, position := place.position, fit, ranges := at'.rests.ranges, nd := ?_
            recorded := at'.recorded, trace := ⟨_, _, trace⟩ }
   obtain ⟨z, eq⟩ := resultRoot put
   rw [eq]
@@ -256,7 +256,7 @@ theorem wrote_types {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ T.all) :
     R.rootTy gs N'.store = R.rootTy gs N.store := by
   refine RowShares.stackRootTy_put w.put ?_
   intro _ g hg c hc n hn same
-  obtain ⟨D, declared, _⟩ := typed_walk w.typed w.fixed
+  obtain ⟨D, declared, _⟩ := typed_walk w.typed w.fixed (RowEdit.typedAt_some w.fixed w.unfrozen w.typed)
   rw [same] at declared
   obtain ⟨⟨i, j⟩, point, body⟩ := Option.bind_eq_some_iff.mp hc
   have body : R.prog[i]? = some c := body
@@ -271,7 +271,7 @@ theorem free_of {g : Frame P} {b : Body Ty} {a : AState Ty} (here : T.At R g b a
     ∀ n held ts, N.store.root? (.binding g.act n) = some held → held.targets = some ts → q.root ≠ .binding g.act n := by
   intro n held ts root targets eq
   obtain ⟨mem, fn, r, point, body⟩ := here.body S
-  obtain ⟨D, declared, _⟩ := typed_walk w.typed w.fixed
+  obtain ⟨D, declared, _⟩ := typed_walk w.typed w.fixed (RowEdit.typedAt_some w.fixed w.unfrozen w.typed)
   rw [eq] at declared
   have own := StackOrder.own_declared S.order mem declared point body
   exact own_free reach body own names n held ts root targets rfl
@@ -310,8 +310,8 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
     have free := free_of reach S w here (old.names _ _ _ here)
     have site := place.site _ _ _ here
     have refs : RefsKept N.store N'.store T.f.act := .of_put w.put plain free
-    exact frame_of_holders (fun z mem valid => (holder_of_frame held mem valid).put (law_of reach) (S.paths z mem)
-      old.ranges w.put plain w.fixed w.typed (fun x root => site.clear z mem valid x root)
+    exact frame_of_holders (fun z mem valid => (holder_of_frame held mem valid).put (fun _ => rfl) (law_of reach) (S.paths z mem)
+      old.ranges w.put plain w.fixed w.unfrozen w.typed (fun x root => site.clear z mem valid x root)
       (fun x root k hk _ => site.keys z mem valid x root k hk) free) (apart_kept refs held.2.2)
   · obtain ⟨fn, r, b, a, G, point, body, state, _⟩ := old.keeps g hg
     have here : T.At R g b a := .inr ⟨hg, fn, r, point, body, state⟩
@@ -324,7 +324,7 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
       rw [body] at body'
       rw [state] at state'
       exact ⟨(Option.some.inj body').symm, (Option.some.inj state').symm⟩
-    refine (old.keeps g hg).put reach (law_of reach) old.ranges w.put plain w.fixed w.typed types
+    refine (old.keeps g hg).put reach (law_of reach) old.ranges w.put plain w.fixed w.unfrozen w.typed types
       (free_of reach S w here (old.names _ _ _ here)) ?_ ?_
     · rintro y held ⟨fn', r', b', a', point', body', state', reads⟩ root
       obtain ⟨rfl, rfl⟩ := node point' body' state'
@@ -348,10 +348,11 @@ theorem lands_after (old : Rests R T N.store) (place : Lands R T N.store q ty) (
   refine ⟨other.fixed, ?_, fun g b a here => ?_, other.aside⟩
   · rw [types]
     obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp other.position
-    obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
+    obtain ⟨filled, ends⟩ := Bool.and_eq_true_iff.mp both
+    obtain ⟨last, unfrozen⟩ := Bool.and_eq_true_iff.mp ends
     have safe : Protected q q' := (w.settled apart).1
     exact Bool.and_eq_true_iff.mpr ⟨w.chain.typed safe typed, Bool.and_eq_true_iff.mpr
-      ⟨(w.chain.filled safe).trans filled, (w.chain.last safe).trans last⟩⟩
+      ⟨(w.chain.filled safe).trans filled, Bool.and_eq_true_iff.mpr ⟨(w.chain.last safe).trans last, unfrozen⟩⟩⟩
   · exact w.site (old.facts g b a here) (place.site g b a here) (other.site g b a here)
 
 omit reach S [Code C P] in

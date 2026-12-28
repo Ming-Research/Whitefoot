@@ -302,7 +302,7 @@ theorem start_keys (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store)
     · exact (Bool.and_eq_true_iff.mp fit).2
     · cases fit
   obtain ⟨G, shared⟩ := d.shared
-  rcases (shared.2.1 h mem valid held root).1 q hq with frozen | ⟨p, hp, held, root, member⟩ | ⟨_, _, _, v, _, reads⟩
+  rcases FrozenBindings.KeysOf.cases (shared.2.1 h mem valid held root) hq with frozen | ⟨p, hp, held, root, member⟩ | ⟨_, _, _, v, _, reads⟩
   · rw [eq] at frozen
     cases frozen
   · exact (keys p hp held root).2 q member y t decl eq

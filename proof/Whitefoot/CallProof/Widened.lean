@@ -110,7 +110,7 @@ theorem reached_append {us us' : List (StepR T)} (front : List (StepR T)) (h : S
 /-- `l'` is location `l`, or `l` as a call reaches it. -/
 inductive LocReached : Loc T → Loc T → Prop
   | path {r : SRoot} {ts ts' : List (StepR T)} : StepsReached ts ts' → LocReached (.path ⟨r, ts⟩) (.path ⟨r, ts'⟩)
-  | cover {a : RPlace T} {t : Nat × String} {s s' : List (StepR T)} {measured : Bool} : StepsReached s s' →
+  | cover {a : RPlace T} {t : Nat × String} {s s' : List (StepR T)} {measured : Crossed} : StepsReached s s' →
       LocReached (.cover a t s measured) (.cover a t s' measured)
 
 theorem extend_reached (l : Loc T) {us us' : List (StepR T)} (h : StepsReached us us') :

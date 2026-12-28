@@ -150,8 +150,9 @@ theorem part_depth' {t : T} {p : WinPart} (hp : p.holdsLast = true) :
 
 /-! ## Selections outside a storage -/
 
-theorem outside_of_clears {z : Sel} {w : Place} (h : (Sel.one w).clears z) : z.Outside w := by
-  have c : w.covers z.storage = false := clears_iff.mp h w (ov_cell_one.mpr rfl)
+theorem outside_of_clears {z : Sel} {w : Place} (nf : w.root.isFrozen = false) (h : (Sel.one w).clears z) :
+    z.Outside w := by
+  have c : w.covers z.storage = false := ov_unfrozen nf (clears_iff.mp h w (ov_cell_one.mpr rfl))
   refine ⟨fun yes => ?_, fun b hb e => ?_⟩
   · rw [c] at yes
     cases yes
@@ -162,8 +163,8 @@ theorem outside_of_clears {z : Sel} {w : Place} (h : (Sel.one w).clears z) : z.O
       rw [show (Sel.elems b es).storage = w from e, ov_covers_refl] at c
       cases c
 
-theorem outside_of_apart {z : Sel} {w : Place} (h : z.Apart (.one w)) : z.Outside w :=
-  outside_of_clears (clears_of_apart h.swap)
+theorem outside_of_apart {z : Sel} {w : Place} (nf : w.root.isFrozen = false) (h : z.Apart (.one w)) : z.Outside w :=
+  outside_of_clears nf (clears_of_apart h.swap)
 
 theorem outside_of_le {z : Sel} {w : Place} (h : z.pathDepth ≤ w.path.length) : z.Outside w := by
   cases z with
@@ -191,10 +192,21 @@ ends at one place. -/
 theorem outside_of_depth {s t : List (StepR T)} {u z : Sel} {w : Place} (hwf : rangesWellFormed st = true)
     (hu : SibsO (some u)) (hs : .deref ∉ s) (ht : .deref ∉ t)
     (hz : s.foldl (ovStep tc val st) (some u) = some z)
-    (hy : t.foldl (ovStep tc val st) (some u) = some (.one w)) (h : NoDeeper u.base?.isSome s t) :
-    z.Outside w := by
-  obtain ⟨_, m, hm, lz⟩ := ov_suffixDepth hwf hu hs hz
-  obtain ⟨_, n, hn, lw⟩ := ov_suffixDepth hwf hu ht hy
+    (hy : t.foldl (ovStep tc val st) (some u) = some (.one w)) (nf : w.root.isFrozen = false)
+    (h : NoDeeper u.base?.isSome s t) : z.Outside w := by
+  by_cases nz : z.inFrozen = true
+  · have other : w.root ≠ z.storage.root := by
+      intro e
+      rw [e, show z.storage.root.isFrozen = true from nz] at nf
+      cases nf
+    refine ⟨fun yes => absurd (ov_covers_iff.mp yes).1.symm other, fun b hb e => other ?_⟩
+    cases z with
+    | one => cases hb
+    | elems b' es =>
+      cases hb
+      exact congrArg Place.root e.symm
+  obtain ⟨_, m, hm, lz⟩ := ov_suffixDepth hwf hu hs hz (Bool.eq_false_iff.mpr nz)
+  obtain ⟨_, n, hn, lw⟩ := ov_suffixDepth hwf hu ht hy nf
   have le := h m n hm hn
   have lw : w.path.length = u.pathDepth + n := lw
   exact outside_of_le (by omega)
@@ -202,12 +214,13 @@ theorem outside_of_depth {s t : List (StepR T)} {u z : Sel} {w : Place} (hwf : r
 /-! ## The rows' answers -/
 
 /-- What the rows' answer that a path is apart from one to a window's last
-elements says of a store: a plain beginning of the path selects outside the
-window, and the whole of a plain path selects apart from it. -/
+elements says of a store, of a window outside frozen values, whose elements no
+step removes: a plain beginning of the path selects outside the window, and the
+whole of a plain path selects apart from it. -/
 def RowsRemoved (tc : TypeCells T) (pr : Query T → Bool) (val : Valuation) (now : Store) (act : ActId) : Prop :=
   ∀ (p q : RPlace T) (t : T) (a : WinPart) (w : Place), a.holdsLast = true →
     (pr (.apart p (q.extend [.part t a])) = true ∨ pr (.apart (q.extend [.part t a]) p) = true) →
-    concretize tc val now act q = some (.one w) → Cut tc val now act q (.one w) →
+    w.root.isFrozen = false → concretize tc val now act q = some (.one w) → Cut tc val now act q (.one w) →
     (∀ k z, PlainSteps (p.steps.take k) → concretize tc val now act (p.take k) = some z →
       Cut tc val now act (p.take k) z → z.Outside w) ∧
     ∀ x, PlainSteps p.steps → Cut tc val now act p x → x.Apart (.one w)
@@ -293,7 +306,8 @@ theorem rooted_walk {p : RPlace T} {x : Sel} (hx : concretize tc val st act p = 
 theorem outside_of_root {p q : RPlace T} {k : Nat} {z : Sel} {w : Place} (hwf : rangesWellFormed st = true)
     (roots : p.root = q.root) (hz : concretize tc val st act (p.take k) = some z)
     (cz : Cut tc val st act (p.take k) z) (hw : concretize tc val st act q = some (.one w))
-    (cw : Cut tc val st act q (.one w)) (h : ∀ e, NoDeeper e (p.steps.take k) q.steps) : z.Outside w := by
+    (cw : Cut tc val st act q (.one w)) (nf : w.root.isFrozen = false)
+    (h : ∀ e, NoDeeper e (p.steps.take k) q.steps) : z.Outside w := by
   obtain ⟨u, hu, wz⟩ := rooted_walk hz
   obtain ⟨u', hu', ww⟩ := rooted_walk hw
   have same : u = u' := by
@@ -302,7 +316,7 @@ theorem outside_of_root {p q : RPlace T} {k : Nat} {z : Sel} {w : Place} (hwf : 
   subst same
   have sibs := (ov_root_sibs (act := act) hwf q.root).1
   rw [hu'] at sibs
-  exact outside_of_depth hwf sibs (fun m => cz.facts.1 _ m rfl) (fun m => cw.facts.1 _ m rfl) wz ww (h _)
+  exact outside_of_depth hwf sibs (fun m => cz.facts.1 _ m rfl) (fun m => cw.facts.1 _ m rfl) wz ww nf (h _)
 
 /-! ## Two locations -/
 
@@ -317,7 +331,7 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
     (hc : c.heldAt tc val st act targets = true) (tc' : c.targetHeld tc val st act targets = true)
     (hr : r.heldAt tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
     {z : Sel} {w : Place} (hz : c.select tc val st act targets = some z)
-    (hw : r.select tc val st act targets = some (.one w)) : z.Outside w := by
+    (hw : r.select tc val st act targets = some (.one w)) (nf : w.root.isFrozen = false) : z.Outside w := by
   have cz := ViewsProof.cut_of_held hc tc' hz
   have cw := ViewsProof.cut_of_held hr tr hw
   have cut : c.CutOf (c.extend us) := by
@@ -331,7 +345,7 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
   -- The window's own location is judged apart.
   have direct : (judgeLoc tc pr (c.extend us) r = .disjoint ∨ judgeLoc tc pr r (c.extend us) = .disjoint) →
       z.Outside w := fun h =>
-    outside_of_clears (ViewsProof.cutClears facts rows h cut resolved tl hc tc' hr tr hz hw)
+    outside_of_clears nf (ViewsProof.cutClears facts rows h cut resolved tl hc tc' hr tr hz hw)
   cases c with
   | path p =>
     have cz' : Cut tc val st act p z := by
@@ -353,12 +367,12 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
         exact plain
       rcases part_judge ha plain' hj with h | ⟨roots, _, _, h⟩ | h
       · exact direct h
-      · refine outside_of_root facts.ranges roots ?_ ?_ hw cw' h
+      · refine outside_of_root facts.ranges roots ?_ ?_ hw cw' nf h
         · rw [back]
           exact hz
         · rw [back]
           exact cz'
-      · refine (gone _ q t a w ha h hw cw').1 p.steps.length z plain' ?_ ?_
+      · refine (gone _ q t a w ha h nf hw cw').1 p.steps.length z plain' ?_ ?_
         · rw [back]
           exact hz
         · rw [back]
@@ -386,15 +400,15 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
         have plain' : PlainSteps ((b.take (q.steps.length + 1)).steps.take (q.steps.length + 1)) :=
           fun x hx => known x (List.mem_of_mem_take (List.mem_of_mem_take hx))
         rcases part_judge ha plain' (.inl sep) with h | ⟨_, le, _⟩ | h
-        · exact outside_of_apart (facts.either (cz' _) cw' h)
+        · exact outside_of_apart nf (facts.either (cz' _) cw' h)
         · omega
-        · refine outside_of_apart ((gone _ q t a w ha h hw cw').2 z ?_ (cz' _))
+        · refine outside_of_apart nf ((gone _ q t a w ha h nf hw cw').2 z ?_ (cz' _))
           exact fun x hx => known x (List.mem_of_mem_take hx)
       · have n : min b.steps.length (q.steps.length + 1) = b.steps.length := Nat.min_eq_left (Nat.le_succ_of_le le)
         have short : (q.extend [.part t a]).take b.steps.length = q.take b.steps.length := by
           simp [RPlace.extend, RPlace.take, List.take_append_of_le_length le]
         rw [n, short] at sep
-        exact outside_of_apart (facts.disjoint (cz' _) (cw _) sep)
+        exact outside_of_apart nf (facts.disjoint (cz' _) (cw _) sep)
     | cover b' u' s' m' =>
       by_cases eq : u = u'
       · subst eq
@@ -422,7 +436,7 @@ theorem removed_outside (facts : RowFacts tc pr val entry st act) (rows : RowsCl
           obtain ⟨sel', fw⟩ := ViewsProof.fromTarget hr tr hw
           obtain rfl := Option.some.inj (fz.target.symm.trans fw.target)
           exact outside_of_depth facts.ranges (ViewsProof.formed_sibs fz.formed).1 fz.noDeref fw.noDeref fz.walk
-            fw.walk (h _)
+            fw.walk nf (h _)
       · refine direct ?_
         have ne : ¬ u' = u := fun e => eq e.symm
         simpa [judgeLoc, Loc.extend, eq, ne] using hj
@@ -438,7 +452,7 @@ theorem removed_apart (facts : RowFacts tc pr val entry st act)
     (hl : l.heldAt tc val st act targets = true) (tl : l.targetHeld tc val st act targets = true)
     (hr : r.heldAt tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
     {x : Sel} {w : Place} (hx : l.select tc val st act targets = some x)
-    (hw : r.select tc val st act targets = some (.one w)) : x.Apart (.one w) := by
+    (hw : r.select tc val st act targets = some (.one w)) (nf : w.root.isFrozen = false) : x.Apart (.one w) := by
   have cx := ViewsProof.cut_of_held hl tl hx
   have cw := ViewsProof.cut_of_held hr tr hw
   have direct : (judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint) → x.Apart (.one w) := by
@@ -462,7 +476,7 @@ theorem removed_apart (facts : RowFacts tc pr val entry st act)
       rcases part_judge ha plain' hj with h | ⟨_, _, lt, _⟩ | h
       · exact direct h
       · exact absurd lt (Nat.lt_irrefl _)
-      · exact (gone _ q t a w ha h hw cw').2 x plain cx'
+      · exact (gone _ q t a w ha h nf hw cw').2 x plain cx'
   | cover b u s m =>
     have known : PlainSteps b.steps := fun x hx => plain x (List.mem_append_left _ hx)
     have suffix : PlainSteps s := fun x hx => plain x (List.mem_append_right _ hx)
@@ -488,7 +502,7 @@ theorem removed_apart (facts : RowFacts tc pr val entry st act)
         rcases part_judge ha plain' (.inl sep) with h | ⟨_, le, _⟩ | h
         · exact facts.either (cx' _) cw' h
         · omega
-        · refine (gone _ q t a w ha h hw cw').2 x ?_ (cx' _)
+        · refine (gone _ q t a w ha h nf hw cw').2 x ?_ (cx' _)
           exact fun x hx => known x (List.mem_of_mem_take hx)
       · have n : min b.steps.length (q.steps.length + 1) = b.steps.length := Nat.min_eq_left (Nat.le_succ_of_le le)
         have short : (q.extend [.part t a]).take b.steps.length = q.take b.steps.length := by

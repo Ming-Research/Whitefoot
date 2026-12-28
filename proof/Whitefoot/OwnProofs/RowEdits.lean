@@ -63,13 +63,14 @@ def TargetsTyped (d : RowDone C P Ty) (s : Store) : Prop :=
     typedAt d.R.tc d.m.store (startTy d.toRowContext) ty a = true → typedAt d.R.tc s (startTy d.toRowContext) ty a = true
 
 /-- A place with an address type when the row starts, or a component of a
-storage, or the slots of a key set [PRE-1], or a descriptor word. A key set is
-named through its slots, so that a write of the whole set does not keep it. -/
+storage, or the slots of a key set [PRE-1] or of a frozen object's handle
+[SHARE-1], or a descriptor word. A key set or a handle is named through a place
+below it, so that a write of the whole of it does not keep it. -/
 def Shaped (d : RowDone C P Ty) (z : Place) : Prop :=
   (∃ t, RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext) z = some t) ∨
     (∃ b i t, z = b.below [i] ∧ RowEdit.storageAt d.R.tc d.m.store (startTy d.toRowContext) b = some t) ∨
     (∃ y t, z = y.below [Layout.slots] ∧ RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext) y = some t ∧
-      d.R.tc.keySet t = true) ∨
+      d.R.tc.selects t = true) ∨
     RowEdit.wordPos d.R.tc d.m.store (startTy d.toRowContext) z = true
 
 /-- What the limits of a chain need for the edits of the row to respect them. -/
@@ -133,7 +134,7 @@ theorem address_protected (respects : Respects d k)
         · rw [same] at lt
           exact Nat.lt_irrefl _ lt
       · have no := RowEditClass.primitive_no_selects (RowEditAccess.lawful d.toRowContext) prim address
-          ((chain.part (l := []) kept).trans start) (by rw [TypeCells.selects, key, Bool.true_or])
+          ((chain.part (l := []) kept).trans start) key
         rcases cover_one cover with above | same
         · rw [no] at above
           cases above

@@ -466,11 +466,16 @@ theorem tail_written_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.pro
     cases tails
   obtain ⟨h, p, sel, i, t, mem, hsel, formed, written, passed, param, ts, ht, l, hl, holds⟩ := all r hr
   rw [hw] at written
-  have through : l.throughMeasure = false :=
-    PassesArgs.noMeasure_at (off := 0) (.inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩)
-      (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
-      passed (by simpa using param) (List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩)
-      (by rw [(d.capturePositions pre).2.2.1] at hl; exact hl)
+  have passes : PassesArgs d.R.prog (.call d.fn eargs ws dest true) d.b eargs 0 :=
+    .inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩
+  have writes : d.b.writesParam r.path.param = true := List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩
+  have here := hl
+  rw [(d.capturePositions pre).2.2.1] at here
+  have through : l.throughMeasure = false ∧ l.throughContent = false := ⟨passes.noMeasure_at
+    (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
+    passed (by simpa using param) writes here, passes.noContent_at
+    (frozenUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
+    passed (by simpa using param) writes here⟩
   refine ⟨h, ts, mem, ht, fun q hq o root => ?_⟩
   rcases argument_source d readOnly frames same plain input events (.inl ⟨_, _, _, _, _, rfl⟩) quiet
       (show (Ev.call d.fn eargs ws dest true).calledRow d.R.prog = some (substRow d.b eargs 0, ws) by

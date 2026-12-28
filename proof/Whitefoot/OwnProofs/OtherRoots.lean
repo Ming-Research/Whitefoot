@@ -30,20 +30,20 @@ theorem strand_of (reach : R.Reached m) (hy : y ∈ m.strands) : m.strand? y.id 
   strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hy
 
 omit [Code C P] [DecidableEq Ty] in
-/-- A root a frame reaches, whose object's state its strand holds, is one the
-strand reads. -/
-theorem readable_of {r : Root} (near : accessible g.act r) (held : stateHeld y.holding r) (own : g.act.1 = y.id) :
-    Readable y.id y.holding r := by
+/-- A root outside frozen values that a frame reaches, whose object's state its
+strand holds, is one the strand reads. -/
+theorem readable_of {r : Root} (nf : r.isFrozen = false) (near : accessible g.act r) (held : stateHeld y.holding r)
+    (own : g.act.1 = y.id) : Readable y.id y.holding r := by
   cases r with
   | binding a x => exact near.1.trans own
   | constant c => exact True.intro
   | state o => exact held
-  | frozen o => exact near
+  | frozen o => cases nf
   | word o => exact near
 
 theorem dest_readable (reach : R.Reached m) (live : m.ended = none) (hy : y ∈ m.strands) (hg : g ∈ y.frames)
-    {d : Place} (hd : d ∈ g.dests) : Readable y.id y.holding d.root :=
-  readable_of (StackOrder.destsBelow reach hy g hg d hd).1
+    {d : Place} (hd : d ∈ g.dests) (nf : d.root.isFrozen = false) : Readable y.id y.holding d.root :=
+  readable_of nf (StackOrder.destsBelow reach hy g hg d hd).1
     ((stateRootsHeld C P Ty R m y.id y reach live (strand_of reach hy) g hg).1 d hd)
     (ExitHistory.frame_ids reach live hy g hg)
 
@@ -51,10 +51,10 @@ theorem dest_readable (reach : R.Reached m) (live : m.ended = none) (hy : y ∈ 
 strand reads. -/
 theorem host_readable (reach : R.Reached m) (hy : y ∈ m.strands) {k : Nat} {dest : Place}
     {writes : List Place} {next : P} {produced : Option Held} (mode : y.mode = .host k dest writes next produced) :
-    ∀ q ∈ dest :: writes, Readable y.id y.holding q.root := by
+    ∀ q ∈ dest :: writes, q.root.isFrozen = false → Readable y.id y.holding q.root := by
   obtain ⟨g, rest, frames, within⟩ := StackOrder.waitingPlaces reach hy mode
-  intro q hq
-  exact readable_of (within q hq) (StateHeld.waiting_held atomicStackHolds reach hy mode q hq)
+  intro q hq nf
+  exact readable_of nf (within q hq) (StateHeld.waiting_held atomicStackHolds reach hy mode q hq)
     ((reached_inv1 reach.1 reach.2.2.1).2 y hy g (by rw [frames]; exact List.mem_cons_self)).1
 
 omit [DecidableEq Ty] in
@@ -119,6 +119,12 @@ theorem both_read (reach : R.Reached m) (hy : y ∈ m.strands) (hz : z ∈ m.str
     exact (holdingsDisjoint reach (fun eq => ne eq.symm) (strand_of reach hy) (strand_of reach hz) o left right).elim
   | frozen o => exact (show False from left).elim
   | word o => exact (show False from left).elim
+
+/-- A root a strand reads is in no frozen value. -/
+theorem readable_unfrozen {id : StrandId} {holding : List ObjId} (read : Readable id holding r) : r.isFrozen = false := by
+  cases r with
+  | frozen o => exact (show False from read).elim
+  | _ => rfl
 
 /-! ## One step -/
 
@@ -254,7 +260,8 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
             exact Hold.id_ne_started reach hy f.origin (Eq.symm read)
           | ret rs =>
             exact ret_same hss red (fun x => off f.act x fid) fun p hp =>
-              .other (other p.root (dest_readable reach hend mem top hp))
+              .other fun root => other p.root (dest_readable reach hend mem top hp
+                (by rw [root]; exact readable_unfrozen read)) root
           | share o dest n => exact share_ctl_same hss red (own rfl dest List.mem_cons_self)
           | close handle dest n =>
             obtain ⟨x, place, _⟩ := rf.closes _ _ _ rfl
@@ -269,9 +276,9 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
             | shared => exact Hold.unheld reach (strand_of reach hy) f.origin read
           | input dest n => exact input_ctl_same hss red (own rfl dest List.mem_cons_self)
           | host name args waits d ws n =>
-            exact host_ctl_same hss red fun q hq => .other (other q.root
-              (readable_of (StackOrder.hostPlaces reach running res q hq)
-                (StateHeld.host_held atomicStackHolds reach running hfr res q hq) ids))
+            exact host_ctl_same hss red fun q hq => .other fun root => other q.root
+              (readable_of (by rw [root]; exact readable_unfrozen read) (StackOrder.hostPlaces reach running res q hq)
+                (StateHeld.host_held atomicStackHolds reach running hfr res q hq) ids) root
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
           | tail entry args rel => exact ControlSame.tail_same hss fun x => off _ x origin
           | overlap => exact False.elim rf.edge
@@ -304,7 +311,8 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
         exact busy ((shapes.2.2 y hy).done (by simpa using one))
     · exact .of_eq (StackOrder.atomic_store hend hs hcomp hexh hp hmode hss)
     · exact resume_same hend hs hcomp hexh hp hmode red hss
-        (.other (other dest.root (host_readable reach mem hmode dest List.mem_cons_self)))
+        (.other fun root => other dest.root (host_readable reach mem hmode dest List.mem_cons_self
+          (by rw [root]; exact readable_unfrozen read)) root)
 
 /-- The host's production of the outcome strand `s` waits for leaves each root
 another strand reads. -/
@@ -315,7 +323,8 @@ theorem production_root {m' : Machine P} (reach : R.Reached m) (step : stepAt R.
   have red : st.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem).redirect
   refine production_same step hs mode red fun q hq => .other fun root => ?_
   obtain ⟨c, eq⟩ := both_read reach hy mem (by rw [id]; exact ne) read
-    (by rw [← root]; exact host_readable reach mem mode q (List.mem_cons_of_mem _ hq))
+    (by rw [← root]; exact host_readable reach mem mode q (List.mem_cons_of_mem _ hq)
+          (by rw [root]; exact readable_unfrozen read))
   exact plain c eq
 
 /-! ## From a host call to the machines at which it waits -/

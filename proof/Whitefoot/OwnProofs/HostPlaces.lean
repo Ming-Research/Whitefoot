@@ -308,7 +308,20 @@ theorem address {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.
   -- the row writes through this parameter, so its argument selects no descriptor word
   have written : h.cb.writesParam r.path.param = true := List.any_eq_true.mpr ⟨r, inRow, by simp [cat]⟩
   have whole : RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) T z = true := by
-    simpa [argPlaced, written] using placed
+    obtain ⟨some_, slots⟩ := placed
+    obtain ⟨from', _⟩ := d.calledWrites h.last h.callee h.body h.called h.check h.output inRow cat row place
+      (h.opened (List.mem_cons_of_mem _ (h.mem_writes mem)))
+    have nf : z.storage.root.isFrozen = false := by
+      rw [← heldRowPlaces_root sel slots place]
+      rcases from' with ⟨e, he, cat, w, hw, cover⟩ | ⟨x, root⟩ | ⟨o, root, _⟩
+      · rw [KeySetCalls.entries_same d] at hw
+        rw [ov_frozen_covers cover]
+        exact d.toRowContext.entry_unfrozen he cat hw
+      · rw [root]
+        rfl
+      · rw [root]
+        rfl
+    simpa [argPlaced, written, nf] using some_
   have distinct := boundNames_nodup d.reached.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? h.body)
   have decl := StructuralRow.param_decl distinct (List.mem_of_getElem? param)
   have checked := List.all_eq_true.mp h.typed r inRow
@@ -381,7 +394,9 @@ theorem written_clear {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R
   intro z hz valid w root
   obtain ⟨t, _, type, _, _, address⟩ := h.address mem
   cases prim : d.R.tc.primitive t with
-  | true => exact RowEditAccess.primitive_clear address prim (d.qualifiedAfter z hz valid w root)
+  | true => exact (d.qualifiedAfter z hz valid w root).elim
+      (fun inside => WaitingKept.frozen_clear inside (RowEdit.ClosedTypes.outside (fun _ => rfl) address))
+      (RowEditAccess.primitive_clear address prim)
   | false =>
     obtain ⟨targets, base, _⟩ := ((h.writes_from mem).2 t type prim).2 z hz valid w root
     exact inside_clear targets base

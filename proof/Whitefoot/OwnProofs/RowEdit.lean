@@ -2161,16 +2161,13 @@ theorem handle_leaf {rt : Root → Option Ty} {q : Place} {t b : Ty} {l : Path}
     | cons i rest => simp [route, handle] at below
 
 omit [DecidableEq Ty] in
-/-- One row advance keeps the handle at a place it does not cover: an edit
-writes a whole binding, a typed place or a word of a storage, and none of these
-lies below a handle. -/
-theorem handle_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
-    {added : List RowEvent} {rt : Root → Option Ty} {q : Place} {t : Ty} (step : RowAdvance reach row s a added next u)
-    (typed : addressTy tc s rt q = some t) (handle : tc.handle t = true) (apart : a.place.covers q = false)
-    (edit : a.place.path = [] ∨ (∃ t', addressTy tc s rt a.place = some t') ∨
-      ∃ b i, a.place = b.below [i] ∧ ∃ t', storageAt tc s rt b = some t') : u.get? q = s.get? q := by
-  rcases edit_effect step with rfl | ⟨v, put, _⟩
-  · rfl
+/-- An edit keeps the handle at a place it does not cover: it writes a whole
+binding, a typed place or a word of a storage, and none of these lies below a
+handle. -/
+theorem handle_put {rt : Root → Option Ty} {p q : Place} {t : Ty} {v : Option Held} (put : s.put p v = some u)
+    (typed : addressTy tc s rt q = some t) (handle : tc.handle t = true) (apart : p.covers q = false)
+    (edit : p.path = [] ∨ (∃ t', addressTy tc s rt p = some t') ∨
+      ∃ b i, p = b.below [i] ∧ ∃ t', storageAt tc s rt b = some t') : u.get? q = s.get? q := by
   rcases put_at_uncovered put apart with same | ⟨_, _, tail, _, _, _, eq, ne, _⟩
   · exact same
   exfalso
@@ -2197,6 +2194,17 @@ theorem handle_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Acc
     rw [show q.below [] = q by simp [Place.below], typed] at address
     rw [← Option.some.inj address, handle, Bool.or_true] at plain
     cases plain
+
+omit [DecidableEq Ty] in
+/-- One row advance keeps such a handle. -/
+theorem handle_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
+    {added : List RowEvent} {rt : Root → Option Ty} {q : Place} {t : Ty} (step : RowAdvance reach row s a added next u)
+    (typed : addressTy tc s rt q = some t) (handle : tc.handle t = true) (apart : a.place.covers q = false)
+    (edit : a.place.path = [] ∨ (∃ t', addressTy tc s rt a.place = some t') ∨
+      ∃ b i, a.place = b.below [i] ∧ ∃ t', storageAt tc s rt b = some t') : u.get? q = s.get? q := by
+  rcases edit_effect step with rfl | ⟨v, put, _⟩
+  · rfl
+  · exact handle_put put typed handle apart edit
 
 /-- One edit keeps what a location selects, whatever holds the selection: no
 binding or declaration is read of it. A key set a reference depends on is

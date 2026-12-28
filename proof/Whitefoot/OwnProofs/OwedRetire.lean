@@ -273,7 +273,7 @@ theorem replaced_stack_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
     exact ⟨fun x t mem row => named k hk _ (passed x t mem row), fun h hh valid =>
       ⟨named k hk _ (holders h hh valid), fun v ts root targets => ((records h hh valid).2 v ts root targets).1⟩⟩
   · exact fun k hk up hup => waitsHeldAt_local same (inFrames k hk) (inFrames up hup)
-  · exact ExitOthers.pendingHeld_roots same inFrames fun up hup d hd => by
+  · exact ExitOthers.pendingHeld_roots same inFrames fun up hup d hd nf => by
       have states := (held up hup).1 d hd
       have near := StackOrder.destsBelow reach hmem up hup d hd
       rw [frames] at hup
@@ -289,7 +289,7 @@ theorem replaced_stack_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
               (strand?_id hst)), Nat.le_of_lt (Nat.lt_of_le_of_lt acc.2 (above up low))⟩
           | constant _ => exact trivial
           | state _ => exact trivial
-          | frozen _ => have acc := near.1; rw [root] at acc; exact acc.elim
+          | frozen _ => rw [root] at nf; cases nf
           | word _ => have acc := near.1; rw [root] at acc; exact acc.elim
         · intro n root
           have acc := near.1

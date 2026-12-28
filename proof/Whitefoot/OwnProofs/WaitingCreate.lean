@@ -248,7 +248,7 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
     rw [← Option.some.inj put, Store.root?_setRoot_other _ _ other,
       Store.root?_setRoot_other _ _ (by cases k <;> (intro h; cases h))]
   have states := stateRootsHeld C P Ty R m' s _ step.reached step.live step.strand
-  have dests : ∀ above ∈ st.frames, ∀ q ∈ above.dests, Readable s st.holding q.root := by
+  have dests : ∀ above ∈ st.frames, ∀ q ∈ above.dests, q.root.isFrozen = false → Readable s st.holding q.root := by
     have reads := ExitOthers.dests_readable stateRootsHeld step.reached step.live step.strand
     intro above habove q hq
     rw [hfr] at habove

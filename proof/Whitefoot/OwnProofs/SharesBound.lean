@@ -94,6 +94,21 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
         simp [Held.selectsInside, away q (.inl mem)]
       | range q es _ => exact away q (.inr (by rw [held]; rfl))
 
+/-- `surviving_clear` of a reference that may lie in a frozen value, which no
+write of a binding reaches [SHARE-1]. -/
+theorem surviving_held {a : AState Ty} {x : String} {T : Ty} (decl : c.body.decl? x = some (T, .own))
+    (mem : h ∈ (writeEffect c a (wholeOf x)).holders) (valid : h.invalid = none)
+    (known : HeldFrozen s act c.body h ∨ ∃ w : RowSelection Ty, w.Witness c.tc val act G s rt c.body h)
+    (resolved : ∀ l ∈ h.targets, Joins.Resolved l)
+    (wf : rangesWellFormed s = true) (typed : rt (.binding act x) = some T)
+    (outside : passedRefsOutside s act = true) {held : Held} (root : s.root? (.binding act h.name) = some held) :
+    held.selectsInside (Place.binding act x) = false := by
+  rcases known with ⟨v, hv, inside, _⟩ | ⟨w, hw⟩
+  · rw [Option.some.inj (root.symm.trans hv)]
+    exact WaitingKept.frozen_clear inside rfl
+  · rw [Option.some.inj (root.symm.trans hw.1.1)]
+    exact surviving_clear decl mem valid hw (resolved w.loc hw.1.2.2.1) wf typed outside
+
 /-- A reference the analysis holds valid after a write of a whole own-mode
 binding depends on no key set in the binding: an argument's lies outside the
 activation, and the write ends every reference that depends on one a location
@@ -110,7 +125,7 @@ theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {
   | true =>
     exfalso
     have here : k.root = .binding act x := (ov_covers_iff.mp hit).1
-    rcases (keys held root).1 k hk with frozen | entry | ⟨d, hd, _, v, _, reads⟩
+    rcases FrozenBindings.KeysOf.cases (keys held root) hk with frozen | entry | ⟨d, hd, _, v, _, reads⟩
     · rw [here] at frozen
       cases frozen
     · have out := (apart k entry).1
@@ -279,7 +294,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
         typed outside root k hk) free
     rcases shared.1 with ⟨v, hv, inside, _⟩ | ⟨w, hw⟩
     · rw [Option.some.inj (root.symm.trans hv)]
-      exact frozen_clear inside rfl
+      exact WaitingKept.frozen_clear inside rfl
     have clear := surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl mem valid hw
       (paths y hy valid w.loc hw.1.2.2.1).1 wf typed outside
     rw [Option.some.inj (root.symm.trans hw.1.1)]

@@ -50,7 +50,7 @@ private theorem carry (fn j : Nat) (b : Body String) (a : AState String)
     (ha : (analyzeBody secondCaseCells (secondCasePr fn) b).pass.ins[j]? = some (some a))
     (v v' : Valuation) (store : Store) (rt : Root → Option String) (act : ActId) :
     CapturesCarried secondCaseCells (reboundAt b j) a v v' store act ∧
-    HeaderLayouts secondCaseCells (reboundAt b j) a v' store rt act := by
+    HeaderLayouts secondCaseCells b (reboundAt b j) a v' store rt act := by
   constructor
   · intro g hg hinv
     refine ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders no_rebound hb ha hg hinv), ?_⟩
@@ -146,7 +146,12 @@ private theorem no_statements {env : Env} {m : M} (reach : Reaches secondCaseLow
 private theorem objects_live (x : M) (h : node x = true) : statementObjectsLiveB x = true := by
   unfold node at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.2
+  exact h.1.2.1
+
+private theorem handles_live (x : M) (h : node x = true) : x.handlesLive := by
+  unfold node at h
+  simp only [Bool.and_eq_true] at h
+  exact handlesLiveB_iff.mp h.1.2.2
 
 /-- No strand has an atomic statement, so every object one holds lives. -/
 theorem statements_live (env : Env) : StatementObjectsLive (P := Pt) secondCaseLowered env :=
@@ -160,7 +165,7 @@ theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m
     ⟨⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_,
         fun live st mem => (no_statements reach live mem).2.1⟩,
       fun live st mem f after o capture => ?_⟩,
-    FrozenContentsFit.of_no_handles fun _ => rfl⟩
+    FrozenContentsFit.of_no_handles fun _ => rfl, fun live => handles_live m (live_node reach live)⟩
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).1
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2
   · rw [(no_statements reach live mem).2.2] at capture

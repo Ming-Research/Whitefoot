@@ -766,6 +766,7 @@ import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.SelectorIdentities
 import Whitefoot.OwnProofs.KeySetCalls
+import Whitefoot.OwnProofs.HandlePaths
 import Whitefoot.OwnProofs.KeySetEdges
 import Whitefoot.OwnProofs.KeySetEdits
 import Whitefoot.OwnProofs.KeySetHeads
@@ -897,6 +898,7 @@ import Whitefoot.OwnProofs.ReachRoots
 import Whitefoot.OwnProofs.ReachTypes
 import Whitefoot.OwnProofs.FrozenLocations
 import Whitefoot.OwnProofs.FrozenBindings
+import Whitefoot.OwnProofs.FrozenSteps
 import Whitefoot.OwnProofs.Resolution
 import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.RangeLength

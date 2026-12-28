@@ -1006,6 +1006,21 @@ theorem captureSelectors_supports {c : Ctx Ty} {val : Valuation} {act : ActId} {
   all_goals exact List.mem_append.mpr hq
 
 omit [DecidableEq Ty] in
+/-- And on the set an entries formation reads its keys from, with what that
+set's own place depends on. -/
+theorem captureSelectors_keys {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
+    {now : Store} {x y : String} {m keys : RPlace Ty} {i : Sym} {p : RPlace Ty} {q z : Place}
+    (hp : (Ev.formEntries y m keys i).formedPlace c x = some p)
+    (set : resolveFormation c val now act s.refs keys = some (.one z))
+    (hq : (q ∈ pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors)) keys ∨
+      q ∈ crossedHandle c.tc c.body val now now act s.refs keys) ∨ q = z) :
+    q ∈ captureSelectors c val act s (some now) (.formEntries y m keys i) x := by
+  unfold captureSelectors
+  rw [hp]
+  simp only [set, List.mem_append, List.mem_singleton]
+  exact hq.elim (fun h => .inl (.inr h)) .inr
+
+omit [DecidableEq Ty] in
 theorem lookup_none_of_find {f : RefCapture Ty → Option Sel} :
     ∀ (l : List (RefCapture Ty)) (r : String), l.find? (·.name == r) = none →
       (l.map fun b => (b.name, f b)).lookup r = none
@@ -1554,7 +1569,7 @@ theorem start_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
     {o : ObjId} (u : SelUses sel o) :
     Src d (resolve (d.captures pre).input p) [] o := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
-  rcases RowOperands.resolved_states nd res u with ⟨r, s', hh, look, u'⟩ | ⟨r, hh, look, sst⟩ |
+  rcases RowOperands.resolved_with (c := d.context) as nd res u with ⟨r, s', hh, look, u'⟩ | ⟨r, hh, look, sst⟩ |
       ⟨z, _, _, sst⟩ | ⟨z, _, root, _⟩
   · obtain ⟨g', hf, valid'⟩ := valid r hh
     unfold CaptureState.refs at look
@@ -2307,7 +2322,7 @@ theorem ref_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post 
     {sel : Sel} (res : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel)
     {o : ObjId} (u : SelUses sel o) : stateOrigin d.st.holding (after d) d.f.act d.b d.j o :=
   place_origin d tin he quiet (step := formationStep d.R.tc (d.R.val d.m d.f) d.store)
-    (fun _ _ _ h => RowOperands.formation_sel h) nd hp valid res u
+    (fun _ _ _ h => RowOperands.formation_sel h) nd ⟨p, hp, rfl⟩ valid res u
 
 /-- The values a call or an update passes, read through what its arguments
 match, select only states with an origin. -/
@@ -2337,12 +2352,12 @@ theorem event_refs (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post 
     (∀ p, Arg.ref p ∈ eargs → ∀ sel,
       resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel →
         ∀ o, SelUses sel o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o) ∧
-    (∀ p, Arg.ref p ∈ eargs → ∀ q ∈ pathSelectors d.store d.f.act (fun _ => none) p,
+    (∀ p, Arg.ref p ∈ eargs → ∀ q ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p,
       ∀ o, q.root = .state o → stateOrigin d.st.holding (after d) d.f.act d.b d.j o) := by
   exact ⟨fun p mem sel res o u =>
       ref_origin d tin he quiet (nd p mem) (places p mem) (arg_valid d clean mem) res u,
     fun p mem q hq o root =>
-      selector_origin d tin he quiet (nd p mem) (arg_valid d clean mem) hq root⟩
+      selector_origin d tin he quiet (nd p mem) (places p mem) (arg_valid d clean mem) hq root⟩
 
 /-- The reference arguments of a node's last event, a call or an update. -/
 theorem last_refs (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre : List (Ev Ty)} {e : Ev Ty}

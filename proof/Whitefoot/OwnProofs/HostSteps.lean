@@ -88,13 +88,12 @@ theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fram
   have whole : Creation.WholeTargets d.R.tc (d.R.val d.m d.f) d.store d.f.act d.output name := by
     refine Creation.wholeTargets_of_clear good (fun _ away => away) fun z hz valid x root => ?_
     obtain ⟨G, shared⟩ := d.shared
-    obtain ⟨w, hw⟩ := RowShares.witness_of_shared (RowShares.rowKeepsSharing C P Ty d G shared.1) hz valid
-    obtain rfl := Option.some.inj (root.symm.trans hw.1.1)
-    have resolved := (output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm) z hz w.loc
-      hw.1.2.2.1).1
+    have known := RowShares.witness_of_shared (RowShares.rowKeepsSharing C P Ty d G shared.1) hz valid
+    have resolved := fun l hl =>
+      (output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm) z hz l hl).1
     obtain ⟨u, shape⟩ := out
     rw [shape] at hz
-    exact surviving_clear (c := d.context) decl hz valid hw resolved held.2 receives.stack held.1
+    exact surviving_held (c := d.context) decl hz valid known resolved held.2 receives.stack held.1 root
   have straight : d.st.redirect = [] := (exitStackOrigins C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
     d.running.2.2.1).1
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h pend d.running.2.2.2.2.1 frames res

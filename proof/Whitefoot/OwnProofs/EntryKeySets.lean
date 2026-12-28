@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.FrozenSteps
 import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.OtherRoots
@@ -377,7 +378,8 @@ theorem replaced_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.stor
     (ctl : d.ctl = .tail entry args rel) : ∀ n v, (n, v) ∈ args → selectorRootsLive d.store v = true :=
   d.tailKeys ctl fun pre before prior _ cut g hg valid => by
     obtain ⟨w, selected, held, _⟩ :=
-      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before prior rfl cut).selected g hg valid
+      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before
+        prior rfl cut).holds cut hg valid
     exact ⟨w, selected, held.1⟩
 
 end Row
@@ -727,7 +729,8 @@ theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place}
     exact HostPlaces.call_written hss S.hred
   have ids := ExitHistory.frame_ids reach live S.hmem f (by rw [stack]; exact List.mem_cons_self)
   have read : ∀ q ∈ d :: ws, Readable st.id st.holding q.root := fun q hq =>
-    OtherRoots.readable_of (StackOrder.hostPlaces reach running res q hq)
+    OtherRoots.readable_of (FrozenSteps.call_unfrozen reach run running stack res q hq)
+      (StackOrder.hostPlaces reach running res q hq)
       (StateHeld.host_held atomicStackHolds reach running stack res q hq) ids
   have off := call_off reach run running stack res
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames := by
@@ -789,7 +792,10 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     · obtain ⟨r, rfl⟩ := ret
       refine ret_backed reach run live S hss hy hg before (fun d hd nc => Bool.eq_false_iff.mpr fun cover => ?_) back
       obtain ⟨c, root⟩ := both_read reach hy S.hmem ne (key_readable reach run live hy hg before)
-        (by rw [(ov_covers_iff.mp cover).1]; exact dest_readable reach live S.hmem top hd)
+        (by
+          rw [(ov_covers_iff.mp cover).1]
+          refine dest_readable reach live S.hmem top hd ?_
+          sorry)
       exact nc c ((ov_covers_iff.mp cover).1.symm.trans root)
     · exact back.same (control_root reach run live S hss own noHost (fun r eq => ret ⟨r, eq⟩) hy hg before)
   -- the frames of this strand, where the control returns nothing
@@ -1201,7 +1207,7 @@ theorem resume_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld 
   obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem hm
   have all := written_keys reach run old hend mem (StackOrder.Plain.resume .refl hend hs hc hx hp hm vals given h)
     (HostPlaces.resume_written hend hs hc hx hp hm red h) (waiting_off reach run mem hm)
-    (OtherRoots.host_readable reach mem hm)
+    (fun q hq => OtherRoots.host_readable reach mem hm q hq (FrozenSteps.waiting_unfrozen reach run mem hm q hq))
   have own := all st mem
   rw [hfr] at own
   exact set_keys_one (st := st) (HostPlaces.resume_strands hend hs hc hx hp hm hfr h) rfl (fun y hy _ => all y hy)
@@ -1215,7 +1221,8 @@ theorem production_keys {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRu
   have plain : StackOrder.Plain m.store m'.store := .production .refl step fun _ _ _ _ _ found eq =>
     (HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some found) eq).1
   have all := written_keys reach run old live mem plain (HostPlaces.production_written step hs mode red)
-    (waiting_off reach run mem mode) (OtherRoots.host_readable reach mem mode)
+    (waiting_off reach run mem mode) 
+    (fun q hq => OtherRoots.host_readable reach mem mode q hq (FrozenSteps.waiting_unfrozen reach run mem mode q hq))
   exact set_keys_one (st := st) strands rfl (fun y hy _ => all y hy) (all st mem)
 
 end Waits

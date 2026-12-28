@@ -211,8 +211,8 @@ parameters `ok` holds of.
   Each may be read as a call reaches it, a last `next` as `free` and a last
   `last` as `filled` (`stepsDuringCall`): the judgment tells the two parts
   apart from what it tells the slot of the moment apart from [WIN-2].
-- `removed`: where one of the two ends in a window's last or filled part, what
-  the other selects lies nowhere below the window and is no range of its
+- `removed`: where one of the two ends in the last or filled part of a window
+  outside frozen values, whose elements no step removes, what the other selects lies nowhere below the window and is no range of its
   elements, an empty one included (`Sel.Outside`), and the whole of it is apart
   from the window.
 - `constant`: a parameter the row writes refers to no named constant. -/
@@ -224,7 +224,7 @@ structure CoversApart [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String
     (∀ X, (⟨.refParam x, xs'⟩ : RPlace T).Stands o.tc val now act X → X.Apart Y) ∧
       ∀ k Z, (⟨.refParam x, xs'.take k⟩ : RPlace T).Stands o.tc val now act Z → Y.clears Z
   removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
-    ok x → ok y → (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
+    ok x → ok y → (v || w) = true → a.holdsLast = true → ∀ W, W.root.isFrozen = false → (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
     (∀ k Z, PlainSteps (xs.take k) → (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z → Z.Outside W) ∧
       ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.Apart (.one W)
   constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →

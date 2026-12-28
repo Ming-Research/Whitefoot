@@ -642,7 +642,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     {rb : List String} {b : Body Ty} {rootTy : Root → Option Ty}
     (tr : Transfer k (o.atHeader k rb) a) (hg : Good allow o) (hi : OnEntry k rb a.holders)
     (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
-    (layouts : HeaderLayouts tc rb a val' store rootTy act)
+    (layouts : HeaderLayouts tc b rb a val' store rootTy act)
     (hs : ∀ y ∈ o.holders, y.invalid = none → (∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       targetsShared tc val store rootTy b act G { holders := [y] } = true) :
     targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
@@ -733,7 +733,7 @@ theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' :
     {store : Store} {act : ActId} {G : TargetMap} {k : Nat} {a : AState Ty} {rb : List String}
     {b : Body Ty} {rootTy : Root → Option Ty} (hi : OnEntry k rb a.holders)
     (hc : CapturesCarried tc rb a val val' store act) (hwf : rangesWellFormed store = true)
-    (layouts : HeaderLayouts tc rb a val' store rootTy act)
+    (layouts : HeaderLayouts tc b rb a val' store rootTy act)
     (hs : targetsShared tc val store rootTy b act G a = true) :
     targetsShared tc val' store rootTy b act (renew k store act G) a = true := by
   unfold targetsShared at hs ⊢
@@ -788,7 +788,7 @@ theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty]
     (ho : R.outAt fn j = some o) (ha : R.stateAt fn k = some a)
     (hcarry : CapturesCarried R.tc (reboundAt b k) a val val' store act)
     (hwf : rangesWellFormed store = true)
-    (layouts : HeaderLayouts R.tc (reboundAt b k) a val' store rootTy act)
+    (layouts : HeaderLayouts R.tc b (reboundAt b k) a val' store rootTy act)
     (hs : ∀ y ∈ o.holders, y.invalid = none → (∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       targetsShared R.tc val store rootTy b act G { holders := [y] } = true) :
     targetsShared R.tc val' store rootTy b act (TargetIdentities.renew k store act G) a = true := by

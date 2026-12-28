@@ -459,7 +459,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     exact ⟨w, hw, fits⟩
   · intro x t _ v hv
     refine d.tailKeys ctl (fun pre before prior _ cut g hg valid => ?_) x v hv
-    obtain ⟨w, sel, _, _, live⟩ := (selected C P Ty d _ _ _ cut).2 g hg valid
+    obtain ⟨w, sel, _, _, live, _⟩ := (selected C P Ty d _ _ _ cut).2 g hg valid
     exact ⟨w, sel, live⟩
   · intro x t param written q ks hv
     obtain ⟨ref, _, z, picked, placed⟩ := known x t param _ hv

@@ -163,7 +163,7 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
     · rw [eh, ec, ee]
       show UpdateReturn.Facts R.tc (valued R m g v g) m.store (R.rootTy (g :: callers) m.store) b g.act o
       rw [valued_top]
-      exact facts_of reach order List.mem_cons_self point prog leaves.own leaves.paths names shared.1
+      exact facts_of reach order List.mem_cons_self point prog leaves.own leaves.paths names shared.1 shared.2.1
     · have facts := old.rests.facts h c e (.inr ⟨hh, rest⟩)
       show UpdateReturn.Facts R.tc (valued R m g v h) m.store (R.rootTy (g :: callers) m.store) c h.act e
       rw [valued_low (below h hh)]
@@ -360,7 +360,7 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
   · obtain ⟨_, _, _, old, now, _⟩ := binds z hz valid
     cases now.symm.trans last
     exact holds.states z hz valid _ _ _ old
-  · refine lands.move types (same.root q.root (by rw [← sid]; exact OtherRoots.host_readable reach mem mode q hq))
+  · refine lands.move types (same.root q.root (by rw [← sid]; exact OtherRoots.host_readable reach mem mode q hq (pending_unfrozen lands.position)))
       (fun h c e at' => ⟨h, e, at', rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩) (fun h c e at' y => ?_)
       fun above h rest suf => ⟨above, h, rest, suf, rfl⟩
     rcases at' with ⟨eq, _⟩ | ⟨hh, _⟩

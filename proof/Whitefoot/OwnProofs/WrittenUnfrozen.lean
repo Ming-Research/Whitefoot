@@ -25,6 +25,25 @@ theorem RowContext.entry_unfrozen (d : RowContext C P Ty) {e : RowEntry} (mem : 
   exact writesNotFrozen callers d.st.awaited d.f _ all.2 below d.fn d.j d.b d.point d.body z
     (WriteSource.entry_place mem writes selected)
 
+/-- A reference whose slots stand in order selects in the root of its base. -/
+theorem heldRowPlaces_root {path : RowPath} {v : Held} {z : Sel} {q : Place} (sel : v.sel? = some z)
+    (wf : ∀ r, rangeHeldOk (r, v) = true) (mem : q ∈ heldRowPlaces path (some v)) : q.root = z.storage.root := by
+  cases v with
+  | owned => cases sel
+  | ref x ks =>
+    obtain rfl : z = .one x := (Option.some.inj sel).symm
+    rw [heldRowPlaces_ref, List.mem_singleton] at mem
+    rw [mem]
+    rfl
+  | range b es ks =>
+    obtain rfl : z = .elems b es := (Option.some.inj sel).symm
+    rw [heldRowPlaces_range] at mem
+    split at mem
+    · have ok := (Bool.and_eq_true_iff.mp (wf b.root)).1
+      rw [beq_iff_eq.mp (List.all_eq_true.mp ok q mem)]
+      rfl
+    · cases mem
+
 /-- Neither is a place the row's control writes later: a result goes to a
 binding, and the row covers an update's target for a write. -/
 theorem RowDone.pendingUnfrozen (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :

@@ -414,19 +414,15 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
   rw [Holder.atHeader_invalid] at good
   rw [Holder.atHeader_name] at name
   have holder := SharesKept.holder_of_frame shared hw good
-  obtain ⟨sel, wit⟩ := holder.1
   have written : w ∈ (writeEffect (ctxAt R.tc (R.pr fn) b j) u (wholeOf x)).holders := by
     have mem : w ∈ d.output.holders := hw
     rw [shape] at mem
     exact mem
-  have clear := SharesKept.surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl written good wit
-    (StepShares.output_paths d at'.output w hw sel.loc wit.1.2.2.1).1 after.ranges rooted outside
   have root := kept _ _ root
   rw [← name] at root
-  refine ⟨?_, SharesKept.surviving_missed (c := ctxAt R.tc (R.pr fn) b j) (RowEditAccess.lawful d.toRowContext) decl written good holder.2 shared.2.2
+  refine ⟨SharesKept.surviving_held (c := ctxAt R.tc (R.pr fn) b j) decl written good holder.1
+    (fun l hl => (StepShares.output_paths d at'.output w hw l hl).1) after.ranges rooted outside root, SharesKept.surviving_missed (c := ctxAt R.tc (R.pr fn) b j) (RowEditAccess.lawful d.toRowContext) decl written good holder.2 shared.2.2
     after.ranges rooted outside root⟩
-  rw [Option.some.inj (root.symm.trans wit.1.1)]
-  exact clear
 
 /-! ## Every machine of an agreed run -/
 

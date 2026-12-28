@@ -187,7 +187,7 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares g hg
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state point body state point' body' state'
     exact facts_of reach order hg point body (fun _ live => state_own reach body state live)
-      (state_paths reach body state) (names g hg point body) shared.1
+      (state_paths reach body state) (names g hg point body) shared.1 shared.2.1
   have awaited : x.awaited = [dest] := by
     unfold Strand.awaited
     rw [mode]
@@ -374,7 +374,8 @@ theorem awaits_waiting (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
         ((reached_inv1 here.1 here.2.2.1).2 x before g (by rw [stands.frames]; exact hg)).1
     have move : ∀ q ∈ d :: ws, ∀ ty, Lands R (framesAt R m x f callers b a) m.store q ty →
         Lands R (framesAt R m' x f callers b a) m'.store q ty := fun q hq ty lands => by
-      refine lands.move (rootTy_same own) (same q.root (OtherRoots.host_readable here before mode q hq))
+      refine lands.move (rootTy_same own) (same q.root (OtherRoots.host_readable here before mode q hq
+        (pending_unfrozen lands.position)))
         (fun g c e at' => ?_) (fun g c e at' y => ?_) fun above g rest suf => ⟨above, g, rest, suf, rfl⟩
       · exact ⟨g, e, at', rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩
       · rcases at' with ⟨rfl, _⟩ | ⟨hg, _⟩

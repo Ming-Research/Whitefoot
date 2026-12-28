@@ -77,7 +77,8 @@ theorem facts_of (reach : R.Reached m) {fs : List (Frame P)} (order : fs.Pairwis
     (own : ∀ x ∈ a.live, ∃ t, b.decl? x = some (t, .own))
     (paths : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved)
     (names : ReferenceNames.Names u g.act b)
-    (shared : targetsShared R.tc v u (R.rootTy fs u) b g.act G a = true) :
+    (shared : targetsShared R.tc v u (R.rootTy fs u) b g.act G a = true)
+    (keys : keysShared R.tc v u (R.rootTy fs u) b g.act G a) :
     UpdateReturn.Facts R.tc v u (R.rootTy fs u) b g.act a where
   own := own
   machine x special live := by
@@ -90,9 +91,11 @@ theorem facts_of (reach : R.Reached m) {fs : List (Frame P)} (order : fs.Pairwis
     simp [Realized.rootTy, stackRootTy, found, point, body, decl]
   resolved z hz l hl := (paths z hz l hl).1
   named x p ks held := names x p.root ⟨_, [p], held, rfl, .inl (.inl ⟨p, List.mem_singleton_self _, rfl⟩)⟩
-  known z mem valid := by
-    obtain ⟨w, hw⟩ := RowShares.witness_of_shared shared mem valid
-    exact ⟨w, hw.1⟩
+  binders := fun _ mem => .inl (Guards.binder_ref reach.1.2.2.2.1 body mem)
+  stands z mem valid := by
+    rcases RowShares.witness_of_shared shared mem valid with ⟨held, root, inside, ref⟩ | ⟨w, hw⟩
+    · exact .inr ⟨G, held, root, inside, ref, (keys z mem valid held root).2 inside ref⟩
+    · exact .inl ⟨w, hw.1⟩
 
 end Facts
 
@@ -252,14 +255,14 @@ theorem names_top : ReferenceNames.Names d.store d.f.act d.b := by
     d.body root targets
 
 include below in
-/-- A place a frame saves for its return has a type in the frames below it. -/
+/-- A place a frame saves for its return is in no frozen value and has a type in the frames below it. -/
 theorem saved_typed {above g : Frame P} {rest : List (Frame P)} (suf : (above :: g :: rest) <:+ (d.f :: callers))
     {p : Place} (hp : p ∈ above.dests) :
-    ∃ t, typedAt d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t p = true := by
+    p.root.isFrozen = false ∧ ∃ t, typedAt d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t p = true := by
   obtain ⟨younger, eq⟩ := suf
   obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [] d.f below younger above g rest
     eq.symm p hp
-  exact ⟨t, (Bool.and_eq_true_iff.mp position).1⟩
+  exact ⟨pending_unfrozen position, t, (Bool.and_eq_true_iff.mp position).1⟩
 
 include stack below h in
 theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
@@ -276,7 +279,7 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
     · obtain ⟨G, shared⟩ := kept.frame (quiet h)
       rw [stack] at shared
       exact facts_of d.reached (stack_order stack) List.mem_cons_self d.point d.body
-        (fun _ live => live_own h live) paths (names_top stack) shared.1
+        (fun _ live => live_own h live) paths (names_top stack) shared.1 shared.2.1
     · obtain ⟨above, rest, suf⟩ := suffix_of (x := d.f) mem
       obtain ⟨here, _⟩ := caller stack below suf point body state
       obtain ⟨fn', r', b', a', G, point', body', state', shared⟩ := kept.keeps g mem
@@ -284,7 +287,7 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
       rw [stack] at shared
       exact facts_of d.reached (stack_order stack) (List.mem_cons_of_mem _ mem) point body
         (fun _ live => here.live_own live)
-        (state_paths d.reached body state) (names_low stack mem point body) shared.1
+        (state_paths d.reached body state) (names_low stack mem point body) shared.1 shared.2.1
   · rintro g b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point, body, state⟩)
     · exact names_top stack
     · exact names_low stack mem point body
@@ -294,7 +297,7 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
   · have keeps := kept.keeps g hg
     rw [stack] at keeps
     exact keeps
-  · obtain ⟨t, typed⟩ := saved_typed below suf hp
+  · obtain ⟨_, t, typed⟩ := saved_typed below suf hp
     have low := low_of suf
     show d.R.rootTy (d.f :: callers) d.store p.root = d.R.rootTy (g :: rest) d.store p.root
     rw [types', UpdateReturn.row_types stack fun x hx => low.subset hx]
@@ -454,14 +457,14 @@ theorem lands_of {ty : Ty} (src : UpdateReturn.Source d.b d.f.act d.output.live 
         exact ⟨agree.1.2.1.1, agree.1.2.2⟩
       exact { dead := fun x out => dead_apart here.waits (place suf) out
               entries := fun x row w root z hz => entry_protects d.reached d.running here.suf here.order here.waits
-                (place suf) parts.1 parts.2 row
+                (place suf) (pending_unfrozen position) parts.1 parts.2 row
                 ((here.machine _ (Creation.entry_machine x)).symm.trans root) hz
               clear := fun z hz valid w root => (low here z hz valid w root).1
               keys := fun z hz valid w root => (low here z hz valid w root).2 }
-  · obtain ⟨t, saved⟩ := saved_typed below suf hp
+  · obtain ⟨unfrozen, t, saved⟩ := saved_typed below suf hp
     have suf' : (above :: g :: rest) <:+ d.st.frames := by rw [stack]; exact suf
     obtain ⟨_, _, _, _, here, _⟩ := UpdateReturn.callers_here stack below suf'
-    refine UpdateReturn.saved_aside here (place suf) hp saved fixed (s := d.store) fun _ => ?_
+    refine UpdateReturn.saved_aside here (place suf) hp unfrozen saved fixed (s := d.store) fun _ => ?_
     rw [← all_types stack h]
     exact typed
 
@@ -547,9 +550,13 @@ theorem low_clear {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc 
   | true =>
     obtain ⟨fn', r', b', a', G, point', body', state', shared⟩ := (after stack h).keeps g low
     obtain ⟨rfl, rfl, rfl, rfl⟩ := UpdateReturn.same_node here point' body' state'
-    obtain ⟨⟨x, known, _⟩, _⟩ := SharesKept.holder_of_frame shared hz valid
-    obtain rfl := Option.some.inj (root.symm.trans known.1)
-    refine ⟨RowEditAccess.primitive_clear address prim known.2.2.2.2.1, fun o ho => ?_⟩
+    have clear : w.selectsInside y.1 = false := by
+      rcases (SharesKept.holder_of_frame shared hz valid).1 with ⟨x, hx, inside, _⟩ | ⟨x, known, _⟩
+      · rw [Option.some.inj (root.symm.trans hx)]
+        exact frozen_clear inside (RowEdit.ClosedTypes.outside (fun _ => rfl) address)
+      · rw [Option.some.inj (root.symm.trans known.1)]
+        exact RowEditAccess.primitive_clear address prim known.2.2.2.2.1
+    refine ⟨clear, fun o ho => ?_⟩
     refine Bool.eq_false_iff.mpr fun cover => ?_
     obtain ⟨u, holds, work⟩ := UpdateReturn.selector_work (low_live stack below h here z hz valid _ root o ho) cover
     obtain rfl := Option.some.inj (value.symm.trans holds)
@@ -706,7 +713,7 @@ theorem dest_ready : ∃ td, h.cb.results = [td] ∧
     obtain ⟨td, result, decl⟩ := resultsTyped_one typed.2.1
     refine ⟨td, result, ?_, ?_⟩
     · simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, stack,
-        d.point, d.body, decl, ov_covers_refl]
+        d.point, d.body, decl, ov_covers_refl, Root.isFrozen]
     · have out : ∃ u, d.output = (writeEffect d.context u (wholeOf x)).bind x := by
         rw [h.output, ev]
         show ∃ u, (callStep d.context _ eargs h.ws [x]).1 = (writeEffect d.context u (wholeOf x)).bind x
@@ -718,13 +725,12 @@ theorem dest_ready : ∃ td, h.cb.results = [td] ∧
       have held := Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)
       intro z hz valid w root
       obtain ⟨G, shared⟩ := d.shared
-      obtain ⟨y, hy⟩ := RowShares.witness_of_shared (RowShares.rowKeepsSharing C P Ty d G shared.1) hz valid
-      obtain rfl := Option.some.inj (root.symm.trans hy.1.1)
-      have resolved := (StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm) z hz y.loc
-        hy.1.2.2.1).1
+      have known := RowShares.witness_of_shared (RowShares.rowKeepsSharing C P Ty d G shared.1) hz valid
+      have resolved := fun l hl =>
+        (StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm) z hz l hl).1
       obtain ⟨u, shape⟩ := out
       rw [shape] at hz
-      exact SharesKept.surviving_clear (c := d.context) decl hz valid hy resolved held.2 receives.stack held.1
+      exact SharesKept.surviving_held (c := d.context) decl hz valid known resolved held.2 receives.stack held.1 root
   · rw [ev] at typed last
     obtain ⟨td, type, layout, result, param⟩ : ∃ td, d.b.placeTy d.R.tc p = some td ∧
         argumentLayoutTyped d.R.tc d.b p = true ∧ h.cb.results = [td] ∧ u = td := by
@@ -754,7 +760,8 @@ theorem dest_ready : ∃ td, h.cb.results = [td] ∧
       rw [Strand.awaited_run d.running.2.2.2.2.1, d.running.2.2.2.1, stack] at all
       exact HostSites.fixed stack (by rw [stack]; exact all.2) (h.source List.mem_cons_self)
     exact d.updateClear last (by rw [h.output, ev]) ok type
-      (CallFill.address_of_typed fixed (Bool.and_eq_true_iff.mp position).1) pend sel matched
+      (CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed (pending_unfrozen position)
+        (Bool.and_eq_true_iff.mp position).1) (Bool.and_eq_true_iff.mp position).1) pend sel matched
 
 /-- A place the host writes lies beside the place of the outcome: apart from
 it, or the same whole binding of a primitive type. -/
@@ -829,9 +836,11 @@ theorem lands_write {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.t
     (type : y.2 = some t) : Lands d.R (rowFrames d callers) d.store y.1 t := by
   obtain ⟨t', v, type', value, _, address⟩ := h.address mem
   obtain rfl := Option.some.inj (type.symm.trans type')
-  have slot : (slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) y.1 && lastPart d.store y.1) = true := by
+  have unfrozen : y.1.root.isFrozen = false := RowEdit.ClosedTypes.outside (fun _ => rfl) address
+  have slot : (slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) y.1 &&
+      (lastPart d.store y.1 && !y.1.root.isFrozen)) = true := by
     rcases beside h mem type with apart | ⟨same, _⟩
-    · refine Bool.and_eq_true_iff.mpr ⟨filled stack h mem ?_, CallFill.last_of_get value⟩
+    · refine Bool.and_eq_true_iff.mpr ⟨filled stack h mem ?_, by simp [CallFill.last_of_get value, unfrozen]⟩
       unfold Place.overlaps at apart ⊢
       rw [Bool.or_comm]
       exact apart
