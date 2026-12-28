@@ -139,7 +139,7 @@ theorem capture_content {s : Store} {h : Held} {ty : σ.Ty} {mode : Option Range
       exact typed_of_typedHeld typed
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at hc
-    obtain ⟨⟨⟨proj, _⟩, _⟩, el, element, each⟩ := hc
+    obtain ⟨⟨⟨⟨proj, _⟩, _⟩, _⟩, el, element, each⟩ := hc
     refine ⟨projectRange s es, rfl, ?_⟩
     rw [proj]
     refine ⟨el, _, element, rfl, fun i x hx => ?_⟩

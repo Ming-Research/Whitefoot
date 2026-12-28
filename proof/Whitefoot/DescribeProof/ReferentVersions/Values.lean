@@ -165,7 +165,7 @@ theorem values_written {wk : WriteKind} {c : Option Held} (laws : StateLaws σ) 
     have held := parts.held
     rw [eq] at held
     simp only [captureTyped, Bool.and_eq_true] at held
-    exact held.1.2
+    exact held.1.1.2
   · intro r d ty h x ne formal cap prop
     refine prop.kept ?_
     intro e mem cat param path z selected

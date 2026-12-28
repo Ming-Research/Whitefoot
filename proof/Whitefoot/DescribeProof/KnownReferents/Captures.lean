@@ -63,8 +63,7 @@ theorem range_written {d : Tree} (D : Each RootTypes.Derived d) {x : String} {mo
       · split at he
         · next run =>
           cases he
-          obtain ⟨token, tok, text⟩ := Option.map_eq_some_iff.1 (eq_of_beq run)
-          simp [writesRange, amp, first, tok, text, hw]
+          simp [writesRange, amp, first, run, hw]
         · cases he
     · cases he
   · cases hp

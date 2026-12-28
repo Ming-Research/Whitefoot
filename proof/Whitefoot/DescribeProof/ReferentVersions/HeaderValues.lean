@@ -44,7 +44,7 @@ theorem there_typed {p : Place} (held : captureTyped σ ty d.mode a.entry p c = 
       exact typed_of_typedHeld typed
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at held
-    rw [held.1.1.1]
+    rw [held.1.1.1.1]
     obtain ⟨_, _, _, _, el, elem, each⟩ := there
     refine ⟨el, projectRange a.store es, elem, rfl, ?_⟩
     intro i y value
