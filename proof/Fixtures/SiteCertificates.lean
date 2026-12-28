@@ -12,8 +12,8 @@ forms all of that and withholds the verdict for what it leaves out
 [PAR-1]'s conditions refuses it. An entry marked #2148, #2167 or #2190 is a
 limit of the model: the draft judges its certificate, and this reading gives no verdict. The loop
 with the invariant is a site nevertheless, since what separates its iterations
-is proved without it, and it can only add facts. The entries marked #2115 are
-the same limit for writes that may accumulate.
+is proved without it, and it can only add facts. The entry marked #2150 is the
+same limit for a write that may accumulate an element.
 
 `rowSites_separate` is the race statement's part on what the judges separate,
 of the program whose pair only its step separates. Of its conditions this
@@ -132,9 +132,22 @@ def outcome (src : Source) : List (String × Bool) :=
       | .rejected r => if r.rule == "PAR-3" then "PAR-3: " ++ "; ".intercalate (pairNamed src l r) else r.rule,
      (sitesOf params src).any fun s => s.form == .certified && s.fn == l.f.name && s.first == l.loop)
 
+-- A read whose value escapes the addition precludes both a certificate
+-- and a site [PAR-3, PAR-4]. Require the iteration to have been read even
+-- where the model withholds a rejection for an unsupported accumulation.
+#eval show IO Unit from do
+  let src := fill [] ["set sum = sum +wrap i;", "if i < 64_u64 {", "  set a^[i] = sum;", "}"]
+    (first := ["  let sum = 0_u64;"])
+  let [(verdict, false)] := outcome src | throw <| IO.userError "expected one certificate and no iteration site"
+  unless verdict == "left out" || verdict.startsWith "PAR-3:" do
+    throw <| IO.userError s!"a certificate for a sum read by its members: {verdict}"
+
 def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element", fill [] (guarded "i"), [("holds", true)]),
   ("one element", fill [] ["set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
+  ("a sum leaves the conflicting element writes for the certificate",
+    fill [] ["set sum = sum +wrap i;", "set a^[0_u64] = i;"] (first := ["  let sum = 0_u64;"]),
+    [("PAR-3: write a[0], write a[0]", false)]),
   ("the next iteration's element",
     fill [] ["if i < 64_u64 {", "  set a^[i] = i;", "  let k = i + 1_u64;", "  if k < 64_u64 {",
       "    let seen = a^[k];", "  }", "}"],
@@ -193,10 +206,10 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("a run from an end that the cases of a branch give (#2148)",
     fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
       "if i < 60_u64 {", "  set q^[i] = i;", "}"] (first := outer), [("left out", false)]),
-  ("one constant written to one element, which may accumulate (#2115)", fill [] ["set a^[0_u64] = 7_u64;"],
+  ("one constant written to one element, which may accumulate (#2150)", fill [] ["set a^[0_u64] = 7_u64;"],
     [("left out", false)]),
-  ("a sum of a binding declared outside, which may accumulate (#2115)",
-    fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("left out", false)]),
+  ("a sum of a binding declared outside, which accumulates",
+    fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("holds", true)]),
   ("the same operation with nothing accumulated", fill [] ("let s = i +wrap 1_u64;" :: guarded "i"),
     [("holds", true)]),
   ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
@@ -246,7 +259,7 @@ theorem rowSites_separate (env : Env) (start : EntryStart) (received : start.For
 
 /-- Its views are of its sites' forms. -/
 theorem rowSites_views : ViewsHaveTheirMembers rowCode rowCode.judges rowCode.launchView :=
-  siteCode_viewsHaveTheirMembers _ _
+  siteCode_viewsHaveTheirMembers _
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, listed) =>

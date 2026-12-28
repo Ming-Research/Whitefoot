@@ -131,7 +131,7 @@ structure FnReads where
   inner : List String := []
 
 def FnReads.of (prm : RowParams) (src : Source) (f : SourceFn) : FnReads :=
-  { prm, src, f, tys := secondCaseBindings src f }
+  { prm, src, f, tys := secondCaseBindings src f prm }
 
 /-- The reference variable a place written at a position goes through. -/
 def through? (f : SourceFn) (p : SPos) (t : Tree) : Option String :=

@@ -774,8 +774,8 @@ theorem listStage_every {caller : String} {ph ph' : Nat} {r : List Tree × Nat �
 /-- The row of a source at a point goes on in its activation only where an edge
 leads from the point's node, and begins another only at a function's first
 point. -/
-theorem sourceRow_flows (texts : ReaderTexts c.prm c.src) (fn : c.src.fn? pt.fn = some c.f) :
-    RowFinishes (Flows c c.src (c.node pt.pos pt.phase)) (sourceRowWith (fun q _ => q) c.prm c.src posInfo pt act) := by
+theorem sourceRow_flows (texts : ReaderTexts prm c.src) (stages : listStage? prm = listStage? c.prm) (fn : c.src.fn? pt.fn = some c.f) :
+    RowFinishes (Flows c c.src (c.node pt.pos pt.phase)) (sourceRowWith (fun q _ => q) prm c.src posInfo pt act) := by
   cases plain : pt.caller with
   | some w =>
     simp only [sourceRowWith, plain]
@@ -793,14 +793,14 @@ theorem sourceRow_flows (texts : ReaderTexts c.prm c.src) (fn : c.src.fn? pt.fn 
     exact ⟨_, rfl, rfl, rfl, rfl⟩
   have here : Stands c c.src pt pi t :=
     ⟨fn, plain, at', by rw [stmt]; exact List.mem_cons_self, by rw [stmt], next_⟩
-  cases stage : listStage? c.prm c.src pt.fn pi.stmt pt.phase with
+  cases stage : listStage? prm c.src pt.fn pi.stmt pt.phase with
   | some found =>
     obtain ⟨es, i, second⟩ := found
     simp only [sourceRowWith, plain, fn, hi, stage]
     have past : ∀ {ph : Nat}, 20 ≤ ph → c.node pt.pos ph = (pt.pos, 3) := by
       intro ph big
       have lists : ((stmtAt c.f.body pt.pos).any fun s => (listStage? c.prm c.src c.f.name s.stmt ph).isSome) = true := by
-        rw [at', here.name]
+        rw [← stages, at', here.name]
         rw [stmt] at stage
         exact listStage_every stage big
       unfold FnReads.node
@@ -823,7 +823,7 @@ theorem sourceRow_flows (texts : ReaderTexts c.prm c.src) (fn : c.src.fn? pt.fn 
   have row : ∀ (q : SourcePt) (pj : PosInfo), q.fn = pt.fn → q.pos = pt.pos → q.caller = none →
       (q.phase = pt.phase ∨ q.phase = 0 ∧ pt.phase = afterPartMove) → pj.next = pi.next →
       pj.stmt ∈ rowStmts c.f pt.pos t.stmt → pj.stmt.prod = t.stmt.prod →
-      RowFinishes (Flows c c.src (c.node pt.pos pt.phase)) (stmtRow (fun q _ => q) c.prm c.src posInfo q act c.f pj) := by
+      RowFinishes (Flows c c.src (c.node pt.pos pt.phase)) (stmtRow (fun q _ => q) prm c.src posInfo q act c.f pj) := by
     intro q pj sameFn samePos plain' phase next' mem prod
     have there : Stands c c.src q pj t :=
       ⟨by rw [sameFn]; exact fn, plain', by rw [samePos]; exact at', by rw [samePos]; exact mem, prod,
@@ -858,7 +858,7 @@ theorem sourceRow_flows (texts : ReaderTexts c.prm c.src) (fn : c.src.fn? pt.fn 
       have eq : c.node q.pos pt.phase = (q.pos, q.phase) := by
         have none_ : ((stmtAt c.f.body q.pos).any fun s =>
             (listStage? c.prm c.src c.f.name s.stmt pt.phase).isSome) = false := by
-          rw [samePos, at', here.name]
+          rw [← stages, samePos, at', here.name]
           rw [stmt] at stage
           simp [stage]
         unfold FnReads.node

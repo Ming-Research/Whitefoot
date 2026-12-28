@@ -1470,7 +1470,7 @@ theorem entry_outside (d : RowContext C P Ty) {z : Place}
       | some v =>
         have h := List.all_eq_true.mp pass _ (ov_root?_mem hr)
         have hne : (d.f.act != d.f.act) = false := by simp
-        simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
+        simp only [passedOutside, ov_isEntryName, Bool.not_true, hne,
           Bool.false_or, Bool.and_eq_true] at h
         rw [hr] at hin
         simp only [Option.bind_some] at hin
@@ -1531,8 +1531,8 @@ theorem entry_target (d : RowDone C P Ty) (typed : RowEntriesTyped) {x : Place}
   have typAll := typed C P Ty d
   unfold entriesTyped at typAll
   have tk := List.all_eq_true.mp typAll k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hk).1)
-  simp only [hk, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at tk
-  have bt := tk.1
+  simp only [hk, row, Bool.not_true, Bool.false_or] at tk
+  have bt := tk
   have same := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1 p
   unfold heldTargets at hin
   cases hr : d.m.store.root? (.binding d.f.act (entryName p)) with
@@ -2132,7 +2132,7 @@ theorem rowEventsAgreeShared_of_open (bound : RowLastBinding) (sound : RowInvali
     (keysApart : RowSelectorsApart) (kept : RowSelectionKept) (selected : RowSelectedOccupied)
     (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped) (boundary : RowBoundarySelected) :
     RowEventsAgreeShared :=
-  rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive rowEntriesApart
+  rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowOwnersLive rowEntriesApart
     rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound keysApart kept
     (rowHeldFit_of_occupied selected outer rowEntriesTyped openTyped boundary)
 

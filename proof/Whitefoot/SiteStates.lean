@@ -156,14 +156,14 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
 /-- What the symbolic code reads of a source's types and declarations. It is
 given no invariant, and no loop's certificate, whose steps are judged at two
 iterations (`CertifiedAt.judge`). -/
-def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) where
+def siteStateParams (prm : RowParams) (src : Source) : SourceStateParams (siteStateSetting src) where
   entry f := ((secondCaseStateParams src).entry f).map fun e =>
     { fn := e.fn, params := e.params, contract := e.contract, ctx := {}, ranges := e.ranges }
   declared n := (secondCaseDeclared src n).map fun d =>
     { params := d.params, contract := d.contract, resultTy := d.resultTy,
       ctx := { params := d.ctx.params, results := d.ctx.results } }
   litTy := firstCaseLitTy
-  exprTy := secondCaseExprTy src
+  exprTy := secondCaseExprTy prm src
   refOf := firstCaseRefOf
   stateOf := fun _ => none
   headerInvariants _ _ := []
@@ -174,7 +174,7 @@ def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) wh
 /-- The symbolic code of one function of a source: the part `srcCode` gives
 it. Every rule of a point of a function reads that function's points only. -/
 def siteSym (prm : RowParams) (src : Source) (f : SourceFn) : SrcCode (siteStateSetting src) :=
-  let c := settledFn prm (siteStateParams src) src (stepBound f) f
+  let c := settledFn prm (siteStateParams prm src) src (stepBound f) f
   { table := c.table, nexts := c.nexts, order := topo c.table, arrivals := c.arrivals, joins := c.joins,
     predecessors := c.preds, opened := c.opened, starts := c.starts, objects := c.objects,
     entryReads := c.entryReads, exits := c.exits, unsettled := if c.settled then [] else [f.name] }
@@ -283,12 +283,17 @@ def code (m : SoloMember) (fn : String) (c : SrcCode σ) : SrcCode σ :=
 /-- Whether a point is one of the member's. -/
 def holds (m : SoloMember) (fn : String) (p : SPt) : Bool := p.fn == fn && m.region.isPrefixOf p.pos
 
-/-- Whether a statement of the member states an invariant or a certificate,
-whose own obligations [REL-6, PAR-3] this file does not form (#2148). -/
-def statesProof (m : SoloMember) (f : SourceFn) : Bool :=
+/-- This reading cannot derive an invariant or certificate of the member
+[REL-6, PAR-3] (#2148), including a construction's type invariants [GRAM-13].
+Only the prelude's Bool constructors are known here to owe none. -/
+def unreadObligation (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) : Bool :=
   (fnPositions f).any fun p => m.region.isPrefixOf p &&
     (stmtAt f.body p).any fun s =>
-      s.stmt.own.any fun n => ["invariant_stmt", "header_invariant", "apart_clause"].contains n.prod
+      s.stmt.own.any fun n =>
+        ["invariant_stmt", "header_invariant", "apart_clause"].contains n.prod ||
+          (n.prod == "call" && match resolveCall prm src n with
+            | .construction tag fields => !boolConstruction src n tag fields
+            | _ => false)
 
 /-- What keeps a member's obligations from being proved, each by what it is
 and where, on the code `c` the member is entered in (`code`): a point with no
@@ -298,13 +303,13 @@ does not derive, or an invariant or a certificate of its own. Nothing here says
 that every obligation was read and derived. -/
 def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
     (c : SrcCode (siteStateSetting src)) : List String :=
-  let sp := siteStateParams src
+  let sp := siteStateParams prm src
   let derives := siteDerives src
   let states := statesOf c derives
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
   let judged := rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives
-  (if m.statesProof f then ["an invariant or a certificate"] else []) ++
+  (if m.unreadObligation prm src f then ["an invariant or a certificate"] else []) ++
     (if c.unsettled.isEmpty then [] else ["a header with no description"]) ++
     (if states.any fun x => mine x.1 then [] else [s!"no state at {m.region}"]) ++
     ((incompleteFlow prm src c states).map SPt.of |>.filter mine).map (at_ "no way on") ++

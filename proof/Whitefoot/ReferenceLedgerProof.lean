@@ -74,7 +74,8 @@ def SourceSite.KeepsReferences (prm : RowParams) (src : Source) (s : SourceSite)
     | _ => ∃ t, stmtAt f.body s.first = some t ∧ t.stmt.prod = "for_stmt"
 
 private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {first p : SPos}
-    {v : Member SitePlace × Bool} (h : memberOf prm src f outer (.statement first p) = some v)
+    {v : Member SitePlace × Bool} {cells : List String}
+    (h : memberOf prm src f outer (.statement first p) cells = some v)
     (normal : v.1.leaves = false) :
     (FnReads.of prm src f).keepsReferences p = true ∧
       ∃ t, stmtAt f.body p = some t ∧ t.stmt.prod ≠ "invariant_stmt" := by
@@ -111,7 +112,7 @@ private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {ou
       | none => rfl
       | some r =>
         obtain ⟨x, e⟩ := r
-        have here : (MemberCtx.of prm src f outer (.statement first p)).formsAt q = some (x, e) := forms
+        have here : (MemberCtx.of prm src f outer (.statement first p) cells).formsAt q = some (x, e) := forms
         rw [here] at one
         simp only [Option.any_some, Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false'] at one
         simp only [Option.all_some, Bool.and_eq_true]
@@ -125,11 +126,12 @@ theorem sitesKeepReferences (base : SourceCodeK) :
   obtain ⟨ok, form⟩ := sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)
   rcases form with ⟨form, two, placed, _⟩ | ⟨form, f', found, name, pi, info, kind, _⟩
   · simp only [form]
-    unfold sitePermitted SourceSite.members at ok
+    unfold sitePermitted SourceSite.members membersOf at ok
     rw [fn] at ok
     dsimp only at ok
     refine ⟨by omega, placed, fun p hp => ?_⟩
-    cases views : s.solo.mapM (memberOf base.params base.source f s.outer) with
+    cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
+        ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root))) with
     | none =>
       rw [views] at ok
       cases ok
@@ -875,8 +877,9 @@ def Outside (prm : RowParams) (src : Source) (L' : Ledger) (f : Frame SourcePt) 
   (∀ a, q.caller ≠ some (.call a)) ∧ (∀ v, q.caller ≠ some (.member v)) ∧ q.fn = f.point.fn ∧
     Listed prm src L' f.act q
 
-theorem of_plainRow {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences prm src) (params : c.base.params = prm)
-    (source : c.base.source = src) (texts : ReaderTexts prm src)
+theorem of_plainRow {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences prm src)
+    (source : c.base.source = src) (texts : ReaderTexts c.base.params src)
+    (stages : listStage? c.base.params = listStage? prm)
     (holds : HoldsAt prm src f0 L f.act ((FnReads.of prm src f0).node f.point.pos f.point.phase)) :
     RowFinishes (Control.LeadsTo (Outside prm src L' f) (fun p => ∀ act, fresh act → Listed prm src L' act p)
       (fun _ => False)) (c.plainRow { f.point with caller := none } f.act) := by
@@ -886,15 +889,15 @@ theorem of_plainRow {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences
     ⟨fun _ eq => (by rw [plain] at eq; cases eq), fun _ eq => (by rw [plain] at eq; cases eq), fn, h⟩
   have of_source : RowFinishes (Control.LeadsTo (Outside prm src L' f)
       (fun p => ∀ act, fresh act → Listed prm src L' act p) (fun _ => False))
-      (sourceRowOf prm src posInfo { f.point with caller := none } f.act) := by
+      (sourceRowOf c.base.params src posInfo { f.point with caller := none } f.act) := by
     refine (FlowRows.sourceRow_flows (c := FnReads.of prm src f0) (act := f.act)
-      (pt := { f.point with caller := none }) texts M.fn).mono fun ctl h => ?_
+      (pt := { f.point with caller := none }) texts stages M.fn).mono fun ctl h => ?_
     refine Control.LeadsTo.mono (fun q h => ?_) (fun q h act hf => M.enters h hf) (fun _ no => no) h
     obtain ⟨plain, fn, edge⟩ := h
     have fn : q.fn = f.point.fn := fn.trans name
     exact outside plain fn (listed (by rw [fn]; exact M.fn) (rooted_plain plain) (M.goes holds edge))
   unfold SiteCode.plainRow
-  rw [params, source]
+  rw [source]
   dsimp only
   rw [M.fn]
   dsimp only
@@ -958,7 +961,7 @@ theorem of_plainRow {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences
       have node4 : (FnReads.of prm src f0).node f.point.pos f.point.phase = (f.point.pos, 4) := by
         rw [eighteen, FlowRows.node_plain (by decide)]
         rfl
-      have flows := FlowRows.of_edge (c := FnReads.of prm src f0) (src := src) (info := posInfo) (prm := prm) (act := f.act)
+      have flows := FlowRows.of_edge (c := FnReads.of prm src f0) (src := src) (info := posInfo) (prm := c.base.params) (act := f.act)
         (f := f0) (p := f.point.pos) (ph := 0) (est := []) (own := []) (first := []) (n := (f.point.pos, 4))
         (target := followingWith f0.body f.point.pos) rfl (FlowRows.to_other (c := FnReads.of prm src f0) at')
         fun a eq => FlowRows.to_after (c := FnReads.of prm src f0) at' eq
@@ -1010,8 +1013,8 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
   have of_none : f.point.caller = none →
       RowFinishes (Leads prm src L' f.act fresh begun) (c.plainRow f.point f.act) := by
     intro plain
-    have := M.of_plainRow sites params source texts (row_of (fun _ eq => by rw [plain] at eq; cases eq)
-      (fun _ eq => by rw [plain] at eq; cases eq))
+    have := M.of_plainRow (c := c) sites source (by rw [params]; exact texts) (congrArg listStage? params)
+      (row_of (fun _ eq => by rw [plain] at eq; cases eq) (fun _ eq => by rw [plain] at eq; cases eq))
     rw [plain_ plain] at this
     exact weaken this
   have of_source : RowFinishes (Leads prm src L' f.act fresh begun)
@@ -1024,7 +1027,7 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
       have holds := row_of (fun _ eq => by rw [plain] at eq; cases eq) (fun _ eq => by rw [plain] at eq; cases eq)
       rw [params, source]
       have name : f0.name = f.point.fn := by simpa using List.find?_some M.fn
-      refine (FlowRows.sourceRow_flows (c := FnReads.of prm src f0) (act := f.act) (pt := f.point) texts M.fn).mono
+      refine (FlowRows.sourceRow_flows (c := FnReads.of prm src f0) (act := f.act) (pt := f.point) texts rfl M.fn).mono
         fun ctl h => ?_
       refine Control.LeadsTo.mono (fun q h => ?_) (fun q h act hf => M.enters h hf) (fun _ no => no.elim) h
       obtain ⟨own, fn, edge⟩ := h
@@ -1069,7 +1072,15 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
       exact M.of_callRow
     · have fn : v.fn = f.point.fn := before.1.1 v (by unfold SourcePt.inside; rw [role])
       have holds := row_of (fun _ eq => by rw [role] at eq; cases eq) fun v' eq ten => ended ⟨v', eq, ten⟩
-      refine v.row_finishes f.act (fun ctl h => ?_) (M.of_plainRow sites params source texts holds)
+      -- Marking changes only the displaced value, so calls and the stages
+      -- of a return list still follow the function's reference flow.
+      have marked : ReaderTexts c.marking.base.params src := by
+        have original : ReaderTexts c.base.params src := by rw [params]; exact texts
+        exact ⟨original.operation, original.callee, original.outcome, original.supplied, original.host⟩
+      have stages : listStage? c.marking.base.params = listStage? prm := by
+        exact (show listStage? c.marking.base.params = listStage? c.base.params from rfl).trans
+          (congrArg listStage? params)
+      refine v.row_finishes f.act (fun ctl h => ?_) (M.of_plainRow (c := c.marking) sites source marked stages holds)
       have now : ∀ {q}, Outside prm src L' f q → Listed prm src L' f.act (v.next q) := fun h =>
         listed_next (fn.trans h.2.2.1.symm) h.2.2.2 h.1 h.2.1
       cases ctl
@@ -1114,9 +1125,9 @@ private theorem unknown_row {c : SiteCode} {pt : SourcePt} {act : ActId} (none_ 
   · unfold memberCallRow
     rw [none_]
     exact .outside _
-  · have stops : ∃ why, c.plainRow { pt with caller := none } act = .outside why := by
+  · have stops : ∃ why, c.marking.plainRow { pt with caller := none } act = .outside why := by
       unfold SiteCode.plainRow sourceRowOf sourceRowWith
-      dsimp only
+      dsimp only [SiteCode.marking]
       rw [none_]
       exact ⟨_, rfl⟩
     obtain ⟨why, eq⟩ := stops
@@ -1318,11 +1329,11 @@ theorem memberBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.param
     (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none)
     {y : Strand SourcePt} (hy : y ∈ m.strands) {g : Frame SourcePt} (hg : g ∈ y.facing) (begins : g.point.phase = 0)
     (calls : ∀ a, g.point.caller ≠ some (.call a)) {f : SourceFn} (fn : base.source.fn? g.point.fn = some f)
-    (outer : List SoloMember) (member : SoloMember) (r : String) (outside : (declaredInside member f).contains r = false) :
-    let ctx := MemberCtx.of base.params base.source f outer member
+    (outer : List SoloMember) (member : SoloMember) (cells : List String) (r : String) (outside : (declaredInside member f).contains r = false) :
+    let ctx := MemberCtx.of base.params base.source f outer member cells
     let targets := ctx.targetsAt (g.point.pos, 0) r
     targets = [none] ∨ ((L.leave ctx.flow g).now ctx.flow.reads g.act r).target.place ∈ targets := by
-  let ctx := MemberCtx.of base.params base.source f outer member
+  let ctx := MemberCtx.of base.params base.source f outer member cells
   have same : ctx.targetsAt (g.point.pos, 0) r = ctx.flow.targets g.point.pos r := by
     have out : ctx.inner.contains r = false := outside
     unfold MemberCtx.targetsAt
