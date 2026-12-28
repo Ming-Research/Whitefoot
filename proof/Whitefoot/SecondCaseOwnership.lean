@@ -108,7 +108,7 @@ theorem secondCaseOwnership : SecondCaseOwnership := by
       (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
   let R := secondCaseRealized c env nodeOf val
   have runs : R.runs m st f fn j :=
-    ⟨⟨real, answers, reach, record, clean, rfl, passed⟩, ⟨s, running⟩, point⟩
+    ⟨.of_realizes real answers reach record clean rfl passed, ⟨s, running⟩, point⟩
   refine ⟨?_, live C P String R m st f fn j runs, refs C P String R m st f fn j runs⟩
   intro b nd hb hn e he p hp base t i hi
   obtain ⟨bound, variants, typed, parts⟩ := selection_at hb hn he hp

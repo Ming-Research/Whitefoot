@@ -39,7 +39,7 @@ theorem stepFrom_of (reach : R.Reached m) (next : R.Reached m') (step : stepBy R
   obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
   have run := allAgree_of_agreeing returnAgrees R m reach
-  exact ⟨st, reach, run.agree, found, step, run.share, run, next.2.2.2.2⟩
+  exact ⟨st, reach, run.agree, found, step, run.share, run, next.edge reach.2.2.1 step⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- While a call is under way its strand has more frames than those that wait. -/
@@ -250,7 +250,7 @@ theorem callsKeepReads : CallsKeepReads := by
     obtain rfl := Option.some.inj (out.symm.trans out')
     obtain ⟨v, _, root, _⟩ := holder_of_frameAgrees agree mem valid
     obtain ⟨c, S, ts, strand, depth, below, fixed, tracked⟩ :=
-      call_begins made pending mode frames res point body out mem valid root
+      call_begins made reach₁ pending mode frames res point body out mem valid root
     subst strand
     obtain ⟨m, st', g', store', evs', out₁, reached, path, back, pending', mode', frames', res'⟩ :=
       call_returns good tracked.during below ex' direct sub acts quiet

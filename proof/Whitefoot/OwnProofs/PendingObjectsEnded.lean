@@ -387,7 +387,7 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
   cases src with
   | host =>
     obtain ⟨_, _, _, _, _, _, _, mem, _, _, mode, same⟩ := HostCalls.produced_strands step
-    have idle := HostCalls.idle reach.1 path mem ⟨_, _, _, _, _, mode⟩
+    have idle := HostCalls.idle hr.1 path mem ⟨_, _, _, _, _, mode⟩
     unfold PendingObjectsEnded
     rw [same]
     exact Dead.empty lifted idle

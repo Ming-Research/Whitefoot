@@ -465,7 +465,7 @@ is above what the reference needs, nor is a destination the row left empty. -/
 theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
     {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
-    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
+    (made : R.StepFrom m₀ s st₀ m₁) (after : R.Reached m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
     (stack : st₀.frames = g₀ :: callers)
     (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
@@ -506,7 +506,7 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
   have values : ArgumentValues R.tc store₀ (R.rootTy st₀.frames store₀) b args :=
     callValues_of_obligations rowEventsAgreeShared otherStrandsAgree rowBoundarySelected made pending mode stack row
       enter body
-  obtain ⟨pos, begun⟩ := call_begun made pending mode stack row point caller node last called body
+  obtain ⟨pos, begun⟩ := call_begun made after pending mode stack row point caller node last called body
   refine ⟨pos, begun, ⟨bind, whole, apart, values, ?_⟩, ?_⟩
   · rintro c ⟨_, _, _, f', inRow, cat, h, copied, hc⟩
     exact ⟨f', inRow, cat, h, copied, hc⟩
@@ -540,7 +540,8 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
       ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
         (callActuals e) (callOffset e) j) :
     (∃ r, m₁.store.root? r = some v) ∧ FitsAcross R.tc store₀ store dests t v ts := by
-  obtain ⟨pos, begun, checked, clear⟩ := call_checked made pending mode stack row point caller node last called body
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
+  obtain ⟨pos, begun, checked, clear⟩ := call_checked made after pending mode stack row point caller node last called body
   obtain ⟨taken, targets⟩ := clear param passed ht read
   have fits := begun.fits checked path reach run res ours (List.mem_of_getElem? param) passed ht
     fun c hc => (targets c hc).1
