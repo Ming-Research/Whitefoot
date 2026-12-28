@@ -190,20 +190,14 @@ structure Bound (m : Machine SourcePt) (store : Store) (act : ActId) (args : Lis
   fresh : ∀ x, store.root? (.binding act x) = none
   valid : ∀ x v ts, (x, v) ∈ args → v.targets = some ts → refValid m.trace (.binding act x) = true
 
-/-- A row that enters a function binds each of its body's names once. -/
-theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+/-- The entering row names exactly the bindings of the callee at its entry point. -/
+theorem entering_names {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
     {st : Store} {act : ActId} {before : Nat → Option Store} {frames : List (Frame SourcePt)} {store : Store}
     {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)}
-    (named : namesFormed prog = true) (enters : Entering c entry args)
+    (enters : Entering c entry args)
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store events c) = true) :
-    (args.map (·.1)).Nodup := by
-  suffices bound : ∃ f : Nat, args.map (·.1) = ((prog[f]?).map Body.boundNames).getD [] by
-    obtain ⟨f, eq⟩ := bound
-    rw [eq]
-    cases body : prog[f]? with
-    | none => exact List.nodup_nil
-    | some b => exact boundNames_nodup named (List.mem_of_getElem? body)
+    ∃ i, nodeOf entry = some (i, 0) ∧ args.map (·.1) = ((prog[i]?).map Body.boundNames).getD [] := by
   unfold stepRealizes stepRealizesAt at h
   split at h
   · cases h
@@ -221,22 +215,65 @@ theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val 
       have control := control.2
       split at control
       · simp only [Bool.and_eq_true, beq_iff_eq] at control
-        exact ⟨_, control.1.1.2⟩
+        exact ⟨_, control.1.1.1, control.1.1.2⟩
       · simp only [Bool.and_eq_true, beq_iff_eq] at control
-        exact ⟨_, control.1.1.2⟩
+        exact ⟨_, control.1.1.1, control.1.1.2⟩
       · cases control
     · dsimp only at control
       rw [Bool.and_eq_true] at control
       have control := control.2
       split at control
       · simp only [Bool.and_eq_true, beq_iff_eq] at control
-        exact ⟨_, control.1.1.2.1⟩
+        exact ⟨_, control.1.1.1, control.1.1.2.1⟩
       · cases control
+
+/-- A row that enters a function binds each of its body's names once. -/
+theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
+    {st : Store} {act : ActId} {before : Nat → Option Store} {frames : List (Frame SourcePt)} {store : Store}
+    {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)}
+    (named : namesFormed prog = true) (enters : Entering c entry args)
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store events c) = true) :
+    (args.map (·.1)).Nodup := by
+  obtain ⟨f, _, eq⟩ := entering_names enters h
+  rw [eq]
+  cases body : prog[f]? with
+  | none => exact List.nodup_nil
+  | some b => exact boundNames_nodup named (List.mem_of_getElem? body)
 
 section Source
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
   {received : entryStart.Formed}
+
+/-- Identify the declaration for the given owed call from the caller's row,
+without a step to a later machine. -/
+theorem owed_row (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls)
+    {act : ActId} {reach : StrandReach} {store store' : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (Code.rowAt (R.code src) p act) store [] = .ok store' events ctl)
+    {args : List (String × Held)} (passed : ctl.passed = some args) :
+    ∃ g ∈ (R.source src).fns, Entering ctl (entryOf g) args ∧
+      CallEdges.Given (R.stateParams src) before info ∧ info.callee = g.name ∧
+      ((∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∨
+       (SPt.of p, before, info) ∈ (R.symbolic src).starts) := by
+  have begins : ¬ BeginsNone 0 ctl := by cases ctl <;> first | exact fun no => no | cases passed
+  obtain ⟨f, hf, named, s0, stands, fired⟩ :=
+    EntryCalls.row_fired accepts reads caller state (source_begins caller begins ran)
+  cases ctl with
+  | call entry xs dests resume =>
+    cases passed
+    obtain ⟨e, enters, placed⟩ := fired
+    obtain ⟨g, hg, rfl, given, callee, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters placed listed
+    exact ⟨g, hg, .inl ⟨dests, resume, rfl⟩, given, callee, side.imp And.right And.right⟩
+  | start entry xs dest next walk =>
+    cases passed
+    obtain ⟨e, enters, placed⟩ := fired
+    obtain ⟨g, hg, rfl, given, callee, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters placed listed
+    exact ⟨g, hg, .inr ⟨dest, next, walk, rfl⟩, given, callee, side.imp And.right And.right⟩
+  | _ => cases passed
 
 /-- What the row of a call or a start binds where it begins an activation that
 the machine it ran in had none of the roots of. -/

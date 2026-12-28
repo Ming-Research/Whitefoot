@@ -171,7 +171,7 @@ theorem parent_valid {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {v : SV
     cases sel with
     | interval mode lo hi p =>
       obtain rfl : p = some ref := parent
-      obtain ⟨_, _, _, at_, _⟩ := took
+      obtain ⟨_, _, at_, _⟩ := took
       have valid := rangeAt_parent at_
       rw [evalAll_supply v st batch fresh] at valid
       exact .inr valid
@@ -423,7 +423,8 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     have whole : ∀ root path, act' = .read name root path → path = [] := by
       intro root path eq
       subst act'
-      by_contra nonempty
+      apply Classical.byContradiction
+      intro nonempty
       obtain ⟨t, u, _, reached, value⟩ := value_read laws w1 one
       have plain := path_plain laws reached (.inl nonempty)
       unfold valueTy at value typed
