@@ -98,6 +98,7 @@ theorem left_by {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
       cases one
     · rcases on.class with c' | c' <;> rw [one] at c' <;> cases c'
   | row made earlier g' strand store events c _ row => exact ⟨_, _, _, _, _, _, _, row, point row on⟩
+  | guarded made earlier g' strand store events c _ _ _ row => exact ⟨_, _, _, _, _, _, _, row, point row on⟩
   | returned made earlier g' strand store events c atEnd _ a1 a2 _ before args _ row _ _ back _ =>
     obtain ⟨_, _, _, into⟩ := return_into back
     have mem := here _ into fun eq => by cases eq

@@ -5,11 +5,11 @@ import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 # What a return's clauses read is there (part L8)
 
 Where a callee's body ran, `read_passed` gives of each reference parameter a
-clause reads through that it is valid at the end, and that what it selects has
-the shape of its referent's type in chapter 7, where the calling row ended and
-where the callee did. A value of that shape that is `Witness.proper` is a value
-of the type (`DescribePremises.typed`, `proper`), so each place it names holds
-one (`named_there`), of a range the element type's.
+clause reads through that it is valid at the end, and that what it selects fits
+its referent's type in chapter 7, where the calling row ended and where the
+callee did. The setting's judgment is that fit (`DescribePremises.typed`), so
+each place it names holds a value of the type (`named_there`), of a range the
+element type's.
 
 A read at the function's entry is in the store the acts before the call leave.
 That store holds at the reference's places what the calling row's store does:
@@ -39,12 +39,11 @@ private theorem fits_value {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : Ty} 
     | range => simp [there, exemptUnder] at fit
 
 /-- What a reference names is of its referent's type in the store `s'`, where
-it has the type's shape and is `proper` in a store `s` that holds the same at
-its places. -/
+it fits the type in a store `s` that holds the same at its places. -/
 theorem named_there (h : DescribePremises w permits src env start received) {s s' : Store}
     {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} (own : R.ownType src rty = some t)
     (same : ∀ p ∈ heldPlaces v, s'.get? p = s.get? p) (fit : selFitsExcept (R.cells src) s [] t v.sel? = true)
-    (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) (proper : ReferentProper w src s rty v) :
+    (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) :
     (∃ p ks u, v = .ref p ks ∧ ownedAt s' p = some u ∧ (R.setting src).typed u rty = true) ∨
       ∃ b es ks, v = .range b es ks ∧ es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
         ElementsHeld (R.setting src) s' rty es ∧
@@ -58,8 +57,7 @@ theorem named_there (h : DescribePremises w permits src env start received) {s s
     refine .inl ⟨p, ks, u, rfl, ?_, ?_⟩
     · unfold ownedAt
       rw [same p (List.mem_singleton_self p), there]
-    · rw [h.typed rty t own u, shape, proper.1 p ks rfl u t (by unfold ownedAt; rw [there]) own shape]
-      rfl
+    · rw [h.typed rty t own u, shape]
   | range b es ks =>
     simp only [Held.sel?, selFitsExcept] at fit
     split at fit
@@ -75,9 +73,7 @@ theorem named_there (h : DescribePremises w permits src env start received) {s s
         exact ov_covers_below _ _
       · obtain ⟨u, there, shape⟩ := fits_value (List.all_eq_true.1 fit p hp)
         have typed : (R.setting src).typed u el = true := by
-          rw [h.typed el e ownEl u, shape,
-            proper.2 b es ks rfl el element p hp u e (by unfold ownedAt; rw [there]) ownEl shape]
-          rfl
+          rw [h.typed el e ownEl u, shape]
         refine ⟨u, ?_, ?_⟩
         · unfold ownedAt
           rw [same p hp, there]
@@ -109,8 +105,6 @@ theorem passed_at_return (h : DescribePremises w permits src env start received)
     exact passed' e' he'
   obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
     read_passed h code free ex direct row into state ends hs hu (by rw [sel]; rfl) param referent mem
-  obtain ⟨atCall, atReturn⟩ := h.proper free m prior ex s act made earlier g strand store events entry passed dests
-    resume row q before info after into u.root e.ty rty e.held param referent mem
   have places : heldPlaces e.held = ts := by
     cases eq : e.held with
     | owned u => exact absurd eq (reference u)
@@ -122,12 +116,10 @@ theorem passed_at_return (h : DescribePremises w permits src env start received)
   · cases early with
     | true =>
       refine named_there h own (fun p hp => given.2.2.2.2.1.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
-        atCall
       exact fits.taken dest mem gone p (places ▸ hp)
     | false =>
       exact
         named_there h own (same e he ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩) fits.atEnd fits.whole counted
-          (atReturn k rs atEnd ends valid)
 
 end ClauseReads
 

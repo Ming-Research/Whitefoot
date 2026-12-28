@@ -120,6 +120,10 @@ anything, and its siblings are still judged. -/
 #guard fitsTy cells "Outer" (strct [strct [u 1], u 2])
 #guard !fitsTy cells "Outer" (strct [u 1, u 2])
 #guard fitsTy cells "Box<u64>" (boxed (u 1))
+-- The array owns the elements. A run can only refer to them [REF-4].
+#guard fitsTy cells "Array<u64>" (full [u 1])
+#guard !fitsTy cells "Run<u64>" (full [u 1])
+#guard !fitsTy cells "Range<u8>" (full [.int 8 false 1])
 #guard !fitsTy cells "Slots<u64>" (storage 3 2 0 [some (u 1), some (u 2)])
 #guard !fitsTy cells "Slots<u64>" (storage 2 2 0 [some (u 1), some (strct [u 1])])
 #guard fitsTyExcept cells "Outer" (strct [u 7, u 2]) [[0]]
@@ -784,6 +788,7 @@ def table (moving : Bool) : TypeCells T :=
       | "Runs" => ["Box<Segments<u64>>", "Box<Segments<u64>>"]
       | "Box<Segments<u64>>" => ["Segments<u64>"]
       | _ => cells.fields t
+    cell := fun t => t == "Box<Segments<u64>>"
     releaseAction := fun t => t == "Box<Segments<u64>>"
     elem := fun t => if t == "Segments<u64>" then some "u64" else cells.elem t
     subscript := fun _ => { reads := false, injective := true, slot := fun _ _ i => i }
@@ -1221,24 +1226,21 @@ def waitingFailures (L : Lowered) (fn : Nat) : Option (List String) := do
 
 /-! ## A write above the destination of a copying update [OP-12, EFF-5] -/
 
-/-- The first variant owns a window allocation. The second holds the
-word whose value is copied into the update. -/
-def eitherAllocated : Owned :=
-  let window := match full [.int 8 false 1] with
-    | .agg _ tag ps => Owned.agg true tag ps
-    | v => v
-  strct [window]
+/-- The first variant of `EB` owns the allocation of a box: a window is a node
+of what holds it and has none of its own [STOR-3]. The second holds the word
+whose value is copied into the update. -/
+def eitherAllocated : Owned := strct [boxed (u 1)]
 
 def copiedDestination (name : String) (reader : Bool := false) : Lowered :=
   let writeNode := fun v next => nd [.assign (via "p") (.leaf (lit v)), .scopeExit []] [next]
   { prog := [{
-      locals := [("x", "Either", .own), ("y", "Either", .own)],
+      locals := [("x", "EB", .own), ("y", "EB", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit eitherWord)), .init "y" (.leaf (lit eitherWord))] [1],
         nd [.update (at_ "x" [.payload 1 0]) 1 [.ref (B name)] (if reader then [] else [B name])] [2],
         nd [.scopeExit [["x", "y"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("old", "u64", .own), ("p", "Either", .ref)], results := ["u64"],
+    { params := [("old", "u64", .own), ("p", "EB", .ref)], results := ["u64"],
       row := [if reader then rowReads "p" else rowWrites "p"],
       nodes := if reader then [
         nd [.read (via "p")] [1],
@@ -1286,14 +1288,14 @@ def readDestination := copiedDestination "x" true
 names the caller's enum. The update's callee has no reference argument. -/
 def joinedDestination : Lowered :=
   { prog := [{
-      locals := [("e", "Either", .own)],
+      locals := [("e", "EB", .own)],
       nodes := [
         nd [.init "e" (.leaf (lit eitherAllocated))] [1],
         nd [.call 1 [.ref (B "e")] [B "e"] [] false] [2],
         nd [.scopeExit [["e"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("p", "Either", .ref)], row := [rowWrites "p"],
-      locals := [("x", "Either", .own), ("r", "Either", .ref), ("c", "bool", .own)],
+    { params := [("p", "EB", .ref)], row := [rowWrites "p"],
+      locals := [("x", "EB", .own), ("r", "EB", .ref), ("c", "bool", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit eitherWord)), .init "c" (.leaf (lit (bool true)))] [1],
         nd [.branch (B "c")] [2, 3],
