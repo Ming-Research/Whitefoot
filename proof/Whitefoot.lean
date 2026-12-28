@@ -1880,6 +1880,7 @@ import Whitefoot.DescribeProof.Expressions.PlaceViews
 import Whitefoot.DescribeProof.Expressions.PlacesJoined
 import Whitefoot.DescribeProof.Expressions.PlaceCuts
 import Whitefoot.DescribeProof.Expressions.PlaceReads
+import Whitefoot.DescribeProof.Expressions.PlacePremises
 import Whitefoot.DescribeProof.Expressions.MeasureActs
 import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 import Whitefoot.StateProof.JudgedViews
