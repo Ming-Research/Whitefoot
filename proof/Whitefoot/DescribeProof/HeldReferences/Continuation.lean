@@ -116,7 +116,7 @@ theorem madeAfter_mono (acts : List (Act σ)) (S : State σ) {xs ys : List Strin
     exact List.mem_append.2 ((List.mem_append.1 hx).imp_right fun h => sub h)
 
 /-- A single prefix induction gives the same set of aligned places
-for every held argument and every temporary still on the list. -/
+for held arguments, listed temporaries and those spared by later events. -/
 theorem transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
@@ -127,19 +127,26 @@ theorem transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Acce
     let T := S.applyAll pre
     ∃ A, Alive (R.setting src) T w b A ∧
       ∀ ref, (heldReferenceValid T b w ref = true ∧ T.holdersOf ref ≠ [] ∨
-        T.canon ref ∈ madeAfter S [] pre) → Tracked (R.setting src) T w b.store A (T.canon ref) := by
+        T.canon ref ∈ madeAfter S [] pre ∨
+        (∃ h, savedAfter S (fun _ _ _ => False) pre w (T.canon ref) h ∧
+          contentIn (evalAll (R.setting src) w T) (T.canon ref) = some h)) →
+        Tracked (R.setting src) T w b.store A (T.canon ref) := by
   obtain ⟨made, kept, _, init⟩ := transfer_kept know accepts mem
   have lasts : ∀ v, inputs v → CoversUnder (R.setting src) S a v → Lasts (R.setting src) S v a made := by
     intro v hv cov
     obtain ⟨A, al⟩ := start v hv cov
     exact init v a A al
   have ok := (actsKept_append (xs := pre) kept).1
-  obtain ⟨A, al, follows⟩ := acts_alive know.laws taken wf ok lasts w holds cover
+  obtain ⟨⟨A, al, follows, extra⟩, _⟩ := acts_carry know.laws (fun _ _ _ _ => True) taken wf ok
+    (by intro _ _ _ _; unfold StepAt; intros; trivial) (fun _ _ _ => False) (fun v hv cv => by
+      obtain ⟨A, al, follows⟩ := lasts v hv cv
+      exact ⟨⟨A, al, follows, fun _ _ no => no.elim⟩, trivial⟩) w holds cover
   refine ⟨A, al, ?_⟩
   intro ref source
-  rcases source with ⟨valid, held⟩ | madeHere
+  rcases source with ⟨valid, held⟩ | madeHere | ⟨h, saved, content⟩
   · exact tracked_ref know.laws (kept_wf know.laws wf ok) cover al valid held
-  exact (follows _ (madeAfter_mono pre S (List.nil_subset made) madeHere)).2
+  · exact (follows _ (madeAfter_mono pre S (List.nil_subset made) madeHere)).2
+  exact (extra _ h saved content).2
 
 /-- Stop at the actual read. The remaining acts need only be listed. -/
 theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
