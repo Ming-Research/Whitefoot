@@ -43,4 +43,26 @@ def checkAt (move : Bool) (i : Nat) : Option (String × Bool × Bool) := do
 #guard checkAt false 0 == some ("finished", false, false)
 #guard checkAt true 0 == some ("finished", false, false)
 
+/-- A later stop alone cannot supply the presence of an earlier borrow.
+The second store deliberately lacks c. It is a row input, with no
+claim that an accepted program reaches it. -/
+def earlierBorrow (remove : Bool) : Option (Bool × String) := do
+  let (src, rd, s, q) ← reading false "f(a: &c, b: p^[i][q^]);"
+  let (_, a, _) ← third 5 false q
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let [(some x, first), (some y, second)] := callArgs call.kids | none
+  let p := Place.binding act (← rd.names.lookup "c")
+  let store := if remove then a.store.setRoot p.root none else a.store
+  let one : Row SourcePt := withAtom Fixture.params src act rd.names 60 first fun h =>
+    .finish (.endExecution "" [] h)
+  let .ok mid _ (.endExecution _ _ (.ref target _)) := execRow {} one store [] | none
+  guard (target == p)
+  let both : Row SourcePt := withArgs Fixture.params src act rd.names 60 [(x, first), (y, second)]
+    fun _ => .outside "finished"
+  let .stuck why := execRow {} both store [] | none
+  return (mid.placeExists target, why)
+
+#guard earlierBorrow false == some (true, Subscripts.past)
+#guard earlierBorrow true == some (false, Subscripts.past)
+
 end ArgumentStops
