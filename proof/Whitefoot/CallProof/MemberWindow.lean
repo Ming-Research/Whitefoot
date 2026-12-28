@@ -36,7 +36,7 @@ theorem NamesBoundary.hit {base companion : Loc T}
   · refine ⟨.one (w.below [Layout.len]), ?_, _, List.mem_singleton.mpr rfl, ov_covers_refl _⟩
     rw [extend_during sel plain]
     rfl
-  · exact cut_hits sel ⟨w, List.mem_singleton.mpr rfl, ov_covers_below _ _⟩ plain nd target
+  · exact cut_hits (write := false) sel ⟨w, List.mem_singleton.mpr rfl, ov_covers_below w [Layout.len]⟩ plain nd target
       (fun h => nomatch h) above
 
 /-- The reader identifies the entry, its offsets and the location at
