@@ -246,7 +246,7 @@ elsewhere. -/
 theorem quiet_where {α : Type} {k : α → Row P} {ok : α → Prop} (quiet : ∀ v, ok v → Quiet r (k v)) :
     ∃ g : α → Row P, (∀ v, ok v → g v = k v) ∧ ∀ v, Quiet r (g v) := by
   classical
-  refine ⟨fun v => if ok v then k v else .outside "", fun v is => if_pos is, fun v => ?_⟩
+  refine ⟨fun v => if ok v then k v else .outside "", fun v is => ite_eq_left is, fun v => ?_⟩
   dsimp only
   split
   · next is => exact quiet v is

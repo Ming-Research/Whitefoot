@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Forms.Returning.CalleeEnded
 import Whitefoot.DescribeProof.Forms.Returning.ListArrived
 import Whitefoot.DescribeProof.Forms.Returning.ListCalls
 import Whitefoot.DescribeProof.Forms.Returning.Occupied
+import Whitefoot.RowActsStatements.ListCalls
 
 /-!
 # The row before each arrival in a returned list (#2124)
@@ -10,8 +11,8 @@ import Whitefoot.DescribeProof.Forms.Returning.Occupied
 `arrival_stage` names the stage an activation executed last. Here each way
 that stage can end gives the predecessor of the arrival
 (`arrivals_of_items`): the row held operands, wrote the item, or called a
-body that has returned since. The slot comparisons that other parts of the
-proof own are the fields of `ItemsKeep`.
+body that has returned since. What a call that entered no body wrote is
+`ListCallsFill` (#2192).
 -/
 
 namespace Kernel.FormsProof.ListStage
@@ -22,38 +23,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {w : Witness R} {permits : HostPermits} {fn : SourceFn} {pos : SPos} {es : List Tree}
   {s : StrandId}
 
-/-- The activation stands at the stage of item `i` of the list `es`. -/
-structure AtItem (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
-    (fn : SourceFn) (es : List Tree) (s : StrandId) (n : Machine SourcePt) (earlier : List (Machine SourcePt))
-    (g : Frame SourcePt) (strand : Strand SourcePt) (s0 : Tree) (st0 : State (R.setting src))
-    (inputs : SValuation → Prop) (i : Nat) (second : Bool) (e : Tree) : Prop where
-  so : DescribedSoFar (R := R) src env start received n earlier
-  here : Here R src n earlier s g strand fn s0 st0 inputs
-  stage : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = some (es, i, second)
-  item : es[i]? = some e
-
-/-- What the rows of a list's stages leave in the slots, where another part
-of the proof gives it.
-
-- `inPlace`: an operation carried out where it stands writes its result.
-- `host`: the host's result is written before the activation arrives again. -/
-structure ItemsKeep (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
-    (fn : SourceFn) (es : List Tree) (s : StrandId) : Prop where
-  inPlace : ∀ {n earlier g strand s0 st0 inputs i second e stmt rd written value gone dc},
-    AtItem R src env start received fn es s n earlier g strand s0 st0 inputs i second e →
-    ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
-      g.point.pos s0.stmt e second stmt rd written value gone →
-    declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = some dc →
-    callOf (R.params src) (R.source src) value = none →
-    instanceOf? (R.params src) (R.source src) g.point.fn none value = none →
-    WritesValue R src env n s g strand i es.length ((R.stateParams src).exprTy fn g.point.pos e)
-  host : ∀ {m prior f n earlier g strand s0 st0 inputs i second e store events hostFn vs waits ws},
-    DescribedSoFar (R := R) src env start received m prior → Ready m s f → Reader.Arrives (m :: prior) s f →
-    AtItem R src env start received fn es s n earlier g strand s0 st0 inputs i second e →
-    CallRow R src prior s f.readAct n earlier g strand store events
-      (.host hostFn vs waits (listSlot g.act i) ws f.point) →
-    ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior
-
 /-- Each arrival past the first item of a returned list has its predecessor
 in that list. -/
 theorem arrivals_of_items (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
@@ -62,7 +31,7 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
       OthersKeep R src env n earlier ∧ ExpressionsTake R src env start n earlier ∧ WritesTake R src env start n earlier)
     {s0 : Tree} (known : (R.source src).fn? fn.name = some fn) (stands : stmtAt fn.body pos = some s0)
     (ret : s0.stmt.prod = "return_stmt") (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
-    (keep : ItemsKeep R src env start received fn es s) :
+    (fills : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → ListCallFills R src env start m prior) :
     ListArrivals R src env start received fn pos es s := by
   intro m prior f so now ready name place plain later arrives
   have fn_ : (R.source src).fn? f.point.fn = some fn := by rw [name]; exact known
@@ -90,8 +59,6 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
   obtain rfl : es' = es := listed.symm.trans exprs
   have soThen := soFar_before so row.before
   obtain ⟨others, expressions, writes⟩ := parts n earlier soThen
-  have atItem : AtItem R src env start received fn es' s n earlier g strand s1 st1 inputs i second e :=
-    ⟨soThen, here, stageAt, item⟩
   rw [← placeG]
   rcases ends with ⟨eq, move, rest, moves, rfl, rfl⟩ | ⟨eq, value, chosen, delivers⟩
   · have phase := congrArg SourcePt.phase eq
@@ -106,6 +73,15 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
       · exact ⟨_, _, _, _, .direct none_⟩
       · exact ⟨_, _, _, _, .held move moves late⟩
     have same := form.declared_same (caller := fn.name) (item_written here h.reads stageAt item)
+    have filled : (∀ entry given dests resume, ctl ≠ .call entry given dests resume) →
+        (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value).isSome = true →
+        ListPredecessor (R.stateParams src) fn g.point.pos es' s f m prior := by
+      intro bodiless declared
+      refine ⟨n, earlier, g, row.before, row.ready, here.named, rfl, here.caller, row.own, ?_⟩
+      dsimp only
+      rw [index]
+      exact .inr ⟨phase, e, item, fills m prior so s f ready arrives _ _ _ _ _ _ _ row bodiless fn s1 es' i second e
+        here.fn_ here.stands stageAt item (same.symm.trans declared) eq⟩
     cases delivers with
     | body calls =>
       obtain ⟨dc, declared⟩ := called_declared here h.accepts h.reads stageAt item form calls
@@ -126,15 +102,16 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
         exact Option.some.inj (standsF.symm.trans stands)
       exact predecessor_after_call h free covered so ready arrives here.named rfl here.caller index item phase row
         returned older now_ placed ret exprs (by simp [← same, declared]) form declared
-    | host _ => exact keep.host so ready arrives atItem row
+    | host calls =>
+      obtain ⟨dc, declared⟩ := called_declared here h.accepts h.reads stageAt item form calls
+      exact filled (fun _ _ _ _ is => nomatch is) (by rw [declared]; rfl)
     | ends _ stops =>
       rw [stops] at goes
       cases goes
-    | once call instance_ _ once =>
+    | once _ _ _ once =>
       cases declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value with
       | some dc =>
-        exact predecessor_filled h free so.execution ready arrives row once here.named here.caller index item
-          (keep.inPlace atItem form declared call instance_)
+        exact filled (fun _ _ _ _ is => by rw [is] at once; exact once) (by rw [declared]; rfl)
       | none =>
         cases object : objectOf (R.params src) (R.source src) value with
         | some x =>

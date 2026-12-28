@@ -36,7 +36,8 @@ variable (R src env start received m prior) in
 - `spent`: no valid reference goes into what a return of several values held,
   once its row ends, where one of the values is given by an exchange of two
   places.
-- `items`: what the rows of a list leave in its slots. -/
+- `items`: what the calls of a list that enter no body leave in its slots
+  (`ListCallsFill`). -/
 structure RowsLeft : Prop where
   calls : ∀ {s f strand fn s0 st0 inputs pi rd fuel written e dc},
     Here R src m prior s f strand fn s0 st0 inputs →
@@ -74,8 +75,7 @@ structure RowsLeft : Prop where
     (∃ e ∈ move.stmt.kids.filter (·.prod == "expr"), ∃ ck, e.kids = [.node "call" ck] ∧
       resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange) →
     HeldSpent R src m s f strand move
-  items : ∀ (s : StrandId) (fn : SourceFn) (es : List Tree),
-    ListStage.ItemsKeep R src env start received fn es s
+  items : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → ListCallFills R src env start m prior
 
 theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
     {s0 : Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
@@ -127,7 +127,7 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
         rw [h.named] at here
         exact here
       exact h.listed_step premises free so now expressions writes read statement packing rfl
-        (ListStage.arrivals_of_items premises covered free parts known h.stands ret rfl (left.items s fn _)) jumps
+        (ListStage.arrivals_of_items premises covered free parts known h.stands ret rfl left.items) jumps
     · exact h.past_step premises read joined kind jumps
     · exact h.resumed_step premises free ex others expressions writes read statement one kind jumps
   · refine h.first_list premises expressions (machine_plain premises free (newest_reached ex)) stage first simple ?_
