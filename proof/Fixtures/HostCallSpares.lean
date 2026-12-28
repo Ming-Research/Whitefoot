@@ -93,7 +93,7 @@ def shapes : List (String × (String → Lowered) × Nat × String × String × 
   | host, ordinary => some s!"{n}: {host}, as an ordinary call: {ordinary}"
 
 #eval expectNone "host calls that move a reference's own binding" <| shapes.filterMap fun (n, L, _, own, _, _) =>
-  if (rejectionsOf (L own)).isEmpty then some n else none
+  if judgedPremisesHold (L own) then some n else none
 
 /-! ## What the row left empty ends no reference -/
 
