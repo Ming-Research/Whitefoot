@@ -391,6 +391,7 @@ import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
+import Fixtures.IterationInputs
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
 import Fixtures.SelectedReferencesTesting
