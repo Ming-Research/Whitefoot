@@ -251,6 +251,29 @@ theorem resume_values (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} 
     rw [quiet.1.roots] at mem
     exact valid r ver p mem
 
+/-- A row attributed to the selected root rules out a read-only
+argument. Keep the type of each argument place, even when the row
+writes only a part of it. An empty row supplies no attribution. -/
+theorem written_argument {S : State σ} {info : CallInfo σ} {v : SValuation}
+    {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {A : Place → σ.Ty → Prop} {ref : String} {row : RowRegion} {arg : Held} {t ty : σ.Ty}
+    (back : CallReturned σ S info v a b params result) (mem : (ref, row) ∈ callWrites σ info S.canon)
+    (tracked : Tracked σ S v a.store A ref) (content : contentIn (evalAll σ v S) ref = some arg)
+    (typed : S.tyOf ref = some t) (refers : σ.referent t = some ty) (known : S.placesKnown ref = true) :
+    ∃ tg qs, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
+      Settled σ S v a.store A tg arg ty ∧ rowPlaces σ S v a.store ref tg row = some qs ∧
+      ∀ d ∈ qs, ∀ x ∈ arg.typedPlaces ty, A x.1 x.2 := by
+  obtain ⟨tg, one, settled⟩ := tracked arg t ty content typed refers known
+  obtain ⟨other, qs, selected, places, each⟩ := back.2.2.2.1 (ref, row) mem
+  obtain rfl : tg = other := (List.cons.inj (one.symm.trans selected)).1
+  refine ⟨tg, qs, one, settled, places, ?_⟩
+  intro d hd x hx
+  rcases settled.places x hx with spot | word
+  · exact spot
+  have written := (each d hd).1
+  rw [readOnly_attributes (settled.word x hx word)] at written
+  cases written
+
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {env : Env} {start : EntryStart}
 
@@ -267,9 +290,9 @@ theorem survives_call (ways : KeepsWays R src env start m prior)
   obtain ⟨⟨A, al⟩, typed⟩ := point
   refine ⟨A, al, ?_⟩
   intro r ver x g t ty root place valid still content type ref known
+  obtain ⟨tg, one, settled⟩ := al.held r ver x root place valid g t ty content type ref known
   obtain ⟨target, there, tags⟩ := ways.returns s act p q a a1 a2 b inputs args out trace back ended
     pre info post S into state v hv cv r ver x g root place valid still content
-  obtain ⟨tg, one, settled⟩ := al.held r ver x root place valid g t ty content type ref known
   have mem := List.mem_filter.1 (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ver).filter
     (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by rw [one]; exact List.mem_cons_self)
   exact ⟨⟨tg, one, settled, target tg mem.1 mem.2 ty settled.at_⟩,
