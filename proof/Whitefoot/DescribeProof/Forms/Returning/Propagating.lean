@@ -684,7 +684,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       (by rw [h.listed, edges, failure, exits]) listed
       (by
         rw [h.statement, ← exits]
-        simp only [statementExit, kind, passed, Bool.false_eq_true, ↓reduceIte]
+        simp only [statementExit, kind, passed, ↓reduceIte]
         rfl)
       (fun e mem => List.mem_append_right _ mem) returningEdges_some
       ⟨edge5, fun root mem fn' _ pos' => ?_, fun pre root post eq => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,

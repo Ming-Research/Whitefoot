@@ -72,9 +72,8 @@ variable (R src m prior s f st0 inputs strand fn) in
 def ReturningStep : Prop :=
   (prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0) ∧
   Does strand.reach (fun t events c => ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
-    WentWithSlots R src m prior s f st0 inputs strand.reach
-      (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) t events c ∨
-    ∃ rs, c = .ret rs ∧ R.EndsAt src m prior s f rs (m.afterRow s t events))
+    Reached R src m prior s f st0 inputs strand.reach
+      (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) t events c)
     (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store []
 
 theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
@@ -108,8 +107,8 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       .inr (.inr (.inr ⟨0, List.mem_singleton.1 mem⟩))) (h.list_off premises 0) jumps
   exact ⟨fun is => by simp [prodAt, h.stands, kind] at is, fun _ _ _ ran _ => .inl (takes.1 _ _ _ ran), takes.2⟩
 
-/-- At phase 4 and at a join with nothing left to release, every
-listed edge exits. This also excludes a continuing witness to Reached. -/
+/-- At phase 4 and at a join with nothing left to release, the row gives
+back the saved values. -/
 theorem Here.last_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -119,14 +118,8 @@ theorem Here.last_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (last : GivesBack (R.params src) (R.source src) fn f.point pi.stmt) (jumps : PlainJump R src m f strand) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
   have does := h.back_takes premises free ex read last jumps
-  refine ⟨fun _ => by rcases last.phase with eq | eq <;> rw [eq] <;> decide, ?_, does.2⟩
-  intro t events c ran _
-  rcases does.1 _ _ _ ran with ⟨e, mem, _, noExit, _⟩ | ended
-  · rw [read.edges] at mem
-    obtain ⟨_, exit, _⟩ := back_edges last mem
-    rw [exit] at noExit
-    cases noExit
-  · exact .inr ended
+  exact ⟨fun _ => by rcases last.phase with eq | eq <;> rw [eq] <;> decide,
+    fun _ _ _ ran _ => does.1 _ _ _ ran, does.2⟩
 
 theorem returning_group (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
