@@ -1437,6 +1437,7 @@ import Whitefoot.OwnProofs.MemberTails
 import Whitefoot.OwnProofs.MemberPaths
 import Whitefoot.OwnProofs.MemberEffects
 import Whitefoot.OwnProofs.MemberPending
+import Whitefoot.OwnProofs.MemberSchedule
 import Whitefoot.OwnProofs.CloseStep
 import Whitefoot.OwnProofs.OpenedBinding
 import Whitefoot.OwnProofs.OtherStrandsAgree
