@@ -207,6 +207,33 @@ def RowsAttemptTheirNode (R : Realized C P Ty) : Prop :=
       (attemptRealizes c R.prog R.nodeOf st.reach st.frames (R.val m f) m.store f.act
         (rowStoreBefore R.code m st f) a node) m.store [] = true
 
+/-- Whether an exchange among a node's events, the first at index `k` after `n`
+accesses, has only its two reads and two writes left once the row has made
+`made` accesses. How many accesses find its places is `evAccesses`' to say. -/
+def exchangeNext (kw : ReadWidths) (c : Ctx Ty) (made : Nat) : Nat → Nat → AState Ty → List (Ev Ty) → Bool
+  | _, _, _, [] => false
+  | k, n, st, e :: es =>
+    let upTo := n + (evAccesses kw c st k e).length
+    (match e with
+      | .swap _ _ => made + 4 == upTo
+      | _ => false) || exchangeNext kw c made (k + 1) upTo (evStep c st e).1 es
+
+/-- Where a row stands at an exchange of two places, that exchange is an event
+of its node. The judgment of OP-11 is of the event, and `RowsAttemptTheirNode`
+compares each access apart, so without this a node whose other events read two
+places and then write them would pass for the exchange and go unjudged. Both
+rows that exchange two places are such: that of `swap` in the source and that
+of the supplied definition of `swap`, whose own body has the event, since a
+call has no access at its callee's places. -/
+def ExchangesAtTheirEvents (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    ∀ (p q : Place) (next : Row P) (now : Store) (acc : List RowEvent),
+      RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store (Row.exchange p q next) now acc →
+      exchangeNext (keyWidths (R.val m f)) c (RowEvent.accesses acc).length 0 0 a node.evs = true
+
 end
 
 /-! ## An atomic statement's header -/

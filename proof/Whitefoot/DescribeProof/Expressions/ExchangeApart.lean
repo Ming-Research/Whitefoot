@@ -10,32 +10,35 @@ The judgment of an exchange keeps its two places equal or apart
 (`exchange_chosen`), whatever selects them. A row that stands at an exchange
 reads the places its node's event names, so what the judgment says of the
 event holds of the row's two places. That the row's exchange is the node's
-event is a fact of the two readings of one source, `ExchangesAtTheirEvents`:
-the accesses alone do not tell an exchange from other events that read two
-places and then write them.
+event is a premise on the two readings of one source, `ExchangesAtTheirEvents`.
 -/
 
 namespace Kernel
-
-/-- Where a row stands at an exchange of two places, its node has the
-exchange's event there, whose operands the row has resolved. -/
-def ExchangesAtTheirEvents {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
-    (node : Node Ty),
-    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
-    nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
-    ∀ (p q : Place) (next : Row P) (u : Store) (acc : List RowEvent),
-      RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store (Row.exchange p q next) u acc →
-      ∃ (pre : List (Ev Ty)) (l r : RPlace Ty) (post : List (Ev Ty)), node.evs = pre ++ .swap l r :: post ∧
-        (RowEvent.accesses acc).length = (nodeAccesses (keyWidths (R.val m f)) c a pre).length +
-          (resolveAccesses (keyWidths (R.val m f)) c (pre.foldl (fun s e => (evStep c s e).1) a) l ++
-            resolveAccesses (keyWidths (R.val m f)) c (pre.foldl (fun s e => (evStep c s e).1) a) r).length
 
 namespace EventCut
 
 open PlaceReads FirstAccess
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- The event `exchangeNext` finds, and the accesses before it. -/
+private theorem exchange_event (kw : ReadWidths) (c : Ctx Ty) (made : Nat) :
+    ∀ (es : List (Ev Ty)) (k n : Nat) (st : AState Ty), exchangeNext kw c made k n st es = true →
+      ∃ pre l r post, es = pre ++ .swap l r :: post ∧
+        made + 4 = n + (nodeAccessesFrom kw c k st pre).length +
+          (evAccesses kw c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) (.swap l r)).length
+  | [], _, _, _, h => by simp [exchangeNext] at h
+  | e :: es, k, n, st, h => by
+    simp only [exchangeNext, Bool.or_eq_true] at h
+    rcases h with here | later
+    · cases e with
+      | swap l r => exact ⟨[], l, r, es, rfl, beq_iff_eq.mp here⟩
+      | _ => cases here
+    · obtain ⟨pre, l, r, post, rfl, count⟩ := exchange_event kw c made es _ _ _ later
+      refine ⟨e :: pre, l, r, post, rfl, ?_⟩
+      rw [count, nodeAccessesFrom, List.length_append, List.foldl_cons, List.length_cons,
+        show k + (pre.length + 1) = k + 1 + pre.length by omega]
+      omega
 
 /-- The read of an exchange's operand is of an owned value, at a place the
 judgment's locations of the operand select. -/
@@ -69,8 +72,17 @@ theorem exchange_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatemen
     ∃ x y, d.store.get? a = some (.owned x) ∧ d.store.get? b = some (.owned y) ∧ (a.covers b = true → a = b) := by
   have path := d.path
   rw [row] at path
-  obtain ⟨pre, p, q, post, split, size⟩ := listed _ _ _ _ _ _ _ _ _ d.running d.point d.nodeAtRow _ _ _ _ _ path
-  have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + (lead d pre p q).length := size
+  obtain ⟨pre, p, q, post, split, size⟩ := exchange_event _ _ _ _ _ _ _
+    (listed _ _ _ _ _ _ _ _ _ d.running d.point d.nodeAtRow _ _ _ _ _ path)
+  have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + (lead d pre p q).length := by
+    have four : (accs d pre (.swap p q)).length = (lead d pre p q).length + 4 := by
+      rw [exchange_shape, List.length_append]
+      rfl
+    have size : d.made + 4 = 0 + (nodeAccesses d.widths d.context d.input pre).length +
+        (evAccesses d.widths d.context (d.after pre) (0 + pre.length) (.swap p q)).length := size
+    have here : evAccesses d.widths d.context (d.after pre) (0 + pre.length) (.swap p q) = accs d pre (.swap p q) := rfl
+    rw [here, four] at size
+    omega
   obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split (by omega)
   obtain ⟨⟨readyp, partsp, namedp, _⟩, ⟨readyq, partsq, namedq, _⟩, _⟩ := exchange_ready I
   obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b
@@ -103,8 +115,9 @@ theorem exchange_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatemen
   have count₁ : (d.cut path₁).made = (nodeAccesses d.widths d.context d.input pre).length +
       (lead d pre p q ++ [itsAccess (d.after pre) .read p]).length := by
     have one : (d.cut path₁).made = d.made + 1 := AttemptsRealized.count_step d.events move
-    rw [one, count, List.length_append, List.length_singleton]
-    omega
+    have more : (lead d pre p q ++ [itsAccess (d.after pre) .read p]).length = (lead d pre p q).length + 1 :=
+      List.length_append
+    rw [one, more, count, Nat.add_assoc]
   obtain ⟨⟨y, gy⟩, Y, hY, hQ⟩ := operand_read (I.recut path₁) (left := lead d pre p q ++ [itsAccess (d.after pre) .read p])
     (right := [itsAccess (d.after pre) .write p, itsAccess (d.after pre) .write q]) (by rw [List.append_assoc]; rfl)
     count₁ (fun s hs => by
@@ -130,7 +143,6 @@ theorem exchange_places_apart (h : DescribePremises w permits src env start rece
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
-    (listed : ExchangesAtTheirEvents (w.realized src env start received))
     {p q : Place} {next : Row SourcePt} (row : RowAt R src m s f strand False (Row.exchange p q next) acc st a)
     {o₁ o₂ : Held} (left : a.store.get? p = some o₁) (right : a.store.get? q = some o₂) :
     ∃ x y, o₁ = .owned x ∧ o₂ = .owned y ∧ (p.covers q = true → p = q) := by
@@ -139,7 +151,7 @@ theorem exchange_places_apart (h : DescribePremises w permits src env start rece
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   obtain ⟨x, y, gx, gy, safe⟩ := EventCut.exchange_apart
     (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path) (h.ownership.headers free)
-    h.ownership.named h.ownership.states listed plain rfl
+    h.ownership.named h.ownership.states (h.ownership.exchanges free) plain rfl
   have owned : ∀ {o : Held} {v : Owned} {z : Place}, a.store.get? z = some o → u.get? z = some (.owned v) →
       ∃ v, o = .owned v := by
     intro o v z there here
