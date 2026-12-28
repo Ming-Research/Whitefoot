@@ -49,9 +49,9 @@ open DescribeProof FormsProof
 
 /-- `PlainFormsReachEdges` holds. -/
 theorem plainFormsReachEdges : PlainFormsReachEdges := by
-  intro covered formed typed ways references referents alike writes expressions others R w permits
+  intro covered formed typed ways references referents alike keys writes expressions others R w permits
     src env entryStart received premises free m prior so
-  have expressions := expressions covered formed typed ways references referents alike writes others R w permits
+  have expressions := expressions covered formed typed ways references referents alike keys writes others R w permits
     src env entryStart received premises free m prior so
   have writes := writes R w permits src env entryStart received premises free m prior so
   have others := others covered formed R w permits src env entryStart received premises free m prior so
@@ -69,7 +69,8 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
     obtain rfl := Option.some.inj (at_.symm.trans h.at_)
     refine ⟨fn, s0, st0, inputs, h, ?_⟩
     rcases h.shape with source | ⟨_, prep⟩ | ⟨header, _⟩
-    · exact .inr (plain_takes h premises expressions writes source group (fun _ => spare_of premises plain)
+    · exact .inr (plain_takes h premises
+        (binding_rows premises free reach ready at_ h.reach_plain) expressions writes source group (fun _ => spare_of premises plain)
         (slots_apart h premises.accepts premises.reads premises.laws))
     · exact .inl prep
     · obtain ⟨_, _, _, _, read⟩ := plain_row (sp := R.stateParams src) h.caller h.fn_ h.stands group
