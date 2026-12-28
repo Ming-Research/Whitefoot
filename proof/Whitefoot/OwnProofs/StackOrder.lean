@@ -1580,17 +1580,17 @@ private theorem inv_start [Code C P] (law : ord.Lawful) (root : ord.home [] = []
           outsideAct (Code.entryStart (P := P) c).act q = true := by
       intro q hq
       have admits := Machine.start_admits hv ht hq
-      cases root : q.root with
+      cases at_ : q.root with
       | binding a y =>
-        obtain ⟨rfl, mem⟩ := EntryStart.admits_binding admits root
+        obtain ⟨rfl, mem⟩ := EntryStart.admits_binding admits at_
         rw [EntryStart.act_of_caller mem]
         refine ⟨⟨rfl, .inr (law.rises [] Nat.zero_lt_one (.inr root))⟩, ?_⟩
-        simp [outsideAct, root]
-      | constant y => exact ⟨True.intro, by simp [outsideAct, root]⟩
-      | state o => rw [root] at admits; exact admits.elim
-      | word o => rw [root] at admits; exact admits.elim
+        simp [outsideAct, at_]
+      | constant y => exact ⟨True.intro, by simp [outsideAct, at_]⟩
+      | state o => rw [at_] at admits; exact admits.elim
+      | word o => rw [at_] at admits; exact admits.elim
       | frozen o =>
-        rw [root] at admits
+        rw [at_] at admits
         obtain ⟨i, y, _, get, kind⟩ := admits
         rw [shared i y get] at kind
         cases kind
