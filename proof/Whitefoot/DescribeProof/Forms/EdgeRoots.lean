@@ -205,7 +205,7 @@ theorem edge_on (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : 
       TransfersInto (R.symbolic src) (SPt.of f.point) (made ++ now) q → OnEdge R src f st0 made := by
     intro q now enters
     rcases enters_transfer (R.derives src) enters with ⟨_, none_⟩ | mem
-    · obtain ⟨after, _, mem⟩ := (h.listed accepts reads).2.1 e edge_
+    · obtain ⟨after, _, _, mem⟩ := (h.listed accepts reads).2.1 e edge_
       rw [(List.append_eq_nil_iff.1 none_).1]
       exact ⟨after, mem⟩
     · rw [show stateAt (R.symbolic src) (R.derives src) (SPt.of f.point) = some st0 from h.state] at mem

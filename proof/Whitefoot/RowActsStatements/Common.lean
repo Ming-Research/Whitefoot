@@ -1,4 +1,5 @@
 import Whitefoot.DescribeStatements
+import Whitefoot.KnownReferents
 import Whitefoot.PathStands
 
 /-!
@@ -67,6 +68,13 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
         throughPlace σ st v a.store ref t q.path = some p) ∧
       referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
 
+/-- The key sets a place is reached with: those of the reference it is reached
+through, and none where no reference leads to it [REF-2]. -/
+def PlaceAt.Keys (q : PlaceAt) (st : State σ) (v : SValuation) (keys : List Place) : Prop :=
+  match q.through with
+  | none => keys = []
+  | some ref => (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys
+
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, a place with
 steps is one that a later act goes to, or to a part of it, and where the code
@@ -86,9 +94,11 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
-moves a part (`heldMoves`); and an atomic statement's guard, which reads the
-bindings of its block. With each are the position its types are read at and the
-tree the source wrote for one of its trees, by which the reading types it. -/
+moves a part (`heldMoves`), at the phase the symbolic code has the point at;
+and the guard at the entry of an atomic statement, which
+reads the bindings of its block before the block can reassign them. With each
+are the position its types are read at and the tree the source wrote for one of
+its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
     List (Tree × ActReads σ × Nat × SPos × (Tree → Tree)) :=
   match stmtAt f.body pt.pos with
@@ -100,11 +110,12 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
         litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src }
     (s, rd, fuel, pt.pos, id) ::
-      ((heldMoves prm src f pt.pos pt.phase).map fun m =>
+      ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
-      if (atomicTargets s).isEmpty then []
-      else [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
+      if pt.phase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
+        [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
+      else []
 
 /-- A place that is a binding, or the referent of one, with no step below it.
 The rows walk such places that the source does not write: the held value a

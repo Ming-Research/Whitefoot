@@ -482,7 +482,7 @@ def Covers (s : Store) (y : Strand P) (a : ActId) : Prop :=
 end Owing
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
-  {hist hist' : Option (List (ObjId × Ty))}
+  {hist hist' : Option (List (ObjId × ObjKind × Ty))}
 
 /-- The entry has returned: its strand owes, joins and holds nothing, and
 its one frame is where a return's row left it. -/
@@ -507,7 +507,7 @@ theorem Edged.back (h : Edged R m₂) (more : m.trace.toList <+: m₂.trace.toLi
 statements hold open, the events before it, the activations of each other
 strand that owes a step, and the types of the handles it holds, where a list
 is given. -/
-structure Whole (R : Realized C P Ty) (s : StrandId) (m m₂ : Machine P) (hist : Option (List (ObjId × Ty))) :
+structure Whole (R : Realized C P Ty) (s : StrandId) (m m₂ : Machine P) (hist : Option (List (ObjId × ObjKind × Ty))) :
     Prop where
   names : StatementBindings.Back R m m₂
   early : Edged R m₂ → Edged R m
@@ -521,7 +521,7 @@ theorem Whole.before {s : StrandId} (whole : Whole R s m m₂ hist) : (says R hi
 handles `k`; and of their types, where the list of the creations on a path to
 the machine is given. -/
 structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P)
-    (hist : Option (List (ObjId × Ty)) := none) : Prop where
+    (hist : Option (List (ObjId × ObjKind × Ty)) := none) : Prop where
   registry : Registry m
   active : Active m.store
   /-- An object a strand's statement holds is a shared one. -/
@@ -783,9 +783,9 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
       exact mv.others a' n v h1 h2 hv
     · rw [(plain y hy).2.1] at hi
       cases hi
-  · obtain ⟨_, t0, back⟩ := whole.names
+  · obtain ⟨_, back⟩ := whole.names
     intro o d h
-    rcases back o d h with h | ⟨t, _, eq, _, walk, _⟩
+    rcases back o d h with h | ⟨t, eq, _, walk, _⟩
     · obtain ⟨t, eq, walk⟩ := old.binders o d h
       exact ⟨t, eq, mv.walks o _ walk⟩
     · exact ⟨t, eq, mv.walks o _ walk⟩

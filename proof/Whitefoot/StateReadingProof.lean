@@ -96,6 +96,36 @@ def literalRead (sp : SourceStateParams σ) (t : Tok) : Bool :=
   | .ok v => (sp.litTy v).all fun ty => σ.typed v ty
   | .error _ => true
 
+/-- Whether the key of the row an expression calls, if it calls one, reads back
+as the row and the call's type arguments. -/
+def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .operation row => rowKeyParts (rowKeyOf row (callTargs ck)) == (row, callTargs ck)
+    | _ => true
+  | _ => true
+
+/-- Whether an expression takes the value of no borrow of a place, and borrows no
+length of selected entries. -/
+def borrowsPlain (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  (valueOperands prm src e).all (fun a => (borrowedOutright (atomExpr a)).isNone) &&
+    match borrowedOutright e with
+    | none => true
+    | some p =>
+      match measured? prm src p with
+      | some (_, .entries) => false
+      | _ => true
+
+/-- Whether an expression that constructs a value without a field writes none. -/
+def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .construction _ [] => (callArgs ck).isEmpty
+    | _ => true
+  | _ => true
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -104,6 +134,9 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   entries : (src.fns.all (entryRead sp)) = true
   calls : (src.fns.all (declaredRead sp)) = true
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
+  rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
+  borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
+  nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
   copied : src.fns.all referencesCopied = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
@@ -159,6 +192,37 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
+  rowKeys := by
+    intro f hf p hp ck row kids target
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.rowKeys f hf) p hp
+    unfold rowKeyRead at h
+    rw [kids] at h
+    have h : (match resolveCall prm (readSource tree) (.node "call" ck) with
+        | .operation row => rowKeyParts (rowKeyOf row (callTargs ck)) == (row, callTargs ck)
+        | _ => true) = true := h
+    rw [target] at h
+    exact eq_of_beq h
+  borrows := by
+    intro f hf x hx
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
+    unfold borrowsPlain at h
+    rw [Bool.and_eq_true, List.all_eq_true] at h
+    refine ⟨fun a ha => Option.isNone_iff_eq_none.1 (h.1 a ha), fun p borrowed b is => ?_⟩
+    have refused := h.2
+    rw [borrowed] at refused
+    dsimp only at refused
+    rw [is] at refused
+    cases refused
+  nullary := by
+    intro f hf x hx ck tag kids target
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.nullary f hf) x hx
+    unfold nullaryRead at h
+    rw [kids] at h
+    have h : (match resolveCall prm (readSource tree) (.node "call" ck) with
+        | .construction _ [] => (callArgs ck).isEmpty
+        | _ => true) = true := h
+    rw [target] at h
+    exact List.isEmpty_iff.1 h
   total := total
   occurrence := occurrence
   always := always
@@ -211,6 +275,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rw [List.isEmpty_iff.mp h]
       rfl
     exact ⟨fun d hd => by rw [none d hd]; rfl, fun _ => carries⟩
+  carriers := fun t bare => absurd (carries t) bare
   headers := by
     unfold HeadersRead
     intro f hf x hx
@@ -548,6 +613,9 @@ theorem firstCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
+  rowKeys := by decide +kernel
+  borrows := by decide +kernel
+  nullary := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
@@ -661,6 +729,9 @@ theorem secondCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
+  rowKeys := by decide +kernel
+  borrows := by decide +kernel
+  nullary := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel

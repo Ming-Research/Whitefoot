@@ -18,7 +18,7 @@ namespace Kernel
 /-- An access told as one of cell `i` is of a listed binding, whole. -/
 def CellTold (cells : List String) (a : FootAccess SitePlace) : Prop :=
   ∀ i, a.use.cell? = some i →
-    ∃ r q, cells[i]? = some r ∧ a.place = some q ∧ q.place = ⟨.binding r, []⟩ ∧ q.offsets = []
+    ∃ r q, cells[i]? = some r ∧ a.place = some q ∧ q.place = ⟨.binding r, []⟩ ∧ q.offsets = [] ∧ q.current = none
 
 /-- Each access of a list told as one of a cell is of the binding listed. -/
 def CellsTold (cells : List String) (l : List (FootAccess SitePlace)) : Prop := ∀ a ∈ l, CellTold cells a
@@ -199,15 +199,15 @@ theorem otherUse_cell (i : Nat) (u : Use) : (MemberCtx.otherUse i u).cell? = som
 
 /-- An access of a cell is of it whole. -/
 theorem access_place (bindings : c.through = false) {q : ResolvedPlace} {i : Nat} (of : c.cellOf q = some i) (u : Use) :
-    ∃ r w, c.cells[i]? = some r ∧ (c.access p u q).place = some w ∧ w.place = ⟨.binding r, []⟩ ∧ w.offsets = [] := by
+    ∃ r w, c.cells[i]? = some r ∧ (c.access p u q).place = some w ∧ w.place = ⟨.binding r, []⟩ ∧ w.offsets = [] ∧
+      w.current = none := by
   obtain ⟨r, listed, root⟩ := cellOf_listed c bindings of
   unfold MemberCtx.access
   rw [of]
-  refine ⟨r, _, listed, rfl, ?_, ?_⟩
+  refine ⟨r, _, listed, rfl, ?_, rfl, rfl⟩
   · show (c.name p { q with place := ⟨q.place.root, []⟩, offsets := [], current := none }).place = _
     rw [root]
     rfl
-  · rfl
 
 /-- An access of a place the reading resolves. -/
 theorem access (bindings : c.through = false) {u : Use} (plain : u.cell? = none) (q : ResolvedPlace) :

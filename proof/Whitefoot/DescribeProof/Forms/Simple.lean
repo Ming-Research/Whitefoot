@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
@@ -158,7 +159,7 @@ theorem no_instance {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
 theorem expr_takes
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest)
-    (inside : (f.point.pos, written (.node "expr" [c])) ∈ typedExprs fn)
+    (isCall : c.prod = "call") (inside : (f.point.pos, written (.node "expr" [c])) ∈ typedExprs fn)
     (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
@@ -194,7 +195,15 @@ theorem expr_takes
     rw [edges]
     simp only [stmtRow, early0, kind, kids, call, spawn, object, library, next, row.scope, row.fuels, ↓reduceIte]
     intro stood
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
+    have present : RowBorrowPresent R src strand f rd fuel (.node "expr" [c]) a.store := by
+      intro borrow
+      cases c with
+      | leaf => exact absurd rfl borrow
+      | node prod ks =>
+        have eq : prod = "call" := isCall
+        subst prod
+        exact absurd rfl borrow
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood present ?_
     intro h b out acc along _ stood _
     exact row.goes (expr_rootless gives).within (row.places along edge_ (expr_rootless gives)) along stood.valid
 
@@ -234,6 +243,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (noStart : instanceOf? (R.params src) (R.source src) name (some "spawn") e = none)
+    (bindings : BindingRows R src m f strand)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have here : fn.name = name := row.named.symm
@@ -267,8 +277,9 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, library, next, row.scope,
       row.fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     intro stood
+    refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
-      edge_.before stood ?_
+      edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
       (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>

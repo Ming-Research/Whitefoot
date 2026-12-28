@@ -133,7 +133,8 @@ def referent (t : Tok) (step : Tree) : Tree := .node "place" [.node "pbase" [.le
 
 theorem withPlace_through {t star : Tok} {step : Tree} {p : String} (n : Nat) (found : scope.lookup t.text = some p)
     (whole : step.kids = [.leaf star]) (k : Place → Row Q) :
-    withPlace prm src act scope (n + 3) (referent t step) k = .read (.binding act p) (through k) := by
+    withPlace prm src act scope (n + 3) (referent t step) (fun q => k q.place) =
+      .read (.binding act p) (through k) := by
   unfold referent
   rw [withPlace]
   simp only [Tree.kids, found]
@@ -142,7 +143,7 @@ theorem withPlace_through {t star : Tok} {step : Tree} {p : String} (n : Nat) (f
   refine congrArg (Row.read (Place.binding act p)) (funext fun h => ?_)
   cases h with
   | ref q ks =>
-    show withSteps prm src act scope (n + 1) q [] k = k q
+    show withSteps prm src act scope (n + 1) { place := q, keys := ks } [] (fun q => k q.place) = k q
     rw [withSteps]
   | range b es ks => rfl
   | owned v => rfl
@@ -216,8 +217,10 @@ theorem set_through {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {t star : Tok}
   simp only [stmtRow, first, prod, update, target, place, expr, call, object, instance_, beq_self_eq_true, ↓reduceIte,
     show ¬ leavePhase 0 ≤ 0 from by decide, show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
   refine congrArg (withExpr prm src act pi.scope pi.fuel e) (funext fun h => ?_)
-  rw [fuel, withPlace_through n found whole]
-  refine congrArg (Row.read _) (congrArg through (funext fun q => ?_))
+  rw [fuel]
+  refine Eq.trans ?_ (withPlace_through (prm := prm) (src := src) n found whole
+    (assignedAt prm src info mk pt act f pi h))
+  refine congrArg (withPlace prm src act pi.scope (n + 3) (referent t step)) (funext fun q => ?_)
   unfold assignedAt
   rw [first]
   cases prm.displaced src pt act with

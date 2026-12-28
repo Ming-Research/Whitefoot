@@ -307,7 +307,7 @@ theorem named_place {c : Ctx Ty} {val : Valuation} {entry : Store} {act : ActId}
 /-- An access that consumes a place itself has the type written at its
 address. -/
 theorem consumed_address {c : Ctx Ty} {val : Valuation} {entry : Store} {act : ActId} {prior : List RowEvent} {a : Access}
-    {p : RPlace Ty} (kind : a.kind = .consume) {k : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    {p : RPlace Ty} (kind : a.kind = .consume) {k : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)}
     (held : accessHeld c val entry s rt act prior a ⟨k, locs, mark, some p, key⟩ = true) :
     ∃ x t, RowEdit.fresh c val entry s rt act (boundSoFar act prior) p = some x ∧ a.place ∈ x.places ∧
       c.body.placeTy c.tc p = some t ∧ (∀ i, p.steps.getLast? ≠ some (.measure i)) ∧
@@ -459,7 +459,7 @@ theorem moves_taken {gone : List String} {made : List (SAccess Ty)} (M : EventMo
     intro struck no
     obtain ⟨same, none_, bound⟩ := ih (fun x hx => struck x (List.mem_append_left _ hx)) no
     obtain ⟨_, matched, _⟩ := makes
-    have kind := (RowOwners.match_loc matched).1
+    have kind := (matched_kind matched).1
     by_cases read : sa.kind = .read
     · have grown := (advance_bound (acc := acc) (act := d.f.act) move (by rw [kind, read]; simp)).trans bound
       rcases move.storeEffect with ⟨rfl, _⟩ | ⟨_, _, hk, _⟩
@@ -571,7 +571,7 @@ theorem BoundaryFacts.holds (F : BoundaryFacts d pre s trace prior) (own : ∀ y
     exact ⟨t, w.held, z, stored, decl, sel⟩
   state := by
     rintro y binder o ks bound r held z ⟨g, found, ok⟩ stored' sel' q hq rootq
-    by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.entry d.f.act).toList
+    by_cases opened : (⟨.state o, []⟩ : Place) ∈ d.b.openState d.j d.entry d.f.act
     · obtain ⟨t, _, _, ty, fit⟩ := F.opened _ opened
       exact ⟨_, t, .inl (at_root ty), fit, ov_covers_iff.mpr ⟨rootq, List.nil_prefix⟩⟩
     -- the statement's object is no place a parameter was passed
@@ -595,7 +595,7 @@ theorem BoundaryFacts.holds (F : BoundaryFacts d pre s trace prior) (own : ∀ y
       rw [rootq] at eq
       rcases List.mem_append.mp hz with hole | inside
       · obtain ⟨name, t', w', param, _, saved, target⟩ := EntryOccupancy.hole_parts hole
-        exact F.apart name t' y o ks w' z param binder bound saved (.inl target) eq
+        exact F.apart.1 name t' y o ks w' z param binder bound saved (.inl target) eq
       · obtain ⟨_, o', rfl, _⟩ := F.opened _ inside
         obtain rfl : o' = o := Root.state.inj eq
         exact opened inside
@@ -751,8 +751,12 @@ theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.conte
   by_cases len : RowEdit.lengthPlace d.tc u (d.types u) y.place = true
   · rw [placeAt_type at_ (.inr ⟨rfl, lengthPlace_word len⟩)]
     exact length_fits law len get
+  have off : sa.isWord = false := matched_off matched (Access.off_word fun _ eq => by
+    obtain ⟨_, typedRoot⟩ := at_.rooted
+    rw [eq] at typedRoot
+    cases typedRoot)
   obtain ⟨l, hl, stores⟩ :=
-    (access_stored (c := d.context) matched held (.inr (.inl ⟨q, place⟩))).resolve_left len
+    (access_stored (c := d.context) matched held off (.inr (.inl ⟨q, place⟩))).resolve_left len
   obtain ⟨live, state⟩ := U.operands.stands good U.ready U.no_state plain root through (locs ▸ hl)
   obtain ⟨Z, T, atZ, fit, cover, off⟩ := covered En H U B.refs (by rw [← B.types]; exact at_.rooted) live state
     (under l hl) stores fun r held z through' stored sel =>
@@ -962,7 +966,7 @@ theorem bridge_emptied (En : d.Entered) (F : BoundaryFacts d pre s trace prior) 
   -- the target
   obtain ⟨c, added, makes, move, rfl⟩ := moves_one M₂
   obtain ⟨_, matched, held⟩ := id makes
-  have kind : c.kind = .consume := (RowOwners.match_loc matched).1
+  have kind : c.kind = .consume := (matched_kind matched).1
   have put := (RowShape.advance_consume move kind).1
   obtain ⟨y, tT, freshT, inT, ty, nm, typed⟩ := consumed_address kind held
   obtain ⟨h0, get0⟩ : ∃ h, s₁.get? c.place = some h := by
@@ -1010,7 +1014,7 @@ theorem bridge_emptied (En : d.Entered) (F : BoundaryFacts d pre s trace prior) 
   · refine (same₃ _ fun y hy eq => no (by
       rw [(Root.binding.inj eq).2]
       exact hy)).trans ((same₂ _ fun root => ?_).trans (same₁ _))
-    obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+    obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched rfl
     exact captured x cap l hl ((RowKept.root_known l).trans (known_binding (entry_outside En)
       (rootCovers (RowOwners.plain_of_under (under l hl)) conc) root))
   · have get₂ : s₂.get? W = some h := (RowOperands.get_congr (same₃ _ off).symm).trans get
@@ -1195,12 +1199,12 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
     obtain ⟨plain, root, through, self, locs⟩ := named_by U names makes place
     exact place_kind En H U good B plain root through self place locs under makes get
   | none =>
-    have unknown : ∀ {k : KeyRead}, sa.key = some k → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
+    have unknown : ∀ {k : Subject Ty}, sa.subject = some k → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
       intro k key
       have kind : accessKind d.context d.runs sa = none := by unfold accessKind; rw [place, key]
       rw [kind]
       trivial
-    cases key : sa.key with
+    cases key : sa.subject with
     | some k => exact unknown key
     | none =>
       cases names with

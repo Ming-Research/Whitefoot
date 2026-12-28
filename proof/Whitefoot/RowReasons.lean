@@ -263,10 +263,10 @@ private theorem literal_fine {t : Tok} {why : String} (h : literalValue t = .err
     | (cases h; done)
     | (cases h; decide +kernel)
 
-private theorem ends_runBase {held : Bool} {p : Place} {k : Held → Row P} (hk : ∀ h, RowEnds K RowFine (k h)) :
+private theorem ends_runBase {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hk : ∀ h, RowEnds K RowFine (k h)) :
     RowEnds K RowFine (withRunBase held p k) := by
   cases held with
-  | true => exact .read p k hk
+  | true => exact .read p.place k hk
   | false => exact hk _
 
 private theorem ends_run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P}
@@ -296,15 +296,15 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
     (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, RowEnds K RowFine (k h)) →
       RowEnds K RowFine (withAtom prm src act scope fuel n k)) ∧
-    (∀ n (k : Place → Row P), (∀ q, RowEnds K RowFine (k q)) →
+    (∀ n (k : KeyedPlace → Row P), (∀ q, RowEnds K RowFine (k q)) →
       RowEnds K RowFine (withPlace prm src act scope fuel n k)) ∧
-    (∀ p ss (k : Place → Row P), (∀ q, RowEnds K RowFine (k q)) →
+    (∀ p ss (k : KeyedPlace → Row P), (∀ q, RowEnds K RowFine (k q)) →
       RowEnds K RowFine (withSteps prm src act scope fuel p ss k)) ∧
     (∀ r (k : Held → Row P), (∀ h, RowEnds K RowFine (k h)) →
       RowEnds K RowFine (withRunOf prm src act scope fuel r k)) ∧
-    (∀ h s ss (k : Place → Row P), (∀ q, RowEnds K RowFine (k q)) →
+    (∀ h s ss (k : KeyedPlace → Row P), (∀ q, RowEnds K RowFine (k q)) →
       RowEnds K RowFine (withRangeStep prm src act scope fuel h s ss k)) ∧
-    (∀ h ss (k : Place → Row P), (∀ q, RowEnds K RowFine (k q)) →
+    (∀ h ss (k : KeyedPlace → Row P), (∀ q, RowEnds K RowFine (k q)) →
       RowEnds K RowFine (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
@@ -320,7 +320,7 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
       · split
         · exact hk _
         · exact .outside _ (literal_fine (by assumption))
-      · exact place _ _ fun q => .consume q k hk
+      · exact place _ _ fun q => .consume q.place k hk
       · rename_i p _
         cases runBorrow? p with
         | none =>
@@ -329,7 +329,7 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
           · split
             · exact place _ _ fun _ => .read _ _ (ends_entries fun q ks => hk (.ref q ks))
             · exact .outside _ (by decide +kernel)
-          · exact place _ _ fun q => hk (.ref q)
+          · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by decide +kernel)
@@ -387,7 +387,7 @@ theorem ends_withAtom {n : Tree} {k : Held → Row P} (hk : ∀ h, RowEnds K Row
     RowEnds K RowFine (withAtom prm src act scope fuel n k) :=
   (ends_operands prm src act scope fuel).1 n k hk
 
-theorem ends_withPlace {n : Tree} {k : Place → Row P} (hk : ∀ q, RowEnds K RowFine (k q)) :
+theorem ends_withPlace {n : Tree} {k : KeyedPlace → Row P} (hk : ∀ q, RowEnds K RowFine (k q)) :
     RowEnds K RowFine (withPlace prm src act scope fuel n k) :=
   (ends_operands prm src act scope fuel).2.1 n k hk
 
@@ -484,8 +484,8 @@ theorem ends_takeUpdated {place : Tree} {moves : Bool} {enter : Place → Held �
   unfold takeUpdated
   refine ends_withPlace fun q => ?_
   split
-  · exact .consume _ _ (hk q)
-  · exact .read _ _ (hk q)
+  · exact .consume _ _ (hk q.place)
+  · exact .read _ _ (hk q.place)
 
 theorem ends_takeOne {p : Place} {copy : Option Bool} {k : Held → Row P} (hk : ∀ h, RowEnds K RowFine (k h)) :
     RowEnds K RowFine (takeOne p copy k) := by

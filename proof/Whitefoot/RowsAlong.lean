@@ -12,6 +12,10 @@ same control, each binding named in the one or in the other (`RowAlong`).
 
 namespace Kernel
 
+/-- A place under its root's other name, reached by the key sets under theirs. -/
+abbrev KeyedPlace.renamed (f : Root → Root) (q : KeyedPlace) : KeyedPlace :=
+  ⟨q.place.renamed f, q.keys.map (Place.renamed f)⟩
+
 namespace RowsAlong
 
 variable {P : Type} {f : Root → Root} {C : Control P → Control P → Prop}
@@ -26,12 +30,12 @@ theorem fromResult_along {r : Except String Owned} {k l : Held → Row P}
   | ok v => exact hk (.owned v)
   | error why => exact .outside why
 
-theorem runBase_along (held : Bool) (p : Place) {k l : Held → Row P}
+theorem runBase_along (held : Bool) (p : KeyedPlace) {k l : Held → Row P}
     (hk : ∀ h, Along f C (k h) (l (h.renamed f))) :
     Along f C (withRunBase held p k) (withRunBase held (p.renamed f) l) := by
   cases held with
-  | true => exact .read p fun v _ => hk v
-  | false => exact hk (.ref p)
+  | true => exact .read p.place fun v _ => hk v
+  | false => exact hk p.borrowed
 
 theorem slotPlaces_renamed (sub : Subscript) (q : Place) (h c : Nat) (os : List Nat) :
     slotPlaces sub (q.renamed f) h c os = (slotPlaces sub q h c os).map (Place.renamed f) := by
@@ -67,7 +71,7 @@ theorem run_along (sub? : Option Subscript) (base lo hi : Held) {k l : Held → 
         simp only [withRun, Held.renamed, slotPlaces_renamed]
         repeat' first
           | exact .outside _
-          | exact hk (.range (Place.run q) _)
+          | exact hk (.range (Place.run q) _ ks)
           | (refine .read ⟨q.root, _⟩ fun v _ => ?_
              cases v <;> simp only [Held.renamed])
           | split
@@ -120,16 +124,16 @@ atom. Each call decreases the same fuel. -/
 theorem operands_along (prm : RowParams) (src : Source) (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k l : Held → Row P), (∀ h, Along f C (k h) (l (h.renamed f))) →
       Along f C (withAtom prm src act scope fuel n k) (withAtom prm src act' scope fuel n l)) ∧
-    (∀ n (k l : Place → Row P), (∀ q, Along f C (k q) (l (q.renamed f))) →
+    (∀ n (k l : KeyedPlace → Row P), (∀ q, Along f C (k q) (l (q.renamed f))) →
       Along f C (withPlace prm src act scope fuel n k) (withPlace prm src act' scope fuel n l)) ∧
-    (∀ (p : Place) ss (k l : Place → Row P), (∀ q, Along f C (k q) (l (q.renamed f))) →
+    (∀ (p : KeyedPlace) ss (k l : KeyedPlace → Row P), (∀ q, Along f C (k q) (l (q.renamed f))) →
       Along f C (withSteps prm src act scope fuel p ss k) (withSteps prm src act' scope fuel (p.renamed f) ss l)) ∧
     (∀ r (k l : Held → Row P), (∀ h, Along f C (k h) (l (h.renamed f))) →
       Along f C (withRunOf prm src act scope fuel r k) (withRunOf prm src act' scope fuel r l)) ∧
-    (∀ (h : Held) s ss (k l : Place → Row P), (∀ q, Along f C (k q) (l (q.renamed f))) →
+    (∀ (h : Held) s ss (k l : KeyedPlace → Row P), (∀ q, Along f C (k q) (l (q.renamed f))) →
       Along f C (withRangeStep prm src act scope fuel h s ss k)
         (withRangeStep prm src act' scope fuel (h.renamed f) s ss l)) ∧
-    (∀ (h : Held) ss (k l : Place → Row P), (∀ q, Along f C (k q) (l (q.renamed f))) →
+    (∀ (h : Held) ss (k l : KeyedPlace → Row P), (∀ q, Along f C (k q) (l (q.renamed f))) →
       Along f C (withElement prm src act scope fuel h ss k)
         (withElement prm src act' scope fuel (h.renamed f) ss l)) := by
   induction fuel with
@@ -145,23 +149,23 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
       · split
         · exact hk (.owned _)
         · exact .outside _
-      · exact place _ _ _ fun q => .consume q false fun v _ => hk v
+      · exact place _ _ _ fun q => .consume q.place false fun v _ => hk v
       · rename_i p _
         cases runBorrow? p with
         | none =>
           dsimp only
           split
           · split
-            · exact place _ _ _ fun q => .read q fun h _ => entries_along (fun m ks => hk (.ref m ks)) h
+            · exact place _ _ _ fun q => .read q.place fun h _ => entries_along (fun m ks => hk (.ref m ks)) h
             · exact .outside _
-          · exact place _ _ _ fun q => hk (.ref q)
+          · exact place _ _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact .outside _
-          | exact place _ _ _ fun q => .read q fun v _ => hk v
-          | exact place _ _ _ fun q => .read ⟨q.root, _⟩ fun v _ => hk v
-          | exact place _ _ _ fun q => .read q fun v _ => count_along hk v
-          | exact place _ _ _ fun q => .read q fun v _ => entries_along (fun m _ => .read m fun w _ => hk w) v
+          | exact place _ _ _ fun q => .read q.place fun v _ => hk v
+          | exact place _ _ _ fun q => .read (q.below _).place fun v _ => hk v
+          | exact place _ _ _ fun q => .read q.place fun v _ => count_along hk v
+          | exact place _ _ _ fun q => .read q.place fun v _ => entries_along (fun m _ => .read m fun w _ => hk w) v
           | exact place _ _ _ fun _ => hk (.owned _)
           | exact runOf _ _ _ fun v => count_along hk v
           | split
@@ -174,7 +178,7 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
           have at_ : Place.binding act' r = (Place.binding act r).renamed f := by
             simp only [Place.binding, Place.renamed, names]
           rw [at_]
-          exact steps _ _ _ _ hk
+          exact steps ⟨Place.binding act r, []⟩ _ _ _ hk
         · exact .outside _
       · exact .outside _
     · intro p ss k l hk
@@ -186,17 +190,17 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
         simp only [withSteps]
         split
         · split
-          · exact steps ⟨p.root, _⟩ _ _ _ hk
+          · exact steps (p.below [_]) _ _ _ hk
           · exact .outside _
         · split
-          · exact steps ⟨p.root, _⟩ _ _ _ hk
+          · exact steps (p.below [_]) _ _ _ hk
           · exact .outside _
-        · refine .read p fun v _ => ?_
+        · refine .read p.place fun v _ => ?_
           cases v with
           | owned v => exact .outside _
           | ref q ks =>
             simp only [Held.renamed, derefStep]
-            exact steps q _ _ _ hk
+            exact steps ⟨q, ks⟩ _ _ _ hk
           | range b es ks =>
             cases rest with
             | nil => exact .outside _
@@ -206,7 +210,7 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
               · exact range (.range b es ks) _ _ _ _ hk
               · exact element (.range b es ks) _ _ _ hk
         · split
-          · exact range (.ref p) _ _ _ _ hk
+          · exact range p.borrowed _ _ _ _ hk
           · refine atom _ _ _ fun v => ?_
             cases v with
             | ref _ _ => exact .outside _
@@ -215,7 +219,7 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
               simp only [Held.renamed]
               repeat' first
                 | exact .outside _
-                | exact slot_along _ p _ fun q => steps q _ _ _ hk
+                | exact slot_along _ p.place _ fun q => steps ⟨q, p.keys⟩ _ _ _ hk
                 | split
         · exact .outside _
     · intro r k l hk
@@ -254,7 +258,7 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
                     simp only [derefStep, List.getElem?_map]
                     cases es[n.toNat]? with
                     | none => exact .outside _
-                    | some q => exact steps q _ _ _ hk
+                    | some q => exact steps ⟨q, ks⟩ _ _ _ hk
                 · exact .outside _
         · exact .outside _
 
@@ -277,7 +281,7 @@ theorem handles_along (ps : List Tree) {k l : List ObjId → Row P}
   | nil => exact hk []
   | cons p ps ih =>
     simp only [withHandles]
-    refine (operands_along names prm src scope fuel).2.1 _ _ _ fun q => .read q fun h _ => ?_
+    refine (operands_along names prm src scope fuel).2.1 _ _ _ fun q => .read q.place fun h _ => ?_
     cases h with
     | ref _ _ => exact .outside _
     | range _ _ _ => exact .outside _
@@ -734,8 +738,8 @@ theorem takeUpdated_along (place : Tree) (moves : Bool) {k l : Place → Held �
     Along f C (takeUpdated prm src act scope fuel place moves k) (takeUpdated prm src act' scope fuel place moves l) := by
   unfold takeUpdated
   refine (operands_along names prm src scope fuel).2.1 _ _ _ fun q => ite_along ?_ ?_
-  · exact .consume q true fun v _ => hk q v
-  · exact .read q fun v _ => hk q v
+  · exact .consume q.place true fun v _ => hk q.place v
+  · exact .read q.place fun v _ => hk q.place v
 
 include names in
 theorem update_along (u : UpdateCall) (resume : Option P) :
@@ -953,7 +957,8 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible refine .read _ fun h _ => ?_
     | with_reducible refine handles_along names _ fun os => ?_
     | with_reducible refine args_along names _ fun args => ?_
-    | with_reducible refine (operands_along names _ _ _ _).2.1 _ _ _ fun q => ?_
+    | (with_reducible refine (operands_along names _ _ _ _).2.1 _ _ _ fun q => ?_
+       try dsimp only [KeyedPlace.renamed])
     | with_reducible refine (operands_along names _ _ _ _).1 _ _ _ fun h => ?_
     | with_reducible refine expr_along names _ fun h => ?_
     | with_reducible refine exprs_along names _ fun hs => ?_
