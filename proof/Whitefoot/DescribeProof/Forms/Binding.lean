@@ -29,17 +29,20 @@ theorem binding_edge {prm : RowParams} {fn : SourceFn} {act : ActId} {pos : SPos
   unfold edge
   split
   · exact .inl rfl
-  · split <;> exact .inr ⟨_, rfl, fun _ => rfl⟩
+  · dsimp only
+    split <;> exact .inr ⟨_, rfl, fun _ => rfl⟩
 
 /-- Where the binding goes on, its recorded reference belongs to a
 source event. At normal exit there need be no completed row. -/
-def BindingRows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
-    (strand : Strand SourcePt) : Prop :=
-  ∀ (name : String) (p : Place) (keys : List Place) (next : Row SourcePt) (u : Store) (acc : List RowEvent),
+structure BindingRows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
+    (strand : Strand SourcePt) : Prop where
+  goes : ∀ {row u acc}, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc →
+    row.StartsDefined strand.reach u
+  written : ∀ (name : String) (p : Place) (keys : List Place) (next : Row SourcePt) (u : Store) (acc : List RowEvent),
     BindingEnd next →
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.write (Place.binding f.readAct name) (.ref p keys) next) u acc →
-    BoundBorrow u p keys ∨ ∀ Post Site, Does strand.reach Post Site
+    DescribeProof.BoundBorrow u p keys ∨ ∀ Post Site, Does strand.reach Post Site
       (.write (Place.binding f.readAct name) (.ref p keys) next) u acc
 
 theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
@@ -48,6 +51,7 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) :
     BindingRows R src m f strand := by
+  refine ⟨fun path => row_goes h free reach ready found path, ?_⟩
   intro name p keys next u acc ending path
   rw [Others.read_ready h free reach ready] at path ⊢
   let dst := Place.binding f.act name
@@ -89,6 +93,35 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
   · obtain rfl := (Root.binding.inj eq).2
     exact List.mem_flatMap.mpr ⟨e, by rw [split]; simp, List.mem_of_getElem? slot⟩
 
+/-- A successful direct borrow needs an address only if the rest of
+the row can contribute to the result. This includes normal exit, for
+which there may be no binding record. -/
+theorem does_borrow {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
+    {u : Store} {acc : List RowEvent} {k : Held → Row SourcePt}
+    {Post : Store → List RowEvent → Control SourcePt → Prop} {Site : Prop}
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc)
+    (finish : borrowedOutright e ≠ none → ∀ t es p keys,
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k (.ref p keys)) t es →
+      t.placeExists p = true ∨ Does strand.reach Post Site (k (.ref p keys)) t es)
+    (use : RowBorrowPresent R src strand f rd fuel e u →
+      Does strand.reach Post Site (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc) :
+    Does strand.reach Post Site (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc := by
+  by_cases present : RowBorrowPresent R src strand f rd fuel e u
+  · exact use present
+  apply Classical.byContradiction
+  intro fails
+  apply present
+  intro borrow t events p keys walk
+  obtain ⟨fin, other, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach)
+    (R.params src) (R.source src) f.readAct rd.names fuel e u
+  obtain rfl := other.unique walk
+  refine (finish borrow _ _ p keys (prefix_after path (passes k))).resolve_right fun done => fails ?_
+  refine does_walk walk ?_ (fun _ eq => nomatch eq)
+  intro _ _ _ eq
+  cases eq
+  exact done
+
 /-- Applying the expression lemma needs existence only when its
 continuation can affect the conclusion. -/
 theorem does_binding {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
@@ -103,20 +136,9 @@ theorem does_binding {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
         (fun h => .write (Place.binding f.readAct name) h next)) u acc) :
     Does strand.reach Post Site (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e
       (fun h => .write (Place.binding f.readAct name) h next)) u acc := by
-  by_cases missing : ∃ t events p keys, Walks (Q := SourcePt) strand.reach u
-      (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) (.gives t events (.ref p keys)) ∧
-      ¬ BoundBorrow t p keys
-  · obtain ⟨t, events, p, keys, walk, absent⟩ := missing
-    obtain ⟨fin, other, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach)
-      (R.params src) (R.source src) f.readAct rd.names fuel e u
-    obtain rfl := other.unique walk
-    have cut := prefix_after path (passes (fun h => .write (Place.binding f.readAct name) h next))
-    refine does_walk walk ?_ (fun _ eq => nomatch eq)
-    intro _ _ _ eq
-    cases eq
-    exact ((bindings name p keys next t _ ending cut).resolve_left absent) Post Site
-  · apply use
-    exact bound_in_row fun _ t events p keys walk =>
-      Classical.byContradiction fun no => missing ⟨t, events, p, keys, walk, no⟩
+  refine does_borrow (rd := rd) path ?_ use
+  intro _ t es p keys cut
+  exact (bindings.written name p keys next t es ending cut).imp
+    DescribeProof.BoundBorrow.present (fun done => done Post Site)
 
 end Kernel.FormsProof
