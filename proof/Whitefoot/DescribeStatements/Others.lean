@@ -1,8 +1,8 @@
 import Whitefoot.DescribeStatements.Formed
 
 /-!
-Other sources preserve what the state reads. `DescribeProof/Others.lean`
-proves the `others` clause apart from the placement of hidden slots. For
+Other sources preserve what the state reads, including hidden slots.
+`DescribeProof/Others/Proved.lean` proves `OthersAndAtomic`. For
 members run in order, `SiteFramesStand` records whose frames a strand reads.
 -/
 
@@ -19,15 +19,11 @@ variable {R : Reader}
   makes no reference of its roots valid (`ValidFrom`), the versions still follow
   the store, and the hidden slots still hold what the run names.
 - `waits`: so do the steps while a strand waits at the guard of an atomic
-  statement, since the machine at which its row began.
+  statement, since the machine at which its row began. Its next row is in the
+  block, so nothing is said of hidden slots.
 - `apart`: no root of a state reads under the state of an object that a
   strand executing or waiting there does not hold, so an atomic statement's
   state gets a root of its own (`AtomicPlacement`).
-- `guarded`: where a strand waits at an atomic statement whose object no other
-  strand holds, the object's state is a value of the type the statement's act
-  gives it, and satisfies the invariants that type carries. The act adds both
-  to the state at the block's entry, and `ObjectStatesHold` speaks of the type
-  the object was made with, or has in a typing of the start.
 - `placed`: a root of the state at a ready strand's point that is placed in a
   binding of the activation the point is read in, or where the store holds a
   reference, is that whole binding, and has its name. So no two names of the
@@ -57,22 +53,12 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
           (R.reading src m prior s f) ∧
         R.ValidFrom src f.readAct (SPt.of f.point) (R.reading src m0 before s f) (R.reading src m prior s f) ∧
-        (R.reading src m prior s f).took = (R.reading src m0 before s f).took
+        (R.reading src m prior s f).took = (R.reading src m0 before s f).took ∧
+        (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
+          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs)
   apart : ∀ s f st callers o, m.strand? s = some st → st.frames = f :: callers → o ∉ st.holding →
     ∀ state, R.stateAt src (SPt.of f.point) = some state →
       storeRootApart state (R.reading src m prior s f) (.state o) = true
-  guarded : ∀ s f st callers o header seen next, m.strand? s = some st → st.pending = [] →
-    st.mode = .atomic o header seen next → st.frames = f :: callers →
-    (∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) →
-    ∀ st0 acts root ver ty site, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      Act.atomic root ver ty site ∈ acts →
-      ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w) ∧
-        typedHeld (R.setting src) (.owned w) ty = true ∧
-        ∀ k ∈ (R.setting src).carries ty,
-          Holds (R.setting src).toRelSetting
-            { entry := m.store, now := m.store, history := R.history src m.trace,
-              roots := [{ name := ((R.setting src).carriedClause k).1, root := .state o, held := .owned w, ty }] }
-            ((R.setting src).carriedClause k).2
   placed : ∀ s f, Ready m s f → ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ r ∈ state.roots, ∀ p,
     (R.reading src m prior s f).place r.1 = some p →
       (∃ x, p.root = .binding f.readAct x) ∨ (∃ h, m.store.get? p = some h ∧ h.targets.isNone = false) →
@@ -83,11 +69,35 @@ is taken, one that ran a site's members in order among them. A member reads the
 bindings of the activation that reached the site, which are not of its frame's
 own activation; a proof takes `SiteFramesStand` for whose they are.
 
-The state at the point where a strand waits covers its arrival
-(`StepStaysCovered`), which gives `guarded` the handle the statement's row
-read. A row's acts are no premise: `RowTakesActs` takes this statement. -/
+A row's acts are no premise: `RowTakesActs` takes this statement. -/
 def OthersAndAtomic : Prop := StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src env _ m prior =>
   OthersKeep R src env m prior
+
+/-- Where a strand waits at an atomic statement whose object no other
+strand holds, the object's state is a value of the type the statement's act
+gives it, and satisfies the invariants that type carries. The act adds both
+to the state at the block's entry, and `ObjectStatesHold` speaks of the type
+the object was made with, or has in a typing of the start. -/
+def GuardedStates (R : Reader) (src : SourceProgram) (m : Machine SourcePt) : Prop :=
+  ∀ s f st callers o header seen next, m.strand? s = some st → st.pending = [] →
+  st.mode = .atomic o header seen next → st.frames = f :: callers →
+  (∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) →
+  ∀ st0 acts root ver ty site, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    Act.atomic root ver ty site ∈ acts →
+    ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w) ∧
+      typedHeld (R.setting src) (.owned w) ty = true ∧
+      ∀ k ∈ (R.setting src).carries ty,
+        Holds (R.setting src).toRelSetting
+          { entry := m.store, now := m.store, history := R.history src m.trace,
+            roots := [{ name := ((R.setting src).carriedClause k).1, root := .state o, held := .owned w, ty }] }
+          ((R.setting src).carriedClause k).2
+
+/-- #2011. The state of an object no strand holds is of the object's type since
+the last statement on it ended, by what acceptance derived there, or since the
+object was made or brought. No row's acts are a premise: a statement that takes
+them for the rows of atomic statements uses this one. -/
+def GuardedStatesTyped : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → EveryDescribed fun R src _ _ m _ => GuardedStates R src m
 
 /-- The origins whose activations a strand runs where its members run in order:
 its own, and each member begun in order by one of them. A machine lists its
