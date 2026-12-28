@@ -894,8 +894,8 @@ def withCells (cells : List String) : MemberCtx :=
 bindings `cells`. -/
 def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
     (cells : List String := []) (within : List (List SoloMember) := []) (withheld : Withheld := {}) : MemberCtx :=
-  withCells { prm, src, f, outer, member := m, tys := secondCaseBindings src f prm,
-    inner := declaredInside m f, within, withheld } cells
+  let tys := secondCaseBindings src f prm
+  withCells { prm, src, f, outer, member := m, tys, inner := declaredInside m f, within, withheld } cells
 
 /-- The reading of a function's whole body, whose cell is what its reference
 parameter `x` leads to. -/
