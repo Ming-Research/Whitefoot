@@ -6,9 +6,9 @@ namespace Kernel.CallProof
 
 private theorem filtered_index {α β : Type} (f : α → Option β) (xs : List α)
     {n : Nat} {b : β} (hit : (xs.filterMap f)[n]? = some b) :
-    ∃ i e, xs[i]? = some e ∧ f e = some b ∧
-      ∀ l d r, l < i → xs[l]? = some d → f d = some r →
-        ∃ m, m < n ∧ (xs.filterMap f)[m]? = some r := by
+    ∃ (i : Nat) e, xs[i]? = some e ∧ f e = some b ∧
+      ∀ (l : Nat) d r, l < i → xs[l]? = some d → f d = some r →
+        ∃ m : Nat, m < n ∧ (xs.filterMap f)[m]? = some r := by
   induction xs generalizing n with
   | nil => simp at hit
   | cons a xs ih =>
@@ -18,7 +18,8 @@ private theorem filtered_index {α β : Type} (f : α → Option β) (xs : List 
       obtain ⟨i, e, here, val, prior⟩ := ih hit
       refine ⟨i + 1, e, here, val, ?_⟩
       rintro (_ | l) d r lt get some_
-      · cases Option.some.inj get
+      · have eqd : a = d := Option.some.inj get
+        subst d
         cases eq.symm.trans some_
       · exact prior l d r (Nat.lt_of_succ_lt_succ lt) get some_
     | some v =>
@@ -29,7 +30,8 @@ private theorem filtered_index {α β : Type} (f : α → Option β) (xs : List 
         obtain ⟨i, e, here, val, prior⟩ := ih (n := n) hit
         refine ⟨i + 1, e, here, val, ?_⟩
         rintro (_ | l) d r lt get some_
-        · cases Option.some.inj get
+        · have eqd : a = d := Option.some.inj get
+          subst d
           exact ⟨0, Nat.zero_lt_succ _, eq.symm.trans some_⟩
         · obtain ⟨m, less, old⟩ := prior l d r (Nat.lt_of_succ_lt_succ lt) get some_
           exact ⟨m + 1, Nat.succ_lt_succ less, old⟩
@@ -48,19 +50,20 @@ theorem MadeAt.ordered_event (made : MadeAt ms t n s x a)
     (run : RunTo c env ms p) (lt : t < p) :
     ∃ i e, AtTurn ms t i e ∧ e.kind = .access a ∧
       ∀ l d b, l < i → AtTurn ms t l d → d.kind = .access b →
-        ∃ m, m < n ∧ MadeAt ms t m s x b := by
+        ∃ m : Nat, m < n ∧ MadeAt ms t m s x b := by
   have hit := made.listed
   unfold stepAccesses at hit
   obtain ⟨i, e, seen, kind, prior⟩ := filtered_index _ _ hit
   rw [stepEvents, List.getElem?_drop, Array.getElem?_toList] at seen
   refine ⟨_, e, ⟨Nat.le_add_right _ i, seen⟩, ?_, ?_⟩
-  · cases h : e.kind <;> rw [h] at kind <;> simp at kind
+  · cases h : e.kind <;> simp [h] at kind
     rw [kind.2]
   intro l d b less old at_
   obtain ⟨fresh, found⟩ := old
   have get : (stepEvents (ms t) (ms (t + 1)))[l - (ms t).trace.size]? = some d := by
     rw [stepEvents, List.getElem?_drop, Array.getElem?_toList, Nat.add_sub_of_le fresh, found]
-  obtain ⟨m, mn, prev⟩ := prior _ d (d.strand, b) (by omega) get (by simp [at_])
+  obtain ⟨m, mn, prev⟩ := prior (l - (ms t).trace.size) d (d.strand, b)
+    (by omega) get (by simp [at_])
   obtain ⟨src, step⟩ := run.2 t lt
   have reach := run.started (Nat.le_of_lt lt)
   have same := (cause reach step prev).1.symm.trans (cause reach step made.listed).1
@@ -73,14 +76,15 @@ theorem MemberEndpoint.frozen_source (end_ : MemberEndpoint c env J view (ms p))
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
     (root : a.place.root = .frozen o) (read : a.writes = false) :
-    ∃ z f source, SelectsHandle (ms t).store z f source o ∧
-      (∀ q, source q → ∃ m, m < n ∧ MadeAt ms t m s x { kind := .read, place := q }) ∧
+    ∃ (z : Strand SourcePt) (f : Frame SourcePt) (source : Place → Prop),
+      SelectsHandle (ms t).store z f source o ∧
+      (∀ q, source q → ∃ m : Nat, m < n ∧ MadeAt ms t m s x { kind := .read, place := q }) ∧
       (∀ q i, source q → q.root = .frozen i → (ms t).liveAt i = true) ∧ (ms t).liveAt o = true := by
   have le := Nat.le_of_lt lt
   have reach := run.started le
   obtain ⟨src, step⟩ := run.2 t lt
   have same := (cause reach step made.listed).1
-  obtain ⟨_, _, turn, kind, earlier⟩ := made.ordered_event run lt
+  obtain ⟨_, _, turn, kind, earlier⟩ := MadeAt.ordered_event made run lt
   have uses := HandleOrder.access_uses (a := a) (.inl root)
   rw [← kind] at uses
   obtain ⟨w, z, _, rfl, look, here, prior, _⟩ :=
