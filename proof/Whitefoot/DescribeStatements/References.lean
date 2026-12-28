@@ -114,13 +114,14 @@ references select, since the machine did it in another activation.
   nothing out, and the callee's row writes no prefix of the target [OP-12]. So a
   reference to a value the target is part of refers to a whole value before the
   call and after it, until the act that writes the result.
-  Nor does the call change the tag of a value above a place the reference holds
-  (`tagAt`), for a write of a whole variant ends what refers into it. So steps lead
-  still to the place, and to each place above it.
+  Nor does the call change the tag of a value above a place the reference holds, or
+  the number of its parts, for a write of a whole variant or of a whole window ends
+  what refers into it. So steps lead still to the place, and to each place above it,
+  and a slot of a storage above it is one still.
   The target and the values are said of a version whose places the state knows
   (`State.placesKnown`). Of another the state does not know on every
   path to the point which place it names, so nothing says by which types a target
-  of it was reached. The tags come from the
+  of it was reached. The tags and the numbers of parts come from the
   events alone, and are said of every version.
   It asks nothing of the acts after the call. A write through a reference among them
   takes the way the reference has there (`ActTaken`), which this gives.
@@ -152,9 +153,43 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
       ((st.applyAll before).placesKnown ver = true →
         ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
-      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p →
+        (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount))
 
 /-- What a call keeps of the ways, for a return whose acts after the call were taken. -/
+theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (keeps : KeepsWays R src env start m prior) :
+  ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
+    R.Traced src s act (m :: prior) p a inputs →
+    SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out →
+    R.CallEnded src s act (m :: prior) p q a a1 args a2 →
+    ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+      R.stateAt src p = some st →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
+      a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
+      (R.setting src).refValid a2.history (.binding act root) = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
+        t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
+        ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
+          targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+        ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p →
+        (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount)) := by
+  intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_
+  cases back with
+  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result into' at' taken returned _ _ _ _ =>
+    rw [into] at into'
+    cases into'
+    cases Option.some.inj (at_.symm.trans at')
+    exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result returned
+
+/-- The same with the tags alone above the places the reference holds. The steps of
+types read no more of the values there. -/
 theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (keeps : KeepsWays R src env start m prior) :
   ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
@@ -177,13 +212,24 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
         ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
       ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d := by
-  intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_
-  cases back with
-  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result into' at' taken returned _ _ _ _ =>
-    rw [into] at into'
-    cases into'
-    cases Option.some.inj (at_.symm.trans at')
-    exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result returned
+  intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_ v hv covers root ver h mem place holds
+    valid1 valid2 content
+  obtain ⟨target, there, heads⟩ := keeps.returned_heads s act p q a a1 a2 b inputs args out traced back ended before info after
+    st into at_ v hv covers root ver h mem place holds valid1 valid2 content
+  refine ⟨target, there, fun z hz d over ne => ?_⟩
+  have same := heads z hz d over ne
+  unfold tagAt
+  generalize ownedAt a2.store d = x at same ⊢
+  generalize ownedAt a1.store d = y at same ⊢
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some => simp at same
+  | some =>
+    cases y with
+    | none => simp at same
+    | some => exact congrArg Prod.fst (Option.some.inj same)
 
 /-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
 of the store, and so takes no statement of what a row's acts are: those rest on
