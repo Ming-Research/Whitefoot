@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.Alive
 import Whitefoot.DescribeProof.WaysKept.HostTargets
 
 /-!
@@ -208,7 +209,7 @@ theorem host_target (h : DescribePremises w permits src env start received)
     (host : HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v)
     (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
     (parts : ∀ base el path a r tp, WalkOrigin (st.applyAll before) v tg base el path →
-      ownedAt a1.store base = some a → LiesAlong held (base.below r) →
+      path ≠ [] → AboveAnchor held (base.below r) → ownedAt a1.store base = some a →
       walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v (st.applyAll before))) a el path = some (r, tp) →
       ∀ u t, TypeLeads (R.setting src) (tagsIn a) el u t → u <+: r → u ≠ r →
       ((R.setting src).element t).isSome = true →
@@ -219,7 +220,7 @@ theorem host_target (h : DescribePremises w permits src env start received)
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   refine heads.target_from (host_present h know free ex into state taken admits covers returned
     mem place holds valid1 valid2 host) ?_ selected
-  intro base a b el tp path r origin here there along walk u t c d z k leads left right element slot pre
+  intro base a b el tp path r origin nonempty anchor here there along walk u t c d z k leads left right element slot pre
   have strict : u ≠ r := by
     have le := pre.length_le
     simp only [RelSetting.slotPath, List.length_append, List.length_singleton] at le
@@ -241,7 +242,7 @@ theorem host_target (h : DescribePremises w permits src env start received)
   refine (h.laws.layout_stable t c d (.slot z) tag.symm count.symm ?_).2
   intro word hw
   refine returned_word h.laws returned left' right' element hw ?_
-    (parts base el path a r tp origin here along walk u t leads initial strict element)
+    (parts base el path a r tp origin nonempty anchor here walk u t leads initial strict element)
   rintro ⟨label, w'⟩ written over
   have above : (base.below u).covers (base.below r) = true :=
     ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj base.path).mpr initial⟩
@@ -250,5 +251,74 @@ theorem host_target (h : DescribePremises w permits src env start received)
   intro eq
   have rev : (base.below r).covers (base.below u) = true := by rw [← eq]; exact over
   exact strict (List.append_cancel_left (congrArg Place.path (covers_antisymm above rev)))
+
+open DescribeProof.HeldReferences
+
+theorem WalkStart.typed {σ : StateSetting} {idx : String → Option Int} {ty : σ.Ty}
+    {parent : Held} {full tail : SPath} {p : Place} {el : σ.Ty}
+    (start : WalkStart σ idx ty parent full p el tail) (ne : tail ≠ []) :
+    full ≠ [] ∧ (p, el) ∈ parent.typedPlaces ty := by
+  cases start with
+  | ref => exact ⟨ne, List.mem_cons_self⟩
+  | range b es ks i rest z el p _ _ element at_ =>
+    refine ⟨List.cons_ne_nil _ _, ?_⟩
+    simp only [Held.typedPlaces, element, Option.toList_some, List.flatMap_singleton]
+    exact List.mem_map.mpr ⟨p, List.mem_of_getElem? at_, rfl⟩
+
+/-- A proper part reached by a write rules out a descriptor word
+at the start of the walk. Both paths then belong to one aligned set. -/
+theorem settled_below {σ : StateSetting} (laws : StateLaws σ) {st : State σ} {v : SValuation}
+    {s : Store} {A : Place → σ.Ty → Prop} (aligned : Aligned σ s A)
+    {tg : RefTarget} {held : Held} {ty : σ.Ty} (settled : Settled σ st v s A tg held ty)
+    {base : Place} {el : σ.Ty} {path : SPath} {a : Owned} {r : Path}
+    (origin : WalkOrigin st v tg base el path) (ne : path ≠ []) (anchor : AboveAnchor held (base.below r))
+    (here : ownedAt s base = some a) {u : Path} {t : σ.Ty} (leads : TypeLeads σ (tagsIn a) el u t)
+    {d : Place} {td : σ.Ty} (written : Reached σ s A d td) (over : (base.below u).covers d = true) :
+    LedFrom σ s (base.below u) t d td := by
+  obtain ⟨baseTy, parent, full, source, start⟩ := origin
+  obtain ⟨nonempty, member⟩ := start.typed ne
+  obtain ⟨x, hx, above⟩ := anchor
+  have anchored := ov_covers_trans (ov_covers_below base r) above
+  have placed : Placed σ s A (base, el) := by
+    cases source with
+    | root p ver ty parent hp hr _ ht hb =>
+      exact settled.base nonempty p ver ty parent hp hr ht hb _ member ⟨x, hx, anchored⟩
+    | element par way ty g hc ht hg =>
+      exact settled.source par way ty g hc ht hg _ member ⟨x, hx, anchored⟩
+  have covers := ov_covers_trans (ov_covers_below base u) over
+  rcases placed with atBase | word
+  · rw [← tagsAt_owned here] at leads
+    exact ledFrom_split laws (show LedFrom σ s base el (base.below u) t from ⟨u, rfl, leads⟩)
+      (aligned_leads laws aligned atBase written covers) over
+  · exact absurd covers (Bool.eq_false_iff.mp (word d td written))
+
+theorem host_settled_target (h : DescribePremises w permits src env start received)
+    (know : FormalsApart.RunsKnown R src)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
+    {inputs args : SValuation → Prop}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
+    (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
+    (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
+    (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
+    (host : HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v)
+    (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
+    {A : Place → (R.setting src).Ty → Prop} (aligned : Aligned (R.setting src) a1.store A)
+    (settled : Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty)
+    (written : ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      ∃ td, Reached (R.setting src) a1.store A x.2 td) :
+    targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
+  refine host_target h know free ex into state taken admits covers returned mem place holds valid1 valid2
+    host heads ?_ settled.at_
+  intro base el path a r tp origin ne anchor here _ u t leads _ _ _ x hx over _
+  obtain ⟨td, reached⟩ := written x hx
+  exact ⟨td, settled_below h.laws aligned settled origin ne anchor here leads reached over⟩
 
 end Kernel.WaysKept

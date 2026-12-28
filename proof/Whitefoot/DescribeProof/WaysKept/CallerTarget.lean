@@ -95,7 +95,7 @@ theorem body_target (h : DescribePremises w permits src env start received)
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   refine heads.target_from (body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2) ?_ selected
-  intro p a b el tp path r origin here there along walk
+  intro p a b el tp path r origin _ _ here there along walk
   have refers : held.targets = some (heldPlaces held) := by
     rcases along with ⟨z, hz, _⟩ | ⟨base, es, ks, rfl, _⟩
     · exact held_targets (h := held) (List.mem_append_left _ hz)
