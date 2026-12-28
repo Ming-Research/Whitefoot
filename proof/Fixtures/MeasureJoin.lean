@@ -132,7 +132,7 @@ open StateProof StateProof.Extend in
 example {R : Reader} {src : SourceProgram} {x : MeasureHistory R src} {row : List RowEntry} {p : SPt}
     {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (steps : MeasureSteps x row)
     (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
-    (trace : Walked R src x.strand x.act x.turns p a prior) :
+    (trace : R.Walked src x.strand x.act x.turns p a prior) :
     NoneTaken (x.ms x.n) ∧ ∃ st v, stateAt (R.symbolic src) (R.derives src) p = some st ∧ prior v ∧
       CoversUnder (R.setting src) st a v ∧ MeasuresTyped (R.setting src) st v := by
   obtain ⟨_, _, run⟩ := steps.measured rules sound trace

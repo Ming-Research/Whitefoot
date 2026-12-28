@@ -63,12 +63,20 @@ structure ArgumentsAt (R : Reader) (src : SourceProgram) (made : Machine SourceP
     (inputs : SValuation → Prop) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) : Prop where
   into : SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after
   state : R.stateAt src (SPt.of g.point) = some st
-  traced : R.Traced src s g.readAct (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs
+  walked : R.Walked src s g.readAct (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs
   taken : ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args
   entry : a1.entry = (R.reading src made earlier s g).entry
   place : a1.place = (R.reading src made earlier s g).place
   took : a1.took = (R.reading src made earlier s g).took
   started : R.StartedHold src (made :: earlier) s g inputs
+
+theorem ArgumentsAt.traced {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt} {start : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (h : ArgumentsAt R src made earlier s g start before info after st inputs a1 args) :
+    R.Traced src s g.readAct (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs :=
+  h.walked.traced
 
 /-- What a call did to the caller's store: `a1` is the arrival its arguments
 are evaluated at, and `a2` the one after it, with the callee's parameters

@@ -859,28 +859,6 @@ def StartedHold (src : SourceProgram) (ms : List (Machine SourcePt)) (s : Strand
   ∀ n later g args acts info, R.StartRow src ms s f.readAct n later g args acts info →
     InReach ms s f.readAct later (SPt.of g.point) → R.ArgumentsKept src (SPt.of f.point) inputs info args
 
-/-- What the induction carries at an execution's newest machine: each strand
-that executes a row of the source next is at the arrival of a symbolic run that reads the
-execution, whose versions follow the store, whose hidden slots hold what the
-run names, and which keeps the arguments of the calls the activation started
-(`StartedHold`), and the unheld objects' states satisfy their invariants. A
-frame in a definition the build supplies is at no point of the symbolic code, so
-nothing is said of it (`InSource`); its caller's frame waits below it, and is
-described again once it returned. -/
-def Described (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
-  | [] => True
-  | m :: prior =>
-    (∀ s f, Ready m s f → R.InSource src f.point → ∃ inputs,
-      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      R.SlotsHold src f (R.reading src m prior s f) inputs ∧
-      R.StartedHold src (m :: prior) s f inputs) ∧
-    R.ObjectStatesHold src env start (m :: prior)
-
-/-- The execution so far is described at every machine of it. -/
-def DescribedBefore (src : SourceProgram) (env : Env) (start : EntryStart) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ ms, ms <:+ prior → R.Described src env start ms
-
 /-- Strand `s` runs in activation `act` at a machine, whatever it still owes. -/
 def RunsIn (m : Machine SourcePt) (s : StrandId) (act : ActId) : Prop :=
   ∃ st g callers, m.strand? s = some st ∧ st.mode = .run ∧ st.frames = g :: callers ∧ g.readAct = act
@@ -1053,6 +1031,92 @@ def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine
     ∃ last to_, R.RestOfWay src (R.ValidIn src f.readAct t ends) q b after (SPt.of f.point) last to_ ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f)
 
+/-- A run of activation `act` of strand `s` that reads an execution, as
+`Traced`, where each transfer is on the way to an arrival of the newest machine
+at the time (`OnTheWay`). What is known of a header and of an invariant
+statement (`InvariantReads`, `JoinsEnter`, `IterationKeeps`) is known only
+there, and `Traced` lets a run go on past the point where its machine stands. -/
+inductive Walked (src : SourceProgram) (s : StrandId) (act : ActId) :
+    List (Machine SourcePt) → SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | entry (ms : List (Machine SourcePt)) (p : SPt) (sig : EntrySig (R.setting src)) (a : ArrivalAt (R.setting src)) :
+      SymCode.into (R.symbolic src) p = .entry sig → EntryArrival (R.setting src) sig a → R.AtMachine src ms act a →
+      R.BeginsAt src s act ms p a → Walked src s act ms p a (fun _ => True)
+  | edge (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt) (p q : SPt)
+      (a b : ArrivalAt (R.setting src)) (before after : SValuation → Prop) :
+      Walked src s act (m :: prior) p a before → Ready m s f → Arrives (m :: prior) s f → f.readAct = act →
+      SymStep (R.symbolic src) (R.derives src) p a before q b after →
+      R.OnTheWay src m prior s f p a before q b after → R.Run src q b after →
+      Walked src s act (m :: prior) q b after
+  | returned (ms : List (Machine SourcePt)) (p q : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
+      (a2 : ArrivalAt (R.setting src)) :
+      Walked src s act ms p a before → SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 q b after →
+      R.CallEnded src s act ms p q a a1 args a2 → Walked src s act ms q b after
+  | later (m : Machine SourcePt) (ms : List (Machine SourcePt)) (p : SPt) (a : ArrivalAt (R.setting src))
+      (inputs : SValuation → Prop) : Walked src s act ms p a inputs → Walked src s act (m :: ms) p a inputs
+  | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
+      (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
+      Walked src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f ∨ WaitsAtGuard m s f →
+      f.readAct = act →
+      Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
+      R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
+      (R.reading src m prior s f).took = a.took →
+      Walked src s act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
+
+/-- A walk is a run that reads the execution. -/
+theorem Walked.traced {R : Reader} {src : SourceProgram} {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)}
+    {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (walked : R.Walked src s act ms p a inputs) :
+    R.Traced src s act ms p a inputs := by
+  induction walked with
+  | entry ms p sig a into arrival at_ begins => exact .entry ms p sig a into arrival at_ begins
+  | edge m prior f p q a b before after _ _ _ _ step _ run ih => exact .along _ p q a b before after ih step run
+  | returned ms p q a b before after a1 args a2 _ back ended ih =>
+    exact .returned ms p q a b before after a1 args a2 ih back ended
+  | later m ms p a inputs _ ih => exact .later m ms p a inputs ih
+  | settles m prior f a inputs _ ready same settled valid took ih =>
+    exact .settles m prior f a inputs ih ready same settled valid took
+
+/-- `Standing` of a walk. -/
+def StandingWalk (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (act : ActId) (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
+  ∃ a0, R.Walked src s act (m :: prior) p a0 inputs ∧
+    (a = a0 ∨ ∃ f, f.readAct = act ∧ SPt.of f.point = p ∧ a = R.reading src m prior s f ∧ a.took = a0.took ∧
+      Settles (R.symbolic src) (R.derives src) p inputs a0 a ∧ R.ValidFrom src act p a0 a)
+
+theorem StandingWalk.standing {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (h : R.StandingWalk src m prior s act p a inputs) : R.Standing src m prior s act p a inputs := by
+  obtain ⟨a0, walked, rest⟩ := h
+  exact ⟨a0, walked.traced, rest⟩
+
+/-- A walk that stands at an arrival. -/
+theorem Walked.stands {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (walked : R.Walked src s act (m :: prior) p a inputs) : R.StandingWalk src m prior s act p a inputs :=
+  ⟨a, walked, .inl rfl⟩
+
+/-- What the induction carries at an execution's newest machine: each strand
+that executes a row of the source next is at the arrival of a symbolic run that reads the
+execution and whose transfers each lie on the way to an arrival (`Walked`), whose versions follow the store, whose hidden slots hold what the
+run names, and which keeps the arguments of the calls the activation started
+(`StartedHold`), and the unheld objects' states satisfy their invariants. A
+frame in a definition the build supplies is at no point of the symbolic code, so
+nothing is said of it (`InSource`); its caller's frame waits below it, and is
+described again once it returned. -/
+def Described (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
+  | [] => True
+  | m :: prior =>
+    (∀ s f, Ready m s f → R.InSource src f.point → ∃ inputs,
+      R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.SlotsHold src f (R.reading src m prior s f) inputs ∧
+      R.StartedHold src (m :: prior) s f inputs) ∧
+    R.ObjectStatesHold src env start (m :: prior)
+
+/-- The execution so far is described at every machine of it. -/
+def DescribedBefore (src : SourceProgram) (env : Env) (start : EntryStart) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ ms, ms <:+ prior → R.Described src env start ms
+
 /-- The arguments of a started call are kept from where a way of one step
 begins, or, where the row the way leaves is the start itself, from its first
 transfer on, whose acts evaluate them. -/
@@ -1064,7 +1128,7 @@ def KeptFrom (src : SourceProgram) (passes : SPt → ArrivalAt (R.setting src) �
       ((q = r ∧ b = d ∧ here = after) ∨ (q.tag ≠ "" ∧ R.StepWay src passes q b here r d after)) ∧
       R.ArgumentsKept src q here info args
 
-/-- A frame's arrival is reached from a run of its activation at `start`, where
+/-- A frame's arrival is reached from a walk of its activation (`Walked`) at `start`, where
 the way to it begins (`Begins`), by the way of one step (`StepWay`), which
 agrees with its moment (`Moment`, `ValidIn`); the versions there follow the
 store, and the hidden slots hold what the run names. The run stands where the
@@ -1074,7 +1138,7 @@ arguments of each call the activation started and is in the reach of
 transfer keeps what a name stands for (`DescribeProof/StartedCalls.lean`). -/
 def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (start : SPt) : Prop :=
-  ∃ a0 from0 last to_, R.Traced src s f.readAct (m :: prior) start a0 from0 ∧ R.Begins src m prior s f start a0 from0 ∧
+  ∃ a0 from0 last to_, R.Walked src s f.readAct (m :: prior) start a0 from0 ∧ R.Begins src m prior s f start a0 from0 ∧
     a0.took = R.tookBefore src prior s f.readAct ∧
     (∃ t ends, R.Moment src m prior s f t ends ∧
       R.StepWay src (R.ValidIn src f.readAct t ends) start a0 from0 (SPt.of f.point) last to_ ∧

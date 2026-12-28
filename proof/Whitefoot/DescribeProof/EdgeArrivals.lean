@@ -80,17 +80,17 @@ theorem record_left {ms : List (Machine SourcePt)} {act : ActId} (ex : Execution
 
 /-! ## The run at the row -/
 
-/-- A run that stands at the reading of a machine at which the strand executes a
-row next or waits at a guard reads the execution up to there. -/
-theorem traced_at {n : Machine SourcePt} {later : List (Machine SourcePt)} {g : Frame SourcePt}
+/-- A walk that stands at the reading of a machine at which the strand executes a
+row next or waits at a guard reaches that reading. -/
+theorem walked_at {n : Machine SourcePt} {later : List (Machine SourcePt)} {g : Frame SourcePt}
     {inputs : SValuation → Prop}
-    (h : R.Standing src n later s g.readAct (SPt.of g.point) (R.reading src n later s g) inputs)
+    (h : R.StandingWalk src n later s g.readAct (SPt.of g.point) (R.reading src n later s g) inputs)
     (there : Ready n s g ∨ Reader.WaitsAtGuard n s g) :
-    R.Traced src s g.readAct (n :: later) (SPt.of g.point) (R.reading src n later s g) inputs := by
-  obtain ⟨a0, traced, same | ⟨_, _, _, _, took, settles, valid⟩⟩ := h
+    R.Walked src s g.readAct (n :: later) (SPt.of g.point) (R.reading src n later s g) inputs := by
+  obtain ⟨a0, walked, same | ⟨_, _, _, _, took, settles, valid⟩⟩ := h
   · rw [same]
-    exact traced
-  · exact .settles n later g a0 inputs traced there rfl settles valid took
+    exact walked
+  · exact .settles n later g a0 inputs walked there rfl settles valid took
 
 /-- The first acts of an edge are formed in the state they are taken from. -/
 theorem legs_formed (laws : StateLaws (R.setting src))
@@ -184,9 +184,9 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} (h : DescribePre
   rw [readAct] at leftIn
   have all := leavesIn_all leftIn
   have stays := stated_or_stays h.accepts h.reads
-  have traced := traced_at standing there
+  have walked := walked_at standing there
   obtain ⟨wf, fold, v0, hv0, cv0⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
-    (legs_formed known.laws known.formed known.states stays legs state) state (traced_run traced) taken
+    (legs_formed known.laws known.formed known.states stays legs state) state (traced_run walked.traced) taken
   have whole : st0.applyAll e.acts = (st0.applyAll first).applyAll gone' := by
     rw [split, State.applyAll_append]
     exact (leaves_perm perm all _).symm
@@ -302,7 +302,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} (h : DescribePre
     carried.way, ?_⟩, settles, follows carried.versions, ?_⟩
   · obtain ⟨more, eq⟩ := sub.trans (List.suffix_cons m prior)
     rw [← own, ← eq]
-    exact traced_later traced more
+    exact walked_later walked more
   · -- The arguments of the calls the activation started.
     intro n' later' g' args acts info start reach
     have sub' := start_before start

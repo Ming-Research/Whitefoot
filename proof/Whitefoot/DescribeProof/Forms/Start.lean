@@ -166,7 +166,7 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
   formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     st0.actsFormed acts = true
   admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v
-  traced : R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
+  walked : R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
   follows : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs
   slots : R.SlotsHold src f (R.reading src m prior s f) inputs
   started : R.StartedHold src (m :: prior) s f inputs
@@ -183,15 +183,15 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
   have reach := newest_reached so.execution
   have caller := Others.ready_plain h free reach ready
-  obtain ⟨inputs, traced, follows, slots, started⟩ := described.1 s f ready source
+  obtain ⟨inputs, walked, follows, slots, started⟩ := described.1 s f ready source
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨st0, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-    inputs h.laws h.sound h.accepts.headers formed (traced_run traced)
+    inputs h.laws h.sound h.accepts.headers formed (traced_run walked.traced)
   obtain ⟨fn, mem, named, s0, stands, e, he, source⟩ := Formed.point_edge h.accepts h.reads caller state
   obtain ⟨running, strand, at_, live, owes, mode, callers, frames⟩ := ready
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
-    ready, at_, mem, named, caller, stands, state, traced, follows, slots, started
+    ready, at_, mem, named, caller, stands, state, walked, follows, slots, started
     plain := ((reached_strands (codeRealizes h.accepts h.ownership free) reach).2.2 strand
       (List.mem_of_find?_eq_some at_)).redirect
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
@@ -310,7 +310,7 @@ theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : stran
 
 theorem along (h : Here R src m prior s f strand fn s0 st0 inputs) :
     Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs :=
-  .start h.state ⟨_, h.traced, .inl rfl⟩ h.admits
+  .start h.state h.walked.stands h.admits
 
 /-- The code has a transfer for each edge of the point, which has one, and the
 statement is at one of the function's positions. -/

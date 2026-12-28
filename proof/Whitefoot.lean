@@ -198,7 +198,6 @@ import Whitefoot.DescribeProof.MeasuredJoin
 import Whitefoot.DescribeProof.MeasuredPoint
 import Whitefoot.DescribeProof.MeasuredLoops
 import Whitefoot.DescribeProof.MeasuredEdges
-import Whitefoot.DescribeProof.MeasuredWalk
 import Whitefoot.DescribeProof.MeasuredTrace
 import Whitefoot.StateProof.BoundReads
 import Whitefoot.StateProof.WholeMeasures

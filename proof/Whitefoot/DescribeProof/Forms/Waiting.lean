@@ -162,7 +162,7 @@ theorem waiting_run {w : Witness R} {permits : HostPermits} (h : DescribePremise
         stepBy (R.started src entryStart received) env made s = some after) ∧
       (∀ n later, (n :: later) <:+ prior → earlier.length < later.length → ∀ g, ¬ Ready n s g) ∧
       R.RunAtRow src prior s f inputs ∧
-      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src made earlier s f)
         (R.reading src m prior s f) ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
@@ -173,17 +173,17 @@ theorem waiting_run {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
   have source := SiteCode.has_of_ran h.contexts.sites
     (DescribeProof.Home.ready_home h free (newest_reached (soFar_before so sub).execution) ready |>.2) ran.row
-  obtain ⟨inputs, traced, follows, _, started⟩ := (so.before _ sub).1 s f ready source
+  obtain ⟨inputs, walked, follows, _, started⟩ := (so.before _ sub).1 s f ready source
   obtain ⟨settles, valid, took, followed⟩ :=
-    others.waits made earlier sub s f o header seen next st callers ready look owes mode frames idle inputs traced
+    others.waits made earlier sub s f o header seen next st callers ready look owes mode frames idle inputs walked.traced
   obtain ⟨more, longer⟩ := sub.trans (List.suffix_cons m prior)
   refine ⟨made, earlier, x, store, evs, inputs, sub, ready, found, ran, after,
     (fun n later within => idle n later (within.trans (List.suffix_cons _ _))),
-    ⟨made, earlier, sub, ready, fun n later within => idle n later (within.trans (List.suffix_cons _ _)), traced⟩,
+    ⟨made, earlier, sub, ready, fun n later within => idle n later (within.trans (List.suffix_cons _ _)), walked.traced⟩,
     ⟨_, ?_, .inr ⟨f, rfl, rfl, rfl, took, settles, valid⟩⟩, settles, followed follows,
     started_waiting sub ready found ran idle started⟩
   rw [← longer]
-  exact traced_later traced more
+  exact walked_later walked more
 
 end Run
 
