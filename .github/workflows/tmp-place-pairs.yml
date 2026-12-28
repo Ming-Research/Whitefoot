@@ -67,3 +67,43 @@ jobs:
               sort all.txt | uniq -c
             done
           done
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --manifest-path compiler/Cargo.toml --locked
+      - name: Which test counters are written on a checker worker
+        run: |
+          cat > probe.py <<'PY'
+          import re
+          src='compiler/src/semantic/'
+          def probe(path, pattern, name):
+              s=open(path).read()
+              mark=f'if std::thread::current().name().is_none() {{ eprintln!("ONWORKER {name}"); }}\n'
+              s,n=re.subn(pattern, lambda m: m.group(0)+mark, s)
+              assert n, (path, pattern)
+              open(path,'w').write(s)
+          probe(src+'place_graph.rs', r'pub\(crate\) fn add\(pairs: usize, problems: usize\) \{\n', 'place_graph')
+          probe(src+'places/sets.rs', r'fn change\(change: impl FnOnce\(&mut Work\)\) \{\n', 'sets')
+          probe(src+'kernel/permission/alone.rs', r'pub\(crate\) fn add\([^)]*\) \{\n', 'alone')
+          probe(src+'kernel/state/facts.rs', r'pub\(super\) fn add\(more: \[usize; 3\]\) \{\n', 'facts')
+          probe(src+'kernel/state/conditions.rs', r'pub\(crate\) fn add\(more: usize\) \{\n', 'conditions')
+          probe(src+'kernel/derive/theory.rs', r'pub\(super\) fn add\(literals: usize\) \{\n', 'theory')
+          probe(src+'check/behavior.rs', r'pub\(crate\) fn add\(change: impl FnOnce\(&mut Counts\)\) \{\n', 'behavior')
+          probe(src+'check/relation_formation.rs', r'if let Some\(all\) = self\.met \{\n', 'reads_met')
+          probe(src+'kernel/derive/join.rs', r'(?=        AFFINE_COMPUTED\.with)', 'affine')
+          probe(src+'kernel/derive/census.rs', r'pub\(crate\) fn problem\(over_ceiling: bool, size: usize\) \{\n', 'census')
+          PY
+          python3 -I probe.py
+          perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run 2>&1 | tail -3
+          for round in 1 2 3 4 5; do
+            cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --test-threads=1 --nocapture \
+              semantic::tests::kernel_permission:: semantic::tests::kernel_state:: semantic::tests::kernel_derive:: \
+              semantic::tests::place_graph:: semantic::tests::place_sets:: semantic::tests::shared_references:: \
+              semantic::tests::suggested_rows:: semantic::kernel::sources::tests:: semantic::check::references:: \
+              driver::rule_tests::moved_clauses:: driver::tests::receipts:: lowering::rewrite::tests:: 2>&1 \
+            | awk '/^test [a-z_0-9:]+ /{t=$2} /ONWORKER/{for(i=1;i<NF;i++) if($i ~ /ONWORKER$/) print t, $(i+1)} /^test result/{print}' >> seen.txt || true
+          done
+          sort seen.txt | uniq -c
