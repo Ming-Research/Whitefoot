@@ -15,7 +15,7 @@ namespace StatementInstances
 
 open Kernel StateProof
 
-variable {σ : StateSetting}
+variable {σ : StateSetting} [DecidableEq σ.Ty]
 
 /-- The conditions of `ActPins` on the versions an act reads. -/
 def versionsKnown (st : State σ) : Act σ → Bool

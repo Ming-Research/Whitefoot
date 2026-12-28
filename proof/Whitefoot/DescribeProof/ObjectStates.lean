@@ -175,7 +175,7 @@ theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSele
   have ways := ways covered formed typed
   have writes := writesTakeActs covered formed ways references others frames reach led
   have keys := keys covered formed typed ways references referentsKnown
-  have values := expressions covered formed typed ways references referents alike keys writes others
+  have values := expressions covered formed typed ways references referents referentsKnown alike keys writes others
   constructor
   · intro n mem o p acts x st ty created listed at_ type own u as_ to_
     have eq : m = n := Option.some.inj (show some m = some n from mem)

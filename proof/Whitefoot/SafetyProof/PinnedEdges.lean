@@ -102,7 +102,7 @@ theorem entry_same (laws : StateLaws σ) {T : State σ} {a : ArrivalAt σ} {c w 
     (cover : CoversUnder σ T a w) : contentIn (evalAll σ w T) n.name = contentIn (evalAll σ c T) n.name := by
   obtain ⟨kind, h⟩ := Bool.and_eq_true_iff.1 h
   obtain ⟨⟨r, ver⟩, mem, h⟩ := List.any_eq_true.1 h
-  obtain ⟨d, formal, h⟩ := Option.any_eq_true.1 h
+  obtain ⟨d, formal, h⟩ := (Option.any_eq_true _ _).1 h
   simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
   obtain ⟨name, param, plain, held⟩ := h
   obtain ⟨⟨s, e⟩, among, same⟩ := List.any_eq_true.1 param
@@ -136,20 +136,20 @@ theorem entry_same (laws : StateLaws σ) {T : State σ} {a : ArrivalAt σ} {c w 
 
 /-- Whether each node of `T` that `st` has not is computed, has its own value
 given, has its content given, or is shown by a root. -/
-def State.settled (T st : State σ) (a : ArrivalAt σ) (c : SValuation) (given : String → Bool) (fixed : List String) :
+def State.settled (T st : State σ) (a : ArrivalAt σ) (c : SValuation) (owned : String → Bool) (fixed : List String) :
     Bool :=
-  T.nodes.all fun n => st.has n.name || (NodeKind.computed n.kind || (NodeKind.named n.kind && given n.name ||
+  T.nodes.all fun n => st.has n.name || (NodeKind.computed n.kind || (NodeKind.named n.kind && owned n.name ||
     (fixed.contains n.name || (State.showsNode T a c n.name || State.showsEntry T a c n))))
 
 /-- A larger state is pinned where the smaller one's nodes are, and the edge
 settles the others. -/
 theorem Pinned.settle (laws : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {out : SValuation → Prop}
-    {c : SValuation} {given : String → Bool} {fixed : List String} (wf : st.WellFormed = true)
+    {c : SValuation} {owned : String → Bool} {fixed : List String} (wf : st.WellFormed = true)
     (wfT : T.WellFormed = true) (sub : ∀ n ∈ st.nodes, n ∈ T.nodes) (place : c.place = a.place) (took : c.took = a.took)
     (old : ∀ w, out w → CoversUnder σ T a w → Alike st w c)
-    (own : ∀ w, out w → ∀ x, given x = true → w.own x = c.own x)
+    (own : ∀ w, out w → ∀ x, owned x = true → w.own x = c.own x)
     (content : ∀ w, out w → ∀ x ∈ fixed, contentIn (evalAll σ w T) x = contentIn (evalAll σ c T) x)
-    (all : State.settled T st a c given fixed = true) : Pinned T a out c := by
+    (all : State.settled T st a c owned fixed = true) : Pinned T a out c := by
   refine ⟨place, took, fun w from_ cover => ?_⟩
   have one := old w from_ cover
   have next : Alike T w c := one.grown wf wfT sub fun n mem new => by
@@ -176,7 +176,7 @@ theorem Pinned.close (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {o
     (wf : st.WellFormed = true) (h : Pinned st a out c)
     (all : State.settled st.readMeasures st a c (fun _ => false) [] = true) : Pinned st.readMeasures a out c := by
   have more := readMeasures_more laws (wellFormed_iff.mp wf)
-  exact .settle (given := fun _ => false) (fixed := []) laws wf more.wf.wellFormed more.quiet.adds.nodes h.place h.took
+  exact .settle (owned := fun _ => false) (fixed := []) laws wf more.wf.wellFormed more.quiet.adds.nodes h.place h.took
     (fun w from_ cover => h.alike wf from_ (FormsProof.covers_down laws wf cover))
     (fun _ _ _ no => absurd no Bool.false_ne_true) (fun _ _ _ no => absurd no List.not_mem_nil) all
 
@@ -185,7 +185,7 @@ theorem Pinned.entry (laws : StateLaws σ) {T : State σ} {a : ArrivalAt σ} {c 
     (none_ : ({} : State σ).WellFormed = true) (wf : T.WellFormed = true) (place : c.place = a.place)
     (took : c.took = a.took) (all : State.settled T {} a c (fun _ => false) [] = true) :
     Pinned T a (fun _ => True) c :=
-  .settle (given := fun _ => false) (fixed := []) laws none_ wf (fun _ no => absurd no List.not_mem_nil) place took
+  .settle (owned := fun _ => false) (fixed := []) laws none_ wf (fun _ no => absurd no List.not_mem_nil) place took
     (fun _ _ cover => ⟨cover.2.1.trans place.symm, cover.1.trans took.symm, rfl⟩)
     (fun _ _ _ no => absurd no Bool.false_ne_true) (fun _ _ _ no => absurd no List.not_mem_nil) all
 
