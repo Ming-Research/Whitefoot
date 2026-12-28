@@ -6,6 +6,8 @@ import Fixtures.OwnershipCases
 import Whitefoot.ViewsAgree
 import Whitefoot.DescribeProof.ReferentVersions.Apart
 import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
+import Whitefoot.DescribeProof.ReferentVersions.Headers
+import Whitefoot.DescribeProof.ReferentVersions.Stored
 
 /-!
 # A parameter's window over a table row's call, and the programs refused (#2199)
@@ -315,3 +317,6 @@ end ReferentVersionsTesting.Through
 #print axioms Kernel.ReferentVersions.AgreesAt.call_cut
 #print axioms Kernel.ReferentVersions.AgreesAt.header_cut
 #print axioms Kernel.ReferentVersions.AgreesAt.projected_cut
+#print axioms Kernel.ReferentVersions.ValueAt.called
+#print axioms Kernel.ReferentVersions.ValueAt.stored
+#print axioms Kernel.ReferentVersions.ValueAt.header

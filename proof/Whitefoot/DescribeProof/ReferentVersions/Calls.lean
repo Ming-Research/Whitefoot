@@ -76,8 +76,10 @@ private theorem cuts_not_above {u q : Path}
     · exact (head u inTail).2
     exact ih tail inTail hq
 
-theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLaws σ)
-    (before : ReadBase σ ty (some w) d.mode.isSome) (mix : Mixed Q w x m)
+theorem CallCuts.rebuild (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLaws σ)
+    (before : ReadBase σ ty (some w) d.mode.isSome)
+    (above : ∀ p, (∀ q, Q q → ¬ q <+: p) → shapeAt (some m) p = shapeAt (some w) p)
+    (outside : ∀ p, (∀ q, Q q → ¬ q <+: p ∧ ¬ p <+: q) → m.at? p = w.at? p)
     (there : ReferentThere σ s ty h)
     (after : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h (some m)) :
     ReadBase σ ty (some m) d.mode.isSome := by
@@ -87,7 +89,7 @@ theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLa
     exact (after e he cat param q z path).trans (agrees_entry s e h q z path).symm
   have beside : ∀ p, (∀ q ∈ cuts, ¬ q <+: p ∧ ¬ p <+: q) → w.at? p = m.at? p := by
     intro p off
-    refine (mix.beside p ?_).symm
+    refine (outside p ?_).symm
     intro r written
     obtain ⟨q, mem, le⟩ := plan.covers r written
     exact ⟨fun h => (off q mem).1 (le.trans h), fun h =>
@@ -101,7 +103,7 @@ theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLa
     · intro q mem
       obtain ⟨_, _, _, part, shape⟩ := plan.plain mode q mem
       refine ⟨fun p le ne => ⟨?_, shape p le ne⟩, part⟩
-      refine (mix.above p ?_).symm
+      refine (above p ?_).symm
       intro r written below
       obtain ⟨u, hu, first⟩ := plan.covers r written
       have up := first.trans below
@@ -135,6 +137,13 @@ theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLa
       obtain ⟨_, j, rfl, _⟩ := path
       exact ⟨fun le => mem ((List.cons_prefix_cons.mp le).1 ▸ hq),
         fun le => mem ((List.cons_prefix_cons.mp le).1.symm ▸ hq)⟩
+
+theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLaws σ)
+    (before : ReadBase σ ty (some w) d.mode.isSome) (mix : Mixed Q w x m)
+    (there : ReferentThere σ s ty h)
+    (after : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h (some m)) :
+    ReadBase σ ty (some m) d.mode.isSome :=
+  plan.rebuild laws before mix.above mix.beside there after
 
 /-- The complete region fold, before the table-specific stored nodes.
 A root with unchanged content uses only its previous type and the frame. -/
