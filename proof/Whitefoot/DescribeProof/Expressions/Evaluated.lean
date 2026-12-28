@@ -61,9 +61,10 @@ variable {V : α → (β → Row Q) → Row Q} {j : α → Row Q} {k : β → Ro
 
 /-- A walk whose place the act right after it uses, or that finds no place,
 and then another. `j` is what is done after the first. -/
-theorem Evaluated.bind_used (first : Evaluated K W j xs says like target acc st a held)
+theorem Evaluated.bind_walk (first : Evaluated K W j xs says like target acc st a held)
     (uses : target = [] ∨ ∃ act rest p, ys = act :: rest ∧ act.place? = some p ∧ p ∈ target)
-    (second : ∀ events x y b out, ActsTaken σ st xs a b held out → K.Left acc events st a (st.applyAll xs) b →
+    (second : ∀ events x y b out, K.Ends a.store W (.gives b.store events x) →
+      ActsTaken σ st xs a b held out → K.Left acc events st a (st.applyAll xs) b →
       (∀ v, out v → CoversUnder σ (st.applyAll xs) b v → says (st.applyAll xs) b v x) → like x y →
       K.Stands (j y) (acc ++ events) (st.applyAll xs) b →
       Evaluated K (V x) k ys says' like' target' (acc ++ events) (st.applyAll xs) b out) :
@@ -75,7 +76,7 @@ theorem Evaluated.bind_used (first : Evaluated K W j xs says like target acc st 
     · exact undefined.stops_append ys _ _ _
     · exact undefined.used place mem _ _ _
   | gives events x y b out walk taken left value alike row =>
-    have next := second events x y b out taken left value alike row
+    have next := second events x y b out walk taken left value alike row
     cases next with
     | gives more x' y' c last walk' taken' left' value' alike' row' =>
       refine .gives (events ++ more) x' y' c last (K.bind (V := V) (e := .gives c.store more x') walk walk')
@@ -89,6 +90,16 @@ theorem Evaluated.bind_used (first : Evaluated K W j xs says like target acc st 
     | stops why walk' undefined =>
       refine .stops why (K.bind (V := V) (e := .stops why) walk walk') ?_
       exact WalkTaken.after (e := .stops why) events taken undefined
+
+/-- Composition when the second walk needs only what the first established. -/
+theorem Evaluated.bind_used (first : Evaluated K W j xs says like target acc st a held)
+    (uses : target = [] ∨ ∃ act rest p, ys = act :: rest ∧ act.place? = some p ∧ p ∈ target)
+    (second : ∀ events x y b out, ActsTaken σ st xs a b held out → K.Left acc events st a (st.applyAll xs) b →
+      (∀ v, out v → CoversUnder σ (st.applyAll xs) b v → says (st.applyAll xs) b v x) → like x y →
+      K.Stands (j y) (acc ++ events) (st.applyAll xs) b →
+      Evaluated K (V x) k ys says' like' target' (acc ++ events) (st.applyAll xs) b out) :
+    Evaluated K (fun k => W fun x => V x k) k (xs ++ ys) says' like' target' acc st a held :=
+  first.bind_walk uses fun events x y b out _ => second events x y b out
 
 /-- A walk that finds a value, and then another. -/
 theorem Evaluated.bind (first : Evaluated K W j xs says like [] acc st a held)

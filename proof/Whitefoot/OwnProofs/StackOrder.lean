@@ -2459,8 +2459,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
     · obtain ⟨st', h2, _, _, _, _, _, hres, owes, hcase⟩ :=
-        Strands.atomic_record hend hs hc hex hp hmode hfr
-          ((reached_strands h.1 h.2.2.1).held_alone hs hmode) hu
+        Strands.atomic_record hend hs hc hex hp hmode hfr hu
       have none : ∀ a, Pending.drop a ∉ st'.pending := fun a mem => by rw [owes] at mem; cases mem
       refine inv_set h2 rfl (by rw [atomic_store hend hs hc hex hp hmode hu]; exact inv.1) old ?_
         fun a _ _ mem _ => (none a mem).elim
@@ -2517,6 +2516,23 @@ private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
     refine ⟨by rw [hst, hs]; exact inv.1, ?_⟩
     rw [hs]
     exact fun x hx => (inv.2 x hx).grow (fun y => (rel.grow y).1)
+
+/-- An access matched in the entry store can reach only roots accessible
+to the activation. A reference parameter takes its entry copy from that
+same store, so restoring the copy preserves the reference bounds. -/
+theorem entry_accessible {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    {act : ActId} {l : Loc Ty} {q : Place} {val : Valuation}
+    (hit : concretizesB R.tc val (formationStore m.store m.store act l.known.root) act l q = true) :
+    ExitFacts.accessible act q.root := by
+  have refs := (reached h).1
+  have formed : Refs (Owes m.strands) (formationStore m.store m.store act l.known.root) := by
+    cases l.known.root with
+    | refParam x =>
+      apply refs.set
+      intro v hv
+      exact refs _ _ (ov_root?_mem hv)
+    | _ => exact refs
+  exact place_of ((formed.closed act).path (Le.refl act) l.known) hit
 
 /-- Moving an object's contents at the end of its life cannot install a
 reference without a binding event. -/

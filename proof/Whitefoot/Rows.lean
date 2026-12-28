@@ -412,7 +412,8 @@ structure RowParams where
   subscript : Source → Tree → Option Subscript := fun _ _ => none
   /-- Part L4's Measures cell [TYPE-12] for the base type at this source
   step: how the measure the step names is read, or none where the step
-  names no measure of that type. -/
+  names no measure of that type or one that a field declares, which is that
+  field [MSR-1] and has its path step (`step`). -/
   measure : Source → Tree → Option MeasureRead := fun _ _ => none
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's
@@ -2232,13 +2233,6 @@ cell, so its guard is tested on the states of its objects alone and no claim of
 a word wakes it. -/
 theorem atomicHeaderBy_words (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) :
     (atomicHeaderBy info prm src pt act).words = [] := by
-  unfold atomicHeaderBy
-  repeat' split
-  all_goals rfl
-
-/-- Nor does it name an object beside the target: the row adds those. -/
-theorem atomicHeaderBy_beside (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) :
-    { atomicHeaderBy info prm src pt act with beside := [] } = atomicHeaderBy info prm src pt act := by
   unfold atomicHeaderBy
   repeat' split
   all_goals rfl

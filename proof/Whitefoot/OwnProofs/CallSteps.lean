@@ -387,6 +387,143 @@ private theorem RowDone.callPassed (d : RowDone C P Ty) (selected : RowBoundaryS
       (same E.root (outside_root out)))
     (fun H hH out => by rw [inside H hH] at out; cases out)
 
+private theorem row_output (d : RowDone C P Ty) {e : Ev Ty} (last : d.node.evs.getLast? = some e) :
+    d.output = (evStep d.context (stateBeforeLast d.context d.input d.node.evs) e).1 := by
+  rw [d.output_after, Creation.last_event last, List.foldl_append]
+  unfold stateBeforeLast
+  rw [List.dropLast_concat]
+  rfl
+
+/-- A completed caller's row supplies its parameter values even when the next
+machine step has not yet pushed the callee. -/
+private theorem RowDone.ordinaryValues (ctx : RowDone C P Ty)
+    (row : RowEventsAgreeShared) (selected : RowBoundarySelected)
+    {entry resume : P} {args : List (String × Held)} {fresh : ActId}
+    {fa : Nat} {cb : Body Ty} {actuals : List (Arg Ty)} {ws : List (RPlace Ty)}
+    {name : List String} {dests : List Place}
+    (he : ctx.node.evs.getLast? = some (.call fa actuals ws name false))
+    (ctl : ctx.ctl = .call entry args dests resume)
+    (pend : ctx.ctl.pendingDest = name.map (Place.binding ctx.f.act))
+    (hcb : ctx.R.prog[fa]? = some cb)
+    (bind : EntryBindings cb ctx.store fresh args)
+    (call : CheckedCall ctx.context (ctx.R.val ctx.m ctx.f) ctx.m.store ctx.store ctx.f.act
+      (stateBeforeLast ctx.context ctx.input ctx.node.evs) cb args actuals 0) :
+    ArgumentValues ctx.R.tc ctx.store (ctx.R.rootTy ctx.st.frames ctx.store) cb args := by
+  have hc : (Ev.call (Ty := Ty) fa actuals ws name false).callee = some (fa, ws) := rfl
+  obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
+  have initial : FirstOperand ctx before (.call fa actuals ws name false) := .call pend
+  have same : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = before.root? r :=
+    fun r hr => call.writtenRoot (d := ctx) he hc (ctx.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 r
+      (fun y _ _ => hr y)
+  have passed : PassedReady ctx.toRowContext (.call fa actuals ws name false) before G :=
+    ctx.callPassed selected he ctl pend cut facts same
+  have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial (row_output ctx he) row good
+    (ctx.reached.targetsBeforeLast ctx.body ctx.atNode ctx.state) facts shared passed
+  exact CheckedCall.valuesAtCall (d := ctx) (e := .call fa actuals ws name false)
+    call selected he hc hcb cut good shared facts bind roots
+
+private theorem RowDone.updateValues (ctx : RowDone C P Ty)
+    (row : RowEventsAgreeShared) (selected : RowBoundarySelected)
+    {entry resume : P} {args : List (String × Held)} {fresh : ActId}
+    {fa : Nat} {cb : Body Ty} {actuals : List (Arg Ty)} {ws : List (RPlace Ty)}
+    {p : RPlace Ty} {dest : Place} {t : Ty} {old : Owned}
+    (he : ctx.node.evs.getLast? = some (.update p fa actuals ws))
+    (ctl : ctx.ctl = .call entry args [dest] resume)
+    (type : ctx.b.placeTy ctx.R.tc p = some t)
+    (layout : argumentLayoutTyped ctx.R.tc ctx.b p = true)
+    (fit : fitsTy ctx.R.tc t old = true)
+    (matched : updateMatches ctx.context (ctx.R.val ctx.m ctx.f) ctx.store ctx.f.act ctx.input
+      (stateBeforeLast ctx.context ctx.input ctx.node.evs) ctx.node.evs ctx.events p [dest] old = true)
+    (tags : variantsProved (fun q => q.holds ctx.R.tc (ctx.R.val ctx.m ctx.f) ctx.store ctx.f.act) p = true)
+    (sel : resolvePlace ctx.R.tc ctx.b (ctx.R.val ctx.m ctx.f) ctx.store ctx.f.act p = some (.one dest))
+    (hcb : ctx.R.prog[fa]? = some cb)
+    (bind : EntryBindings cb ctx.store fresh args)
+    (call : CheckedCall ctx.context (ctx.R.val ctx.m ctx.f) ctx.m.store ctx.store ctx.f.act
+      (stateBeforeLast ctx.context ctx.input ctx.node.evs) cb args actuals 1) :
+    pendingPosition ctx.R.tc ctx.store (ctx.R.rootTy ctx.st.frames ctx.store) t dest = true ∧
+      ArgumentValues ctx.R.tc ctx.store (ctx.R.rootTy ctx.st.frames ctx.store) cb args := by
+  have hc : (Ev.update p fa actuals ws).callee = some (fa, ws) := rfl
+  obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
+  have ok := accepted_last_event ctx.reached.1.1 ctx.toRowWhole.nodeAtNode he
+  have pend : ctx.ctl.pendingDest = [dest] := congrArg Control.pendingDest ctl
+  have all := ctx.history.agree
+  obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
+    row he cut good shared facts.held ok type layout tags pend sel matched fit
+    (ctx.entryUpdateSlot all selected he cut pend)
+    (ctx.holderUpdateSlot all selected he cut pend)
+  have nc : ∀ c, dest.root ≠ .constant c := fun _ root =>
+    ctx.updateNotConstant all pend root
+  have posB : pendingPosition ctx.R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
+    rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
+    · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
+        Bool.and_eq_true_iff.mpr ⟨slotB, CallFill.last_of_get read.read⟩⟩
+    · exact posT
+  have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
+    fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)
+  have written := ctx.updateSource he pend
+  have rows : rowsOnRefParams ctx.R.prog = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
+  have passed : PassedReady ctx.toRowContext (.update p fa actuals ws) before G := by
+    refine ctx.passedReady selected cut facts ctl
+      (fun E hole out => ctx.entryTargetUpdate (RowDone.callTypesKept (d := ctx) he hc cut) pend read sameT
+        fit posT posB nc written hole out) ?_
+    intro H hH out
+    rw [pend, List.mem_singleton] at hH
+    rw [hH] at out ⊢
+    refine ⟨?_, t, old, posB, read.read, fit⟩
+    rcases written out with ⟨e, mem, hw, z, hz, cz⟩ | opened
+    rotate_left
+    · exact ⟨⟨dest.root, []⟩, List.mem_append_right _ opened,
+        ov_covers_iff.mpr ⟨rfl, dest.path, rfl⟩⟩
+    cases hr : ctx.m.store.root? (.binding ctx.f.act (entryName e.path.param)) with
+    | none => simp [hr, heldRowPlaces, rowSels_none] at hz
+    | some v =>
+      rw [hr] at hz
+      obtain ⟨y, hy, rfl⟩ := heldRowPlaces_target hz
+      refine ⟨y, List.mem_append_left _ ?_, ov_covers_trans (ov_covers_below _ _) cz⟩
+      obtain ⟨u, decl⟩ := rowParameter rows (List.mem_of_getElem? ctx.body) mem
+      have inRow : ctx.b.inRow e.path.param = true := List.any_eq_true.mpr ⟨e, mem, by simp⟩
+      simp only [rowHoles, List.nil_append, List.mem_flatMap]
+      exact ⟨(e.path.param, u, .ref), decl, by simpa [inRow, heldTargets, hr] using hy⟩
+  have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial (row_output ctx he) row good
+    (ctx.reached.targetsBeforeLast ctx.body ctx.atNode ctx.state) facts shared passed
+  refine ⟨position, ?_⟩
+  exact CheckedCall.valuesAtCall (d := ctx) (e := .update p fa actuals ws)
+    call selected he hc hcb cut good shared facts bind roots
+
+/-- A completed row passes only references to existing places, including the
+copies made under entry names. This uses only the caller's machine. -/
+theorem RowDone.callTargets (d : RowDone C P Ty) (row : RowEventsAgreeShared) (selected : RowBoundarySelected)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
+    (ctl : d.ctl = .call entry args dests resume) (last : d.node.evs.getLast? = some e)
+    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb) :
+    ∀ x p keys, (x, Held.ref p keys) ∈ args → d.store.placeExists p = true := by
+  obtain ⟨⟨fresh, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  have values : ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+    rcases callee_cases callee with ⟨actuals, name, rfl⟩ | ⟨target, actuals, rfl⟩
+    · have acts := d.stepChecks.1
+      simp only [stepActs, Bool.and_eq_true] at acts
+      exact d.ordinaryValues row selected last ctl (pendingDest_of_call acts.2 last) body bind call
+    · have matched := (stepLeaves_parts d.stepChecks.2).callArgsMatch
+      rw [ctl] at matched
+      obtain ⟨tags, dest, rfl, sel⟩ := callArgsMatch_update last matched
+      obtain ⟨_, _, _, type, layout, _, _, _, fit, old⟩ :=
+        update_old_value (c := d.context) (fn := d.fn) last body
+          (typed_last_event d.reached.1.2.2.2.1 d.body d.atNode last) matched
+      exact (d.updateValues row selected last ctl type layout fit old tags sel body bind call).2
+  intro x p keys mem
+  have named : x ∈ cb.boundNames := by rw [← bind.names]; exact List.mem_map.2 ⟨_, mem, rfl⟩
+  rcases bound_name_cases named with ⟨t, param⟩ | ⟨y, t, param, name⟩
+  · obtain ⟨_, owned, _⟩ := values.owned x t param
+    cases Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup owned))
+  · obtain ⟨v, one, two, _⟩ := entry_pair bind.names bind.copies param
+    have same : (x, v) ∈ args := name.elim (fun eq => eq.symm ▸ one) (fun eq => eq.symm ▸ two)
+    obtain rfl := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup same))
+    rcases (values.reference y t param _ one).1 with part | word
+    · exact part.present
+    · exact word.present
+
 /-- What the call from frame `f` spares: for each reference the caller holds
 valid in the state `o` after the calling node, no structural entry of the
 callee's row writes strictly above what it selects or at or above a key set it
@@ -445,17 +582,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     rw [hcb] at hnames
     exact hnames
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho
-  obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
-  have pend : ctx.ctl.pendingDest = name.map (Place.binding ctx.f.act) := pendingDest_of_call ctrl he
-  have initial : FirstOperand ctx before (.call fa actuals ws name false) := .call pend
-  have same : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = before.root? r :=
-    fun r hr => call.writtenRoot (d := ctx) he hc (ctx.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 r
-      (fun y _ _ => hr y)
-  have passed : PassedReady ctx.toRowContext (.call fa actuals ws name false) before G :=
-    ctx.callPassed selected he rfl pend cut facts same
-  have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
-    (h.1.targetsBeforeLast hb hn ha) facts shared passed
-  have values := CheckedCall.valuesAtCall (d := ctx) call selected he hc hcb cut good shared facts bind roots
+  have values := ctx.ordinaryValues row selected he rfl (pendingDest_of_call ctrl he) hcb bind call
   have head := h.calleeFrame hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb names hag values
     bind outside (CheckedCall.entryApart (d := ctx) call he hc hcb sub bind)
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hp hm hs hr
@@ -514,9 +641,6 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
         (evStep (ctxAt R.tc (R.pr fn) b j) (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
           (.update p fa actuals ws)).1 := by
   have hc : (Ev.update p fa actuals ws).callee = some (fa, ws) := rfl
-  obtain ⟨node', hn', _, ctrl, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
-  have nodeEq := Option.some.inj (hn'.symm.trans hn)
-  subst node'
   obtain ⟨tags, dest, rfl, sel⟩ := callArgsMatch_update he hargs
   obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
     h.checkedEntry hp hm hs hr hb hn ha he hc hnames hargs
@@ -524,63 +648,13 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     rw [hcb] at hnames
     exact hnames
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho
-  obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
-  have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
-    simp [nodeAt?, hb, Realized.ins_of_stateAt hb ha, hn, ctxAt]
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hp hm hs hr
-  let push : UpdatePush R :=
-    ⟨m, m', s, st, f, fs, store, evs,
-      { point := entry, act := (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts),
-        dests := [dest], origin := f.origin },
-      args, dest, resume, fn, j, fa, ctxAt R.tc (R.pr fn) b j, a, node, cb, p,
-      actuals, ws, h, hp, hm, hs, hfn, lookup, he, hr, hen, hcb, pushed, rfl⟩
-  obtain ⟨t, _, old, type, layout, result, _, _, fit, matched⟩ := push.oldValue
-  have ok : (evStep ctx.context (stateBeforeLast ctx.context ctx.input ctx.node.evs)
-      (.update p fa actuals ws)).2 = [] :=
-    accepted_last_event h.1.1.1 lookup he
+  obtain ⟨t, _, old, type, layout, result, _, _, fit, matched⟩ :=
+    update_old_value (c := ctx.context) (fn := fn) he hcb (typed_last_event h.1.1.2.2.2.1 hb hn he) hargs
+  have ok := accepted_last_event ctx.reached.1.1 ctx.toRowWhole.nodeAtNode he
   have pend : ctx.ctl.pendingDest = [dest] := rfl
-  have all : R.AllAgree m := h.2.1
-  obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
-    row he cut good shared facts.held ok type layout tags pend sel matched fit
-    (ctx.entryUpdateSlot all selected he cut pend)
-    (ctx.holderUpdateSlot all selected he cut pend)
-  have nc : ∀ c, dest.root ≠ .constant c := fun _ root =>
-    ctx.updateNotConstant all pend root
-  have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
-    rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
-    · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
-        Bool.and_eq_true_iff.mpr ⟨slotB, CallFill.last_of_get read.read⟩⟩
-    · exact posT
-  have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
-    fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)
-  have written := ctx.updateSource he pend
-  have rows : rowsOnRefParams ctx.R.prog = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
-  have passed : PassedReady ctx.toRowContext (.update p fa actuals ws) before G := by
-    refine ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTargetUpdate (RowDone.callTypesKept (d := ctx) he hc cut) pend read sameT
-        fit posT posB nc written hole out) ?_
-    intro H hH out
-    rw [pend, List.mem_singleton] at hH
-    rw [hH] at out ⊢
-    refine ⟨?_, t, old, posB, read.read, fit⟩
-    rcases written out with ⟨e, mem, hw, z, hz, cz⟩ | opened
-    rotate_left
-    · exact ⟨⟨dest.root, []⟩, List.mem_append_right _ (by rw [opened]; exact List.mem_singleton_self _),
-        ov_covers_iff.mpr ⟨rfl, dest.path, rfl⟩⟩
-    cases hr : ctx.m.store.root? (.binding ctx.f.act (entryName e.path.param)) with
-    | none => simp [hr, heldRowPlaces, rowSels_none] at hz
-    | some v =>
-      rw [hr] at hz
-      obtain ⟨y, hy, rfl⟩ := heldRowPlaces_target hz
-      refine ⟨y, List.mem_append_left _ ?_, ov_covers_trans (ov_covers_below _ _) cz⟩
-      obtain ⟨u, decl⟩ := rowParameter rows (List.mem_of_getElem? ctx.body) mem
-      have inRow : ctx.b.inRow e.path.param = true := List.any_eq_true.mpr ⟨e, mem, by simp⟩
-      simp only [rowHoles, List.nil_append, List.mem_flatMap]
-      exact ⟨(e.path.param, u, .ref), decl, by simpa [inRow, heldTargets, hr] using hy⟩
-  have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
-    (h.1.targetsBeforeLast hb hn ha) facts shared passed
-  have values := CheckedCall.valuesAtCall (d := ctx) call selected he hc hcb cut good shared facts bind roots
+  have nc : ∀ c, dest.root ≠ .constant c := fun _ root => ctx.updateNotConstant h.2.1 pend root
+  obtain ⟨position, values⟩ := ctx.updateValues row selected he rfl type layout fit matched tags sel hcb bind call
   have head := h.calleeFrame hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb names hag values
     bind outside (CheckedCall.entryApart (d := ctx) call he hc hcb sub bind)
   obtain ⟨_, hlt⟩ := h.rowBound hp hm hs hr

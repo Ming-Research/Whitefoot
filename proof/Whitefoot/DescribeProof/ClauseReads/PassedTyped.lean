@@ -115,7 +115,7 @@ theorem passed_at_return (h : DescribePremises w permits src env start received)
     exact (h.validity _ _).1.trans valid
   · cases early with
     | true =>
-      refine named_there h own (fun p hp => given.2.2.2.2.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
+      refine named_there h own (fun p hp => given.2.2.2.2.1.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
       exact fits.taken dest mem gone p (places ▸ hp)
     | false =>
       exact

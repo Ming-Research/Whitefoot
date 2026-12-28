@@ -12,7 +12,7 @@ scope, places under them, places that what it reads selects, and the places
 the reader's releases give. Where the names of the source and of the
 parameters its instances have, and those releases, are none of the machine's
 copies, and no name of the source is a temporary of the construct table's
-(`ReaderNames`), each row is plain (`SiteCode.rowAt_plain`): a temporary is
+or an opened state's (`OpenName`, `ReaderNames`), each row is plain (`SiteCode.rowAt_plain`): a temporary is
 written and taken whole, and no reference is formed of one. What the host
 supplies selects no place (`RowsNameTheirPlaces`), so no strand of an
 execution names a member's copy (`siteCode_copiesUnnamed`).
@@ -20,8 +20,9 @@ execution names a member's copy (`siteCode_copiesUnnamed`).
 
 namespace Kernel
 
-/-- The names of a source are none the machine keeps for its copies and none the
-construct table keeps for its temporaries, the names of the parameters of each
+/-- The names of a source are none the machine keeps for its copies, none the
+construct table keeps for its temporaries and none the symbolic code gives an
+opened state (`OpenName`), the names of the parameters of each
 instance a reader gives of a function with no source body are no copies', and
 the releases it gives for bindings that are no copies are of such places. -/
 structure ReaderNames (prm : RowParams) (src : Source) : Prop where
@@ -203,79 +204,93 @@ private theorem plain_fromResult {r : Except String Owned} {k : Held → Row P}
   | ok v => exact hk _ (owned_plain v)
   | error why => exact .outside why
 
-private theorem plain_runBase {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hp : p.borrowed.Plain)
-    (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (withRunBase held p k) := by
+/-- A property of rows that a walk over operands keeps: it holds of one that
+stops, and of a read or a consumption of an open place that goes on so with
+each plain value. -/
+structure WalkClosed (G : Row P → Prop) : Prop where
+  outside : ∀ why, G (.outside why)
+  read : ∀ {p : Place} {k : Held → Row P}, p.Open → (∀ h : Held, h.Plain → G (k h)) → G (.read p k)
+  consume : ∀ {p : Place} {mark : Bool} {k : Held → Row P}, p.Open → (∀ h : Held, h.Plain → G (k h)) →
+    G (.consume p k mark)
+
+private theorem plain_closed : WalkClosed (RowPlain (P := P)) :=
+  ⟨.outside, fun open_ => .read open_.outside, fun open_ => .consume open_.outside⟩
+
+variable {G : Row P → Prop}
+
+private theorem plain_runBase (cl : WalkClosed G) {held : Bool} {p : KeyedPlace} {k : Held → Row P}
+    (hp : p.borrowed.Plain) (hk : ∀ h : Held, h.Plain → G (k h)) : G (withRunBase held p k) := by
   cases held with
-  | true => exact .read (ref_place hp).outside hk
+  | true => exact cl.read (ref_place hp) hk
   | false => exact hk _ hp
 
 /-- A place an expression names is no copy, and neither is a key it is reached by. -/
 private theorem keyed_plain {q : Place} {ks : List Place} (h : q.Open)
     (hks : ∀ p ∈ ks, p.Open) : (KeyedPlace.borrowed ⟨q, ks⟩).Plain := ref_plain_keys h hks
 
-private theorem plain_run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P} (hb : base.Plain)
-    (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (withRun sub? base lo hi k) := by
+private theorem plain_run (cl : WalkClosed G) {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P}
+    (hb : base.Plain) (hk : ∀ h : Held, h.Plain → G (k h)) : G (withRun sub? base lo hi k) := by
   cases base with
   | owned v =>
     simp only [withRun]
     repeat' first
-      | exact .outside _
+      | exact cl.outside _
       | split
   | range b es ks =>
     simp only [withRun]
     repeat' first
-      | exact .outside _
+      | exact cl.outside _
       | exact hk _ (cut_plain hb _ _)
       | split
   | ref q ks =>
     have hq := ref_place hb
     simp only [withRun]
     repeat' first
-      | exact .outside _
+      | exact cl.outside _
       | exact hk _ (slots_plain hb _ _ _ _)
-      | (refine .read (Place.open_of_root (p := q) rfl hq).outside ?_; intro _ _)
+      | (refine cl.read (Place.open_of_root (p := q) rfl hq) ?_; intro _ _)
       | split
 
-private theorem plain_count {k : Held → Row P} (hk : ∀ h : Held, h.Plain → RowPlain (k h)) (h : Held) :
-    RowPlain (withCount k h) := by
+private theorem plain_count (cl : WalkClosed G) {k : Held → Row P} (hk : ∀ h : Held, h.Plain → G (k h))
+    (h : Held) : G (withCount k h) := by
   simp only [withCount]
   split
   · exact hk _ (owned_plain _)
-  · exact .outside _
+  · exact cl.outside _
 
-private theorem plain_entries {k : Place → List Place → Row P}
-    (hk : ∀ q ks, q.Open → (∀ p ∈ ks, p.Open) → RowPlain (k q ks)) {h : Held}
-    (hh : h.Plain) : RowPlain (withEntriesLength k h) := by
+private theorem plain_entries (cl : WalkClosed G) {k : Place → List Place → Row P}
+    (hk : ∀ q ks, q.Open → (∀ p ∈ ks, p.Open) → G (k q ks)) {h : Held}
+    (hh : h.Plain) : G (withEntriesLength k h) := by
   cases h with
-  | owned v => exact .outside _
-  | ref q ks => exact .outside _
+  | owned v => exact cl.outside _
+  | ref q ks => exact cl.outside _
   | range b es ks =>
     obtain ⟨m, keyed⟩ := b
     cases keyed with
-    | false => exact .outside _
+    | false => exact cl.outside _
     | true =>
       exact hk _ _ (Place.open_of_root (p := m) rfl (hh m (range_places.mpr (.inr (.inl rfl)))))
         fun p hp => hh p (range_places.mpr (.inr (.inr hp)))
 
-private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {scope : List (String × String)}
-    (hs : ScopePlain scope) (fuel : Nat) :
-    (∀ n (k : Held → Row P), (∀ h : Held, h.Plain → RowPlain (k h)) →
-      RowPlain (withAtom prm src act scope fuel n k)) ∧
-    (∀ n (k : KeyedPlace → Row P), (∀ q : KeyedPlace, q.borrowed.Plain → RowPlain (k q)) →
-      RowPlain (withPlace prm src act scope fuel n k)) ∧
+private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Source) (act : ActId)
+    {scope : List (String × String)} (hs : ScopePlain scope) (fuel : Nat) :
+    (∀ n (k : Held → Row P), (∀ h : Held, h.Plain → G (k h)) →
+      G (withAtom prm src act scope fuel n k)) ∧
+    (∀ n (k : KeyedPlace → Row P), (∀ q : KeyedPlace, q.borrowed.Plain → G (k q)) →
+      G (withPlace prm src act scope fuel n k)) ∧
     (∀ (p : KeyedPlace) ss (k : KeyedPlace → Row P), p.borrowed.Plain →
-      (∀ q : KeyedPlace, q.borrowed.Plain → RowPlain (k q)) →
-      RowPlain (withSteps prm src act scope fuel p ss k)) ∧
-    (∀ r (k : Held → Row P), (∀ h : Held, h.Plain → RowPlain (k h)) →
-      RowPlain (withRunOf prm src act scope fuel r k)) ∧
-    (∀ (h : Held) s ss (k : KeyedPlace → Row P), h.Plain → (∀ q : KeyedPlace, q.borrowed.Plain → RowPlain (k q)) →
-      RowPlain (withRangeStep prm src act scope fuel h s ss k)) ∧
-    (∀ (h : Held) ss (k : KeyedPlace → Row P), h.Plain → (∀ q : KeyedPlace, q.borrowed.Plain → RowPlain (k q)) →
-      RowPlain (withElement prm src act scope fuel h ss k)) := by
+      (∀ q : KeyedPlace, q.borrowed.Plain → G (k q)) →
+      G (withSteps prm src act scope fuel p ss k)) ∧
+    (∀ r (k : Held → Row P), (∀ h : Held, h.Plain → G (k h)) →
+      G (withRunOf prm src act scope fuel r k)) ∧
+    (∀ (h : Held) s ss (k : KeyedPlace → Row P), h.Plain → (∀ q : KeyedPlace, q.borrowed.Plain → G (k q)) →
+      G (withRangeStep prm src act scope fuel h s ss k)) ∧
+    (∀ (h : Held) ss (k : KeyedPlace → Row P), h.Plain → (∀ q : KeyedPlace, q.borrowed.Plain → G (k q)) →
+      G (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
-      simp only [withAtom, withPlace, withSteps, withRunOf, withRangeStep, withElement] <;> exact .outside _
+      simp only [withAtom, withPlace, withSteps, withRunOf, withRangeStep, withElement] <;> exact cl.outside _
   | succ fuel ih =>
     obtain ⟨atom, place, steps, runOf, range, element⟩ := ih
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -284,37 +299,37 @@ private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {s
       split
       · split
         · exact hk _ (owned_plain _)
-        · exact .outside _
-      · exact place _ _ fun q hq => .consume (ref_place hq).outside hk
+        · exact cl.outside _
+      · exact place _ _ fun q hq => cl.consume (ref_place hq) hk
       · rename_i p _
         cases runBorrow? p with
         | none =>
           dsimp only
           split
           · split
-            · exact place _ _ fun q hq => .read (ref_place hq).outside fun h hh =>
-                plain_entries (fun _ _ hm hks => hk _ (ref_plain_keys hm hks)) hh
-            · exact .outside _
+            · exact place _ _ fun q hq => cl.read (ref_place hq) fun h hh =>
+                plain_entries cl (fun _ _ hm hks => hk _ (ref_plain_keys hm hks)) hh
+            · exact cl.outside _
           · exact place _ _ fun q hq => hk _ hq
         | some r => exact runOf _ _ hk
       · repeat' first
-          | exact .outside _
-          | exact place _ _ fun q hq => .read (ref_place hq).outside hk
-          | exact place _ _ fun q hq => .read (Place.open_of_root (p := q.place) rfl (ref_place hq)).outside hk
-          | exact place _ _ fun q hq => .read (ref_place hq).outside fun h _ => plain_count hk h
-          | exact place _ _ fun q hq => .read (ref_place hq).outside fun h hh =>
-              plain_entries (fun _ _ hm _ => .read hm.outside hk) hh
+          | exact cl.outside _
+          | exact place _ _ fun q hq => cl.read (ref_place hq) hk
+          | exact place _ _ fun q hq => cl.read (Place.open_of_root (p := q.place) rfl (ref_place hq)) hk
+          | exact place _ _ fun q hq => cl.read (ref_place hq) fun h _ => plain_count cl hk h
+          | exact place _ _ fun q hq => cl.read (ref_place hq) fun h hh =>
+              plain_entries cl (fun _ _ hm _ => cl.read hm hk) hh
           | exact place _ _ fun _ _ => hk _ (owned_plain _)
-          | exact runOf _ _ fun h _ => plain_count hk h
+          | exact runOf _ _ fun h _ => plain_count cl hk h
           | split
-      · exact .outside _
+      · exact cl.outside _
     · intro n k hk
       rw [withPlace]
       split
       · split
         · exact steps _ _ _ (ref_plain (binding_open (hs.lookup (by assumption)))) hk
-        · exact .outside _
-      · exact .outside _
+        · exact cl.outside _
+      · exact cl.outside _
     · intro p ss k hp hk
       cases ss with
       | nil =>
@@ -323,45 +338,50 @@ private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {s
       | cons s rest =>
         simp only [withSteps, withSlot]
         repeat' first
-          | exact .outside _
+          | exact cl.outside _
           | exact steps _ _ _ (keyed_plain (Place.open_of_root (p := p.place) rfl (ref_place hp)) (keys_plain hp)) hk
           | exact steps _ _ _
               (keyed_plain (deref_plain (by assumption) (by assumption)) (keys_plain (by assumption))) hk
           | exact range _ _ _ _ (by assumption) hk
           | exact element _ _ _ (by assumption) hk
-          | (refine .read (Place.open_of_root (p := p.place) rfl (ref_place hp)).outside ?_; intro h hh)
+          | (refine cl.read (Place.open_of_root (p := p.place) rfl (ref_place hp)) ?_; intro h hh)
           | (apply atom; intro _ _)
           | split
     · intro r k hk
       rw [withRunOf]
-      exact place _ _ fun q hq => plain_runBase hq fun base hb =>
-        atom _ _ fun lo _ => atom _ _ fun hi _ => plain_run hb hk
+      exact place _ _ fun q hq => plain_runBase cl hq fun base hb =>
+        atom _ _ fun lo _ => atom _ _ fun hi _ => plain_run cl hb hk
     · intro h s ss k hh hk
       rw [withRangeStep]
       split
-      · exact atom _ _ fun lo _ => atom _ _ fun hi _ => plain_run hh fun run hr => element _ _ _ hr hk
-      · exact .outside _
+      · exact atom _ _ fun lo _ => atom _ _ fun hi _ => plain_run cl hh fun run hr => element _ _ _ hr hk
+      · exact cl.outside _
     · intro h ss k hh hk
       cases ss with
       | nil =>
         rw [withElement]
-        exact .outside _
+        exact cl.outside _
       | cons s rest =>
         rw [withElement]
         repeat' first
-          | exact .outside _
+          | exact cl.outside _
           | exact steps _ _ _ (keyed_plain (deref_plain (by assumption) hh) (keys_plain hh)) hk
           | (apply atom; intro _ _)
           | split
 
 theorem plain_withAtom (hs : ScopePlain scope) {n : Tree} {k : Held → Row P}
     (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (withAtom prm src act scope fuel n k) :=
-  (plain_operands prm src act hs fuel).1 n k hk
+  (closed_operands plain_closed prm src act hs fuel).1 n k hk
 
 theorem plain_withPlace (hs : ScopePlain scope) {n : Tree} {k : KeyedPlace → Row P}
     (hk : ∀ q : KeyedPlace, q.place.Open → q.borrowed.Plain → RowPlain (k q)) :
     RowPlain (withPlace prm src act scope fuel n k) :=
-  (plain_operands prm src act hs fuel).2.1 n k fun q hq => hk q (ref_place hq) hq
+  (closed_operands plain_closed prm src act hs fuel).2.1 n k fun q hq => hk q (ref_place hq) hq
+
+/-- What a walk to a place keeps of the row it goes on to. -/
+theorem closed_withPlace (cl : WalkClosed G) (hs : ScopePlain scope) {n : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q : KeyedPlace, q.borrowed.Plain → G (k q)) : G (withPlace prm src act scope fuel n k) :=
+  (closed_operands cl prm src act hs fuel).2.1 n k hk
 
 private theorem plain_withHandles (hs : ScopePlain scope) {ps : List Tree} {k : List ObjId → Row P}
     (hk : ∀ os, RowPlain (k os)) : RowPlain (withHandles prm src act scope fuel ps k) := by

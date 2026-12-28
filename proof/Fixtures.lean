@@ -66,6 +66,7 @@ import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
 import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
+import Fixtures.FirstPlainMeasure
 import Fixtures.SecondCaseWalk
 import Fixtures.StatementInstances
 import Fixtures.EntryReturnInstances
@@ -86,6 +87,7 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.MemberCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
@@ -142,6 +144,7 @@ import Fixtures.Lowering
 import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
+import Fixtures.LaunchArguments
 import Fixtures.LaunchPlaces
 import Fixtures.LaunchReferences
 import Fixtures.OwnershipProbes
@@ -227,6 +230,7 @@ import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.StatesBeside
 import Fixtures.TwoStateTypes
 import Fixtures.TwoStateTypesWalk1
 import Fixtures.TwoStateTypesWalk2
@@ -246,6 +250,7 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
 import Fixtures.CancellationBesideTesting
+import Fixtures.CancellationBesideRealizes
 import Fixtures.CancellationBesideCornersTesting
 import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
@@ -318,6 +323,8 @@ import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
 import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
+import Fixtures.InPlaceOrder
+import Fixtures.InPlaceTarget
 import Fixtures.InPlaceResults
 import Fixtures.InPlaceResultsTesting
 import Fixtures.DeclaredPlacesTesting
@@ -413,10 +420,15 @@ import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.CallOperandGap
+import Fixtures.ArgumentStops
+import Fixtures.InstanceModes
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.GuardEntry
+import Fixtures.WaitingReads
+import Fixtures.HandleTransfers
+import Fixtures.WaitingRange
 import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
@@ -430,6 +442,8 @@ import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
 import Fixtures.BodyReturns
+import Fixtures.ArgumentStops
+import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
@@ -450,6 +464,7 @@ import Fixtures.ReadRecordsRoundTesting
 import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.MeasureContents
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
