@@ -17,10 +17,11 @@ namespace ListCallSlots
 open Kernel Fixture DeclaredPlaces CallFormsTesting
 
 /-- What the arrivals of `parts` at these phases of the list come to: the phase,
-the slots that hold something, and whether they agree with the state. -/
+the slots that hold something, and whether every slot of the stage does and
+agrees with the state. -/
 def arrivals (change : Held → Held := id) (as : Nat → Nat := id) : List (Nat × List String × Bool) :=
   (HiddenSlots.found DeclaredPlaces.params twoParts change (as := fun p => { p with phase := as p.phase })).filterMap
-    fun a => if a.pos == [4] then some (a.phase, a.full, a.agree) else none
+    fun a => if a.pos == [4] then some (a.phase, a.full, a.agree && a.full.length == a.slots.length) else none
 
 /-- Another value where this one is held. -/
 def swapped (n : Int) (h : Held) : Held :=
