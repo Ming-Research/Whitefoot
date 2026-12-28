@@ -1,4 +1,6 @@
 import Fixtures.MeasureArrival
+import Whitefoot.DescribeProof.MeasuredEdges
+import Whitefoot.StateProof.MeasuredHeader
 import Whitefoot.StateProof.JoinMeasures
 
 namespace MeasureJoin
@@ -70,5 +72,11 @@ example {σ : StateSetting} {fork st : State σ} {remaining : List (Nat × State
     (hi : (i, st) ∈ remaining) (plain : b.1.route = none) :
     ∃ d, partSup σ st (partEnds placed.1 st ver.2.1 ver.2.2 i placed.2) b.1 = some d ∧ d ≤ b.2 :=
   selectedPartSup hb hi (by simp [partInput, plain])
+
+#print axioms StateProof.MeasuredPoint.entry
+#print axioms StateProof.MeasuredPoint.joinEdge
+#print axioms StateProof.MeasuredPoint.returned
+#print axioms StateProof.LoopInput.withValues
+#print axioms StateProof.MeasuredHeader.next
 
 end MeasureJoin

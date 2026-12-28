@@ -25,18 +25,21 @@ structure MeasuredHeader (derive : State σ → Obligation → Bool) (enter : St
   raw : Measured (header σ derive enter h) a last w
   earlier : ∃ s v, LoopInput enter h nexts s a v ∧ KeepsInputs enter v w
 
-theorem LoopInput.first (m : Measured enter a prior v)
+theorem LoopInput.first {row : List RowEntry} (m : Measured enter a prior v)
+    (values : AtFormals enter v (ValueAt σ row a.store))
     (binder : BinderHolds σ h enter a false)
     (summary : ∀ u, prior u → CoversUnder σ enter a u → SummaryInputs σ enter enter h u a)
     (ends : ReadsHeld σ enter a (enter.valueReads h.endpoints))
     (batch : ReadsHeld σ (baseBatchState enter h) a ((baseBatchState enter h).readsFor h.stated))
     (sources : ∀ u, prior u → CoversUnder σ enter a u →
       ReadSources σ (baseBatchState enter h) u a (h.stated.flatMap Stated.readUses)) :
-    LoopInput enter h nexts enter a v :=
-  ⟨.base a v m.covered m.holds binder (summary v m.input m.covered) ends batch m.stores
-    (sources v m.input m.covered), m.typed, m.carried⟩
+    LoopInput enter h nexts enter a v ∧ HeaderStart row enter v a v :=
+  ⟨⟨.base a v m.covered m.holds binder (summary v m.input m.covered) ends batch m.stores
+    (sources v m.input m.covered), m.typed, m.carried⟩, ⟨m.covered, fun _ _ => rfl, values⟩⟩
 
 theorem MeasuredHeader.next (old : MeasuredHeader derive enter h nexts prev last w)
+    {row : List RowEntry} {first : ArrivalAt σ} {initial : SValuation}
+    (start : HeaderStart row enter w first initial)
     (wf : WF enter) (m : Measured s a prior v) (mem : s ∈ nexts)
     (unchanged : UnwrittenKept σ enter h prev a) (binder : BinderHolds σ h enter a true)
     (next : NextBinder enter h prev a) (took : TookKept enter prev a)
@@ -47,9 +50,11 @@ theorem MeasuredHeader.next (old : MeasuredHeader derive enter h nexts prev last
       ((nextBatchState s h).readsFor h.stated ++ (nextBatchState s h).valueReads h.endpoints))
     (sources : ∀ u, prior u → CoversUnder σ s a u →
       ReadSources σ (nextBatchState s h) u a (h.stated.flatMap Stated.readUses)) :
-    LoopInput enter h nexts s a v := by
+    LoopInput enter h nexts s a v ∧ HeaderStart row enter v first initial := by
   obtain ⟨t,u,earlier,keep⟩ := old.earlier
   obtain ⟨summary,preserve⟩ := step v m.input m.covered
+  refine ⟨?_, ⟨start.cover, fun n hn =>
+    (start.keeps n hn).trans (preserve w old.raw.input old.raw.covered n hn), start.values⟩⟩
   have kept : KeepsInputs enter u v := fun n hn =>
     (keep n hn).trans (preserve w old.raw.input old.raw.covered n hn)
   exact ⟨.next t prev a s u v earlier.arrival mem m.covered kept unchanged binder next took summary
@@ -58,7 +63,7 @@ theorem MeasuredHeader.next (old : MeasuredHeader derive enter h nexts prev last
     earlier.carried.inherited wf wf (fun _ hx => hx) kept rfl⟩
 
 /-- Expose the binder cut before asking for the formal contents. -/
-theorem LoopInput.header (hist : LoopInput enter h nexts s a v)
+theorem LoopInput.prepare (hist : LoopInput enter h nexts s a v)
     (laws : StateLaws σ) (sound : DerivesSound σ derive) (wf : WF enter)
     (every : ∀ t ∈ nexts, t.WellFormed = true) (formed : h.formedIn enter nexts = true)
     (apart : (headerValues σ derive enter h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
@@ -94,21 +99,21 @@ theorem LoopInput.withValues (hist : LoopInput enter h nexts s a v)
     (apart : (headerValues σ derive enter h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
     (accepted : headerRejection derive h enter nexts = none) (input : prior v)
     (available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter s h a prior))
-    {row : List RowEntry} {initial : SValuation} {saved : Store}
-    (kept : h.keptByNexts enter nexts = true) (earlier : KeepsInputs enter initial v)
-    (before : AtFormals enter initial (ValueAt σ row saved))
+    {row : List RowEntry} {initial : SValuation} {first : ArrivalAt σ}
+    (kept : h.keptByNexts enter nexts = true)
+    (start : HeaderStart row enter v first initial)
     (incoming : AtFormals s v (ValueAt σ row a.store)) (cuts : HeaderCuts row enter s h nexts a v) :
     ∃ z, MeasuredHeader derive enter h nexts a (FromHeader enter s h a prior) z ∧
-      KeepsInputs enter initial z ∧ AtFormals (header σ derive enter h) z (ValueAt σ row a.store) := by
+      HeaderStart row enter z first initial ∧ AtFormals (header σ derive enter h) z (ValueAt σ row a.store) := by
   obtain ⟨u,mid,z,inputs,_,_,same,_,batch,binder,keep,finish⟩ :=
-    hist.header laws sound wf every formed apart accepted input available
+    hist.prepare laws sound wf every formed apart accepted input available
   have arrived : ArrivesAtHeader σ enter h nexts s a v :=
     ⟨laws,wf.wellFormed,every,formed,hist.arrival⟩
-  have values := (header_bases_at derive arrived kept earlier before incoming cuts inputs same binder.1 binder.2.1).1
+  have values := (header_bases_of_start derive arrived kept start incoming cuts inputs same).1
   have wb := (headerValues_wf laws derive wf (headerOk_of formed)).2
   have q := (header_wf laws derive wb).1
   have raw := finish (raw_bases laws binder values).1
-  exact ⟨z,raw,fun n hn => (earlier n hn).trans (keep n hn),
+  exact ⟨z,raw,⟨start.cover,fun n hn => (start.keeps n hn).trans (keep n hn),start.values⟩,
     values.kept wb.wellFormed raw.raw.wf.wellFormed q.adds.nodes q.roots q.known batch⟩
 
 end Kernel.StateProof
