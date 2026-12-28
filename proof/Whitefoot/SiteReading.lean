@@ -135,15 +135,19 @@ def isKept : StepR String → Bool
   | .range t _ _ => (siteRangeKind t).isSome
   | s => isPlain s
 
-/-- Whether an entry of an effect row names a path at or above the steps
-`steps` below the reference parameter `x`. A path that writes another step than
-a field's names none here. -/
-def EffectEntry.covers (src : Source) (e : EffectEntry) (x : String) (steps : List (StepR String)) : Bool :=
+/-- The field path of an effect entry the site reading can use as a cover. -/
+def EffectEntry.fieldPath? (src : Source) (e : EffectEntry) : Option (List (StepR String)) :=
   let field := fun (s : Tree) =>
     match s.kids with
     | [.leaf _, .leaf y] => (fieldIndex src y.text).map fun i => (StepR.field i : StepR String)
     | _ => none
-  e.param == x && (e.steps.mapM field).any fun above => above.isPrefixOf steps
+  e.steps.mapM field
+
+/-- Whether an entry of an effect row names a path at or above the steps
+`steps` below the reference parameter `x`. A path that writes another step than
+a field's names none here. -/
+def EffectEntry.covers (src : Source) (e : EffectEntry) (x : String) (steps : List (StepR String)) : Bool :=
+  e.param == x && (e.fieldPath? src).any fun above => above.isPrefixOf steps
 
 /-- Whether the function two places are of keeps them apart by its effect row:
 they are below two of its reference parameters, and the row names a path at or
