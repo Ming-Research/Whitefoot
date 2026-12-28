@@ -1914,6 +1914,7 @@ import Whitefoot.DescribeProof.WaysKept.Operands
 import Whitefoot.DescribeProof.WaysKept.Paths
 import Whitefoot.DescribeProof.WaysKept.Replacements
 import Whitefoot.DescribeProof.WaysKept.Returned
+import Whitefoot.DescribeProof.WaysKept.ReturnKept
 import Whitefoot.DescribeProof.WaysKept.ReturnedParts
 import Whitefoot.DescribeProof.WaysKept.Returns
 import Whitefoot.DescribeProof.WaysKept.Slots
