@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.PointEdges
+import Whitefoot.DescribeProof.RootTypes.Trees
 
 /-!
 # The edge of a row's call (part L8, #1992)
