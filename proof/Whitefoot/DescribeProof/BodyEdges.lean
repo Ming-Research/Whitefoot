@@ -45,6 +45,7 @@ theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
     (ran : execRow r (stmtRow (fun q _ => q) prm src posInfo pt act f pi) u [] =
       .ok v es (.call entry given dests resume))
     (edge : ed ∈ stmtEdges prm sp src f pt pi.stmt rd fuel) (called : ed.call = some c) :
+    (∃ callee ∈ src.fns, c.info.callee = callee.name) ∧
     ∃ l, Landed prm src f pt.pos pi.stmt l ∧ l.Dests act pt.pos pi.stmt dests ∧
       l.next.map (pointOf f.name) = some resume ∧ EdgeLands rd fuel f pt pi.stmt l ed c := by
   rcases stmtEdges_lands named caller ed edge c called with five | ⟨dc, ⟨e, at_, declared⟩, lands⟩
@@ -53,6 +54,13 @@ theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
   obtain ⟨x, hx, enters⟩ := own_execRow_finishes r stmtRow_called ran
   have same := rowCall_same one hx at_
   subst x
+  constructor
+  · rcases (stmtEdges_sited ed edge).1 c called with five | ⟨_, _, ⟨y, hy, dec⟩, byDecl⟩
+    · rw [zero] at five
+      cases five
+    obtain rfl := rowCall_same one hy at_
+    obtain ⟨_, _, callee, mem, _, name⟩ := enters_body enters dec
+    exact ⟨callee, mem, byDecl.callee.trans name⟩
   have body := (enters_body enters declared).1
   obtain ⟨l, landed, result⟩ := lands body
   rcases own_execRow_finishes r (stmtRow_lands named caller following) ran with
@@ -69,6 +77,7 @@ theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
 the result places. The machine resumes at the statement's successor. -/
 def Delivered (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (t : Tree)
     (act : ActId) (dests : List Place) (resume : SourcePt) (ed : SymEdge σ) (c : SymCall σ) : Prop :=
+  (∃ callee ∈ src.fns, c.info.callee = callee.name) ∧
   ∃ s rd fuel l, Rowed f pt t s ∧ Landed prm src f pt.pos s l ∧ l.Dests act pt.pos s dests ∧
     l.next.map (pointOf f.name) = some resume ∧ EdgeLands rd fuel f { pt with phase := 0 } s l ed c
 
@@ -114,12 +123,12 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
     simp only [none_] at edge
     rw [← st] at one
     rw [← st] at edge
-    obtain ⟨l, landed, places, next, result⟩ := statement_lands named caller zero following one ran edge called
+    obtain ⟨body, l, landed, places, next, result⟩ := statement_lands named caller zero following one ran edge called
     rw [st] at landed places result
     obtain ⟨fn, pos, phase, own⟩ := pt
     dsimp only at zero
     subst phase
-    exact ⟨_, _, _, l, .inl ⟨rfl, none_, rfl⟩, landed, places, next, result⟩
+    exact ⟨body, _, _, _, l, .inl ⟨rfl, none_, rfl⟩, landed, places, next, result⟩
   · have on_ : partMove? pi.scope pi.stmt = some m := by rw [sc, st]; exact moved
     simp only [on_, second, show afterPartMove ≠ 0 by decide, ↓reduceIte] at ran
     simp only [moved, second, show (afterPartMove == 0) = false by decide, beq_self_eq_true,
@@ -133,10 +142,10 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
       have plain : ({ pt with phase := 0 } : SourcePt) = { fn := pt.fn, pos := pt.pos } := by
         simp only [caller]
       rw [← plain] at ran
-      obtain ⟨l, landed, places, next, result⟩ := statement_lands (pt := { pt with phase := 0 })
+      obtain ⟨body, l, landed, places, next, result⟩ := statement_lands (pt := { pt with phase := 0 })
         (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })
         named caller rfl following one ran hx cx
-      exact ⟨_, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)⟩
+      exact ⟨body, _, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)⟩
 
 private theorem partition_tail {α : Type} (p : α → Bool) (xs ys : List α) (b : Bool)
     (first : ∀ x ∈ xs, p x = false) (last : ∀ y ∈ ys, p y = b) :
@@ -224,7 +233,7 @@ theorem Delivered.destination (named : pt.fn = f.name) (stands : stmtAt f.body p
       followingWith f.body pos = some target ∧
       leavingRootsBy posInfo f pt.pos 0 target.1.1 target.1.2 = [] ∧
       leavesAtomic f.body pt.pos target.1.1 target.1.2 = true := by
-  obtain ⟨s, rd, fuel, l, _, landed, _, next, result⟩ := h
+  obtain ⟨s, rd, fuel, l, _, landed, _, next, result⟩ := h.2
   obtain ⟨q, at_, dst, _⟩ := result.goes
   rw [at_, Option.map_some] at next
   have finish (stays : throughCompletion f.body pt.pos 0 q = q) : ed.dst = resume := by
@@ -273,6 +282,7 @@ theorem body_edge {R : Reader} {program : SourceProgram} (accepts : R.Accepts pr
     (R.symbolic program).opens (PointReading.statement g.point) = [] ∧
     ∃ edge ∈ liveEdges (R.params program) (R.stateParams program) (R.source program) f,
       edge.src = g.point ∧ ∃ call, edge.call = some call ∧
+        (R.setting program).rowOp call.info.callee = none ∧
         Delivered (R.params program) (R.source program) f g.point t g.act dests resume edge call ∧
         SymCode.into (R.symbolic program) edge.callPoint =
           .continuation (SPt.of g.point) edge.acts call.info (walkLeaves edge call.after).2 := by
@@ -287,9 +297,9 @@ theorem body_edge {R : Reader} {program : SourceProgram} (accepts : R.Accepts pr
   · rw [row] at ran
     have landed := source_lands here.fn_ here.named here.caller here.stands
       (RootTypes.stmt_derived reads here.mem here.stands) ran at_ called
-    obtain ⟨stmt, rd, fuel, l, rowed, took, _, _, result⟩ := id landed
+    obtain ⟨stmt, rd, fuel, l, rowed, took, _, _, result⟩ := landed.2
     have live := (edge_live accepts reads here.caller here.state here.fn_ at_ result.continues).2.2
-    refine ⟨?_, edge, live, source, call, called, landed, ?_⟩
+    refine ⟨?_, edge, live, source, call, called, ?_, landed, ?_⟩
     · rw [(SourcePt.reading_plain here.caller).2.1]
       apply Opening.opens_away reads here.mem here.named
       intro atomic zero
@@ -298,6 +308,8 @@ theorem body_edge {R : Reader} {program : SourceProgram} (accepts : R.Accepts pr
       · exact took.not_atomic atomic
       · rw [zero] at second
         cases second
+    · obtain ⟨callee, mem, name⟩ := landed.1
+      rw [name, reads.rows.source callee mem]
     · have route := (call_route accepts reads here.mem live called).1
       rw [source] at route
       exact route
