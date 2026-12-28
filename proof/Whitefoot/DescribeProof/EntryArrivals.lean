@@ -276,7 +276,7 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
     (EntryFrame.arrival_clauses h.laws (read_of h.reads) h.sound passed.wellFormed cov passed.folds (fun x hx => ?_)
       (owed_apart h.accepts passed.owed passed.state) formed entered
       (owed_derived h.accepts passed.owed passed.state) given arrived kept (fun x ty k hk => ?_)
-      (fun e he r rty refs referent _ => ?_) (fun e he => ?_))⟩
+      (fun e he r rty refs referent reads => ?_) (fun e he => ?_))⟩
   · obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
     obtain ⟨w, there, -⟩ := constants x ty k hk
     rw [there]
@@ -292,7 +292,7 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
       obtain ⟨live, -⟩ := gives.references v hv cov e.name r e.held e.ty rty refs one.content one.type referent
       exact ((selects caller g.readAct _ _ inputs ⟨_, passed.traced, .inl rfl⟩ st before before []
         (owed_transfer h.reads passed.owed passed.state) passed.state (List.append_nil _).symm a1 values passed.taken.1
-        v hv cov).1 r e.held e.ty rty one.content one.type referent (references_known formed refs) live).1
+        v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live).1
   · obtain ⟨p, at_, held, -⟩ := arrived.placed e he
     exact h.ownership.counted free m reach p e.held held
 
