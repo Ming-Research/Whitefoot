@@ -1773,6 +1773,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Carry
 import Whitefoot.DescribeProof.ReferentVersions.InPlace
 import Whitefoot.DescribeProof.ReferentVersions.Slots
 import Whitefoot.DescribeProof.ReferentVersions.Writes
+import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
 import Whitefoot.DescribeProof.ReferentVersions.Replacements
 import Whitefoot.DescribeProof.ReferentVersions.Cuts
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
@@ -1799,7 +1800,6 @@ import Whitefoot.DescribeProof.ReferentVersions.Trace
 import Whitefoot.DescribeProof.ReferentVersions.Origins
 import Whitefoot.DescribeProof.ReferentVersions.Validity
 import Whitefoot.DescribeProof.ReferentVersions.Uses
-import Whitefoot.DescribeProof.ReferentVersions.VersionEdits
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.DescribeProof.Expressions.OwnNames

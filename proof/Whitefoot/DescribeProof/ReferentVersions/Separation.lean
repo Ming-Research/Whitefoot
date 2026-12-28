@@ -105,15 +105,13 @@ theorem Edit.separated {wk : WriteKind} {c : Option Held}
 binding has no typing obligation for a referent. -/
 theorem Edit.values {wk : WriteKind} {c : Option Held} (edit : Edit st T a b u wk root p c)
     (laws : StateLaws σ) (well : st.WellFormed = true) (rooted : st.formalsRooted = true)
-    (cover : CoversUnder σ st a v) (keeps : KeepsInputs st v u)
+    (cover : CoversUnder σ st a v) (after : CoversUnder σ T b u) (keeps : KeepsInputs st v u)
     (separate : Separate st a) (rows : CutRows st a saved body act)
     (apart : ParameterWritesApart saved body act)
     (before : AtFormals st v (ValueAt σ body.row a.store))
-    (fits : ∀ d, st.formal? root = some d → ∀ old ty base q,
-      Wrote st T a u root old ty base p q c →
-      ∃ y, c = some (.owned y) ∧ EditFits σ d ty (contentValue (evalAll σ u st) old) q y) :
+    (filled : (st.formal? root).isSome = true → (∃ y, c = some (.owned y)) ∧ (ownedAt a.store p).isSome = true) :
     AtFormals T u (ValueAt σ body.row b.store) := by
-  refine values_written laws well cover before keeps edit fits ?_
+  refine values_written laws well rooted cover after before keeps edit filled ?_
   intro r d ne formal h cap e mem _ name path z cut
   obtain ⟨ver, _, _, found, _⟩ := before r d formal
   exact edit.separated laws well rooted cover keeps separate rows apart ne formal found cap mem name cut
