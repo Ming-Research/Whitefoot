@@ -129,7 +129,6 @@ theorem before_under {f : SourceFn} {pos : SPos} (ne : p ≠ []) (even : p.lengt
   unfold rootsBefore at mem
   refine (outer ne even _ ?_ pos f.body [] _ rfl mem).resolve_left ?_
   · intro t q odd
-    dsimp only
     split
     · simp [countedCaptures, hiddenName, Ne.symm (odd_ne (x := x) ne even odd "#upper"),
         Ne.symm (odd_ne (x := x) ne even odd "#lower")]
