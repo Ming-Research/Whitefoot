@@ -338,8 +338,11 @@ theorem row_caller (reach : R.Reached m) (run : R.AgreedRun m)
   rw [dests] at before ⊢
   refine row_root reach run running stack res split ?_ ?_ before
   · rintro d - - - at_
-    exact ⟨fun y => by rw [at_]; exact away y, fun _ eq => nomatch eq,
-      fun _ _ _ _ _ root => nomatch root⟩
+    exact {
+      own := fun y => by rw [at_]; exact away y
+      word := fun _ eq => nomatch eq
+      statement := fun _ _ _ _ _ root => nomatch root
+    }
   · rw [caller_type reach mem (fun _ hk => hk) lent]
     exact typed
 
