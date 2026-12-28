@@ -689,8 +689,7 @@ theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
     {dests : List Place} {acc : Access} {sa : SAccess Ty}
     (matched : accessMatches tc val entry now act dests acc sa = true) {x : String}
     (locs : sa.locs = [bindingLoc x]) : acc.place = Place.binding act x := by
-  simp only [accessMatches, Bool.and_eq_true] at matched
-  have located := matched.2
+  have located := matched_storage matched (matched_plain matched (by rw [locs]; simp))
   rw [locs] at located
   simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
   exact RowOperands.bindingLoc_place located.1
@@ -832,7 +831,7 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace T
   {rt : Root → Option Ty} {act : ActId} {gone : List Place} {W : Place}
 
 /-- Whether an access is the read of a byte of a map's key. -/
-def KeyByte (sa : SAccess Ty) : Prop := ∃ k i n, sa.key = some ⟨k, i, some n⟩
+def KeyByte (sa : SAccess Ty) : Prop := ∃ k i n, sa.subject = some (.key ⟨k, i, some n⟩)
 
 /-- What the resolution of `p` starts from is under the roots `OwnOrigin` names,
 and its places above `W` are on the way there. -/
@@ -875,7 +874,7 @@ theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List
     {i : Sym} {k : String} {n : Nat}
     (step : .key i ∈ (writtenSteps c p).2) (var : c.body.keyVar? i = some k)
     {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
-    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, none, some ⟨k, i, some n⟩⟩ = true) :
+    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, none, some (.key ⟨k, i, some n⟩)⟩ = true) :
     ∃ b es, KeyRef c p k ∧
       RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace k) = some (.elems b es) ∧
       heldSel s act (boundSoFar act prior) k = some (.elems b es) ∧ acc.place ∈ es := by
@@ -930,7 +929,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     intro x locs there
     rw [at_binding matched locs]
     exact ⟨.inl ⟨x, rfl⟩, there⟩
-  have keyless : sa.key = none → ¬ KeyByte sa := by
+  have keyless : sa.subject = none → ¬ KeyByte sa := by
     rintro none_ ⟨_, _, _, eq⟩
     rw [none_] at eq
     cases eq
@@ -1044,7 +1043,7 @@ theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} 
     (ground : Ground c s rt act (boundSoFar act prior) gone acc.place p) (roots : RootsExist s)
     (beside : ∀ g ∈ gone, g.covers acc.place = false)
     (parts : namesPart p = false) (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
-    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)}
     (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, some p, key⟩ = true) :
     (OwnOrigin c s act (boundSoFar act prior) p acc.place.root ∧ s.placeExists acc.place = true ∧
       s.holds acc.place = true) ∧ (∃ w, s.get? acc.place = some (.owned w)) ∧

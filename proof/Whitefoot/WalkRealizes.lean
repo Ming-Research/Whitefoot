@@ -676,11 +676,21 @@ theorem realizes_of_walk_under {env : Env} {node : Machine P → Bool} {carry : 
     (fun m reach _ => (hnode m (walk_reaches hw reach)).1) (fun m reach _ => hground m (walk_reaches hw reach))
     (hostValuesFit_of_tested fun m reach _ => (hnode m (walk_reaches hw reach)).2)
 
+omit [DecidableEq Ty] in
+/-- Where no type is a one-word cell's handle type, no handle names a cell. -/
+theorem wordsThere_of_wordless (wordless : ∀ t, tc.namesWord t = false) (m : Machine P) :
+    WordsThere tc prog nodeOf m := by
+  intro _ _ _ _ _ t _ _ names
+  rw [wordless t] at names
+  cases names
+
 /-- A walk of every interleaving that carries the creations of its path gives
 the facts of `MachineFacts` at every machine an execution reaches, where it
 checks at each machine the running frames and that the objects atomic
 statements hold or have begun on live, and at each end that every begin on
-the path was at its object's creation type. -/
+the path was at its object's creation type, where the test at each machine
+gives too that the word of each cell a stored handle names is there
+(`WordsThere`). -/
 theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → Machine P → Bool} {n : Nat}
     {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
@@ -689,9 +699,12 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     (hnode : ∀ x, node x = true →
       envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
     (hlive : ∀ x, node x = true → statementObjectsLiveB x = true)
-    (hok : ∀ a x, leaf a x = true → a.ok = true) {env : Env} {m : Machine P}
+    (hok : ∀ a x, leaf a x = true → a.ok = true)
+    (words : ∀ (env : Env) (x : Machine P), node x = true → Reaches c env (Machine.start c) x →
+      WordsThere tc prog nodeOf x) {env : Env} {m : Machine P}
     (reach : Reaches c env (Machine.start c) m) : MachineFacts c env tc pr prog nodeOf m := by
   have hfree : ∀ x, node x = true → envFree c x = true := fun x h => (hnode x h).1
+  have hnode' : m.ended = none → node m = true := walk_live_node hw hfree (reaches_unordered reach)
   have rows : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), RunningFrame c env m s st f →
       nodeOf f.point = some (fn, j) →
       rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.act st.frames
@@ -717,6 +730,7 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
       fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩,
       fun live st mem f after os beginAt o ho =>
         ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok reach live ht mem beginAt ho⟩⟩,
+    fun live => words env m (hnode' live) reach live,
     fun s st f fn j run point => (rows s st f fn j run point).2.2⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture
@@ -726,7 +740,8 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
 `racesE`, one at each machine that the objects atomic statements hold or have
 begun on live, one at each end that every begin on the path was at its
 object's creation type, a derivation that answers nothing and the named constants held
-at the start, every machine an execution reaches meets `RunPremises`. -/
+at the start and one at each machine that the word of each cell a stored handle
+names is there, every machine an execution reaches meets `RunPremises`. -/
 theorem runPremises_of_walk {node : Machine P → Bool} {leaf : Created Ty → Machine P → Bool} {n : Nat}
     (hreal : ∀ env, RealizesProgram c env tc pr prog nodeOf (fun _ _ => v))
     {ins : Nat → Body Ty → List (Option (AState Ty))}
@@ -740,6 +755,8 @@ theorem runPremises_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     (hleaf : ∀ b x, leaf b x = true → racesE x.trace.toList = false)
     (hpr : ∀ fn j q, pr fn j q = false)
     (hconst : constantsHeld tc prog (Machine.start c).store = true)
+    (words : ∀ (env : Env) (x : Machine P), node x = true → Reaches c env (Machine.start c) x →
+      WordsThere tc prog nodeOf x)
     (env : Env) (m : Machine P) (hr : Reaches c env (Machine.start c) m) :
     RunPremises c env tc pr prog nodeOf (fun _ _ => v) m := by
   have hfree : ∀ x, node x = true → envFree c x = true := fun x h => (hnode x h).1
@@ -756,7 +773,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     have := racesE_of_races hn
     rw [hclean] at this
     cases this
-  refine ⟨hreal env, ?_, hr, ?_, ?_, hconst, fun _ start _ => machineFacts_of_walk hins hw hnode hlive hok start⟩
+  refine ⟨hreal env, ?_, hr, ?_, ?_, hconst, fun _ start _ => machineFacts_of_walk hins hw hnode hlive hok words start⟩
   · intro _ _ _ _ fn j _ _ _ _ q hq
     rw [hpr fn j q] at hq
     cases hq
