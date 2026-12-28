@@ -1,5 +1,7 @@
+import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.Forms.CountedRows
 import Whitefoot.DescribeProof.Forms.DestructureOpening
+import Whitefoot.DescribeProof.Forms.ListValues
 import Whitefoot.DescribeProof.Forms.MatchOpening
 import Whitefoot.DescribeProof.Forms.PlacePremises
 import Whitefoot.DescribeProof.Forms.ResumedForms
@@ -80,7 +82,7 @@ theorem taking_opening (group : openingGroup prm sp src caller s = .taking) :
               simp [is, form, v, one] at group
 
 /-- The row of a match evaluates its scrutinee. -/
-theorem Matches.row {c : Tree} (is : Matches s c) (grown : Grown s) : c ∈ rowExprs s := by
+theorem matched_evaluated {c : Tree} (is : Matches s c) (grown : Grown s) : c ∈ rowExprs s := by
   rcases is with ⟨kind, expr⟩ | ⟨kind, form, v, value, test, expr⟩
   · simp [rowExprs, kind, expr]
   · obtain ⟨ks, rfl⟩ := node_of kind (by decide)
@@ -133,7 +135,14 @@ theorem RowKids.first (kids : RowKids e s) (ret : s.prod ≠ "return_stmt") (pas
         simp [valueForm?, Tree.prod, Tree.kids]
       exact .lets (.leaf x) (.node "ordinary_let_rhs" cs) y _ rfl (by simp [testKind?, none_, Tree.prod]) form rfl
         (by simp [Tree.prod]) found
-    · exact absurd passed (by simp [propagated?, Tree.kids, Tree.prod, found])
+    · have it : propagated? (.node "let_stmt" [.leaf x, .leaf y, .leaf z, .node "propagate_let_rhs" cs]) =
+          some (.node "expr" es) := by
+        unfold propagated?
+        rw [show (Tree.node "let_stmt" [.leaf x, .leaf y, .leaf z, .node "propagate_let_rhs" cs]).kids.find?
+          (·.prod == "propagate_let_rhs") = some (.node "propagate_let_rhs" cs) by simp [Tree.kids, Tree.prod]]
+        exact found
+      rw [it] at passed
+      cases passed
     · have some_ : valueForm? (.node "let_stmt" [.leaf x, .leaf y, .leaf z, .node "value_match" cs]) =
           some (.node "value_match" cs) := by simp [valueForm?, Tree.prod, Tree.kids]
       exact .tests (.inr (by simp [testKind?, some_, Tree.prod])) (by rw [some_]; exact found)
@@ -260,7 +269,7 @@ theorem declared_first (zero : pt.phase = 0) (shape : FirstShape e s) (passed : 
     clear_value expr?
     cases update : updatedBy? prm src f.name s with
     | none =>
-      simp only [early0, zero, test, kind, place, expr, declared, update, Option.getD_none, ↓reduceIte]
+      simp only [early0, zero, test, kind, place, expr, declared, Option.getD_none, ↓reduceIte]
       split
       · exact hCall _ _ _
       · split
@@ -268,7 +277,7 @@ theorem declared_first (zero : pt.phase = 0) (shape : FirstShape e s) (passed : 
         · exact hNil
     | some u =>
       obtain ⟨param, target⟩ := u
-      simp only [early0, zero, test, kind, place, expr, declared, update, Option.getD_none, ↓reduceIte]
+      simp only [early0, zero, test, kind, place, expr, declared, Option.getD_none, ↓reduceIte]
       split
       · exact hJoin _ _ _ _ _
       · exact hNil
@@ -277,11 +286,11 @@ theorem declared_first (zero : pt.phase = 0) (shape : FirstShape e s) (passed : 
     clear_value expr?
     cases init : enclosingInit f.body pt.pos with
     | none =>
-      simp only [early0, zero, test, kind, init, Option.getD_none, ↓reduceIte]
+      simp only [early0, zero, test, kind, Option.getD_none, ↓reduceIte]
       exact hNil
     | some o =>
       obtain ⟨q, x⟩ := o
-      simp only [early0, zero, test, kind, init, expr, declared, Option.getD_none, ↓reduceIte]
+      simp only [early0, zero, test, kind, expr, declared, Option.getD_none, ↓reduceIte]
       exact hCall _ _ _
   | lets a rhs x rest kind test form kids right expr =>
     have expr : expr? rhs = some e := expr
@@ -392,7 +401,7 @@ theorem Here.continues (h : Here R src m prior s f strand fn s0 st0 inputs) (acc
   exact passes
 
 /-- A `let` that names a call's results tests nothing. -/
-theorem tuple_untested {t c : Tree} (R : Root t) (is : t.prod = "let_stmt") (mem : c ∈ t.kids) (call : c.prod = "call") :
+theorem tuple_untested {t c : Tree} (R : RootTypes.Root t) (is : t.prod = "let_stmt") (mem : c ∈ t.kids) (call : c.prod = "call") :
     testKind? t = none := by
   have none_ : valueForm? t = none := by
     cases v : valueForm? t with
@@ -462,13 +471,13 @@ theorem Here.first_kinds (h : Here R src m prior s f strand fn s0 st0 inputs) (a
           simpa using found
         exact (Bool.or_eq_true_iff.1 right).elim (fun e => absurd (eq_of_beq e) other) eq_of_beq
       exact .inl ⟨.inr ⟨kind, plain kind, v, value, is⟩, fun c at_ =>
-        have mem := at_.row grown
+        have mem := matched_evaluated at_ grown
         ⟨(none_ c mem).1, (none_ c mem).2, (single c mem).1⟩⟩
     · by_cases loops : s0.stmt.prod = "for_stmt"
       · exact .inr (.inl loops)
       · by_cases test : s0.stmt.prod = "match_stmt"
         · exact .inl ⟨.inl test, fun c at_ =>
-            have mem := at_.row grown
+            have mem := matched_evaluated at_ grown
             ⟨(none_ c mem).1, (none_ c mem).2, (single c mem).1⟩⟩
         · by_cases chained : s0.stmt.prod = "value_if"
           · exact .inr (.inr (.inr (.inl ⟨chained, fun c mem =>
@@ -481,7 +490,15 @@ theorem Here.first_kinds (h : Here R src m prior s f strand fn s0 st0 inputs) (a
           simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at others
           obtain ⟨atomic, loop, invariant, breaks, goesOn, expr, gives, ifs, sets⟩ := others
           have own : testKind? s0.stmt = none := by
-            simp [testKind?, noValue, ifs, test, chained, valued]
+            unfold testKind?
+            rw [noValue, Option.getD_none]
+            split
+            all_goals first
+              | rfl
+              | exact absurd (by assumption) ifs
+              | exact absurd (by assumption) chained
+              | exact absurd (by assumption) test
+              | exact absurd (by assumption) valued
           refine other_zero first ?_
           rw [own, Option.getD_none]
           simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
@@ -526,7 +543,7 @@ theorem Here.opening_chained (h : Here R src m prior s f strand fn s0 st0 inputs
     fun k => Formed.own_stays stands _
   rw [← named] at declared
   revert row begun declared quiet
-  generalize f.point = pt at first inside stays ⊢
+  generalize f.point = pt at first stays ⊢
   obtain ⟨name, pos, phase, caller⟩ := pt
   obtain rfl : phase = 0 := first
   intro row begun declared quiet

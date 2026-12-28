@@ -100,7 +100,7 @@ theorem header_enters (reads : R.Reads src) {g : SourceFn} (hg : g ∈ (R.source
   have zero : e.src.phase = 0 := eq_of_beq enters.2
   subst here
   have binds := RootTypes.binder_bound reads hg stands kind one zero
-    (Formed.edge_at _ _ _ g (RootsLive.live_edge he).1).1 (fun none_ => by rw [none_] at headed; cases headed)
+    (Formed.edge_at _ _ _ g (Formed.live_edge he).1).1 (fun none_ => by rw [none_] at headed; cases headed)
   have last : (chainOf g ((R.stateParams src).localInvariant g) e).2.2.1 = (SPt.of e.src, e.acts) := by
     rw [chainOf_none g _ e binds.1, binds.2.1]
     rfl
@@ -229,7 +229,7 @@ theorem Here.header_named (h : Here R src m prior s f strand fn s0 st0 inputs)
       rw [ite_eq_left ⟨two, by unfold Formed.prodAt; rw [h.stands, Option.map_some, kind]⟩]
     rw [← loop, ← dst]
     exact good
-  have untagged : tagClass (SPt.of f.point).tag = 0 := by
+  have untagged : Formed.tagClass (SPt.of f.point).tag = 0 := by
     rw [SPt.of_plain h.caller]
     exact Formed.tagClass_empty
   rcases Formed.machine_entry _ _ _ fn settled entry h.caller mem with
@@ -267,14 +267,14 @@ theorem Here.header_named (h : Here R src m prior s f strand fn s0 st0 inputs)
       rcases List.mem_append.1 inPart with mem | mem
       · exfalso
         rcases List.mem_cons.1 mem with same | mem
-        · have four := (congrArg (fun y : SPt => tagClass y.tag) (Prod.mk.inj same).1).symm.trans untagged
+        · have four := (congrArg (fun y : SPt => Formed.tagClass y.tag) (Prod.mk.inj same).1).symm.trans untagged
           exact absurd (Formed.tagClass_header.symm.trans four) (by decide)
         · obtain ⟨new, list, keys, _⟩ := Formed.passChain_facts (σ := R.setting src) fn
             ((R.stateParams src).localInvariant fn) (Formed.headerPt fn f.point.pos) "header" rest
             (Formed.headerPt fn f.point.pos, []) 0 []
           rw [list, List.nil_append] at mem
           obtain ⟨n, _, eq⟩ := keys _ mem
-          have four := (congrArg (fun y : SPt => tagClass y.tag) eq).symm.trans untagged
+          have four := (congrArg (fun y : SPt => Formed.tagClass y.tag) eq).symm.trans untagged
           exact absurd ((Formed.tagClass_headerInvariant n).symm.trans four) (by decide)
       · have eq := (Prod.mk.inj (List.mem_singleton.1 mem)).2
         rw [ends] at eq
@@ -379,7 +379,6 @@ theorem header_ends {pt : SourcePt} {pi : PosInfo} (info : posInfo fn pt.pos = s
   unfold loopHeaderRow
   rw [info]
   refine ⟨_, rfl, fun i u => ?_⟩
-  dsimp only
   split
   · rename_i lower upper
     refine .inl ⟨lower, upper, rfl, rfl, ?_⟩

@@ -160,7 +160,7 @@ theorem releasing_goes (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {
 /-- The last row of a call statement whose results it releases. -/
 theorem results_take {name : String} {pos : SPos} {caller : Option SiteCaller}
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 3, caller⟩ pi rd fuel written)
-    (kind : pi.stmt.prod = "expr_stmt") (own : ∀ i, ∀ y ∈ st0.roots, y.1 ≠ hiddenName s!"result{i}" pos)
+    (kind : pi.stmt.prod = "expr_stmt") (own : ∀ i : Nat, ∀ y ∈ st0.roots, y.1 ≠ hiddenName s!"result{i}" pos)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 3, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 3, caller⟩ pi rd fuel a.store acc := by
   have early3 : (leavePhase 0 ≤ 3) = False := eq_false (by decide)
