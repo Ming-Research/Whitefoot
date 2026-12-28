@@ -225,7 +225,9 @@ theorem Sourced.part (wf : S.WellFormed = true) {y : String} {u t : RefTarget} {
   | plain =>
     simp only [cap] at eq
     subst eq
-    exact sourced_place fun _ _ no => by rw [show u.capture = _ from no] at cap; cases cap
+    exact sourced_place fun _ _ no => by
+      change Capture.plain = _ at no
+      cases no
   | element y0 below0 =>
     simp only [cap] at eq
     subst eq
@@ -275,7 +277,7 @@ theorem Sourced.wrote {t : RefTarget} {x root old : String} {ty : σ.Ty} {p0 p :
   obtain ⟨h, has, value, ⟨c, hc⟩, under, names⟩ := n.2 z below cap
   exact ⟨h, has_of_sub sub has, (content_kept wf wt sub keeps has).trans value, ⟨c, hc⟩,
     under.kept wf wt sub keeps rfl formal,
-    names.wrote_above wf W cover after caps capsT put has hc (spared.held g rfl c hc) under own⟩
+    NamedReference.wrote_above wf W cover after caps capsT put has hc (spared.held g rfl c hc) under own names⟩
 
 /-- A return that keeps the heads above each place of `g`, whose names after it
 are known. -/
@@ -292,6 +294,7 @@ theorem Sourced.returned {t : RefTarget} {x : String} {g : Held} {ls : List Head
   obtain ⟨h, has, value, ⟨c, hc⟩, under, names⟩ := n.2 z below cap
   exact ⟨h, has_of_sub sub has, (content_kept wf wt sub keeps has).trans value, ⟨c, hc⟩,
     under.kept wf wt sub keeps (congrFun place _) formal,
-    names.returned_above wf wt sub keeps has place formal cover after caps capsT hc (heads c hc) under own writes⟩
+    NamedReference.returned_above wf wt sub keeps has place formal cover after caps capsT hc (heads c hc) under own
+      writes names⟩
 
 end Kernel.DescribeProof.SavedPlaces
