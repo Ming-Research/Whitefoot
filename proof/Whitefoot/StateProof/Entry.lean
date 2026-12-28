@@ -1932,7 +1932,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     have hmd : (formalReads σ sig x).mode = some m := hm
     rw [hm] at hproj
     simp only [Option.bind_some] at hproj
-    cases he : σ.captureElement rty with
+    cases he : σ.element rty with
     | none =>
       rw [he] at hel
       cases hel

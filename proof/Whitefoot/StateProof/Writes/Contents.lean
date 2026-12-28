@@ -586,7 +586,7 @@ theorem capture_mode {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Pla
     | some _ => exact nomatch h.1.1
   | range _ _ _ =>
     simp only [captureTyped, Bool.and_eq_true] at h
-    exact h.1.1.1.symm
+    exact h.1.1.1.1.symm
 
 theorem Rewrite.ordinary {st S : State σ} {a a' : ArrivalAt σ} {v u : SValuation} {root old new : String} {ty : σ.Ty}
     {p0 p : Place} {q : Path} {h : Option Held} (R : Rewrite st S a a' v u root old new ty p0 p q h)

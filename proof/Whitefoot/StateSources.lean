@@ -262,7 +262,10 @@ def partTarget (st : State σ) (ref : String) (path : SPath) (t : RefTarget) : O
     match t.capture with
     | .plain => { t with ver, path := t.path ++ path }
     | .element parent below => { t with ver, capture := .element parent (below ++ path) }
-    | _ => { t with ver, capture := .element ref path, projection := st.projectionOf t.root }
+    | _ =>
+      let entriesLength := t.capture.isRun &&
+        ((st.tyOf ref).bind σ.referent).any (fun ty => σ.entriesLength ty path)
+      { t with ver, capture := .element ref path, projection := st.projectionOf t.root, entriesLength }
 
 -- spec STATE-3 711c05229c6e3288
 /-- A reference to the place `path` below what the reference value `ref`
@@ -762,7 +765,9 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
   else if isRange && us.any (fun reads => reads.all fun u => match u.term with
     | .measure (.deref _) "len" => true
     | _ => false) then (st, m, some ref)
-  else if !st.knownSelection m x ref t atEntry activation ver ||
+  -- A call's clause reads the actual scalar as an independent input.
+  -- A map number has no slot in the version of a projected formal.
+  else if t.entriesLength || !st.knownSelection m x ref t atEntry activation ver ||
       (!isRange && !t.capture.isSaved && !(st.placeTy ver t).any (σ.sameTy target)) then
     let fresh := st.unused ("observation " ++ name)
     let i : ReadInput := ⟨fresh, x, atEntry⟩
@@ -1077,7 +1082,7 @@ def EntrySig.formed {σ : StateSetting} (sig : EntrySig σ) : Bool :=
     sig.params.all (fun (x, ty, isRef) =>
       (σ.constant x).isNone && (σ.referent ty).isSome == isRef) &&
     decide (sig.ranges.map (·.1)).Nodup && sig.ranges.all fun (x, _) =>
-      refs.any fun (y, ty, _) => y == x && ((σ.referent ty).bind σ.captureElement).isSome
+      refs.any fun (y, ty, _) => y == x && ((σ.referent ty).bind σ.element).isSome
 
 -- spec STATE-6 64c28dbf5a7c472a
 -- spec STATE-6 b0d407e45d9e845c

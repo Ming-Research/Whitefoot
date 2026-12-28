@@ -777,7 +777,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
   let src := st.rangeSource t.root ""
   let known := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
   let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
-    decide es.Nodup && (σ.captureElement ty).isSome &&
+    decide es.Nodup && (σ.element ty).isSome &&
       known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
       es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
         (src.versionPath (some p) (some parent) q).isSome
@@ -790,13 +790,13 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
       if t.entriesLength then
         return !t.capture.isRun && σ.sameTy ty (σ.int 64 false) &&
           (EntriesWord.saved σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
-            (some baseTy) h).any fun w => (ownedAt s w.map).any w.inMap
+            (some baseTy) h).any fun w => w.held == h && (ownedAt s w.map).any w.inMap
       return !t.capture.isRun && known.any (·.covers q) && (src.versionPath (some p) (some parent) q).isSome
     let .element source below := t.capture | return false
     let some sourceTy := (st.tyOf source).bind σ.referent | return false
     let some held := contentIn memo source | return false
-    if σ.entriesLength sourceTy below then
-      return σ.sameTy ty (σ.int 64 false) &&
+    if t.entriesLength then
+      return σ.entriesLength sourceTy below && σ.sameTy ty (σ.int 64 false) &&
         (src.number σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
           (some held) (st.tyOf source) (some baseTy) (contentValue memo ver) below).any fun w =>
           w.held == h && (ownedAt s w.map).any w.inMap
@@ -1158,10 +1158,10 @@ no value out of an element [OWN-1, WIN-3], so each element of a run a valid
 reference names has one, as the one place of a reference to a single place
 does. -/
 def ElementsHeld (σ : StateSetting) (s : Store) (ty : σ.Ty) (es : List Place) : Prop :=
-  ∃ el, σ.captureElement ty = some el ∧ ∀ p ∈ es, ∃ w, ownedAt s p = some w ∧ typedHeld σ (.owned w) el = true
+  ∃ el, σ.element ty = some el ∧ ∀ p ∈ es, ∃ w, ownedAt s p = some w ∧ typedHeld σ (.owned w) el = true
 
 theorem ElementsHeld.element {σ : StateSetting} {s : Store} {ty : σ.Ty} {es : List Place}
-    (h : ElementsHeld σ s ty es) : (σ.captureElement ty).isSome = true := by
+    (h : ElementsHeld σ s ty es) : (σ.element ty).isSome = true := by
   obtain ⟨el, he, _⟩ := h
   rw [he]
   rfl

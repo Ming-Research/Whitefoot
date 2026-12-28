@@ -195,7 +195,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
   | .readThrough name ref path =>
     match st.selectedReadTargets ref v (evalAll σ v st) with
     | [t] =>
-      (throughPlace σ st v a.store ref t path).bind fun p =>
+      (throughReadPlace σ st v a.store ref t path).bind fun p =>
         (a.store.get? p).bind fun h =>
           if newNodesB st v (.readThrough name ref path) && referenceValid st a v ref &&
             sameHeld (contentIn (evalAll σ v (st.readThrough name ref path))
@@ -212,7 +212,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
     | [t] =>
       if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
-        (throughPlace σ st v a.store ref t path).isSome then some a else none
+        (throughReadPlace σ st v a.store ref t path).isSome then some a else none
     | _ => none
   | .atomic root ver ty site =>
     (later.place root).bind fun p =>

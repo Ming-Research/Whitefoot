@@ -146,7 +146,7 @@ theorem there_of_captured {σ : StateSetting} {s : Store} {h : Held} {rty : σ.T
     exact ⟨w, held, typed⟩
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at captured
-    obtain ⟨⟨-, apart⟩, el, element, each⟩ := captured
+    obtain ⟨⟨⟨-, apart⟩, -⟩, el, element, each⟩ := captured
     exact ⟨projectRange s es, rfl, placesApart_nodup apart, fun p hp => (each p hp).1, el, element,
       fun p hp => (each p hp).2⟩
 

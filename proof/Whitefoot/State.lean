@@ -312,9 +312,6 @@ ordinary slot operation on the map [PRE-1]. -/
 def StateSetting.entryElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
   σ.rangeCells.bind fun tc => tc.entryView ty
 
-def StateSetting.captureElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
-  σ.entryElement ty <|> σ.element ty
-
 def StateSetting.entriesLength (σ : StateSetting) (ty : σ.Ty) (path : SPath) : Bool :=
   (σ.entryElement ty).isSome && σ.hasMeasure ty "len" && path == [.field "len"]
 
@@ -1595,7 +1592,7 @@ def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
   | .ref q _ => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
   | .range b es _ =>
     mode.isSome && p == b && placesApart es &&
-      (σ.entryElement ty).isSome == b.keyed && (σ.captureElement ty).any fun el =>
+      (σ.entryElement ty).isSome == b.keyed && (σ.element ty).any fun el =>
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
 

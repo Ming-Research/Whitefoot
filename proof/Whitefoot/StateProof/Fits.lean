@@ -571,7 +571,7 @@ theorem source_held {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hc : Co
         simp [projection_of_formal hf, Option.isNone_iff_eq_none.1 hcap.1.1]
       | range b es ks =>
         simp only [captureTyped, Bool.and_eq_true] at hcap
-        exact Or.inr ⟨d.capture, b, es, ks, by rw [projection_of_formal hf, ite_eq_left hcap.1.1.1], hh, rfl⟩
+        exact Or.inr ⟨d.capture, b, es, ks, by rw [projection_of_formal hf, ite_eq_left hcap.1.1.1.1], hh, rfl⟩
     · cases hag
 
 /-- What a run's formation evidence says of the run it captures. -/
