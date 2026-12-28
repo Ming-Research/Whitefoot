@@ -165,7 +165,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
     have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
       actual here there
-    obtain ⟨qs, resolved⟩ := (parts.written cov target here).resolve only content type here
+    obtain ⟨qs, resolved⟩ := (parts.written cov target typedAt here).resolve only content type here
     exact ⟨t, qs, only, resolved⟩
   have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,

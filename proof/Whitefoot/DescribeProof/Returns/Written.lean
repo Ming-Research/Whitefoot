@@ -330,7 +330,7 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
       let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
       x.2.places σ idx ty (.ref q ks) (some actual) = some ps)
     (within : (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true)
-    (above : ∀ p w r, v.place t.root = some p → ownedAt a.store p = some w → q = ⟨p.root, p.path ++ r⟩ →
+    (above : t.path ≠ [] → ∀ p w r, v.place t.root = some p → ownedAt a.store p = some w → q = ⟨p.root, p.path ++ r⟩ →
       ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true)
     (below : ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes actual actual tail) :
     WriteParts st v a.store x t (.ref q ks) ty actual := by
@@ -350,7 +350,13 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
       cases saved
     · rw [plain] at elem
       cases elem
-  obtain ⟨w, r, _, stored, rfl, _, part⟩ := selected_ref selected here
+  obtain ⟨w, r, _, stored, rfl, walk, part⟩ := selected_ref selected here
+  have shapes : ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true := by
+    by_cases empty : t.path = []
+    · rw [empty, walkPath] at walk
+      cases walk
+      exact fun _ sub ne => absurd (List.prefix_nil.mp sub) ne
+    exact above empty p w r hp stored rfl
   obtain ⟨b, hb, agree⟩ := cover.2.2.2.1 (t.root, ver) (mem_of_lookup _ root)
   change a.place t.root = some b at hb
   rw [← cover.2.1, hp] at hb
@@ -372,9 +378,31 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
     exact part
   · intro z hz
     obtain ⟨tail, rfl, takes⟩ := below z hz
-    refine ⟨r ++ tail, ?_, takes_through part (above p w r hp stored rfl) takes, fun _ _ _ => rfl⟩
+    refine ⟨r ++ tail, ?_, takes_through part shapes takes, fun _ _ _ => rfl⟩
     change pathOf st v t.root x.1 ⟨p.root, (p.path ++ r) ++ tail⟩ = some (r ++ tail)
     rw [List.append_assoc, pathOf, hp, versionPath_plain projection]
+
+/-- Writing the entire referent needs no layout or index evidence.
+The capture check already types the only terminal observation. -/
+private theorem whole_places {q p : Place} {ks : List Place} {ty : σ.Ty} {mode : Option RangeMode}
+    {actual : Owned} (idx : String → Option Int)
+    (typed : captureTyped σ ty mode s p (.ref q ks) = true)
+    (here : captureContents s (.ref q ks) = some actual) :
+    RowRegion.places σ { path := [] } idx ty (.ref q ks) (some actual) = some [q] := by
+  rw [captureTyped, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at typed
+  obtain ⟨⟨_, eq⟩, good⟩ := typed
+  subst p
+  change ownedAt s q = some actual at here
+  rw [here, Option.any_some] at good
+  have parts : RowRegion.parts σ { path := [] } idx ty (some actual) false =
+      [{ path := [], value := some actual }] := by
+    change observePath σ idx [] [] ty (some actual) false = _
+    rw [observe_nil, Option.all_some, good]
+  unfold RowRegion.places
+  dsimp only
+  rw [parts]
+  change some [Place.mk q.root (q.path ++ [])] = some [q]
+  rw [List.append_nil]
 
 /-- For ordinary direct references, check the argument's ancestors
 and the physical row separately. Projected and saved captures still
@@ -384,17 +412,18 @@ def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × Row
   match h, st.formal? t.root, t.capture with
   | .ref q ks, none, .plain =>
     let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
-    (∀ p w r, v.place t.root = some p → ownedAt s p = some w → q = ⟨p.root, p.path ++ r⟩ →
+    (t.path ≠ [] → ∀ p w r, v.place t.root = some p → ownedAt s p = some w → q = ⟨p.root, p.path ++ r⟩ →
       ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true) ∧
     ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
-    ∃ ps, x.2.places σ idx ty (.ref q ks) (some actual) = some ps ∧
-      ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes actual actual tail
+    (x.2 ≠ { path := [] } → ∃ ps, x.2.places σ idx ty (.ref q ks) (some actual) = some ps ∧
+      ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes actual actual tail)
   | _, _, _ => WriteParts st v s x t h ty actual
 
-theorem ResolveParts.written {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty} {h : Held} {actual : Owned}
+theorem ResolveParts.written {a : ArrivalAt σ} {p : Place} {mode : Option RangeMode}
+    {t : RefTarget} {ty : σ.Ty} {h : Held} {actual : Owned}
     (parts : ResolveParts st v a.store x t h ty actual)
     (cover : CoversUnder σ st a v) (target : targetAt σ st v a.store t h ty = true)
-    (here : captureContents a.store h = some actual) :
+    (typed : captureTyped σ ty mode a.store p h = true) (here : captureContents a.store h = some actual) :
     WriteParts st v a.store x t h ty actual := by
   unfold ResolveParts at parts
   cases h with
@@ -405,7 +434,15 @@ theorem ResolveParts.written {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty} {h 
       rw [ordinary] at parts
       cases plain : t.capture <;> rw [plain] at parts
       case plain =>
-        obtain ⟨above, within, ps, physical, below⟩ := parts
+        obtain ⟨above, within, rest⟩ := parts
+        by_cases whole : x.2 = { path := [] }
+        · refine WriteParts.plain (ps := [q]) cover ordinary plain target here ?_ within above ?_
+          · rw [whole]
+            exact whole_places _ typed here
+          · intro z hz
+            obtain rfl := List.mem_singleton.mp hz
+            exact ⟨[], by simp, StateProof.CallWrites.Takes.whole _ _⟩
+        obtain ⟨ps, physical, below⟩ := rest whole
         exact WriteParts.plain cover ordinary plain target here physical within above below
       all_goals exact parts
   | _ => exact parts
