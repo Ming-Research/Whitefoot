@@ -15,7 +15,7 @@ variable {σ : StateSetting} {Q : Type}
 /-- The names of the values read are used in reverse order by the writes. -/
 theorem exchange_acts {rd : ActReads σ} {fuel : Nat} {name x : String} {first second : Tree}
     {acts : List (Act σ)} (made : exchangeActs rd fuel name first second = some (acts, x)) :
-    ∃ as bs (p q : PlaceAt) r₁ r₂ w₁ w₂ ty,
+    ∃ as bs p q r₁ r₂ w₁ w₂ ty,
       placeActs rd (name ++ " operand 0") fuel first = some (as, p) ∧
       placeActs rd (name ++ " operand 1") fuel second = some (bs, q) ∧
       rd.litTy .unit = some ty ∧
