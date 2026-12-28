@@ -1,3 +1,6 @@
+import Whitefoot.SourceRowsRealize
+import Whitefoot.ChapterSetting
+import Fixtures.Lowering
 import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.EntryReturnStatements
 
@@ -292,6 +295,64 @@ theorem different_target {pt : SourcePt} (outside : ∀ g ∈ (R.source src).fns
   rintro (⟨g, mem, point, _⟩ | ⟨_, _, point, marker, _⟩)
   · exact outside g mem point
   · exact different.elim (fun no => no point) (fun no => no marker)
+
+/-- The selected declaration classifies each passed reference by the
+same ordinal as the construct row. This includes updates with an old
+value at ordinal zero and needs no reachable supplied frame. -/
+theorem supplied_pass (agree : DeclarationsAgree R src) {caller : String} {call : Tree}
+    {t : CallTarget} {pt : SourcePt} (found : instanceAt (R.params src) caller call = some t)
+    (kind : t.kind = .supplied pt) {vs : List Held} {args : List (String × Held)}
+    (pass : passArgs t.params vs = .ok args) {k : Nat} {m : PassMode} {v : Held}
+    (param : t.params[k]? = some (x, m)) (actual : vs[k]? = some v) (ref : v.targets.isSome = true) :
+    ∃ sig, R.SignatureOf src pt t.name sig ∧ v.base.isSome = (sig.ranges.lookup x).isSome := by
+  obtain ⟨sig, _, _, decl, picked⟩ := Reader.signatureOf_instance agree found kind rfl
+  obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 found
+  obtain ⟨sig2, _, _, _, other, _, agrees⟩ := agree caller tok.start t target
+  have eq : sig2 = sig := (Prod.mk.inj (Option.some.inj (other.symm.trans decl))).1
+  subst sig2
+  exact ⟨sig, picked, (passArgs_mode pass param actual ref).trans
+    (agrees.ranges (x, m) (List.mem_of_getElem? param)).symm⟩
+
+private def slot : Place := ⟨.constant "cells", []⟩
+
+private def acceptsMode (m : PassMode) (v : Held) (update : Bool) : Bool :=
+  let ps := [("slot", m)]
+  let result := if update then passArgs (("old", .owned) :: ps) [.owned .unit, v]
+    else passArgs ps [v]
+  match result with
+  | .ok _ => true
+  | .error _ => false
+
+#guard [true, false].all fun update =>
+  acceptsMode .ref (.ref slot []) update &&
+  !acceptsMode .rangeRef (.ref slot []) update &&
+  !acceptsMode .ref (.range slot.run [] []) update &&
+  acceptsMode .rangeRef (.range slot.run [] []) update &&
+  acceptsMode .rangeRef (.range slot.run [slot] []) update
+
+/- Component observations only. Selector dependencies are independent of
+the selected shape. The empty selection still has a keyed base. -/
+private def selected (v : Held) := v.sel?.bind Sel.run?
+#guard selected (.ref (slot.entry [1]) []) == none
+#guard selected (.ref (slot.entry [1]) [slot]) == none
+#guard selected (.range slot.keyedBase [slot.entry [1]] [slot]) == some true
+#guard selected (.range slot.keyedBase [] [slot]) == some true
+#guard selected (.range slot.run [] []) == some false
+#guard OwnFixture.cells.entryView "Entries<u8>" == some "Option<u8>"
+#guard OwnFixture.cells.rangeElem? "Entries<u8>" == some "Option<u8>"
+
+/-- If the state type is represented by an entry view and the ownership
+reading maps it to the fixture cell, the existing type correspondence
+already fails. This does not depend on selecting any element. -/
+theorem entries_incompatible (I : ChapterInput) (t : Ty)
+    (view : (I.cells.entryView t).isSome = true)
+    (sp : SourceStateParams I.chapterSetting) (own : I.chapterSetting.Ty → Option String)
+    (mapped : own (.owned t) = some "Entries<u8>") :
+    ¬ TypesMatch sp OwnFixture.cells own := by
+  intro agree
+  have has := agree.ranges (.owned t) _ "Option<u8>" mapped (by decide)
+  change (I.element (.owned t)).isSome = true at has
+  simp [ChapterInput.element, view] at has
 
 /-- Even without an execution of the supplied body, its resolved entry
 requires a range where the target lists a range parameter. -/

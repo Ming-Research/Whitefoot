@@ -425,14 +425,16 @@ def arrayTable (recorded : Option Bool) : Except String Bool := do
   let some referent := σ.referent ty | throw "no referent"
   return parameterRunMatches (σ.element referent).isSome (sig.ranges.lookup "run") recorded
 
-#eval expectRun "trial: inconsistent array table" id (arrayTable (some false))
-#guard parameterRunMatches true none (some false)
-#guard !parameterRunMatches false none (some true)
+#eval expectRun "inconsistent array table" Bool.not (arrayTable (some false))
+#eval expectRun "ordinary array table" id (arrayTable none)
+#guard !parameterRunMatches true none (some false)
+#guard parameterRunMatches false none (some true)
+#guard parameterRunMatches true (some .run) none
 
+open OwnFixture in
 /-- An ordinary call starts at its first parameter. An update has
 already passed its old value there. Compare the same selection at both
 offsets so a lookup at the adjacent parameter is observable. -/
-open OwnFixture in
 def offsetCheck (update : Bool) (rangeName : String) : Bool :=
   let params := if update then [("old", "u64", BindMode.own), ("slice", "Range<u64>", .ref)]
     else [("slice", "Range<u64>", BindMode.ref), ("other", "u64", .ref)]
@@ -441,8 +443,23 @@ def offsetCheck (update : Bool) (rangeName : String) : Bool :=
   let event : Ev T := if update then .update (B "x") 1 args [] else .call 1 args [] [] false
   event.referencesFormed prog (fun i x => if i == 1 && x == rangeName then some false else none) 0
 
+#guard offsetCheck true "slice"
+#guard offsetCheck false "slice"
 #guard offsetCheck true "old"
 #guard offsetCheck false "other"
+
+/-- The table forgets which of the two unkeyed modes was written.
+The entry must retain that distinction. -/
+def writtenMode (ty : String) (mode : RangeMode) : Bool := Id.run do
+  let some tree := treeOf (program (runDecl.replace "&[u64]" ty) []) | return false
+  let some decl := (readSource tree).decls.find? (fun d =>
+    d.prod == "fn_decl" && (readFn d).name == "first") | return false
+  let written := (writtenRanges decl).lookup "run"
+  return written == some mode && parameterRunMatches true written (some false) &&
+    !parameterRunMatches true written none && !parameterRunMatches true written (some true)
+
+#guard writtenMode "&[u64]" .contiguous
+#guard writtenMode "&Run<u64>" .run
 
 /-- Check the declaration and argument equations and the element test
 in TypesRead.runs. Do not infer the rest of DescribePremises from this. -/
