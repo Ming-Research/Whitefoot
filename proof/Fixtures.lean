@@ -428,7 +428,7 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
-import Fixtures.ArgumentStops
+import Fixtures.InstanceArguments
 import Fixtures.UnobservedReferent
 import Fixtures.WriteActs
 import Fixtures.OperationSites

@@ -10,8 +10,8 @@ a share: its act `.own` leaves the content of the handle open, and the
 declaration after it holds of the handle the row made alone. Here the two acts
 are taken in a run (`ActsTaken`), so under every valuation admitted before them,
 whatever those are (`Made.taken_sound`). What is decided at the machine is
-that the declaration is taken with the handle this row left there, and no other
-one.
+that both acts are taken with the handle this row left there, which the store
+then holds, and that a value of another type is refused.
 -/
 
 namespace ObjectEdges
