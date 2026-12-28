@@ -1114,6 +1114,7 @@ import Whitefoot.StateProof.HeaderAnswers
 import Whitefoot.StateProof.Measures
 import Whitefoot.StateProof.PlainMeasures
 import Whitefoot.StateProof.MappedMeasures
+import Whitefoot.StateProof.HeaderMeasures
 import Whitefoot.StateProof.ReturnMeasures
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Written
