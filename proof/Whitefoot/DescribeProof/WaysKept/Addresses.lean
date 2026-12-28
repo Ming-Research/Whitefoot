@@ -29,7 +29,7 @@ theorem HeadsKept.route (heads : HeadsKept s t held) (mem : z ∈ heldPlaces hel
     split at h
     · cases h
     · rename_i plain
-      rw [if_neg plain]
+      rw [ite_eq_right plain]
       cases el : tc.elem T with
       | none =>
         simp only [el] at h ⊢
@@ -55,7 +55,7 @@ theorem HeadsKept.route (heads : HeadsKept s t held) (mem : z ∈ heldPlaces hel
           dsimp only at h ⊢
           split at h
           · rename_i slot
-            rw [if_pos slot]
+            rw [ite_eq_left slot]
             exact HeadsKept.route heads mem tail (p.below [i, j]) e U (by rw [RowLastBinding.below_below]; exact over) h
           · cases h
 termination_by path => path.length
