@@ -10,7 +10,7 @@ a reference has a nonempty path, so cannot read a bare binding either.
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (Back matched matched_kind matched_back root_of stmt_derived found_prod)
+open RootTypes (Back matched matched_back root_of stmt_derived found_prod)
 open _root_.Kernel.DescribeProof.Formed (Gives)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -33,7 +33,7 @@ theorem dispatch (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     (expr : (matched s).kids.find? (·.prod == "expr") = some e) :
     Dispatch (sourceFixes sp f) rd (Operand f q m) e := by
   have R := root_of (stmt_derived reads hf hs)
-  obtain ⟨_, other, node, _, _, kids, only⟩ := matched_back b R (matched_kind kind)
+  obtain ⟨_, other, node, _, _, kids, only⟩ := matched_back b R (RootTypes.matched_kind kind)
   have found : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written e) := by
     rw [kids, RootTypes.find_back b.atoms, expr] <;> rfl
   have seen := stmt_seen reads hf hs other node (only _ found).1
