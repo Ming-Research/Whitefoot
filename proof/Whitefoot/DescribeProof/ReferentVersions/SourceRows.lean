@@ -99,10 +99,10 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] {own : Boundary T K}
 /-- A written entry of the boundary whose path the region goes the way of is
 one of the body's cut entries. -/
 theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {p : Place}
-    (same : o.sameRow own.row body.row = true) {e : EffectEntry} (he : e ∈ own.row)
+    (same : o.sameRow own.row body.row = true) {e : Entry} (he : e ∈ own.row)
     (write : (e.cat == .writes) = true) {ts : List (StepR T)}
     (resolved : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩))
-    (goes : Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts)
+    (goes : RegionReads.Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts)
     (held : captureTyped σ ty d.mode store p h = true) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
@@ -246,6 +246,7 @@ theorem CutSelects.offsets {row : RowRegion} {e : Term → Option Int} (cut : Cu
     | same => exact ⟨m, _, rfl⟩
     | offsets bad => exact absurd bad Bool.false_ne_true
 
+omit [DecidableEq T] in
 private theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => some 0) (fun _ => 0) := by
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   refine ⟨fun _ => rfl, fun k eq => ?_, fun _ _ => rfl⟩

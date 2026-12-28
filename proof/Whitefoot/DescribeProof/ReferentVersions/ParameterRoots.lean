@@ -18,7 +18,7 @@ open DescribeProof DescribeProof.KnownReferents
 
 section States
 
-variable {σ : StateSetting} {F : Fixes} {st : State σ} {x : String}
+variable {σ : StateSetting} {F : KnownReferents.Fixes} {st : State σ} {x : String}
 
 theorem setRoot_some (st : State σ) (r ver : String) (h : (st.rootVer x).isSome = true) :
     ((st.setRoot r ver).rootVer x).isSome = true := by
@@ -95,7 +95,7 @@ theorem perform_some (laws : StateLaws σ) (w : WF st) {a : Act σ} (formed : a.
     | _ => simp [Act.quiet] at quiet
 
 /-- The state has a root for each parameter whose referent it observes. -/
-def HasParams (F : Fixes) (st : State σ) : Prop := ∀ e ∈ F.known, (st.rootVer e.2.parameter).isSome = true
+def HasParams (F : KnownReferents.Fixes) (st : State σ) : Prop := ∀ e ∈ F.known, (st.rootVer e.2.parameter).isSome = true
 
 theorem HasParams.quiet {T : State σ} (h : HasParams F st) (q : Quiet st T) : HasParams F T := fun e he => by
   rw [q.rootVer]
