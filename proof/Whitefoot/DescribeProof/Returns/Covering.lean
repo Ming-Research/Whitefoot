@@ -18,7 +18,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {received : entryStart.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
   {f : Frame SourcePt} {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy}
   {n : Nat} {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy} {st0 : State (R.setting src)}
-  {a : ArrivalAt (R.setting src)} {start : SPt} {before after : List (Act (R.setting src))}
+  {a : ArrivalAt (R.setting src)} {before after : List (Act (R.setting src))}
   {info : CallInfo (R.setting src)} {held : SValuation → Prop} {v : SValuation}
 
 theorem covering_root (K : RowFacts R w permits src env entryStart received m prior s f i j body fn b n o rt)
@@ -99,9 +99,9 @@ theorem covering_at_call {made : Machine SourcePt} {earlier : List (Machine Sour
   have noTail := EntryRows.noTransfer_before h covered free soMade
   have outside := EntryRecords.reading_outside h free noTail soMade.execution row.ready
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free soMade.execution soMade.inOrder row.ready
-  obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free made earlier soMade s g row.ready
+  obtain ⟨rt, reaches⟩ := reach frames R w permits src env entryStart received h free made earlier soMade s g row.ready
     i j node.node body fn b n o node.code node.view
-  have K : RowFacts R w permits src env start received made earlier s g i j body fn b n o rt :=
+  have K : RowFacts R w permits src env entryStart received made earlier s g i j body fn b n o rt :=
     ⟨h, runsKnown covered acceptedCodeFormed h, node, reaches⟩
   have on : OnEdge R src made earlier s g [] (st.applyAll before) a1 args :=
     ⟨st, R.reading src made earlier s g, before, [], inputs,
