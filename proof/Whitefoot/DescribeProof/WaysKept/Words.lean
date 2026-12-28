@@ -36,7 +36,7 @@ theorem word_length (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.a
     have apart := RowEditAccess.word_apart storage word typed
     rw [place, ov_covers_refl] at apart
     cases apart
-  rcases RowEditAccess.access_place x nr with
+  rcases RowEditAccess.access_place x nr (Access.off_below (by rw [place]; simp [Place.below])) with
     ⟨_, _, ⟨t, typed⟩ | ⟨y, whole, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
   · exact (untyped typed).elim
   · have path := congrArg Place.path (place.symm.trans whole)

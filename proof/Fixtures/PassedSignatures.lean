@@ -47,6 +47,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   reads := h.reads
   types := h.types
   bindings := h.bindings
+  places := h.places
   started := h.started
   created := h.created
   constantsSeen := h.constantsSeen
@@ -185,8 +186,14 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
     refine .returned _ _ _ _ _ _ _ _ _ _ ih ret ?_
     obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf, row, point,
       read, ends, args, left⟩ := ended
+    obtain ⟨leaves, body, host⟩ := left
     refine ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf,
-      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, left⟩
+      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, leaves,
+      fun entry passed dests resume eq => ⟨(body entry passed dests resume eq).1, ?_⟩, host⟩
+    case refine_2 =>
+      obtain ⟨top, rs, ⟨under, n, later, below, callers, fr, rest⟩, same⟩ := (body entry passed dests resume eq).2
+      exact ⟨top, rs, ⟨under, n, later, below, callers,
+        ⟨fr.before, fr.ready, fr.running, fr.row⟩, rest⟩, same⟩
     cases ends with
     | body _ _ _ _ f rs returned bound =>
       obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns

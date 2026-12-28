@@ -27,9 +27,7 @@ theorem counted_iff {σ : StateSetting} [DecidableEq σ.Ty] {st : State σ} {v :
     PathCounted σ st v path ↔ countedB st v path = true := by
   refine ⟨fun h => List.all_eq_true.2 fun x mem => ?_, countedB_sound⟩
   obtain ⟨z, eq, ok⟩ := h x mem
-  dsimp only
-  rw [eq]
-  exact ok
+  simpa only [eq] using ok
 
 /-- An array of nine elements. -/
 def nine : Owned :=

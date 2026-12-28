@@ -348,7 +348,6 @@ theorem countedB_sound {st : State σ} {v : SValuation} {path : SPath} (holds : 
     PathCounted σ st v path := by
   intro x mem
   have one := List.all_eq_true.1 holds x mem
-  dsimp only at one
   split at one
   · next z eq => exact ⟨z, eq, one⟩
   · cases one
