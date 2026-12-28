@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.MeasureReturns
+import Whitefoot.DescribeProof.ReferentVersions.Steps
 
 /-! # The valuation chosen by the continuation
 
