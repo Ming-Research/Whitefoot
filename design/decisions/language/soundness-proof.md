@@ -53,6 +53,12 @@ The Lean machine's atomic header lists the objects a statement names beside its 
 - rejected: an agent proposed one list of all the objects in place of the target; the architect rejected it for the owner, because dozens of Lean works under way would all have to change (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
 - rejected: an agent proposed a second field of the strand for the objects held beside; the architect rejected it for the owner, because a clause left out there raises no Lean error and the theorem then says nothing of a cancellation (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
 
+### decision chapter-seven-keeps-an-atomic-target-apart-from-the-states-beside
+Chapter 7's event of an atomic begin names its target and handle, and a header holds the guard's places and the bindings of the states beside the target.
+- rejected: an agent proposed a fourth argument of the event for the states beside; the architect rejected it for the owner, because every place that writes the event's three arguments would change, the guard read there or not (data: `research/investigations/spec-redesign/LEAN-L4/2125.md`).
+- rejected: an agent proposed an event for each state beside; the architect rejected it for the owner, because every proof by cases on events gets one more and the rule that a begin stands alone in its node would change.
+- rejected: an agent proposed one list of all the states with no target; the architect rejected it for the owner, because the machine keeps its target apart, so each proof, those about one object included, would first find it in the list.
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
@@ -1005,7 +1011,7 @@ The Lean model's type laws include that a value with a part replaced by a value 
 - rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
 
 ### decision lean-invariant-formation-is-judged-by-acceptance
-The Lean model's acceptance judges that the relation of each loop invariant and invariant statement is formed in the state it is read in.
+The Lean model's acceptance judges that the relation of each loop invariant, invariant statement and type invariant is formed where it is judged.
 - rejected: an agent proposed to take formation as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because every use of that statement would have to prove it, and the model would accept relations the draft refuses.
 - rejected: an agent proposed to ask it in the model's formation of a step, as a header's other conditions are; the architect rejected it for the owner, because that formation says the model cannot express a step, while an unformed relation is one the draft refuses.
 

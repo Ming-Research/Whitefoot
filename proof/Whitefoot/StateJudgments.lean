@@ -391,26 +391,41 @@ def entryRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool
 
 /-! ## Type invariants -/
 
-/-- The first type invariant a value of type `ty` carries that is not derived
-of the value `v` in a state [INV-2, REL-3]. -/
+/-- The first type invariant a value of type `ty` carries whose relation is not
+formed over its binder and the named constants it reads [REL-5]. -/
+def carriedUnformed (σ : StateSetting) (ty : σ.Ty) : List SiteFault :=
+  ((σ.carries ty).findSome? fun k =>
+    let (binder, clause) := σ.carriedClause k
+    statedFailure σ.toRelSetting { consts := clause.names, binder := some (binder, ty) } .typeInvariant clause).toList.map
+      SiteFault.unformed
+
+/-- The first type invariant a value of type `ty` carries that is not formed,
+and the first that is not derived of the value `v` in a state [INV-2, REL-3]. -/
 def judgeCarried (derives : State σ → Obligation → Bool) (st : State σ) (ty : σ.Ty) (v : String) : List SiteFault :=
+  carriedUnformed σ ty ++
   let (view, t) := st.bindOperand "the value" "the value's version" v
   firstRefused derives (fun _ => view) <| (σ.carries ty).zipIdx.map fun (k, i) =>
     let (binder, clause) := σ.carriedClause k
     .holds .typeInvariant i (clause.substMany [(binder, t)]) none
 
-/-- The states of the objects a symbolic code's atomic statements hold: the
-root of each, by its function, with the state's type. -/
-def SrcCode.atomicRoots (c : SrcCode σ) : List ((String × String) × σ.Ty) :=
-  let of := fun (x : SPt × List (Act σ)) => x.2.filterMap fun
-    | .atomic root _ ty _ => some ((x.1.fn, root), ty)
+/-- The roots of the states a symbolic code's atomic statements hold, each with
+its function. -/
+def SrcCode.atomicRoots (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List (String × String) :=
+  (c.transfers derives).flatMap fun (p, _, acts) => acts.filterMap fun
+    | .atomic root .. => some (p.fn, root)
     | _ => none
-  c.table.flatMap (fun (_, into) =>
-    match into with
-    | .step p acts | .header p acts _ | .invariant p acts _ _ => of (p, acts)
-    | .join _ _ inputs => inputs.flatMap of
-    | .continuation p before _ after => of (p, before) ++ of (p, after)
-    | .entry _ => []) ++ c.nexts.flatMap fun x => x.2.flatMap of
+
+/-- The type invariants of an object's state that a state does not derive of the
+root the atomic statement holds it at, read there under the root's type. -/
+def judgeLeft (derives : State σ → Obligation → Bool) (st : State σ) (root : String) : List SiteFault :=
+  match (st.rootVer root).bind st.tyOf with
+  | none => [.unread "an object's state"]
+  | some ty =>
+    if (σ.carries ty).isEmpty then []
+    else
+      let name := st.unused "the object's state"
+      let seen := st.readPlace name root []
+      if seen.readsVal name then judgeCarried derives seen ty name else [.unread "an object's state"]
 
 -- spec REL-3 4a404f549b5621e9
 /-- The type invariants not derived where REL-3 owes them besides at a call
@@ -419,7 +434,7 @@ is made with, which the prelude's function takes as a parameter [SHARE-1],
 and of an object's state at each edge that leaves the block of the atomic
 statement that holds it [SHARE-2]. -/
 def typeInvariantRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
-  let atomics := c.atomicRoots
+  let atomics := c.atomicRoots derives
   let formed := actRejections c derives
     (fun
       | .construct _ _ _ ty | .lit _ _ ty => !(σ.carries ty).isEmpty
@@ -438,17 +453,11 @@ def typeInvariantRejections (c : SrcCode σ) (derives : State σ → Obligation 
     refusedAt p faults
   let left := (c.transfers derives).flatMap fun (p, st, acts) =>
     let held := fun (a : Act σ) => match a with
-      | .leave root => (atomics.lookup (p.fn, root)).filter fun ty => !(σ.carries ty).isEmpty
+      | .leave root => if atomics.contains (p.fn, root) then some root else none
       | _ => none
     let faults : List SiteFault := match st with
       | none => (acts.filterMap held).map fun _ => .noState
-      | some st => (st.walkActs acts).flatMap fun (here, a) =>
-        match a, held a with
-        | .leave root, some ty =>
-          let name := here.unused "the object's state"
-          let seen := here.readPlace name root []
-          if seen.readsVal name then judgeCarried derives seen ty name else [.unread "an object's state"]
-        | _, _ => []
+      | some st => (st.walkActs acts).flatMap fun (here, a) => (held a).toList.flatMap (judgeLeft derives here)
     refusedAt p faults
   formed ++ objects ++ left
 

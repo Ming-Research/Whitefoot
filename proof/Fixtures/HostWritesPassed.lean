@@ -206,7 +206,7 @@ theorem tick_declared : ∃ m st fr store evs ctl, RunningFrame tickCode tickEnv
     atTick_running (nthRoot_le tickCode tickEnv (Nat.zero_le 2)) (by decide +kernel)
   have site : realT.site fr.point = some ("upd", 0) := by rw [point]; rfl
   refine ⟨_, st, fr, store, evs, ctl, run, site, result, wrote, fun d hd => ?_⟩
-  have passed : PassedIn (realT.states "upd" 0).opened (nthRoot tickCode tickEnv 2).store fr.act d := by
+  have passed : PassedIn (realT.states "upd" 0).openedNames (nthRoot tickCode tickEnv 2).store fr.act d := by
     rw [wrote] at hd
     obtain ⟨f, _, rfl⟩ := List.mem_map.mp hd
     exact Or.inl ⟨([], 0), "x", rfl, act.symm⟩

@@ -527,9 +527,7 @@ def SiteCode.marks (c : SiteCode) (fn : String) (p : SPos) : Bool :=
     c.sites.any fun s => s.fn == fn && s.solo.any fun m =>
       m.region.isPrefixOf p &&
         let x := MemberCtx.of c.base.params c.base.source f s.outer m
-        ((x.stmt? p).bind (x.cellWriteAt p)).any fun
-          | (r, .mark _, _) => (s.cells c.base.params c.base.source).any (·.root == r)
-          | _ => false
+        ((x.stmt? p).bind (x.markAt p)).any fun (r, _) => (s.cells c.base.params c.base.source).any (·.root == r)
 
 /-- The code as a member runs it: an assignment that marks a cell displaces no
 value. A member's own copy of the cell holds none until the member marks it
