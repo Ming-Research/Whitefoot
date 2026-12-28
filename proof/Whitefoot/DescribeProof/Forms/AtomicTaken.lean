@@ -49,7 +49,7 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
     (meets : ∀ k ∈ σ.carries ty, Holds σ.toRelSetting
       (binderFrame σ a.store old (σ.carriedClause k).1 p.root w ty) (σ.carriedClause k).2) :
     ActTaken σ st (v.supply [(ver, some (.owned w))]) a (placeState a root p) (.atomic root ver ty site) := by
-  have after := (Extend.perform_wf laws well formed).wellFormed
+  have after := (DescribeProof.RootTypes.perform_wf laws well formed).wellFormed
   have shape := atomic_shape well.wellFormed formed
   obtain ⟨_, base, nodes⟩ := atomic_nodes well.wellFormed formed v typed
   have checks : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
@@ -102,7 +102,7 @@ theorem opened_formed (laws : StateLaws σ) (well : t.WellFormed = true) (shape 
     show contentValue (evalAll σ v t) ver = some w
     simp only [contentValue, got]
   have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ t.nodes, batch.lookup n.name = none) =>
-    form_taken (v := v.supply batch) laws well formed (p := p)
+    form_taken (a := a) (v := v.supply batch) laws well formed (p := p)
       (by rw [placeUnder_supply fresh]; exact whole_place covers shape.own (by rw [version]; rfl) place)
       (by unfold formalValid; rw [shape.own]; rfl) (by unfold leadsAlike; rw [shape.own]; rfl)
       (by rw [evalAll_supply v t batch fresh]; exact fun _ _ => ⟨w, value⟩)
@@ -135,7 +135,7 @@ theorem binding_taken (laws : StateLaws σ) {y x : String} (well : Extend.WF st)
     simp [e] at off
   have unnamed : st.has ver = false := (Extend.fresh_name fresh.1.1).new
   obtain ⟨ty, hty, nodes, roots, _, _, hknown, names⟩ := declare_state formed
-  have wf' := (Extend.perform_wf laws well formed).wellFormed
+  have wf' := (DescribeProof.RootTypes.perform_wf laws well formed).wellFormed
   have older : ∀ z, st.has z = true → (st.perform (.declare y root x ver)).tyOf z = st.tyOf z := fun z hz =>
     tyOf_older nodes fun e => by
       have e : ver = z := e
