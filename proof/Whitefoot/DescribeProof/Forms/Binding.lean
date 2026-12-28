@@ -79,7 +79,7 @@ theorem bound_in_completed {env : Env} {start : EntryStart} {received : start.Fo
     (CutRow.path_runs path).trans ran
   obtain ⟨fn, j, b, node, input, out, at_⟩ := SharesKept.at_of owned run result
   let d := SharesKept.contextOf owned (Others.owned_reached h free reach).2 run stack result at_
-  let x : RowAccess d.toRowRun := ⟨_, u, acc, a, _, _, t, path, change, rfl⟩
+  let x : RowAccess d.toRowRun := ⟨_, u, acc, a, _, _, t, path, change, (change.runs acc).symm.trans ran⟩
   have record : RowEvent.refBind (.binding d.f.act name) [p] value.support ∈ x.added :=
     List.mem_cons_of_mem _ List.mem_cons_self
   refine .atWrite d.toRowContext (RowShape.endShaped d) x name rfl ?_ record
