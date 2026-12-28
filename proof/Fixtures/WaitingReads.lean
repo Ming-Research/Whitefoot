@@ -17,9 +17,10 @@ example : ∀ (R : Reader) src, R.Reads src → GuardPositions (R.source src) :=
 example (places : PlacesStep) (forms : ReferencesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (others : OthersAndAtomic) :
     EveryDescribed GuardsTake :=
-  guards_of_reads places forms covered formed typed ways selects refs led keys others
+  guards_of_reads places forms covered formed typed ways selects refs known led keys others
 
 example : StepStaysCovered → EveryDescribed HandlesRead := handlesRead_of_waiting
 
@@ -27,9 +28,10 @@ example : StepStaysCovered → EveryDescribed HandlesRead := handlesRead_of_wait
 example (places : PlacesStep) (forms : ReferencesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (others : OthersAndAtomic) :
     EveryDescribed HandlesTake :=
-  handles_of_waiting places forms covered formed typed ways selects refs led keys others
+  handles_of_waiting places forms covered formed typed ways selects refs known led keys others
 
 -- A strand that waits stands at the entry. A reading the guard has at that
 -- phase only (#2201) therefore still serves every wait.

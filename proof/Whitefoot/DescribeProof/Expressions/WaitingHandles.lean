@@ -97,9 +97,10 @@ theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed Han
 theorem handles_of_waiting (places : PlacesStep) (forms : ReferencesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (others : OthersAndAtomic) :
     EveryDescribed HandlesTake :=
-  handles_of_reads places forms covered formed typed ways selects refs led keys others
+  handles_of_reads places forms covered formed typed ways selects refs known led keys others
     (handlesRead_of_waiting covered)
 
 end Kernel.DescribeProof
