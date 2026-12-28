@@ -266,7 +266,7 @@ theorem Captured.passes (laws : StateLaws (R.setting src)) {info : CallInfo (R.s
 
 /-! ## Operations performed by the calling row -/
 
-private theorem atoms_continue {Q : Type} {prm : RowParams} {source : Source} {act : ActId}
+theorem atoms_continue {Q : Type} {prm : RowParams} {source : Source} {act : ActId}
     {scope : List (String × String)} {fuel : Nat} {ns : List Tree} {k l : List Held → Row Q}
     (same : ∀ hs : List Held, hs.length = ns.length → k hs = l hs) :
     withAtoms prm source act scope fuel ns k = withAtoms prm source act scope fuel ns l := by

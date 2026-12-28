@@ -1747,6 +1747,7 @@ import Whitefoot.DescribeProof.Expressions.CallPoints
 import Whitefoot.DescribeProof.Expressions.CallRows
 import Whitefoot.DescribeProof.Expressions.CallShape
 import Whitefoot.DescribeProof.Expressions.CallTaken
+import Whitefoot.DescribeProof.Expressions.InstanceStarts
 import Whitefoot.DescribeProof.Expressions.UpdateTrees
 import Whitefoot.DescribeProof.Expressions.UpdateArguments
 import Whitefoot.DescribeProof.Expressions.UpdateGiven

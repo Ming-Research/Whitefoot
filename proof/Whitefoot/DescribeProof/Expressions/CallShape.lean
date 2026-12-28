@@ -302,4 +302,38 @@ theorem stmtRow_starts (one : pi.stmt.prod = "let_stmt" → (RootTypes.among let
       simp only [stmtRow, Formed.early0, kind, shape, place, ↓reduceIte]
       stops
 
+theorem stmtRow_starts_target {t : CallTarget} {ts : List Tree} (one : pi.stmt.prod = "let_stmt" → (RootTypes.among letParts pi.stmt.kids).length ≤ 1)
+    (at_ : RowStart pi.stmt e) (spawn : spawnOf prm src e = none)
+    (inst : instanceOf? prm src name (some "spawn") e = some (t, ts))
+    (plain : pi.stmt.prod = "let_stmt" → (formOf pi.stmt).any (·.2 == "tuple") = false) :
+    Leads (fun row => ∃ dest resume,
+        row = startTargetRow mk prm src act pi.scope pi.fuel t ts dest resume)
+      (stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi) := by
+  obtain ⟨ck, marked⟩ := SourceStarts.instance_call inst
+  have call := SourceStarts.callOf_none (prm := prm) (src := src) marked
+  have obj := SourceStarts.objectOf_none (prm := prm) (src := src) marked
+  have unmarked := SourceStarts.instanceOf_unmarked (prm := prm) (src := src) (caller := name) marked
+  have at' := at_.call
+  cases at_ with
+  | alone kind kids =>
+    simp only [stmtRow, Formed.early0, kind, kids, call, spawn, obj, unmarked, inst, ↓reduceIte]
+    exact .inl ⟨_, _, rfl⟩
+  | bound kind form right expr =>
+    have tuple := plain kind
+    have place : pi.stmt.kids.find? (·.prod == "place") = none := by
+      cases h : pi.stmt.kids.find? (·.prod == "place") with
+      | none => rfl
+      | some p => exact (no_place kind one h at').elim
+    cases shape : formOf pi.stmt with
+    | none =>
+      simp only [stmtRow, Formed.early0, kind, shape, form, right, expr, call, spawn, obj, unmarked, inst, Nat.reduceBEq,
+        Bool.false_eq_true, ↓reduceIte]
+      exact .inl ⟨_, _, rfl⟩
+    | some x =>
+      obtain ⟨k, form'⟩ := x
+      rw [shape] at tuple
+      obtain rfl : form' = "destructure" := (let_form kind shape).resolve_left (by simpa using tuple)
+      simp only [stmtRow, Formed.early0, kind, shape, place, ↓reduceIte]
+      stops
+
 end Kernel.DescribeProof.CallShape

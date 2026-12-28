@@ -236,6 +236,9 @@ structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (
     (rd : ActReads (R.setting src)) (fuel : Nat) (written : Tree → Tree) : Prop where
   mem : fn ∈ (R.source src).fns
   found : (R.source src).fn? p.fn = some fn
+  name : p.fn = fn.name
+  arity : ∀ {marked e t as}, (marked = none ∧ RowCall s e ∨ marked = some "spawn" ∧ RowStart s e) →
+    instanceOf? (R.params src) (R.source src) fn.name marked e = some (t, as) → as.length = t.params.length
   listed : (s, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn p
   phase : p.phase = 0 ∨ p.phase = afterPartMove
   one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1
@@ -286,7 +289,18 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
   · have found : (R.source src).fn? p.fn = some f := by
       rw [edgeFn]
       exact found_fn reads hf
-    exact .inr ⟨s, rd, fuel, written, ⟨hf, found, listed (by rw [SPt.of_plain caller]),
+    have count : ∀ {marked e t as}, (marked = none ∧ RowCall s e ∨ marked = some "spawn" ∧ RowStart s e) →
+        instanceOf? (R.params src) (R.source src) f.name marked e = some (t, as) → as.length = t.params.length := by
+      intro marked e t as form inst
+      obtain ⟨pi, pos, st, sc⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt f p.pos := by
+        unfold posInfo
+        rw [stands]
+        exact ⟨_, rfl, rfl, rfl⟩
+      refine reads.instanceArguments (pt := p) (marked := marked) (e := e) found pos ?_ (by rw [edgeFn]; exact inst)
+      unfold InstanceExpression
+      rw [edgeFn, st, sc, stage]
+      exact ⟨s, rowed, form⟩
+    exact .inr ⟨s, rd, fuel, written, ⟨hf, found, edgeFn, count, listed (by rw [SPt.of_plain caller]),
       Or.imp (fun h => h.1) (fun h => h.1) rowed, rowed_side (stmt_derived reads hf stands) rowed,
       row_at caller found edgeFn stands stage rowed named,
       fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,

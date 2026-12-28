@@ -65,11 +65,11 @@ theorem spawnOf_args (h : spawnOf prm src e = some (g, as)) :
 
 /-- What a start is given is what the call of its function is, and it passes no
 reference. -/
-theorem start_read {σ : StateSetting} {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat} {launch : String → String}
+theorem start_read {caller : String} {σ : StateSetting} {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat} {launch : String → String}
     {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp src rd fuel e launch result site = some (acts, info)) :
-    ∃ g as decl, spawnOf prm src e = some (g, as) ∧ sp.declared g.name = some decl ∧ info.refs = [] ∧
-      callInfoOf rd fuel { callee := g.name, decl, args := as } launch result site = some (acts, info) := by
+    (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) :
+    ∃ g as decl, startedCall? prm src caller e = some (g, as) ∧ sp.declared g = some decl ∧ info.refs = [] ∧
+      callInfoOf rd fuel { callee := g, decl, args := as, way := .body } launch result site = some (acts, info) := by
   unfold startCall at h
   obtain ⟨⟨g, as⟩, spawn, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨decl, declared, h⟩ := Option.bind_eq_some_iff.1 h
@@ -401,7 +401,7 @@ def Entered (g : SourceFn) (args : List (String × Held)) (c : Control SourcePt)
 
 /-- How the row of a start ends once the arguments have values. -/
 def Started (args : List (String × Held)) (c : Control SourcePt) : Prop :=
-  (ownedAll (args.map (·.2))).isSome = true ∧ ∃ entry dest next walk, c = .start entry args dest next walk
+  (ownedAll (args.map (·.2))).isSome = true ∧ ∃ entry dest next walk extra, c = .start entry (args ++ extra) dest next walk
 
 theorem callRow_evaluates {r : StrandReach} {act : ActId} {fuel' : Nat} {g : SourceFn} {as : List (String × Tree)}
     {dests : List Place} {resume : Option SourcePt} :
@@ -423,14 +423,14 @@ theorem startRow_evaluates {r : StrandReach} {act : ActId} {fuel' : Nat} {g : So
   | some vs =>
     cases resume with
     | none => exact FormsProof.does_outside fun is => absurd is FormsProof.normalExit_apart
-    | some q => exact FormsProof.does_finish ⟨rfl, rfl, by rw [owned]; rfl, _, _, _, _, rfl⟩
+    | some q => exact FormsProof.does_finish ⟨rfl, rfl, by rw [owned]; rfl, _, _, _, _, [], by rw [List.append_nil]⟩
 
 /-- The row of a point with no overlap site is that of the statement there. -/
 theorem row_stmt (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (site : (R.code src).siteAt f.point = none) :
     ∃ pi : PosInfo, pi.stmt = tree ∧ pi.scope = rd.names ∧
-      statementRead fn f.point = some (tree, rd.names, pi.fuel) ∧ Code.rowAt (R.code src) f.point f.act =
+      statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, pi.fuel) ∧ Code.rowAt (R.code src) f.point f.act =
       stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi := by
   obtain ⟨pi, st, sc, read, row⟩ := at_.row
   refine ⟨pi, st, sc, read, ?_⟩
@@ -541,7 +541,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc) {g : SourceFn}
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc) {g : SourceFn}
     {as : List (String × Tree)} (is : callOf (R.params src) (R.source src) e = some (g, as))
     (plain : tree.prod = "set_stmt" → updateOf (R.params src) (R.source src) tree = none)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
@@ -569,39 +569,6 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
   have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
   exact entered_arguments H ready found state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ran ends
 
-/-- What the row of a start takes of the arguments. -/
-theorem started_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
-    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
-    (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
-    (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).starts)
-    {e : Tree} (call : RowStart tree e) (plain : tree.prod = "let_stmt" → (formOf tree).any (·.2 == "tuple") = false)
-    {launch : String → String} {result site : String}
-    (read : startCall (R.params src) (R.stateParams src) (R.source src) rd fuel e launch result site = some (before, info))
-    {store : Store} {events : List RowEvent} {c : Control SourcePt}
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
-    (evaluates : c.evaluatesArguments = true) :
-    ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
-  obtain ⟨g, as, decl, is, declared, none_, read⟩ := start_read read
-  obtain ⟨hg, ck, kids, sub⟩ := spawnOf_args is
-  have made := given_of (sp := R.stateParams src) declared read
-  have leads := start_leads H ready found at_ (siteless ran evaluates) call is plain
-  have listed := List.mem_append_right (R.symbolic src).continuations listed
-  have present : Present H ready found rd as Started := by
-    refine present_of_end H ready found ran ?_
-    intro args started x p keys mem
-    have no := ownedAll_plain started.1 (.ref p keys) (List.mem_map.2 ⟨_, mem, rfl⟩)
-    cases no
-  have ends := (arguments_row H ready found at_ state stands listed call.call kids sub read leads present).ok ran
-  refine arguments_given H state listed hg ⟨_, made⟩ made.callee ends fun args q => ?_
-  obtain ⟨owned, entry, dest, next, walk, rfl⟩ := q
-  have plain := ownedAll_plain owned
-  refine ⟨.inr ⟨_, _, _, _, rfl⟩, fun _ => ⟨fun b hb ref => ?_, fun b _ _ mem => ?_⟩⟩
-  · rw [plain b.2 (List.mem_map.2 ⟨b, hb, rfl⟩)] at ref
-    cases ref
-  · rw [none_] at mem
-    cases mem
-
 /-! ## The statements -/
 
 theorem statement_plain (H : Known w permits src env start received m prior) (ready : Ready m s f) :
@@ -610,26 +577,9 @@ theorem statement_plain (H : Known w permits src env start received m prior) (re
 
 theorem call_opens (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (at_ : At R src f.point fn tree rd fuel written) {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc) :
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc) :
     (R.symbolic src).opens (PointReading.statement f.point) = [] := by
   rw [statement_plain H ready]
   exact at_.opens fun _ _ _ zero => CallCloses.call_shut at_.one call (by rw [declared]; exact Option.some_ne_none _) zero
-
-/-- A row that starts a call takes the acts of its arguments, and opens no atomic
-state. -/
-theorem starts_take (H : Known w permits src env start received m prior) (ready : Ready m s f)
-    (found : m.strand? s = some strand) (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).starts)
-    (state : R.stateAt src (SPt.of f.point) = some st)
-    (traced : R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs)
-    {store : Store} {events : List RowEvent} {c : Control SourcePt}
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
-    (evaluates : c.evaluatesArguments = true) :
-    (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
-      ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
-  obtain ⟨fn, tree, rd, fuel, written, at_, plain, e, launch, result, site, call, read⟩ :=
-    start_at H.base.reads (Others.ready_plain H.base H.free H.reach ready) listed
-  refine ⟨?_, started_given H ready found at_ state ⟨_, traced, .inl rfl⟩ listed call plain read ran evaluates⟩
-  rw [statement_plain H ready]
-  exact at_.opens fun _ _ _ zero => CallCloses.start_shut at_.one call zero
 
 end Kernel.DescribeProof.CallTaken

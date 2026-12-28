@@ -24,7 +24,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
     (kind : tree.prod = "set_stmt") (update : updateOf (R.params src) (R.source src) tree = some u)
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
     (read : updateActs rd fuel dc u.param u.place nm result site ver = some (before, info, put))
