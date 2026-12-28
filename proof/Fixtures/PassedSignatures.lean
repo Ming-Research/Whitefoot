@@ -65,7 +65,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   contexts := ⟨h.contexts.own7, h.contexts.facts, h.contexts.apart, h.contexts.spared, h.contexts.covered,
     h.contexts.places, h.contexts.waits, h.contexts.counted, h.contexts.sites, h.contexts.views, h.contexts.cells,
     h.contexts.names, h.contexts.reduces⟩
-  rows := ⟨h.rows.formed, h.rows.typed, h.rows.references, h.rows.modeled, h.rows.texts, h.rows.once⟩
+  rows := ⟨h.rows.formed, h.rows.typed, h.rows.references, h.rows.parameterRuns, h.rows.modeled, h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead
   compared := h.compared
   paths := h.paths

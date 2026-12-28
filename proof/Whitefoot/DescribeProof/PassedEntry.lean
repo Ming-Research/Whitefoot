@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Entry
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.PassedCapture
 import Whitefoot.DescribeProof.TakenFrom
@@ -114,6 +115,23 @@ private theorem lookup_range (x : String) (xs : List (String × RangeMode)) :
       simp [List.lookup]
     · simp [List.lookup, beq_eq_false_iff_ne.mpr eq, beq_eq_false_iff_ne.mpr (Ne.symm eq), ih]
 
+/-- A written range must have an element type, independently of what
+the calling row passed. -/
+private theorem written_element {σ : StateSetting} {sig : EntrySig σ}
+    (formed : sig.formed = true) {x : String} {ty rty : σ.Ty}
+    (param : (x, ty, true) ∈ sig.params) (refers : σ.referent ty = some rty)
+    (range : (sig.ranges.lookup x).isSome = true) : (σ.element rty).isSome = true := by
+  obtain ⟨m, lookup⟩ := Option.isSome_iff_exists.1 range
+  have distinct := (StateProof.params_apart formed).1
+  simp only [EntrySig.formed, Bool.and_eq_true] at formed
+  have found := List.all_eq_true.1 formed.2 (x, m) (StateProof.mem_of_lookup _ lookup)
+  obtain ⟨⟨y, t, flag⟩, mem, valid⟩ := List.any_eq_true.1 found
+  simp only [Bool.and_eq_true, beq_iff_eq] at valid
+  have eq := StateProof.eq_of_name (·.1) (List.pairwise_map.2 distinct)
+    (List.mem_filter.1 mem).1 param valid.1
+  cases eq
+  simpa [refers] using valid.2
+
 /-- The range bit in the state and in the chapter 9 parameter comes from
 the same declaration. Chapter 7 records the referent type in either case. -/
 theorem passed_parameter (h : DescribePremises w permits src env start received)
@@ -127,7 +145,10 @@ theorem passed_parameter (h : DescribePremises w permits src env start received)
     (refers : (R.setting src).referent ty = some rty) :
     ∃ boundary p, boundaryOf (R.functions src) g.name = some boundary ∧ p ∈ boundary.params ∧
       p.name = x ∧ (x, p.type, BindMode.ref) ∈ b.params ∧ R.ownType src rty = some p.type ∧
-      (sig.ranges.lookup x).isSome = (p.mode == .rangeRef) := by
+      (sig.ranges.lookup x).isSome = (p.mode == .rangeRef) ∧
+      ((sig.ranges.lookup x).isSome = true → ((R.setting src).element rty).isSome = true) ∧
+      parameterRunMatches ((R.setting src).element rty).isSome (sig.ranges.lookup x)
+        (w.types.runs i x) = true := by
   letI := R.bodyTypes src
   obtain ⟨boundary, of_name, params, _⟩ := ViewsProof.body_view h.ownership.views.agree body
   have of_g : boundaryOf (R.functions src) g.name = some boundary := by rw [name]; exact of_name
@@ -139,10 +160,16 @@ theorem passed_parameter (h : DescribePremises w permits src env start received)
   have xy : y = x := (Prod.mk.inj eq).1
   have ut : u = ty := (Prod.mk.inj eq).2
   subst x ty
-  have named : y ∈ boundary.params.map (·.name) := by
-    rw [← agree.params]
-    exact List.mem_map.2 ⟨_, inSig, rfl⟩
-  obtain ⟨p, hp, pname⟩ := List.mem_map.1 named
+  have flag : isRef = true := by
+    have hr : ((R.setting src).referent u).isSome = isRef := EntrySig.formed_refs entered.formed _ inSig
+    rw [refers] at hr
+    exact hr.symm
+  subst isRef
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 inSig
+  have named := congrArg (fun ns : List String => ns[k]?) agree.params
+  simp only [List.getElem?_map, hk, Option.map_some] at named
+  obtain ⟨p, atP, pname⟩ := Option.map_eq_some_iff.1 named.symm
+  have hp := List.mem_of_getElem? atP
   have mode : ((R.setting src).referent u).isSome = (p.mode != .owned) :=
     (EntrySig.formed_refs entered.formed _ inSig).trans (agree.modes _ inSig p hp pname.symm)
   rw [refers] at mode
@@ -154,7 +181,11 @@ theorem passed_parameter (h : DescribePremises w permits src env start received)
   have own : ((R.setting src).referent u).bind (R.ownType src) = some p.type :=
     decls y u p.type .ref (equations.parameter entry inSig) (StructuralRow.param_decl distinct inBody)
   rw [refers] at own
-  refine ⟨boundary, p, of_g, hp, pname, inBody, own, ?_⟩
+  have slot : b.params[k]? = some (y, p.type, BindMode.ref) := by
+    rw [params, Boundary.bodyParams, List.getElem?_map, atP]
+    simp [pname, pmode]
+  have table := h.rows.parameterRuns g mem i b _ node name body entry k y p.type u rty slot hk refers
+  refine ⟨boundary, p, of_g, hp, pname, inBody, own, ?_, written_element entered.formed inSig refers, table⟩
   obtain ⟨d, hd, prod, decl⟩ := h.reads.functions g mem
   subst g
   have written := (reading.boundary d hd prod _ entry boundary of_g).modes p hp

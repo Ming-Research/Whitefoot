@@ -64,7 +64,7 @@ theorem passed_store (h : DescribePremises w permits src env start received)
   have sameFn : fa' = i := (Prod.mk.inj (Option.some.inj (enter'.symm.trans enter))).1
   subst fa'
   obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall rfl last' called' body
-  obtain ⟨boundary, p, of_g, hp, pname, inBody, own, declared⟩ :=
+  obtain ⟨boundary, p, of_g, hp, pname, inBody, own, declared, _, _⟩ :=
     passed_parameter h body bind.distinct mem key (by rw [← point]; exact node) lookup entered param referent
   obtain ⟨targets, fit, kind, selectors, kept⟩ :=
     passed_contents d rfl enter body inBody passed given.2.2.2.2.1

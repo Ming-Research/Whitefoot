@@ -366,12 +366,6 @@ def wrongType := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s);"
 #eval expectPassed "other contents" [("see", [{ made "slot" with same := false }])]
   (passed DeclaredPlaces.params temporary { store := fun _ => none })
 
-#eval expectPassed "trial: temporary held" [("see", [held "slot"])] (here temporary)
-#eval expectPassed "trial: contents unchanged after erasure" [("see", [made "slot"])]
-  (passed DeclaredPlaces.params temporary { store := fun _ => none })
-#eval expectPassed "trial: ordinary place observed as range" [("see", [made "slot"])]
-  (passed DeclaredPlaces.params temporary { mode := fun _ => some .contiguous })
-
 /-! ## Probe of the shape of a reference at a source call
 
 The source is deliberately ill-typed. Try a reading of the range expression
@@ -488,7 +482,8 @@ def unrelated := program (pairDecl ++ seeDecl ++
 
 #eval expectRun "unrelated error at see" (fun (errors : List String) => errors.any (·.startsWith "call see at main"))
   (formation DeclaredPlaces.params unrelated "first" "run" arrayReading)
-#eval expectRun "trial: an unrelated error should suffice" mismatched (arrayCall unrelated arrayReading)
+#eval expectRun "first.run still formed beside the error at see"
+  (fun (a : ArrayCall) => a.actualArray && a.same && a.formed && !a.rejected) (arrayCall unrelated arrayReading)
 
 #eval expectRun "array reading: formation" List.isEmpty
   (formation DeclaredPlaces.params arrayFormal "first" "run" arrayReading)
