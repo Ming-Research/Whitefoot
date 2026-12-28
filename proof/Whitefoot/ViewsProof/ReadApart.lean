@@ -221,7 +221,9 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     exact ⟨m, res, judged⟩
   rcases named with ⟨entry, he, rfl⟩ | ⟨rd, hrd, rfl⟩
   · let steps := staticSteps entry.steps
-    let access : CallEffect := { arg := j₀ + callOffset e, declared := some steps,
+    let access : CallEffect := {
+      arg := j₀ + callOffset e
+      declared := some steps
       access := { write := entry.cat == .writes, path := { q with steps := q.steps ++ steps } } }
     have effect : access ∈ callee.cut.substRow site.args := by
       refine mem_substRow.mpr ⟨{ entry with steps := steps }, List.mem_map.mpr ⟨entry, he, rfl⟩,
