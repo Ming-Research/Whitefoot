@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.ClosedStates
 import Whitefoot.CallProof.RowClimb
+import Whitefoot.CallRuns
 import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.OwnProofs.WaitingAbove
 
@@ -18,11 +19,6 @@ namespace Kernel.CallProof
 open CallWrites
 
 variable {T Ty K C P : Type}
-
-/-- The assignment in chapter 7's WAIT-1 check is the one declared at
-chapter 9's boundaries (#762). -/
-def WaitsDeclared (bodies : OwnProgram Ty) (prog : Prog T K) (vm : ViewMap) : Prop :=
-  ∃ waits, WaitsFormed waits bodies ∧ ∀ k f, prog.fn? (vm.name k) = some f → waits k = f.boundary.waits
 
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [DecidableEq Ty]
   {R : Realized C P Ty} {w : Ongoing R} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}

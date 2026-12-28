@@ -344,19 +344,12 @@ def WrittenArgumentsStoredAt [DecidableEq T] [ContractReads K] [Code C P] (c : C
     l.targetHeld (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m₁.store g.act) g.act (r.targets m₀ g) = true →
     l.targetStored (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m₁.store g.act) g.act (r.targets m₀ g) = true
 
-/-- An execution up to turn `p` that takes no permission to overlap the members
-of a run: at each site it reaches, the members run in order [PAR-1, WAIT-2]. It
-may start contexts. -/
-def TakesNoPermission [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) : Prop :=
-  ∀ (j : Nat) (st : Strand P) (f : Frame P) (members : List (P × List (String × Held))) (cells : List Cell) (next : P),
-    j < p → AtSite c (ms j) st f members cells next → env.overlap f.origin ((ms j).counts f.origin).sites = false
-
 /-- After activation `A`, begun in the step from turn `j`, first runs a row, each
 write that covers a place, before an access for `A` or for one begun from it at
 that place, is made for one begun from it, and is no object's own release
 (`OwnRelease`), where the place is one `A` was passed and in storage a
 parameter of `A` refers to. `CallProof.untouched` proves it of an execution that
-took no permission (`TakesNoPermission`), one that started contexts included.
+took no permission, one that started contexts included.
 Where one was taken the judgment of the run keeps the members' writes apart, and
 #2204 owes it. -/
 def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p j : Nat)

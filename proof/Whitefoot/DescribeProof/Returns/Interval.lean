@@ -18,16 +18,52 @@ open CallProof CallWrites ReadyArrivalsProof
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
   {env : Env} {start : EntryStart} {received : start.Formed}
 
+private theorem handles_counted (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (m : Machine SourcePt) :
+    ∀ u, PassesThrough (R.started src start received) env m u → HandlesCountedIn u := by
+  intro u past
+  obtain ⟨own, run⟩ := Others.owned_reached h free past.1
+  exact (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free)
+    (h.ownership.walks free) (h.ownership.starts free) own run).elim StrandCount.Count.counted fun x => x.2.1
+
 private theorem good_at (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     MemberStands.Good (R.started src start received) env m := by
-  have count : ∀ u, PassesThrough (R.started src start received) env m u → HandlesCountedIn u := by
-    intro u past
-    obtain ⟨own, run⟩ := Others.owned_reached h free past.1
-    exact (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free)
-      (h.ownership.walks free) (h.ownership.starts free) own run).elim StrandCount.Count.counted fun x => x.2.1
+  have count := handles_counted h free m
   exact ⟨reach, count m ⟨reach, .refl _⟩, HeldLive.All.passed count ⟨reach, .refl _⟩⟩
+
+/-- What the cover of a call's writes takes of an execution that took no
+permission. That no write comes from outside a call is proved there
+(`untouched`). The rest is read from the program or owed of its machines. -/
+theorem row_facts (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {ms : Nat → Machine SourcePt} {p : Nat}
+    (run : RunTo (R.started src start received) env ms p) (none_ : NoneTaken (ms p)) :
+    letI := R.bodyTypes src
+    CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p := by
+  letI := R.bodyTypes src
+  have F := h.callRuns free ms p run none_
+  exact {
+    run
+    laid := ⟨h.accepts.calls, h.calls.realizes free, h.calls.structural, h.calls.members, h.base.supplied⟩
+    paths := h.paths
+    unnamed := h.summaries
+    refs := F.refs
+    passed := F.passed
+    positions := F.positions
+    written := h.callPaths.written
+    stored := F.stored
+    arguments := F.arguments
+    rows := F.rows
+    guards := F.guards
+    joins := F.joins
+    supplied := F.supplied
+    controls := F.controls
+    parts := h.callPaths.parts
+    crossing := F.crossing
+    outside := fun _ _ _ _ _ begins _ _ => CallProof.untouched run
+      (siteCode_startArgsAreValues (R.started src start received).code)
+      (SiteSteps.rows_local h.contexts.places free _) F.states (handles_counted h free _) none_ begins }
 
 /-- The function at return is the function named at the calling
 continuation. The entry bindings and the store used by the row cover
@@ -169,13 +205,7 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
     {q : SPt} {afterActs : List (Act (R.setting src))}
     (at_ : ArgumentsAt R src made earlier s g q before info afterActs st inputs a1 args)
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
-      (.call entry passed dests resume) a1 args)
-    (waiting : WaitsDeclared (R.bodies src) (R.functions src) w.views)
-    (opens : OpensOnlyWhereWaiting (R.functions src) (w.realization src))
-    (facts : letI := R.bodyTypes src
-      RunTo (R.started src start received) env (turn m prior) prior.length →
-      CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env
-        (turn m prior) prior.length) :
+      (.call entry passed dests resume) a1 args) :
     letI := R.bodyTypes src
     let ms := turn m prior
     ∃ n later under k rs atEnd, prior = n :: later ∧
@@ -190,14 +220,15 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store) := by
   letI := R.bodyTypes src
-  obtain ⟨n, later, under, k, out, evs, rs, past, ends, found, run, direct, first, last, _, after, bound,
+  obtain ⟨n, later, under, k, out, evs, rs, past, ends, found, run, direct, first, last, newest, after, bound,
     step, path, deep, endFrame, frames, finish, ran⟩ := returning_turns h covered free so ready arrives row
   refine ⟨n, later, under, k, rs, n.afterRow s out evs, past, ends, found, ?_⟩
   intro site
   rw [Machine.afterRow_store]
   rw [← first] at row step
   rw [← last] at path endFrame finish ran
-  exact source_root_edits h free row at_.into given.2.2.2.2.1 (facts run) waiting opens direct after bound
+  exact source_root_edits h free row at_.into given.2.2.2.2.1
+    (row_facts h free run (by rw [newest]; exact so.inOrder)) h.callPaths.waiting h.callPaths.opens direct after bound
     step path deep endFrame frames finish ran site
 
 end Kernel.DescribeProof.Returns

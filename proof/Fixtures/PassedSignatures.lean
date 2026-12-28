@@ -83,6 +83,8 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   entries := h.entries
   parameterClauses := h.parameterClauses
   entered := h.entered
+  callPaths := h.callPaths
+  callRuns := h.callRuns
   runs := h.runs
   declarations := by
     intro caller offset t target

@@ -1023,6 +1023,7 @@ import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.ArgumentPaths
 import Whitefoot.RowCover
+import Whitefoot.CallRuns
 import Whitefoot.SiblingStatements
 import Whitefoot.ArgumentStatements
 import Whitefoot.Renaming
