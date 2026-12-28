@@ -17,9 +17,11 @@ programs reach, with the members run in order and overlapped:
   members write bindings of the launching function.
 
 No member waits, so a permitted choice may overlap each group [WAIT-1, PAR-1].
-Each check fails on a program changed in one respect. The runs show the
-conclusions of these programs alone, and not that a program meets
-`ChapterPremises`.
+In order the facts are theorems. Overlapped, the members interleave in many
+ways, so the same tests run as guards to spare the kernel's memory; `stops_of`
+and `values_of` say what a test that passes gives. Each check fails on a
+program changed in one respect. The runs show the conclusions of these programs
+alone, and not that a program meets `ChapterPremises`.
 
 The case also shows that `LaunchesNone` fails of it, so what takes that premise
 (`DescribePremises.unlaunched`, #2253) says nothing of the case.
@@ -152,11 +154,11 @@ theorem case_inOrder : (∀ m : Machine SourcePt, Reaches ParallelCaseRealizes.c
       GuardsAreDefined ParallelCaseRealizes.code {} :=
   ⟨fun _ => ordered_of (n := 60) (by decide +kernel), stops_of (n := 60) (by decide +kernel)⟩
 
-theorem case_overlapped : (∃ m : Machine SourcePt, Reaches ParallelCaseRealizes.code overlapTaken
-      (Machine.start ParallelCaseRealizes.code) m ∧ MembersOverlapped m) ∧
-    StopsExcluded ParallelCaseRealizes.code overlapTaken .typing ∧
-      StatementsAreDefined ParallelCaseRealizes.code overlapTaken ∧ GuardsAreDefined ParallelCaseRealizes.code overlapTaken :=
-  ⟨overlapped_of (n := 60) (by decide +kernel), stops_of (n := 60) (by decide +kernel)⟩
+theorem case_overlapped : ∃ m : Machine SourcePt, Reaches ParallelCaseRealizes.code overlapTaken
+    (Machine.start ParallelCaseRealizes.code) m ∧ MembersOverlapped m :=
+  overlapped_of (n := 60) (by decide +kernel)
+
+#guard everywhere ParallelCaseRealizes.code overlapTaken (runsOn ParallelCaseRealizes.code overlapTaken) 60
 
 /-! ## Members that dispatch on a value -/
 
@@ -242,12 +244,11 @@ theorem choosing_inOrder : ¬ LaunchesNone (choosing (u8 1)) {} ∧
     values_of (n := 30) (by decide +kernel), stops_of (n := 30) (by decide +kernel)⟩
 
 theorem choosing_overlapped :
-    (∃ m : Machine Pt, Reaches (choosing (u8 1)) overlapTaken (Machine.start (choosing (u8 1))) m ∧ MembersOverlapped m) ∧
-    ValuesWellTyped DispatchValues.cells (choosing (u8 1)) prog real overlapTaken ∧
-    StopsExcluded (choosing (u8 1)) overlapTaken .typing ∧ StatementsAreDefined (choosing (u8 1)) overlapTaken ∧
-      GuardsAreDefined (choosing (u8 1)) overlapTaken :=
-  ⟨overlapped_of (n := 30) (by decide +kernel), values_of (n := 30) (by decide +kernel),
-    stops_of (n := 30) (by decide +kernel)⟩
+    ∃ m : Machine Pt, Reaches (choosing (u8 1)) overlapTaken (Machine.start (choosing (u8 1))) m ∧ MembersOverlapped m :=
+  overlapped_of (n := 30) (by decide +kernel)
+
+#guard everywhere (choosing (u8 1)) overlapTaken typedThere 30
+#guard everywhere (choosing (u8 1)) overlapTaken (runsOn (choosing (u8 1)) overlapTaken) 30
 
 /-- Whether some strand is at point `pt` of a function a member called. -/
 def reachesPoint (c : Script) (env : Env) (pt : Pt) : Bool :=
@@ -298,10 +299,10 @@ theorem guarded_inOrder : ¬ LaunchesNone guardedGroup {} ∧
     stops_of (n := 30) (by decide +kernel)⟩
 
 theorem guarded_overlapped :
-    (∃ m : Machine Pt, Reaches guardedGroup overlapTaken (Machine.start guardedGroup) m ∧ MembersOverlapped m) ∧
-    StopsExcluded guardedGroup overlapTaken .typing ∧ StatementsAreDefined guardedGroup overlapTaken ∧
-      GuardsAreDefined guardedGroup overlapTaken :=
-  ⟨overlapped_of (n := 30) (by decide +kernel), stops_of (n := 30) (by decide +kernel)⟩
+    ∃ m : Machine Pt, Reaches guardedGroup overlapTaken (Machine.start guardedGroup) m ∧ MembersOverlapped m :=
+  overlapped_of (n := 30) (by decide +kernel)
+
+#guard everywhere guardedGroup overlapTaken (runsOn guardedGroup overlapTaken) 30
 
 -- Each execution can end, with the group run inside the statement.
 #guard [{}, overlapTaken].all fun env => exits guardedGroup env 30
