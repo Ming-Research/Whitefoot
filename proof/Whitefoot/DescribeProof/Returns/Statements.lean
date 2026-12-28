@@ -21,6 +21,8 @@ Each speaks of one call that ran a body and returned (`BodyReturn`).
   call did not write, is in the version as it is in the store.
 - `LengthsFollowed`: a slot that a reference passed goes through is lost
   only by an event that ends the reference.
+
+The last three are #2258's to prove.
 -/
 
 namespace Kernel.DescribeProof.Returns
