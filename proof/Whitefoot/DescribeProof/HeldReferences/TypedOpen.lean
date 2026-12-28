@@ -83,7 +83,7 @@ theorem typed_settled {R : Reader} {src : SourceProgram} (know : FormalsApart.Ru
     (alive : HoldsInState R src (fun st v a => ∃ A, Alive (R.setting src) st v a A) p a inputs)
     (was : HoldsInState R src TypedAt p a inputs) : HoldsInState R src TypedAt p b inputs := by
   intro st state u holds cover r k q h t ty mem at_ still content typed ref known
-  obtain ⟨before, same, prior⟩ := settled_from know trace settled valid took read state holds cover
+  obtain ⟨before, same, prior⟩ := settled_from know trace settled valid took read state cover
   obtain ⟨A, al⟩ := alive st state u holds before
   rw [settled.2.1] at at_
   cases own : referentBinding r with

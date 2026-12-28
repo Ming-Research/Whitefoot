@@ -135,7 +135,7 @@ theorem settled_from (know : FormalsApart.RunsKnown R src) {s : StrandId} {act :
     (settled : Settles (R.symbolic src) (R.derives src) p inputs a b) (valid : R.ValidFrom src act p a b)
     (took : b.took = a.took) (read : ∃ m prior f, f.readAct = act ∧ b = R.reading src m prior s f)
     {st : State (R.setting src)} (state : R.stateAt src p = some st) {v : SValuation}
-    (holds : inputs v) (cover : CoversUnder (R.setting src) st b v) :
+    (cover : CoversUnder (R.setting src) st b v) :
     CoversUnder (R.setting src) st a v ∧ Shared (coverPlaces (R.setting src) st v a) a.store b.store ∧
     ∀ r ver q, (r, ver) ∈ st.roots → referentBinding r = none → a.place r = some q →
       (R.setting src).refValid b.history q.root = true → (R.setting src).refValid a.history q.root = true := by
@@ -163,7 +163,7 @@ theorem lasts_settled (know : FormalsApart.RunsKnown R src) {s : StrandId} {act 
     (was : HoldsInState R src (fun st v a => Lasts (R.setting src) st v a []) p a inputs) :
     HoldsInState R src (fun st v a => Lasts (R.setting src) st v a []) p b inputs := by
   intro st state v holds cover
-  obtain ⟨before, same, prior⟩ := settled_from know trace settled valid took read state holds cover
+  obtain ⟨before, same, prior⟩ := settled_from know trace settled valid took read state cover
   obtain ⟨A, al, _⟩ := was st state v holds before
   exact ⟨A, alive_settled before settled.1 settled.2.1 same prior al, fun x mem => by cases mem⟩
 

@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.HeldReferences.Edges
+import Whitefoot.DescribeProof.HeldReferences.Typed
 import Whitefoot.StateProof.JoinParts
 
 /-!
@@ -228,6 +228,62 @@ theorem alive_join {j : String} {fork : State σ} {inputs : List (State σ)} {i 
       intro eq
       cases eq
 
+/-- Each binding that survives the join has a version on the input
+taken. Its referent type needs no information about roots that disappear
+on other inputs. -/
+theorem typed_join_whole {j : String} {fork : State σ} {inputs : List (State σ)} {i k : Nat} {S first J : State σ}
+    {v : SValuation} {a : ArrivalAt σ} (take : Take j fork inputs i k S first J (v.atJoin S a j i))
+    (fresh : S.namesJoin j = false) (was : TypedAt S v a) :
+    TypedAt J (v.atJoin S a j i) { a with took := fun z => if z == j then some i else a.took z } := by
+  intro r x p h t ty mem at_ valid
+  have wf := take.wf S take.mem
+  have keeps := Identities.keeps_atJoin fresh v a i
+  obtain ⟨y, here, types, from_⟩ := join_input take (rv := (r, x)) mem
+  have old : (r, y) ∈ S.roots := mem_of_lookup _ here
+  have has := has_of_isVer (wf_rootVer wf (r, y) old)
+  have prior : TypedName S v a.store y :=
+    fun g tr el => was r y p g tr el old at_ valid
+  have moved := typed_name_move wf take.jwf take.sub keeps has prior
+  rcases from_ with same | ⟨_, ins, tx, input, node⟩
+  · change x = y at same
+    subst x
+    exact moved h t ty
+  intro content typed ref known
+  let w := v.atJoin S a j i
+  have same : contentIn (evalAll σ w J) x = contentIn (evalAll σ w J) y :=
+    (node_content take.jwf w node).trans (joined_content J w (evalAll σ w J) x tx take.took input)
+  exact moved h t ty (same.symm.trans content) (types.symm.trans typed) ref
+    (joined_selected take.jwf node input take.took (evalAll σ w J) known).1
+
+theorem typed_quiet_state {S T : State σ} (wf : S.WellFormed = true) (well : T.WellFormed = true)
+    (quiet : Quiet S T) {u w : SValuation} (keeps : KeepsInputs S u w) {a : ArrivalAt σ}
+    (was : TypedAt S u a) : TypedAt T w a := by
+  intro r ver p h t ty mem at_ valid
+  rw [quiet.roots] at mem
+  have old : TypedName S u a.store ver := fun g tr el => was r ver p g tr el mem at_ valid
+  exact typed_name_move wf well quiet.adds.nodes keeps (has_of_isVer (wf_rootVer wf _ mem)) old h t ty
+
+theorem join_fresh_input {j : String} {fork : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) {i : Nat} {S : State σ} (input : inputs[i]? = some S) :
+    S.namesJoin j = false := by
+  simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed
+  simpa using (names _ (List.mem_of_getElem? input)).1
+
+theorem typed_join (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
+    {i : Nat} {S : State σ} (input : inputs[i]? = some S) {a : ArrivalAt σ} {v : SValuation}
+    (was : TypedAt S v a)
+    (after : CoversUnder σ (join σ j fork inputs).readMeasures
+      { a with took := fun z => if z == j then some i else a.took z } (v.atJoin S a j i)) :
+    TypedAt (join σ j fork inputs).readMeasures (v.atJoin S a j i)
+      { a with took := fun z => if z == j then some i else a.took z } := by
+  obtain ⟨_, _, take⟩ := FormsProof.join_taken laws formed wfs input (by simp) after
+  have quiet := join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (wellFormed_iff.1 take.jwf)
+  have more := readMeasures_more laws quiet.2
+  exact typed_quiet_state take.jwf more.wf.wellFormed (quiet.1.trans more.quiet) (fun _ _ => rfl)
+    (typed_join_whole take (join_fresh_input formed input) was)
+
 /-- At the end of a join the state also records facts about parts of
 the joined values and reads measures. Neither introduces a new version.
 Only the bindings, not temporaries of the incoming edge, carry over. -/
@@ -241,10 +297,7 @@ theorem lasts_join (laws : StateLaws σ) {j : String} {fork : State σ} {inputs 
       { a with took := fun z => if z == j then some i else a.took z } (v.atJoin S a j i)) :
     Lasts σ (join σ j fork inputs).readMeasures (v.atJoin S a j i)
       { a with took := fun z => if z == j then some i else a.took z } [] := by
-  have fresh : S.namesJoin j = false := by
-    simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed
-    obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed
-    simpa using (names _ (List.mem_of_getElem? input)).1
+  have fresh := join_fresh_input formed input
   obtain ⟨_, _, take⟩ := FormsProof.join_taken laws formed wfs input (by simp) after
   have quiet := join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (wellFormed_iff.1 take.jwf)
   have kept : Kept (joinWhole σ j fork inputs) (join σ j fork inputs) :=
