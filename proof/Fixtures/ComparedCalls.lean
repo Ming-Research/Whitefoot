@@ -440,7 +440,15 @@ def offsetsAtEntry : Valuation := (realization true 0 2).val (machine filled) fr
 #guard leftPath.heldAt (answers true).tc offsetsAtEntry enteredStore act0
 #guard !rightPath.heldAt (answers true).tc offsetsAtEntry enteredStore act0
 -- The row's separation concerns positions that stand. Here j is past the end.
-#guard (Query.apart leftPath rightPath).holds (answers true).tc offsetsAtEntry enteredStore act0
+#guard !(Query.apart leftPath rightPath).holds (answers true).tc offsetsAtEntry enteredStore act0
+#guard (Query.apart leftPath rightPath).answerHolds (answers true).tc offsetsAtEntry enteredStore act0
+#guard (Query.apart rightPath leftPath).answerHolds (answers true).tc offsetsAtEntry enteredStore act0
+
+-- Live indices still have to select different slots.
+#guard !(Query.apart leftPath rightPath).answerHolds (answers true).tc
+  ((realization true 0 0).val (machine filled) frame) enteredStore act0
+#guard (Query.apart leftPath rightPath).answerHolds (answers true).tc
+  ((realization true 0 1).val (machine filled) frame) enteredStore act0
 
 theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) where
   params := by decide +kernel

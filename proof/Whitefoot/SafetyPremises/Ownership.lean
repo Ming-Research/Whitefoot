@@ -116,7 +116,7 @@ structure OwnershipPremises : Prop where
   realizes : RaceFreeRuns (R.started src start received) env →
     RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.started src start received) env →
-    ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+    FrameAnswersThroughout (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
   counted : RaceFreeRuns (R.started src start received) env →
     RangesCounted (P := SourcePt) (R.started src start received) env
   constants : constantsHeld (R.cells src) (R.bodies src)

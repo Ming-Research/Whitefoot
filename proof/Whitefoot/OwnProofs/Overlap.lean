@@ -2154,24 +2154,24 @@ theorem ov_apart_slots (hL : LawfulSubscripts tc) {o : Option Sel} {a b : StepR 
 /-! ### What the state's answers mean -/
 
 theorem ov_holds_le {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
-    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
+    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.answerHolds tc val st act = true) {a b : Sym}
     (h : pr (.le a b) = true) : val a ≤ val b := by
   have := hf _ h
-  simpa [Query.holds] using this
+  simpa [Query.answerHolds, Query.holds] using this
 
 theorem ov_holds_lt {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
-    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
+    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.answerHolds tc val st act = true) {a b : Sym}
     (h : pr (.lt a b) = true) : val a < val b := by
   have := hf _ h
-  simpa [Query.holds] using this
+  simpa [Query.answerHolds, Query.holds] using this
 
 theorem ov_holds_ne {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
-    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.holds tc val st act = true) {a b : Sym}
+    {act : ActId} {pr : Query Ty → Bool} (hf : ∀ x, pr x = true → x.answerHolds tc val st act = true) {a b : Sym}
     (h : pr (.ne a b) = true) : val a ≠ val b := by
   have := hf _ h
-  simpa [Query.holds] using this
+  simpa [Query.answerHolds, Query.holds] using this
 
-theorem ov_provedNe (hf : ∀ x, pr x = true → x.holds tc val st act = true) {i j : Sym}
+theorem ov_provedNe (hf : ∀ x, pr x = true → x.answerHolds tc val st act = true) {i j : Sym}
     (h : provedNe pr i j = true) : val i ≠ val j := by
   unfold provedNe at h
   simp only [Bool.or_eq_true, or_assoc] at h
@@ -2183,7 +2183,7 @@ theorem ov_provedNe (hf : ∀ x, pr x = true → x.holds tc val st act = true) {
   · have := ov_holds_lt hf h
     omega
 
-theorem ov_rangesApart (hf : ∀ x, pr x = true → x.holds tc val st act = true) {lo hi lo' hi' : Sym}
+theorem ov_rangesApart (hf : ∀ x, pr x = true → x.answerHolds tc val st act = true) {lo hi lo' hi' : Sym}
     (h : rangesApart pr lo hi lo' hi' = true) :
     val hi ≤ val lo' ∨ val hi' ≤ val lo ∨ val hi ≤ val lo ∨ val hi' ≤ val lo' := by
   unfold rangesApart at h
@@ -2194,7 +2194,7 @@ theorem ov_rangesApart (hf : ∀ x, pr x = true → x.holds tc val st act = true
   · exact .inr (.inr (.inl (ov_holds_le hf h)))
   · exact .inr (.inr (.inr (ov_holds_le hf h)))
 
-theorem ov_indexApart (hf : ∀ x, pr x = true → x.holds tc val st act = true) {i lo hi : Sym}
+theorem ov_indexApart (hf : ∀ x, pr x = true → x.answerHolds tc val st act = true) {i lo hi : Sym}
     (h : indexApart pr i lo hi = true) : val i < val lo ∨ val hi ≤ val i ∨ val hi ≤ val lo := by
   unfold indexApart at h
   simp only [Bool.or_eq_true, or_assoc] at h
@@ -2409,7 +2409,7 @@ theorem ov_apart_segments (hL : LawfulCells tc) {o : Option Sel} {t : Ty} {i j :
         omega
 
 theorem ov_sep_segment {entry : Store} (hL : LawfulCells tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     {o : Option Sel} {t u : Ty} {i j : Sym} (ho : OkO tc val st o (.segment t i))
     (ho' : OkO tc val st o (.segment u j))
     (ht : ¬typesDiffer (StepR.segment t i) (StepR.segment u j) = true)
@@ -2427,7 +2427,7 @@ theorem ov_sep_segment {entry : Store} (hL : LawfulCells tc)
   · cases h
 
 theorem ov_sep_index {entry : Store} (hL : LawfulSubscripts tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {i j : Sym} (hoa : OkO tc val st o (.index t i)) (hob : OkO tc val st o (.index t' j))
     (h₂ : ¬typesDiffer (StepR.index t i) (StepR.index t' j) = true)
@@ -2463,7 +2463,7 @@ theorem ov_pages_apart {x y B n k k' : Nat} (hxy : x ≠ y) (h₁ : x * B ≤ k 
     omega
 
 theorem ov_sep_page {entry : Store} (hL : LawfulSubscripts tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {i j : Sym} (hoa : OkO tc val st o (.page t i)) (hob : OkO tc val st o (.page t' j))
     (h₂ : ¬typesDiffer (StepR.page t i) (StepR.page t' j) = true)
@@ -2484,7 +2484,7 @@ theorem ov_sep_page {entry : Store} (hL : LawfulSubscripts tc)
   exact ov_pages_apart hv (mem_offsets.mp hk) (mem_offsets.mp hk')
 
 theorem ov_sep_range {entry : Store} (hL : LawfulSubscripts tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {lo hi lo' hi' : Sym} (hoa : OkO tc val st o (.range t lo hi))
     (hob : OkO tc val st o (.range t' lo' hi'))
@@ -2508,7 +2508,7 @@ theorem ov_sep_range {entry : Store} (hL : LawfulSubscripts tc)
   omega
 
 theorem ov_sep_ir {entry : Store} (hL : LawfulSubscripts tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {i lo hi : Sym} (hoa : OkO tc val st o (.index t i)) (hob : OkO tc val st o (.range t' lo hi))
     (h₂ : ¬typesDiffer (StepR.index t i) (StepR.range t' lo hi) = true)
@@ -2531,7 +2531,7 @@ theorem ov_sep_ir {entry : Store} (hL : LawfulSubscripts tc)
   omega
 
 theorem ov_sep_ri {entry : Store} (hL : LawfulSubscripts tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {t t' : Ty} {i lo hi : Sym} (hoa : OkO tc val st o (.range t lo hi)) (hob : OkO tc val st o (.index t' i))
     (h₂ : ¬typesDiffer (StepR.range t lo hi) (StepR.index t' i) = true)
@@ -2789,7 +2789,7 @@ theorem ov_sep_sm {o : Option Sel} (hsib : SibsO o) {m : Nat} {a : StepR Ty}
 elements are slots and distinct where the place is, places of which none
 overlaps one of the other's. -/
 theorem ov_sep {entry : Store} (cells : LawfulCells tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     {base : RPlace Ty} {o : Option Sel} (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
     {a b : StepR Ty} (hoa : OkO tc val st o a) (hob : OkO tc val st o b)
     (h : stepJudge tc pr base a b = .separates) :
@@ -3052,7 +3052,7 @@ theorem ov_beside_tails {o : Option Sel} (hs : SibsO o) {a b : StepR Ty} (ha : a
 Either the walks have separated in both directions, or they reach a common
 selection and the remaining comparison starts there. -/
 theorem ov_besidePrefix {entry : Store} (hL : LawfulCells tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
     {as bs tail : List (StepR Ty)} {same : Bool}
     (hj : judgeSteps tc pr base as (bs ++ tail) same = .disjoint)
@@ -3109,7 +3109,7 @@ theorem ov_besidePrefix {entry : Store} (hL : LawfulCells tc)
       | overlaps => simp [List.cons_append, judgeSteps, hsj] at hj
 
 theorem ov_besideFrom {entry : Store} (hL : LawfulCells tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
     {as bs : List (StepR Ty)} {same : Bool} (hj : judgeSteps tc pr base as bs same = .disjoint)
     (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
@@ -3122,7 +3122,7 @@ theorem ov_besideFrom {entry : Store} (hL : LawfulCells tc)
   · cases h : as.drop bs.length <;> cases same' <;> simp [judgeSteps, h] at rest
 
 theorem ov_walkFrom {entry : Store} (hL : LawfulCells tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
     {as bs : List (StepR Ty)} {same : Bool} (hj : judgeSteps tc pr base as bs same = .disjoint)
     (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
@@ -3132,7 +3132,7 @@ theorem ov_walkFrom {entry : Store} (hL : LawfulCells tc)
 
 /-- The path instance starts at the common selection of its two prefixes. -/
 theorem ov_walk {entry : Store} (hL : LawfulCells tc)
-    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val entry act = true)
     (hwf : rangesWellFormed st = true) (r : SRoot) (as bs pa pb : List (StepR Ty)) (same : Bool)
     (hj : judgeSteps tc pr ⟨r, pa⟩ as bs same = .disjoint)
     (heq : concretize tc val st act ⟨r, pa⟩ = concretize tc val st act ⟨r, pb⟩)
@@ -3573,7 +3573,7 @@ theorem ov_roots_apart (hent : passedRefsOutside st act = true) {p q : RPlace Ty
 
 theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P} {sr : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m sr f fn j) :
-    LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.holds R.tc (R.val m f) m.store f.act = true := by
+    LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.answerHolds R.tc (R.val m f) m.store f.act = true := by
   obtain ⟨⟨hreal, hprov, _⟩, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
   exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode _ (KeyVals.refl _) x hx⟩
@@ -3582,7 +3582,7 @@ theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P
 from the execution are the cell laws, the answers at this node and the
 shape of the frame's references and the places the two paths traverse. -/
 theorem ov_disjoint (hcells : LawfulCells tc)
-    (hf : ∀ x, pr x = true → x.holds tc val st act = true)
+    (hf : ∀ x, pr x = true → x.answerHolds tc val st act = true)
     (hheld : heldWellFormed st act = true) (p q : RPlace Ty)
     (hj : judge tc pr p q = .disjoint)
     (hbp : boundsHold tc val st act p = true) (hbq : boundsHold tc val st act q = true)
@@ -3609,7 +3609,8 @@ theorem ov_disjoint (hcells : LawfulCells tc)
       exact ov_roots_apart hent hra a (ov_places_reach ha) b (ov_places_reach hb)
     · split at hj
       · rename_i hap
-        have h := hf _ hap
+        have h := Query.apart_of_bounded (hf _ hap) (Bool.and_eq_true_iff.mpr ⟨hbp, hsp⟩)
+          (Bool.and_eq_true_iff.mpr ⟨hbq, hsq⟩)
         simp only [Query.holds, Bool.and_eq_true, List.all_eq_true] at h
         have reached {o : Option Sel} {x : Place} (hx : x ∈ ovPlaces o) : x ∈ (o.map Sel.reach).getD [] := by
           cases o with

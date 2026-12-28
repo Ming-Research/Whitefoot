@@ -366,7 +366,7 @@ structure Facts (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation)
     (entry now : Store) (act : ActId) : Prop where
   cells : LawfulCells tc
   held : heldWellFormed now act = true
-  answers : ∀ q, pr q = true → q.holds tc val entry act = true
+  answers : ∀ q, pr q = true → q.answerHolds tc val entry act = true
   apart : ∀ p q x y, pr (.apart p q) = true →
     Cut tc val now act p x → Cut tc val now act q y → x.Apart y
 
@@ -374,8 +374,14 @@ omit [DecidableEq Ty] in
 theorem Facts.ranges (f : Facts tc pr val entry now act) : rangesWellFormed now = true :=
   (Bool.and_eq_true_iff.mp f.held).2
 
+theorem Cut.bounded (h : Cut tc val now act p x) : Loc.boundedAt tc val now act (.path p) = true := by
+  obtain ⟨l, _, hl, hr, hp⟩ := h
+  obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hl).2
+  exact Bool.and_eq_true_iff.mpr ⟨bounded_prefix hr hp (pr := fun q => q.holds tc val now act) bound,
+    shaped_prefix hr hp shape⟩
+
 theorem Facts.sameStore (cells : LawfulCells tc) (held : heldWellFormed now act = true)
-    (answers : ∀ q, pr q = true → q.holds tc val now act = true) : Facts tc pr val now now act := by
+    (answers : ∀ q, pr q = true → q.answerHolds tc val now act = true) : Facts tc pr val now now act := by
   refine ⟨cells, held, answers, ?_⟩
   intro p q x y ha hx hy
   have ex := hx.facts.2.1
@@ -384,7 +390,7 @@ theorem Facts.sameStore (cells : LawfulCells tc) (held : heldWellFormed now act 
   obtain ⟨v, hv⟩ := present ey
   rw [hu] at ex
   rw [hv] at ey
-  exact apart_under (query_apart (answers _ ha) hu hv) ex ey
+  exact apart_under (query_apart (Query.apart_of_bounded (answers _ ha) hx.bounded hy.bounded) hu hv) ex ey
 
 /-! ## Different roots and equal roots -/
 

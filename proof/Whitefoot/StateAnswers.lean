@@ -444,7 +444,7 @@ def ProvesHoldsOfCover : Prop :=
     QueryAgrees r c env nodeOf stAt prog pr tc val →
     LocalValuesSound r c env nodeOf stAt heads prog pr →
     HeadersAgree r c env nodeOf stAt heads prog pr tc val →
-    ProvesHolds c env tc pr nodeOf val
+    FrameAnswersThroughout c env tc pr nodeOf val
 
 /-! ## No loop heads -/
 

@@ -214,7 +214,7 @@ theorem comparisons_under (d : RowContext C P Ty) (v : Valuation) (now : Store)
     simpa [RPlace.extend] using cover
 
 theorem answers_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) :
-    ∀ q, d.context.proves q = true → q.holds d.context.tc v d.m.store d.f.act = true :=
+    ∀ q, d.context.proves q = true → q.answerHolds d.context.tc v d.m.store d.f.act = true :=
   d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point v vals
 
 theorem entry_held (d : RowContext C P Ty) : heldWellFormed d.m.store d.f.act = true := by
