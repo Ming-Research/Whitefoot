@@ -41,7 +41,8 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
   obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split (by omega)
   have cases_ : Handles d.widths d.context (d.after []) (.atomicBegin n p guard) left sa
       (h.targets = none ∨ FirstEvent.Valid (d.after []).holders x) :=
-    { writes := by
+    { words := fun _ _ _ same => by cases same
+      writes := by
         rintro ⟨write, _⟩
         exact absurd ((matched_kind T.matched).1.trans write) read.kind
       operands := by

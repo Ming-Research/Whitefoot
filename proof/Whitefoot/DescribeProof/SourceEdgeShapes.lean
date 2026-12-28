@@ -115,6 +115,14 @@ theorem batch_parts {α : Type _} {l : List α} {g : α → Option (List (Act σ
     Batch (parts.flatMap (·.1)) :=
   batch_flat (gives_use h (gives_mapM l each))
 
+theorem reading_shape {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) : EdgeShape act := by
+  unfold PlaceAt.reading at h
+  split at h
+  · cases h
+    rfl
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
+    rfl
+
 /-! ## The acts of calls, part moves and payloads -/
 
 theorem update_batch {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String}
@@ -393,8 +401,9 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       · split
         · refine hEdge _ _ _ _ _ (batch_append (batch_append (batch_append
             (of_evaluation (place_evaluated (by assumption))) ?_) ?_) ?_) trivial
-          · refine batch_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, EdgeShape y.1)
-              (by assumption) ?_)
+          · refine batch_cons (reading_shape (by assumption)) (batch_pairs
+              (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, EdgeShape y.1)
+              (by assumption) ?_))
             refine gives_mapM (P := fun y : Act σ × Act σ => EdgeShape y.1) _ ?_
             rintro ⟨_, _⟩ _
             try dsimp only

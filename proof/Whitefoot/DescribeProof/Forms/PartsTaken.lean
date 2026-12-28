@@ -135,6 +135,12 @@ theorem consumed_operand {k : Nat} {e : Ev Ty} {s : SAccess Ty} (mem : s ∈ evA
     simp only [evAccesses, List.mem_append] at mem
     exact (mem.elim res (writes (fun x => x.1) bs)).elim
   | storeRef => cases mem
+  | decide h claim =>
+    simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with h | rfl | rfl
+    · exact (res h).elim
+    · cases kind
+    · cases claim <;> cases kind
   | _ => exact absurd ends (by simp [Ev.endsStep])
 
 /-- Each operand that a list judged without rejection moves has an owner. -/
@@ -310,6 +316,11 @@ theorem off_handles (I : Inside d pre post e) {y : String} (own : d.context.body
     (dead : y ∉ (d.after pre).live) (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (reads : acc.kind ≠ .write) : Handles d.widths d.context (d.after pre) e left sa (acc.place.root ≠ .binding d.f.act y) where
+  words := by
+    rintro kind handle claim _ rfl _ root
+    have word := (matched_word T.matched rfl).2.1
+    rw [Access.off_binding root] at word
+    cases word
   writes := by
     rintro ⟨write, _⟩
     exact absurd ((matched_kind T.matched).1.trans write) reads
@@ -538,6 +549,7 @@ theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa ::
     obtain ⟨sb, _, _, index, same, _⟩ := record_at d at_
     exact absurd (same.trans (all sb (I.since eq count low (List.getElem?_eq_some_iff.mp at_).1 index))) nonread
   have H : Handles d.widths d.context (d.after pre) e left sa (a.place.overlaps acc.place = false) := {
+    words := fun _ _ _ _ _ all => quiet all
     writes := by
       rintro ⟨write, _⟩
       exact absurd write kind

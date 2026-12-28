@@ -53,6 +53,7 @@ theorem one_list {s : Tree} (R : RootTypes.Root s) (is : s.prod = "let_stmt") : 
   have same : among binderLists ks = ks.filter (·.prod == "fieldbind_list") := by
     unfold among
     refine List.filter_congr fun n _ => ?_
+    rw [Bool.eq_iff_iff]
     simp [binderLists]
   rw [same] at few
   show OneList ks

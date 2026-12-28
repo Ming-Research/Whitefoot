@@ -1608,6 +1608,7 @@ import Whitefoot.RowActsStatements.WriteComposition
 import Whitefoot.RowActsStatements.Forms
 import Whitefoot.RowActsStatements.ArgumentBorrows
 import Whitefoot.RowActsStatements.SecondRows
+import Whitefoot.RowActsStatements.InPlaceTargets
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 import Whitefoot.RowActsStatements.HostArgumentBorrows
 import Whitefoot.RowActsStatements.Arrivals

@@ -160,12 +160,12 @@ theorem created_kept {k : ObjKind} {w : Witness R} {permits : HostPermits}
     · rw [slot_roots] at mem
       rw [valid r mem, trace, afterRow_events]
       refine (valid_created_apart fun i ts b last q names => ⟨?_, last_apart apart.traced last q names⟩).symm
-      have unmade := StackOrder.unmade_last_after (k := k) hfrom.1 absent run row (fun _ _ e => nomatch e)
+      have unmade := StackOrder.unmade_last_after (k := k) hfrom.1 absent run row (fun _ _ _ e => nomatch e)
         (by rw [afterRow_events]; exact last)
       exact names.elim (unmade.1 q) (unmade.2 q)
     · rw [slot_roots] at mem
       exact ⟨placed r mem p there, apart.placed r mem p there⟩
-    · have unmade := StackOrder.unmade_after (k := k) hfrom.1 absent run row (fun _ _ e => nomatch e) there targets
+    · have unmade := StackOrder.unmade_after (k := k) hfrom.1 absent run row (fun _ _ _ e => nomatch e) there targets
       have slot := apart.held r v ts there targets
       exact ⟨fun q mem => ⟨unmade.1 q mem, slot.1 q mem⟩, fun q mem => ⟨unmade.2 q mem, slot.2 q mem⟩⟩
   · rw [show m1.store.root? (.binding f.act x) = after.root? (.binding f.act x) from

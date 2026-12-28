@@ -119,7 +119,7 @@ theorem row_arms (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (
       have two : valueForm? pm.stmt = none := by simp [valueForm?, prod, is]
       rw [one, two, Option.getD_none, Option.getD_none, stmt]
       have kids : (withRowExprs s0.stmt es).kids = refill (·.prod == "expr") s0.stmt.kids es := by
-        have kind := matched_kind (s := pm.stmt) (by rw [test]; rfl)
+        have kind := RootTypes.matched_kind (s := pm.stmt) (by rw [test]; rfl)
         unfold matched at kind
         rw [two, Option.getD_none, prod] at kind
         unfold withRowExprs
@@ -202,7 +202,7 @@ theorem Here.scrutinee_returned (h : Here R src m prior s f strand fn s0 st0 inp
   obtain ⟨pm, back⟩ := tested_back reads h.mem h.stands (by rw [test]; rfl)
   have here := (h.listed accepts reads).2.2
   have root := root_of (stmt_derived reads h.mem h.stands)
-  obtain ⟨_, other, node, _, prod, kids, only⟩ := matched_back back root (matched_kind dispatch)
+  obtain ⟨_, other, node, _, prod, kids, only⟩ := matched_back back root (RootTypes.matched_kind dispatch)
   have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (pm.written c) := by
     rw [kids, find_back back.atoms, found] <;> rfl
   obtain ⟨own, only⟩ := only _ expr0
@@ -218,7 +218,7 @@ theorem Here.scrutinee_returned (h : Here R src m prior s f strand fn s0 st0 inp
   have typed : ((R.stateParams src).exprTy fn f.point.pos (dispatchedExpr (pm.written c))).isSome = true := by
     refine reads.places.matched fn h.mem (f.point.pos, s0)
       (List.mem_filterMap.2 ⟨f.point.pos, here, by rw [h.stands]; rfl⟩) ?_ _ expr0
-    exact matched_arms (grown_at reads h.mem h.stands) (by rw [prod]; exact matched_kind dispatch)
+    exact matched_arms (grown_at reads h.mem h.stands) (by rw [prod]; exact RootTypes.matched_kind dispatch)
   obtain ⟨ty, typed⟩ := Option.isSome_iff_exists.1 typed
   have row : RowReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos pm False
       (heldReads pm f.point.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos)) :=
