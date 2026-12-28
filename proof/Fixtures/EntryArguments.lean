@@ -269,7 +269,7 @@ def readsState : Lowered :=
   { prog := [{
       params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref), ("x", "u64", .own)],
       nodes := [
-        nd [.atomicBegin "v" (B "h") []] [1],
+        nd [.atomicBegin "v" (B "h") {}] [1],
         nd [.init "x" (.leaf (bare (via "v" [.field 1]))), .scopeExit []] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],

@@ -783,9 +783,9 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
       exact mv.others a' n v h1 h2 hv
     · rw [(plain y hy).2.1] at hi
       cases hi
-  · obtain ⟨_, t0, back⟩ := whole.names
+  · obtain ⟨_, back⟩ := whole.names
     intro o d h
-    rcases back o d h with h | ⟨t, _, eq, _, walk, _⟩
+    rcases back o d h with h | ⟨t, eq, _, walk, _⟩
     · obtain ⟨t, eq, walk⟩ := old.binders o d h
       exact ⟨t, eq, mv.walks o _ walk⟩
     · exact ⟨t, eq, mv.walks o _ walk⟩

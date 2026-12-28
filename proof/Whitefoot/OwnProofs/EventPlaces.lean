@@ -725,7 +725,39 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
   | handle x p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | atomicBegin x p g =>
     simp only [evStep, List.append_eq_nil_iff] at clean
-    exact read (by simp [Ev.places]) (by simpa using clean.1) whole (whole_one x)
+    have ok : ∀ y ∈ g.named x p, accessRejection c a y.2 = none := fun y hy =>
+      List.filterMap_eq_nil_iff.mp clean.1 y hy
+    -- the handles are read one after another
+    have handles : ∀ (ys : List (String × RPlace Ty)), (∀ y ∈ ys, y ∈ g.named x p) →
+        ∀ {l₀ l₁ tail : List (SAccess Ty)}, left = l₀ ++ l₁ → (∀ s ∈ l₀, s.kind = .read) →
+        (ys.flatMap fun y => resolveAccesses kw c a y.2 ++
+          [⟨.read, resolve a y.2, false, some y.2, none⟩]) ++ tail = l₁ ++ sa :: right →
+        Q ∨ ∃ l, tail = l ++ sa :: right := by
+      intro ys
+      induction ys with
+      | nil => exact fun _ _ _ _ _ _ here => .inr ⟨_, here⟩
+      | cons y ys ih =>
+        intro mem l₀ l₁ tail before reads here
+        have inside := mem y List.mem_cons_self
+        rw [List.flatMap_cons, List.append_assoc, List.append_assoc, List.singleton_append] at here
+        rcases take_split (FirstEvent.access (ok y inside)) (no_part (ok y inside))
+          (named y.2 (List.mem_map.mpr ⟨y, inside, rfl⟩)) (by simp) before reads here H
+          with go | ⟨l, eq₁, rest⟩
+        · exact .inl go
+        · refine ih (fun z hz => mem z (List.mem_cons_of_mem _ hz)) (l₀ := l₀ ++
+            (resolveAccesses kw c a y.2 ++
+              [⟨.read, resolve a y.2, false, some y.2, none⟩])) (l₁ := l) ?_ ?_ rest
+          · rw [before, eq₁]
+            simp
+          · intro s hs
+            rcases List.mem_append.mp hs with hs | hs
+            · exact reads s hs
+            · rcases List.mem_append.mp hs with hs | hs
+              · exact resolveAccesses_read hs
+              · rw [List.mem_singleton.mp hs]
+    rcases handles _ (fun _ h => h) (l₀ := []) rfl (by simp) whole with go | ⟨l, rest⟩
+    · exact go
+    · exact writes_go H rest (whole_map (fun y : String × RPlace Ty => y.1) (g.named x p))
   | formRef r p =>
     have ok : formationRejection c a p = none := by
       simp only [evStep, Kernel.formRef] at clean

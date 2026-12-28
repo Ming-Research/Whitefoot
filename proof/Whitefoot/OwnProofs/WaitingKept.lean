@@ -204,8 +204,9 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
     rw [body] at hb
     obtain rfl := Option.some.inj hb
     exact name ▸ hx
-  · intro y eq e he p q begins
-    exact quiet k hk (Root.binding.inj eq).1 y p q (begins ▸ he)
+  · intro y eq e he begun
+    obtain ⟨z, p, q, _, begins, _⟩ := Ev.begin_of_begun begun
+    exact quiet k hk (Root.binding.inj eq).1 z p q (begins ▸ he)
 
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies and what its valid references hold as they were. -/
@@ -247,7 +248,7 @@ theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.fram
       obtain ⟨x, found, decl⟩ := Option.bind_eq_some_iff.mp named
       have held := List.find?_some found
       refine ⟨k, b, x, ⟨st, mem, sub k hk, fn, j, hp, hb, List.mem_of_find?_eq_some found⟩,
-        beq_iff_eq.mp held, ?_⟩
+        ⟨[], beq_iff_eq.mp held⟩, ?_⟩
       split at decl
       · rename_i eq
         cases decl

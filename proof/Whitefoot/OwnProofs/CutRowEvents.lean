@@ -113,6 +113,9 @@ theorem unmarked_event {st : AState Ty} {k : Nat} {e : Ev Ty} (goes : e.endsStep
   | formRange x b lo hi =>
     simp only [evAccesses]
     split <;> simp
+  | atomicBegin x h g =>
+    simp only [evAccesses, unmarked_append]
+    exact ⟨unmarked_flatMap.mpr fun y _ => by simp, unmarked_map fun _ => rfl⟩
   | update => simp [Ev.endsStep] at goes
   | _ => simp [evAccesses, wordRead]
 
@@ -305,7 +308,10 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty}
     simp only [evWrites] at mem
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
     exact .inl rfl
-  | atomicBegin x p g => exact .inl (by simpa [evWrites] using mem)
+  | atomicBegin x p g =>
+    simp only [evWrites] at mem
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+    exact .inl rfl
   | decide h claim =>
     cases claim with
     | false => simp [evWrites] at mem

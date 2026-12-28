@@ -174,9 +174,10 @@ theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Fra
 /-- The step passes on what its machine holds. -/
 theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedWith K m) (registry : Registry m)
     (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂)
-    (begun : ∀ st ∈ m.strands, ∀ f s o, beginCapture R.code m st = some (f, s, o) → ∃ t, (o, .shared, t) ∈ H) :
+    (begun : ∀ st ∈ m.strands, ∀ f s os, beginCapture R.code m st = some (f, s, os) → ∀ o ∈ os,
+      ∃ t, (o, .shared, t) ∈ H) :
     Passed R H' m m₂ := by
-  obtain ⟨frames, t0, names⟩ := back
+  obtain ⟨frames, names⟩ := back
   refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_, fun y hy =>
     (typed.delivers y hy).mono grows.keeps⟩
   · rcases root.before grows frames with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
@@ -186,11 +187,11 @@ theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.R
       obtain ⟨_, there, _⟩ := registry.state .shared o v here
       rw [(creates_fresh new).1] at there
       cases there
-  · rcases names o d h with old | ⟨t, _, eq, _, _, _, one, capture⟩
+  · rcases names o d h with old | ⟨t, eq, _, _, _, one, capture⟩
     · obtain ⟨t, eq, mem⟩ := typed.binders o d old
       exact ⟨t, eq, grows.keeps _ mem⟩
-    · obtain ⟨st, hst, f, s, cap⟩ := capture
-      obtain ⟨u, mem⟩ := begun st hst f s o cap
+    · obtain ⟨st, hst, f, s, os, cap, ho⟩ := capture
+      obtain ⟨u, mem⟩ := begun st hst f s os cap o ho
       have same : u = t := one u (grows.created o _ mem)
       rw [same] at mem
       exact ⟨t, eq, grows.keeps _ mem⟩
@@ -262,16 +263,16 @@ theorem goodHeld_handle {tc : TypeCells Ty} {ty : Ty} {o : ObjId}
 
 /-- The typed handles a control takes from its row to where it puts them: those
 of a new state, of the arguments it binds and of the returned values, each value
-at the type the function `b` or the callee declares, and the object of a
-further handle or of a begun statement, at the kind and the content type of the
-handle it was read from. -/
+at the type the function `b` or the callee declares, the object of a further
+handle, at the kind and the content type of the handle it was read from, and the
+objects of a begun statement (`handlesBegun`). -/
 def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev Ty → Control P → List (ObjId × ObjKind × Ty)
   | .share _ _ t, .create _ _ v _ _ => typedHandles tc t v
   | .call f _ _ _ false, .call _ args _ _ | .call f _ _ _ true, .tail _ args _ | .update _ f _ _, .call _ args _ _
   | .start f _ _, .start _ args _ _ _ => handlesPassed tc prog f args
   | .ret _ _, .ret vs => (b.results.zip vs).flatMap fun (t, v) => typedHandles tc t v
-  | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
-    (((b.placeTy tc h).bind tc.object).map (o, ·)).toList
+  | .handle _ h, .share o _ _ => (((b.placeTy tc h).bind tc.object).map (o, ·)).toList
+  | .atomicBegin _ h g, .atomicBegin o hd _ => handlesBegun tc b h g o hd
   | _, _ => []
 
 /-- An argument of a call or a start holds only passed handles at the type its

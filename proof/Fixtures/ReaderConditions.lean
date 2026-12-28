@@ -1,3 +1,4 @@
+import Whitefoot.PremiseFormsProof
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
 import Fixtures.SiteViews
@@ -161,16 +162,9 @@ theorem temporary_names : ¬ ReaderNames overlapCaseParams temporaryNamed := fun
 none. -/
 theorem acc_none {Q : Type} (J : Judges Q) (serves : Serves) (i : Nat) {uses : List Use}
     (h : ∀ u ∈ uses, u.cell? = none) : J.cellAcc serves uses i = none := by
-  unfold Judges.cellAcc
-  dsimp only
-  induction uses with
-  | nil => rfl
-  | cons u us ih =>
-    have other : (u.cell? != some i) = true := by
-      rw [h u List.mem_cons_self]
-      rfl
-    simp only [List.foldl_cons, other, ↓reduceIte]
-    exact ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+  apply cellAcc_none
+  intro u hu
+  simp [h u hu]
 
 theorem run_acc_none {Q : Type} (J : Judges Q) {ms : List (Member Q)}
     (h : ∀ m ∈ ms, ∀ a ∈ m.accesses, a.use.cell? = none) (i : Nat) : (SiteView.run ms).acc J i = none := by

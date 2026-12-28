@@ -92,7 +92,7 @@ def statementMain : Body T :=
       nd [.share "cell" (.leaf (lit openState)) "DecisionState"] [1],
       nd [.handle "obs" (B "cell")] [2],
       nd [.share "shared" (.agg false 0 [mv (B "cell"), lit (.int 8 false 7)]) "Verdict"] [3],
-      nd [.atomicBegin "state" (B "shared") []] [4],
+      nd [.atomicBegin "state" (B "shared") {}] [4],
       nd [.call 1 [.ref (via "state" [.field 0])] [] ["won"] false] [5],
       nd [.call 3 [.ref (B "obs")] [] ["seen"] false] [6],
       nd [.atomicEnd "state"] [7],
@@ -358,6 +358,13 @@ def decidesOn (t : T) : List Bool :=
 #eval expectEq "a decision on a cell's handle, a frozen object's, a shared object's and a word"
   (["DecisionCell", "Frozen<DecisionState>", "Shared<DecisionState>", "u64"].map decidesOn)
   [[true, true], [false, false], [false, false], [false, false]]
+
+-- The views' agreement compares the handle by name, as it does the one a
+-- further handle shares (`accessesAt`).
+#eval expectEq "the places a read, a claim and a further handle read by name"
+  ([.decide (via "cell") false, .decide (via "cell") true, .handle "d" (via "cell")].map fun (e : Ev T) =>
+    e.readPlaces == [via "cell"])
+  [true, true, true]
 
 /-- Whether the claim of `claimsTwice` for the value `wish`, the first or the
 one after it, leaves a value of the word's type (`writesHeld`). -/
