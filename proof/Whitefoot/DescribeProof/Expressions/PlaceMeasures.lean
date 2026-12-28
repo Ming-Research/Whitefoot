@@ -131,7 +131,8 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
       held := by
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
-  have typed := (given.edge edge).next.typed prem.accepts prem.reads prem.laws given.fn_ listed (e := atomExpr
+  have typed : TypedAfter rd st acts (atomExpr (.node "atom" [.node "place" ps])) x :=
+    (given.edge edge).next.typed prem.accepts prem.reads prem.laws given.fn_ listed (e := atomExpr
     (.node "atom" [.node "place" ps])) mem (exprActs_atom.trans gives)
   obtain ⟨rfl, made⟩ := atomActs_measured (by rw [reading_measure listed]; exact measure) gives
   obtain ⟨fl, t, as, at_, act, last, found, measuring, rfl⟩ := measureActs_stored stored made
@@ -150,7 +151,7 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
           (.node "place" bs) fun _ => k (.owned (.int 64 false z)) := funext fun k => withAtom_constant measure k
     rw [walk] at stands ⊢
     refine (places_found given facts inside counts atoms le rfl walked found edge_ placed stands).bind_used
-      (V := fun _ k => k (.owned (.int 64 false z))) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
+      (V := fun _ (k : Held → Row Q) => k (.owned (.int 64 false z))) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
     intro events y y' c out taken left value alike beside
     obtain ⟨roots, last', taken', named⟩ := stored_named given facts measures sized mem measure last walked found measuring
       edge_ placed taken beside value typed.after (h := .owned (.int 64 false z)) fun cut use v holds covers => by
@@ -158,13 +159,13 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
         refine ⟨u, got, there, fun ty fits selects => ?_⟩
         obtain ⟨measured, each⟩ := selects
         exact ⟨measured, z, each u fits, rfl⟩
-    exact .here (x := .owned (.int 64 false z)) (y := .owned (.int 64 false z)) beside (.refl _) taken' roots named
+    exact .here (x := Held.owned (.int 64 false z)) (y := Held.owned (.int 64 false z)) beside (Alike.refl _) taken' roots named
   · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
         (Held → Row Q) → Row Q) = fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel
           (.node "place" bs) fun y => .read (y.below path).place k := funext fun k => withAtom_word measure k
     rw [walk] at stands ⊢
     refine (places_found given facts inside counts atoms le rfl walked found edge_ placed stands).bind_used
-      (V := fun y k => .read (y.below path).place k) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
+      (V := fun y (k : Held → Row Q) => .read (y.below path).place k) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
     intro events y y' c out taken left value alike beside
     cases alike
     have named := fun (h : Held) => stored_named (h := h) given facts measures sized mem measure last walked found measuring
@@ -236,8 +237,8 @@ theorem count_evaluated (given : OperandPremises env start received m prior s f 
     have same := alike.leaf rfl
     subst same
     obtain ⟨roots, last, taken, named⟩ := count_named given measures edge typed content stands (.inl rfl)
-    exact .here (x := .owned (.int 64 false (Int.ofNat es.length))) (y := .owned (.int 64 false (Int.ofNat es.length)))
-      stands (.refl _) taken roots named
+    exact .here (x := Held.owned (.int 64 false (Int.ofNat es.length))) (y := Held.owned (.int 64 false (Int.ofNat es.length)))
+      stands (Alike.refl _) taken roots named
 
 /-- The number of the entries of a map a reference selects, which the map stores. -/
 theorem entries_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -301,7 +302,8 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
       held := by
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
-  have typed := (given.edge edge).next.typed prem.accepts prem.reads prem.laws given.fn_ listed (e := atomExpr
+  have typed : TypedAfter rd st acts (atomExpr (.node "atom" [.node "place" ps])) x :=
+    (given.edge edge).next.typed prem.accepts prem.reads prem.laws given.fn_ listed (e := atomExpr
     (.node "atom" [.node "place" ps])) mem (exprActs_atom.trans gives)
   obtain ⟨rfl, made⟩ := atomActs_measured (by rw [reading_measure listed]; exact measure) gives
   cases borrow : runBorrow? base with
@@ -314,7 +316,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
             fun h => withCount k h := funext fun k => (withAtom_elements measure k).trans (by rw [borrow] <;> rfl)
       rw [walk] at stands ⊢
       refine (runs_found given facts counts atoms le (e := borrowOf base) borrow (measures.bases measure mem borrow) ran edge
-        placed stands).bind (V := fun h k => withCount k h) ?_
+        placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
       intro events h h' c out taken left value alike beside
       exact count_evaluated given measures (K.edge_after ((Formed.walks_rootless rd fl).run _ _ _ _ ran) edge taken)
         typed.after (fun v holds covers => (value v holds covers).1) alike beside
@@ -349,7 +351,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
       · rw [bound]
         exact .outside (by decide +kernel)
       · rw [bound] at stands ⊢
-        refine (binding_read given scope edge placed stands).bind (V := fun h k => withCount k h) ?_
+        refine (binding_read given scope edge placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
         intro events h h' c out taken left value alike beside
         exact count_evaluated given measures (K.edge_after (fun _ inside => by
           rw [List.mem_singleton.1 inside] <;> rfl) edge taken) typed.after value alike beside
@@ -363,7 +365,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
       · rw [bound]
         exact .outside (by decide +kernel)
       · rw [bound] at stands ⊢
-        refine (binding_read given scope edge placed stands).bind (V := fun h k => withEntriesLength (fun p _ => .read p k) h) ?_
+        refine (binding_read given scope edge placed stands).bind (V := fun h (k : Held → Row Q) => withEntriesLength (fun p _ => .read p k) h) ?_
         intro events h h' c out taken left value alike beside
         exact entries_evaluated given measures (K.edge_after (fun _ inside => by
           rw [List.mem_singleton.1 inside] <;> rfl) edge taken) typed.after value alike beside
