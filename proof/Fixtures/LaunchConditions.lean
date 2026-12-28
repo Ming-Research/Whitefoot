@@ -89,6 +89,7 @@ theorem separatesAt_own7 {views : P → SiteView Q} {states : P → OverlapAt Na
     | some rels =>
       obtain ⟨_, _, _, _, _, says⟩ := asked
       exact says
+  refine .inr ?_
   show judgeLoc (states pt).tc (states pt).pr ((Loc.path p).mapSyms id) ((Loc.path q).mapSyms id) = .disjoint
   rw [Loc.mapSyms_id, Loc.mapSyms_id]
   unfold byOwn7 at says
@@ -214,9 +215,9 @@ theorem pairFacts : LaunchFactsHold pairCode takeAll pairJudges pairReading := b
   have ok := pair_launch reached site
   simp only [launchOk, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨⟨_, held⟩, below⟩, _⟩, _⟩, _⟩ := ok
-  refine ⟨SuffixCounter.lawfulA, ?_, ?_, ?_, held⟩
+  refine ⟨SuffixCounter.lawfulA, ?_, ?_, fun _ _ _ _ _ _ _ _ => rfl, ?_, held⟩
   · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩
-    exact ⟨rfl, rfl⟩
+    exact ⟨fun _ _ => rfl, fun _ _ => rfl⟩
   · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩ q _ says
     have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
     subst e

@@ -1,5 +1,5 @@
 import Whitefoot.LaunchPlacesProof
-import Whitefoot.SourceSites
+import Whitefoot.ReferenceLedger
 
 /-!
 # What the places of a derived site stand for at its launch (PAR-1, PAR-2)
@@ -8,8 +8,14 @@ The reading of a source's sites that `launchDenotes` takes (`siteReading`),
 for a run, a counted loop and one with a certificate alike. The containers of
 a place are selected in the store of the launching machine. An offset has the
 value its member's own run from the launch reads where the statement that
-evaluates it begins (`OffsetsSeen`), so an offset an iteration computes has
-the value that iteration gives it, and not one the launch would.
+evaluates it begins (`OffsetsSeen`), by the time the run stands where it makes
+the access (`standsAt`), so an offset an iteration computes has
+the value that iteration gives it, and not one the launch would. An offset that
+the formation of an outer reference captured has the value it had at that
+formation, and one of a target a loop's header gave a variable the value it had
+at the last arrival there: both are what an execution to the launching machine
+leaves (`Ledger`, `launchOffset`), whatever the store holds since. A current
+target is what the variable referred to at that arrival (`headerTarget`).
 
 A site inside a member of another is launched by a frame whose activation holds
 none of the bindings declared outside that member. A place names a binding by
@@ -19,19 +25,22 @@ those bindings and the launching activation's of the same names exchanged
 so are apart in the machine.
 
 Of the three conditions `launchesSeparate` takes, the judges of a source's
-sites meet two for every source: that they separate as OWN-7's judgment does
-(`siteCode_separatesAsOwn7`), and the one about the parts of a window that a
-call moves (`siteCode_widenedApart`), since the places below two parameters
-that this reading answers apart (`rowSeparates`) name no such part. Of the
-third, `LaunchFactsHold`, what is left is that the derivation's answers are true
-(`SiteAnswersHold`), that the places the row keeps apart are apart
+sites meet two for every source: that they separate as OWN-7's judgment does, or
+where the two accesses are never both made (`siteCode_separatesAsOwn7`), and the
+one about the parts of a window that a call moves (`siteCode_widenedApart`),
+since the places below two parameters that this reading answers apart
+(`rowSeparates`) name no such part. Of the third, `LaunchFactsHold`, what is
+left is that the derivation's answers are true, that two accesses answered never
+both made are not both made and that two offsets that are one value have one
+number (`SiteAnswersHold`), that the places the row keeps apart are apart
 (`SiteParametersApart`) and that the references are well formed
 (`SiteReferencesHold`).
 
-A place of this reading selects by its root and its offsets alone
-(`concretize_plain`): a container the member itself writes keeps the slots its
-offsets name, so the element an access reaches is the one the launch's store
-names (`concretize_kept`, `withSteps_element`).
+A place of this reading selects by its root and its offsets alone, one through
+ranges too (`concretize_kept`): a container the member itself writes keeps the
+slots its offsets name. Of a place with no range the path is named besides
+(`concretize_plain`), so the element an access reaches is the one the launch's
+store names (`withSteps_element`).
 -/
 
 namespace Kernel
@@ -93,10 +102,92 @@ def ownerOf (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
   | none => act
   | some w => if w.given.contains n then act else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD act
 
+/-- The launching machine's store with its roots named as the launching frame
+names them. -/
+def launchStore (m : Machine SourcePt) (f : Frame SourcePt) : Store :=
+  m.store.renamed (swapOwner f.act (ownerOf f.point.inside f.act))
+
 /-! ## The values of a member's offsets -/
 
+/-- The value an offset has at a launch, by the ledger there: a literal's own,
+one that a reference's formation captured as the variable that holds the
+reference keeps it, and one of the target a variable had at a loop's header
+[REF-1]. -/
+def launchOffset (L : Ledger) (act : ActId) : SiteOffset → Option Nat
+  | .lit n => some n
+  | .value .. => none
+  | .captured root formed holder => (L.refs act holder).bind fun e => e.offset root formed
+  | .header loop holder root i =>
+    (L.headers act (targetName loop holder)).bind fun e =>
+      if (e.target.place.map (·.place.root)) = some root then e.values[i]?.join else none
+
+/-- The values of a place's symbols where each of its offsets has one. -/
+def offsetValues (ns : List (Option Nat)) : Option Valuation :=
+  (ns.mapM id).map fun ns s =>
+    match s with
+    | .at i => ns[i]?.getD 0
+    | _ => 0
+
+/-- What a variable referred to, by the name of its target, at the last arrival
+at a loop's header. -/
+def headerTarget (L : Ledger) (st : Store) (act : ActId) (key : String) : Option Sel :=
+  (L.headers act key).bind fun e => e.whole.bind fun q =>
+    (offsetValues (q.offsets.map (launchOffset L act))).bind fun v => concretize siteCells v st act q.place
+
+/-! ## What the outer references of a member hold -/
+
+/-- The places a location selects in a store, its offsets those of a launch. -/
+def formedTargets (L : Ledger) (st : Store) (act : ActId) (q : ResolvedPlace) : Option (List Place) :=
+  (offsetValues (q.offsets.map (launchOffset L act))).bind fun v =>
+    (({ toTargetPlace := q.toTargetPlace } : SitePlace).loc.select siteCells v st act
+      fun t => headerTarget L st act t.2).map Sel.places
+
+/-- A statement run starts at its first statement. A counted loop launches
+after reading its bounds, at the node for `loopLaunchPhase`. -/
+def SourceSite.launchNode (s : SourceSite) : FlowNode :=
+  (s.first, if s.form == .run then 0 else 3)
+
+/-- Resolve an outer reference by its binding name, already known from the
+scope at launch. Its targets come from the same table as in `placesAt`. -/
+def MemberCtx.outerPlaces (ctx : MemberCtx) (n : FlowNode) (r : String) : List (Option ResolvedPlace) :=
+  (ctx.flow.targetsAt n r).map fun t =>
+    (t.bind ctx.fromOutside).map fun q => { toTargetPlace := q, ty := referentTy ctx.tys r }
+
+/-- The variables in scope before the members that a member uses, with the
+places each may refer to when the site launches. -/
+def SiteCode.outerReferences (c : SiteCode) (s : SourceSite) : List (String × List (Option ResolvedPlace)) :=
+  match c.base.source.fn? s.fn, s.solo with
+  | some f, m :: _ =>
+    let ctx := MemberCtx.of c.base.params c.base.source f s.outer m
+    ((usedRefs f s.positions).filter fun r => (scopeAt f s.first).any (·.2 == r)).map fun r =>
+      (r, ctx.outerPlaces s.launchNode r)
+  | _, _ => []
+
+/-- Whether a reference variable holds, in a store, the places that one of the
+locations `qs` selects there, by a ledger of the launch. It asks nothing of a
+run with no element, which keeps neither of its ends and which no element is
+reached through, nor of a reference to a place that is gone, nor of a variable
+of which a location is not known. -/
+def holdsFormed (L : Ledger) (st : Store) (act : ActId) (r : String) (qs : List (Option ResolvedPlace)) : Bool :=
+  match (st.root? (.binding act r)).bind Held.targets with
+  | some ps => ps.isEmpty || !ps.all st.placeExists || qs.any fun q => q.all fun q => formedTargets L st act q == some ps
+  | none => false
+
+/-- A ledger of a launching machine, as the members find it. -/
+noncomputable def launchLedger (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Ledger :=
+  (ledgerAt c env m₀).atLaunch c.code.base.params c.code.base.source f
+
+/-- At each launch, an outer reference that a member names holds one of the
+places its view has for it, so an access through the reference reaches a place
+the view names. It follows from what a reference selects in the states (#2161) once those
+describe the machine (#1881). The separation of a launch's places does not take
+it; that each access of a member is one its view lists does (#2158, #2144). -/
+def SiteReferencesFormed (c : Started SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ s, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
+    holdsFormed (launchLedger c env m₀ f) (launchStore m₀ f) f.act x.1 x.2 = true
+
 section Values
-variable (c : SiteCode) (env : Env)
+variable (c : Started SiteCode) (env : Env)
 
 /-- Member `k` of the site frame `f` launches at machine `m₀`, taken, starts as
 strand `y` at machine `start`. -/
@@ -105,16 +196,19 @@ structure MemberStarts (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) 
   launch : ∃ st, m₀.strand? st.id = some st ∧ st.frames.head? = some f ∧ stepBy c env m₀ st.id = some start
   member : ∃ key : MemberKey, (y, key) ∈ start.members ∧ (y, key) ∉ m₀.members ∧ key.taken = true ∧ key.index = k
 
-/-- The place of the binding `r` that a frame of a member names. -/
-def memberBinding (g : Frame SourcePt) (r : String) : Place :=
-  match g.point.caller with
-  | some (.call act) => Place.binding act r
-  | some (.member w) => Place.binding (w.home g.act r) r
-  | _ => Place.binding g.act r
+/-- Whether strand `y` stands, in a member's own statements, at the beginning of
+the statement at `here` of function `fn`. A frame above a callee's is no part of
+the member's own statements. -/
+def standsAt (y : StrandId) (fn : String) (here : SPos) (u : Machine SourcePt) : Bool :=
+  match u.strand? y with
+  | some st => st.frames.all (·.point.caller.isSome) && st.frames.head?.any fun g =>
+      g.point.fn == fn && g.point.pos == here && g.point.phase == 0
+  | none => false
 
 /-- The value of an offset of a place of function `fn` that strand `y` reads at
 a machine: a literal's own, or, where the strand's member stands at the
-beginning of the statement that evaluates the offset, what the binding holds.
+beginning of the statement that evaluates the offset, what the binding holds. It
+evaluates no other.
 A frame above a callee's is no part of the member's own statements. -/
 def offsetAt (y : StrandId) (fn : String) (u : Machine SourcePt) : SiteOffset → Option Nat
   | .lit n => some n
@@ -124,10 +218,9 @@ def offsetAt (y : StrandId) (fn : String) (u : Machine SourcePt) : SiteOffset �
       | [] => none
       | g :: _ =>
         if st.frames.all (·.point.caller.isSome) && g.point.fn == fn && g.point.pos == here && g.point.phase == 0 then
-          match u.store.get? (memberBinding g r) with
-          | some (.owned (.int 64 false n)) => some n.toNat
-          | _ => none
+          countIn u.store g r
         else none
+  | _ => none
 
 /-- What was read last of each offset, a machine later. -/
 def seenAt (y : StrandId) (fn : String) (os : List SiteOffset) (u : Machine SourcePt) (seen : List (Option Nat)) :
@@ -143,24 +236,17 @@ inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start
       OffsetsSeen y fn os start u seen → stepBy c env.solo u y = some u' →
       OffsetsSeen y fn os start u' (seenAt y fn os u' seen)
 
-/-- Whether an offset is read of a binding. -/
-def SiteOffset.isRead : SiteOffset → Bool
-  | .lit _ => false
-  | .value .. => true
-
-/-- Strand `y` stands where the last of a place's offsets is read, so what it
-read last of the others is what this place is formed of: a loop inside the
-member reads them again in its next iteration. -/
-def lastRead (y : StrandId) (fn : String) (os : List SiteOffset) (u : Machine SourcePt) : Bool :=
-  ((os.filter SiteOffset.isRead).getLast?).all fun o => (offsetAt y fn u o).isSome
-
 /-- The values the symbols of a place may have for member `k` of the site
-launched at `m₀`: those its own run reads for one access. A place with no
-offset has no symbol. -/
+launched at `m₀`, where its own run makes the access: the run stands at the
+access's statement, an offset the member reads has the value it read last, since
+a loop inside the member reads it again in its next iteration, and any other has
+that of the launch (`launchOffset`). -/
 def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : SitePlace) (v : Valuation) : Prop :=
-  q.offsets = [] ∨ ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
-    OffsetsSeen c env y q.fn q.offsets start u seen ∧ lastRead y q.fn q.offsets u = true ∧
-    ∀ i, i < q.offsets.length → seen[i]? = some (some (v (.at i)))
+  (∀ i o, q.offsets[i]? = some o → o.isRead = false →
+    launchOffset (launchLedger c env m₀ f) f.act o = some (v (.at i))) ∧
+  ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
+    OffsetsSeen c env y q.fn q.offsets start u seen ∧ standsAt y q.fn q.here u = true ∧
+    ∀ i o, q.offsets[i]? = some o → o.isRead = true → seen[i]? = some (some (v (.at i)))
 
 end Values
 
@@ -173,36 +259,58 @@ def SiteCode.launchView (c : SiteCode) (pt : SourcePt) : SiteView SitePlace :=
     (s.view c.base.source (((s.members c.base.params c.base.source).getD []).map (·.1))).getD (.run [])
   | none => .run []
 
+/-- Two places' offsets that are one value, as the judges take them
+(`sameOffsets`). -/
+def SiteCode.same (c : SiteCode) (p q : SitePlace) : List (Option Nat) :=
+  sameOffsets (memberReads c.base.params c.base.source) p q
+
 /-- One valuation of the symbols of two sides (`siteSide`). -/
 def joinSides (v v' : Valuation) : Valuation
   | .at n => if n % 2 = 0 then v (.at (n / 2)) else v' (.at (n / 2))
   | .header l h r p e => if l % 2 = 0 then v (.header (l / 2) h r p e) else v' (.header (l / 2) h r p e)
 
-theorem joinSides_first (v v' : Valuation) : joinSides v v' ∘ siteSide false = v := by
+theorem joinSides_first (same : List (Option Nat)) (v v' : Valuation) (s : Sym) :
+    joinSides v v' (siteSide same false s) = v s := by
   have even : ∀ n : Nat, 2 * n % 2 = 0 := by omega
   have half : ∀ n : Nat, 2 * n / 2 = n := by omega
-  funext s
-  cases s <;> simp [Function.comp, siteSide, joinSides, even, half]
+  cases s <;> simp [siteSide, joinSides, even, half]
 
-theorem joinSides_second (v v' : Valuation) : joinSides v v' ∘ siteSide true = v' := by
-  have odd : ∀ n : Nat, (2 * n + 1) % 2 = 1 := by omega
+/-- The second side's symbols have its values where each offset that is one
+value with one of the first's has the first's number. -/
+theorem joinSides_second {same : List (Option Nat)} {v v' : Valuation}
+    (one : ∀ i j, same[j]? = some (some i) → v (.at i) = v' (.at j)) (s : Sym) :
+    joinSides v v' (siteSide same true s) = v' s := by
   have half : ∀ n : Nat, (2 * n + 1) / 2 = n := by omega
-  funext s
-  cases s <;> simp [Function.comp, siteSide, joinSides, odd, half]
+  cases s with
+  | header l h r p e =>
+    show (if (2 * l + 1) % 2 = 0 then v (.header ((2 * l + 1) / 2) h r p e)
+      else v' (.header ((2 * l + 1) / 2) h r p e)) = _
+    rw [ite_eq_right (by omega), half]
+  | «at» n =>
+    simp only [siteSide, ↓reduceIte]
+    split
+    · rename_i i here
+      have double : 2 * i / 2 = i := by omega
+      show (if 2 * i % 2 = 0 then v (.at (2 * i / 2)) else v' (.at (2 * i / 2))) = _
+      rw [ite_eq_left (by omega), double]
+      exact one i n here
+    · show (if (2 * n + 1) % 2 = 0 then v (.at ((2 * n + 1) / 2)) else v' (.at ((2 * n + 1) / 2))) = _
+      rw [ite_eq_right (by omega), half]
 
-/-- How the views of a source's sites are read at their launches. The values are
-those a member's own steps give, which do not depend on what the entry
-receives. -/
-def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
-  views := c.launchView
+/-- How the views of a source's sites are read at their launches. What an outer
+reference was formed with is what an execution from what the entry receives
+leaves (`Ledger`), so the reading is of a code with that. -/
+noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
+  views := c.code.launchView
   cells _ := siteCells
-  answers _ ask p q := siteAnswers c.base.params c.base.source ask p q
+  answers _ ask p q := siteAnswers (memberReads c.code.base.params c.code.base.source) ask p q
+  never _ ask p q := siteNever (memberReads c.code.base.params c.code.base.source) ask p q
   loc _ q := some q.loc
   value := SiteValue c env
-  side := siteSide
-  joined := joinSides
-  targets _ _ _ := none
-  store m f := m.store.renamed (swapOwner f.act (ownerOf f.point.inside f.act))
+  side p q := siteSide (c.code.same p q)
+  joined _ _ := joinSides
+  targets m₀ f t := headerTarget (launchLedger c env m₀ f) (launchStore m₀ f) f.act t.2
+  store := launchStore
   place pt act p := p.renamed (swapOwner act (ownerOf pt.inside act))
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (ownerOf pt.inside act)) h
   covers _ _ _ _ h := Place.renamed_covers h
@@ -215,54 +323,63 @@ theorem siteCells_lawful : LawfulCells siteCells := by
 /-! ## The conditions -/
 
 /-- The judges of a source's sites separate two places only where OWN-7's
-judgment does by the derivation's answers, for every source: they are defined
+judgment does by the derivation's answers, or those say that the two accesses are
+never both made, for every source: they are defined
 so. -/
-theorem siteCode_separatesAsOwn7 (c : SiteCode) (env : Env) : SeparatesAsOwn7 c c.judges (siteReading c env) := by
+theorem siteCode_separatesAsOwn7 (c : Started SiteCode) (env : Env) :
+    SeparatesAsOwn7 c.code c.code.judges (siteReading c env) := by
   rintro pt _ _ k k' p q ask l l' ⟨_, _, _, asked, el, el'⟩
   cases el
   cases el'
-  have says : siteSeparate c.base.params c.base.source ask p q = .proved := by
+  have says : siteSeparate (memberReads c.code.base.params c.code.base.source) ask p q = .proved := by
     cases ask with
     | none => exact asked
     | some rels =>
       obtain ⟨_, _, _, _, _, says⟩ := asked
       exact says
   unfold siteSeparate at says
+  dsimp only at says
   split at says
   · rename_i apart
-    unfold separatedBy at apart
-    exact beq_iff_eq.mp apart
+    rcases Bool.or_eq_true_iff.mp apart with apart | never
+    · unfold separatedBy at apart
+      exact .inr (beq_iff_eq.mp apart)
+    · exact .inl never
   · cases says
 
 /-- This reading answers that two places are apart where the row keeps them
 so. -/
-theorem siteAnswers_apart (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace)
-    (a b : RPlace String) : siteAnswers prm src ask p q (.apart a b) = rowSeparates src p q := rfl
+theorem siteAnswers_apart {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace)
+    (a b : RPlace String) : siteAnswers R ask p q (.apart a b) = rowSeparates src p q := rfl
 
-theorem rowSeparates_plain {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
-    p.place.steps.all isPlain = true ∧ q.place.steps.all isPlain = true := by
+theorem rowSeparates_kept {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
+    (p.current = none ∧ p.place.steps.all isKept = true) ∧ q.current = none ∧ q.place.steps.all isKept = true := by
   unfold rowSeparates at h
-  exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  exact ⟨⟨h.1.1.1.1, h.1.1.2⟩, h.1.1.1.2, h.1.2⟩
 
-theorem plain_duringCall : ∀ ss : List (StepR String), ss.all isPlain = true → stepsDuringCall ss = ss
+theorem kept_duringCall : ∀ ss : List (StepR String), ss.all isKept = true → stepsDuringCall ss = ss
   | [], _ => rfl
   | [s], h => by
     cases s with
-    | part _ _ => simp [isPlain] at h
+    | part _ _ => simp [isKept, isPlain] at h
     | _ => rfl
   | s :: t :: ss, h => by
-    have rest : (t :: ss).all isPlain = true := by
+    have rest : (t :: ss).all isKept = true := by
       rw [List.all_cons] at h
       exact (Bool.and_eq_true_iff.mp h).2
     show s :: stepsDuringCall (t :: ss) = s :: t :: ss
-    rw [plain_duringCall (t :: ss) rest]
+    rw [kept_duringCall (t :: ss) rest]
 
-/-- A place of field and element steps is during a call what it is before. -/
-theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.place.steps.all isPlain = true) : p.loc.duringCall = p.loc :=
-  congrArg (fun ss => Loc.path { p.place with steps := ss }) (plain_duringCall _ h)
+/-- A place of field, element and range steps is during a call what it is before. -/
+theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.current = none ∧ p.place.steps.all isKept = true) :
+    p.loc.duringCall = p.loc := by
+  unfold SitePlace.loc
+  rw [h.1]
+  exact congrArg (fun ss => Loc.path { p.place with steps := ss }) (kept_duringCall _ h.2)
 
 theorem siteCode_widenedApart (c : Started SiteCode) (env : Env) :
-    WidenedApartHolds c env c.code.judges (siteReading c.code env) := by
+    WidenedApartHolds c env c.code.judges (siteReading c env) := by
   intro m₀ f _ p q ask l l' v v' compared
   obtain ⟨_, _, pair, _, _⟩ := compared
   have el : p.loc = l := Option.some.inj pair.firstLoc
@@ -270,21 +387,39 @@ theorem siteCode_widenedApart (c : Started SiteCode) (env : Env) :
   subst el el'
   intro _ _ answered changed
   have says : rowSeparates c.code.base.source p q = true := answered.answer
-  obtain ⟨hp, hq⟩ := rowSeparates_plain says
+  obtain ⟨hp, hq⟩ := rowSeparates_kept says
   refine absurd ?_ changed
-  show comparedPaths (p.loc.mapSyms (siteSide false)).duringCall (q.loc.mapSyms (siteSide true)).duringCall =
-    comparedPaths (p.loc.mapSyms (siteSide false)) (q.loc.mapSyms (siteSide true))
+  show comparedPaths (p.loc.mapSyms (siteSide (c.code.same p q) false)).duringCall
+      (q.loc.mapSyms (siteSide (c.code.same p q) true)).duringCall =
+    comparedPaths (p.loc.mapSyms (siteSide (c.code.same p q) false)) (q.loc.mapSyms (siteSide (c.code.same p q) true))
   rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms, SitePlace.loc_duringCall hp, SitePlace.loc_duringCall hq]
 
 /-- Each answer the derivation gives about two places of two members of a
-launched site is true of the values the two members read. It is the soundness
-of the derivation (#2088) at the states a member's own run passes, which the
-runs of the symbolic code describe (#1881). -/
+launched site is true of the values the two members read, two of their offsets
+that are one value (`sameOffsets`) have one number, and two accesses that both
+members make are not answered never both made. The first is the soundness of the
+derivation (#2088) at the state of the launch with that of each member where it
+makes its access (`pairMerged`), which the runs of the symbolic code describe
+(#1881). The third is the same of a relation no state makes true, since each of
+the two runs stands where its access is made (`SiteValue`). The second is what
+those states say of values that [STATE-3] makes one; `SiteValue.same` proves it
+of an offset the launch itself gives. -/
 def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
-    (siteReading c.code env).Compared c.code.judges m₀ f p q ask l l' v v' → ∀ x : Query String, x.isApart = false →
-      siteAnswers c.code.base.params c.code.base.source ask p q x = true →
-      (siteReading c.code env).Holds m₀ f (joinSides v v') x
+    (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
+      (∀ x : Query String, x.isApart = false →
+        siteAnswers (memberReads c.code.base.params c.code.base.source) ask p q x = true →
+          (siteReading c env).Holds m₀ f (joinSides v v') x) ∧
+      (∀ i j, (c.code.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)) ∧
+      siteNever (memberReads c.code.base.params c.code.base.source) ask p q = false
+
+/-- An offset that two places both have, where neither member reads it, has one
+number for two members of one launch. -/
+theorem SiteValue.same {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt} {k k' : Nat}
+    {p q : SitePlace} {v v' : Valuation} (first : SiteValue c env m₀ f k p v) (second : SiteValue c env m₀ f k' q v')
+    {i j : Nat} {o : SiteOffset} (left : p.offsets[i]? = some o) (right : q.offsets[j]? = some o)
+    (given : o.isRead = false) : v (.at i) = v' (.at j) :=
+  Option.some.inj ((first.1 i o left given).symm.trans (second.1 j o right given))
 
 /-- Two places of a launched site below two reference parameters whose paths the
 function's row names, one by a write (`rowSeparates`), are apart where they
@@ -294,21 +429,27 @@ for the values of one frame; here the two members have values of their own.
 #1967 proves it from there. -/
 def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
-    (siteReading c.code env).Compared c.code.judges m₀ f p q ask l l' v v' → rowSeparates c.code.base.source p q = true →
-      (siteReading c.code env).Stands m₀ f v l.duringCall → (siteReading c.code env).Stands m₀ f v' l'.duringCall →
-      let ps := comparedPaths (l.mapSyms (siteSide false)) (l'.mapSyms (siteSide true))
-      (siteReading c.code env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
+    (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
+      rowSeparates c.code.base.source p q = true →
+      (siteReading c env).Stands m₀ f v l.duringCall → (siteReading c env).Stands m₀ f v' l'.duringCall →
+      let ps := comparedPaths (l.mapSyms (siteSide (c.code.same p q) false))
+        (l'.mapSyms (siteSide (c.code.same p q) true))
+      (siteReading c env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
 
 /-- The references a launching frame names are well formed (#814). -/
 def SiteReferencesHold (c : Started SiteCode) (env : Env) : Prop :=
-  ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c.code env).store m₀ f) f.act = true
+  ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c env).store m₀ f) f.act = true
 
 theorem siteCode_launchFacts {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
-    LaunchFactsHold c env c.code.judges (siteReading c.code env) := by
+    LaunchFactsHold c env c.code.judges (siteReading c env) := by
   intro m₀ f launching
-  refine ⟨siteCells_lawful, fun _ _ _ _ _ v v' _ => ⟨joinSides_first v v', joinSides_second v v'⟩,
-    answers m₀ f launching, ?_, references m₀ f launching⟩
+  refine ⟨siteCells_lawful, fun p q ask l l' v v' compared =>
+      ⟨fun s _ => joinSides_first _ v v' s,
+        fun s _ => joinSides_second (answers m₀ f launching p q ask l l' v v' compared).2.1 s⟩,
+    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).1,
+    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).2.2, ?_,
+    references m₀ f launching⟩
   intro p q ask l l' v v' compared _ _ answered stands stands'
   exact parameters m₀ f launching p q ask l l' v v' compared answered.answer stands stands'
 
@@ -318,8 +459,8 @@ are true, what the row keeps apart is apart and the references are well
 formed. -/
 theorem siteCode_launchesSeparate {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
-    LaunchesSeparate c env c.code.judges c.code.launchView (launchDenotes (siteReading c.code env)) :=
-  launchesSeparate (r := siteReading c.code env) (siteCode_separatesAsOwn7 c.code env)
+    LaunchesSeparate c env c.code.judges c.code.launchView (launchDenotes (siteReading c env)) :=
+  launchesSeparate (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
     (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env)
 
 /-- No place a member of a source's site writes overlaps a word another's place
@@ -327,9 +468,9 @@ is found through, for a site of any form, where also no view writes such a word
 (`WritesSpareWords`). -/
 theorem siteCode_launchWordsApart {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env)
-    (spared : WritesSpareWords c env (siteReading c.code env)) :
-    LaunchWordsApart c env c.code.judges c.code.launchView (launchDenotes (siteReading c.code env)) :=
-  launchWordsApart (r := siteReading c.code env) (siteCode_separatesAsOwn7 c.code env)
+    (spared : WritesSpareWords c env (siteReading c env)) :
+    LaunchWordsApart c env c.code.judges c.code.launchView (launchDenotes (siteReading c env)) :=
+  launchWordsApart (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
     (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env) spared
 
 /-! ## The element a place names -/
@@ -386,14 +527,64 @@ theorem concretize_plain {v : Valuation} {st : Store} {act : ActId} {p : RPlace 
   rw [root] at h
   exact fold_plain v st p.steps b x plain h
 
+private theorem selStep_kept {v : Valuation} {st st' : Store} {s : StepR String} {x y y' : Sel} (kept : isKept s = true)
+    (one : selStep siteCells v st x s = some y) (two : selStep siteCells v st' x s = some y') : y = y' := by
+  cases x with
+  | one q =>
+    cases s with
+    | field i => exact Option.some.inj (one.symm.trans two)
+    | index t i =>
+      simp only [selStep, Option.bind_eq_some_iff] at one two
+      obtain ⟨⟨n, h, c⟩, _, here⟩ := one
+      obtain ⟨⟨n', h', c'⟩, _, there⟩ := two
+      exact Option.some.inj (here.symm.trans there)
+    | range t lo hi =>
+      simp only [selStep, Option.map_eq_some_iff] at one two
+      obtain ⟨⟨n, h, c⟩, _, here⟩ := one
+      obtain ⟨⟨n', h', c'⟩, _, there⟩ := two
+      exact here.symm.trans there
+    | _ => exact absurd kept (by simp [isKept, isPlain])
+  | elems b es =>
+    cases s with
+    | field i => simp [selStep] at one
+    | index t i => exact Option.some.inj (one.symm.trans two)
+    | range t lo hi => exact Option.some.inj (one.symm.trans two)
+    | _ => exact absurd kept (by simp [isKept, isPlain])
+
+private theorem fold_kept (v : Valuation) (st st' : Store) : ∀ (ss : List (StepR String)) (b x x' : Sel),
+    ss.all isKept = true →
+    ss.foldl (fun acc s => acc.bind fun sel => selStep siteCells v st sel s) (some b) = some x →
+    ss.foldl (fun acc s => acc.bind fun sel => selStep siteCells v st' sel s) (some b) = some x' → x = x'
+  | [], b, x, x', _, h, h' => Option.some.inj (h.symm.trans h')
+  | s :: ss, b, x, x', kept, h, h' => by
+    simp only [List.all_cons, Bool.and_eq_true] at kept
+    simp only [List.foldl_cons, Option.bind_some] at h h'
+    cases e : selStep siteCells v st b s with
+    | none =>
+      rw [e, fold_none] at h
+      cases h
+    | some y =>
+      cases e' : selStep siteCells v st' b s with
+      | none =>
+        rw [e', fold_none] at h'
+        cases h'
+      | some y' =>
+        cases selStep_kept kept.1 e e'
+        rw [e] at h
+        rw [e'] at h'
+        exact fold_kept v st st' ss y x x' kept.2 h h'
+
 /-- A place of a member selects in the launch's store what it selects in any
 later one where its root is the same: a write of a container by the member
 itself moves no element. -/
-theorem concretize_kept {v : Valuation} {st st' : Store} {act : ActId} {p : RPlace String} {b : Place} {x x' : Sel}
-    (plain : p.steps.all isPlain = true) (root : rootSel st act p.root = some (.one b))
-    (root' : rootSel st' act p.root = some (.one b)) (h : concretize siteCells v st act p = some x)
-    (h' : concretize siteCells v st' act p = some x') : x = x' :=
-  (concretize_plain plain root h).trans (concretize_plain plain root' h').symm
+theorem concretize_kept {v : Valuation} {st st' : Store} {act : ActId} {p : RPlace String} {b x x' : Sel}
+    (kept : p.steps.all isKept = true) (root : rootSel st act p.root = some b)
+    (root' : rootSel st' act p.root = some b) (h : concretize siteCells v st act p = some x)
+    (h' : concretize siteCells v st' act p = some x') : x = x' := by
+  unfold concretize at h h'
+  rw [root] at h
+  rw [root'] at h'
+  exact fold_kept v st st' p.steps b x x' kept h h'
 
 /-- The row of a subscript goes on from the place `concretize_plain` gives for
 the value it reads of the offset: the element an access reaches is the one the

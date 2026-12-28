@@ -17,7 +17,7 @@ and the caller's row separates neither from the other (`separated_alone`).
 namespace Kernel
 namespace CallProof
 
-open Joins RowComparison RowTail StateProof.ComparedCalls
+open Joins RowComparison RowOperands StateProof.ComparedCalls
 
 variable {T K C P : Type}
 

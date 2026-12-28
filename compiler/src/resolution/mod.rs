@@ -31,7 +31,7 @@ pub use kernel::{
     container_nominal_id,
 };
 
-/// Returns the exact OP-1 spelling of a resolved operation family.
+/// Returns the exact OP-7 spelling of a resolved operation family.
 #[must_use]
 pub fn operation_family_spelling(id: OperationFamilyId) -> Option<&'static str> {
     catalog::operation_spelling(id)
@@ -83,13 +83,13 @@ pub enum ScopeKind {
     /// [SHARE-2]; its target place stays in the enclosing scope.
     AtomicBinding,
     /// One type invariant's name and binder, visible only to its relation
-    /// [TYPE-11].
+    /// [REL-3].
     TypeInvariant,
     /// One range clause's bound variables, visible only to that clause's
-    /// later binders and relations [RANGE-1].
+    /// later binders and relations [REL-1].
     RangeClause,
     /// A counted loop's two certificate iterations, visible only to its
-    /// `use` steps [RANGE-5].
+    /// `use` steps [PAR-3].
     ApartClause,
 }
 
@@ -208,7 +208,7 @@ impl PreludeDeclarationId {
     }
 }
 
-/// Dense identity of one distinct OP-1 operation-family spelling.
+/// Dense identity of one distinct OP-7 operation-family spelling.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct OperationFamilyId(u16);
 
@@ -217,7 +217,7 @@ impl OperationFamilyId {
         u16::try_from(index).ok().map(Self)
     }
 
-    /// Returns the operation family's OP-1 first-occurrence ordinal.
+    /// Returns the operation family's OP-17 first-occurrence ordinal.
     #[must_use]
     pub const fn ordinal(self) -> u16 {
         self.0
@@ -255,7 +255,7 @@ pub enum DeclarationClass {
     Label,
     /// One machine-checked invariant fact named by source.
     Invariant,
-    /// One distinct OP-1 spelling.
+    /// One distinct OP-7 spelling.
     OperationFamily,
     /// A file-local alias naming a registered module [MOD-4].
     Module,
@@ -331,17 +331,17 @@ pub enum DeclarationRole {
     AtomicBinder,
     /// A named invariant fact visible after its checked declaration point.
     Invariant,
-    /// A struct type invariant's name, distinct within its struct [TYPE-11].
+    /// A struct type invariant's name, distinct within its struct [REL-3].
     TypeInvariantName,
     /// A struct type invariant's binder, a value of its struct that only its
-    /// relation names [TYPE-11].
+    /// relation names [REL-3].
     InvariantBinder,
     /// A range clause's name, a fact visible to the body its contract or
-    /// loop header governs [RANGE-1].
+    /// loop header governs [REL-1].
     RangeFact,
-    /// One bound variable of a range clause [RANGE-1].
+    /// One bound variable of a range clause [REL-1].
     RangeBinder,
-    /// One of a counted loop's two certificate iterations [RANGE-5].
+    /// One of a counted loop's two certificate iterations [PAR-3].
     ApartBinder,
     /// A file-local alias from one source's alias header [MOD-4]. Every use
     /// of it resolves to its target's own identity.
@@ -375,7 +375,7 @@ pub enum LexicalUseRole {
     /// The owner enum of a type-owned variant construction, `Sign::Neg()`
     /// [TYPE-6].
     VariantOwner,
-    /// The leading enum variant of an FN-9 selector.
+    /// The leading enum variant of an REL-3 selector.
     EnsuresVariant,
     /// U09: reference parameter at the root of a state-effect path [EFF-1].
     EffectRoot,
@@ -401,7 +401,7 @@ pub enum LexicalUseRole {
     FunctionBinding,
     /// U18: generic suffix in `0_T` or `1_T`.
     GenericNumericSuffix,
-    /// One local integer value named by an INV-1 proof-only affine factor.
+    /// One local integer value named by an REL-3 proof-only affine factor.
     InvariantValue,
     /// One local integer value named by a PRF-1 finite source-proof factor.
     ProofValue,
@@ -426,7 +426,7 @@ pub enum DeferredUseRole {
     /// type's judgment, exactly as the paired field name is.
     PayloadVariant,
     /// The variant TYPEID of a range clause's variant relation, `e is V`
-    /// [GRAM-5, RANGE-1], resolved against the tested value's enum type as
+    /// [GRAM-5, REL-1], resolved against the tested value's enum type as
     /// an arm label is against its scrutinee's.
     TestedVariant,
     /// The member name on the left side of a named binding.
@@ -435,8 +435,6 @@ pub enum DeferredUseRole {
     FunctionMember,
     /// A statically selected field after an effect-path root.
     EffectField,
-    /// A reference parameter named by its callable held requirement.
-    HeldParameter,
 }
 
 /// Exact source origin of one resolver role.
@@ -792,7 +790,7 @@ pub enum ResolvedTarget {
     },
     /// One normative PRE-1 lookup entry.
     Prelude(BuiltinPreludeId),
-    /// One exact OP-1 operation family.
+    /// One exact OP-17 operation family.
     Operation(OperationFamilyId),
     /// One [TYPE-9] compiler-owned storage nominal, admitted at a `type`
     /// TYPEID in every unit.
@@ -862,14 +860,14 @@ impl DeferredUseRecord {
     }
 }
 
-/// Grammar class of one private FN-9 selector record.
+/// Grammar class of one private REL-3 selector record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PostconditionSelectorClass {
     Plain,
     Variant,
 }
 
-/// One FN-9 result-datum candidate: a result's name or a route's binder. It
+/// One REL-3 result-datum candidate: a result's name or a route's binder. It
 /// is deliberately not a declaration or binding.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PostconditionCandidateRecord {
@@ -895,9 +893,9 @@ pub(crate) struct PostconditionSelectorUseRecord {
     pub(crate) origin: SourceOrigin,
 }
 
-/// Private resolver handoff for one structurally admitted FN-9 clause.
+/// Private resolver handoff for one structurally admitted REL-3 clause.
 ///
-/// Ordinary entry uses are linked only provisionally. The semantic FN-9
+/// Ordinary entry uses are linked only provisionally. The semantic REL-3
 /// admission pass activates them after concrete signature substitution; an
 /// invalid selector therefore wins before any deferred entry lookup issue.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -908,10 +906,10 @@ pub(crate) struct PostconditionResolutionRecord {
     pub(crate) class: PostconditionSelectorClass,
     /// Every declared result ordinal's binder, in written order [GRAM-2].
     /// A declaration writing one result has exactly one entry, and every
-    /// clause of either class may name any of them [CALL-4].
+    /// clause of either class may name any of them [REL-3].
     pub(crate) result_binders: Vec<PostconditionCandidateRecord>,
     /// The route's written ordinal binder, `when b is V(f: r):`, when the
-    /// clause writes one [CALL-4].
+    /// clause writes one [REL-3].
     pub(crate) route_ordinal: Option<String>,
     pub(crate) fields: Vec<PostconditionFieldRecord>,
     pub(crate) variant_target: Option<ResolvedTarget>,
@@ -961,40 +959,18 @@ pub(crate) struct BuiltinPreludeDeclarationRecord {
 /// Numbered rule owning one resolver rejection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResolutionRule {
-    /// Reserved declaration name.
-    Form3,
-    /// Generic numeric suffix.
-    Form5,
-    /// A misplaced or repeated heap declaration.
-    Gram2,
-    /// Match-binder freshness.
-    Gram10,
-    /// Integer arm constant lookup.
-    Gram12,
     /// Type or place lookup.
     Type5,
     /// Namespace collision, constructor, or label lookup.
     Type6,
-    /// A `set` target name that resolves to nothing.
-    Set1,
     /// Constant-expression lookup.
     Const1,
     /// Constant-value lookup.
     Const2,
     /// Reference-parameter-rooted state-effect lookup.
     Eff1,
-    /// Operation-family or callee lookup.
-    Op1,
     /// Contract lookup.
     Fn3,
-    /// Function binding lookup.
-    Fn4,
-    /// Requires-block structural admission.
-    Fn8,
-    /// Ensures-block structural and selector admission.
-    Fn9,
-    /// Invariant declaration names and proof-only target-value lookup.
-    Inv1,
     /// Finite source-certificate relation-value lookup.
     Prf1,
     /// A module's shared declaration inventory.
@@ -1007,56 +983,41 @@ pub enum ResolutionRule {
     Mod6,
     /// Interface and implementation correspondence.
     Mod7,
-    /// A module program's heap declaration spelling.
-    Mod9,
     /// The standard library's own qualifier.
     Mod10,
-    /// The family an operation's spelling names, under the draft.
+    /// The family an operation's spelling names.
     Op7,
-    /// The range fact a certificate step names, under the draft.
+    /// The range fact a certificate step names.
     Prf2,
-    /// How a relation is formed, under the draft.
+    /// How a relation is formed.
     Rel5,
-    /// The place of the alias header, under the draft.
+    /// The place of the alias header.
     Mod12,
-    /// What a public signature may name, under the draft.
+    /// What a public signature may name.
     Mod14,
-    /// A definition that repeats its interface declaration, under the draft.
+    /// A definition that repeats its interface declaration.
     Mod15,
-    /// Where a heap declaration may stand, under the draft.
+    /// Where a heap declaration may stand.
     Prog4,
 }
 
 impl ResolutionRule {
-    /// Returns the exact numbered rule spelling from the specification the unit
-    /// is judged under.
+    /// Returns the exact numbered rule spelling of the specification.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
-            Self::Form3 => "FORM-3",
-            Self::Form5 => "FORM-5",
-            Self::Gram2 => "GRAM-2",
-            Self::Gram10 => "GRAM-10",
-            Self::Gram12 => "GRAM-12",
             Self::Type5 => "TYPE-5",
             Self::Type6 => "TYPE-6",
-            Self::Set1 => "SET-1",
             Self::Const1 => "CONST-1",
             Self::Const2 => "CONST-2",
             Self::Eff1 => "EFF-1",
-            Self::Op1 => "OP-1",
             Self::Fn3 => "FN-3",
-            Self::Fn4 => "FN-4",
-            Self::Fn8 => "FN-8",
-            Self::Fn9 => "FN-9",
-            Self::Inv1 => "INV-1",
             Self::Prf1 => "PRF-1",
             Self::Mod3 => "MOD-3",
             Self::Mod4 => "MOD-4",
             Self::Mod5 => "MOD-5",
             Self::Mod6 => "MOD-6",
             Self::Mod7 => "MOD-7",
-            Self::Mod9 => "MOD-9",
             Self::Mod10 => "MOD-10",
             Self::Op7 => "OP-7",
             Self::Prf2 => "PRF-2",
@@ -1072,13 +1033,13 @@ impl ResolutionRule {
 /// Which closed reserved-name set owns one spelling.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReservedNameClass {
-    /// A distinct dotless OP-1 family.
+    /// A distinct dotless OP-17 family.
     DotlessOperation,
     /// One FORM-3 operation-mode suffix word.
     ModeWord,
 }
 
-/// Declaration roles covered by OP-1's reserved-lower-name inventory.
+/// Declaration roles covered by OP-7's reserved-lower-name inventory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReservedDeclarationRole {
     /// Top-level function.
@@ -1098,9 +1059,9 @@ pub enum ReservedDeclarationRole {
     AtomicBinder,
     /// Match binder.
     MatchBinder,
-    /// Plain FN-9 result-selector candidate.
+    /// Plain REL-3 result-selector candidate.
     PlainResultSelector,
-    /// Variant-form FN-9 result-selector candidate.
+    /// Variant-form REL-3 result-selector candidate.
     VariantResultSelector,
     /// Struct field.
     Field,
@@ -1108,7 +1069,7 @@ pub enum ReservedDeclarationRole {
     VariantField,
 }
 
-/// Why an FN-8/FN-9 contract block was rejected by early admission.
+/// Why an REL-6/REL-6 contract block was rejected by early admission.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ContractShapeIssue {
     /// The block contains definitions but no proof clause.
@@ -1146,7 +1107,7 @@ impl DeclarationConflict {
 /// Structured payload of one deterministic resolver rejection.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ResolutionIssueKind {
-    /// Early FN-8/FN-9 contract structural-admission failure.
+    /// Early REL-3/REL-3 contract structural-admission failure.
     ContractShape(ContractShapeIssue),
     /// A `heap_decl` that is not the first item of the first source record, or
     /// a second one anywhere in the unit [GRAM-2].
@@ -1166,11 +1127,11 @@ pub enum ResolutionIssueKind {
         inventory_ordinal: u16,
         /// The rename that frees the declaration: what the reserved set
         /// takes the spelling for, and a spelling no declaration of the unit
-        /// uses [FORM-3, OP-1]. Every reserved spelling has one; the
+        /// uses [FORM-3, OP-7]. Every reserved spelling has one; the
         /// reserved-name wording tests hold that.
         mechanical_fix: Option<String>,
     },
-    /// GRAM-10 freshness failed before the binder became a declaration.
+    /// GRAM-8 freshness failed before the binder became a declaration.
     MatchBinderFreshness {
         /// Binder spelling.
         spelling: String,
@@ -1315,7 +1276,7 @@ pub enum ResolutionIssueKind {
         /// Visible exact-spelling classes in the candidate universe.
         available: Vec<DeclarationClass>,
     },
-    /// [SET-1] a bare `set` target whose name resolves to nothing, which
+    /// [TYPE-5] a bare `set` target whose name resolves to nothing, which
     /// declares nothing.
     UndeclaredSetTarget {
         /// The target name.
@@ -1331,7 +1292,7 @@ pub struct ResolutionIssue {
     pub(crate) rule: ResolutionRule,
     pub(crate) origin: SourceOrigin,
     pub(crate) kind: ResolutionIssueKind,
-    /// What [REL-5] says of the relation, where the draft cites it.
+    /// What [REL-5] says of the relation, where the specification cites it.
     pub(crate) unformed: Option<crate::semantic::Unformed>,
 }
 
@@ -1712,7 +1673,7 @@ impl ResolvedSyntaxUnit {
 pub enum ResolutionOutcome {
     /// The complete scope, declaration, lexical-use, and deferred-role tables.
     Complete(ResolvedSyntaxUnit),
-    /// The first spec-defined FN-8, inventory, or lookup rejection.
+    /// The first spec-defined REL-6, inventory, or lookup rejection.
     SourceIssue {
         /// Canonical syntax retained for diagnostics or caller policy.
         syntax: CanonicalSyntaxUnit,

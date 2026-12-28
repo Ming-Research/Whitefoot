@@ -33,11 +33,9 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation admits no overlapped run (#1890) or self-tail transfer
-  (#1889), no closing of a shared handle, no creation of a frozen object or a
-  one-word cell (#1899) and no atomic statement that names a state beside its
-  target (#2125), so it is false of a program that reaches one.
-  `RealizesProgram` follows from the
+  range base. The relation excludes overlapped runs (#1890)
+  and atomic statements that name a state beside their target (#2125).
+  It is false of a program that reaches any of them. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
@@ -50,13 +48,13 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   element or a whole parameter (#2088); and as a function of the machine and
   the frame, where those statements speak of a run (#2088). #762 reads both
   views from one source.
-- `holds`: what the state answers of a body's paths is true (parts L8 and
-  L9). For an execution that takes no parallel group's permission,
-  `ProvesHoldsOfCover` gives it where the answers are the states', which #762
-  reads; #2088 owes its premises, and one of them, `RunningCovered`, asks that
-  the states cover every running frame. The states need not cover a member of an
-  overlapped execution, so there `holds` needs another ground, which #2118
-  owes.
+- `holds`: the node's answers hold at each machine (`FrameAnswersThroughout`).
+  Up to the first overlap (`ProvesHolds`), `ProvesHoldsOfCover` treats the
+  state's answers, which #762 reads. Its premises belong to #2088, including
+  `RunningCovered`, which asks for coverage of every running frame at a node.
+  `CallProof.rowAnswer` treats a pair of roots kept by `RootsKept` at a valuation
+  for which `RowApartOn` holds. After a permission was taken the state need not cover
+  a member's arrival. The premises for those machines belong to #2118.
 - `counted`: each range a machine holds has a count that is a `u64`, whether
   or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
@@ -68,13 +66,12 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 - `headers`: an atomic statement's header is read-only as its handle is, and
   each read its guard attempts is its statement's next
   (`HeadersMatchTheirStatements`; part L2, #1225).
-- `transfers`, `named`, `states`, `results`, `owners` and `literals`: the bodies'
-  transfers follow self-tail calls, their places and their guards' name
-  bindings the state holds, their statements on a read-only handle write
-  nothing of its state, a result no binding receives owns nothing, their
-  edges leave no owner to a return or a scope's end, and no literal they write
-  holds a handle (`literalsWithoutHandles`). Each is decided on
-  the bodies and is of the form the construct table gives them (part L2,
+- `named`, `states`, `results`, `owners` and `literals`: the bodies'
+  places and their guards' name bindings the state holds, their statements on
+  a read-only handle write nothing of its state, a result no binding receives
+  owns nothing, their edges leave no owner to a return or a scope's end, and
+  no literal they write holds a handle (`literalsWithoutHandles`). Each is
+  decided on the bodies and is of the form the construct table gives them (part L2,
   #762), but for two: `states` also needs chapter 12's judgment of those
   statements read on these bodies (#762), and `results` needs the releases
   of a call statement's results: the table's `expr_stmt` row gives them
@@ -107,8 +104,9 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
   and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
 - `contents`: the states of the shared objects fit their statements' types
-  where a guard reads them and where a row leaves them (`StatesFit`:
-  `guardFit` and `openFit`, #1953).
+  where a guard reads them and where a row leaves them, and a close delivers a state
+  of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
+  `closeFit`, #1953).
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
@@ -118,14 +116,13 @@ structure OwnershipPremises : Prop where
   realizes : RaceFreeRuns (R.started src start received) env →
     RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.started src start received) env →
-    ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+    FrameAnswersThroughout (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
   counted : RaceFreeRuns (R.started src start received) env →
     RangesCounted (P := SourcePt) (R.started src start received) env
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.started src start received) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
   headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)
-  transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
   certifiedSteps : CertifiedStepsWritten (R.stateParams src) (R.source src).fns (R.certified src)

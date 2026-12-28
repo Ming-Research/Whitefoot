@@ -1,0 +1,104 @@
+import Fixtures.DerivedSites
+import Whitefoot.SiteLaunches
+
+/-! # Offsets that are one value have one number
+
+Two iterations each form the run `&a[m..hi]` and write its element at the
+binder. Where `m` is `lo + 1`, the judges take the two starts as one value, and
+the two ends (`sameOffsets`); where it is `i + 1`, only the ends. Each iteration
+is run alone from the loop's launch, and what it reads of each offset is
+compared: that two offsets that are one value have one number is what
+`SiteAnswersHold` asks of offsets a member reads. -/
+
+namespace SharedOffsets
+
+open Kernel DerivedSites
+
+def env : Env := { overlap := fun _ _ => true }
+
+/-- The machine at which a frame launches a site, with that frame, looked for
+along the root's own steps. -/
+def launchFrom (code : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt × Frame SourcePt)
+  | 0, _ => none
+  | n + 1, m =>
+    let launching : Option (Frame SourcePt) :=
+      (m.strand? []).bind fun st => st.frames.head?.filter fun f =>
+        match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+        | .ok _ _ (.overlap ..) => true
+        | _ => false
+    match launching with
+    | some f => some (m, f)
+    | none => (stepBy code env m []).bind (launchFrom code n)
+
+/-- `main` calls `part` with the offsets 1 and 5, and `m` is one more than
+`from_`. -/
+def program (from_ : String) : Source :=
+  programOf (["alias exit_status = std::process::exit_status;"] ++
+    part (times 2 [s!"    let m = {from_} + 1_u64;", "    let q = &a[m..hi];", "    set q^[i] = i;"]) ++
+    ["fn main() -> status: std::process::ExitStatus pure {", "  part(lo: 1_u64, hi: 5_u64);",
+      "  return exit_status(code: 0_u8);", "}"])
+
+def loop : SourceSite := { fn := "part", first := [4], form := .loop }
+
+/-- The program with its loop as the one site, whether or not that is
+permitted. -/
+def codeOf (from_ : String) : SiteCode := ⟨{ source := program from_, params := secondCaseParams }, [loop]⟩
+
+#guard (sitesOf secondCaseParams (program "lo")).contains loop
+#guard !(sitesOf secondCaseParams (program "i")).contains loop
+
+def launched (c : SiteCode) : Option (Machine SourcePt × Frame SourcePt) := launchFrom c 200 (Machine.start c)
+
+/-- The element of the run as the view of an iteration names it, with the
+offsets `m`, `hi` and `i`. -/
+def element (c : SiteCode) : Option SitePlace :=
+  (launched c).bind fun (_, f) =>
+    ((c.launchView f.point).member 0).accesses.findSome? fun a => a.place.filter (·.ranged)
+
+/-- What strand `y`, run alone, has read of each offset of a place where it
+makes the access. -/
+def alone (c : SiteCode) (y : StrandId) (p : SitePlace) : Nat → Machine SourcePt → List (Option Nat) →
+    Option (List (Option Nat))
+  | 0, _, _ => none
+  | n + 1, m, seen =>
+    if standsAt y p.fn p.here m then some seen
+    else (stepBy c env.solo m y).bind fun m' => alone c y p n m' (seenAt y p.fn p.offsets m' seen)
+
+/-- What iteration `k` reads of the offsets of its element. -/
+def readBy (c : SiteCode) (k : Nat) : Option (List (Option Nat)) := do
+  let (m, _) ← launched c
+  let p ← element c
+  let start ← stepBy c env m []
+  let (y, _) ← start.members.find? fun x => !m.members.contains x && x.2.taken && x.2.index == k
+  alone c y p 60 start (seenAt y p.fn p.offsets start [])
+
+/-- The offsets of the element in two iterations that the judges take as one
+value: for each of the second, the one of the first. -/
+def same (c : SiteCode) : Option (List (Option Nat)) := (element c).map fun p => c.same p p
+
+/-- Whether each two offsets that `same` pairs have one number in what two
+iterations read. -/
+def agree (same first second : List (Option Nat)) : Bool :=
+  same.zipIdx.all fun (i, j) => i.all fun i => (first[i]?.join).isSome && first[i]? == second[j]?
+
+/-- Whether the offsets that the judges pair agree in the two iterations. -/
+def paired (c : SiteCode) : Bool :=
+  match same c, readBy c 0, readBy c 1 with
+  | some s, some first, some second => agree s first second
+  | _, _, _ => false
+
+#guard same (codeOf "lo") == some [some 0, some 1, none]
+#guard readBy (codeOf "lo") 0 == some [some 2, some 5, some 0]
+#guard readBy (codeOf "lo") 1 == some [some 2, some 5, some 1]
+#guard paired (codeOf "lo")
+
+-- A start that is each iteration's own is paired with none.
+#guard same (codeOf "i") == some [none, some 1, none]
+#guard readBy (codeOf "i") 0 == some [some 1, some 5, some 0]
+#guard readBy (codeOf "i") 1 == some [some 2, some 5, some 1]
+#guard paired (codeOf "i")
+
+-- Had it been paired, the numbers would have differed.
+#guard !agree [some 0, some 1, none] [some 1, some 5, some 0] [some 2, some 5, some 1]
+
+end SharedOffsets

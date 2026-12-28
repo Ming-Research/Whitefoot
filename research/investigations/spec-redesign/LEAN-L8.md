@@ -542,8 +542,8 @@ Three assumptions that these statements share are stronger since #1205:
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
   `ReadSources` and `CallReadSources`. A content of such a type is an owned
   value [TYPE-12], so it follows where the frame's contents have their types;
-  `invariantRootsLive` (#2028) gives it of what the invariants read, and #2030
-  owes it of a return's clauses.
+  `invariantRootsLive` (#2028) gives it of what the invariants read, and
+  `returnsReadThere` (#2030) of a return's clauses.
 - `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the
@@ -3142,7 +3142,7 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
-of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
+of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, proved), which
 also says it of a strand waiting at a guard, and the second is part of
 `EntriesAndReturns` (see [Body return](LEAN-L8/BodyReturn.md)):
 
@@ -3161,7 +3161,7 @@ object's creation and from each edge that leaves a block on it, where
 acceptance derived them (`typeInvariantRejections`). Of an object the
 execution starts with, it carries it from the start. There the trusted base
 gives it for the type chapter 7 gives the object (`StatesMeet`), and that the
-state is a value of that type (`OthersKeep.guarded`, #2011), both read through
+state is a value of that type (`GuardedStatesTyped`, #2011), both read through
 the reader's map between the two views' types (`Reader.ownType`). That this is
 the type an atomic statement on the object reads takes the map to be right,
 which `DescribePremises.types` and `.bindings` say
@@ -3222,8 +3222,8 @@ activations a strand's frames read. A strand runs its own origin and that of
 each member it began in order, no other strand runs one of them, and the
 activation that reached a site waits below its members on the same stack
 (`SiteFramesStand`, proved in `DescribeProof/SiteFrames.lean`, #2024).
-`OthersAndAtomic` is proved once from it, for every execution in which no
-site's permission is taken (#2021). Two statements, one of the executions that
+`OthersAndAtomic` is one statement, for every execution in which no site's
+permission is taken (#2021). Two statements, one of the executions that
 reach no site and one of the others, were not kept: a machine keeps its
 members, so the first says nothing of any machine after a site, and the second
 would have proved it all again.

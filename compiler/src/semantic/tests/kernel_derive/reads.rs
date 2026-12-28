@@ -8,7 +8,8 @@ use std::fmt::Write as _;
 
 use crate::semantic::kernel::derive::{Outcome, contradictory_with_no_case, interval, judge};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
+use crate::semantic::kernel::relation::Site;
+use crate::semantic::kernel::relation::recording::FormationRecord;
 use crate::semantic::kernel::relation::{Read, Relation};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;

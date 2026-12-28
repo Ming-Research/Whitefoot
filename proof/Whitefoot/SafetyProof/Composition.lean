@@ -17,11 +17,11 @@ namespace Kernel
 open ReadyArrivalsProof
 
 /-- The composition, for every start of the entry the trusted base makes. The
-seven statements it takes first are the parts' own, each stated for every
+six statements it takes first are the parts' own, each stated for every
 code, so for the code that carries the start (`Started`). -/
 def ChaptersGiveSafety : Prop :=
   OwnershipStepsProgress → CallStepsProgress → StepStaysCovered → ChapterTwelveRaceFree →
-  EventReadsTyped → TypedRowsEnd → FormedRowsEnd →
+  TypedRowsEnd → FormedRowsEnd →
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env)
     (start : EntryStart) (base : R.TrustedBase permits src env start),
     R.Accepts src → (∃ w : Witness R, ChapterPremises w src env start base.entry.2.formed) →
@@ -31,11 +31,13 @@ variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start :
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
-    (covered : StepStaysCovered) (eventReads : EventReadsTyped) (typedRows : TypedRowsEnd)
+    (covered : StepStaysCovered) (typedRows : TypedRowsEnd)
     (formedRows : FormedRowsEnd) (accepts : R.Accepts src)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
     (supplied : SuppliedConfined (R.started src start received) (R.functions src) (R.layout src))
+    (definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
+      (R.startOf src start))
     (h : ChapterPremises w src env start received) (plain : start.CallerPlain)
     (free : RaceFreeRuns (R.started src start received) env) :
     ∀ m : Machine SourcePt, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
@@ -43,14 +45,14 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
   have own : StopsExcluded (R.started src start received) env .ownership :=
     owned (Started SiteCode) SourcePt R.BodyTy (w.realized src env start received) (codeRealizes accepts h.ownership free)
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
-      h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
+      h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.quiet free)
       (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
       (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.started src start received) env .contexts :=
     contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts h.rows.once free
-  have reads := readsOfRuns eventReads accepts h free
+  have reads := readsOfRuns accepts h free
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
@@ -64,7 +66,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     | ownership => exact own m s why reach stuck owner
     | contexts => exact ctx m s why reach stuck owner
     | operations =>
-      exact operationsExcluded covered accepts h.states free m s why reach stuck owner
+      exact operationsExcluded covered accepts definitions h.states free m s why reach stuck owner
     | calls =>
       have noRelease : ReturnsLeaveNoReleaseWork (R.started src start received) env := fun m s reach =>
         ⟨fun e => own m s _ reach e ownership_owns.1, fun e => own m s _ reach e ownership_owns.2.1,
@@ -83,7 +85,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
-  intro owned progress covered races eventReads typedRows formedRows R src permits env start base accepts ⟨w, h⟩
+  intro owned progress covered races typedRows formedRows R src permits env start base accepts ⟨w, h⟩
   have plain : start.CallerPlain := by
     obtain ⟨_, _, typed, _⟩ := base.entry.2.typed
     exact typed.callerPlain
@@ -91,15 +93,15 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
       (Machine.start (R.started src start base.entry.2.formed)) := permittedLaunches_started base.choice
   have free := racesExcluded races choice h.contexts plain
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
-  · have moves := stuckExcluded owned progress covered eventReads typedRows formedRows accepts choice base.supplied h plain free m
+  · have moves := stuckExcluded owned progress covered typedRows formedRows accepts choice base.supplied base.definitions h plain free m
       (reaches_started.mpr reach) s why
     rwa [stepStrand_started] at moves
-  intro ms ex none_ x hx
+  intro ms ex none_ x hx source
   have ex := (executionFrom_started (c := R.started src start base.entry.2.formed) ms).mp ex
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
-      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx
+    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
+      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx source
 
 end Kernel

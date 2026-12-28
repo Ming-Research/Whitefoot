@@ -127,6 +127,8 @@ def cells : TypeCells Cell where
     | _, _ => false
   releaseAction _ := false
   word := .word
+  size _ := none
+  noValue _ := false
 
 def rowType : String → List String → List Cell → Option Cell
   | "std::process::exit_status", [], [.byte] => some .status

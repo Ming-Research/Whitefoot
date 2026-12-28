@@ -14,6 +14,11 @@ activation begins, at the node of the function's first point: what chapter 9 say
 there of the function's own row holds in that machine's store (`NodeRow`), and
 `StateProof.EntryApart.comparedApart_entry` takes it to the places the states compare.
 
+`Reader.EntersWith` also names library entries. For the current `Reader.code`,
+ownership gives every ready frame a node, and `SuppliedConfined` gives a library
+entry none. Once #1872 links definitions, the library case will need the
+comparison at the caller, since there is no node inside the definition.
+
 What it needs of each reference parameter is its `EntryAt`:
 
 - the row that entered the function gave it a reference to values of its type
@@ -253,9 +258,20 @@ open DescribeProof DescribeProof.EntryRows DescribeProof.EntryArguments Describe
 /-- The places the row and the contract of a function select from the arguments a row
 passed it are apart where one is written. -/
 theorem entryArgumentsApart : EntryArgumentsApart := by
-  intro passes covered formed typed others rows ways references clauses R w permits src env entryStart received h free m
-    prior so more s f ready arrives first g hg point sig entry
+  intro passes covered formed typed others rows ways references R w permits src env entryStart received h free m
+    prior so more s f ready arrives first sig entered
   letI := R.bodyTypes src
+  obtain ⟨i, j, body, fn, b, n, o, K⟩ := nodeRow_of h free so.execution so.inOrder ready
+  obtain ⟨g, hg, point, entry⟩ : ∃ g ∈ (R.source src).fns,
+      f.point = entryOf g ∧ (R.stateParams src).entry g = some sig := by
+    rcases entered with source | ⟨_, _, _, _, supplied, _⟩
+    · exact source
+    · have noSite := h.base.supplied.1 f.point (by simp [supplied])
+      cases noSite.symm.trans (h.runs.1 f.point i j K.node)
+  have source : R.InSource src f.point := by
+    show ((R.source src).fn? f.point.fn).isSome = true
+    rw [point, (Formed.entry_point g).1]
+    exact Option.isSome_iff_exists.2 ⟨g, DescribeProof.Formed.found_fn h.reads hg⟩
   cases prior with
   | nil => exact absurd rfl more
   | cons made earlier =>
@@ -263,7 +279,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
     have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier
       before).calls
     obtain ⟨caller, k, strand, store, events, c, fn', args, st, acts, info, inputs, a1, values, point', bound, passed⟩ :=
-      EntryRows.entered h covered free so calls ready first
+      EntryRows.entered h covered free so calls ready source first
     obtain rfl : fn' = g := Formed.function_same h.reads passed.mem hg (by
       have same := congrArg SourcePt.fn (point'.symm.trans point)
       rwa [(Formed.entry_point fn').1, (Formed.entry_point g).1] at same)
@@ -291,7 +307,6 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
       ⟨passed.ready, found, frames, passed.ran⟩
     obtain ⟨_, _, _, real⟩ := row.realized h free (newest_reached (execution_tail so.execution).2)
     -- What chapters 7 and 9 say where the activation begins.
-    obtain ⟨i, j, body, fn, b, n, o, K⟩ := nodeRow_of h free so.execution so.inOrder ready
     obtain ⟨reads, rt, leads⟩ := h.entered free m (made :: earlier) so.execution so.inOrder more s f ready arrives first
       _ hg point sig entry i j body fn b n o K.node K.code K.view
     obtain ⟨sig', entry', -, names, -⟩ := h.reads.entry fn' hg
@@ -356,10 +371,11 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
 
 /-- What entries and returns are, with both statements of the entries proved. -/
 theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references : ReferencesSelect)
-    (passed : RowsPassArguments) (writes : CallWritesApart) (store : ReturnsKeepStore)
-    (returned : ReturnedReferencesValid) (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
+    (passed : RowsPassArguments) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
+    (writes : CallWritesApart) (store : ReturnsKeepStore)
+    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
     (started : StartedCallsPrecede) : EntriesAndReturns :=
-  entriesAndReturns ways references passed entryArgumentsApart entriesDescribed writes store returned guarantees
-    inPlace started
+  entriesAndReturns ways references passed entryArgumentsApart suppliedReads closed entriesDescribed writes store
+    guarantees inPlace started
 
 end Kernel

@@ -163,7 +163,7 @@ theorem says_bare {t t' : Store} {q : Place} {v : Held} (bare : v.handleList = [
 omit [Code C P] [DecidableEq Ty] in
 /-- A write of a value without a handle over a place that has none. -/
 theorem write_none {M M' : Machine P} {hs held : List ObjId} {d : Place} {v : Held} (unique : Unique M.store)
-    (ok : lifecycleWrite M s held d v = .ok M') (out : ∀ o ∈ hs, M.outstanding o ≠ 0) (sub : ∀ o ∈ held, o ∈ hs)
+    (ok : lifecycleWrite M s held d v = .ok M') (out : StatesHeld M hs) (sub : ∀ o ∈ held, o ∈ hs)
     (mine : ∀ a x, d.root = .binding a x → a.1 = s) (bare : v.handleList = [])
     (empty : ∀ o, heldCount o (M.store.get? d) = 0) :
     Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs) := by
@@ -181,7 +181,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- Writes of values without a handle over places that have none. -/
 theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
-      (∀ o ∈ hs, M.outstanding o ≠ 0) → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
+      StatesHeld M hs → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
       (∀ w ∈ ws, w.2.handleList = []) → (∀ w ∈ ws, ∀ o, heldCount o (M.store.get? w.1) = 0) →
       Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs)
   | [], M, _, _, ok, _, _, _, _ => by
@@ -195,8 +195,8 @@ theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
       have first := write_none (R := R) (hist := hist) (xs := xs) unique written out sub (mine _ List.mem_cons_self) (bare _ List.mem_cons_self)
         (empty _ List.mem_cons_self)
       have one : writePairs M s held [(d, v)] = .ok N := by simp only [writePairs, written]
-      have still : ∀ o ∈ hs, N.outstanding o ≠ 0 := by
-        intro o ho zero
+      have still : StatesHeld N hs := by
+        refine fun o ho => ⟨fun zero => ?_, first.shared (out o ho).2⟩
         have eq := first.balance o
         have count := put_count unique (StoreSame.lifecycleWrite_put written) o
         have none_ : heldCount o (some v) = 0 := by
@@ -204,7 +204,7 @@ theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
           rw [show v.handleList = [] from bare _ List.mem_cons_self]
           rfl
         have zero' : heldCount o (M.store.get? d) = 0 := empty _ List.mem_cons_self o
-        have := out o ho
+        have := (out o ho).1
         have eq : N.outstanding o + (storeHandles M.store).count o + 0 =
           M.outstanding o + (storeHandles N.store).count o + 0 := eq
         omega
@@ -223,40 +223,34 @@ theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl) {q : Place}
     (hq : q ∈ ctl.pendingDest) (o : ObjId) : heldCount o (u.get? q) = 0 := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨_, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
-    rw [empty] at hq
-    cases hq
-  | false =>
-    obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
-    obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    have hd : q ∈ d.ctl.pendingDest := hq
-    rcases RowOwners.dest_holds d hd with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
-    · exact quiet_count (dest_quiet reach run running stack res hq (x := y) (by rw [own]; rfl)) o
-    · rw [show u.get? q = none from empty]
-      rfl
-    · cases value : u.get? q with
-      | none => rfl
-      | some v =>
-        cases v with
-        | ref | range => rfl
-        | owned v =>
-          show v.handles.count o = 0
-          rw [no_handles (copied.value v value).2]
-          rfl
+  obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
+  obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  have hd : q ∈ d.ctl.pendingDest := hq
+  rcases RowOwners.dest_holds d hd with ⟨y, own⟩ | empty | ⟨p, t, copied⟩
+  · exact quiet_count (dest_quiet reach run running stack res hq (x := y) (by rw [own]; rfl)) o
+  · rw [show u.get? q = none from empty]
+    rfl
+  · cases value : u.get? q with
+    | none => rfl
+    | some v =>
+      cases v with
+      | ref | range => rfl
+      | owned v =>
+        show v.handles.count o = 0
+        rw [no_handles (copied.value v value).2]
+        rfl
 
 /-- What a host call's premise says of the values one row passes. -/
 theorem host_bare {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {n : P}
@@ -472,7 +466,7 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
           ⟨fun r t root => (back.typed H eq).roots r t (strands ▸ root), fun o d h =>
             (back.typed H eq).binders o d (StatementBindings.names_congr strands.symm store.symm h),
             fun y hy v result a x to link t root =>
-              (back.typed H eq).results y hy v result a x to link t (strands ▸ root)⟩⟩
+              (back.typed H eq).results y hy v result a x to link t (strands ▸ root), (back.typed H eq).delivers⟩⟩
   refine ⟨by rw [done]; rfl, fun o ob found live => ?_, traced⟩
   have one := counted.counted o ob (by simpa only [Machine.obj?, objects] using found) live
   rw [one]

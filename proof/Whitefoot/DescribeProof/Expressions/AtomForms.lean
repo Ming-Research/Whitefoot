@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.Expressions.Operands
 /-!
 # The atoms that are a literal or a `move` (part L8, #2182)
 
-Two of the cases of `AtomsStep`, whatever walks the atom. A literal's token is
+Two of the atoms, whatever walks them. A literal's token is
 one of a declaration (`literal_token`), so its value has the type the reading
 gives it (`literal_taken`). A `move` has acts only where its place is a name
 (`moved_name`), which stands for an ordinary root of the function's own
@@ -250,7 +250,7 @@ theorem literal_taken (given : OperandPremises env start received m prior s f K 
       funext k
       rw [withAtom]
     rw [walk]
-    exact .outside (by decide +kernel)
+    exact .inr (.outside (by decide +kernel))
   | succ fuel =>
     cases fuel' with
     | zero =>
@@ -258,11 +258,11 @@ theorem literal_taken (given : OperandPremises env start received m prior s f K 
       cases gives
     | succ fuel' =>
       have kids : (Tree.node "atom" [.leaf t]).kids = [.leaf t] := rfl
-      exact literal_evaluated h.laws (along.formed h.accepts h.reads h.laws).1 kids type
+      exact .inr (literal_evaluated h.laws (along.formed h.accepts h.reads h.laws).1 kids type
         (fun v ty value given =>
           have typed := h.reads.literals d decl t mem v ty value (by rw [← litTy]; exact given)
           Bool.and_eq_true_iff.2 ⟨StateProof.inTypeRange_of_typed h.laws typed, typed⟩) gives
-        (along.formed h.accepts h.reads h.laws).2 stands
+        (along.formed h.accepts h.reads h.laws).2 stands)
 
 theorem move_taken (given : OperandPremises env start received m prior s f K fn rd q
     written) {fuel : Nat} {o : Tok} {p : Tree}
@@ -275,7 +275,7 @@ theorem move_taken (given : OperandPremises env start received m prior s f K fn 
   have along := (given.edge edge).next
   have formed := along.formed h.accepts h.reads h.laws
   have type := along.typed h.accepts h.reads h.laws given.fn_ listed typed (exprActs_atom.trans gives)
-  obtain ⟨own, named, temporary⟩ := along.named h.accepts h.reads h.laws given.fn_ listed scope
+  obtain ⟨own, named⟩ := along.named h.accepts h.reads h.laws given.fn_ listed scope
   have kids : (Tree.node "atom" [.leaf o, .node pr [.node "pbase" [.leaf t]]]).kids =
     [.leaf o, .node pr [.node "pbase" [.leaf t]]] := rfl
   generalize Tree.node "atom" [.leaf o, .node pr [.node "pbase" [.leaf t]]] = a at type gives stands kids ⊢
@@ -286,7 +286,7 @@ theorem move_taken (given : OperandPremises env start received m prior s f K fn 
       funext k
       rw [withAtom]
     rw [walk]
-    exact .outside (by decide +kernel)
+    exact .inr (.outside (by decide +kernel))
   | succ fuel =>
   cases fuel with
   | zero =>
@@ -295,7 +295,7 @@ theorem move_taken (given : OperandPremises env start received m prior s f K fn 
       funext k
       rw [withAtom_move kids, withPlace]
     rw [walk]
-    exact .outside (by decide +kernel)
+    exact .inr (.outside (by decide +kernel))
   | succ fuel =>
   cases fuel with
   | zero =>
@@ -305,10 +305,10 @@ theorem move_taken (given : OperandPremises env start received m prior s f K fn 
       rw [withAtom_move kids]
       simp only [withPlace, Tree.kids, scope, withSteps]
     rw [walk]
-    exact .outside (by decide +kernel)
+    exact .inr (.outside (by decide +kernel))
   | succ fuel =>
-    exact move_evaluated h.laws formed.1 kids scope gives edge formed.2 type own named temporary
-      (fun v before covers => placed v before covers _ _ scope) stands
+    exact .inr (move_evaluated h.laws formed.1 kids scope gives edge formed.2 type own named
+      (fun v before covers => placed v before covers _ _ scope) stands)
 
 end DescribeProof
 end Kernel

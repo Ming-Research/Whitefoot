@@ -1757,7 +1757,7 @@ fn allocation_observer_body(limit: usize, refused: &str, observe_u64_payload: bo
 #include <stdlib.h>
 #include <string.h>
 
-/* STOR-1: capacity-zero runtime windows allocate nothing and are never freed. */
+/* TYPE-12: capacity-zero runtime windows allocate nothing and are never freed. */
 extern const unsigned char wf__empty_window[64];
 
 static void *held[{slots}];

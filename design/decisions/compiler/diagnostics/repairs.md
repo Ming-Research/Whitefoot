@@ -29,16 +29,12 @@ Every repair is pinned by its rejected source and a source for each alternative 
 - rejected: an agent proposed running each repaired program for an exit status; the owner rejected it, because the contradiction check catches the dead code a guard around a refuted goal compiles to without running the program.
 
 ### decision separation-repairs-only-for-refuted-pairs
-The new checker's rejection of a separation certificate carries a repair, to change one of the two accesses, only where the derivation refutes the pair; an unproved pair carries its payload alone.
+The checker's rejection of a separation certificate carries a repair, to change one of the two accesses, only where the derivation refutes the pair; an unproved pair carries its payload alone.
 - rejected: an agent proposed giving an unproved pair the requirement, invariant and certificate-step routes now and pinning them later; the owner rejected it, because until the new checker reads those sources no applied source can show the routes work.
 
 ### decision every-rejection-kind-has-a-repair-pair
 The compiler lists each rejection kind it can print, and a gate test fails for a listed kind no pair reaches, an unlisted kind a pair reaches, or a printed repair line no pair pins.
 - replaced: A note in the pairs' header asking each new repair to add a pair was on main; the owner changed it, because nothing failed when a kind came with no pair or a pair pinned other fields and left the repair line unchecked.
-
-### decision callee-failed-proof-named-by-replay
-Under the active rules a caller's failed proof names the callee, its withheld summary and its own failed obligation when a private replay of the caller with that summary discharges the goal.
-- rejected: an agent proposed naming the callee only where no replay is needed, when its result is returned or bound by a `let`; the owner rejected it, because Firn's two real cases fail elsewhere, and a discarded replay that adds one hypothesis is not the re-run [DIAG-2] forbids.
 
 ### decision lost-subscript-facts-name-the-writing-call
 When a subscript bound holds once the measures that calls wrote are what they were before, the repair names each call and offers the callee's `ensures`, or its row where narrowing keeps the measure.
@@ -65,7 +61,7 @@ A missing qualified name lists the accessible declarations of the named module i
 - rejected: an agent proposed an edit-distance heuristic; the owner rejected it, because it has no ground in the specification, while a list of real names lets the writer pick one in one repair round.
 
 ### decision define-hoist-only-in-definitions
-A GRAM-9 or Boolean-conjunction repair that splits a contract expression into earlier `define` bindings is offered only inside a definition initializer whose operations FN-8 admits.
+A GRAM-9 or Boolean-conjunction repair that splits a contract expression into earlier `define` bindings is offered only inside a definition initializer whose operations REL-2 admits.
 - rejected: an agent proposed offering the hoist in every contract block; the owner rejected it, because definitions precede every clause [GRAM-2] and cannot name result data, routed payloads or range binders, so the hoist would fail to compile in requires and ensures clauses.
 
 ### decision reserved-spelling-repair

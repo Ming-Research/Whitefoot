@@ -74,7 +74,7 @@ theorem continued_fresh {f : SourceFn} {pos : SPos} {s0 : Tree} (at_ : stmtAt f.
     · exact .inr (.inl h)
     · exact .inr (.inr (.inl h))
     · exact .inr (.inr (.inr (.inl ⟨h, prod k⟩)))
-    · exact .inr (.inr (.inr (.inr (.inr ⟨h, prod k⟩))))
+    · exact .inr (.inr (.inr (.inr (.inr ⟨.inr h, prod k⟩))))
   · rename_i some_
     rw [ite_eq_right some_]
     have info : posInfo f pos = some pi := info
@@ -132,12 +132,13 @@ variable {R : Reader} {src : SourceProgram}
 statement (`GoesOn`), a join there is recorded at the arrival (`apart`), and the
 row lists no hidden slot. -/
 structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame SourcePt) : Prop where
+  source : R.InSource src p
   point : SPt.of f.point = SPt.of (PointReading.statement f.point)
   goes : ∀ st, R.stateAt src (SPt.of p) = some st →
     Formed.GoesOn (R.symbolic src) (R.derives src) (SPt.of p) (PointReading.statement p) (PointReading.statement f.point)
   apart : joinPoint p f.point = PointReading.statement f.point
   closed : (R.symbolic src).opens (PointReading.statement p) = []
-  slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+  slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
     f.readAct = []
 
 /-- Away from a counted loop's header and from the edge out of a run, the row
@@ -163,6 +164,7 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
     | starter s _ _ launched fnEq last _ _ _ _ => exact ⟨s, launched, fnEq, List.mem_of_getLast? last⟩
   obtain ⟨h, _, _, _, fn_, made⟩ := launched g.point.pos mem
   have fn_ : (R.source src).fn? g.point.fn = some h := by rw [← fnEq]; exact fn_
+  have source : R.InSource src g.point := Option.isSome_iff_exists.2 ⟨h, fn_⟩
   have hh : h ∈ (R.source src).fns := List.mem_of_find?_eq_some fn_
   have named : g.point.fn = h.name := by
     have found := List.find?_some (p := fun k : SourceFn => k.name == g.point.fn) fn_
@@ -224,7 +226,7 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
       have same := congrArg List.getLast? same
       simp only [List.getLast?_concat, Option.some.injEq] at same
       omega
-    refine ⟨by rw [stands, point, ← fnEq']; rfl, fun st state => ?_, ite_eq_right other, closed, ?_⟩
+    refine ⟨source, by rw [stands, point, ← fnEq']; rfl, fun st state => ?_, ite_eq_right other, closed, ?_⟩
     · have way := return_way accepts reads hh named statement returns kept next state
       rw [goes] at way
       rw [stands]
@@ -252,7 +254,7 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
       split
       · exact stands.symm
       · rfl
-    refine ⟨by rw [stands], fun st state => ?_, goes, closed, ?_⟩
+    refine ⟨source, by rw [stands], fun st state => ?_, goes, closed, ?_⟩
     · rw [stands, point, fnEq']
       exact return_way accepts reads hh named statement returns kept next state
     · have early : f.point.phase < 4 ∨ f.point.phase = 5 ∨ f.point.phase = 7 := by

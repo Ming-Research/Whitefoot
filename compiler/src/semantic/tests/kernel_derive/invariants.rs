@@ -1,6 +1,6 @@
 //! The fact sources' walk over a kept function, judged by the one
 //! derivation, as the derivation's tests read it: each local invariant
-//! [INV-1, REL-3] judged at its point, its outcome by its name, and the
+//! [REL-3] judged at its point, its outcome by its name, and the
 //! derivation's work.
 
 use std::collections::HashMap;

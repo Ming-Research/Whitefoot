@@ -2,7 +2,7 @@
 //!
 //! The shape is header-first `[len | elements]` storage
 //! (compiler/storage-representation): positive capacity owns one allocation;
-//! capacity zero shares the immutable empty header [STOR-1, STOR-3].
+//! capacity zero shares the immutable empty header [TYPE-12, STOR-3].
 //! The cell pointer *is* the block pointer, and every element
 //! address is one `inbounds` step past the header. An `Array`'s `len` equals
 //! its `cap` [WIN-1], so the one runtime number is stored once, exactly as a

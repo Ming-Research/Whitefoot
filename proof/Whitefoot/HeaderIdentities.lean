@@ -195,8 +195,8 @@ def HeadDescriptionSelects : Prop :=
 has a state, which is well formed, and the acts, joins and calls of each edge are formed in the
 states they are applied to. `CodeFormed`, which `acceptedCodeFormed` proves of
 an accepted program, checks these at each point of the code's order, and
-`accepted_states` gives those points well-formed states. #1967 owes this from
-the two. -/
+`accepted_states` gives those points well-formed states. `DescribeProof.acceptedTransfersFormed`
+combines them for the source reading. -/
 structure TransfersFormed {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop where
   state : ∀ p a ins, SymRun σ c derives p a ins → ∃ st, stateAt c derives p = some st ∧ st.WellFormed = true

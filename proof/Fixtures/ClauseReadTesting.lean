@@ -7,7 +7,7 @@ import Whitefoot.FirstCaseState
 
 `ClauseReadCounterexamples` states `InvariantReadsListed` of edges written by
 hand. Here the symbolic code is read from source text, and what the premise
-asks is compared with the draft's own rules, not with the model's output:
+asks is compared with the specification's own rules, not with the model's output:
 
 - where a relation is judged is REL-3's: a local invariant on entry to the next
   statement of its block, or at the block's normal end before its releases
@@ -62,7 +62,7 @@ def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (throu
 def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (here later : String → Bool) (x : String) (through : Bool)
     (mode : Option BindMode) : Bool :=
   declared prog at_ x through mode && (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
-    ((n.evs.all (fun | .scopeExit _ => false | .transfer _ _ => false | _ => true) && r.after == n.evs.length &&
+    ((n.evs.all (fun | .scopeExit _ => false | _ => true) && r.after == n.evs.length &&
         r.left == 0) ||
       match n.evs[r.after]? with
       | some (.scopeExit scopes) => (scopes.drop r.left).all (·.all here) && scopes.all (·.all fun y => !later y)
@@ -353,7 +353,7 @@ def asked : List Asked :=
 
 -- The body points one of the three references at its own `t`, so the reference
 -- has ended where the loop goes round. A range's reads are judged as any
--- other's: the draft's `REF-2`, by the answer to `range_invalid_reference`.
+-- other's: the specification's `REF-2`, by the answer to `range_invalid_reference`.
 #guard [hi, g, v].all fun r => ok (body [.formRef r (B t)])
 #guard [hi, g, v].all fun r => rules (withReads (body [.formRef r (B t)]) reads) == [("REF-2", 7)]
 -- Pointed at a binding outside the loop, it is valid at every input.

@@ -1,4 +1,4 @@
-//! Emission of exact division [OP-2, ENT-6]: every accepted site has a proof
+//! Emission of exact division [OP-17, DER-1]: every accepted site has a proof
 //! of its complete integer domain and compiles to a plain `udiv`/`sdiv` with
 //! no zero-divisor or signed-overflow branch. The shipped emission and the
 //! forced-on entry are one path; each case names the entry whose judgment it
