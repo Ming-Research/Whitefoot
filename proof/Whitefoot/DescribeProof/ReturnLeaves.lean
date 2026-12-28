@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Carrying
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.RowEnd
+import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # Leaving the operands held over a call (part L8, #2187)
