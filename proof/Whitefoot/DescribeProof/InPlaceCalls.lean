@@ -228,6 +228,18 @@ theorem operands_same (s : Store) {memo : List (String × Option Held)} {tyOf : 
       rw [held]
     simp only [List.map_cons, List.filterMap_cons, passed, Option.map_some, List.mapM_cons, one, other, rest]
 
+/-- Without a reference argument the table has no window to update. -/
+theorem windows_none (refs : info.refs = []) (st : State σ) (op : String) :
+    (tableCall st info op).windows = [] := by
+  unfold TableCall.windows
+  rw [List.filterMap_eq_nil_iff.2]
+  · rfl
+  · intro o ho
+    obtain ⟨x, _, eq⟩ := List.mem_filterMap.1 ho
+    rw [refs, List.lookup_nil] at eq
+    obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
+
 /-- The row gives the same at the operands of the state's versions as at the
 store's. -/
 theorem row_agrees (formed : info.argumentsFormed st = true) (args : ReturnArgs σ st info v params)
@@ -249,14 +261,7 @@ theorem row_agrees (formed : info.argumentsFormed st = true) (args : ReturnArgs 
       unfold TableCall.gives storeGives
       rw [operands, same]
       rfl
-    have windows : (tableCall st info op).windows = [] := by
-      unfold TableCall.windows
-      rw [operands, List.filterMap_eq_nil_iff.2]
-      · rfl
-      · intro o ho
-        obtain ⟨x, _, eq⟩ := List.mem_filterMap.1 ho
-        obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.1 eq
-        rfl
+    have windows := windows_none refs st op
     dsimp only
     rw [gives, windows]
     cases given : storeGives σ op a.store params with

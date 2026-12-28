@@ -87,8 +87,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
-    (starts : ∀ caller e callee args, startedCall? (R.params src) (R.source src) caller e = some (callee, args) →
-      (R.setting src).rowOp callee = none)
+    (table : JoinStore.JoinedRows R src prior)
     (joins : JoinReachesStart R src env start m prior) (gives : JoinGives R src m prior)
     (keeps : ∀ n later, (n :: later) <:+ prior → OthersKeep R src env n later)
     (places : ∀ n later, (n :: later) <:+ prior → PlacedAtRow R src n later) :
@@ -101,9 +100,8 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
   obtain ⟨moment, nextEq, t, under, n, later, k, rs, atEnd, child, ends, alone, to_, z, waiting, y, step,
     pend, mode, frames, holds, found, place, value, same, waited⟩ := joined_at h free so.execution ready arrives row
   subst nextEq
-  obtain ⟨_, refs, actuals, started⟩ := JoinStore.declared read
-  have body := starts caller expr c.info.callee actuals started
-  obtain ⟨params, kept⟩ := JoinStore.kept h covered free so calls joins ready arrives row at_ body read child ends alone to_
+  obtain ⟨_, refs, _⟩ := JoinStore.declared read
+  obtain ⟨params, kept⟩ := JoinStore.kept h covered free so calls joins ready arrives row at_ table read child ends alone to_
   let a := R.reading src made earlier s g
   let result : RootEntry (R.setting src).toRelSetting :=
     ⟨c.info.contract.result, .binding g.readAct c.info.contract.result, .owned (packResults rs), c.info.resultTy⟩
@@ -125,7 +123,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     rw [row.own, Others.read_ready h free reach ready]
     exact ready_own h free reach ready
   obtain ⟨b, out, taken, alike, landed⟩ := join_declaration (prior := prior) h.accepts h.reads known h.validity
-    logged row.own mine decl follows refs body given.typed kept.returned stored write
+    logged row.own mine decl follows refs given.typed kept.returned stored write
     (Others.ready_plain h free reach ready) phases
     (join_places h free (soFar_before so row.before) (keeps _ _ row.before) row.ready row.running at_.state
       (places _ _ row.before))

@@ -18,13 +18,14 @@ open StateProof StateProof.Extend FormsProof StrandLocal ResultDeclaration
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ}
 
-/-- As a started call passes only values and enters a source function,
+/-- As a started call passes only values,
 its continuation adds nodes and facts but changes no version. -/
 theorem join_quiet (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
-    (refs : info.refs = []) (body : σ.rowOp info.callee = none) : QuietWF st (callContinuation σ st info) := by
+    (refs : info.refs = []) : QuietWF st (callContinuation σ st info) := by
   have q := callContinuation_quiet laws (wellFormed_iff.1 wf) formed
   have same : callValued σ st info = st := by
-    simp [callValued, body, callWritten, InPlaceCalls.writes_none refs]
+    cases body : σ.rowOp info.callee <;>
+      simp [callValued, body, callWritten, InPlaceCalls.writes_none refs, InPlaceCalls.windows_none refs]
   rw [same] at q
   exact q
 
@@ -111,7 +112,7 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
       [.declare x (binderName x g.point.pos) info.result ver] st inputs (R.reading src made earlier s g) inputs)
     (follows : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
       (R.reading src made earlier s g) inputs)
-    (refs : info.refs = []) (body : (R.setting src).rowOp info.callee = none)
+    (refs : info.refs = [])
     {result : RootEntry (R.setting src).toRelSetting} (typed : ResultEntry (R.setting src) info result)
     {value : Owned} (held : result.held = .owned value) {holding : List ObjId}
     (same : SameOn (Readable s holding)
@@ -134,7 +135,7 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
   obtain ⟨_, _, formed, decl⟩ := continuation_formed accepts reads known at_
   have decl : (Act.declare x root info.result ver : Act (R.setting src)).formedIn S = true :=
     (Bool.and_eq_true_iff.1 decl).1
-  have quiet : QuietWF st S := join_quiet known.laws wf formed refs body
+  have quiet : QuietWF st S := join_quiet known.laws wf formed refs
   have fresh : FreshPlacement S a p := by
     have new := OwnWriteTaken.declared_new decl
     rw [quiet.1.roots] at new

@@ -21,6 +21,41 @@ open _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting} {sp : SourceStateParams σ} {prm : RowParams} {source : Source}
 
+/-- The row of a value-only call has the same operands at the join.
+Neither the roots of the parameters nor the stores have to be the same. -/
+theorem executed_at_join {callee : String} {before after store : Store}
+    {params actual : List (RootEntry σ.toRelSetting)} {result returned : RootEntry σ.toRelSetting}
+    (owned : ∀ e ∈ params, ∃ w, e.held = .owned w)
+    (values : params.map (fun e => (e.ty, e.held)) = actual.map (fun e => (e.ty, e.held)))
+    (held : result.held = returned.held)
+    (ran : rowExecuted σ callee actual returned before after = true) :
+    rowExecuted σ callee params result store store = true := by
+  have same : params.mapM (storeOperand σ store) = actual.mapM (storeOperand σ before) ∧
+      windowPlaces params = [] ∧ windowPlaces actual = [] := by
+    clear ran
+    induction params generalizing actual with
+    | nil =>
+      cases actual with
+      | nil => exact ⟨rfl, rfl, rfl⟩
+      | cons => cases values
+    | cons p ps ih =>
+      cases actual with
+      | nil => cases values
+      | cons q qs =>
+        simp only [List.map_cons, List.cons.injEq, Prod.mk.injEq] at values
+        obtain ⟨w, hw⟩ := owned p List.mem_cons_self
+        have hq := values.1.2.symm.trans hw
+        obtain ⟨rest, left, right⟩ := ih (fun e he => owned e (List.mem_cons_of_mem _ he)) values.2
+        have one : storeOperand σ store p = storeOperand σ before q := by
+          simp only [storeOperand, hw, hq, values.1.1]
+        refine ⟨by rw [List.mapM_cons, List.mapM_cons, one, rest], ?_, ?_⟩
+        · simpa only [windowPlaces, List.filterMap_cons, hw] using left
+        · simpa only [windowPlaces, List.filterMap_cons, hq] using right
+  unfold rowExecuted storeGives at ran ⊢
+  rw [same.2.2] at ran
+  rw [same.1, held, same.2.1]
+  simpa only [List.zip_nil_left, List.all_nil] using ran
+
 /-- Both occurrences of the call are read from the same declaration.
 The list of acts that computes its arguments is used only at the start. -/
 theorem declared {caller : String} {rd : ActReads σ} {fuel : Nat} {t : Tree} {launch : String → String} {result site : String}
@@ -81,6 +116,8 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
     (reach : Reader.InReach (made :: earlier) s g.readAct later0 (SPt.of g0.point))
     (callee : info0.callee = info.callee) (values : info0.values = info.values) :
     ∃ params : List (RootEntry (R.setting src).toRelSetting), (∀ e ∈ params, ∃ x, e.held = .owned x) ∧
+      params.map (fun e => (e.name, e.ty)) = info0.ctx.params ∧
+      (∀ e ∈ params, (e.name, e.held) ∈ args0) ∧
       ∀ v, inputs v → ReturnArgs (R.setting src) st info v params := by
   obtain ⟨_, sub, _⟩ := start.before
   have sub0 := ((List.suffix_cons _ _).trans sub).trans within
@@ -113,7 +150,7 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
       cases look
   have names := original.1
   rw [ctx0, ← ctx] at names
-  refine ⟨params, owned, fun v hv => ⟨names, ?_, fun e he => ⟨(original.2.2 e he).1, .inl ?_⟩⟩⟩
+  refine ⟨params, owned, original.1, passed, fun v hv => ⟨names, ?_, fun e he => ⟨(original.2.2 e he).1, .inl ?_⟩⟩⟩
   · rw [contract, ← contract0]
     exact original.2.1
   obtain ⟨plain, x, val, look, held, _⟩ := InPlaceCalls.value_passed formed0 original owned he
@@ -121,6 +158,21 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
   rw [values] at look
   exact ⟨x, val, look, held, kept, value_type h.laws formed (by rw [← names]; exact List.mem_map.2 ⟨e, he, rfl⟩)
     plain look⟩
+
+/-- Local obligation at the child's return. The parameters come from
+the start that created this child. Only the values and types of those
+parameters, in declaration order, enter the comparison. -/
+def JoinedRows (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ made earlier s (g : Frame SourcePt) t under n later k rs atEnd, (made :: earlier) <:+ prior →
+    t ∈ g.children → FrameReturns R src prior t under n later k rs atEnd → under.frames = [k] →
+    ∀ n0 later0 g0 args0 acts0 info0,
+      R.StartRow src (made :: earlier) s g.readAct n0 later0 g0 args0 acts0 info0 →
+      (∃ n', (n' :: n0 :: later0) <:+ (made :: earlier) ∧ n0.strand? t = none ∧ (n'.strand? t).isSome = true) →
+      ∀ params : List (RootEntry (R.setting src).toRelSetting),
+        params.map (fun e => (e.name, e.ty)) = info0.ctx.params →
+        (∀ e ∈ params, (e.name, e.held) ∈ args0) →
+        ∀ result : RootEntry (R.setting src).toRelSetting, result.held = Held.owned (packResults rs) →
+          ∃ before after, rowExecuted (R.setting src) info0.callee params result before after = true
 
 /-- What the child gave the caller, before the caller binds the result.
 There is no store comparison with the child's exit through a reference, and
@@ -137,7 +189,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     (at_ : ArgumentsAt R src made earlier s g q [] info after st inputs (R.reading src made earlier s g) inputs)
     {caller : String} {rd : ActReads (R.setting src)} {fuel : Nat} {expr : Tree} {launch : String → String}
     {name site : String} {acts : List (Act (R.setting src))}
-    (body : (R.setting src).rowOp info.callee = none)
+    (table : JoinedRows R src prior)
     (read : startCall (R.params src) (R.stateParams src) (R.source src) caller rd fuel expr launch name site = some (acts, info))
     {t : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}
     {k : Frame SourcePt} {rs : List Owned} (child : t ∈ g.children)
@@ -149,7 +201,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     ∃ params, JoinKept R src (m :: prior) s made earlier g store events dest next st info a inputs a params result
       atEnd t under n later k rs := by
   intro a result
-  obtain ⟨n0, later0, g0, args0, acts0, info0, start, _, reach, callee, values, _⟩ :=
+  obtain ⟨n0, later0, g0, args0, acts0, info0, start, created, reach, callee, values, _⟩ :=
     joins s f ready arrives made earlier g strand store events dest next row q [] info after at_.into
       t under n later k rs atEnd child ends alone to_
   have mem := into_mem at_.into fun _ _ is => nomatch is
@@ -160,7 +212,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
   have formed : info.argumentsFormed st = true :=
     EntryRows.listed_formed h.accepts (List.mem_append_left _ listed) at_.state
   obtain ⟨given, refs, _⟩ := declared read
-  obtain ⟨params, owned, args⟩ := parameters h covered free so calls row.before at_.state formed given at_.started
+  obtain ⟨params, owned, names, passed, args⟩ := parameters h covered free so calls row.before at_.state formed given at_.started
     start reach callee values
   have entry : ParametersAtEntry k.act params := by
     intro e he ref
@@ -169,8 +221,10 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
   obtain ⟨wf, folds, _⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
     (acts := []) rfl at_.state (traced_run at_.traced) at_.taken
   have executed : rowExecuted (R.setting src) info.callee params result a.store a.store = true := by
-    rw [rowExecuted, body]
-    rfl
+    obtain ⟨_, _, ran⟩ := table made earlier s g t under n later k rs atEnd row.before child ends alone
+      n0 later0 g0 args0 acts0 info0 start created params names passed result rfl
+    rw [callee] at ran
+    exact executed_at_join owned rfl rfl ran
   refine ⟨params, {
     same := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
     given := fun v hv _ => args v hv
