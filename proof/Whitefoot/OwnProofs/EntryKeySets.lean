@@ -538,9 +538,18 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | joinOne dest n => exact .of_eq (joinOne_store hss)
   | atomicBegin o hd n => exact .of_eq (atomicBegin_store hss)
   | atomicEnd n => exact .of_eq (atomicEnd_store hss)
-  | call entry args dests resume => exact call_same hss fun x => by rw [S.hM1c]; exact (fresh x).1
-  | tail entry args rel => exact ControlSame.tail_same hss fun x => by rw [S.hM1c]; exact (fresh x).1
-  | start entry args dest n walk => exact start_same hss fun x => by rw [S.hM1c]; exact (fresh x).2
+  | call entry args dests resume => exact call_same hss fun x => by
+    rw [S.hM1c]
+    exact key_not_called reach run live S.hmem S.hfr hy hg key x
+  | tail entry args rel => exact ControlSame.tail_same hss fun x => by
+    rw [S.hM1c]
+    exact key_not_called reach run live S.hmem S.hfr hy hg key x
+  | start entry args dest n walk =>
+    have home := started_home hss homes
+    rw [S.hM1c] at home
+    exact start_same hss fun x => by
+      rw [S.hM1c]
+      exact key_not_started reach run live hy hg key home x
   | ret r => exact (noRet r rfl).elim
   | share o dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
@@ -813,7 +822,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       · exact came g hg
     exact base.held.keep (fun g hg => control_entries reach S vals hss S.hmem (by rw [stack]; exact hg))
       fun g hg q key back => back.same
-        (control_root reach run live S hss own noHost noRet S.hmem (by rw [stack]; exact hg) (key.back (all g hg)))
+        (control_root reach run live S hss homes own noHost noRet S.hmem (by rw [stack]; exact hg) (key.back (all g hg)))
   have moved : (∀ r, ctl ≠ .ret r) → ∀ (f' : Frame P) (k : Nat), f'.act = f.act → f'.dests = f.dests →
       R.nodeOf f'.point = some (fn, k) → StackKeys R m₂.store (f' :: callers) :=
     fun noRet f' k act dests point => (stay noRet).head dests fun _ key => key.moved act S.rf.point S.rf.body point
@@ -928,7 +937,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     rw [S.hM1s] at h2
     have fresh := StatementBindings.fresh_root (A := (f.origin, (M1.counts f.origin).acts)) reach res
       fun inside => by
-        have bound := (PlaceFrame.reached reach.2.2.1).2.2.number _ inside
+        have bound := reach.2.2.1.placed.2.2.number _ inside
         rw [S.hM1c] at bound
         exact Nat.lt_irrefl _ bound
     have here := stay fun _ h => nomatch h
@@ -1023,7 +1032,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
   -- no frame was passed a key set in an activation of a strand with no frame left, or in one a
   -- self-tail transfer replaced
   have gone : ∀ a : ActId, st.frames = [] ∨ (ExitFacts.replaced R.order st.frames a ∧ Pending.drop a ∈ st.pending) →
-      ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ q, Key R m.store g q → a.1 = s → ∀ x, q.root ≠ .binding a x := by
+      ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ q, Key R m.store g q → R.order.home a.1 = s → ∀ x, q.root ≠ .binding a x := by
     intro a left y hy g hg q key own x root
     have near := (key_place reach run live hy hg key).1
     rw [root] at near

@@ -307,15 +307,15 @@ def Clean (s : Store) (a : ActId) : Prop :=
 its turn a value its walk visits exactly, where `full` says that it meets one.
 An activation it owes the drop of is its own, and owns nothing by then where
 `full` says so. -/
-def Ready (full : Prop) (i : StrandId) : Store → List Pending → Prop
+def Ready (full : Prop) (home : StrandId → StrandId) (i : StrandId) : Store → List Pending → Prop
   | _, [] => True
   | s, .release p w :: rest =>
     (∀ a x, p.root = .binding a x → home a.1 = i ∧ (full → (s.get? p).isSome = true) ∧
       (∀ v, s.get? p = some (.owned v) → Visits (w v) v) ∧
-      ∀ h t, s.get? p = some h → s.put p none = some t → Ready full i t rest) ∧
-    ((∀ a x, p.root ≠ .binding a x) → Ready full i s rest)
-  | s, .endOfLife _ _ :: rest => Ready full i s rest
-  | s, .drop a :: rest => a.1 = i ∧ (full → Clean s a) ∧ Ready full i (s.dropActivation a) rest
+      ∀ h t, s.get? p = some h → s.put p none = some t → Ready full home i t rest) ∧
+    ((∀ a x, p.root ≠ .binding a x) → Ready full home i s rest)
+  | s, .endOfLife _ _ :: rest => Ready full home i s rest
+  | s, .drop a :: rest => home a.1 = i ∧ (full → Clean s a) ∧ Ready full home i (s.dropActivation a) rest
 
 /-- The steps `ps` release a binding of the activation or drop it. -/
 def Names (ps : List Pending) (a : ActId) : Prop :=
@@ -325,9 +325,9 @@ theorem Names.cons {ps : List Pending} {a : ActId} {q : Pending} (h : Names ps a
   h.imp (List.mem_cons_of_mem _) fun ⟨p, w, y, mem, root⟩ => ⟨p, w, y, List.mem_cons_of_mem _ mem, root⟩
 
 /-- Only the bindings of the activations the steps name matter to them. -/
-theorem ready_among {full full' : Prop} (imp : full' → full) {i : StrandId} :
-    ∀ {ps : List Pending} {s t : Store}, Ready full i s ps →
-    (∀ a x, a.1 = i → Names ps a → t.root? (.binding a x) = s.root? (.binding a x)) → Ready full' i t ps
+theorem ready_among {home : StrandId → StrandId} {full full' : Prop} (imp : full' → full) {i : StrandId} :
+    ∀ {ps : List Pending} {s t : Store}, Ready full home i s ps →
+    (∀ a x, home a.1 = i → Names ps a → t.root? (.binding a x) = s.root? (.binding a x)) → Ready full' home i t ps
   | [], _, _, _, _ => trivial
   | .endOfLife _ _ :: ps, s, t, h, same =>
     ready_among imp (ps := ps) (s := s) h fun a x mine named => same a x mine named.cons
@@ -358,9 +358,9 @@ theorem ready_among {full full' : Prop} (imp : full' → full) {i : StrandId} :
     · rw [Store.root?_setRoot_other _ _ eq, Store.root?_setRoot_other _ _ eq]
       exact same b y mine named.cons
 
-theorem ready_sub {full full' : Prop} (imp : full' → full) {i : StrandId} {ps : List Pending} {s t : Store}
-    (h : Ready full i s ps) (same : ∀ a x, a.1 = i → t.root? (.binding a x) = s.root? (.binding a x)) :
-    Ready full' i t ps :=
+theorem ready_sub {home : StrandId → StrandId} {full full' : Prop} (imp : full' → full) {i : StrandId} {ps : List Pending} {s t : Store}
+    (h : Ready full home i s ps) (same : ∀ a x, home a.1 = i → t.root? (.binding a x) = s.root? (.binding a x)) :
+    Ready full' home i t ps :=
   ready_among imp h fun a x mine _ => same a x mine
 
 theorem ready_ends {full : Prop} {home : StrandId → StrandId} {i : StrandId} {s : Store} : ∀ {ps rest : List Pending},

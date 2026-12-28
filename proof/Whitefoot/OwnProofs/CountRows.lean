@@ -106,20 +106,20 @@ walks fits the value it meets, can be taken in their order. Each meets a value
 where all hold one at the exit and none is of a place an earlier one covers.
 The steps `rest` follow them where `Left`, which each release passes on, says
 of the store they leave what those steps ask. -/
-theorem ready_then {full : Prop} {i : StrandId} {rest : List Pending}
+theorem ready_then {home : StrandId → StrandId} {full : Prop} {i : StrandId} {rest : List Pending}
     {Left : Store → List (Place × (Owned → List ObjId)) → Prop}
     (next : ∀ {s t : Store} {q : Place} {w : Owned → List ObjId} {rel : List (Place × (Owned → List ObjId))},
       Left s ((q, w) :: rel) → s.put q none = some t → Left t rel)
-    (last : ∀ {s : Store}, Left s [] → StrandCount.Ready full i s rest) :
+    (last : ∀ {s : Store}, Left s [] → StrandCount.Ready full home i s rest) :
     ∀ {rel : List (Place × (Owned → List ObjId))} {s : Store},
-    (∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i) →
+    (∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ home a.1 = i) →
     (full → (∀ pw ∈ rel, s.holds pw.1 = true) ∧ rel.Pairwise fun x y => x.1.covers y.1 = false) →
     (∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles) →
-    Left s rel → StrandCount.Ready full i s ((rel.map fun (q, w) => Pending.release q w) ++ rest)
+    Left s rel → StrandCount.Ready full home i s ((rel.map fun (q, w) => Pending.release q w) ++ rest)
   | [], _, _, _, _, left => last left
   | (q, w) :: rel, s, roots, there, fits, left => by
-    show StrandCount.Ready full i s
+    show StrandCount.Ready full home i s
       (.release q w :: ((rel.map fun (q, w) => Pending.release q w) ++ rest))
     obtain ⟨b, y, root, own⟩ := roots (q, w) List.mem_cons_self
     refine ⟨fun a x eq => ?_, fun away => absurd root (away b y)⟩
@@ -134,28 +134,28 @@ theorem ready_then {full : Prop} {i : StrandId} {rest : List Pending}
     simpa [Store.releasedBefore, put] using hg
 
 /-- Those of a scope exit, with nothing after them. -/
-theorem ready_exit {full : Prop} {i : StrandId} {rel : List (Place × (Owned → List ObjId))} {s : Store}
-    (roots : ∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i)
+theorem ready_exit {home : StrandId → StrandId} {full : Prop} {i : StrandId} {rel : List (Place × (Owned → List ObjId))} {s : Store}
+    (roots : ∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ home a.1 = i)
     (there : full → (∀ pw ∈ rel, s.holds pw.1 = true) ∧ rel.Pairwise fun x y => x.1.covers y.1 = false)
     (fits : ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles) :
-    StrandCount.Ready full i s (rel.map fun (q, w) => Pending.release q w) := by
+    StrandCount.Ready full home i s (rel.map fun (q, w) => Pending.release q w) := by
   have all := ready_then (rest := []) (Left := fun _ _ => True) (fun _ _ => trivial)
-    (fun {s} _ => (trivial : StrandCount.Ready full i s [])) roots there fits trivial
+    (fun {s} _ => (trivial : StrandCount.Ready full home i s [])) roots there fits trivial
   rwa [List.append_nil] at all
 
 /-- Those of a self-tail transfer, before the drop of the activation it
 replaces: that activation owns nothing by then where each of its bindings that
 owns something at the transfer is among the places released [FN-10]. -/
-theorem ready_tail {full : Prop} {i : StrandId} {b : ActId} (own : b.1 = i)
+theorem ready_tail {home : StrandId → StrandId} {full : Prop} {i : StrandId} {b : ActId} (own : home b.1 = i)
     {rel : List (Place × (Owned → List ObjId))} {s : Store}
-    (roots : ∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i)
+    (roots : ∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ home a.1 = i)
     (there : full → (∀ pw ∈ rel, s.holds pw.1 = true) ∧ rel.Pairwise fun x y => x.1.covers y.1 = false)
     (fits : ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles)
     (named : full → ∀ x v, s.root? (.binding b x) = some v → v.releaseWork = true →
       Place.binding b x ∈ rel.map (·.1)) :
-    StrandCount.Ready full i s ((rel.map fun (q, w) => Pending.release q w) ++ [.drop b]) := by
+    StrandCount.Ready full home i s ((rel.map fun (q, w) => Pending.release q w) ++ [.drop b]) := by
   refine ready_then (rest := [.drop b])
     (Left := fun s rel => full → ∀ x v, s.root? (.binding b x) = some v → v.releaseWork = true →
       Place.binding b x ∈ rel.map (·.1)) ?_ ?_ roots there fits named

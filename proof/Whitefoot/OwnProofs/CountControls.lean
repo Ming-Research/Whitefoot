@@ -284,7 +284,7 @@ theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
         obtain ⟨_, grows⟩ := T.grows H eq
         obtain rfl := grows.once _ _ _ mem (grows.made _ _ made_)
         exact fun o u held => T.handed H eq _ (List.mem_of_getLast? last) (o, u) held))
-    have before : Moves st.id st.holding [] [] [] (fun _ => 0)
+    have before : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0)
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m
         ((created M1 (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=
       (new.trans (.emit _ _ _)).weaken (fun _ h => h) (fun _ h => h) fun q => by
@@ -842,7 +842,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
   have fresh : (f.origin, (M1.counts f.origin).acts) ∉ M1.store.acts := by
     intro mem
     rcases T.moves.acts _ mem with mem | mem
-    · have less := (PlaceFrame.reached T.reach.2.2.1).2.2.number _ mem
+    · have less := T.reach.2.2.1.placed.2.2.number _ mem
       rw [T.row.hM1c] at less
       exact Nat.lt_irrefl _ less
     · cases mem
@@ -850,7 +850,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
     intro same
     refine fresh ?_
     rw [← same, T.row.hM1, T.kept.acts]
-    exact StrandOrigins.frameLive T.reach.2.2.1 (strand?_of_nodup T.nodup T.row.hmem) T.top
+    exact T.reach.2.2.1.frameLive (strand?_of_nodup T.nodup T.row.hmem) T.top
   have good := T.arguments (args := args) (entry := entry) (a := (f.origin, (M1.counts f.origin).acts))
     (.inr (.inr ⟨_, rfl⟩)) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun eq => by
       -- the origin has run an activation, so the new one is not the first there
@@ -863,9 +863,9 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
         · exact .inl rfl
         · exact .inr ⟨st, T.row.hmem, g, by rw [T.row.hfr]; exact List.mem_cons_of_mem _ hg, act⟩
       · exact .inr ⟨y, hy, g, hg, act⟩)
-  have mv : Moves st.id st.holding [] [(f.origin, (M1.counts f.origin).acts)] []
+  have mv : Moves R.order.home st.id st.holding [] [(f.origin, (M1.counts f.origin).acts)] []
       (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) M1 m₂ (says R hist' m₂.strands) := by
-    have bound := Moves.args (s := st.id) (args := args) (T.moves.unique T.unique) (T.moves.active T.count.active) fresh
+    have bound := Moves.args (home := R.order.home) (s := st.id) (args := args) (T.moves.unique T.unique) (T.moves.active T.count.active) fresh
       names (T.count.out T.row.hmem T.moves) (says_args (T.moves.active T.count.active) fresh names good)
     generalize says R hist' m₂.strands = Θ at bound ⊢
     simp only [applyControl] at hss
@@ -897,7 +897,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
       exact .inr ⟨pw.1, pw.2, x, rfl, root⟩
     · exact .inl (List.mem_singleton.mp hp)
   obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
-  have ready : StrandCount.Ready (Edged R m₂) st.id u ((rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act]) := by
+  have ready : StrandCount.Ready (Edged R m₂) R.order.home st.id u ((rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act]) := by
     have runs : Edged R m₂ → R.runs m st f fn' j' := fun edge =>
       ⟨⟨T.reach.1, T.reach.2.1, T.reach.2.2.1, ExitHistory.recording T.reach, (back.early edge).2.2.1, T.reach.2.2.2⟩,
         ⟨st.id, T.running⟩, J.point⟩
@@ -954,7 +954,8 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
   · rw [List.nil_append] at hx
     rw [List.mem_singleton.mp hx] at ne
     exact (ne T.origin).elim
-  · rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
+  · refine .inr ?_
+    rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
     · rw [T.row.hfr] at hg
       rcases List.mem_cons.mp hg with rfl | hg
       · exact .inr (.inl (by rw [← act]; exact List.mem_append_right _ List.mem_cons_self))
