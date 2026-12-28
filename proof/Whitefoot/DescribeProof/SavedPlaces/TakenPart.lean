@@ -32,7 +32,7 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
     (formed : ((S.partTarget (S.canon ref) path tg).any fun part => S.placeFormed part ty) = true)
     (isPart : S.partTarget (S.canon ref) (path.canonical S.canon) tg = some t)
     (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (typed0 : S.tyOf (S.canon ref) = some tr)
-    (refers : σ.referent tr = some ty0) {A : Place → σ.Ty → Prop} (settled : Settled σ S v a.store A tg g ty0)
+    (refers : σ.referent tr = some ty0) {A : Place → σ.Ty → Prop} (settled : HeldReferences.Settled σ S v a.store A tg g ty0)
     (through : throughPlace σ S v a.store ref tg path = some p)
     (given : t.given σ v (evalAll σ v S) S.tyOf name = some g') :
     (∃ ks, g' = .ref p ks) ∧ (∃ s, σ.referent ty = some s ∧ pathTy σ ty0 (path.canonical S.canon) = some s) ∧
@@ -292,7 +292,7 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
   have took := after.1.trans cover.1.symm
   rw [root, eq]
   refine NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) ver ?_
-  refine NamesHeld.child (way := path.canonical S.canon) (rest := rest) ?_ names mem0 ?_ (capture_apart laws cover ver)
+  refine NamesHeld.child (way := path.canonical S.canon) (rest := rest) (e := s) ?_ names mem0 ?_ (capture_apart laws cover ver)
     ?_ ?_
   · intro d hd eq
     have hd : d ∈ (S.perform (.refPart name ref path ty)).locationsOf u (S.canon ref) := by
