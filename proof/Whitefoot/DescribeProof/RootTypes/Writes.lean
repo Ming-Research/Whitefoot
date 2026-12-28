@@ -241,8 +241,24 @@ def writesRoot : Act σ → Bool
 /-- An evaluation that is no `move` ends with no write. -/
 def EndsStill (acts : List (Act σ)) : Prop := ∃ pre a, acts = pre ++ [a] ∧ writesRoot a = false
 
-theorem run_ends {rd : ActReads σ} {fuel : Nat} {name : String} {run : RunBorrow} {e : Tree} {x : List (Act σ) × RunSource}
-    (h : runActs rd name fuel run e = some x) : EndsStill x.1 := by
+/-- The name of the value an atom's producing action gives. For a
+range the second name belongs to the length, not the atom. -/
+def atomResult : Act σ → Option String
+  | .lit x .. | .read x .. | .readThrough x .. | .measureAt x .. | .measureThrough x ..
+  | .lengthOf x .. | .form x _ _ _ none | .refPart x .. | .formRange x .. | .slice x .. => some x
+  | _ => none
+
+def EndsGiving (acts : List (Act σ)) (name : String) : Prop :=
+  ∃ pre a, acts = pre ++ [a] ∧ atomResult a = some name
+
+theorem EndsGiving.still {acts : List (Act σ)} {name : String} (h : EndsGiving acts name) :
+    EndsStill acts := by
+  obtain ⟨pre, a, eq, result⟩ := h
+  refine ⟨pre, a, eq, ?_⟩
+  cases a <;> first | rfl | cases result
+
+theorem run_result {rd : ActReads σ} {fuel : Nat} {name : String} {run : RunBorrow} {e : Tree} {x : List (Act σ) × RunSource}
+    (h : runActs rd name fuel run e = some x) : EndsGiving x.1 name := by
   cases fuel with
   | zero =>
     unfold runActs at h
@@ -273,14 +289,14 @@ theorem run_ends {rd : ActReads σ} {fuel : Nat} {name : String} {run : RunBorro
     · obtain ⟨_, made, _⟩ := Option.bind_eq_some_iff.1 h
       cases made
 
-theorem measure_ends {rd : ActReads σ} {fuel : Nat} {name : String} {pl b : Tree} {how : MeasureRead}
-    {acts : List (Act σ)} (h : measureActs rd name fuel pl b how = some acts) : EndsStill acts := by
+theorem measure_result {rd : ActReads σ} {fuel : Nat} {name : String} {pl b : Tree} {how : MeasureRead}
+    {acts : List (Act σ)} (h : measureActs rd name fuel pl b how = some acts) : EndsGiving acts name := by
   cases fuel with
   | zero =>
     unfold measureActs at h
     cases h
   | succ fuel =>
-    have last : ∀ (o : Option (List (Act σ))), o = some acts → (∀ y, o = some y → EndsStill y) → EndsStill acts :=
+    have last : ∀ (o : Option (List (Act σ))), o = some acts → (∀ y, o = some y → EndsGiving y name) → EndsGiving acts name :=
       fun _ e all => all _ e
     refine last _ h ?_
     intro y e
@@ -305,6 +321,13 @@ theorem measure_ends {rd : ActReads σ} {fuel : Nat} {name : String} {pl b : Tre
            cases e
            exact ⟨_, _, rfl, rfl⟩)
 
+theorem run_ends {rd : ActReads σ} {fuel : Nat} {name : String} {run : RunBorrow} {e : Tree} {x : List (Act σ) × RunSource}
+    (h : runActs rd name fuel run e = some x) : EndsStill x.1 := (run_result h).still
+
+theorem measure_ends {rd : ActReads σ} {fuel : Nat} {name : String} {pl b : Tree} {how : MeasureRead}
+    {acts : List (Act σ)} (h : measureActs rd name fuel pl b how = some acts) : EndsStill acts :=
+  (measure_result h).still
+
 theorem reading_still {q : PlaceAt} {name : String} {a : Act σ} (h : q.reading name = some a) : writesRoot a = false := by
   unfold PlaceAt.reading at h
   split at h
@@ -313,8 +336,16 @@ theorem reading_still {q : PlaceAt} {name : String} {a : Act σ} (h : q.reading 
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
     rfl
 
-theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x : List (Act σ) × String}
-    (h : atomActs rd name fuel a = some x) (no : ∀ w pl, a.kids ≠ [.leaf w, pl]) : EndsStill x.1 := by
+theorem reading_result {q : PlaceAt} {name : String} {a : Act σ} (h : q.reading name = some a) : atomResult a = some name := by
+  unfold PlaceAt.reading at h
+  split at h
+  · cases h
+    rfl
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
+    rfl
+
+theorem atom_result {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x : List (Act σ) × String}
+    (h : atomActs rd name fuel a = some x) (no : ∀ w pl, a.kids ≠ [.leaf w, pl]) : EndsGiving x.1 x.2 := by
   cases fuel with
   | zero =>
     unfold atomActs at h
@@ -330,7 +361,7 @@ theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x 
     · split at h
       · obtain ⟨y, made, e⟩ := Option.map_eq_some_iff.1 h
         cases e
-        exact run_ends made
+        exact run_result made
       · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         dsimp only at h
@@ -349,12 +380,16 @@ theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x 
     · split at h
       · obtain ⟨y, made, e⟩ := Option.map_eq_some_iff.1 h
         cases e
-        exact measure_ends made
+        exact measure_result made
       · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, read, h⟩ := Option.bind_eq_some_iff.1 h
         cases h
-        exact ⟨_, _, rfl, reading_still read⟩
+        exact ⟨_, _, rfl, reading_result read⟩
     · cases h
+
+theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x : List (Act σ) × String}
+    (h : atomActs rd name fuel a = some x) (no : ∀ w pl, a.kids ≠ [.leaf w, pl]) : EndsStill x.1 :=
+  (atom_result h no).still
 
 theorem expr_ends {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
     {name v : String} {e : Tree} {acts : List (Act σ)} (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, v))

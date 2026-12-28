@@ -1509,6 +1509,7 @@ import Whitefoot.DescribeProof.LedEntrySteps
 import Whitefoot.DescribeProof.LedEntryRuns
 import Whitefoot.DescribeProof.LedStarts
 import Whitefoot.DescribeProof.LedOne
+import Whitefoot.DescribeProof.LedSupplied
 import Whitefoot.DescribeProof.LedPaths
 import Whitefoot.DescribeProof.LedObservations
 import Whitefoot.DescribeProof.LedMatches

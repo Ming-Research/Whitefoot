@@ -1,0 +1,171 @@
+import Whitefoot.DescribeProof.LedOne
+import Whitefoot.DescribeProof.RootTypes.Writes
+
+/-!
+# Offset names supplied by the source walk (#2191)
+
+A place's own steps supply every offset on its path, including those
+after a range. A move supplies its value before the consumption.
+-/
+
+namespace Kernel.LedAlike
+
+open DescribeProof.RootTypes FormsProof StateProof.Extend
+
+variable {σ : StateSetting} {rd : ActReads σ} {name i : String} {acts : List (Act σ)}
+
+/-- The producer is a value action. A version stem of a write does
+not count, even when it has the same spelling. -/
+def Supplied (acts : List (Act σ)) (i : String) : Prop :=
+  ∃ a ∈ acts, atomResult a = some i
+
+theorem Supplied.left (h : Supplied acts i) (more : List (Act σ)) : Supplied (acts ++ more) i := by
+  obtain ⟨a, mem, out⟩ := h
+  exact ⟨a, List.mem_append_left _ mem, out⟩
+
+theorem Supplied.right (h : Supplied acts i) (more : List (Act σ)) : Supplied (more ++ acts) i := by
+  obtain ⟨a, mem, out⟩ := h
+  exact ⟨a, List.mem_append_right _ mem, out⟩
+
+theorem supplied_atom {fuel : Nat} {a : Tree} (made : atomActs rd name fuel a = some (acts, i)) :
+    Supplied acts i := by
+  by_cases move : ∃ w pl, a.kids = [.leaf w, pl]
+  · obtain ⟨w, pl, kids⟩ := move
+    cases fuel with
+    | zero => unfold atomActs at made; cases made
+    | succ fuel =>
+      unfold atomActs at made
+      rw [kids] at made
+      obtain ⟨⟨as, q⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
+      dsimp only at made
+      split at made
+      · split at made
+        · cases made
+          exact ⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩
+        · cases made
+      · cases made
+  obtain ⟨pre, giver, eq, out⟩ := atom_result made (fun w pl h => move ⟨w, pl, h⟩)
+  change acts = pre ++ [giver] at eq
+  exact ⟨giver, by rw [eq]; exact List.mem_append_right _ List.mem_cons_self, out⟩
+
+theorem supplied_steps : ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act σ)) (path : SPath),
+    stepsActs rd name fuel j steps = some (as, path) → ∀ i ∈ path.subscripts, Supplied as i
+  | 0, _, _, _, _, h => by unfold stepsActs at h; cases h
+  | fuel + 1, _, [], _, _, h => by unfold stepsActs at h; cases h; simp [SPath.subscripts]
+  | fuel + 1, j, s :: rest, as, path, h => by
+    unfold stepsActs at h
+    split at h
+    · split at h
+      · split at h
+        · next first x later tail atom steps =>
+          cases h
+          intro i inside
+          change i ∈ x :: tail.subscripts at inside
+          rcases List.mem_cons.1 inside with rfl | mem
+          · exact (supplied_atom atom).left _
+          · exact (supplied_steps fuel _ _ _ _ steps i mem).right _
+        · cases h
+      · split at h
+        · cases h
+        · cases h
+        · next step notIndex _ =>
+          obtain ⟨⟨_, _⟩, steps, eq⟩ := Option.map_eq_some_iff.1 h
+          cases eq
+          cases step with
+          | index x => exact False.elim (notIndex x rfl)
+          | field _ | payload .. => exact supplied_steps fuel _ _ _ _ steps
+    · cases h
+
+theorem supplied_place {fuel : Nat} {p : Tree} {q : PlaceAt}
+    (made : placeActs rd name fuel p = some (acts, q)) :
+    ∀ i ∈ q.path.subscripts, Supplied acts i := by
+  cases fuel with
+  | zero => unfold placeActs at made; cases made
+  | succ fuel =>
+    unfold placeActs at made
+    split at made
+    · next x steps _ =>
+      obtain ⟨r, _, made⟩ := Option.bind_eq_some_iff.1 made
+      dsimp only at made
+      split at made
+      · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+        obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
+        obtain ⟨⟨_, _⟩, hs, made⟩ := Option.bind_eq_some_iff.1 made
+        cases made
+        exact fun i mem => (supplied_steps _ _ _ _ _ hs i mem).right _
+      · cases steps with
+        | nil => cases made; simp [SPath.subscripts]
+        | cons s rest =>
+          dsimp only at made
+          split at made
+          · obtain ⟨⟨_, _⟩, hs, eq⟩ := Option.map_eq_some_iff.1 made
+            cases eq
+            intro i mem
+            obtain ⟨a, inside, out⟩ := supplied_steps _ _ _ _ _ hs i mem
+            exact ⟨a, List.mem_cons_of_mem _ inside, out⟩
+          · obtain ⟨⟨_, _⟩, hs, eq⟩ := Option.map_eq_some_iff.1 made
+            cases eq
+            exact supplied_steps _ _ _ _ _ hs
+    · cases made
+
+theorem producer (laws : StateLaws σ) {a : Act σ} {st : State σ} (wf : WF st)
+    (formed : a.formedIn st = true) (out : atomResult a = some i) :
+    a.gives i = true ∧ ∃ t, valueTy (st.perform a) i = some t := by
+  cases a with
+  | form x r path ty extent =>
+    cases extent with
+    | some _ => cases out
+    | none =>
+      cases out
+      exact ⟨by simp [Act.gives], _, value_form formed⟩
+  | read .. =>
+    cases out
+    obtain ⟨_, _, _, _, ty⟩ := value_read laws wf formed
+    exact ⟨by simp [Act.gives], _, ty⟩
+  | readThrough .. =>
+    cases out
+    obtain ⟨_, _, ty⟩ := value_readThrough laws wf formed
+    exact ⟨by simp [Act.gives], _, ty⟩
+  | lit .. | measureAt .. | measureThrough .. | lengthOf .. | refPart .. | formRange .. | slice .. =>
+    cases out
+    refine ⟨by simp [Act.gives], ?_⟩
+    first
+      | exact ⟨_, value_lit formed⟩
+      | exact ⟨_, value_measureAt laws wf formed⟩
+      | exact ⟨_, value_measureThrough laws wf formed⟩
+      | exact ⟨_, value_lengthOf laws wf formed⟩
+      | exact ⟨_, value_refPart formed⟩
+      | exact ⟨_, value_formRange formed⟩
+      | exact ⟨_, value_slice formed⟩
+  | _ => cases out
+
+theorem Supplied.made (supplied : Supplied acts i) (laws : StateLaws σ) {st : State σ}
+    (well : st.WellFormed = true) (formed : st.actsFormed acts = true) : OffsetMade st acts i := by
+  obtain ⟨a, mem, out⟩ := supplied
+  obtain ⟨pre, rest, rfl⟩ := List.append_of_mem mem
+  rw [actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at formed
+  refine ⟨pre, a, rest, rfl, ?_⟩
+  rw [State.applyAll_append]
+  exact producer laws (wellFormed_iff.1 (acts_wellFormed laws well formed.1)) formed.2.1 out
+
+/-- A later producer would have to choose a fresh name. Hence an
+offset already resolved at this cut was produced in the taken prefix. -/
+theorem Supplied.before {done future : List (Act σ)} (supplied : Supplied (done ++ future) i)
+    (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    (formed : st.actsFormed (done ++ future) = true) {v : SValuation} {z : Int}
+    (value : offsetAt (st.applyAll done) v i = some z) : OffsetMade st done i := by
+  obtain ⟨a, mem, out⟩ := supplied
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  rcases List.mem_append.1 mem with past | later
+  · exact Supplied.made ⟨a, past, out⟩ laws well formed.1
+  obtain ⟨pre, rest, rfl⟩ := List.append_of_mem later
+  have next := formed.2
+  rw [actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at next
+  have wf := acts_wellFormed laws well formed.1
+  have known := (keepsNames_acts laws pre wf next.1).known (known_offset value)
+  have gives := (producer laws (wellFormed_iff.1 (acts_wellFormed laws wf next.1)) next.2.1 out).1
+  exact False.elim (fresh_unknown (gives_fresh next.2.1 gives (by
+    rintro _ _ _ rfl
+    cases out)) known)
+
+end Kernel.LedAlike
