@@ -157,7 +157,9 @@ and each write in the function leaves a reference to it valid, whatever the
 order. What a declaration writes is no storage a reference led to before, and
 nothing is used after what a `return` evaluates. -/
 def alwaysValid (prm : RowParams) (src : Source) (f : SourceFn) (r : String) : Bool :=
-  let c := MemberCtx.of prm src f [] (.statement [] [])
+  -- This scan has no enclosing member. Keep every declaration marked as a
+  -- definition so its initial write cannot end a later reference to it.
+  let c := { MemberCtx.of prm src f [] (.statement [] []) with inner := [] }
   match (fnPositions f).find? fun p => (declaredBy f p).contains r with
   | none => false
   | some declared =>
