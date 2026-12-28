@@ -436,6 +436,7 @@ import Fixtures.ReadRecordsRoundTesting
 import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.MeasureContents
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
