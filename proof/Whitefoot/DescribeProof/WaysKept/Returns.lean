@@ -95,7 +95,7 @@ theorem body_machine_heads (h : DescribePremises w permits src env start receive
     {a a1 a2 : ArrivalAt (R.setting src)} (from_ : a.store = made.store)
     {st : State (R.setting src)} {before : List (Act (R.setting src))}
     {inputs args : SValuation → Prop} (taken : ActsTaken (R.setting src) st before a a1 inputs args)
-    (wf : WF st) (formed : st.actsFormed before = true) (reads : OperandActs before)
+    (wf : WF st) (formed : st.actsFormed before = true) (reads : Operands before)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     (history : a2.history = R.history src atEnd.trace)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
@@ -132,7 +132,7 @@ theorem body_heads (h : DescribePremises w permits src env start received)
     {a a1 a2 : ArrivalAt (R.setting src)} (from_ : a.store = made.store)
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} (taken : ActsTaken (R.setting src) st before a a1 inputs args)
-    (wf : WF st) (formed : st.actsFormed before = true) (reads : OperandActs before)
+    (wf : WF st) (formed : st.actsFormed before = true) (reads : Operands before)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)

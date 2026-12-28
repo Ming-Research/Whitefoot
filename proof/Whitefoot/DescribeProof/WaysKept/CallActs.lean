@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.InPlaceCalls
 
 A call's continuation starts from the state after the acts that evaluate its
 arguments, which read values and move values out and do nothing else to the
-store (`OperandActs`). `stmtEdges_read` says so of each edge of a statement's row
+store (`Operands`). `stmtEdges_read` says so of each edge of a statement's row
 that makes a call, and `call_operands` of each continuation the symbolic code
 has.
 -/
@@ -19,7 +19,7 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {pt : SourcePt} {rd : ActReads σ} {acts : List (Act σ)} {info : CallInfo σ} {result site : String}
 
 /-- The acts of each edge that makes a call are its arguments' evaluation. -/
-def CallsRead (es : List (SymEdge σ)) : Prop := ∀ e ∈ es, ∀ c, e.call = some c → OperandActs e.acts
+def CallsRead (es : List (SymEdge σ)) : Prop := ∀ e ∈ es, ∀ c, e.call = some c → Operands e.acts
 
 theorem reads_nil : CallsRead ([] : List (SymEdge σ)) := fun _ h => by cases h
 
@@ -38,7 +38,7 @@ theorem reads_map {es : List (SymEdge σ)} (F : SymEdge σ → SymEdge σ) (same
   exact h e0 he0 c ((same e0).1.symm.trans called)
 
 theorem made_reads {established : List String} {k : Nat} {q : Option Arrival} {call : Option (SymCall σ)}
-    {owns : List (String × String)} (h : ∀ c, call = some c → OperandActs acts) :
+    {owns : List (String × String)} (h : ∀ c, call = some c → Operands acts) :
     CallsRead (mkEdge f pt established k q acts call owns) := by
   intro e he c called
   unfold mkEdge at he
@@ -52,30 +52,30 @@ theorem made_reads {established : List String} {k : Nat} {q : Option Arrival} {c
 /-! ## What a call is given -/
 
 theorem info_operands {value : String → Tree → Option (List (Act σ) × String)}
-    (each : ∀ name a, Gives (value name a) fun x => OperandActs x.1) {dc : DeclaredCall σ} {nm : String → String}
-    (h : callInfoBy value dc nm result site = some (acts, info)) : OperandActs acts := by
+    (each : ∀ name a, Gives (value name a) fun x => Operands x.1) {dc : DeclaredCall σ} {nm : String → String}
+    (h : callInfoBy value dc nm result site = some (acts, info)) : Operands acts := by
   unfold callInfoBy at h
   obtain ⟨parts, made, e⟩ := Option.map_eq_some_iff.1 h
   cases e
-  have all := gives_mapM (P := fun y : String × List (Act σ) × String × Bool => OperandActs y.2.1) dc.args
+  have all := gives_mapM (P := fun y : String × List (Act σ) × String × Bool => Operands y.2.1) dc.args
     (fun x _ => gives_bind (gives_any _) fun _ _ => gives_bind (each _ _) fun _ h' => gives_some h') parts made
-  exact operand_flat all
+  exact operands_flat all
 
 theorem given_operands {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
-    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : OperandActs acts :=
-  info_operands (fun name a => (walks_of_operands rd fuel).atom name a) h
+    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : Operands acts :=
+  info_operands (fun name a => (walks_operands rd fuel).atom name a) h
 
 theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String} {ver : String}
-    {put : Act σ} (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : OperandActs acts := by
+    {put : Act σ} (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : Operands acts := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
-  have given : ∀ {take : Act σ} (old : String), operandAct take = true → ∀ name a,
-      Gives (if name == old then some (as ++ [take], old) else atomActs rd name fuel a) fun x => OperandActs x.1 := by
+  have given : ∀ {take : Act σ} (old : String), operand take = true → ∀ name a,
+      Gives (if name == old then some (as ++ [take], old) else atomActs rd name fuel a) fun x => Operands x.1 := by
     intro take old still name a
     split
-    · exact gives_some (operand_append ((walks_of_operands rd fuel).place _ _ _ hp) (operand_one still))
-    · exact (walks_of_operands rd fuel).atom _ _
+    · exact gives_some (operands_append ((walks_operands rd fuel).place _ _ _ hp) (operands_one still))
+    · exact (walks_operands rd fuel).atom _ _
   dsimp only at h
   split at h
   all_goals
@@ -98,7 +98,7 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
   have hEdge : ∀ (k : Nat) q acts owns, CallsRead (edge k q acts none owns) :=
     fun _ _ _ _ => made_reads fun _ h => by cases h
   have hJoin : ∀ (k : Nat) q call owns, CallsRead (edge k q [] (some call) owns) :=
-    fun _ _ _ _ => made_reads fun _ _ => operand_nil
+    fun _ _ _ _ => made_reads fun _ _ => operands_nil
   have hUpdate : ∀ (k : Nat) q dc param place acts info put owns,
       updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       CallsRead (edge k q acts (some { info, after := [put] }) owns) :=
@@ -115,7 +115,7 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
     intro acts after v m
     simp only [armEdges]
     exact reads_flat fun ⟨⟨_, _⟩, _⟩ => made_reads fun _ h => by cases h
-  have hEnding : ∀ (k : Nat) acts call, (∀ c, call = some c → OperandActs acts) → CallsRead (ending k acts call) := by
+  have hEnding : ∀ (k : Nat) acts call, (∀ c, call = some c → Operands acts) → CallsRead (ending k acts call) := by
     intro k acts call h e he c called
     simp only [ending, List.mem_map] at he
     obtain ⟨x, _, rfl⟩ := he
@@ -249,7 +249,7 @@ theorem symEdges_read : CallsRead (symEdgesOf prm sp src f pt) := by
 out. -/
 theorem call_operands {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q p : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    (into : SymCode.into (R.symbolic src) q = .continuation p before info after) : OperandActs before := by
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after) : Operands before := by
   obtain ⟨_, _, e, he, _, acts, c, called, _⟩ := InPlaceCalls.continuation_edge reads into
   rw [acts]
   exact symEdges_read e (edge_from he).1 c called

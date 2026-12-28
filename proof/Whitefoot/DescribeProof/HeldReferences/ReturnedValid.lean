@@ -53,7 +53,7 @@ theorem emptied_apart {a b : Store} {p q : Place} {g : Held} (put : a.put p none
 /-- What a root holds after an evaluation, a reference, it held before, and the
 evaluation moved nothing out of that root. -/
 theorem operands_back {q : Place} {g : Held} (refers : g.targets.isSome = true) :
-    ∀ {acts : List (Act σ)} {st : State σ} {a c : ArrivalAt σ} {prior out : SValuation → Prop}, OperandActs acts →
+    ∀ {acts : List (Act σ)} {st : State σ} {a c : ArrivalAt σ} {prior out : SValuation → Prop}, AtomActs acts →
       st.actsFormed acts = true → ActsTaken σ st acts a c prior out → (∃ v, out v) → c.store.get? q = some g →
         a.store.get? q = some g ∧
           ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.root ≠ q.root
@@ -90,7 +90,7 @@ theorem operands_back {q : Place} {g : Held} (refers : g.targets.isSome = true) 
 /-- A reference a root holds after an evaluation is valid there where it was
 valid before, and the moves spare it. -/
 theorem valid_after (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : List (Act σ)} {a c : ArrivalAt σ}
-    {prior out : SValuation → Prop} (evals : OperandActs acts) (formed : st.actsFormed acts = true)
+    {prior out : SValuation → Prop} (evals : AtomActs acts) (formed : st.actsFormed acts = true)
     (taken : ActsTaken σ st acts a c prior out) {v : SValuation} (admits : out v)
     (covers : CoversUnder σ (st.applyAll acts) c v) {r ver : String} {q : Place} {g : Held}
     (mem : (r, ver) ∈ (st.applyAll acts).roots) (at_ : c.place r = some q) (holds : c.store.get? q = some g)
@@ -477,7 +477,7 @@ theorem returning_validity (h : DescribePremises w permits src env start receive
   obtain rfl := Option.some.inj (at_.symm.trans binding)
   have know := FormalsApart.runsKnown covered formed h
   obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
-  have evals := WaysKept.call_operands h.reads into
+  have evals := (WaysKept.call_operands h.reads into).acts
   obtain ⟨made, last, reached, store, history, history', recorded⟩ := call_recorded h free ex ended into
   obtain ⟨there, _⟩ := operands_back refers evals acts taken ⟨v, hv⟩ holds
   rw [store] at there
