@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
 import Whitefoot.DescribeProof.ReferentVersions.Outer
+import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.DescribeProof.ReferentVersions.Steps
 
@@ -30,6 +31,7 @@ structure HeaderCuts (row : List RowEntry) (entering input : State σ) (h : Head
       contentIn (evalAll σ v entering) d.capture = some c →
       contentValue (evalAll σ v entering) ev = some o → captureContents a.store c = some x →
       let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
+      ProjectedHeader row d c o ∨
       (∀ p, HeaderChange (namedAt σ (h.placesOf r) d.mode.isSome ty)
         (roomsAt σ (h.placesOf r) d.mode.isSome ty) o m p →
         ∃ q, TypedCut σ row d ty c o a.store q ∧ q <+: p) ∧
@@ -79,16 +81,21 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   obtain ⟨o, oldVal⟩ := Option.isSome_iff_exists.mp before.present
   rw [oldVal] at before
   refine ⟨o, oldVal, ?_⟩
-  obtain ⟨paths, reach⟩ := facts.cuts r d formal written partial_ ev ty c o x first type oldCap oldVal actual
-  obtain ⟨_, plan⟩ := CallCuts.of_paths range paths
+  have evidence := facts.cuts r d formal written partial_ ev ty c o x first type oldCap oldVal actual
   have laid := overlay_differs d.mode.isSome o x ty (h.placesOf r)
   have mix := headerOverlay_mix (σ := σ) d.mode.isSome o x ty (h.placesOf r) o (.left o x)
+  let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
+  suffices agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
+      AgreesAt a.store e c (some m) by
+    rcases evidence with run | ⟨paths, _⟩
+    · exact run.assembled before actual there mix agree
+    obtain ⟨_, plan⟩ := CallCuts.of_paths range paths
+    exact before.assembled laws actual there (named_closed _ _ _) laid mix plan agree
   rcases edge with eq | next
   · subst input
     have eqVer := Option.some.inj (last.symm.trans first)
     subst prev
     rw [oldVal] at now
-    apply before.assembled laws actual there (named_closed _ _ _) laid mix plan
     intro e mem cat param cut z path
     have left : o.at? cut = ownedAt a.store z := now.agrees e mem cat param cut z path
     have right := agrees_entry a.store e c cut z path
@@ -105,7 +112,16 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   rw [projection_mode formal] at change
   have listed := (backedge_listed kept next part first last).1
   obtain ⟨takes, room⟩ := overlay_takes laws listed d.mode.isSome o x ty
-  exact before.header laws now actual there (named_closed _ _ _) change laid takes room mix (reach next) plan
+  intro e mem cat param cut z path
+  have right := agrees_entry a.store e c cut z path
+  rw [actual] at right
+  change x.at? cut = ownedAt a.store z at right
+  have reach : StateProof.Reaches m cut ∧ StateProof.Reaches x cut := by
+    rcases evidence with run | ⟨_, reach⟩
+    · exact run.reaches actual mix path
+    exact reach next e mem cat param cut z path
+  exact (now.agrees e mem cat param).header_cut path right (named_closed _ _ _) change laid takes room mix
+    reach.1 reach.2
 
 /-- The transfer quantifies over the valuation chosen by FromHeader.
 Only a back edge needs a separate entering version. -/
