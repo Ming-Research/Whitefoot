@@ -386,7 +386,7 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
         | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, Capture.isSaved] at at_
         | some sourceTy =>
         cases hg : contentIn (evalAll σ v st) source with
-        | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved] at at_
+        | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
         | some g =>
         cases g with
         | owned _ => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved] at at_
