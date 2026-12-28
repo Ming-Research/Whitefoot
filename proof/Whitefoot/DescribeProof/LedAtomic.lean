@@ -1,0 +1,68 @@
+import Whitefoot.DescribeProof.LedBindings
+
+/-!
+# Sources of handles and guard offsets at atomic entry (#2191)
+
+The handles are evaluated in the outer scope. The guard uses the
+row reading that includes the newly bound states.
+-/
+
+namespace Kernel.LedAlike
+
+open DescribeProof
+
+variable {σ : StateSetting} {f : SourceFn} {rd : ActReads σ} {sp : SourceStateParams σ}
+  {fuel : Nat} {tag : Nat → String → String}
+
+theorem handle_sources (source : EvaluationSources f rd) :
+    ∀ l : List (Tree × Nat), ∀ as_, handleReads rd fuel tag l = some as_ → PathSources f as_
+  | [], _, h => by rw [handleReads] at h; cases h; exact .nil
+  | (t, i) :: rest, _, h => by
+    rw [handleReads] at h
+    obtain ⟨⟨acts, q⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    split at h
+    · next root hr _ =>
+      obtain ⟨more, tail, h⟩ := Option.bind_eq_some_iff.1 h
+      cases h
+      rw [← List.singleton_append, ← List.append_assoc]
+      refine PathSources.append (((evaluated source fuel).place _ _ _ made).1.snoc ?_)
+        (handle_sources source rest _ tail)
+      intro _ _ eq
+      cases eq
+      exact source.direct made hr
+    · cases h
+
+theorem state_sources :
+    ∀ l : List ((Tree × String × String) × Nat), ∀ as_,
+      stateBinds sp rd tag l = some as_ → PathSources f as_
+  | [], _, h => by rw [stateBinds] at h; cases h; exact .nil
+  | ((target, x, binder), i) :: rest, _, h => by
+    rw [stateBinds] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    obtain ⟨more, tail, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    refine PathSources.append ?_ (state_sources rest _ tail)
+    exact .prepend (fun _ _ h => by cases h)
+      (.prepend (fun _ _ h => by cases h; rfl) (.short (fun _ _ h => by cases h)))
+
+theorem guard_sources {prm : RowParams} {src : Source} {consts} {pt : SourcePt}
+    (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) {s : Tree}
+    (hs : stmtAt f.body pt.pos = some s) {b bs} (bound : atomicBindings s.stmt pt.pos = b :: bs) :
+    EvaluationSources f (guardReadsAt sp f pt.pos s.stmt (RootTypes.scopeReads prm sp src f pt.pos)) := by
+  have nonempty : (atomicTargets s.stmt).isEmpty ≠ true := by
+    intro empty
+    rw [atomicBindings, List.isEmpty_iff.1 empty] at bound
+    cases bound
+  apply evaluation_row reads hf (pt := pt) (tree := s.stmt) (n := s.stmt.tokens.length * 4 + 8)
+    (pos := pt.pos ++ [0, 0]) (w := id)
+  rw [rowReads, hs]
+  apply List.mem_cons_of_mem
+  apply List.mem_append_right
+  rw [ite_eq_right nonempty]
+  exact List.mem_cons_self
+
+end Kernel.LedAlike
