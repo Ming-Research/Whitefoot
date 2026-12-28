@@ -224,6 +224,21 @@ theorem same_ty (a b : MT) (h : I.chapterSetting.sameTy a b = true) : a = b := (
 
 theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_iff a a).2 rfl
 
+theorem referent_no_value (ty u : MT) (w : Owned) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.typed w ty = false := by
+  cases ty with
+  | owned _ => cases h
+  | _ => rfl
+
+theorem referent_single (ty u : MT) (h : I.chapterSetting.referent ty = some u) : I.chapterSetting.referent u = none := by
+  cases ty with
+  | owned _ => cases h
+  | unread _ => cases h
+  | ref k =>
+    cases k <;> first
+      | (cases h; rfl)
+      | cases h
+
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
 

@@ -434,7 +434,7 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
           · exact .inl due
           · exact .inr ⟨e, List.mem_append_right _ he, kind⟩
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
-    · obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step live mine found busy
+    · obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step mine found busy
       have away := not_supplied (R := R) found (not_at_host mode) step
       have same : y.strand? s = y0.strand? s := record_kept reach found mine away step live
       have kept := source_keeps reach run next step mine away found busy
