@@ -1,5 +1,4 @@
-import Whitefoot.ChapterSettingProof.Values
-import Whitefoot.ChapterSettingProof.Windows
+import Whitefoot.ChapterSettingProof.Inside
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet

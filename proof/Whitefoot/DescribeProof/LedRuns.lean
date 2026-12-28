@@ -70,11 +70,11 @@ theorem run_selection (laws : StateLaws σ) {S : Store} {idx : String → Option
         obtain ⟨X, actual, typed⟩ := held p (List.mem_of_getElem? picked)
         have fitsX := typed_of_typedHeld typed
         have loc := versionPath_projected projection base (b := b) (ks := ks) apart picked
+        have room : z.toNat < V.partCount := by
+          rw [count]
+          exact (List.getElem?_eq_some_iff.1 picked).1
         cases rest with
         | nil =>
-          have room : z.toNat < V.partCount := by
-            rw [count]
-            exact (List.getElem?_eq_some_iff.1 picked).1
           have slot := setAt_lt room none
           have inside : V.partAt [z.toNat] = true := by
             cases V <;> first | rfl | exact absurd room (Nat.not_lt_zero _)
@@ -91,7 +91,7 @@ theorem run_selection (laws : StateLaws σ) {S : Store} {idx : String → Option
           | some pair =>
             obtain ⟨q, t⟩ := pair
             have walked := alike.trans walk
-            have inside := FormsProof.partAt_below first (walk_inside laws fitsW (by simp) walked)
+            have inside := FormsProof.partAt_below first (slot_clear room) (walk_inside laws fitsW (by simp) walked)
               (Writes.walk_ne_nil (by simp) walked)
             obtain ⟨u, here, _⟩ := walk_present laws fitsX walk
             have found : ownedAt S ⟨p.root, p.path ++ q⟩ = some u := by

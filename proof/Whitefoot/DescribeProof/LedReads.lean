@@ -39,28 +39,28 @@ theorem projected_inside (laws : StateLaws σ) {st : State σ} {memo : List (Str
     address_slot (src := ⟨root, d.capture, some d.capture⟩) rfl (versionOf_apart holds formal captured)
       refers element address part
   rw [atPath]
+  have room : z.toNat < V.partCount := by
+    unfold VersionOf at holds
+    rw [formal] at holds
+    obtain ⟨_, _, is_, _, _, counted⟩ := holds
+    rw [captured] at is_
+    cases is_
+    rw [ite_eq_right Bool.false_ne_true] at counted
+    obtain ⟨_, value1, count⟩ := counted.2.2.1 _ _ _ rfl
+    rw [value] at value1
+    cases value1
+    rw [count]
+    exact (List.getElem?_eq_some_iff.1 inRun).1
   by_cases empty : rest = []
   · subst rest
     simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
     rw [← walk.1, List.append_nil]
-    have room : z.toNat < V.partCount := by
-      unfold VersionOf at holds
-      rw [formal] at holds
-      obtain ⟨_, _, is_, _, _, counted⟩ := holds
-      rw [captured] at is_
-      cases is_
-      rw [ite_eq_right Bool.false_ne_true] at counted
-      obtain ⟨_, value1, count⟩ := counted.2.2.1 _ _ _ rfl
-      rw [value] at value1
-      cases value1
-      rw [count]
-      exact (List.getElem?_eq_some_iff.1 inRun).1
     cases V <;> first | rfl | exact absurd room (Nat.not_lt_zero _)
   · obtain ⟨_, _, same, eq, fits⟩ := based
     rw [element] at same
     cases same
     cases eq
-    exact partAt_below first (walk_inside laws (fits _ c first) empty walk) (Writes.walk_ne_nil empty walk)
+    exact partAt_below first (slot_clear room) (walk_inside laws (fits _ c first) empty walk) (Writes.walk_ne_nil empty walk)
 
 /-- Readability of a nonempty path suffices when the selection in the store
 has reached a value. The version needs a type only at this one root. -/

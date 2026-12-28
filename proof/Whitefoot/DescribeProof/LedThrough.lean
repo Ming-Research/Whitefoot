@@ -101,7 +101,7 @@ private theorem child_address (laws : StateLaws σ) {st : State σ} {v : SValuat
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some ty) (element : σ.element ty = some el)
     (apart : placesApart es = true) (offset : contentIndex (evalAll σ v st) i = some z)
     (low : 0 ≤ z) (picked : es[z.toNat]? = some p)
-    (first : V.at? [z.toNat] = some W) (fits : σ.typed W el = true) (more : rest ≠ [])
+    (clear : V.unmapped [z.toNat] = true) (first : V.at? [z.toNat] = some W) (fits : σ.typed W el = true) (more : rest ≠ [])
     (walk : walkPath σ (contentIndex (evalAll σ v st)) W el rest = some (q, out)) :
     (rangeAddress σ st v (st.rangeSource root ref) (.index i :: rest)).map Prod.fst =
       some ⟨p.root, p.path ++ q⟩ := by
@@ -109,7 +109,7 @@ private theorem child_address (laws : StateLaws σ) {st : State σ} {v : SValuat
     (b := b) (ks := ks) apart picked
   have address := address_of (σ := σ) (b := b) (ks := ks) offset low picked loc refers element
     (by simp) first walk
-  have inside := FormsProof.partAt_below first (walk_inside laws fits more walk) (Writes.walk_ne_nil more walk)
+  have inside := FormsProof.partAt_below first clear (walk_inside laws fits more walk) (Writes.walk_ne_nil more walk)
   simp only [rangeAddress, show (st.rangeSource root ref).root = root from rfl,
     show (st.rangeSource root ref).ref = st.canon ref from rfl,
     show (st.rangeSource root ref).projection = some cap from projection,
@@ -148,6 +148,19 @@ theorem through_child (laws : StateLaws σ) {st : State σ} (well : st.WellForme
   obtain ⟨has_, parent⟩ := formal_base laws well agrees projection typed
   have fixed := canon_of_has well has_
   have apart := versionOf_apart (versionOf_of_agreement laws agrees) formal saved
+  have holds := versionOf_of_agreement laws agrees
+  unfold VersionOf at holds
+  rw [formal] at holds
+  obtain ⟨_, _, cap, _, _, counted⟩ := holds
+  rw [saved] at cap
+  cases cap
+  rw [ite_eq_right Bool.false_ne_true] at counted
+  obtain ⟨V1, value1, count⟩ := counted.2.2.1 _ _ _ rfl
+  rw [value] at value1
+  cases value1
+  have room : z.toNat < V.partCount := by
+    rw [count]
+    exact (List.getElem?_eq_some_iff.1 picked).1
   have steps : rest.canonical st.canon ≠ [] := by simpa [SPath.canonical] using more
   constructor
   · unfold placeUnder placeAtPath
@@ -155,14 +168,14 @@ theorem through_child (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     simp only [projection]
     exact child_address laws (ref := d.capture) projection at_ value saved
       (by rw [fixed]; exact saved) (by rw [fixed]; exact parent) element apart offset low picked
-      first fits steps (alike.trans walk)
+      (slot_clear room) first fits steps (alike.trans walk)
   · obtain ⟨n, mem, name⟩ := node_of_content held
     have hasRef := has_of_mem mem
     rw [name] at hasRef
     have fixedRef := canon_of_has well hasRef
     have addr := child_address laws (ref := st.canon ref) projection at_ value saved
       (by rw [fixedRef]; exact held) (by rw [fixedRef]; exact refers) element apart offset low picked
-      first fits steps (alike.trans walk)
+      (slot_clear room) first fits steps (alike.trans walk)
     have canon : SPath.canonical (.index i :: rest) st.canon =
         .index (st.canon i) :: rest.canonical st.canon := rfl
     simp [throughPlace, selected, guard, held, refers, canon, selectedPlace,
