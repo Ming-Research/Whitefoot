@@ -77,15 +77,16 @@ theorem RowPremises.initial_walk (R : RowPremises prog c r env ms p)
     {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (qp : q ≤ p) (run : RunningFrame c env (ms q) s z fr)
     (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
-    {a : CodePath} {l : Loc T} (named : NamedPath prog f b i a) {x : String}
-    (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some l)
-    (held : l.heldAt (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true)
-    (target : l.targetHeld (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true)
+    {a : CodePath} {whole l : Loc T} (named : NamedPath prog f b i a) {x : String}
+    (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some whole)
+    (route : Route (r.states fn i).tc whole l)
+    (held : whole.heldAt (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true)
+    (target : whole.targetHeld (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true)
     {sel : Sel} (selected : l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms (j + 1)).store
       fr.act (r.targets (ms q) fr) = some sel) :
     l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms j).store g.act (r.targets (ms q) fr) = some sel := by
-  have known := (R.paths.rooted fn i a l res).trans root
-  have plain := (R.parts fn f b i a l at_.fn at_.body named res).1
+  have known := route.root.trans ((R.paths.rooted fn i a whole res).trans root)
+  have plain := route.plain (R.parts fn f b i a whole at_.fn at_.body named res).1
   have live : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun
   have same := referent_congr (R.same_entry qp L.begins.lt (running_has run) live x)
   have init : ∀ u, rootSel (ms (j + 1)).store fr.act (.refParam x) = some u →
@@ -120,7 +121,7 @@ theorem RowPremises.initial_walk (R : RowPremises prog c r env ms p)
       (tc := (r.states fn i).tc) (val := r.val (ms q) fr) (S := (ms (j + 1)).store) (E := (ms j).store)
       (deref_during (fun h => plain (List.mem_append_right _ h))) ?_).symm.trans selected
     intro u hu
-    obtain ⟨v, hv, below⟩ := target_roots held target hu
+    obtain ⟨v, hv, below⟩ := route.captured held target hu
     change rootSel _ _ anchor.root = _ at hv
     rw [known] at hv
     exact below _ (init v (same.trans hv)).2

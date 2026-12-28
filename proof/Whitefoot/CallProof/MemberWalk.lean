@@ -75,14 +75,102 @@ def StableCuts (ms : Nat → Machine P) (j q : Nat) (tc : TypeCells T) (val : Va
       ¬ Touched ms u (u + 1) 0 w ∧ (((∃ t i, step = .page t i) ∨ (∃ t p, step = .part t p)) →
         wordAt (ms u).store w Layout.len = wordAt (ms (u + 1)).store w Layout.len)
 
+/-- A contributing location reaches itself, and for a read also the
+words of its anchor and suffix. Keep the original location for the
+shape and target checks. -/
+def Route (tc : TypeCells T) (l h : Loc T) : Prop :=
+  h = l ∨ h ∈ l.positionReads tc
+
+namespace Route
+
+variable {tc : TypeCells T} {l h : Loc T}
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] in
+theorem root (route : Route tc l h) : h.known.root = l.known.root := by
+  rcases route with rfl | mem
+  · rfl
+  cases l with
+  | path p =>
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+    rfl
+  | cover a t ss m =>
+    rcases List.mem_append.mp mem with mem | mem <;>
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem <;> rfl
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] in
+theorem alike (route : Route tc l h) {v : Valuation} {E S : Store} {touch : Place → Prop}
+    {act : ActId} {targets : Nat × String → Option Sel} (H : LocAlike tc v E S touch act targets l) :
+    LocAlike tc v E S touch act targets h := by
+  rcases route with rfl | mem
+  · exact H
+  cases l with
+  | path p =>
+    obtain ⟨_, word, rfl⟩ := List.mem_map.mp mem
+    exact ⟨H.root, H.known.word word, fun _ _ _ _ e => nomatch e⟩
+  | cover a t ss m =>
+    rcases List.mem_append.mp mem with mem | mem
+    · obtain ⟨_, word, rfl⟩ := List.mem_map.mp mem
+      exact ⟨H.root, H.known.word word, fun _ _ _ _ e => nomatch e⟩
+    · obtain ⟨_, word, rfl⟩ := List.mem_map.mp mem
+      refine ⟨H.root, H.known, ?_⟩
+      rintro _ _ _ _ rfl
+      exact (H.suffix _ _ _ _ rfl).word word
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] in
+theorem plain (route : Route tc l h) (nd : .deref ∉ l.allSteps) : .deref ∉ h.allSteps := by
+  have word : ∀ {ss ps : List (StepR T)}, .deref ∉ ss → ps ∈ positionSteps tc ss → .deref ∉ ps := by
+    intro ss ps no mem
+    obtain ⟨_, _, _, _, _, rfl⟩ := ViewsProof.mem_positionSteps.mp mem
+    intro found
+    rcases List.mem_append.mp found with left | right
+    · exact no (List.mem_of_mem_take left)
+    · cases List.mem_singleton.mp right
+  rcases route with rfl | mem
+  · exact nd
+  cases l with
+  | path p =>
+    obtain ⟨_, hit, rfl⟩ := List.mem_map.mp mem
+    exact word nd hit
+  | cover a t ss m =>
+    have front : .deref ∉ a.steps := fun h => nd (List.mem_append_left _ h)
+    have back : .deref ∉ ss := fun h => nd (List.mem_append_right _ h)
+    rcases List.mem_append.mp mem with mem | mem
+    · obtain ⟨_, hit, rfl⟩ := List.mem_map.mp mem
+      exact word front hit
+    · obtain ⟨_, hit, rfl⟩ := List.mem_map.mp mem
+      exact fun h => (List.mem_append.mp h).elim front (word back hit)
+
+omit [TypeSys T] [ContractReads K] [Code C P] in
+theorem captured {a : RPlace T} {key : Nat × String} {ss : List (StepR T)} {m : Bool}
+    (route : Route tc l (.cover a key ss m)) {v : Valuation} {S : Store} {act : ActId}
+    {tg : Nat × String → Option Sel} (held : l.heldAt tc v S act tg = true)
+    (target : l.targetHeld tc v S act tg = true) {u : Sel} (hu : tg key = some u) :
+    ∃ z, rootSel S act a.root = some z ∧ ∀ ok : Root → Prop, z.RootsIn ok → u.RootsIn ok := by
+  rcases route with rfl | mem
+  · exact target_roots held target hu
+  cases l with
+  | path p =>
+    obtain ⟨_, _, e⟩ := List.mem_map.mp mem
+    cases e
+  | cover anchor t suffix measured =>
+    rcases List.mem_append.mp mem with mem | mem
+    · obtain ⟨_, _, e⟩ := List.mem_map.mp mem
+      cases e
+    · obtain ⟨_, _, e⟩ := List.mem_map.mp mem
+      cases e
+      exact target_roots held target hu
+
+end Route
+
 theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
     {j q t : Nat} {st : Strand P} {g : Frame P} {members cells next y k}
     (L : MemberLaunch c env ms p j st g members cells next y k)
     {s : StrandId} {z : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (after : j < q) (qt : q ≤ t) (lt : t < p) (run : RunningFrame c env (ms q) s z fr)
     (live : (ms t).hasFrame fr.act) (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
-    {a : CodePath} {l : Loc T} (named : NamedPath prog f b i a) {x : String}
-    (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some l)
+    {a : CodePath} {whole l : Loc T} (named : NamedPath prog f b i a) {x : String}
+    (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some whole)
+    (route : Route (r.states fn i).tc whole l)
     {d : Place} {write : Bool} {endSel : Sel}
     (stable : StableCuts ms j t (r.states fn i).tc (r.val (ms q) fr)
       (walkBase (ms q).store fr.act (r.targets (ms q) fr) l) (walkSteps l) d)
@@ -99,7 +187,7 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
     intro u lo hi
     have has := frame_between R.run lo hi (Nat.le_of_lt lt) initial live
     have same := R.same_entry (Nat.le_trans qt (Nat.le_of_lt lt)) (Nat.le_trans hi (Nat.le_of_lt lt)) (running_has run) has x
-    have rooted := (R.paths.rooted fn i a l res).trans root
+    have rooted := route.root.trans ((R.paths.rooted fn i a whole res).trans root)
     cases l with
     | cover => rfl
     | path path =>
@@ -116,7 +204,7 @@ theorem RowPremises.member_walk (R : RowPremises prog c r env ms p)
     intro h bound
     have lo : j < j + 1 + h := by omega
     have hi : j + 1 + h < t := by omega
-    have cross := R.member_step L lo hi qt lt run live first at_ named root res
+    have cross := route.alike (R.member_step L lo hi qt lt run live first at_ named root res)
     unfold start
     rw [← base (j + 1 + h + 1) (by omega) hi]
     cases l with
@@ -165,16 +253,17 @@ theorem RowPremises.member_select (R : RowPremises prog c r env ms p)
     {q t : Nat} {s : StrandId} {z : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (qt : q ≤ t) (tp : t ≤ p) (run : RunningFrame c env (ms q) s z fr)
     (live : (ms t).hasFrame fr.act) (at_ : AtNode prog r fr.point fn i f b)
-    {a : CodePath} {l : Loc T} (named : NamedPath prog f b i a) {x : String}
-    (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some l)
-    (held : l.heldAt (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true)
-    (target : l.targetHeld (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true) :
+    {a : CodePath} {whole l : Loc T} (named : NamedPath prog f b i a) {x : String}
+    (root : a.root = .refParam x) (res : (r.states fn i).resolve a = some whole)
+    (route : Route (r.states fn i).tc whole l)
+    (held : whole.heldAt (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true)
+    (target : whole.targetHeld (r.states fn i).tc (r.val (ms q) fr) (ms q).store fr.act (r.targets (ms q) fr) = true) :
     l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) ((ms q).store.recall (ms t).store fr.act)
       fr.act (r.targets (ms q) fr) =
     l.duringCall.select (r.states fn i).tc (r.val (ms q) fr) (ms t).store fr.act (r.targets (ms q) fr) := by
   have qp := Nat.le_trans qt tp
-  have known := (R.paths.rooted fn i a l res).trans root
-  have plain := (R.parts fn f b i a l at_.fn at_.body named res).1
+  have known := route.root.trans ((R.paths.rooted fn i a whole res).trans root)
+  have plain := route.plain (R.parts fn f b i a whole at_.fn at_.body named res).1
   have roots : ∀ u, rootSel (ms q).store fr.act l.known.root = some u →
       u.RootsIn (fun w => ((ms q).store.recall (ms t).store fr.act).root? w = (ms t).store.root? w) := by
     rw [known]
@@ -199,7 +288,7 @@ theorem RowPremises.member_select (R : RowPremises prog c r env ms p)
     refine walk_roots_same (ss := stepsDuringCall suffix) (start := r.targets (ms q) fr key)
       (deref_during (fun h => plain (List.mem_append_right _ h))) ?_
     intro u hu
-    obtain ⟨v, hv, below⟩ := target_roots held target hu
+    obtain ⟨v, hv, below⟩ := route.captured held target hu
     exact below _ (roots v hv)
 
 end Kernel.CallProof
