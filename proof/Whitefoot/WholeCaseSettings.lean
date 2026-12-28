@@ -125,10 +125,10 @@ theorem secondCase_projection_slots (ty el : secondCaseStateSetting.Ty)
   refine ⟨?_, rfl, rfl, fun ps z => ?_⟩
   · show (match runOf? (.owned (.run paged e)) with
       | some e => some (MT.owned e)
-      | none => (arrayOf? (.owned (.run paged e))).map fun (e, _) => MT.owned e) = _
+      | none => (arrayOf? (.owned (.run paged e))).map fun (x : Ty × Nat) => MT.owned x.1) = some (MT.owned e)
     rw [run]
   · show ((match runOf? (.owned (.run paged e)) with
-        | some _ => (Owned.agg false 0 ps).partCount
+        | some _ => some (Owned.agg false 0 ps).partCount
         | none => (arrayOf? (.owned (.run paged e))).map Prod.snd).bind fun n =>
           if 0 ≤ z ∧ z.toNat < n then some z.toNat else none).map
         (fun k => (if (runOf? (.owned (.run paged e))).isSome then [] else [Layout.slots]) ++ [k]) = _
