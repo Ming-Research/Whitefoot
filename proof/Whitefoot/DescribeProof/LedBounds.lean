@@ -381,7 +381,7 @@ theorem step_written {c : SrcCode σ} {derives : State σ → Obligation → Boo
       have eq := check.1.1.1.1
       unfold State.writeRoot?
       rw [targets]
-      simp only [eq, whole, if_true]
+      simp only [eq, whole, ite_true]
     · cases check
   constructor
   · have each := listed p st _ transfer pre (.through ref (front ++ s :: tail) w ver) post rfl
