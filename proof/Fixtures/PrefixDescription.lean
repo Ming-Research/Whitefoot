@@ -599,9 +599,10 @@ def outerCode : SiteCode := ⟨{ source := outerSource, params := listedParams }
 
 def outerSubject : Started SiteCode := ⟨outerCode, {}, EntryStart.formed_empty⟩
 
-private theorem outer_formed : SitesFormed outerCode := fun s hs =>
-  sitesFormed_of_sitesOf outerCode.base s
-    ((show ∀ s ∈ outerSites, s ∈ sitesOf listedParams outerSource by decide +kernel) s hs)
+private theorem outer_derived : ∀ s ∈ outerSites, s ∈ sitesOf listedParams outerSource := by
+  decide +kernel
+
+private theorem outer_formed : SitesFormed outerCode := fun s hs => sitesFormed_of_sitesOf outerCode.base s (outer_derived s hs)
 
 /-- The entry's strand reads the references: at the run's first statement, which is
 no atomic statement, its row goes on. -/
@@ -665,7 +666,9 @@ theorem outer_keeps {R : Reader} {src : SourceProgram} {start : EntryStart} {rec
       cases none_
     · rw [source_] at hf
       have here := bne_iff_ne.mp (List.all_eq_true.mp waits fn hf)
-      have pos : q.pos = g.point.pos := congrArg SourcePt.pos point
+      have pos : q.pos = g.point.pos := by
+        have pos := congrArg SourcePt.pos point
+        exact pos
       show Formed.prodAt fn.body q.pos ≠ some "atomic_stmt"
       rw [pos]
       exact here

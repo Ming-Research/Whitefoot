@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.Forms.Came
+import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.SiteBegins
 
@@ -72,7 +73,9 @@ theorem launched_site (plain : pt.caller = none) {refs : List (String × Held)} 
   have there := List.find?_some site
   have form : y.form = .run := by
     cases kind : y.form <;> simp [kind] at there ⊢
-  have phase : pt.phase = 0 := SiteCode.siteAt_run site form
+  have phase : pt.phase = 0 := by
+    have phase := SiteCode.siteAt_run site form
+    exact phase
   simp only [Bool.and_eq_true] at there
   have name : (y.fn == pt.fn) = true := there.1.1
   have first : (y.first == pt.pos) = true := there.1.2
@@ -184,14 +187,15 @@ structure RunLaunch (R : Reader) (src : SourceProgram) (f : Frame SourcePt) : Pr
   run : ∃ refs inside, f.point.caller = some (.launch none refs inside)
   waits : ∀ fn ∈ (R.source src).fns, f.point.fn = fn.name → Formed.prodAt fn.body f.point.pos ≠ some "atomic_stmt"
 
-/-- An executed call or start enters a point without a caller. -/
+/-- An executed call or start enters a function of the source at a point without a caller. -/
 theorem enters_plain {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}
     (h : RunsAt w permits src env start received made) (covered : StepStaysCovered)
     {earlier : List (Machine SourcePt)} (described : R.Described src env start (made :: earlier)) {s : StrandId}
     {st0 : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
     {events : List RowEvent} {c : Control SourcePt}
     (row : RanRow (R.started src start received) made s st0 f callers store events c) {entry : SourcePt}
-    {args : List (String × Held)} (enters : EntryRows.Entering c entry args) : entry.caller = none := by
+    {args : List (String × Held)} (enters : EntryRows.Entering c entry args)
+    (source : R.InSource src entry) : entry.caller = none := by
   have caller := Others.ready_plain h row.ready
   obtain ⟨_, _, _, state⟩ := EntryRows.ready_state h.static covered described row.ready
     (SiteCode.has_of_ran h.contexts.sites caller row.ran)
@@ -207,7 +211,10 @@ theorem enters_plain {w : Witness R} {permits : HostPermits} {made : Machine Sou
   · obtain ⟨g, _, rfl, _⟩ := own
     exact (Formed.entry_point g).2.1
   · obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ there
-    exact (agrees.entered entry kind).1
+    have none_ := (agrees.entered entry kind).2.2
+    have some_ : ((R.source src).fn? entry.fn).isSome = true := source
+    rw [none_] at some_
+    cases some_
 
 /-- **A strand that stands before the launch of a run got there by the last step,
 from the run's first statement.** Only the rows executed before are read: the
@@ -226,6 +233,15 @@ theorem prepared {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
     · rw [role] at plain
       cases plain
     · exact at_
+  have source : R.InSource src f.point := by
+    obtain ⟨z, site⟩ := Option.isSome_iff_exists.mp at_
+    obtain ⟨fn, found, _, _⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
+    have here := List.find?_some site
+    simp only [Bool.and_eq_true] at here
+    have same : z.fn = f.point.fn := beq_iff_eq.mp here.1.1
+    rw [same] at found
+    show ((R.source src).fn? f.point.fn).isSome = true
+    exact Option.isSome_iff_exists.mpr ⟨fn, found⟩
   cases last : R.lastPoint src prior s f with
   | none =>
     exfalso
@@ -244,8 +260,8 @@ theorem prepared {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
       have described := so.before _ (List.suffix_refl _)
       have plain : f.point.caller = none := by
         cases began with
-        | call row _ _ => exact enters_plain runs covered described row (.inl ⟨_, _, rfl⟩)
-        | start row _ _ => exact enters_plain runs covered described row (.inr ⟨_, _, _, rfl⟩)
+        | call row _ _ => exact enters_plain runs covered described row (.inl ⟨_, _, rfl⟩) source
+        | start row _ _ => exact enters_plain runs covered described row (.inr ⟨_, _, _, rfl⟩) source
       rw [role] at plain
       cases plain
   | some p =>
@@ -336,7 +352,7 @@ theorem keeps_prepared {made m : Machine SourcePt} {earlier : List (Machine Sour
   obtain ⟨fn, found, _, _⟩ := sites z (List.mem_of_find?_eq_some at_)
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have named : g.point.fn = fn.name := by
-    have name : (fn.name == z.fn) = true := List.find?_some found
+    have name := List.find?_some found
     have here := List.find?_some at_
     simp only [Bool.and_eq_true] at here
     exact (beq_iff_eq.mp here.1.1).symm.trans (beq_iff_eq.mp name).symm
