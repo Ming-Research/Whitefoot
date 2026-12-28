@@ -1061,6 +1061,7 @@ import Whitefoot.CallProof.MemberInitial
 import Whitefoot.CallProof.MemberExternal
 import Whitefoot.CallProof.MemberHit
 import Whitefoot.CallProof.MemberListed
+import Whitefoot.CallProof.MemberCuts
 import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
