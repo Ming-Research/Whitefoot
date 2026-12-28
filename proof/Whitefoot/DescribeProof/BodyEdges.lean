@@ -73,13 +73,13 @@ def StatementDelivery (prm : RowParams) (src : Source) (f : SourceFn) (pt : Sour
 
 /-- A call returns either to a statement continuation or to the next
 stage of a list of return expressions. -/
-def Delivered (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (t : Tree)
+def Delivered (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) (t : Tree)
     (act : ActId) (dests : List Place) (entry resume : SourcePt) (ed : SymEdge σ) (c : SymCall σ) : Prop :=
   EntryOf prm src f.name entry c.info.callee ∧
     (StatementDelivery prm src f pt t act dests resume ed c ∨
       ∃ xs i second, listStage? prm src f.name t.stmt pt.phase = some (xs, i, second) ∧
         dests = [listSlot act i] ∧ resume = { pt with phase := afterListed xs.length i } ∧
-        ListLanding f pt xs i ed c)
+        ListLanding f pt xs i ed c ∧ ListName prm sp src f pt xs i ed c)
 
 private theorem more_leaves {rd : ActReads σ} {fuel : Nat} {l : Landing}
     (h : EdgeLands rd fuel f { pt with phase := 0 } s l ed c) (held : List (String × String))
@@ -101,7 +101,7 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
     (stands : stmtAt f.body pt.pos = some t) (derived : RootTypes.Each RootTypes.Derived t.stmt)
     (ran : execRow r (sourceRowOf prm src posInfo pt act) u [] = .ok v es (.call entry given dests resume))
     (edge : ed ∈ symEdgesOf prm sp src f pt) (called : ed.call = some c) :
-    Delivered prm src f pt t act dests entry resume ed c := by
+    Delivered prm sp src f pt t act dests entry resume ed c := by
   rcases symEdges_sited stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
     ⟨five, _⟩ | ⟨stage, stmt, rowed, _⟩ | ⟨xs, i, second, stage⟩
   · unfold sourceRowOf at ran
@@ -233,12 +233,12 @@ private theorem Landed.not_atomic {pos : SPos} {l : Landing} (h : Landed prm src
 from the statement's own. Only in this case can the test for an atomic
 completion have to look outside the statement's block. -/
 theorem Delivered.destination (named : pt.fn = f.name) (stands : stmtAt f.body pt.pos = some t)
-    (h : Delivered prm src f pt t act dests entry resume ed c) :
+    (h : Delivered prm sp src f pt t act dests entry resume ed c) :
     ed.dst = resume ∨ ∃ pos x target, enclosingInit f.body pt.pos = some (pos, x) ∧
       followingWith f.body pos = some target ∧
       leavingRootsBy posInfo f pt.pos 0 target.1.1 target.1.2 = [] ∧
       leavesAtomic f.body pt.pos target.1.1 target.1.2 = true := by
-  rcases h.2 with ordinary | ⟨_, _, _, _, _, rfl, list⟩
+  rcases h.2 with ordinary | ⟨_, _, _, _, _, rfl, list, _⟩
   rotate_left
   · exact .inl list.destination
   obtain ⟨s, rd, fuel, l, _, landed, _, next, result⟩ := ordinary
@@ -331,9 +331,9 @@ theorem StatementDelivery.inside (stands : stmtAt f.body pt.pos = some t)
     rw [own]
     exact List.filter_eq_nil_iff.mpr fun b hb => by simpa using hb
 
-theorem Delivered.properties (h : Delivered prm src f pt t act dests entry resume ed c) :
+theorem Delivered.properties (h : Delivered prm sp src f pt t act dests entry resume ed c) :
     ArgumentActs ed.acts ∧ ed.exit = none ∧ (t.stmt.prod = "atomic_stmt" → pt.phase = 0 → False) := by
-  rcases h.2 with ⟨_, _, _, _, rowed, took, _, _, result⟩ | ⟨_, _, _, stage, _, _, list⟩
+  rcases h.2 with ⟨_, _, _, _, rowed, took, _, _, result⟩ | ⟨_, _, _, stage, _, _, list, _⟩
   · refine ⟨result.arguments, result.continues, fun atomic zero => ?_⟩
     rcases rowed with ⟨_, _, rfl⟩ | ⟨second, _⟩
     · exact took.not_atomic atomic
@@ -356,7 +356,7 @@ theorem body_edge {R : Reader} {program : SourceProgram} (accepts : R.Accepts pr
     (R.symbolic program).opens (PointReading.statement g.point) = [] ∧
     ∃ edge ∈ liveEdges (R.params program) (R.stateParams program) (R.source program) f,
       edge.src = g.point ∧ ∃ call, edge.call = some call ∧
-        Delivered (R.params program) (R.source program) f g.point t g.act dests entry resume edge call ∧
+        Delivered (R.params program) (R.stateParams program) (R.source program) f g.point t g.act dests entry resume edge call ∧
         SymCode.into (R.symbolic program) edge.callPoint =
           .continuation (SPt.of g.point) edge.acts call.info (walkLeaves edge call.after).2 := by
   obtain ⟨_, _, _, _, into⟩ := passes

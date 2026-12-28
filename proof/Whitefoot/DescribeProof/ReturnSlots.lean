@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ListLanding
 import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.CallWay
 import Whitefoot.DescribeProof.EntryCalls
@@ -238,27 +239,29 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
     {given : List (String × Held)}
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given [listSlot g.act i] resume))
-    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {q : SPt} {before after : List (Act (R.setting src))} {c : SymCall (R.setting src)}
+    {ed : SymEdge (R.setting src)}
+    (live : ed ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn) (source : ed.src = g.point)
+    (listed : CallLanding.ListName (R.params src) (R.stateParams src) (R.source src) fn g.point xs i ed c)
     {st : State (R.setting src)} {inputs args out : SValuation → Prop} {a1 a2 b : ArrivalAt (R.setting src)}
-    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (at_ : ArgumentsAt R src made earlier s g q before c.info after st inputs a1 args)
     (slots : R.SlotsHold src g (R.reading src made earlier s g) inputs)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     {rs : List Owned}
     (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given [listSlot g.act i] resume)
-      (st.applyAll before) info a1 args a2 params result atEnd k rs)
-    (post : ResultGiven R src info a1 a2 params result)
-    (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name g.point.pos
-      (scopeAt fn g.point.pos) xs)[i]? = some info.result)
+      (st.applyAll before) c.info a1 args a2 params result atEnd k rs)
+    (post : ResultGiven R src c.info a1 a2 params result)
     (old : ∀ j < i, atEnd.store.get? (listSlot f.readAct j) = made.store.get? (listSlot f.readAct j))
-    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) after a2 b
-      (FromCall (st.applyAll before) info a1 a2 result.held args) out)
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) c.info) after a2 b
+      (FromCall (st.applyAll before) c.info a1 a2 result.held args) out)
     {v : SValuation} (admitted : out v) :
-    slotsAgree (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll after).readMeasures
+    slotsAgree (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) c.info).applyAll after).readMeasures
       v (R.reading src m prior s f) f.readAct
       (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
   obtain ⟨_, pre, formed, afterOk⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
   obtain ⟨written, same⟩ := returned_list_slot h free ex ready arrives plain row kept.ends
+  have name := listed live source
   have bound := (List.getElem?_eq_some_iff.1 name).1
   simp only [listedValues, List.length_map, List.length_zipIdx] at bound
   have begins : FirstReads.Begins (fun r => r ≠ .binding f.readAct (hiddenName "result" g.point.pos))

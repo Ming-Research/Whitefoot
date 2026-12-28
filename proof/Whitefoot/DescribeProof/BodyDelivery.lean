@@ -32,7 +32,7 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   ∀ fn t, fn ∈ (R.source src).fns → g.point.fn = fn.name → stmtAt fn.body g.point.pos = some t →
   ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn, e.src = g.point →
   ∀ c, e.call = some c →
-    Delivered (R.params src) (R.source src) fn g.point t g.act dests entry resume e c →
+    Delivered (R.params src) (R.stateParams src) (R.source src) fn g.point t g.act dests entry resume e c →
   ∀ st inputs a1 args,
     ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args →
     R.SlotsHold src g (R.reading src made earlier s g) inputs →
