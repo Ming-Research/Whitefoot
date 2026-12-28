@@ -188,7 +188,9 @@ def called : String := program (pairDecl ++
 /-- Two parameters at one array [EFF-5]. The row names only `x`, so after the write
 through it the version of `r^` keeps the element the store no longer has, and each
 reference is formed below that version: of an element, of an element of a run taken
-before the write, and of a field of either. -/
+before the write, and of a field of either. No key set is added here: the values recorded
+along a run (`StateWitness.lean`) hold none for a reference formed directly, which `b` is
+formed through. -/
 def behind : String := program (pairDecl ++
   "fn f(x: &Pair, r: &Array<Pair, 2>) -> made: u64 writes(x) {\n  let s = &r^[0_u64..2_u64];\n" ++
   "  let t = Pair(left: 9_u64, right: 9_u64);\n  set x^ = t;\n  let a = &r^[1_u64];\n  let b = &a^.right;\n" ++
@@ -198,7 +200,7 @@ def behind : String := program (pairDecl ++
 
 #eval expectRun "behind" (fun fs => fs.all (·.wrong.isEmpty) && fs.map (fun x => (x.binding, x.root, x.path)) ==
     [("a", "v", slot 1), ("b", "v", slot 1 ++ [1]), ("c", "v", slot 1), ("d", "v", slot 1 ++ [0])])
-  (along ["f"] behind)
+  (along [] behind)
 
 /-- A payload below a parameter, and one of the variant a write through it puts there.
 The tag above the place is the one the match read [REF-2]. -/
@@ -214,7 +216,7 @@ def payloads : String := program (pairDecl ++ "enum Choice {\n  Low(one: Pair);\
 
 #eval expectRun "payloads" (fun fs => fs.all (·.wrong.isEmpty) && fs.map (fun x => (x.binding, x.root, x.path)) ==
     [("a", "s", [0]), ("b", "s", [0, 1]), ("c", "s", [0]), ("d", "s", [0, 0])])
-  (along ["f"] payloads)
+  (along [] payloads)
 
 /-- The whole state an atomic statement opens under a guard: the reference the statement
 binds to it, and one its block forms. -/
