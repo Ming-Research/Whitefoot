@@ -174,10 +174,14 @@ theorem Good.whole (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {r 
 
 /-! ## The acts -/
 
+/-- The stem used to name each version of a through-write. -/
+def WrittenStem (ver : String) : Prop := ∃ pre : String, ver = pre ++ "written"
+
 /-- An act that gives no binding whose referent the source fixes a version, forms
 no reference to one, and lets neither a kept parameter nor a parameter's referent leave. -/
 def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
+  | .through _ _ _ ver => WrittenStem ver
   | .form _ root .. | .formRange _ _ root .. | .write root .. | .declare _ root .. => ¬ F.Whole root
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | .leave root => ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root

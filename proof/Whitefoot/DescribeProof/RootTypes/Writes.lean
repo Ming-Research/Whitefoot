@@ -344,8 +344,8 @@ theorem reading_result {q : PlaceAt} {name : String} {a : Act σ} (h : q.reading
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
     rfl
 
-theorem atom_result {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x : List (Act σ) × String}
-    (h : atomActs rd name fuel a = some x) (no : ∀ w pl, a.kids ≠ [.leaf w, pl]) : EndsGiving x.1 x.2 := by
+theorem atom_named {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x : List (Act σ) × String}
+    (h : atomActs rd name fuel a = some x) (no : ∀ w pl, a.kids ≠ [.leaf w, pl]) : x.2 = name ∧ EndsGiving x.1 x.2 := by
   cases fuel with
   | zero =>
     unfold atomActs at h
@@ -356,12 +356,12 @@ theorem atom_result {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {
     · split at h
       · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.1 h
         cases e
-        exact ⟨[], _, rfl, rfl⟩
+        exact ⟨rfl, [], _, rfl, rfl⟩
       · cases h
     · split at h
       · obtain ⟨y, made, e⟩ := Option.map_eq_some_iff.1 h
         cases e
-        exact run_result made
+        exact ⟨rfl, run_result made⟩
       · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         dsimp only at h
@@ -369,27 +369,27 @@ theorem atom_result {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {
         · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
           cases made
           cases h
-          exact ⟨_, _, rfl, rfl⟩
+          exact ⟨rfl, _, _, rfl, rfl⟩
         · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
           obtain ⟨_, _, made⟩ := Option.map_eq_some_iff.1 made
           cases made
           cases h
-          exact ⟨_, _, rfl, rfl⟩
+          exact ⟨rfl, _, _, rfl, rfl⟩
     · cases h
     · next w pl hk => exact absurd hk (no _ _)
     · split at h
       · obtain ⟨y, made, e⟩ := Option.map_eq_some_iff.1 h
         cases e
-        exact measure_result made
+        exact ⟨rfl, measure_result made⟩
       · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, read, h⟩ := Option.bind_eq_some_iff.1 h
         cases h
-        exact ⟨_, _, rfl, reading_result read⟩
+        exact ⟨rfl, _, _, rfl, reading_result read⟩
     · cases h
 
 theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x : List (Act σ) × String}
     (h : atomActs rd name fuel a = some x) (no : ∀ w pl, a.kids ≠ [.leaf w, pl]) : EndsStill x.1 :=
-  (atom_result h no).still
+  (atom_named h no).2.still
 
 theorem expr_ends {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
     {name v : String} {e : Tree} {acts : List (Act σ)} (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, v))

@@ -664,12 +664,12 @@ theorem good_states (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : St
     exact done (good_invariant laws (S f hf) _ g.1 g.2 inv site) m
 
 /-- It holds as well in each state on the way through a list of acts. -/
-theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
+theorem walked_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
     (S : ∀ f ∈ (R.source prog).fns, (G f).Sound)
     (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
     {f : SourceFn} (hf : f ∈ (R.source prog).fns) : ∀ p st acts pre post,
       (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog) → p.fn = f.name → acts = pre ++ post →
-        WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+        (WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre)) ∧ Walks (G f) acts := by
   intro p st acts pre post mem fn eq
   have formed := transfers_formed R prog accepts reads p st acts mem
   have states := good_states accepts reads laws S W
@@ -681,13 +681,13 @@ theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : Sta
   -- The lists that start in the state of their point.
   have plain : ∀ {q : SPt} {as : List (Act (R.setting prog))}, q.fn = g.name → Walks (G g) as →
       (p, some st, acts) = (q, stateAt (R.symbolic prog) (R.derives prog) q, as) →
-      WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+      (WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre)) ∧ Walks (G f) acts := by
     intro q as here w e
     obtain ⟨ep, e⟩ := Prod.mk.inj e
     obtain ⟨h, ea⟩ := Prod.mk.inj e
     rw [same here ep, ← ea] at w
     have start := states q st h.symm f hf ((congrArg SPt.fn ep.symm).trans fn)
-    exact w.good laws (S f hf) start.1 start.2 formed pre post eq
+    exact ⟨w.good laws (S f hf) start.1 start.2 formed pre post eq, w⟩
   rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, e⟩ | ⟨s, hs, e⟩
   · have I := inTable t ht
     obtain ⟨p', into⟩ := t
@@ -715,10 +715,19 @@ theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : Sta
       have args := I.2.1.done laws (S g hg) start.1 start.2 hb
       have call := good_call laws (S g hg) args.1 args.2 hi
       rw [Option.some.inj es] at formed ⊢
-      rw [ea] at formed eq
+      rw [ea] at formed eq ⊢
       rw [← same I.1 ep]
-      exact I.2.2.good laws (S g hg) call.1 call.2 formed pre post eq
+      exact ⟨I.2.2.good laws (S g hg) call.1 call.2 formed pre post eq, I.2.2⟩
   · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
   · exact plain (inStarts s hs).1 (inStarts s hs).2 e
+
+theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
+    (S : ∀ f ∈ (R.source prog).fns, (G f).Sound)
+    (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
+    {f : SourceFn} (hf : f ∈ (R.source prog).fns) : ∀ p st acts pre post,
+      (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog) → p.fn = f.name → acts = pre ++ post →
+        WF (st.applyAll pre) ∧ Good (G f) (st.applyAll pre) := by
+  intro p st acts pre post mem fn eq
+  exact (walked_along accepts reads laws S W hf p st acts pre post mem fn eq).1
 
 end Kernel.DescribeProof.KnownReferents

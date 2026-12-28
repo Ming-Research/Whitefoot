@@ -30,6 +30,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
     form i moved fields apart values tag targets binders guard
+  have stem : WrittenStem (nm "written") := ⟨s!"{pt.pos}.{pt.phase} ", rfl⟩
   have hEdge : ∀ (k : Nat) q acts owns, ReachesSite f q → Walks (sourceFixes sp f) acts →
       EdgeList (sourceFixes sp f) (edge k q acts none owns) :=
     fun _ _ _ _ dest w => edge_walk reads hf formal empty dest w
@@ -374,7 +375,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         have target := update_input reads hf hs back row.names row.target is left found seen got
         split
         · next made =>
-          obtain ⟨w, put⟩ := update_walks I (declared_args args called) target made
+          obtain ⟨w, put⟩ := update_walks I (declared_args args called) target stem made
           exact call_edge_walk reads hf formal empty (.inl hResume) w (walks_one put)
         · exact edges_nil
       · next dc called _ =>
@@ -382,14 +383,14 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         split
         · exact hCall _ _ _ _ hAgain ok .nil
         · split
-          · next made => exact hCall _ _ _ _ hNext ok (target_walks I path made)
+          · next made => exact hCall _ _ _ _ hNext ok (target_walks I path stem made)
           · exact edges_nil
       · split
         · exact hObject _ _ _ _ _ hAgain args .nil
         · split
           · next made =>
             split
-            · next written => exact hEdge _ _ _ _ hNext ((expr_walks I args made).append (target_walks I path written))
+            · next written => exact hEdge _ _ _ _ hNext ((expr_walks I args made).append (target_walks I path stem written))
             · exact edges_nil
           · exact edges_nil
     · exact edges_nil
@@ -401,7 +402,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       · next left =>
         have path := assignment_input reads hf hs back row.names row.target is left
         split
-        · next made => exact hEdge _ _ _ _ hNext (target_walks I path made)
+        · next made => exact hEdge _ _ _ _ hNext (target_walks I path stem made)
         · exact edges_nil
       · exact edges_nil
   -- A call standing alone, and the result or results of a return.

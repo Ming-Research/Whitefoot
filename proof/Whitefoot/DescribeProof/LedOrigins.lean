@@ -111,7 +111,47 @@ theorem direct_row {src : Source} {prm : RowParams} {sp : SourceStateParams σ} 
         ((Option.some.inj eq).symm.trans ((eq_of_beq is).symm.trans name)))
     · exact ⟨pt.pos, hit⟩
 
-/-- Recover both static inputs of the single-place comparison from
+/-- A source offset ends in a decimal digit and a through-write's
+stem ends in the word "written". -/
+theorem OffsetName.not_written {i : String} (offset : OffsetName i) : ¬ WrittenStem i := by
+  obtain ⟨stem, j, rfl⟩ := offset
+  rintro ⟨pre, eq⟩
+  have chars := congrArg (fun x : String => x.toList.reverse) eq
+  simp only [String.toList_append, List.reverse_append] at chars
+  cases rev : (toString j).toList.reverse with
+  | nil =>
+    have empty := congrArg List.reverse rev
+    rw [List.reverse_reverse] at empty
+    exact DescribeProof.ReferencesSelect.number_text j empty
+  | cons c cs =>
+    have digit := L3.digits_toList j c (List.mem_reverse.1 (by rw [rev]; exact List.mem_cons_self))
+    rw [rev] at chars
+    have last := congrArg List.head? chars
+    change some c = some 'n' at last
+    rw [Option.some.inj last] at digit
+    exact absurd digit (by decide)
+
+theorem no_offset_write {F : Fixes} {acts : List (Act σ)} (walk : KnownReferents.Walks F acts)
+    {i : String} (offset : OffsetName i) : ∀ x ∈ acts, ∀ ref q what, x ≠ .through ref q what i := by
+  induction walk with
+  | nil => exact fun _ h => by cases h
+  | calm c _ ih =>
+    rintro _ mem ref q what rfl
+    rcases List.mem_cons.1 mem with eq | h
+    · cases eq
+      exact offset.not_written c
+    · exact ih _ h ref q what rfl
+  | pair c pair _ ih =>
+    rintro _ mem ref q what rfl
+    rcases List.mem_cons.1 mem with eq | h
+    · cases eq
+      exact offset.not_written c
+    rcases List.mem_cons.1 h with eq | h
+    · obtain ⟨_, _, _, _, rfl, _⟩ := pair
+      cases eq
+    · exact ih _ h ref q what rfl
+
+/-- Recover the static inputs of the single-place comparison from
 the row and the place the walker evaluated. -/
 theorem place_inputs {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {frame : Frame SourcePt} {st : State (R.setting src)}
@@ -124,15 +164,16 @@ theorem place_inputs {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {
     {name : String} {fuel' : Nat} {p : Tree} {q : PlaceAt} (made : placeActs rd name fuel' p = some (walked, q))
     (edge : OnEdge R src m prior s frame (walked ++ uses) st a inputs)
     {r : String} {d : FormalReads} (root : q.root = some r) (formal : (st.applyAll walked).formal? r = some d) :
-    (∃ x, Points f x r) ∧ ∀ i ∈ q.path.subscripts, OffsetMade st walked i := by
+    (∃ x, Points f x r) ∧ (∀ i ∈ q.path.subscripts, OffsetMade st walked i) ∧
+      ∀ i ∈ q.path.subscripts, ∀ x ∈ uses, ∀ ref path what, x ≠ .through ref path what i := by
   obtain ⟨initial, _, done, rest, _, transfer, rfl, _, _⟩ := edge
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
   have nameEq : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn fn).symm
-  have along := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
+  have along := walked_along (G := sourceFixes (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf (SPt.of frame.point) initial
     (done ++ (walked ++ uses) ++ rest)
-  obtain ⟨wf, _⟩ := along done ((walked ++ uses) ++ rest) transfer nameEq (List.append_assoc _ _ _)
-  obtain ⟨after, good⟩ := along (done ++ walked) (uses ++ rest) transfer nameEq (by simp only [List.append_assoc])
+  obtain ⟨⟨wf, _⟩, walk⟩ := along done ((walked ++ uses) ++ rest) transfer nameEq (List.append_assoc _ _ _)
+  obtain ⟨⟨after, good⟩, _⟩ := along (done ++ walked) (uses ++ rest) transfer nameEq (by simp only [List.append_assoc])
   rw [← State.applyAll_append, formal_known after, good.known] at formal
   obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf
   obtain ⟨param, eq⟩ := known_param reads hf entry (RootTypes.entry_formed placed entry) (r, d)
@@ -142,8 +183,11 @@ theorem place_inputs {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {
   rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true] at ready
   have restFormed := ready.1.2
   rw [actsFormed_append, Bool.and_eq_true] at restFormed
-  refine ⟨?_, OffsetMade.of_place made laws (StateProof.Extend.wellFormed_iff.2 wf) restFormed.1⟩
-  rw [eq] at root ⊢
-  exact (direct_row reads hf row).place made param root
+  refine ⟨?_, OffsetMade.of_place made laws (StateProof.Extend.wellFormed_iff.2 wf) restFormed.1, ?_⟩
+  · rw [eq] at root ⊢
+    exact (direct_row reads hf row).place made param root
+  intro i inside x mem
+  exact no_offset_write walk (supplied_place made i inside).2 x
+    (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_right _ mem)))
 
 end Kernel.LedAlike

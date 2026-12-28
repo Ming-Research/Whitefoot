@@ -57,14 +57,18 @@ theorem exchange_walks (I : Inputs F rd A) (args : ∀ a ∈ (callArgs ck).map (
       exact ⟨each _ List.mem_cons_self, each _ (List.mem_cons_of_mem _ List.mem_cons_self)⟩
     · cases pair
   have ev := evaluations I fuel
+  have left : WrittenStem s!"{name} first written" :=
+    ⟨name ++ " first ", by rw [String.append_assoc]; rfl⟩
+  have right : WrittenStem s!"{name} second written" :=
+    ⟨name ++ " second ", by rw [String.append_assoc]; rfl⟩
   unfold exchangeActs
   refine gives_bind (ev.place _ _ both.1) fun ⟨_, _⟩ ha => ?_
   refine gives_bind (ev.place _ _ both.2) fun ⟨_, _⟩ hb => ?_
   refine gives_bind (gives_any _) fun _ _ => ?_
   refine gives_bind (reading_calm (F := F) _ _) fun _ h1 => ?_
   refine gives_bind (reading_calm (F := F) _ _) fun _ h2 => ?_
-  refine gives_bind (writing_calm ha.2 _ _) fun _ h3 => ?_
-  refine gives_bind (writing_calm hb.2 _ _) fun _ h4 => ?_
+  refine gives_bind (writing_calm ha.2 _ _ left) fun _ h3 => ?_
+  refine gives_bind (writing_calm hb.2 _ _ right) fun _ h4 => ?_
   exact gives_some ((ha.1.append hb.1).append (.calm h1 (.calm h2 (.calm h3 (.calm h4 (walks_one trivial))))))
 
 theorem operand_walks (I : Inputs F rd A) {args : List Tree} (ok : ∀ a ∈ args, A a) (N : Nat → String) :
@@ -113,13 +117,13 @@ theorem expr_walks (I : Inputs F rd A) (ok : Args A e) {truth : σ.Ty}
   · exact gives_none
 
 theorem target_walks (I : Inputs F rd A) (path : PathInput F rd A false p)
-    (h : targetActs rd fuel name v p = some as) : Walks F as := by
+    (stem : WrittenStem name) (h : targetActs rd fuel name v p = some as) : Walks F as := by
   unfold targetActs at h
   obtain ⟨⟨acts, q⟩, got, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨act, write, h⟩ := Option.bind_eq_some_iff.1 h
   cases h
   have before := (evaluations I fuel).place _ _ path _ got
-  exact before.1.append (walks_one (writing_calm before.2 _ _ act write))
+  exact before.1.append (walks_one (writing_calm before.2 _ _ stem act write))
 
 /-! ## Which atoms a declared call evaluates -/
 
@@ -209,7 +213,7 @@ theorem start_walks (I : Inputs F rd A) (ok : Args A e)
 
 theorem update_walks (I : Inputs F rd A) (args : Arguments A dc.args) {u : UpdateCall}
     (path : PathInput F rd A false u.place) {ver : String} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (as, info, put)) : Walks F as ∧ Calm F put := by
+    (stem : WrittenStem ver) (h : updateActs rd fuel dc u nm result site ver = some (as, info, put)) : Walks F as ∧ Calm F put := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨acts, q⟩, got, h⟩ := Option.bind_eq_some_iff.1 h
@@ -232,6 +236,6 @@ theorem update_walks (I : Inputs F rd A) (args : Arguments A dc.args) {u : Updat
     refine ⟨info_walks ?_ args made, ?_⟩
     · apply given
       exact trivial
-    first | exact trivial | exact out.root rfl _ (by assumption)
+    first | exact stem | exact out.root rfl _ (by assumption)
 
 end Kernel.DescribeProof.KnownReferents

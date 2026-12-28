@@ -29,11 +29,11 @@ theorem reading_calm (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ)
   · exact gives_some trivial
   · exact gives_map (gives_any _) fun _ _ => trivial
 
-theorem writing_calm {q : PlaceAt} (out : PathOutput F false q) (v ver : String) :
+theorem writing_calm {q : PlaceAt} (out : PathOutput F false q) (v ver : String) (stem : WrittenStem ver) :
     Gives (q.writing (σ := σ) v ver) (Calm F) := by
   unfold PlaceAt.writing
   split
-  · exact gives_some trivial
+  · exact gives_some stem
   · intro a h
     obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 h
     exact out.root rfl r hr

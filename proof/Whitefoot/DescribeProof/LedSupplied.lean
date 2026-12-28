@@ -28,7 +28,7 @@ theorem Supplied.right (h : Supplied acts i) (more : List (Act σ)) : Supplied (
   exact ⟨a, List.mem_append_right _ mem, out⟩
 
 theorem supplied_atom {fuel : Nat} {a : Tree} (made : atomActs rd name fuel a = some (acts, i)) :
-    Supplied acts i := by
+    i = name ∧ Supplied acts i := by
   by_cases move : ∃ w pl, a.kids = [.leaf w, pl]
   · obtain ⟨w, pl, kids⟩ := move
     cases fuel with
@@ -41,15 +41,17 @@ theorem supplied_atom {fuel : Nat} {a : Tree} (made : atomActs rd name fuel a = 
       split at made
       · split at made
         · cases made
-          exact ⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩
+          exact ⟨rfl, _, List.mem_append_right _ List.mem_cons_self, rfl⟩
         · cases made
       · cases made
-  obtain ⟨pre, giver, eq, out⟩ := atom_result made (fun w pl h => move ⟨w, pl, h⟩)
+  obtain ⟨same, pre, giver, eq, out⟩ := atom_named made (fun w pl h => move ⟨w, pl, h⟩)
   change acts = pre ++ [giver] at eq
-  exact ⟨giver, by rw [eq]; exact List.mem_append_right _ List.mem_cons_self, out⟩
+  exact ⟨same, giver, by rw [eq]; exact List.mem_append_right _ List.mem_cons_self, out⟩
+
+def OffsetName (i : String) : Prop := ∃ stem : String, ∃ j : Nat, i = stem ++ toString j
 
 theorem supplied_steps : ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act σ)) (path : SPath),
-    stepsActs rd name fuel j steps = some (as, path) → ∀ i ∈ path.subscripts, Supplied as i
+    stepsActs rd name fuel j steps = some (as, path) → ∀ i ∈ path.subscripts, Supplied as i ∧ OffsetName i
   | 0, _, _, _, _, h => by unfold stepsActs at h; cases h
   | fuel + 1, _, [], _, _, h => by unfold stepsActs at h; cases h; simp [SPath.subscripts]
   | fuel + 1, j, s :: rest, as, path, h => by
@@ -62,8 +64,10 @@ theorem supplied_steps : ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act 
           intro i inside
           change i ∈ x :: tail.subscripts at inside
           rcases List.mem_cons.1 inside with rfl | mem
-          · exact (supplied_atom atom).left _
-          · exact (supplied_steps fuel _ _ _ _ steps i mem).right _
+          · obtain ⟨eq, out⟩ := supplied_atom atom
+            exact ⟨out.left _, s!"{name} offset ", j, eq⟩
+          · obtain ⟨out, tag⟩ := supplied_steps fuel _ _ _ _ steps i mem
+            exact ⟨out.right _, tag⟩
         · cases h
       · split at h
         · cases h
@@ -79,7 +83,7 @@ theorem supplied_steps : ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act 
 
 theorem supplied_place {fuel : Nat} {p : Tree} {q : PlaceAt}
     (made : placeActs rd name fuel p = some (acts, q)) :
-    ∀ i ∈ q.path.subscripts, Supplied acts i := by
+    ∀ i ∈ q.path.subscripts, Supplied acts i ∧ OffsetName i := by
   cases fuel with
   | zero => unfold placeActs at made; cases made
   | succ fuel =>
@@ -93,7 +97,9 @@ theorem supplied_place {fuel : Nat} {p : Tree} {q : PlaceAt}
         obtain ⟨⟨_, _⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
         obtain ⟨⟨_, _⟩, hs, made⟩ := Option.bind_eq_some_iff.1 made
         cases made
-        exact fun i mem => (supplied_steps _ _ _ _ _ hs i mem).right _
+        intro i mem
+        obtain ⟨out, tag⟩ := supplied_steps _ _ _ _ _ hs i mem
+        exact ⟨out.right _, tag⟩
       · cases steps with
         | nil => cases made; simp [SPath.subscripts]
         | cons s rest =>
@@ -102,8 +108,8 @@ theorem supplied_place {fuel : Nat} {p : Tree} {q : PlaceAt}
           · obtain ⟨⟨_, _⟩, hs, eq⟩ := Option.map_eq_some_iff.1 made
             cases eq
             intro i mem
-            obtain ⟨a, inside, out⟩ := supplied_steps _ _ _ _ _ hs i mem
-            exact ⟨a, List.mem_cons_of_mem _ inside, out⟩
+            obtain ⟨⟨a, inside, out⟩, tag⟩ := supplied_steps _ _ _ _ _ hs i mem
+            exact ⟨⟨a, List.mem_cons_of_mem _ inside, out⟩, tag⟩
           · obtain ⟨⟨_, _⟩, hs, eq⟩ := Option.map_eq_some_iff.1 made
             cases eq
             exact supplied_steps _ _ _ _ _ hs
@@ -184,6 +190,6 @@ theorem OffsetMade.of_place {fuel : Nat} {p : Tree} {q : PlaceAt}
     (made : placeActs rd name fuel p = some (acts, q)) (laws : StateLaws σ) {st : State σ}
     (well : st.WellFormed = true) (formed : st.actsFormed acts = true) :
     ∀ i ∈ q.path.subscripts, OffsetMade st acts i :=
-  fun i mem => (supplied_place made i mem).made laws well formed
+  fun i mem => (supplied_place made i mem).1.made laws well formed
 
 end Kernel.LedAlike
