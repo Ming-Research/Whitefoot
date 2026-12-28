@@ -636,6 +636,8 @@ import Whitefoot.MemberRowsProof
 import Whitefoot.MergedStates
 import Whitefoot.SiteCells
 import Whitefoot.SiteJudges
+import Whitefoot.ReferenceFlow
+import Whitefoot.ReferenceLedger
 import Whitefoot.SiteReading
 import Whitefoot.SiteStates
 import Whitefoot.SourceSites
@@ -1426,6 +1428,9 @@ import Whitefoot.RegionReads
 import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.ConcurrencyProof.StandingFrames
+import Whitefoot.ConcurrencyProof.FlowRows
+import Whitefoot.ReferenceLedgerProof
 import Whitefoot.StatementCover
 import Whitefoot.CellStatements
 import Whitefoot.SourceSiblings

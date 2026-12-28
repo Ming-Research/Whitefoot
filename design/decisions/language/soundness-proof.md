@@ -909,9 +909,11 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 - rejected: an agent proposed recording every step in place of every launch; the architect rejected it for the owner, because each statement about a machine after a step, here and in later proofs, would have to carry the record.
 
 ### decision a-views-places-are-read-in-the-launchs-store
-A Lean view's place is selected in its launch's store, map entries by number, a last `next` as `free` and `last` as `filled`; offsets are its member's run's or what an outer reference holds there.
+A Lean view selects places in its launch's store, map entries by number, last `next` as `free`, `last` as `filled`; offsets are its member's or what a reference had when formed or at a loop's header.
 - replaced: reading every offset in the launch's store too was on main; the architect changed it for the owner, because an offset that a loop's body computes has no value there, so the theorems would say nothing of such a loop and the reading would have to change again.
 - rejected: an agent proposed reading each place in the store before the access it covers, under a premise that the site is permitted; the architect rejected it for the owner, because the statement would change, and members' places from two stores need an induction over both members' steps.
+- rejected: an agent proposed having the Lean machine record a reference's offsets when it is formed; the architect rejected it for the owner, because every proof that speaks of the machine would change, and a like record was turned down before for that reason.
+- rejected: an agent proposed reading a reference's offsets in the launch's store, with no permission where its source is rebound; the architect rejected it for the owner, because some programs the draft permits would still give no parallel group.
 
 ### decision view-answers-on-handles-take-two-typings-as-premises
 The Lean proof that sites' views tell where shared handles lie takes two premises: member writes are covered at their types, and shared handles lie only at places of a shared handle's type.

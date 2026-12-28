@@ -52,6 +52,20 @@ def ownInvariant : Source :=
 def boundInBody : Source :=
   stopping ["  for (i in 0_u64..count) {"] ["    if i < 3_u64 {", "      set a^[i] = 1_u64;", "    }"]
 
+/-- A loop that writes the element `k` of a parameter that is a run of three
+elements at the least. -/
+def ofRun (type k : String) : Source :=
+  programOf [s!"fn pour(r: {type}) -> result: unit writes(r) contract \{", "  requires 3_u64 <= r^.len;", "} {",
+    "  for (i in 0_u64..3_u64) {", s!"    set r^[{k}] = i;", "  }", "  return unit;", "}"]
+
+/-- A loop that writes the element `k` through a reference to `a`, after the
+lines `rebinding`. -/
+def rebound (rebinding : List String) (k : String) : Source :=
+  mainOf (["  let a = array_filled::<u64, 3>(value: 0_u64);", "  let b = array_filled::<u64, 3>(value: 0_u64);",
+    "  let r = &a;"] ++ rebinding ++ ["  for (i in 0_u64..3_u64) {", s!"    set r^[{k}] = i;", "  }"])
+
+def inBranch : List String := ["  let c = a[0_u64];", "  if c == 0_u64 {", "    set r = &b;", "  }"]
+
 /-- An iteration that reads `c` at its inner loop's `j`, which the header
 `header` bounds. -/
 def inner (header : List String) : Source :=
@@ -146,7 +160,11 @@ def selected (limit : Nat) : Source :=
     ("a local invariant the member does not derive and nothing needs", owed (stated []) "write" (.statement [1] [2])),
     ("what a local invariant's steps give", owed (scaled ["use words times (i + 1_u64 <= m);"]) "rows" (.iteration [0])),
     ("a subscript that a range requirement bounds", owed (selected 3) "pick" (.iteration [1])),
-    ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]])]
+    ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]]),
+    ("an element of a run", owed (ofRun "&[u64]" "i") "pour" (.iteration [0])),
+    ("an element of a run that may cross pages", owed (ofRun "&Run<u64>" "i") "pour" (.iteration [0])),
+    ("an element through a rebound reference", owed (rebound ["  set r = &b;"] "i") "main" (.iteration [4])),
+    ("one through a reference a branch rebinds", owed (rebound inBranch "i") "main" (.iteration [5]))]
   let refused : List (String × List String) := [
     ("only one arm forms the product",
       owed (branchedProduct ["      let u = z;"]) "rows" (.iteration [0])),
@@ -157,7 +175,9 @@ def selected (limit : Nat) : Source :=
       owed (stated ["    let v = a[k];"]) "write" (.statement [1] [2])),
     ("the same difference without the invariant's steps", owed (scaled []) "rows" (.iteration [0])),
     ("a range requirement that bounds the subscript too high", owed (selected 4) "pick" (.iteration [1])),
-    ("a bound an earlier member establishes", owed asked "write" (.statement [1] [2]))]
+    ("a bound an earlier member establishes", owed asked "write" (.statement [1] [2])),
+    ("an element past what the run holds", owed (ofRun "&[u64]" "3_u64") "pour" (.iteration [0])),
+    ("an element past the end of either array", owed (rebound inBranch "3_u64") "main" (.iteration [5]))]
   -- What only the loop's own header gives is the subscript's bound: nothing else
   -- of the iteration is left unproved.
   let own := owed ownInvariant "fill" (.iteration [0])

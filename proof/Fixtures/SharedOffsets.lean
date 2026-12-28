@@ -1,4 +1,5 @@
-import Fixtures.FormedReferences
+import Fixtures.DerivedSites
+import Whitefoot.SiteLaunches
 
 /-! # Offsets that are one value have one number
 
@@ -12,7 +13,22 @@ compared: that two offsets that are one value have one number is what
 namespace SharedOffsets
 
 open Kernel DerivedSites
-open FormedReferences (launchFrom env)
+
+def env : Env := { overlap := fun _ _ => true }
+
+/-- The machine at which a frame launches a site, with that frame, looked for
+along the root's own steps. -/
+def launchFrom (code : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt × Frame SourcePt)
+  | 0, _ => none
+  | n + 1, m =>
+    let launching : Option (Frame SourcePt) :=
+      (m.strand? []).bind fun st => st.frames.head?.filter fun f =>
+        match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+        | .ok _ _ (.overlap ..) => true
+        | _ => false
+    match launching with
+    | some f => some (m, f)
+    | none => (stepBy code env m []).bind (launchFrom code n)
 
 /-- `main` calls `part` with the offsets 1 and 5, and `m` is one more than
 `from_`. -/
