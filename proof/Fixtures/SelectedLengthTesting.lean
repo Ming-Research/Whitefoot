@@ -376,6 +376,26 @@ private def chosenFailures (a b : Given) : List String := Id.run do
 #eval OwnFixture.expectEq "a rebound selection of two maps of one state"
   [chosenFailures (users {}) (other {}), chosenFailures (users two) (other single)] [[], []]
 
+/-- Whether a saved selection of `Entries`, of the maps at `path` or below it,
+has an entry or a number at a place, and whether a write names the same place. -/
+private def entryPlaced (path : SPath) (cover : Bool) (p : Place) : Bool × Bool :=
+  let loc : HeaderLoc := { root := "s", steps := path.shape ++ (if cover then [] else [.run .entries]), mode := some .run, cover }
+  let t : RefTarget := { cond := [], root := "s", ver := "state", path, capture := .saved loc, choice := some "chosen" }
+  let root : Option σ.Ty := some (.owned (ChapterSettingCases.ownTy "State"))
+  let src : RangeSource := ⟨"s", "", none, [loc]⟩
+  (t.placed σ loc (some m) none root (some value) ((σ.referent view).bind σ.element) p,
+    src.within σ (some m) none (some (.range (m.below [0]).keyedBase [p] [])) (some view) root (some value))
+
+#guard (Sel.entries (m.below [0]) two).places.all fun p =>
+  entryPlaced [.field "users"] false p == (true, false) && entryPlaced [] true p == (true, false) &&
+    entryPlaced [.field "other"] false p == (false, false)
+#guard (Sel.entries (m.below [3, Layout.slots, 1]) two).places.all fun p =>
+  entryPlaced [.field "maps", .index "i"] false p == (true, false) && entryPlaced [] true p == (true, false) &&
+    entryPlaced [.field "users"] false p == (false, false)
+-- Neither a number of the map, the map itself nor an ordinary field is an entry.
+#guard [m.below [0, Layout.lengths, 2], m.below [0], m.below [2]].all fun p =>
+  [entryPlaced [.field "users"] false p, entryPlaced [] true p] == [(false, false), (false, false)]
+
 end Below
 
 end SelectedLengthTesting
