@@ -171,3 +171,36 @@ example {σ : StateSetting} {ty : σ.Ty} {src : RangeSource} {base : Option Plac
   projected_element_typed laws projected apart parentSlot slot typed contents present
 
 end MeasureContents
+
+namespace MeasureContents
+
+open Kernel Kernel.StateProof Kernel.StateProof.CallWrites
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+  {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+
+-- The table uses the pre-call versions even if the region fold changed a
+-- window. Compare only the targets that yielded a reference operand.
+example {op : String} {k : Nat} {t : TableTarget} {old new : Owned}
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (returned : CallReturned σ st info v a b params result) (row : σ.rowOp info.callee = some op)
+    (windows : ∀ target ∈ (tableCall st info op).targets, ∀ p q,
+      target.place v (evalAll σ v st) = some (p, q) →
+      (contentValue (evalAll σ v st) target.before).bind (·.at? q) = ownedAt a.store p)
+    (member : (k, t) ∈ (tableCall st info op).windows)
+    (put : (tableCall st info op).puts σ v (evalAll σ v st) st.tyOf k t old = some new) :
+    ∃ p q, t.place v (evalAll σ v st) = some (p, q) ∧ (windowPlaces params)[k]? = some p ∧
+      new.at? q = ownedAt b.store p ∧ ∀ r, ¬ q <+: r → ¬ r <+: q → new.at? r = old.at? r :=
+  stored_window_at formed args returned row windows member put
+
+-- The frame at a cut includes vacant places, and other roots are
+-- separated only from this cut.
+example {r : String} {h : Held} {cut : Path} {z : Place}
+    (returned : CallReturned σ st info v a b params result)
+    (capture : Captured st v a b r h) (path : placeOf h cut = some z)
+    (apart : ∀ p, OtherAt st info v a.store r p → p.overlaps z = false) :
+    ∀ tail, (∀ q, PathAt st info v a.store r q → ¬ q <+: (cut ++ tail) ∧ ¬ (cut ++ tail) <+: q) →
+      ownedAt a.store (z.below tail) = ownedAt b.store (z.below tail) :=
+  call_cut_frame returned capture path apart
+
+end MeasureContents
