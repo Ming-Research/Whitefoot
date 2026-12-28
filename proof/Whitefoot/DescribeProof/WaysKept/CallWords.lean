@@ -333,7 +333,7 @@ theorem WordHeld.steps (h : WordHeld w p i T m) (binders : BindersKept w) (old :
     have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest.above)
     have inv := FrameStep.inv_reaches here.2.2.1 (FrameStep.inv_start R.code)
     have rel := FrameStep.stepAt_rel inv step
-    have events := (StepHeads.Path.of_rel rel).events (reaches_path (CallScope.reaches_of_above rest.above) rel.now)
+    have events := (StepHeads.Path.of_rel rel).events (StepHeads.reaches_path (CallScope.reaches_of_above rest.above) rel.now)
     rcases h.step binders old nc word notLen here next (goes_before rest live) step deep direct with
       ⟨e, he, more⟩ | ⟨held, first⟩
     · exact .inl ⟨e, by rw [events]; exact List.mem_append_left _ he, more⟩
@@ -397,7 +397,7 @@ theorem call_word {before : Store} {args : List (String × Held)} {rt : Root →
       SameHead (m.store.get? (p.below [i])) (store.get? (p.below [i])) := by
   have inv := FrameStep.inv_reaches h.reached.2.2.1 (FrameStep.inv_start R.code)
   have invₙ := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
-  have way : StepHeads.Path m n := reaches_path (CallScope.reaches_of_above path.above) inv
+  have way : StepHeads.Path m n := StepHeads.reaches_path (CallScope.reaches_of_above path.above) inv
   have last : StepHeads.Path n (n.afterRow w.call.strand store evs) := (StepHeads.Path.refl n).row invₙ invₙ res w.call.strand
   have parts := way.events last
   have first : WordHeld w p i T m := by
