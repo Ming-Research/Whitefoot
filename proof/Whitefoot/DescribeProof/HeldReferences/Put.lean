@@ -23,6 +23,7 @@ variable {σ : StateSetting}
 
 /-- The kinds that no path gives a known place. -/
 def SaysNothing : NodeKind → Prop
+  | .ver (.region ..) | .ver (.stored ..) => True
   | .ver (.slots ..) | .ver .base | .ver (.cond ..) | .ver (.header ..) => True
   | .ver (.write _ place w) => ¬ (place = [] ∧ ∃ x, w = .value x)
   | _ => False
@@ -53,8 +54,8 @@ theorem unknown_of_kind {T : State σ} (wT : T.WellFormed = true) {n : SNode σ}
       | slots _ _ _ _ => rfl
       | cond _ _ _ _ => rfl
       | value _ => cases nothing
-      | region _ _ _ _ => cases nothing
-      | stored _ _ _ _ => cases nothing
+      | region _ _ _ _ => rfl
+      | stored _ _ _ _ => rfl
       | joined _ _ => cases nothing
       | header _ _ _ => rfl
 
