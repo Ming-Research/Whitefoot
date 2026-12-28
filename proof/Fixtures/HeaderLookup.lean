@@ -48,7 +48,7 @@ theorem checked {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {v : SValu
     t.selected w (evalAll σ w S) = true → ∀ g, (a.place r).bind a.store.get? = some g →
       t.given σ w (evalAll σ w S) S.tyOf (h.summaryName r) = some g := by
   intro w S t sel g hg
-  by_contra bad
+  refine Classical.byContradiction fun bad => ?_
   apply ok t.projection.isSome
   unfold inspect
   refine List.mem_flatMap.2 ⟨(r, ls), hr, List.mem_filterMap.2 ⟨l, hl, ?_⟩⟩
