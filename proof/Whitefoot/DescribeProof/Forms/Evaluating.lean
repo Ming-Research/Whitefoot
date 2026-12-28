@@ -3,9 +3,9 @@ import Whitefoot.DescribeProof.Forms.Coded
 /-!
 # The acts of an evaluation keep the state's roots (part L8, #2000)
 
-An expression, a place and a write's target give acts none of which places a
-root or lets one leave (`Rootless`). So an edge that passes an invariant
-statement has them all in the list that starts at its point (`Begins`), and
+The acts of an expression, a place or a write's target neither change the set
+of roots nor write a call's effects (`Rootless`). An edge that passes an
+invariant statement has them all in the list that starts at its point (`Begins`), and
 the arrival after them has each root where the one before them had it.
 -/
 
@@ -13,14 +13,21 @@ namespace Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting}
 
-/-- Whether an act gives the state a root, as the read of a constant may, takes
-one from it, or is a counted loop's test, which reads bindings and no value of
-the edge's. -/
-def rooting : Act σ → Bool
-  | .declare .. | .atomic .. | .leave _ | .binder .. | .constant .. => true
+/-- A call's effect stands for whatever the call leaves [EFF-1]. The acts
+of the row itself write a value or consume one. -/
+def writesEffect : Act σ → Bool
+  | .write _ _ w _ | .through _ _ w _ => decide (w = .effect)
   | _ => false
 
-/-- The acts neither place a root nor let one leave, and none tests a binder. -/
+/-- Whether an act gives the state a root, as the read of a constant may, takes
+one from it, is a counted loop's test, which reads bindings and no value of
+the edge's, or writes an effect. -/
+def rooting : Act σ → Bool
+  | .declare .. | .atomic .. | .leave _ | .binder .. | .constant .. => true
+  | a => writesEffect a
+
+/-- The acts neither place a root nor let one leave, none tests a binder and none
+writes an effect. -/
 def Rootless (acts : List (Act σ)) : Prop := ∀ a ∈ acts, rooting a = false
 
 theorem rootless_nil : Rootless ([] : List (Act σ)) := fun _ h => by cases h
@@ -33,6 +40,10 @@ theorem rootless_cons {a : Act σ} {xs : List (Act σ)} (h : rooting a = false) 
   fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
 
 theorem Rootless.plain {acts : List (Act σ)} (h : Rootless acts) : Plain acts := fun a mem => by
+  have := h a mem
+  cases a <;> first | rfl | exact absurd this (by simp [rooting])
+
+theorem Rootless.within {acts : List (Act σ)} (h : Rootless acts) : Within acts := fun a mem => by
   have := h a mem
   cases a <;> first | rfl | exact absurd this (by simp [rooting])
 

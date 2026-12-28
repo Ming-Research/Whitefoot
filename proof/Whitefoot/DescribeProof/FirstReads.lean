@@ -612,16 +612,16 @@ private theorem begins_neverHeld {ps : List (Place × Option Bool)} {k : List He
 /-- The phase of a statement at which control comes to it from another, or, of
 a call statement that moves no part, at which its edge is taken: its first, the
 join of a call it started, the end of an atomic statement's block, an empty
-loop body's own point, and a counted loop's update. -/
+loop body's own point, and a counted loop's header and update. -/
 def Fresh (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ phase = 5 ∨ phase = 7 ∨ (phase = 1 ∧ pi.stmt.prod = "loop_stmt") ∨
     (phase = 1 ∧ pi.stmt.prod = "expr_stmt" ∧ partMove? pi.scope pi.stmt = none) ∨
-      (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+      ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- The phases `Fresh` admits whose row evaluates in the statement's scope. -/
 private def Evaluates (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ (phase = 1 ∧ (pi.stmt.prod = "loop_stmt" ∨ pi.stmt.prod = "expr_stmt")) ∨
-    (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+    ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- Close a branch of `stmtRow` whose phase is none of `Evaluates`. -/
 local macro "elsewhere " h:term : tactic => `(tactic|
@@ -673,9 +673,10 @@ private theorem stmt_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine 
     | dsimp only
     | split
 
-/-- The row at a join point and at an atomic statement's end evaluates
-nothing. -/
-private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine : pt.phase = 5 ∨ pt.phase = 7) :
+/-- The row at a join point, at an atomic statement's end and where a statement
+that leaves its block completes it evaluates nothing. -/
+private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    (fine : pt.phase = 5 ∨ pt.phase = 7 ∨ pt.phase = 12) :
     Begins N (stmtRow mk prm src posInfo pt act f pi) := by
   simp only [stmtRow]
   refine begins_ite begins_edge ?_
@@ -683,7 +684,7 @@ private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine
   all_goals first
     | with_reducible exact begins_finish _
     | (exfalso
-       rcases fine with fine | fine <;> first | omega | (simp_all; done))
+       rcases fine with fine | fine | fine <;> first | omega | (simp_all; done))
     | (split
        · exact begins_finish _
        · exact begins_outside _)
@@ -708,6 +709,26 @@ private theorem stage_none {prm : RowParams} {src : Source} {caller : String} {s
     | rfl
     | omega
 
+/-- The counted loop's binder is a source binding, distinct from the hidden
+result slot both at an ordinary header and at the header of a site. -/
+theorem counter_apart {f : SourceFn} (own : FnNamesOf Unhashed f) {pt : SourcePt} {pi : PosInfo}
+    (hi : posInfo f pt.pos = some pi) (act : ActId) :
+    (Place.binding act (loopBinder pi.stmt pt.pos)).root ≠ .binding act (hiddenName "result" pt.pos) := by
+  obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+  intro same
+  have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
+    .binding act (hiddenName "result" pt.pos) := same
+  injection same with _ same
+  have clean : pi.stmt.Every Unhashed := by
+    rw [← eq]
+    exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
+  refine hidden_hashed "result" pt.pos ?_
+  rw [← same]
+  refine BinderClosed.binder ?_ _
+  cases binds : bindsIn pi.stmt 0 with
+  | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
+  | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
+
 /-- The row at a point control comes to (`Fresh`) begins at no hidden binding
 of its activation. -/
 theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns, FnNamesOf Unhashed f) {pt : SourcePt}
@@ -727,27 +748,13 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
     | some pi =>
       have fine := fresh f pi hf hi
       have own := names f (List.mem_of_find?_eq_some hf)
-      obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+      have counter := counter_apart (pt := pt) own hi act
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp hi
       have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
         intro y r found_ same
         cases same
         rw [← eq] at found_
         exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt own pt.pos).lookup found_)
-      have counter : (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root ≠
-          .binding act (hiddenName "result" pt.pos) := by
-        intro same
-        have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
-          .binding act (hiddenName "result" pt.pos) := same
-        injection same with _ same
-        have clean : pi.stmt.Every Unhashed := by
-          rw [← eq]
-          exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
-        refine hidden_hashed "result" pt.pos ?_
-        rw [← same]
-        refine BinderClosed.binder ?_ _
-        cases binds : bindsIn pi.stmt 0 with
-        | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
-        | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
       by_cases zero : pt.phase = 0
       · cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
         | some found =>
@@ -787,15 +794,61 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
         · cases moves : partMove? pi.scope pi.stmt with
           | none =>
             simp only [sourceRowWith, plain, hf, hi, stage, moves]
-            exact joins_begins ends
+            exact joins_begins (ends.imp_right .inl)
           | some m =>
             have other : pt.phase ≠ afterPartMove := by
               have : afterPartMove = 11 := rfl
               omega
             simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero, ite_eq_right other]
-            exact joins_begins ends
+            exact joins_begins (ends.imp_right .inl)
         · simp only [sourceRowWith, plain, hf, hi, stage, moves]
           exact stmt_begins evaluates scope counter
+
+/-- Neither does the row at a point of its own that a statement goes to on its
+way out: the phase that takes an edge of a test, or the completion of an atomic
+statement it leaves. A result list has rows of its own there, which `stage`
+excludes. -/
+theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : pt.caller = none)
+    (late : leavePhase 0 ≤ pt.phase ∨ pt.phase = 12)
+    (stage : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      listStage? prm src pt.fn pi.stmt pt.phase = none) (act : ActId) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (sourceRowOf prm src posInfo pt act) := by
+  have stmt : ∀ p : SourcePt, p.phase = pt.phase → ∀ (f : SourceFn) (pi : PosInfo),
+      Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos))
+        (stmtRow (fun q _ => q) prm src posInfo p act f pi) := by
+    intro p same f pi
+    rw [← same] at late
+    rcases late with late | twelve
+    · simp only [stmtRow]
+      rw [ite_eq_left late]
+      exact begins_edge
+    · exact joins_begins (.inr (.inr twelve))
+  unfold sourceRowOf
+  cases hf : src.fn? pt.fn with
+  | none =>
+    simp only [sourceRowWith, plain, hf]
+    exact begins_outside _
+  | some f =>
+    cases hi : posInfo f pt.pos with
+    | none =>
+      simp only [sourceRowWith, plain, hf, hi]
+      exact begins_outside _
+    | some pi =>
+      have none_ := stage f pi hf hi
+      have zero : pt.phase ≠ 0 := by
+        have : leavePhase 0 = 20 := rfl
+        omega
+      have other : pt.phase ≠ afterPartMove := by
+        have : leavePhase 0 = 20 := rfl
+        have : afterPartMove = 11 := rfl
+        omega
+      cases moves : partMove? pi.scope pi.stmt with
+      | none =>
+        simp only [sourceRowWith, plain, hf, hi, none_, moves]
+        exact stmt pt rfl _ _
+      | some m =>
+        simp only [sourceRowWith, plain, hf, hi, none_, moves, ite_eq_right zero, ite_eq_right other]
+        exact stmt { fn := pt.fn, pos := pt.pos, phase := pt.phase } rfl _ _
 
 end FirstReads
 end DescribeProof

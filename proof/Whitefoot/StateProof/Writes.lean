@@ -411,14 +411,14 @@ theorem written_ne_chosen {ver : String} {i j : Nat} : State.writtenVersion ver 
 it reads are the state's, and the names of its versions are new and are no
 entry version's. -/
 structure ThroughFormed (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (wk : WriteKind)
-    (ver : String) (region : Option (RowRegion × List (String × String))) : Prop where
+    (ver : String) (region : State.ThroughSource) : Prop where
   target : ∀ t ∈ targets, TargetOk st t
   names : ∀ i, i < targets.length → VersionName st (State.writtenVersion ver i) ∧ VersionName st (chosenVersion ver i)
   entries : ∀ i, i < targets.length → ∀ x, State.writtenVersion ver i ≠ entryVerName x ∧
     chosenVersion ver i ≠ entryVerName x
   ref : targets ≠ [] → st.has (st.canon ref) = true
   reads : WriteReads st place wk
-  row : ∀ e, region = some e → RowReads st e
+  row : ∀ e, region.entry = some e → RowReads st e
 
 /-- The state after the first `k` targets. -/
 structure Stage (st s : State σ) (ver : String) (k : Nat) : Prop where
@@ -434,7 +434,7 @@ theorem Stage.start {st : State σ} (w : WF st) (ver : String) : Stage st st ver
 /-- What one target's part of the write does: nothing where its root is not
 in the state, else two nodes more and the root's new version. -/
 structure Stepped (s s' : State σ) (ref : String) (place : SPath) (wk : WriteKind) (ver : String)
-    (region : Option (RowRegion × List (String × String))) (t : RefTarget) (k : Nat) (old : String) (ty : σ.Ty) : Prop where
+    (region : State.ThroughSource) (t : RefTarget) (k : Nat) (old : String) (ty : σ.Ty) : Prop where
   rootVer : s.rootVer t.root = some old
   oldTy : s.tyOf old = some ty
   roots : ∀ rv ∈ s'.roots, rv = (t.root, chosenVersion ver k) ∨ (rv ∈ s.roots ∧ rv.1 ≠ t.root)
@@ -451,7 +451,7 @@ theorem has_addNode_ne {s : State σ} {name y : String} (k : NodeKind) (ty : σ.
   rw [addNode_node?_ne s name k ty h]
 
 theorem step_spec {st s : State σ} {ref : String} {targets : List RefTarget} {place : SPath} {wk : WriteKind}
-    {ver : String} {region : Option (RowRegion × List (String × String))} (F : ThroughFormed st ref targets place wk ver region) {k : Nat}
+    {ver : String} {region : State.ThroughSource} (F : ThroughFormed st ref targets place wk ver region) {k : Nat}
     (hk : k < targets.length) {t : RefTarget} (ht : t ∈ targets) (I : Stage st s ver k) :
     Stage st (throughStep ref place wk ver region s (t, k)) ver (k + 1) ∧
       ((throughStep ref place wk ver region s (t, k) = s ∧ s.rootVer t.root = none) ∨
@@ -573,7 +573,7 @@ theorem KeepRoots.mono {memo : List (String × Option Held)} {T : String → Opt
 /-- The version that chooses has the written content where its target is
 selected, and else the old one. -/
 theorem chosen_content {S s s' : State σ} (hS : WF S) (u : SValuation) (hkept : NodesKept s' S) {ref : String}
-    {place : SPath} {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))} {t : RefTarget} {k : Nat} {old : String}
+    {place : SPath} {wk : WriteKind} {ver : String} {region : State.ThroughSource} {t : RefTarget} {k : Nat} {old : String}
     {ty : σ.Ty} (P : Stepped s s' ref place wk ver region t k old ty) :
     contentIn (evalAll σ u S) (chosenVersion ver k) =
       if t.selected u (evalAll σ u S) = true then contentIn (evalAll σ u S) (State.writtenVersion ver k)
@@ -582,7 +582,7 @@ theorem chosen_content {S s s' : State σ} (hS : WF S) (u : SValuation) (hkept :
   rfl
 
 theorem step_keep {S s s' : State σ} (hS : WF S) (u : SValuation) (hks : NodesKept s S) (hkept : NodesKept s' S)
-    {ref : String} {place : SPath} {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))} {t : RefTarget} {k : Nat}
+    {ref : String} {place : SPath} {wk : WriteKind} {ver : String} {region : State.ThroughSource} {t : RefTarget} {k : Nat}
     {old : String} {ty : σ.Ty} (P : Stepped s s' ref place wk ver region t k old ty) (skip : String → Prop)
     (h : skip t.root ∨ t.selected u (evalAll σ u S) = false) :
     KeepRoots (evalAll σ u S) S.tyOf skip s s' := by
@@ -606,7 +606,7 @@ theorem step_keep {S s s' : State σ} (hS : WF S) (u : SValuation) (hks : NodesK
       exact ⟨n, hr, rfl, rfl⟩
 
 theorem fold_stage {st : State σ} {ref : String} {targets : List RefTarget} {place : SPath} {wk : WriteKind}
-    {ver : String} {region : Option (RowRegion × List (String × String))} (F : ThroughFormed st ref targets place wk ver region) :
+    {ver : String} {region : State.ThroughSource} (F : ThroughFormed st ref targets place wk ver region) :
     ∀ (l : List RefTarget) (k : Nat) (s : State σ), (∀ t ∈ l, t ∈ targets) → k + l.length ≤ targets.length →
       Stage st s ver k → Stage st ((l.zipIdx k).foldl (throughStep ref place wk ver region) s) ver (k + l.length) ∧
         NodesKept s ((l.zipIdx k).foldl (throughStep ref place wk ver region) s)
@@ -621,7 +621,7 @@ theorem fold_stage {st : State σ} {ref : String} {targets : List RefTarget} {pl
 
 /-- Targets that are not selected leave each root its content. -/
 theorem fold_keep {st S : State σ} (hS : WF S) (u : SValuation) {ref : String} {targets : List RefTarget}
-    {place : SPath} {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))} (F : ThroughFormed st ref targets place wk ver region) :
+    {place : SPath} {wk : WriteKind} {ver : String} {region : State.ThroughSource} (F : ThroughFormed st ref targets place wk ver region) :
     ∀ (l : List RefTarget) (k : Nat) (s : State σ), (∀ t ∈ l, t ∈ targets) → k + l.length ≤ targets.length →
       Stage st s ver k → (∀ t ∈ l, t.selected u (evalAll σ u S) = false) →
         NodesKept ((l.zipIdx k).foldl (throughStep ref place wk ver region) s) S →
@@ -658,24 +658,24 @@ theorem selected_same {st S : State σ} {u : SValuation} (C : Same st S u u) {t 
     rw [C.content c (hc c List.mem_cons_self)]
 
 theorem throughVersion_rooted {st s : State σ} (R : Rooted st s) (ref : String) (place : SPath) (wk : WriteKind)
-    (region : Option (RowRegion × List (String × String))) (t : RefTarget) (old : String) :
+    (region : State.ThroughSource) (t : RefTarget) (old : String) :
     throughVersion ref place wk region s t old = throughVersion ref place wk region st t old := by
   unfold throughVersion State.writeVersion
-  simp only [R.rangeSource, R.projectionOf]
+  simp only [R.rangeSource, R.writeSource, R.projectionOf]
 
 /-- A target's new version reads the old one by its content and type alone. -/
 theorem throughVersion_old {st : State σ} {u : SValuation} {memo : List (String × Option Held)}
     {T : String → Option σ.Ty} {old old' : String} (hc : contentIn memo old = contentIn memo old') (ht : T old = T old')
-    (name ref : String) (place : SPath) (wk : WriteKind) (region : Option (RowRegion × List (String × String))) (t : RefTarget) (ty : σ.Ty) :
+    (name ref : String) (place : SPath) (wk : WriteKind) (region : State.ThroughSource) (t : RefTarget) (ty : σ.Ty) :
     nodeContent σ u memo T ⟨name, .ver (throughVersion ref place wk region st t old), ty⟩ =
       nodeContent σ u memo T ⟨name, .ver (throughVersion ref place wk region st t old'), ty⟩ := by
   have hv : contentValue memo old = contentValue memo old' := by rw [contentValue_eq, contentValue_eq, hc]
   unfold throughVersion State.writeVersion
-  cases region with
+  cases region.entry with
   | some e =>
     obtain ⟨row, roots⟩ := e
     cases hl : roots.lookup t.root with
-    | none => simp only [nodeContent, hl, Option.getD_none, hv]
+    | none => simp only [nodeContent, hl, Option.getD_none, hv, ht]
     | some _ => simp only [nodeContent, hl, Option.getD_some, hv]
   | none =>
     dsimp only
@@ -683,8 +683,8 @@ theorem throughVersion_old {st : State σ} {u : SValuation} {memo : List (String
     | true =>
       cases hq : st.projectionOf t.root with
       | none => simp only [↓reduceIte, nodeContent, hv, ht]
-      | some c => simp only [↓reduceIte, nodeContent, hv]
-    | false => simp only [Bool.false_eq_true, ↓reduceIte, nodeContent, hv]
+      | some c => simp only [↓reduceIte, nodeContent, hv, ht]
+    | false => simp only [Bool.false_eq_true, ↓reduceIte, nodeContent, hv, ht]
 
 /-- The versions after a write through a reference that selects one of its
 targets, whatever the store holds: every version of the selected root has the
@@ -693,7 +693,7 @@ and each other root, in its current version too, keeps a content and a type it
 had. Each node of the state before keeps its content (`Same`). The new version is a step's write, a
 range's slot or a call's effect region (`throughVersion`). -/
 theorem writeThrough_contents {st : State σ} (w : WF st) {ref : String} {targets : List RefTarget} {place : SPath}
-    {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))} (F : ThroughFormed st ref targets place wk ver region)
+    {wk : WriteKind} {ver : String} {region : State.ThroughSource} (F : ThroughFormed st ref targets place wk ver region)
     {pre post : List RefTarget} {t : RefTarget} (hts : targets = pre ++ t :: post) {u : SValuation}
     (hsel : t.selected u (evalAll σ u st) = true)
     (hno : ∀ x ∈ pre ++ post, x.selected u (evalAll σ u st) = false) {old : String} {ty : σ.Ty}
@@ -785,7 +785,7 @@ version names. -/
 theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
     {p : Place} (h : throughPlace σ st v s ref t path = some p) :
     (t.capture == .plain) = true ∧ placeAtPath σ st v t.root (t.path ++ path.canonical st.canon) = some p ∨
-      (t.capture == .plain) = false ∧
+      (t.capture == .plain) = false ∧ heldWithin σ st v t (t.capture.source (st.canon ref)) = true ∧
         ∃ q, rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
           (t.capture.below ++ path.canonical st.canon) = some (p, q) := by
   unfold throughPlace at h
@@ -799,6 +799,7 @@ theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : Stri
     simp only [hb, ↓reduceIte] at h
     obtain ⟨q, hq, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
     have h1 : p1 = q := of_guard_some hg
     have h2 : p1 = p := Option.some.inj h
     refine Or.inl ⟨rfl, ?_⟩
@@ -807,11 +808,13 @@ theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : Stri
     simp only [hb, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨q, hq, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, hin, h⟩ := Option.bind_eq_some_iff.1 h
+    have hin := (Bool.or_eq_true_iff.1 (of_guard_some hin)).resolve_left Bool.false_ne_true
     have h1 : p1 = q := of_guard_some hg
     have h2 : p1 = p := Option.some.inj h
     obtain ⟨⟨p2, r⟩, hr, h3⟩ := Option.map_eq_some_iff.1 hq
     have h4 : p2 = q := h3
-    refine Or.inr ⟨rfl, r, ?_⟩
+    refine Or.inr ⟨rfl, hin, r, ?_⟩
     rw [hr, h4, ← h1, h2]
 
 theorem rangeAddress_val {st : State σ} {u v : SValuation} (hp : u.place = v.place)
@@ -819,6 +822,26 @@ theorem rangeAddress_val {st : State σ} {u v : SValuation} (hp : u.place = v.pl
     rangeAddress σ st u src path = rangeAddress σ st v src path := by
   unfold rangeAddress
   rw [hp, he]
+
+theorem selected_val {u v : SValuation} (holds : u.holds = v.holds) (memo : List (String × Option Held)) (t : RefTarget) :
+    t.selected u memo = t.selected v memo := by
+  unfold RefTarget.selected
+  rw [holds]
+
+/-- A read and a write resolve the same place under valuations that agree
+on the choices, root places and evaluated contents of this state. -/
+theorem throughPlace_val {S : State σ} {u v : SValuation} (place : u.place = v.place) (holds : u.holds = v.holds)
+    (same : evalAll σ u S = evalAll σ v S) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
+    throughPlace σ S u s ref t path = throughPlace σ S v s ref t path := by
+  unfold throughPlace
+  dsimp only
+  rw [same, selected_val holds]
+  have within : ∀ r x, heldWithin σ S u r x = heldWithin σ S v r x := by
+    intro r x
+    unfold heldWithin
+    dsimp only
+    rw [same, place]
+  simp only [placeAtPath_val place same, rangeAddress_val place same, within]
 
 theorem placeAtPath_root {st : State σ} {u : SValuation} {root : String} {path : SPath} {p : Place}
     (h : placeAtPath σ st u root path = some p) : ∃ old, st.rootVer root = some old := by
@@ -830,7 +853,8 @@ theorem placeAtPath_root {st : State σ} {u : SValuation} {root : String} {path 
 targets, operands and new names. -/
 theorem through_formed {st : State σ} {ref ver : String} {place : SPath} {w : WriteKind} (wf : WF st)
     (hf : (Act.through ref place w ver).formedIn st = true) :
-    ThroughFormed st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver none := by
+    ThroughFormed st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
+      { locs := st.locationsOf } := by
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨h1, some_⟩, h3⟩, h4⟩, h5⟩, _⟩, _⟩ := hf
   have hrefh : st.has (st.canon ref) = true := has_of_isVal h1
@@ -884,7 +908,7 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
   have hno' : ∀ x ∈ pre ++ post, x.selected u (evalAll σ u st) = false := fun x hx => (hselv x).trans (hno x hx)
   -- The path the target's version has the write at, and where it leads.
   have hroot : ∃ old, st.rootVer t.root = some old := by
-    rcases throughPlace_at hp with ⟨_, h6⟩ | ⟨_, q, h6⟩
+    rcases throughPlace_at hp with ⟨_, h6⟩ | ⟨_, _, q, h6⟩
     · exact placeAtPath_root h6
     · obtain ⟨x, _, h7, _⟩ := address_parts (rangeAddress_spec h6).1
       cases hr : st.rootVer t.root with
@@ -902,7 +926,7 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
     exact hp0'
   obtain ⟨S, hSe⟩ : ∃ S, S = st.perform (.through ref place w ver) := ⟨_, rfl⟩
   have hSe' : S = st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
-      (st.canonWrite w) ver none := hSe
+      (st.canonWrite w) ver { locs := st.locationsOf } := hSe
   obtain ⟨I, C, _, hmine, hothers, _⟩ := writeThrough_contents wf F hts ((hselv t).trans hsel) hno' hr hty hSe'
   rw [← hSe]
   have hent : ∀ x, S.has (entryVerName x) = true → st.has (entryVerName x) = true := by
@@ -914,9 +938,9 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
   have hleaves := leaves_of (name := State.writtenVersion ver pre.length) C he hown h3 hg
   have hwritten : ∃ q, Lands st (evalAll σ u st) p0 t.root p q ∧ Written q c (contentIn (evalAll σ u st) old)
       (nodeContent σ u (evalAll σ u S) S.tyOf ⟨State.writtenVersion ver pre.length,
-        .ver (throughVersion ref (place.canonical st.canon) (st.canonWrite w) none st t old), ty⟩) := by
+        .ver (throughVersion ref (place.canonical st.canon) (st.canonWrite w) { locs := st.locationsOf } st t old), ty⟩) := by
     unfold throughVersion
-    rcases throughPlace_at hp with ⟨h6, h7⟩ | ⟨h6, q, h7⟩
+    rcases throughPlace_at hp with ⟨h6, h7⟩ | ⟨h6, hin, q, h7⟩
     · rw [← placeAtPath_val hpl he] at h7
       simp only [h6, ↓reduceIte]
       refine version_written hw C hpu hr hty (fun i hi => ?_) hleaves hput h7
@@ -933,6 +957,15 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
         cases t.capture <;> first
           | exact hself
           | rfl
+      have hcl : st.writeSource (st.locationsOf t) t.root (t.capture.source (st.canon ref)) =
+          st.writeSource (st.locationsOf t) t.root (t.capture.source ref) := by
+        cases t.capture <;> first
+          | (show st.writeSource (st.locationsOf t) t.root (st.canon ref) = st.writeSource (st.locationsOf t) t.root ref
+             unfold State.writeSource
+             rw [hself, canon_of_has hw hrefh])
+          | rfl
+      have hin' := heldWithin_at hin hr
+      rw [hcl, hcc, ← he, ← hpl] at hin'
       rw [← rangeAddress_val hpl he, hcc] at h7
       simp only [h6, Bool.false_eq_true, ↓reduceIte]
       exact ⟨q, rangeAddress_lands hpu h7,
@@ -940,7 +973,7 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
           rw [subscripts_append] at hi
           rcases List.mem_append.1 hi with hi | hi
           · exact hok.below i hi
-          · exact hplace i hi) hleaves h7⟩
+          · exact hplace i hi) hleaves h7 hin'⟩
   obtain ⟨q, hl, hwr⟩ := hwritten
   refine ⟨old, ty, p0, q, { rooted := I.inv.rooted, wf := I.inv.wf, facts := I.facts, entries := hent, new := I.inv.new
                             same := C, rootVer := hr, oldTy := hty, place := hp0', lands := hl, keeps := I.rooted

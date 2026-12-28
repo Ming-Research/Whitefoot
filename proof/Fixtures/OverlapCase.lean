@@ -71,7 +71,7 @@ def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePl
 -- `ordinary_let_rhs` row's write a write.
 #guard (overlapCaseSource.fn? "main").map (fun f =>
     let c := MemberCtx.of overlapCaseParams overlapCaseSource f [] (.statement [2] [2])
-    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1)) ==
+    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1 true)) ==
   some [[{ use := .read, place := none }], [{ use := .write, place := none }]]
 
 -- No member may wait, leaves its statement or reaches a type other than a
@@ -107,12 +107,12 @@ def passedReference (argument row : String) (after : List String := []) : Source
 -- The callee declares no access, so only the read of what the reference may
 -- depend on can refuse the overlap [PAR-1]; a borrow of a binding with no step
 -- depends on no key set, by itself or as the reference a variable was formed
--- with, and its pair is a site. A variable that a statement rebinds has no
--- place here, so such a read refuses it. The two `let` statements of words are
--- a site too, and the statement that binds a reference is no member.
+-- with or was last bound to, and its pair is a site. The two `let` statements of
+-- words are a site too, and the statement that binds a reference is no member.
 #guard ["named", "&right"].all fun argument => sitesOf overlapCaseParams (passedReference argument "pure") ==
   [overlapCaseLets, { fn := "main", first := [3], count := 2 }]
-#guard sitesOf overlapCaseParams (passedReference "named" "pure" ["  set named = &right;"]) == [overlapCaseLets]
+#guard sitesOf overlapCaseParams (passedReference "named" "pure" ["  set named = &right;"]) ==
+  [overlapCaseLets, { fn := "main", first := [4], count := 2 }]
 
 /-! ## A call that writes a shared handle is no member -/
 

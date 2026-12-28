@@ -1,10 +1,11 @@
 import Whitefoot.DescribeProof.ClauseReads.Joined
+import Whitefoot.DescribeProof.DeclaredCalls
 
 /-!
 # A call is given its callee's declaration (part L8)
 
-Each call an edge of a source's symbolic code makes is one of a function the
-source declares, and is given that declaration's contract and context
+Each call on an edge of the symbolic code has the contract and context
+of the declaration selected for that call, including a linked instance
 (`symEdges_declared`). So is each continuation's (`continuation_declared`), and
 what its clauses read can be compared with what chapter 9's boundary of that
 function reads.
@@ -15,6 +16,7 @@ namespace Kernel
 namespace ClauseReads
 
 open DescribeProof.Formed
+open DescribeProof.CallEdges (declared_of)
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
 
@@ -28,26 +30,10 @@ def DeclaredInfo (sp : SourceStateParams σ) (info : CallInfo σ) : Prop :=
 def Declares (sp : SourceStateParams σ) (es : List (SymEdge σ)) : Prop :=
   ∀ e ∈ es, ∀ c, e.call = some c → DeclaredInfo sp c.info
 
-private theorem declared_call {e : Tree} {dc : DeclaredCall σ} (h : declaredCall? prm sp src e = some dc) :
-    sp.declared dc.callee = some dc.decl := by
-  unfold declaredCall? at h
-  split at h
-  · obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact hd
-  · split at h
-    · split at h
-      · cases h
-      · dsimp only at h
-        split at h
-        · obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.1 h
-          exact hd
-        · cases h
-    · cases h
-
-private theorem declared_bind {o : Option Tree} {g : Tree → Tree} {dc : DeclaredCall σ}
-    (h : (o.bind fun c => declaredCall? prm sp src (g c)) = some dc) : sp.declared dc.callee = some dc.decl := by
+private theorem declared_bind {caller : String} {o : Option Tree} {g : Tree → Tree} {dc : DeclaredCall σ}
+    (h : (o.bind fun c => declaredCall? prm sp src caller (g c)) = some dc) : sp.declared dc.callee = some dc.decl := by
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-  exact declared_call h
+  exact declared_of h
 
 private theorem given_declared {value : String → Tree → Option (List (Act σ) × String)} {dc : DeclaredCall σ}
     {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
@@ -58,9 +44,9 @@ private theorem given_declared {value : String → Tree → Option (List (Act σ
   cases eq
   exact ⟨dc.decl, declared, rfl, rfl⟩
 
-private theorem update_declared {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall}
+private theorem update_declared {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
     {nm : String → String} {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put))
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put))
     (declared : sp.declared dc.callee = some dc.decl) : DeclaredInfo sp info := by
   unfold updateActs at h
   obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -76,9 +62,9 @@ private theorem update_declared {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCa
          cases h
          exact given_declared given declared)
 
-private theorem start_declared {rd : ActReads σ} {fuel : Nat} {e : Tree} {launch : String → String}
+private theorem start_declared {rd : ActReads σ} {fuel : Nat} {caller : String} {e : Tree} {launch : String → String}
     {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp src rd fuel e launch result site = some (acts, info)) : DeclaredInfo sp info := by
+    (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) : DeclaredInfo sp info := by
   unfold startCall at h
   obtain ⟨⟨g, args⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨decl, declared, h⟩ := Option.bind_eq_some_iff.1 h
@@ -131,7 +117,7 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts owns, Declares sp (edge k q acts none owns) :=
     fun _ _ _ _ => declares_mk no_call
@@ -209,7 +195,7 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
         | (dsimp only)
     · cases h
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _
@@ -230,15 +216,15 @@ private theorem stmtEdges_declared (f : SourceFn) (pt : SourcePt) (s : Tree) (rd
       | exact hObject _ _ _ _ _
       | exact hStart _ _
       | exact hApart _ rfl
-      | exact hCall _ _ _ _ (declared_call (by assumption))
+      | exact hCall _ _ _ _ (declared_of (by assumption))
       | exact hCall _ _ _ _ (declared_bind (by assumption))
-      | exact hReturningCall _ _ _ (declared_call (by assumption))
-      | exact hGiven _ _ _ _ _ (update_declared (by assumption) (declared_call (by assumption)))
+      | exact hReturningCall _ _ _ (declared_of (by assumption))
+      | exact hGiven _ _ _ _ _ (update_declared (by assumption) (declared_of (by assumption)))
       | exact hGiven _ _ _ _ _ (start_declared (by assumption))
       | (refine declares_append ?_ ?_)
       | (refine declares_flat fun x _ => ?_
          obtain ⟨⟨_, _⟩, _⟩ := x
-         exact hWith _ _ _ _ _ (declared_call (by assumption)))
+         exact hWith _ _ _ _ _ (declared_of (by assumption)))
       | split
       | (dsimp only)
 
@@ -250,6 +236,12 @@ private theorem listEdges_declared (f : SourceFn) (pt : SourcePt) (rd : ActReads
     intro rd e leaves
     simp only [value]
     split
+    · split
+      · rename_i given
+        exact declares_mk fun _ eq => by
+          cases eq
+          exact given_declared given (declared_of (by assumption))
+      · exact declares_nil
     · split
       · exact declares_map _ (fun _ => rfl) (declares_mk no_call)
       · exact declares_nil
