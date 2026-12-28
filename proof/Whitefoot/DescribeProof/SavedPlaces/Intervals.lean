@@ -20,14 +20,14 @@ The list after a call starts in the continuation state. -/
 theorem transfer_walks (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     {p : SPt} {st : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
-    ∃ F, Walks F acts := by
+    ∃ F, KnownReferents.Walks F acts := by
   obtain ⟨f, hf, part⟩ := RootTypes.transfers_parts R src mem
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   obtain ⟨table, nexts, starts⟩ := part_walks R src (source_walks R src accepts reads laws f hf) entry
   refine ⟨sourceFixes (R.stateParams src) f, ?_⟩
   have same : ∀ {x : SPt × Option (State (R.setting src)) × List (Act (R.setting src))},
-      (p, some st, acts) = x → Walks (sourceFixes (R.stateParams src) f) x.2.2 →
-        Walks (sourceFixes (R.stateParams src) f) acts := by
+      (p, some st, acts) = x → KnownReferents.Walks (sourceFixes (R.stateParams src) f) x.2.2 →
+        KnownReferents.Walks (sourceFixes (R.stateParams src) f) acts := by
     intro x eq h
     subst x
     exact h
@@ -48,7 +48,7 @@ theorem transfer_walks (accepts : R.Accepts src) (reads : R.Reads src) (laws : S
   · exact same e (nexts n hn y hy).2
   · exact same e (starts s hs).2
 
-theorem interval_of_walk {F : Fixes} {acts : List (Act σ)} (walk : Walks F acts)
+theorem interval_of_walk {F : KnownReferents.Fixes} {acts : List (Act σ)} (walk : KnownReferents.Walks F acts)
     {name len root : String} {path : SPath} {ty : σ.Ty} {sel : Capture} {e : Term}
     (mem : .formRange name len root path ty sel e ∈ acts) :
     ∃ mode lo hi parent, sel = .interval mode lo hi parent := by
