@@ -57,7 +57,7 @@ private theorem written_root (laws : StateLaws σ) {v : SValuation}
       cases capture
       have held := parts.held
       simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at held
-      obtain ⟨⟨⟨_, eq⟩, _⟩, _, _, all⟩ := held
+      obtain ⟨⟨⟨⟨_, eq⟩, _⟩, _⟩, _, _, all⟩ := held
       have cov := (Bool.and_eq_true _ _).mp (List.all_eq_true.1 all e (List.mem_of_getElem? found))
       rw [atP, eq]
       exact (StateProof.covers_iff.1 cov.1).1

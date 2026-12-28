@@ -283,7 +283,7 @@ theorem lands_below {st : State σ} {memo : List (String × Option Held)} {root 
     cases range
     have apart : placesApart es = true := by
       simp only [captureTyped, Bool.and_eq_true] at held
-      exact held.1.2
+      exact held.1.1.2
     refine ⟨?_, fun r z at_ cov => ?_⟩
     · show es[i]?.map _ = _
       rw [found]

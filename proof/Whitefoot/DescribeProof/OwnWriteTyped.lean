@@ -647,7 +647,7 @@ theorem through_typed {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
     rintro base es ks rfl
     have held := F.held
     simp only [captureTyped, Bool.and_eq_true] at held
-    exact held.1.2
+    exact held.1.1.2
 
 /-- Once what the written root observes is typed, so is what the state after the write
 observes. -/

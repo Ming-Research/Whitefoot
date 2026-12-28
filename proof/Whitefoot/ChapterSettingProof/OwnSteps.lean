@@ -247,8 +247,8 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
       exact mode
     | false =>
       refine .slot k _ ?_
-      show (if I.cells.keyed s || (I.cells.entryView s).isSome then none else (I.cells.elem s).bind partMode) = _
-      rw [keyed, own.2, elem]
+      show (if I.cells.keyed s then none else (I.cells.elem s).bind partMode) = _
+      rw [keyed, elem]
       exact mode
   layout t := by
     show (if t.isRun then [] else [Layout.slots]) = [] ∨ (if t.isRun then [] else [Layout.slots]) = [Layout.slots]

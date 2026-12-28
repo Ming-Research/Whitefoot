@@ -196,7 +196,9 @@ theorem element_given {st : State σ} (well : st.WellFormed = true) {v : SValuat
     have other : (Capture.element parent below != .plain) = true := by simp
     simp only [element, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true, ite_false,
       other, ite_true, Capture.source, Capture.below, recorded]
-    rw [address, Option.map_some, same]
+    rw [address]
+    subst p
+    rfl
   · cases kept
 
 /-! ## Below a root -/
@@ -282,7 +284,9 @@ theorem found_part {f : RefTarget → Option RefTarget} {chosen : RefTarget → 
 
 /-- The target below the element at `path` of the run `ref`, one of whose targets `t` is. -/
 def elementPart (st : State σ) (ref : String) (path : SPath) (ver : String) (t : RefTarget) : RefTarget :=
-  { t with ver, capture := .element ref path, projection := st.projectionOf t.root }
+  let entriesLength := (t.entriesLength && path.isEmpty) || t.capture.isRun &&
+    ((st.tyOf ref).bind σ.referent).any (fun ty => σ.entriesLength ty path)
+  { t with ver, capture := .element ref path, projection := st.projectionOf t.root, entriesLength }
 
 /-- The key sets a reference formed below what `ref` refers to is given, `t` being the
 target `ref` has: those of a target with a path of its own (`keysHeld`), those of the run
@@ -380,6 +384,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       intro w shape
       unfold State.partTarget
       rw [at_, Option.map_some, ← shape]
+      unfold elementPart
       cases t.capture <;> rfl
     cases capture : t.capture with
     | plain =>
@@ -434,7 +439,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       · unfold State.partTarget at made
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
         cases x.capture <;> rfl)
-  refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, t, p, one, place,
+  refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, t, p, one, throughReadPlace_of place,
     (congrArg (Option.map Held.selectors) direct).trans ((congrArg some same).trans held.symm)⟩⟩, content, isVal⟩
   obtain ⟨_, _, _, _, _, _, _, keyed⟩ := taken
   rw [direct, held] at keyed

@@ -52,7 +52,7 @@ theorem rowOf_all {P : TypeRow → Bool} (all : (table ++ hostTable).all P = tru
 
 /-- Whether a Parts cell gives a type elements. -/
 def PartsCell.hasElements : PartsCell → Bool
-  | .elementsOwned | .elementsReached => true
+  | .elementsOwned | .elementsReached | .entriesReached => true
   | _ => false
 
 /-- Whether a Parts cell gives a type fields, its content or payload fields. -/
@@ -124,11 +124,9 @@ theorem partMode_some {t : Ty} {m : MT} (h : partMode t = some m) : m = .owned t
 
 theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
     (rowOf I.inv t).parts.hasElements = true ∧ ∃ e, I.cells.elem t = some e ∧ partMode e = some el := by
-  have h' : (if ((rowOf I.inv t).parts == .entriesOwned ||
-      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  have h' : (if ((rowOf I.inv t).parts == .entriesOwned) = true
       then none else (L3.slotType I.inv t).bind partMode) = some el := h
-  by_cases no : ((rowOf I.inv t).parts == .entriesOwned ||
-      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  by_cases no : ((rowOf I.inv t).parts == .entriesOwned) = true
   · rw [ite_eq_left no] at h'
     cases h'
   · rw [ite_eq_right no] at h'
@@ -141,7 +139,7 @@ theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
     | elementsOwned => rfl
     | elementsReached => rfl
     | entriesOwned => simp at no
-    | entriesReached => simp [he] at no
+    | entriesReached => rfl
     | _ =>
       exfalso
       cases t with
@@ -236,7 +234,7 @@ theorem entry_alone (ty el : MT) (h : I.chapterSetting.entry ty = some el) :
       have parts : (rowOf I.inv t).parts = .entriesOwned :=
         eq_of_beq (show ((rowOf I.inv t).parts == .entriesOwned) = true from keyed)
       refine ⟨?_, fun f => ?_, fun vn f => ?_⟩
-      · show (if I.cells.keyed t || (I.cells.entryView t).isSome then none else (I.cells.elem t).bind partMode) = none
+      · show (if I.cells.keyed t then none else (I.cells.elem t).bind partMode) = none
         rw [keyed]
         rfl
       · cases found : I.chapterSetting.field (.owned t) f with
