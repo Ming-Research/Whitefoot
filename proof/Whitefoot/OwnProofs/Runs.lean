@@ -613,7 +613,9 @@ def OwnersReleasedAtRows (R : SeqRun C P Ty) (m : Machine P) : Prop :=
         ctl = .scopeExit ends rel n → ∀ r ∈ ends.map (Root.binding f.act), ∀ v, store.root? r = some (.owned v) →
           v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
       (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
-        v.releaseWork = false)
+        v.releaseWork = false) ∧
+      (∀ entry args rel, ctl = .tail entry args rel → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+        v.releaseWork = true → Place.binding f.act x ∈ rel.map (·.1))
 
 end
 
