@@ -273,4 +273,10 @@ example {before after : List (Act σ)} {info : CallInfo σ} {a1 a2 : ArrivalAt �
 
 end Edges
 
+example (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt)
+    (edge : SymEdge σ) (mem : edge ∈ symEdgesOf prm sp src f pt) :
+    (∀ act ∈ edge.acts, EdgeShape act) ∧
+      ∀ call, edge.call = some call → ∀ act ∈ call.after, EdgeShape act :=
+  StateProof.symEdges_shape prm sp src f pt edge mem
+
 end FirstPlainMeasure
