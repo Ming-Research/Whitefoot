@@ -82,11 +82,12 @@ theorem outcome_eats (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed =
   rcases evaluation_or_unit h with eats | ⟨before, t, rfl⟩
   · exact eats
   obtain ⟨_, tag, parts, _, rfl, _⟩ := read
+  have wf := Extend.wellFormed_iff.1 wf
   obtain ⟨_, fresh, eq⟩ := RootTypes.last_formed laws wf formed
   have final := RootTypes.applyAll_wf laws wf formed
   rw [eq] at value final
   let u := st.applyAll before
-  have wf' : (u.addValue x (.lit .unit) t).WellFormed = true := final
+  have wf' : (u.addValue x (.lit .unit) t).WellFormed = true := final.wellFormed
   obtain ⟨new, alias_, _⟩ := fresh_parts (show u.fresh x = true from fresh)
   have mem : (⟨x, .val (.lit .unit), t⟩ : SNode σ) ∈ (u.addValue x (.lit .unit) t).nodes := by
     rw [addValue_new_nodes u x _ t new]
@@ -95,9 +96,9 @@ theorem outcome_eats (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed =
   rw [evalNode_val rfl] at shown
   change contentIn (evalAll σ v (u.addValue x (.lit .unit) t)) x =
     Option.filter (fun h => inTypeRange σ h t) (some (.owned .unit)) at shown
-  change contentIn _ ((u.addValue x (.lit .unit) t).canon x) = _ at value
+  change contentIn (evalAll σ v (u.addValue x (.lit .unit) t)) ((u.addValue x (.lit .unit) t).canon x) = _ at value
   rw [addValue_canon_self (Option.isNone_iff_eq_none.mp alias_) _ _, shown] at value
-  simp [Option.filter] at value
+  cases test : inTypeRange σ (.owned .unit) t <;> simp [Option.filter, test] at value
 
 theorem Spares.after_eating {st : State σ} {a b : ArrivalAt σ} {act : ActId} {x : String}
     (spares : Spares st act a x) (laws : StateLaws σ) {acts : List (Act σ)} {prior out : SValuation → Prop}
