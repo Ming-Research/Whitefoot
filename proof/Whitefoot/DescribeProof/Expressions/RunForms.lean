@@ -84,7 +84,10 @@ theorem selects_slots (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeCe
       show (descriptor s b).map _ = _
       rw [descriptor_of stored len head cap]
       rfl
-    unfold selectorPlaces
+    show (offsetIn get lo).bind (fun l' => (offsetIn get hi).bind fun h' =>
+      (intervalSource tc s b ty get mode none).bind fun src =>
+        (guard (l' ≤ h' ∧ h' ≤ src.2) : Option Unit).bind fun _ =>
+          selStep tc (fun i => if i == 0 then l' else h') s src.1 (.range ty 0 1)) = _
     rw [offsetIn_of lower least, offsetIn_of upper (Int.le_trans least order), source]
     show (guard (l.toNat ≤ u.toNat ∧ u.toNat ≤ n) : Option Unit).bind (fun _ =>
       selStep tc (fun i => if i == 0 then l.toNat else u.toNat) s (.one b) (.range ty 0 1)) = _
@@ -123,13 +126,13 @@ theorem slots_list_apart (b : Place) : ∀ {offs : List Nat}, offs.Nodup →
     refine Bool.and_eq_true_iff.2 ⟨List.all_eq_true.2 fun q inside => ?_, slots_list_apart b rest⟩
     obtain ⟨i, mem, rfl⟩ := List.mem_map.1 inside
     show (!(b.below [Layout.slots, j]).overlaps (b.below [Layout.slots, i])) = true
-    rw [slots_apart b fun e => new (e ▸ mem)]
+    rw [slots_apart b (fun e : j = i => new (by rw [e]; exact mem))]
     rfl
 
 theorem offsets_nodup (l u : Nat) : (offsets l u).Nodup := by
   unfold offsets List.Nodup
-  refine List.pairwise_map.2 (List.Pairwise.imp (fun ne e => ne (Nat.add_right_cancel e)) ?_)
-  exact List.nodup_range
+  have once : (List.range (u - l)).Pairwise (· ≠ ·) := List.nodup_range
+  exact List.pairwise_map.2 (once.imp fun {i j} (ne : i ≠ j) (e : i + l = j + l) => ne (Nat.add_right_cancel e))
 
 /-- Each slot below the length of a typed storage holds a value of its element type. -/
 theorem slot_holds (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
@@ -201,7 +204,7 @@ theorem part_of_run {tc : TypeCells σ.Ty} {s : Store} {ty : Option σ.Ty} {mode
   unfold runPartOf
   rw [held, lower, upper]
   show (guard (0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es.length) : Option Unit).bind (fun _ =>
-    some (.range b ((es.drop l.toNat).take (u.toNat - l.toNat)) keys)) = _
+    some (Held.range b ((es.drop l.toNat).take (u.toNat - l.toNat)) keys)) = _
   rw [show (guard (0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es.length) : Option Unit) = some () from ite_eq_left bounds]
   rfl
 
