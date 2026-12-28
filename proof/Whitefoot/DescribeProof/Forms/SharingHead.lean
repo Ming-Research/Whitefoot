@@ -19,7 +19,7 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 private theorem sharing_kind {caller : String} {s : Tree} (group : openingGroup prm sp src caller s = .sharing) :
     s.prod = "atomic_stmt" ∨
       ∃ e ∈ rowExprs s, (∃ op args, objectOf prm src e = some (op, args)) ∨
-        ∃ callee args, spawnOf prm src e = some (callee, args) := by
+        ∃ callee args, startedCall? prm src caller e = some (callee, args) := by
   unfold openingGroup at group
   dsimp only at group
   split at group
@@ -52,7 +52,7 @@ inductive SharingHead (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
   | expression {pi : PosInfo} {rd : ActReads σ} {fuel : Nat} {written : Tree → Tree} {gone : List String}
       (row : OpenAt prm sp src fn pt s0 pi rd fuel written gone) (e : Tree) (mem : e ∈ rowExprs pi.stmt)
       (makes : (∃ op args, objectOf prm src e = some (op, args)) ∨
-        ∃ callee args, spawnOf prm src e = some (callee, args)) :
+        ∃ callee args, startedCall? prm src pt.fn e = some (callee, args)) :
       SharingHead prm sp src fn pt s0
   | listed (e : Tree) (rest : List Tree) (op : ObjectOp) (args : List Tree) (first : pt.phase = 0)
       (stage : listStage? prm src pt.fn s0.stmt 0 = some (e :: rest, 0, false))
