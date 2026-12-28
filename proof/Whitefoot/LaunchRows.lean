@@ -47,7 +47,8 @@ private theorem clear {x y : Sel} (f : Frame SourcePt) (h : x.clears y) :
     (image f x).clears (image f y) := by
   have storage : (image f y).storage = y.storage.renamed (rename f) := by cases y <;> rfl
   have ne (a b : Place) : (a.renamed (rename f) != b.renamed (rename f)) = (a != b) := by
-    simp [bne, beq_iff_eq, (injective f).eq_iff]
+    apply Bool.eq_iff_iff.mpr
+    simp only [bne_iff_ne, ne_eq, (injective f).eq_iff]
   unfold Sel.clears
   rw [storage]
   cases x with
@@ -79,7 +80,7 @@ private theorem root {act : ActId} {x : String} (e : EntryAt m f act x) :
   have g : rename f (.binding f.act (entryName x)) =
       .binding (ownerOf f.point.inside f.act (entryName x)) (entryName x) := by simp [rename, swapOwner]
   rw [g, show _ = _ from e] at l
-  unfold rootSel
+  simp only [rootSel]
   rw [show launchStore m f = m.store.renamed (rename f) from rfl, l]
   cases m.store.root? (.binding act (entryName x)) with
   | none => rfl
@@ -93,13 +94,15 @@ variable [DecidableEq T] {tc : TypeCells T} {val : Valuation} {act : ActId} {x :
 private theorem noDeref (T : Type) [DecidableEq T] (x : String) (ns : List Nat) :
     (fields T x ns).hasDeref = false := by
   apply Bool.eq_false_iff.mpr
-  simp [RPlace.hasDeref, fields, List.contains_iff_mem]
+  simp [RPlace.hasDeref, fields]
 
 private theorem held (s : Store) : (fields T x ns).heldAt tc val s act = true := by
-  simp only [RPlace.heldAt, noDeref, Bool.not_false, Bool.true_and, boundsHold, boundedIn, shapedAlong,
+  rw [RPlace.heldAt, noDeref, Bool.not_false, Bool.true_and]
+  simp only [boundsHold, boundedIn, shapedAlong,
     Bool.and_eq_true, List.all_eq_true, fields, List.getElem?_map]
   constructor <;> intro i _ <;> cases ns[i]? <;> simp [Sel.stepShaped]
 
+omit [DecidableEq T] in
 private theorem fieldSelection (e : EntryAt m f act x) (v : Valuation) (ns : List Nat) :
     concretize siteCells v (launchStore m f) f.act (fields String x ns) =
       (concretize tc val m.store act (fields T x ns)).map (image f) := by
@@ -171,6 +174,7 @@ prefix on the other side. -/
 def Spares (m : Machine SourcePt) (f : Frame SourcePt) (v : Valuation) (p : RPlace String) (y : Sel) : Prop :=
   ∀ k z, concretize siteCells v (launchStore m f) f.act (p.take k) = some z → y.clears z
 
+omit [TypeSys T] in
 private theorem spares {p : RPlace String} {v : Valuation} {u y : Sel}
     (entry : EntryAt m f act x) (hr : p.root = .refParam x)
     (pre : ns.map (StepR.field (Ty := String)) <+: p.steps) (hd : StepR.deref ∉ p.steps)
@@ -181,10 +185,10 @@ private theorem spares {p : RPlace String} {v : Valuation} {u y : Sel}
   obtain ⟨tail, eq⟩ := pre
   by_cases early : k ≤ ns.length
   · have small (A : Type) : (fields A x ns).take k = fields A x (ns.take k) := by
-      simp [fields, RPlace.take, List.take_map]
+      simp [fields, RPlace.take]
     have cut : p.take k = fields String x (ns.take k) := by
       simp [RPlace.take, hr, ← eq, List.take_append_of_le_length (by simpa using early :
-        k ≤ (ns.map (StepR.field (Ty := String))).length), List.take_map, fields]
+        k ≤ (ns.map (StepR.field (Ty := String))).length), fields]
     rw [cut, fieldSelection (tc := tc) (val := val) entry] at hz
     obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp hz
     exact short k a (by rw [small]; exact ⟨held _, ha⟩)
@@ -221,5 +225,65 @@ theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : L
       (fun k t ht => clears_under (clear f (first.2 k t ht)) enc'),
     spares d.entry hq d.pre plain' hr (apart_under sep enc (encloses_self _))
       (fun k t ht => clears_under (clear f (second.2 k t ht)) enc)⟩
+
+
+theorem selections {src : Source} {p q : SitePlace} {v w : Valuation} {u z : Sel}
+    (rows : RowApartOn (fun _ => True) b o val m.store act)
+    (names : Names src m f act b o p) (names' : Names src m f act b o q)
+    (says : rowSeparates src p q = true)
+    (left : concretize siteCells v (launchStore m f) f.act p.place = some u)
+    (right : concretize siteCells w (launchStore m f) f.act q.place = some z) :
+    u.Apart z ∧ Spares m f v p.place z ∧ Spares m f w q.place u := by
+  have plain (r : SitePlace) (kept : r.place.steps.all isKept = true) : StepR.deref ∉ r.place.steps :=
+    fun h => Bool.false_ne_true (List.all_eq_true.mp kept _ h)
+  obtain ⟨hp, hq⟩ := rowSeparates_kept says
+  have lp := plain p hp.2
+  have lq := plain q hq.2
+  unfold rowSeparates at says
+  have named := (Bool.and_eq_true_iff.mp says).2
+  split at named
+  · rename_i x y d rootP rootQ decl
+    obtain ⟨roots, ways⟩ := Bool.and_eq_true_iff.mp named
+    obtain ⟨fn, diff⟩ := Bool.and_eq_true_iff.mp roots
+    have decl' : src.fnDecl? q.fn = some d := by rw [← beq_iff_eq.mp fn, decl]
+    rcases Bool.or_eq_true_iff.mp ways with lr | rl
+    · obtain ⟨a, b'⟩ := Bool.and_eq_true_iff.mp lr
+      obtain ⟨e, he, ok⟩ := List.any_eq_true.mp a
+      obtain ⟨e', he', ok'⟩ := List.any_eq_true.mp b'
+      obtain ⟨we, ce⟩ := Bool.and_eq_true_iff.mp ok
+      obtain ⟨we', ce'⟩ := Bool.and_eq_true_iff.mp ok'
+      obtain ⟨_, a⟩ := names d decl e he x rootP ce true we
+      obtain ⟨_, d'⟩ := names' d decl' e' he' y rootQ ce' false we'
+      exact descendants rows rootP rootQ (bne_iff_ne.mp diff) a d' lp lq left right
+    · obtain ⟨a, b'⟩ := Bool.and_eq_true_iff.mp rl
+      obtain ⟨e, he, ok⟩ := List.any_eq_true.mp a
+      obtain ⟨e', he', ok'⟩ := List.any_eq_true.mp b'
+      obtain ⟨we, ce⟩ := Bool.and_eq_true_iff.mp ok
+      obtain ⟨we', ce'⟩ := Bool.and_eq_true_iff.mp ok'
+      obtain ⟨_, a⟩ := names d decl e he x rootP ce false we
+      obtain ⟨_, d'⟩ := names' d decl' e' he' y rootQ ce' true we'
+      obtain ⟨sep, s, t⟩ := descendants rows rootQ rootP (Ne.symm (bne_iff_ne.mp diff)) d' a lq lp right left
+      exact ⟨sep.swap, t, s⟩
+  · contradiction
+
+theorem joined {src : Source} {p q : SitePlace} {v w : Valuation} {same : List (Option Nat)}
+    (rows : RowApartOn (fun _ => True) b o val m.store act)
+    (names : Names src m f act b o p) (names' : Names src m f act b o q)
+    (says : rowSeparates src p q = true)
+    (agree : ∀ i j, same[j]? = some (some i) → v (.at i) = w (.at j)) :
+    let ps := comparedPaths (p.loc.mapSyms (siteSide same false)) (q.loc.mapSyms (siteSide same true))
+    (Query.apart ps.1 ps.2).holds siteCells (joinSides v w) (launchStore m f) f.act = true := by
+  obtain ⟨hp, hq⟩ := rowSeparates_kept says
+  simp only [SitePlace.loc, hp.1, hq.1, Loc.mapSyms, comparedPaths]
+  have l : joinSides v w ∘ siteSide same false = v := funext (joinSides_first same v w)
+  have r : joinSides v w ∘ siteSide same true = w := funext (joinSides_second agree)
+  cases hl : concretize siteCells v (launchStore m f) f.act p.place with
+  | none => simp [Query.holds, concretize_mapSyms, l, hl]
+  | some u =>
+    cases hr : concretize siteCells w (launchStore m f) f.act q.place with
+    | none => simp [Query.holds, concretize_mapSyms, r, hr]
+    | some z =>
+      exact query_of_apart (by rw [concretize_mapSyms, l, hl]) (by rw [concretize_mapSyms, r, hr])
+        (selections rows names names' says hl hr).1
 
 end Kernel.LaunchFrame
