@@ -25,7 +25,7 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     {v : SValuation} (covers : CoversUnder σ st a v) {root m : String} {path : SPath} {q : Place} {u : Owned}
     (subscripts : path.subscripts.all st.readsVal = true) (got : a.store.get? q = some (.owned u))
     (measured : ∀ ty, st.versionType root path = some ty → ∃ z, σ.measure ty m u = some z)
-    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) (based : RootTyped st v root) :
+    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) (based : VersionTyped st v root) :
     MeasureHeld st v root path m u := by
   intro unread known ver ty at_ type
   cases formal : st.formal? root with
@@ -109,10 +109,11 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
 
 /-- The inputs given to values the state does not have change nothing of what its
 versions hold. -/
-theorem _root_.Kernel.StateProof.RootTyped.supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)} {root : String}
-    (based : RootTyped st v root) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) :
-    RootTyped st (v.supply batch) root := by
-  unfold RootTyped
+theorem _root_.Kernel.StateProof.VersionTyped.supply {st : State σ} {v : SValuation}
+    {batch : List (String × Option Held)} {root : String}
+    (based : VersionTyped st v root) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) :
+    VersionTyped st (v.supply batch) root := by
+  unfold VersionTyped
   rw [evalAll_supply v st batch fresh]
   exact based
 
@@ -126,7 +127,7 @@ theorem measure_at_taken (laws : StateLaws σ)
     {u : Owned} {ty : σ.Ty} (place : placeUnder σ st v root path = some q) (got : a.store.get? q = some (.owned u))
     (type : st.versionType root path = some ty) (typed : σ.typed u ty = true) (measured : σ.hasMeasure ty m = true)
     (valid : formalValid st a root = true)
-    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) (based : RootTyped st v root) :
+    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) (based : VersionTyped st v root) :
     (∃ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
       ActTaken σ st (v.supply batch) a a (.measureAt name root path m)) ∧
     ∃ z, σ.measure ty m u = some z ∧

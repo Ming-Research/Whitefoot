@@ -138,7 +138,7 @@ theorem own_version_typed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (c
 /-- A measure needs a separate `ReadBase` premise only below a parameter's referent.
 An ordinary root may have been consumed, and its version is typed by coverage. -/
 theorem read_version_typed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {root : String}
-    (referent : ∀ d, st.formal? root = some d → RootTyped st v root) : RootTyped st v root := by
+    (referent : ∀ d, st.formal? root = some d → VersionTyped st v root) : VersionTyped st v root := by
   cases own : st.formal? root with
   | some d => exact referent d own
   | none =>

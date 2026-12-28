@@ -439,7 +439,7 @@ theorem measure_walk {idx i : String → Option Int} {o : ObservationPath} {m : 
 /-- The version of the root has a content of its type where it has one, and that of a
 range parameter's referent a list of values of the element type. A parameter that ended
 can have a version of another type, so this is asked of the one root read. -/
-def RootTyped (st : State σ) (v : SValuation) (root : String) : Prop :=
+def VersionTyped (st : State σ) (v : SValuation) (root : String) : Prop :=
   ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
     ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf root).isSome
 

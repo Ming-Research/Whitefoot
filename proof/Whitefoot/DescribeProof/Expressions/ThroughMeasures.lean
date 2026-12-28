@@ -118,7 +118,7 @@ theorem through_measure_taken (laws : StateLaws σ)
     (place : ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       throughPlace σ st v a.store ref t path = some q)
     {u : Owned} (got : a.store.get? q = some (.owned u))
-    (based : ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), RootTyped st v t.root)
+    (based : ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), VersionTyped st v t.root)
     (fits : ∀ ty, pathTy σ rty (path.canonical st.canon) = some ty → σ.typed u ty = true ∧ σ.hasMeasure ty m = true) :
     ActTaken σ st v a a (.measureThrough name ref path m) ∧
       ∃ ty z, pathTy σ rty (path.canonical st.canon) = some ty ∧ σ.measure ty m u = some z ∧

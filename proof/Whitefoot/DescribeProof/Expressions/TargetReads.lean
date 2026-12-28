@@ -360,7 +360,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (held : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v a.store t h rty = true)
     (place : throughPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
-    (measured : ∀ k, m = some k → RootTyped st v t.root ∧ ∃ z, σ.measure ty k u = some z)
+    (measured : ∀ k, m = some k → VersionTyped st v t.root ∧ ∃ z, σ.measure ty k u = some z)
     {origin : String} {r : RefRead} {c : Cond} (read : st.refReadAt ty ref (path.canonical st.canon) origin { t with cond := c } m = some r) :
     ∃ x, r.content σ v (evalAll σ v st) st.tyOf = some (.owned x) ∧
       (x = u ∨ σ.typed x ty = true ∧ ∃ k, m = some k ∧ σ.measure ty k x = σ.measure ty k u) := by

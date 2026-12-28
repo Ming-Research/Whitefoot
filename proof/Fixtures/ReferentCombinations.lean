@@ -90,14 +90,14 @@ def fixedRoots (text : String) : List String :=
 /-- Whether each claim holds at a cut: content of its type for a parameter never assigned
 that is valid, and for the version below which an act goes through a reference. An act that
 names a referent does so of a parameter never assigned that is valid. -/
-def claimsHold (fixed : List String) (s : Seen) : Bool :=
+def claimsHold (fixed : List String) (s : ReferentVersions.Seen) : Bool :=
   ["p^", "q^"].all (fun r => !(fixed.contains r && s.holding.contains r) || !s.unheld.contains r) &&
     s.named.all (fun r => fixed.contains r && s.holding.contains r) && s.aimed.all (·.2.2)
 
-private def reads (x : String) (s : Seen) : Bool := s.through.any fun h => (h.takeWhile (· != '@')).toString == x
+private def reads (x : String) (s : ReferentVersions.Seen) : Bool := s.through.any fun h => (h.takeWhile (· != '@')).toString == x
 
 /-- What the table says of a program, with what is seen of it. Each part has its name. -/
-def expected (c : Choice) (fixed : List String) (ss : List (String × List Seen)) : List (String × Bool) :=
+def expected (c : Choice) (fixed : List String) (ss : List (String × List ReferentVersions.Seen)) : List (String × Bool) :=
   let cuts := ss.flatMap (·.2)
   let gone := cuts.filter (·.unheld.contains "q^")
   let aims := cuts.flatMap (·.aimed)
@@ -123,9 +123,9 @@ def expected (c : Choice) (fixed : List String) (ss : List (String × List Seen)
     else [("the use names q^", ss.any fun e => e.2.any (·.below.contains "q^"))]
 
 /-- What differs from the table. -/
-def differs (what text : String) (want : List String → List (String × List Seen) → List (String × Bool)) : List String :=
+def differs (what text : String) (want : List String → List (String × List ReferentVersions.Seen) → List (String × Bool)) : List String :=
   problems what text ++ unfinished what text ++
-    match seen "f" text with
+    match ReferentVersions.seen "f" text with
     | .error e => [s!"{what}: {e}"]
     | .ok ss =>
       let fixed := fixedRoots text
@@ -182,9 +182,9 @@ def validAtUse (c : Choice) : Option Bool := do
 /-- With the use written in, the reference it reads has ended there. The same use is of a
 valid reference where what `q` was passed is kept. -/
 def controls : List (String × Option Bool) :=
-  [false, true].flatMap fun called => [(false, false), (false, true), (true, true)].flatMap fun (assigned, copied) =>
+  [false, true].flatMap fun called => [(false, false), (false, true), (true, true)].flatMap fun (assigned, viaCopy) =>
     [true, false].map fun ended =>
-      let c : Choice := { ended, assigned, copied, called, forced := true }
+      let c : Choice := { ended, assigned, copied := viaCopy, called, forced := true }
       (c.text, (validAtUse c).map (· == !ended))
 
 #eval show IO Unit from do

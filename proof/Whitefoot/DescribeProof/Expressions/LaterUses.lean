@@ -98,14 +98,14 @@ def _root_.Kernel.PlaceAt.measuring (q : PlaceAt) (name m : String) : Option (Ac
   | none => q.through.map fun ref => .measureThrough name ref q.path m
 
 /-- What reading the measure `m` of the value `u` at the place takes of the state: what
-a read of the place does, that the version of the root it reads has its type (`RootTyped`),
+a read of the place does, that the version of the root it reads has its type (`VersionTyped`),
 and that the path leads to the type `ty`, of which `u` has the measure `z`. -/
 structure MeasuresAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (p : Place) (u : Owned)
     (ty : σ.Ty) : Prop where
   reads : ReadsAt st a v q p u
-  based : ∀ r, q.root = some r → RootTyped st v r
+  based : ∀ r, q.root = some r → VersionTyped st v r
   target : q.root = none → ∀ ref, q.through = some ref → ∀ t ∈ st.targetsOf st.nodes.length ref,
-    t.selected v (evalAll σ v st) = true → RootTyped st v t.root
+    t.selected v (evalAll σ v st) = true → VersionTyped st v t.root
   root : ∀ r, q.root = some r → st.versionType r q.path = some ty
   through : q.root = none → ∀ ref rty, q.through = some ref → (st.tyOf (st.canon ref)).bind σ.referent = some rty →
     pathTy σ rty (q.path.canonical st.canon) = some ty
