@@ -196,6 +196,7 @@ import Whitefoot.StateProof.MeasuredArrival
 import Whitefoot.StateProof.MeasuredHeader
 import Whitefoot.DescribeProof.MeasuredJoin
 import Whitefoot.DescribeProof.MeasuredPoint
+import Whitefoot.DescribeProof.MeasuredLoops
 import Whitefoot.DescribeProof.MeasuredEdges
 import Whitefoot.StateProof.BoundReads
 import Whitefoot.StateProof.WholeMeasures
