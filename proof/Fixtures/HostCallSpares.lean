@@ -92,8 +92,14 @@ def shapes : List (String × (String → Lowered) × Nat × String × String × 
   | [], [] => none
   | host, ordinary => some s!"{n}: {host}, as an ordinary call: {ordinary}"
 
+-- The comparison of the arguments with each other (`programArgsApart`) refuses
+-- a call that moves what a reference selects. The one of the key sets with what
+-- the call consumes (`refArgsApart`) refuses a call that moves a key set.
 #eval expectNone "host calls that move a reference's own binding" <| shapes.filterMap fun (n, L, _, own, _, _) =>
-  if judgedPremisesHold (L own) then some n else none
+  let program := L own
+  let found := (programArgsApart OwnFixture.cells program.pr program.prog,
+    refArgsApart OwnFixture.cells program.pr program.prog)
+  if found == (own == "keys", own != "keys") then none else some s!"{n}: {found}"
 
 /-! ## What the row left empty ends no reference -/
 
