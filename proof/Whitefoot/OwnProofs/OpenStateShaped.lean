@@ -1246,13 +1246,13 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩
+          have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after.entryNodes, after.2.2.2.2⟩
           refine control_fit reach run old from_ running hfr res S hss ?_
           rintro name args waits d ws n rfl
           exact call st f callers store evs name args waits d ws n from_ running hfr res
     · exact joining_fit reach old hend hs hcomp hexh hp hmode hfr hjoin hss
     · exact atomic_fit reach run old hend hs hcomp hexh hp hmode hfr hh0 hwait hss
-    · exact resume st ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩ hp ⟨_, _, _, _, _, hmode⟩
+    · exact resume st ⟨reach, run.agree, hs, step, run.share, run, after.entryNodes, after.2.2.2.2⟩ hp ⟨_, _, _, _, _, hmode⟩
 
 theorem reaches_of_agreed (run : R.AgreedRun m) : Reaches R.code R.env (Machine.start R.code) m := by
   induction run with

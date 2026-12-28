@@ -665,7 +665,7 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
       have taken : stepBy R.code R.env m s = some m' := step
       obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
-      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.2.2.2.2⟩ (old here)
+      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.entryNodes, reach.2.2.2.2⟩ (old here)
     | host s => exact production_valid here run.agree.1 step (old here)
     | terminate =>
       obtain ⟨status, _, _, strands, _, _, _, grows⟩ := stepAt_terminate step

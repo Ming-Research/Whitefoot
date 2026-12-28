@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.OwnProofs.CountSteps
@@ -33,6 +34,14 @@ machinery over part L4's relation and part L1's machine.
 -/
 
 namespace Kernel
+/-- The source of the first taken launch still has all its answers.
+The destination of that launch is outside this restriction. -/
+theorem Realized.answersBefore {C P Ty : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) (ordered : NoneTaken m) :
+    R.Before R.AnswersAt m := by
+  intro u v src reach step rest
+  exact holds u fun x hx => ordered x (members_of_reaches reach (.step u v m src step rest) hx)
+
 namespace CountedRuns
 
 open Strands

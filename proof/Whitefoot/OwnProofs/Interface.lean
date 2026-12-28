@@ -1055,6 +1055,7 @@ def Before (R : Realized C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop
   ∀ u v src, Reaches R.code R.env (Machine.start R.code) u →
     stepAt R.code R.env u src = some v → Reaches R.code R.env v m → K u
 
+omit [DecidableEq Ty] in
 theorem Before.inclusive {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
     (past : R.Before K m) (now : K m) :
     ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u m → K u := by
@@ -1091,6 +1092,21 @@ about shared objects hold at each machine passed on the way to it
 `Reached` of the machine it leads to as well (`StepFrom`).
 `reached_of_realizes` proves it of every machine a realized run reaches. -/
 abbrev Reached (R : Realized C P Ty) (m : Machine P) : Prop := R.ReachedWith R.facts m
+
+/-- The whole-run adapter can extract an entry witness from the row.
+A local step instead supplies it directly from the incoming control edge. -/
+theorem ReachedWith.entryNodes {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (h : R.ReachedWith K m) : R.EntryNodes m := by
+  intro s st f fn b run point body
+  obtain ⟨i, j, here, step⟩ := realizes_at h.1 run
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans point))
+  unfold stepRealizes stepRealizesAt at step
+  split at step
+  · cases step
+  · rename_i c a node hat
+    obtain ⟨b', hb', _, hnode, _⟩ := nodeAt?_some hat
+    obtain rfl := Option.some.inj (hb'.symm.trans body)
+    exact (List.getElem?_eq_some_iff.mp hnode).1
 
 /-- The part of the run premises used before reasoning about the trace. -/
 theorem reached_of_premises {R : Realized C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
@@ -1242,12 +1258,16 @@ way to which the machines have the facts about shared objects (`PassedFacts`),
 as on the way to `m`. -/
 def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
-    R.AgreedRun m ∧ PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m'
+    R.AgreedRun m ∧ R.EntryNodes m' ∧ PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m'
+
+theorem StepFrom.entryNodes {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : R.EntryNodes m' :=
+  h.2.2.2.2.2.2.1
 
 /-- A step leads to a reached machine. -/
 theorem StepFrom.next_reached {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : R.Reached m' :=
-  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, h.2.2.2.2.2.2⟩
+  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, h.2.2.2.2.2.2.2⟩
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
 which it and the state on entry to its node share what they name. -/
@@ -3522,7 +3542,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
     have hfrom : R.StepFrom m₁ s st m₂ := by
       unfold Realized.StepFrom
-      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter.2.2.2.2⟩
+      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter.entryNodes, hafter.2.2.2.2⟩
     by_cases hpend : st.pending = []
     · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
           R.result m₁ st f = .ok store evs ctl

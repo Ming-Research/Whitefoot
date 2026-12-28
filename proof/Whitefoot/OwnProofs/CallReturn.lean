@@ -132,7 +132,7 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
     · exact ih (view.writes hz) (fun w hw => hs w (List.mem_cons_of_mem _ hw)) rfl rfl rfl tail
 
 /-- A call's new head has a node even if its first row gets stuck.
-Realization at the reached machine supplies it before judging that row. -/
+The incoming edge supplies the witness before judging that row. -/
 private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
     (h : R.StepFrom m s st m') (hi : Installed m' s (f :: fs)) (hend : m'.ended = none)
     (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :
@@ -140,17 +140,7 @@ private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
   obtain ⟨_, x, hs, hp, hm, hf⟩ := hi
   have hr := h.1.2.2.1.tail (s := .strand s) h.2.2.2.1
   have run : RunningFrame R.code R.env m' s x f := ⟨hr, hend, hs, hp, hm, fs, hf⟩
-  obtain ⟨i, j, he, hstep⟩ := realizes_at h.1.1 run
-  have eq := Option.some.inj (he.symm.trans hn)
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-  unfold stepRealizes stepRealizesAt at hstep
-  split at hstep
-  · cases hstep
-  · rename_i c a node hat
-    obtain ⟨b', hb', _, hnode, _⟩ := nodeAt?_some hat
-    have eq := Option.some.inj (hb'.symm.trans hb)
-    subst b'
-    exact (List.getElem?_eq_some_iff.mp hnode).1
+  exact h.entryNodes run hn hb
 
 /-- An activation that waits before and after the step keeps its entire
 valuation. -/

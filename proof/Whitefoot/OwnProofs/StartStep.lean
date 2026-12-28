@@ -480,18 +480,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     refine ⟨?_, by simp [Realized.SuspendedAgree]⟩
     have run : RunningFrame d.R.code d.R.env m' (child d) S (started d entry) :=
       ⟨next.2.2.1, live', there, spend, smode, [], sframes⟩
-    have node : 0 < cb.nodes.length := by
-      obtain ⟨i, j, here, step⟩ := realizes_at next.1 run
-      have same := Option.some.inj (here.symm.trans given.point)
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-      unfold stepRealizes stepRealizesAt at step
-      split at step
-      · cases step
-      · rename_i c a node hat
-        obtain ⟨b', hb', _, hnode, _⟩ := nodeAt?_some hat
-        have same := Option.some.inj (hb'.symm.trans given.body)
-        subst same
-        exact (List.getElem?_eq_some_iff.mp hnode).1
+    have node := h.entryNodes run given.point given.body
     have record : m'.record = true := ExitHistory.recording next
     have made := (given.bindings fresh).agree (rt := d.R.rootTy [started d entry] m'.store)
       (rt' := d.R.rootTy [started d entry] m'.store) (tc := d.R.tc) unborn

@@ -134,7 +134,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     rw [eq]
     have calleePoint : R.nodeOf callee.point = some (fa, 0) := by rw [calleeEq]; exact enter
     have calleeAct : callee.act = A := by rw [calleeEq]
-    have start := entry_node reached ⟨reached.2.2.1, ended, own, pending, mode, _, stack⟩ calleePoint body
+    have start := hfrom.entryNodes ⟨reached.2.2.1, ended, own, pending, mode, _, stack⟩ calleePoint body
     have types : R.rootTy st.frames (commit m1 e).store = R.rootTy st.frames store := by
       refine rootTy_same fun g hg n => ?_
       refine unread _ (above _ ?_)

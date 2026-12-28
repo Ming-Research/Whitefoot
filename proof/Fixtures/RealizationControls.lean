@@ -153,6 +153,21 @@ end
 #guard (firstRefused plain three 8 (Machine.start plain)).isNone
 #guard [tails, closes, calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
 
+-- Follow the actual launch, including the machine just before the choice.
+private def launchBoundary (taken : Bool) : Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | k + 1, m =>
+    match stepBy overlapCaseCode { overlap := fun _ _ => taken } m [] with
+    | none => false
+    | some n =>
+      if refusedAt overlapCaseCode m == some "overlap" then
+        m.members.isEmpty && !n.members.isEmpty && n.members.all (·.2.taken == taken)
+      else launchBoundary taken k n
+
+example : launchBoundary true 8 (Machine.start overlapCaseCode) = true ∧
+    launchBoundary false 8 (Machine.start overlapCaseCode) = true := by
+  decide +kernel
+
 /-- A shared object is created and a host call then ends the execution: no
 scope exit releases the handle, as [EXEC-8] states. -/
 def endsHolding : Script := ⟨[
@@ -197,6 +212,13 @@ def callsBodyless (writes : List (RPlace T)) : Lowered := { prog := [
 -- it leaves out a path the callee's row writes.
 #guard premisesHold (callsBodyless [B "out"])
 #guard missesOnly (callsBodyless []) ["writesFromRows"]
+
+-- A matching signature cannot supply the incoming edge's first-node witness.
+example : ¬ ∃ b, (callsBodyless [B "out"]).prog[1]? = some b ∧ 0 < b.nodes.length := by
+  rintro ⟨b, body, first⟩
+  simp [callsBodyless] at body
+  subst b
+  exact Nat.lt_irrefl 0 first
 
 /-! ## Self-tail boundaries [FN-10, STOR-3] -/
 
