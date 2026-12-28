@@ -104,6 +104,12 @@ structure Seen where
   unheld : List String
   /-- Those of `unheld` whose version holds something, of another type. -/
   mistyped : List String := []
+  /-- Those whose parameter holds a valid reference, whichever it holds now. -/
+  holding : List String := []
+  /-- Where the next act goes through a reference, the referents it may go to,
+  each with whether its parameter holds a valid reference and whether its version
+  has content of its type. -/
+  aimed : List (String × Bool × Bool) := []
   /-- Whether each selected range element needed for a further step is present. -/
   selected : List Bool
   /-- Those whose version is not the store where the row writes. -/
@@ -136,6 +142,13 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
     unheld := formals.filter fun r => !contentB st v r
     mistyped := formals.filter fun r => !contentB st v r &&
       ((st.rootVer r).bind (contentValue (evalAll σ v st))).isSome
+    holding := formals.filter fun r => formalValid st a r
+    aimed := match later.head?.bind Act.place? with
+      | some ⟨.through ref, _⟩ =>
+        ((st.targetsOf st.nodes.length ref).filter fun t =>
+            t.selected v (evalAll σ v st) && formals.contains t.root).map fun t =>
+          (t.root, formalValid st a t.root, contentB st v t.root)
+      | _ => []
     unlike := formals.filter fun r => !ownWritesB st v a r
     through := later.zipIdx.filterMap fun (act, i) => match act with
       | .read name holder [] =>
@@ -384,9 +397,9 @@ after it ended. -/
 
 /-- `after` is the value that replaces the payload `q` refers to. The payload of
 `Small` is where that of `Taken` was, and is of another type. -/
-def endedParameter (after : String) : String :=
+def endedParameter (after : String) (between : List String := []) : String :=
   program (choiceDecl.replace "  Taken(" "  Small(part: u8);\n  Taken(" ++ "fn f(p: &Choice, q: &u64) -> made: u64 writes(p) {\n" ++ "".intercalate
-      (["set p^ = " ++ after ++ ";", "let x = 1_u64;", "let y = 2_u64;", "let r = &x;", "set r = &y;",
+      (["set p^ = " ++ after ++ ";", "let x = 1_u64;", "let y = 2_u64;"] ++ between ++ ["let r = &x;", "set r = &y;",
         "for (i in 0_u64..2_u64) {", "  set r^ = i;", "}", "return 1_u64;"].map ("  " ++ · ++ "\n")) ++ "}\n\n")
     ["  let s = choose(count: 6_u64);", "  match s {", "    Missing() => {", "      let z = 1_u64;", "    }",
      "    Small(part: c) => {", "      let z = 1_u64;", "    }",
@@ -396,8 +409,22 @@ def endedParameter (after : String) : String :=
   let seenAs := fun (typed : Bool) (ss : List (String × List Seen)) =>
     ss.any (·.2.any fun s => s.unheld == ["q^"] && s.mistyped == (if typed then [] else ["q^"])) &&
       ss.all (·.2.all fun s => s.ended.isEmpty && s.unlike.all (· == "q^"))
-  let bad := report "ended parameter, no content" "f" (endedParameter "Missing()") (seenAs true) ++
+  let bad := (["Missing()", "Small(part: 3_u8)"].flatMap fun after =>
+      report s!"ended parameter, then assigned, {after}" "f" (endedParameter after ["set q = &x;"]) fun ss =>
+        ss.any (·.2.any fun s => s.unheld == ["q^"] && s.holding.contains "q^")) ++
+    report "ended parameter, no content" "f" (endedParameter "Missing()") (seenAs true) ++
     report "ended parameter, another type" "f" (endedParameter "Small(part: 3_u8)") (seenAs false)
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-- `p` is given a reference that then ends, and the copy still refers to what `p`
+was passed. -/
+def copiedThenEnded := calling (pairDecl ++ "struct Outer {\n  inner: Pair;\n  tag: u64;\n}\n\n") "p: &Pair" "reads(p)"
+  ["let a = &p^;", "let z = Pair(left: 5_u64, right: 6_u64);", "let o = Outer(inner: z, tag: 1_u64);",
+   "set p = &o.inner;", "set o = Outer(inner: z, tag: 2_u64);", "let b = a^.right;", "return b;"] pair "p: &s"
+
+#eval show IO Unit from do
+  let bad := report "copied, then ended" "f" copiedThenEnded fun ss =>
+    ss.any (·.2.any fun s => s.aimed == [("p^", false, true)])
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## What the source machine admits as an in-place operation
