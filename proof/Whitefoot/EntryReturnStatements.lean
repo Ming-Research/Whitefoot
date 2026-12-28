@@ -335,18 +335,63 @@ def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
         VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_ ∧
         R.SlotsHold src f (R.reading src m prior s f) to_
 
-/-- `sig` is the entry signature of the function named `fn` that a row enters:
-a function of the source, or a library function, whose signature its
-declaration gives. -/
-def Reader.SignatureOf (R : Reader) (src : SourceProgram) (fn : String) (sig : EntrySig (R.setting src)) : Prop :=
-  (∃ g ∈ (R.source src).fns, g.name = fn ∧ (R.stateParams src).entry g = some sig) ∨
-    ∃ ty written, R.declaration src fn = some (sig, ty, written)
+namespace DescribeProof.EntryRows
+
+/-- The control `c` enters the function at `entry` with the arguments `args`:
+a call's, or a start's. -/
+def Entering (c : Control SourcePt) (entry : SourcePt) (args : List (String × Held)) : Prop :=
+  (∃ dests resume, c = .call entry args dests resume) ∨ ∃ dest next walk, c = .start entry args dest next walk
+
+theorem Entering.passes {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)}
+    (h : Entering c entry args) : c.passed = some args := by
+  rcases h with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
+
+theorem entering_iff_passed (c : Control SourcePt) (args : List (String × Held)) :
+    (∃ entry, Entering c entry args) ↔ c.passed = some args := by
+  constructor
+  · rintro ⟨_, h⟩
+    exact h.passes
+  · cases c <;> simp [Control.passed, Entering]
+
+theorem Entering.unique {c : Control SourcePt} {p q : SourcePt} {args : List (String × Held)}
+    (hp : Entering c p args) (hq : Entering c q args) : p = q := by
+  rcases hp with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;>
+    rcases hq with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq <;> rfl
+
+end DescribeProof.EntryRows
+
+/-- Match both the symbolic callee and the point the row entered. An
+unused declaration for a source function does not specify its mode. -/
+def Reader.SignatureOf (R : Reader) (src : SourceProgram) (pt : SourcePt) (fn : String)
+    (sig : EntrySig (R.setting src)) : Prop :=
+  (∃ g ∈ (R.source src).fns, pt = entryOf g ∧ g.name = fn ∧ (R.stateParams src).entry g = some sig) ∨
+    ∃ ty written, (R.layout src).entry fn = some pt ∧ (R.layout src).supplied pt = some fn ∧
+      R.declaration src fn = some (sig, ty, written)
 
 /-- `sig` is the signature of the function whose first point is `pt`. -/
 def Reader.EntersWith (R : Reader) (src : SourceProgram) (pt : SourcePt) (sig : EntrySig (R.setting src)) : Prop :=
   (∃ g ∈ (R.source src).fns, pt = entryOf g ∧ (R.stateParams src).entry g = some sig) ∨
     ∃ fn ty written, (R.layout src).entry fn = some pt ∧ (R.layout src).supplied pt = some fn ∧
       R.declaration src fn = some (sig, ty, written)
+
+theorem Reader.SignatureOf.entersWith {R : Reader} {src : SourceProgram} {pt : SourcePt} {fn : String}
+    {sig : EntrySig (R.setting src)} (h : R.SignatureOf src pt fn sig) : R.EntersWith src pt sig := by
+  rcases h with ⟨g, mem, point, _, lookup⟩ | ⟨ty, written, layout⟩
+  · exact .inl ⟨g, mem, point, lookup⟩
+  · exact .inr ⟨fn, ty, written, layout⟩
+
+/-- Apply declaration agreement to the target of this expression, using
+the offset of its callee token. -/
+theorem Reader.signatureOf_instance {R : Reader} {src : SourceProgram} {caller name : String}
+    {call : Tree} {t : CallTarget} {pt : SourcePt} (agree : DeclarationsAgree R src)
+    (found : instanceAt (R.params src) caller call = some t)
+    (kind : t.kind = .supplied pt) (named : t.name = name) :
+    ∃ sig ty written, R.declaration src name = some (sig, ty, written) ∧ R.SignatureOf src pt name sig := by
+  subst name
+  obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 found
+  obtain ⟨sig, ty, written, _, decl, _, agrees⟩ := agree caller tok.start t target
+  obtain ⟨entry, marker, _⟩ := agrees.entered pt kind
+  exact ⟨sig, ty, written, decl, .inr ⟨ty, written, entry, marker, decl⟩⟩
 
 /-- What a row that enters a function, by a call or a start, passes it: `before`
 are the acts that evaluate the call's arguments, taken from the row's arrival
@@ -364,15 +409,15 @@ What the row was accepted by, chapter 7's judgment of its call, says this of
 the places the call names; #2162 proves it of the step. -/
 structure ArgumentsPassed (R : Reader) (src : SourceProgram) (st : State (R.setting src))
     (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
-    (inputs : SValuation → Prop) (store : Store) (args : List (String × Held)) (a1 : ArrivalAt (R.setting src))
-    (values : SValuation → Prop) : Prop where
+    (inputs : SValuation → Prop) (store : Store) (entry : SourcePt) (args : List (String × Held))
+    (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop where
   names : ∀ b ∈ args, ∃ x ∈ info.contract.params, b.1 = x ∨ b.1 = entryName x
   references : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ x r h ty rty, info.refs.lookup x = some r →
       contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some h →
       (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty → (R.setting src).referent ty = some rty →
       LiveReference st a inputs before a1 values v r ∧
-      (∀ sig, R.SignatureOf src info.callee sig →
+      (∀ sig, R.SignatureOf src entry info.callee sig →
         ∃ q, captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true) ∧
       ∀ q ∈ heldPlaces h, a1.store.get? q = store.get? q
 
@@ -383,11 +428,11 @@ def RowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start : E
     ∀ st before info inputs, R.stateAt src (SPt.of f.point) = some st →
       (SPt.of f.point, before, info) ∈ (R.symbolic src).owedCalls →
       R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
-    ∀ store events c args,
+    ∀ store events c entry args,
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
-      c.passed = some args →
+      DescribeProof.EntryRows.Entering c entry args →
     ∀ a1 values, ArgumentsGiven R src m s f st before info (R.reading src m prior s f) inputs store events c a1 values →
-      ArgumentsPassed R src st before info (R.reading src m prior s f) inputs store args a1 values
+      ArgumentsPassed R src st before info (R.reading src m prior s f) inputs store entry args a1 values
 
 def RowsPassArguments : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
