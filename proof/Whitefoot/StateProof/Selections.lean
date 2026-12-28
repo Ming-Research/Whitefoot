@@ -632,20 +632,25 @@ theorem at_cons (w : Owned) (k : Nat) (q : Path) : w.at? (k :: q) = (w.at? [k]).
 
 /-- Where two contents have one observation along a path, each part of it
 typed, and the path selects a value in the first, it selects that value at
-that place in the second. -/
-theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path : SPath}
+that place in the second. Its type follows from the first whole
+observation on the path and the setting’s law for parts. -/
+theorem follows_walk_typed {idx i : String → Option Int} {o : ObservationPath} {path : SPath}
     (h : Follows idx o path) : ∀ (base : Path) (ty : σ.Ty) (W : Owned) (W' : Option Owned) (q : Path)
       (ty' : σ.Ty) (u : Owned),
       observePath σ i o base ty (some W) false = observePath σ i o base ty W' false →
       (∀ part ∈ observePath σ i o base ty (some W) false, part.typed = true) →
       walkPath σ idx W ty path = some (q, ty') → W.at? q = some u →
-      ∃ V, W' = some V ∧ walkPath σ idx V ty path = some (q, ty') ∧ V.at? q = some u := by
+      ∃ V, W' = some V ∧ walkPath σ idx V ty path = some (q, ty') ∧ V.at? q = some u ∧
+        (StateLaws σ → σ.typed u ty' = true) := by
   induction h with
   | whole path =>
-    intro base ty W W' q ty' u heq _ hw hu
+    intro base ty W W' q ty' u heq ht hw hu
     rw [observe_nil, observe_nil] at heq
     have hv : some W = W' := congrArg ObservedPart.value (List.cons.inj heq).1
-    exact ⟨W, hv.symm, hw, hu⟩
+    rw [observe_nil] at ht
+    have typed : typedHeld σ (.owned W) ty = true := ht _ List.mem_cons_self
+    exact ⟨W, hv.symm, hw, hu, fun laws =>
+      laws.parts idx W ty path q ty' u (Bool.and_eq_true_iff.mp typed).2 hw hu⟩
   | @field o path f _ ih =>
     intro base ty W W' q ty' u heq ht hw hu
     simp only [walkPath] at hw
@@ -681,8 +686,8 @@ theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path
           exact absurd hp (not_below base k [])
         | some V =>
           simp only [Option.isSome_some, ite_true, Option.bind_some] at heq
-          obtain ⟨V1, hV1, hwV, huV⟩ := ih (base ++ [k]) el w1 (V.at? [k]) q1 t1 u heq ht hw1 hu
-          refine ⟨V, rfl, ?_, ?_⟩
+          obtain ⟨V1, hV1, hwV, huV, typed⟩ := ih (base ++ [k]) el w1 (V.at? [k]) q1 t1 u heq ht hw1 hu
+          refine ⟨V, rfl, ?_, ?_, typed⟩
           · simp only [walkPath, hf, hV1, hwV, Option.map_some]
           · rw [at_cons, hV1]
             exact huV
@@ -738,9 +743,9 @@ theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path
               obtain ⟨⟨q1, t1⟩, hw1, he⟩ := Option.map_eq_some_iff.1 hw
               cases he
               rw [at_cons, ha] at hu
-              obtain ⟨V1, hV1, hwV, huV⟩ := ih (base ++ [k]) el w1 (V.at? [k]) q1 t1 u htail
+              obtain ⟨V1, hV1, hwV, huV, typed⟩ := ih (base ++ [k]) el w1 (V.at? [k]) q1 t1 u htail
                 (fun part hp => ht part (List.mem_cons_of_mem _ hp)) hw1 hu
-              refine ⟨V, rfl, ?_, ?_⟩
+              refine ⟨V, rfl, ?_, ?_, typed⟩
               · simp only [walkPath, hv, hf, hW', hc, ite_true, hV1, hwV, Option.map_some]
               · rw [at_cons, hV1]
                 exact huV
@@ -793,9 +798,9 @@ theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path
               obtain ⟨⟨q1, t1⟩, hw1, he'⟩ := Option.map_eq_some_iff.1 hw
               cases he'
               rw [rel_at?_append, ha] at hu
-              obtain ⟨V1, hV1, hwV, huV⟩ := ih (base ++ σ.toRelSetting.slotPath ty k) el w1 _ q1 t1 u htail
+              obtain ⟨V1, hV1, hwV, huV, typed⟩ := ih (base ++ σ.toRelSetting.slotPath ty k) el w1 _ q1 t1 u htail
                 (fun part hp => ht part (List.mem_append_right _ (List.mem_cons_of_mem _ hp))) hw1 hu
-              refine ⟨V, rfl, ?_, ?_⟩
+              refine ⟨V, rfl, ?_, ?_, typed⟩
               · simp only [walkPath, he, hz, hs', hV1, hwV, Option.map_some]
               · rw [rel_at?_append, hV1]
                 exact huV
@@ -803,6 +808,20 @@ theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path
     intro base ty W W' q ty' u _ ht _ _
     rw [observe_missing] at ht
     exact nomatch ht _ List.mem_cons_self
+
+/-- Where two contents have one observation along a path, each part of it
+typed, and the path selects a value in the first, it selects that value at
+that place in the second. -/
+theorem follows_walk {idx i : String → Option Int} {o : ObservationPath} {path : SPath}
+    (h : Follows idx o path) : ∀ (base : Path) (ty : σ.Ty) (W : Owned) (W' : Option Owned) (q : Path)
+      (ty' : σ.Ty) (u : Owned),
+      observePath σ i o base ty (some W) false = observePath σ i o base ty W' false →
+      (∀ part ∈ observePath σ i o base ty (some W) false, part.typed = true) →
+      walkPath σ idx W ty path = some (q, ty') → W.at? q = some u →
+      ∃ V, W' = some V ∧ walkPath σ idx V ty path = some (q, ty') ∧ V.at? q = some u := by
+  intro base ty W W' q ty' u eq typed walk found
+  obtain ⟨V, value, steps, part, _⟩ := follows_walk_typed h base ty W W' q ty' u eq typed walk found
+  exact ⟨V, value, steps, part⟩
 
 /-- `follows_walk` for the elements a range selects: the first step is an
 offset of the capture. -/
