@@ -274,6 +274,7 @@ theorem put_shape {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param 
   all_goals
     obtain ⟨⟨_,_⟩,take,h⟩ := Option.bind_eq_some_iff.mp h
     cases take
+  all_goals
     obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.mp h
     cases h
     rfl

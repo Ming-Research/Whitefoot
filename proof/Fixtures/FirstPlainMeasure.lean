@@ -280,4 +280,11 @@ example (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : Source
       ∀ call, edge.call = some call → ∀ act ∈ call.after, EdgeShape act :=
   StateProof.symEdges_shape prm sp src f pt edge mem
 
+-- Include actions split off at local invariants and later header arrivals.
+example (R : Reader) (src : SourceProgram) (reads : R.Reads src) (q : SPt) :
+    (∀ pair ∈ SymCode.nextInputs (R.symbolic src) q, ∀ act ∈ pair.2, EdgeShape act) ∧
+      ∀ p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after →
+        ∀ act ∈ before ++ after, EdgeShape act :=
+  StateProof.source_call_and_next R src reads q
+
 end FirstPlainMeasure
