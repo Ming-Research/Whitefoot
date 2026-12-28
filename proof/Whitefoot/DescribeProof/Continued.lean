@@ -231,7 +231,7 @@ theorem goes_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
     · subst mine
       by_cases head : st1.mode = .run ∧ ∃ g rest, st1.frames = g :: rest ∧ g.act = act
       · obtain ⟨mode, g, rest, frames, own⟩ := head
-        obtain ⟨st2, found', mode', frames', _⟩ := own_step reach found mode frames (waits g own) step
+        obtain ⟨st2, found', mode', frames', _⟩ := own_step reach (good y0 (newest_reached earlier)).2 found mode frames (waits g own) step
         refine ⟨st2, found', ?_⟩
         rw [mode, frames] at on
         rw [mode', frames']
