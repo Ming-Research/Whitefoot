@@ -117,8 +117,10 @@ theorem matched_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
     (plain : ∀ p, (dispatchedExpr c).kids = [.node "atom" [p]] → (rd.measure p).isSome ≠ true)
     (selected : matchedOf rd sp.refOf fuel (binderName "%scrutinee" pos) v c = some m) :
     MatchSources f as m := by
-  unfold matchedOf at selected
-  extract_lets byRef place at selected
+  revert selected
+  unfold matchedOf
+  extract_lets byRef place
+  intro selected
   have fromPlace : ∀ p, ((∃ w, (dispatchedExpr c).kids = [.node "atom" [.leaf w, p]]) ∨
       (dispatchedExpr c).kids = [.node "atom" [p]] ∧ p.prod = "place") →
       place p = some m → MatchSources f as m := by
