@@ -65,7 +65,7 @@ private def program (src : Source) (fn : SourceFn) (p : Tree) (lo : Nat) : Lower
         nd [.init "slots" (.agg false 0 [mv (B "a"), mv (B "b")])] [3],
         nd [.init "table" (.agg false 0 [lit (u 2), lit (u 2), lit (u 0), mv (B "slots")])] [4],
         nd [.formRange "k" (B "table") lo hi] [5],
-        nd [.atomicBegin binder path []] [6],
+        nd [.atomicBegin binder path {}] [6],
         nd [.atomicEnd binder] [7],
         nd [.scopeExit [[binder, "k", "table", "slots", "b", "a"]]] [8],
         nd [retStatus 0] []] }
