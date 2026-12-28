@@ -1379,7 +1379,8 @@ class Tests(unittest.TestCase):
         hung = "     Running tests/second.rs (target/gate/deps/second-4e5f)\n\nrunning 1 test\n"
         record = self.record(("compiler/test-corpus", "deadline exceeded"))
         said = {each.get("name"): each.find("error").get("message")
-                for each in self.job_report(crashed + hung, record).iter("testsuite")}
+                for each in self.job_report(crashed + hung, record).iter("testsuite")
+                if each.find("error") is not None}
         self.assertIn("signal: 11, SIGSEGV", said["tests/first.rs"])
         self.assertEqual(said["tests/second.rs"], "the test binary was stopped before libtest printed its result")
         self.assertIn("stopped: compiler/test-corpus (deadline exceeded)", said["J"])
