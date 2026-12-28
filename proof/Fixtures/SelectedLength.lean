@@ -11,6 +11,8 @@ open Kernel Fixture StateCounter RelProbe
 
 namespace Numbers
 
+local instance : DecidableEq Ty := Ty.decEq
+
 private def m := Place.binding ([], 0) "m"
 private def first := Place.binding ([], 0) "first"
 private def other := Place.binding ([], 0) "other"
@@ -55,6 +57,26 @@ end Numbers
 def text : String :=
   "fn walk(m: &ConcurrentHashMap<u8>, first: &KeySet) -> result: u64 reads(m), reads(first) {\n" ++
   "  let before = &m^[first^];\n  let length = &before^.len;\n  return length^;\n}\n"
+
+def firstPath : Option (List String) := do
+  let .derived tree _ := judgeRecord .source (bytesOf text) | none
+  let f ← (readSource tree).fn? "walk"
+  let (_, e) ← (typedExprs f).find? fun x => x.1 == [0] && (borrowedOutright x.2).isSome
+  let [atom] := e.kids | none
+  let rd : ActReads ChapterSettingCases.σ :=
+    { names := scopeAt f [0], referent := referentAt f [0], place := referentPlaceAt f [0],
+      litTy := fun _ => none, exprTy := fun _ => some (.ref (.one (Ty.prelude "Entries" [Ty.u8]))),
+      measure := fun _ => none }
+  let (acts, _) ← atomActs rd "before" 60 atom
+  return acts.map fun a => match a with
+    | .read _ x [] => "binding " ++ x
+    | .read _ x _ => "part " ++ x
+    | .readThrough .. => "through"
+    | .form _ _ [.index _] .. => "indexed place"
+    | .refPart _ _ [.index _] .. => "indexed part"
+    | _ => "other"
+
+#eval OwnFixture.expectEq "first borrow, generated acts" firstPath (some ["selection"])
 
 def selection : String := Id.run do
   let .derived tree _ := judgeRecord .source (bytesOf text) | return "parse"
