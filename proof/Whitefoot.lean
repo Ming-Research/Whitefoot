@@ -1730,7 +1730,6 @@ import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
@@ -2021,7 +2020,6 @@ import Whitefoot.DescribeProof.KnownReferents.Headers
 import Whitefoot.DescribeProof.KnownReferents.Functions
 import Whitefoot.DescribeProof.KnownReferents.Statements
 import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.HeldReferences.Runs
 import Whitefoot.DescribeProof.RootKeys.Acts
 import Whitefoot.DescribeProof.RootKeys.Transfers
 import Whitefoot.DescribeProof.RootKeys.Steps

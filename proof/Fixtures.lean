@@ -487,8 +487,6 @@ import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.WaysAcrossCalls
 import Fixtures.FoundReads
-import Fixtures.EndedTemporariesTesting
-import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
