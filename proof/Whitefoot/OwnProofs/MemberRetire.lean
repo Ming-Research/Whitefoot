@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.CleanupMachines
 import Whitefoot.OwnProofs.MemberDispatch
 
 /-!
@@ -43,7 +44,7 @@ theorem empty_return
     refine ⟨rfl, ?_⟩
     have eq : some ((retireBase m t.id f.act).setStrand
         { t with frames := below :: tail, steps := t.steps + 1 }) = some w := by
-      simp only [applyControl, tick, ds, cs, clean] at step
+      simp only [applyControl, tick, ds, cs, clean, List.isEmpty_cons, Bool.and_false] at step
       exact step
     exact (Option.some.inj eq).symm
 
@@ -79,5 +80,54 @@ theorem projected_return
   dsimp only
   rw [eq, project_set, project_retire]
   simp only [strand, ofExtra, count]
+
+
+variable (R : Realized C P Ty) (sizes : Extra)
+
+local notation "view" => project (ofExtra sizes) R.nodeOf
+local notation "mapped" => strand Point.own (stack R.nodeOf) (boundary sizes)
+
+/-- A launch or return can change the store and the trace between
+boundaries. Only its own strand changes in the strand list. -/
+theorem inside_set {base : Machine (Point P)} {st : Strand (Point P)}
+    {g : Frame (Point P)} {gs : List (Frame (Point P))}
+    (live : m.ended = none) (found : m.strand? t.id = some t)
+    (kept : base.strands = (view m).strands) (idEq : st.id = t.id)
+    (active : st.completed = false) (frames : st.frames = g :: gs)
+    (moves : moving R g.point = true)
+    (lo : boundary sizes t.id t.steps < st.steps)
+    (hi : st.steps < boundary sizes t.id (t.steps + 1)) :
+    Inside R sizes m (base.setStrand st) := by
+  have initial : (view m).strand? t.id = some (mapped t) := by
+    unfold project
+    rw [lookup, found]
+    rfl
+  have same (s : StrandId) : base.strand? s = (view m).strand? s := by
+    unfold Machine.strand?
+    rw [kept]
+  refine ⟨live, t.id, st, g, gs, t.steps, ⟨_, initial, rfl⟩, ?_, active, frames, moves, lo, hi, ?_⟩
+  · rw [look_setStrand, same, initial]
+    simp [idEq]
+  · intro s ne
+    rw [look_setStrand, same]
+    simp [idEq, ne]
+
+/-- The turn between the drop and the handover is strictly internal.
+It cannot become an extra execution point for another strand. -/
+theorem inside_return
+    (running : Launch.Running R.code R.env m t f (below :: tail) m.store [] (.ret []))
+    (diff : f.act ≠ f.readAct) (timed : Timed R.code R.env sizes m (.strand t.id) w)
+    (g : Frame (Point P)) (gs : List (Frame (Point P))) (p : P)
+    (node : hasNode R (.moving p) = true) :
+    Inside R sizes m ((retireBase (view m) t.id f.act).setStrand
+      { mapped t with frames := { g with point := .moving p, origin := f.origin } :: gs,
+                      pending := [], steps := (mapped t).steps + 1 }) := by
+  apply inside_set R sizes (t := t) (g := { g with point := .moving p, origin := f.origin })
+    (gs := gs) running.live running.lookup _ rfl running.active rfl node
+  · unfold retireBase
+    rw [Machine.dropActivation_strands, Machine.emit_strands]
+  · exact Nat.lt_succ_self _
+  · rw [return_count running diff timed]
+    exact Nat.lt_succ_self _
 
 end Kernel.InOrder
