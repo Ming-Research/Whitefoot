@@ -396,7 +396,7 @@ theorem begins_outside {R : Reader} {src : SourceProgram} {w : Witness R} {permi
   have before : EntryRecords.NoTransfer R src start received earlier :=
     fun node past within => noTail node past (within.trans sub)
   obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
-  exact ⟨by rw [entry]; exact place, EntryRecords.reading_outside h free before there ready⟩
+  exact ⟨by rw [entry]; exact place, EntryRecords.reading_outside (h.lands free there) before there ready⟩
 
 /-- The entry obligation of `RunKeeps`. Take the machine at which this
 activation arrived, even if it now stands in a much later machine. -/

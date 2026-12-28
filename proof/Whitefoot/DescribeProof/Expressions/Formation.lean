@@ -7,7 +7,7 @@ import Whitefoot.DescribeProof.Expressions.PartReads
 
 `ReferencesForm` asks at the cut where a reference is formed for the validity of a
 parameter, the content of a whole root, the place both the version and the store lead
-to, and the key sets (`FormationFacts`). `formation_facts` gives them of one state
+to, the type of each subscript, and the key sets (`FormationFacts`). `formation_facts` gives them of one state
 and one arrival from what is known there of its roots and of the targets its references
 select (`FormationReady`), and from the validity, the content and the led paths of
 the parameters at this use.
@@ -250,14 +250,14 @@ theorem through_content (covers : CoversUnder σ st a v) (ready : FormationReady
 /-- The facts a formation at a place found asks for, from what is known at its cut. -/
 theorem formation_facts (laws : StateLaws σ) (well : st.WellFormed = true) (covers : CoversUnder σ st a v)
     (ready : FormationReady st a v) {start : State σ} {b : ArrivalAt σ} {at_ : PlaceAt} {place : Place}
-    {keys : List Place} (before : ∀ r, at_.root = some r → formalValid start b r = true)
+    {keys : List Place} (counted : PathCounted σ st v at_.path)
+    (before : ∀ r, at_.root = some r → formalValid start b r = true)
     (after : ∀ r, at_.root = some r → formalValid st a r = true)
     (led : ∀ r, at_.root = some r → (st.formal? r).isSome = true → at_.path ≠ [] →
       placeUnder σ st v r at_.path = (formalPlace σ st v a r at_.path).filter a.store.placeExists)
     (filled : ∀ r, at_.root = some r → ReferentFilled st v r)
     (reached : ∀ ref, at_.root = none → at_.through = some ref → ∀ t ∈ st.targetsOf st.nodes.length ref,
       t.selected v (evalAll σ v st) = true → ReferentFilled st v t.root)
-    (counted : PathCounted σ st v at_.path)
     (tags : ∀ r, at_.root = some r → tagsAlike σ st v a r ((placeUnder σ st v r at_.path).map (.ref · [])) = true)
     (partTags : ∀ ref, at_.root = none → at_.through = some ref → ∀ t ∈ st.targetsOf st.nodes.length ref,
       t.selected v (evalAll σ v st) = true → ∀ p, throughPlace σ st v a.store ref t at_.path = some p →
@@ -313,8 +313,9 @@ cut of its edge.
 - `filled`: the referent each later act goes to has a content there.
 - `reached`: so has the referent of a target that a later act goes to through a
   reference, whatever became of that referent's parameter.
+- `counted`: where the next act forms a reference to a place, each subscript of the
+  place is a `u64`.
 - `ready`: what the state has of its roots and its references' targets.
-- `counted`: each subscript of the next act's path is a value of `u64`.
 - `tags`: the version of the referent the next act goes to has the store's tags above
   the place.
 - `partTags`: so has that of the referent it goes to through a reference. -/
@@ -331,11 +332,11 @@ structure FormationInputs : Prop where
     CoversUnder (R.setting src) st a v → ∀ act ∈ acts, ∀ ref path, act.place? = some ⟨.through ref, path⟩ →
       ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll (R.setting src) v st) = true →
         ReferentFilled st v t.root
+  counted : ∀ {act later st a held}, OnEdge R src m prior s f (act :: later) st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ (at_ : PlaceAt) name ty, at_.forming name ty = some act →
+      PathCounted (R.setting src) st v at_.path
   ready : ∀ {acts st a held}, OnEdge R src m prior s f acts st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → FormationReady st a v
-  counted : ∀ {act later st a held}, OnEdge R src m prior s f (act :: later) st a held → ∀ v, held v →
-    CoversUnder (R.setting src) st a v → ∀ base path, act.place? = some ⟨base, path⟩ →
-      PathCounted (R.setting src) st v path
   tags : ∀ {act later st a held}, OnEdge R src m prior s f (act :: later) st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → ∀ r path, act.place? = some ⟨.root r, path⟩ →
       tagsAlike (R.setting src) st v a r ((placeUnder (R.setting src) st v r path).map (.ref · [])) = true
@@ -358,12 +359,12 @@ theorem references_form_of
   have inputs := supplied given
   have goes : ∀ r, at_.root = some r → act.place? = some ⟨.root r, at_.path⟩ := by
     intro r root
-    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    simp only [PlaceAt.forming, PlaceAt.formationRoot, root, Option.some.injEq] at forming
     subst forming
     rfl
   have passes : ∀ ref, at_.root = none → at_.through = some ref → act.place? = some ⟨.through ref, at_.path⟩ := by
     intro ref root through
-    simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+    simp only [PlaceAt.forming, PlaceAt.formationRoot, root, through, Option.map_some, Option.some.injEq] at forming
     subst forming
     rfl
   have next_ := K.edge_after (Formed.place_rootless found) edge taken
@@ -373,22 +374,17 @@ theorem references_form_of
   obtain ⟨_, final⟩ := given.inRow next_ after
   obtain ⟨⟨u, earlier, covered⟩, _⟩ := FormsProof.acts_back taken ⟨v, holds, covers⟩
   refine formation_facts h.laws well covers (inputs.ready here v holds covers)
+    (inputs.counted here v holds covers _ _ _ forming)
     (fun r root => inputs.valid initial u earlier covered act (List.mem_append_right _ List.mem_cons_self) r _
       (goes r root))
     (fun r root => inputs.valid final v holds covers act List.mem_cons_self r _ (goes r root))
     (fun r root known steps => ?_)
     (fun r root => inputs.filled final v holds covers act List.mem_cons_self r _ (goes r root))
     (fun ref root through => inputs.reached here v holds covers act List.mem_cons_self ref _ (passes ref root through))
-    ?_ (fun r root => inputs.tags here v holds covers r _ (goes r root))
+    (fun r root => inputs.tags here v holds covers r _ (goes r root))
     (fun ref root through => inputs.partTags here v holds covers ref _ (passes ref root through)) there is_ has
-  · exact ledAlike.place (inputs.led here v holds covers) List.mem_cons_self (more := [])
-      (by rw [List.append_nil]; exact goes r root) known steps
-  · cases root : at_.root with
-    | some r => exact inputs.counted here v holds covers _ _ (goes r root)
-    | none =>
-      cases through : at_.through with
-      | none => simp [PlaceAt.forming, root, through] at forming
-      | some ref => exact inputs.counted here v holds covers _ _ (passes ref root through)
+  exact ledAlike.place (inputs.led here v holds covers) List.mem_cons_self (more := [])
+    (by rw [List.append_nil]; exact goes r root) known steps
 
 end Edge
 

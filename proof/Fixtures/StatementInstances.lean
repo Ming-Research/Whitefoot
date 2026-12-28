@@ -445,7 +445,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
     | [t] =>
       if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
-        ((throughReadPlace σ st v a.store ref t path).any fun p => tagsAlike σ st v a t.root (some (.ref p []))) &&
+        (throughReadPlace σ st v a.store ref t path).isSome &&
+        ((throughPlace σ st v a.store ref t path).all fun p => tagsAlike σ st v a t.root (some (.ref p []))) &&
         decide ((contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
           (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) && countedB st v path then some a else none
     | _ => none
@@ -620,10 +621,10 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       split at h
       · rename_i e
         cases h
-        simp only [Bool.and_eq_true, Option.any_eq_true] at e
-        obtain ⟨p, hp, tags⟩ := e.1.1.2
-        exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, t, p, ht, hp, of_decide_eq_true e.1.2, tags,
-          countedB_sound e.2⟩
+        simp only [Bool.and_eq_true] at e
+        obtain ⟨p, hp⟩ := Option.isSome_iff_exists.1 e.1.1.1.2
+        exact ⟨rfl, newNodesB_sound e.1.1.1.1.1, e.1.1.1.1.2, t, p, ht, hp, of_decide_eq_true e.1.2,
+          fun leads => by simpa only [leads, Option.all_some] using e.1.1.2, countedB_sound e.2⟩
       · cases h
     · cases h
   | atomic root ver ty site =>

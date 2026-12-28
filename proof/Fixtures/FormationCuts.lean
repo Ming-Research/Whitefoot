@@ -1,6 +1,7 @@
 import Fixtures.ReferenceKeys
 import Fixtures.RootKeys
 import Fixtures.InPlaceEnds
+import Fixtures.CountedSubscripts
 import Whitefoot.DescribeProof.Expressions.Formation
 
 /-!
@@ -328,6 +329,15 @@ def misprojected : Cx :=
           { n with kind := .val (.ref (ts.map fun t => { t with projection := some "other" })) } else n
       | _ => n }
 #guard failing misprojected Slice.start misprojected Slice.start (Slice.input keys) ofElement keys == ["projection"]
+
+/-- What fails of `&xs[i]`, with `i` made by `made`. -/
+def indexed (made : Act cx) : List String :=
+  let st := CountedSubscripts.array.perform made
+  let v := val CountedSubscripts.entered []
+  failing st CountedSubscripts.entered st CountedSubscripts.entered v { root := some "xs", path := [.index "i"] } []
+
+#guard indexed CountedSubscripts.wide == []
+#guard indexed CountedSubscripts.narrow == ["subscripts"]
 
 end Controls
 

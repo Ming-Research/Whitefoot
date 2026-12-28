@@ -839,7 +839,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
         · next formed =>
           refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          dsimp only
+          unfold PlaceAt.forming
           split
           · exact gives_bind (Q := fun a => ¬ Consumes r [a]) (gives_some (still_one fun _ e => by cases e))
               fun _ still => gives_some fun cons => Taking.borrowed_place kids formed (h (consumes_first cons still))

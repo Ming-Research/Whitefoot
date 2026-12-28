@@ -30,7 +30,7 @@ def NamedInputs (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       (∃ A, HeldReferences.Alive (R.setting src) (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
 
 theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : StaticPremises w permits src env start received) (covered : StepStaysCovered)
     (inputsNamed : NamedInputs R src m prior) :
     HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior := by
   refine ⟨?_, ?_⟩

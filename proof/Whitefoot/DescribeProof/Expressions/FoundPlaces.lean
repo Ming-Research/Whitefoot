@@ -427,7 +427,7 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
     (full : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
     {c : Cond} (route : v.holds c = true)
     (one : st.selectedReadTargets ref v (evalAll σ v st) = [{ t with cond := c }])
-    (place : throughPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
+    (place : throughReadPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
     (fits : ∀ ty selection reads, st.refReads ref path = some (ty, selection, reads) → σ.typed u ty = true)
     (content : ∀ ty selection reads, st.refReads ref path = some (ty, selection, reads) → ∀ r ∈ reads, r.target = { t with cond := c } →
       r.content σ v (evalAll σ v st) st.tyOf = some (.owned u)) :
@@ -478,7 +478,7 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
       contentIn (evalAll σ v (st.readThrough name ref path)) m.name = some (.owned u) by
     obtain ⟨m, mem, called, rfl, value, holds⟩ := found
     obtain ⟨nodes, content', isVal⟩ := reading_done laws next named mem called value holds fits
-    exact ⟨⟨rfl, nodes, valid, t, q, _, ⟨full, c, route, one⟩, throughReadPlace_of place, got, content'⟩, content', isVal⟩
+    exact ⟨⟨rfl, nodes, valid, t, q, _, ⟨full, c, route, one⟩, place, got, content'⟩, content', isVal⟩
   have many : ∀ T : State σ, st.readThrough name ref path = T → T = st.addValue name (.refRead reads selection) ty →
       ∃ m ∈ T.nodes, m.name = T.canon name ∧ m.ty = ty ∧ (∃ sv, m.kind = .val sv) ∧
         contentIn (evalAll σ v T) m.name = some (.owned u) := by

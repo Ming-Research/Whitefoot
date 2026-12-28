@@ -1002,6 +1002,16 @@ records the inputs under which it is selected. -/
 def TargetKept (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
   ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → InputsKept st t.cond
 
+/-- A reference value that no binding of the state holds resolves in the store as one of
+a binding does (`SelectedSource`), and a read through it finds its target
+(`TargetKept`). A read of the length of selected entries asks no more: steps of types
+lead to no such length, so `TemporaryResolves`, which a write asks, does not hold of a
+reference to one. -/
+def TemporarySelects (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
+  st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
+      SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
+
 /-- The places a reference with a target in the root `root` is taken from, each with its
 type: that of the root, where no parameter's reference gives it, and each that a root with
 a valid binding refers to, where its version has a known place and selects a target in
@@ -1047,7 +1057,8 @@ counts as valid the references this change of the store leaves valid
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). Above a place a reference is formed of, and above each element of a run
 not taken of another run, the version of a parameter's referent has the store's tags
-(`tagsAlike`). A new root has a store root to itself, whose whole content its
+(`tagsAlike`); the length of selected entries, to which no path of the version leads
+(`throughPlace`), is formed without. A new root has a store root to itself, whose whole content its
 version gives. The elements a run is formed of are slots of what it is taken of
 (`TakesSlots`), of the version of a parameter's referent too (`runInVersion`), which a path
 of it leads to the same place in (`leadsAlike`); those of a run taken of another run are
@@ -1157,7 +1168,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         throughReadPlace σ st v a.store ref t path = some p ∧
         (contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
           (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors ∧
-        tagsAlike σ st v a t.root (some (.ref p [])) = true ∧ PathCounted σ st v path
+        (throughPlace σ st v a.store ref t path = some p → tagsAlike σ st v a t.root (some (.ref p [])) = true) ∧
+        PathCounted σ st v path
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
@@ -2339,10 +2351,6 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- A type of selected entries declares no field, so its `len` is only the measure
   that counts them [MSR-1, PRE-1] (L3). -/
   entries_no_field : ∀ (ty el : σ.Ty) (f : String), σ.entryElement ty = some el → σ.field ty f = none
-  /-- No part of a value is a reference: a field, a payload field and an element are of
-  value types [TYPE-8] (L3). -/
-  part_no_referent : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
-    (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) → σ.referent el = none
   /-- A selector admitted on a range uses the ordered capture and
   positions. The elements it names cannot depend on the selected values. -/
   projection_row_slots : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
@@ -2359,8 +2367,6 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- A reference type has no owned value: what a binding of it holds is a
   reference or a run (L3). -/
   referent_no_value : ∀ (ty u : σ.Ty) (w : Owned), σ.referent ty = some u → σ.typed w ty = false
-  /-- What a reference refers to is no reference: its referent has a value (L3). -/
-  referent_single : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none

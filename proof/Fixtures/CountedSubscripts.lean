@@ -42,6 +42,10 @@ def entered : ArrivalAt cx :=
 /-- `&xs[i]` -/
 def form : Act cx := .form "r" "xs" [.index "i"] (T.ref u64) none
 
+/-- `i` as a `u64`, and as an integer of eight bits. -/
+def wide : Act cx := .lit "i" (u 1) u64
+def narrow : Act cx := .lit "i" (.int 8 false 1) (.int 8 false)
+
 /-- With `i` made by `made`: whether the act meets its conditions but for that on the
 subscript, whether the reference selects its target, whether the subscript is counted, and
 whether the act is taken. -/
@@ -54,8 +58,8 @@ def judged (made : Act cx) (constants : List (String × Owned) := []) : Bool × 
       decide ((contentIn (evalAll cx v after) "r").map Held.selectors = some (rootKeys st entered "xs")),
     selectsB after v entered.store "r", countedB st v [.index "i"], (takeActs v st [form] entered v).isSome)
 
-#guard judged (.lit "i" (u 1) u64) == (true, true, true, true)
-#guard judged (.lit "i" (.int 8 false 1) (.int 8 false)) == (true, true, false, false)
+#guard judged wide == (true, true, true, true)
+#guard judged narrow == (true, true, false, false)
 #guard judged (.lit "i" (.int 64 true 1) (.int 64 true)) == (true, true, false, false)
 -- The named constant `N`, which is 8.
 #guard judged (.constant "i" "N") [(State.constVersion "N", u 8)] == (true, true, true, true)

@@ -96,6 +96,13 @@ theorem GivenBy.callee {prm : RowParams} {src : Source} {names : List (String ×
   cases eq
   rfl
 
+/-- Evaluating the arguments neither places a root nor ends its scope. -/
+theorem GivenBy.rootless {prm : RowParams} {src : Source} {names : List (String × String)}
+    {place : String → Option ReferentPlace} {sp : SourceStateParams σ} {dc : DeclaredCall σ} {acts : List (Act σ)}
+    {info : CallInfo σ} (h : GivenBy prm src names place sp dc acts info) : Rootless acts :=
+  have ⟨_, ⟨_, _, _, _, each, made⟩, _⟩ := h
+  (call_evaluates each made).1.operands.rootless
+
 /-- What the callee of a call is given comes from its own declaration. -/
 theorem Given.contract {sp : SourceStateParams σ} {acts : List (Act σ)} {info : CallInfo σ} (h : Given sp acts info) :
     ∃ d, sp.declared info.callee = some d ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧

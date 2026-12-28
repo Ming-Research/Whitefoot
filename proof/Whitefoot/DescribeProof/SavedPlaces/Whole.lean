@@ -22,7 +22,7 @@ theorem savedPlaces_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed
     EveryDescribed fun R src _ _ m prior => R.NoLengthReferences src →
       HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior := by
   intro R w permits src env start received h free m prior so plain
-  have know := FormalsApart.runsKnown covered formed h
+  have know := FormalsApart.runsKnown covered formed h.static
   have accepts := h.accepts
   have way := ways R w permits src env start received h free m prior so
   have types := typed_steps know accepts
@@ -30,8 +30,8 @@ theorem savedPlaces_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   have resume := returning_empty_tags h covered formed free so.execution
   have returns := return_points (P := True) h covered formed free so.execution way plain (fun _ => types) validity
   have live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True) := fun s act =>
-    run_points h free (EntryRows.noTransfer_before h covered free so) so.execution know way plain
-      (fun _ => types) returns s act
-  exact visits h covered (inputs_named know accepts way plain types (names_step know accepts) validity resume live)
+    run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
+      know way plain (fun _ => types) returns s act
+  exact visits h.static covered (inputs_named know accepts way plain types (names_step know accepts) validity resume live)
 
 end Kernel.DescribeProof.SavedPlaces

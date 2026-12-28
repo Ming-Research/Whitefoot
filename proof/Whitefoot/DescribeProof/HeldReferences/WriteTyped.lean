@@ -59,9 +59,9 @@ theorem leads_plain (laws : StateLaws σ) {tags : Path → Option Nat} {ty el : 
     intro _
     refine ih ?_
     cases step with
-    | field f i _ hf => exact laws.part_no_referent _ _ (.inl ⟨f, i, hf⟩)
-    | payload vn f _ i _ _ hf _ _ => exact laws.part_no_referent _ _ (.inr (.inl ⟨vn, f, i, hf⟩))
-    | slot _ _ he => exact laws.part_no_referent _ _ (.inr (.inr he))
+    | field f i _ hf => exact laws.part_plain _ _ (.inl ⟨f, i, hf⟩)
+    | payload vn f _ i _ _ hf _ _ => exact laws.part_plain _ _ (.inr (.inl ⟨vn, f, i, hf⟩))
+    | slot _ _ he => exact laws.part_plain _ _ (.inr (.inr he))
 
 /-- A place holds a value of a type. -/
 def ValueAt (σ : StateSetting) (s : Store) (x : Place × σ.Ty) : Prop :=

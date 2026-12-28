@@ -437,7 +437,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     (plain : R.NoLengthReferences src) (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior))
     : ReturnPoints R src (m :: prior) P := by
-  have know := FormalsApart.runsKnown covered formed h
+  have know := FormalsApart.runsKnown covered formed h.static
   have accepts := h.accepts
   have resume := returning_empty_tags h covered formed free ex
   intro s act p q a b a1 a2 inputs args out trace back ended ih T state w hw cw

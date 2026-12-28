@@ -51,31 +51,16 @@ theorem made_reads {established : List String} {k : Nat} {q : Option Arrival} {c
 
 /-! ## What a call is given -/
 
-theorem info_operands {value : String → Tree → Option (List (Act σ) × String)}
-    (each : ∀ name a, Gives (value name a) fun x => ArgumentActs x.1) {dc : DeclaredCall σ} {nm : String → String}
-    (h : callInfoBy value dc nm result site = some (acts, info)) : ArgumentActs acts := by
-  unfold callInfoBy at h
-  obtain ⟨parts, made, e⟩ := Option.map_eq_some_iff.1 h
-  cases e
-  have all := gives_mapM (P := fun y : String × List (Act σ) × String × Bool => ArgumentActs y.2.1) dc.args
-    (fun x _ => gives_bind (gives_any _) fun _ _ => gives_bind (each _ _) fun _ h' => gives_some h') parts made
-  exact argument_flat all
-
 theorem given_operands {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
     (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : ArgumentActs acts :=
-  info_operands (fun name a => (argument_walks rd fuel).atom name a) h
+  (call_evaluates (atoms_evaluate rd fuel) h).1
 
 theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String} {ver : String}
     {put : Act σ} (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : ArgumentActs acts := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
-  have given : ∀ {take : Act σ} (old : String), argumentAct take = true → ∀ name a,
-      Gives (if name == old then some (as ++ [take], old) else atomActs rd name fuel a) fun x => ArgumentActs x.1 := by
-    intro take old still name a
-    split
-    · exact gives_some (argument_append ((argument_walks rd fuel).place _ _ _ hp) (argument_one still))
-    · exact (argument_walks rd fuel).atom _ _
+  have found := (argument_walks rd fuel).place _ _ _ hp
   dsimp only at h
   split at h
   all_goals
@@ -84,7 +69,7 @@ theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {pl
   all_goals
     obtain ⟨⟨acts', info'⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
     cases h
-    exact info_operands (given _ rfl) called
+    exact (call_evaluates (update_evaluates found rfl rfl) called).1
 
 /-! ## The edges of a point -/
 

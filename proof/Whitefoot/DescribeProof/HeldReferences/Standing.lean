@@ -69,7 +69,7 @@ theorem standing_points {w : Witness R} {permits : HostPermits}
     (returns : ReturnPoints R src (m :: prior) P)
     {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
     (standing : R.Standing src m prior s act p a inputs) : HoldsInState R src (AtPoint P) p a inputs := by
-  have keeps := run_points h free (EntryRows.noTransfer_before h covered free so) so.execution
+  have keeps := run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
     know ways plain types returns s act
   exact fun S state v hv cv => (standing_keeps_state keeps standing S state v hv cv).2
 
