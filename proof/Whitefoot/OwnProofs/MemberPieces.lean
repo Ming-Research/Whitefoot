@@ -13,7 +13,7 @@ record of the boundary left, and so have the values its captured symbols take
 
 namespace Kernel.InOrder
 
-open Numbering
+open _root_.Kernel.InOrder.Numbering
 
 variable {C P Ty : Type} [PointReading P]
 
@@ -163,6 +163,7 @@ private theorem shifts_free {clock : Numbering} {ord : ActOrder}
   | begins entry site i args names refs home above => exact .begins entry site i args names refs home above
   | retires member home there unheld clean above => exact .retires member home there unheld clean above
 
+omit [PointReading P] in
 theorem steps_free {clock : Numbering} {ord : ActOrder}
     {g₁ g₂ : Machine (Point P) → StepSource → Machine (Point P) → Prop} {a b : Machine (Point P)} {src : StepSource}
     (h : (run R clock ord g₁).Steps a src b) : (run R clock ord g₂).Steps a src b := by

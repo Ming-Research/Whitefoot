@@ -11,7 +11,7 @@ launch, with the first member speaking for the starter.
 
 namespace Kernel.InOrder
 
-open Numbering
+open _root_.Kernel.InOrder.Numbering
 
 variable {C P Ty : Type} [PointReading P]
 
@@ -238,10 +238,14 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
       .inr (enter_mid live found active frames here kept node lo (by omega)),
       .inr (enter_mid live found active frames here after node (by omega) (by omega)),
       .inl (enter_mid live found active frames here kept node lo (by omega)), turn⟩)) ?_
+    have started : ((inOrderNext m f.origin site i args).counts f.origin).started =
+        (m.counts f.origin).started + 1 := by
+      unfold inOrderNext
+      rw [StepWalk.counts_setCounts]
     have rest := ih (inOrderNext m f.origin site i args) (beginNext t.id f.origin site B i args) (i + 1) (k + 1)
       after ((begin_ended B i args).trans alive)
       ((begin_started B i args).trans ((congrArg (· + 1) same).trans
-        (congrArg Counts.started (StepWalk.counts_setCounts _ _ _)).symm))
+        started.symm))
       (fun g mem => homes g (by rw [inOrderMembers_cons]; exact List.mem_cons_of_mem _ mem))
       (fun e mem => passed e (List.mem_cons_of_mem _ mem)) (by omega) (by omega)
     rw [show k + 1 + es.length = k + (es.length + 1) by omega] at rest
@@ -276,7 +280,9 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     have c := chain
     simp only [MemberControl.chain, Bool.and_eq_true] at c
     exact c.1.1.1
-  have known : hasNode R (.own entry) = true := follows_known body edge
+  have known : hasNode R (.own entry) = true := by
+    have there : Known R.nodeOf R.prog entry := follows_known body edge
+    exact there
   have passed : ∀ e ∈ (entry, args) :: ms,
       (e.2.map Prod.fst).Nodup ∧ ∀ z ∈ e.2, ∃ y, z.2 = .ref (Place.binding f.act y) :=
     fun e mem => MemberControl.bindings (chain_arguments R.nodeOf chain e mem)

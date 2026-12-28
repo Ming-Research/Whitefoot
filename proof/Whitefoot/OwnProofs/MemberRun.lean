@@ -10,7 +10,7 @@ step of the run, but a launch and a member's return, which are pieces.
 
 namespace Kernel.InOrder
 
-open Numbering
+open _root_.Kernel.InOrder.Numbering
 
 variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty)
 
