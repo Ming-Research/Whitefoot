@@ -65,8 +65,8 @@ theorem given_operands {fuel : Nat} {dc : DeclaredCall σ} {nm : String → Stri
     (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : Operands acts :=
   info_operands (fun name a => (walks_operands rd fuel).atom name a) h
 
-theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String} {ver : String}
-    {put : Act σ} (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) : Operands acts := by
+theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String} {ver : String}
+    {put : Act σ} (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : Operands acts := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
@@ -99,10 +99,10 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
     fun _ _ _ _ => made_reads fun _ h => by cases h
   have hJoin : ∀ (k : Nat) q call owns, CallsRead (edge k q [] (some call) owns) :=
     fun _ _ _ _ => made_reads fun _ _ => operands_nil
-  have hUpdate : ∀ (k : Nat) q dc u acts info put owns,
-      updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
+  have hUpdate : ∀ (k : Nat) q dc param place acts info put owns,
+      updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       CallsRead (edge k q acts (some { info, after := [put] }) owns) :=
-    fun _ _ _ _ _ _ _ _ h => made_reads fun _ _ => update_operands h
+    fun _ _ _ _ _ _ _ _ _ h => made_reads fun _ _ => update_operands h
   have hWith : ∀ est (k : Nat) q dc after, CallsRead (callEdgeWith est k q dc after) := by
     intro est k q dc after
     simp only [callEdgeWith]
@@ -176,7 +176,7 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
       | exact hReturning _ _
       | exact hReturningCall _ _ _
       | exact hEdge _ _ _ _
-      | exact hUpdate _ _ _ _ _ _ _ _ (by assumption)
+      | exact hUpdate _ _ _ _ _ _ _ _ _ (by assumption)
       | exact hJoin _ _ _ _
       | exact hCall _ _ _ _
       | exact hObject _ _ _ _ _
@@ -195,6 +195,9 @@ theorem listEdges_read (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) :
     intro rd e leaves
     simp only [value]
     split
+    · split
+      · next made => exact made_reads fun _ _ => given_operands made
+      · exact reads_nil
     · split
       · exact reads_map _ (fun _ => ⟨rfl, rfl⟩) (made_reads fun _ h => by cases h)
       · exact reads_nil

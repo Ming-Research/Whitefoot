@@ -299,6 +299,7 @@ theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
     split at at_ <;>
     · obtain ⟨q, _, at_⟩ := Option.bind_eq_some_iff.1 at_
       obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
+      obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
       exact Option.some.inj at_
   obtain ⟨y, mem, el, way⟩ := source_led sel
   rcases reference_spots laws wf cover al has valid resolves known one content typed ref' y mem with

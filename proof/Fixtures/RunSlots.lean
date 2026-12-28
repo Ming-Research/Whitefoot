@@ -299,7 +299,7 @@ open Kernel RelProbe StateProbe HeaderFactsTesting
 abbrev ring : StateSetting := Windows.setting .ring (Windows.readsOf .ring)
 
 /-- What a header saved of the whole of `w`. -/
-def target : RefTarget := { cond := [], root := "w", ver := "w0", path := [], capture := .saved (some .contiguous) }
+def target : RefTarget := { cond := [], root := "w", ver := "w0", path := [], capture := .saved { root := "w", steps := [], cover := true, mode := some .contiguous } }
 def slot (k : Nat) : Place := (pl "w").below [Layout.slots, k]
 def within (q : Place) : Bool :=
   target.inSlot ring (fun _ => none) (some (pl "w")) none (some (T.arr u64)) q
