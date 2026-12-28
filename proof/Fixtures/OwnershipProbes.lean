@@ -23,13 +23,13 @@ open Kernel OwnFixture
 /-- The types these probes add to the fixtures' table. -/
 def extraRows : List TRow := [
   { name := "Chain", variants := [[], ["u64", "Box<Chain>"]] },
-  { name := "Box<Chain>", fields := ["Chain"], releaseAction := true },
+  { name := "Box<Chain>", fields := ["Chain"], cell := true, releaseAction := true },
   { name := "Slots<Slots<u64>>", elem := some "Slots<u64>", window := true, rangeKind := some .contiguous },
   { name := "Node", fields := ["Slots<u64>", "Box<Node>"] },
-  { name := "Box<Node>", fields := ["Node"], releaseAction := true },
+  { name := "Box<Node>", fields := ["Node"], cell := true, releaseAction := true },
   { name := "Pair", fields := ["u64", "Slots<u64>", "Box<Pair>"] },
-  { name := "Box<Pair>", fields := ["Pair"], releaseAction := true },
-  { name := "Box<Paged<u64>>", fields := ["Paged<u64>"], releaseAction := true },
+  { name := "Box<Pair>", fields := ["Pair"], cell := true, releaseAction := true },
+  { name := "Box<Paged<u64>>", fields := ["Paged<u64>"], cell := true, releaseAction := true },
   { name := "Range<Box<Paged<u64>>>", elem := some "Box<Paged<u64>>", rangeKind := some .contiguous },
   { name := "Paged<Paged<u64>>", elem := some "Paged<u64>", window := true, rangeKind := some .run, pageSize := 4 },
   { name := "Range<Paged<u64>>", elem := some "Paged<u64>", rangeKind := some .contiguous },
@@ -57,8 +57,12 @@ def pcells : TypeCells T where
   handle t := (prow t).handle
   primitive t := (prow t).primitive
   scalar := scalarOf
+  cell t := (prow t).cell
   releaseAction t := (prow t).releaseAction
   word := "u64"
+  size t := (prow t).size
+  noValue t := (prow t).run
+  run t := (prow t).run
 
 /-- A rejection, for a failing probe's message. -/
 def showRejection (r : OwnRejection) : String := r.rule ++ " at node " ++ toString r.node ++ ": " ++ r.payload
@@ -119,7 +123,7 @@ def probeDescent : Lowered := { prog := [{
 
 /-! ## End takes [OP-10] -/
 
-/-- `msr3-pos-entry-written-reference-ensures`, accepted under the draft: an
+/-- `msr3-pos-entry-written-reference-ensures`, accepted under the specification: an
 end take through a reference parameter, then the parameter passed on. A
 reference to the window itself names the window and stays valid. -/
 def probePopKeeps : Lowered := { prog := [

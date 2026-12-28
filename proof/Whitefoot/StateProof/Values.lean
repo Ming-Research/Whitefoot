@@ -1210,7 +1210,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   obtain ⟨d, hf, hm, rfl⟩ := projection_formal hpr
   obtain ⟨hhc, hrt⟩ := formal_base hl hw hag hpr hty
   obtain ⟨_, es, _, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
-  have hsrc : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+  have hsrc : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
     unfold State.rangeSource
     rw [hpr, canon_of_has hw hhc]
   rw [placeUnder_eq, hpv, hv] at hp
@@ -1821,7 +1821,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     (hc : CoversUnder σ st a v) (htk : ActTaken σ st v a a' (.formRange name len root path ty sel e)) :
     ∃ u, CoversUnder σ (st.perform (.formRange name len root path ty sel e)) a' u ∧
       ActOutput st (.formRange name len root path ty sel e) v u := by
-  obtain ⟨rfl, hn, _, hrange, _⟩ := htk
+  obtain ⟨rfl, hn, hrange, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hrun : (sel.canonical st.canon).isRun = true := by

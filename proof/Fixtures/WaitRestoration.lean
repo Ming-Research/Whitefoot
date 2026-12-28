@@ -486,7 +486,7 @@ private def beginsAt : Mode Probe.Pt → Bool
   | _ => false
 
 private def failsAt (m : Machine Probe.Pt) : Mode Probe.Pt → Bool
-  | .atomic o h [] next => next == (0, 2) && failedEval (evalTest [o] (h.test []) m.store [])
+  | .atomic o h [] next => next == (0, 2) && failedEval (evalTest (h.held o) (h.test []) m.store [])
   | _ => false
 
 /-- The root strand has begun the statement at point `(0, 1)`. -/
@@ -746,7 +746,7 @@ theorem hostWaitEntryCannotDropDuty (view : Judgment Probe.Pt)
   have next : b = (0, 2) := matched.2.1.1
   have flow : action = .flow := matched.2.2
   subst next flow
-  have carries : Carries (view.stable (0, 1) (0, 2)) (view.owing (0, 1)) (view.owing (0, 2)) :=
+  have carries : Kernel.WaitRestoration.Carries (view.stable (0, 1) (0, 2)) (view.owing (0, 1)) (view.owing (0, 2)) :=
     passes.2 _ _ _ edge
   have member : f' ∈ st'.frames := by
     cases frames : st'.frames with

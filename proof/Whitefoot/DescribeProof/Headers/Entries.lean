@@ -45,7 +45,7 @@ theorem input_selects (select : SelectsReferences R src env start m prior) (type
   refine ⟨fun r ver hr known => held r ver (StateProof.mem_of_lookup _ hr) known,
     fun r ver q g t ty hr hq valid hg ht href known reads => ?_⟩
   have mem : (r, ver) ∈ (st.applyAll acts).roots := StateProof.mem_of_lookup _ hr
-  exact ⟨source r ver q g t ty mem hq valid hg ht href known reads,
+  exact ⟨(source r ver q g t ty mem hq valid hg ht href known reads).1,
     slots r ver q g t ty mem hq valid hg ht href known reads,
     counted r ver q g t ty mem hq valid hg ht href known reads,
     there r ver q g t ty mem hq valid hg ht href known⟩

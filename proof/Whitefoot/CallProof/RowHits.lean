@@ -19,7 +19,7 @@ for the statements of `RowCover.lean`.
 namespace Kernel
 namespace CallProof
 
-open Joins RowComparison RowTail StrandLocal
+open Joins RowComparison RowOperands StrandLocal
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val v w : Valuation} {st s S E : Store} {d : Place}
 
@@ -271,37 +271,6 @@ theorem same_append {many : Bool} {ts us : List (StepR T)} (c : StepR T) (h : Sa
     cases us with
     | nil => cases h
     | cons b us => exact ⟨h.1, ih h.2⟩
-
-omit [DecidableEq T] in
-theorem from_during {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts us) :
-    SameFrom many (stepsDuringCall ts) (stepsDuringCall us) := by
-  induction ts generalizing us many with
-  | nil =>
-    cases us with
-    | nil => exact trivial
-    | cons => cases h
-  | cons a ts ih =>
-    cases us with
-    | nil => cases h
-    | cons b us =>
-      obtain ⟨here, after⟩ := h
-      cases ts with
-      | nil =>
-        cases us with
-        | cons => cases after
-        | nil =>
-          refine ⟨?_, trivial⟩
-          rcases here with shape | ⟨many, both⟩
-          · left
-            cases a <;> cases b <;> simp_all [StepR.shape, StepR.duringCall]
-          · right
-            cases a <;> cases b <;> first
-              | exact ⟨many, both⟩
-              | cases both
-      | cons a' ts =>
-        cases us with
-        | nil => cases after
-        | cons b' us => exact ⟨here, ih after⟩
 
 omit [DecidableEq T] in
 theorem during_syms (v : Valuation) (ss : List (StepR T)) :

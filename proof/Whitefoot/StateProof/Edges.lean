@@ -1068,7 +1068,7 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
       have hl := tableLacks_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
         (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
         (fun t ht => hg t.src.root (ne t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩))))
-        (fun _ _ => rfl) rfl (hg t.src.root (ne t.src.root List.mem_cons_self))
+        (fun _ _ => rfl) (fun _ _ => rfl) rfl (hg t.src.root (ne t.src.root List.mem_cons_self))
       simp only [nodeContent, h, hl]
     | _ => rfl
 
@@ -1186,19 +1186,12 @@ theorem actOutput_same {st : State σ} {act : Act σ} (v : SValuation) : ActOutp
 
 /-! ## A root's leaving scope and a selection's arm -/
 
-theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root : String}
-    (hw : st.WellFormed = true) (hcov : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
-    ∃ w, CoversUnder σ (st.perform (.leave root)) a' w ∧ ActOutput st (.leave root) v w := by
-  obtain ⟨same, _⟩ := hact
-  have hc : CoversUnder σ st a' v := by
-    obtain ⟨ht, hp, hch, hr, hf⟩ := hcov
-    rw [same]
-    exact ⟨ht, hp, hch, hr, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h) (fun _ _ _ _ => rfl)
-      (fun _ _ _ _ => rfl) hf⟩
-  refine ⟨v, ?_, actOutput_same v⟩
+/-- A root leaves scope: the state after covers the arrival under the valuation
+the state before does. -/
+theorem leave_covers_at {st : State σ} {a : ArrivalAt σ} {v : SValuation} (root : String) (hc : CoversUnder σ st a v) :
+    CoversUnder σ (st.leave root) a v := by
   obtain ⟨ht, hp, hch, hr, hf⟩ := hc
   have hev : evalAll σ v (st.leave root) = evalAll σ v st := evalAll_of_nodes v rfl
-  show CoversUnder σ (st.leave root) a' v
   refine ⟨ht, hp, hch, ?_, ?_⟩
   · intro r hm
     obtain ⟨hold, hne⟩ := List.mem_filter.1 (show r ∈ st.roots.filter (·.1 != root) from hm)
@@ -1228,6 +1221,17 @@ theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
   · intro f hm hh
     rw [hev]
     exact hf f hm hh
+
+theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root : String}
+    (hw : st.WellFormed = true) (hcov : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
+    ∃ w, CoversUnder σ (st.perform (.leave root)) a' w ∧ ActOutput st (.leave root) v w := by
+  obtain ⟨same, _⟩ := hact
+  have hc : CoversUnder σ st a' v := by
+    obtain ⟨ht, hp, hch, hr, hf⟩ := hcov
+    rw [same]
+    exact ⟨ht, hp, hch, hr, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h) (fun _ _ _ _ => rfl)
+      (fun _ _ _ _ => rfl) hf⟩
+  exact ⟨v, leave_covers_at root hc, actOutput_same v⟩
 
 theorem arm_addsFacts (st : State σ) (s : String) (arms : List ArmPattern) (k : Nat) (site : String) :
     AddsFacts (fun f => f.source = .arm) st (st.arm s arms k site) := by

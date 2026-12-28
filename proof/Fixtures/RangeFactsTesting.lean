@@ -6,7 +6,7 @@ import Fixtures.HeaderFactsTesting
 `KeptFactsTesting.lean` takes one range of an array, one call and one element
 type. Here two ranges meet at a join, endpoints are values, a range is taken of
 another or through a reference to the array, the elements have fields, and a step
-is made twice. What each obligation should be is read from the draft
+is made twice. What each obligation should be is read from the specification
 specification: REF-4 says which elements a range has, STATE-3 that a step keeps
 every place it does not write and that a write through a reference of several
 targets changes the one selected, STATE-5 what a header keeps, and OWN-1 and
@@ -38,6 +38,8 @@ def cells : TypeCells T where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := u64
+  size _ := none
+  noValue _ := false
 abbrev runs : StateSetting := { stSetting with rangeCells := some cells }
 abbrev Runs := State runs
 

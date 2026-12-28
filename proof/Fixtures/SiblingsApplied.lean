@@ -663,7 +663,7 @@ def appendMember : Member CodePath :=
 /-- The state at the launch, with the answers of `h`'s row. -/
 def launchState : OverlapAt FTy := (real.states "h" 0).withRow hFn.boundary
 
-def launchReading : LaunchReading Pt CodePath FTy where
+def launchReading : RunReading Pt CodePath FTy where
   views := fun pt => if pt = (1, 0) then .run [callMember, appendMember] else .run []
   states := fun _ => launchState
   loc := fun _ q => exact q
@@ -696,7 +696,7 @@ theorem permits (pt : Pt) : (launchReading.views pt).permits judge = true := by
 theorem permitted : PermittedChoice judge (viewsAt code launchReading.views (ms 5)) takeAll :=
   LaunchViews.permittedChoice_viewsAt (fun _ _ f _ _ _ _ _ _ => permits f.point) (reached (Nat.le_refl _))
 
-theorem separates (pt : Pt) : SeparatesAt judge launchReading pt := by
+theorem separates (pt : Pt) : launchReading.SeparatesAt judge pt := by
   rintro l l' ⟨_, _, p, q, _, _, _, sep, hl, hl'⟩
   have hl : exact p = some l := hl
   have hl' : exact q = some l' := hl'
@@ -779,7 +779,7 @@ theorem listed : MembersListedAt code takeAll prog real launchReading ms 5 := by
         rw [pt, index]
         rfl
       rw [view]
-      exact ⟨_, .head _, elem, l, rfl, fun no => (by cases no), rfl, res, reads_self (p := elem) res _ _⟩
+      exact ⟨_, .head _, elem, l, rfl, rfl, fun no => (by cases no), rfl, res, reads_self (p := elem) res _ _⟩
     · exact (ends e).elim
   · have two : ∀ x ∈ heads, x.2.1 = ([1], 0) → x.2.2 = (1, 2) ∨ x.2.2 = (1, 4) := by decide +kernel
     rcases two _ head act with e | e
@@ -790,16 +790,17 @@ theorem listed : MembersListedAt code takeAll prog real launchReading ms 5 := by
         rfl
       rw [view]
       rcases List.mem_cons.mp mem with rfl | mem
-      · exact ⟨_, .head _, _, l, rfl, fun _ => rfl, rfl, res, reads_self (p := par "w" [.measure "len"]) res _ _⟩
+      · exact ⟨_, .head _, _, l, rfl, rfl, fun _ => rfl, rfl, res, reads_self (p := par "w" [.measure "len"]) res _ _⟩
       · obtain rfl := List.mem_singleton.mp mem
-        exact ⟨_, .tail _ (.head _), _, l, rfl, fun _ => rfl, rfl, res, reads_self (p := par "w" [.part .next]) res _ _⟩
+        exact ⟨_, .tail _ (.head _), _, l, rfl, rfl, fun _ => rfl, rfl, res,
+          reads_self (p := par "w" [.part .next]) res _ _⟩
     · exact (ends e).elim
 
 theorem runs_read : RunsRead code takeAll prog real judge launchReading ms 5 where
   viewed j lt s st g members cells next fn i f b run site _ at_ := by
     obtain ⟨pt, two⟩ := launch_at site
     obtain ⟨rfl, rfl, rfl, rfl⟩ := at_launch at_ pt
-    refine ⟨⟨[callMember, appendMember], by rw [pt]; rfl, two.symm, fun _ => rfl⟩, rfl⟩
+    refine ⟨⟨[callMember, appendMember], by rw [pt]; rfl, two.symm⟩, rfl⟩
   separates _ _ _ g _ _ _ _ _ _ _ := separates g.point
   judged j lt s st g members cells next fn i f b l l' run site _ at_ _ sep :=
     ⟨((real.states fn i).withRow f.boundary).pr,

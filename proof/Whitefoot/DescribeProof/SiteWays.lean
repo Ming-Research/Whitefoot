@@ -220,6 +220,21 @@ theorem table_stated (accepts : R.Accepts src) (reads : R.Reads src) :
   show x.1 ∈ topo (R.symbolic src).table
   exact (topo_spec _ (table_nodup R src reads)).2.2.2 x hx fun d hd => table_fed R src accepts reads x hx d hd
 
+/-- A point of an accepted program's code has a state, or the code enters it
+from itself alone. -/
+theorem stated_or_stays (accepts : R.Accepts src) (reads : R.Reads src) (q : SPt) :
+    (∃ st, R.stateAt src q = some st) ∨ SymCode.into (R.symbolic src) q = .step q [] := by
+  cases found : (R.symbolic src).table.find? (·.1 == q) with
+  | none =>
+    right
+    show (((R.symbolic src).table.find? (·.1 == q)).map (·.2)).getD (.step q []) = _
+    rw [found]
+    rfl
+  | some x =>
+    left
+    obtain rfl : x.1 = q := beq_iff_eq.1 (List.find?_some (p := fun y : SPt × Into (R.setting src) SPt => y.1 == q) found)
+    exact table_stated accepts reads x (List.mem_of_find?_eq_some found)
+
 /-- A join of the code is at a point its function's edges arrive at past no
 header. -/
 theorem join_named (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {d : SourcePt} {j : String}
@@ -373,6 +388,53 @@ def GoesOn (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SP
         SymCode.into c (SPt.of d) = .join j fk inputs ∧ inputs[i]? = some (p', []) ∧ c.joinOf d = some j ∧
           (c.preds d).findIdx? (· == from_) = some i)
 
+/-- No join is at the point an edge past a loop's header leads to. -/
+theorem header_unjoined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f) {q : SPos}
+    (headed : headerOf e.passed = some q) : (R.symbolic src).joinOf e.dst = none := by
+  have dfn := (live_arrives _ _ _ f e he).2.1
+  refine SiteEdges.lookup_absent e.dst _ fun x hx same => ?_
+  obtain ⟨x, j⟩ := x
+  have same : x = e.dst := same
+  subst same
+  obtain ⟨_, _, _, _, e2, he2, to_, none_⟩ := join_named reads hf dfn hx
+  have := alike_header he he2 to_
+  rw [headed, none_] at this
+  cases this
+
+/-- The point an edge past no header leads to is entered by a step from the end
+of the edge's walk, where no join is there, or that end is the input of its join
+that the edge's source has. -/
+theorem edge_joined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
+    (headed : headerOf e.passed = none) (_notFirst : e.dst ≠ entryOf f) {sig : EntrySig (R.setting src)}
+    (_entry : (R.stateParams src).entry f = some sig) {r}
+    (is : joinedOf (R.params src) (R.source src) f
+      (fnChains (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) :
+    (r.1.2 = .step (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
+        (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.2 ∧ (R.symbolic src).joinOf e.dst = none) ∨
+      ∃ (j : String) (fk : SPt) (inputs : List (SPt × List (Act (R.setting src)))) (i : Nat),
+        r.1.2 = .join j fk inputs ∧
+          inputs[i]? = some (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1 ∧
+          (R.symbolic src).joinOf e.dst = some j ∧ ((R.symbolic src).preds e.dst).findIdx? (· == e.src) = some i := by
+  have dfn := (live_arrives _ _ _ f e he).2.1
+  have hdr := (chain_facts f ((R.stateParams src).localInvariant f) e).2.2.1
+  rw [headed, Option.map_eq_none_iff] at hdr
+  have goes : ((chainOf f ((R.stateParams src).localInvariant f) e).1.dst == e.dst &&
+      (chainOf f ((R.stateParams src).localInvariant f) e).2.2.2.isNone) = true := by
+    rw [hdr, chainOf_edge]
+    simp
+  rcases joined_cases (R.params src) (R.source src) f _ is (List.mem_map.2 ⟨e, he, rfl⟩) goes with
+    ⟨step, alone⟩ | ⟨j, fk, ins, n, es, join, at_, named, inputs⟩
+  · exact .inl ⟨step, join_absent reads hf dfn is alone⟩
+  · right
+    obtain ⟨joinOf, predsOf, distinct⟩ := join_listed reads hf he headed is named
+    have predsOf : (R.symbolic src).preds e.dst = ins.map (·.1.src) := predsOf.trans (congrArg Prod.snd inputs)
+    refine ⟨j, fk, ins.map (·.2.2.1), n, join, by rw [List.getElem?_map, at_, Option.map_some], joinOf, ?_⟩
+    rw [predsOf] at distinct ⊢
+    refine find_index _ _ _ distinct ?_
+    rw [List.getElem?_map, at_, Option.map_some, chainOf_edge]
+
 /-- An edge whose chain starts at `p` with no act to make goes on from there to
 its target. -/
 theorem edge_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
@@ -472,38 +534,16 @@ theorem edge_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} 
         exact eq
     refine ⟨stated, p'', on.trans (.header _ _ _ _ _ _ T head nextIn headState
       (show "header" ≠ "" by decide) on'),
-      .inl ⟨here.trans step, ?_⟩⟩
-    refine SiteEdges.lookup_absent e.dst _ fun x hx same => ?_
-    obtain ⟨x, j⟩ := x
-    have same : x = e.dst := same
-    subst same
-    obtain ⟨_, _, _, _, e2, he2, to_, none_⟩ := join_named reads hf dfn hx
-    have := alike_header he he2 to_
-    rw [headed, none_] at this
-    cases this
+      .inl ⟨here.trans step, header_unjoined reads hf he headed⟩⟩
   · -- No header is passed.
     have headed := (alike_header he he' dst).trans headed
     have into : i = r.1.2 := (congrArg Prod.snd eq).symm
-    have hdr := (chain_facts f ((R.stateParams src).localInvariant f) e).2.2.1
-    rw [headed, Option.map_eq_none_iff] at hdr
-    have goes : ((chainOf f ((R.stateParams src).localInvariant f) e).1.dst == e.dst &&
-        (chainOf f ((R.stateParams src).localInvariant f) e).2.2.2.isNone) = true := by
-      rw [hdr, chainOf_edge]
-      simp
     refine ⟨stated, p', on, ?_⟩
-    rcases joined_cases (R.params src) (R.source src) f _ is (List.mem_map.2 ⟨e, he, rfl⟩) goes with
-      ⟨step, alone⟩ | ⟨j, fk, ins, n, es, join, at_, named, inputs⟩
-    · left
-      rw [last] at step
-      exact ⟨here.trans (into.trans step), join_absent reads hf dfn is alone⟩
-    · right
-      obtain ⟨joinOf, predsOf, distinct⟩ := join_listed reads hf he headed is named
-      have predsOf : (R.symbolic src).preds e.dst = ins.map (·.1.src) := predsOf.trans (congrArg Prod.snd inputs)
-      refine ⟨j, fk, ins.map (·.2.2.1), n, here.trans (into.trans join), ?_, joinOf, ?_⟩
-      · rw [List.getElem?_map, at_, Option.map_some, last]
-      · rw [predsOf] at distinct ⊢
-        refine find_index _ _ _ distinct ?_
-        rw [List.getElem?_map, at_, Option.map_some, chainOf_edge]
+    rcases edge_joined reads hf he headed notFirst entry is with ⟨step, alone⟩ | ⟨j, fk, ins, n, join, at_, named, index⟩
+    · rw [last] at step
+      exact .inl ⟨here.trans (into.trans step), alone⟩
+    · rw [last] at at_
+      exact .inr ⟨j, fk, ins, n, here.trans (into.trans join), at_, named, index⟩
 
 end Whole
 

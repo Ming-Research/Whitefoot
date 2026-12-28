@@ -219,7 +219,7 @@ private theorem no_free {xs : List Event} (h : ∀ e ∈ xs, ∀ n, e.kind ≠ .
 /-- Events other than issuance, handle ends and frees. -/
 private def quiet : EvKind → Prop
   | .access _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. => True
-  | .start _ | .join _ | .atomicEffect _ | .atomicEnd _ => True
+  | .start _ | .join _ | .atomicEffect _ _ | .atomicEnd _ => True
   | .hostCall .. | .hostProduce .. | .hostResume _ | .hostNow .. => True
   | _ => False
 
@@ -519,6 +519,10 @@ private theorem begin_ok (hm : ReleaseTrace m) {s : StrandId} {o : ObjId}
     · cases h
   · cases h
 
+private theorem begins_ok (hm : ReleaseTrace m) {s : StrandId} {os : List ObjId}
+    (h : beginStatements m s os = .ok m') : ReleaseTrace m' :=
+  beginStatements_keeps (R := ReleaseTrace) (fun _ kept one => begin_ok kept one) hm h
+
 private theorem end_one (hm : ReleaseTrace m) {s : StrandId} {o : ObjId} {p : List Pending}
     (h : endHandle m s o none = .ok (m', p)) : ReleaseTrace m' := by
   simp only [endHandle] at h
@@ -668,6 +672,15 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     cases h
     let act : ActId := (f.origin, (m.counts f.origin).acts)
     exact emit_quiet (m := {m with store := bindArgs m.store act args}) hm st.id _ (bind_quiet act args)
+  case tail entry args rel =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    cases h
+    let act : ActId := (f.origin, (m.counts f.origin).acts)
+    exact emit_quiet (m := {m with store := bindArgs m.store act args}) hm st.id _ (bind_quiet act args)
   case ret r =>
     have ht := emit_quiet hm st.id (activationEnd m f.act)
       (by
@@ -737,7 +750,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     · split at h
       · rename_i m2 hr
         cases h
-        exact begin_ok (m' := m2) hm hr
+        exact begins_ok (m' := m2) hm hr
       · cases h
   case atomicEnd n =>
     simp only [applyControl] at h
@@ -834,8 +847,9 @@ private theorem atomic_ok (hm : ReleaseTrace m) {st : Strand P} {o : ObjId} {hd 
       · cases h
         refine set_ok (emit_quiet hm _ _ ?_) _
         intro k hk
-        rcases List.mem_cons.mp hk with rfl | hk
-        · trivial
+        rcases List.mem_append.mp hk with hk | hk
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+          trivial
         · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
           trivial
       · split at h

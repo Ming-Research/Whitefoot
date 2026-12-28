@@ -136,7 +136,7 @@ theorem owed_unbinding (reach : R.Reached m) (found : m.strand? s = some st) (du
         rw [kind] at consume
         exact consume
     | drop a =>
-      obtain ⟨X, e, _, _, after⟩ := OwedRetire.drop_step_shape step found h
+      obtain ⟨X, e, _, _, _, after⟩ := OwedRetire.drop_step_shape step found h
       obtain ⟨new, trace, kinds⟩ := OtherSteps.emit_appends m s (activationEnd m a)
       refine ⟨new, by rw [after]; exact trace, fun x hx q ts b kind => ?_⟩
       obtain ⟨roots, eq⟩ := activationEnd_scope (kinds x hx)
@@ -693,8 +693,24 @@ theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct = f.act :=
-  (SourcePt.reading_plain (plainPoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame)).1 f.act
+  plainPoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites)
+    h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame
+
+/-- Nor does a frame of such an execution stand at a point of a member. -/
+theorem never_member {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {st : Strand SourcePt}
+    (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) (at_ : MemberAt) :
+    f.point.caller ≠ some (.member at_) := by
+  have point := barePoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) reach st
+    (List.mem_of_find?_eq_some found) f frame
+  intro member
+  rcases point with plain | ⟨_, _, role, _⟩
+  · rw [plain] at member
+    cases member
+  · rw [role] at member
+    cases member
 
 /-- `read_own` of the frame a strand executes a row of next. -/
 theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
@@ -709,10 +725,10 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.point.caller = none := by
-  obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-  exact plainPoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites) h.rows.texts
-    (codeRealizes h.accepts h.ownership free) reach st
-    (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
+  obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
+  exact plainPoints_running (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) (s := s) (st := st)
+    ⟨reach, live, found, pending, mode, rest⟩
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}

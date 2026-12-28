@@ -166,7 +166,7 @@ theorem stepAt_nil (m : Machine SourcePt) (src : StepSource) :
 
 theorem stepStrand_nil (m : Machine SourcePt) (s : StrandId) :
     stepStrand (⟨c, []⟩ : SiteCode) env m s = stepStrand c env m s :=
-  stepStrand_of_rows (fun _ act => SiteCode.rowAt_base (c := ⟨c, []⟩) (by simp [SiteCode.siteAt]) act) env m s
+  stepStrand_of_rows (fun _ act => SiteCode.rowAt_base (c := ⟨c, []⟩) rfl _ act) env m s
 
 theorem reaches_nil {m n : Machine SourcePt} (h : Reaches (⟨c, []⟩ : SiteCode) env m n) : Reaches c env m n := by
   induction h with
@@ -200,7 +200,7 @@ theorem firstCase_meets (env : Env) :
   refine ⟨?_, ?_, ?_⟩
   · intro m reach s why stuck
     exact (safe m (reaches_nil reach)).1 s why ((stepStrand_nil m s).symm.trans stuck)
-  · intro ms ex _ x hx
+  · intro ms ex _ x hx _
     exact firstCaseArrivalsCovered env ms (execution_unordered ms ((executionFrom_start ms).mp ex)) x hx
   · intro m reach
     exact (safe m (reaches_nil reach)).2
@@ -1024,6 +1024,22 @@ theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType car
   fields := fun _ _ _ _ _ _ h => by cases h
   payloads := fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
   elements := fun _ _ _ _ h => by cases h
+  ranges := by
+    intro t s e ht run
+    unfold sharedType at ht
+    split at ht
+    · split at ht
+      · obtain rfl := Option.some.inj ht
+        have none_ : sharedCells.rangeElem? "Shared" = none := by decide +kernel
+        rw [none_] at run
+        cases run
+      · cases ht
+    · obtain rfl := carriedType_byte ht
+      have ht : some "u8" = some s := ht
+      obtain rfl := Option.some.inj ht
+      have none_ : sharedCells.rangeElem? "u8" = none := by decide +kernel
+      rw [none_] at run
+      cases run
 
 /-- A map that gives `i8`, which carries no invariant, the type it gives `u8`
 is refused: the value 5 satisfies the invariants of the one alone. -/

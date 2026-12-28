@@ -24,7 +24,7 @@ for the statements of `RowCover.lean`.
 namespace Kernel
 namespace CallProof
 
-open Joins RowComparison RowTail StrandLocal
+open Joins RowComparison StrandLocal
 
 /-! ## Stores -/
 

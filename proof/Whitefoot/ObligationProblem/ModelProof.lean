@@ -1117,7 +1117,7 @@ theorem Base.written (B : Base E v entry now hist) {name old : String} {place : 
     · next t el y h3 h4 =>
       obtain ⟨w2, h5, h6⟩ := rel_map_some h'
       cases h6
-      refine ⟨o, ty', el, t, some y, h1, h2, h3, h5, fun x hx => ?_⟩
+      refine ⟨o, ty', el, t, some y, h1, h2, h3, (writeAt_some h5).2, fun x hx => ?_⟩
       subst hx
       exact ⟨y, rfl, Growing.contentValue_of h4⟩
     · next t el h3 h4 =>
@@ -1126,11 +1126,11 @@ theorem Base.written (B : Base E v entry now hist) {name old : String} {place : 
       | effect =>
         obtain ⟨w2, h5, h6⟩ := rel_map_some h'
         cases h6
-        exact ⟨o, ty', el, t, none, h1, h2, h3, h5, fun x hx => by cases hx⟩
+        exact ⟨o, ty', el, t, none, h1, h2, h3, (writeAt_some h5).2, fun x hx => by cases hx⟩
       | consumed =>
         obtain ⟨w2, h5, h6⟩ := rel_map_some h'
         cases h6
-        exact ⟨o, ty', el, t, none, h1, h2, h3, h5, fun x hx => by cases hx⟩
+        exact ⟨o, ty', el, t, none, h1, h2, h3, (writeAt_some h5).2, fun x hx => by cases hx⟩
     · cases h'
   · cases h'
 
@@ -1603,7 +1603,7 @@ theorem Base.row_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
     have h3 : src.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
         (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
         (contentIn (evalAll σ v E.st) src.ref) (E.st.tyOf src.ref) (contentValue (evalAll σ v E.st) before)
-        (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := B.ver_content hn hw
+        (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := (region_taken (B.ver_content hn hw)).2
     obtain ⟨cap, rty, u, sel, ps, hcap, hrty, hu, hsel, hps⟩ := CallWrites.applyRegion_some h3
     rw [CallWrites.applyRegion_eq _ _ hcap hrty hu hsel hps] at h3
     obtain ⟨hproj, b, w0, q, ks, q', el, hb, rfl, hty, hw0, hl, hbelow⟩ := B.row_place hrow hc hcap
@@ -1763,7 +1763,7 @@ theorem Base.region_put (B : Base E v entry now hist) {name old before : String}
   have h3 : src.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
       (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
       (contentIn (evalAll σ v E.st) src.ref) (E.st.tyOf src.ref) (contentValue (evalAll σ v E.st) before)
-      (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := B.ver_content hn hw
+      (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := (region_taken (B.ver_content hn hw)).2
   obtain ⟨cap, rty, u, sel, ps, hcap, hrty, hu, hsel, hps⟩ := CallWrites.applyRegion_some h3
   rw [CallWrites.applyRegion_eq _ _ hcap hrty hu hsel hps] at h3
   refine ⟨cap, rty, u, fun x => ((row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x)).lookup x).join,
@@ -3611,6 +3611,16 @@ theorem lookup_mapped {β : Type} {g : String → Option β} : ∀ {xs : List St
       exact h
     · exact lookup_mapped h
 
+/-- What gives a value only under a condition gives it where the condition
+holds. -/
+theorem of_ite_some {α : Type} {c : Prop} [Decidable c] {a : Option α} {k : α}
+    (h : (if c then a else none) = some k) : c ∧ a = some k := by
+  by_cases hc : c
+  · rw [ite_eq_left hc] at h
+    exact ⟨hc, h⟩
+  · rw [ite_eq_right hc] at h
+    cases h
+
 /-- The version a write or a call through a range makes is the older one with
 parts replaced that lie at the places found for the step. -/
 theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {k : String × List Zone}
@@ -3665,7 +3675,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
           have h3 : src'.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
               (v.place src'.root) (src'.projection.bind (contentIn (evalAll σ v E.st)))
               (contentIn (evalAll σ v E.st) src'.ref) (E.st.tyOf src'.ref) (contentValue (evalAll σ v E.st) before)
-              (contentValue (evalAll σ v E.st) old') (v.own name) = some (.owned w) := h3
+              (contentValue (evalAll σ v E.st) old') (v.own name) = some (.owned w) := (region_taken h3).2
           obtain ⟨cap, rty, u, tgt, ps, hcap, hrty, hu, htgt, hps⟩ := CallWrites.applyRegion_some h3
           rw [CallWrites.applyRegion_eq _ _ hcap hrty hu htgt hps] at h3
           obtain ⟨b1, es, ks, rfl, ru, hru, hheld⟩ := B.runs_held _ _ hus hcap
@@ -3768,6 +3778,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
               cases hwrite
               dsimp only at hproj hus hall part ⊢
               simp only [nodeContent] at h3
+              obtain ⟨_, h3⟩ := of_ite_some h3
               obtain ⟨o, ho, h3⟩ := rel_bind_some h3
               obtain ⟨⟨pl, q⟩, hq, h3⟩ := rel_bind_some h3
               dsimp only at h3
@@ -3816,6 +3827,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                 rw [ite_eq_right h10] at h3
                 obtain ⟨out, hout, he⟩ := rel_map_some h3
                 cases he
+                replace hout := (writeAt_some hout).2
                 exact .set ⟨z', hz', hhit⟩ hne hout (.refl _)
         | _ => cases hwrite
     · cases hk
@@ -3917,6 +3929,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
       obtain ⟨hold, hproj, hroots⟩ := hk'
       have h3 := B.ver_content hn hw
       simp only [nodeContent] at h3
+      obtain ⟨_, h3⟩ := of_ite_some h3
       obtain ⟨o, ho, h3⟩ := rel_bind_some h3
       obtain ⟨⟨pl, q1⟩, hq, h3⟩ := rel_bind_some h3
       dsimp only at h3
@@ -3974,6 +3987,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
           rw [ite_eq_right h14] at h3
           obtain ⟨out, hout, he⟩ := rel_map_some h3
           cases he
+          replace hout := (writeAt_some hout).2
           rw [hyv] at hout
           rw [hold] at hty ⊢
           have hd : u0.path.length + 1 + rest.length = u.path.length + (rest.length + 1) := by omega
@@ -4207,7 +4221,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
         have h3 : src.applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ v E.st) x))
             (v.place src.root) (src.projection.bind (contentIn (evalAll σ v E.st)))
             (contentIn (evalAll σ v E.st) src.ref) (E.st.tyOf src.ref) (contentValue (evalAll σ v E.st) before)
-            (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := h3
+            (contentValue (evalAll σ v E.st) old) (v.own name) = some (.owned w) := (region_taken h3).2
         obtain ⟨cap, rty, u, tgt, ps, hcap, hrty, hu, htgt, hps⟩ := CallWrites.applyRegion_some h3
         rw [CallWrites.applyRegion_eq _ _ hcap hrty hu htgt hps] at h3
         cases hown : ownedOf (v.own name) with
@@ -4266,6 +4280,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
         cases hwrite
         dsimp only at hproj htarget part ⊢
         simp only [nodeContent] at h3
+        obtain ⟨_, h3⟩ := of_ite_some h3
         obtain ⟨o, ho, h3⟩ := rel_bind_some h3
         obtain ⟨⟨pl, q⟩, hq, h3⟩ := rel_bind_some h3
         dsimp only at h3
@@ -4340,6 +4355,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
           rw [ite_eq_right h10] at h3
           obtain ⟨out, hout, he⟩ := rel_map_some h3
           cases he
+          replace hout := (writeAt_some hout).2
           exact .set hat hne hout (.refl _)
       | _ => cases hwrite
   · cases hk3
@@ -4570,7 +4586,7 @@ theorem Base.region_zone (B : Base E v entry now hist) {name old before : String
     · rw [same he ho']
       exact h
     · rw [hl m hm] at h ⊢
-      exact (B.laws.len_path cty o' b1).trans h
+      exact (B.laws.measure_path cty "len" o' b1).trans h
   · exact Base.len_held (B.mem_named ho hold) hfs ho' x h0 (hx _ List.mem_cons_self)
   · exact Base.len_held hself hfs hz' x h0 (hx _ (List.mem_cons_of_mem _ List.mem_cons_self))
   · obtain ⟨rfl, hc⟩ := hlo b hb
@@ -4587,16 +4603,6 @@ theorem Base.region_zone (B : Base E v entry now hist) {name old before : String
     unfold Zone.touched
     rw [under_steps]
     exact ht
-
-/-- What gives a value only under a condition gives it where the condition
-holds. -/
-theorem of_ite_some {α : Type} {c : Prop} [Decidable c] {a : Option α} {k : α}
-    (h : (if c then a else none) = some k) : c ∧ a = some k := by
-  by_cases hc : c
-  · rw [ite_eq_left hc] at h
-    exact ⟨hc, h⟩
-  · rw [ite_eq_right hc] at h
-    cases h
 
 /-- A version a call leaves holds what the version found for it holds along each
 path that touches none of the parts found. -/

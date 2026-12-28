@@ -166,6 +166,11 @@ the rows of its overlap sites. -/
 def code (src : SourceProgram) : SiteCode :=
   { base := { source := R.source src, params := R.params src }, sites := R.sites src }
 
+/-- Whether a point stands in a function of the program's source. A frame at
+any other point runs a definition the build supplies, in which the checker
+records no state. -/
+abbrev InSource (src : SourceProgram) (pt : SourcePt) : Prop := (R.source src).has pt
+
 /-- The symbolic code of a program [STATE-1], which part L8 reads from the
 same source. -/
 def symbolic (src : SourceProgram) : SrcCode (R.setting src) :=
@@ -191,7 +196,7 @@ derivation does not derive is among the rejections, so nothing is accepted
 unproved. A projection that leaves out a reachable point or a call, or has a
 step its states do not follow, gives no verdict, so it accepts nothing
 (`complete`); the theorems over accepted programs then say nothing of a program whose steps these definitions cannot
-yet express, though the draft may accept it. A call that `spawn` starts owes
+yet express, though the specification may accept it. A call that `spawn` starts owes
 its callee's requirements at its start, as every other call does where it is
 made (`requirements`). Every other obligation the states decide, of an
 operation, a subscript, a run, an end, an invariant and an entry, is derived
@@ -539,18 +544,19 @@ def NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :
   ∀ m, Reaches (R.code src) env (R.startOf src start) m →
     ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)
 
-/-- Every arrival of every execution of the program from `start` under `env`
-that overlaps no members (`NoneTaken`) is at a point with a recorded state, and
-that state covers it: under the valuation STATE-1 gives the arrival, each
+/-- Every arrival in a function of the source, in every execution of the program
+from `start` under `env` that overlaps no members (`NoneTaken`), is at a point
+with a recorded state, and that state covers it: under the valuation STATE-1 gives the arrival, each
 root's version is what the store holds and each fact whose condition holds is
-true (`Covers`). A member that overlaps an earlier one may arrive before the
+true (`Covers`). The checker records nothing in a definition the build supplies,
+so nothing is said of an arrival there (`InSource`). A member that overlaps an earlier one may arrive before the
 earlier one has written, so nothing is said of an execution once it overlaps
 members; `NeverStuckAt` and `RaceFreeAt` speak of it all the same, and PAR-1
 says what every place holds at the end of the members. -/
 def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms → (∀ m ∈ ms, NoneTaken m) →
     ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
-        referentBinding (fromStart ms),
+        referentBinding (fromStart ms), R.InSource src x.1 →
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
 
 /-- No machine the program's execution reaches from `start` under `env` has a

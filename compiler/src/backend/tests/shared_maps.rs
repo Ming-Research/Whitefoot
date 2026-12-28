@@ -24,37 +24,51 @@ __attribute__((constructor)) static void wf_test_no_core_dump(void) {
 "#;
 
 /// Keep every ledger witness on the ordinary source-to-emission path used by
-/// the dispatch ledger. The entry is used on every path; only the body's
-/// placement of the metadata read changes between witnesses.
+/// the dispatch ledger. The one object's state holds a map beside its
+/// metadata, each with its lock [SHARE-3]; the map's entry is used on every
+/// path, and only the body's placement of the metadata read changes between
+/// witnesses.
 const LOCK_LEDGER_SOURCE: &str = r#"const ledger_names: Array<u8, 1> =[97_u8];
 
 struct Meta {
   count: u64;
 }
 
-fn lock_run(keys: Shared<ConcurrentHashMap<u8>>, meta: Shared<STATE>, kept: Bool) -> result: unit pure waits {
+struct Store {
+FIELDS
+}
+
+fn lock_run(store: Shared<Store>, kept: Bool) -> result: unit pure waits {
   let key = &ledger_names[0_u64..1_u64];
-  atomic slot = &keys[key], m = &metaGUARD {
+  atomic s = &storeGUARD {
 BODY
-    set slot^ = None<u8>();
+    set s^.keys[key] = None<u8>();
   }
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let keys = shared_map_new::<u8>(capacity: 1_u64);
-  let initial = INITIAL;
-  let meta = shared_new::<STATE>(value: initial);
+  let keys = map_new::<u8>(capacity: 1_u64);
+  let meta = Meta(count: 1_u64);
+  let initial = Store(VALUES);
+  let store = shared_new::<Store>(value: move initial);
   let kept = True();
-  lock_run(keys: move keys, meta: move meta, kept: kept);
+  lock_run(store: move store, kept: kept);
   return std::process::exit_status(code: 0_u8);
 }
 "#;
 
-fn lock_ledger_source(state: &str, initial: &str, guard: &str, body: &str) -> String {
+/// The fixture whose state holds its map first, or its metadata first. The
+/// locks are taken in field order.
+fn lock_ledger_source(metadata_first: bool, guard: &str, body: &str) -> String {
+    let (fields, values) = if metadata_first {
+        ("  meta: Meta;\n  keys: ConcurrentHashMap<u8>;", "meta: meta, keys: move keys")
+    } else {
+        ("  keys: ConcurrentHashMap<u8>;\n  meta: Meta;", "keys: move keys, meta: meta")
+    };
     LOCK_LEDGER_SOURCE
-        .replace("STATE", state)
-        .replace("INITIAL", initial)
+        .replace("FIELDS", fields)
+        .replace("VALUES", values)
         .replace("GUARD", guard)
         .replace("BODY", body)
 }
@@ -80,10 +94,10 @@ fn lock_ledger_lines(module: &str) -> Vec<&str> {
         .collect()
 }
 
-fn metadata_lock_line(source: &str, state: &str, timing: &str, first_use: &str) -> String {
+fn metadata_lock_line(source: &str, timing: &str, first_use: &str) -> String {
     format!(
-        "LOCK lock_run  {}  targets(m): {state}  {timing}; first use {}",
-        lock_ledger_position(source, "atomic slot"),
+        "LOCK lock_run  {}  targets(s^): Store but its maps, written  {timing}; first use {}",
+        lock_ledger_position(source, "atomic s"),
         lock_ledger_position(source, first_use),
     )
 }
@@ -93,10 +107,9 @@ fn metadata_lock_line(source: &str, state: &str, timing: &str, first_use: &str) 
 #[test]
 fn lock_ledger_escapes_control_characters_in_host_display_paths() {
     let source = lock_ledger_source(
-        "Meta",
-        "Meta(count: 1_u64)",
+        false,
         "",
-        "    let observed = m^.count;\n    set m^.count = observed;",
+        "    let observed = s^.meta.count;\n    set s^.meta.count = observed;",
     );
     let inputs = [crate::SourceInput::from_host_path(
         "test.wf",
@@ -110,7 +123,7 @@ fn lock_ledger_escapes_control_characters_in_host_display_paths() {
     });
     let lines = lock_ledger_lines(&module);
     assert_eq!(lines.len(), 2, "one line per target group: {lines:?}");
-    let expected = metadata_lock_line(&source, "Meta", "on every path", "let observed")
+    let expected = metadata_lock_line(&source, "on every path", "let observed")
         .replace("test.wf", r"host\nledger_tail\r\t\u{1}\\test.wf");
     let comment = format!("{}{expected}", crate::LOCK_LEDGER_PREFIX);
     assert_eq!(
@@ -134,10 +147,9 @@ fn lock_ledger_escapes_control_characters_in_host_display_paths() {
 #[test]
 fn the_host_text_of_a_program_does_not_depend_on_the_display_path() {
     let source = lock_ledger_source(
-        "Meta",
-        "Meta(count: 1_u64)",
+        false,
         "",
-        "    let observed = m^.count;\n    set m^.count = observed;",
+        "    let observed = s^.meta.count;\n    set s^.meta.count = observed;",
     );
     let compile_from = |display: &str| {
         let inputs = [crate::SourceInput::from_host_path(
@@ -168,15 +180,14 @@ fn the_host_text_of_a_program_does_not_depend_on_the_display_path() {
 #[test]
 fn lock_ledger_reports_a_metadata_read_on_every_path() {
     let source = lock_ledger_source(
-        "Meta",
-        "Meta(count: 1_u64)",
+        false,
         "",
-        "    let observed = m^.count;\n    set m^.count = observed;\n    if kept {\n      set slot^ = Some<u8>(value: 1_u8);\n    }",
+        "    let observed = s^.meta.count;\n    set s^.meta.count = observed;\n    if kept {\n      set s^.keys[key] = Some<u8>(value: 1_u8);\n    }",
     );
     let module = compile(source.as_bytes());
     let lines = lock_ledger_lines(&module);
     assert_eq!(lines.len(), 2, "one line per target group: {lines:?}");
-    let expected = metadata_lock_line(&source, "Meta", "on every path", "let observed");
+    let expected = metadata_lock_line(&source, "on every path", "let observed");
     assert!(
         lines.contains(&expected.as_str()),
         "an unconditional read takes Meta on every path: {lines:?}"
@@ -188,42 +199,41 @@ fn lock_ledger_reports_a_metadata_read_on_every_path() {
 #[test]
 fn lock_ledger_reports_a_metadata_read_on_some_paths() {
     let source = lock_ledger_source(
-        "Meta",
-        "Meta(count: 1_u64)",
+        false,
         "",
-        "    if kept {\n      let observed = m^.count;\n      set m^.count = observed;\n    }",
+        "    if kept {\n      let observed = s^.meta.count;\n      set s^.meta.count = observed;\n    }",
     );
     let module = compile(source.as_bytes());
     let lines = lock_ledger_lines(&module);
     assert_eq!(lines.len(), 2, "one line per target group: {lines:?}");
-    let expected = metadata_lock_line(&source, "Meta", "on some paths", "let observed");
+    let expected = metadata_lock_line(&source, "on some paths", "let observed");
     assert!(
         lines.contains(&expected.as_str()),
         "the false successor never uses Meta: {lines:?}"
     );
 }
 
-/// Primitive states precede the entry's nominal map state. The conditional
-/// primitive read does not postpone its lock: acquiring the entry takes both.
+/// The metadata comes before the map in field order. Its conditional read
+/// does not postpone its lock: the unconditional use of the entry takes both,
+/// and the ledger names the actual trigger.
 #[test]
-fn lock_ledger_names_the_entry_that_takes_an_earlier_primitive_group() {
+fn lock_ledger_names_the_entry_that_takes_the_metadata_before_it() {
     let source = lock_ledger_source(
-        "u64",
-        "1_u64",
+        true,
         "",
-        "    if kept {\n      let observed = m^;\n      set m^ = observed;\n    }",
+        "    set s^.keys[key] = Some<u8>(value: 1_u8);\n    if kept {\n      let observed = s^.meta.count;\n      set s^.meta.count = observed;\n    }",
     );
     let module = compile(source.as_bytes());
     let lines = lock_ledger_lines(&module);
     assert_eq!(lines.len(), 2, "one line per target group: {lines:?}");
-    let entry = lock_ledger_position(&source, "slot =");
+    let entry = lock_ledger_position(&source, "set s^.keys");
     let expected = format!(
-        "{}; taken with targets(slot) at {entry}",
-        metadata_lock_line(&source, "u64", "before the guard", "slot ="),
+        "{}; taken with targets(s^.keys) at {entry}",
+        metadata_lock_line(&source, "on every path", "set s^.keys"),
     );
     assert!(
         lines.contains(&expected.as_str()),
-        "the entry takes u64 before the guard and reports why: {lines:?}"
+        "the entry takes the metadata before it and reports why: {lines:?}"
     );
 }
 
@@ -232,15 +242,14 @@ fn lock_ledger_names_the_entry_that_takes_an_earlier_primitive_group() {
 #[test]
 fn lock_ledger_reports_a_guard_read_before_the_guard() {
     let source = lock_ledger_source(
-        "Meta",
-        "Meta(count: 1_u64)",
-        " when m^.count != 0_u64",
-        "    if kept {\n      let observed = m^.count;\n      set m^.count = observed;\n    }",
+        false,
+        " when s^.meta.count != 0_u64",
+        "    if kept {\n      let observed = s^.meta.count;\n      set s^.meta.count = observed;\n    }",
     );
     let module = compile(source.as_bytes());
     let lines = lock_ledger_lines(&module);
     assert_eq!(lines.len(), 2, "one line per target group: {lines:?}");
-    let expected = metadata_lock_line(&source, "Meta", "before the guard", "m^.count !=");
+    let expected = metadata_lock_line(&source, "before the guard", "s^.meta.count !=");
     assert!(
         lines.contains(&expected.as_str()),
         "a guard read takes Meta before testing the guard: {lines:?}"
@@ -253,15 +262,14 @@ fn lock_ledger_reports_a_guard_read_before_the_guard() {
 #[test]
 fn lock_ledger_reports_all_groups_before_a_guard_that_reads_no_target() {
     let source = lock_ledger_source(
-        "Meta",
-        "Meta(count: 1_u64)",
+        false,
         " when kept",
-        "    let observed = m^.count;\n    set m^.count = observed;",
+        "    let observed = s^.meta.count;\n    set s^.meta.count = observed;",
     );
     let module = compile(source.as_bytes());
     let lines = lock_ledger_lines(&module);
     assert_eq!(lines.len(), 2, "one line per target group: {lines:?}");
-    let expected = metadata_lock_line(&source, "Meta", "before the guard", "atomic slot");
+    let expected = metadata_lock_line(&source, "before the guard", "atomic s");
     assert!(
         lines.contains(&expected.as_str()),
         "a guard that reads no target takes Meta before testing the guard: {lines:?}"
@@ -273,17 +281,16 @@ fn lock_ledger_reports_all_groups_before_a_guard_that_reads_no_target() {
 #[test]
 fn lock_ledger_reports_a_metadata_read_in_both_branches_on_every_path() {
     let source = lock_ledger_source(
-        "Meta",
-        "Meta(count: 1_u64)",
+        false,
         "",
-        "    if kept {\n      let observed = m^.count;\n      set m^.count = observed;\n    } else {\n      let other = m^.count;\n      set m^.count = other;\n    }",
+        "    if kept {\n      let observed = s^.meta.count;\n      set s^.meta.count = observed;\n    } else {\n      let other = s^.meta.count;\n      set s^.meta.count = other;\n    }",
     );
     let module = compile(source.as_bytes());
     let lines = lock_ledger_lines(&module);
     assert_eq!(lines.len(), 2, "one line per target group: {lines:?}");
     let metadata = lines
         .iter()
-        .find(|line| line.contains("targets(m): Meta"))
+        .find(|line| line.contains("targets(s^): Store but its maps"))
         .expect("the metadata group is reported");
     assert!(metadata.contains("  on every path; first use "), "{metadata}");
     assert!(
@@ -296,49 +303,11 @@ fn lock_ledger_reports_a_metadata_read_in_both_branches_on_every_path() {
     );
 }
 
-/// An unconditional use of a later source state also takes an earlier state
-/// whose own use is conditional. The ledger must name the actual trigger.
-#[test]
-fn lock_ledger_names_a_later_lazy_group_that_takes_an_earlier_group() {
-    let source = lock_ledger_source(
-        "Meta",
-        "Meta(count: 1_u64)",
-        "",
-        "    let observed_tail = z^.count;\n    set z^.count = observed_tail;\n    if kept {\n      let observed = m^.count;\n      set m^.count = observed;\n    }",
-    )
-    .replace(
-        "struct Meta {\n  count: u64;\n}",
-        "struct Meta {\n  count: u64;\n}\n\nstruct Zeta {\n  count: u64;\n}",
-    )
-    .replace("kept: Bool)", "tail: Shared<Zeta>, kept: Bool)")
-    .replace("m = &meta", "m = &meta, z = &tail")
-    .replace(
-        "  let kept = True();",
-        "  let initial_tail = Zeta(count: 1_u64);\n  let tail = shared_new::<Zeta>(value: initial_tail);\n  let kept = True();",
-    )
-    .replace(
-        "meta: move meta, kept: kept",
-        "meta: move meta, tail: move tail, kept: kept",
-    );
-    let module = compile(source.as_bytes());
-    let lines = lock_ledger_lines(&module);
-    assert_eq!(lines.len(), 3, "one line per target group: {lines:?}");
-    let trigger = lock_ledger_position(&source, "let observed_tail");
-    let expected = format!(
-        "{}; taken with targets(z) at {trigger}",
-        metadata_lock_line(&source, "Meta", "on every path", "let observed_tail"),
-    );
-    assert!(
-        lines.contains(&expected.as_str()),
-        "Zeta's unconditional use takes Meta too: {lines:?}"
-    );
-}
-
 fn witness(name: &str) -> Vec<u8> {
     std::fs::read(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../tests/conformance/cases")
-            .join(format!("share-pos-map-{name}.wf")),
+            .join(format!("share-pos-map-{name}-one-object.wf")),
     )
     .expect("read the normative witness")
 }
@@ -352,15 +321,22 @@ fn assert_detects_read_selection_in_write_position(name: &str, expected: i32) {
     let damaged = llvm
         .lines()
         .map(|line| {
-            if line.contains("call ptr @wf__table_held_entry(") && line.ends_with("i32 1)") {
+            if line.contains("call ptr @wf__map_own_entry(") {
+                let (selection, _) = line.rsplit_once(", i32 ").expect("the selection's access");
                 changes += 1;
-                line.replace("i32 1)", "i32 0)")
+                format!("{}, i32 0)", selection.replace("@wf__map_own_entry(", "@wf__table_held_entry("))
             } else {
                 line.to_owned()
             }
         })
         .collect::<Vec<_>>()
         .join("\n");
+    let declaration = "declare ptr @wf__table_held_entry(";
+    let damaged = if damaged.contains(declaration) {
+        damaged
+    } else {
+        format!("{damaged}\n{declaration}ptr, ptr, i64, i32)\n")
+    };
     assert!(
         changes > 0,
         "{name}: the write-selection damage was applied"
@@ -426,9 +402,9 @@ fn entries_witness_detects_selection_of_one_slot_for_every_set_index() {
 #[test]
 fn entries_references_formed_again_take_no_more_stack() {
     for (name, transfers) in [
-        ("share2-pos-entries-reference-kept-across-loop-rounds", false),
-        ("share2-pos-entries-reference-written-across-loop-rounds", false),
-        ("share2-pos-entries-reference-through-musttail-call", true),
+        ("share2-pos-entries-reference-kept-across-loop-rounds-one-object", false),
+        ("share2-pos-entries-reference-written-across-loop-rounds-one-object", false),
+        ("share2-pos-entries-reference-through-musttail-call-one-object", true),
     ] {
         for overlap in [OverlapLowering::Off, OverlapLowering::On] {
             let module = with_mutated_ir_lowering(&corpus_source(name), overlap, |program| {
@@ -460,7 +436,8 @@ fn an_entries_reference_carries_its_count() {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 1_u64);
+  let store_map = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   let counted = 0_u64;
   atomic t = &store {
@@ -482,8 +459,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 /// A program that maps two keys to 3 and 5 and calls a function of
 /// `definitions` twice, as `CALL` spells it with `ENTRIES` for its reference
-/// to both entries: once with the entries selected in a block, to be read,
-/// and once with those a header takes. It exits 0 when both calls give
+/// to both entries: once with the entries selected as the argument, and once
+/// with those a name holds. It exits 0 when both calls give
 /// `expected`.
 pub(super) fn two_entries_program(definitions: &str, call: &str, expected: u64) -> String {
     let selected = call.replace("ENTRIES", "&t^[keys]");
@@ -493,7 +470,8 @@ pub(super) fn two_entries_program(definitions: &str, call: &str, expected: u64) 
 
 {definitions}
 fn main() -> status: std::process::ExitStatus pure waits {{
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 2_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
@@ -506,7 +484,8 @@ fn main() -> status: std::process::ExitStatus pure waits {{
     set first = {selected};
   }}
   let second = 0_u64;
-  atomic taken = &store[keys] {{
+  atomic t = &store {{
+    let taken = &t^[keys];
     set second = {taken};
   }}
   if first != {expected}_u64 {{
@@ -521,12 +500,16 @@ fn main() -> status: std::process::ExitStatus pure waits {{
     )
 }
 
-/// Entries a statement's header takes and entries its block selects reach
-/// one function through one kind of parameter, each once read and once
-/// written.
+/// Entries a name holds and entries selected as an argument reach one
+/// function through one kind of parameter, each once read and once written.
 #[test]
-fn header_and_block_entries_share_one_parameter() {
+fn named_and_selected_entries_share_one_parameter() {
     let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Store {
+  bytes: ConcurrentHashMap<u8>;
+  words: ConcurrentHashMap<u16>;
+}
 
 fn carry(bytes: &Entries<u8>, words: &Entries<u16>) -> result: unit reads(bytes), writes(words) {
   if 0_u64 < bytes^.len {
@@ -545,25 +528,29 @@ fn carry(bytes: &Entries<u8>, words: &Entries<u16>) -> result: unit reads(bytes)
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let bytes = shared_map_new::<u8>(capacity: 2_u64);
-  let words = shared_map_new::<u16>(capacity: 2_u64);
+  let bytes = map_new::<u8>(capacity: 2_u64);
+  let words = map_new::<u16>(capacity: 2_u64);
+  let initial = Store(bytes: move bytes, words: move words);
+  let store = shared_new::<Store>(value: move initial);
   let first = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &first, key: &names[0_u64..1_u64]);
   let second = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &second, key: &names[1_u64..2_u64]);
-  atomic t = &bytes {
-    set t^[&names[0_u64..1_u64]] = Some<u8>(value: 3_u8);
-    set t^[&names[1_u64..2_u64]] = Some<u8>(value: 5_u8);
+  atomic s = &store {
+    set s^.bytes[&names[0_u64..1_u64]] = Some<u8>(value: 3_u8);
+    set s^.bytes[&names[1_u64..2_u64]] = Some<u8>(value: 5_u8);
   }
-  atomic whole = &bytes, taken = &words[second] {
-    carry(bytes: &whole^[first], words: taken);
+  atomic s = &store {
+    let taken = &s^.words[second];
+    carry(bytes: &s^.bytes[first], words: taken);
   }
-  atomic taken = &bytes[second], whole = &words {
-    carry(bytes: taken, words: &whole^[first]);
+  atomic s = &store {
+    let taken = &s^.bytes[second];
+    carry(bytes: taken, words: &s^.words[first]);
   }
   let code = 0_u8;
-  atomic t = &words {
-    match t^[&names[1_u64..2_u64]] {
+  atomic s = &store {
+    match s^.words[&names[1_u64..2_u64]] {
       Some(value: word) => {
         if word^ == 3_u16 {
           set code = 2_u8;
@@ -572,7 +559,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
       None() => {
       }
     }
-    match t^[&names[0_u64..1_u64]] {
+    match s^.words[&names[0_u64..1_u64]] {
       Some(value: word) => {
         if word^ == 5_u16 {
           set code = code +wrap 4_u8;
@@ -588,7 +575,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let module = with_mutated_ir_lowering(source, overlap, |program| {
             let mut module = crate::emit_llvm(program)
-                .expect("header and block entries emit")
+                .expect("named and selected entries emit")
                 .into_string();
             module.push_str(
                 &crate::driver::launcher::render(program, "main")
@@ -656,7 +643,8 @@ fn run(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet, left: u64) ->
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   let other = key_set_new(capacity: 1_u64);
@@ -719,8 +707,9 @@ struct NeighborBytes {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<NeighborBytes>(capacity: 2_u64);
-  let fresh = shared_map_new::<NeighborBytes>(capacity: 2_u64);
+  let store_map = map_new::<NeighborBytes>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<NeighborBytes>>(value: move store_map);
+  let fresh = map_new::<NeighborBytes>(capacity: 2_u64);
   let first = &tag_names[0_u64..1_u64];
   let second = &tag_names[1_u64..2_u64];
   let value = NeighborBytes(first: 129_u8, second: 193_u8, third: 251_u8);
@@ -774,8 +763,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
   if bounded_count != 1_u64 {
     return std::process::exit_status(code: 7_u8);
   }
-  atomic slot = &store[second] {
-    set slot^ = Some<NeighborBytes>(value: value);
+  atomic t = &store {
+    set t^[second] = Some<NeighborBytes>(value: value);
   }
   let keys = key_set_new(capacity: 2_u64);
   let cursor = 0_u64;
@@ -787,11 +776,11 @@ fn main() -> status: std::process::ExitStatus pure waits {
   }
   let moved = 0_u64;
   let cleared = 1_u64;
-  atomic t = &store, f = &fresh {
-    swap(first: t, second: f);
-    set moved = map_count::<NeighborBytes>(map: f);
-    map_clear::<NeighborBytes>(map: f);
-    set cleared = map_count::<NeighborBytes>(map: f);
+  atomic t = &store {
+    swap(first: t, second: &fresh);
+    set moved = map_count::<NeighborBytes>(map: &fresh);
+    map_clear::<NeighborBytes>(map: &fresh);
+    set cleared = map_count::<NeighborBytes>(map: &fresh);
   }
   if moved != 1_u64 {
     return std::process::exit_status(code: 4_u8);
@@ -807,11 +796,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
         ("wf__keyed_table_count", "call i64"),
         ("wf__keyed_table_scan", "call i64"),
         ("wf__keyed_table_scan_within", "call i64"),
-        ("wf__keyed_table_clear", "call void"),
         ("wf__keyed_table_swap", "call void"),
         ("wf__table_hold_release", "call void"),
         ("wf__table_hold_release_written", "call void"),
-        ("wf__atomic_group_release", "call void"),
     ] {
         let calls: Vec<_> = llvm.lines().filter(|line| {
             line.contains(&format!("{opcode} @{symbol}("))
@@ -877,8 +864,9 @@ uint64_t wf_test_narrow_count(void *map, uint64_t offset, uint32_t width, uint64
     assert_eq!(output.stdout, b"D;", "the inactive neighboring bytes were dirtied: {output:?}");
     // A representative wrong width must reach the intended count mismatch,
     // with no out-of-bounds read: this slot has exactly four initialized bytes.
+    // The count reads an entry the block wrote by the width its map was made with.
     let damaged = observed.lines().map(|line| {
-        if line.contains("call i64 @wf_test_narrow_count(") {
+        if line.contains("call ptr @wf__map_new(") {
             line.replace(", i64 0, i32 1, i64 0)", ", i64 0, i32 4, i64 0)")
         } else {
             line.to_owned()

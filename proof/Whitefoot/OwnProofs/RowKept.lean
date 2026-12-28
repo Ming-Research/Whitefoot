@@ -1004,7 +1004,30 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
         intro hp tag ps ps' ha hb
         subst a b
         simp only [fitsF, ite_eq_right free, Bool.and_eq_true] at old ⊢
-        refine ⟨old.1, ?_⟩
+        refine ⟨⟨old.1.1, old.1.2.1, ?_⟩, ?_⟩
+        · have node := old.1.2.2
+          cases closed : ((tc.elem ty).isNone || tc.keyed ty) with
+          | true => exact (nodeFits_parts closed).trans node
+          | false =>
+            obtain ⟨some_, dense⟩ := Bool.or_eq_false_iff.mp closed
+            obtain ⟨e, he⟩ : ∃ e, tc.elem ty = some e := by
+              cases h : tc.elem ty with
+              | none =>
+                rw [h] at some_
+                cases some_
+              | some e => exact ⟨e, rfl⟩
+            have body := old.2
+            simp only [he, dense, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
+            have slots := body.2.1
+            split at slots
+            · rename_i a b c sh st xs rest
+              obtain ⟨ys, hy, _, _⟩ :=
+                storage_edit (hp := hp) (tag := tag) (a := a) (b := b) (c := c) (sh := sh)
+                  (st := st) (xs := xs) (rest := rest) rel no he
+              unfold storage at hy
+              cases hy
+              exact nodeFits_slots.trans node
+            · contradiction
         have body := old.2
         cases he : tc.elem ty with
         | none =>
@@ -1123,8 +1146,8 @@ theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     ∃ ty, typedAt tc s rt ty q = true ∨ (b.writesParam name = false ∧ wordTyped tc s rt ty q = true) := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   have ok := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  rcases Bool.or_eq_true_iff.mp ok.1 with typed | word
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  rcases Bool.or_eq_true_iff.mp ok with typed | word
   case inr =>
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
     obtain ⟨p, ks, root, word⟩ := bindingWord_iff.mp word

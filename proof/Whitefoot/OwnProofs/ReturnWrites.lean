@@ -333,7 +333,7 @@ theorem owner_fit (stack : d.st.frames = d.f :: callers)
       obtain ⟨u, decl⟩ := h.live_own live
       unfold frameAgrees fitsIn at held
       simp only [Bool.and_eq_true] at held
-      have one := List.all_eq_true.mp held.1.1.1.1.1 x live
+      have one := List.all_eq_true.mp held.1.1.1.1 x live
       simp only [decl] at one
       refine ⟨u, holes ++ above.dests, ?_, ?_, clear'⟩
       · rw [root]
@@ -434,7 +434,12 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
       | nil => rw [h] at held; cases held
       | cons => rfl
     simp only [Strand.writes, Strand.reach, some_, StrandReach.writeHolding, free, Bool.false_eq_true, ↓reduceIte]
-    exact List.contains_iff_mem.mpr held
+    refine List.contains_iff_mem.mpr ?_
+    rcases ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st mem).holding with none_ | ⟨o', one⟩
+    · rw [none_] at held
+      cases held
+    · rw [one] at held ⊢
+      exact held
   obtain ⟨younger, older, split⟩ := List.append_of_mem hk
   have whole : d.st.frames = (d.f :: younger) ++ k :: older := by rw [stack, split]; rfl
   refine ⟨T, d.f.dests ++ younger.flatMap (·.dests), ?_, ?_, ?_⟩
@@ -554,7 +559,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
         obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point₁ body₁ state₁
         unfold frameAgrees fitsIn at held
         simp only [Bool.and_eq_true] at held
-        have one := List.all_eq_true.mp held.1.1.1.1.1 x alive
+        have one := List.all_eq_true.mp held.1.1.1.1 x alive
         simp only [decl] at one
         refine ⟨u, d.f.dests, ?_, ?_, clear⟩
         · rw [root]

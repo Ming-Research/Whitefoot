@@ -219,6 +219,16 @@ def Capture.positions : Capture → List String
   | .element _ below => below.subscripts
   | _ => []
 
+/-- The step a run's selection adds to a location's shape. A formal's run
+starts at its own referent root, and a saved reference's shape is its
+header's (`HeaderInfo.locOf`). -/
+def Capture.steps : Capture → List RangeStep
+  | .interval .. => [.range]
+  | .page .. => [.page]
+  | .segment .. => [.segment]
+  | .all => [.segAll]
+  | .formal _ | .plain | .element .. | .saved _ => []
+
 def Capture.parent? : Capture → Option String
   | .interval _ _ _ parent => parent
   | .element parent _ => some parent
@@ -431,11 +441,15 @@ def RefSelection.namesJoin (s : RefSelection) (j : String) : Bool :=
 
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
-the projection can name a larger capture than the reference itself. -/
+the projection can name a larger capture than the reference itself. A write
+through a reference also has the locations the reference has below the root,
+on the path selecting this target (`locs`), and what it writes has content only
+where they name the places the reference holds (`RangeSource.within`). -/
 structure RangeSource where
   root : String
   ref : String
   projection : Option String
+  locs : List HeaderLoc := []
   deriving DecidableEq, Repr
 
 def RangeSource.operands (s : RangeSource) : List String := s.ref :: s.projection.toList

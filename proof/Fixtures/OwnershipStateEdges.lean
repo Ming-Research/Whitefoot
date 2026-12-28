@@ -4,7 +4,7 @@ import Whitefoot.WalkRealizes
 /-!
 # Boundary cases of the shared state checks
 
-Lowered graphs whose expected results follow from the draft
+Lowered graphs whose expected results follow from the specification
 specification's OP-12, SHARE-2, SHARE-3, EXEC-2 and WIN-1, independently of
 the compiler. The inputs that supply a store after a row keep the machine,
 the row's records and its control fixed and change only the object's state;
@@ -123,11 +123,11 @@ its value [WIN-1, OP-12]. -/
 
 private def slotUpdate : Lowered :=
   updateIn "Shared<Slots<Box<u64>>>" "Slots<Box<u64>>"
-    (storage 2 2 0 [some (strct [u 1]), some (strct [u 2])])
+    (storage 2 2 0 [some (boxed (u 1)), some (boxed (u 2))])
     (via "v" [.index "Slots<Box<u64>>" 0]) (identity "Box<u64>")
 
 private def slotStates : List Owned :=
-  let b := some (strct [u 5])
+  let b := some (boxed (u 5))
   [storage 2 2 0 [none, b], storage 2 2 0 [b, none], storage 2 2 0 [none, none],
    storage 2 2 0 [b, b], storage 2 2 0 [none, some (u 5)]]
 

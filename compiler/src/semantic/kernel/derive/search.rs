@@ -22,7 +22,7 @@
 //! stays true as literals are added, so neither the order of the steps nor
 //! a further literal takes a refutation away.
 //!
-//! Four things answer sooner and change no answer. An item is closed, and
+//! Several checks answer sooner and change no answer. An item is closed, and
 //! not tried, once one of its cases holds: that case is refuted only where
 //! the set is, and adds nothing. Before the trials of a level, one branch is
 //! followed down, the first case that settles taken at each item: a set with
@@ -31,7 +31,8 @@
 //! so a case refuted without its own literals refutes the set it was tried
 //! against. And integer points at which every literal is true show literals
 //! consistent that the theory step then need not be asked of
-//! ([`super::points`]).
+//! ([`super::points`]). A root point that also satisfies every choice and
+//! rule witnesses non-refutation of the whole problem.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
@@ -41,6 +42,8 @@ use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel, gaps};
 use super::points::{KEPT, Point, Trail};
 use super::theory::{AtomKind, Solved, Tags, TheoryWork};
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 
 /// How deeply the trials of cases nest [DER-1].
 pub(crate) const TRIAL_LEVELS: u8 = 2;
@@ -381,7 +384,7 @@ struct Run<'p> {
     points: bool,
     /// Every two reads that are an item, where closed items are tried too.
     closed: Option<Vec<(AtomId, AtomId)>>,
-    /// What a count of the levels asks for beside the rule.
+    /// What a test asks for beside the rule.
     #[cfg(test)]
     counted: counted::Counted,
 }
@@ -410,9 +413,40 @@ impl Problem {
         let mut run = self.run();
         let refuted = match run.root() {
             Err(_) => true,
+            Ok(root) if !self.rules.is_empty()
+                && root.points.iter().flatten().any(|point| self.holds_at(point)) => false,
             Ok(mut root) => run.refuted(&mut root, level, 0).is_err(),
         };
         (refuted, run.work)
+    }
+
+    /// Extend the point to one valuation for the theory step [DER-1].
+    /// Give each operation-table domain predicate a fixed truth value per
+    /// row and tuple of evaluated operands (all can be false). Interpret
+    /// whole equality as equality of the evaluated operands, so it is
+    /// reflexive and symmetric. The givens and the selected case of every
+    /// choice already hold by integer evaluation. Each rule has a guard
+    /// false by integer evaluation or has all conclusions true by it, so
+    /// these implications hold under the extension too. Requiring them
+    /// even under an inactive join condition may miss a witness.
+    ///
+    /// This valuation respects read congruence and survives settling:
+    /// entailed literals hold in it, triggered conclusions hold, and
+    /// probing keeps a true case of each choice. A rule trial has either
+    /// a false guard's failure case or the case with all guards and
+    /// conclusions true. Other items also have a true case. The same
+    /// valuation survives those cases by induction on the trial level
+    /// and witnesses only non-refutation.
+    pub(super) fn holds_at(&self, point: &Point) -> bool {
+        self.given.iter().all(|given| point.holds(&given.literal) == Some(true))
+            && self.choices.iter().all(|choice| {
+                choice.alternatives.iter().any(|case| point.holds_all(case))
+            })
+            && self.rules.iter().all(|rule| {
+                rule.guards.iter().any(|guard| point.holds(guard) == Some(false))
+                    || point.holds_all(&rule.conclusions)
+            })
+            && point.clash(&self.atoms).is_none()
     }
 
     /// [`Self::contradictory_within`] with no point kept, no branch followed
@@ -826,10 +860,6 @@ impl<'p> Run<'p> {
                 return Ok(());
             }
             if self.follow && self.has_open_end(branch) {
-                #[cfg(test)]
-                {
-                    self.counted.ended |= depth == 0;
-                }
                 return Ok(());
             }
             trying = if self.try_items(branch, trying, depth)? { 1 } else { trying + 1 };
@@ -940,13 +970,8 @@ impl<'p> Run<'p> {
     fn items(&self, branch: &Branch<'p>, first: bool) -> Vec<Item> {
         let problem = self.problem;
         let mut items = Vec::new();
-        #[cfg(test)]
-        let joins = self.counted.joins;
-        #[cfg(not(test))]
-        let joins = false;
         for (index, choice) in problem.choices.iter().enumerate() {
-            let tried = choice.join.is_none() || (joins && branch.is_near(choice));
-            if tried && (!branch.decided[index] || self.closed.is_some()) {
+            if choice.join.is_none() && (!branch.decided[index] || self.closed.is_some()) {
                 items.push(Item {
                     source: Source::Choice(index),
                     cases: choice.alternatives.clone(),
@@ -1180,7 +1205,7 @@ impl Separated {
     /// constant nor held to be nonzero.
     fn leaves_open(&self, left: &[Lin], right: &[Lin]) -> bool {
         #[cfg(test)]
-        counted::PAIRS_COMPARED.set(counted::PAIRS_COMPARED.get() + 1);
+        tallies::add(Tally::ReadPair);
         left.len() == right.len()
             && !left.iter().zip(right).any(|(left, right)| {
                 let difference = left.minus(right);
@@ -1191,5 +1216,3 @@ impl Separated {
 
 #[cfg(test)]
 mod counted;
-#[cfg(test)]
-pub(crate) use counted::{AtLevel, take_pairs_compared};

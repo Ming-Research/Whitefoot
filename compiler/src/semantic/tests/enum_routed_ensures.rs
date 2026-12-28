@@ -2,10 +2,11 @@
 
 use crate::{SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule};
 
-use super::{assert_rule, with_semantics, with_semantics_dark};
+use super::judged::{accepted, accepted_judgment};
+use super::{assert_rule, undischarged, with_semantics, with_semantics_dark};
 
 #[test]
-fn separate_fields_retain_distinct_route_identities_and_verified_summaries() {
+fn separate_fields_retain_distinct_route_identities_and_are_proved() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/fn9-pos-enum-separate-field-clauses.wf"
     );
@@ -29,15 +30,10 @@ fn separate_fields_retain_distinct_route_identities_and_verified_summaries() {
         assert_eq!(first_route.variant, second_route.variant);
         assert_eq!(first_route.field, 0);
         assert_eq!(second_route.field, 1);
-        assert_eq!(first.field.as_ref().expect("first field").index, 0);
-        assert_eq!(second.field.as_ref().expect("second field").index, 1);
-        assert_eq!(function.entailment.postconditions.len(), 2);
-        for proof in &function.entailment.postconditions {
-            assert!(proof.aggregate.discharged);
-            assert!(proof.summary.is_some());
-            assert!(!proof.vacuous);
-        }
     });
+    let proved = accepted_judgment(source, "pair").postconditions;
+    assert_eq!(proved.len(), 2);
+    assert!(proved.iter().all(|goal| goal.discharged && !goal.contradictory), "{proved:?}");
 }
 
 #[test]
@@ -59,14 +55,8 @@ fn explicit_enum_routes_keep_their_result_ordinals() {
             function.postconditions[0].selector.route,
             function.postconditions[1].selector.route
         );
-        assert!(
-            function
-                .entailment
-                .postconditions
-                .iter()
-                .all(|proof| proof.aggregate.discharged && proof.summary.is_some())
-        );
     });
+    accepted(source);
 }
 
 #[test]
@@ -75,9 +65,9 @@ fn a_missing_source_variant_field_is_reported_at_its_fieldbind() {
         include_bytes!("../../../../tests/conformance/cases/fn9-neg-enum-missing-field.wf");
     with_semantics(source, |outcome| {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("missing field must be an FN-9 source issue: {outcome:?}");
+            panic!("missing field must be an REL-3 source issue: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
+        assert_eq!(issue.rule(), SemanticRule::Rel5);
         assert_eq!(
             issue.kind(),
             &SemanticIssueKind::InvalidPostconditionFields {
@@ -92,43 +82,24 @@ fn a_missing_source_variant_field_is_reported_at_its_fieldbind() {
 }
 
 #[test]
-fn a_variant_owned_by_another_enum_is_an_fn9_selector_issue() {
+fn a_variant_owned_by_another_enum_is_a_selector_issue() {
     assert_rule(
         include_bytes!("../../../../tests/conformance/cases/fn9-neg-enum-foreign-variant.wf"),
-        SemanticRule::Fn9,
+        SemanticRule::Rel5,
         SemanticIssueKind::invalid_postcondition_selector(),
     );
 }
 
 #[test]
-fn a_nondata_generic_instance_is_refused_at_its_route_and_names_its_request() {
+fn a_truth_value_payload_is_a_route_datum() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/fn9-neg-enum-generic-nondata-instance.wf"
     );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("Bool route admission must be an FN-9 source issue: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
-        assert_eq!(
-            issue.kind(),
-            &SemanticIssueKind::invalid_postcondition_selector()
-        );
-        let cited = |coordinate: crate::SyntaxCoordinate| {
-            let start = usize::try_from(coordinate.start().value()).expect("offset fits");
-            let end = usize::try_from(coordinate.end().value()).expect("offset fits");
-            &source[start..end]
-        };
-        let SemanticLocation::SourceNode(_, coordinate) = issue.location();
-        assert_eq!(cited(*coordinate), b"Held(data: payload)");
-        let request = issue.request.expect("concrete Bool instance requester");
-        assert_eq!(request.source(), coordinate.source());
-        assert_eq!(cited(request), b"retain::<Bool>(value: flag)");
-    });
+    super::assert_accepts(source);
 }
 
 #[test]
-fn unread_routed_call_keeps_its_required_conditional_root() {
+fn an_unread_result_with_routed_postconditions_is_accepted() {
     let source = br#"enum Outcome {
   Some(value: u64);
   None();
@@ -148,19 +119,7 @@ fn discard(flag: Bool) -> result: unit pure {
   return unit;
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("unread call must check: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .executable_functions()
-            .find(|function| function.name == "discard")
-            .expect("discard");
-        assert_eq!(function.entailment.derivations.roots.iter().filter(|root| {
-            matches!(root.kind, crate::semantic::entailment::DerivationRootKind::PostconditionConditional { .. })
-        }).count(), 1);
-    });
+    accepted(source);
 }
 
 #[test]
@@ -204,16 +163,16 @@ fn read(value: u64, unknown: Outcome) -> result: u8 pure {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("the unproved narrowing must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op6);
-        let SemanticIssueKind::UndischargedConversionDomainObligation {
+        assert_eq!(issue.rule(), SemanticRule::Op17);
+        let SemanticIssueKind::UnprovedObligation {
             disposition,
-            residual,
+            obligation: residual,
             ..
         } = issue.kind()
         else {
             panic!("expected the narrowing obligation, got {:?}", issue.kind());
         };
-        assert_eq!(*disposition, crate::StaticObligationDisposition::Unproved);
+        assert_eq!(*disposition, crate::semantic::DerivedDisposition::Unproved);
         assert_eq!(residual, "cvt.defined::<u64, u8>(value)");
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
@@ -257,25 +216,10 @@ fn caller() -> result: u64 pure {
             "  let made = Some<Span>(value: span);",
             "  set span.low = 10_u64;\n  let made = Some<Span>(value: span);",
         );
-    with_semantics(unordered.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("the invalid copied payload must reject at its call: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
-        let SemanticIssueKind::UndischargedCallRequirement(detail) = issue.kind() else {
-            panic!("expected the routed call requirement, got {:?}", issue.kind());
-        };
-        assert_eq!(detail.concrete_callee, "take");
-        let cited = |location: &SemanticLocation| {
-            let SemanticLocation::SourceNode(_, coordinate) = location;
-            let start = usize::try_from(coordinate.start().value()).expect("offset fits");
-            let end = usize::try_from(coordinate.end().value()).expect("offset fits");
-            &unordered.as_bytes()[start..end]
-        };
-        assert_eq!(cited(issue.location()), b"take(value: copied)");
-        assert_eq!(
-            cited(&detail.requires_clause),
-            b"invariant ordered(span): span.low <= span.high;"
-        );
-    });
+    let found = undischarged(unordered.as_bytes());
+    assert_eq!(found.site, "Some<Span>(value: span)");
+    assert_eq!(
+        found.clause,
+        "invariant ordered(span): span.low <= span.high;"
+    );
 }

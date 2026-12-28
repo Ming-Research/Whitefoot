@@ -224,7 +224,7 @@ theorem result_quiet (law : LawfulCells tc) (old : frameAgrees tc val store trac
     (root : store.root? (.binding act name) = some held) : held.releaseWork = false := by
   unfold frameAgrees fitsIn liveFit ownersLive at old
   simp only [Bool.and_eq_true, List.all_eq_true] at old
-  obtain ⟨⟨⟨⟨⟨live, _⟩, _⟩, ⟨owners, _⟩⟩, _⟩, _⟩ := old
+  obtain ⟨⟨⟨⟨live, _⟩, ⟨owners, _⟩⟩, _⟩, _⟩ := old
   by_cases here : name ∈ a.live
   · have fit := live name here
     simp only [decl] at fit
@@ -251,8 +251,8 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
   have fewer : ∀ d ∈ ([] : List Place), d ∈ [Place.binding act name] := fun _ no => by cases no
   unfold frameAgrees fitsIn ownersLive at old ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, refsTyped] at old ⊢
-  obtain ⟨⟨⟨⟨⟨live, entry⟩, temps⟩, ⟨owners, _⟩⟩, ⟨⟨apart, entries, typed⟩, formed⟩⟩, holders⟩ := old
-  refine ⟨⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ⟨?_, ?_⟩⟩, ⟨⟨apart, entries, fun z hz => ?_⟩, formed⟩⟩, fun z hz => ?_⟩
+  obtain ⟨⟨⟨⟨live, entry⟩, ⟨owners, _⟩⟩, ⟨⟨apart, entries, typed⟩, formed⟩⟩, holders⟩ := old
+  refine ⟨⟨⟨⟨?_, ?_⟩, ⟨?_, ?_⟩⟩, ⟨⟨apart, entries, fun z hz => ?_⟩, formed⟩⟩, fun z hz => ?_⟩
   · unfold liveFit at live ⊢
     refine List.all_eq_true.mpr fun y hy => ?_
     cases declared : b.decl? y with
@@ -273,33 +273,6 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
     have fit := List.all_eq_true.mp entry _ hp
     simp only [Bool.or_eq_true] at fit ⊢
     exact fit.imp_right selFits_more
-  · unfold temporariesFit at temps ⊢
-    dsimp only at temps ⊢
-    refine List.all_eq_true.mpr fun r hr => ?_
-    have fit := List.all_eq_true.mp temps r hr
-    cases r with
-    | binding c y =>
-      simp only [Bool.or_eq_true] at fit ⊢
-      refine fit.imp_right fun fit => ?_
-      cases index : (List.range b.params.length).find? (tempName "arg" · == y) with
-      | none =>
-        cases root : store.root? (.binding c y) with
-        | none => rfl
-        | some held => simp [index, root] at fit
-      | some i =>
-        cases root : store.root? (.binding c y) with
-        | none => rfl
-        | some held =>
-          cases param : b.params[i]? with
-          | none => cases held <;> simp [index, root, param] at fit
-          | some p =>
-            obtain ⟨z, u, mode⟩ := p
-            cases held <;> cases mode <;> simp only [index, root, param, Bool.and_eq_true] at fit ⊢
-            all_goals first
-              | exact holdsFit_mono fewer fit
-              | exact ⟨selFits_more fit.1, fit.2⟩
-              | cases fit
-    | _ => rfl
   · intro r hr
     have owned := owners r hr
     cases r with
@@ -308,9 +281,9 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
       | none => rfl
       | some held =>
         simp only [root, Bool.or_eq_true] at owned ⊢
-        rcases owned with ((free | lives) | temp) | owed
-        · exact .inl (.inl (.inl free))
-        · refine .inl (.inl (.inr ?_))
+        rcases owned with (free | lives) | owed
+        · exact .inl (.inl free)
+        · refine .inl (.inr ?_)
           revert lives
           cases b.decl? y with
           | none => exact id
@@ -319,7 +292,6 @@ theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
             cases mode with
             | own => exact fun lives => List.contains_iff_mem.mpr (keep y (List.contains_iff_mem.mp lives))
             | ref => exact id
-        · exact .inl (.inr temp)
         · exact .inr owed
     | _ => rfl
   · intro q hq
@@ -368,7 +340,9 @@ private theorem stack_more {frames : List (Frame P)} {releasing : List Place} (h
     exact ⟨⟨fn, j, b, a, point, body, state,
       ConsumeKeeps.frameAgrees_valid (fun _ no => by cases no) (fun _ valid => valid) agree⟩, waits⟩
 
-private theorem allAgree_replaced (hfrom : R.StepFrom m s st m') {X : Strand P}
+/-- A step that replaces its own strand's record keeps the agreement where the
+new stack agrees. -/
+theorem allAgree_replaced (hfrom : R.StepFrom m s st m') {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s)
     (quiet : X.awaited = []) (stack : m'.ended = none → R.StackAgrees m' [] [] X.frames) : R.AllAgree m' := by
   refine RowControl.allAgree_of_others otherStrandsAgree hfrom (SharesKept.own_strand hfrom strands id)
@@ -420,7 +394,8 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
   have quiet := atomic_quiet reach live hs running unspent hp hm hss
   have stored : (commit n e).store = m.store := StackOrder.atomic_store (u := n) live hs running unspent hp hm hss
   obtain ⟨X, strands, xid, _, _, _, _, _, kind⟩ :=
-    Strands.atomic_strands live hs running unspent hp hm hfr hss
+    Strands.atomic_strands live hs running unspent hp hm hfr
+      ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := SharesKept.own_strand hfrom strands (xid.trans sid)
   have before := hfrom.2.1.2 live s st hs
@@ -727,7 +702,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
       intro z hz valid held root
       have shares := same_keeps reach live hfrom.2.1 hfrom.2.2.2.2.1 hs (u := x.store)
         (fun r reads => dropped_reads m.store notMine reads) g top
-      obtain ⟨⟨fn', j', b', a', G, point', body', state', shared⟩, _⟩ := shares
+      obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')
       obtain rfl := Option.some.inj (state.symm.trans state')
