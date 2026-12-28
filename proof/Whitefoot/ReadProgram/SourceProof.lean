@@ -15,7 +15,7 @@ namespace Kernel.ReadProgram
 
 open Modules (Inst)
 
-theorem piece_tree {stride k : Nat} {u : Piece} {d : Tree} (h : u.tree stride k = some d) :
+theorem piece_tree {s : Spread} {k : Nat} {u : Piece} {d : Tree} (h : u.tree s k = some d) :
     d.prod = u.production ∧ d.prod ≠ "" ∧ d.Readable ∧ u.inst.isSome = (u.production == "fn_decl") ∧
       (u.inst.isSome = true → (readFn d).name = u.name) := by
   unfold Piece.tree at h
@@ -25,12 +25,14 @@ theorem piece_tree {stride k : Nat} {u : Piece} {d : Tree} (h : u.tree stride k 
     · rename_i checks
       cases h
       simp only [Bool.and_eq_true] at checks
-      obtain ⟨⟨⟨words, params⟩, function⟩, called⟩ := checks
+      obtain ⟨⟨⟨⟨words, params⟩, order⟩, function⟩, called⟩ := checks
       obtain ⟨shapes, _⟩ := (recognitionExact _ _).1 known d got
       have root : d.prod = u.production := by
         cases shapes with
         | ref => rfl
-      refine ⟨root, ?_, ⟨by rw [root]; exact shapes, fun t mem => List.all_eq_true.1 words t mem, params⟩, eq_of_beq function, ?_⟩
+      have spans := ReadTrees.ascending_spans order
+      refine ⟨root, ?_, ⟨by rw [root]; exact shapes, fun t mem => List.all_eq_true.1 words t mem, params, spans.2,
+        fun t mem => (spans.1 t mem).2⟩, eq_of_beq function, ?_⟩
       · intro none_
         rw [← root, none_] at known
         exact absurd known (by decide +kernel)
@@ -59,13 +61,13 @@ theorem assemble_decls {ds : List Tree} (nodes : ∀ d ∈ ds, d.prod ≠ "") : 
 theorem assemble_fns (ds : List Tree) :
     (assemble ds).fns = ((assemble ds).decls.filter (·.prod == "fn_decl")).map readFn := rfl
 
-theorem built_mem {stride : Nat} {us : List Piece} {d : Tree} (h : d ∈ (builtUnits stride us).filterMap (·.2)) :
-    ∃ u ∈ us, ∃ k, u.tree stride k = some d := by
+theorem built_mem {s : Spread} {us : List Piece} {d : Tree} (h : d ∈ (builtUnits s us).filterMap (·.2)) :
+    ∃ u ∈ us, ∃ k, u.tree s k = some d := by
   obtain ⟨x, mem, e⟩ := List.mem_filterMap.1 h
   obtain ⟨⟨k, u⟩, there, rfl⟩ := List.mem_map.1 mem
   exact ⟨u, indexed_second us ▸ List.mem_map.2 ⟨(k, u), there, rfl⟩, k, e⟩
 
-theorem built_nodes {stride : Nat} {us : List Piece} : ∀ d ∈ (builtUnits stride us).filterMap (·.2), d.prod ≠ "" := by
+theorem built_nodes {s : Spread} {us : List Piece} : ∀ d ∈ (builtUnits s us).filterMap (·.2), d.prod ≠ "" := by
   intro d h
   obtain ⟨u, _, k, e⟩ := built_mem h
   exact (piece_tree e).2.1
@@ -88,15 +90,15 @@ theorem source_functions {g : Given} {src : SourceProgram} :
   obtain ⟨d, mem, e⟩ := List.mem_map.1 h
   exact ⟨d, (List.mem_filter.1 mem).1, eq_of_beq (List.mem_filter.1 mem).2, e⟩
 
-theorem names_sublist (stride : Nat) : ∀ ps : List (Nat × Piece),
-    ((((ps.map fun (k, u) => (u, u.tree stride k)).filterMap fun x : Piece × Option Tree => x.2).filter
+theorem names_sublist (s : Spread) : ∀ ps : List (Nat × Piece),
+    ((((ps.map fun (k, u) => (u, u.tree s k)).filterMap fun x : Piece × Option Tree => x.2).filter
       (·.prod == "fn_decl")).map fun d => (readFn d).name).Sublist
       (ps.filterMap fun x => x.2.inst.map fun _ => x.2.name)
   | [] => .slnil
   | (k, u) :: ps => by
-    have rest := names_sublist stride ps
+    have rest := names_sublist s ps
     simp only [List.map_cons, List.filterMap_cons]
-    cases built : u.tree stride k with
+    cases built : u.tree s k with
     | none =>
       simp only
       cases inst : u.inst with
@@ -161,7 +163,7 @@ theorem functions_sublist {b : Parts} : ∀ is : List Inst,
 theorem source_names {g : Given} {src : SourceProgram} : ((sourceOf g src).fns.map (·.name)).Nodup := by
   unfold sourceOf
   rw [assemble_fns, assemble_decls built_nodes, List.map_map]
-  refine List.Sublist.nodup (names_sublist (strideOf src) (Modules.indexed (unitsOf (partsOf g src)))) ?_
+  refine List.Sublist.nodup (names_sublist (spreadOf src (unitsOf (partsOf g src))) (Modules.indexed (unitsOf (partsOf g src)))) ?_
   have second : ((Modules.indexed (unitsOf (partsOf g src))).filterMap fun x => x.2.inst.map fun _ => x.2.name) =
       (unitsOf (partsOf g src)).filterMap fun u => u.inst.map fun _ => u.name := by
     conv => rhs; rw [← indexed_second (unitsOf (partsOf g src)), List.filterMap_map]

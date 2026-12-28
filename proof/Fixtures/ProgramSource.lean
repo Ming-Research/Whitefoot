@@ -156,9 +156,17 @@ def textOf (src : SourceProgram) : String := (src.records.head?.map fun r => asc
 #guard leadsBack generic (textOf generic) writtenAnew
 -- the same check of another text fails
 #guard !leadsBack generic (" " ++ textOf generic) writtenAnew
--- no two declarations share an offset
-#guard ((sourceOf given generic).decls.map fun d => d.tokens.map fun t => t.start / strideOf generic).map List.eraseDups ==
-  [[0], [1], [2], [3]]
+/-- A type that stands for a parameter and names another twice: its words have
+one place in the text. -/
+def paired : SourceProgram := bundle
+  "struct Two<A: copy, B: copy> {\n  a: A;\n  b: B;\n}\n\nfn both<T: copy>(x: T) -> result: Two<T, T> pure {\n  return Two<T, T>(a: x, b: x);\n}\n\nfn main() -> result: unit pure {\n  let a = both::<u8>(1_u8);\n  let b = both::<u64>(1_u64);\n  return unit;\n}\n"
+
+-- no two tokens share an offset, in one declaration or in two
+#guard formsOf paired == []
+#guard [generic, paired].all fun src =>
+  let starts := (sourceOf given src).decls.flatMap fun d => d.tokens.map (·.start)
+  starts.length > 60 && starts.eraseDups.length == starts.length
+#guard leadsBack paired (textOf paired) ["u8", "u64", "<", ">", ","]
 
 /-! ## What is reported -/
 

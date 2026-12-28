@@ -26,8 +26,8 @@ open ReadBodies (BodyTypes)
 
 /-- Where a span of the source is written, as `originOf` gives it. -/
 def Built.origin (b : Built) (start stop : Nat) : Option Site :=
-  (b.units[start / b.stride]?).map fun (u, _) =>
-    ⟨u.site.file, start % b.stride, stop - start / b.stride * b.stride⟩
+  let (k, from_, to) := b.spread.back start stop
+  (b.units[k]?).map fun (u, _) => ⟨u.site.file, from_, to⟩
 
 /-- The types of a function's body, asked at the nodes of the source and
 answered by the record it is written in, at its instance. -/

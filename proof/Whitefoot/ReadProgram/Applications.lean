@@ -73,8 +73,9 @@ def applicationOf (b : Parts) (cx : TCtx) (i : Inst) (pt : Nat) (c : CallW) (n :
   let s ← Prelude.specializationOf n types consts b.inv
   return ({ id, name := n, types, consts }, { s with fn := { s.fn with name := id } })
 
-/-- The calls the body of one unit writes, `k` being its place among them. -/
-def unitCalls (b : Built) (k : Nat) (u : Piece) : List (OuterCall ⊕ Unread) :=
+/-- The calls the body of one unit writes, `tree` being its declaration in the
+source. -/
+def unitCalls (b : Built) (u : Piece) (tree : Option Tree) : List (OuterCall ⊕ Unread) :=
   match u.inst with
   | none => []
   | some i =>
@@ -84,10 +85,13 @@ def unitCalls (b : Built) (k : Nat) (u : Piece) : List (OuterCall ⊕ Unread) :=
       let sc := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m f d
       let cx := (typeDecl sc b.parts.inv).2
       let nodes := ((declarationNode b.parts.trees f d).map Tree.subtrees).getD []
+      -- each callee of the source, by where it is written
+      let callees := (((tree.map Tree.subtrees).getD []).filter (·.prod == "callee")).filterMap fun n =>
+        n.tokens.head?.map fun t => ((b.spread.back t.start t.stop).2.1, t.start)
       d.writtenCalls.filterMap fun (pt, c) =>
         let unread (form : ReadRecords.Form) : Option (OuterCall ⊕ Unread) := some (.inr { site := c.site, form })
         let offset := ((nodes.find? fun n => n.prod == "call" && nodeSpan f n == c.site).bind (child? · "callee")).bind fun n =>
-          n.tokens.head?.map (·.start + k * b.stride)
+          n.tokens.head?.bind fun t => callees.lookup t.start
         match calleeOf sc (some pt) c, offset with
         | some (.prelude "swap"), _ => none
         | some (.prelude n), some offset =>
@@ -111,7 +115,7 @@ structure Outer where
   unread : List Unread
 
 def outerOf (b : Built) : Outer :=
-  let found := (Modules.indexed b.units).flatMap fun (k, u, _) => unitCalls b k u
+  let found := b.units.flatMap fun (u, tree) => unitCalls b u tree
   let calls := found.filterMap Sum.getLeft?
   let named := calls.filterMap (·.called.getLeft?)
   { calls

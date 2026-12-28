@@ -247,10 +247,10 @@ def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants 
 
 /-- The program as the readers below take it: its parts, its declarations each
 with the tree the source holds, that source, its constants and its functions.
-`stride` is the distance between the offsets of two declarations. -/
+`spread` numbers its offsets. -/
 structure Built where
   parts : Parts
-  stride : Nat
+  spread : Spread
   units : List (Piece × Option Tree)
   source : Source
   constants : List ConstEntry
@@ -258,13 +258,13 @@ structure Built where
 
 def builtOf (g : Given) (src : SourceProgram) : Built :=
   let parts := partsOf g src
-  let stride := strideOf src
-  let units := builtUnits stride (unitsOf parts)
+  let spread := spreadOf src (unitsOf parts)
+  let units := builtUnits spread (unitsOf parts)
   let callables := parts.instances.filterMap fun i => (declarationOf parts.raw i.fn).bind fun (m, f, d) =>
     let bodied := (Modules.definitionOf parts.raw i.fn).isSome
-    let tree := if bodied then (units.find? fun x => x.1.inst == some i).bind (·.2) else (pieceOf parts i m f d).tree 0 0
+    let tree := if bodied then (units.find? fun x => x.1.inst == some i).bind (·.2) else let u := pieceOf parts i m f d; u.tree (spreadOf src [u]) 0
     callableAt parts i m f d bodied tree
-  { parts, stride, units, source := assemble (units.filterMap (·.2)), constants := constantsOf parts, callables }
+  { parts, spread, units, source := assemble (units.filterMap (·.2)), constants := constantsOf parts, callables }
 
 theorem builtOf_source (g : Given) (src : SourceProgram) : (builtOf g src).source = sourceOf g src := rfl
 

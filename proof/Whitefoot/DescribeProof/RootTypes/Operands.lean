@@ -139,8 +139,7 @@ theorem readable_text {w : String} {shape : Shape}
       | Except.ok [u] => u.shape == shape
       | _ => false) = true) (plain : w.toList.head? ≠ some '@')
     {t : Tok} (h : t.readable = true) (ht : t.text = w) : t.shape = shape := by
-  have h : t.shaped = true := (Bool.or_eq_true_iff.1 h).resolve_right fun given =>
-    plain (by rw [← ht]; exact ReadTrees.given_head given)
+  have h : t.shaped = true := ReadTrees.readable_shaped h (by rw [ht]; exact plain)
   unfold Tok.shaped at h
   rw [ht] at h
   revert h formed

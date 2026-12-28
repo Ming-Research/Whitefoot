@@ -264,8 +264,8 @@ named constants hold at the start of an execution.
 - `lengths`: a count up to a value a `u64` has is a value of `u64`, so that a
   run's length is one wherever an offset or an endpoint is past it [REF-4].
 - `derived`, `functions`, `keys`, `functionKeys`: each declaration has the
-  grammar's shape, over tokens the lexer forms and names the reader gives
-  (`Tree.Readable`) [GRAM-2, FN-6], each function is a declaration's reading,
+  grammar's shape, over tokens the lexer forms and names the reader gives, none
+  there twice (`Tree.Readable`) [GRAM-2, FN-6], each function is a declaration's reading,
   and no two functions and no two bindings of one function have one key.
 - `entry`, `contract`, `declared`: each function is entered with its declared
   parameters, by value or by reference, and its written contract, each measure

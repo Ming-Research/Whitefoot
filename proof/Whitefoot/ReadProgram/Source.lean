@@ -11,7 +11,7 @@ The rows and the chapters that read a body look a function, a type and a
 constant up by one name, and a type at a place of the tree by the tree alone.
 So the source holds a function for each instance (`unitInstances`), whose
 types are the instance's own, with the names of `ReadRecords/InstanceNames.lean`
-and `Names.lean`, and no two of its declarations share an offset.
+and `Names.lean`, and no two of its tokens share an offset.
 
 A declaration is rewritten to tokens, and the grammar derives its tree from
 them again. So the tree has the grammar's shape whatever was written, and one
@@ -392,17 +392,37 @@ def functionUnit (b : Parts) (i : Inst) : Option Piece :=
 /-- Every declaration, in the order in which their offsets lie. -/
 def unitsOf (b : Parts) : List Piece := nominalUnits b ++ b.instances.filterMap (functionUnit b)
 
-/-- The distance between the offsets of two declarations: past the end of
-every record. -/
-def strideOf (src : SourceProgram) : Nat := src.records.foldl (fun n r => max n r.2.2.length) 0 + 1
+/-- How the source numbers its offsets, so that no two of its tokens share one:
+the instances of a function are written at the same bytes, and so are the words
+of a type that stands for one name. A declaration's offsets are `stride` apart
+from the next one's, past the end of every record, and each offset is `grain`
+wide, past the number of tokens of any declaration. -/
+structure Spread where
+  stride : Nat
+  grain : Nat
 
-/-- A declaration's tree, its offsets moved by its place among them, or none
-where its tokens do not derive, hold a name no reader gives, or declare
-another function than the one it is of. -/
-def Piece.tree (stride : Nat) (k : Nat) (u : Piece) : Option Tree :=
-  match (production? u.production).isSome, derive u.production (u.out.toks.map (shiftTok (k * stride))) with
+/-- The `i`-th token of the `k`-th declaration at its offsets in the source. -/
+def Spread.tok (s : Spread) (k i : Nat) (t : Tok) : Tok :=
+  { t with start := (k * s.stride + t.start) * s.grain + i, stop := (k * s.stride + t.stop) * s.grain + i }
+
+/-- The place of a declaration among them, and the span in its record, that a
+span of the source is of. -/
+def Spread.back (s : Spread) (start stop : Nat) : Nat × Nat × Nat :=
+  let (a, b) := (start / s.grain, stop / s.grain)
+  (a / s.stride, a % s.stride, b - a / s.stride * s.stride)
+
+def spreadOf (src : SourceProgram) (us : List Piece) : Spread where
+  stride := src.records.foldl (fun n r => max n r.2.2.length) 0 + 1
+  grain := us.foldl (fun n u => max n u.out.toks.length) 0 + 1
+
+/-- A declaration's tree at its offsets in the source, or none where its tokens
+do not derive, are not in the order of their spans, hold a name no reader
+gives, or declare another function than the one it is of. -/
+def Piece.tree (s : Spread) (k : Nat) (u : Piece) : Option Tree :=
+  match (production? u.production).isSome,
+      derive u.production ((Modules.indexed u.out.toks).map fun (i, t) => s.tok k i t) with
   | true, .ok d =>
-    if d.tokens.all Tok.readable && d.paramsShaped && u.inst.isSome == (u.production == "fn_decl") &&
+    if d.tokens.all Tok.readable && d.paramsShaped && ascending 0 d.tokens && u.inst.isSome == (u.production == "fn_decl") &&
         (u.inst.isNone || (readFn d).name == u.name) then some d else none
   | _, _ => none
 
@@ -410,20 +430,21 @@ def Piece.tree (stride : Nat) (k : Nat) (u : Piece) : Option Tree :=
 def assemble (ds : List Tree) : Source := readSource (.node "program" (ds.map fun d => .node "item" [d]))
 
 /-- The trees of the declarations, each with its unit. -/
-def builtUnits (stride : Nat) (us : List Piece) : List (Piece × Option Tree) :=
-  (Modules.indexed us).map fun (k, u) => (u, u.tree stride k)
+def builtUnits (s : Spread) (us : List Piece) : List (Piece × Option Tree) :=
+  (Modules.indexed us).map fun (k, u) => (u, u.tree s k)
 
 /-- The source the rows run, with one function for each instance that has a
 source body. -/
 def sourceOf (g : Given) (src : SourceProgram) : Source :=
-  assemble ((builtUnits (strideOf src) (unitsOf (partsOf g src))).filterMap (·.2))
+  let us := unitsOf (partsOf g src)
+  assemble ((builtUnits (spreadOf src us) us).filterMap (·.2))
 
 /-- What the source leaves out: the walk of the calls where it is not whole,
 each name and type that does not resolve, and each declaration that is not
 built. -/
 def unreadSource (g : Given) (src : SourceProgram) : List Unread :=
   let b := partsOf g src
-  unreadWalk g b.typed ++ (builtUnits (strideOf src) (unitsOf b)).flatMap fun (u, t) =>
+  unreadWalk g b.typed ++ (builtUnits (spreadOf src (unitsOf b)) (unitsOf b)).flatMap fun (u, t) =>
     u.out.unread ++ if t.isNone && u.out.unread.isEmpty then [{ site := u.site, form := .unbuiltDeclaration }] else []
 
 /-! ## The way back -/
@@ -431,9 +452,9 @@ def unreadSource (g : Given) (src : SourceProgram) : List Unread :=
 /-- Where a span of the source is written: the instance whose function it is
 in, none in a type's declaration, and the span in its record. -/
 def originOf (g : Given) (src : SourceProgram) (start stop : Nat) : Option (Option Inst × Site) :=
-  let stride := strideOf src
-  ((unitsOf (partsOf g src))[start / stride]?).map fun u =>
-    (u.inst, ⟨u.site.file, start % stride, stop - start / stride * stride⟩)
+  let us := unitsOf (partsOf g src)
+  let (k, from_, to) := (spreadOf src us).back start stop
+  (us[k]?).map fun u => (u.inst, ⟨u.site.file, from_, to⟩)
 
 /-- Whether a function of the source is an instance of a generic one. A
 judgment that chapter 6, 7 or 10 makes of the written body alone is not made
