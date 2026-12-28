@@ -319,10 +319,16 @@ theorem part_kept {w z : Owned} {p q : Path} {x y : Option Owned} (hz : w.setAt 
       exact hc
 
 /-- No map is above a part once another is set that is not above it. -/
-theorem unmapped_set {w z : Owned} {p q : Path} {y : Option Owned} (hz : w.setAt q y = some z) (hn : ¬ q <+: p)
+theorem unmapped_set_below {w z : Owned} {p q : Path} {y : Option Owned} (hz : w.setAt q y = some z)
+    (hn : q <+: p → q = p)
     (hw : w.unmapped p = true) : z.unmapped p = true := by
   refine unmapped_iff.2 fun x r e hr m hm => ?_
-  have h1 : ¬ q <+: x := fun h => hn (h.trans (e ▸ List.prefix_append x r))
+  have h1 : ¬ q <+: x := by
+    intro h
+    have eq := hn (h.trans (e ▸ List.prefix_append x r))
+    have le := h.length_le
+    rw [eq, e, List.length_append] at le
+    exact hr (List.length_eq_zero_iff.mp (by omega))
   have hx := unmapped_iff.1 hw x r e hr
   cases q with
   | nil => exact absurd List.nil_prefix h1
@@ -343,6 +349,10 @@ theorem unmapped_set {w z : Owned} {p q : Path} {y : Option Owned} (hz : w.setAt
         · exact hx n ha
     · rw [(setAt_reads rest i w z y hz).2 x h1 h2] at hm
       exact hx m hm
+
+theorem unmapped_set {w z : Owned} {p q : Path} {y : Option Owned} (hz : w.setAt q y = some z) (hn : ¬ q <+: p)
+    (hw : w.unmapped p = true) : z.unmapped p = true :=
+  unmapped_set_below hz (fun h => (hn h).elim) hw
 
 theorem takeFrom_cases (h w : Owned) (q : Path) : takeFrom h w q = w ∨ (q = [] ∧ takeFrom h w q = h) ∨
     ∃ i rest z, q = i :: rest ∧ w.setAt q (h.at? q) = some z ∧ takeFrom h w q = z := by
