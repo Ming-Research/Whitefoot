@@ -27,7 +27,7 @@ def spec (c : SrcCode secondCaseStateSetting) : FactsSpec secondCaseStateSetting
 /-- A call result is a value of its own even when the caller discards
 it. Read it from the returning row before advancing the caller's witness
 over the continuation [CALL-6]. -/
-private def returnedWitness (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (sa : StepArrival SourcePt) :
+private def returnedWitness (code : SourceCodeK) (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (sa : StepArrival SourcePt) :
     Option (ActId × Wit) := do
   let .back := sa.how | none
   let act := sa.frame.act
@@ -36,16 +36,18 @@ private def returnedWitness (c : SrcCode secondCaseStateSetting) (k : FactsCarry
   let name ← edge.result
   let f ← sa.stepped
   let st ← k.prev.strand? sa.strand
-  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt secondCaseCode f.point f.act) k.prev.store [] | none
+  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
   return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
 
 /-- Advance the witnesses and records together. The fixture also runs
 this step on a symbolic code with a false entry fact. -/
-def advance (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (next : Machine SourcePt) : FactsCarry :=
+def advanceWith (code : SourceCodeK) (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (next : Machine SourcePt) : FactsCarry :=
   let arrivals := stepArrivals k.prev next
-  let results := arrivals.filterMap (returnedWitness c k)
+  let results := arrivals.filterMap (returnedWitness code c k)
   let wits := results ++ k.wits.filter (fun w => (results.lookup w.1).isNone)
-  factsFrom (spec c) k.records wits k.problems arrivals next
+  factsFrom { spec c with src := code.source } k.records wits k.problems arrivals next
+
+def advance := advanceWith secondCaseCode
 
 private def finish (k : FactsCarry) (m : Machine SourcePt) : Bool :=
   k.problems.isEmpty && decide (m.ended = some (.owned (exitStatusValue 0))) &&
