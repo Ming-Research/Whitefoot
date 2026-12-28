@@ -39,7 +39,7 @@ private theorem replacements_mixed (laws : StateLaws σ) (typed : σ.typed a ty 
   | cons q qs ih =>
     obtain ⟨first, rest⟩ := List.pairwise_cons.mp apart
     obtain ⟨m, mixed, fits⟩ := ih rest fun y hy => good y (List.mem_cons_of_mem _ hy)
-    obtain ⟨takes, present, el, v, steps, value, valid⟩ := good q List.mem_cons_self
+    obtain ⟨_, present, el, v, steps, value, valid⟩ := good q List.mem_cons_self
     refine ⟨takeShared b m q, (take_mixed mixed q).congr (by simp [or_comm]), ?_⟩
     cases q with
     | nil =>
