@@ -161,24 +161,34 @@ theorem header_next_measures {enter incoming : State σ} {h : HeaderInfo}
   rw [← keep u prior covered n hn] at value
   exact typed pair hp n hn name c value
 
-theorem header_measures {st s : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : SValuation → Prop}
+/-- Keep the summary and binder witnesses available at the exact valuation
+where the completed version proof supplies SingleBases. The entering
+demands remain available for the next iteration at the raw witness. -/
+theorem header_measure_inputs {st s : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : SValuation → Prop}
     {derive : State σ → Obligation → Bool} {a : ArrivalAt σ} {v : SValuation}
     (sound : DerivesSound σ derive) (arrived : ArrivesAtHeader σ st h nexts s a v)
     (apart : (headerValues σ derive st h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
     (accepted : headerRejection derive h st nexts = none) (input : prior v)
     (available : ReadsAvailable σ (headerValues σ derive st h) a h.stated (FromHeader st s h a prior))
     (typed : MeasuresTyped σ st v) :
-    ∃ mid w, FromHeader st s h a prior w ∧ KeepsInputs st v w ∧
+    ∃ u mid w, HeaderInputs σ st h a v u ∧ SummaryFrom σ st s h v u a ∧
+      CoversUnder σ (headerSummaries st h) a u ∧ KeepsHeaderValues σ st h u mid ∧
+      FromHeader st s h a prior mid ∧ KeepsInputs (headerValues σ derive st h) mid w ∧
+      MeasuresTyped σ st w ∧ FromHeader st s h a prior w ∧ KeepsInputs st v w ∧
       CoversUnder σ (headerValues σ derive st h) a mid ∧
       CoversUnder σ (header σ derive st h) a w ∧
       (PointValues.SingleBases (headerValues σ derive st h) mid → MeasuresTyped σ (header σ derive st h) w) := by
-  obtain ⟨u,w,origin,raw,_,latest,inputs,_,mid,before,earlier,same,keep,batch,_⟩ :=
+  obtain ⟨u,w,origin,raw,summary,latest,inputs,fromSummary,mid,before,earlier,same,keep,batch,_⟩ :=
     header_inputs sound arrived apart accepted input available
   have kept : KeepsInputs st v w := by
     intro n hn
     rw [latest.1]
     exact inputs.1 n hn
-  refine ⟨mid,w,origin,kept,before,raw,?_⟩
+  have entering : MeasuresTyped σ st w := by
+    intro p hp n hn name c value
+    rw [← kept n hn] at value
+    exact typed p hp n hn name c value
+  refine ⟨u,mid,w,inputs,fromSummary,summary,same,earlier,keep,entering,origin,kept,before,raw,?_⟩
   intro bases
   obtain ⟨laws,wf,_,formed,_⟩ := id arrived
   have ws := wellFormed_iff.mp wf
@@ -218,5 +228,20 @@ theorem header_measures {st s : State σ} {h : HeaderInfo} {nexts : List (State 
   dsimp only
   rw [ite_eq_left (List.all_eq_true.2 (batch_derived accepted _ List.mem_cons_self))]
   exact done.2
+
+theorem header_measures {st s : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : SValuation → Prop}
+    {derive : State σ → Obligation → Bool} {a : ArrivalAt σ} {v : SValuation}
+    (sound : DerivesSound σ derive) (arrived : ArrivesAtHeader σ st h nexts s a v)
+    (apart : (headerValues σ derive st h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
+    (accepted : headerRejection derive h st nexts = none) (input : prior v)
+    (available : ReadsAvailable σ (headerValues σ derive st h) a h.stated (FromHeader st s h a prior))
+    (typed : MeasuresTyped σ st v) :
+    ∃ mid w, FromHeader st s h a prior w ∧ KeepsInputs st v w ∧
+      CoversUnder σ (headerValues σ derive st h) a mid ∧
+      CoversUnder σ (header σ derive st h) a w ∧
+      (PointValues.SingleBases (headerValues σ derive st h) mid → MeasuresTyped σ (header σ derive st h) w) := by
+  obtain ⟨_,mid,w,_,_,_,_,_,_,_,result⟩ :=
+    header_measure_inputs sound arrived apart accepted input available typed
+  exact ⟨mid,w,result⟩
 
 end Kernel.StateProof

@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.SourceEdgeShapes
 import Whitefoot.DescribeProof.Forms.Points
+import Whitefoot.DescribeProof.Formed.Order
 
 /-! # Retain source shapes when splitting edges at invariant and header points -/
 
@@ -39,7 +40,8 @@ theorem chain (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt)
   | .invariant _ :: rest, _, _, _, batch, table => by
     rw [passChain]
     split
-    · rw [List.partition_eq_filter_filter]
+    · dsimp only
+      rw [List.partition_eq_filter_filter]
       exact chain f inv base label rest _ _ _ (batch_filter batch)
         (table_append table (table_cons (batch_filter batch) table_nil))
     · exact chain f inv base label rest _ _ _ batch table
@@ -50,7 +52,7 @@ variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : Sourc
 theorem on_chain {x : EdgeChain σ} (mem : x ∈ fnChains prm sp src f) :
     Table x.2.1 ∧ Batch x.2.2.1.2 := by
   obtain ⟨e,he,rfl⟩ := List.mem_map.mp mem
-  obtain ⟨before,post⟩ := symEdges_shape prm sp src f e.src e (live_at he).1
+  obtain ⟨before,post⟩ := symEdges_shape prm sp src f e.src e (live_at prm sp src f he).1
   unfold chainOf
   cases eq : e.call with
   | none => exact chain _ _ _ _ _ _ _ _ before table_nil
@@ -154,12 +156,12 @@ theorem source_call_and_next (R : Reader) (src : SourceProgram) (reads : R.Reads
     cases found : (R.symbolic src).nexts.lookup q with
     | none => exact fun _ h => by cases h
     | some xs =>
-      have mem := mem_of_lookup _ found
+      have mem := DescribeProof.Formed.mem_of_lookup q xs _ found
       rw [symbolic_nexts] at mem
       obtain ⟨f,hf,mem⟩ := List.mem_flatMap.mp mem
       obtain ⟨_,_,_,nexts⟩ := part_nexts R src f
       obtain ⟨_,entry,_⟩ := reads.entry f hf
-      rw [nexts,buildFn_nexts entry] at mem
+      rw [nexts,buildFn_nexts _ _ _ _ _ entry] at mem
       obtain ⟨part,there,eq⟩ := List.mem_map.mp mem
       obtain ⟨_,_,h⟩ := List.mem_filterMap.mp there
       have ok := (at_header h).2
