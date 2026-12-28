@@ -30,7 +30,7 @@ def pairOf (mode : BindMode) : Lowered :=
     | .own => .init first (.leaf (bare (via "r")))
     | .ref => .formRef first (via "r")
   let given : Leaf T := match mode with
-    | .own => mv (B first)
+    | .own => bare (B first)
     | .ref => lit (u 5)
   { prog := [
       { results := ["Status"],
@@ -44,7 +44,7 @@ def pairOf (mode : BindMode) : Lowered :=
         locals := [(first, "u64", mode), (second, "u64", .own)],
         nodes := [
           nd [kept, .init second (.leaf (lit (u 1))), .scopeExit []] [1],
-          nd [.ret [.leaf given, .leaf (mv (B second))] none] []] }] }
+          nd [.ret [.leaf given, .leaf (bare (B second))] none] []] }] }
 
 /-- Whether the slot is declared by reference, the rejections of chapter 7, whether the run is covered,
 and the premises that judge a body's returns, results and places. -/
