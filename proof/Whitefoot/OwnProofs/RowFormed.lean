@@ -139,7 +139,8 @@ def RowShapeStep : Prop :=
 
 /-- Where the boundary before an event is shaped, its valid references
 selected and occupied and the parameters' key sets held, `RowFormedPlacesPresent`'s conclusion holds at each access of the
-event (`FormedPlacesPresentAt`): a place a formation selects exists, from the
+event (`FormedPlacesPresentAt`): a place a formation selects exists, and a
+whole root it selects holds a value, from the
 fit and typed path of what it starts at, and fits outside the activation
 [REF-1, REF-4, OP-4, WIN-1]. `RowFormedStep.rowFormedStep` proves it. -/
 def RowFormedStep : Prop :=

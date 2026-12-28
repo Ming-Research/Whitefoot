@@ -810,7 +810,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
       apply List.all_eq_true.mpr
       intro q hq
       rw [write, placeExists_setRoot_other _ _ _ (roots q hq)]
-      exact List.all_eq_true.mp pres.1 q (hp ▸ hq)
+      exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp pres.1 q (hp ▸ hq))).1
     have exist' : ((sel.capture base.selectors).targets.getD []).all x.after.placeExists = true := by
       rw [capture_targets_getD]
       exact exist

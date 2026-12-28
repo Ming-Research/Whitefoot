@@ -219,7 +219,8 @@ structure Spare (strand : Strand SourcePt) : Prop where
     RefsApart (.binding f.readAct displacedName) acc
 
 /-- Saving the old value changes just the temporary's root. The actual
-reference record at the next write excludes that root from the target. -/
+reference record at the next write excludes that root from the target, so the
+target is there, and its root holds a value, before the old value is saved. -/
 theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand.reach.redirect = [])
     (spare : Spare R src m f strand) {x : String} {p : Place} {keys : List Place}
     {next : Row SourcePt} {t : Store} {es : List RowEvent}
@@ -228,7 +229,7 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.read (Place.binding f.readAct x) fun o => .write (Place.binding f.readAct displacedName) o
         (.write (Place.binding f.readAct x) (.ref p keys) next)) t es) :
-    t.placeExists p = true ∨ Does strand.reach Post Site
+    t.borrowedThere p = true ∨ Does strand.reach Post Site
       (.read (Place.binding f.readAct x) fun o => .write (Place.binding f.readAct displacedName) o
         (.write (Place.binding f.readAct x) (.ref p keys) next)) t es := by
   let dst := Place.binding f.readAct x
@@ -262,8 +263,16 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
           rw [plain] at records put
           have away : p.root ≠ old.root := records dst.root [p] value.support
             (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)) p (.inl List.mem_cons_self)
-          exact (PlaceFrame.put_exists_of_not_above (q := p) put
-            (fun covers => (away (ov_covers_iff.mp covers).1).elim)).symm.trans bound.present
+          obtain ⟨there, held⟩ := Bool.and_eq_true_iff.mp bound.present
+          have same : u.root? p.root = t.root? p.root := by
+            obtain ⟨_, eq, _⟩ := FrameStep.put_root put
+            rw [eq]
+            exact Store.root?_setRoot_other t _ away
+          refine Bool.and_eq_true_iff.mpr ⟨(PlaceFrame.put_exists_of_not_above (q := p) put
+            (fun covers => (away (ov_covers_iff.mp covers).1).elim)).symm.trans there, ?_⟩
+          show (t.root? p.root).isSome = true
+          rw [← same]
+          exact held
       · right
         change Does strand.reach Post Site read t es
         unfold Does

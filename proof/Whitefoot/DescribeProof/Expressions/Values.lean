@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.Forms.Simple
 # The end of an expression (part L8, #2182)
 
 An atom may hand a reference on to another walk. The user of a borrow
-supplies existence of its target at that handoff (`BorrowPresent`).
+supplies its target in the store at that handoff (`BorrowPresent`).
 Operations and constructions already have this condition for their operands
 from the reading. Only an exchange has writes after its operands. Its case
 is supplied by the walker.
@@ -35,11 +35,11 @@ theorem OperandPremises.namesPlaced (given : OperandPremises env start received 
   exact ((row.2.2 v holds covers r).resolve_right fun other => other.1 own).trans (FormsProof.reading_place own)
 
 /-- A borrow of one place names a place in the store when the walk gives
-the reference. A run has its own formation step. -/
+the reference, and a whole root holds a value then. A run has its own formation step. -/
 def BorrowPresent {σ : StateSetting} {act : ActId} (K : Walking σ Q act E) (e : Tree)
     (W : (Held → Row Q) → Row Q) (initial : Store) : Prop :=
   borrowedOutright e ≠ none →
-    ∀ t events p keys, K.Ends initial W (.gives t events (.ref p keys)) → t.placeExists p = true
+    ∀ t events p keys, K.Ends initial W (.gives t events (.ref p keys)) → t.borrowedThere p = true
 
 /-- One atom, with the continuation that will use its value. -/
 theorem atom_evaluated (atoms : ∀ n, AtomsTo K fn rd q written n)

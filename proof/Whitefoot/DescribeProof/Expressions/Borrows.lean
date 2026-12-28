@@ -8,7 +8,7 @@ import Whitefoot.DescribeProof.Expressions.Operands
 
 A borrow of a run of elements is the run (`PlacesTo.runs`). A borrow of a place
 finds the place and forms a reference to it (`borrow_taken`): the acts find it
-too, where the store has one there, and one more act forms the reference below
+too, where the store has one there and a whole root holds a value, and one more act forms the reference below
 its root or through the reference it is reached by. What that act takes of the
 state beside the place is `ReferencesForm`.
 
@@ -172,7 +172,7 @@ def ReferencesForm : Prop :=
     ∀ c out, ActsTaken (R.setting src) st acts b c held out →
     ∀ acc events first next, K.Stands first acc st b → K.Stands next (acc ++ events) (st.applyAll acts) c →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
-    ∀ place keys, c.store.placeExists place = true → at_.Is (st.applyAll acts) c v place →
+    ∀ place keys, c.store.borrowedThere place = true → at_.Is (st.applyAll acts) c v place →
       at_.Keys (st.applyAll acts) v keys → FormationFacts st b (st.applyAll acts) c v at_ keys
 
 /-! ## The walks and the acts of a borrow -/
@@ -396,7 +396,7 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
       obtain ⟨goes, at_place, mem⟩ := forming_goes forming
       exact .inr (.stops why (K.map KeyedPlace.borrowed ends) (undefined.used at_place mem _ _ _))
     | gives events y z c out ends taken left value alike row =>
-      cases there : c.store.placeExists y.place with
+      cases there : c.store.borrowedThere y.place with
       | false =>
         exact .inl ⟨by rw [outright]; simp, c.store, events, y.place, y.keys, K.map KeyedPlace.borrowed ends, there⟩
       | true =>
@@ -408,7 +408,7 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
         obtain ⟨last, acts, names⟩ := place_formed h.laws wf forming formed (prior := out) (p := y.place)
           (keys := y.keys) fun v holds covers =>
             have says := value v holds covers
-            have is := says.1 there (forming_inUse forming formed)
+            have is := says.1 (Bool.and_eq_true_iff.mp there).1 (forming_inUse forming formed)
             have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace (.inl typedPlace) fuel' name as at_
               found ty form later forming st b held edge_ placed c out taken acc events _ _ stands row
               v holds covers y.place y.keys there is says.2

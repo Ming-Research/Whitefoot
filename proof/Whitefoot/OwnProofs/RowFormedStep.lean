@@ -551,13 +551,13 @@ theorem holes_eq (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
 
 /-- At the boundary, in store `s`, a place whose root has a type exists and
 fits its address type but under some holes, and at or under one of these a step
-from its root reads the place's own fit. Outside the activation the holes are
+from its root reads the place's own fit. A whole root holds a value. Outside the activation the holes are
 the reached entry targets and the open statement's state. -/
 def Grounded (d : RowContext C P Ty) (s : Store) (z : Place) : Prop :=
   (∃ T, d.R.rootTy d.st.frames s z.root = some T) →
     ∃ K, (outsideAct d.f.act z = true → K = rowEntryTargets d.m.store d.b d.f.act d.j) ∧
       Restart d.R.tc s (d.R.rootTy d.st.frames s) (fun q => q.root = z.root) K ∧
-      FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) K z
+      FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) K z ∧ (z.path = [] → s.holds z = true)
 
 /-- A freshly written step hands `Grounded` to each place it selects. -/
 theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR Ty} {z : Sel}
@@ -569,9 +569,20 @@ theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR
   intro y hy rooted
   have root : y.root = q.root := by
     rcases child parent shape sel hy part with ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, rfl, _⟩ <;> rfl
+  have below : y.path ≠ [] := by
+    rcases child parent shape sel hy part with ⟨_, _, _, rfl, _⟩ | ⟨ws, _, _, rfl, _, word⟩ | ⟨_, _, rfl, _⟩
+    · simp [Place.below]
+    · have some_ : ws ≠ [] := by
+        rintro rfl
+        rcases word with word | ⟨_, eq, _⟩
+        · simp [wordPath] at word
+        · cases eq
+      simp [Place.below, some_]
+    · simp [Place.below]
   rw [root] at rooted
-  obtain ⟨K, out, again, good⟩ := start rooted
-  refine ⟨K, fun h => out (by unfold outsideAct at h ⊢; rw [← root]; exact h), by rw [root]; exact again, ?_⟩
+  obtain ⟨K, out, again, good, _⟩ := start rooted
+  refine ⟨K, fun h => out (by unfold outsideAct at h ⊢; rw [← root]; exact h), by rw [root]; exact again, ?_,
+    fun empty => absurd empty below⟩
   exact (next (RowEditAccess.lawful d) (F := fun x => x.root = q.root) (fun _ _ h => h) (R := True) (fun _ => again)
     (fun _ => ⟨trivial, good⟩) parent bound shape sel part y hy root).2
 
@@ -669,7 +680,13 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     suffices n ∈ (d.captures pre).input.live ∧
         FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) [⟨.binding d.f.act n, []⟩] z by
       rw [hr]
-      exact ⟨_, fun h => (Bool.false_ne_true h).elim, again this.1, this.2⟩
+      refine ⟨_, fun h => (Bool.false_ne_true h).elim, again this.1, this.2, fun empty => ?_⟩
+      have eq : z = Place.binding d.f.act n := by
+        show (⟨z.root, z.path⟩ : Place) = ⟨.binding d.f.act n, []⟩
+        rw [hr, empty]
+      obtain ⟨v, hv⟩ := EntriesTyped.occupied (whole this.1)
+      rw [eq]
+      simp [Store.holds, hv]
     have ex : ∀ v, holdsFitExcept d.R.tc s v z [⟨.binding d.f.act n, []⟩] = true := fun _ =>
       holdsFit_of_exempt (RowKept.exempt (List.mem_singleton_self _)
         (ov_covers_iff.mpr ⟨hr, List.nil_prefix⟩))
@@ -716,8 +733,9 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     · have mem := entry_mem hs slot' (sameRoot.trans root) hz
       obtain ⟨_, fl, _⟩ := entry_at F mem
       obtain ⟨v, hv⟩ := EntriesTyped.occupied fl
-      exact .of_both (.inl (by simp [Store.holds, hv])) fun _ => ⟨value_exists F.roots hv,
-        holdsFit_of_exempt (RowKept.exempt (List.mem_append_left _ mem) (ov_covers_refl _))⟩
+      have here : s.holds z = true := by simp [Store.holds, hv]
+      exact ⟨.of_both (.inl here) fun _ => ⟨value_exists F.roots hv,
+        holdsFit_of_exempt (RowKept.exempt (List.mem_append_left _ mem) (ov_covers_refl _))⟩, fun _ => here⟩
     · rw [List.mem_singleton.mp hz] at out
       simp [outsideAct, Place.binding] at out
     · rw [List.mem_singleton.mp hz]
@@ -728,7 +746,8 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
       obtain ⟨T, hT⟩ := rooted
       have fc := constant_fit_of d F.consts hT
       obtain ⟨w, hw⟩ := EntriesTyped.occupied fc
-      refine ⟨fun v tv => ?_, fun word => ?_, .inl (by simp [Store.holds, hw])⟩
+      have here : s.holds ⟨.constant c, []⟩ = true := by simp [Store.holds, hw]
+      refine ⟨⟨fun v tv => ?_, fun word => ?_, .inl here⟩, fun _ => here⟩
       · have eq : T = v := by simpa [RowEdit.addressTy, hT, RowEdit.route] using tv
         subst eq
         exact ⟨value_exists F.roots hw, holdsFit_mono (fun _ h => by simp at h) fc⟩
@@ -741,7 +760,8 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
       obtain ⟨v', hv', addr⟩ := placed_places ty
       obtain rfl : v = v' := Option.some.inj (hv.symm.trans hv')
       have both := And.intro (List.all_eq_true.mp chosen.existsAt z (by rw [targets]; exact hz)) (each z hz)
-      have occ : s.holds z = true ∨ slotFilled d.R.tc s (d.R.rootTy d.st.frames s) z = true := by
+      have occ : s.holds z = true ∨
+          (slotFilled d.R.tc s (d.R.rootTy d.st.frames s) z = true ∧ z.path ≠ []) := by
         cases ex : (exemptUnder z (rowEntryTargets d.m.store d.b d.f.act d.j)).contains [] with
         | false => exact .inl (holds_of_fit (each z hz) ex)
         | true =>
@@ -754,8 +774,13 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
               exact .inl (holds_of_fit fl (by simp [exemptUnder]))
             · obtain ⟨_, _, _, _, fl⟩ := open_at F hO
               exact .inl (holds_of_fit fl (by simp [exemptUnder]))
-          · exact .inr (filled g gm valid hx z hz (.inr ⟨l, hl, cov, same⟩))
-      refine ⟨fun v' tv => ?_, fun word => ?_, occ⟩
+          · refine .inr ⟨filled g gm valid hx z hz (.inr ⟨l, hl, cov, same⟩), fun empty => same ?_⟩
+            obtain ⟨root, path⟩ := ov_covers_iff.mp cov
+            rw [empty] at path
+            show (⟨l.root, l.path⟩ : Place) = ⟨z.root, z.path⟩
+            rw [List.prefix_nil.mp path, empty, root]
+      refine ⟨⟨fun v' tv => ?_, fun word => ?_, occ.imp_right And.left⟩, fun empty =>
+        occ.resolve_right fun slot => slot.2 empty⟩
       · rcases addr z hz with here | ⟨_, word⟩
         · obtain rfl : v = v' := Option.some.inj (here.symm.trans tv)
           exact both
@@ -769,7 +794,7 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
         · exact both
 
 /-- Each place a formation selects, a part of a type or a word, exists at the
-boundary before its event, and outside the activation fits that type but at
+boundary before its event, a whole root holds a value there, and outside the activation fits that type but at
 the reached entry targets and the open statement's state. -/
 theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} {s : Store} {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel}
@@ -779,20 +804,20 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (boundSoFar d.f.act prior) p = some sel) :
     ∀ q ∈ sel.places, ∀ u, PlaceAt d.R.tc s (d.R.rootTy d.st.frames s) u q →
-      s.placeExists q = true ∧ (outsideAct d.f.act q = true →
+      s.placeExists q = true ∧ (q.path = [] → s.holds q = true) ∧ (outsideAct d.f.act q = true →
         holdsFitExcept d.R.tc s u q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) := by
   intro q hq u tq
   have law := RowEditAccess.lawful d
   obtain ⟨ss, x0, part, fold, _, _, start⟩ := selected_start d split cut F selected occupied bound place fresh
-  obtain ⟨K, out, good⟩ : ∃ K, (outsideAct d.f.act q = true → K = rowEntryTargets d.m.store d.b d.f.act d.j) ∧
-      FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) K q := by
+  obtain ⟨K, out, good, whole⟩ : ∃ K, (outsideAct d.f.act q = true → K = rowEntryTargets d.m.store d.b d.f.act d.j) ∧
+      FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) K q ∧ (q.path = [] → s.holds q = true) := by
     rcases steps (G := Grounded d s) (fun parent bound shape sel no => Grounded.step parent bound shape sel no) ss x0 fold
         part (fun z hz => .inl (start z hz)) q hq with good | len
     · obtain ⟨K, out, _, good⟩ := good tq.rooted
       exact ⟨K, out, good⟩
     · obtain ⟨_, _, _, _, _, _, value⟩ := lengthPlace_iff.mp len
-      exact ⟨_, fun _ => rfl, .of_length law len (value_exists F.roots value)⟩
-  exact ⟨(FormedFit.good_at good tq).1, fun h => out h ▸ (FormedFit.good_at good tq).2⟩
+      exact ⟨_, fun _ => rfl, .of_length law len (value_exists F.roots value), fun _ => by simp [Store.holds, value]⟩
+  exact ⟨(FormedFit.good_at good tq).1, whole, fun h => out h ▸ (FormedFit.good_at good tq).2⟩
 
 /-! ## The store before the record -/
 
@@ -1061,7 +1086,7 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
 
 /-- At an access of an event before which the boundary is shaped and its
 valid references selected, the places a source binding's record selects exist
-in the store before the access, its key sets are held and lie outside the
+in the store before the access, a whole root among them holding a value, its key sets are held and lie outside the
 variable's own binding, and outside the activation the places fit but at the reached entry
 targets and the open statement's state. -/
 theorem formed_present (d : RowContext C P Ty)
@@ -1074,7 +1099,7 @@ theorem formed_present (d : RowContext C P Ty)
     (mem : name ∈ d.node.evs.flatMap Ev.boundRefs)
     (record : .refBind (.binding d.f.act name) ts support ∈ x.added)
     (ht : held.targets = some ts) (hb : held.support = support) :
-    d.node.beginsAtomic = false ∧ ts.all x.before.placeExists = true ∧
+    d.node.beginsAtomic = false ∧ ts.all x.before.borrowedThere = true ∧
       (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧ KeySetsHeld d x.before held ∧
       (ts.all (outsideAct d.f.act) = true →
         heldFits d.R.tc x.before (rowEntryTargets d.m.store d.b d.f.act d.j) d.b name held = true) := by
@@ -1139,20 +1164,25 @@ theorem formed_present (d : RowContext C P Ty)
     ⟨List.all_eq_true.mpr fun q hq => (sets q hq).1, fun q hq => (sets q hq).2.2⟩, fun outs => ?_⟩
   · rw [tsEq, List.all_eq_true]
     intro q hq
-    rw [exists_same acts (under q hq)]
-    exact (good q hq v (addr q hq)).1
+    obtain ⟨here, whole, _⟩ := good q hq v (addr q hq)
+    refine (PlaceFrame.borrowed_iff _ q).mpr ⟨(exists_same acts (under q hq)).trans here, fun empty => ?_⟩
+    have held := whole empty
+    have same := under q hq q.path
+    show (x.before.get? ⟨q.root, q.path⟩).isSome = true
+    rw [same]
+    exact held
   · rw [tsEq, List.all_eq_true] at outs
     unfold heldFits
     simp only [decl, hs, Bool.and_eq_true]
     refine ⟨?_, List.all_eq_true.mpr fun q hq => (sets q hq).1⟩
     refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
     rw [holdsFitExcept_same (under q hq q.path)]
-    exact (good q hq v (addr q hq)).2 (outs q hq)
+    exact (good q hq v (addr q hq)).2.2 (outs q hq)
 
 end Row
 
-/-- A place a formation selects exists, and fits outside the activation, at
-each access of an event before which the boundary is shaped and its valid
+/-- A place a formation selects exists, a whole root it selects holds a value,
+and the place fits outside the activation, at each access of an event before which the boundary is shaped and its valid
 references selected. -/
 theorem rowFormedStep : RowFormedStep := by
   intro C P Ty _ _ d pre e post s prior split cut shaped entryKeys selected occupied x lo hi name ts support held mem record ht hb

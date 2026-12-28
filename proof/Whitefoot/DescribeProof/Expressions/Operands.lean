@@ -92,13 +92,14 @@ variable (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActRe
   (written : Tree → Tree)
 
 /-- The walk `W` of the atom `a` from the store `s` forms a reference to a place that
-the store it leaves has nothing at. The act that forms a reference is taken only
-where the paths of the state lead to a place of the store, so of such a borrow the
-acts say nothing. A row that needs the value of an operand stops at any reference.
+the store it leaves does not have, or to a whole root that holds no value there
+(`Store.borrowedThere`). The act that forms a reference is taken only where the paths
+of the state lead to a place of the store and the version it reads has content, so of
+such a borrow the acts say nothing. A row that needs the value of an operand stops at any reference.
 Where a reference is used, who uses it knows that the place is there. -/
 def BorrowsNothing (W : (Held → Row Q) → Row Q) (a : Tree) (s : Store) : Prop :=
   borrowedOutright (atomExpr a) ≠ none ∧
-    ∃ t evs p ks, K.Ends s W (.gives t evs (.ref p ks)) ∧ t.placeExists p = false
+    ∃ t evs p ks, K.Ends s W (.gives t evs (.ref p ks)) ∧ t.borrowedThere p = false
 
 /-- The atom `a`, walked with the fuel `fuel`: from an arrival the walker stands
 beside, its acts, the next of the edge, are taken, and the name they give it
