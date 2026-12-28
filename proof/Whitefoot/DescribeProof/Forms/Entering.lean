@@ -159,6 +159,26 @@ private theorem handle_in_use {σ : StateSetting} {st : State σ} {q : PlaceAt} 
   | some _ => rfl
   | none => simp [Act.formedIn, State.capturePath, State.versionType, now] at formed
 
+/-- A handle read has the same justification in the original row and at
+the waiting frame. Neither reads through a formal referent. -/
+theorem handle_read_taken {σ : StateSetting} (laws : StateLaws σ) {q : PlaceAt} {name r : String}
+    (root : q.root = some r) (direct : q.through = none) {st : State σ} (well : st.WellFormed = true)
+    (known : ReferentsKnown st) (formed : (Act.read name r q.path : Act σ).formedIn st = true)
+    {a : ArrivalAt σ} {held : SValuation → Prop} {place : Place} {o : ObjId}
+    (names : ∀ v, held v → CoversUnder σ st a v → a.store.placeExists place = true →
+      q.InUse st [.read name r q.path] → q.Is st a v place)
+    (exists_ : a.store.placeExists place = true) (handle : a.store.get? place = some (.owned (.handle o))) :
+    ActsTaken σ st [.read name r q.path] a a held (FromAct st (.read name r q.path) a a held) := by
+  refine taken_one fun v holds covers => ?_
+  obtain ⟨at_, own⟩ := (names v holds covers exists_ (handle_in_use root formed)).1 r root
+  have type := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at type
+  have capture := type.1.2
+  unfold State.capturePath at capture
+  rw [Bool.and_eq_true] at capture
+  exact (root_read_taken laws well formed covers at_ handle
+    (Option.some_get capture.1).symm (fun d formal => by rw [known.own (own direct)] at formal; cases formal)).1
+
 /-- Repeating the walk at the waiting frame accounts for all the handle
 acts. The root of a direct read cannot be a formal referent. -/
 theorem handle_taken {env : Env} {start : EntryStart} (expressions : ExpressionsTake R src env start m prior)
@@ -188,16 +208,8 @@ theorem handle_taken {env : Env} {start : EntryStart} (expressions : Expressions
   obtain ⟨a, held, taken, store, valid, names⟩ :=
     expressions.handles live s f strand callers o header seen next found idle mode frames fn fn_ tree rd fuel
       f.point.pos id reads x p target inside name acts q gives _ _ _ _ row _ walk
-  have read := taken_one (st := st.applyAll acts) (a := a) (b := a) (prior := held)
-    (act := .read name r q.path) fun v holds covers => by
-      obtain ⟨at_, own⟩ := (names v holds covers (by rw [store]; exact exists_) (handle_in_use root formed)).1 r root
-      have type := formed
-      simp only [Act.formedIn, Bool.and_eq_true] at type
-      have capture := type.1.2
-      unfold State.capturePath at capture
-      rw [Bool.and_eq_true] at capture
-      exact (root_read_taken laws well formed covers at_ (by rw [store]; exact handle)
-        (Option.some_get capture.1).symm (fun d formal => by rw [known.own (own direct)] at formal; cases formal)).1
+  have read := handle_read_taken laws root direct well known formed names
+    (by rw [store]; exact exists_) (by rw [store]; exact handle)
   have reached : Along R src m prior s f st inputs acts a held := by
     simpa only [List.nil_append] using along.step (acts := acts) taken (places_stay taken (Formed.place_rootless gives))
   exact ⟨a, _, reached.step read (fun _ => rfl), store, valid⟩

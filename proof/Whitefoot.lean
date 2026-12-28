@@ -1593,6 +1593,7 @@ import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.Owned
 import Whitefoot.DescribeProof.Forms.Placed
 import Whitefoot.DescribeProof.Forms.Made
+import Whitefoot.DescribeProof.Forms.HandleReads
 import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.ObjectRows
 import Whitefoot.DescribeProof.Forms.StartArgs
