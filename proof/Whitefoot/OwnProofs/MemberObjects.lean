@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.MemberActions
+import Whitefoot.OwnProofs.MemberCalls
 
 /-!
 # Object operations during an in-order group
@@ -80,5 +80,85 @@ theorem project_complete (m : Machine P) (s : StrandId) (os : List ObjId) :
       cases completeStatement u s os with
       | error => rfl
       | ok pair => cases pair; rfl
+
+
+local notation "mapped" => strand Point.own (stack n) clock.number
+
+variable (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
+  (rest : List (Frame P)) (accs : List Access) (eff : List Effect)
+
+theorem same_create (kind : ObjKind) (walk : Owned → List ObjId) (value : Owned)
+    (dest : Place) (next : P) (here : f.readAct = f.act)
+    (there : ({ f with point := next } : Frame P).readAct = f.act) :
+    SameControl clock n env m st f rest (.create kind walk value dest next) accs eff := by
+  intro g gs shape
+  obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
+  have new := ordinary_head n { f with point := next } rest there
+  simp only [control, applyControl, own, show (mapped st).id = st.id from rfl,
+    show (mapped st).writes = st.writes from rfl, show (mapped st).reached = st.reached from rfl,
+    show (projected m).counts = m.counts from rfl, project_create]
+  cases create m st.id st.writes (f.origin, (m.counts f.origin).creations) kind walk value (st.reached dest) with
+  | error => rfl
+  | ok u =>
+    simp only [Except.map, projectStep, project_set, project_counts, strand, new]
+    rfl
+
+theorem same_share (o : ObjId) (dest : Place) (next : P)
+    (here : f.readAct = f.act) (there : ({ f with point := next } : Frame P).readAct = f.act) :
+    SameControl clock n env m st f rest (.share o dest next) accs eff := by
+  intro g gs shape
+  obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
+  have new := ordinary_head n { f with point := next } rest there
+  simp only [control, applyControl, own, show (mapped st).id = st.id from rfl,
+    show (mapped st).writes = st.writes from rfl, show (mapped st).reached = st.reached from rfl, project_share]
+  cases share m st.id st.writes o (st.reached dest) with
+  | error => rfl
+  | ok u =>
+    simp only [Except.map, projectStep, project_set, strand, new]
+    rfl
+
+theorem same_close (handle dest : Place) (next : P)
+    (here : f.readAct = f.act) (there : ({ f with point := next } : Frame P).readAct = f.act) :
+    SameControl clock n env m st f rest (.close handle dest next) accs eff := by
+  intro g gs shape
+  obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
+  have new := ordinary_head n { f with point := next } rest there
+  simp only [control, applyControl, own, show (mapped st).id = st.id from rfl,
+    show (mapped st).writes = st.writes from rfl, show (mapped st).reached = st.reached from rfl, project_close]
+  cases close m st.id st.writes (st.reached handle) (st.reached dest) with
+  | error => rfl
+  | ok pair =>
+    rcases pair with ⟨u, ps⟩
+    simp only [Except.map, withPending, projectStep, project_set, strand, new]
+    rfl
+
+theorem same_atomicBegin (o : ObjId) (h : Atomic) (next : P) (here : f.readAct = f.act) :
+    SameControl clock n env m st f rest (.atomicBegin o h next) accs eff := by
+  intro g gs shape
+  obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
+  simp only [control, applyControl, strand_reach, show (mapped st).id = st.id from rfl, project_begins]
+  cases st.reach.holding.isEmpty with
+  | false => rfl
+  | true =>
+    cases beginStatements m st.id (h.held o) with
+    | error => rfl
+    | ok u =>
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Except.map, projectStep, project_set]
+      rfl
+
+theorem same_atomicEnd (next : P) (here : f.readAct = f.act)
+    (there : ({ f with point := next } : Frame P).readAct = f.act) :
+    SameControl clock n env m st f rest (.atomicEnd next) accs eff := by
+  intro g gs shape
+  obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
+  have new := ordinary_head n { f with point := next } rest there
+  simp only [control, applyControl, own, show (mapped st).id = st.id from rfl,
+    show (mapped st).holding = st.holding from rfl, project_complete]
+  cases completeStatement m st.id st.holding with
+  | error => rfl
+  | ok pair =>
+    rcases pair with ⟨u, ps⟩
+    simp only [Except.map, withPending, projectStep, project_set, strand, new]
+    rfl
 
 end Kernel.InOrder

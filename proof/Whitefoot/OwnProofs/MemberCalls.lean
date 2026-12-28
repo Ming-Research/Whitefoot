@@ -184,11 +184,11 @@ theorem same_scopeExit (ends : List String) (rel : List (Place × (Owned → Lis
   have new := ordinary_head n { f with point := next } rest there
   simp only [control, applyControl, own, Strand.reached, Strand.writes, strand_reach]
   apply project_if
-  · by_cases empty : (ends.map (Root.binding f.act)).isEmpty = true
-    · simp only [if_pos empty, projectStep, project_set, strand, new]
-      rfl
-    · simp only [if_neg empty, projectStep, project_set, project_emit, strand, new]
-      rfl
+  · have choice (p : Prop) [Decidable p] (x y : Machine P) :
+        projected (if p then x else y) = if p then projected x else projected y := by
+      split <;> rfl
+    simp only [projectStep, project_set, choice, project_emit, strand, new]
+    rfl
   · rfl
 
 local notation "mapped" => strand Point.own (stack n) clock.number
@@ -256,7 +256,7 @@ theorem same_host (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place
       cases lifecycleWrite w st.id st.writes (st.reached dest) v with
       | error => rfl
       | ok z =>
-        simp only [Except.map, projectStep, project_set, strand, new]
+        simp only [projectStep, project_set, strand, new]
         rfl
 
 end Ordinary
