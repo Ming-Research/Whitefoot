@@ -1083,6 +1083,7 @@ def EntryNodes (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ {s st f fn b}, RunningFrame R.code R.env m s st f →
     R.nodeOf f.point = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length
 
+omit [DecidableEq Ty] in
 /-- Where no body of the program is empty, every edge has its witness. -/
 theorem EntryNodes.of_bodies {R : Realized C P Ty} (all : R.prog.all (fun b => decide (0 < b.nodes.length)) = true)
     (m : Machine P) : R.EntryNodes m := by

@@ -3576,7 +3576,7 @@ theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P
     LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.answerHolds R.tc (R.val m f) m.store f.act = true := by
   obtain ⟨⟨hreal, hprov, _⟩, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
-  exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode _ (KeyVals.refl _) x hx⟩
+  exact ⟨hcells, fun x hx => hprov m (Or.inr ⟨trivial, rfl⟩) s sr f fn j hrun hnode _ (KeyVals.refl _) x hx⟩
 
 /-- The path judgment at a single frame [OWN-7]. The only facts it needs
 from the execution are the cell laws, the answers at this node and the
