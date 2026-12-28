@@ -94,7 +94,7 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
     (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
     (entry : b.entry = a.entry) (place : b.place = a.place) (prior : ValidBefore S a b)
     (kept : Survives P S v a b A) (empty : EmptyTags S v a b)
-    (tags : ∀ r ver p g, (r, ver) ∈ S.roots → a.place r = some p →
+    (tags : ∀ r ver p g, (r, ver) ∈ S.roots → S.formal? r = none → referentBinding r = none → a.place r = some p →
       σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
       contentIn (evalAll σ v S) ver = some g → ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x) :
     Alive σ S v b (UnchangedAbove a.store b.store A) := by
@@ -118,7 +118,7 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
       rw [at_] at capture
       exact capture
     obtain ⟨spot, word⟩ := al.passed r ver d p g t mem hd entered at_ before capture typed x hx
-    have same := tags _ _ p g root at_ before valid content _ (places_held hx)
+    have same := tags _ _ p g root own ordinary at_ before valid content _ (places_held hx)
     obtain ⟨now, back⟩ := placed_return same spot
     exact ⟨now, fun h => word (back h)⟩
   · intro r ver p mem at_ valid g t ty content typed ref known
@@ -336,14 +336,30 @@ theorem survives_call (ways : KeepsWays R src env start m prior)
     {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
     {v : SValuation} (hv : args v) (cv : CoversUnder (R.setting src) (S.applyAll pre) a1 v)
+    (binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r))
     (point : AtPoint P (S.applyAll pre) v a1) :
     ∃ A, Alive (R.setting src) (S.applyAll pre) v a1 A ∧ Survives P (S.applyAll pre) v a1 a2 A := by
   obtain ⟨⟨A, al⟩, typed⟩ := point
   refine ⟨A, al, ?_⟩
   intro r ver x g t ty root place valid still content type ref known
   obtain ⟨tg, one, settled⟩ := al.held r ver x root place valid g t ty content type ref known
+  have refers : ((R.setting src).referent t).isSome = true := by rw [ref]; rfl
+  have own : referentBinding r = none := by
+    cases eq : referentBinding r with
+    | none => rfl
+    | some d =>
+      rw [al.clean r ver t root (.inr (by rw [eq]; rfl)) type refers] at known
+      cases known
+  have formal : (S.applyAll pre).formal? r = none := by
+    cases eq : (S.applyAll pre).formal? r with
+    | none => rfl
+    | some d =>
+      rw [al.clean r ver t root (.inl (by rw [eq]; rfl)) type refers] at known
+      cases known
+  obtain rfl := Option.some.inj (place.symm.trans (binding r own))
+  have holds := (ordinary_held cv root formal place).1.trans content
   obtain ⟨target, there, tags⟩ := ways.returned s act p q a a1 a2 b inputs args out trace back ended
-    pre info post S into state v hv cv r ver x g root place valid still content
+    pre info post S into state v hv cv r ver g root place holds valid still content
   have mem := List.mem_filter.1 (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ver).filter
     (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by rw [one]; exact List.mem_cons_self)
   exact ⟨⟨tg, one, settled, target tg mem.1 mem.2 ty settled.at_⟩,
@@ -459,7 +475,9 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     obtain ⟨v, hv, cv, keeps⟩ := hu.1
     have startAt := transfer_points know accepts types (call_transfer know accepts into at_).1 wf taken
       (ih S at_) v hv cv
-    obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
+    have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
+      fun _ own => call_binding h.reads ended into taken ⟨v, hv, cv⟩ own
+    obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv binding startAt
     obtain ⟨callBack, given⟩ := returned v hv cv
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
     refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed al callBack.1.2.1 valid hp)⟩
@@ -468,9 +486,11 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken refs valid
       params result v u A hv callBack given entry cv al keeps hu cu
     have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
-      (fun r x z g root place before still content =>
-        (ways.returned s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
-          v hv cv r x z g root place before still content).2.2)
+      (fun r x z g root formal own place before still content => by
+        obtain rfl := Option.some.inj (place.symm.trans (binding r own))
+        exact (ways.returned s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
+          v hv cv r x g root place ((ordinary_held cv root formal place).1.trans content)
+          before still content).2.2)
     exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
       (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
 
