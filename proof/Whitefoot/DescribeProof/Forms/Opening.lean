@@ -7,12 +7,12 @@ import Whitefoot.SyntaxProof.ReferentOperand
 /-!
 # The rows that open an atomic statement's state (part L8, #2123)
 
-One edge gives the state the root of an object: the edge of an atomic
-statement's first row (`atomic_opens`), and every other edge's acts open none
-(`symEdges_shut`), and declare only roots that are bindings of their own
+An atomic statement's first row opens its objects' states. For a statement
+on one handle this is one root (`atomic_opens`). Every other row opens none
+(`symEdges_shut`) and declares only roots that are bindings of their own
 (`symEdges_own`). So the places the symbolic code records at a point
-(`SrcCode.opens`) are there only at the statement itself, one pair per
-binding (`opens_at`), and none elsewhere (`opens_away`).
+(`SrcCode.opens`) are there only at the statement itself (`opens_at` for
+one handle), and none elsewhere (`opens_away`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the acts `symEdgesOf` gives.
@@ -88,10 +88,10 @@ theorem call_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm
   refine gives_bind ((walks_rootless rd fuel).atom _ _) fun ⟨_, _⟩ ha => ?_
   exact gives_some ha
 
-theorem start_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
+theorem start_rootless {caller : String} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
     {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp src rd fuel e launch result site = some (acts, info)) : Rootless acts := by
-  suffices Gives (startCall prm sp src rd fuel e launch result site) fun x => Rootless x.1 from this _ h
+    (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) : Rootless acts := by
+  suffices Gives (startCall prm sp src caller rd fuel e launch result site) fun x => Rootless x.1 from this _ h
   unfold startCall
   refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
   refine gives_bind (gives_any _) fun _ _ => ?_
@@ -144,10 +144,10 @@ theorem closed_parts {α : Type _} {l : List α} {g : α → Option (List (Act �
 
 /-! ## The acts of calls, part moves and payloads -/
 
-theorem update_closed {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String}
+theorem update_closed {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String}
     {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) : Closed acts := by
-  suffices Gives (updateActs rd fuel dc u nm result site ver) fun x => Rootless x.1 from closed_rootless (this _ h)
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : Closed acts := by
+  suffices Gives (updateActs rd fuel dc param place nm result site ver) fun x => Rootless x.1 from closed_rootless (this _ h)
   have each : ∀ (old : String) (as : List (Act σ)) (take : Act σ), Rootless as → rooting take = false →
       Gives (callInfoBy (fun name a => if name == old then some (as ++ [take], old) else atomActs rd name fuel a) dc nm
         result site) fun x => Rootless x.1 := by
@@ -288,7 +288,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts call owns, Closed acts → Shut (edge k q acts call owns) :=
     fun _ _ _ _ _ h => mkEdge_closed h
@@ -408,8 +408,17 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
         · exact shut_nil
       · exact shut_nil
     · cases h
+  have hListed : ∀ acts, listed = some acts → Closed acts := by
+    intro acts made
+    simp only [listed] at made
+    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨_, made⟩ := RootTypes.guarded made
+    cases made
+    refine closed_cons (opening_binder _ _ _ _ _) (closed_append ?_ (closed_cons rfl closed_nil))
+    exact closed_flat fun ⟨_, _⟩ _ => closed_cons rfl (closed_cons (opening_binder _ _ _ _ _) closed_nil)
   clear_value callEdgeWith callEdge onEdge branches armSteps armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding succeeded failed returned
+    startEdge edge apart site listed discarding alone succeeded failed returned
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _ _ closed_nil
@@ -430,6 +439,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | with_reducible exact hReturningCall _ _ _
       | with_reducible exact hApart _ rfl
       | with_reducible exact hApart _ (by assumption)
+      | with_reducible exact hListed _ rfl
       | with_reducible exact hSucceeded _
       | with_reducible exact hFailed _
       | with_reducible exact closed_rootless (expr_rootless (by assumption))
@@ -468,6 +478,9 @@ theorem listEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     intro rd e leaves h
     simp only [value]
     split
+    · split
+      · exact mkEdge_closed (closed_rootless (call_rootless (by assumption)))
+      · exact shut_nil
     · split
       · exact shut_map (fun _ => rfl) (mkEdge_closed (closed_append (closed_append
           (closed_rootless (atom_rootless (by assumption))) (closed_cons rfl closed_nil)) h))

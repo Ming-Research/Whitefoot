@@ -210,16 +210,48 @@ the body is the block at `[]`, and block `k` of the statement at `q` is at
 `q ++ [k]`. -/
 abbrev SPos := List Nat
 
+/-- Where a member of an overlap site stands that runs its own rows: the
+function, the statement it is or the loop body it is one iteration of, and the
+activation each binding declared outside it belongs to, and those of them that
+are reference variables whose value the launch gave the member, which it reads
+in its own activation. -/
+structure MemberAt where
+  fn : String
+  region : SPos
+  outer : List (String × ActId)
+  given : List String
+  deriving DecidableEq, Repr, Inhabited
+
+/-- For messages: the places a held reference names, or that it is a value. -/
+instance : Repr Held where
+  reprPrec h _ := match h.targets with
+    | some places => repr places
+    | none => "a value"
+
+/-- What ties a point to the activation that reached an overlap site. A call
+that is a member evaluates its operands in that activation (`call`). Any other
+member runs the rows of its region in an activation of its own (`member`). The
+point that launches members (`launch`) holds what the launch gives them: for a
+counted loop the range its header read, none for a run, and the values read of
+the reference variables declared outside the site that its members name.
+`inside` is the member the site itself stands in, if any. -/
+inductive SiteCaller where
+  | call (act : ActId)
+  | member (w : MemberAt)
+  | launch (range : Option (Int × Int)) (refs : List (String × Held)) (inside : Option MemberAt)
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A point of a source's code: a function, a statement's position and a
 phase. -/
 structure SourcePt where
   fn : String
   pos : SPos
   phase : Nat := 0
-  /-- At a member's entry and return, the activation that reached the site,
-  whose statement the member is: its operands resolve there. Ordinary source
-  points have no saved caller. -/
-  caller : Option ActId := none
+  /-- At the entry and return of a member that is a call, the activation that
+  reached the site, whose statement the member is: its operands resolve there.
+  At any other member's points, the member. Ordinary source points have no
+  saved caller. -/
+  caller : Option SiteCaller := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- Phase after the call of an overlap member, which is no phase of the
@@ -228,28 +260,41 @@ member returns to the machine, which resumes the site only after all the members
 returned. -/
 def memberReturnPhase : Nat := 10
 
+/-- The activation that reached the site a point's member is of, where the
+member is a call, evaluated in that activation. -/
+def SourcePt.callAct? (pt : SourcePt) : Option ActId :=
+  match pt.caller with
+  | some (.call a) => some a
+  | _ => none
+
 /-- The phase at which a call statement that received its results ends their
-bindings (`RowParams.discarded`). An overlap member receives none, and returns
-at the statement's point of that phase. -/
+bindings (`RowParams.discarded`). An overlap member that is a call receives
+none, and returns at the statement's point of that phase. -/
 def discardPhase : Nat := 3
 
-/-- Whether a point is where an overlap member returns, its call made: past its
-statement's call, or, where the statement releases its results, at the release. -/
+/-- Whether a point is where an overlap member that is a call returns, its call
+made: past its statement's call, or, where the statement releases its results,
+at the release. -/
 def SourcePt.returnsMember (pt : SourcePt) : Bool :=
-  pt.caller.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
+  pt.callAct?.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
 
-/-- A member's points are the caller's statement, read in the caller. -/
+/-- The points of a member that is a call are the caller's statement, read in
+the caller. Any other member runs the points of its statements in an activation
+of its own; what chapter 11 says of an arrival there, whose names of outer
+bindings are of other activations, is #2117's. -/
 instance : PointReading SourcePt where
-  act pt own := pt.caller.getD own
-  statement pt := if pt.caller.isSome then
+  act pt own := pt.callAct?.getD own
+  statement pt := if pt.callAct?.isSome then
       { pt with phase := if pt.phase == discardPhase then discardPhase else 0, caller := none }
-    else pt
+    else { pt with caller := none }
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/
 theorem SourcePt.reading_plain {pt : SourcePt} (h : pt.caller = none) :
     (∀ own, PointReading.act pt own = own) ∧ PointReading.statement pt = pt ∧ pt.returnsMember = false := by
-  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, h]
+  obtain ⟨fn, pos, phase, caller⟩ := pt
+  cases h
+  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?]
 
 /-- What a call of a function with no source body does on the machine: it
 enters the supplied definition at a point, which the code that links the
@@ -265,20 +310,28 @@ inductive TargetKind where
 /-- The parameters that receive a reference, of either kind, in order. -/
 def referencesOf (ps : List (String × PassMode)) : List String := (ps.filter (·.2 != .owned)).map (·.1)
 
-/-- The instance of a function with no source body that a call names: its
-parameters in order with how each receives its argument [FN-1]; whether it
+/-- The instance of a function with no source body that a call names: its name;
+its parameters in order with how each receives its argument [FN-1]; whether it
 declares `waits` [WAIT-1]; whether its result has copy, so that a row takes it
 back out of a hidden binding by a read [OWN-16]; the walk of its result's
 type, the order in which the release of the result ends the handles it holds
 [STOR-3]; what the call does; and the object it makes or shares, for a
-function that does [EXEC-2]. -/
+function that does [EXEC-2].
+
+`name` is the instance's own, which no other instance has: the name linking
+gives a supplied definition, and a host function's. The declaration a caller
+reads and the one the trusted base speaks of are both found by it. `closes`
+marks the function that ends a handle and gives back the object's state where
+that handle was the last. -/
 structure CallTarget where
+  name : String
   params : List (String × PassMode)
   waits : Bool := false
   copy : Bool
   release : Owned → List ObjId := fun _ => []
   kind : TargetKind
   object : Option ObjectOp := none
+  closes : Bool := false
 
 /-- The reference parameters of an instance, those of either range-reference
 kind among them. -/
@@ -2090,7 +2143,7 @@ once [SHARE-2]; it is the target. Where every state settles once, the target is
 the first handle that may write, or else the first.
 
 The machine writes no object beside the target (`StrandReach.writeHolding`),
-so each handle beside it has to be read-only. The draft admits another one,
+so each handle beside it has to be read-only. The specification admits another one,
 in the module that declares the state's type; the row has no step for it. -/
 def atomicChoice (prm : RowParams) (src : Source) (pt : SourcePt) : Nat → Except String (Nat × Bool)
   | 0 => .error "an atomic statement that names no handle"
@@ -2800,6 +2853,12 @@ def listRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
 /-- The function name of the points that stand for supplied entries. No
 source declares it, since a function's name is an IDENT. -/
 def suppliedFn := "%supplied"
+
+/-- Whether a point stands in a function of the source. A point of a
+definition the build supplies does not (`suppliedFn`). -/
+def Source.has (src : Source) (pt : SourcePt) : Prop := (src.fn? pt.fn).isSome = true
+
+instance (src : Source) (pt : SourcePt) : Decidable (src.has pt) := inferInstanceAs (Decidable (_ = _))
 
 /-- The reason at the entry of a supplied definition in a code that links
 none: `LinkedCode` enters the definition instead. -/

@@ -1347,9 +1347,10 @@ theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
 the body. -/
 def StateRoot (b : Body Ty) (r : SRoot) : Prop := ∀ name, r = .state name → name ∈ b.atomicBinders
 
-private theorem event_state_root {d : RowRun C P Ty} {e : Ev Ty} {node : Node Ty}
-    (hn : node ∈ d.b.nodes) (he : e ∈ node.evs) : Joins.FormationRoot (StateRoot d.b) e := by
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn he).1
+private theorem event_state_root {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {e : Ev Ty}
+    {node : Node Ty} (calls : callsTyped tc prog = true) (body : prog[fn]? = some b) (hn : node ∈ b.nodes)
+    (he : e ∈ node.evs) : Joins.FormationRoot (StateRoot b) e := by
+  have typed := (callsTyped_at calls body hn he).1
   cases e <;> try exact True.intro
   case atomicBegin x p guard =>
     intro name eq
@@ -1368,22 +1369,29 @@ private theorem event_state_root {d : RowRun C P Ty} {e : Ev Ty} {node : Node Ty
       exact (Creation.typed_root ‹_› name root).elim
     · contradiction
 
-/-- The state before an event of the node names a statement's state only
+/-- The analysis's state after events of a node names a statement's state only
 through that statement's binding. -/
+theorem good_after {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {fn j : Nat}
+    {b : Body Ty} {node : Node Ty} {input : AState Ty} (checked : accepted tc pr prog = true)
+    (formed : programFormed tc pr prog = true) (calls : callsTyped tc prog = true) (body : prog[fn]? = some b)
+    (atNode : b.nodes[j]? = some node) (ins : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some input))
+    {pre : List (Ev Ty)} (inside : ∀ e ∈ pre, e ∈ node.evs) :
+    Joins.Good (StateRoot b) (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) input) := by
+  obtain ⟨_, pass⟩ := Joins.final_pass_for checked formed body (by simp [StateRoot])
+    fun _ hn _ he => event_state_root calls body hn he
+  have hj := (List.getElem?_eq_some_iff.mp atNode).1
+  rw [(pass.atNode hj).before] at ins
+  have start : Joins.Good (StateRoot b) input := Option.some.inj (Option.some.inj ins) ▸ (pass.goodAt hj).1
+  refine Joins.fold_inv (fun a : AState Ty => Joins.Good (StateRoot b) a) start fun a h ev mem => ?_
+  have hm : ev ∈ ((b.nodes[j]?).getD {}).evs := by rw [atNode]; exact inside ev mem
+  exact h.event _ ev (pass.formed.2 j hj ev hm)
+
+/-- The same of the state before an event of a row's node. -/
 theorem state_good {d : RowRun C P Ty} {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     Joins.Good (StateRoot d.b) (d.captures pre).input := by
-  have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
-    fun _ hn _ he => event_state_root hn he
-  obtain ⟨_, pass⟩ := Joins.final_pass_for d.reached.1.1 d.reached.1.2.1 d.body (by simp [StateRoot]) roots
-  have hj := (List.getElem?_eq_some_iff.mp d.atWhole).1
-  have hi := Realized.ins_of_stateAt d.body d.state
-  rw [(pass.atNode hj).before] at hi
-  have start : Joins.Good (StateRoot d.b) d.input := Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
-  unfold RowRun.captures capturesThrough
-  apply Joins.fold_inv (fun a : CaptureState Ty => Joins.Good (StateRoot d.b) a.input) start
-  intro a h ev mem
-  have hm : ev ∈ ((d.b.nodes[d.j]?).getD {}).evs := by rw [d.atWhole]; exact d.mem_whole (hp.subset mem)
-  exact h.event d.context ev (pass.formed.2 d.j hj ev hm)
+  rw [(d.capturePositions pre).2.2.1]
+  exact good_after d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.2.1 d.body d.atWhole
+    (Realized.ins_of_stateAt d.body d.state) fun _ mem => d.mem_whole (hp.subset mem)
 
 private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name : String}
     {p : RPlace Ty} {l : Loc Ty} (hp : pre <+: d.node.evs) (ev : e ∈ d.node.evs)
@@ -1391,7 +1399,7 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
     StateRoot d.b l.known.root := by
   have good := state_good (d := d.toRowRun) hp
   have direct : StateRoot d.b p.root := by
-    have hr := event_state_root (d := d.toRowRun) (List.mem_of_getElem? d.atWhole) (d.mem_whole ev)
+    have hr := event_state_root d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole ev)
     cases e with
     | formRef x q =>
       by_cases same : (x == name) = true
@@ -1902,7 +1910,7 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
     (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (bound : holder.name ∈ e.boundRefs) (place : e.formedPlace d.context holder.name = some p)
+    (bound : holder.name ∈ e.boundRefs)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (d.captures pre).refs p = some sel)
@@ -1920,8 +1928,7 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
       s.root? (.binding d.f.act name) = some (x.capture ks) →
       (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
     intro name x ks root stored
-    have user := d.formed_root_written he place root
-    rw [← d.written_lookup before source user]
+    rw [← d.written_lookup before source]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   exact source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     good shared ready noDeref saved lookup fresh
@@ -1933,7 +1940,7 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (bound : holder.name ∈ e.boundRefs) (place : e.formedPlace d.context holder.name = some p)
+    (bound : holder.name ∈ e.boundRefs)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (d.captures pre).refs p = some sel)
     (targets : holder.targets = resolve (d.captures pre).input p)
@@ -1966,8 +1973,7 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
         s.root? (.binding d.f.act name) = some (x.capture ks) →
         (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
       intro name x ks root stored
-      have user := d.formed_root_written he place root
-      rw [← d.written_lookup before source user]
+      rw [← d.written_lookup before source]
       exact prefix_newest path (d.cut_claims before) d.f.act name stored
     exact source_marked_here (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
       shared ready.1 noDeref written lookup fresh word
@@ -1979,7 +1985,7 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
     (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (bound : name ∈ e.boundRefs) (user : ∀ x, p.root = .binding x → machineName x = false)
+    (bound : name ∈ e.boundRefs)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (d.captures pre).refs p = some sel)
@@ -1998,8 +2004,8 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
   have lookup : ∀ (name : String) (x : Sel) (ks : List Place), p.root = .binding name →
       s.root? (.binding d.f.act name) = some (x.capture ks) →
       (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
-    intro name x ks root stored
-    rw [← d.written_lookup before source (user name root)]
+    intro name x ks _ stored
+    rw [← d.written_lookup before source]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   obtain ⟨l, hl, typed⟩ := source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     good shared ready (fresh_suffix fresh) saved lookup fresh
@@ -2073,14 +2079,14 @@ private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {
   have he : e ∈ d.node.evs := by simp [split]
   obtain ⟨p, sel, reads, t, place, capture, resolved, decl, layout, fresh⟩ := binding_formation forms bound
   obtain ⟨targets, ready, noDeref⟩ := binding_ready split member bound place
-  obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound place resolved fresh ready noDeref
+  obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound resolved fresh ready noDeref
   have mem : l ∈ holder.targets := by
     rw [targets]
     exact chosen
   obtain ⟨kept, stored⟩ := binding_stored before after records split bound capture
   exact ⟨p, sel, ⟨_, sel.places, l⟩, place, resolved, chosen, selects_held sel _,
     binding_finish before he place chosen mem witness decl
-      (binding_layout before he shared bound place fresh targets ready noDeref layout) kept stored unique⟩
+      (binding_layout before he shared bound fresh targets ready noDeref layout) kept stored unique⟩
 
 /-- The roots a placed selection reaches are declared. -/
 private theorem selection_roots_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty}
@@ -2144,7 +2150,7 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
   have he : e ∈ d.node.evs := by simp [split]
   obtain ⟨p, sel, reads, t, place, capture, resolved, decl, layout, fresh⟩ := binding_formation forms bound
   obtain ⟨targets, ready, noDeref⟩ := binding_ready split member bound place
-  obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound place resolved fresh ready noDeref
+  obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound resolved fresh ready noDeref
   have mem : l ∈ holder.targets := by
     rw [targets]
     exact chosen
@@ -2174,7 +2180,7 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
     simp at typed
   exact ⟨sel, l, pick', mem, write, roots,
     binding_finish before he place chosen mem witness decl
-      (binding_layout before he shared bound place fresh targets ready noDeref layout) kept stored unique⟩
+      (binding_layout before he shared bound fresh targets ready noDeref layout) kept stored unique⟩
 
 end Binding
 

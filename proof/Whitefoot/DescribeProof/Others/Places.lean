@@ -219,12 +219,14 @@ theorem placed_at (h : DescribePremises w permits src env entryStart received) (
   | some z =>
     rw [ref] at at_
     dsimp only at at_
-    obtain ⟨fn, hf, named, s0, stands, _⟩ := Formed.point_edge h.accepts h.reads plain at'
+    rw [plain] at at'
+    have caller : ({ f.point with caller := none } : SourcePt).caller = none := rfl
+    obtain ⟨fn, hf, named, s0, stands, _⟩ := Formed.point_edge h.accepts h.reads caller at'
     have found : (R.source src).fn? f.point.fn = some fn := by
       rw [named]
       exact Formed.found_fn h.reads hf
     obtain ⟨ver, has⟩ := rooted xmem
-    rcases root_open R src h.accepts h.reads h.laws hf named plain at' has (by rw [ref]; exact fun no => by cases no) with
+    rcases root_open R src h.accepts h.reads h.laws hf named caller at' has (by rw [ref]; exact fun no => by cases no) with
       ⟨a, param, eq⟩ | ⟨b, ⟨t, a, target, stands', _, targets, eq⟩, o⟩
     · obtain rfl : z = a := by
         rw [eq, referentBinding_referentName] at ref

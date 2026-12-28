@@ -150,9 +150,9 @@ theorem named_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {fuel : N
   rw [r, ty] at val
   exact good _ w' val
 
-theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String}
-    {result site ver : String} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
+theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
+    {nm : String → String} {result site ver : String} {info : CallInfo σ} {put : Act σ}
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) :
     Rootless acts ∧ Formed.rooting put = false := by
   unfold updateActs at h
   dsimp only at h
@@ -358,38 +358,45 @@ theorem bound_target {s : Tree} {pos : SPos} {y : Tree × String × String}
 
 /-! ## The parts of a place -/
 
+theorem pairs_plain {ls : List (Act σ × Act σ)} {after : List (Act σ)} (quiet : Rootless after)
+    (each : ∀ l ∈ ls, Formed.rooting l.1 = false ∧ ∃ x root name ver, l.2 = .declare x root name ver) :
+    Plain (ls.map (·.1) ++ after ++ ls.map (·.2)) := by
+  refine plain_append (plain_append (Rootless.plain fun a mem => ?_) quiet.plain) fun a mem => ?_
+  · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 mem
+    exact (each l hl).1
+  · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨_, _, _, _, _, made⟩ := each l hl
+    rw [made]
+    rfl
+
 theorem parts_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat}
     {name : String} {pl : Tree} {q : PlaceAt} (hp : placeActs rd name fuel pl = some (acts, q))
-    (rooted : ∀ t, WF t → Typed W t → Rooted rd B t) (typed : Typed W s) {ps : List (Act σ × Act σ)}
-    {mid : List (Act σ)} (quiet : Rootless mid)
-    (each : ∀ p ∈ ps, ∃ name' take more x root ver o v, p = (take, .declare x root name' ver) ∧
+    (rooted : ∀ t, WF t → Typed W t → Rooted rd B t) (typed : Typed W s)
+    {ls : List (Act σ × Act σ)} {after : List (Act σ)} (quiet : Rootless after)
+    (each : ∀ l ∈ ls, ∃ name' take more x root ver o v, l = (take, .declare x root name' ver) ∧
       ({ q with path := q.path ++ more } : PlaceAt).reading name' = some take ∧ State.startsAtOffset more = false ∧
       PlaceTyped rd B pl (some o) ∧ pathTy σ o more = some v ∧ C root v) :
-    Good p C s (acts ++ ps.map (·.1) ++ mid ++ ps.map (·.2)) := by
-  have e : acts ++ ps.map (·.1) ++ mid ++ ps.map (·.2) = acts ++ (ps.map (·.1) ++ mid ++ ps.map (·.2)) := by
-    simp only [List.append_assoc]
-  rw [e]
-  refine good_then (place_rootless hp) (plain_append (plain_append (takes_rootless fun p mem => ?_).plain quiet.plain)
-    (declares_plain fun p mem => ?_)) fun f1 f2 => ?_
-  · obtain ⟨_, take, _, _, _, _, _, _, rfl, read, _⟩ := each p mem
-    exact Formed.reading_rootless _ _ _ read
-  · obtain ⟨name', _, _, x, root, ver, _, _, rfl, _⟩ := each p mem
-    exact ⟨x, root, name', ver, rfl⟩
+    Good p C s (acts ++ ls.map (·.1) ++ after ++ ls.map (·.2)) := by
+  rw [List.append_assoc acts, List.append_assoc acts]
+  refine good_then (place_rootless hp) (pairs_plain quiet fun l mem => ?_) fun f1 f2 => ?_
+  · obtain ⟨name', take, _, x, root, ver, _, _, rfl, read, _⟩ := each l mem
+    exact ⟨Formed.reading_rootless _ _ _ read, x, root, name', ver, rfl⟩
   · exact placed_wanted laws hp w f1 rooted typed (applyAll_wf laws w f1) (Keeps.refl _)
       (Typed.applyAll laws w f1 (silent_wanted (rootless_silent (place_rootless hp))) typed) quiet each f2
 
 /-! ## The arms of a match -/
 
 /-- What an arm's edge adds once the scrutinee's value `v` is in the state:
-the payloads are all taken before the acts `after`, and the binders are made
-after them. -/
-def ArmStep (s : Tree) (pos : SPos) (v : String) (m : Option (Matched σ)) (after steps : List (Act σ)) : Prop :=
+the arm, then the payloads it takes, then the acts `after`, then its
+bindings. -/
+def ArmStep (s : Tree) (pos : SPos) (v : String) (after : List (Act σ)) (m : Option (Matched σ))
+    (steps : List (Act σ)) : Prop :=
   ∃ a k pats n, (armsOf s)[k]? = some a ∧ (steps = .arm v pats k n :: after ∨
     ∃ (m' : Matched σ) (t : Tok) (rest : List Tree) (takes : List (Act σ × Act σ)), m = some m' ∧
     a.kids = .leaf t :: rest ∧
     steps = .arm v pats k n :: (m'.hold ++ takes.map (·.1) ++ after ++ takes.map (·.2) ++ m'.drop) ∧
-    ∀ p ∈ takes, ∃ b ∈ armBinders a, ∃ name take ver, m'.payload name t.text b.1 = some take ∧
-      p = (take, .declare b.2 (binderName b.2 (pos ++ [k])) name ver))
+    ∀ l ∈ takes, ∃ b ∈ armBinders a, ∃ name take ver, m'.payload name t.text b.1 = some take ∧
+      l = (take, .declare b.2 (binderName b.2 (pos ++ [k])) name ver))
 
 theorem getD_made {α β : Type} {o : Option α} {F : α → Option (List β)} {x : β} (h : x ∈ (o.bind F).getD []) :
     ∃ a l, o = some a ∧ F a = some l ∧ x ∈ l := by
@@ -409,25 +416,27 @@ theorem getD_made {α β : Type} {o : Option α} {F : α → Option (List β)} {
       exact ⟨a, l, rfl, e, h⟩
 
 theorem arm_steps {t : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)} {pattern : Tree → Option ArmPattern}
-    {A : Nat → String} {N : Nat → String → String} {after : List (Act σ)}
-    {x : List (Act σ) × List String} (h : x ∈ (((armsOf t).mapM pattern).bind fun pats => (armsOf t).zipIdx.mapM fun (a, k) =>
+    {A : Nat → String} {N : Nat → String → String} {after : List (Act σ)} {x : List (Act σ) × List String}
+    (h : x ∈ (((armsOf t).mapM pattern).bind fun pats => (armsOf t).zipIdx.mapM fun (a, k) =>
       let blk := pos ++ [k]
       let fact : Act σ := .arm v pats k (A k)
       match m, armBinders a with
       | none, _ :: _ => none
       | none, [] => some (fact :: after, [])
       | some m, _ => (bindPayloads m (N k) blk a after).map fun binds => (fact :: binds, (boundIn t k blk).map (·.2))).getD []) :
-    ArmStep t pos v m after x.1 := by
+    ArmStep t pos v after m x.1 ∧ (x.2 = [] ∨ ∃ k, x.2 = (boundIn t k (pos ++ [k])).map (·.2)) := by
   obtain ⟨pats, l, _, made, mem⟩ := getD_made h
-  refine Formed.gives_mapM (P := fun x => ArmStep t pos v m after x.1) _ (fun ⟨a, k⟩ hy => ?_) l made x mem
+  refine Formed.gives_mapM (P := fun x => ArmStep t pos v after m x.1 ∧
+    (x.2 = [] ∨ ∃ k, x.2 = (boundIn t k (pos ++ [k])).map (·.2))) _ (fun ⟨a, k⟩ hy => ?_) l made x mem
   have hk : (armsOf t)[k]? = some a := List.mem_zipIdx_iff_getElem?.1 hy
   intro y e
   dsimp only at e
   split at e
   · cases e
   · cases e
-    exact ⟨a, k, pats, _, hk, .inl rfl⟩
+    exact ⟨⟨a, k, pats, _, hk, .inl rfl⟩, .inl rfl⟩
   · obtain ⟨binds, hb, rfl⟩ := Option.map_eq_some_iff.1 e
+    refine ⟨?_, .inr ⟨k, rfl⟩⟩
     unfold bindPayloads at hb
     split at hb
     · next tok rest b bs kids bound =>
@@ -444,8 +453,8 @@ theorem arm_steps {t : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)}
 
 /-- An arm of a match on a value the row holds. -/
 theorem held_steps (laws : StateLaws σ) (w : WF s) (quiet : Rootless acts) {t : Tree} {pos : SPos} {v h : String}
-    {after steps : List (Act σ)} (quiet' : Rootless after) (free : ∀ ty, C h ty)
-    (made : ArmStep t pos v (some (.value h v)) after steps)
+    {steps after : List (Act σ)} (quiet' : Rootless after) (free : ∀ ty, C h ty)
+    (made : ArmStep t pos v after (some (.value h v)) steps)
     (each : s.actsFormed acts = true → ∀ (k : Nat) (a : Tree), (armsOf t)[k]? = some a → ∀ b ∈ armBinders a, ∀ tk rest,
       a.kids = .leaf tk :: rest → ∃ ty u, valueTy (s.applyAll acts) v = some ty ∧
         pathTy σ ty [.payload tk.text b.1] = some u ∧ C (binderName b.2 (pos ++ [k])) u) : Good p C s (acts ++ steps) := by
@@ -454,13 +463,10 @@ theorem held_steps (laws : StateLaws σ) (w : WF s) (quiet : Rootless acts) {t :
   · cases e
     show Good p C s (acts ++ ((.arm v pats k n :: .declare h h v s!"{v} held" ::
       (takes.map (·.1) ++ after ++ takes.map (·.2))) ++ leaving [h]))
-    refine good_after quiet (plain_cons rfl (plain_cons rfl (plain_append (plain_append
-      (takes_rootless fun p mem => ?_).plain quiet'.plain) (declares_plain fun p mem => ?_)))) fun f1 f2 => ?_
-    · obtain ⟨b, _, name, take, ver, pay, rfl⟩ := takes_ p mem
+    refine good_after quiet (plain_cons rfl (plain_cons rfl (pairs_plain quiet' fun l mem => ?_))) fun f1 f2 => ?_
+    · obtain ⟨b, _, name, take, ver, pay, rfl⟩ := takes_ l mem
       cases pay
-      rfl
-    · obtain ⟨b, _, name, take, ver, _, rfl⟩ := takes_ p mem
-      exact ⟨_, _, _, _, rfl⟩
+      exact ⟨rfl, _, _, _, _, rfl⟩
     · obtain ⟨g1, g2⟩ := formed_cons f2
       have w1 := applyAll_wf laws w f1
       refine ⟨fun _ _ g => g.elim, ?_⟩
@@ -470,28 +476,29 @@ theorem held_steps (laws : StateLaws σ) (w : WF s) (quiet : Rootless acts) {t :
           (rootless_append (rootless_append rootless_nil quiet') rootless_nil))⟩
         obtain ⟨rfl, _⟩ := g
         exact free ty
-      | cons p0 ps =>
-        obtain ⟨b, hb, _⟩ := takes_ p0 List.mem_cons_self
+      | cons l0 ls =>
+        obtain ⟨b, hb, _⟩ := takes_ l0 List.mem_cons_self
         obtain ⟨ty, _, val, _⟩ := each f1 k a hk b hb tk rest kids
-        refine held_taken laws (perform_wf laws w1 g1) ((keeps_act laws w1 g1).value val) free quiet' (fun p mem => ?_) g2
-        obtain ⟨b, hb, name, take, ver, pay, rfl⟩ := takes_ p mem
+        refine held_apart laws (perform_wf laws w1 g1) ((keeps_act laws w1 g1).value val) free quiet'
+          (fun l mem => ?_) g2
+        obtain ⟨b, hb, name, take, ver, pay, rfl⟩ := takes_ l mem
         cases pay
         obtain ⟨ty', u, val', path, c⟩ := each f1 k a hk b hb tk rest kids
         cases val.symm.trans val'
         exact ⟨name, _, b.2, _, ver, u, rfl, path, c⟩
 
 /-- An arm of a match on a place: its payloads are read or referred to where
-the scrutinee's evaluation, and nothing after it, has changed the state. -/
+the scrutinee's evaluation has changed the state, and bound after the acts
+`after`. -/
 theorem arm_place (laws : StateLaws σ) (w : WF s) {first more after : List (Act σ)} (quiet : Rootless first)
     (quiet1 : Rootless more) (quiet2 : Rootless after) (typed : Typed W s) {t : Tree} {pos : SPos} {v : String}
     {m : Matched σ} {steps : List (Act σ)} (hold : m.hold = []) (drop : m.drop = [])
     (still : ∀ name tag field take, m.payload name tag field = some take → Formed.rooting take = false)
-    (made : ArmStep t pos v (some m) after steps)
+    (made : ArmStep t pos v after (some m) steps)
     (wanted : ∀ S, WF S → Typed W S → Keeps (s.applyAll first) S → s.actsFormed first = true →
-      ∀ (k : Nat) (a : Tree), (armsOf t)[k]? = some a → ∀ tk rest, a.kids = .leaf tk :: rest →
-        ∀ takes : List (Act σ × Act σ),
-        (∀ p ∈ takes, ∃ b ∈ armBinders a, ∃ name take ver, m.payload name tk.text b.1 = some take ∧
-          p = (take, .declare b.2 (binderName b.2 (pos ++ [k])) name ver)) →
+      ∀ (k : Nat) (a : Tree), (armsOf t)[k]? = some a → ∀ tk rest, a.kids = .leaf tk :: rest → ∀ takes : List (Act σ × Act σ),
+        (∀ l ∈ takes, ∃ b ∈ armBinders a, ∃ name take ver, m.payload name tk.text b.1 = some take ∧
+          l = (take, .declare b.2 (binderName b.2 (pos ++ [k])) name ver)) →
         S.actsFormed (takes.map (·.1) ++ after ++ takes.map (·.2)) = true →
         AllWanted C S (takes.map (·.1) ++ after ++ takes.map (·.2))) :
     Good p C s (first ++ more ++ steps) := by
@@ -499,12 +506,9 @@ theorem arm_place (laws : StateLaws σ) (w : WF s) {first more after : List (Act
   · exact good_rootless (rootless_append (rootless_append quiet quiet1) (rootless_cons rfl quiet2))
   · cases e
     rw [hold, drop, List.nil_append, List.append_nil]
-    refine good_then (rootless_append quiet quiet1) (plain_cons rfl (plain_append (plain_append
-      (takes_rootless fun p mem => ?_).plain quiet2.plain) (declares_plain fun p mem => ?_))) fun f1 f2 => ?_
-    · obtain ⟨b, _, name, take, ver, pay, rfl⟩ := takes_ p mem
-      exact still _ _ _ _ pay
-    · obtain ⟨b, _, name, take, ver, _, rfl⟩ := takes_ p mem
-      exact ⟨_, _, _, _, rfl⟩
+    refine good_then (rootless_append quiet quiet1) (plain_cons rfl (pairs_plain quiet2 fun l mem => ?_)) fun f1 f2 => ?_
+    · obtain ⟨b, _, name, take, ver, pay, rfl⟩ := takes_ l mem
+      exact ⟨still _ _ _ _ pay, _, _, _, _, rfl⟩
     · obtain ⟨g1, g2⟩ := formed_cons f2
       have w1 := applyAll_wf laws w f1
       have t1 := Typed.applyAll laws w f1 (silent_wanted (rootless_silent (rootless_append quiet quiet1))) typed

@@ -179,7 +179,7 @@ def memberOf (x : Case) (pt : Pt) (i : Nat) : Member (Pt × CodePath) :=
 
 /-- The reading of a case's sites. A place is a path at the point of its
 site. -/
-def reading (x : Case) : LaunchReading Pt (Pt × CodePath) T where
+def reading (x : Case) : RunReading Pt (Pt × CodePath) T where
   views := fun pt => .run (((x.launches.lookup pt).getD []).map (x.memberOf pt))
   states := x.stateAt
   loc := fun pt q => (x.stateAt pt).resolve q.2
@@ -734,11 +734,11 @@ def Case.permittedAt (x : Case) (m : Machine Pt) : Bool :=
 /-- `RunsViewedAt`. The states are the node's by construction. -/
 def Case.viewed (x : Case) (m : Machine Pt) : Bool :=
   (x.atSites m).all fun (fr, n) => (x.nodeAt fr.point).isNone || match x.reading.views fr.point with
-    | .run xs => xs.length == n && (List.range 4).all fun cell => (x.judges.accOf .statements xs cell).isNone
+    | .run xs => xs.length == n
     | _ => false
 
 /-- The locations of two members at a point that the judges separate
-(`LaunchReading.Separated`). -/
+(`RunReading.Separated`). -/
 def Case.separated (x : Case) (pt : Pt) : List (Loc T × Loc T) :=
   let v := x.reading.views pt
   let ids := List.range ((x.launches.lookup pt).getD []).length
@@ -775,7 +775,7 @@ def Case.listed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) : Bool
     fr.act != b.act || (x.nodeAt fr.point).all fun (fn, i, _, body) =>
       (nodeContributes x.prog body i).all fun a => match a.path.root, (x.states fn i).resolve a.path with
         | .refParam _, some l => ((x.reading.views b.frame.point).member key.index).accesses.any fun u =>
-            !u.own && (!a.write || u.use.writes) && (u.place.bind (x.reading.loc b.frame.point)) == some l
+            !u.own && u.use.cell?.isNone && (!a.write || u.use.writes) && (u.place.bind (x.reading.loc b.frame.point)) == some l
         | _, _ => true
 
 /-- `MembersCallAt`. -/

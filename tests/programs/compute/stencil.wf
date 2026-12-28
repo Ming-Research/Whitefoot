@@ -45,7 +45,12 @@ fn stencil(width: u64, height: u64, steps: u64) -> result: Box<Array<f64>> pure 
   for (t in 0_u64..steps) {
     let parity = t % 2_u64;
     if parity == 0_u64 {
-      for (y in 1_u64..last_row) {
+      for (
+        y in 1_u64..last_row,
+        apart(a, b) {
+          use width times (a + 1_u64 <= b);
+        }
+      ) {
         let first = y * width;
         invariant before_row: width <= first {
           use width times (1_u64 <= y);
@@ -63,7 +68,12 @@ fn stencil(width: u64, height: u64, steps: u64) -> result: Box<Array<f64>> pure 
         let written = stencil_row(top: top, middle: middle, bottom: bottom, output: row);
       }
     } else {
-      for (y in 1_u64..last_row) {
+      for (
+        y in 1_u64..last_row,
+        apart(a, b) {
+          use width times (a + 1_u64 <= b);
+        }
+      ) {
         let first = y * width;
         invariant before_row: width <= first {
           use width times (1_u64 <= y);

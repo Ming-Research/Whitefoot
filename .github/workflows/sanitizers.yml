@@ -9,11 +9,11 @@
 #
 # Each sanitizer splits the conformance walk into three shards that each
 # run independent cases in parallel, beside a job for the rest of the corpus
-# target. That job leaves out the source-only tests: the verdict ledger,
-# the shared proof-receipt cache, the canonical re-rendering, the
-# checker-work instrument and the receipt coverage. The gate's corpus parts
-# run them, and a sanitizer instruments only a program's emitted code and the
-# C runtime, so it has nothing to report on them.
+# target. That job leaves out the source-only tests:
+# the shared proof-receipt cache, the canonical re-rendering and the receipt
+# coverage. The gate's corpus parts run them, and a sanitizer instruments
+# only a program's emitted code and the C runtime, so it has nothing to
+# report on them.
 #
 # .github/gate-scope.sh defines which revisions this workflow checks.
 # The weekly call checks main's head in full. .github/change-scope.sh defines
@@ -244,8 +244,8 @@ jobs:
               # build no program, which the gate's corpus parts run and a
               # sanitizer has nothing to report on.
               filter="--skip the_corpus_reaches_its_declared_verdict"
-              for source_only in conformance::adapter::ledger:: a_shared_proof_receipt_cache_reaches \
-                  canonical_corpus:: checker_work:: receipt_coverage::; do
+              for source_only in a_shared_proof_receipt_cache_reaches \
+                  canonical_corpus:: receipt_coverage::; do
                 filter="$filter --skip $source_only"
               done
               stage=programs

@@ -13,12 +13,17 @@ run by two schedules here.
   not of the one that ran the row (`Reader.Begins`, `guarded`).
 - `main` comes to its return first and waits for the context, which writes the
   object `main` does not hold. The arrivals on `main`'s way agree with the
-  machine right after the row, not with the one in which `main` goes on
-  (`Reader.Moment`, a row that joins).
+  machine right after the row, whose moment `Reader.Moment` takes for a row
+  that joins, and have its states of the objects. The machine in which `main`
+  goes on has another state of the object.
 
 Each way is walked by `ArrivalMoments.walk` and compared with the moment as
-there. A way from the other machine, one with a changed store and one over a
-changed edge are refused.
+there. At the guard a way from the other machine, one with a changed store and
+one over a changed edge are refused: an act of each is not taken. At the join
+the way agrees with both machines, by `Reader.ValidIn`: no root of the states on
+`main`'s way is placed at the object's state, so `Reader.holdsAt` does not
+compare it. The check there says that the two machines differ, and in what. It
+does not refuse the later one as the moment.
 -/
 
 namespace WaitingArrivals
@@ -166,12 +171,15 @@ def same : Compared := { agrees := true, settles := true, states := true }
     | _ => false)
   (.ok (waitsOf guardedParams guarded [[0], []] [0]) : Except String (List Waited))
 -- `main`'s own atomic statement has no guard, and the cell is as it was when it
--- enters its block. It waits at its return while the context writes the cell. The way agrees
--- with the machine right after the row at every object's state, and with the one
--- in which `main` goes on it does not.
+-- enters its block. It waits at its return while the context writes the cell.
+-- The way has the state of the machine right after the row at every object, and
+-- not that of the one in which `main` goes on. Nor has a way from a reading with
+-- another state. `ValidIn` allows all three, since no state on the way has a
+-- root there.
 #eval expectRun "join" (fun
     | [first, x] => first.atGuard && !first.changed && first.right == some same &&
-        !x.atGuard && x.changed && x.right == some same && x.other.any (!·.states) && x.store.any (!·.states)
+        !x.atGuard && x.changed && x.right == some same &&
+        x.other == some { same with states := false } && x.store == some { same with states := false }
     | _ => false)
   (.ok (waitsOf guardedParams guarded [[], [0]] []) : Except String (List Waited))
 

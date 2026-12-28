@@ -105,26 +105,28 @@ theorem Code.releaseWork_of_mem [Code C P] {c : C} {x : String} {v : Owned}
 
 /-- Whether a control is one a realized step of a program that starts and
 joins no strand ends with: going on at a node, leaving scopes, a call, a
-return, the creation of a shared object, a host call, an input, or a host call
+self-tail transfer, a return, the creation of an object, a host call, an input, or a host call
 that ends the execution. -/
 def Control.realizable : Control P → Bool
   | .goto _ => true
   | .scopeExit .. => true
   | .call .. => true
+  | .tail .. => true
   | .ret _ => true
-  | .create .shared .. => true
+  | .create .. => true
   | .host .. => true
   | .input .. => true
   | .endExecution .. => true
   | _ => false
 
-/-- Whether a control starts or joins a strand [WAIT-3], shares an object's
-handle [EXEC-2], or begins or completes an atomic statement [SHARE-3]. -/
+/-- Whether a control starts or joins a strand [WAIT-3], shares or closes an
+object's handle [EXEC-2], or begins or completes an atomic statement [SHARE-3]. -/
 def Control.concurrent : Control P → Bool
   | .start .. => true
   | .join _ => true
   | .joinOne .. => true
   | .share .. => true
+  | .close .. => true
   | .atomicBegin .. => true
   | .atomicEnd _ => true
   | _ => false
@@ -346,6 +348,61 @@ theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgr
     have h3 := Bool.and_eq_true_iff.mp h2
     exact ⟨x, t, hl, beq_iff_eq.mp h3.1, .of_next h3.2⟩
   · cases h2
+
+/-- A close `controlMatches` admits ends a node whose last event is a close,
+consumes the handle at that event's operand and delivers to its binding
+[EXEC-2]. -/
+theorem controlMatches_close {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {handle dest : Place} {n : P}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act (.close handle dest n) = true) :
+    ∃ x y, evs.getLast? = some (.close x y) ∧ handle = Place.binding act y ∧ dest = Place.binding act x ∧
+      GoesOnAt c fn nodeOf n := by
+  unfold controlMatches at h
+  generalize nodeReleases c st0 evs = r at h
+  obtain ⟨rels, ends⟩ := r
+  have h2 := (Bool.and_eq_true_iff.mp h).2
+  split at h2
+  · rename_i x y hl
+    have h3 := Bool.and_eq_true_iff.mp h2
+    have h4 := Bool.and_eq_true_iff.mp h3.1
+    exact ⟨x, y, hl, beq_iff_eq.mp h4.1, beq_iff_eq.mp h4.2, .of_next h3.2⟩
+  · cases h2
+
+/-- A self-tail transfer `controlMatches` admits ends a node of a self-tail call,
+enters the enclosing function's first node with its parameters, and owes the
+releases of the node's scope exit, in order [FN-10]. -/
+theorem controlMatches_tail {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act (.tail entry args rel) = true) :
+    evs.any Ev.isTailCall = true ∧ nodeOf entry = some (fn, 0) ∧ args.map (·.1) = c.body.boundNames ∧
+      releasesMatch c.tc val store act (nodeReleases c st0 evs).1 rel = true := by
+  unfold controlMatches at h
+  have both := Bool.and_eq_true_iff.mp h
+  have h2 := both.2
+  split at h2
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h2
+    exact ⟨h2.1, h2.2.1, h2.2.2, both.1⟩
+  · cases h2
+
+/-- The releases an admitted control leaves on its node's edge are the node's,
+in order [STOR-3]. -/
+theorem controlMatches_releases {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
+    (hc : ctl.exitReleases = some rel) :
+    releasesMatch c.tc val store act (nodeReleases c st0 evs).1 rel = true := by
+  unfold controlMatches at h
+  generalize nodeReleases c st0 evs = r at h ⊢
+  obtain ⟨rels, ends⟩ := r
+  cases ctl <;> first | (cases hc; done) | skip
+  all_goals
+    cases hc
+    simp only [Bool.and_eq_true] at h
+    first | exact h.1.2.1 | exact h.1
 
 /-- A host call that ends the execution and that `controlMatches` admits ends
 a node whose last event calls a host function that waits, and names that
@@ -655,6 +712,54 @@ theorem release_strands {walk : Owned → List ObjId} {m m' : Machine P} {s : St
     | (cases h; exact Machine.emit_strands _ _ _)
     | (rw [endHandles_strands h]; simp [Machine.emit_strands])
 
+/-- The end of a handle leaves the store. -/
+theorem endHandle_store {m u : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
+    {pend : List Pending} (h : endHandle m s o r = .ok (u, pend)) : u.store = m.store := by
+  simp only [endHandle] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact Machine.emit_store _ _ _)
+
+/-- A close empties the place of its handle, which held one, and writes nothing
+else in its own step [EXEC-2]. -/
+theorem close_put {m u : Machine P} {s : StrandId} {holding : List ObjId} {p d : Place}
+    {pend : List Pending} (h : Kernel.close m s holding p d = .ok (u, pend)) :
+    ∃ o, m.store.get? p = some (.owned (.handle o)) ∧ m.store.put p none = some u.store := by
+  simp only [Kernel.close] at h
+  split at h
+  · rename_i o t _ _ get put
+    exact ⟨o, get, by rw [endHandle_store h, Machine.emit_store]; exact put⟩
+  · cases h
+  · cases h
+
+/-- An end of life that delivers takes the state from the object's root and
+writes the close's result whole, and owes nothing more [EXEC-2, PRE-1]. -/
+theorem life_put {m u : Machine P} {s : StrandId} {o : ObjId} {d : Place} {pend : List Pending}
+    (h : endOfLife m s o (some d) = .ok (u, pend)) :
+    ∃ ob state, m.obj? o = some ob ∧ ob.live = true ∧ m.store.placeExists d = true ∧
+      m.store.get? ⟨ob.kind.root o, []⟩ = some state ∧
+      (m.store.setRoot (ob.kind.root o) none).put d (some state.received) = some u.store ∧ pend = [] := by
+  simp only [endOfLife, Machine.emit_store, Machine.setObj] at h
+  split at h
+  · cases h
+  rename_i ob look
+  split at h
+  · cases h
+  rename_i alive
+  split at h
+  · cases h
+  rename_i exists_
+  split at h
+  · cases h
+  rename_i state get
+  split at h
+  · cases h
+  rename_i t put
+  cases h
+  exact ⟨ob, state, look, by simpa using alive, by simpa using exists_, get,
+    by rw [Machine.emit_store]; exact put, rfl⟩
+
 /-- An object's end of life changes no strand. -/
 theorem endOfLife_strands {m m' : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
     {pend : List Pending} (h : endOfLife m s o r = .ok (m', pend)) : m'.strands = m.strands := by
@@ -786,19 +891,15 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : 
     (evs : List RowEvent) (ctl : Control P) : Prop where
   eventSelections :
     (!node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) = true
+      eventSelectionsMatch c val (RowEvent.accesses evs) st0 0 0 node.evs) = true
   refBindsMatch : refBindsMatch c val st store act st0 node.evs evs
     (nodeCaptures c val act before st0 node.evs) = true
   boundRefsHeld : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true
   boundSelectorsCovered : boundSelectorsCovered c.tc val st store act
     (capturesThrough c val act before st0 node.evs).input (nodeCaptures c val act before st0 node.evs) = true
   callArgsMatch : callArgsMatch c prog val store act st0 node.evs evs ctl = true
-  entryHeld : entryHeld c store act node.evs = true
-  transferLeaves : transferLeaves c st store act node.evs = true
   fitsAfter : fitsAfter c store act st0 node.evs ctl.pendingDest = true
   retFits : retFits c ctl = true
-  tailArgsHeld : tailArgsHeld c val store act st0 node.evs = true
-  noPreparedRefs : (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true
   pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
   writesMatchSources : writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl = true
 
@@ -840,14 +941,14 @@ theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts
 
 omit [DecidableEq Ty] in
 /-- Each binding record of a successful match came from a source
-formation in this row or from a checked transfer. -/
+formation in this row or from an atomic statement's begin. -/
 theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {transfer : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
+    {begun : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
     {rows : List RowEvent} {r : Root} {ts : List Place} {base : RefSupport}
-    (h : matchRefRecords tc val st act transfer bs rows = true)
+    (h : matchRefRecords tc val st act begun bs rows = true)
     (hm : RowEvent.refBind r ts base ∈ rows) :
     (∃ b ∈ bs, r = .binding act b.name ∧ b.matchesRecord tc val st act ts base = true) ∨
-      transfer r ts base = true := by
+      begun r ts base = true := by
   induction rows generalizing bs with
   | nil => cases hm
   | cons row rows ih =>

@@ -155,18 +155,16 @@ theorem places_within {entry : Store} (ok : HoldsWithin entry) {opened : List (S
 
 section Reading
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- Every machine of an execution holds references only into what the activation
 of each may read. -/
-theorem stores_within {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {ms : List (Machine SourcePt)}
-    (ex : Execution (R.started src entryStart received) env ms) :
+theorem stores_within {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
     ∀ n ∈ ms, HoldsWithin n.store := by
   intro n hn
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem hn
-  exact holds_within (R := w.realized src env entryStart received)
+  exact holds_within (R := w.realized src env start received)
     (owned_reached h free (newest_reached (execution_suffix ms n earlier ex ⟨later, eq.symm⟩))).1
 
 /-- Each root an arrival places is at one the activation it is read in may
@@ -372,7 +370,7 @@ slot. -/
 theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
     (headed : (Formed.headerOf e.passed).isSome = true) {pt : SourcePt} (dst : e.dst = pt) (act : ActId) :
-    hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
+    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
   obtain ⟨good, dfn, plain, _⟩ := live_arrives _ _ _ fn e live
   rw [dst] at good dfn plain
   obtain ⟨q, found⟩ := Option.isSome_iff_exists.1 headed
@@ -403,11 +401,25 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
     · exact .inl h
   refine SitePlaces.no_slots (.inl (by omega)) ?_
   show FirstReads.Begins _ ((R.code src).rowAt pt act)
+  have names : ∀ g ∈ (R.source src).fns, FnNamesOf Unhashed g := fun g hg => reads_unhashed reads hg
   unfold SiteCode.rowAt
   split
-  · exact fresh_begins (fun g hg => reads_unhashed reads hg) plain fresh _
+  · exact launch_begins names _ _ _
   · rw [plain]
-    exact launch_begins
+    show Begins _ ((R.code src).plainRow pt act)
+    have leave : (pt.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
+    unfold SiteCode.plainRow
+    split
+    · exact fresh_begins names plain fresh _
+    · rename_i k found
+      split
+      · unfold loopHeaderRow
+        split
+        · exact True.intro
+        · rename_i pi info
+          exact counter_apart (pt := pt) (names k (List.mem_of_find?_eq_some found)) info act
+      · simp only [leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+        exact fresh_begins names plain fresh _
 
 /-- The slots agree at an arrival where they agreed at one whose store has what
 it has at the activation's bindings, under a valuation each name of a value

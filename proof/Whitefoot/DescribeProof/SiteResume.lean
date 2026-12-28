@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.Formed.Released
 import Whitefoot.DescribeProof.SiteWays
 
@@ -390,15 +391,11 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
     (he : e ∈ stmtEdges prm sp src f { fn := name, pos := pos } s0.stmt rd fuel) (calls : e.call.isSome = true) :
     Continued f { fn := name, pos := pos } target e ∧ ∃ info, e.call = some { info, after := [] } := by
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
-  cases declared : declaredCall? prm sp src (.node "expr" [c]) with
+  cases declared : declaredCall? prm sp src f.name (.node "expr" [c]) with
   | some dc =>
-    have applies : dc.applies = none := by
-      simp only [declaredCall?, call] at declared
-      obtain ⟨d, _, eq⟩ := Option.map_eq_some_iff.1 declared
-      rw [← eq]
-    have enters : dc.enters = true := by simp [DeclaredCall.enters, applies]
-    simp only [stmtEdges, early0, test, kind, kids, declared, enters, applies, call, kept, next, Option.getD_none,
-      Option.bind_some, Option.bind_none, ↓reduceIte] at he
+    obtain ⟨_, way, _⟩ := _root_.Kernel.DescribeProof.declared_body call declared
+    simp only [stmtEdges, early0, test, kind, kids, declared, DeclaredCall.applies, way, call, kept, next,
+      Option.getD_none, Option.bind_some, Option.bind_none, ↓reduceIte] at he
     split at he
     · rename_i acts info _
       obtain ⟨made, _, given⟩ := continued_made (pt := { fn := name, pos := pos }) at_ kind (.inl rfl) next
@@ -407,7 +404,7 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
     · cases he
   | none =>
     exfalso
-    cases spawn : spawnOf prm src (.node "expr" [c]) with
+    cases spawn : startedCall? prm src f.name (.node "expr" [c]) with
     | some _ =>
       simp only [stmtEdges, early0, test, kind, kids, declared, spawn, Option.getD_none, ↓reduceIte] at he
       split at he
@@ -689,17 +686,23 @@ theorem return_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
     have here : prodAt f.body pos = some "expr_stmt" := by simp [prodAt, at_, member.kind]
     rw [here] at loop
     rcases loop with loop | loop <;> exact absurd (Option.some.inj loop) (by decide)
-  cases caller with
-  | none => simp [SourcePt.returnsMember] at returns
-  | some act =>
-    have cases_ : phase = memberReturnPhase ∨ phase = discardPhase := by
-      simpa [SourcePt.returnsMember] using returns
+  obtain ⟨act, role⟩ : ∃ act, caller = some (.call act) := by
+    cases caller with
+    | none => simp [SourcePt.returnsMember, SourcePt.callAct?] at returns
+    | some role =>
+      cases role with
+      | call act => exact ⟨act, rfl⟩
+      | member _ | launch _ _ _ => simp [SourcePt.returnsMember, SourcePt.callAct?] at returns
+  subst role
+  · have cases_ : phase = memberReturnPhase ∨ phase = discardPhase := by
+      simpa [SourcePt.returnsMember, SourcePt.callAct?] using returns
     rcases cases_ with rfl | rfl
     · obtain ⟨c, rest, kids, calls⟩ := member.call
       obtain ⟨⟨g, args⟩, call⟩ := Option.isSome_iff_exists.1 calls
       obtain ⟨e, he, made, info, given⟩ := call_point reads hf at_ member.kind member.whole kids call
         (kept rfl c rest g args kids call) next state
-      have start : e.callPoint = SPt.of { fn := f.name, pos := pos, phase := memberReturnPhase, caller := some act } := by
+      have start : e.callPoint = SPt.of
+          { fn := f.name, pos := pos, phase := memberReturnPhase, caller := some (.call act) } := by
         unfold SymEdge.callPoint
         rw [made.src, made.k, call_zero]
         first

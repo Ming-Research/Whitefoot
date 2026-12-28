@@ -162,10 +162,10 @@ theorem reduce_apart {r : StrandReach} {acts : List ActId} {x : CellPart}
     | (cases h; decide +kernel)
 
 theorem parts_apart {r : StrandReach} {acts : List ActId} :
-    ∀ {parts : List CellPart} {m : Machine P}, reduceParts m s r acts parts = .error why →
+    ∀ {cells : List CellPart} {m : Machine P}, reduceParts m s r acts cells = .error why →
       stuckOwner why ≠ some .operations
-  | [], _, h => by cases h
-  | _ :: _, _, h => by
+  | [], m, h => by simp [reduceParts] at h
+  | x :: cells, m, h => by
     simp only [reduceParts] at h
     split at h
     · exact parts_apart h

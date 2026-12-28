@@ -52,11 +52,16 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
       {u : Store} {es : List RowEvent} {entry n : P} {args : List (String × Held)} {dests : List Place},
       R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
       R.result m st f = .ok u es (.call entry args dests n) → F f.point callers →
-      F entry ({ f with point := n } :: callers)) : FrameSteps.Tracking R K where
+      F entry ({ f with point := n } :: callers))
+    (tails : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+      {u : Store} {es : List RowEvent} {entry : P} {args : List (String × Held)}
+      {rel : List (Place × (Owned → List ObjId))},
+      R.ReachedWith K m → RunningFrame R.code R.env m s st f →
+      R.result m st f = .ok u es (.tail entry args rel) → F f.point callers → F entry callers) : FrameSteps.Tracking R K where
   At _ _ _ g rest := F g.point rest
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep _ _ k := k
+  keep _ k := k
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
@@ -69,21 +74,17 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
     have to : ∀ {n}, Strands.EdgeTo R.nodeOf fn node n → F n callers := fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
     have edge := rf.edge
     cases ctl
-    case goto n =>
-      rcases edge.2 with ⟨_, _, _, hn⟩ | next
-      · exact go n ⟨0, hn⟩
-      · exact to next
+    case goto => exact to edge.2
     case scopeExit => exact to edge.2
     case call => exact to edge.2.2
     case ret => exact True.intro
-    case create kind walk value dest n =>
-      cases kind
-      · exact to edge.2
-      all_goals exact edge.elim
+    case tail => exact True.intro
+    case create kind walk value dest n => exact to edge.2
     case start => exact to edge.2.2
     case join => exact ⟨to edge.2, trivial⟩
     case joinOne => exact ⟨to edge.2, trivial⟩
     case share => exact to edge.2
+    case close => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
     case input => exact to edge.2
@@ -91,6 +92,7 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
     case endExecution => exact True.intro
     all_goals exact edge.elim
   call reach run stack res input _ _ _ := calls reach run stack res input
+  tail reach run _ res input _ _ _ _ := tails reach run res input
   start _ _ _ _ _ _ _ _ := empty _
 
 /-- A tracked fact at a running frame. -/
@@ -154,7 +156,7 @@ def statedTracking (R : Realized C P Ty) (K : Machine P → Prop) : FrameSteps.T
           exact ⟨_, _, _, rfl⟩
         obtain ⟨c, a, nd, hat⟩ := hat
         exact ⟨fn, k, c, a, nd, hk, hat⟩
-      · exact input x below)
+      · exact input x below) (fun _ _ _ input => input)
 
 /-! ## Which functions wait, along a run -/
 
@@ -223,6 +225,11 @@ def waitingTracking {waits : Nat → Bool} (formed : WaitsFormed waits R.prog) (
       rcases List.mem_cons.mp hx with rfl | below
       · exact closed
       · exact input fn j point here x below)
+    (by
+      intro m s st f callers u es entry args rel reach run res input callee i enters waiting
+      obtain ⟨fn, j, _, _, rf⟩ := Hold.row_facts reach run res
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (rf.edge.2.symm.trans enters))
+      exact input fn j rf.point waiting)
 
 omit [Code C P] [DecidableEq Ty] in
 /-- Frames none of which has a statement open account for no holding. -/
@@ -316,12 +323,10 @@ private theorem refs_outside (reach : R.ReachedWith K m) (live : m.ended = none)
   refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun k _ => ?_, List.all_eq_true.mpr fun h hh => ?_⟩
   · split
     · rename_i x t param
-      refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-      · refine root_test fun v get => (states_of fun ts ht o uses => ?_).1
-        have mem := StateHeld.named_held atomicStackHolds reach live hs g hg o (entry_named reach get ts ht o uses)
-        rw [holding] at mem
-        exact absurd mem List.not_mem_nil
-      · exact root_test fun v get => (free _ (held.2 k x t param).2 v get).1
+      refine root_test fun v get => (states_of fun ts ht o uses => ?_).1
+      have mem := StateHeld.named_held atomicStackHolds reach live hs g hg o (entry_named reach get ts ht o uses)
+      rw [holding] at mem
+      exact absurd mem List.not_mem_nil
     · rfl
   · cases valid : h.invalid with
     | some why => rfl
@@ -354,10 +359,9 @@ private theorem begin_control {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : 
     obtain ⟨_, y, eq⟩ := edge
     rw [last] at eq
     cases eq
-  case create kind walk value dest n =>
-    cases kind
-    · exact absurd last (edge.1.1 x h g)
-    all_goals exact edge.elim
+  case create kind walk value dest n => exact absurd last (edge.1.1 x h g)
+  case tail =>
+    exact absurd rfl ((rf.plain (rf.tail _ _ _ rfl).1).1 _ mem x h g)
   all_goals first
     | exact absurd last (edge.1.1 x h g)
     | exact absurd last (edge.1 x h g)

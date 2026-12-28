@@ -4,7 +4,11 @@
 
 use std::fmt::Write as _;
 
-use crate::semantic::kernel::derive::search::take_pairs_compared;
+use crate::semantic::kernel;
+use crate::semantic::kernel::derive::literal::Lin;
+use crate::semantic::kernel::derive::search::Problem;
+use crate::semantic::kernel::derive::theory::AtomKind;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 use super::{concrete, report};
 
@@ -25,17 +29,42 @@ fn below_joined_references(levels: usize) -> String {
     out
 }
 
+fn counted<T>(work: impl FnOnce() -> T) -> (T, u64) {
+    let counting = Counting::start();
+    let result = work();
+    (result, counting.of(Tally::ReadPair))
+}
+
 /// The reads grow four-fold from 6 levels to 8 and their pairs sixteen-fold;
 /// the pairs compared grow with the reads.
 #[test]
 fn the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their_pairs() {
     let [few, many] = [6, 8].map(|levels| {
-        take_pairs_compared();
-        let functions = concrete(&below_joined_references(levels));
-        let compared = take_pairs_compared();
+        let (functions, compared) = counted(|| concrete(&below_joined_references(levels)));
         assert!(report(&functions, "probe").contains("cells"), "the writes are judged");
         compared
     });
     eprintln!("{few} pairs compared at 6 levels, {many} at 8");
     assert!(few > 0 && many <= 5 * few, "{few} pairs compared at 6 levels, {many} at 8");
+}
+
+#[test]
+fn the_comparison_count_includes_a_worker() {
+    let compare = || {
+        let mut problem = Problem { atoms: vec![AtomKind::Plain; 2], ..Problem::default() };
+        problem.atoms.extend([0, 1].map(|atom| AtomKind::Read { base: 0, subscripts: vec![Lin::atom(atom)] }));
+        assert!(!problem.contradictory().0);
+    };
+    let ((), caller) = counted(compare);
+    assert!(caller > 0, "the two reads are compared");
+    let ((), worker) = counted(|| {
+        let recordings = kernel::recordings();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                kernel::join(recordings);
+                compare();
+            });
+        });
+    });
+    assert_eq!(worker, caller, "counting follows the proof onto a worker");
 }

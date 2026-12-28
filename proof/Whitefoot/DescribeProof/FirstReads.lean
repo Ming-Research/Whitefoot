@@ -329,18 +329,24 @@ theorem begins_call {mk : SourcePt → List Passed → P} {prm : RowParams} {src
 /-- The row of a member's entry begins at no hidden binding of the activation
 that reached the site. -/
 theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNamesOf Unhashed f) {pt : SourcePt}
-    {caller : ActId} (member : pt.caller = some caller) (entry : pt.phase = 0) (act : ActId) (x : String)
+    {caller : ActId} (member : pt.caller = some (.call caller)) (entry : pt.phase = 0) (act : ActId) (x : String)
     (pos : SPos) : Begins (fun r => r ≠ .binding caller (hiddenName x pos)) (Code.rowAt c pt act : Row SourcePt) := by
   have plain : pt.returnsMember = false := by
     simp [SourcePt.returnsMember, entry, memberReturnPhase, discardPhase]
+  have site : c.siteAt pt = none := by
+    obtain ⟨fn, pos, phase, who⟩ := pt
+    have role : who = some (.call caller) := member
+    subst role
+    exact c.no_launch fn pos phase caller
   show Begins _ (c.rowAt pt act)
-  unfold SiteCode.rowAt
+  simp only [SiteCode.rowAt, site, member]
   split
+  rotate_left
   · unfold sourceRowOf sourceRowWith
     rw [member]
     exact begins_outside _
-  · rw [member]
-    simp only [plain, Bool.false_eq_true, ↓reduceIte]
+  · have zero : (pt.phase == 0) = true := beq_iff_eq.mpr entry
+    rw [ite_eq_right (show ¬ pt.returnsMember = true by rw [plain]; exact Bool.false_ne_true), ite_eq_left zero]
     unfold memberCallRow
     split
     · exact begins_outside _
@@ -358,6 +364,50 @@ theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNam
         · split
           · exact begins_call scope
           · exact begins_outside _
+      · exact begins_outside _
+
+/-! ## The row of a site's launch -/
+
+theorem usedRefs_unhashed {f : SourceFn} (own : FnNamesOf Unhashed f) {ps : List SPos} :
+    ∀ n ∈ usedRefs f ps, Unhashed n := by
+  intro n mem
+  cases ps with
+  | nil => cases mem
+  | cons p ps =>
+    have mem := List.mem_eraseDups.1 (List.mem_filter.1 mem).1
+    obtain ⟨t, _, found⟩ := List.mem_filterMap.1 mem
+    split at found
+    · exact (SourceNames.scopeAt own p).lookup found
+    · cases found
+
+/-- The row that launches a site begins at a reference variable its members are
+given, or makes no access. -/
+theorem launch_begins {prm : RowParams} {source : Source} (names : ∀ f ∈ source.fns, FnNamesOf Unhashed f)
+    {s : SourceSite} {pt : SourcePt} (act : ActId) (x : String) (pos : SPos) :
+    Begins (fun r => r ≠ .binding act (hiddenName x pos)) (siteRow prm source s pt act) := by
+  unfold siteRow
+  split
+  · exact begins_outside _
+  · rename_i f fn
+    split
+    · split
+      · split
+        · exact begins_outside _
+        · split
+          · exact begins_outside _
+          · exact True.intro
+      · cases listed : usedRefs f s.positions with
+        | nil => exact True.intro
+        | cons n ns =>
+          show Root.binding ((pt.inside.map fun w => w.home act n).getD act) n ≠ .binding act (hiddenName x pos)
+          intro same
+          injection same with _ same
+          have clean : Unhashed n :=
+            usedRefs_unhashed (names f (List.mem_of_find?_eq_some fn)) n (by rw [listed]; exact List.mem_cons_self)
+          rw [same] at clean
+          exact hidden_hashed x pos clean
+    · split
+      · exact True.intro
       · exact begins_outside _
 
 /-! ## The row at a point control comes to -/
@@ -659,6 +709,26 @@ private theorem stage_none {prm : RowParams} {src : Source} {caller : String} {s
     | rfl
     | omega
 
+/-- The counted loop's binder is a source binding, distinct from the hidden
+result slot both at an ordinary header and at the header of a site. -/
+theorem counter_apart {f : SourceFn} (own : FnNamesOf Unhashed f) {pt : SourcePt} {pi : PosInfo}
+    (hi : posInfo f pt.pos = some pi) (act : ActId) :
+    (Place.binding act (loopBinder pi.stmt pt.pos)).root ≠ .binding act (hiddenName "result" pt.pos) := by
+  obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+  intro same
+  have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
+    .binding act (hiddenName "result" pt.pos) := same
+  injection same with _ same
+  have clean : pi.stmt.Every Unhashed := by
+    rw [← eq]
+    exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
+  refine hidden_hashed "result" pt.pos ?_
+  rw [← same]
+  refine BinderClosed.binder ?_ _
+  cases binds : bindsIn pi.stmt 0 with
+  | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
+  | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
+
 /-- The row at a point control comes to (`Fresh`) begins at no hidden binding
 of its activation. -/
 theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns, FnNamesOf Unhashed f) {pt : SourcePt}
@@ -678,27 +748,13 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
     | some pi =>
       have fine := fresh f pi hf hi
       have own := names f (List.mem_of_find?_eq_some hf)
-      obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+      have counter := counter_apart (pt := pt) own hi act
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp hi
       have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
         intro y r found_ same
         cases same
         rw [← eq] at found_
         exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt own pt.pos).lookup found_)
-      have counter : (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root ≠
-          .binding act (hiddenName "result" pt.pos) := by
-        intro same
-        have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
-          .binding act (hiddenName "result" pt.pos) := same
-        injection same with _ same
-        have clean : pi.stmt.Every Unhashed := by
-          rw [← eq]
-          exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
-        refine hidden_hashed "result" pt.pos ?_
-        rw [← same]
-        refine BinderClosed.binder ?_ _
-        cases binds : bindsIn pi.stmt 0 with
-        | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
-        | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
       by_cases zero : pt.phase = 0
       · cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
         | some found =>

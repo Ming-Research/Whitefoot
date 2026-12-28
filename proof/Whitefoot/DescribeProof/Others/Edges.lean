@@ -234,7 +234,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   have hNext : Aims f pt next := aims_follow _
   have hResume : Aims f pt resume := aims_resume hNext
@@ -342,10 +342,10 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     refine closed_cons (opening_binder _ _ _ _ _) (closed_append (closed_flat fun ⟨_, _⟩ _ => ?_)
       (closed_cons rfl closed_nil))
     exact closed_cons rfl (closed_cons (opening_binder _ _ _ _ _) closed_nil)
-  have hUpdate : ∀ {dc : DeclaredCall σ} {u : UpdateCall} {ver : String} {acts : List (Act σ)} {info : CallInfo σ}
-      {put : Act σ}, updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") ver = some (acts, info, put) →
+  have hUpdate : ∀ {dc : DeclaredCall σ} {param : String} {place : Tree} {ver : String} {acts : List (Act σ)} {info : CallInfo σ}
+      {put : Act σ}, updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") ver = some (acts, info, put) →
       ∀ c : SymCall σ, some { info, after := [put] } = some c → Opening.Closed c.after := by
-    intro dc u ver acts info put h c e
+    intro dc param place ver acts info put h c e
     cases e
     exact closed_rootless (rootless_one (RootTypes.update_rootless h).2)
   have hApart : ∀ es, apart = some es → Inner f pt es := by
@@ -375,7 +375,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       rw [eq] at this
       exact this
   clear_value callEdgeWith callEdge onEdge branches armSteps armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding succeeded failed returned
+    startEdge edge apart site listed discarding alone succeeded failed returned
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _ _ aims_test fun _ => no_call

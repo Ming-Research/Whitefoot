@@ -85,19 +85,19 @@ inductive Arg (Ty : Type) where
   effect row's written paths with the actual paths substituted [EFF-5], which
   may name a window's parts as a built-in operation's row does; `dests` are
   the bindings that take its results, one for each in order, or none [FN-1];
-  `tail` marks a guaranteed self-tail transfer [FN-10].
+  `tail` marks a guaranteed self-tail transfer [FN-10], which the scope exit
+  after it completes: the activation ends there and its node has no successor.
 - `ret ss r`: a return of a value for each result, in order [FN-1], or of a
   reference `r` [REF-3].
 - `storeRef r into`: a reference stored into an aggregate [REF-3].
 - `pop b x`: a window operation that removes the last element of `b` into
   `x` [OP-10].
-- `share x s t`: a shared object of state type `t` is created, holding `s`,
-  its handle bound to `x` [EXEC-2].
+- `share x s t`: an object is created, of the kind the type of `x` names, a
+  shared object, a frozen one or a one-word cell, with content of type `t`,
+  holding `s`, its handle bound to `x` [EXEC-2, SHARE-1, PRE-1].
 - `scopeExit scopes`: the bindings of `scopes` leave scope, innermost scope
   first, each listed in declaration order.
 - `branch p`: the node's first successor when the Bool at `p` is true.
-- `transfer f n`: a guaranteed self-tail transfer to function `f`, whose `n`
-  parameters take the arguments its `call` with `tail` captured [FN-10].
 - `start f args dest`: a starting call of function `f` starts a strand that
   executes the call, each argument an owned operand moved or copied into it
   [WAIT-3]; `dest` is the binding of a binding statement, which holds the
@@ -112,6 +112,10 @@ inductive Arg (Ty : Type) where
   after the row.
 - `handle x h`: `x` is bound to a further handle to the object the handle at
   `h` names, a share of the object [EXEC-2].
+- `close x y`: the shared handle the binding `y` holds is closed, and `x`, a
+  binding of the option of the object's state type, is bound to the close's
+  result [EXEC-2, PRE-1]. The row writes `x` the result of a close that is not
+  the last end of a handle, and the control consumes `y`.
 - `atomicBegin x h guard`: an atomic statement begins on the object the
   handle at `h` names: it reads the handle once, and binds `x` to a reference
   to the object's whole state, the path `⟨.state x, []⟩` [SHARE-2]; `guard`
@@ -140,12 +144,12 @@ inductive Ev (Ty : Type) where
   | share (x : String) (s : Src Ty) (t : Ty)
   | scopeExit (scopes : List (List String))
   | branch (p : RPlace Ty)
-  | transfer (f n : Nat)
   | start (f : Nat) (args : List (Leaf Ty)) (dest : Option String)
   | join
   | joinOne (x : String)
   | input (x : String) (t : Ty)
   | handle (x : String) (h : RPlace Ty)
+  | close (x y : String)
   | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
   | atomicEnd (x : String)
 

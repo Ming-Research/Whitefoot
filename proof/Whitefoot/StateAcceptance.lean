@@ -104,11 +104,13 @@ def SrcCode.owedCalls (c : SrcCode σ) : List (SPt × List (Act σ) × CallInfo 
 Read the sites from each statement's own syntax, independently of the
 edges that argument evaluation can project. A call of a function has to be
 listed even when its declaration could not be read, and so has one of a
-function with no source body, whose calls the projection has no edges for.
+library or host function, by the name of the instance the call names, or as
+written where it names none.
 Operations executed directly by the rows owe a check here only if their
 declaration has requirements or type invariants at its boundary.
-Match each occurrence once by caller, position and resolved callee, a
-statement that moves a part calling from its second row. -/
+Match each occurrence once by caller, position and resolved callee: a
+statement that moves a part calls from its second row, and a result list that
+holds a call has a phase for each of its expressions (`listStage?`). -/
 def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
     List (SPt × String) :=
   let written : List (SPt × String) := src.fns.flatMap fun f =>
@@ -125,11 +127,12 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
             | .operation row =>
               if (sp.declared row).any (fun d => !d.contract.requires.isEmpty ||
                   !(invariantPositions σ.toRelSetting d.ctx).isEmpty) then some (p, row) else none
-            | .external g => some (p, g)
+            | .external g => some (p, ((instanceAt prm f.name call).map (·.name)).getD g)
             | .unresolved why => some (p, why)
             | _ => none
   c.owedCalls.foldl (fun (pending : List (SPt × String)) (p, _, info) =>
-    pending.erase ({ p with phase := if p.phase == afterPartMove then 0 else p.phase }, info.callee)) written
+    pending.erase ({ p with phase := if p.phase == afterPartMove || 20 ≤ p.phase then 0 else p.phase }, info.callee))
+    written
 
 /-- Check the source projection against the targets that `callReadMap`
 actually writes [CALL-6, STATE-3]. Each outgoing edge, one that ends the
@@ -158,7 +161,7 @@ caller's state, where a binding of that name would be read for the constant.
 TYPE-6 refuses such a binding only beside a constant live where it is declared.
 It accepts one beside another function's const generic or another module's
 constant of its spelling, so the reader has to give those constants names no
-binding has (`ChapterInput.consts`), or this refuses a program the draft
+binding has (`ChapterInput.consts`), or this refuses a program the specification
 accepts. The same is asked of a start, which writes nothing: WAIT-3 passes every
 argument by value. -/
 def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=

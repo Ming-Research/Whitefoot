@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.StateProof.RunConstants
 import Whitefoot.SyntaxProof.ReferentOperand
 
@@ -208,7 +209,7 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
     · rw [plain] at referent
       cases referent
     · obtain ⟨-, typed, kept⟩ := gives.references v hv cov e.name y e.held e.ty rty refs one.content one.type referent
-      obtain ⟨q, captured⟩ := typed fn passed.mem passed.callee.symm sig entry
+      obtain ⟨q, captured⟩ := typed sig (.inl ⟨fn, passed.mem, passed.callee.symm, entry⟩)
       exact ⟨q, captured, kept⟩
   have after : ∀ {e : RootEntry (R.setting src).toRelSetting} {rty mode q},
       captureTyped (R.setting src) rty mode store q e.held = true → ∀ p ∈ heldPlaces e.held,
@@ -289,9 +290,9 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
       cases referent
     · cases refs.symm.trans refs'
       obtain ⟨live, -⟩ := gives.references v hv cov e.name r e.held e.ty rty refs one.content one.type referent
-      exact (selects caller g.readAct _ _ inputs ⟨_, passed.traced, .inl rfl⟩ st before before []
+      exact ((selects caller g.readAct _ _ inputs ⟨_, passed.traced, .inl rfl⟩ st before before []
         (owed_transfer h.reads passed.owed passed.state) passed.state (List.append_nil _).symm a1 values passed.taken.1
-        v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live
+        v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live).1
   · obtain ⟨p, at_, held, -⟩ := arrived.placed e he
     exact h.ownership.counted free m reach p e.held held
 

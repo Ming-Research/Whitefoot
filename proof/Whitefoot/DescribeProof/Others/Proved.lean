@@ -130,7 +130,7 @@ theorem keeps_arrivals (h : DescribePremises w permits src env entryStart receiv
     obtain ⟨q, at_⟩ := placed_at h covered free so look frames
     have plain := (Home.at_home h free (newest_reached so.execution) look (by rw [frames]; exact List.mem_cons_self)).2
     exact at_.apart state_ (FormsProof.states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
-      (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ state_) (RootPlaces.binding_plain h plain state_) none_
+      (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ state_) (RootPlaces.binding_plain h (pt := { f.point with caller := none }) rfl (plain ▸ state_)) none_
   placed := by
     intro s f ready state state_
     obtain ⟨live, st, found, _, owes, run, rest, frames⟩ := id ready

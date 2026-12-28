@@ -96,7 +96,7 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
 call start, so no reader gives one. -/
 theorem started_host (src : Source) : ¬ ReaderTexts
     { listedParams with
-      target := fun _ _ => some { params := [], waits := true, copy := true, kind := .host "f" [] false } }
+      target := fun _ _ => some { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false } }
     src := fun h => h.host "" 0 _ "f" [] false rfl rfl rfl rfl
 
 /-- The case's own parameters give a reason that is not listed. -/
@@ -185,15 +185,20 @@ theorem case_site {s : SourceSite} {pt : SourcePt} (h : overlapCaseCode.siteAt p
   List.mem_singleton.mp (show s ∈ overlapCaseSites from List.mem_of_find?_eq_some h)
 
 theorem case_views : ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.judges (pointViews overlapCaseCode) := by
-  intro pt s here _
+  intro pt s here
   obtain rfl := case_site here
   have view : pointViews overlapCaseCode pt = .run
       (((SourceSite.members overlapCaseCode.base.params overlapCaseCode.base.source
         { fn := "main", first := [2], count := 2 }).getD []).map (·.1)) := by
-    simp only [pointViews, here]
-  refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_⟩
-  rw [view]
-  exact run_acc_none _ (by decide +kernel) i
+    simp only [pointViews, here, SourceSite.view, Option.getD_some]
+  have none : SourceSite.cells overlapCaseCode.base.params overlapCaseCode.base.source
+      { fn := "main", first := [2], count := 2 } = [] :=
+    List.eq_nil_of_length_eq_zero (by decide +kernel)
+  dsimp only
+  rw [none]
+  refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_, fun i x h => by simp at h⟩
+  rw [view, run_acc_none _ (by decide +kernel) i]
+  simp
 
 /-- The same views, each without its first member. -/
 def shortViews (pt : SourcePt) : SiteView SitePlace :=
@@ -211,8 +216,8 @@ theorem short_views : ¬ ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.j
   let pt : SourcePt := { fn := "main", pos := [2], phase := 0 }
   have there : (overlapCaseCode.siteAt pt).isSome = true := by decide +kernel
   obtain ⟨s, here⟩ := Option.isSome_iff_exists.mp there
-  obtain ⟨⟨ms, view, length⟩, _⟩ := h pt s here rfl
   obtain rfl := case_site here
+  obtain ⟨⟨ms, view, length⟩, _⟩ := h pt _ here
   have one : runCount (shortViews pt) = 1 := by decide +kernel
   rw [view] at one
   have one : ms.length = 1 := one
