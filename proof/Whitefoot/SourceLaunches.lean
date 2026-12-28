@@ -378,14 +378,10 @@ theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite
   split at h
   · unfold cellsOf at h
     dsimp only at h
-    split at h
-    · cases h
-    · obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
-      obtain ⟨how, _, h⟩ := Option.bind_eq_some_iff.mp h
-      split at h
-      · obtain ⟨_, family, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact family
-      · cases h
+    obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
+    obtain ⟨how, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, family, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact family
   · cases h
 
 /-- Each launch of a source's code fits the view of the place it is made
