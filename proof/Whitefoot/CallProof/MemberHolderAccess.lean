@@ -101,7 +101,7 @@ theorem MemberInputs.holder_source (I : MemberInputs c env r J view ms p)
     cases own
   | frozen o =>
     have own := stored.frozen history V free (same.trans root)
-    have write := use.resolve_right (by rw [root]; decide)
+    have write := use.resolve_right (by rw [root]; intro h; cases h)
     exact absurd (V.frozen_write run jt lt owed made root own write) out
   | state o =>
     exact ⟨rfl, I.state_side end_ run L V jt lt look busy holders owed made root over stored out⟩
@@ -161,7 +161,8 @@ theorem MemberInputs.sibling_holders (I : MemberInputs c env r J view ms p)
   have listed : Layers c env view ms p u m e.strand x a := by
     cases write : a.writes with
     | true => exact (history u m (.inl ut) _ _ _ made write named).2
-    | false => exact I.read_before R cut lt history (.inl ut) made named
+    | false =>
+      exact I.read_before R cut lt history (.inl ut) made named
         (reads _ _ _ _ _ up made named mutable write)
   exact I.stored_away run cut up made (past m) listed V free pair bv ws over stored
 
