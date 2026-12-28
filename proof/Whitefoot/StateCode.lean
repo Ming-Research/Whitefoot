@@ -2341,6 +2341,9 @@ structure StateLaws (σ : StateSetting) : Prop where
   passes sequences only, whose lengths bound its indices. -/
   parts_unmapped : ∀ (ty : σ.Ty) (w : Owned), σ.typed w ty = true → (∀ m, w ≠ .keyed m) ∧
     ∀ (el : σ.Ty) (k : Nat), σ.element ty = some el → w.unmapped (σ.toRelSetting.slotPath ty k) = true
+  /-- A type of selected entries declares no field, so its `len` is only the measure
+  that counts them [MSR-1, PRE-1] (L3). -/
+  entries_no_field : ∀ (ty el : σ.Ty) (f : String), σ.entryElement ty = some el → σ.field ty f = none
   /-- No part of a value is a reference: a field, a payload field and an element are of
   value types [TYPE-8] (L3). -/
   part_no_referent : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨

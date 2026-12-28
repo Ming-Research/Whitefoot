@@ -275,6 +275,72 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
 
 /-! ## A reference to a part of what another refers to -/
 
+theorem entries_path {ty : σ.Ty} {path : SPath} (h : σ.entriesLength ty path = true) :
+    path = [.field "len"] ∧ ∃ el, σ.entryElement ty = some el := by
+  unfold StateSetting.entriesLength at h
+  rw [Bool.and_eq_true, Bool.and_eq_true] at h
+  exact ⟨eq_of_beq h.2, Option.isSome_iff_exists.1 h.1.1⟩
+
+/-- A path that leads to a place of the store is no length of selected entries, for a
+type of them has no field. -/
+theorem selected_ordinary (laws : StateLaws σ) {s : Store} {idx : String → Option Int} {ty : σ.Ty} {g : Held}
+    {path : SPath} {p : Place} (sel : selectedPlace σ s idx ty g path = some p) : σ.entriesLength ty path = false := by
+  cases h : σ.entriesLength ty path with
+  | false => rfl
+  | true =>
+    exfalso
+    obtain ⟨rfl, el, view⟩ := entries_path h
+    unfold selectedPlace at sel
+    cases g with
+    | owned _ => exact nomatch (show (none : Option Place) = some p from sel)
+    | range _ _ _ => exact nomatch (show (none : Option Place) = some p from sel)
+    | ref q ks =>
+      simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at sel
+      obtain ⟨w, _, sel⟩ := Option.bind_eq_some_iff.1 sel
+      obtain ⟨⟨r, t⟩, walk, _⟩ := Option.bind_eq_some_iff.1 sel
+      have typed := walk_type walk
+      rw [pathTy, laws.entries_no_field ty el "len" view] at typed
+      cases typed
+
+/-- The same of the path as written, whose subscripts have other names. -/
+theorem selected_written (laws : StateLaws σ) {s : Store} {idx : String → Option Int} {ty : σ.Ty} {g : Held}
+    {path : SPath} {f : String → String} {p : Place} (sel : selectedPlace σ s idx ty g (path.canonical f) = some p) :
+    σ.entriesLength ty path = false := by
+  cases h : σ.entriesLength ty path with
+  | false => rfl
+  | true =>
+    obtain ⟨rfl, _⟩ := entries_path h
+    exact h.symm.trans (selected_ordinary laws sel)
+
+/-- The same of two paths, one after the other. -/
+theorem selected_joined (laws : StateLaws σ) {s : Store} {idx : String → Option Int} {base ty : σ.Ty} {g g' : Held}
+    {way path : SPath} {f : String → String} {p q : Place} (first : selectedPlace σ s idx base g way = some q)
+    (typed : pathTy σ base way = some ty) (sel : selectedPlace σ s idx ty g' (path.canonical f) = some p) :
+    σ.entriesLength base (way ++ path) = false := by
+  cases way with
+  | nil =>
+    obtain rfl : base = ty := Option.some.inj typed
+    exact selected_written laws sel
+  | cons step rest =>
+    cases h : σ.entriesLength base (step :: rest ++ path) with
+    | false => rfl
+    | true =>
+      obtain ⟨only, _⟩ := entries_path h
+      have only : step :: (rest ++ path) = [.field "len"] := only
+      obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 (List.cons.inj only).2
+      exact h.symm.trans (selected_ordinary laws first)
+
+/-- The type of a place below an element, where the path is no length of selected entries. -/
+theorem element_typed {S : State σ} {ver par : String} {way : SPath} {tg : RefTarget} {base : σ.Ty} {F : σ.Ty → Bool}
+    (h : (S.placeTy ver tg).any F = true) (cap : tg.capture = .element par way)
+    (source : (S.tyOf par).bind σ.referent = some base) (ordinary : σ.entriesLength base way = false) :
+    (pathTy σ base way).any F = true := by
+  unfold State.placeTy at h
+  rw [cap] at h
+  dsimp only at h
+  rw [source, Option.bind_some, ordinary] at h
+  exact h
+
 theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name ref : String} {path : SPath}
     {t : σ.Ty} (formed : (Act.refPart name ref path t : Act σ).formedIn S = true) (ordinary : PartOrdinary S ref path)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (taken : ActTaken σ S u a b (.refPart name ref path t))
@@ -408,21 +474,19 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
         exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)))
       have typedMore : pathTy σ ty0 (path.canonical S.canon) = some ty := by
         rw [pathTy_canonical]
-        have ok : ((((S.tyOf par).bind σ.referent).bind fun ty => pathTy σ ty (below ++ path)).any
-            fun s => (σ.referent t).any (σ.sameTy s)) = true := by
-          unfold State.placeFormed at placed
-          dsimp only at placed
-          rw [Bool.and_eq_true] at placed
-          exact placed.2
-        have full := any_typed laws ok ref'
-        rcases way with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨par', way', sourceTy, g', elem, hrt, _, typed1, _⟩
+        unfold State.placeFormed at placed
+        dsimp only at placed
+        rw [Bool.and_eq_true] at placed
+        rcases way with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨par', way', sourceTy, g', elem, hrt, _, typed1, first, _⟩
         · rw [cap] at plain
           cases plain
         · rw [cap] at saved
           cases saved
         · rw [cap] at elem
           obtain ⟨rfl, rfl⟩ := Capture.element.inj elem
-          rw [hrt, Option.bind_some, RootTypes.pathTy_append, sameTy_some laws typed1] at full
+          have typed1 := sameTy_some laws typed1
+          have full := any_typed laws (element_typed placed.2 rfl hrt (selected_joined laws first typed1 sel)) ref'
+          rw [RootTypes.pathTy_append, typed1] at full
           exact full
       obtain ⟨ks, rfl⟩ := given_part
         (t := { tg with ver := ver0, capture := .element par (below ++ path.canonical S.canon) }) rfl own hr
@@ -443,15 +507,10 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       have source : (S.tyOf (S.canon ref)).bind σ.referent = some ty0 := by rw [typed0, Option.bind_some, refers]
       have typedMore : pathTy σ ty0 (path.canonical S.canon) = some ty := by
         rw [pathTy_canonical]
-        have ok : ((((S.tyOf (S.canon ref)).bind σ.referent).bind fun ty => pathTy σ ty path).any
-            fun s => (σ.referent t).any (σ.sameTy s)) = true := by
-          unfold State.placeFormed at placed
-          dsimp only at placed
-          rw [Bool.and_eq_true] at placed
-          exact placed.2
-        have full := any_typed laws ok ref'
-        rw [source, Option.bind_some] at full
-        exact full
+        unfold State.placeFormed at placed
+        dsimp only at placed
+        rw [Bool.and_eq_true] at placed
+        exact any_typed laws (element_typed placed.2 rfl source (selected_written laws sel)) ref'
       obtain ⟨ks, rfl⟩ := given_part
         (t := { tg with
           ver := ver0, capture := .element (S.canon ref) (path.canonical S.canon), projection := S.projectionOf tg.root,
