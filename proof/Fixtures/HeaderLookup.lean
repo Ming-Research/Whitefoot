@@ -1,3 +1,4 @@
+import Whitefoot.HeaderStatements
 import Fixtures.SelectedReferences
 import Fixtures.StateJudgments
 
@@ -39,15 +40,8 @@ def inspect {σ : StateSetting} (E I : State σ) (h : HeaderInfo) (v : SValuatio
 The two other classifications cannot witness a successful comparison. -/
 theorem checked {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {v : SValuation}
     {a : ArrivalAt σ} {further : Bool}
-    (ok : ∀ proj, Result.selected further proj false ∉ inspect E I h v a further .original)
-    (r : String) (ls : List HeaderLoc) (hr : (r, ls) ∈ h.summaries) (l : HeaderLoc) (hl : l ∈ ls)
-    (plain : l.plain = true) (formal : ((headerSummaries E h).formal? l.root).isSome = true) :
-    let w := h.atArrival E I a v (h.indexValues I v)
-    let S := headerSummaries E h
-    let t := h.target (headerBases E h) r l
-    t.selected w (evalAll σ w S) = true → ∀ g, (a.place r).bind a.store.get? = some g →
-      t.given σ w (evalAll σ w S) S.tyOf (h.summaryName r) = some g := by
-  intro w S t sel g hg
+    (ok : ∀ proj, Result.selected further proj false ∉ inspect E I h v a further .original) : HeaderLed σ E I h v a := by
+  intro w S memo r ls hr l hl plain formal t sel g hg
   refine Classical.byContradiction fun bad => ?_
   apply ok t.projection.isSome
   unfold inspect

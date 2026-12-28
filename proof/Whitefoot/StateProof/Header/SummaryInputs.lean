@@ -607,7 +607,9 @@ theorem one_chosen (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.sum
 
 /-- Each subscript of the header's path has the value of its partner in the
 incoming target's path, a value of `u64`. -/
-theorem subscript_values (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.summaries)
+theorem supplied_subscripts (ok : HeaderFormed h E nexts)
+    (wfS : (headerSummaries E h).WellFormed = true) (values : w = h.atArrival E I a v (h.indexValues I v))
+    (hr : (r, ls) ∈ h.summaries)
     {t : RefTarget} {l : HeaderLoc} (hl : l ∈ ls) (one : incomingTargets I v r = [t])
     (root : l.root = t.root) (counted : ∀ x ∈ t.path.subscripts, ∃ z,
       contentIn (evalAll σ v I) x = some (.owned (.int 64 false z)) ∧
@@ -621,9 +623,20 @@ theorem subscript_values (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈
   have listed : x ∈ h.indices :=
     List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨(r, ls), hr, List.mem_flatMap.2 ⟨l, hl, hx⟩⟩)
   refine ⟨z, h1, h2, ?_⟩
-  rw [own_content A.wfS w ((summariesShape A.ok).indices x listed), A.values, atArrival_index A.ok listed,
-    indexValues_at A.ok hr hl one root hm h1]
+  rw [own_content wfS w ((summariesShape ok).indices x listed), values, atArrival_index ok listed,
+    indexValues_at ok hr hl one root hm h1]
   exact kept_some (inTypeRange_of_typedHeld h2)
+
+theorem subscript_values (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.summaries)
+    {t : RefTarget} {l : HeaderLoc} (hl : l ∈ ls) (one : incomingTargets I v r = [t])
+    (root : l.root = t.root) (counted : ∀ x ∈ t.path.subscripts, ∃ z,
+      contentIn (evalAll σ v I) x = some (.owned (.int 64 false z)) ∧
+      typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true) {x y : String}
+    (hm : (x, y) ∈ (h.indexPath r l.root l.path).subscripts.zip t.path.subscripts) :
+    ∃ z, contentIn (evalAll σ v I) y = some (.owned (.int 64 false z)) ∧
+      typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true ∧
+      contentIn (evalAll σ w (headerSummaries E h)) x = some (.owned (.int 64 false z)) :=
+  supplied_subscripts A.ok A.wfS A.values hr hl one root counted hm
 
 /-! ### A live holder -/
 
