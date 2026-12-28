@@ -287,7 +287,9 @@ theorem acts_carry (laws : StateLaws σ) (P : State σ → SValuation → Arriva
     have one : FromAct S act a a' (fun u => u = v) w := ⟨v, batch, rfl, cover, more⟩
     obtain ⟨⟨A, al, follows, extra⟩, prop⟩ := here v holds cover
     refine ⟨?_, stepP [] act acts rfl made wS formed coded kept a a' v w cover ⟨A, al, follows⟩ prop one coverT⟩
-    obtain ⟨_, rfl, _, contents, step⟩ := act_follows laws wS formed coded kept one coverT
+    obtain ⟨u, same, _, contents, step⟩ := act_follows laws wS formed coded kept one coverT
+    change u = v at same
+    subst u
     obtain ⟨B, alT, stay, makes, fresh⟩ := step A al follows
     refine ⟨B, alT, next_follows follows stay makes, ?_⟩
     intro x h savedHere content
