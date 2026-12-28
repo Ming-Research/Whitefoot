@@ -484,13 +484,13 @@ def handlesFound (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat �
     | _, some t, some h => h.typedHandles c.tc t
     | _, _, _ => []
 
-/-- The typed handles an event hands on that its written accesses do not say
-the origin of: those of the value an operation gives, which its last access
-leaves or the creation's control carries; those of the arguments of a call, an
-update and a start, a self-tail call's as its last accesses leave them in their
-temporaries; those of a returned value; and the object of a further
-handle or of a begun statement, at the kind and the content type of the handle
-it is written to read. -/
+/-- The typed handles an event hands on whose origin its written accesses
+do not specify. An operation leaves its value at the last access or passes it
+to the creation control. A call, update or start passes arguments in its
+control, including the arguments a self-tail call transfers in `.tail`.
+Each returned value contributes handles at its result type. A further handle
+or a begun statement contributes the object at the kind and content type
+of the handle it reads. -/
 def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
     List (ObjId × ObjKind × Ty) :=
