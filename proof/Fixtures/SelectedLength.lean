@@ -38,6 +38,16 @@ private def wordAgrees (ks : Prelude.KeySet) : Bool :=
 private def sets : List Prelude.KeySet := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
 #guard sets.all wordAgrees
 
+/-- A value that is no map, with another number where a map keeps the number of no entries.
+The premise about that number (`EntriesCounted`) is false of it. -/
+private def miscounted : Store :=
+  let zero := some (u64V 0)
+  { acts := [([], 0)], roots := [(m.root,
+    .owned (.agg false 0 (.ofList [zero, zero, zero, zero, some (.agg false 0 (.ofList [some (u64V 7)]))])))] }
+
+#guard store.get? (m.below [Layout.lengths, 0]) == some (.owned (u64V 0))
+#guard miscounted.get? (m.below [Layout.lengths, 0]) == some (.owned (u64V 7))
+
 /-- The state must find the same place using the declared type. A run of
 ordinary elements has no such place. -/
 private def lengthAt (ks : Prelude.KeySet) : Bool :=
