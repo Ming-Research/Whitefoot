@@ -303,7 +303,8 @@ the target each reference selects, what a row passes the function it enters and
 that those arguments are apart, what the definitions the build supplies are given
 and give back, and what the code has of the calls that are started. -/
 theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (passed : RowsPassArguments)
-    (apart : EntryArgumentsApart) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
+    (apart : EntryArgumentsApart) (entered : SuppliedEntriesMeet)
+    (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (entries : EntriesDescribed) (writes : CallWritesApart)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
@@ -319,8 +320,8 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
     (entries passed apart covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (store writes covered formed typed others rows ways references reads R w permits src env start received h free m prior
-      so)
+    (store passed apart (entered passed apart) writes covered formed typed others rows ways references reads
+      R w permits src env start received h free m prior so)
     (guarantees returnedReferencesValid suppliedReads closed inPlace parts writes covered formed typed others rows ways
       references reads R w permits src env start received h free m prior so)
     (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h

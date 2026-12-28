@@ -371,11 +371,12 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
 
 /-- What entries and returns are, with both statements of the entries proved. -/
 theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references : ReferencesSelect)
-    (passed : RowsPassArguments) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
+    (passed : RowsPassArguments) (entered : SuppliedEntriesMeet)
+    (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (writes : CallWritesApart) (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
     (started : StartedCallsPrecede) : EntriesAndReturns :=
-  entriesAndReturns ways references passed entryArgumentsApart suppliedReads closed entriesDescribed writes store
+  entriesAndReturns ways references passed entryArgumentsApart entered suppliedReads closed entriesDescribed writes store
     guarantees inPlace started
 
 end Kernel

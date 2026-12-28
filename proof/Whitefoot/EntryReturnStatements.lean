@@ -447,7 +447,13 @@ def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
         BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
           a1 args a2 params result atEnd h rs
 
-def ReturnsKeepStore : Prop := OfCalls ReturnKeepsStore
+/-- The arguments and their separation are used at the first turn of the
+callee. For a supplied body, read its entry witness at the earlier turn
+that executed the return row. -/
+def ReturnsKeepStore : Prop :=
+  RowsPassArguments → EntryArgumentsApart →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) →
+    OfCalls ReturnKeepsStore
 
 /-! ## The references a function's postconditions read (#2030) -/
 
