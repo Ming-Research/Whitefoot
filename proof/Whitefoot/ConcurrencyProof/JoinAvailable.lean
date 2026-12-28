@@ -1229,7 +1229,7 @@ theorem subtreeKept (facts : MemberFacts c env J V den T m)
     · exact notJoined (by rw [eq]; exact hx)
   apply memberPlaceFrame _ _ c env u v src _ reach step
   rintro (⟨e, he, a, kind, _, over⟩ | ⟨act', name', root', change⟩)
-  · have ok := trace.events he
+  · have ok := trace.kind he (by simp [kind])
     rw [kind] at ok
     change Lineage.Allowed _ ids' a.place at ok
     have diff : a.place.root ≠ p.root := by
