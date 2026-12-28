@@ -22,7 +22,9 @@ def runs (src : SourceProgram) (outcomes : Nat → Owned := fun _ => .unit) : St
   let left := (unreadSource given src ++ o.unread ++ sel.unread).map (·.form)
   let env : Env := { inputs := { hostOutcome := fun _ k => .owned (outcomes k) } }
   if left != [] then s!"unread: {reprStr left}" else
-    match Prelude.LinkedCode.ofSource b.inv env.inputs (rowInputs b o sel) b.source posInfo (o.apps.map (·.1)) (o.names b) with
+    -- each target an assignment writes holds a value, whose release ends nothing
+    let prm := { rowInputs b o sel with displaced := fun _ _ _ => some (.held fun _ => []) }
+    match Prelude.LinkedCode.ofSource b.inv env.inputs prm b.source posInfo (o.apps.map (·.1)) (o.names b) with
     | none => "no link"
     | some c =>
       match Kernel.run c env 4000 with
