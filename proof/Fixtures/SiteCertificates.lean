@@ -138,25 +138,32 @@ def typedLimit (steps : List String) (extra : List String := []) (params : Strin
 def byType : String := "use small(b, q);"
 
 /-- A late premise bounds the mark only when its own element exists.
-Each earlier premise reads the same array length twice. -/
+Supply the earlier subscript reads at the measure input of the goal.
+Only the last premise needs a schema in the derivation. -/
 def lateLength (earlier : Nat) (index : Int) : Bool :=
   let word := Ty.int 64 false
   let st : State secondCaseStateSetting := {}
-  let st := st.addValue "a" .own (.owned (arrayTy word 128))
+  let st := st.addValue "a" .own (.owned (arrayTy word 256))
   let st := st.addValue "b" .own (.owned (arrayTy word 2))
   let st := st.addValue "mark" .own (.owned word)
   let read := fun x i => Term.index (.name x) (.lit 64 false i)
   let bound := Rel.cmp .lt (.lit 64 false 3) (.name "mark")
-  let prior := (List.range earlier).map fun i =>
-    let t := read "a" (Int.ofNat i)
-    Stated.range { name := "earlier", binders := [], guards := [], concl := [.paired t t] }
+  let prior := (List.range earlier).map fun i => read "a" (Int.ofNat i)
   let t := read "b" index
   let last := Stated.range { name := "last", binders := [], guards := [.paired t t], concl := [bound] }
-  ObligationProblem.derivesValues st ["a", "b", "mark"] (prior ++ [last]) (.rel bound)
+  open ObligationProblem in
+  let facts := st.facts ++ [premise last]
+  let goal := Stated.rel bound
+  let env := envOf st ["a", "b", "mark"] [] facts [] false goal
+  let env := { env with premiseMeasures := neededMeasures prior ++ env.premiseMeasures }
+  let env := env.fill facts [] false goal
+  match goalTr env false goal with
+  | .ok (g, more) => proves (env.problem facts [] goal g more)
+  | .error _ => false
 
 #guard lateLength 0 1
-#guard lateLength 128 1
-#guard !lateLength 128 2
+#guard lateLength 256 1
+#guard !lateLength 256 2
 
 def boxLimit (steps : List String) (first : List String := []) (leave : Bool := false) : Source :=
   typedLimit steps ["struct Holder {", "  inner: Bounds;", "  other: u64;", "}"]
