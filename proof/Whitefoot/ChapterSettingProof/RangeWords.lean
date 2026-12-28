@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.ChapterSettingProof.Windows
 
 /-!
