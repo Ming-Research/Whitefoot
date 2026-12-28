@@ -65,6 +65,7 @@ theorem call_turns {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
       g'.readAct = g.readAct) :
     let ms := turn m prior
     RunTo (R.started src start received) env ms prior.length ∧
+    (∀ i, i < prior.length → CallWrites.Direct (R.started src start received) env (ms i)) ∧
     ms earlier.length = made ∧ ms later.length = n ∧ ms prior.length = m ∧ later.length < prior.length ∧
     (ms (earlier.length + 1) :: made :: earlier) <:+ prior ∧
     stepBy (R.started src start received) env made s = some (ms (earlier.length + 1)) ∧
@@ -74,8 +75,14 @@ theorem call_turns {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   have last : later.length < prior.length := returns.before.length_le
   have sub := returns.before.trans (List.suffix_cons m prior)
   have next : turn m prior (earlier.length + 1) = first := turn_eq (segment.starts.trans sub)
-  refine ⟨turn_run ex, turn_eq (row.before.trans (List.suffix_cons m prior)), turn_eq sub,
+  refine ⟨turn_run ex, ?_, turn_eq (row.before.trans (List.suffix_cons m prior)), turn_eq sub,
     turn_eq (List.suffix_refl _), last, ?_, next.symm ▸ step, next.symm ▸ path, ?_⟩
+  · intro i lt
+    obtain ⟨l, there, len⟩ := turn_suffix m prior (Nat.le_of_lt lt)
+    apply direct _ l
+    rcases List.suffix_cons_iff.mp there with eq | sub'
+    · exact (Nat.ne_of_lt lt (len.symm.trans (congrArg List.length (List.cons.inj eq).2))).elim
+    · exact sub'
   · rw [next]
     exact segment.starts.trans returns.before
   intro i gt le

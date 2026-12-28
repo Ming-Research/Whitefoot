@@ -111,7 +111,7 @@ theorem left_gone {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {
     refine gone X same (fun here => below ?_) strands
     obtain ⟨h, hh, act⟩ := mem_framed.mp here
     exact List.mem_map.mpr ⟨h, now ▸ hh, act⟩
-  · have strands := ReplaySteps.tail_strands control
+  · have strands := Strands.tail_strands control
     rw [ReplaySteps.rowMachine_strands] at strands
     have counts : ∀ o, (ReplaySteps.rowMachine m st.id store evs).counts o = m.counts o := fun o => by
       unfold ReplaySteps.rowMachine
@@ -187,6 +187,7 @@ structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms 
   first : FirstRuns R.code R.env ms j w.call.act (j + 1)
   after : j < e
   last : e < p
+  direct : ∀ i, i < p → Direct R.code R.env (ms i)
   initial : w.At (ms (j + 1))
   deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) w.call.strand w.call.depth
   numbered : ∀ d : ActId, d.1 = w.call.act.1 → d.2 < w.call.act.2 → FrameStep.Allocated (ms j) d
@@ -207,6 +208,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (running : RunningFrame R.code R.env (ms j) s st g)
     (step : stepBy R.code R.env (ms j) s = some (ms (j + 1)))
     (begun : Begun (calling R (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
+    (direct : ∀ i, i < p → Direct R.code R.env (ms i))
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
     {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val)
@@ -228,7 +230,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     ⟨Nat.lt_succ_self _, ⟨s, y, h, ready, is⟩, fun _ _ _ _ gt lt => by omega⟩
   have source := not_supplied premises.run premises.laid premises.paths starts (Nat.lt_trans after last)
     (Nat.le_of_lt last) endFrame act node
-  refine ⟨premises, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, begun.under, deep, ?_, counted,
+  refine ⟨premises, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, direct, begun.under, deep, ?_, counted,
     ?_, unopened_of_begun premises agree waiting opens starts (Nat.lt_trans after last) begun (Nat.le_of_lt last)⟩
   · intro d same lt
     have eq : d.1 = g.origin := same
@@ -249,12 +251,12 @@ def CallTurns.Covered (_ : CallTurns w prog r ms p j e) (d : Place) : Prop :=
 
 /-- A step inside the call keeps its strand above the caller's depth. -/
 theorem CallTurns.more (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j < i) (lt : i < e) :
-    ReachesAbove R.code R.env w.call.strand w.call.depth (ms i) (ms (i + 1)) ∧
+    DirectPath R.code R.env w.call.strand w.call.depth (ms i) (ms (i + 1)) ∧
     R.Reached (ms (i + 1)) ∧ (ms (i + 1)).ended = none := by
   have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
   obtain ⟨src, step⟩ := F.run.2 i (Nat.lt_trans lt F.last)
   obtain ⟨_, next⟩ := F.run.2 _ ip
-  exact ⟨.step _ _ _ src step (F.deep _ (Nat.succ_lt_succ gt) lt) (.refl _),
+  exact ⟨.step _ _ _ src step (F.deep _ (Nat.succ_lt_succ gt) lt) (F.direct i (Nat.lt_trans lt F.last)) (.refl _),
     F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p)),
     LateSteps.goingBefore next⟩
 

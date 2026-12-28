@@ -2,7 +2,7 @@ import Whitefoot.DescribeProof.WaysKept.Paths
 import Whitefoot.EntryReturnStatements
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.PassedFits
-import Whitefoot.OwnProofs.TransferArguments
+import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # The paths of the callee's entry copies
@@ -44,7 +44,7 @@ theorem alive_or_absent (begun : Begun w first before args)
   by_cases stands : Standing z.root first.store
   · have stays := (begun.under.moves begun.reached.2.2.1 path reach (fun _ => run.2.1) old stands).1
     refine .inl fun a x eq => ⟨stands a x eq, ?_⟩
-    rw [Machine.afterRow_store, TransferArguments.row_acts ran]
+    rw [Machine.afterRow_store, RowFormedStep.row_acts ran]
     exact stays a x eq
   · right
     obtain ⟨a, x, root, gone⟩ : ∃ a x, z.root = .binding a x ∧ a ∉ first.store.acts := by
