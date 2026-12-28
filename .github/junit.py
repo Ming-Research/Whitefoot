@@ -1146,6 +1146,34 @@ class Tests(unittest.TestCase):
         })
         self.assertIn("assertion failed", "\n".join(ran[0].outputs["semantic::tests::rejects_a_loan"]))
 
+    def test_a_failed_test_libtest_kept_nothing_for_is_said_from_the_log(self):
+        # Under --nocapture libtest keeps no output: the lines of gate run
+        # 51973336136, corpus walk 2 of 2.
+        name = "receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths"
+        log = self.log(
+            "     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+            "\n"
+            "running 1 test\n"
+            "receipt coverage: 923 accepted cases, 73056 analyses afresh, then 78845 from receipts\n"
+            "  type11-pos-interface-member: 1 analyses ran afresh under other paths, 1 of them with no key\n"
+            "\n"
+            f"thread '{name}' (39809) panicked at tests/receipt_coverage/mod.rs:260:5:\n"
+            "6 of 923 accepted cases analyzed afresh what a receipt should stand for\n"
+            "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+            f"test {name} ... FAILED <25.668s>\n"
+            "\n"
+            "failures:\n"
+            "\n"
+            "failures:\n"
+            f"    {name}\n"
+            "\n"
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 296 filtered out\n")
+        text = "\n".join(job_results("corpus walk", [log], False, [("failure", "corpus")], "corpus"))
+        self.assertIn("panicked at tests/receipt_coverage/mod.rs:260:5", text)
+        self.assertIn("6 of 923 accepted cases analyzed afresh", text)
+        self.assertIn("type11-pos-interface-member: 1 analyses ran afresh", text)
+        self.assertIn("from the job", text)
+
     def test_binaries_cargo_did_not_reach_are_not_built(self):
         suites = job_results("unit (ubuntu-24.04)", [self.log(SAMPLE)], False,
                              [("failure", "unit")], "unit")
