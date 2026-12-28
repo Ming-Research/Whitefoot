@@ -2628,6 +2628,7 @@ parameter's position, reads a selection outside this activation. -/
 theorem passedOutsideAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) :
     passedRefsOutside m.store act = true := (reached h).1.passed act
 
+omit [DecidableEq Ty] in
 /-- The entry copies cannot point into their activation. This holds
 independently of the body, also while another strand is running. -/
 private theorem Refs.parameterRoots {s : Store} (refs : Refs old s) (act : ActId) (b : Body Ty) :
