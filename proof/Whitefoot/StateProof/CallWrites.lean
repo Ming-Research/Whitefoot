@@ -241,10 +241,14 @@ theorem returned_of {st : State σ} {info : CallInfo σ} {v u : SValuation} {a a
     intro e
     unfold chosenTargets
     rw [hsel, he]
+  have hheld : ∀ root ref, heldWithin σ st u root ref = heldWithin σ st v root ref := by
+    intro root ref
+    unfold heldWithin
+    rw [he, hp]
   have hrows : ∀ ref t row, rowPlaces σ st u a.store ref t row = rowPlaces σ st v a.store ref t row := by
     intro ref t row
     unfold rowPlaces
-    simp only [hsel, he, hp]
+    simp only [hsel, he, hp, hheld]
   have hone : ∀ e ∈ callWrites σ info st.canon, ∃ t ps, chosenTargets st u e = [t] ∧
       rowPlaces σ st u a.store e.1 t e.2 = some ps ∧ ∀ q ∈ ps, attributedWrite st a t.root q = true ∧
         PlaceApart st a t.root q true ∧ PlaceApart st a' t.root q true ∧
@@ -323,11 +327,26 @@ theorem rowAgrees_same {st : State σ} {info : CallInfo σ} {v u : SValuation} {
       (tableCall st info op).gives σ v (evalAll σ v st) st.tyOf := fun op =>
     tableGives_congr _ (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by unfold SValuation.holds; rw [ht])
       (fun _ _ => by rw [hp])
+  have hheld : ∀ root ref, heldWithin σ st u root ref = heldWithin σ st v root ref := by
+    intro root ref
+    unfold heldWithin
+    rw [he, hp]
   have hplaces : callPlaces σ st info u a.store = callPlaces σ st info v a.store := by
     unfold callPlaces rowPlaces
-    simp only [hsel, he, hp]
+    simp only [hsel, he, hp, hheld]
+  have hpicks : ∀ memo, TableOperand.picksOne u memo = TableOperand.picksOne v memo := by
+    intro memo
+    funext o
+    cases o with
+    | value x => rfl
+    | ref ts => simp only [TableOperand.picksOne, hsel]
+  have hlacks : ∀ op k t, (tableCall st info op).lacks σ u (evalAll σ v st) st.tyOf k t =
+      (tableCall st info op).lacks σ v (evalAll σ v st) st.tyOf k t := by
+    intro op k t
+    unfold TableCall.lacks
+    rw [hpicks, hsel, hplace, hgives, hp]
   unfold rowAgrees
-  simp only [he, hgives, hplace, hplaces]
+  simp only [he, hgives, hplace, hplaces, hlacks]
 
 /-! ## A written root -/
 
@@ -543,11 +562,21 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
               tablePuts_congr _ k t (fun y hy => C0.content y (reads y hy)) (fun y hy => C0.types y (reads y hy))
                 (fun _ _ => rfl) (fun _ _ => rfl)
                 (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl
-            show (match (contentValue (evalAll σ u S') old).bind
+            have hlacks : (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = false := by
+              rw [tableLacks_congr _ k t (fun y hy => C0.content y (reads y hy)) (fun y hy => C0.types y (reads y hy))
+                (fun _ _ => rfl) (fun _ _ => rfl)
+                (fun y hy => C0.content y (reads y (table_target_reads (windows_targets hx) y hy)))
+                (fun y hy => C0.types y (reads y (table_target_reads (windows_targets hx) y hy))) rfl rfl]
+              have h := hrow
+              unfold rowAgrees at h
+              rw [hop, Option.all_some] at h
+              simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1 (k, t) hx
+            show (if (tableCall st info op).lacks σ u (evalAll σ u S') S'.tyOf k t = true then none
+              else match (contentValue (evalAll σ u S') old).bind
                 ((tableCall st info op).puts σ u (evalAll σ u S') S'.tyOf k t) with
               | some w => some (Held.owned w)
               | none => contentIn (evalAll σ u S') old) = _
-            rw [hputs, C.value hold, C.content _ hold]
+            rw [hputs, hlacks, C.value hold, C.content _ hold] <;> rfl
           cases hp : (contentValue (evalAll σ u S) old).bind
               ((tableCall st info op).puts σ u (evalAll σ u st) st.tyOf k t) with
           | none =>
@@ -580,6 +609,7 @@ theorem storing_step (laws : StateLaws σ) {st S T : State σ} {info : CallInfo 
             unfold rowAgrees at hrow
             rw [hop, Option.all_some] at hrow
             dsimp only at hrow
+            replace hrow := (Bool.and_eq_true_iff.1 hrow).2
             rw [hg, Option.all_some] at hrow
             dsimp only at hrow
             obtain ⟨⟨ws, r⟩, hgs, hrow⟩ := any_some hrow
@@ -709,8 +739,18 @@ end CallWrites
 end StateProof
 
 open StateProof StateProof.CallWrites StateProof.Growing StateProof.Extend StateProof.Writes StateProof.CallReads in
-/-- **A call's writes keep the returned arrival covered.** -/
-theorem callWritesCovered : CallWritesCovered := by
+/-- Retain the complete region fold before the table updates, as well
+as the version after all table updates, at one valuation. -/
+theorem callWritesReached :
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result →
+    ∃ w, CoversUnder σ (callValued σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
+      w = v.supply (newInputs st (callWritten σ st info) (rootContent st a')) ∧
+      Reached st w (rootContent st a') (PathAt st info w a.store) (PathAt st info w a.store)
+        (callWritten σ st info) ∧ Storing st (callWritten σ st info) info a a' w (callValued σ st info) ∧
+      ∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true := by
   intro σ st info a a' v params result laws hw hf hc hret
   have w := wellFormed_iff.1 hw
   have cf := callFormed_of hf
@@ -784,7 +824,8 @@ theorem callWritesCovered : CallWritesCovered := by
     rcases hnamesS n hn with h | h
     · exact Extend.has_iff.2 ⟨n, h, hne⟩
     · exact absurd hne (prefixed_ne_entry cf.formed.site h x)
-  refine ⟨u, ?_, ?_, ?_, fun n hn => (hnamesS n hn).imp id fun h => ?_⟩
+  rw [← hT]
+  refine ⟨u, ?_, ?_, ?_, hu, hreached, V, fun n hn => (hnamesS n hn).imp id fun h => ?_⟩
   · classical
     refine covers_after hw V.inv.rooted V.inv.wf hfacts hent hcu R.same
       (fun r => decide (∃ x, PathAt st info u a.store r x)) (fun r hrm hex p hp => ?_) fun rv hrv => ?_
@@ -808,5 +849,12 @@ theorem callWritesCovered : CallWritesCovered := by
     exact hinputs n hn hs old before src row hk
   · rw [String.startsWith_string_iff]
     exact h
+
+/-- **A call's writes keep the returned arrival covered.** -/
+theorem callWritesCovered : CallWritesCovered := by
+  intro σ st info a a' v params result laws hw hf hc hret
+  obtain ⟨u, raw, kept, inputs, _, _, _, names⟩ :=
+    callWritesReached σ st info a a' v params result laws hw hf hc hret
+  exact ⟨u, raw, kept, inputs, names⟩
 
 end Kernel

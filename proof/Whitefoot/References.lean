@@ -804,6 +804,22 @@ theorem swapOperandAccess {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
   | none => rfl
   | some r => simp [swapOperandRejection, he] at h
 
+/-- The bindings an event begins an atomic statement with, in written order. -/
+def Ev.begun : Ev Ty → List String
+  | .atomicBegin x h g => (g.named x h).map (·.1)
+  | _ => []
+
+/-- The state after an atomic statement's bindings `ns` are bound, each to its
+object's whole state [SHARE-2]. -/
+def AState.bindStates (a : AState Ty) (ns : List (String × RPlace Ty)) : AState Ty :=
+  ns.foldl (fun s y => s.bindRef y.1 [.path ⟨.state y.1, []⟩]) a
+
+/-- The bindings of the atomic statement whose target's binding is `x`. -/
+def Body.statementBinders (b : Body Ty) (x : String) : List String :=
+  x :: b.nodes.flatMap fun node => node.evs.flatMap fun
+    | .atomicBegin y _ g => if y == x then g.beside.map (·.1) else []
+    | _ => []
+
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
 /-- The judgments and the effect of one event. A binding an event
@@ -830,7 +846,10 @@ handle forms no path to, so nothing the block does with the handle's place
 reaches it; its guard reads through that binding [SHARE-2]. Its completion
 ends every reference rooted at the state, the binding's included: the
 statement's exclusive access ends there [SHARE-3], and the object may end its
-life with it, where the statement was the last of its handles [EXEC-2]. -/
+life with it, where the statement was the last of its handles [EXEC-2]. A close
+consumes the binding that holds the handle and binds its result, as an
+initialization from that binding does; the value its row writes is its own
+(`evWrites`). -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
@@ -893,16 +912,19 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     let names := scopes.flatten
     (((st.invalidate c (.scopeEnd names) "its root left scope")).exit names, scopeExitRejections c st names)
   | .branch p => (st, (accessRejection c st p).toList)
-  | .transfer _ _ => (st, [])
   | .start _ args _ => useLeaves c st args
   | .join => (st, [])
   | .joinOne x | .input x _ => ((writeEffect c st (wholeOf x)).bind x, [])
   | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
+  | .close x y =>
+    let (st, rs) := useLeaves c st [.use (wholeOf y) .move]
+    ((writeEffect c st (wholeOf x)).bind x, rs)
   | .atomicBegin x h g =>
-    let st' := st.bindRef x [.path ⟨.state x, []⟩]
-    (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
+    let st' := st.bindStates (g.named x h)
+    (st', (g.named x h).filterMap (fun y => accessRejection c st y.2) ++ g.guard.filterMap (accessRejection c st'))
   | .atomicEnd x =>
-    (st.invalidate c (.other fun t => t.root == .state x) "its atomic statement completed", [])
+    (st.invalidate c (.other fun t => (c.body.statementBinders x).any fun y => t.root == .state y)
+      "its atomic statement completed", [])
 
 /-! ## The pass over a body -/
 
@@ -1373,7 +1395,9 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .pop p _ => [p]
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
-  | .handle _ h | .atomicBegin _ h _ => [h]
+  | .handle _ h => [h]
+  | .atomicBegin x h g => (g.named x h).map (·.2)
+  | .close _ y => [wholeOf y]
   | _ => []
 
 omit [DecidableEq Ty] in
@@ -1401,7 +1425,7 @@ def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
   | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
   | .formEntries r p keys _ => ([r], [p.root, keys.root], p.steps.length + 1 + keys.steps.length)
   | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
-  | .atomicBegin x _ _ => ([x], [.state x], 0)
+  | .atomicBegin x h g => ((g.named x h).map (·.1), (g.named x h).map (.state ·.1), 0)
   | _ => ([], [], 0)
 
 -- spec REF-1 23cf75bd3b605832

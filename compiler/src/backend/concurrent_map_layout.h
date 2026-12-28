@@ -1,8 +1,8 @@
 #ifndef WF_CONCURRENT_MAP_LAYOUT_H
 #define WF_CONCURRENT_MAP_LAYOUT_H
 
-/* Private representation shared by the ordinary map and restricted snapshot
- * walker. Contains data layouts only; the public map interface is unchanged.
+/* Private representation of the map. Contains data layouts only; the public
+ * map interface is unchanged.
  * The includer supplies the same WF_CMAP_HOST_FIELDS used for its map. */
 #include <stddef.h>
 #include <stdatomic.h>

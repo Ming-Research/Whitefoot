@@ -80,7 +80,7 @@ at the launch of a site inside it, is the source's row at the same point, its
 names moved to the activations they belong to. -/
 def MemberRuns (c : SiteCode) (w : MemberAt) : Prop :=
   ∀ (q : SourcePt) (own : ActId), c.siteAt q = none → q.caller = some (.member w) → q.phase ≠ memberReturnPhase →
-    Code.rowAt c q own = w.row own (c.plainRow { q with caller := none } own)
+    Code.rowAt c q own = w.row own (c.marking.plainRow { q with caller := none } own)
 
 namespace SiteCode
 
@@ -157,6 +157,7 @@ Its inputs are references to bindings of the launching activation, or of those
 its member names, and the references `refs` that the launching point holds. -/
 structure Entered (c : SiteCode) (s : SourceSite) (f : SourceFn) (inside : Option MemberAt) (act : ActId)
     (refs : List (String × Held)) (p : SPos) (e : SourcePt × List (String × Held)) : Prop where
+  statement : ∃ pi, posInfo f p = some pi
   member : (inside = none ∧ e.1 = s.entry act p ∧ MemberAgrees c s act p) ∨
     ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
       MemberRuns c (runMember s.fn inside act p pi (refs.map (·.1)))
@@ -184,7 +185,7 @@ private theorem oneMember {inside : Option MemberAt} {refs : List (String × Hel
     subst outside
     unfold callStatement at called
     obtain ⟨kind, resolved⟩ := Bool.and_eq_true_iff.mp called
-    refine ⟨.inl ⟨rfl, rfl, ?_⟩, ?_⟩
+    refine ⟨⟨pi, hi⟩, .inl ⟨rfl, rfl, ?_⟩, ?_⟩
     · cases kids : pi.stmt.kids with
       | nil => simp [kids] at resolved
       | cons call rest =>
@@ -199,7 +200,7 @@ private theorem oneMember {inside : Option MemberAt} {refs : List (String × Hel
       obtain ⟨n, _, eq⟩ := List.mem_map.mp hb
       exact .inr ⟨n, eq.symm⟩
   · cases ok
-    refine ⟨.inr ⟨pi, hi, rfl, member_runs hs form hp rfl rfl⟩, ?_⟩
+    refine ⟨⟨pi, hi⟩, .inr ⟨pi, hi, rfl, member_runs hs form hp rfl rfl⟩, ?_⟩
     intro b hb
     rcases List.mem_append.mp hb with hb | hb
     · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hb
@@ -340,8 +341,8 @@ private theorem orderedPoints {P : Type} (m : Machine P) (o : StrandId) (site k 
     simp only [inOrderMembers, List.map_cons, ih]
 
 private theorem startedPoints {P : Type} (m : Machine P) (st o : StrandId) (site : Nat)
-    (r : StrandReach) (k : Nat) (es : List (P × List (String × Held))) :
-    (startMembers m st o site [] r k es).1.strands.map (fun t => t.frames.map Frame.point) =
+    (cells : List Cell) (r : StrandReach) (k : Nat) (es : List (P × List (String × Held))) :
+    (startMembers m st o site cells r k es).1.strands.map (fun t => t.frames.map Frame.point) =
       m.strands.map (fun t => t.frames.map Frame.point) ++ (es.map Prod.fst).map (fun pt => [pt]) := by
   induction es generalizing m k with
   | nil => simp [startMembers]
@@ -361,14 +362,14 @@ def SourceSiteArguments : Prop :=
       (before after : Store) (acc events : List RowEvent) ms cells next,
     c.siteAt pt = some s → s.form = .run →
     execRow r (Code.rowAt c pt caller) before acc = .ok after events (.overlap ms cells next) →
-    Code.rowAt c pt caller = .finish (.overlap ms [] next) ∧
-    after = before ∧ events = acc ∧ cells = [] ∧
+    Code.rowAt c pt caller = .finish (.overlap ms cells next) ∧
+    after = before ∧ events = acc ∧ cells = s.launchCells c.base.params c.base.source pt caller ∧
     (∃ f, c.base.source.fn? s.fn = some f ∧ ms.length = s.positions.length ∧
       ∀ (k : Nat) (h : k < ms.length) (h' : k < s.positions.length),
         SiteCode.Entered c s f pt.inside caller pt.refs s.positions[k] ms[k]) ∧
     ∀ (m : Machine SourcePt) (st o : StrandId) (site : Nat),
       (inOrderMembers m o site 0 ms).2.map Frame.point = ms.map Prod.fst ∧
-      (startMembers m st o site [] r 0 ms).1.strands.map (fun t => t.frames.map Frame.point) =
+      (startMembers m st o site cells r 0 ms).1.strands.map (fun t => t.frames.map Frame.point) =
         m.strands.map (fun t => t.frames.map Frame.point) ++ (ms.map Prod.fst).map (fun q => [q])
 
 theorem sourceSiteArguments : SourceSiteArguments := by
@@ -397,6 +398,6 @@ theorem sourceSiteArguments : SourceSiteArguments := by
   cases run
   refine ⟨rfl, rfl, rfl, rfl, ⟨f, hf, SiteCode.allMembers mem form hf (fun _ h => h) ok⟩, ?_⟩
   intro m st o site
-  exact ⟨orderedPoints m o site 0 _, startedPoints m st o site r 0 _⟩
+  exact ⟨orderedPoints m o site 0 _, startedPoints m st o site _ r 0 _⟩
 
 end Kernel

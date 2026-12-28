@@ -4,7 +4,7 @@ use crate::syntax::grammar::{
 };
 use crate::syntax::terminal::TerminalPredicate;
 
-use crate::{ClassifiedToken, RuleSet};
+use crate::ClassifiedToken;
 
 use super::outcome::{
     FinalizeCompilerFailure, FinalizeLimit, FinalizeLimits, FinalizeResourceFailure,
@@ -207,7 +207,6 @@ pub(crate) enum ShapeResult {
 /// Which derivation a node's completed children are checked against.
 #[derive(Clone, Copy)]
 pub(crate) struct ExpectedShape {
-    pub(crate) rules: RuleSet,
     pub(crate) production: Production,
     /// A [PRE-1] declaration head, an internal `fn_sig` node with the
     /// `fn_decl` header; see `grammar::prelude_signature_children`.
@@ -232,16 +231,13 @@ fn verify(
     let mut child_cursor = 0_usize;
     tasks.clear();
     if shape.prelude_signature {
-        let spliced = crate::syntax::grammar::prelude_signature_children(shape.rules)
+        let spliced = crate::syntax::grammar::prelude_signature_children()
             .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
         for child in spliced.iter().rev() {
             push_task(tasks, ShapeTask::Execute(*child), limits)?;
         }
     } else {
-        let root = shape
-            .production
-            .root(shape.rules)
-            .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
+        let root = shape.production.root();
         push_task(tasks, ShapeTask::Execute(root), limits)?;
     }
     while let Some(task) = tasks.pop() {

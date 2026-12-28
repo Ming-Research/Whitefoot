@@ -38,17 +38,11 @@ what the target of each loop-header summary is at each frame, in both views
 what the rows form of their own, a literal, an operation's result and a
 construction (`SourceTypes`); and, at each point a site is launched from, what
 OWN-7's judgment of two of its members reads: the location each place of the
-site's view names, the answers to the judgment's questions and the values each
-member's own run gives its symbols (`atLaunch`). What a view's place stands for
-is not chosen: `launchDenotes` reads it from these (`launchReading`). The
-reading of a program gives the last two (#762).
-
-`proper` is what a value of a type of the setting satisfies beyond the shape
-chapter 7 judges (`fitsTy`): that the head of a storage is one its type admits,
-that each measure is within its bounds, that a run of segments has the
-boundaries of its segments, that a node is an allocation exactly where its type
-says so, that a struct has tag 0, and that the type is none of a run
-(`DescribePremises.typed`). -/
+site's view names, the answers to the judgment's questions and the values its
+symbols have for each member, from the member's own run or from what an outer
+reference was formed with on the run to the launch (`atLaunch`). What a view's
+place stands for is not chosen: `launchDenotes` reads it from these
+(`launchReading`). The reading of a program gives the last two (#762). -/
 structure Witness (R : Reader) where
   nodeOf : NodeMap SourcePt R.BodyTy
   views : ViewMap
@@ -62,7 +56,6 @@ structure Witness (R : Reader) where
   errTag : Nat
   types : SourceTypes R.BodyTy
   atLaunch : LaunchReading SourcePt R.OverlapPlace R.BodyTy
-  proper : (src : SourceProgram) → (R.setting src).Ty → Owned → Bool := fun _ _ _ => true
 
 /-- Chapter 9's realization of the reader's layout under a witness. The
 operand a node dispatches on is the one the source's own rows evaluate. -/

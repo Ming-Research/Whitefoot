@@ -359,14 +359,14 @@ theorem atomic_full {c : C} {m m₂ : Machine P} {s : StrandId} {o : ObjId} {hd 
     {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)}
     (hend : m.ended = none) (hs : m.strand? s = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next)
-    (hfr : st.frames = g :: rest) (alone : hd.held o = [o]) (h : stepStrand c env m s = .next m₂ e) :
+    (hfr : st.frames = g :: rest) (h : stepStrand c env m s = .next m₂ e) :
     (∃ seen', m₂.strands = setL m.strands
       { st with steps := st.steps + 1, mode := .atomic o hd seen' next }) ∨
     m₂.strands = setL m.strands
-      { st with steps := st.steps + 1, mode := .run, holding := [o], readOnly := hd.readOnly
+      { st with steps := st.steps + 1, mode := .run, holding := hd.held o, readOnly := hd.readOnly
                 frames := { g with point := next } :: rest } := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
-  simp only [atomicStep, alone] at h
+  simp only [atomicStep] at h
   split at h
   · split at h
     · cases h
@@ -487,11 +487,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
           | goto n =>
             have h2 := goto_strands hss
             rw [hM1s] at h2
-            obtain ⟨_, edge⟩ := rf.edge
-            obtain ⟨k, hn⟩ : ∃ k, R.nodeOf n = some (fn, k) := by
-              rcases edge with ⟨_, _, _, zero⟩ | ⟨k, hn, _⟩
-              · exact ⟨0, zero⟩
-              · exact ⟨k, hn⟩
+            obtain ⟨_, k, hn, _⟩ := rf.edge
             exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
           | scopeExit es rs n =>
             obtain ⟨ps, h2⟩ := scopeExit_strands hss
@@ -552,13 +548,10 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
               show lastFn R.nodeOf (g :: rest) = _
               rw [hfr, lastFn_cons_cons]
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              have h2 := ctlCreate_strands hss
-              rw [hM1s] at h2
-              obtain ⟨_, k, hn, _⟩ := rf.edge
-              exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
-            | _ => exact False.elim rf.edge
+            have h2 := ctlCreate_strands hss
+            rw [hM1s] at h2
+            obtain ⟨_, k, hn, _⟩ := rf.edge
+            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
           | start entry args dest n walk =>
             have h2 := start_full hss
             rw [hM1s, hM1c] at h2
@@ -665,6 +658,11 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
             rw [hM1s] at h2
             obtain ⟨_, k, hn, _⟩ := rf.edge
             exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+            rw [hM1s] at h2
+            obtain ⟨_, k, hn, _⟩ := rf.edge
+            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
           | atomicBegin o hd n =>
             obtain ⟨_, h2⟩ := ctlAtomicBegin_strands hss
             rw [hM1s] at h2
@@ -691,7 +689,14 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
           | endExecution =>
             rw [ctlEnd_strands hss, hM1s]
             exact old
-          | _ => exact False.elim rf.edge
+          | tail entry args rel =>
+            have h2 := tail_strands hss
+            rw [hM1s] at h2
+            have entered : R.nodeOf entry = some (fn, 0) := rf.edge.2
+            refine same h2 rfl (by rw [k0, tail_joined hss]; simp [kids, awaited, hmode]) hcomp rfl rfl rfl ?_
+            rw [hfr]
+            exact lastFn_head (fst_eq entered rf.point)
+          | overlap => exact False.elim rf.edge
     · have h2 := joining_full hend hs hcomp hexh hp hmode hfr hss
       have ready := joining_done hend hs hcomp hexh hp hmode hss
       obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _, _⟩ := hjoin
@@ -720,7 +725,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
         (fun _ ne to fn₀ b₀ began => old.walked st mem hcomp ne to fn₀ b₀ (last.symm.trans began))
         (fun _ _ began => last.symm.trans began)
       rwa [List.append_nil] at next_
-    · rcases atomic_full hend hs hcomp hexh hp hmode hfr (all.1.held_alone hs hmode) hss with ⟨seen', h2⟩ | h2
+    · rcases atomic_full hend hs hcomp hexh hp hmode hfr hss with ⟨seen', h2⟩ | h2
       · exact same h2 rfl (by simp [kids, awaited, hmode]) hcomp rfl rfl rfl rfl
       · obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _⟩ := hwait
         refine same h2 rfl (by simp [kids, awaited, hmode, hfr]) hcomp rfl rfl rfl ?_

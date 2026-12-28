@@ -97,7 +97,7 @@ theorem Here.target_occupied (H : Here d pre e post s prior) {g : Holder Ty}
       obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
       have eq : l = q := Classical.byContradiction fun ne => qual (.inr ⟨l, hl, cov, ne⟩)
       subst eq
-      have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
+      have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hl
       rcases List.mem_append.mp hl' with hE | hO
       · obtain ⟨_, fit, _⟩ := RowFormedStep.entry_at H.before hE
         exact fit_value fit
@@ -210,7 +210,7 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
             rw [hc]
             exact (consts c).trans (H.before.consts c).symm
           obtain ⟨w, hw⟩ := fit_value fit
-          exact .inl ⟨w, (RowTail.get_congr same).trans hw⟩
+          exact .inl ⟨w, (RowOperands.get_congr same).trans hw⟩
         · have kept := keep t1 x.access.place (.entry (List.mem_append_left _ hole)) here
             ⟨fit, placeAt_of_typed (fun c hc => constant ⟨c, hc⟩) typed⟩
           obtain ⟨w, _, hw, _⟩ := kept.value
@@ -345,7 +345,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
     have place : y.access.place = Place.binding d.f.act x := bind_place ev rfl
     refine H.shaped_binds next cut' M1 [x] (fun R hR => ?_) (fun n hn => ?_) (fun n hn t hd => ?_)
     · rw [← bef]
-      exact RowTail.advance_root y.advance R fun _ eq =>
+      exact RowOperands.advance_root y.advance R fun _ eq =>
         hR x (List.mem_singleton.mpr rfl) (eq.symm.trans (congrArg Place.root place))
     · rcases H.live_from hn with h | ⟨h, no⟩
       · exact .inl h
@@ -402,7 +402,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
     obtain ⟨t, ty, addr⟩ := H.place_ty ev rfl kept (M1.res p) kind
     have ty' : d.b.placeTy d.R.tc p = some t := ty
     rw [ty'] at typed
-    have noState := RowTail.place_not_state d.toRowRun H.mem (p := p) (List.mem_cons_self ..)
+    have noState := RowOperands.place_not_state d.toRowRun H.mem (p := p) (List.mem_cons_self ..)
     have locs := H.locs_at M2 ready noState
     rw [← M1.res p] at locs
     rw [bef] at addr
@@ -478,8 +478,8 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
     · exact ⟨by assumption, by assumption⟩
   obtain ⟨readyP, noPartP⟩ := admitted (swapOperandAccess both.1)
   obtain ⟨readyQ, noPartQ⟩ := admitted (swapOperandAccess both.2)
-  have noStateP := RowTail.place_not_state d.toRowRun H.mem (p := p) (List.mem_cons_self ..)
-  have noStateQ := RowTail.place_not_state d.toRowRun H.mem (p := q)
+  have noStateP := RowOperands.place_not_state d.toRowRun H.mem (p := p) (List.mem_cons_self ..)
+  have noStateQ := RowOperands.place_not_state d.toRowRun H.mem (p := q)
     (List.mem_cons_of_mem _ (List.mem_cons_self ..))
   have facts := (RowEditEvents.ev_facts d H.split).keptSwap p q rfl
   have locsP := H.locs_at H.mid readyP noStateP
@@ -559,7 +559,7 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
   rw [bef3] at first put3
   have refs : RefsSame d s x4.before := by
     intro n tr hd
-    rw [bef4, RowTail.advance_root x3.advance (.binding d.f.act n) fun _ eq => ?_, bef3]
+    rw [bef4, RowOperands.advance_root x3.advance (.binding d.f.act n) fun _ eq => ?_, bef3]
     obtain ⟨T0, hT0⟩ := root_typed addrP
     rw [eq] at hT0
     have own := own_of_typed d (s := d.m.store) hT0
@@ -691,7 +691,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     · simp at h
     · assumption
   obtain ⟨ready, noPart⟩ := admitted accept
-  have noState := RowTail.place_not_state d.toRowRun H.mem (p := p) (List.mem_cons_self ..)
+  have noState := RowOperands.place_not_state d.toRowRun H.mem (p := p) (List.mem_cons_self ..)
   obtain ⟨k⟩ := d.toRowRun.take_accesses pre p dest post H.split s prior H.cut
   obtain ⟨t, q, last, len, head, cap, take, shorten, put, ty, resolves, step, six, lenPlace, _, _, _, _, takePlace,
     _, _, shortenPlace⟩ := k.agrees
@@ -928,7 +928,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
       rcases base with ⟨m, _, rfl⟩ | hz
       · exact (FitEdit.same_of_cover cqz (Nat.zero_le _)).symm
       · rcases List.mem_append.mp (show Z ∈ rowHoles d.m.store d.b d.f.act [] ++
-            (d.b.openState d.j d.m.store d.f.act).toList from hz) with hE | hO
+            d.b.openState d.j d.m.store d.f.act from hz) with hE | hO
         · obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cqz
           have eq : Z = q.below l := EntryOccupancy.place_below hr hl.symm
           by_cases nil : l = []
@@ -1060,22 +1060,10 @@ theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
   · have fit := rowLiveFit C P Ty d
     rw [d.output_after, ← (d.capturePositions d.node.evs).2.2.1] at fit
     exact fit
-  · have ofit := d.toRowWhole.open_state d.reached
-    have hs : boundState d.m.store d.f.act x = some q := by
-      unfold Body.openState at ho
-      rw [hb] at ho
-      exact ho
-    unfold openStateFit at ofit
-    simp only [RowRun.context, ctxAt, hb, hd, hs] at ofit
-    refine holdsFit_mono (fun z hz => ?_) ofit
-    split at hz
-    · rename_i hc
-      rw [hc]
-      exact mem_of_guard hz
-    · rename_i hc
-      rw [hc]
-      exact mem_of_guard hz
-    · cases hz
+  · obtain ⟨t', q', hd', ho', fit⟩ := RowHeldFit.open_fit (d.toRowWhole.open_state d.reached) hb
+    obtain rfl : t = t' := (Prod.mk.inj (Option.some.inj (hd.symm.trans hd'))).1
+    obtain rfl := Option.some.inj (ho.symm.trans ho')
+    exact fit
 
 /-- The end of a completed row is shaped. -/
 theorem endShaped (d : RowDone C P Ty) : EndShaped d.toRowContext := .inr fun _ _ cut => shaped_end d cut
@@ -1089,8 +1077,8 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
   obtain ⟨rfl, _⟩ := start_cut cut
   have agrees := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
-  have live := agrees.1.1.1.1.1
-  have entries := agrees.1.1.1.1.2
+  have live := agrees.1.1.1.1
+  have entries := agrees.1.1.1.2
   have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
   have shape (holes : boundaryHoles d [] = []) : BoundaryShaped d [] d.m.store := by
     unfold BoundaryShaped

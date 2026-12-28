@@ -4,7 +4,7 @@
 
 ## 排版只有一种：缩进和空行都由编译器定死
 
-换行只用 LF，每层大括号缩进两个空格，不用制表符，行尾没有空格。顶层项目之间恰好空一行，只有连续的别名之间不空行。编译器只判断，不替你改；要改成这一种排版，运行 `whitefootc --format`。
+换行只用 LF，每层大括号缩进两个空格，不用制表符，行尾没有空格。顶层项目之间恰好空一行，只有连续的别名之间不空行。编译器只判断，不替你改；要改成这一种排版，运行 `whitefootc --format`。编译器判为多余（`disposition: redundant`）的测试、证明步骤或效果项，可以让 `whitefootc --delete-redundant` 直接从源码里删掉。
 
 能过：
 
@@ -32,7 +32,7 @@ fn other(x: u8) -> result: u8 pure {
 
 被拒：用制表符缩进。
 
-```whitefoot reject FORM-2
+```whitefoot reject FORM-8
 fn keep(x: u8) -> result: u8 pure {
 	return x;
 }
@@ -139,7 +139,7 @@ fn split(total: u64) -> (half: u64, rest: u64) pure {
 
 被拒：结果和参数都叫 `total`，契约里也没有 `ensures`。
 
-```whitefoot reject FN-9
+```whitefoot reject TYPE-6
 fn keep(total: u64) -> total: u64 pure {
   return total;
 }
@@ -207,7 +207,7 @@ fn main() -> status: ExitStatus pure {
 
 被拒：一个别名挪到了函数后面。
 
-```whitefoot reject MOD-4
+```whitefoot reject MOD-12
 alias ExitStatus = std::process::ExitStatus;
 
 fn main() -> status: ExitStatus pure {
@@ -269,7 +269,7 @@ fn keep(not: u8) -> result: u8 pure {
 保留字表，由门禁对着编译器和规范核对：
 
 ```text
-grammar: alias apart atomic binding break const continue contract copy define doc drop else ensures entry enum f32 f64 fn for forall give held i16 i32 i64 i8 if in interface invariant is let loop match move musttail no_heap nocopy nodrop not opaque package pkg program propagate public pure readonly reads requires return set spawn std struct times u16 u32 u64 u8 unchanged unit use waits when writes
+grammar: alias apart atomic band binding bnot bor break bxor const continue contract copy define doc drop else ensures entry enum f32 f64 fn for forall give i16 i32 i64 i8 if in interface invariant is let loop match move musttail no_heap nocopy nodrop not opaque package pkg program propagate public pure readonly reads requires return set spawn std struct times u16 u32 u64 u8 unchanged unit use waits when writes
 operations: band bnot bor bxor cvt fabs fceil fcopysign feq ffloor fge fgt finf fle flt fmax fmin fnan fne fneg frem froundeven ftrunc iabs iand ibswap iclz ictz imax imin imulhi ineg inot ior ipopcount irotl irotr ishl ishr ixor reinterpret
 modes: checked defined nearest sat strict wrap
 ```

@@ -37,10 +37,9 @@ pub(super) const STOR8_NO_HEAP: &str =
     "use a constant-capacity shape, or withdraw the no-heap declaration";
 
 const OPTION_TARGS_EXPECTED: &str = "Option with its type argument written: as a type `Option<u64>`, and as a variant constructor `Some<u64>(value: v)`";
-/// [EFF-1]'s row conditions, each with the repair it admits. The two the
-/// draft alone states, a written measure and a window's part without its
-/// length, carry the row's own paths, so their repairs are written in
-/// `repairs.rs`.
+/// [EFF-1]'s row conditions, each with the repair it admits. The two the specification alone
+/// states, a written measure and a window's part without its length, carry the row's own paths, so
+/// their repairs are written in `repairs.rs`.
 ///
 /// The rule text carries every one of these sentences; the diagnostic did not,
 /// and the blind-writer trial of 2026-08-28 recorded a writer meeting the
@@ -542,7 +541,7 @@ impl<'unit> Checker<'_, 'unit> {
             && !self.types.declarations.tree.is_prelude_node(node)?
         {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Stor8, SemanticRule::Prog5),
+                SemanticRule::Prog5,
                 node,
                 SemanticIssueKind::HeapTypeUnderNoHeap {
                     spelling: expected.to_owned(),
@@ -1162,20 +1161,17 @@ impl<'unit> Checker<'_, 'unit> {
         })
     }
 
-    /// One construction cvalue [CONST-2] totally defining a struct-typed
-    /// constant, or under the draft's rules an enum-typed one. The
-    /// constructor's complete instance must match the declared type, and the
-    /// written fields must be the declared fields in exact declared order
-    /// [GRAM-8], each field value a cvalue of the declared field type.
+    /// One construction cvalue [CONST-2] totally defining a struct-typed constant, or an enum-typed
+    /// one. The constructor's complete instance must match the declared type, and the written
+    /// fields must be the declared fields in exact declared order [GRAM-8], each field value a
+    /// cvalue of the declared field type.
     fn parse_const_construction(
         &mut self,
         check_context: &CheckContext<'_>,
         node: NodeId,
         expected: CheckedType,
     ) -> Result<CheckedValue, CheckStop> {
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft
-            && let Some(value) = self.parse_const_variant(check_context, node, expected)?
-        {
+        if let Some(value) = self.parse_const_variant(check_context, node, expected)? {
             return Ok(value);
         }
         let CheckedType::Nominal(id) = expected else {
@@ -1423,11 +1419,7 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .reject_ineligible_const_storage(check_context, node)?;
         let ty = self.parse_type(check_context, node)?;
-        let eligible = match self.types.declarations.rule_set() {
-            crate::RuleSet::Active => self.types.const_eligible_type(ty)?,
-            crate::RuleSet::Draft => self.types.draft_const_item(ty) == Some(true),
-        };
-        if eligible {
+        if self.types.const_item(ty) == Some(true) {
             Ok(ty)
         } else {
             self.types.declarations.issue_node(
@@ -1779,49 +1771,6 @@ impl<'unit> TypeContext<'unit> {
             .get(id.0 as usize)
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
-    /// Check every type reachable through CONST-2's element and field
-    /// relation, under the active rules. Zero-length arrays still require
-    /// eligible element types; a visited set closes recursive zero-extent
-    /// nominal graphs. Parsing the finite cvalue separately checks every
-    /// written element and field.
-    pub(super) fn const_eligible_type(&self, ty: CheckedType) -> Result<bool, CheckStop> {
-        let mut pending = vec![ty];
-        let mut visited = HashSet::new();
-        while let Some(ty) = pending.pop() {
-            if !visited.insert(ty) {
-                continue;
-            }
-            match ty {
-                CheckedType::Unit | CheckedType::Integer(_) | CheckedType::Float(_) => {}
-                CheckedType::Array { element, .. } => {
-                    pending.push(self.element_type(element)?);
-                }
-                CheckedType::Nominal(id) => {
-                    if let Some((template, _)) = &self.source_nominal_instances[id.0 as usize]
-                        && self.is_opaque_struct_declaration(
-                            self.nominal_templates[*template].declaration,
-                        )?
-                    {
-                        return Ok(false);
-                    }
-                    let CheckedNominalKind::Struct { fields } = &self.nominal(id)?.kind else {
-                        return Ok(false);
-                    };
-                    pending.extend(fields.iter().map(|field| field.ty));
-                }
-                CheckedType::Bool
-                | CheckedType::Generic(_)
-                | CheckedType::GenericInt(_)
-                | CheckedType::GenericFloat(_)
-                | CheckedType::Window { .. }
-                | CheckedType::Buffer { .. }
-                | CheckedType::Segments { .. }
-                | CheckedType::KeySet
-                | CheckedType::Entries { .. } => return Ok(false),
-            }
-        }
-        Ok(true)
-    }
     /// Resolve one checked-program-local structural element handle.
     pub(in crate::semantic) fn element_type(
         &self,
@@ -1870,18 +1819,7 @@ impl<'unit> TypeContext<'unit> {
                     | CheckedType::Segments { .. }
                     | CheckedType::Window { capacity: None, .. }
             );
-            // [TYPE-9] a map is only a shared object's state under the active
-            // rules; under the draft's it is an ordinary affine value, placed
-            // wherever one may be.
-            let map = cx.declarations.rule_set() == crate::RuleSet::Active
-                && matches!(ty, CheckedType::Nominal(id) if matches!(cx.nominals[id.0 as usize].kind, CheckedNominalKind::Shared { shape: super::super::model::CheckedShared::Map { .. }, .. }));
-            if runtime && !matches!(position, Placement::BoxContent | Placement::Reference)
-                || map
-                    && !matches!(
-                        position,
-                        Placement::SharedState | Placement::Reference | Placement::Exchange
-                    )
-            {
+            if runtime && !matches!(position, Placement::BoxContent | Placement::Reference) {
                 return Some((ty, position));
             }
             if !seen.insert(ty) {
@@ -1925,9 +1863,7 @@ impl<'unit> TypeContext<'unit> {
                 _ => None,
             }
         }
-        let refused = visit(self, ty, position, &mut HashSet::new());
-        self.record_placement(node, ty, position, refused);
-        let Some((found, refused_position)) = refused else {
+        let Some((found, refused_position)) = visit(self, ty, position, &mut HashSet::new()) else {
             return Ok(());
         };
         // Compiler-owned generic records are checked at their concrete call below.
@@ -1993,8 +1929,6 @@ impl<'unit> TypeContext<'unit> {
             };
             let repair = if matches!(refused_position, Placement::Exchange) {
                 "swap the owning `Box` values instead of their contents"
-            } else if matches!(found, CheckedType::Nominal(_)) {
-                "make a shared map with `shared_map_new::<V>(capacity: n)`, and pass its handle `Shared<ConcurrentHashMap<V>>` or a reference `&ConcurrentHashMap<V>` instead"
             } else {
                 "put the runtime-capacity storage behind a Box and pass a reference to its content"
             };
@@ -2004,8 +1938,6 @@ impl<'unit> TypeContext<'unit> {
             )
         } else if matches!(refused_position, Placement::Exchange) {
             "swap the owning `Box` values instead of their contents".to_owned()
-        } else if matches!(found, CheckedType::Nominal(_)) {
-            "a `ConcurrentHashMap<V>` is only ever the state of a shared object: write `Shared<ConcurrentHashMap<V>>`, made by `shared_map_new::<V>(capacity: n)`, and reach the map through an atomic target; a callee takes `&ConcurrentHashMap<V>`".to_owned()
         } else if matches!(
             found,
             CheckedType::Segments { .. }
@@ -2493,14 +2425,11 @@ impl<'unit> TypeContext<'unit> {
     /// below the path of a `writes` entry, and no `reads` entry below the path
     /// of another `reads` entry.
     ///
-    /// `pure` is the unique spelling of the empty row. Allocation and release
-    /// carry no effect entry at all [STOR-8], so the row has exactly these two
-    /// categories. Under the draft's rules the entries of one category follow
-    /// the order of the parameters at their roots, and those of one parameter
-    /// the byte order of their paths; the active rules' rejections state no
-    /// order within a category. The draft's rules also refuse a written
-    /// measure other than a window's `len`, and a part or a page of a window
-    /// whose length the row does not name.
+    /// `pure` is the unique spelling of the empty row. Allocation and release carry no effect entry
+    /// at all [STOR-8], so the row has exactly these two categories. The entries of one category
+    /// follow the order of the parameters at their roots, and those of one parameter the byte order
+    /// of their paths. [EFF-1] also refuses a written measure other than a window's `len`, and a
+    /// part or a page of a window whose length the row does not name.
     pub(super) fn parse_effects(
         &self,
         check_context: &CheckContext<'_>,
@@ -2527,7 +2456,6 @@ impl<'unit> TypeContext<'unit> {
         // Every entry in written order with its category and `effect` node,
         // for the subsumption judgment once the whole row is read.
         let mut entries: Vec<RowEntry> = Vec::new();
-        let draft = self.declarations.rule_set() == crate::RuleSet::Draft;
         for effect in effects {
             let ordinal = if self
                 .declarations
@@ -2568,25 +2496,20 @@ impl<'unit> TypeContext<'unit> {
                         .position(|parameter| parameter.declaration == path.root),
                     self.declarations.tree.source_spelling(path_node)?,
                 );
-                // [EFF-1] the draft's canonical order within a category. The
-                // active rule text names an argument order too, which no
-                // rejection line of it states.
-                if draft {
-                    let place = Some(place.clone());
-                    if placed[ordinal] > place {
-                        return self.declarations.issue_node(
-                            SemanticRule::Eff1,
-                            node,
-                            SemanticIssueKind::InvalidEffectRow {
-                                reason: EFF1_ENTRY_ORDER,
-                                mechanical_fix: EFF1_ENTRY_ORDER_FIX.to_owned(),
-                            },
-                        );
-                    }
-                    placed[ordinal] = place;
+                // [EFF-1] the canonical order within a category.
+                let named = Some(place.clone());
+                if placed[ordinal] > named {
+                    return self.declarations.issue_node(
+                        SemanticRule::Eff1,
+                        node,
+                        SemanticIssueKind::InvalidEffectRow {
+                            reason: EFF1_ENTRY_ORDER,
+                            mechanical_fix: EFF1_ENTRY_ORDER_FIX.to_owned(),
+                        },
+                    );
                 }
-                if draft
-                    && ordinal == 1
+                placed[ordinal] = named;
+                if ordinal == 1
                     && let Some(measure) = measure
                     && measure != EndMeasure::WindowLength
                 {
@@ -2649,9 +2572,7 @@ impl<'unit> TypeContext<'unit> {
                 );
             }
         }
-        if draft {
-            self.lengths_named(&entries)?;
-        }
+        self.lengths_named(&entries)?;
         Ok(declared)
     }
     /// [EFF-1] a write entry that names a measure other than a window's `len`,

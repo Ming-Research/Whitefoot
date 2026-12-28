@@ -86,7 +86,6 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       chain := .refl
       nd
       ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
-      unprepared := unprepared_same h.machine nd h.waits.unprepared
       own := fun _ live => h.live_own live
       machine := fun _ special => h.machine_dead special
       declared := fun _ _ decl => h.own_type decl
@@ -113,12 +112,11 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       valid := fun _ _ _ ref => ref
       fit := fun _ _ _ _ fits => fits
       word := fun _ _ _ _ fits => fits
-      temps := fun _ _ _ fits => fits
       quiet := fun _ mem _ root _ value => hole_owned old mem root value }
   exact carries.agrees old
 
 /-- So for every frame that waits below the running one. -/
-private theorem below_retyped (stack : d.st.frames = d.f :: callers)
+theorem below_retyped (stack : d.st.frames = d.f :: callers)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (quiet : d.node.beginsAtomic = false)
     (nd : (d.store.roots.map (·.1)).Nodup) {N : Machine P} (store : N.store = d.store) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
@@ -275,6 +273,7 @@ abbrev callerFrames (d : RowDone C P Ty) (g : Frame P) (fs : List (Frame P)) (b 
   a := a
   v := d.R.val d.m
   objects := []
+  types := d.R.StateNamed d.m
   top := False
 
 section Level
@@ -334,15 +333,15 @@ theorem ended_level
              { ranges := RootKept.dropActivation_ranges d.f.act (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
                nd := dropNd, facts := fun h b a here => ?_, names := fun h b a here => ?_, shares := ?_
                keeps := fun h hh => keeps h (List.mem_cons_of_mem _ hh), roots := fun above h rest suf p hp => ?_
-               opened := fun _ _ _ _ _ ho => absurd ho List.not_mem_nil
+               opened := fun _ _ _ _ ho => absurd ho List.not_mem_nil
                lent := fun x t typed => ?_, bottom := fun h last => ?_ }
-           top := head, low := older, fits := fun _ _ _ _ _ _ _ ho => absurd ho List.not_mem_nil
+           top := head, low := older, fits := fun _ _ _ _ _ _ ho => absurd ho List.not_mem_nil
            lent := fun (no : False) => no.elim }
   · obtain ⟨_, _, _, _, _, h', share, _⟩ := caller_at stack before point body state here
     exact k.facts h' share
   · obtain ⟨_, _, _, _, _, h', _⟩ := caller_at stack before point body state here
     exact k.names h'
-  · obtain ⟨⟨_, _, _, _, G, point₂, body₂, state₂, held⟩, _⟩ := keeps g List.mem_cons_self
+  · obtain ⟨_, _, _, _, G, point₂, body₂, state₂, held⟩ := keeps g List.mem_cons_self
     rw [point] at point₂
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₂)
     rw [body] at body₂
@@ -547,13 +546,13 @@ theorem returnAgrees : ReturnAgrees := by
     have reach := h.1
     have run := h.running hp hm hs
     obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, before⟩ := h.beforeRow hp hm hs
-    obtain ⟨node, input, output, atNode, ordinary, state', out⟩ :=
-      ExitOthers.row_node reach run hr (fun _ e => by cases e) point body
+    obtain ⟨node, input, output, atNode, state', out⟩ :=
+      ExitOthers.row_node reach run hr point body
     rw [state] at state'
     obtain rfl := Option.some.inj state'
     let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
-        reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
+        reached := reach, running := run, point, body, atNode, state, out, result := hr, agrees
         shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
     have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
     have clean : Reachability.Clean store := by

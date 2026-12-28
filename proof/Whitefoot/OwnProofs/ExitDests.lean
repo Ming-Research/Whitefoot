@@ -88,17 +88,14 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
           exact .inr ⟨p, g, actual, ws, hl, rfl⟩
     · contradiction
   case create k w v dest n =>
-    cases k
-    case shared =>
-      simp only [Control.pendingDest, List.mem_singleton] at hq
-      subst hq
-      have h := (Bool.and_eq_true_iff.mp hc).2
-      split at h
-      · rename_i x src t hl
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
-        exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
-      · contradiction
-    all_goals simp at hc
+    simp only [Control.pendingDest, List.mem_singleton] at hq
+    subst hq
+    have h := (Bool.and_eq_true_iff.mp hc).2
+    split at h
+    · rename_i x src t hl
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
+    · contradiction
   case share o dest n =>
     simp only [Control.pendingDest, List.mem_singleton] at hq
     subst hq
@@ -171,32 +168,6 @@ theorem marked_dest {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act :
         exact hm.1.2
       · exact ih h.2 a ha mark
 
-omit [DecidableEq Ty] in
-/-- A node whose last event is no transfer and whose other events end no step makes
-no self transfer. -/
-theorem not_transfers_of_last {node : Node Ty} {e : Ev Ty}
-    (steps : ∀ e ∈ node.evs.dropLast, e.endsStep = false) (hl : node.evs.getLast? = some e)
-    (he : e.isTransfer = false) : node.transfers = false := by
-  rcases Guards.split_last node.evs with hnil | ⟨pre, l, hl'⟩
-  · rw [hnil] at hl
-    simp at hl
-  · rw [hl'] at hl steps
-    rw [Guards.dropLast_snoc] at steps
-    have hle : l = e := by simpa using hl
-    subst hle
-    unfold Node.transfers
-    rw [hl']
-    apply List.any_eq_false.mpr
-    intro d hm hx
-    rcases List.mem_append.mp hm with hp | hl2
-    · have h := steps d hp
-      revert hx h
-      cases d <;> simp [Ev.isTransfer, Ev.endsStep]
-    · have hd := List.mem_singleton.mp hl2
-      rw [hd] at hx
-      rw [he] at hx
-      cases hx
-
 theorem nodeAccessesFrom_mem_of (c : Ctx Ty) :
     ∀ (evs : List (Ev Ty)) (k : Nat) (st : AState Ty) (e : Ev Ty), e ∈ evs →
       ∃ k' st', ∀ sa ∈ evAccesses kw c st' k' e, sa ∈ nodeAccessesFrom kw c k st evs
@@ -253,8 +224,7 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
     (hn : b.nodes[j]? = some node)
     (hnone : ∀ s', R.rootTy st.frames s' r = none)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
-    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
-      e ≠ Ev.atomicBegin y h g)
+    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun)
     (hr : m.store.root? r = some (.ref q0)) :
     ∀ q ∈ ctl.pendingDest, q.path = [] → q.root ≠ r := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
@@ -286,10 +256,7 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
     rw [Guards.not_own_of_ref hd] at own
     cases own
   · -- the target of an update
-    have steps := Guards.steps_of_formed formed
-    have tr : node.transfers = false :=
-      not_transfers_of_last steps hl rfl
-    have hacc := accesses_avoid reach run res point body hn tr hnone hbin nb
+    have hacc := accesses_avoid reach run res point body hn hnone hbin nb
     by_cases htc : targetConsumed c p = true
     · obtain ⟨sa, hsa, hup, hk⟩ := take_access c a0 hl htc
       obtain ⟨a, ha, now, hm⟩ := accessesMatch_partner acts.1.2 sa hsa

@@ -1,4 +1,5 @@
 import Whitefoot.SafetyPremises.Common
+import Whitefoot.CallProof.MemberFrozen
 
 namespace Kernel
 
@@ -24,12 +25,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   view is, a `head`, `cap` or boundary, which no program writes [TYPE-2]
   (`WritesSpareWords`, #762). `launchWordsApart` proves from it and the three
   above that no member writes what another reads to find a place.
-- `covered`: outside the member's own storage, only reads of external constants
-  and frozen values need no entry. Other program accesses require a listed
-  cover, including position words (`FootAccess.Covers`), read by `launchDenotes`.
-  `rowCoveredFromStart` uses the store in which the callee first runs. For call
-  members #2204 owes exclusion of outside writes and coverage at launch
-  (`S5-PREMISES/2184.md`).
+- `launchCells`: the binding denoted at the actual launch on each path
+  (#762). The endpoint reading in `cells` alone cannot identify its store.
+- `members`: local row, state and call inputs on paths to the endpoint
+  (`CallProof.MemberLocals`). The section on remaining inputs in
+  `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
+  that no item owns yet.
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
@@ -41,18 +42,24 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   objects from that count.
 - `sites` and `views`: the reader's sites are of statements and counted loops
   of the source, none of which starts a context, and the view it gives of each
-  has their members (#762). With them the launches fit their views
+  has their members (#762). With them and `cells` the launches fit their views
   (`siteCode_launchesFit`), and no member's first frame makes a self-tail
   transfer (`firstFramesMakeNoTail`); and no join stands between two members of
   a run (`sitesFollow_of_formed`).
+- `cells`: each access the views tell as one of an accumulated cell names the
+  place the launch lists, read by `launchDenotes` (#762).
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
-  a member's copy of a cell, and the reader releases no such place (#762).
+  a member's copy of a cell, the source has none of the construct table's
+  temporaries, and the reader releases no such place (#762).
   With it, with `places`, by which the host supplies values, and with the
   names of the caller's bindings the trusted base gives (`StartTyped`), no step
   names a copy (`siteCode_copiesUnnamed`).
+- `reduces`: at a site's join an operation finds a value in each member's
+  copy (#2186) and in the reduced cell (#2118). A mark can leave copies
+  unwritten.
 
-No premise is of a reason of chapter 12's. In an accepted source contexts are
+No other premise is of a reason of chapter 12's. In an accepted source contexts are
 joined, joins have results and no statement starts a host function
 (`siteCode_joinsDefined`); acceptance and the ownership premises give that
 statements begin on live objects outside every other, name at most one that
@@ -68,12 +75,20 @@ structure ContextPremises : Prop where
   facts : LaunchFactsHold (R.started src start received) env (R.judges src) (w.launchReading src)
   apart : WidenedApartHolds (R.started src start received) env (R.judges src) (w.launchReading src)
   spared : WritesSpareWords (R.started src start received) env (w.launchReading src)
-  covered : MemberAccessesCovered (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
+  launchCells : CallProof.CellsAtLaunch (R.started src start received) env (w.launchReading src)
+  members : letI := R.bodyTypes src;
+    ∀ ms p, RunTo (R.started src start received) env ms p →
+      CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
+      ∀ before last, CallProof.TraceCut (ms p) before last →
+        CallProof.MemberLocals (R.functions src) (R.started src start received) env
+          (w.realization src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
   waits : WaitsAreInTheView (R.started src start received) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
+  cells : CellsStandForThemselves (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
   names : ReaderNames (R.code src).base.params (R.code src).base.source
+  reduces : ReductionsAreDefined (P := SourcePt) (R.started src start received) env
 
 end Kernel

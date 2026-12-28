@@ -281,7 +281,7 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
   have agree := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agree
   have fit : selFitsExcept d.R.tc d.m.store [] u (rootSel d.m.store d.f.act (.refParam x)) = true := by
-    have h := List.all_eq_true.mp agree.1.1.1.1.2 _ hp
+    have h := List.all_eq_true.mp agree.1.1.1.2 _ hp
     simpa [row] using h
   have sel : rootSel d.m.store d.f.act (.refParam x) = v.sel? := by
     simp only [rootSel, saved]
@@ -290,8 +290,8 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  exact target_fit saved ((Bool.or_eq_true_iff.mp ok.1).imp id fun word => (Bool.and_eq_true_iff.mp word).2) fit hz
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  exact target_fit saved ((Bool.or_eq_true_iff.mp ok).imp id fun word => (Bool.and_eq_true_iff.mp word).2) fit hz
 
 /-- An entry target holds a value when the row starts. -/
 theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
@@ -557,13 +557,8 @@ theorem entryOccupancyKept : EntryOccupancyKept := by
   rcases List.mem_append.mp ht with hole | opened
   · rw [occupancy_kept d cut hole]
     exact filled
-  · have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
-    obtain ⟨x, _, bound⟩ := Option.bind_eq_some_iff.mp found
-    unfold boundState at bound
-    split at bound
-    · obtain rfl := Option.some.inj bound
-      rfl
-    · cases bound
+  · obtain ⟨_, _, _, _, rfl, _⟩ := Body.mem_openState opened
+    rfl
 
 open EntryOccupancy in
 /-- Part 4c (#1636): at each event boundary each place of a reached
@@ -590,24 +585,24 @@ theorem entryInnerFilled {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowCon
     rcases List.mem_append.mp ht with above | opened
     · exact inner_filled d hole above cover ne
     · exfalso
-      have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
-      obtain ⟨y, binder, bound⟩ := Option.bind_eq_some_iff.mp found
-      unfold boundState at bound
-      split at bound
-      · rename_i o held
-        obtain rfl := Option.some.inj bound
-        have apart := (d.entry_state hole (ov_covers_iff.mp cover).1).1
-        have label : (d.b.opensOnEntry[d.j]?).bind id = some (some y) := by
-          unfold Body.openBinder at binder
-          cases h : d.b.opensOnEntry[d.j]? with
-          | none => simp [h] at binder
-          | some o =>
-            cases o with
+      obtain ⟨y, hy, _, o, rfl, held⟩ := Body.mem_openState opened
+      have apart := (d.entry_state hole (ov_covers_iff.mp cover).1).1
+      have mem : y ∈ d.b.atomicBinders := by
+        unfold Body.openBinders at hy
+        split at hy
+        · rename_i z binder
+          have label : (d.b.opensOnEntry[d.j]?).bind id = some (some z) := by
+            unfold Body.openBinder at binder
+            cases h : d.b.opensOnEntry[d.j]? with
             | none => simp [h] at binder
-            | some b => cases b <;> simp_all
-        have mem := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 y label
-        have no := List.all_eq_true.mp apart y mem
-        simp [held] at no
-      · cases bound
+            | some o =>
+              cases o with
+              | none => simp [h] at binder
+              | some b => cases b <;> simp_all
+          exact Body.statementBinders_atomic
+            (BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 z label) hy
+        · cases hy
+      have no := List.all_eq_true.mp apart y mem
+      simp [held] at no
 
 end Kernel

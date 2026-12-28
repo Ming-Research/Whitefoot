@@ -90,6 +90,7 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
       rw [h] at held
       cases held
   have all := held_reads (body_derived reads hf) hs held
+  have parts : MovesParts σ prm src f pos m := acts_parts rfl (fun _ => rfl) h
   unfold partMoveActs at h
   obtain ⟨holds, made, h⟩ := Option.bind_eq_some_iff.1 h
   have each : ∀ l ∈ holds, ∃ x ∈ m.held, ∃ name as v ver, l = as ++ [Act.declare x.1 (binderName x.1 pos) v ver] ∧
@@ -113,7 +114,7 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hx
   have slot : Slot (binderName x.1 pos) := ⟨i, pos, by rw [held_numbered reads hf held i x hi]⟩
   refine ⟨fun b => absurd b (slot_no_binding reads hf slot), fun b _ e => absurd e (slot_no_referent slot),
-    fun no => absurd slot no, fun _ => ⟨m, hm, x, hx, rfl, fun mem => ?_⟩⟩
+    fun no => absurd slot no, fun _ => ⟨m, hm, x, hx, rfl, fun mem => ?_, parts⟩⟩
   obtain ⟨ks, atom⟩ : ∃ ks, heldAtom x.2 = .node "atom" ks := by
     obtain ⟨ks, e⟩ := (all x hx).2.1
     unfold heldAtom
@@ -123,7 +124,7 @@ theorem parts_wanted (hm : m ∈ slotsAt prm src f pos phase) {fuel : Nat} {nm :
     · exact ⟨ks, rfl⟩
   have atomTyped : AtomTyped (scopeReads prm sp src f pos) (nameTy sp f pos noMove rootTy) (heldAtom x.2) := by
     rw [atom]
-    exact atom_typed reads laws hf map scope_walks (by rw [written_none (m := noMove) rfl, ← atom]; exact mem)
+    exact atom_typed reads laws hf map scope_walks.types (by rw [written_none (m := noMove) rfl, ← atom]; exact mem)
   obtain ⟨u, hu, read⟩ := atom_value laws made wt f1 (scope_rooted reads hf map here wt tt) atomTyped
   have val : valueTy (t.applyAll as) v = some ty := val
   cases hu.symm.trans val
@@ -203,6 +204,23 @@ theorem made_row {established : List String} {k : Nat} {q : Option Arrival} {own
   exact ⟨fun _ => ⟨core, rest, e, fun ne => absurd ⟨a, found, through_passes goes ne⟩ no, all, off⟩,
     fun _ e => (nomatch e), fun _ e => (nomatch e), fun e => (nomatch e), fun _ e => (nomatch e)⟩
 
+/-- An edge that makes a call leaves them after it. -/
+theorem called_row {established : List String} {k : Nat} {q : Option Arrival} {owns : List (String × String)}
+    {info : CallInfo σ} {after : List (Act σ)} {applies : Option String}
+    (quiet : Rootless acts) (h : ∀ t, Leaving False C gone t after) (no : ¬Passes q) :
+    ∀ e ∈ mkEdge f pt established k q acts (some { info, after, applies }) owns, RowGood C gone st e := by
+  intro e he
+  unfold mkEdge at he
+  obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
+  obtain ⟨a, found, goes⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 at_)
+  refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ => ?_,
+    fun e => (nomatch e), fun _ e => (nomatch e)⟩
+  have e : some _ = some c := e
+  cases e
+  obtain ⟨core, rest, e, _, all, off⟩ := (h (callContinuation σ (st.applyAll acts) info)).more
+    (leavingRootsBy posInfo f pt.pos pt.phase pos phase established)
+  exact ⟨core, rest, e, fun ne => absurd ⟨a, found, through_passes goes ne⟩ no, all, off⟩
+
 /-! ## A stage of a result list -/
 
 variable {s0 : Tree} {es : List Tree} {i : Nat} {second : Bool}
@@ -269,6 +287,13 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
       made_row ((good_rootless (C := Want prm sp src f pt.pos pt.phase) h).leaving (fun _ _ h => h) gone) no_passes
     simp only [value]
     split
+    · split
+      · next made =>
+        exact called_row (info_rootless (fun _ _ ⟨_, _⟩ e => atom_rootless e) made)
+          (fun _ => (good_rootless (C := Want prm sp src f pt.pos pt.phase) rootless_nil).leaving (fun _ _ h => h) gone)
+          no_passes
+      · intro x hx
+        cases hx
     · split
       · next made _ =>
         intro x hx

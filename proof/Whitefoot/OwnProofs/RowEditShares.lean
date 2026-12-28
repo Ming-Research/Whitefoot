@@ -226,18 +226,12 @@ theorem event_answers {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev 
       ∀ sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e,
         (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
           ∀ l' ∈ sa.locs, RowEditEvents.AnswersIn d.context e sa l' evs := by
-  have ev : e ∈ d.node.evs := by rw [events]; simp
-  have notTransfer : ∀ f n, e ≠ .transfer f n := by
-    have no := List.any_eq_false.mp d.ordinary e ev
-    intro f n he
-    rw [he] at no
-    exact no (by simp [Ev.isTransfer])
   have clean : (evStep d.context (d.captures pre).input e).2 = [] := by
     have ok := event_not_rejected d.reached.1.1 d.nodeAtRow pre e _ (d.whole_split events)
     rw [← (d.capturePositions pre).2.2.1] at ok
     exact ok
   exact RowEditEvents.cert_event d.context (d.captures pre).input pre.length e
-    (RowEditEvents.ev_facts d events) clean notTransfer
+    (RowEditEvents.ev_facts d events) clean
 
 /-- The place an access that writes or consumes is at, where the judgment answers for it: a typed
 address, or a whole binding the event writes. -/
@@ -299,9 +293,9 @@ theorem binding_write_apart {d : RowContext C P Ty} {e : Ev Ty} (mem : e ∈ d.n
   intro x hx eq
   subst x
   obtain ⟨_, ref⟩ := RowEditEvents.atomic_ref d.toRowRun hx
-  rcases write with bound | ⟨p, g, he⟩ | ⟨t, hd⟩ | ⟨hd, _⟩
+  rcases write with bound | begun | ⟨t, hd⟩ | ⟨hd, _⟩
   · exact RowBinding.binder_not_atomic (d := d) mem bound hx
-  · exact notBegin y0 p g he
+  · exact Ev.not_begun notBegin y0 begun
   · rw [ref] at hd
     cases hd
   · rw [ref] at hd
@@ -315,12 +309,12 @@ theorem binding_write_entry {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e
   intro eq
   have facts := RowEditEvents.ev_facts d events
   have nodecl : d.b.decl? (entryName x) = none := facts.machine _ (Creation.entry_machine x)
-  rcases write with m | ⟨p, g, he⟩ | ⟨t, hd⟩ | ⟨_, hn⟩
+  rcases write with m | begun | ⟨t, hd⟩ | ⟨_, hn⟩
   · obtain ⟨t, hd⟩ := facts.refs (entryName x) (eq ▸ m)
     have hd' : d.b.decl? (entryName x) = some (t, .ref) := hd
     rw [nodecl] at hd'
     cases hd'
-  · exact notBegin y0 p g he
+  · exact Ev.not_begun notBegin y0 begun
   · rw [eq, nodecl] at hd
     cases hd
   · rw [eq, ov_isEntryName] at hn
@@ -535,9 +529,10 @@ theorem binder_ne (k : Case d) (nonread : k.x.access.kind ≠ .read) {y0 : Strin
     y0 ≠ k.h.name ∧ (∀ x, y0 ≠ entryName x) ∧ ∀ x ∈ d.b.atomicBinders, y0 ≠ x := by
   have clause : y0 ∈ k.e.boundRefs ∨ (∃ t, d.b.decl? y0 = some (t, .own)) ∨
       (d.b.decl? y0 = none ∧ isEntryName y0 = false) := by
-    rcases write with bound | ⟨p, g, he⟩ | other
+    rcases write with bound | begun | other
     · exact Or.inl bound
-    · exact (nonread (k.beginReads y0 p g he)).elim
+    · obtain ⟨x, p, g, _, he, _⟩ := Ev.begin_of_begun begun
+      exact (nonread (k.beginReads x p g he)).elim
     · exact Or.inr other
   have atomicNo := binding_write_apart k.event_mem (fun y p g he => nonread (k.beginReads y p g he)) write
   obtain ⟨tn, hdecl⟩ := RowEditClass.qualified_ref k.witness.1.2.2.2.2.1

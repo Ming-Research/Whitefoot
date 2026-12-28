@@ -22,7 +22,7 @@ def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
     { locals := [("h", "Shared<WindowRecord>", .own), ("v", "WindowRecord", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (storage n 1 0 [some (u 7)]))) "WindowRecord"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -31,7 +31,7 @@ def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
     { params := [("p", "u64", .ref), ("h", handle, .own)], row := [rowReads "p"],
       locals := [("w", ty, .ref)],
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.read (via "p")] [2],
         nd [.atomicEnd "w"] [3],
         nd [.scopeExit [["w"]]] [4],
@@ -107,7 +107,7 @@ def stateOverSlot : Lowered :=
     { locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.ref (via "v"), .ref slot] [slot] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -146,7 +146,7 @@ def stateBegin (ring : Bool) : Lowered :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "k" (.leaf (mv (B "h")))] [2],
-      nd [.atomicBegin "v" (B "k") []] [3],
+      nd [.atomicBegin "v" (B "k") {}] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h", "k"]]] [6],
@@ -160,12 +160,12 @@ def stateReopen (ring : Bool) : Lowered :=
       locals := ("earlier", "u64", .ref) :: b.locals
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "earlier" (B "h") []] [2],
+        nd [.atomicBegin "earlier" (B "h") {}] [2],
         nd [.read (via "earlier")] [3],
         nd [.atomicEnd "earlier"] [4],
         nd [.scopeExit [["earlier"]]] [5],
         nd [.init "k" (.leaf (mv (B "h")))] [6],
-        nd [.atomicBegin "v" (B "k") []] [7],
+        nd [.atomicBegin "v" (B "k") {}] [7],
         nd [.atomicEnd "v"] [8],
         nd [.scopeExit [["v"]]] [9],
         nd [.scopeExit [["h", "k"]]] [10],
@@ -320,8 +320,8 @@ private def rangeOrigins : List Bool :=
   let body : Body T := {
     params := [("p", "Range<u64>", .ref), ("r", "Range<u64>", .ref)]
     row := [rowReads "p", rowWrites "r"]
-    nodes := [node, nd [.atomicBegin "x" (B "h") []] [2], nd [.atomicEnd "x"] [3],
-      nd [.atomicBegin "y" (B "k") []] [4], nd [.atomicEnd "y"] []] }
+    nodes := [node, nd [.atomicBegin "x" (B "h") {}] [2], nd [.atomicEnd "x"] [3],
+      nd [.atomicBegin "y" (B "k") {}] [4], nd [.atomicEnd "y"] []] }
   let c : Ctx T := { tc := cells, pr := fun _ _ => false, body, node := 0 }
   let base := Place.binding ([], 0) "buffer"
   let first : Place := ⟨.state ([], 0), []⟩
@@ -386,7 +386,7 @@ include mem valid sel fit target
 
 -- In an open statement a missing value leaves the descriptor obligation.
 example (occupied : RowSelectedOccupied) (t : Place)
-    (opened : d.b.openState d.j d.m.store d.f.act = some t) (under : t.covers q = true) (strict : t ≠ q)
+    (opened : t ∈ d.b.openState d.j d.m.store d.f.act) (under : t.covers q = true) (strict : t ≠ q)
     (other : q ∉ rowEntryTargets d.m.store d.b d.f.act d.j)
     (clear : ∀ p ∈ d.ctl.pendingDest, p.covers q = false) (absent : d.store.holds q = false) :
     slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true :=
@@ -409,7 +409,7 @@ end
 
 The same nesting as `shadowStateType`, with the reference into the state
 held by a frame that waits below the one that begins: a helper's entry,
-or the first statement's own binding. The draft excludes the second
+or the first statement's own binding. The specification excludes the second
 begin: an atomic statement counts as a waiting call, and the first
 statement's block reaches it [SHARE-2, WAIT-1]. A statement that has
 ended before the call is no such nesting. -/
@@ -424,7 +424,7 @@ def deeperShadow (mismatch : Bool) : Lowered :=
     { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -440,7 +440,7 @@ def deeperShadow (mismatch : Bool) : Lowered :=
     { params := [("cell", handle, .own)],
       locals := [("w", state, .ref)],
       nodes := [
-        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicBegin "w" (B "cell") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["cell"]]] [4],
@@ -492,7 +492,7 @@ def statementsInTurn : Lowered :=
     locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.call 2 [.own (mv (B "h"))] [] [] false] [5],
@@ -839,7 +839,7 @@ def stateFieldMoved : Lowered :=
       locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("x", "Inner", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.init "x" (.leaf (mv (via "v" [.field 0]))), .scopeExit [["x"]]] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -876,7 +876,7 @@ def stateRewrittenWith (written : Owned) : Lowered :=
       locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("y", "Inner", .ref), ("seen", "u64", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.assign (via "v" [.field 0]) (.leaf (lit written)), .formRef "y" (via "v" [.field 0]),
             .assign (via "v" [.field 0]) (.leaf (lit (strct [u 3]))), .scopeExit []] [3],
         nd [.init "seen" (.leaf (bare (via "y" [.field 0]))), .scopeExit [["y", "seen"]]] [4],
@@ -1177,9 +1177,7 @@ def takeKeepsLength : Lowered :=
 /-! ### What a node writes into its temporaries (#1637)
 
 An assignment keeps the value it displaces in a temporary, a consuming arm or
-destructuring each field `..` covers, a self-tail call each argument, and the
-self transfer moves each argument from its temporary into the parameter. The
-control releases the first two, and the next activation owns the last. Each
+destructuring each field `..` covers, which the control releases. Each
 program below is patched so that its code writes another value of the same
 type there. -/
 
@@ -1212,16 +1210,6 @@ def coveredByCode (patched : Bool) : Lowered :=
         nd [retStatus 0] []] }],
     patch := if patched then [((0, 1), otherBoxAt (coverName 0 0) (boxed (u 1)))] else [] }
 
-/-- `releasingTransfer`, whose self-tail call passes the box of 3. -/
-def preparedByCode (patched : Bool) : Lowered :=
-  { releasingTransfer with
-    patch := if patched then [((1, 2), otherBoxAt (tempName "arg" 1) (boxed (u 3)))] else [] }
-
-/-- `releasingTransfer`, whose transfer moves the box of 3 into `left`. -/
-def transferredByCode (patched : Bool) : Lowered :=
-  { releasingTransfer with
-    patch := if patched then [((1, 3), otherBoxAt "left" (boxed (u 3)))] else [] }
-
 /-- An owned selection of variant `variant` of an `Either` that holds `v`,
 its arm covering the field with `..`, or binding it as `w` where `bound`. -/
 def selectedByCode (variant : Nat) (v : Owned) (bound : Bool := false) : Lowered :=
@@ -1243,13 +1231,11 @@ def binderByCode : Lowered :=
       | _, _, _ => h) id)] }
 
 #eval expectEq "values a node writes into its temporaries: premises, first unrealized step, exit, findings"
-  ([displacedByCode, coveredByCode, preparedByCode, transferredByCode].flatMap fun L => [false, true].map fun k =>
+  ([displacedByCode, coveredByCode].flatMap fun L => [false, true].map fun k =>
     let r := checkRun (L k)
     (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
   [(true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 1 node 2: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 1 node 3: what it writes", some 0, [])]
+   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, [])]
 
 -- An arm that binds nothing writes the part it covers, which no check of
 -- what the step leaves reads, so only the operand's tag tells the variant.

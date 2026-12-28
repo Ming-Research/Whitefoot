@@ -60,23 +60,60 @@ private theorem places_plain {ps : List Place} (h : ∀ p ∈ ps, p.outsideCopie
   rw [place_outside]
   exact h q hq
 
-theorem held_plain {h : Held} (plain : h.Plain) : (w.held own h).Plain := by
+/-- Relocation can change the activation of a binding, but never its
+name or the path within that binding. -/
+theorem place_open {p : Place} (h : p.Open) : (w.place own p).Open := by
+  obtain ⟨root, path⟩ := p
+  cases root with
+  | binding a n =>
+    simp only [place]
+    split
+    · exact ⟨fun _ _ eq => by cases eq; exact h.named a n rfl⟩
+    · exact h
+  | _ => exact h
+
+private theorem displaced {p : Place} (h : (w.place own p).Displaced) : p.Displaced := by
+  obtain ⟨root, path⟩ := p
+  cases root with
+  | binding a n =>
+    simp only [place] at h
+    split at h
+    · obtain ⟨⟨b, eq⟩⟩ := h
+      cases eq
+      exact ⟨⟨a, rfl⟩⟩
+    · exact h
+  | _ => exact h
+
+private theorem target_open {n : Row SourcePt} (h : n.TargetOpen) : (w.row own n).TargetOpen := by
+  cases n with
+  | write _ _ _ => exact place_open w own h
+  | finish c => cases c <;> exact True.intro
+  | _ => exact True.intro
+
+private theorem held_places {h : Held} {p : Place} (hp : p ∈ (w.held own h).places) :
+    ∃ q ∈ h.places, p = w.place own q := by
   cases h with
-  | owned v => exact owned_plain v
+  | owned v =>
+    change p ∈ (Held.owned v).places at hp
+    rw [FrameReach.owned_places] at hp
+    cases hp
   | ref q ks =>
-    intro p hp
     rcases ref_places.mp hp with rfl | hp
-    · rw [place_outside]
-      exact plain q (ref_places.mpr (.inl rfl))
-    · exact places_plain w own (fun k hk => plain k (ref_places.mpr (.inr hk))) p hp
+    · exact ⟨q, ref_places.mpr (.inl rfl), rfl⟩
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hp
+      exact ⟨k, ref_places.mpr (.inr hk), rfl⟩
   | range b es ks =>
-    intro p hp
     rcases range_places.mp hp with hp | rfl | hp
-    · exact places_plain w own (fun k hk => plain k (range_places.mpr (.inl hk))) p hp
-    · show (w.place own b.toPlace).outsideCopies = true
-      rw [place_outside]
-      exact plain b.toPlace (range_places.mpr (.inr (.inl rfl)))
-    · exact places_plain w own (fun k hk => plain k (range_places.mpr (.inr (.inr hk)))) p hp
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hp
+      exact ⟨k, range_places.mpr (.inl hk), rfl⟩
+    · exact ⟨b.toPlace, range_places.mpr (.inr (.inl rfl)), rfl⟩
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hp
+      exact ⟨k, range_places.mpr (.inr (.inr hk)), rfl⟩
+
+theorem held_plain {h : Held} (plain : h.Plain) : (w.held own h).Plain := by
+  intro p hp
+  obtain ⟨q, hq, rfl⟩ := held_places w own hp
+  exact place_open w own (plain q hq)
 
 /-- The names a control binds its arguments to, and a guard's words. -/
 private def NamesOutside : Control SourcePt → Prop
@@ -86,9 +123,9 @@ private def NamesOutside : Control SourcePt → Prop
   | _ => True
 
 private theorem outside_iff (c : Control SourcePt) : c.outsideCopies = true ↔
-    (∀ p ∈ c.places, p.outsideCopies = true) ∧ (∀ v ∈ c.passes, v.Plain) ∧ NamesOutside c := by
+    (∀ p ∈ c.places, p.outsideCopies = true) ∧ (∀ v ∈ c.passes, ∀ p ∈ v.places, p.outsideCopies = true) ∧ NamesOutside c := by
   have parts : ((c.places ++ c.passes.flatMap Held.places).all Place.outsideCopies = true) ↔
-      (∀ p ∈ c.places, p.outsideCopies = true) ∧ ∀ v ∈ c.passes, v.Plain := by
+      (∀ p ∈ c.places, p.outsideCopies = true) ∧ ∀ v ∈ c.passes, ∀ p ∈ v.places, p.outsideCopies = true := by
     rw [List.all_eq_true]
     constructor
     · intro h
@@ -190,21 +227,32 @@ theorem control_plain {c : Control SourcePt} (h : c.outsideCopies = true) : (w.c
     rw [place_outside]
     exact places q hq
   · obtain ⟨u, hu, rfl⟩ := passes_moved w own c v hv
-    exact held_plain w own (passes u hu)
+    intro p hp
+    obtain ⟨q, hq, rfl⟩ := held_places w own hp
+    rw [place_outside]
+    exact passes u hu q hq
+
+private theorem passes_plain {c : Control SourcePt} (h : ∀ v ∈ c.passes, v.Plain) :
+    ∀ v ∈ (w.control own c).passes, v.Plain := by
+  intro v hv
+  obtain ⟨u, hu, rfl⟩ := passes_moved w own c v hv
+  exact held_plain w own (h u hu)
 
 theorem row_plain {row : Row SourcePt} (h : RowPlain row) : RowPlain (w.row own row) := by
   induction h with
   | read out _ ih => exact .read (by rw [place_outside]; exact out) ih
   | consume out _ ih => exact .consume (by rw [place_outside]; exact out) ih
-  | write out val _ ih => exact .write (by rw [place_outside]; exact out) (held_plain w own val) ih
+  | write out val target _ ih =>
+    exact .write (by rw [place_outside]; exact out) (held_plain w own val)
+      (fun h => target_open w own (target (displaced w own h))) ih
   | claim out update _ ih =>
     refine .claim (by rw [place_outside]; exact out) (fun old new plain made => ?_) ih
     obtain ⟨v, eq, rfl⟩ := Option.map_eq_some_iff.mp made
     exact held_plain w own (update old v plain eq)
   | outside why => exact .outside why
-  | @finish c names inputs =>
+  | @finish c names inputs values =>
     cases c
     case tail => exact .outside _
-    all_goals exact .finish (control_plain w own names) (by first | rfl | exact inputs)
+    all_goals exact .finish (control_plain w own names) (by first | rfl | exact inputs) (passes_plain w own values)
 
 end Kernel.MemberAt

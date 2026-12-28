@@ -295,7 +295,7 @@ def Ev.formationReads (c : Ctx T) (st : AState T) (e : Ev T) : List (Loc T) :=
 /-! ## What a source reads by name -/
 
 /-- The places an event's source reads the value of, beside its guard's: its
-operands, a tested, selected or plainly read place, a handle, a key set and an
+operands, a tested, selected or plainly read place, each handle, a key set and an
 update's target. The reads that resolve them are not among them
 (`resolveAccesses`). -/
 def Ev.readPlaces (e : Ev T) : List (RPlace T) :=
@@ -303,7 +303,8 @@ def Ev.readPlaces (e : Ev T) : List (RPlace T) :=
     | .use p _ => some p
     | .lit _ => none) ++
     match e with
-    | .read p | .branch p | .test p _ | .handle _ p | .atomicBegin _ p _ | .update p .. => [p]
+    | .read p | .branch p | .test p _ | .handle _ p | .update p .. => [p]
+    | .atomicBegin x p g => (g.named x p).map (·.2)
     | .formEntries _ _ keys _ => [keys]
     | _ => []
 
@@ -341,7 +342,7 @@ def signaturesAgree : Bool :=
 
 /-- Each body is numbered (`BodyView.numbered`), its entry is node 0's, each
 node's number is one of the body's, and the roots an atomic statement opens
-are those chapter 7's body binds. A function with no body has none in either
+are those chapter 7's body binds, each with the type its declaration gives. A function with no body has none in either
 view. -/
 def bodiesAgree : Bool :=
   functionsAll bodies prog vm fun k b f =>
@@ -350,7 +351,8 @@ def bodiesAgree : Bool :=
     | some v => v.numbered && vm.node k 0 == v.entry &&
       (List.range b.nodes.length).all fun j =>
         decide (vm.node k j < v.nodes.length) &&
-          decide ((states (vm.name k) (vm.node k j)).opened = b.atomicBinders)
+          (decide ((states (vm.name k) (vm.node k j)).openedNames = b.atomicBinders) &&
+            (states (vm.name k) (vm.node k j)).opened.all fun (x, t) => decide (b.decl? x = some (t, .ref)))
 
 /-- The rows are the same at each node (`OverlapAt.sameRow`). -/
 def rowsAgree : Bool :=
@@ -360,9 +362,9 @@ def rowsAgree : Bool :=
 
 /-- Whether node `n` of chapter 9 is one an event of function `fn` makes: a
 call of the same function, begun as a start where the event starts it, with
-as many destinations; a marked transfer to the enclosing function; or a
-return of as many values as chapter 9's writes, or of at most one where that
-writes none. A failure exit returns one value [ERR-3]. -/
+as many destinations, a marked call to the enclosing function ending in a
+transfer; or a return of as many values as chapter 9's writes, or of at most
+one where that writes none. A failure exit returns one value [ERR-3]. -/
 def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
   | .call f _ _ ds tail =>
     match n with
@@ -378,11 +380,6 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
     match n with
     | .call site dests => site.callee == vm.name f && site.starts && dests == dest.toList.length
     | _ => false
-  | .transfer f k =>
-    match n with
-    | .tail site facts =>
-      site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && k == site.args.length
-    | _ => false
   | .ret ss _ =>
     match n with
     | .ret written => (written.isEmpty && decide (ss.length ≤ 1)) || ss.length == written.length
@@ -392,7 +389,7 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
 
 /-- The function an event passes control or arguments to. -/
 def Ev.callee? : Ev T → Option Nat
-  | .call f .. | .update _ f .. | .start f .. | .transfer f _ => some f
+  | .call f .. | .update _ f .. | .start f .. => some f
   | _ => none
 
 /-- Each event stands at the node it is one of (`sameNode`), and its callee is
@@ -425,7 +422,7 @@ def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (writ
         (o.reached write a.path).contains l &&
           (total || (o.resolve a.path).all fun w =>
             l.known.lengthBeside != some w.known && l.lengthBeside != some w)
-    | .state x => o.opened.contains x
+    | .state x => o.openedNames.contains x
     | _ => true
 
 /-- Whether a location the source reads by name, under a reference parameter, is
@@ -436,7 +433,7 @@ def OverlapAt.namesRead (o : OverlapAt T) (contributed : List PathAccess) (l : L
   !l.known.hasDeref &&
     match l.root with
     | .refParam _ => o.names (contributed.map (·.path)) l
-    | .state x => o.opened.contains x
+    | .state x => o.openedNames.contains x
     | _ => true
 
 /-- Every access of an event, the reads of an atomic statement's guard
