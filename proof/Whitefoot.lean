@@ -1663,6 +1663,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Slots
 import Whitefoot.DescribeProof.ReferentVersions.Writes
 import Whitefoot.DescribeProof.ReferentVersions.Cuts
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
+import Whitefoot.DescribeProof.ReferentVersions.Values
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews

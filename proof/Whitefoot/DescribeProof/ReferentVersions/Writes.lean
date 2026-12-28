@@ -142,9 +142,12 @@ theorem AtFormals.wrote
     {P Q : String → FormalReads → σ.Ty → Held → Option Owned → Prop}
     (before : AtFormals st u P) (well : st.WellFormed = true)
     (W : Wrote st T a u root old ty p0 p q c) (other : OthersKept st T u root)
-    (mine : ∀ d t h x y, st.formal? root = some d → P root d t h (ownedOf x) →
+    (mine : ∀ d t h x y, st.formal? root = some d →
+      st.tyOf (entryVerName root) = some t → contentIn (evalAll σ u st) d.capture = some h →
+      x = contentIn (evalAll σ u st) old → P root d t h (ownedOf x) →
       Writes.Written q c x y → Q root d t h (ownedOf y))
-    (beside : ∀ r d t h x, r ≠ root → st.formal? r = some d → P r d t h x → Q r d t h x) :
+    (beside : ∀ r d t h x, r ≠ root → st.formal? r = some d →
+      contentIn (evalAll σ u st) d.capture = some h → P r d t h x → Q r d t h x) :
     AtFormals T u Q := by
   intro r d formal
   have was : st.formal? r = some d :=
@@ -159,13 +162,13 @@ theorem AtFormals.wrote
     have same := Option.some.inj (rv.symm.trans W.rootVer)
     subst o
     rw [contentValue_eq] at prop ⊢
-    exact mine d t h _ _ was prop (W.mine (root, n) (mem_of_lookup _ found) rfl).2
+    exact mine d t h _ _ was type cap rfl prop (W.mine (root, n) (mem_of_lookup _ found) rfl).2
   · obtain ⟨prev, prevRoot, keep⟩ := other r n eq found
     have same := Option.some.inj (prevRoot.symm.trans rv)
     subst prev
     rw [contentValue_eq, keep, W.same.content o (has_of_isVer (wf_rootVer well (r, o) (mem_of_lookup _ rv))),
       ← contentValue_eq]
-    exact beside r d t h _ eq was prop
+    exact beside r d t h _ eq was cap prop
 
 open StateProof.FollowsProof (evalAll_kept coversUnder_same)
 
