@@ -94,7 +94,7 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
   · obtain rfl := (Root.binding.inj eq).2
     exact List.mem_flatMap.mpr ⟨e, by rw [split]; simp, List.mem_of_getElem? slot⟩
 
-/-- A successful direct borrow needs an address only if the rest of
+/-- A successful direct borrow needs its target only if the rest of
 the row can contribute to the result. This includes normal exit, for
 which there may be no binding record. -/
 theorem does_borrow {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
@@ -104,7 +104,7 @@ theorem does_borrow {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc)
     (finish : borrowedOutright e ≠ none → ∀ t es p keys,
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k (.ref p keys)) t es →
-      t.placeExists p = true ∨ Does strand.reach Post Site (k (.ref p keys)) t es)
+      t.borrowedThere p = true ∨ Does strand.reach Post Site (k (.ref p keys)) t es)
     (use : RowBorrowPresent R src strand f rd fuel e u →
       Does strand.reach Post Site (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc) :
     Does strand.reach Post Site (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) u acc := by
@@ -123,7 +123,7 @@ theorem does_borrow {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
   cases eq
   exact done
 
-/-- Applying the expression lemma needs existence only when its
+/-- Applying the expression lemma needs the target only when its
 continuation can affect the conclusion. -/
 theorem does_binding {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
     {u : Store} {acc : List RowEvent} {name : String} {next : Row SourcePt}

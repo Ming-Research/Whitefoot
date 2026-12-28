@@ -155,8 +155,8 @@ theorem update_present (H : Known w permits src env start received m prior) (rea
   intro args t' acc' end_ x p keys mem
   obtain ⟨eq, next, rfl⟩ := entered_update end_
   rw [eq]
-  have keep : store.placeExists p = true → t.placeExists p = true :=
-    same.elim (fun eq => by rw [eq]; exact id) fun off => off.places p
+  have keep : store.borrowedThere p = true → t.borrowedThere p = true :=
+    same.elim (fun eq => by rw [eq]; exact id) fun off => off.borrowed p
   apply keep
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)

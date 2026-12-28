@@ -70,7 +70,7 @@ section Presence
 
 private def Needed (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
     (p : Place) (row : Row SourcePt) : Prop :=
-  ∀ s acc, execRow r row s acc = .ok u evs c → s.placeExists p = true
+  ∀ s acc, execRow r row s acc = .ok u evs c → s.borrowedThere p = true
 
 private theorem needed_operands (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
     (p : Place) : OperandRelation (P' := SourcePt) (fun row _ => Needed r u evs c p row) where
@@ -86,7 +86,7 @@ private theorem needed_operands (r : StrandReach) (u : Store) (evs : List RowEve
     simp only [execRow] at ran
     split at ran
     · have later := rest _ _ _ ran
-      exact before_consume (p := q.redirectBy r.redirect) (by assumption) later
+      exact (PlacesRemain.refl s).take (p := q.redirectBy r.redirect) (by assumption) p later
     · cases ran
 
 /-- The rest of the arguments only read and consume. A target present when the
@@ -98,7 +98,7 @@ theorem arguments_present {σ : StateSetting} {act : ActId} {E : Prop} {K : Walk
     (as : List (String × Tree)) {initial : Store} {acc : List RowEvent} {fin : List (String × Held) → Row SourcePt}
     (ran : execRow r (withArgs prm source act names fuel as fin) initial acc = .ok u evs c)
     (present : ∀ args t acc, execRow r (fin args) t acc = .ok u evs c →
-        ∀ x p keys, (x, Held.ref p keys) ∈ args → t.placeExists p = true) :
+        ∀ x p keys, (x, Held.ref p keys) ∈ args → t.borrowedThere p = true) :
     OperandsPresent K prm source names fuel (as.map (·.2)) initial := by
   induction as generalizing initial acc fin with
   | nil => trivial

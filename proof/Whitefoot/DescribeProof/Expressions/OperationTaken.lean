@@ -78,7 +78,7 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
   have argRow := full.trans (operation_arguments kids resolved operands _ _ _ k)
   have ok := ran
   rw [argRow] at ok
-  have callee := (given_of (declared_of declared) read).callee
+  have callee := (given_of (rowReads_measure reading) (declared_of declared) read).callee
   have ctx : info.ctx = dc.decl.ctx := by
     unfold callInfoOf callInfoBy at read
     obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 read
