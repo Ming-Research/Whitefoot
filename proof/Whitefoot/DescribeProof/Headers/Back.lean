@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.Invariants
 import Whitefoot.DescribeProof.Headers.Carry
 import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.KnownReferents.Proved
