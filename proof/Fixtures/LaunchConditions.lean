@@ -443,3 +443,16 @@ def selected (l : Loc Nat) : Option (List Place) :=
 #guard selected (.path ⟨.binding "w", [.part 0 .last, .field 0]⟩) == none
 
 end Probe.LaunchConditions
+
+open Kernel in
+-- The two comparisons need only launches that led to this destination.
+example {C P Q T : Type} [Code C P] [DecidableEq T] {c : C} {env : Env}
+    {J : Judges Q} {r : LaunchReading P Q T} {m : Machine P}
+    (own : ∀ u f, LaunchingAt c env u f → SeparatesAt J r f.point)
+    (past : ∀ {o n u f}, Launched c env m o n u f →
+      LaunchFactsHoldAt J r u f ∧ WidenedApartHoldsAt J r u f ∧ WritesSpareWordsAt r u f) :
+    SeparationSound J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) ∧
+    PositionReadsApart J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) :=
+  ⟨launchesSeparate_of own (fun _ _ h => (past h).1) (fun _ _ h => (past h).2.1),
+   launchWordsApart_of own (fun _ _ h => (past h).1) (fun _ _ h => (past h).2.1)
+     (fun _ _ h => (past h).2.2)⟩
