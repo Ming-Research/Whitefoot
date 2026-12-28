@@ -30,7 +30,7 @@ row and no judgment of a state reads.
 namespace Kernel.ReadProgram
 
 open Modules (DeclRef Inst Site FileId ModId DeclView CallW CallStep)
-open ReadRecords (Unread Form child? leaves leaf? pathNames pathOf nodeSpan)
+open ReadRecords (Unread child? leaf? pathOf nodeSpan)
 
 /-! ## Tokens -/
 
@@ -128,7 +128,7 @@ def argumentWords (e : Setting) (σ : List Ty) (ρ : List CArg) (φ : List FnTy)
 /-- The file a declaration is in, with no role. -/
 def Setting.at (e : Setting) : ReadRecords.Where := { file := e.scope.f }
 
-def Setting.report (e : Setting) (form : Form) (n : Tree) : Out :=
+def Setting.report (e : Setting) (form : ReadRecords.Form) (n : Tree) : Out :=
   { toks := n.tokens, unread := [{ site := nodeSpan e.scope.f n, form }] }
 
 /-- An optional `targs` at an instance, after a group's expansion [FN-3]. -/
@@ -154,7 +154,7 @@ def nominalAt (e : Setting) (names : List Tok) : Option String :=
 
 /-- A type's written name, in place of its path's tokens. -/
 def typeNameOut (e : Setting) (ts : List Tok) : Out :=
-  match nominalAt e (pathNames ts) with
+  match nominalAt e (ReadRecords.pathNames ts) with
   | some x => inPlace ts [(.upper, x)]
   | none => { toks := ts }
 
@@ -227,7 +227,7 @@ def rewrite (e : Setting) : Nat → List String → Tree → Out
       match closedArguments e n with
       | some ws => inPlace n.tokens ws
       | none => e.report .unreadType n
-    else if p == "type_path" then typeNameOut e (leaves n)
+    else if p == "type_path" then typeNameOut e (ReadRecords.leaves n)
     else if p == "let_stmt" then own .typeid fun t => typeNameOut e [t]
     else if p == "const" then own .ident (valueOut e)
     else if p == "pbase" || p == "arm" || p == "epsuffix" || p == "erange" then
@@ -308,7 +308,7 @@ def Parts.name (b : Parts) (i : Inst) : String :=
 /-- The struct and enum declarations of the bound unit. -/
 def nominalUnits (b : Parts) : List Piece :=
   match Modules.boundUnit b.raw with
-  | .ok u => u.modules.flatMap fun m => (Modules.moduleDecls b.raw m).filterMap fun (f, d) =>
+  | .ok u => u.modules.flatMap fun m => (moduleDecls b.raw m).filterMap fun (f, d) =>
       if d.kind == .struct || d.kind == .enum then
         let e : Setting := { scope := .of b.given.modules b.given.types b.raw m f d, name := b.name }
         some <| match declarationNode b.trees f d with

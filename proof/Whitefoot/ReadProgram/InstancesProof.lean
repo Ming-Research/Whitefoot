@@ -95,7 +95,7 @@ theorem loop_closed : ∀ (fuel : Nat) (qs : List Nat) (vs : List (Inst × Optio
               · obtain ⟨x, hx, e⟩ := List.any_eq_true.1 there
                 exact List.mem_append_left _ (List.mem_map.2 ⟨x, hx, eq_of_beq e⟩)
               · refine List.mem_append_right _ (List.mem_map.2 ⟨(j, some q), List.mem_map.2 ⟨j, ?_, rfl⟩, rfl⟩)
-                exact List.mem_filter.2 ⟨hj, by simpa using there⟩
+                exact List.mem_filter.2 ⟨hj, by rw [Bool.not_eq_true] at there; rw [there]; rfl⟩
             · exact .inl (List.mem_append_left _ mem)
           · exact .inr fun j hj => further j hj (closed j hj)
         · refine .inl (List.mem_append_right _ (List.mem_map.2 ⟨k - vs.length, List.mem_range.2 ?_, by omega⟩))
