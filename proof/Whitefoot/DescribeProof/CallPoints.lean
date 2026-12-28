@@ -11,7 +11,7 @@ an activation that left the point goes on by it.
 A call's edge is the one that evaluates its arguments
 (`EntryCalls.row_begins`). A row joins a started call only at a join's phase,
 where each edge has the started call (`symEdges_joined`), and an edge with a
-call has a continuation (`CallEdges.edge_into`).
+call has a continuation (`Formed.edge_into`).
 -/
 
 namespace Kernel.DescribeProof.EntryCalls
