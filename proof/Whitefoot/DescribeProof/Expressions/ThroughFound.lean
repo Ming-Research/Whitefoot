@@ -160,11 +160,8 @@ theorem own_address {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers 
     · subst steps
       simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
       obtain ⟨rfl, _⟩ := walk
-      have room : (k.isEmpty || (V.setAt k none).isSome) = true := by
-        by_cases whole : k = []
-        · subst whole
-          rfl
-        · rw [setAt_of_at whole first, Bool.or_true]
+      have room : k = [] ∨ (V.setAt k none).isSome = true :=
+        (Decidable.em (k = [])).imp_right fun whole => setAt_of_at whole first
       simp [loc, refers, guard, room]
     · have some_ : path.isEmpty = false := not_empty (a := []) steps
       simp [loc, refers, some_, first, walk]

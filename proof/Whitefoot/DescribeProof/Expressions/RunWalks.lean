@@ -114,9 +114,7 @@ theorem run_evaluated {sub? : Option Subscript} {base l h l' h' : Held}
   · have out : (fun k => withRun sub? base (.owned (.int 64 false z)) (.owned (.int 64 false u)) fun run => V run k) =
         fun _ => .outside "a run whose lower endpoint is past its upper one" := by
       funext k
-      unfold withRun
-      try dsimp only
-      rw [ite_eq_left reversed]
+      exact ite_eq_left reversed
     rw [out]
     exact .stops _ (K.outside _ _) (low z u rfl rfl reversed)
   have ordered : z.toNat ≤ u.toNat := Nat.le_of_not_lt reversed
@@ -125,9 +123,7 @@ theorem run_evaluated {sub? : Option Subscript} {base l h l' h' : Held}
     have out : (fun k => withRun sub? (.owned w) (.owned (.int 64 false z)) (.owned (.int 64 false u)) fun run => V run k) =
         fun _ => .outside "a referent step of a value that is no reference" := by
       funext k
-      unfold withRun
-      try dsimp only
-      rw [ite_eq_right reversed]
+      exact ite_eq_right reversed
     rw [out]
     exact .outside (by decide +kernel)
   | range b es keys =>
@@ -135,17 +131,13 @@ theorem run_evaluated {sub? : Option Subscript} {base l h l' h' : Held}
     · have out : (fun k => withRun sub? (.range b es keys) (.owned (.int 64 false z)) (.owned (.int 64 false u))
           fun run => V run k) = fun _ => .outside "a run past the elements of the run it is taken of" := by
         funext k
-        unfold withRun
-        try dsimp only
-        rw [ite_eq_right reversed, ite_eq_left over]
+        exact (ite_eq_right reversed).trans (ite_eq_left over)
       rw [out]
       exact .stops _ (K.outside _ _) (past z u b es keys rfl rfl ordered rfl over)
     · have walk : (fun k => withRun sub? (.range b es keys) (.owned (.int 64 false z)) (.owned (.int 64 false u))
           fun run => V run k) = V (.range b ((es.drop z.toNat).take (u.toNat - z.toNat)) keys) := by
         funext k
-        unfold withRun
-        try dsimp only
-        rw [ite_eq_right reversed, ite_eq_right over]
+        exact (ite_eq_right reversed).trans (ite_eq_right over)
       rw [congrFun walk k] at row
       rw [walk]
       have here := next z u _ [] rfl rfl ordered ⟨Nat.le_of_not_lt over, rfl⟩ (by rw [List.append_nil]; exact row)
@@ -156,9 +148,7 @@ theorem run_evaluated {sub? : Option Subscript} {base l h l' h' : Held}
       have out : (fun k => withRun none (.ref q keys) (.owned (.int 64 false z)) (.owned (.int 64 false u))
           fun run => V run k) = fun _ => .outside "a run of a base with no subscript" := by
         funext k
-        unfold withRun
-        try dsimp only
-        rw [ite_eq_right reversed]
+        exact ite_eq_right reversed
       rw [out]
       exact .outside (by decide +kernel)
     | some sub =>
@@ -169,9 +159,7 @@ theorem run_evaluated {sub? : Option Subscript} {base l h l' h' : Held}
         have walk : (fun k => withRun (some sub) (.ref q keys) (.owned (.int 64 false z)) (.owned (.int 64 false u))
             fun run => V run k) = V (made 0 0) := by
           funext k
-          unfold withRun
-          try dsimp only
-          rw [ite_eq_right reversed, ite_eq_right (by rw [reads]; decide)] <;> rfl
+          exact (ite_eq_right reversed).trans (ite_eq_right (by rw [reads]; decide))
         rw [congrFun walk k] at row
         rw [walk]
         have here := next z u (made 0 0) [] rfl rfl ordered
@@ -190,9 +178,7 @@ theorem run_evaluated {sub? : Option Subscript} {base l h l' h' : Held}
         have walk : (fun k => withRun (some sub) (.ref q keys) (.owned (.int 64 false z)) (.owned (.int 64 false u))
             fun run => V run k) = fun k => .read ⟨q.root, q.path ++ [Layout.head]⟩ fun w => first w k := by
           funext k
-          unfold withRun
-          try dsimp only
-          rw [ite_eq_right reversed, ite_eq_left reads] <;> rfl
+          exact (ite_eq_right reversed).trans (ite_eq_left reads)
         rw [congrFun walk k] at row
         rw [walk]
         refine .peek (V := first) row fun evs x y head alike stands => ?_
