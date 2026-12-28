@@ -2,6 +2,8 @@ import Fixtures.Lowering
 import Fixtures.States
 import Whitefoot.SecondCaseWalk
 import Whitefoot.SiteStates
+import Whitefoot.StateProof.Measures
+import Whitefoot.StateProof.ReadMap.Clause
 
 /-! A local invariant first measures the value of an earlier binding [STATE-2, STATE-3].
 The control changes only what the invariant reads. -/
@@ -111,4 +113,26 @@ private def afterJoin (otherReads : Bool) : Option String := do
 #guard afterJoin true == some "other"
 
 end
+open StateProof.Extend ReadMapProof
+
+variable {σ : StateSetting}
+
+-- An old occurrence can survive a change of valuation and of facts.
+example {s t : State σ} {v w : SValuation} (hs : WF s) (ht : WF t)
+    (nodes : ∀ n ∈ s.nodes, n ∈ t.nodes) (kept : KeepsInputs s v w)
+    (typed : MeasuresTyped σ s v) (old : ∀ p, PlainlyRead t p → PlainlyRead s p) :
+    MeasuresTyped σ t w := by
+  intro p hp
+  exact typed.inherited hs ht nodes kept (old p hp)
+
+-- Only actual uses without a range projection need a typed base.
+example {m : ReadMap} {r out : Rel} {avoid : List String} (P : String → Prop)
+    (shape : RelShaped [] r)
+    (checked : (Stated.rel r).checkedValues σ m avoid = some (.rel out))
+    (names : ∀ u ∈ r.readUses [], u.selection = none → P ((u.mapped m).getD u.root))
+    (selected : ∀ u ∈ r.readUses [], u.selection.isSome = true → m.length u.root = none →
+      ∀ y, u.mapped m = some y → P y) :
+    ∀ p ∈ out.valueMeasures, P p.1 :=
+  ReadMapProof.measured_names P shape checked names selected
+
 end FirstPlainMeasure
