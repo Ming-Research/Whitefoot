@@ -112,7 +112,7 @@ private theorem lookup_range (x : String) (xs : List (String × RangeMode)) :
     by_cases eq : name = x
     · subst name
       simp [List.lookup]
-    · simp [List.lookup, eq, Ne.symm eq, ih]
+    · simp [List.lookup, beq_eq_false_iff_ne.mpr eq, beq_eq_false_iff_ne.mpr (Ne.symm eq), ih]
 
 /-- The range bit in the state and in the chapter 9 parameter comes from
 the same declaration. Chapter 7 records the referent type in either case. -/
