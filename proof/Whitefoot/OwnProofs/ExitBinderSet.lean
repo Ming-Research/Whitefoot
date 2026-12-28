@@ -154,7 +154,7 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)
-    (hnone : ∀ s', R.rootTy st.frames s' r = none)
+    (hnone : ∀ s', R.rootTy st.frames s' r = none) (off : ∀ o, r ≠ .word o)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
     (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun) :
     RootKept.Same r m.store u := by
@@ -183,7 +183,7 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, state := Realized.stateAt_of body hi
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-  refine RowRoots.root_same d r ?_ hnone
+  refine RowRoots.root_same d r off ?_ hnone
   intro e he y hy heq
   have hyb := hbin y heq
   have own := Guards.own_of_formed formed
