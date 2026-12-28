@@ -227,7 +227,7 @@ theorem argumentsApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractR
     exact values s st fr fn i f b site store evs ctl args run at_ hf hb call ran passed k move place offsets v
       bits signed z arg value _ q l t last res end_
 
-theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K}
+theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] {prog : Prog T K}
     {c : C} {r : Realization T P} {env : Env} {m : Machine P} (accepted : Accepted prog r.states)
     (realized : RealizesCalls c env prog r) (paths : PathsResolveByStep prog r)
     (cells : ∀ fn i, LawfulCells (r.states fn i).tc) (written : ∀ f ∈ prog, f.boundary.NamesNoSummary)

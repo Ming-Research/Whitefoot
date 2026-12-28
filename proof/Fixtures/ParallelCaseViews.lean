@@ -155,7 +155,7 @@ macro "source_row" : tactic =>
   `(tactic| (
     rw [code_eq]
     refine source_goes (by kernel_rfl) ?_
-    unfold sourceRowOf sourceRowWith
+    unfold Goes sourceRowOf sourceRowWith
     (repeat' row_step) <;> first
       | exact True.intro
       | (show goesOn _ _ _ = true; kernel_rfl)))
@@ -292,7 +292,7 @@ theorem membersRealized {K : Type} (prog : Prog String K) : MembersRealized code
       · cases entry
   · obtain ⟨x, found, same⟩ := Option.map_eq_some_iff.mp (show (layout.find? (·.1 == key pt)).map (·.2) = some (fn, i) from site)
     have mem := List.mem_of_find?_eq_some found
-    have at_ : x.1 = key pt := eq_of_beq (List.find?_some (p := fun e => e.1 == key pt) found)
+    have at_ : x.1 = key pt := eq_of_beq (List.find?_some (p := fun (e : SourcePt × String × Nat) => e.1 == key pt) found)
     obtain ⟨a, back⟩ := launchedBy_key pt
     have row := each x mem a act
     rw [at_, back, show x.2.1 = fn from congrArg Prod.fst same] at row
