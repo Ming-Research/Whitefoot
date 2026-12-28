@@ -195,12 +195,39 @@ def ReleasesEach (prm : RowParams) : Prop :=
   ∀ pt : SourcePt, ∃ walk : String → Option (Owned → List ObjId), ∀ (act : ActId) (gone : List String),
     prm.release pt act gone = gone.filterMap fun b => (walk b).map fun w => (Place.binding act b, w)
 
+/-! ## The places of a second row -/
+
+/-- The part moves whose held values are at a point of a function: that of its
+statement, or, at a stage of a return whose result list holds a call or makes a
+handle, that of the expression the stage evaluates, as `symEdgesOf` reads them. Two
+expressions of one list hold their values in slots of the same name, one after
+the other, so the stage says whose they are. -/
+def heldMoves (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : List PartMove :=
+  match stmtAt f.body pos with
+  | none => []
+  | some s =>
+    match listStage? prm src f.name s.stmt phase with
+    | some (es, i, _) => (es[i]?.bind fun e => partMove? (scopeAt f pos) (.node "return_stmt" [e])).toList
+    | none => (partMove? (scopeAt f pos) s.stmt).toList
+
+/-- The rows' subscript cell at each step of a place over held values is the one at
+the step the source writes. The second row of a statement that moves a part reads
+such places: it borrows a place with the slot of a held value for a subscript or an
+endpoint of a run (`holdOperand`), and `PartMove.written` gives the source's place.
+A step keeps its bracket, by which the source tells it from every other. -/
+def HeldCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
+  ∀ (pos : SPos) (phase : Nat), ∀ m ∈ heldMoves prm src f pos phase, ∀ p : Tree,
+    (pos, m.written (placeExpr p)) ∈ typedExprs f → ∀ s ∈ p.kids.drop 1,
+      prm.subscript src (m.written s) = prm.subscript src s
+
 /-- The rows and the setting select the same places.
 
 - `places`: under the types `TypesRead` gives a function's bindings, each
   place the source writes takes the same step in both: a field's and a payload
   field's index, a subscript's slot with the path to it, a measure's value and
   a run's slots.
+- `heldCells`: a subscript or a run's endpoint that a statement's second row
+  reads from a held value has the cell of the step the source writes.
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
   fields its variant or struct has.
@@ -214,6 +241,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
+  heldCells : ∀ f ∈ src.fns, HeldCells prm src f
   constructions : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
     x.2.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .construction tag fields →
     sp.exprTy f x.1 x.2 = some t →

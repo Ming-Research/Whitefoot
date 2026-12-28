@@ -484,6 +484,7 @@ import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
 import Fixtures.OffsetReads
 import Fixtures.ParentRuns
+import Fixtures.HeldSubscripts
 import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays

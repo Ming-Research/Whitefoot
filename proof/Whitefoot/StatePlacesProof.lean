@@ -140,9 +140,11 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
       (armsOf x.2).isEmpty && !hasNode x.2.stmt.kids "fieldbind_list" && (propagated? x.2.stmt).isNone) = true)
     (single : (src.fns.all fun f => decide (f.results.length = 1)) = true)
     (releases : ReleasesEach prm)
-    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
+    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none)
+    (cells : ∀ s t : Tree, prm.subscript src s = prm.subscript src t) :
     PlacesRead src prm sp where
   places f hf := ⟨rootTy f, pageTy, pages, types f hf, places f hf⟩
+  heldCells _ _ _ _ _ _ _ _ _ _ := cells _ _
   constructions := by
     intro f hf x hx ck tag names t hk hr
     have h := List.all_eq_true.mp (List.all_eq_true.mp noConstruction f hf) x hx
@@ -188,10 +190,11 @@ theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePa
     (fields : ∀ s, prm.step src s = none) (measures : ∀ s, prm.measure src s = none)
     (slots : ∀ t s sub, subscripted t = true → prm.subscript src s = some sub → SlotSelects σ t sub)
     (releases : ReleasesEach prm)
-    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
+    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none)
+    (cells : ∀ s t : Tree, prm.subscript src s = prm.subscript src t) :
     PlacesRead src prm sp := by
   refine PlacesRead.of_places PageTypes.none types (fun f hf x hx p hp => ?_) facts.noConstruction facts.noParts
-    facts.single releases remains
+    facts.single releases remains cells
   have h := List.all_eq_true.mp (List.all_eq_true.mp facts.places f hf) x hx
   unfold exprPlaceRead at h
   rw [hp] at h
@@ -214,7 +217,7 @@ theorem firstCasePlaces_read :
     PlacesRead firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) := by
   refine PlacesRead.of_facts firstCasePlaceFacts
     (fun f hf => gives_of_givesB (List.all_eq_true.mp firstCaseTypingFacts.expressions f hf))
-    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt => ?_) (fun _ _ _ => rfl)
+    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt => ?_) (fun _ _ _ => rfl) (fun _ _ => rfl)
   · have h' : (none : Option Subscript) = some _ := h
     exact absurd h' (by simp)
   · refine ⟨fun b => (firstCaseLive.find? (·.1 == (pt.fn, b))).map fun e => releaseWalk firstCaseCells e.2,

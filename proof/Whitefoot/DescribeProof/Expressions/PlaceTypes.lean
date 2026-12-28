@@ -13,7 +13,7 @@ statement walks from the type of the root's version (`OnEdge.root_selects`).
 A statement's second row walks trees over held values. Their fields and payload fields
 are the source's own words, and a subscript's step differs from the source's in the atom
 in its brackets (`RowLeads.written`). The rows look a subscript's cell up by the step
-itself, so that both steps have one cell is asked (`CellsWritten`).
+itself, and the reading gives both steps one cell (`PlacesRead.heldCells`).
 -/
 
 namespace Kernel
@@ -24,13 +24,9 @@ open DescribeProof.RootTypes StateProof
 
 variable {prm : RowParams} {src : Source} {idx : String → Option Int} {m : PartMove}
 
-/-- The rows' subscript cell at a step over held values is that at the step the source
-wrote. -/
-def CellsWritten (prm : RowParams) (src : Source) (written : Tree → Tree) : Prop :=
-  ∀ s : Tree, s.prod = "psuffix" → prm.subscript src (written s) = prm.subscript src s
-
-theorem TakesPart.written (atoms : HeldAtoms m.held) (cells : CellsWritten prm src m.written) {w : Owned} {s : Tree}
-    {step : SStep} {p : Path} (is : s.prod = "psuffix") (row : TakesPart prm src idx w s step p) :
+theorem TakesPart.written (atoms : HeldAtoms m.held) {w : Owned} {s : Tree} {step : SStep} {p : Path}
+    (cell_ : prm.subscript src (m.written s) = prm.subscript src s) (is : s.prod = "psuffix")
+    (row : TakesPart prm src idx w s step p) :
     TakesPart prm src idx w (m.written s) step p := by
   cases step with
   | field f =>
@@ -60,20 +56,22 @@ theorem TakesPart.written (atoms : HeldAtoms m.held) (cells : CellsWritten prm s
     | node pr' ks' =>
       rw [inner] at shape
       refine ⟨o, pr', ks', more.map m.written, sub, z, h, c, shape, ?_, (range_written atoms is).trans plain,
-        (cells s is).trans cell, rest⟩
+        cell_.trans cell, rest⟩
       unfold wildStep at wild ⊢
       rw [kids] at wild
       rw [shape]
       exact wild
 
-theorem RowLeads.written (atoms : HeldAtoms m.held) (cells : CellsWritten prm src m.written) :
+theorem RowLeads.written (atoms : HeldAtoms m.held) :
     ∀ (steps : List Tree) {w : Owned} {path : SPath} {q : Path}, (∀ s ∈ steps, s.prod = "psuffix") →
+      (∀ s ∈ steps, prm.subscript src (m.written s) = prm.subscript src s) →
       RowLeads prm src idx w steps path q → RowLeads prm src idx w (steps.map m.written) path q
-  | [], _, _, _, _, row => row
-  | s :: rest, _, _, _, is, row => by
+  | [], _, _, _, _, _, row => row
+  | s :: rest, _, _, _, is, cells, row => by
     obtain ⟨step, tail, p, more, path, place, one, row⟩ := row
-    exact ⟨step, tail, p, more, path, place, one.written atoms cells (is s List.mem_cons_self), fun c there =>
-      RowLeads.written atoms cells rest (fun x hx => is x (List.mem_cons_of_mem _ hx)) (row c there)⟩
+    exact ⟨step, tail, p, more, path, place, one.written atoms (cells s List.mem_cons_self) (is s List.mem_cons_self),
+      fun c there => RowLeads.written atoms rest (fun x hx => is x (List.mem_cons_of_mem _ hx))
+        (fun x hx => cells x (List.mem_cons_of_mem _ hx)) (row c there)⟩
 
 end FormsProof
 
@@ -95,24 +93,29 @@ theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ so
     {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
     ∃ mv : PartMove, HeldAtoms mv.held ∧ written = mv.written ∧
-      ∀ x r, x.toList.head? ≠ some '#' → List.lookup x rd.names = some r →
-        (scopeAt fn q).lookup x = some r ∧ r ∈ bindingRoots fn := by
+      (∀ x r, x.toList.head? ≠ some '#' → List.lookup x rd.names = some r →
+        (scopeAt fn q).lookup x = some r ∧ r ∈ bindingRoots fn) ∧
+      ∀ p, (q, mv.written (placeExpr p)) ∈ typedExprs fn → ∀ s ∈ p.kids.drop 1,
+        prm.subscript source (mv.written s) = prm.subscript source s := by
   unfold rowReads at listed
   split at listed
   · cases listed
   · next s0 hs =>
     have here : pt.pos ∈ fnPositions fn := mem_bodyPositions hs
     have own : id = (PartMove.mk [] [] s0).written := funext fun e => (written_none rfl e).symm
+    have same : ∀ p : Tree, (q, (PartMove.mk [] [] s0).written (placeExpr p)) ∈ typedExprs fn → ∀ s ∈ p.kids.drop 1,
+        prm.subscript source ((PartMove.mk [] [] s0).written s) = prm.subscript source s := fun _ _ s _ =>
+      congrArg _ (written_none rfl s)
     dsimp only at listed
     rcases List.mem_cons.1 listed with is | listed
     · cases is
-      exact ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ⟨scope, scope_root here scope⟩⟩
+      exact ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ⟨scope, scope_root here scope⟩, same⟩
     · rcases List.mem_append.1 listed with listed | listed
       · obtain ⟨mv, hm, is⟩ := List.mem_map.1 listed
         cases is
         have all := held_reads (body_derived reads hf) hs hm
         have atoms : HeldAtoms mv.held := fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩
-        refine ⟨mv, atoms, rfl, fun x r word scope => ?_⟩
+        refine ⟨mv, atoms, rfl, fun x r word scope => ?_, reads.places.heldCells fn hf _ _ mv hm⟩
         have scope : (mv.names pt.pos ++ scopeAt fn pt.pos).lookup x = some r := scope
         rw [lookup_append] at scope
         unfold PartMove.names at scope
@@ -124,7 +127,7 @@ theorem reading_scope (reads : StateReading source prm sp bound) (hf : fn ∈ so
           have is : s0.stmt.prod = "atomic_stmt" :=
             eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp guard).1).2
           cases List.mem_singleton.1 listed
-          refine ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ?_⟩
+          refine ⟨⟨[], [], s0⟩, .nil, own, fun x r _ scope => ?_, same⟩
           have scope : (boundIn s0.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos).lookup x = some r := scope
           refine ⟨by rw [guard_scope hs is]; exact scope, ?_⟩
           rw [lookup_append] at scope
@@ -211,7 +214,7 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    (cells : CellsWritten (R.params src) (R.source src) written) {p : Tree} {x : Tok} {steps : List Tree} {r : String}
+    {p : Tree} {x : Tok} {steps : List Tree} {r : String}
     (on : WalkedOn fn q written p) (kids : p.kids = .node "pbase" [.leaf x] :: steps)
     (scope : List.lookup x.text rd.names = some r) :
     ∃ rootTy : String → Option (R.setting src).Ty, (∀ ver, st.rootVer r = some ver → st.tyOf ver = rootTy r) ∧
@@ -225,10 +228,14 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
     rw [bare_steps kids bare]
     exact .nil
   case inl =>
-    obtain ⟨mv, atoms, rfl, namesBound⟩ := reading_scope reads hf listed
+    obtain ⟨mv, atoms, rfl, namesBound, cells⟩ := reading_scope reads hf listed
     have whole : (Tree.node p.prod (p.kids ++ more)).kids = .node "pbase" [.leaf x] :: (steps ++ more) := by
       show p.kids ++ more = _
       rw [kids, List.cons_append]
+    have cells : ∀ k ∈ steps ++ more, (R.params src).subscript (R.source src) (mv.written k) =
+        (R.params src).subscript (R.source src) k := fun k mem => cells _ typed k (by
+      rw [whole]
+      exact mem)
     have typed : (q, placeExpr (mv.written (.node p.prod (p.kids ++ more)))) ∈ typedExprs fn := by
       rw [show mv.written (placeExpr (.node p.prod (p.kids ++ more))) =
           placeExpr (mv.written (.node p.prod (p.kids ++ more))) from
@@ -266,13 +273,15 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
         · next is =>
           rw [ite_eq_left is]
           refine ⟨rest.map mv.written, fun _ _ _ _ row =>
-            RowLeads.written atoms cells rest (fun k' mem => own k' (List.mem_cons_of_mem _ mem)) row,
+            RowLeads.written atoms rest (fun k' mem => own k' (List.mem_cons_of_mem _ mem))
+              (fun k' mem => cells k' (List.mem_append_left _ (List.mem_cons_of_mem _ mem))) row,
             more.map mv.written, ?_⟩
           rw [← List.map_append]
           exact selects
         · next is =>
           rw [ite_eq_right is]
-          refine ⟨(k :: rest).map mv.written, fun _ _ _ _ row => RowLeads.written atoms cells _ own row,
+          refine ⟨(k :: rest).map mv.written, fun _ _ _ _ row => RowLeads.written atoms _ own
+              (fun k' mem => cells k' (List.mem_append_left _ mem)) row,
             more.map mv.written, ?_⟩
           rw [← List.map_append]
           exact selects
@@ -285,7 +294,7 @@ theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Re
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    (cells : CellsWritten (R.params src) (R.source src) written) {p : Tree} (on : WalkedOn fn q written p)
+    {p : Tree} (on : WalkedOn fn q written p)
     {name : String} {fuel' : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     (gives : placeActs rd name fuel' p = some (as, at_)) (direct : at_.through = none) {r : String}
     (root : at_.root = some r) {ver : String} (at_ver : st.rootVer r = some ver) {base : (R.setting src).Ty}
@@ -300,7 +309,7 @@ theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Re
       ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, goes, _⟩⟩ := place_cases gives
     · rw [root] at root'
       cases root'
-      obtain ⟨rootTy, same, selects⟩ := edge.root_selects accepts reads laws found listed cells on kids scope
+      obtain ⟨rootTy, same, selects⟩ := edge.root_selects accepts reads laws found listed on kids scope
       have as_ := steps_as _ _ _ _ _ walk
       have ranged : ∀ k ∈ steps, hasNode k.kids "range_tail" = false := fun k mem => by
         have none_ := (StepsAs.wildPath as_).2.2
