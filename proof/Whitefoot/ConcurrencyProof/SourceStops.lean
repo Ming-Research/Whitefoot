@@ -266,14 +266,19 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
 
 variable [Code C P] {c : C} {env : Env}
 
-/-- Each row that a strand of a reached machine runs at a point of `G` ends in
-a settled control. -/
-def RowsRunSettled (c : C) (env : Env) (G : P → Prop) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (events : List RowEvent)
+/-- Each row that a strand of machine `m` runs at a point of `G` ends in a
+settled control. -/
+def RowsSettledAt (c : C) (env : Env) (G : P → Prop) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (events : List RowEvent)
     (k : Control P), RunningFrame c env m s st f → G f.point →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events k → k.Settled G
 
-private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+/-- Each row that a strand of a reached machine runs at a point of `G` ends in
+a settled control. -/
+def RowsRunSettled (c : C) (env : Env) (G : P → Prop) : Prop :=
+  ∀ m : Machine P, RowsSettledAt c env G m
+
+private theorem own (rows : RowsSettledAt c env G m) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
     {e : List Effect} (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
@@ -296,7 +301,7 @@ private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Mach
         · rename_i row
           refine control h (keep hm ?_) hst (frames f List.mem_cons_self)
             (fun g hg => frames g (List.mem_cons_of_mem _ hg))
-            (rows m s st f _ _ _ ⟨reach, live, hs, owes, mode, callers, eq⟩ (frames f List.mem_cons_self) row)
+            (rows s st f _ _ _ ⟨reach, live, hs, owes, mode, callers, eq⟩ (frames f List.mem_cons_self) row)
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · rename_i ids cells next eq
       have mode : G next := by
@@ -371,15 +376,15 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
       · cases h
     · cases h
 
-/-- Every strand of a reached machine is settled, where the rows its strands
-ran are. -/
-theorem settled_of_run (entry : G (Code.entry c)) (rows : RowsRunSettled c env G)
-    (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
-  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.SettledIn G) ?_ ?_ reach
+/-- Every strand of a reached machine is settled, where the rows of the steps
+that led there are. Nothing is asked of a row it would run next. -/
+theorem settled_of_past (entry : G (Code.entry c)) (reach : Reaches c env (Machine.start c) m)
+    (rows : ∀ u, StrictlyBefore c env m u → RowsSettledAt c env G u) : m.SettledIn G := by
+  refine reaches_invariant_past (c := c) (env := env) (on := RowsSettledAt c env G) (Machine.SettledIn G) ?_ ?_ reach rows
   · intro st hst
     obtain rfl := List.mem_singleton.mp hst
     exact ⟨cons entry (fun _ mem => by cases mem), True.intro⟩
-  intro m n src reached hm step
+  intro m n src reached here _ hm step
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -398,8 +403,14 @@ theorem settled_of_run (entry : G (Code.entry c)) (rows : RowsRunSettled c env G
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own rows reached next hm) rfl
+      exact keep (own (here reached) reached next hm) rfl
     · cases step
+
+/-- Every strand of a reached machine is settled, where the rows its strands
+ran are. -/
+theorem settled_of_run (entry : G (Code.entry c)) (rows : RowsRunSettled c env G)
+    (reach : Reaches c env (Machine.start c) m) : m.SettledIn G :=
+  settled_of_past entry reach fun u _ => rows u
 
 /-- Every strand of a reached machine is settled. -/
 theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G :=

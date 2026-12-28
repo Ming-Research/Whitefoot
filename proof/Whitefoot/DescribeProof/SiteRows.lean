@@ -386,8 +386,9 @@ theorem SourceRows.of_real (accepts : sourceRejections b.code.base.params b.code
     (real : RealizesProgram b env tc pr prog nodeOf val) : SourceRows b env := by
   have follow := sitesFollow_of_formed formed
   refine ⟨fun {m s st f store events ctl} run _ row => .inl ⟨?_, ?_⟩, fun run called _ => ?_⟩
-  · exact settled_mono (fun _ => uncalled_of_bare) (PlainPoints.rows_plain accepts formed follow texts once real
-      m s st f store events ctl run (.inl (plainPoints_running accepts formed follow texts once real run)) row)
+  · exact settled_mono (fun _ => uncalled_of_bare) (PlainPoints.rows_plain accepts formed follow texts once
+      (PlainPoints.launchFree_of_real real m) s st f store events ctl run (.inl (plainPoints_running accepts formed follow texts once
+      (fun u _ => PlainPoints.launchFree_of_real real u) (PlainPoints.launchFree_of_real real _) run)) row)
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
     obtain ⟨fn, j, _, step, _⟩ := steps m trivial s st f run
     rw [row] at step
@@ -395,7 +396,8 @@ theorem SourceRows.of_real (accepts : sourceRejections b.code.base.params b.code
     | overlap _ _ _ => exact (PlainPoints.overlap_unrealized step).elim
     | _ => exact True.intro
   · have role := called_role called
-    rw [plainPoints_running accepts formed follow texts once real run] at role
+    rw [plainPoints_running accepts formed follow texts once
+      (fun u _ => PlainPoints.launchFree_of_real real u) (PlainPoints.launchFree_of_real real _) run] at role
     cases role
 
 /-- Every execution of an accepted and realized program runs such rows. -/

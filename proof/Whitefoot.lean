@@ -1783,6 +1783,7 @@ import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.AlikeOverlay
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.DescribeProof.Since

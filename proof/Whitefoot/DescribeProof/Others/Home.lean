@@ -1,9 +1,9 @@
 import Whitefoot.DescribeProof.Others
 
 /-!
-# A frame of today's executions is read at home (part L8, #2021)
+# Before the first launch a frame is read at home (part L8, #2021)
 
-In today's executions no overlap site has begun its members, so each frame is at a
+Where no executed row began an overlap site (`LandsAt.launchFree`), each frame is at a
 point that saves no calling activation and is read in its own activation (`at_home`).
 
 The proof of `OthersAndAtomic` takes the same restriction in a second form: that
@@ -24,20 +24,18 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- A frame is read in its own activation, at a point that saves no calling activation.
 
-It holds because `RealizesProgram` admits no node for an overlap site, so that no
-site has begun its members (`barePoints`). #1890 lets it admit one. A member's
+It holds because no executed row began a site (`barePoints`): realization admits no
+node for an overlap site. #1890 lets it admit one. A member's
 points then save the caller, so they are not of this form; and the restriction
 reaches a member's callees too: they stand at points without a caller, so this
 theorem holds of them, but their activations have the member's origin, so
 `ExitHistory.frame_ids` no longer gives the strand's own. `Origins.placed_origin` says what holds of all of them. -/
-theorem at_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) {s : StrandId} {st : Strand SourcePt}
+theorem at_home {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) :
     f.readAct = f.act ∧ SPt.of f.point = SPt.of { f.point with caller := none } := by
   have bare := barePoints (c := R.started src entryStart received) (sourceJudged h.accepts) h.contexts.sites
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once
-    (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame
+    h.reaches h.launchFree st (List.mem_of_find?_eq_some found) f frame
   have noCall : f.point.callAct? = none := by
     rcases bare with plain | ⟨_, _, launch, _⟩
     · simp [SourcePt.callAct?, plain]
@@ -46,11 +44,9 @@ theorem at_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     by simp [SPt.of, noCall, show SourcePt.callAct? { f.point with caller := none } = none from rfl]⟩
 
 /-- The same of the frame a strand executes a row of next. -/
-theorem ready_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) {s : StrandId} {f : Frame SourcePt}
+theorem ready_home {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env entryStart received m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.readAct = f.act ∧ f.point.caller = none := by
-  have plain := ready_plain h free reach ready
+  have plain := ready_plain h ready
   exact ⟨(SourcePt.reading_plain plain).1 f.act, plain⟩
 
 end Kernel.DescribeProof.Home
