@@ -134,8 +134,21 @@ theorem Evaluated.here {x y : α} {k : α → Row Q} {acts : List (Act σ)} {say
   rw [List.append_nil]
   exact K.stands_kept row roots
 
-/-- The walk reads a value, which an act names. The binding of the activation
-it reads at or below holds no reference the arrival counts as ended. -/
+/-- The walk reads a value at a place that exists, which an act names. The binding of the
+activation it reads at or below holds no reference the arrival counts as ended. -/
+theorem Evaluated.read_there {p : Place} (row : K.Stands (.read p k) acc st a)
+    (roots : (st.applyAll [one]).roots = st.roots)
+    (named : ∀ x, a.store.get? (K.where_ p) = some x → a.store.placeExists (K.where_ p) = true →
+      (∀ root below, K.where_ p = ⟨.binding act root, below⟩ → (∃ ver, (root, ver) ∈ st.roots) →
+        a.place root = some (Place.binding act root) → holderValid a root = true) →
+      ∃ out, ActsTaken σ st [one] a a held out ∧
+        ∀ v, out v → CoversUnder σ (st.applyAll [one]) a v → says (st.applyAll [one]) a v x) :
+    Evaluated K (fun k => .read p k) k [one] says (Alike E) target acc st a held := by
+  rcases K.read row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, exists_, walk, alike, next, left, valid⟩
+  · exact .stops why walk fun operation => absurd operation owner
+  · obtain ⟨out, taken, value⟩ := named x there exists_ valid
+    exact .gives evs x y a out walk taken (left _ roots) value alike (K.stands_kept next roots)
+
 theorem Evaluated.read {p : Place} (row : K.Stands (.read p k) acc st a)
     (roots : (st.applyAll [one]).roots = st.roots)
     (named : ∀ x, a.store.get? (K.where_ p) = some x →
@@ -143,11 +156,8 @@ theorem Evaluated.read {p : Place} (row : K.Stands (.read p k) acc st a)
         a.place root = some (Place.binding act root) → holderValid a root = true) →
       ∃ out, ActsTaken σ st [one] a a held out ∧
         ∀ v, out v → CoversUnder σ (st.applyAll [one]) a v → says (st.applyAll [one]) a v x) :
-    Evaluated K (fun k => .read p k) k [one] says (Alike E) target acc st a held := by
-  rcases K.read row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, walk, alike, next, left, valid⟩
-  · exact .stops why walk fun operation => absurd operation owner
-  · obtain ⟨out, taken, value⟩ := named x there valid
-    exact .gives evs x y a out walk taken (left _ roots) value alike (K.stands_kept next roots)
+    Evaluated K (fun k => .read p k) k [one] says (Alike E) target acc st a held :=
+  .read_there row roots fun x there _ => named x there
 
 end Steps
 

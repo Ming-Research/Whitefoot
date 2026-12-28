@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.PlaceWalks
 import Whitefoot.DescribeProof.Expressions.ReadsFound
 import Whitefoot.DescribeProof.Expressions.ThroughFound
+import Whitefoot.OwnProofs.RowLastBinding
 
 /-!
 # The place a walk finds is the one its acts name (part L8, #2200)
@@ -63,7 +64,7 @@ theorem steps_select (laws : StateLaws σ)
     (holds : StepsHold σ (offsetAt σ st v) w ty path) :
     selectedPlace σ b.store (contentIndex (evalAll σ v st)) ty (.ref base.place ks) (path.canonical st.canon) =
         some kp.place ∧ ∃ c, ownedAt b.store kp.place = some c := by
-  obtain ⟨_, more, place, row⟩ := says
+  obtain ⟨_, more, place, _, row⟩ := says
   have got := ownedAt_get here
   obtain ⟨t, c, walk, at_, _⟩ := walk_of_row laws steps typed selects (row w got) leads holds
   rw [place]
@@ -226,14 +227,36 @@ theorem RefBase.found {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams
     obtain ⟨found, value⟩ := steps_select laws (ks := ks) says here (typedHeld_owned typed) selects leads holds
     exact ⟨selected_element index low element at_e found, value⟩
 
+/-- Where an ordinary root holds no value of its own, as where it holds a reference or has
+been moved from, a place that is there and starts from it is the root itself. -/
+theorem StepsSay.whole {σ : StateSetting} {prm : RowParams} {source : Source} {act : ActId} {r : String}
+    {steps : List Tree} {path : SPath} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {kp : KeyedPlace}
+    (says : StepsSay prm source { place := Place.binding act r } steps path st a v kp)
+    (there : a.store.placeExists kp.place = true) (empty : ownedAt a.store (Place.binding act r) = none) :
+    path = [] ∧ kp.place = Place.binding act r := by
+  obtain ⟨_, more, place, whole, _⟩ := says
+  rw [place] at there
+  have none_ : more = [] := by
+    cases more with
+    | nil => rfl
+    | cons i rest =>
+      obtain ⟨w, here⟩ := RowLastBinding.owned_prefix (p := i :: rest) there 0 (Nat.zero_lt_succ _)
+      have here : a.store.get? (Place.binding act r) = some (.owned w) := here
+      rw [owned_of_get here] at empty
+      cases empty
+  subst none_
+  exact ⟨whole rfl, place⟩
+
 /-- The place a walk finds is the one its acts name. -/
 theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.setting src)) {prm : RowParams}
     {source : Source} {act : ActId}
     {at_ : PlaceAt} {steps : List Tree} {st : State (R.setting src)} (well : st.WellFormed = true)
     {a : ArrivalAt (R.setting src)} {v : SValuation} (covers : CoversUnder (R.setting src) st a v) {kp : KeyedPlace}
-    (says : Reached prm source act at_ steps st a v kp)
-    (direct : at_.through = none → ∀ r, at_.root = some r →
-      ∃ ver base w, OwnBase (R.setting src) prm source act r steps at_.path st a v ver base w)
+    (says : Reached prm source act at_ steps st a v kp) (there : a.store.placeExists kp.place = true)
+    (root_ : at_.through = none → ∀ r, at_.root = some r → st.formal? r = none ∧ referentBinding r = none ∧
+      (st.rootVer r).isSome = true ∧ v.place r = some (Place.binding act r))
+    (direct : at_.through = none → ∀ r, at_.root = some r → ∀ w, ownedAt a.store (Place.binding act r) = some w →
+      ∃ ver base, OwnBase (R.setting src) prm source act r steps at_.path st a v ver base w)
     (through : ∀ ref h, at_.through = some ref → contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       ∃ refTy ty, RefBase (R.setting src) prm source at_ ref steps st a v h refTy ty) : at_.Is st a v kp.place := by
   have by_ref : ∀ ref h, at_.through = some ref → contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
@@ -251,7 +274,26 @@ theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.s
       exact is_through laws inside well covers content base.type base.refers base.valid base.selected base.kept selected got
         base.alike fun t one other => ⟨base.address t _ u one other selected got, base.within t one other⟩
   rcases says with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b, es, ks, content, says⟩⟩
-  · obtain ⟨ver, base, w, own⟩ := direct none_ r root
+  · cases empty : ownedAt a.store (Place.binding act r) with
+    | none =>
+      obtain ⟨own, plain, version, placed⟩ := root_ none_ r root
+      obtain ⟨ver, at_ver⟩ := Option.isSome_iff_exists.1 version
+      obtain ⟨path, place⟩ := says.whole there empty
+      refine ⟨fun r' root' => ?_, fun ref goes => ?_⟩
+      · rw [root] at root'
+        cases root'
+        refine ⟨?_, fun _ => plain⟩
+        rw [path, place]
+        show placeAtPath (R.setting src) st v r [] = some (Place.binding act r)
+        unfold placeAtPath
+        rw [placed, at_ver]
+        dsimp only
+        rw [unprojected own]
+        rfl
+      · rw [none_] at goes
+        cases goes
+    | some w =>
+    obtain ⟨ver, base, own⟩ := direct none_ r root w empty
     obtain ⟨selected, u, got⟩ := steps_select laws (ks := []) says own.here own.typed own.selects own.leads own.holds
     refine ⟨fun r' root' => ?_, fun ref goes => ?_⟩
     · rw [root] at root'

@@ -32,7 +32,7 @@ theorem Evaluated.peek {p : Place} {V : Held → (α → Row Q) → Row Q} (row 
     (next : ∀ evs x y, a.store.get? p = some x → Alike E x y → K.Stands (V y k) (acc ++ evs) st a →
       Evaluated K (V x) k acts says like target (acc ++ evs) st a held) :
     Evaluated K (fun k => .read p fun h => V h k) k acts says like target acc st a held := by
-  rcases K.read (k := fun h => V h k) row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, walk, alike, stands, left, _⟩
+  rcases K.read (k := fun h => V h k) row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, _, walk, alike, stands, left, _⟩
   · exact .stops why (K.bind_stops (V := V) walk) fun operation => absurd operation owner
   · rw [K.stays] at there
     cases next evs x y there alike stands with
@@ -242,11 +242,13 @@ def offsetAt (σ : StateSetting) (st : State σ) (v : SValuation) (x : String) :
   contentIndex (evalAll σ v st) (st.canon x)
 
 /-- The place found is the base's part that the steps lead to, `path` being the acts'
-steps, where the store has a value at the base. It is reached as the base is. -/
+steps, where the store has a value at the base. It is the base only where the path has no
+step. It is reached as the base is. -/
 def StepsSay {σ : StateSetting} (prm : RowParams) (source : Source) (base : KeyedPlace) (steps : List Tree) (path : SPath) :
     Says σ KeyedPlace := fun st b v q =>
   q.keys = base.keys ∧ ∃ more, q.place = ⟨base.place.root, base.place.path ++ more⟩ ∧
-    ∀ w, b.store.get? base.place = some (.owned w) → RowLeads prm source (offsetAt σ st v) w steps path more
+    (more = [] → path = []) ∧ ∀ w, b.store.get? base.place = some (.owned w) →
+      RowLeads prm source (offsetAt σ st v) w steps path more
 
 theorem get_part {s : Store} {p : Place} {w c : Owned} {d : Path} (here : s.get? p = some (.owned w))
     (part : w.at? d = some c) : s.get? ⟨p.root, p.path ++ d⟩ = some (.owned c) := by
@@ -320,7 +322,7 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
         rw [withSteps]
       rw [walk] at stands ⊢
       exact .here stands rfl (.nil _ _ _) rfl fun v _ _ =>
-        ⟨rfl, [], by rw [List.append_nil], fun w _ => ⟨rfl, rfl⟩⟩
+        ⟨rfl, [], by rw [List.append_nil], fun _ => rfl, fun w _ => ⟨rfl, rfl⟩⟩
     | cons s rest =>
     have others : ∀ s ∈ rest, ∀ a ∈ s.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn :=
       fun s hs => offsets s (List.mem_cons_of_mem _ hs)
@@ -373,9 +375,9 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
             fuel { place := q, keys := base.keys } rest) stands1 fun h c evs words fixed stands2 => ?_
           refine (ih (by omega) rest others _ name (j + 1) fuel' bs tail two later _ _ _ _ k target edge1 placed1
             stands2).says_of fun e last taken1 v found holds covers says => ?_
-          obtain ⟨keys, below, place, leads⟩ := says
+          obtain ⟨keys, below, place, _, leads⟩ := says
           refine ⟨keys, Layout.slotPath (sub.slot h.toNat c.toNat z.toNat) ++ below,
-            by rw [place, List.append_assoc], fun w here => ?_⟩
+            by rw [place, List.append_assoc], fun none_ => absurd none_ (List.cons_ne_nil _ _), fun w here => ?_⟩
           refine ⟨_, _, _, _, rfl, rfl, ?_, fun part at_ => leads part (get_part here at_)⟩
           obtain ⟨w', permits, prem⟩ := given.premises
           obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem.accepts prem.reads prem.laws
@@ -413,8 +415,9 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
         rw [walk] at stands
         refine (ih (by omega) rest others (base.below [p]) name (j + 1) fuel' acts tail more later st b held acc k target
           edge placed stands).says_of fun e last taken1 v found holds covers says => ?_
-        obtain ⟨keys, below, place, leads⟩ := says
-        refine ⟨keys, [p] ++ below, by rw [place]; simp only [KeyedPlace.below, List.append_assoc], fun w here => ?_⟩
+        obtain ⟨keys, below, place, _, leads⟩ := says
+        refine ⟨keys, [p] ++ below, by rw [place]; simp only [KeyedPlace.below, List.append_assoc],
+          fun none_ => absurd none_ (List.cons_ne_nil _ _), fun w here => ?_⟩
         refine ⟨_, _, _, _, rfl, rfl, ?_, fun c at_ => leads c (get_part here at_)⟩
         rcases wild_shape wild noOffset with ⟨o, f', kids, rfl⟩ | ⟨o, v', o', f', kids, rfl⟩
         · exact ⟨o, f', p, kids, wild, part, rfl⟩

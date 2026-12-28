@@ -145,8 +145,8 @@ def handleWalking (plain : strand.reach.redirect = []) :
     exact False.elim row.reads
   read := by
     intro p k acc st a row
-    rcases walks_read (P := SourcePt) strand.reach a.store p with ⟨x, here, walk⟩ | ⟨why, owner, walk⟩
-    · rw [plain] at here walk
+    rcases walks_read (P := SourcePt) strand.reach a.store p with ⟨x, here, exists_, walk⟩ | ⟨why, owner, walk⟩
+    · rw [plain] at here exists_ walk
       have here : a.store.get? p = some x := here
       obtain ⟨valid, next⟩ := row.reads x here
       have reads : ∀ e ∈ [RowEvent.access { kind := .read, place := p } none], e.IsRead := by
@@ -154,7 +154,7 @@ def handleWalking (plain : strand.reach.redirect = []) :
         rw [List.mem_singleton] at mem
         subst mem
         rfl
-      refine .inr ⟨_, x, x, here, walk, .refl x, ⟨next, ?_, (validWith_reads reads).mpr row.valid⟩,
+      refine .inr ⟨_, x, x, here, exists_, walk, .refl x, ⟨next, ?_, (validWith_reads reads).mpr row.valid⟩,
         fun _ roots => validOn_reads reads row.valid roots rfl, ?_⟩
       · intro e mem
         exact (List.mem_append.mp mem).elim (row.events e) (reads e)

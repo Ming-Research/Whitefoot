@@ -126,8 +126,8 @@ theorem leads_more {idx idx' : String → Option Int} (more : ∀ x z, idx x = s
 theorem StepsSay.later (on : ReadOn st b.store u st' c.store v) {base : KeyedPlace} {steps : List Tree} {path : SPath}
     {q : KeyedPlace} (says : StepsSay prm source base steps path st b u q) :
     StepsSay prm source base steps path st' c v q := by
-  obtain ⟨keys, more, place, leads⟩ := says
-  refine ⟨keys, more, place, fun w here => leads_more (fun x z => on.offsets) steps (leads w ?_)⟩
+  obtain ⟨keys, more, place, whole, leads⟩ := says
+  refine ⟨keys, more, place, whole, fun w here => leads_more (fun x z => on.offsets) steps (leads w ?_)⟩
   have root : (c.store.root? base.place.root).isSome = true := by
     obtain ⟨_, root, _⟩ := rel_get?_owned (r := base.place.root) (path := base.place.path) here
     rw [root] <;> rfl

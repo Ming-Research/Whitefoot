@@ -188,7 +188,12 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
     obtain ⟨reads, all⟩ := row.checked
     obtain ⟨cell, defined, valid, x, get, next⟩ := checked_read good all
     have there : a.store.get? p = some x := (row.same.get? p.path trivial).trans get
-    refine .inr ⟨[], x, x, there, testWalks_read cell (by rw [alike_defined row.same]; exact defined) there, .refl x,
+    have defined : ({ kind := .read, place := p } : Access).defined a.store [o] = true := by
+      rw [alike_defined row.same]
+      exact defined
+    have exists_ := defined
+    simp only [Access.defined, Bool.and_eq_true] at exists_
+    refine .inr ⟨[], x, x, there, exists_.1.1, testWalks_read cell defined there, .refl x,
       ⟨⟨_, next⟩, row.same, row.valid⟩, fun _ _ => trivial, fun root below at_ inside place => ?_⟩
     have at_ : p = ⟨.binding f.readAct root, below⟩ := at_
     subst at_

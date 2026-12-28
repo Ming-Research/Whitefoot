@@ -96,16 +96,20 @@ end Emitted
 
 /-! ## The walk of a read at the arrival -/
 
-/-- The walk that reads a place gives the value there, or the place holds none
+/-- The walk that reads a place, which exists, gives the value there, or the place holds none
 or does not admit the read, a fault of chapter 7's. -/
 theorem walks_read {P : Type} (r : StrandReach) (t : Store) (p : Place) :
-    (∃ held, t.get? (p.redirectBy r.redirect) = some held ∧ Walks (Q := P) r t (fun k => .read p k)
-        (.gives t [.access { kind := .read, place := p.redirectBy r.redirect } none] held)) ∨
+    (∃ held, t.get? (p.redirectBy r.redirect) = some held ∧ t.placeExists (p.redirectBy r.redirect) = true ∧
+        Walks (Q := P) r t (fun k => .read p k)
+          (.gives t [.access { kind := .read, place := p.redirectBy r.redirect } none] held)) ∨
       ∃ why, stuckOwner why = some .ownership ∧ Walks (Q := P) r t (fun k => .read p k) (.stops why) := by
   cases defined : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined t r.holding with
   | true =>
     cases there : t.get? (p.redirectBy r.redirect) with
-    | some held => exact .inl ⟨held, rfl, fun k acc => by simp [execRow, defined, there]⟩
+    | some held =>
+      have exists_ := defined
+      simp only [Access.defined, Bool.and_eq_true] at exists_
+      exact .inl ⟨held, rfl, exists_.1.1, fun k acc => by simp [execRow, defined, there]⟩
     | none =>
       exact .inr ⟨"a read of a place that does not exist, holds no value or does not admit it", by decide +kernel,
         fun k acc => by simp [execRow, defined, there]⟩
