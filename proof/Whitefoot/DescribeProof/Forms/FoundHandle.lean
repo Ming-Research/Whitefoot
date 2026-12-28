@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Walks
+import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # The handle read by a successful begin (part L8, #2123)
@@ -61,7 +62,7 @@ theorem found_handle {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
         split at ran
         · rename_i held defined got
           split at ran
-          · simp only [withHandles, List.getElem?_cons_zero, List.zip_cons_cons, List.zip_nil_left,
+          · simp only [List.getElem?_cons_zero, List.zip_cons_cons, List.zip_nil_left,
               List.map_cons, List.map_nil, writeAll, execRow, same] at ran
             split at ran
             · rename_i stored _ put
@@ -70,5 +71,66 @@ theorem found_handle {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
             · cases ran
           · cases ran
         · cases ran
+
+open StrandLocal
+
+section Repeat
+
+variable {r r' : StrandReach} {s u t : Store} {Z : Root → Prop} {id : StrandId}
+
+private theorem defined_again (same : SameOn Z s t) {a : Access}
+    (near : Readable id [] a.place.root) (kept : Z a.place.root)
+    (defined : a.defined s r.holding = true) : a.defined t r'.holding = true := by
+  have admitted : a.admitted r'.holding = a.admitted r.holding := by
+    unfold Access.admitted
+    cases eq : a.place.root with
+    | state o => rw [eq] at near; cases near
+    | _ => rfl
+  have exists_ : t.placeExists a.place = s.placeExists a.place := same.placeExists _ kept
+  have holds : t.holds a.place = s.holds a.place := same.holds _ kept
+  rwa [Access.defined, exists_, holds, admitted]
+
+/-- A prefix of reads takes the same branches when each root read is
+unchanged. Reads of local bindings and constants do not depend on the
+objects the strand holds. -/
+private theorem prefix_again {start row : Row SourcePt} {events : List RowEvent}
+    (path : RowPrefix r start s row u events) (same : SameOn Z s t)
+    (redirect : r'.redirect = r.redirect)
+    (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read ∧ Readable id [] a.place.root ∧ Z a.place.root) :
+    u = s ∧ ∀ acc, execRow r' start t acc = execRow r' row t (acc ++ events) := by
+  induction path with
+  | entry => exact ⟨rfl, fun acc => by rw [List.append_nil]⟩
+  | @step before v prior a added next last path move ih =>
+    rw [RowEvent.accesses_append, move.one_access] at reads
+    obtain ⟨eq, repeat_⟩ := ih fun b mem => reads b (List.mem_append_left _ mem)
+    subst v
+    obtain ⟨read, near, kept⟩ := reads a (List.mem_append_right _ List.mem_cons_self)
+    cases move with
+    | @read p k _ _ value ha hd hg =>
+      refine ⟨rfl, fun acc => ?_⟩
+      rw [repeat_, ← List.append_assoc]
+      have got : t.get? a.place = s.get? a.place := same.get? _ kept
+      have advance : RowAdvance r' (.read p k) t a [.access a none] (k value) t :=
+        .read (by rw [redirect]; exact ha) (defined_again same near kept hd) (got.trans hg)
+      exact advance.runs _
+    | consume ha _ _ _ | write ha _ _ | claim ha _ _ _ _ => rw [ha] at read; cases read
+
+/-- Repeat the handle walk at the machine that tests the guard. -/
+theorem handle_again {W : (Place → Row SourcePt) → Row SourcePt} {events : List RowEvent}
+    {p : Place} {o : ObjId} (passes : Passes r s W (.gives u events p))
+    (defined : ({ kind := .read, place := p } : Access).defined u r.holding = true)
+    (got : u.get? p = some (.owned (.handle o))) (same : SameOn Z s t)
+    (redirect : r'.redirect = r.redirect)
+    (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read ∧ Readable id [] a.place.root ∧ Z a.place.root)
+    (kept : Z p.root) :
+    Walks r' t W (.gives t events p) ∧ t.placeExists p = true ∧ t.get? p = some (.owned (.handle o)) := by
+  have again := fun k => prefix_again (passes k) same redirect reads
+  refine ⟨fun k => (again k).2, ?_⟩
+  have eq := (again (fun _ => .outside "")).1
+  rw [eq] at defined got
+  have there := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 defined).1).1
+  exact ⟨(same.placeExists _ kept).trans there, (same.get? _ kept).trans got⟩
+
+end Repeat
 
 end Kernel.FormsProof
