@@ -97,6 +97,14 @@ JUnit; this script reads what libtest and cargo print and writes it.
     step holds its stages to their budgets exactly when the stages were
     recorded.
 
+    With WHITEFOOT_STAGES_STOPS set and not empty, where `FILE*.stopped` of a
+    record says run-check.pl stopped a stage, it also writes the result file
+    `<JOB>/stopped.xml`, a testsuite named JOB whose error names each stopped
+    stage and why; for a job that writes no results from its logs, which sets
+    the variable where the job did not succeed. It is a variable and not an
+    option so that the script of an older checked commit, run by a newer
+    workflow, ignores it instead of failing the step.
+
     A GitHub-hosted job with stage rows also writes `<JOB>/machine.csv` with
     `cpu,architecture,vcpus,image,version` and one row for its runner. A
     failure to record the machine is reported without affecting the timings.
