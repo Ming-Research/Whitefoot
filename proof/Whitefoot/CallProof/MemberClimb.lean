@@ -10,6 +10,53 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
   {prog : Prog T K} {c : C} {env : Env} {r : Realization T P} {ms : Nat → Machine P}
   {p t : Nat} {d : Place}
 
+/-- The last selection as well as the cuts used to climb the row.
+A summary can have steps beyond its anchor. -/
+def FullNode (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame P)
+    (S : Store) (fn : String) (i : Nat) (b : BodyView T) (write : Bool) (d : Place) : Prop :=
+  i < b.nodes.length ∧ ∃ X ∈ nodeContributes prog b i, (∃ z, X.path.root = .refParam z) ∧
+    (write = true → X.write = true) ∧
+    (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) write
+      (X.path.upTo (anchorSteps X.path.steps).length) d ∧
+    ∃ l ∈ (r.states fn i).reached write X.path,
+      Hit (r.states fn i).tc (r.val m fr) S fr.act (r.targets m fr) write d l.duringCall
+
+section
+
+variable {m : Machine P} {fr : Frame P} {S : Store} {fn : String} {i : Nat}
+  {b : BodyView T} {write : Bool}
+
+omit [TypeSys T] [Code C P] in
+theorem FullNode.anchor (h : FullNode prog r m fr S fn i b write d) :
+    NodePath prog r m fr S fn i b write d := by
+  obtain ⟨bound, X, mem, root, wr, cov, _⟩ := h
+  exact ⟨bound, X, mem, root, wr, cov⟩
+
+omit [TypeSys T] [Code C P] in
+theorem FullNode.of_covers (bound : i < b.nodes.length) {X : PathAccess}
+    (mem : X ∈ nodeContributes prog b i) (root : ∃ z, X.path.root = .refParam z)
+    (wr : write = true → X.write = true)
+    (cov : (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) write X.path d) :
+    FullNode prog r m fr S fn i b write d := by
+  refine ⟨bound, X, mem, root, wr, covers_cut cov _, ?_⟩
+  have last := cov X.path.steps.length (Nat.le_refl _)
+  rw [show X.path.upTo X.path.steps.length = X.path by simp [CodePath.upTo]] at last
+  exact last
+
+omit [TypeSys T] [Code C P] in
+theorem FullNode.route (h : FullNode prog r m fr S fn i b write d) :
+    ∃ X ∈ nodeContributes prog b i, (∃ z, X.path.root = .refParam z) ∧
+      (write = true → X.write = true) ∧
+      ∃ whole l, (r.states fn i).resolve X.path = some whole ∧
+        (l = whole ∨ write = false ∧ l ∈ whole.positionReads (r.states fn i).tc) ∧
+        Hit (r.states fn i).tc (r.val m fr) S fr.act (r.targets m fr) write d l.duringCall := by
+  obtain ⟨_, X, mem, root, wr, _, l, found, hit⟩ := h
+  obtain ⟨whole, res⟩ := reached_resolves found
+  refine ⟨X, mem, root, wr, whole, l, res, ?_, hit⟩
+  cases write <;> simp [OverlapAt.reached, res] at found ⊢ <;> exact found
+
+end
+
 /-- All frames read the store of turn t. Each recalls just its own references.
 This intermediate result makes no assertion about an earlier store. -/
 def CurrentEntry (prog : Prog T K) (c : C) (env : Env) (r : Realization T P)
@@ -50,7 +97,7 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
     InUse c env ms t B → B ≠ A → CurrentEntry prog c env r ms t B d →
     ∃ q s st g gn k gf gb, q < t ∧ RunningFrame c env (ms q) s st g ∧ g.act = A ∧
       AtNode prog r g.point gn k gf gb ∧
-      NodePath prog r (ms q) g ((ms q).store.recall (ms t).store g.act) gn k gb false d := by
+      FullNode prog r (ms q) g ((ms q).store.recall (ms t).store g.act) gn k gb false d := by
   induction above with
   | self => exact fun _ no => absurd rfl no
   | @step j s₀ st₀ g next before begins lt ih =>
@@ -82,13 +129,14 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
       obtain ⟨y, root⟩ := R.passed_root jp (Nat.le_of_lt jt) begins₁.running at₀ node (argument_mem arg)
         chm hv (fun ok hv => ur ok (prefix_roots pre (vr ok hv))) (passed.under before)
       obtain ⟨X, mem, eq⟩ := row_access he arg chm
-      have path : NodePath prog r (ms j) g ((ms j).store.recall (ms t).store g.act) gn k gb false d := by
-        refine ⟨call_bound node, X.access, call_contributes node (boundary_of at'.fn) mem, ?_⟩
+      have path : FullNode prog r (ms j) g ((ms j).store.recall (ms t).store g.act) gn k gb false d := by
+        refine FullNode.of_covers (call_bound node) (call_contributes node (boundary_of at'.fn) mem) ?_ (fun h => nomatch h) ?_
+        · rw [eq]; exact ⟨y, root⟩
         rw [eq]
-        exact ⟨⟨y, root⟩, (fun h => nomatch h), covers_cut hit _⟩
+        exact hit
       by_cases own : g.act = A
       · exact ⟨j, s₀, st₁, g, gn, k, gf, gb, jt, begins₁.running, own, at₀, path⟩
-      · exact ih usedg own (R.current_entry (Nat.le_of_lt jt) begins₁.running at₀ path)
+      · exact ih usedg own (R.current_entry (Nat.le_of_lt jt) begins₁.running at₀ path.anchor)
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once R.run begins lt begins₁ (Nat.lt_of_lt_of_le lt' qp)
       obtain rfl : gf = f := Option.some.inj (at₀.fn.symm.trans at'.fn)
       obtain rfl : gb = b := Option.some.inj (at₀.body.symm.trans at'.body)
@@ -137,9 +185,9 @@ theorem RowPremises.running_node (R : RowPremises prog c r env ms p) (tp : t < p
   have used : InUse c env ms t fr.act := by
     obtain ⟨_, _, look, _, _, _, frames⟩ := id run
     exact ⟨st, List.mem_of_find?_eq_some look, fr, by rw [frames]; exact List.mem_cons_self, .self⟩
-  obtain ⟨q, s', st', g', gn, k, gf, gb, early, rest⟩ :=
+  obtain ⟨q, s', st', g', gn, k, gf, gb, early, run', first, at', full⟩ :=
     R.current_node (Nat.le_of_lt tp) passed keeps calls above used own
       (R.current_entry (Nat.le_refl _) run at_ path)
-  exact ⟨q, s', st', g', gn, k, gf, gb, Nat.le_of_lt early, rest⟩
+  exact ⟨q, s', st', g', gn, k, gf, gb, Nat.le_of_lt early, run', first, at', full.anchor⟩
 
 end Kernel.CallProof

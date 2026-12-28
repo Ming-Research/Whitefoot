@@ -1065,6 +1065,7 @@ import Whitefoot.CallProof.MemberCuts
 import Whitefoot.CallProof.MemberCompanion
 import Whitefoot.CallProof.MemberWindow
 import Whitefoot.CallProof.MemberContributions
+import Whitefoot.CallProof.MemberFull
 import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
