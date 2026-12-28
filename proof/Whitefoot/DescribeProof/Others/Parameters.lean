@@ -290,12 +290,10 @@ theorem pointed_owned (reach : R.Reached m) (run : RunningFrame R.code R.env m s
         have user := Creation.declared_name names body decl
         rw [Store.get?_root] at get
         rcases WaitingWrites.reference_name reach run (g := k) (rest := below) ⟨f :: above, by simp [stack, frames]⟩ point
-            body get targets with ⟨t', ref⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+            body get targets with ⟨t', ref⟩ | ⟨y, rfl⟩
         · rw [decl] at ref
           cases ref
         · rw [Creation.entry_machine] at user
-          cases user
-        · rw [Creation.argument_machine] at user
           cases user
     | constant c =>
       obtain ⟨u, t, ty⟩ := pt.constants c rfl
@@ -316,7 +314,7 @@ theorem call_binds (d : RowDone C P Ty) {entry q : P} {args : List (String × He
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.sel? = some z ∧
         argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb x t z = true := by
-  obtain ⟨k, fa, cb, next, _, enter, body, _, nodup, _, _, refs⟩ := rowCallArguments d ctl
+  obtain ⟨k, fa, cb, next, _, enter, body, _, nodup, _, refs⟩ := rowCallArguments d ctl
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have ctrl := acts.2
@@ -373,12 +371,10 @@ theorem argument_typed (reach : R.Reached m) (agreed : R.AgreedRun m) (run : Run
   have user := Creation.declared_name formed body decl
   obtain ⟨rest, frames⟩ := run'.2.2.2.2.2
   rcases WaitingWrites.reference_name after run' (g := g) (rest := rest) (by rw [frames]; exact List.suffix_refl _)
-      (by rw [point]; exact enter) body bound targets with ⟨t', ref⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+      (by rw [point]; exact enter) body bound targets with ⟨t', ref⟩ | ⟨y, rfl⟩
   · rw [decl] at ref
     cases ref
   · rw [Creation.entry_machine] at user
-    cases user
-  · rw [Creation.argument_machine] at user
     cases user
 
 /-- What a reference that a call passes to the activation it begins points to, above the
