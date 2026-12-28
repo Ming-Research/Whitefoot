@@ -262,7 +262,10 @@ def partTarget (st : State σ) (ref : String) (path : SPath) (t : RefTarget) : O
     match t.capture with
     | .plain => { t with ver, path := t.path ++ path }
     | .element parent below => { t with ver, capture := .element parent (below ++ path) }
-    | _ => { t with ver, capture := .element ref path, projection := st.projectionOf t.root }
+    | _ =>
+      let entriesLength := (t.entriesLength && path.isEmpty) || t.capture.isRun &&
+        ((st.tyOf ref).bind σ.referent).any (fun ty => σ.entriesLength ty path)
+      { t with ver, capture := .element ref path, projection := st.projectionOf t.root, entriesLength }
 
 -- spec STATE-3 711c05229c6e3288
 /-- A reference to the place `path` below what the reference value `ref`
@@ -744,7 +747,8 @@ root: that at the end of its path, or below an element of the run its parent
 refers to. -/
 def placeTy (st : State σ) (base : String) (t : RefTarget) : Option σ.Ty :=
   match t.capture with
-  | .element parent below => ((st.tyOf parent).bind σ.referent).bind fun ty => pathTy σ ty below
+  | .element parent below => ((st.tyOf parent).bind σ.referent).bind fun ty =>
+    if σ.entriesLength ty below then some (σ.int 64 false) else pathTy σ ty below
   | _ => (st.tyOf base).bind fun ty => pathTy σ ty t.path
 
 /-- Materialize one requested store version. An independent observation
@@ -761,7 +765,9 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
   else if isRange && us.any (fun reads => reads.all fun u => match u.term with
     | .measure (.deref _) "len" => true
     | _ => false) then (st, m, some ref)
-  else if !st.knownSelection m x ref t atEntry activation ver ||
+  -- A call's clause reads the actual scalar as an independent input.
+  -- A map number has no slot in the version of a projected formal.
+  else if t.entriesLength || !st.knownSelection m x ref t atEntry activation ver ||
       (!isRange && !t.capture.isSaved && !(st.placeTy ver t).any (σ.sameTy target)) then
     let fresh := st.unused ("observation " ++ name)
     let i : ReadInput := ⟨fresh, x, atEntry⟩
@@ -1403,7 +1409,9 @@ def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (orig
   else
     let path := target.capture.below ++ suffix
     guard ((!target.capture.isRun || startsAtOffset suffix) && st.isVer version && path.subscripts.all st.isVal &&
-      st.versionRead target.root target.path)
+      (st.versionRead target.root target.path ||
+        (suffix.isEmpty && m.isNone && target.projection.isSome && target.path.isEmpty &&
+          st.measureKnown target.root target.path "len" && target.entriesLength)))
     return { target, version, path, origin, source := some (st.rangeSource target.root (target.capture.source ref)) }
 
 /-- Resolve a path through the reference as it is now, then pair
@@ -1429,7 +1437,7 @@ def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
         return st.readVer name r.version r.path
     let sameReads := fun (r s : RefRead) =>
       r.origin == s.origin && r.version == s.version && r.path == s.path && r.source == s.source &&
-        r.target.cond == s.target.cond && r.target.choice == s.target.choice
+        r.target.cond == s.target.cond && r.target.choice == s.target.choice && r.target.path == s.target.path
     if let some older := st.nodes.find? (fun n => match n.kind with
       | .val (.refRead rs selected) => selected == selection && listSame sameReads reads rs && σ.sameTy ty n.ty
       | _ => false) then
@@ -1674,7 +1682,8 @@ storage, still has the parameters its referents' observations read
 there, are where the parameter still has what it was passed
 (`State.passedKept`); a run of a range formal's root itself is a part of
 the run its reference names; and a part of a run is of one whose place every path
-gives, and has its type [REF-4], as a slice is. No transfer checks the
+gives, and has its type [REF-4], as a slice is. A write through a reference has no
+target that may be a length of selected entries (`RefTarget.writable`). No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
@@ -1716,7 +1725,8 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && st.placesKnown ref &&
-      targets.all fun t => (!t.capture.isRun || State.startsAtOffset path) &&
+      targets.all fun t => (!t.capture.isRun || State.startsAtOffset path ||
+        ((st.tyOf (st.canon ref)).bind σ.referent).any (fun ty => σ.entriesLength ty path)) &&
         (st.partTarget (st.canon ref) path t).any fun part => st.placeFormed part ty
   | .slice name len ref mode lo hi ty e =>
     let targets := st.targetsOf st.nodes.length ref
@@ -1739,7 +1749,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         (if t.capture == .plain then st.capturePath t.root (t.path ++ place)
          else st.capturePath t.root t.path && (t.capture.below ++ place).subscripts.all st.readsVal &&
           (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)).isSome) &&
-        (!t.capture.isRun || State.startsAtOffset place)) &&
+        ((!t.capture.isRun || State.startsAtOffset place) && t.writable)) &&
       ((List.range targets.length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
       st.formalsRooted && st.placesKnown ref

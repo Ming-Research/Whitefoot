@@ -209,7 +209,7 @@ theorem available_captured (laws : StateLaws σ)
   | range b es ks =>
     rw [held] at cap counted
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at cap
-    obtain ⟨⟨-, apart⟩, el, hel, each⟩ := cap
+    obtain ⟨⟨⟨-, apart⟩, -⟩, el, hel, each⟩ := cap
     refine available_range laws sel root valid referent held (placesApart_nodup apart) (fun p hp => (each p hp).1)
       ⟨el, hel, fun p hp => (each p hp).2⟩ (count_held counts laws counted)
 

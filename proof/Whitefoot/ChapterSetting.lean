@@ -266,9 +266,9 @@ def partSteps (ty : MT) : List (SStep × MT) :=
     | .payload vn f => (I.payloadField ty vn f).map fun e => (s, e.2)
     | .index _ => none
 
-/-- The element type of a storage or a run. -/
+/-- The element type of storage, a run or a selection in capture order. A map itself has byte keys. -/
 def element : MT → Option MT
-  | .owned t => if I.cells.keyed t || (I.cells.entryView t).isSome then none else (I.cells.elem t).bind partMode
+  | .owned t => if I.cells.keyed t then none else (I.cells.elem t).bind partMode
   | _ => none
 
 /-- The type of a map's entry, which lies in the slot its key numbers. -/
