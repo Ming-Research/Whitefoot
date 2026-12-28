@@ -245,7 +245,6 @@ theorem path_checked (laws : StateLaws σ) {derives : State σ → Obligation �
     {st : State σ} {v : SValuation} {a : ArrivalAt σ} {later : List (Act σ)}
     (well : st.WellFormed = true) (covers : CoversUnder σ st a v)
     (held : ReferentsHeld σ st v a later) (projected : ProjectedElementsHeld σ st v a later)
-    (live : ∀ r, (a.store.root? r).isSome = true → a.store.rootExists r = true)
     {act : Act σ} (mem : act ∈ later) {root : String} {path tail : SPath} {d : FormalReads}
     (place : act.place? = some ⟨.root root, path ++ tail⟩) (steps : path ≠ []) (formal : st.formal? root = some d)
     (captureAt : ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
@@ -254,12 +253,13 @@ theorem path_checked (laws : StateLaws σ) {derives : State σ → Obligation �
     (checkAt : ∀ front s back, path = front ++ s :: back → Indexed st v (front ++ [s]) →
       ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
       ∃ check u b, CheckedAt derives st v a root d ty front s check u b) :
-    placeUnder σ st v root path = (formalPlace σ st v a root path).filter a.store.placeExists := by
+    Addressed a.store (placeUnder σ st v root path)
+      (formalPlace σ st v a root path) := by
   have nonempty : path ++ tail ≠ [] := by simp [steps]
   obtain ⟨valid, ver, ty, V, at_, typed, value, based⟩ :=
     held act mem root _ place nonempty (by rw [formal]; rfl)
   obtain ⟨capture, there⟩ := captureAt ver ty at_ typed valid
-  apply path_of_walks laws well covers projected live mem place steps formal valid at_ typed value based capture there
+  apply path_of_walks laws well covers projected mem place steps formal valid at_ typed value based capture there
   intro first rest el W X splitPath _ start fitsW fitsX
   rw [walk_canonical, walk_canonical]
   apply walk_alike laws fitsW fitsX
@@ -319,7 +319,8 @@ theorem paths (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
     ledAlike σ st v a later = true := by
   apply of_prefixes
   intro act mem root path tail place steps d formal
-  apply path_checked laws sound well covers held projected live mem place steps formal
+  apply Addressed.filtered live
+  apply path_checked laws sound well covers held projected mem place steps formal
   · intro ver ty
     exact captures act mem root _ place (by simp [steps]) d ver ty formal
   intro front s back split indexed ver ty at_ typed

@@ -139,6 +139,29 @@ theorem walk_alike (laws : StateLaws σ) {idx : String → Option Int} : ∀ {pa
         · rw [rel_at?_append, hereY]
           exact atY]
 
+/-- A direct nonempty formal path agrees before filtering for existence. -/
+def Addressed (s : Store) (x y : Option Place) : Prop :=
+  x = y ∧ ∀ p, y = some p → ∃ w, ownedAt s p = some w
+
+@[simp] theorem Addressed.missing (s : Store) : Addressed s none none :=
+  ⟨rfl, fun _ h => by cases h⟩
+
+theorem Addressed.hit {s : Store} {p : Place} {w : Owned} (h : ownedAt s p = some w) :
+    Addressed s (some p) (some p) :=
+  ⟨rfl, fun q eq => by cases eq; exact ⟨_, h⟩⟩
+
+theorem Addressed.filtered {s : Store} {x y : Option Place}
+    (live : ∀ r, (s.root? r).isSome = true → s.rootExists r = true)
+    (h : Addressed s x y) : x = y.filter s.placeExists := by
+  obtain ⟨eq, holds⟩ := h
+  rw [eq]
+  cases y with
+  | none => rfl
+  | some p =>
+    obtain ⟨w, hw⟩ := holds p rfl
+    have here := (rel_placeExists_of_get live (ownedAt_get hw)).1
+    simp [Option.filter, here]
+
 /-- Below a reference to one place, agreement of the walks gives agreement of
 the two places. A successful walk in the store has a value at its end, so
 the test for existence keeps it. -/
@@ -147,12 +170,13 @@ theorem plain_path (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     {V X : Owned} {path : SPath} (steps : path ≠ []) (formal : st.formal? root = some d)
     (plain : st.projectionOf root = none) (at_ : st.rootVer root = some ver)
     (typed : st.tyOf ver = some base) (placed : v.place root = some p)
-    (capture : a.capture d = some (.ref p ks)) (exists_ : a.store.rootExists p.root = true)
+    (capture : a.capture d = some (.ref p ks))
     (version : contentValue (evalAll σ v st) ver = some V) (actual : ownedAt a.store p = some X)
     (typedV : σ.typed V base = true) (typedX : σ.typed X base = true)
     (alike : walkPath σ (contentIndex (evalAll σ v st)) V base (path.canonical st.canon) =
       walkPath σ (contentIndex (evalAll σ v st)) X base (path.canonical st.canon)) :
-    placeUnder σ st v root path = (formalPlace σ st v a root path).filter a.store.placeExists := by
+    Addressed a.store (placeUnder σ st v root path)
+      (formalPlace σ st v a root path) := by
   have some_ : path.canonical st.canon ≠ [] := by simpa [SPath.canonical] using steps
   have nonempty : (path.canonical st.canon).isEmpty = false := FormsProof.not_empty (a := []) some_
   unfold placeUnder placeAtPath formalPlace
@@ -161,15 +185,15 @@ theorem plain_path (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     typed, ValueActs.intIn_eq, Option.bind_eq_bind, Option.bind_some, capture, selectedPlace, actual]
   rw [alike]
   cases walk : walkPath σ (contentIndex (evalAll σ v st)) X base (path.canonical st.canon) with
-  | none => rfl
+  | none => exact Addressed.missing _
   | some e =>
     obtain ⟨q, t⟩ := e
     have inside := walk_inside laws typedV some_ (alike.trans walk)
     obtain ⟨u, here, _⟩ := walk_present laws typedX walk
     have held : ownedAt a.store ⟨p.root, p.path ++ q⟩ = some u := by
       rw [ownedAt_suffix, actual, Option.bind_some, here]
-    have present := (rel_placeExists_of_root (p := ⟨p.root, p.path ++ q⟩) exists_ (ownedAt_get held)).1
-    simp only [Option.bind_some, Option.pure_def, inside, ↓reduceIte, Option.filter, present]
+    simp only [Option.bind_some, Option.pure_def, inside, ↓reduceIte]
+    exact Addressed.hit held
 
 /-! ## A subscript that selects by its offset -/
 

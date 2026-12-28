@@ -43,7 +43,6 @@ theorem prefix_on_transfer {R : Reader} {src : SourceProgram}
     (types : TypesAt (st.applyAll done) v b)
     (bases : ReferentsHeld (R.setting src) (st.applyAll done) v b uses)
     (projected : ProjectedElementsHeld (R.setting src) (st.applyAll done) v b uses)
-    (live : ∀ r, (b.store.root? r).isSome = true → b.store.rootExists r = true)
     (entry : EntryAt st a prior f.params)
     {future tail : List (Act (R.setting src))} {act : Act (R.setting src)}
     (split : uses = future ++ act :: tail) {r : String} {path more : SPath} {d : FormalReads}
@@ -52,8 +51,8 @@ theorem prefix_on_transfer {R : Reader} {src : SourceProgram}
     (apart : ∀ i ∈ path.subscripts, ∀ x ∈ future, ∀ ref q what, x ≠ .through ref q what i)
     (offset : ∀ front back, path = front ++ back → Indexed (st.applyAll done) v front →
       ∀ i ∈ front.subscripts, OffsetAt st done v i) :
-    placeUnder (R.setting src) (st.applyAll done) v r path =
-      (formalPlace (R.setting src) (st.applyAll done) v b r path).filter b.store.placeExists := by
+    Addressed b.store (placeUnder (R.setting src) (st.applyAll done) v r path)
+      (formalPlace (R.setting src) (st.applyAll done) v b r path) := by
   have wf := (good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p st _ []
     (done ++ uses ++ rest) transfer fn rfl).1
@@ -63,7 +62,7 @@ theorem prefix_on_transfer {R : Reader} {src : SourceProgram}
   have after := acts_wellFormed laws well formed.1.1
   have values := (entry.acts laws taken well formed.1.1).here v held covers
   have mem : act ∈ uses := by rw [split]; exact List.mem_append_right _ List.mem_cons_self
-  apply path_checked laws sound after covers bases projected live mem place steps formal
+  apply path_checked laws sound after covers bases projected mem place steps formal
   · intro ver ty at_ typed valid
     rw [List.append_assoc] at transfer
     exact capture_on_transfer accepts reads laws roots known hf transfer fn covers types formal at_ typed valid direct
@@ -134,8 +133,9 @@ theorem on_transfer {R : Reader} {src : SourceProgram}
   apply of_prefixes
   intro act mem r path more place steps d formal
   obtain ⟨future, tail, split⟩ := List.append_of_mem mem
+  apply Addressed.filtered live
   apply prefix_on_transfer accepts reads laws sound parts roots known hf transfer fn taken folds held covers
-    types bases projected live entry split place steps formal
+    types bases projected entry split place steps formal
   · exact inputs.direct act mem r _ place (by simp [steps]) d formal
   · intro i inside
     apply inputs.apart future act tail split r _ place d formal i
