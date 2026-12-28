@@ -18,8 +18,10 @@ namespace Kernel
 
 /-- The state of every object holds handles only of objects with a smaller
 number. -/
-def StatesOlder (s : Store) : Prop :=
-  ∀ q v, (Root.state q, v) ∈ s.roots → ∀ o ∈ v.handleList, o.2 < q.2
+def OlderAt (s : Store) (k : ObjKind) : Prop :=
+  ∀ q v, (k.root q, v) ∈ s.roots → ∀ o ∈ v.handleList, o.2 < q.2
+
+def StatesOlder (s : Store) : Prop := ∀ k, OlderAt s k
 
 namespace Terminal
 
@@ -174,17 +176,17 @@ private theorem below_put {d : Place} {w : Option Held} (hb : Below n (storeHand
         cases hy
         exact set_at _ hb' (fun z hz => by cases hz; exact hw _ rfl) hu
 
-private theorem older_set {r : Root} {w : Option Held} (hs : StatesOlder s)
-    (hw : ∀ q v, r = .state q → w = some v → Below q.2 v.handleList) : StatesOlder (s.setRoot r w) := by
+private theorem older_set {k : ObjKind} {r : Root} {w : Option Held} (hs : OlderAt s k)
+    (hw : ∀ q v, r = k.root q → w = some v → Below q.2 v.handleList) : OlderAt (s.setRoot r w) k := by
   intro q v h
-  by_cases he : Root.state q = r
+  by_cases he : k.root q = r
   · subst r
     exact hw q v rfl (keep_root h)
   · exact hs q v (old_root he h)
 
 /-- A write outside every state keeps the order, and so does a consume. -/
-private theorem older_put {d : Place} {w : Option Held} (hs : StatesOlder s)
-    (hd : w = none ∨ ∀ q, d.root ≠ .state q) (hp : s.put d w = some s') : StatesOlder s' := by
+private theorem older_put {k : ObjKind} {d : Place} {w : Option Held} (hs : OlderAt s k)
+    (hd : w = none ∨ ∀ q, d.root ≠ k.root q) (hp : s.put d w = some s') : OlderAt s' k := by
   rcases hd with rfl | away
   · cases path : d.path with
     | nil =>
@@ -213,8 +215,8 @@ private theorem no_state {a : Access} (hd : a.defined s [] = true) (q : ObjId) :
   simp [Access.admitted, h] at ha
 
 private theorem older_row (r : StrandReach) (hr : r.writeHolding = []) (row : Row P)
-    {acc evs : List RowEvent} {ctl : Control P} (hs : StatesOlder s)
-    (h : execRow r row s acc = .ok s' evs ctl) : StatesOlder s' := by
+    {acc evs : List RowEvent} {ctl : Control P} (hs : OlderAt s .shared)
+    (h : execRow r row s acc = .ok s' evs ctl) : OlderAt s' .shared := by
   induction row generalizing s acc with
   | read p k ih =>
     simp only [execRow] at h
@@ -290,7 +292,10 @@ private theorem Safe.write (h : Safe m fs extra) {d : Place} {v : Held}
   · rename_i store hd hp
     cases hw
     apply Safe.emit
-    exact ⟨h.one, h.origins, older_put h.older (.inr (no_state hd)) hp,
+    exact ⟨h.one, h.origins, fun k => older_put (h.older k) (.inr (by
+      intro q eq
+      have allowed := (Bool.and_eq_true_iff.mp hd).2
+      cases k <;> simp [Access.admitted, eq, ObjKind.root] at allowed)) hp,
       below_put h.below (fun _ he => by cases he; exact hv) hp⟩
   · cases hw
 
@@ -331,26 +336,27 @@ private theorem Safe.set_counts (h : Safe m fs extra) (c : Counts)
   have hc : (m.setCounts [] c).counts [] = c := by simp [Machine.setCounts, Machine.counts]
   exact ⟨h.one, h.origins, h.older, by rw [hc, he, Nat.add_zero]; exact h.below⟩
 
-private theorem Safe.create (h : Safe m fs) (v : Owned) (walk : Owned → List ObjId) (d : Place)
+private theorem Safe.create {k : ObjKind} (h : Safe m fs) (v : Owned) (walk : Owned → List ObjId) (d : Place)
     (hv : Below (m.counts []).creations v.handles)
-    (hc : create m [] [] ([], (m.counts []).creations) .shared walk v d = .ok m') :
+    (hc : create m [] [] ([], (m.counts []).creations) k walk v d = .ok m') :
     Safe (m'.setCounts [] {m.counts [] with creations := (m.counts []).creations + 1}) fs := by
   let o : ObjId := ([], (m.counts []).creations)
-  let ob : Obj := {kind := .shared, handles := 1}
+  let ob : Obj := {kind := k, handles := 1}
   let x : Machine P := {m with
-    store := m.store.setRoot (.state o) (some (.owned v))
+    store := m.store.setRoot (k.root o) (some (.owned v))
     objects := m.objects ++ [(o, ob)]
     walks := m.walks ++ [(o, walk)]}
   have hx : Safe x fs 1 := by
-    refine ⟨h.one, h.origins, older_set h.older fun q u root some_ => ?_, ?_⟩
-    · obtain rfl := Root.state.inj root
+    refine ⟨h.one, h.origins, fun j => older_set (h.older j) fun q u root some_ => ?_, ?_⟩
+    · have id : o = q := by cases k <;> cases j <;> cases root <;> rfl
+      subst q
       obtain rfl := Option.some.inj some_
       exact hv
-    · refine below_set (s := m.store) ?_ (.state o) (some (.owned v)) ?_
+    · refine below_set (s := m.store) ?_ (k.root o) (some (.owned v)) ?_
       · intro a ha; exact Nat.lt_succ_of_lt (h.below a ha)
       · intro u hu; cases hu
         exact fun a ha => Nat.lt_succ_of_lt (hv a ha)
-  let ks : List EvKind := [.create o, .access {kind := .write, place := ⟨.state o, []⟩}]
+  let ks : List EvKind := [.create o, .access {kind := .write, place := ⟨k.root o, []⟩}]
   have hcount : ∀ z : Machine P, ∀ es, ((z.emit [] es).counts []) = z.counts [] := by
     intro z es; unfold Machine.emit; split <;> rfl
   have hb : Below (((x.emit [] ks).counts []).creations + 1) (Held.owned (.handle o)).handleList := by
@@ -399,14 +405,30 @@ private theorem Safe.ends (h : Safe m fs) {os : List ObjId} {more : List Pending
     (he : endHandles m [] os = .ok (m', more)) : Safe m' fs :=
   h.same (endHandles_strands he) (HandleCount.many_ends he).store (ends_counts he)
 
-private theorem Safe.life (h : Safe m fs) {o : ObjId} {more : List Pending}
-    (he : endOfLife m [] o none = .ok (m', more)) : Safe m' fs := by
-  refine h.same (endOfLife_strands he) (StoreSame.endOfLife_none_store he) ?_
-  simp only [endOfLife] at he
-  repeat' split at he
-  all_goals first
-    | (cases he; done)
-    | (cases he; rw [emit_counts]; rfl)
+private theorem Safe.life (h : Safe m fs) {o : ObjId} {more : List Pending} {r : Option Place}
+    (dest : ∀ d, r = some d → ∃ a x, d = Place.binding a x)
+    (he : endOfLife m [] o r = .ok (m', more)) : Safe m' fs := by
+  have counts : m'.counts [] = m.counts [] := by
+    cases r <;> simp only [endOfLife] at he
+    all_goals repeat' split at he
+    all_goals first
+      | (cases he; done)
+      | (cases he; rw [emit_counts]; first | rfl | (unfold Machine.emit; split <;> rfl))
+  cases r with
+  | none => exact h.same (endOfLife_strands he) (StoreSame.endOfLife_none_store he) counts
+  | some d =>
+    obtain ⟨a, x, rfl⟩ := dest d rfl
+    obtain ⟨ob, v, _, _, _, get, put, _⟩ := life_put he
+    have root : m.store.root? (ob.kind.root o) = some v := get
+    refine ⟨by rw [endOfLife_strands he]; exact h.one, h.origins, fun k => ?_, ?_⟩
+    · exact older_put (older_set (h.older k) (by simp))
+        (.inr fun q => by cases k <;> intro eq <;> cases eq) put
+    · rw [counts]
+      refine below_put (below_set h.below _ none (by simp)) ?_ put
+      intro w eq
+      cases eq
+      rw [Held.received_handleList]
+      exact below_entry h.below (root_mem root)
 
 private theorem Safe.release {p : Place} {walk : Owned → List ObjId} {more : List Pending}
     (h : Safe m fs) (he : release walk m [] p = .ok (m', more)) : Safe m' fs := by
@@ -414,7 +436,7 @@ private theorem Safe.release {p : Place} {walk : Owned → List ObjId} {more : L
   split at he
   · rename_i v store _ hp
     have hc : Safe ({m with store := store} : Machine P) fs :=
-      ⟨h.one, h.origins, older_put h.older (.inl rfl) hp, below_put h.below (by simp) hp⟩
+      ⟨h.one, h.origins, fun k => older_put (h.older k) (.inl rfl) hp, below_put h.below (by simp) hp⟩
     have hc := hc.emit [.access {kind := .consume, place := p}]
     repeat' split at he
     all_goals first
@@ -424,7 +446,7 @@ private theorem Safe.release {p : Place} {walk : Owned → List ObjId} {more : L
   · cases he
 
 private theorem Safe.pendingDrop (h : Safe m fs) (a : ActId) : Safe (m.dropActivation a) fs := by
-  refine ⟨h.one, h.origins, fun q v hv => h.older q v (List.mem_filter.mp hv).1, ?_⟩
+  refine ⟨h.one, h.origins, fun k q v hv => h.older k q v (List.mem_filter.mp hv).1, ?_⟩
   intro o ho
   obtain ⟨x, hx, hm⟩ := List.mem_flatMap.mp ho
   exact h.below o (List.mem_flatMap.mpr ⟨x, (List.mem_filter.mp hx).1, hm⟩)
@@ -441,7 +463,7 @@ private theorem Safe.install {st : Strand P} (h : Safe m st.frames) (hc : Clean 
   exact ⟨h.older, fun _ => ⟨st, hs, hc, ⟨st, hs, hc⟩, h.origins, h.older, h.below⟩⟩
 
 private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : Clean st)
-    (h : Safe m st.frames) (unreceived : ∀ o r, p = .endOfLife o r → r = none)
+    (h : Safe m st.frames) (dest : ∀ o d, p = .endOfLife o (some d) → ∃ a x, d = Place.binding a x)
     (he : pendingStep m st p = .next m' eff) : Inv m' := by
   cases p with
   | drop act =>
@@ -461,15 +483,14 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
       exact Safe.install (st := {st with pending := pend ++ st.pending}) (h.release hr)
         ⟨hc.id, hc.mode, hc.holding, hc.within⟩
   | endOfLife o r =>
-    obtain rfl := unreceived o r rfl
-    cases hr : endOfLife m st.id o none with
+    cases hr : endOfLife m st.id o r with
     | error err => simp [pendingStep, hr] at he
     | ok res =>
       obtain ⟨m₂, pend⟩ := res
       simp only [pendingStep, hr] at he
       cases he
       rw [hc.id] at hr
-      exact Safe.install (st := {st with pending := pend ++ st.pending}) (h.life hr)
+      exact Safe.install (st := {st with pending := pend ++ st.pending}) (h.life (fun d eq => dest o d (by rw [eq])) hr)
         ⟨hc.id, hc.mode, hc.holding, hc.within⟩
 
 /-! ## Controls and rows -/
@@ -493,7 +514,7 @@ private theorem bind_ok (args : List (String × Held)) (a : ActId) (hs : StatesO
   | cons x args ih =>
     obtain ⟨x,v⟩ := x
     simp only [List.flatMap_cons, below_append] at hw
-    refine ih (s := s.setRoot (.binding a x) (some v)) (older_set hs fun _ _ root _ => by cases root) ?_ hw.2
+    refine ih (s := s.setRoot (.binding a x) (some v)) (fun k => older_set (hs k) fun _ _ root _ => by cases k <;> cases root) ?_ hw.2
     exact below_set hb _ _ (fun _ he => by cases he; exact hw.1)
 
 private theorem Safe.call (h : Safe m fs) (g : Frame P) (hg : g.origin = [])
@@ -581,7 +602,6 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       exact h3
     · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
   case create k w v d next =>
-    cases k <;> try cases hr
     simp only [applyControl, hc.id, hc.writes, origin] at he
     split at he
     · rename_i z hz
@@ -706,7 +726,22 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       fun o ho => h.below o (perm.mem_iff.mp ho)
     obtain ⟨hb₁, hb₂⟩ := below_append.mp hb
     let x : Machine P := {m with store}
-    have hx' : Safe x (f :: fs) := ⟨h.one, h.origins, older_row st.reach hc.writes _ h.older hx, hb₁⟩
+    have older : StatesOlder store := by
+      intro k
+      by_cases shared : k = .shared
+      · subst k
+        exact older_row st.reach hc.writes _ (h.older .shared) hx
+      intro q v mem
+      obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run hx
+      have wf := reachableWellFormed C P R.code R.env m run.1
+      have root := Store.root?_of_mem
+        (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 mem
+      have off : ∀ y, k.root q ≠ .binding f.act y := by cases k <;> simp [ObjKind.root]
+      have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := k.root q)
+        (fun _ => by cases k <;> first | contradiction | rfl)
+        (fun y eq => (off y eq).elim) fun y eq => (off y eq).elim
+      exact h.older k q v (root_mem (kept.symm.trans root))
+    have hx' : Safe x (f :: fs) := ⟨h.one, h.origins, older, hb₁⟩
     let ks := evs.map RowEvent.toEvKind
     let y := (x.emit [] ks).noteClaims (RowEvent.accesses evs)
     have counts : y.counts [] = (x.emit [] ks).counts [] := Strands.noteClaims_counts _ _ _
@@ -743,11 +778,11 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     (reach : R.Reached m) : StatesOlder m.store := by
   refine (reach.invariant Inv ?_ ?_).1
   · have older : StatesOlder (Machine.start R.code : Machine P).store := by
-      intro q v mem o ho
+      intro k q v mem o ho
       rcases Machine.start_root_mem mem with held | ⟨_, _, _, eq, _⟩
-      · obtain ⟨i, x, rfl, get, _, rfl⟩ := held.objectRoot (k := .shared) rfl
+      · obtain ⟨i, x, rfl, get, _, rfl⟩ := held.objectRoot (k := k) rfl
         exact given i x get o ho
-      · cases eq
+      · cases k <;> cases eq
     let st : Strand P := { id := [], frames := [StartState.frame R.code] }
     have hc : Clean st := ⟨rfl, .inl rfl, rfl, rfl⟩
     refine ⟨older, fun _ => ⟨st, rfl, hc, ⟨st, rfl, hc⟩, ?_, older, ?_⟩⟩
@@ -801,8 +836,12 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       rw [stepStrand_pending hend hst comp exh hp] at hs
       refine pending (st := {st with steps := st.steps + 1, pending := rest})
         ⟨hc.id, hc.mode, hc.holding, hc.within⟩ h ?_ hs
-      rintro o r rfl
-      exact pendingHeadOrigin C P Ty R x s st _ rest here hend hst hp
+      rintro o d rfl
+      have due : ExitFacts.lifeReceiver R st.frames (some d) rest :=
+        pendingHeadOrigin C P Ty R x s st _ rest here hend hst hp
+      rcases due with no | ⟨f, _, _, same, _, _, y, _, _, _, _, _, place, _⟩
+      · cases no
+      exact ⟨f.act, y, (Option.some.inj same).trans place⟩
     | nil =>
       rcases hc.mode with mode | ⟨k, dest, writes, next, produced, mode⟩
       · rw [stepStrand_row hend hst comp exh hp mode] at hs

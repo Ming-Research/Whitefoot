@@ -27,7 +27,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc)
     (kind : tree.prod = "set_stmt") (update : updateOf (R.params src) (R.source src) tree = some u)
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
-    (read : updateActs rd fuel dc u nm result site ver = some (before, info, put))
+    (read : updateActs rd fuel dc u.param u.place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :

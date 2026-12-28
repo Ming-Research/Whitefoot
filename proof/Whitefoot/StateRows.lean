@@ -30,13 +30,18 @@ variable {σ : StateSetting}
 /-! ## The row of a statement -/
 
 /-- What the row of a statement evaluates at a point (`sourceRowWith`): the
-statement, or the one over held values where it moved a part first, with the
-names its places are found by and the fuel of its walks. -/
-def statementRead (f : SourceFn) (pt : SourcePt) : Option (Tree × List (String × String) × Nat) :=
-  (posInfo f pt.pos).map fun pi =>
-    match partMove? pi.scope pi.stmt with
-    | none => (pi.stmt, pi.scope, pi.fuel)
-    | some m => (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
+statement, restricted to the current expression at a result list's stage
+(`listRow`), over held values where it moved a part first. The scope and fuel
+are those the row gives its walks. -/
+def statementRead (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) :
+    Option (Tree × List (String × String) × Nat) := do
+  let pi ← posInfo f pt.pos
+  let stmt ← match listStage? prm src pt.fn pi.stmt pt.phase with
+    | some (es, i, _) => es[i]?.map fun e => Tree.node "return_stmt" [e]
+    | none => some pi.stmt
+  match partMove? pi.scope stmt with
+  | none => return (stmt, pi.scope, pi.fuel)
+  | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
 
 /-- The signature of a declared function, as a call of it reads it
 (`CallInfo.sig`) and is compared by (`callCompared`): a parameter is a
@@ -344,8 +349,8 @@ structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) 
         rowExecuted σ info.callee params result store store = true
   inPlace : ∀ f ∈ src.fns, ∀ (pt : SourcePt) (stmt : Tree) (scope : List (String × String)) (fuel : Nat) (e : Tree)
       (dc : DeclaredCall σ) (ck : List Tree),
-    statementRead f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
-    declaredCall? prm sp src e = some dc → dc.enters = false → e.kids = [.node "call" ck] →
+    statementRead prm src f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
+    declaredCall? prm sp src pt.fn e = some dc → dc.endsRow = false → e.kids = [.node "call" ck] →
     src.fn? dc.callee = none ∧ (dc.decl.sig dc.callee).formed = true ∧ InPlaceOperands dc ck ∧
       ∀ (ws : List Owned) (r : Owned), TypedAs σ (dc.decl.ctx.params.map (·.2)) ws →
         prm.operation dc.callee (callTargs ck) ws = .ok r → σ.typed r dc.decl.resultTy = true

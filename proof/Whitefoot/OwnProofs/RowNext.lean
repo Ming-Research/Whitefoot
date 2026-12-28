@@ -304,16 +304,16 @@ theorem goto_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st
   cases hac
   exact ⟨_, hm'⟩
 
-/-- The machine a realized row step that creates a shared object leaves: the
+/-- The machine a realized row step that creates an object leaves: the
 object made from the machine just after the row (`create`), the origin's
 count of creations advanced, its strand's running frame at `n`, committed. -/
 theorem create_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
-    {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
+    {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.create .shared w v d n)) :
+    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.create k w v d n)) :
     ∃ mc e, create (m.afterRow s store evs) st.id st.writes
-        (f.origin, ((m.afterRow s store evs).counts f.origin).creations) .shared w v (st.reached d) = .ok mc ∧
+        (f.origin, ((m.afterRow s store evs).counts f.origin).creations) k w v (st.reached d) = .ok mc ∧
       m' = commit ((mc.setCounts f.origin { (m.afterRow s store evs).counts f.origin with
           creations := ((m.afterRow s store evs).counts f.origin).creations + 1 }).setStrand
         { st with steps := st.steps + 1, frames := { f with point := n } :: callers }) e := by

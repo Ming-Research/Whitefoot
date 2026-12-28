@@ -326,6 +326,9 @@ import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ChangedParts
 import Fixtures.CallValues
+import Fixtures.HeaderPartsGrown
+import Fixtures.HeaderPartsSaved
+import Fixtures.HeaderPartsPlaced
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting
@@ -342,10 +345,10 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.StatedFormsTesting
 import Fixtures.OwnershipHostTesting
 import Fixtures.OwnershipHostCornersTesting
 import Fixtures.HostCallRealizes
-import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.EntryArguments
@@ -371,6 +374,10 @@ import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
+import Fixtures.SuppliedCallConditions
+import Fixtures.SuppliedCallEnds
+import Fixtures.SuppliedCallStates
+import Fixtures.SuppliedCallTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
@@ -428,6 +435,7 @@ import Fixtures.SeveralResults
 import Fixtures.SeveralResultsTesting
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.ObjectControls
 import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.ReadForms

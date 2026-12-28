@@ -47,7 +47,7 @@ def updated (rd : ActReads σ) (fuel : Nat) (old : String) (as : List (Act σ)) 
     (name : String) (a : Tree) : Option (List (Act σ) × String) :=
   if name == old then some (as ++ [take], old) else atomActs rd name fuel a
 
-theorem update_read (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
+theorem update_read (h : updateActs rd fuel dc u.param u.place nm result site ver = some (acts, info, put)) :
     ∃ as q take, placeActs rd (nm s!"argument {u.param}") fuel u.place = some (as, q) ∧
       q.reading (σ := σ) (nm s!"argument {u.param}") = some take ∧
       callInfoBy (updated rd fuel (nm s!"argument {u.param}") as take) dc nm result site = some (acts, info) := by
@@ -82,7 +82,7 @@ private theorem old_atom {p : Tree} (is : p.prod = "place") (none_ : rd.measure 
 /-- The first operand is the read of the target. The rest have exactly the
 acts they have in an ordinary call, with no restriction on borrows. -/
 theorem update_parts {a : Tree} (args : dc.args = (u.param, a) :: u.rest)
-    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put))
+    (h : updateActs rd fuel dc u.param u.place nm result site ver = some (acts, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (formed : info.argumentsFormed st = true) (is : u.place.prod = "place") (none_ : rd.measure u.place = none) :
     ∃ (value : String → Tree → Option (List (Act σ) × String)) (head : Part σ) (ps : List (Part σ)),
@@ -266,7 +266,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {a : Tree} {dc : DeclaredCall (R.setting src)} (args : dc.args = (u.param, a) :: u.rest)
     {nm : String → String} {result site ver : String} {put : Act (R.setting src)}
-    (read : updateActs rd fuel dc u nm result site ver = some (before, info, put))
+    (read : updateActs rd fuel dc u.param u.place nm result site ver = some (before, info, put))
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (is : u.place.prod = "place") (typed : (f.point.pos, written (placeExpr u.place)) ∈ typedExprs fn)
     (rest : ∀ n ∈ u.rest.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)

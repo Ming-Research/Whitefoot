@@ -33,8 +33,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation excludes overlapped runs (#1890), closing a
-  shared handle and creating a frozen object or a one-word cell (#1899),
+  range base. The relation excludes overlapped runs (#1890)
   and atomic statements that name a state beside their target (#2125).
   It is false of a program that reaches any of them. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
@@ -53,7 +52,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   L9). For an execution that takes no parallel group's permission,
   `ProvesHoldsOfCover` gives it where the answers are the states', which #762
   reads; #2088 owes its premises, and one of them, `RunningCovered`, asks that
-  the states cover every running frame. The states need not cover a member of an
+  the states cover every running frame at a node. The states need not cover a member of an
   overlapped execution, so there `holds` needs another ground, which #2118
   owes.
 - `counted`: each range a machine holds has a count that is a `u64`, whether
@@ -105,8 +104,9 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
   and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
 - `contents`: the states of the shared objects fit their statements' types
-  where a guard reads them and where a row leaves them (`StatesFit`:
-  `guardFit` and `openFit`, #1953).
+  where a guard reads them and where a row leaves them, and a close delivers a state
+  of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
+  `closeFit`, #1953).
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/

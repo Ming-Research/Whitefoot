@@ -1,5 +1,6 @@
 import Whitefoot.BodyPositions
 import Whitefoot.StateRows
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.FirstCaseState
 import Whitefoot.SecondCaseState
 import Whitefoot.StateTypesProof
@@ -81,13 +82,53 @@ theorem InPlaceOperands.of_check {dc : DeclaredCall σ} {ck : List Tree}
   exact ⟨sameTrees_eq ok.1.1, eq_of_beq ok.1.2,
     fun p hp => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp ok.2 p hp)⟩
 
-/-- Only a call that applies an operation in its own row has this condition.
-`statementRead` depends on the position alone, including after a part move. -/
+/-- Check the ordinary statement and every possible stage of a result list.
+Only operations evaluated in this row require value operands in order. -/
 def operandsAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) : Bool :=
-  (statementRead f { fn := f.name, pos }).all fun x =>
-    (rowExprs x.1).head?.all fun e =>
-      (declaredCall? prm sp src e).all fun dc =>
-        dc.enters || InPlaceOperands.check dc (e.kids.head?.map Tree.kids |>.getD [])
+  (posInfo f pos).all fun pi =>
+    (pi.stmt :: ((pi.stmt.kids.filter (·.prod == "expr")).map fun e => Tree.node "return_stmt" [e])).all fun raw =>
+      let stmt := ((partMove? pi.scope raw).map (·.stmt)).getD raw
+      (rowExprs stmt).head?.all fun e =>
+        (declaredCall? prm sp src f.name e).all fun dc =>
+          dc.endsRow || InPlaceOperands.check dc (e.kids.head?.map Tree.kids |>.getD [])
+
+/-- Resolving an operation does not consult the caller's library instances. -/
+private theorem operation_caller {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {caller : String} {e : Tree} {dc : DeclaredCall σ} {ck : List Tree}
+    (given : declaredCall? prm sp src caller e = some dc) (kids : e.kids = [.node "call" ck])
+    (op : resolveCall prm src (.node "call" ck) = .operation dc.callee) (other : String) :
+    declaredCall? prm sp src other e = some dc := by
+  have noInstance (name : String) : instanceOf? prm src name none e = none := by
+    simp [instanceOf?, kids, op]
+  unfold declaredCall? at given ⊢
+  rw [noInstance] at given ⊢
+  exact given
+
+private theorem read_operand {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt}
+    {stmt : Tree} {scope : List (String × String)} {fuel : Nat}
+    (read : statementRead prm src f pt = some (stmt, scope, fuel)) :
+    ∃ pi, posInfo f pt.pos = some pi ∧
+      ∃ raw ∈ pi.stmt :: ((pi.stmt.kids.filter (·.prod == "expr")).map fun e => Tree.node "return_stmt" [e]),
+        ((partMove? pi.scope raw).map (·.stmt)).getD raw = stmt := by
+  unfold statementRead at read
+  simp only [Option.bind_eq_bind] at read
+  obtain ⟨pi, found, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨raw, picked, read⟩ := Option.bind_eq_some_iff.mp read
+  refine ⟨pi, found, raw, ?_, ?_⟩
+  · split at picked
+    · rename_i es i second stage
+      obtain ⟨e, at_, rfl⟩ := Option.map_eq_some_iff.mp picked
+      refine List.mem_cons_of_mem _ (List.mem_map.mpr ⟨e, ?_, rfl⟩)
+      have eq : es = pi.stmt.kids.filter (·.prod == "expr") := by
+        unfold listStage? at stage
+        dsimp only at stage
+        repeat' split at stage
+        all_goals cases stage <;> rfl
+      rw [← eq]
+      exact List.mem_of_getElem? at_
+    · cases picked
+      exact List.mem_cons_self
+  · split at read <;> rename_i h <;> cases read <;> simp [h]
 
 /-- What the kernel decides of a program's rows: `names` are the parameters
 the rows read below, and `order` the functions, each after those it calls. -/
@@ -164,25 +205,18 @@ theorem of_not_fn {d : Tree} {b : Bool} (h : (d.prod != "fn_decl" || b) = true) 
     b = true := by
   simpa [hd] using h
 
-/-- A declared call that enters no body is the row's of the operation its
+/-- A declared call made in place is the row's of the operation its
 callee resolves to, which the setting declares. -/
 theorem declaredCall_operation {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {e : Tree}
-    {dc : DeclaredCall σ} (h : declaredCall? prm sp src e = some dc) (runs : dc.enters = false) :
+    {caller : String} {dc : DeclaredCall σ} (h : declaredCall? prm sp src caller e = some dc)
+    (runs : dc.endsRow = false) :
     ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .operation dc.callee ∧
       sp.declared dc.callee = some dc.decl := by
-  unfold declaredCall? at h
-  split at h
-  · obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    cases runs
-  · split at h
-    · split at h
-      · cases h
-      · split at h
-        · rename_i ck kids _ _ row resolved
-          obtain ⟨d, declared, rfl⟩ := Option.map_eq_some_iff.mp h
-          exact ⟨ck, kids, resolved, declared⟩
-        · cases h
-    · cases h
+  rcases DescribeProof.declared_cases h with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+      ⟨ck, _, _, _, _, _, kids, _, resolved, declared, rfl⟩
+  · cases runs
+  · cases runs
+  · exact ⟨ck, kids, resolved, declared⟩
 
 /-- What the kernel decides, and what holds of a setting at every name, make
 the rows of a program without recursion true. -/
@@ -257,16 +291,17 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
     · simp only [rowExecuted, source, Option.all_none]
   inPlace := by
     intro f hf pt stmt scope fuel e dc ck read first declared runs kids
-    obtain ⟨_, _, resolved, decl⟩ := declaredCall_operation declared runs
+    obtain ⟨ck', same, resolved, decl⟩ := declaredCall_operation declared runs
+    obtain rfl : ck' = ck := by simpa using same.symm.trans kids
     obtain ⟨none_, formed, typed⟩ := operations _ _ _ resolved decl
     refine ⟨none_, formed, InPlaceOperands.of_check ?_, typed _⟩
-    have mapped := read
-    unfold statementRead at mapped
-    obtain ⟨pi, found, _⟩ := Option.map_eq_some_iff.mp mapped
+    obtain ⟨pi, found, raw, mem, eq⟩ := read_operand read
     have ok := List.all_eq_true.mp (List.all_eq_true.mp facts.operands f hf) pt.pos (mem_bodyPositions_of_info found)
-    have here : statementRead f { fn := f.name, pos := pt.pos } = some (stmt, scope, fuel) := read
-    simp only [operandsAt, here, Option.all_some, first, declared, runs, Bool.false_or, kids] at ok
-    exact ok
+    simp only [operandsAt, found, Option.all_some] at ok
+    have checked := List.all_eq_true.mp ok raw mem
+    have localCall := operation_caller declared kids resolved f.name
+    simpa only [eq, first, Option.all_some, localCall, runs, Bool.false_or, kids,
+      List.head?_cons, Option.map_some, Option.getD_some, Tree.kids] using checked
 
 end Facts
 

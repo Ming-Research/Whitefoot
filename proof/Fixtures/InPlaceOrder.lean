@@ -48,9 +48,9 @@ def compareAtCall (swap : Bool) : Option Comparison := do
   let strand ← m.strand? []
   let (_, _, actual, targs) ← InPlaceMoments.evaluated code sp m strand f
   let fn ← src.fn? pt.fn
-  let (stmt, _, _) ← statementRead fn pt
+  let (stmt, _, _) ← statementRead prm src fn pt
   let e ← (rowExprs stmt).head?
-  let dc ← declaredCall? prm sp src e
+  let dc ← declaredCall? prm sp src fn.name e
   let (_, before, info) ← sym.continuations.find? (·.1 == SPt.of pt)
   let st ← stateAt sym srcDerives (SPt.of pt)
   let here := st.applyAll before
@@ -96,11 +96,11 @@ def operands (terms : String) (reference : Bool := false) :
       { d with ctx := { d.ctx with params := d.ctx.params.map fun p => (p.1, ref) } }
     else d }
   let fn ← src.fn? "main"
-  let (stmt, _, _) ← statementRead fn { fn := "main", pos := [0] }
+  let (stmt, _, _) ← statementRead prm src fn { fn := "main", pos := [0] }
   let e ← (rowExprs stmt).head?
   let [.node "call" ck] := e.kids | none
-  let dc ← declaredCall? prm sp src e
-  guard (!dc.enters)
+  let dc ← declaredCall? prm sp src fn.name e
+  guard (!dc.endsRow)
   return ((callArgs ck).map (·.1), dc.args.map (·.1), operandsAt prm sp src fn [0])
 
 #eval InPlaceMoments.expect "an extra operand beyond the zip" (operands "a: 1_u64, b: 2_u64, c: 3_u64")

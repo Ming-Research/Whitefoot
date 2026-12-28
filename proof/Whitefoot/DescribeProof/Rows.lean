@@ -1,4 +1,5 @@
 import Whitefoot.ClauseReadStatements
+import Whitefoot.EntryReturnStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.DescribeProof.ClauseReads.PassedTyped
@@ -11,7 +12,7 @@ import Whitefoot.SafetyProof
 
 `RowTakesActs` from the parts `RowActsStatements.lean` states,
 `ClauseReadsAvailable` from those of `ClauseReadStatements.lean` and what a
-return's clauses read (`returnsReadThere`), and
+return's clauses read (`returnsReadThere` and `SuppliedReturnsReadThere`), and
 `FormsTakeActs` from the step of a row and the way from it to the next arrival.
 -/
 
@@ -36,12 +37,26 @@ theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) 
 
 theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (joins : JoinsAndHeaders) (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
-    (calls : CallsKeepReads) (roots : InvariantRootsLive) (invariants : InvariantsReadThere) : ClauseReadsAvailable := by
+    (calls : CallsKeepReads) (roots : InvariantRootsLive) (invariants : InvariantsReadThere)
+    (passes : RowsPassArguments) (apart : EntryArgumentsApart) (entered : SuppliedEntriesMeet)
+    (supplied : SuppliedReturnsReadThere) : ClauseReadsAvailable := by
   intro covered formed R w permits src env start received h free m prior so
   exact {
     toEntryReads := ⟨fun _ _ _ _ _ here formed same meets _ =>
       ClauseReads.reads_at_entry h.reads h.laws so.execution (h.ownership.counted free) here formed same meets⟩
-    toReturnReads := returnsReadThere covered formed typed others rows R w permits src env start received h free m prior so
+    -- A callee is a function of the source, or one its declaration alone speaks of.
+    returns := by
+      intro s act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into
+        state traced _
+      cases declared : R.declaration src info.callee with
+      | none =>
+        exact (returnsReadThere covered formed typed others rows R w permits src env start received h free m prior so).returns s
+          act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into state
+          traced declared
+      | some _ =>
+        exact (supplied passes apart entered covered formed typed others rows (ways covered formed typed) references R w
+          permits src env start received h free m prior so).returns s act made earlier g strand store events c row q before after info st a1 a2 inputs args
+          params result v into state traced (Option.isSome_iff_exists.2 ⟨_, declared⟩)
     toInvariantReads :=
       invariants covered formed typed others rows joins (ways covered formed typed) references referents calls roots R w
         permits src env start received h free m prior so }
@@ -62,13 +77,14 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
     exact of covered formed typed ways references referents alike keys writes expressions others R w permits
       src env start received h free m prior so
   exact {
-    goes := fun described s f ready => (each _).goes described s f ready rfl
+    goes := fun described s f ready source => (each _).goes described s f ready source rfl
     enters := (each .sharing).enters rfl
-    ends := fun described s f st ready => (each _).ends described s f st ready rfl
-    stops := fun described s why stop owner => by
+    ends := fun described s f st ready source => (each _).ends described s f st ready source rfl
+    stops := fun described s why source stop owner => by
       rcases StepReasons.stop_operations stop owner with
         ⟨f, st, ready, at_, row⟩ | ⟨st, o, header, seen, next, at_, active, owes, mode, _, test⟩
-      · exact (each _).stops described s f st why ready rfl at_ row owner
+      · obtain ⟨_, t, found, _, _, _, rest, frames⟩ := id ready
+        exact (each _).stops described s f st why ready (source t f rest found frames) rfl at_ row owner
       · have shape := reached_strands (codeRealizes h.accepts h.ownership free) (DescribeProof.newest_reached so.execution)
         rw [shape.held_alone at_ mode] at test
         exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }

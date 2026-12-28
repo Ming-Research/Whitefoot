@@ -148,7 +148,7 @@ theorem through_measure_taken (laws : StateLaws σ)
   -- The read finds the one selected target.
   have selected' := selected
   obtain ⟨t, one, resolves⟩ := selected'
-  obtain ⟨c, holds, chosen⟩ := readTargets_selected well covers.2.2.1 one (kept t one)
+  obtain ⟨c, _, chosen⟩ := readTargets_selected well covers.2.2.1 one (kept t one)
   obtain ⟨n, V, mem, called, ofType, content, typedV, same⟩ :
       ∃ n V, n ∈ (st.readMeasuredThrough (st.measuredName name) ref path m).nodes ∧
         n.name = (st.readMeasuredThrough (st.measuredName name) ref path m).canon (st.measuredName name) ∧ n.ty = ty ∧
@@ -223,11 +223,11 @@ theorem through_measure_taken (laws : StateLaws σ)
       obtain ⟨t', one', leads⟩ := place
       rw [one] at one'
       cases one'
-      obtain ⟨x, content, alike⟩ := target_held laws well runs covers (t := { t with cond := c }) (fun y listed => by
+      obtain ⟨x, content, alike⟩ := target_held laws well runs covers (t := t) (c := c) (fun y listed => by
           rcases List.mem_append.1 listed with listed | listed
           · exact ok.path y listed
-          · exact ok.operands y listed) held refers (by rw [targetAt_under]; exact resolves)
-        (throughPlace_under leads holds) got (fun k is_ => by
+          · exact ok.operands y listed) held refers resolves
+        leads got (fun k is_ => by
           cases is_
           exact ⟨based, z, value⟩) read
       obtain ⟨typedX, sameX⟩ : σ.typed x ty = true ∧ σ.measure ty m x = σ.measure ty m u := by
