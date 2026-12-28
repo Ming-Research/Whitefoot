@@ -218,4 +218,17 @@ example {s : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
       ActInputs σ s [.write root path edit ver] a b v w :=
   StateProof.write_measures laws taken wf formed input cov typed
 
+-- A source range includes evaluation of its base and both endpoints.
+example {rd : ActReads secondCaseStateSetting} {name : String} {fuel : Nat}
+    {run : RunBorrow} {e : Tree} {acts : List (Act secondCaseStateSetting)} {src : RunSource}
+    (read : runActs rd name fuel run e = some (acts, src))
+    (laws : StateLaws secondCaseStateSetting) :
+    ∀ act ∈ acts, ActDemands act :=
+  StateProof.run_demands laws StateProof.secondCaseCells read
+
+example (laws : StateLaws secondCaseStateSetting) (x ver site : String)
+    (ty : secondCaseStateSetting.Ty) :
+    ActDemands (σ := secondCaseStateSetting) (.atomic x ver ty site) :=
+  StateProof.atomic_demands laws x ver ty site
+
 end FirstPlainMeasure
