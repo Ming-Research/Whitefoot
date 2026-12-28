@@ -1,0 +1,484 @@
+import Fixtures.HeldSubscripts
+import Fixtures.SelectedReferences
+import Fixtures.StoreWays
+import Whitefoot.DescribeProof.Expressions.PlacesNext
+
+/-!
+# What the premises of the step for places say, along real runs
+
+Each premise of `places_next` (`DescribeProof/Expressions/PlacePremises.lean`) concludes
+something of a state, an arrival and a valuation at a cut among the acts of a place or
+after them. Here the acts of every edge that a program's run passes are taken one by one,
+and at each cut every conclusion that speaks of the next act, or of the roots there, is
+decided. Each has to be asked somewhere and to hold wherever it is asked.
+
+The controls change one thing at every cut: references have ended, bindings are emptied,
+versions have values of another type, references name other places. Each conclusion fails
+somewhere under one of them, so none holds of whatever state there is.
+
+The last program moves a part out of the binding its subscripts read, so its second row
+walks `&v[move #held0..move #held1][move #held2]`. The last subscript is taken after the
+run is formed, and what was so of the run where it was formed still holds.
+-/
+
+namespace PlacePremises
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences DescribeProof
+
+variable {d : TypeDecls}
+
+/-! ## The cuts -/
+
+/-- The arrival before an act of an edge. -/
+structure Cut (d : TypeDecls) where
+  st : State (tracedOf d)
+  act : Act (tracedOf d)
+  a : ArrivalAt (tracedOf d)
+  v : SValuation
+  /-- The valuation with the names the act makes. -/
+  next : SValuation
+  /-- What the source fixes of the references at the row's position. -/
+  known : List (String × ReferentPlace)
+  /-- Whether a held value was taken after a run was formed on this edge. -/
+  taken : Bool
+
+/-- Whether the act takes the value of a held operand. -/
+def takesHeld : Act (tracedOf d) → Bool
+  | .write root [] .consumed _ => root.startsWith "#held"
+  | _ => false
+
+def formsRun : Act (tracedOf d) → Bool
+  | .formRange .. | .slice .. => true
+  | _ => false
+
+/-- The cuts before the acts of an edge, and the first act that is not taken, by its place.
+An act that forms a run or reads a length changes no store, and `takeAct` has no case for
+it: it is passed with the value the run gives its name. -/
+def cutsOf (later : SValuation) (known : List (String × ReferentPlace)) :
+    Nat → State (tracedOf d) → List (Act (tracedOf d)) → ArrivalAt (tracedOf d) → SValuation → Bool → Bool →
+      List (Cut d) × Option Nat
+  | _, _, [], _, _, _, _ => ([], none)
+  | n, st, act :: acts, a, v, formed, taken =>
+    let next := v.supply (supplied st act later)
+    let after := match act with
+      | .constant .. | .formRange .. | .slice .. | .measureAt .. | .measureThrough .. | .lengthOf .. => some a
+      | _ => takeAct recorded later st next a act
+    match after with
+    | none => ([], some n)
+    | some b =>
+      let (cuts, stop) := cutsOf later known (n + 1) (st.perform act) acts b (placed next b) (formed || formsRun act)
+        (taken || (formed && takesHeld act))
+      ({ st, act, a, v, next, known, taken } :: cuts, stop)
+
+/-- The cuts along the run of a program's `main`, and the acts not taken. -/
+def cutsAlong (text : String) : Except String ((d : TypeDecls) × List (Cut d) × List String) := do
+  let r ← followRun DeclaredPlaces.params text
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
+      show Except String (List (List (Cut r.d) × List String)) from do
+    let some f := atPoint k.prev | return []
+    let st ← r.stateOf f
+    let some fn := r.src.fn? f.point.fn | .error s!"no function {f.point.fn}"
+    let some (k', g) := (r.carries.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
+      (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return []
+    let known := (bindingRoots fn).filterMap fun x => (referentPlaceAt fn f.point.pos x).map (x, ·)
+    let edges := (symEdgesOf r.prm r.params r.src fn f.point).filter fun (e : SymEdge (tracedOf r.d)) => e.dst == g.point
+    return edges.map fun (e : SymEdge (tracedOf r.d)) =>
+      let (cuts, stop) := cutsOf (r.value k' g) known 0 st e.acts (r.read k f) (r.value k f) false false
+      (cuts, (stop.map fun n => s!"{f.point.fn} {f.point.pos} {f.point.phase}, act {n} of {e.acts.length}").toList)
+  return ⟨r.d, found.flatten.flatMap (·.1), found.flatten.flatMap (·.2)⟩
+
+/-! ## What the act goes to -/
+
+namespace Cut
+
+def memo (c : Cut d) : List (String × Option Held) := evalAll (tracedOf d) c.v c.st
+
+/-- The reference the next act goes through, or reads the length of. -/
+def ref? (c : Cut d) : Option String :=
+  match c.act with
+  | .lengthOf _ ref | .slice _ _ ref .. => some ref
+  | act => match act.place? with
+    | some ⟨.through ref, _⟩ => some ref
+    | _ => none
+
+/-- The parameter's referent the next act goes to, with what the parameter reads. -/
+def formal? (c : Cut d) : Option (String × SPath × FormalReads) :=
+  match c.act.place? with
+  | some ⟨.root r, path⟩ => (c.st.formal? r).map (r, path, ·)
+  | _ => none
+
+def path (c : Cut d) : SPath := (c.act.place?.map (·.path)).getD []
+
+def held? (c : Cut d) : Option Held := c.ref?.bind fun ref => contentIn c.memo (c.st.canon ref)
+
+def refers? (c : Cut d) : Option (tracedOf d).Ty :=
+  c.ref?.bind fun ref => (c.st.tyOf (c.st.canon ref)).bind (tracedOf d).referent
+
+/-- The one target the reference selects. -/
+def target? (c : Cut d) : Option RefTarget :=
+  c.ref?.bind fun ref =>
+    match (c.st.targetsOf c.st.nodes.length ref).filter (RefTarget.selected c.v c.memo) with
+    | [t] => some t
+    | _ => none
+
+/-- `ReferentThere`, decided. -/
+def there (c : Cut d) (ty : (tracedOf d).Ty) (h : Held) : Bool :=
+  (captureContents c.a.store h).any fun w =>
+    match h with
+    | .ref .. => typedHeld (tracedOf d) (.owned w) ty
+    | .range b es _ => decide es.Nodup && es.all (b.covers ·) && ((tracedOf d).element ty).any fun el =>
+        es.all fun p => (ownedAt c.a.store p).any fun w => typedHeld (tracedOf d) (.owned w) el
+    | _ => false
+
+/-- `VersionTyped`, decided of a value with at most eight parts. -/
+def versionTyped (c : Cut d) (root : String) : Bool :=
+  match c.st.rootVer root with
+  | none => true
+  | some ver => (c.st.tyOf ver).all fun ty =>
+    if (c.st.projectionOf root).isSome then ((tracedOf d).element ty).any fun el => (contentValue c.memo ver).any fun w =>
+      (List.range 8).all fun i => (w.at? [i]).all fun x => (tracedOf d).typed x el
+    else (contentValue c.memo ver).all fun w => (tracedOf d).typed w ty
+
+/-- Of each place the path `path` starts with that holds an owned value: whether `same` says
+that the two ways lead there. -/
+def atOwned (c : Cut d) (path : SPath) (walk : SPath → Option Place) (same : SPath → Place → Bool) : Bool :=
+  (List.range (path.length + 1)).all fun n =>
+    match walk (path.take n) with
+    | some p => !(ownedAt c.a.store p).isSome || same (path.take n) p
+    | none => true
+
+/-- The place or the elements two references name. -/
+def samePlaces : Held → Held → Bool
+  | .ref p _, .ref q _ => p == q
+  | .range _ es _, .range _ es' _ => es == es'
+  | _, _ => false
+
+/-- The number an offset or an endpoint has. -/
+def number? (c : Cut d) (x : String) : Option Nat :=
+  match contentIn c.memo (c.st.canon x) with
+  | some (.owned (.int 64 false z)) => some z.toNat
+  | _ => none
+
+/-- The elements the run formed has by its base and its endpoints: those of the parent run
+between them, or the slots of the array, which follow each other. -/
+def elements? (c : Cut d) (base : Option Held) (lo hi : String) : Option (List Place) := do
+  let z ← c.number? lo
+  let u ← c.number? hi
+  match ← base with
+  | .range _ es _ => return (es.drop z).take (u - z)
+  | .ref q _ => return (List.range (u - z)).map fun k => q.below [Layout.slots, z + k]
+  | _ => none
+
+/-- Whether the act names the run its base and endpoints give, and starts in the parent run
+where it is a part of one (`RunsNamed`). -/
+def namesRun (c : Cut d) (name lo hi : String) (parent : Option String) (base : Option Held) : Bool :=
+  let after := c.st.perform c.act
+  let made := contentIn (evalAll (tracedOf d) c.next after) (after.canon name)
+  (match base, parent with
+    | some (.range ..), some p => c.st.startsInRun (.through p)
+    | some (.range ..), none => false
+    | _, _ => true) &&
+  match made, c.elements? base lo hi with
+  | some (.range _ es _), some es' => es == es'
+  | _, _ => false
+
+/-! ## The conclusions -/
+
+/-- What each premise says at a cut, by its name. None where it asks nothing there. -/
+def says (c : Cut d) : List (String × Option Bool) :=
+  let σ := tracedOf d
+  let memo := c.memo
+  let through := match c.act with
+    | .lengthOf .. => none
+    | _ => c.ref?
+  let isRun : Option Held → Bool := fun h => match h with
+    | some (.range ..) => true
+    | _ => false
+  let knownRoots := c.known.filterMap fun (x, p) => do
+    guard ((c.a.place x).any fun q => σ.refValid c.a.history q.root)
+    let ver ← c.st.rootVer x
+    let h ← contentIn memo ver
+    return (ver, p, h)
+  [("live.valid", through.map (referenceValid c.st c.a c.v ·)),
+   ("live.refers", through.map fun _ => c.refers?.isSome),
+   ("live.typed", through.map fun _ => match c.held?, c.refers? with
+      | some h, some ty => c.there ty h
+      | _, _ => false),
+   ("live.selected", through.map fun _ => match c.held?, c.refers?, c.target? with
+      | some h, some ty, some t => targetAt σ c.st c.v c.a.store t h ty && decide (InputsKept c.st t.cond)
+      | _, _, _ => false),
+   ("live.passed", c.formal?.map fun (r, _, d) => match c.a.capture d, (c.st.rootVer r).bind c.st.tyOf with
+      | some h, some ty => c.there ty h
+      | _, _ => false),
+   ("alike.root", c.formal?.map fun (r, path, _) =>
+      c.atOwned path (formalPlace σ c.st c.v c.a r) fun front p => placeUnder σ c.st c.v r front == some p),
+   ("alike.through", do
+      let t ← c.target?
+      guard (t.capture == .plain && (c.st.formal? t.root).isSome)
+      return c.atOwned c.path (fun front => c.held?.bind fun h => c.refers?.bind fun ty =>
+        selectedPlace σ c.a.store (contentIndex memo) ty h (front.canonical c.st.canon))
+        fun front _ => leadsAlike σ c.st c.v c.a t.root (t.path ++ front)),
+   ("alike.address", do
+      let t ← c.target?
+      let ref ← through
+      guard (t.capture != .plain && !c.path.isEmpty)
+      return c.atOwned c.path (fun front => c.held?.bind fun h => c.refers?.bind fun ty =>
+        selectedPlace σ c.a.store (contentIndex memo) ty h (front.canonical c.st.canon))
+        fun front p => (rangeAddress σ c.st c.v (c.st.rangeSource t.root (t.capture.source (c.st.canon ref)))
+          (t.capture.below ++ front.canonical c.st.canon)).map Prod.fst == some p),
+   ("known", let roots := knownRoots.filter fun (ver, p, _) => p.path.isEmpty && !p.run && c.st.refersWhole ver p.root
+      if roots.isEmpty then none else some (roots.all fun (_, p, h) =>
+        match c.st.formal? p.root with
+        | none => (c.a.place p.root).any fun q => samePlaces h (.ref q)
+        | some d => (c.a.capture d).any (samePlaces h))),
+   ("captures", let formals := c.st.roots.filterMap fun r => c.st.formal? r.1
+      if formals.isEmpty then none else some (formals.all fun d => decide (c.a.capture d = contentIn memo d.capture))),
+   ("parameters.valid", c.formal?.map fun (r, _, _) => formalValid c.st c.a r),
+   ("parameters.typed", c.formal?.map fun (r, _, _) => c.versionTyped r),
+   ("targets", do
+      let t ← c.target?
+      guard (c.st.formal? t.root).isSome
+      return c.versionTyped t.root),
+   ("within", do
+      let t ← c.target?
+      let ref ← through
+      guard (t.capture != .plain)
+      return heldWithin σ c.st c.v t (t.capture.source (c.st.canon ref))),
+   ("places", c.target?.map fun t => !t.entriesLength),
+   ("held.run", do
+      let ref ← c.ref?
+      guard (isRun c.held?)
+      return (c.st.targetsOf c.st.nodes.length ref).any (·.capture.isRun)),
+   ("held.known", let roots := knownRoots.filter fun (ver, p, h) =>
+        p.path.isEmpty && !p.run && c.st.refersWhole ver p.root && isRun (some h)
+      if roots.isEmpty then none else some (roots.all fun (_, p, h) => c.st.startsInRun (.root p.root) &&
+        runElements c.st memo (.root p.root) == match h with
+          | .range _ es _ => some es
+          | _ => none)),
+   ("held.place", let runs := knownRoots.filter fun (_, p, h) => !(p.path.isEmpty && !p.run) && isRun (some h)
+      if runs.isEmpty then none else some (runs.all fun (_, p, _) => p.run)),
+   ("runs", match c.act with
+      | .formRange name _ root path _ (.interval _ lo hi parent) _ => some (c.namesRun name lo hi parent
+          (match parent with
+            | some p => contentIn memo (c.st.canon p)
+            | none => (placeUnder σ c.st c.v root path).map fun q => .ref q))
+      | .slice name _ ref _ lo hi _ _ => some (c.namesRun name lo hi (some ref) (contentIn memo (c.st.canon ref)))
+      | _ => none),
+   ("valid", match c.act with
+      | .lengthOf _ ref => some (referenceValid c.st c.a c.v ref)
+      | _ => none),
+   ("counted", match c.act, c.held? with
+      | .lengthOf .., some (.range _ es _) => some (decide (es.length < 2 ^ 64))
+      | _, _ => none),
+   ("there", match c.act.place? with
+      | some ⟨.root r, _ :: _⟩ => if (c.st.formal? r).isSome then none else
+          some ((c.a.place r).any fun p => (ownedAt c.a.store p).isSome)
+      | _ => none)]
+
+/-! ## The controls -/
+
+/-- What each reference a name of its own has names, changed. -/
+def references (f : Held → Held) (c : Cut d) : Cut d :=
+  let change := fun (v : SValuation) => { v with own := fun x => (v.own x).map f }
+  { c with v := change c.v, next := change c.next }
+
+def altered : List (String × (Cut d → Cut d)) := [
+  ("ended", fun c => { c with a := { c.a with history := (#[] : History) } }),
+  ("emptied", fun c => { c with a := { c.a with store := { c.a.store with roots := [] } } }),
+  ("retyped", fun c => { c with v := { c.v with base := fun _ => some (.int 8 false 0) } }),
+  ("moved", references fun h => match h with
+    | .ref p ks => .ref (p.below [7]) ks
+    | .range b es ks => .range (Place.run (b.toPlace.below [7])) (es.map (·.below [7])) ks
+    | _ => h),
+  ("spread", references fun h => match h with
+    | .ref p ks => .range (Place.run p) [p] ks
+    | _ => h),
+  ("shortened", references fun h => match h with
+    | .range b es ks => .range b es.tail ks
+    | _ => h)]
+
+end Cut
+
+/-! ## The programs -/
+
+/-- A run a parameter is given and one of a local array, a part of each, an element of a
+part and a field below a parameter, each bound to a variable and used through it. -/
+def passed : String := program (pairDecl ++
+  "fn work(part: &[u64], pair: &Pair) -> made: u64 writes(part), reads(pair) {\n" ++
+  "  set part^[0_u64] = 9_u64;\n  let s = &part^[1_u64..4_u64];\n  let x = &s^[1_u64];\n  let e = x^;\n" ++
+  "  let n = s^.len;\n  let t = &s^[1_u64..3_u64];\n  let f = t^[0_u64];\n  let q = pair;\n  let r = &pair^.left;\n" ++
+  "  let g = r^;\n  let h = q^.right;\n  let k = part^[2_u64];\n  return h;\n}\n\n")
+  ["  let v = array_filled::<u64, 4>(value: 2_u64);", "  let p = make_pair(first: 5_u64);",
+   "  let e = work(part: &v[0_u64..4_u64], pair: &p);", "  let w = &v[1_u64..4_u64];", "  let u = &w^[2_u64];",
+   "  let h = u^;", "  let a = v[1_u64..3_u64][0_u64];", "  let b = v[1_u64..4_u64][1_u64..3_u64].len;", "  let c = b;"]
+
+/-- A part of an array below an element whose root the acts do not know. -/
+def below : String := program
+  "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n"
+  ["  let v = array_filled::<u64, 3>(value: 2_u64);", "  let r = Row(used: 2_u64, cells: v);",
+   "  let rows = array_filled::<Row, 2>(value: r);", "  let run = &rows[0_u64..2_u64];", "  let x = &run^[1_u64];",
+   "  let c = &x^.cells[1_u64..3_u64];", "  let e = c^[0_u64];", "  let f = e;"]
+
+/-- The subscript of a run, beside a part moved out of the binding it is read from. -/
+def beside : String := HeldSubscripts.text "at: &u64" "at: &v[s.lo..s.hi][s.index]"
+
+/-! ## What is found -/
+
+/-- For each premise, at how many cuts it is asked and at how many it fails. -/
+def counts (cuts : List (Cut d)) : List (String × Nat × Nat) :=
+  let all := cuts.flatMap Cut.says
+  ((all.map (·.1)).eraseDups).map fun what =>
+    let asked := (all.filter (·.1 == what)).filterMap (·.2)
+    (what, asked.length, (asked.filter (!·)).length)
+
+/-- The acts not taken and the premises that fail in some program, those no program asks,
+and the controls that leave a premise as it was: the last name of each pair is an
+alteration of `Cut.altered` under which the first fails. -/
+def mistakes (texts : List String) (controls : List (String × String)) : Except String (List String) := do
+  let runs ← texts.mapM cutsAlong
+  let table := fun (f : (d : TypeDecls) → Cut d → Cut d) =>
+    runs.flatMap fun r => counts (r.2.1.map (f r.1))
+  let total := fun (rows : List (String × Nat × Nat)) (what : String) =>
+    (rows.filter (·.1 == what)).foldl (fun x y => (x.1 + y.2.1, x.2 + y.2.2)) (0, 0)
+  let asWas := table fun _ c => c
+  let changed := (controls.map (·.2)).eraseDups.map fun how =>
+    (how, table fun _ c => ((Cut.altered.lookup how).map (· c)).getD c)
+  let found := controls.flatMap fun (what, how) =>
+    let (asked, failed) := total asWas what
+    let after := total ((changed.lookup how).getD []) what
+    (if asked == 0 then [s!"{what} is asked nowhere"] else []) ++
+      (if failed == 0 then [] else [s!"{what} fails at {failed} of {asked}"]) ++
+      if after.2 == 0 then [s!"{what} holds where {how}"] else []
+  return runs.flatMap (·.2.2) ++ found
+
+def controls : List (String × String) := [
+  ("live.valid", "ended"), ("live.typed", "emptied"), ("live.selected", "moved"), ("live.passed", "emptied"),
+  ("alike.root", "retyped"), ("alike.through", "retyped"), ("alike.address", "retyped"), ("known", "moved"),
+  ("captures", "moved"), ("parameters.valid", "ended"), ("parameters.typed", "retyped"), ("targets", "retyped"),
+  ("within", "moved"), ("held.run", "spread"), ("held.known", "spread"), ("held.place", "spread"),
+  ("runs", "shortened"), ("valid", "ended"), ("there", "emptied")]
+
+#eval expectRun "the premises" (· == []) (mistakes [passed, below] controls)
+
+/-- The premises no alteration of a whole run speaks of hold along the same runs. -/
+def unaltered (texts : List String) : Except String (List (String × Nat)) := do
+  let runs ← texts.mapM cutsAlong
+  return ["live.refers", "places", "counted"].flatMap fun what =>
+    (runs.map fun r => ((counts r.2.1).lookup what).getD (0, 0)).filterMap fun x =>
+      if x.1 != 0 && x.2 == 0 then none else some (what, x.2)
+
+#eval expectRun "the other premises" (· == []) (unaltered [passed])
+
+/-! ## A subscript taken after its run is formed -/
+
+#guard HeldSubscripts.rowsOf beside ==
+  some [("v [ move #held0 .. move #held1 ] [ move #held2 ]", "v [ s . lo .. s . hi ] [ s . index ]")]
+
+/-- What the premises say of the reference to the run where a held value was taken since,
+and under the controls, one with the run the place starts in taken for another. -/
+def sinceTaken (text : String) : Except String (List (String × List (Option Bool))) := do
+  let ⟨_, cuts, stops⟩ ← cutsAlong text
+  unless stops.isEmpty do throw s!"not taken: {stops}"
+  let some c := cuts.find? fun c => c.taken && c.ref?.isSome | throw "no act through a run after a held value is taken"
+  let of := fun (c : Cut _) => ["live.selected", "within", "held.run"].map fun what => (c.says.lookup what).join
+  return ("as it was", of c) :: ["emptied", "moved"].filterMap fun how => (Cut.altered.lookup how).map fun f => (how, of (f c))
+
+#eval expectRun "a subscript taken after its run is formed"
+  (· == [("as it was", [some true, some true, some true]), ("emptied", [some false, some true, some true]),
+    ("moved", [some false, some false, some true])]) (sinceTaken beside)
+
+end PlacePremises
+
+/-! ## The other controls -/
+
+namespace PlacePremises.Controls
+
+open Kernel RelProbe StateProbe StateCounter DescribeProof FormsProof
+
+/-- Only a type of references refers to something. -/
+example : (cx.referent (T.ref u64)).isSome = true ∧ cx.referent u64 = none := ⟨rfl, rfl⟩
+
+/-- A target that is the number of a map's selected entries is no place [TYPE-2]. -/
+example : ({ cond := [], root := "s", ver := "state", path := [], capture := .element "before" [.field "len"],
+    entriesLength := true } : RefTarget).entriesLength ≠ false := by decide
+
+/-- A run with more elements than a `u64` counts. -/
+theorem uncounted : ¬ (Held.range (Place.run (pl "obj")) (List.replicate (2 ^ 64) (pl "obj")) []).counted := by
+  show ¬ (List.replicate (2 ^ 64) (pl "obj")).length < 2 ^ 64
+  rw [List.length_replicate]
+  exact Nat.lt_irrefl _
+
+/-- Parameters whose steps with a measure are no part. -/
+def measuresApart : RowParams :=
+  { DeclaredPlaces.params with
+    step := fun src s => if (DeclaredPlaces.params.measure src s).isSome then none else DeclaredPlaces.params.step src s }
+
+theorem measures_apart (src : Source) : MeasuredSteps measuresApart src := by
+  intro s how measured
+  have measured : DeclaredPlaces.params.measure src s = some how := measured
+  show (if (DeclaredPlaces.params.measure src s).isSome = true then none else DeclaredPlaces.params.step src s) = none
+  rw [measured]
+  rfl
+
+theorem measures_mixed (src : Source) :
+    ¬ MeasuredSteps { DeclaredPlaces.params with measure := fun _ _ => some (.constant 4), step := fun _ _ => some 0 } src :=
+  fun apart => absurd (apart (.node "step" []) (.constant 4) rfl) (fun none_ => by cases none_)
+
+/-- A setting that types every number as each type and gives a number a field. -/
+def loose : StateSetting := { cx with typed := fun _ _ => true, field := fun _ _ => some (0, (u64 : T)) }
+
+/-- A field of a number is no part inside a value. -/
+theorem parts_outside : ¬ PartsInside loose := fun inside =>
+  absurd (inside (u64 : T) (u64 : T) (.int 64 false 0) (.field "f") [0] rfl rfl) (by decide)
+
+/-- Its negative numbers count nothing. -/
+theorem counts_nothing : ¬ CountWords loose := fun words =>
+  absurd (words.counts (-1) (u64 : T) rfl) (by decide)
+
+/-- Each part of an array lies inside it. -/
+#guard [0, 1].all fun i => (arrV [1, 2]).partAt (cx.toRelSetting.slotPath (T.arr u64) i)
+
+/-! ### Where a payload step's variant is settled
+
+The variant is known from the arm. Between it and the use only operands' acts may lie. -/
+
+def branch : ActPath := ⟨.root "op", [.payload "Branch" "t"]⟩
+
+/-- What is left of the acts after the last that can say the variant, and whether each act
+left is an operand's. -/
+def leftOf (acts : List (Act cx)) : Nat × Bool :=
+  let rest := acts.drop (branch.settled 0 acts).length
+  (rest.length, rest.all fun act => !Formed.rooting act && leavesStore act)
+
+def arm : Act cx := .arm "op" [] 0 "site"
+
+#guard leftOf [arm, .read "i" "x" []] == (1, true)
+-- A write between them may give the enum another variant.
+#guard leftOf [arm, .write "op" [] (.value "z") "op1"] == (1, false)
+
+/-! ### An ended parameter
+
+The version of a parameter's referent is asked for only where an act goes to it. Here `x^`
+has a value of no type, as once `x` has ended, and the acts read `r^` alone. -/
+
+def ended : SValuation :=
+  { StoreWays.values [] with base := fun y => if y == "entry x^" then some (u 7) else (StoreWays.values []).base y }
+
+/-- The parameters' referents the acts go to. -/
+def asked (acts : List (Act StoreWays.σ)) : List String :=
+  acts.filterMap fun act => act.place?.bind fun p => match p.base with
+    | .root r => (StoreWays.start.formal? r).map fun _ => r
+    | _ => none
+
+/-- `VersionTyped` of a referent with no projection, decided. -/
+def typedAt (v : SValuation) (root : String) : Bool :=
+  ((StoreWays.start.rootVer root).bind fun ver => (StoreWays.start.tyOf ver).map fun ty =>
+    (contentValue (evalAll StoreWays.σ v StoreWays.start) ver).all fun w => StoreWays.σ.typed w ty).getD false
+
+def readsOther : List (Act StoreWays.σ) := [.lit "i" (u 0) u64, .read "e" "r^" [.index "i"]]
+
+#guard asked readsOther == ["r^"] && (asked readsOther).all (typedAt ended)
+#guard !typedAt ended "x^" && typedAt (StoreWays.values []) "x^"
+#guard asked [.read "e" "x^" []] == ["x^"]
+
+end PlacePremises.Controls

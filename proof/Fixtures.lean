@@ -502,6 +502,7 @@ import Fixtures.FoundReads
 import Fixtures.OffsetReads
 import Fixtures.ParentRuns
 import Fixtures.HeldSubscripts
+import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
