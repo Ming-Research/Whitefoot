@@ -34,7 +34,7 @@ private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : Fa
   guard (arr == now && lengthOf? (.owned (arrayTy (.int 64 false) 4)) arr == some 4)
   return (i, arr.at? [Layout.slots, 0] == some (u64V 9), st.nodes.map (·.name), st.facts.map fun g => (g.id, g.plain))
 
-private def probe (base : Nat) := do
+private def probe (base : Nat) : Option (Nat × Bool × List (Nat × Bool × List String × List (String × Bool))) := do
   let src ← source base
   let code : SourceCodeK := { source := src, params := secondCaseParams }
   let sym := secondCaseSymOf src
@@ -43,13 +43,13 @@ private def probe (base : Nat) := do
   let (last, samples) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
     (after, xs ++ (sample src sym after).toList)) (start, [])
-  return (last.problems, last.prev.ended == some (.owned (exitStatusValue 0)), samples)
+  return (last.problems.length, last.prev.ended == some (.owned (exitStatusValue 0)), samples)
 
 #eval probe 3
 #eval probe 4
 
 #guard match probe 3, probe 4 with
-  | some ([], true, [(i, true, _, _)]), some ([], true, [(k, false, _, _)]) => i != k
+  | some (0, true, [(i, true, _, _)]), some (0, true, [(k, false, _, _)]) => i != k
   | _, _ => false
 
 open StateProof.Parts in

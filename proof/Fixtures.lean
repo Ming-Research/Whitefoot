@@ -469,3 +469,4 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureArrival
+import Fixtures.MeasureJoin
