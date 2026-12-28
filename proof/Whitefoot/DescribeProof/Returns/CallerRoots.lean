@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.ExitHolding
+import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.OtherRoots
 
 /-!
@@ -120,6 +121,48 @@ theorem caller_root (last : w.At m) (reach : R.Reached m)
   have earlier : w.call.act.2 < w.call.act.2 := old.2
   exact Nat.lt_irrefl _ earlier
 
+/-- Every strict ancestor of the selected place was present at entry. -/
+def ParentsThere (s : Store) (d : Place) : Prop :=
+  ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers d = true → (ownedAt s c).isSome = true
+
+/-- A write below a newly created value can use the cover of the earlier
+write that created it. Thus the covers we actually need have parents in
+the entry store, even after appending elements and writing their fields. -/
+theorem keep_with_parents {Z : Root → Prop} {D : Place → Prop} {s t : Store}
+    (kept : KeptOutside Z D s t) : KeptOutside Z (fun q => D q ∧ ParentsThere s q) s t := by
+  intro r hr
+  have edits := kept r hr
+  clear kept
+  induction edits with
+  | refl => exact .refl
+  | same _ eq ih => exact .same ih eq
+  | @put a b p w _ under root put ih =>
+    obtain ⟨d, hd, cover⟩ := under
+    refine .put ih ?_ root put
+    by_cases earlier : ∃ q, (D q ∧ ParentsThere s q) ∧ q.covers p = true
+    · exact earlier
+    refine ⟨d, ⟨hd, ?_⟩, cover⟩
+    intro c l ne below
+    have sub := ov_covers_trans below cover
+    have above := ov_covers_trans (ov_covers_below c l) sub
+    have onRoot : c.root = r := (ov_covers_iff.mp above).1.symm.trans root
+    have prev : KeptOutside (fun k => k = r) (fun q => D q ∧ ParentsThere s q) s a := by
+      rintro _ rfl
+      exact ih
+    have head := prev.head (q := c) onRoot fun q hq =>
+      Bool.eq_false_iff.mpr fun hit => earlier ⟨q, hq, ov_covers_trans hit above⟩
+    obtain ⟨rp, tail, path⟩ := ov_covers_iff.mp sub
+    have eq : p = c.below (l ++ tail) := by
+      cases p
+      simp only [Place.below, Place.mk.injEq] at rp path ⊢
+      exact ⟨rp, by rw [← List.append_assoc]; exact path.symm⟩
+    rw [eq] at put
+    obtain ⟨v, _, _, atC, _⟩ := FitEdit.put_below (by simp [ne]) put
+    obtain ⟨_, was⟩ := head.owned.mpr ⟨v, atC⟩
+    unfold ownedAt
+    rw [was]
+    rfl
+
 /-- From the caller's store with the vacated destinations removed to
 the end of the callee's last row, all edits at readable roots are under
 the callee's row as selected when the call began. This includes changes
@@ -135,7 +178,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
     (ran : R.result (ms e) st f = .ok store evs (.ret rs))
     (agree : ArgumentStoresAgree a before events (.call entry args dests resume)) :
-    let D := fun q => F.Covered q ∧ F.Kept q.root
+    let D := fun q => (F.Covered q ∧ ParentsThere (ms (j + 1)).store q) ∧ F.Kept q.root
     (∀ d, D d → KeptRoot w.call.strand st.holding w.call.act d.root) ∧
     (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
     KeptOutside (KeptRoot w.call.strand st.holding w.call.act) D
@@ -149,8 +192,9 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     F.reached.earlier run.1 (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
   have last := F.under e F.after (Nat.le_refl e)
   refine ⟨fun _ hd => caller_root last reach run hd.2.1, fun _ hd => hd.2.2.1, ?_⟩
-  have edits := (F.keeps_outside run act step ran).widen
-    (B := fun q => F.Covered q ∧ F.Kept q.root) fun q covered kept => ⟨q, ⟨covered, kept⟩, ov_covers_refl q⟩
+  have edits := (keep_with_parents (F.keeps_outside run act step ran)).widen
+    (B := fun q => (F.Covered q ∧ ParentsThere (ms (j + 1)).store q) ∧ F.Kept q.root)
+    fun q covered kept => ⟨q, ⟨covered, kept⟩, ov_covers_refl q⟩
   intro root hr
   refine FrameStep.Edits.trans (t := (ms (j + 1)).store) (.same .refl (same.root root hr).symm) ?_
   cases root with
