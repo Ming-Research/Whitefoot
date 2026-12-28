@@ -4,7 +4,7 @@ namespace Kernel
 
 variable {R : Reader}
 
-/-! ## Piece 4: joins and headers (#2183, #2198 and #2195) -/
+/-! ## Piece 4: joins and headers (#2265, #2198 and #2195) -/
 
 /-- What the joins and the loops' headers on a way take.
 
@@ -17,8 +17,9 @@ variable {R : Reader}
 - `enters`: on entering a loop its binder holds the lower endpoint, and the
   summaries of the references the loop rebinds describe what each holds.
 - `goesOn`: a further iteration comes from an arrival at the header before it,
-  and keeps every part the loop does not change (`UnwrittenKept`), the
-  valuation of what is outside the loop, and the binder's count. -/
+  and keeps every part the loop does not change (`UnwrittenKept`) and the
+  binder's count. Each valuation it admits has, on what is outside the loop, the
+  values of one admitted at the arrival before it. -/
 structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   took : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start, R.StartsFrom src prior s f start →
@@ -49,8 +50,8 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       NextBinder (est.applyAll eacts) h previous a' ∧ TookKept (est.applyAll eacts) previous a' ∧
       ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
         SummaryInputs (R.setting src) (est.applyAll eacts) (st.applyAll acts) h v a' ∧
-        ∀ u, earlier u →
-          CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u →
+        ∃ u, earlier u ∧
+          CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
           KeepsInputs (est.applyAll eacts) u v
   apart : ∀ q p acts (inv : LocalInvariant) site st,
     SymCode.into (R.symbolic src) q = .invariant p acts inv site → R.stateAt src p = some st →
