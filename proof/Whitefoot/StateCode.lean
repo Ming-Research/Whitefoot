@@ -1044,8 +1044,9 @@ def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
 write through a reference, at the place of the path whose condition holds; a
-binding's coming to exist puts its value at its root's new place; each
-write respects other bindings and the protected observations of other
+binding's coming to exist puts its value at its root's new place, which is the
+place the arrival had for the root where it had one, since a binding is at one
+place throughout an activation; each write respects other bindings and the protected observations of other
 formals. The resulting store has typed observations, and the history after it
 counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
@@ -1102,7 +1103,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       ConstantsKept σ.toRelSetting a.store a'.store ∧
       FreshPlacement st a p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a' ∧
-      historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true ∧ p.path = []
+      historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true ∧ p.path = [] ∧
+      ∀ q, a.place root = some q → p = q
   | .branch c truth _ =>
     contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧
       st.tyOf (st.canon c) = some σ.truth ∧ a' = a
@@ -1806,7 +1808,10 @@ too, so the agreement holds between any two iterations: which parts a changed
 place names is read in the content overlaid, and each comes with the later
 content's presence, so agreement with one earlier content says nothing by
 itself of another. A root's content changes from or to no value only where the loop replaces its
-binding (`HeaderInfo.replacesBinding`), for the same reason. -/
+binding (`HeaderInfo.replacesBinding`), for the same reason. Of a referent the
+state observes nothing of, neither content nor presence is asked: its version
+does not follow the store (`formalAgreement`), and a write through another
+reference, which nothing compares with this one [EFF-5], may take it away. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   (∀ r, h.hasRoot entering r → a'.place r = a.place r) ∧ a'.entry = a.entry ∧
   ConstantsKept σ.toRelSetting a.store a'.store ∧
@@ -1821,7 +1826,8 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
         let patched := match before, after with
           | some o, some o' => some (over o o')
           | _, _ => if h.replacesBinding r.1 then after else before
-        (before.isSome = after.isSome ∨ h.replacesBinding r.1 = true) ∧
+        (before.isSome = after.isSome ∨ h.replacesBinding r.1 = true ∨
+          observedEach entering d (a.inputs d) a.entry ty after = []) ∧
         observedEach entering d (a.inputs d) a.entry ty patched =
           observedEach entering d (a.inputs d) a.entry ty after ∧
         ∀ o o' o0, before = some o → after = some o' →
@@ -2088,7 +2094,7 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
         (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         SummaryInputs σ (est.applyAll eacts) (st.applyAll acts) h v a' ∧
-        ∀ u, last u → CoversUnder σ (header σ derives (est.applyAll eacts) h) prev u →
+        ∃ u, last u ∧ CoversUnder σ (header σ derives (est.applyAll eacts) h) prev u ∧
           KeepsInputs (est.applyAll eacts) u v) →
       ReadsHeld σ (nextBatchState (st.applyAll acts) h) a'
         ((nextBatchState (st.applyAll acts) h).readsFor h.stated ++

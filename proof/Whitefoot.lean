@@ -1745,9 +1745,16 @@ import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 import Whitefoot.DescribeProof.HeldReferences.WritePaths
 import Whitefoot.DescribeProof.HeldReferences.Proved
 import Whitefoot.DescribeProof.Headers.Apart
+import Whitefoot.DescribeProof.Headers.Back
 import Whitefoot.DescribeProof.Headers.Binder
+import Whitefoot.DescribeProof.Headers.Body
+import Whitefoot.DescribeProof.Headers.Carry
 import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Headers.Entries
+import Whitefoot.DescribeProof.Headers.Further
+import Whitefoot.DescribeProof.Headers.Placing
+import Whitefoot.DescribeProof.Headers.Records
+import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.DescribeProof.ClauseReads.CallsKeep

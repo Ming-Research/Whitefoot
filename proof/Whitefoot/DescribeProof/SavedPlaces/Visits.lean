@@ -42,7 +42,7 @@ theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : Entr
     have n := inputsNamed s f.readAct p st acts a b inputs out transfer state way.1 taken v hv cover
     exact entering_placed h.laws wf formed empty (header_judged h into state).2.1 cover n.1 n.2
   · intro s f _ _ q p e acts eacts i st est a b inputs out into next stateE state taken way v hv cover
-      previous earlier run unwritten keeps
+      previous earlier run unwritten ⟨u, admits, _, keeps⟩
     have listed := RootsLive.into_listed h.reads into fun e => by cases e
     have empty := (RootsLive.header_shape h.reads listed).2
     have code := acceptedCodeFormed R src h.accepts h.reads
@@ -56,12 +56,12 @@ theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : Entr
     rw [state'] at transfer
     have wi := (transfer_covers (post := []) covered R src h.accepts h.reads h.laws h.sound
       (by rw [List.append_nil]; exact transfer) state (traced_run way.1) taken).1
-    obtain ⟨u, a0, v0, admits, coversU, F⟩ := run_from_first covered h into stateE wf formed run
+    obtain ⟨a0, v0, F⟩ := run_from_first covered h into stateE wf formed run admits
     have parts := headerParts_of h.laws formed
     have rooted : ∀ x ∈ (est.applyAll eacts).known, ∀ y ∈ x.2.parameter :: x.2.params,
         ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
     exact further_placed h.laws wf wi formed kept (member p acts st next state) empty
       ((header_judged h into stateE).2.2 p acts st next state) cover
-      (F.next rooted (keeps u admits coversU) unwritten) n.1 n.2
+      (F.next rooted keeps unwritten) n.1 n.2
 
 end Kernel.DescribeProof.SavedPlaces

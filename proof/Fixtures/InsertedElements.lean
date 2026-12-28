@@ -223,7 +223,8 @@ def shifted (other : String) : Bool :=
 /-! ## The other rows [REF-2, WIN-2]
 
 `remove_at`, `take_back`, `place_back` and `append` are called while `p` refers into the
-payload of element 0. Only a removal of that element moves it. -/
+payload of element 0. A take or removal ends every reference into the window, also one whose
+element stays [OP-10]. The others keep it. -/
 
 /-- `program` with these instances, in the order of the text, and more bindings. -/
 private def calling (what : String) (xs : List String) (rows : List Pick) (body : List String) : Prog :=
@@ -253,8 +254,10 @@ private def stays : Seen :=
   { element := (true, true), payload := (true, true), tags := ⟨isSome, isSome, isSome, isSome⟩, agrees := true, leads := true
     leadsOld := true }
 
-#eval expect removedBehind 0 stays "remove_at"
-#eval expect takenLast 0 stays "take_back"
+private def ended : Seen := { stays with element := (true, false), payload := (true, false) }
+
+#eval expect removedBehind 0 ended "remove_at"
+#eval expect takenLast 0 ended "take_back"
 #eval expect placedLast 0 stays "place_back"
 #eval expect appended 0 stays "append"
 
@@ -290,6 +293,18 @@ def elementBehind : Prog :=
     regioned := [("work", [("x", { path := [] }), ("r", { path := [], selection := .window "next" }),
       ("r", { path := [], selection := .measure "len" })])]
     spelled := [("Slots<Pair,3>", pairSlots)] }
+
+/-- Where a run stops, and why. -/
+private def stops (p : Prog) : List String := match p.linked with
+  | none => ["it does not link"]
+  | some l => ((p.run l).getLast?.map fun m => m.strands.flatMap fun s => s.frames.map fun f =>
+      s!"{f.point.fn} at {f.point.pos}, phase {f.point.phase}: " ++ match rowOf l m s.id f with
+        | some (.stuck why) => why
+        | some (.ok ..) => "the row runs"
+        | none => "no strand").getD ["no machine"]
+
+#eval IO.println (repr (stops elementBehind))
+#eval IO.println (repr { elementBehind with regioned := [], through := [("work", ["x", "r"])] }.failures)
 
 #eval report "a version behind the store" [elementBehind]
 #eval expect elementBehind 0

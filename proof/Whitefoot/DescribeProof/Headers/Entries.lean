@@ -79,7 +79,7 @@ theorem joinsAndEntries : JoinsAndEntries := by
       (led.enters s f ready arrives q p acts i st a a' inputs out into state taken way v hv covers)
       (named.enters s f ready arrives q p acts i st a a' inputs out into state taken way v hv covers)
   · intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way previous earlier
-      run unwritten v hv covers keeps
+      run unwritten v hv covers ⟨u, admits, coversU, keeps⟩
     obtain ⟨nexts, listed, wf, formedIn, _⟩ := RootsLive.header_formed h into stateE
     have mem := listed p acts st next state
     have parts := headerParts_of h.laws formedIn
@@ -91,7 +91,7 @@ theorem joinsAndEntries : JoinsAndEntries := by
       rw [state'] at transfer'
       exact (transfer_covers (post := []) covered R src h.accepts h.reads h.laws h.sound
         (by rw [List.append_nil]; exact transfer') state (traced_run way.1) taken).1
-    obtain ⟨u, a0, v0, admits, coversU, F⟩ := run_from_first covered h into stateE wf formedIn run
+    obtain ⟨a0, v0, F⟩ := run_from_first covered h into stateE wf formedIn run admits
     have rooted : ∀ x ∈ (est.applyAll eacts).known, ∀ y ∈ x.2.parameter :: x.2.params,
         ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
     exact summaryInputs_of
@@ -102,12 +102,12 @@ theorem joinsAndEntries : JoinsAndEntries := by
           obtain ⟨ver, ty1, ty2, h1, h2, h3, same⟩ := ok.incoming _ mem r ev (StateProof.mem_of_lookup _ root)
           obtain rfl := Option.some.inj (type.symm.trans h2)
           exact ⟨ver, h1, by rw [h3, h.laws.same_ty _ _ same]⟩
-        covers := covers, first := F.next rooted (keeps u admits coversU) unwritten
+        covers := covers, first := F.next rooted keeps unwritten
         describes := (header_judged h into stateE).2.2 p acts st next state, values := rfl }
       (input_selects select types transfer state way.1 taken hv covers)
       (led.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv covers)
       (named.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv
-        covers previous earlier run unwritten keeps)
+        covers previous earlier run unwritten ⟨u, admits, coversU, keeps⟩)
 
 /-- `JoinsAndHeaders` from what the parts leave open. -/
 theorem joinsAndHeaders_of (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
