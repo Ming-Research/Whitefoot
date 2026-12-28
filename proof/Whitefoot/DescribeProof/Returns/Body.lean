@@ -54,8 +54,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (edits : CallProof.KeptOutside (KeptRoot s under.holding k.act) D
       (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
     (listed : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ListedAt D (st.applyAll before) info a1 v
-        ((Control.call entry passed dests resume).vacated store))
+      ListedAt D (st.applyAll before) info a1 v)
     (typed : ∀ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       StoreTyped (R.setting src) (st.applyAll before) a2)
@@ -117,7 +116,9 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
   have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-        KeptRoot s under.holding k.act w.2.root ∧ ∀ i < w.2.path.length,
+        KeptRoot s under.holding k.act w.2.root ∧
+        (∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps w.2 = false) ∧
+        ∀ i < w.2.path.length,
         ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩ := by
     intro v hv cov
     apply call_parents h.laws cov
@@ -131,7 +132,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
     obtain ⟨_, typedCapture⟩ := captured fn mem name sig entrySig
     obtain ⟨_, found⟩ := EntryFrame.captured_present typedCapture p hp
-    refine ⟨roots under running e.name e.held ((at_entry (info := info) (passed := passed) k.act).2 e he) p hp, ?_⟩
+    obtain ⟨root, clear⟩ := roots under running e.name e.held
+      ((at_entry (info := info) (passed := passed) k.act).2 e he) p hp
+    refine ⟨root, ?_, ?_⟩
+    · intro d hd
+      change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
+      obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
+      exact clear d dest (Option.isNone_iff_eq_none.mp empty)
     unfold ownedAt
     rw [same p hp, found]
     rfl

@@ -21,12 +21,11 @@ variable {R : Reader} {src : SourceProgram} {prior earlier : List (Machine Sourc
   {a1 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
 
 /-- The resolved writes cover the physical edits, including those of
-nested calls, without covering another root's writes or a moved target. -/
+nested calls. -/
 def ListedAt {σ : StateSetting} (D : Place → Prop) (st : State σ) (info : CallInfo σ) (a1 : ArrivalAt σ) (v : SValuation)
-    (vacant : List Place) : Prop :=
+    : Prop :=
   let ws := callPlaces σ st info v a1.store
-  (∀ d, D d → ∃ w ∈ ws, w.2.covers d = true) ∧
-  ∀ w ∈ ws, ∀ d ∈ vacant, d.overlaps w.2 = false
+  ∀ d, D d → ∃ w ∈ ws, w.2.covers d = true
 
 /-- The single arrival constructed from the machine's edits. All
 valuations see this store, even if their lists of writes differ. -/
@@ -61,19 +60,19 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
         y.2.covers x.2 = true → y.1 = x.1)
     (parents : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
       ∀ w ∈ callPlaces (R.setting src) st info v a1.store, KeptRoot s under.holding h.act w.2.root ∧
+        (∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps w.2 = false) ∧
         ∀ i < w.2.path.length,
         ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩)
     (listed : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
-      ListedAt D st info a1 v ((Control.call entry passed dests resume).vacated store)) :
+      ListedAt D st info a1 v) :
     (∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false) ∧
     ∃ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
       h.act D st info passed args a1 a2 atEnd := by
   have away : ∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false := by
     obtain ⟨v, hv, cov⟩ := value
-    obtain ⟨cover, targets⟩ := listed v hv cov
     intro d hd x hx
-    obtain ⟨w, hw, over⟩ := cover d hd
-    exact ov_apart_of_covers (targets w hw x hx) (ov_covers_refl x) over
+    obtain ⟨w, hw, over⟩ := listed v hv cov d hd
+    exact ov_apart_of_covers ((parents v hv cov w hw).2.1 x hx) (ov_covers_refl x) over
   obtain ⟨b, replayed, kept⟩ := restore (a := a1.store) away edits
   let a2 := { a1 with store := b, history := R.history src atEnd.trace }
   have same : a1.sameBut a2 := by
@@ -86,17 +85,16 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     obtain rfl := Option.some.inj (look.symm.trans strand)
     exact kept
   · intro v hv covers
-    obtain ⟨cover, targets⟩ := listed v hv covers
     have changes := edits.widen (B := Listed (callPlaces (R.setting src) st info v a1.store)) (by
       intro d hd _
-      obtain ⟨⟨r, q⟩, hq, over⟩ := cover d hd
+      obtain ⟨⟨r, q⟩, hq, over⟩ := listed v hv covers d hd
       exact ⟨q, ⟨r, hq⟩, over⟩)
     refine takenAfter same (.body entry passed dests resume h rs ends
       (at_entry (info := info) (passed := passed) h.act).1)
       (restore_cover away replayed kept inside ?_ changes) (separate v hv covers)
-      (fun w hw => (parents v hv covers w hw).2) kept
-      (fun w hw => ⟨(parents v hv covers w hw).1, targets w hw⟩)
+      (fun w hw => (parents v hv covers w hw).2.2) kept
+      (fun w hw => ⟨(parents v hv covers w hw).1, (parents v hv covers w hw).2.1⟩)
     rintro d ⟨x, hx⟩
-    exact targets (x, d) hx
+    exact (parents v hv covers (x, d) hx).2.1
 
 end Kernel.DescribeProof.Returns

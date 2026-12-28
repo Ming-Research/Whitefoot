@@ -458,11 +458,10 @@ theorem Begun.reference {w : Ongoing R} {before : Store} {args : List (String ×
     obtain ⟨a, mem, _⟩ := checked.values.owned x t param
     exact absurd (Option.some.inj (held.symm.trans (h.root mem))) (refers a)
 
-/-- **What a call's row checked holds of the activation it begins**: `m₀` makes
-the call and `m₁` is the machine after it. Of a reference passed to a parameter
-the callee's contract reads through (`ReadApart`), no place the call may write
-is above what the reference needs, nor is a destination the row left empty. -/
-theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent}
+/-- Empty destinations are apart from every reference argument, even
+those through which the contract reads nothing. The call check supplies
+the actual argument index also for an update with an owned first parameter. -/
+theorem call_checked_with_destinations {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
     {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
     (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
@@ -475,6 +474,8 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
       Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) m₁ store₀ args ∧
       Checked (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) store₀ args
         (R.rootTy st₀.frames store₀) ∧
+      (∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v ts, (entryName x, v) ∈ args →
+        v.targets = some ts → ∀ dest ∈ dests, store₀.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false) ∧
       ∀ {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}, b.params[j + callOffset e]? = some (x, t, .ref) →
         (entryName x, v) ∈ args → v.targets = some ts →
         (∀ a, R.stateAt fn' j' = some a →
@@ -507,16 +508,51 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
     callValues_of_obligations rowEventsAgreeShared otherStrandsAgree rowBoundarySelected made pending mode stack row
       enter body
   obtain ⟨pos, begun⟩ := call_begun made pending mode stack row point caller node last called body
-  refine ⟨pos, begun, ⟨bind, whole, apart, values, ?_⟩, ?_⟩
+  have clear : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v ts, (entryName x, v) ∈ args →
+      v.targets = some ts → ∀ dest ∈ dests, store₀.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false := by
+    intro x t member v ts passed ht dest mem gone
+    obtain ⟨k, atIndex⟩ := List.mem_iff_getElem?.mp member
+    obtain ⟨_, _, j, _, position, _⟩ := (d.checkedCall rfl last called body).2.atParam bind atIndex
+    rw [position] at atIndex
+    obtain ⟨u, one, two, _⟩ := entry_pair bind.names bind.copies member
+    obtain rfl : v = u := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
+    have filled := occupied_of (values.reference x t member v one).1 ht
+    exact dest_apart d rfl last called body fresh atIndex passed ht filled mem gone
+  refine ⟨pos, begun, ⟨bind, whole, apart, values, ?_⟩, clear, ?_⟩
   · rintro c ⟨_, _, _, f', inRow, cat, h, copied, hc⟩
     exact ⟨f', inRow, cat, h, copied, hc⟩
   intro j x t v ts param passed ht read
-  have member := List.mem_of_getElem? param
-  obtain ⟨u, one, two, _⟩ := entry_pair bind.names bind.copies member
-  obtain rfl : v = u := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
-  have filled := occupied_of (values.reference x t member v one).1 ht
-  exact ⟨fun dest mem gone => dest_apart d rfl last called body fresh param passed ht filled mem gone,
+  exact ⟨clear x t (List.mem_of_getElem? param) v ts passed ht,
     passed_apart d rfl last called body fresh outside param passed ht (read a at'.state)⟩
+
+/-- **What a call's row checked holds of the activation it begins**: `m₀` makes
+the call and `m₁` is the machine after it. Of a reference passed to a parameter
+the callee's contract reads through (`ReadApart`), no place the call may write
+is above what the reference needs, nor is a destination the row left empty. -/
+theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent}
+    {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
+    {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
+    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
+    (stack : st₀.frames = g₀ :: callers)
+    (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
+    (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
+    (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b) :
+    ∃ pos : 0 < (m₀.counts g₀.origin).acts,
+      Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) m₁ store₀ args ∧
+      Checked (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) store₀ args
+        (R.rootTy st₀.frames store₀) ∧
+      ∀ {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}, b.params[j + callOffset e]? = some (x, t, .ref) →
+        (entryName x, v) ∈ args → v.targets = some ts →
+        (∀ a, R.stateAt fn' j' = some a →
+          ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
+            (callActuals e) (callOffset e) j) →
+        (∀ dest ∈ dests, store₀.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false) ∧
+          ∀ c, (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos).chosen c →
+            (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false := by
+  obtain ⟨pos, begun, checked, _, rest⟩ :=
+    call_checked_with_destinations made pending mode stack row point caller node last called body
+  exact ⟨pos, begun, checked, rest⟩
 
 /-- `Begun.fits` of the activation a call makes: `m₀` makes the call and `n` is
 the machine whose row is the callee's last. The machine `m₁` in which the callee

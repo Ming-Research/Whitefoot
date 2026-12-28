@@ -73,8 +73,12 @@ theorem passed_roots (begun : Begun w first before args)
     {rt : Root → Option Ty} (checked : Checked w before args rt)
     (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
     (reach : R.Reached n) (live : n.ended = none) (found : n.strand? w.call.strand = some st)
+    {dests : List Place}
+    (clear : ∀ x t, (x, t, BindMode.ref) ∈ w.body.params → ∀ v ts, (entryName x, v) ∈ args →
+      v.targets = some ts → ∀ dest ∈ dests, before.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false)
     {x : String} {v : Held} (given : (x, v) ∈ args) :
-    ∀ q ∈ heldPlaces v, KeptRoot w.call.strand st.holding w.call.act q.root := by
+    ∀ q ∈ heldPlaces v, KeptRoot w.call.strand st.holding w.call.act q.root ∧
+      ∀ dest ∈ dests, before.get? dest = none → dest.overlaps q = false := by
   intro q hq
   have name : x ∈ w.body.boundNames := by
     rw [← checked.bind.names]
@@ -94,7 +98,8 @@ theorem passed_roots (begun : Begun w first before args)
     obtain ⟨_, _, ready, act⟩ := begun.running
     have old := (begun.under.passed_old begun.reached ready act (begun.root copy) ht).1 q (places ▸ hq)
     have last := (begun.under.steps begun.reached.2.2.1 path reach fun _ => live).1
-    refine ⟨kept_readable last reach live found (.inl old), ?_⟩
+    refine ⟨⟨kept_readable last reach live found (.inl old), ?_⟩,
+      fun dest mem gone => clear y t param u ts copy ht dest mem gone q (places ▸ hq)⟩
     intro z same
     rw [same] at old
     exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) old

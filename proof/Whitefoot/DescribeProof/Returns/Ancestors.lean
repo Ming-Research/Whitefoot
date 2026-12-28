@@ -182,11 +182,13 @@ private theorem projection_apart (laws : StateLaws σ) (cover : CoversUnder σ s
 
 /-- The argument supplies the initial contents of the places it holds.
 The row itself supplies the rest of the path, including empty slots. -/
-theorem call_parents {Z : Root → Prop} (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+theorem call_parents {Z : Root → Prop} {vacant : List Place} (laws : StateLaws σ) (cover : CoversUnder σ st a v)
     (present : ∀ e ∈ callWrites σ info st.canon, ∀ c,
       contentIn (evalAll σ v st) (st.canon e.1) = some c →
-      ∀ z ∈ heldPlaces c, Z z.root ∧ (ownedAt a.store z).isSome = true) :
-    ∀ w ∈ callPlaces σ st info v a.store, Z w.2.root ∧ ∀ i < w.2.path.length,
+      ∀ z ∈ heldPlaces c, Z z.root ∧ (∀ d ∈ vacant, d.overlaps z = false) ∧
+        (ownedAt a.store z).isSome = true) :
+    ∀ w ∈ callPlaces σ st info v a.store, Z w.2.root ∧ (∀ d ∈ vacant, d.overlaps w.2 = false) ∧
+      ∀ i < w.2.path.length,
       ParentAt a.store ⟨w.2.root, w.2.path.take i⟩ := by
   rintro ⟨r, z⟩ hz
   obtain ⟨e, he, t, _, rfl, among⟩ := mem_callPlaces.mp hz
@@ -201,8 +203,9 @@ theorem call_parents {Z : Root → Prop} (laws : StateLaws σ) (cover : CoversUn
     obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
     obtain ⟨part, _, physical⟩ := Extend.mapM_mem _ mapped z among
     obtain ⟨u, hu, over⟩ := FollowsProof.physical_held physical
-    obtain ⟨rooted, here⟩ := present e he c hc u hu
-    refine ⟨(ov_covers_iff.mp over).1.symm ▸ rooted, ?_⟩
+    obtain ⟨rooted, clear, here⟩ := present e he c hc u hu
+    refine ⟨(ov_covers_iff.mp over).1.symm ▸ rooted,
+      fun d hd => ov_apart_of_covers (clear d hd) (ov_covers_refl d) over, ?_⟩
     refine row_parents hs path alike ?_
     intro x b es ks i pr parent _ index
     obtain ⟨ver, root, _⟩ := Option.bind_eq_some_iff.mp hw
