@@ -658,7 +658,7 @@ theorem aligned_set (laws : StateLaws σ) : ∀ (path : SPath) (ty : σ.Ty) (p :
         · obtain ⟨el2, he⟩ := Option.isSome_iff_exists.1 he
           exact (beside (p' := []) (List.append_nil p).symm hp
             (by rw [hpe]; exact laws.slots_beside ty el2 a' none i he d hd')).symm
-        · rw [laws.len_path ty b a'] at hb
+        · rw [laws.measure_path ty "len" b a'] at hb
           exact (beside (p' := []) (List.append_nil p).symm hp (laws.support_beside_len ty a' i p hb d hd)).symm
       · have h0 := hrest t el ht
         have hpart : (ObservationStep.index (val x)).part σ a' ty = some (t, el) := by
@@ -925,7 +925,7 @@ theorem parts_lies (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPl
     (hs : SlotsBeside σ ty) (h : p ∈ c.partsFrom σ false o ty) : Lies σ ty c.path p := by
   cases hw : c.word with
   | some m =>
-    rw [HeaderPlaces.partsFrom_word hw] at h
+    rw [HeaderPlaces.partsFrom_word (projected := false) hw rfl] at h
     obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 h
     obtain ⟨q, _, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)
     have h1 := steps_lies (HeaderPlaces.wildParts_steps _ _ _ _ x hx) rfl [] q trivial
@@ -961,6 +961,7 @@ theorem rooms_lies {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
     cases h
   | some m =>
     rw [hw] at h
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 h
     by_cases hel : (σ.element x.2).isSome = true
     · rw [ite_eq_left hel] at hp
@@ -1058,6 +1059,7 @@ theorem overlay_aligned (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ 
       have hp : p ∈ c.roomsFrom σ false o ty := hp
       unfold ChangedPlace.roomsFrom at hp
       rw [hword] at hp
+      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hp
       obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 hp
       by_cases hel : (σ.element x.2).isSome = true
       · rw [ite_eq_left hel] at hp
@@ -1073,7 +1075,7 @@ theorem overlay_aligned (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ 
       unfold ChangedPlace.partsIn ChangedPlace.fromEach at hp
       rw [habove] at hp
       have hp : p ∈ c.partsFrom σ false o ty := hp
-      rw [HeaderPlaces.partsFrom_word hword] at hp
+      rw [HeaderPlaces.partsFrom_word (projected := false) hword rfl] at hp
       obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 hp
       obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)
       obtain ⟨b, _, hq⟩ := Option.bind_eq_some_iff.1 hq

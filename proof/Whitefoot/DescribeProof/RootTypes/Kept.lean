@@ -147,7 +147,7 @@ theorem rootTyOf_write {st : State σ} (w : WF st) {root ver : String} {place : 
 /-- A write through a reference gives each root it reaches a version of its
 old one's type. -/
 theorem rootTyOf_through {st : State σ} (w : WF st) {ref : String} {targets : List RefTarget} {place : SPath}
-    {wk : WriteKind} {ver : String} {region : Option (RowRegion × List (String × String))}
+    {wk : WriteKind} {ver : String} {region : State.ThroughSource}
     (F : Writes.ThroughFormed st ref targets place wk ver region) (r : String) :
     (st.writeThrough ref targets place wk ver region).rootTyOf r = st.rootTyOf r := by
   have fold : ∀ (l : List RefTarget) (k : Nat) (s : State σ), (∀ t ∈ l, t ∈ targets) →

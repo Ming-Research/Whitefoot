@@ -27,7 +27,7 @@ theorem projected_inside (laws : StateLaws σ) {st : State σ} {memo : List (Str
     (mode : d.mode.isSome = true) (typed : st.tyOf ver = some ty)
     (based : ReadBase σ ty (some V) true) (value : contentValue memo ver = some V)
     (content : contentIn memo d.capture = some parent) (refers : (st.tyOf d.capture).bind σ.referent = some ty)
-    (address : (⟨root, d.capture, some d.capture⟩ : RangeSource).address σ (contentIndex memo) base
+    (address : (⟨root, d.capture, some d.capture, []⟩ : RangeSource).address σ (contentIndex memo) base
       (some parent) (some parent) (st.tyOf d.capture) (some V) path = some (q, k))
     (part : V.at? k = some u) : V.partAt k = true := by
   obtain ⟨_, es, _, el, _, captured, _, element, value', _⟩ := versionOf_projected holds formal mode typed
@@ -36,31 +36,33 @@ theorem projected_inside (laws : StateLaws σ) {st : State σ} {memo : List (Str
   rw [captured] at content
   cases content
   obtain ⟨_, rest, z, _, c, r, _, _, _, _, inRun, first, walk, _, atPath, _⟩ :=
-    address_slot (src := ⟨root, d.capture, some d.capture⟩) rfl (versionOf_apart holds formal captured)
+    address_slot (src := ⟨root, d.capture, some d.capture, []⟩) rfl (versionOf_apart holds formal captured)
       refers element address part
   rw [atPath]
+  have room : z.toNat < V.partCount := by
+    unfold VersionOf at holds
+    rw [formal] at holds
+    obtain ⟨_, _, is_, _, _, counted⟩ := holds
+    rw [captured] at is_
+    cases is_
+    rw [ite_eq_right Bool.false_ne_true] at counted
+    obtain ⟨_, value1, count⟩ := counted.2.2.1 _ _ _ rfl
+    rw [value] at value1
+    cases value1
+    rw [count]
+    exact (List.getElem?_eq_some_iff.1 inRun).1
+  have slot : V.partAt [z.toNat] = true := by
+    cases V <;> first | rfl | exact absurd room (Nat.not_lt_zero _)
   by_cases empty : rest = []
   · subst rest
     simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
     rw [← walk.1, List.append_nil]
-    have room : z.toNat < V.partCount := by
-      unfold VersionOf at holds
-      rw [formal] at holds
-      obtain ⟨_, _, is_, _, _, counted⟩ := holds
-      rw [captured] at is_
-      cases is_
-      rw [ite_eq_right Bool.false_ne_true] at counted
-      obtain ⟨_, value1, count⟩ := counted.2.2.1 _ _ _ rfl
-      rw [value] at value1
-      cases value1
-      rw [count]
-      exact (List.getElem?_eq_some_iff.1 inRun).1
-    cases V <;> first | rfl | exact absurd room (Nat.not_lt_zero _)
+    exact slot
   · obtain ⟨_, _, same, eq, fits⟩ := based
     rw [element] at same
     cases same
     cases eq
-    exact partAt_below first (walk_inside laws (fits _ c first) empty walk) (Writes.walk_ne_nil empty walk)
+    exact partAt_below first (StateProof.partAt_unmapped slot) (walk_inside laws (fits _ c first) empty walk) (Writes.walk_ne_nil empty walk)
 
 /-- Readability of a nonempty path suffices when the selection in the store
 has reached a value. The version needs a type only at this one root. -/
@@ -102,7 +104,7 @@ theorem placed_of_version_read (laws : StateLaws σ) {st : State σ} (well : st.
       well holds typed formal mode rfl (.inr known) canon isParent refers whole owned
     rw [value] at based
     have inside := projected_inside laws holds formal mode typed based value isParent refers address part
-    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
       unfold State.rangeSource
       rw [projection, canon_of_has well has_]
     have captured : contentIn (evalAll σ v st) d.capture = some parent := isParent

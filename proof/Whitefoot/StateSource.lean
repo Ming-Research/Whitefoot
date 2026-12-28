@@ -140,27 +140,6 @@ def exactRowCommutes (r : String) : Bool := r == "*"
 
 /-! ## Acts -/
 
-/-- The place a reference refers to: a root and the static path below it, a
-subscript standing for any offset. A reference formed through a range is a
-`run` of the place's elements, whose own offsets start at the run's first
-element, so the place is more than it refers to [REF-4]. A reference to a part
-of an element of a run is formed through the range too, and its path ends at
-that part; `elements` holds only of a reference to the elements themselves,
-whose path ends at the value that has them. -/
-structure ReferentPlace where
-  root : String
-  path : SPath := []
-  run : Bool := false
-  elements : Bool := false
-
-/-- The changed place of an entry of a call's row, for a reference to `p`. An
-entry that writes the whole of a run changes elements and nothing else of the
-value that has them: the range may start at any offset [STATE-5], and no
-measure's word overlaps a slot [WIN-2]. An entry that goes on below the run
-starts with a subscript, so its place is an element's already. -/
-def ReferentPlace.changed (p : ReferentPlace) (row : RowRegion) : Option ChangedPlace :=
-  if p.elements && row == ({ path := [] } : RowRegion) then some { path := p.path ++ [.index "*"] } else row.changed p.path
-
 /-- Where a point's acts read: each name in scope with its root; each
 reference binding whose referent root the code knows, with that root, and
 the place each refers to where the code knows it; the

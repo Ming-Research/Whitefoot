@@ -454,7 +454,7 @@ theorem keepsNames_header (derives : State σ → Obligation → Bool) (st : Sta
 /-! ## A call's continuation -/
 
 theorem keepsNames_writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) (ver : String) (region : Option (RowRegion × List (String × String))) :
+    (w : WriteKind) (ver : String) (region : State.ThroughSource) :
     KeepsNames st (st.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine keepsNames_foldl (fun s a => ?_) _ _

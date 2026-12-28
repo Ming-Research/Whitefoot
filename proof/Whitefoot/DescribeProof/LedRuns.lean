@@ -72,14 +72,14 @@ theorem run_selection (laws : StateLaws σ) {S : Store} {idx : String → Option
         have fitsX := typed_of_typedHeld typed
         have root := root_of_owned live actual
         have loc := versionPath_projected projection base (b := b) (ks := ks) apart picked
+        have room : z.toNat < V.partCount := by
+          rw [count]
+          exact (List.getElem?_eq_some_iff.1 picked).1
+        have inside : V.partAt [z.toNat] = true := by
+          cases V <;> first | rfl | exact absurd room (Nat.not_lt_zero _)
         cases rest with
         | nil =>
-          have room : z.toNat < V.partCount := by
-            rw [count]
-            exact (List.getElem?_eq_some_iff.1 picked).1
           have slot := setAt_lt room none
-          have inside : V.partAt [z.toNat] = true := by
-            cases V <;> first | rfl | exact absurd room (Nat.not_lt_zero _)
           have present := (rel_placeExists_of_root root (ownedAt_get actual)).1
           simp [RangeSource.address, RangeSource.elementAddress, selectedPlace, hz, nonneg, guard,
             derefStep, picked, loc, refers, element, slot, inside, Option.filter, present]
@@ -93,7 +93,7 @@ theorem run_selection (laws : StateLaws σ) {S : Store} {idx : String → Option
           | some pair =>
             obtain ⟨q, t⟩ := pair
             have walked := alike.trans walk
-            have inside := FormsProof.partAt_below first (walk_inside laws fitsW (by simp) walked)
+            have inside := FormsProof.partAt_below first (partAt_unmapped inside) (walk_inside laws fitsW (by simp) walked)
               (Writes.walk_ne_nil (by simp) walked)
             obtain ⟨u, here, _⟩ := walk_present laws fitsX walk
             have found : ownedAt S ⟨p.root, p.path ++ q⟩ = some u := by
@@ -150,14 +150,14 @@ theorem projected_path (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     cases eq
     exact len
   obtain ⟨_, _, _, _, store⟩ := there _ actual
-  have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+  have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
     unfold State.rangeSource
     rw [projection, canon_of_has well has_]
   unfold placeUnder placeAtPath formalPlace
   rw [placed, at_, formal]
   simp only [projection, source, rangeAddress, at_, Option.bind_eq_bind, Option.bind_some, value, saved,
     Option.any_some, typed, actual]
-  apply run_selection (src := ⟨root, d.capture, some d.capture⟩) (ref := d.capture)
+  apply run_selection (src := ⟨root, d.capture, some d.capture, []⟩) (ref := d.capture)
     (i := st.canon i) (rest := rest.canonical st.canon) laws rfl apart refers element count store live
   intro z q offset nonneg picked more X held fitsX
   have steps : rest ≠ [] := by

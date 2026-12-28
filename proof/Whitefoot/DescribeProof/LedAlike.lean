@@ -97,7 +97,7 @@ theorem walk_inside (laws : StateLaws σ) {idx : String → Option Int} {path : 
         rw [← tail.1, List.append_nil]
         exact inside
       · have inner := ObligationProblem.part_typed laws typed part here
-        exact FormsProof.partAt_below here (ih inner empty tail) (walk_ne_nil empty tail)
+        exact FormsProof.partAt_below here (StateProof.partAt_unmapped inside) (ih inner empty tail) (walk_ne_nil empty tail)
     · exact inside
 
 /-- A path leads to one place in two values of one type, or to none in both, where each

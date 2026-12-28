@@ -240,7 +240,7 @@ theorem private_content {st W : State σ} (well : st.WellFormed = true) (wellW :
       rw [projection] at inside
       have hasRef : st.has ref = true :=
         StateProof.has_of_isVal (projectionOf_isVal (wellFormed_iff.1 well) projection)
-      have source : st.rangeSource root ref = ⟨root, ref, some ref⟩ := by
+      have source : st.rangeSource root ref = ⟨root, ref, some ref, []⟩ := by
         unfold State.rangeSource
         rw [projection, canon_of_has well hasRef]
       dsimp only at inside

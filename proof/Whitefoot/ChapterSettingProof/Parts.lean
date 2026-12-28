@@ -109,9 +109,10 @@ variable {I : ChapterInput}
 the hosts' and its own declarations; no enum declares a variant twice, and no
 struct or variant a field [TYPE-6]; and a constant's name holds none of the
 characters the names of a state's symbols have. A row leaves in its windows what
-its record's effect row does not write (`RowKeeps`): the setting takes `rowOp`,
-`rowStored`, `rowRefs` and the written entries as inputs, so this is owed where
-they are filled. -/
+its record's effect row does not write (`RowKeeps`), and changes in them what
+its record lists (`RowChanges`): the setting takes `rowOp`, `rowStored`,
+`rowRefs` and the written entries as inputs, so this is owed where they are
+filled. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup
@@ -119,6 +120,7 @@ structure Lawful (I : ChapterInput) : Prop where
     (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup
   constNames : ∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
   rowKeeps : RowKeeps I.chapterSetting
+  rowChanges : RowChanges I.chapterSetting
 
 /-! ## Which types have which parts -/
 

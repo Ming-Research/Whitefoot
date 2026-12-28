@@ -518,7 +518,7 @@ theorem passed_word (laws : StateLaws σ) (ty : σ.Ty) (c a : Owned) (base : Pat
   rw [hw]
   unfold passedLength
   dsimp only
-  rw [laws.len_path ty c a]
+  rw [laws.measure_path ty "len" c a]
   by_cases hm : σ.measurePath ty a "len" = some p
   · have hp : (σ.measurePath ty a "len").map (fun p => base ++ p) = some (base ++ p) := by rw [hm]; rfl
     have e1 : lookupOf σ ty a (.slot z) p = some (z, lengthAdmits (a.at? p) z) := ite_eq_left hm
