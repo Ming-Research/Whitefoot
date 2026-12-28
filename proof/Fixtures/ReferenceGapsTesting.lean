@@ -107,7 +107,7 @@ def stateCursor : Lowered := { prog := [{
   nodes := [
     nd [.share "h" (.leaf (lit twoWindows)) "Top"] [1],
     nd [.init "again" (.leaf (lit (bool true)))] [2],
-    nd [.atomicBegin "v" (B "h") []] [3],
+    nd [.atomicBegin "v" (B "h") {}] [3],
     nd [.formRef "cur" (via "v" [.field 0])] [4],
     nd [.branch (B "again")] [5, 8],
     nd [.assign (via "cur") (.leaf (lit (empty 1))), .scopeExit []] [6],

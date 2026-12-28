@@ -88,6 +88,7 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.MemberCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
@@ -230,6 +231,7 @@ import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.StatesBeside
 import Fixtures.TwoStateTypes
 import Fixtures.TwoStateTypesWalk1
 import Fixtures.TwoStateTypesWalk2
@@ -249,6 +251,7 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
 import Fixtures.CancellationBesideTesting
+import Fixtures.CancellationBesideRealizes
 import Fixtures.CancellationBesideCornersTesting
 import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas

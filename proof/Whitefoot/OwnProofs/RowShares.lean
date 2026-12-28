@@ -237,16 +237,10 @@ private theorem frame_body_eq (d : RowRun C P Ty) {b : Body Ty}
 reference variables. -/
 private theorem binder_ref (d : RowRun C P Ty) {fn : Nat} {b : Body Ty} (hb : d.R.prog[fn]? = some b)
     {x : String} (hx : x ∈ b.atomicBinders) : ∃ t, b.decl? x = some (t, .ref) := by
-  obtain ⟨node, hn, hmem⟩ := List.mem_flatMap.mp hx
-  obtain ⟨ev, hev, hbegin⟩ := List.mem_filterMap.mp hmem
-  cases ev with
-  | atomicBegin y h g =>
-    have hy : y = x := by simpa using hbegin
-    subst hy
-    have typed := (callsTyped_at d.reached.1.2.2.2.1 hb hn hev).1
-    simp only [evTyped] at typed
-    split at typed <;> first | contradiction | exact ⟨_, ‹_›⟩
-  | _ => simp at hbegin
+  obtain ⟨node, hn, ev, hev, begun⟩ := Body.mem_atomicBinders.mp hx
+  obtain ⟨_, _, _, _, rfl, named⟩ := Ev.begin_of_begun begun
+  obtain ⟨t, _, decl, _⟩ := Ev.begun_typed (callsTyped_at d.reached.1.2.2.2.1 hb hn hev).1 named
+  exact ⟨t, decl⟩
 
 /-- A binding of a frame that an atomic statement of the frame's function
 binds has no declared type as a root. -/
@@ -1023,12 +1017,12 @@ theorem refWrites_of_cover (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty)
     · exact (nonread (RowEditEvents.allRead_resolveAccesses c st p sa m)).elim
     · exact (path x rfl).elim
   | atomicBegin x p g =>
-    simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with m | rfl | rfl
-    · exact (nonread (RowEditEvents.allRead_resolveAccesses c st p sa m)).elim
+    simp only [evAccesses, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_singleton] at mem
+    rcases mem with ⟨y, _, m | rfl⟩ | ⟨y, _, rfl⟩
+    · exact (nonread (RowEditEvents.allRead_resolveAccesses c st y.2 sa m)).elim
     · exact (nonread rfl).elim
-    · exact (path x rfl).elim
-  | _ => simp [refWrites, Ev.boundRefs]
+    · exact (path y.1 rfl).elim
+  | _ => simp [refWrites, Ev.boundRefs, Ev.begun]
 
 end Accesses
 
@@ -1597,24 +1591,25 @@ theorem known_moved {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelectio
 changes only the binding `n` of its activation, a binding no root type
 covers, under root types that agree but at state roots. -/
 theorem witness_moved {act : ActId} {G : TargetMap} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
-    {n : String} (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Resolved w.loc)
+    {ns : List String} (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Resolved w.loc)
     (suffix : w.loc.suffixResolved) (wf : rangesWellFormed s = true)
     (outside : ∀ q, (q ∈ w.held.targets.getD [] ∨ w.held.basePlace = some q) → ∀ o, q.root ≠ .state o)
     (agree : ∀ r, (∀ o, r ≠ .state o) → rt' r = rt r)
-    (kept : ∀ r, r ≠ .binding act n → u.root? r = s.root? r)
-    (untyped : rt' (.binding act n) = none) (named : h.name ≠ n) (entries : ∀ y, entryName y ≠ n) :
+    (kept : ∀ r, (∀ n ∈ ns, r ≠ .binding act n) → u.root? r = s.root? r)
+    (untyped : ∀ n ∈ ns, rt' (.binding act n) = none) (named : h.name ∉ ns) (entries : ∀ y, entryName y ∉ ns) :
     w.Witness tc val act G u rt' b h := by
   obtain ⟨hw', notState⟩ := witness_rt hw resolved suffix wf outside agree
-  refine witness_store hw' resolved suffix ?_ (kept _ fun e => named (Root.binding.inj e).2) ?_
+  refine witness_store hw' resolved suffix ?_ (kept _ fun n hn e => named (by rw [(Root.binding.inj e).2]; exact hn)) ?_
   · intro r typed
     apply kept
-    intro e
-    rw [e, untyped] at typed
+    intro n hn e
+    rw [e, untyped n hn] at typed
     cases typed
   · cases hr : w.loc.known.root with
     | binding x => rfl
     | constant c => rfl
-    | refParam y => simp only [rootSel, kept _ fun e => entries y (Root.binding.inj e).2]
+    | refParam y =>
+      simp only [rootSel, kept (.binding act (entryName y)) fun n hn e => entries y (by rw [(Root.binding.inj e).2]; exact hn)]
     | state y => exact absurd hr (notState y)
 
 end Rooted
@@ -1850,7 +1845,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         cases hp
         obtain ⟨h, found, valid⟩ := held_valid (assign_held clean hr) hr
         obtain ⟨found', member, passed⟩ := lift sU found valid
-        refine ⟨h, found', passes_of inside0 member valid (by simp [refWrites, Ev.boundRefs])
+        refine ⟨h, found', passes_of inside0 member valid (by simp [refWrites, Ev.boundRefs, Ev.begun])
           (fun _ _ he => by cases he) ?_⟩
         intro y hy
         rw [hl, List.append_nil] at hy
@@ -1883,7 +1878,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         cases hp
         obtain ⟨h, found, valid⟩ := held_valid (update_checked clean) hr
         refine ⟨h, found, passes_of inside0 (List.mem_of_find?_eq_some found) valid
-          (by simp [refWrites, Ev.boundRefs]) (fun _ _ he => by cases he) ?_⟩
+          (by simp [refWrites, Ev.boundRefs, Ev.begun]) (fun _ _ he => by cases he) ?_⟩
         intro y hy
         rw [hl, List.append_nil] at hy
         exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
@@ -1913,7 +1908,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         cases hp
         obtain ⟨h, found, valid⟩ := held_valid (swap_checked clean) hr
         refine ⟨h, found, passes_of inside0 (List.mem_of_find?_eq_some found) valid
-          (by simp [refWrites, Ev.boundRefs]) (fun _ _ he => by cases he) ?_⟩
+          (by simp [refWrites, Ev.boundRefs, Ev.begun]) (fun _ _ he => by cases he) ?_⟩
         intro y hy
         rw [hl] at hy
         rcases List.mem_append.mp hy with hy | hy
@@ -1928,7 +1923,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         have member := List.mem_of_find?_eq_some found
         have named : h.name = r := by simpa using List.find?_some found
         obtain ⟨steps, shape, ref⟩ := RowBinding.holder_shape hr
-        refine ⟨h, found, member, valid, by simp [refWrites, Ev.boundRefs], fun _ _ he => (by cases he),
+        refine ⟨h, found, member, valid, by simp [refWrites, Ev.boundRefs, Ev.begun], fun _ _ he => (by cases he),
           fun j hj y hy _ l' hl' => ?_⟩
         rw [inside0, List.getElem?_append_left hj, hl] at hy
         rcases before_last hy with hy | rfl | rfl | ⟨rfl, rfl⟩
@@ -2011,10 +2006,10 @@ theorem select_at {pre post : List (Ev Ty)} {e : Ev Ty} {x : RowAccess d.toRowRu
     exact ⟨l, sel, locs ▸ hl, selects, here⟩
 
 /-- What the induction asks beyond the merged theorems: an atomic begin's
-write of its binder keeps a witness for every carried holder, and gives the
-binder one. -/
+write of a binding it names keeps a witness for every carried holder, and the
+begin gives each such binding one. -/
 structure Obligations (d : RowContext C P Ty) (G : TargetMap) : Prop where
-  beginKeeps : ∀ (pre : List (Ev Ty)) (n : String) (p : RPlace Ty) (guard : List (RPlace Ty))
+  beginKeeps : ∀ (pre : List (Ev Ty)) (n : String) (p : RPlace Ty) (guard : AtomicHead Ty)
     (post : List (Ev Ty)) (s : Store) (prior : List RowEvent) (x : RowAccess d.toRowRun) (sa : SAccess Ty),
     d.node.evs = pre ++ .atomicBegin n p guard :: post → d.boundary pre s prior →
     x.atEvent pre (.atomicBegin n p guard) sa → x.access.kind ≠ .read →
@@ -2022,13 +2017,13 @@ structure Obligations (d : RowContext C P Ty) (G : TargetMap) : Prop where
     ∀ h, h ∈ (d.captures pre).input.holders → h.invalid = none →
       h.name ∉ refWrites (.atomicBegin n p guard) → ∀ w, WitnessIn d G x.before h w →
       ∃ w', WitnessIn d G x.after h w'
-  beginBinds : ∀ (pre : List (Ev Ty)) (n : String) (p : RPlace Ty) (guard : List (RPlace Ty))
+  beginBinds : ∀ (pre : List (Ev Ty)) (n : String) (p : RPlace Ty) (guard : AtomicHead Ty)
     (post : List (Ev Ty)) (s s' : Store) (prior later : List RowEvent),
     d.node.evs = pre ++ .atomicBegin n p guard :: post → d.boundary pre s prior →
     d.boundary (pre ++ [.atomicBegin n p guard]) s' later →
     Witnessed d G s (d.captures pre).input →
     ∀ h ∈ (evStep d.context (d.captures pre).input (.atomicBegin n p guard)).1.holders,
-      h.invalid = none → h.name = n → ∃ w, WitnessIn d G s' h w
+      h.invalid = none → h.name ∈ (Ev.atomicBegin n p guard).begun → ∃ w, WitnessIn d G s' h w
 
 /-- The comparison at an access, from the facts the correspondence gives
 there and the judgment's answers on entry. -/
@@ -2203,20 +2198,11 @@ theorem event_step (ob : Obligations d G) {pre : List (Ev Ty)} {e : Ev Ty}
     obtain ⟨_, _, w, _, _, _, _, hw⟩ := RowBinding.rowBindingShares framesDistinct C P Ty d pre e s s' prior later G
       boundary boundary' prefixFacts formations (shared_of_witnesses atBoundary) h member valid bound
     exact ⟨w, hw⟩
-  by_cases opens : ∃ n p guard, e = .atomicBegin n p guard ∧ h.name = n
-  · obtain ⟨n, p, guard, rfl, named⟩ := opens
+  by_cases opens : h.name ∈ e.begun
+  · obtain ⟨n, p, guard, _, rfl, _⟩ := Ev.begin_of_begun opens
     exact ob.beginBinds pre n p guard post s s' prior later events boundary boundary' atBoundary h member
-      valid named
-  have free : h.name ∉ refWrites e := by
-    intro hit
-    unfold refWrites at hit
-    rcases List.mem_append.mp hit with m | m
-    · exact bound m
-    · cases e with
-      | atomicBegin x p g =>
-        simp only [List.mem_singleton] at m
-        exact opens ⟨x, p, g, rfl, m⟩
-      | _ => simp at m
+      valid opens
+  have free : h.name ∉ refWrites e := fun hit => (List.mem_append.mp hit).elim bound opens
   have before : h ∈ (d.captures pre).input.holders :=
     EntryHolder.earlier_of_unbound (h := h) (input := (d.captures pre).input) d.context [e]
       (by simpa using free) valid member
@@ -2363,7 +2349,7 @@ theorem carried_of_unwritten {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e 
         rw [evEvents] at len
         simp only [List.length_append, List.length_cons, List.length_nil] at len
         omega
-      | _ => simp at atomic
+      | _ => simp [Ev.begun] at atomic
   have inputs := input_append d.toRowRun pre (e :: mid)
   have whole : pre ++ e :: mid = pre' := by rw [hmid]; simp
   rw [whole] at inputs
@@ -2428,7 +2414,9 @@ theorem coversApart_of (ob : Obligations d G)
     intro n p guard he
     have writes := refWrites_of_cover d.context _ _ e inside nonread hcover
     rw [he] at writes
-    simp [refWrites] at writes
+    have mem : n ∈ refWrites (Ev.atomicBegin n p guard) := List.mem_append_right _ (Ev.target_begun n p guard)
+    rw [writes] at mem
+    exact List.not_mem_nil mem
   obtain ⟨w', hw'⟩ := carried h (passes_of_carried events hc _)
   have keeps := (access_edit events boundary atBoundary inside count carried (passes_of_carried events hc _) hw'
     read notBegin).1
@@ -2440,20 +2428,19 @@ end Walk
 /-! ## The atomic begin
 
 An atomic begin is its node's only event (`RowRun.atomic_only`). Its
-accesses read the place it binds and then write its binder, the node's one
-access that is not a read, so that write starts from the row's entry roots.
-It changes the binder's root, which has no root type, and the stack's root
-types at state roots only. No valid reference selects state at a begin
-(`atomicSources`), so every other witness is kept (`witness_moved`), and the
-binder selects the state its control names, whose root type is the binder's
-declared type (`ContentsFit.beginType`, `beginAtType`). -/
+accesses read the places of its handles and then write the bindings it names
+(`RowBegins`). Each write changes the root of its binding, which has no root
+type, and the stack's root types at state roots only. No valid reference
+selects state at a begin (`atomicSources`), so every other witness is kept
+(`witness_moved`), and each binding selects the state its control names, whose
+root type is the binding's declared type (`RowBegins.begin_types`). -/
 
 section Begin
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- An atomic begin is the only event of its node. -/
 theorem begin_alone {d : RowRun C P Ty} {pre post : List (Ev Ty)} {n : String} {p : RPlace Ty}
-    {guard : List (RPlace Ty)} (events : d.node.evs = pre ++ .atomicBegin n p guard :: post) :
+    {guard : AtomicHead Ty} (events : d.node.evs = pre ++ .atomicBegin n p guard :: post) :
     pre = [] ∧ post = [] ∧ d.node.evs = [.atomicBegin n p guard] := by
   have only := d.atomic_only (x := n) (p := p) (g := guard) (by rw [events]; simp)
   have len := congrArg List.length (events.symm.trans only)
@@ -2462,28 +2449,17 @@ theorem begin_alone {d : RowRun C P Ty} {pre post : List (Ev Ty)} {n : String} {
   obtain rfl : post = [] := List.eq_nil_of_length_eq_zero (by omega)
   exact ⟨rfl, rfl, only⟩
 
-/-- The binder of an atomic begin is one of its body's atomic binders. -/
-theorem binder_mem {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
-    (only : d.node.evs = [.atomicBegin n p guard]) : n ∈ d.b.atomicBinders := by
-  unfold Body.atomicBinders
-  exact List.mem_flatMap.mpr ⟨d.whole, List.mem_of_getElem? d.atWhole,
-    List.mem_filterMap.mpr ⟨.atomicBegin n p guard, d.mem_whole (by rw [only]; simp), rfl⟩⟩
+/-- A binding an atomic begin names is one of its body's atomic binders. -/
+theorem binder_mem {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
+    (only : d.node.evs = [.atomicBegin n p guard]) {y : String} (hy : y ∈ (Ev.atomicBegin n p guard).begun) :
+    y ∈ d.b.atomicBinders :=
+  RowBegins.binder_of_begun d (by rw [only]; exact List.mem_singleton_self _) hy
 
-/-- The holder an atomic begin binds goes through its statement's root. -/
-theorem begin_holder (c : Ctx Ty) (a : AState Ty) (n : String) (p : RPlace Ty) (guard : List (RPlace Ty)) :
-    (∀ h ∈ (evStep c a (.atomicBegin n p guard)).1.holders, h.name = n →
-      h.targets = [.path ⟨.state n, []⟩]) ∧
-    ∃ h ∈ (evStep c a (.atomicBegin n p guard)).1.holders, h.name = n := by
-  simp only [evStep, AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton]
-  refine ⟨?_, _, .inr rfl, rfl⟩
-  rintro h (⟨_, other⟩ | rfl) named
-  · simp [named] at other
-  · rfl
-
-/-- An atomic begin's binder is a name the program declares. -/
-theorem binder_user {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
-    (only : d.node.evs = [.atomicBegin n p guard]) : machineName n = false := by
-  obtain ⟨h, member, named⟩ := (begin_holder d.context d.input n p guard).2
+/-- A binding an atomic begin names is a name the program declares. -/
+theorem binder_user {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
+    (only : d.node.evs = [.atomicBegin n p guard]) {y : String} (hy : y ∈ (Ev.atomicBegin n p guard).begun) :
+    machineName y = false := by
+  obtain ⟨h, member, named⟩ := (RowBegins.begin_holder d.context d.input n p guard).2 y hy
   have out : d.output = (evStep d.context d.input (.atomicBegin n p guard)).1 := by
     rw [d.output_after, only]
     rfl
@@ -2504,157 +2480,43 @@ theorem rootTy_off_state (R : Realized C P Ty) (frames : List (Frame P)) (s u : 
     (hr : ∀ o, r ≠ .state o) : R.rootTy frames u r = R.rootTy frames s r := by
   cases r <;> first | rfl | exact absurd rfl (hr _)
 
-/-- The binder write of an atomic begin is the node's one access that is not
-a read: it is at the binder, and every access before it reads, so the store
-before it has the row's entry roots. -/
-theorem begin_write (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+/-- An access of an atomic begin that is no read writes a binding the begin
+names, and the store before it has the row's entry roots but those bindings'. -/
+theorem begin_write (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) (x : RowAccess d.toRowRun)
     (nonread : x.access.kind ≠ .read) :
-    x.access.place = Place.binding d.f.act n ∧ ∀ r, x.before.root? r = d.m.store.root? r := by
-  have ev : evAccesses d.widths d.context d.input 0 (.atomicBegin n p guard) =
-      resolveAccesses d.widths d.context d.input p ++
-        [⟨.read, resolve d.input p, false, some p, none⟩, ⟨.write, [bindingLoc n], false, none, none⟩] := rfl
-  have shape : nodeAccesses d.widths d.context d.input d.node.evs =
-      (resolveAccesses d.widths d.context d.input p ++ [⟨.read, resolve d.input p, false, some p, none⟩]) ++
-        [⟨.write, [bindingLoc n], false, none, none⟩] := by
-    rw [only]
-    simp only [nodeAccesses, nodeAccessesFrom, List.append_nil, ev, List.append_assoc, List.singleton_append]
-  have reads : ∀ y ∈ resolveAccesses d.widths d.context d.input p ++ [⟨.read, resolve d.input p, false, some p, none⟩],
-      (y : SAccess Ty).kind = .read := by
-    intro y hy
-    rcases List.mem_append.mp hy with hh | hh
-    · exact RowBinding.resolution_reads _ _ _ hh
-    · rw [List.mem_singleton] at hh
-      subst hh
-      rfl
-  have matchedAt : ∀ y : RowAccess d.toRowRun, ∃ sa pre e,
-      (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses y.prior).length]? = some sa ∧
-        y.atEvent pre e sa := by
-    intro y
-    obtain ⟨pre, e, sa, at'⟩ := y.positions.1
-    exact ⟨sa, pre, e, RowAccess.static_at at', at'⟩
-  have earlier : ∀ y : RowAccess d.toRowRun,
-      (RowEvent.accesses y.prior).length < (resolveAccesses d.widths d.context d.input p).length + 1 →
-      y.access.kind = .read := by
-    intro y lt
-    obtain ⟨sa, pre, e, hy, at'⟩ := matchedAt y
-    have inReads : (RowEvent.accesses y.prior).length <
-        (resolveAccesses d.widths d.context d.input p ++ [(⟨.read, resolve d.input p, false, some p, none⟩ : SAccess Ty)]).length := by
-      simp only [List.length_append, List.length_singleton]
-      exact lt
-    rw [shape, List.getElem?_append_left inReads] at hy
-    have m := (y.positions.2 _ _ _ at').2.1
-    exact (matched_kind m).1.trans (reads sa (List.mem_of_getElem? hy))
-  obtain ⟨sa, pre, e, hx, atX⟩ := matchedAt x
-  have mx := (x.positions.2 _ _ _ atX).2.1
-  have bound := (List.getElem?_eq_some_iff.mp hx).1
-  rw [shape] at hx bound
-  simp only [List.length_append, List.length_singleton] at bound
-  have isWrite : sa = ⟨.write, [bindingLoc n], false, none, none⟩ := by
-    rcases List.mem_append.mp (List.mem_of_getElem? hx) with hh | hh
-    · exact absurd ((matched_kind mx).1.trans (reads sa hh)) nonread
-    · exact List.mem_singleton.mp hh
-  subst isWrite
-  refine ⟨?_, ?_⟩
-  · obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp (matched_storage mx rfl)
-    obtain rfl : l = bindingLoc n := List.mem_singleton.mp hl
-    have conc := (Bool.and_eq_true_iff.mp hit).1
-    simpa [bindingLoc, concretizesB, concretize, formationStore, rootSel, Sel.places, Loc.known] using conc
-  · intro r
-    have begin0 : d.snapshot 0 = some d.m.store :=
-      (RowPrefix.entry (r := d.st.reach) (start := d.start)
-        (initial := d.m.store)).storeBefore
-    have within : 0 + (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
-      rw [d.toRowRun.access_count, shape]
-      simp only [List.length_append, List.length_singleton]
-      omega
-    have result := RowBinding.root_interval d (root := r) begin0 within (fun y _ hi => by
-      rw [y.advance.read_store (earlier y (by omega))])
-    have sx : d.snapshot (RowEvent.accesses x.prior).length = some x.before := x.path.storeBefore
-    rw [Nat.zero_add, sx, Option.map_some, Option.some.injEq] at result
-    exact result
+    (∃ y ∈ (Ev.atomicBegin n p guard).begun, x.access.place = Place.binding d.f.act y ∧
+      BindsRoot (.binding d.f.act y) x.added) ∧
+    ∀ y, y ∉ (Ev.atomicBegin n p guard).begun →
+      x.before.root? (.binding d.f.act y) = d.m.store.root? (.binding d.f.act y) :=
+  ⟨RowBegins.begin_record only x nonread, fun y fresh =>
+    RowBegins.begin_outside only (fun _ hz eq => fresh (by rw [(Root.binding.inj eq).2]; exact hz))
+      (Nat.le_of_lt (RowBegins.access_lt x)) x.path.storeBefore⟩
 
-/-- The binder of an atomic begin holds the state its control names, whose
-root type in the store the row leaves is the binder's declared type
-(`ContentsFit.beginType`, `beginAtType`, the creation `WalkOrder.objects` recovers). -/
-theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
-    (only : d.node.evs = [.atomicBegin n p guard]) :
-    ∃ o t, d.store.root? (.binding d.f.act n) = some (.ref ⟨.state o, []⟩) ∧
-      d.b.decl? n = some (t, .ref) ∧ d.R.rootTy d.st.frames d.store (.state o) = some t := by
-  have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
-  have acts := (d.toRowRun.asWhole begins).stepChecks.1
-  simp only [stepActs, Bool.and_eq_true] at acts
-  obtain ⟨o, waiting, stored⟩ := atomic_control acts.2 only
-  have shape : ∃ hdr nx, d.ctl = .atomicBegin o hdr nx := by
-    generalize d.ctl = ctl at waiting ⊢
-    cases ctl
-    case atomicBegin o' hdr nx =>
-      simp [Control.waitingBinder, only] at waiting
-      subst waiting
-      exact ⟨hdr, nx, rfl⟩
-    all_goals simp [Control.waitingBinder] at waiting
-  obtain ⟨hdr, nx, hctl⟩ := shape
-  have stMem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
-  obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
-  have capture : beginCapture d.R.code d.m d.st = some (d.f, d.store, o) := by
-    have r : execRow d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store [] =
-        .ok d.store d.events d.ctl := (d.toRowRun.asWhole begins).ran
-    unfold beginCapture
-    rw [d.running.2.2.2.1, d.running.2.2.2.2.1, frames]
-    simp only [r, hctl]
-  obtain ⟨walks, typed⟩ := d.reached.known.contents.beginType d.running.2.1 d.st stMem d.f d.store o capture
-  obtain ⟨⟨o', walk⟩, mem, named⟩ := List.any_eq_true.mp walks
-  have same : o' = o := by simpa using named
-  obtain ⟨t, created, _⟩ := WalkOrder.objects d.reached.1 d.reached.2.2.1 o walk (same ▸ mem)
-  have check := typed t created
-  have stmt : statementAt d.R.prog d.R.nodeOf d.f = some (d.b, n, p) := by
-    simp [statementAt, d.point, d.body, (d.toRowRun.asWhole begins).atNode, only]
-  unfold beginAtType at check
-  rw [stmt] at check
-  simp only [Bool.and_eq_true, beq_iff_eq] at check
-  obtain ⟨⟨_, decl⟩, all⟩ := check
-  refine ⟨o, t, stored, decl, ?_⟩
-  have allF := List.all_eq_true.mp all d.f (frame_mem d.toRowRun)
-  simp only [d.point, d.body, Option.bind_some, Option.all_some] at allF
-  have binders := binder_mem (d := d.toRowRun) only
-  have pick : ∃ y, d.b.atomicBinders.find?
-      (fun x => d.store.root? (.binding d.f.act x) == some (.ref ⟨.state o, []⟩)) = some y := by
-    cases hf : d.b.atomicBinders.find?
-        (fun x => d.store.root? (.binding d.f.act x) == some (.ref ⟨.state o, []⟩)) with
-    | some y => exact ⟨y, rfl⟩
-    | none =>
-      have absent := List.find?_eq_none.mp hf n binders
-      simp [stored] at absent
-  obtain ⟨y, hy⟩ := pick
-  have rootY : d.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩) := by
-    simpa using List.find?_some hy
-  have declY : d.b.decl? y = some (t, .ref) := by
-    have ok := List.all_eq_true.mp allF y (List.mem_of_find?_eq_some hy)
-    simpa [boundState, rootY] using ok
-  simp only [Realized.rootTy, stackRootTy, frames, List.findSome?_cons, d.point, d.body, Option.bind_some, hy,
-    declY]
-
-/-- The atomic begin's obligations of the induction: its binder write keeps
-the witness of every holder valid at the begin, and the binder's own
-witness selects the state its control names. -/
+/-- The atomic begin's obligations of the induction: each of its binding
+writes keeps the witness of every holder valid at the begin, and each binding's
+own witness selects the state its control names. -/
 theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations d G where
   beginKeeps := by
     intro pre n p guard post s prior x sa events _ atEvent nonread _ h member valid free w hw
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
-    obtain ⟨place, roots⟩ := begin_write d only x nonread
+    obtain ⟨⟨y0, begun, place, _⟩, roots⟩ := begin_write d only x nonread
+    have fresh : h.name ∉ (Ev.atomicBegin n p guard).begun := fun m => free (List.mem_append_right _ m)
     have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     have good := RowEdit.prefix_good (d := d.toRowRun) List.nil_prefix
     rw [input] at good member
     have paths := good.holders.paths h member w.loc hw.1.2.2.1
     have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 [] _ sa atEvent
     have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
-    have user := binder_user (d := d.toRowRun) only
-    have binders := binder_mem (d := d.toRowRun) only
-    refine ⟨w, witness_moved hw paths.known paths.suffix wf ?_ ?_ ?_ (binder_untyped binders x.after) ?_ ?_⟩
+    have user := binder_user (d := d.toRowRun) only begun
+    have binders := binder_mem (d := d.toRowRun) only begun
+    refine ⟨w, witness_moved (ns := [y0]) hw paths.known paths.suffix wf ?_ ?_ ?_
+      (fun n hn => List.mem_singleton.mp hn ▸ binder_untyped binders x.after)
+      (fun eq => fresh (List.mem_singleton.mp eq ▸ begun)) ?_⟩
     · intro q hq o
       have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
       exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins member valid
-        ((roots _).symm.trans hw.1.1) hq o
+        ((roots _ fresh).symm.trans hw.1.1) hq o
     · intro r hr
       exact rootTy_off_state d.R d.st.frames x.before x.after hr
     · intro r ne
@@ -2663,16 +2525,14 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
       · rcases edit with same | ⟨v, put⟩
         · rw [same]
         · rw [place] at put
-          have eq := (Store.put_root x.before (.binding d.f.act n) v).symm.trans put
-          rw [← Option.some.inj eq, Store.root?_setRoot_other _ _ ne]
-    · intro eq
-      exact free (by simp [refWrites, eq])
+          have eq := (Store.put_root x.before (.binding d.f.act y0) v).symm.trans put
+          rw [← Option.some.inj eq, Store.root?_setRoot_other _ _ (ne y0 (List.mem_singleton_self _))]
     · intro y eq
       have hm := Creation.entry_machine y
-      rw [eq, user] at hm
+      rw [List.mem_singleton.mp eq, user] at hm
       cases hm
   beginBinds := by
-    intro pre n p guard post s s' prior later events _ boundary' _ h member valid named
+    intro pre n p guard post s s' prior later events _ boundary' _ h member valid begun
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
     have hs : s' = d.store := by
       have e1 := ((rowPrefixCorrespondence C P Ty d).2.1 _ _ _ boundary').2.2.2.1
@@ -2683,18 +2543,11 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
     subst hs
     have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [input] at member
-    have targets := (begin_holder d.context d.input n p guard).1 h member named
-    obtain ⟨o, t, stored, decl, stateTy⟩ := begin_state_type d only
-    refine ⟨⟨.ref ⟨.state o, []⟩, [⟨.state o, []⟩], .path ⟨.state n, []⟩⟩, ⟨⟨?_, rfl, ?_, ?_, ?_, ?_⟩, ?_⟩⟩
-    · rw [named]
-      exact stored
-    · rw [targets]
-      simp
-    · simp [locHolds, locSelects, concretize, rootSel, stored, Sel.matchesCapture, Held.base, Loc.boundedAt,
-        boundedIn, shapedAlong, Loc.known]
-    · simp [Held.qualified, named, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
-    · simp [Loc.knownTyped, basesTyped, Loc.known]
-    · simp [Loc.typedBelow, Loc.readsBelow]
+    obtain ⟨o, _, stored⟩ := (RowBegins.begin_waits only).2 h.name begun
+    obtain ⟨t, decl, stateTy⟩ := RowBegins.begin_types only (Nat.le_refl _)
+      (RowPrefixReferencesProof.final_snapshot d) (binder_mem (d := d.toRowRun) only begun) stored
+    exact ⟨_, RowBegins.begin_witness ((RowBegins.begin_holder d.context d.input n p guard).1 h member begun)
+      stored decl stateTy⟩
 
 /-- The witness, in the store before each access of an event, of each holder
 valid before and after the event that the event writes no reference to. -/
