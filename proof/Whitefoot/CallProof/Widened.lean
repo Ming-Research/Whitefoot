@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.RangeElements
 import Whitefoot.CallProof.Removals
 import Whitefoot.ViewsProof.DuringCall
 
@@ -9,7 +10,7 @@ every filled slot, or every free one, that the call's removals or appends reach
 (`stepsDuringCall`). The judgment that separated two paths separates them read
 so too (`judgeLoc_widen`), by the same answers of the state, and by the answer
 that two places are apart taken of the two as reached (`widened`). What the
-rows say of a store for a pair read either way is `RowsReach`.
+rows say of a store for a pair read either way is `RowSays` for these answers.
 -/
 
 namespace Kernel
@@ -213,13 +214,6 @@ def Separate (tc : TypeCells T) (val : Valuation) (now : Store) (act : ActId) (p
   ∀ y, q.Stands tc val now act y →
     (∀ x, p.Stands tc val now act x → x.Apart y) ∧ ∀ k z, (p.take k).Stands tc val now act z → y.clears z
 
-/-- Each two places the answers hold apart are separate in a store, in either
-order, and as a call reaches them too. -/
-def RowsReach (tc : TypeCells T) (ans : Query T → Bool) (val : Valuation) (now : Store) (act : ActId) : Prop :=
-  ∀ (p q : RPlace T) (ps qs : List (StepR T)), ans (.apart p q) = true → StepsReached p.steps ps →
-    StepsReached q.steps qs → Separate tc val now act ⟨p.root, ps⟩ ⟨q.root, qs⟩ ∧
-      Separate tc val now act ⟨q.root, qs⟩ ⟨p.root, ps⟩
-
 /-- Answers as part L4's comparison reads them, where each two places they hold
 apart are separate. -/
 theorem facts_of (cells : LawfulCells tc) (held : heldWellFormed now act = true)
@@ -244,16 +238,13 @@ theorem facts_of (cells : LawfulCells tc) (held : heldWellFormed now act = true)
     fun p q k z y hp hz cz hy => (rows hp hy).2 k z hz cz⟩
 
 /-- The same of the answers taken of each pair as a call reaches it. -/
-theorem facts_widened (facts : RowFacts tc ans val entry now act) (reach : RowsReach tc ans val now act) :
+theorem facts_widened (facts : RowFacts tc ans val entry now act) (reach : RowSays tc (widened ans) val now act) :
     RowFacts tc (widened ans) val entry now act ∧ RowsClear tc (widened ans) val now act := by
   refine facts_of facts.cells facts.held (fun q no yes => facts.answers q no ?_) fun P Q yes => ?_
   · cases q <;> first
       | exact yes
       | cases no
-  · obtain ⟨p, q, says, rp, rq, hp, hq⟩ := widened_apart.mp yes
-    have := reach p q P.steps Q.steps says hp hq
-    rw [← rp, ← rq] at this
-    exact this
+  · exact ⟨fun y hy => reach.stands P Q y (.inl yes) hy, fun x hx => reach.stands Q P x (.inr yes) hx⟩
 
 end
 
