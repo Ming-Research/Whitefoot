@@ -356,6 +356,7 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
             funext k
             unfold afterOffset
             rw [cell]
+            rfl
           rw [out_]
           exact .outside (by decide +kernel)
         | some sub =>
@@ -366,6 +367,7 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
             funext k
             unfold afterOffset
             rw [cell]
+            rfl
           rw [slot] at stands1 ⊢
           refine slot_evaluated (V := fun q => withSteps (R.params src) (R.source src) f.readAct rd.names
             fuel { place := q, keys := base.keys } rest) stands1 fun h c evs words fixed stands2 => ?_

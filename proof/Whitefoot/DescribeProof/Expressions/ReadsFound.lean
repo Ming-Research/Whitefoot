@@ -92,7 +92,7 @@ theorem selected_typed (laws : StateLaws σ) {S : Store} {idx : String → Optio
       cases held'
       obtain ⟨⟨q, t'⟩, walk, is⟩ := Option.bind_eq_some_iff.1 is
       cases is
-      have same := walk_type walk
+      have same := Writes.walk_type walk
       rw [leads] at same
       cases same
       obtain ⟨whole, root, at_⟩ := rel_get?_owned (r := e.root) (path := e.path) (ownedAt_get held)
