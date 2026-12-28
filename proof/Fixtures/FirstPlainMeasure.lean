@@ -203,4 +203,18 @@ example {st s : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : SV
       (PointValues.SingleBases (headerValues σ derive st h) mid → MeasuresTyped σ (header σ derive st h) w) :=
   StateProof.header_measures sound arrived apart accepted input available typed
 
+-- Writes do not provide NewNodesTaken. Retain the trace for the next read.
+example {s : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    {v : SValuation} {root ver : String} {path : SPath} {edit : WriteKind}
+    (laws : StateLaws σ)
+    (taken : ActsTaken σ s [.write root path edit ver] a b prior out)
+    (wf : s.WellFormed = true) (formed : s.actsFormed [.write root path edit ver] = true)
+    (input : prior v) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v) :
+    ∃ w, out w ∧ KeepsInputs s v w ∧
+      ((s.perform (.write root path edit ver)).WellFormed = true ∧
+        CoversUnder σ (s.perform (.write root path edit ver)) b w) ∧
+      MeasuresTyped σ (s.perform (.write root path edit ver)) w ∧
+      ActInputs σ s [.write root path edit ver] a b v w :=
+  StateProof.write_measures laws taken wf formed input cov typed
+
 end FirstPlainMeasure

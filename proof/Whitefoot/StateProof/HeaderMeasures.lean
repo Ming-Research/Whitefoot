@@ -126,7 +126,7 @@ theorem binder (s : State σ) (derive : State σ → Obligation → Bool) (h : H
     split
     · next lo hi =>
       split
-      · next ty =>
+      · next ty _ =>
         have step := old.trans (value u b.value .own ty)
         let z := ((u.addValue b.value .own ty).addNode b.ver (.ver (.value b.value)) ty).setRoot b.root b.ver
         have node : NoDemand (headerSummaries s h)
@@ -141,6 +141,25 @@ theorem binder (s : State σ) (derive : State σ → Obligation → Bool) (h : H
       · exact old
     · exact old
 end NoDemand
+
+/-- On a back edge the universal premise of SymRun.headerNext applies to
+the previous raw header and the actual incoming witness. Only the entering
+state is shared across iterations. -/
+theorem header_next_measures {enter incoming : State σ} {h : HeaderInfo}
+    {derive : State σ → Obligation → Bool} {prev a : ArrivalAt σ}
+    {last out : SValuation → Prop} {u v : SValuation}
+    (prior : last u) (covered : CoversUnder σ (header σ derive enter h) prev u)
+    (typed : MeasuresTyped σ enter u)
+    (input : out v) (after : CoversUnder σ incoming a v)
+    (step : ∀ w, out w → CoversUnder σ incoming a w →
+      SummaryInputs σ enter incoming h w a ∧
+      ∀ z, last z → CoversUnder σ (header σ derive enter h) prev z → KeepsInputs enter z w) :
+    SummaryInputs σ enter incoming h v a ∧ MeasuresTyped σ enter v := by
+  obtain ⟨summary,keep⟩ := step v input after
+  refine ⟨summary, ?_⟩
+  intro pair hp n hn name c value
+  rw [← keep u prior covered n hn] at value
+  exact typed pair hp n hn name c value
 
 theorem header_measures {st s : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : SValuation → Prop}
     {derive : State σ → Obligation → Bool} {a : ArrivalAt σ} {v : SValuation}
