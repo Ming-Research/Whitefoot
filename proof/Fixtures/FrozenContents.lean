@@ -230,9 +230,19 @@ private def arrives (s : Store) (g : Holder String) (v : Valuation) :=
 
 example : ¬ arrives sharedSlots rebound (fun _ => 1) := by
   intro h
-  have hit := h rebound (by simp) rfl (by simp) ⟨fun _ => 0, by decide⟩
-  change holderLocated aliases (fun _ => 1) sharedSlots slotTypes act rebound = true at hit
+  have hit := (h rebound (by simp) rfl (by simp [rebound])).2 ⟨fun _ => 0, by decide⟩
+  change holderWithHandle aliases (fun _ => 1) sharedSlots slotTypes act rebound = true at hit
   exact absurd hit (by decide)
+
+private theorem arrives_of_joint {s : Store} {g : Holder String} {v : Valuation}
+    (located : holderLocated aliases v s slotTypes act g = true)
+    (joint : holderWithHandle aliases v s slotTypes act g = true) : arrives s g v := by
+  intro x hx _ _
+  have eq : x = g := List.mem_singleton.mp hx
+  subst x
+  exact ⟨fun _ => located, fun _ => joint⟩
+
+example : arrives sharedSlots rebound (fun _ => 0) := arrives_of_joint (by decide) (by decide)
 
 private def retained : Holder String :=
   { rebound with targets := [.cover atHead (1, "r") [] { content := true }] }
@@ -240,10 +250,40 @@ private def hidden : Holder String :=
   { rebound with targets := [.cover (wholeOf "a") (1, "r") [] { content := true }] }
 private def reboundStore := sharedSlots.setRoot (.binding act "r") (some (.ref (byte child) [secondSlot]))
 
+example : arrives reboundStore rebound (fun _ => 1) := arrives_of_joint (by decide) (by decide)
+
 #guard [rebound, retained].all fun g =>
-  holderLocated aliases (fun _ => 0) sharedSlots slotTypes act g &&
-    !holderLocated aliases (fun _ => 1) sharedSlots slotTypes act g &&
-    holderLocated aliases (fun _ => 1) reboundStore slotTypes act g
-#guard holderLocated aliases (fun _ => 1) sharedSlots slotTypes act hidden
+  holderWithHandle aliases (fun _ => 0) sharedSlots slotTypes act g &&
+    !holderWithHandle aliases (fun _ => 1) sharedSlots slotTypes act g &&
+    holderWithHandle aliases (fun _ => 1) reboundStore slotTypes act g
+#guard holderWithHandle aliases (fun _ => 1) sharedSlots slotTypes act hidden
+
+-- The key-set identity is independent of the frame's value at that
+-- symbol. The handle and the key set still have to agree on it.
+private def keyCells : TypeCells String :=
+  { aliases with
+    elem := fun t => if t == "Links" then some "Frozen<KeySet>" else none
+    handle := (· == "Frozen<KeySet>")
+    object := fun t => if t == "Frozen<KeySet>" then some (.frozen, "KeySet") else none }
+
+private def keyStore :=
+  sharedSlots.setRoot (.frozen child) (some (.owned (Prelude.KeySet.mk 1 9 [[97]]).owned))
+
+private def keyLoc : Loc String :=
+  .path (RPlace.atHeader 1 "$keysr" ⟨.binding "a", [.index "Links" 0, .content]⟩)
+
+private def keyHit (v : Valuation) (p : Place) :=
+  keyLoc.selectsFrozenKey keyCells v keyStore slotTypes act (fun _ => none) [p, byte child] (byte child)
+
+#guard keyHit (fun _ => 0) firstSlot
+#guard !keyHit (fun _ => 1) firstSlot
+#guard !keyHit (fun _ => 0) secondSlot
+#guard keyHit (fun _ => 1) secondSlot
+
+example : FrozenKeyAt keyCells (fun _ => 1) keyStore slotTypes act (fun _ => none)
+    [firstSlot, byte child] (byte child) keyLoc := by
+  refine ⟨fun i => if i.keyed then 0 else 1, ?_, by decide⟩
+  intro i hi
+  simp [hi]
 
 end Probe.FrozenContents

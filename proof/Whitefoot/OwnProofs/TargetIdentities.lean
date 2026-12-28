@@ -697,7 +697,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         exact hh
       obtain ⟨u, hu, _, sel⟩ := ht.1 (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
         ⟨l.atHeader k y.name, conv, resolved_atHeader hd, kept⟩
-      have located := layouts x hx hv hm ⟨v, by
+      have located := (layouts x hx hv hm).1 ⟨v, by
         simp only [holderLocated, he, hts]
         exact List.any_eq_true.mpr ⟨u, hu, sel⟩⟩
       simp only [holderLocated, he, hts] at located
@@ -760,7 +760,7 @@ theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' :
         refine Bool.or_eq_true_iff.mpr (.inr ?_)
         refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ?_⟩
         by_cases hm : x.name ∈ rb
-        · have located := layouts x hx hv hm ⟨val, by
+        · have located := (layouts x hx hv hm).1 ⟨val, by
             simp only [holderLocated, he, hts]
             exact List.any_eq_true.mpr ⟨l, hl, hh⟩⟩
           simp only [holderLocated, he, hts] at located

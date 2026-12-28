@@ -361,14 +361,29 @@ theorem formation_alike {a b : StepR T} {z : Sel} (shape : a.shape = b.shape) (v
 
 end
 
+/-- A walk can leave a root at a content step. Only the values of
+handles stored under admitted roots need to be included [SHARE-1]. -/
+def ClosedUnderHandles (s : Store) (ok : Root → Prop) : Prop :=
+  ∀ (q : Place) (o : ObjId), ok q.root → s.get? q = some (.owned (.handle o)) → ok (.frozen o)
+
 omit [DecidableEq T] in
-/-- A step that is no referent step selects under the roots it starts from. -/
+/-- A resolved step stays under roots closed under frozen handles. -/
 theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsIn ok) (nd : a ≠ .deref)
-    (h : selStep tc val st z a = some y) : y.RootsIn ok := by
+    (h : selStep tc val st z a = some y) (closed : ClosedUnderHandles st ok) : y.RootsIn ok := by
   cases z with
   | one q =>
     have hq : ok q.root := hz.1 q List.mem_cons_self
-    have below : under q.root y := selStep_under (z := .one q) rfl nd h
+    by_cases hc : a = .content
+    · subst a
+      simp only [selStep] at h
+      split at h
+      · rename_i o found
+        cases h
+        refine ⟨fun p hp => ?_, fun _ hb => by cases hb⟩
+        cases List.mem_singleton.mp hp
+        exact closed q o hq found
+      · cases h
+    have below : under q.root y := selStep_under (z := .one q) rfl nd hc h
     refine ⟨fun p hp => ?_, fun b hb => ?_⟩
     · rw [under_places below hp]
       exact hq
@@ -408,14 +423,14 @@ theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsI
 
 omit [DecidableEq T] in
 theorem steps_roots {ok : Root → Prop} {ts : List (StepR T)} {z x : Sel} (hz : z.RootsIn ok) (nd : .deref ∉ ts)
-    (h : stepsFrom tc val st z ts = some x) : x.RootsIn ok := by
+    (h : stepsFrom tc val st z ts = some x) (closed : ClosedUnderHandles st ok) : x.RootsIn ok := by
   induction ts generalizing z with
   | nil =>
     cases h
     exact hz
   | cons a ts ih =>
     obtain ⟨y, formed, rest⟩ := from_cons h
-    exact ih (step_roots hz (fun e => nd (e ▸ List.mem_cons_self)) (formation_sel formed))
+    exact ih (step_roots hz (fun e => nd (e ▸ List.mem_cons_self)) (formation_sel formed) closed)
       (fun mem => nd (List.mem_cons_of_mem _ mem)) rest
 
 omit [DecidableEq T] in
@@ -521,10 +536,11 @@ theorem slice_alike {a b : StepR T} {q : RunBase} {es : List Place} (both : a.bo
 
 omit [DecidableEq T] in
 /-- Steps read alike (`SameFrom`) whose positions have the same values select
-the same from one selection in two stores that agree at its roots. -/
+the same from one selection in two stores that agree at its roots and through handles. -/
 theorem steps_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} (shapes : SameFrom many ts us)
     (vals : SamePositions v w ts us) (elems : many = true → ∃ b es, z = .elems b es)
-    (nd : .deref ∉ ts) (hz : z.RootsIn fun R => s.root? R = u.root? R) (h : stepsFrom tc v s z ts = some x) :
+    (nd : .deref ∉ ts) (hz : z.RootsIn fun R => s.root? R = u.root? R) (h : stepsFrom tc v s z ts = some x)
+    (closed : ClosedUnderHandles s fun R => s.root? R = u.root? R) :
     stepsFrom tc w u z us = some x := by
   unfold SamePositions at vals
   induction ts generalizing us z many with
@@ -553,7 +569,7 @@ theorem steps_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} (shapes :
       refine cons_from (alike.symm.trans same)
         (ih after vals.2 (fun many => many_elems many (formation_sel formed))
           (fun mem => nd (List.mem_cons_of_mem _ mem)) ?_ rest)
-      exact step_roots hz ne (formation_sel formed)
+      exact step_roots hz ne (formation_sel formed) closed
 
 omit [DecidableEq T] in
 /-- Steps of the same shapes are read alike from whatever they start. -/

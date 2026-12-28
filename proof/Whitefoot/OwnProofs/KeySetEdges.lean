@@ -150,6 +150,34 @@ theorem rekey_vals (val' v : Valuation) : KeyVals val' (rekey val' v) := by
 
 theorem rekey_keyed {i : Sym} (hi : i.keyed = true) : rekey val' v i = v i := by simp [rekey, hi]
 
+/-- Retain the key's captured positions and its handle's positions with
+one substitution. The two selections may share a header identity [REF-1]. -/
+theorem frozen_rekey {hs : List Place}
+    (keys : ∀ i ∈ l.syms, i.keyed = false → val' i = v i)
+    (handles : ∀ k, l.handlePart = some k → ∀ i ∈ k.syms, i.keyed = false → val' i = v i)
+    (hit : l.selectsFrozenKey tc v s rt act G hs q = true) :
+    FrozenKeyAt tc val' s rt act G hs q l := by
+  refine ⟨rekey val' v, rekey_vals _ _, ?_⟩
+  have keep (a : Loc Ty) (p : Place)
+      (same : ∀ i ∈ a.syms, i.keyed = false → val' i = v i)
+      (h : a.selectsKey tc v s (RowEdit.reachTy tc s rt hs) act G p = true) :
+      a.selectsKey tc (rekey val' v) s (RowEdit.reachTy tc s rt hs) act G p = true := by
+    refine reads_iff.mpr (reads_congr ?_ (fun _ _ _ _ _ => rfl) (reads_iff.mp h))
+    intro i hi
+    cases hk : i.keyed with
+    | true => exact rekey_keyed hk
+    | false => exact (rekey_vals val' v i hk).trans (same i hi hk)
+  simp only [Loc.selectsFrozenKey, Bool.and_eq_true, Bool.or_eq_true] at hit ⊢
+  refine ⟨⟨keep l q keys hit.1.1, hit.1.2⟩, hit.2.imp_right ?_⟩
+  intro through
+  obtain ⟨k, hk, chosen⟩ := (Option.any_eq_true _ _).mp through
+  obtain ⟨p, hp, found⟩ := List.any_eq_true.mp chosen
+  simp only [Bool.and_eq_true] at found
+  obtain ⟨⟨read, ty⟩, reach⟩ := found
+  exact (Option.any_eq_true _ _).mpr ⟨k, hk,
+    List.any_eq_true.mpr ⟨p, hp, Bool.and_eq_true_iff.mpr
+      ⟨Bool.and_eq_true_iff.mpr ⟨keep k p (handles k hk) read, ty⟩, reach⟩⟩⟩
+
 omit [DecidableEq Ty] in
 /-- An identity a key set's location names on entry to a head stands for the
 same selection in the renewed map: it is a key set's, or an earlier head's. -/

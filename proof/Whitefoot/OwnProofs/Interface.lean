@@ -399,13 +399,6 @@ def Loc.typedBelow (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root 
     | .path _ => true
     | .cover _ t suf _ => basesTyped tc val s rt (G t) suf
 
-/-- Whether a reference selects places in the value of a frozen object
-[SHARE-1]. -/
-def Held.intoFrozen : Held → Bool
-  | .ref q _ => q.root.isFrozen
-  | .range b _ _ => b.root.isFrozen
-  | .owned _ => false
-
 /-- Whether every reference variable the state `a` of activation `act` holds
 valid holds a reference that one of its locations selects (`locHolds`) and
 reads below its target under the map `G` (`Loc.readsBelow`). Two reference
@@ -502,17 +495,38 @@ def FrozenAt (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Op
   ∃ l ∈ h.targets, locHolds tc val s act l (held.targets.getD []) held.base = true ∧
     l.crossesTo tc val s rt b act G held
 
+/-- A frozen key set and the handle that selects it use one assignment
+of the dependency's identities [PRE-1, REF-1]. The map itself can be
+outside frozen storage. An argument already inside a frozen value
+inherits its entry dependency. -/
+def Loc.selectsFrozenKey (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (G : TargetMap) (hs : List Place) (q : Place) (l : Loc Ty) : Bool :=
+  let types := RowEdit.reachTy tc s rt hs
+  l.selectsKey tc v s types act G q && (RowEdit.addressTy tc s types q).any tc.keySet &&
+    ((rootSel s act l.known.root).any (fun z => (z.capture []).intoFrozen) ||
+      l.handlePart.any fun k => hs.any fun p =>
+        k.selectsKey tc v s types act G p &&
+        (RowEdit.addressTy tc s types p).any tc.handle && p.enters s q)
+
+/-- Each dependency has its own keyed symbols. Its other symbols retain
+the frame's values, including any used to reach its handle. -/
+def FrozenKeyAt (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (G : TargetMap) (hs : List Place) (q : Place) (l : Loc Ty) : Prop :=
+  ∃ v, KeyVals val v ∧ l.selectsFrozenKey tc v s rt act G hs q = true
+
 /-- Every key set and handle the reference variable `h` depends on is one of
 the activation's arguments' or is selected by a dependency the analysis holds
 of the variable or by the part of a location that leads to a handle
-(`Holder.supports`), or lies in a frozen value, which no access writes
+(`Holder.supports`), or is a frozen key set selected through its recorded handle
 [PRE-1, SHARE-1]. A reference into a frozen value is selected through such a
 handle (`FrozenAt`), which no access the reference survives writes [REF-2]. -/
 def HolderKeys (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
     (b : Body Ty) (act : ActId) (G : TargetMap) (h : Holder Ty) : Prop :=
   ∀ held, s.root? (.binding act h.name) = some held →
-    (∀ q ∈ held.selectors, q.root.isFrozen = true ∨ EntryKey s b act q ∨
-      ∃ l ∈ h.supports, l.stateIn b ∧ KeyAt tc val s rt act G q l) ∧
+    (∀ q ∈ held.selectors, EntryKey s b act q ∨
+      if q.root.isFrozen then
+        ∃ d ∈ h.dependencies, d.selector.stateIn b ∧ FrozenKeyAt tc val s rt act G held.selectors q d.selector
+      else ∃ l ∈ h.supports, l.stateIn b ∧ KeyAt tc val s rt act G q l) ∧
     (held.intoFrozen = true → b.isRef h.name = true → FrozenAt tc val s rt b act G h held)
 
 /-- `HolderKeys` of each valid reference variable. -/

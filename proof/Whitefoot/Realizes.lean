@@ -4647,10 +4647,39 @@ def holderLocated (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root �
     | none => false
   | none => false
 
+/-- Whether a reference selects places in the value of a frozen object
+[SHARE-1]. -/
+def Held.intoFrozen : Held → Bool
+  | .ref q _ => q.root.isFrozen
+  | .range b _ _ => b.root.isFrozen
+  | .owned _ => false
+
+/-- The outer handle used by a path into frozen storage [REF-1]. A
+parameter already inside that storage inherits its caller's dependency.
+A covered crossing checks the recorded place under the known prefix. -/
+def Loc.viaHandle (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (held : Held) (l : Loc Ty) : Bool :=
+  (rootSel s act l.known.root).any (fun z => (z.capture []).intoFrozen) ||
+    l.handlePart.any fun k => held.selectors.any fun q =>
+      locHolds tc v s act k [q] none && k.knownTyped tc v s rt act &&
+      (RowEdit.addressTy tc s rt q).any tc.handle &&
+      (held.targets.getD []).all (q.enters s) && held.basePlace.all (q.enters s)
+
+/-- At a rebound target the same assignment must select the frozen
+places and the handle captured when the reference was formed [REF-1].
+Two handles of one object need not survive the same writes [REF-2]. -/
+def holderWithHandle (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
+    (act : ActId) (g : Holder Ty) : Bool :=
+  (s.root? (.binding act g.name)).any fun held =>
+    held.intoFrozen && g.targets.any fun l =>
+      locHolds tc v s act l (held.targets.getD []) held.base &&
+      l.knownTyped tc v s rt act && l.viaHandle tc v s rt act held
+
 def HeaderLayouts (tc : TypeCells Ty) (rb : List String) (a : AState Ty) (v : Valuation)
     (s : Store) (rt : Root → Option Ty) (act : ActId) : Prop :=
   ∀ g ∈ a.holders, g.invalid = none → g.name ∈ rb →
-    (∃ w, holderLocated tc w s rt act g = true) → holderLocated tc v s rt act g = true
+    ((∃ w, holderLocated tc w s rt act g = true) → holderLocated tc v s rt act g = true) ∧
+    ((∃ w, holderWithHandle tc w s rt act g = true) → holderWithHandle tc v s rt act g = true)
 
 /-- A step of a run carries the values of the captured symbols a frame's
 valid references name (`CapturesCarried`), against the frame of the same activation
