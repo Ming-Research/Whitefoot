@@ -442,23 +442,6 @@ theorem within_named {i : String → Option Int} {base : Path} {ty : σ.Ty} {x y
   rw [observe_nil, observe_nil] at same
   exact Option.some.inj (congrArg ObservedPart.value (List.cons.inj same).1)
 
-/-- An observation along a path is one for any other reading of the positions that gives
-the path's subscripts the same integers. -/
-theorem along_reindex {idx idx' : String → Option Int} {o : ObservationPath} {path : SPath} (along : Along idx o path)
-    (same : ∀ y ∈ path.subscripts, idx y = idx' y) : Along idx' o path := by
-  induction along with
-  | nil => exact .nil
-  | @cons s p o path step below ih =>
-    refine .cons ?_ (ih fun y inside => same y ?_)
-    · cases s <;> cases p <;> simp only [SameStep] at step ⊢
-      · exact step
-      · exact step
-      · next z x => exact (same x (by simp [SPath.subscripts])).symm.trans step
-    · unfold SPath.subscripts at inside ⊢
-      rw [List.mem_filterMap] at inside ⊢
-      obtain ⟨one, listed, is_⟩ := inside
-      exact ⟨one, List.mem_cons_of_mem _ listed, is_⟩
-
 end LedAlike
 
 end Kernel

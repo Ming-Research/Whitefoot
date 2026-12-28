@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.LedProduced
+import Whitefoot.DescribeProof.LedOrigins
 
 /-!
 # Recovering the offset checks of all remaining uses (#2191)
@@ -27,8 +27,7 @@ theorem PathInputs.of_sources (laws : StateLaws σ) (well : st.WellFormed = true
     {F : KnownReferents.Fixes} (walk : KnownReferents.Walks F (done ++ uses ++ rest))
     (sources : PathSources f (done ++ uses ++ rest))
     (params : ∀ r d, (st.applyAll done).formal? r = some d → d.parameter ∈ f.params ∧ r = referentName d.parameter)
-    (typed : ∀ i, Supplied done i → ∀ z, offsetAt (st.applyAll done) v i = some z →
-      (st.applyAll done).readsVal i = true → ValueTyped (st.applyAll done) v i) :
+    (typed : OffsetsTyped σ (st.applyAll done) v uses) :
     PathInputs f st done uses v := by
   have inside : ∀ act ∈ uses, act ∈ done ++ uses ++ rest :=
     fun _ mem => List.mem_append_left _ (List.mem_append_right _ mem)
@@ -58,12 +57,6 @@ theorem PathInputs.of_sources (laws : StateLaws σ) (well : st.WellFormed = true
     actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at formed
   have read := (past.made laws well ready.1).read laws well formed.1
     (List.all_eq_true.1 (direct_reads formed.2.1 place) i full)
-  refine ⟨read, typed i past z value ?_⟩
-  obtain ⟨suffix, eq, _⟩ := evaluating_split [i] done
-  have good := ready.1
-  rw [eq, actsFormed_append, Bool.and_eq_true] at good
-  have kept := RootTypes.keeps_acts laws (wellFormed_iff.1 (acts_wellFormed laws well good.1)) good.2
-  rw [eq, State.applyAll_append, State.readsVal, kept.names.canon (named_of_readsVal read)]
-  exact kept.nodes.isVal read
+  exact ⟨read, typed act mem r _ place (by rw [formal]; rfl) i full z value⟩
 
 end Kernel.LedAlike
