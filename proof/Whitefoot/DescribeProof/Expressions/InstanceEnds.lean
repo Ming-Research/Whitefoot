@@ -117,7 +117,9 @@ private theorem selected_binding {ρ : RelSetting} {params : List (RootEntry ρ)
         simp [selectedBy, head, same, value]
       · have there : x ∈ rest.map (·.1) := (List.mem_cons.1 mem).resolve_left (Ne.symm same)
         rw [List.cons_append, List.lookup_cons]
-        simpa [selectedBy, head, same, Ne.symm same] using ih tail more there
+        have miss : (x == key) = false := by simpa using Ne.symm same
+        rw [miss]
+        simpa [selectedBy, head, same] using ih tail more there
 
 /-- Both the owned subsequence and the host's written places are in
 declaration order. A range contributes its targets in capture order. -/
