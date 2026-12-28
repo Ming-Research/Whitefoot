@@ -2174,6 +2174,10 @@ structure StateLaws (σ : StateSetting) : Prop where
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
   row_keeps : RowKeeps σ
   row_changes : RowChanges σ
+  /-- A measure or extent retained by the value filter fits the unsigned
+  word that holds it [MSR-1, TYPE-12] (L3). -/
+  count_range : ∀ z : Int, inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true →
+    inRange 64 false z = true
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →

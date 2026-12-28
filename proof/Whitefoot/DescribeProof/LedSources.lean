@@ -88,7 +88,7 @@ theorem PathInputs.of_transfer {R : Reader} {src : SourceProgram} {p : SPt}
   have prefixFormed := ready
   rw [List.append_assoc, actsFormed_append, Bool.and_eq_true] at prefixFormed
   refine PathInputs.of_sources laws (wellFormed_iff.2 wf) ready walk sources ?_
-    (fun i supplied z value read => supplied_typed laws supplied (wellFormed_iff.2 wf)
+    (fun i supplied z value read => supplied_typed laws reads.counts supplied (wellFormed_iff.2 wf)
       prefixFormed.1 taken held covers read value (reuse i supplied z value))
   intro r d formal
   rw [formal_known after, good.known] at formal
