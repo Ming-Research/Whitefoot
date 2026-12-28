@@ -35,7 +35,9 @@ inductive Standing (n : NodeMap P Ty) (prog : OwnProgram Ty) (s : StrandId) : Li
       (zero : f.act.2 = 0) (other : f.act.1 ≠ s) (goes : n.memberEnd below.point = none)
       (known : Known n prog below.point)
       (here : n.memberEnd f.point = none ∨ MemberControl.resumes n f below = true)
-      (rest : Standing n prog s (below :: tail)) : Standing n prog s (f :: below :: tail)
+      (rest : Standing n prog s (below :: tail))
+      (body : (n.stateNode f.point).map (·.1) = (n.stateNode below.point).map (·.1)) :
+      Standing n prog s (f :: below :: tail)
 
 variable {n : NodeMap P Ty} {prog : OwnProgram Ty} {s : StrandId}
 
@@ -43,7 +45,7 @@ theorem Standing.tail {f : Frame P} {rest : List (Frame P)} (h : Standing n prog
     Standing n prog s rest := by
   cases h with
   | own _ _ below => exact below
-  | member _ _ _ _ _ _ _ _ _ rest => exact rest
+  | member _ _ _ _ _ _ _ _ _ rest _ => exact rest
 
 /-- A frame that reads its own activation goes on in it. -/
 theorem Standing.goes_on {f f' : Frame P} {rest : List (Frame P)} (h : Standing n prog s (f :: rest))
@@ -62,7 +64,7 @@ theorem Standing.first {fs : List (Frame P)} (h : Standing n prog s fs) :
     rcases List.mem_cons.mp mem with rfl | mem
     · exact first
     · exact ih g mem here
-  | member diff _ _ _ _ _ _ _ _ _ ih =>
+  | member diff _ _ _ _ _ _ _ _ _ _ ih =>
     intro g mem here
     rcases List.mem_cons.mp mem with rfl | mem
     · exact absurd here.symm diff
@@ -81,7 +83,7 @@ theorem Standing.speaks {f : Frame P} {rest : List (Frame P)} (h : Standing n pr
   | own here =>
     cases eq
     exact .inl here
-  | member diff same ds cs _ _ goes _ _ _ ih =>
+  | member diff same ds cs _ _ goes _ _ _ _ ih =>
     cases eq
     obtain ⟨g, gs, shape, _, act, _⟩ := speaking_head code (ih goes rfl)
     exact .inr ⟨diff, ds, cs, at_, g, gs, shape, same.trans act.symm⟩
@@ -101,7 +103,7 @@ theorem Standing.owners {fs : List (Frame P)} (h : Standing n prog s fs) :
     · exact ⟨f, List.mem_cons_self, here, rfl⟩
     · obtain ⟨k, there, facts⟩ := ih g mem
       exact ⟨k, List.mem_cons_of_mem _ there, facts⟩
-  | @member f below tail diff same ds cs _ _ goes _ _ rest ih =>
+  | @member f below tail diff same ds cs _ _ goes _ _ rest _ ih =>
     obtain ⟨k, ks, shape, _, act, _⟩ := speaking_head code (rest.speaks code goes)
     have reads := same.trans act.symm
     intro g mem
@@ -124,6 +126,14 @@ theorem follows_ready {b : Body Ty} {fn : Nat} {prev : Node Ty} {pt : P}
     (ok : MemberControl.follows b fn n prev pt = true) : n.memberEnd pt = none := by
   simp only [MemberControl.follows, Bool.and_eq_true, Option.isNone_iff_eq_none] at ok
   exact ok.1
+
+omit [PointReading P] in
+/-- Such a point is in the body the edge is of. -/
+theorem follows_body {b : Body Ty} {fn : Nat} {prev : Node Ty} {pt : P}
+    (ok : MemberControl.follows b fn n prev pt = true) : (n.stateNode pt).map (·.1) = some fn := by
+  obtain ⟨⟨g, j⟩, at_, edge⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp ok).2
+  simp only [Bool.and_eq_true, beq_iff_eq] at edge
+  simp [NodeMap.stateNode, at_, edge.1.1]
 
 omit [PointReading P] in
 /-- Such a point is at a node of the program. -/
@@ -154,9 +164,11 @@ theorem standing_queue {b : Body Ty} {fn : Nat} {starter : Frame P} {next : P} {
     | done edge' same' =>
       exact .member diff (same.trans same'.symm) ds cs zero other (follows_ready edge')
         (follows_known body edge') (.inl (follows_ready edge)) later
+        ((follows_body edge).trans (follows_body edge').symm)
     | member edge' same' _ _ _ _ _ =>
       exact .member diff (same.trans same'.symm) ds cs zero other (follows_ready edge')
         (follows_known body edge') (.inl (follows_ready edge)) later
+        ((follows_body edge).trans (follows_body edge').symm)
 
 /-- What a row makes of the frames of its strand, where its control is neither a
 call nor a launch. -/
@@ -290,14 +302,21 @@ private theorem member_calls {b : Body Ty} {fn k : Nat} {node : Node Ty} {f : Fr
   | nil =>
     cases stand with
     | own here => exact absurd here diff
-    | member diff' same ds cs zero other goes known _ rest =>
+    | @member _ below tail diff' same ds cs zero other goes known _ rest _ =>
       simp only [MemberControl.read, different, Bool.false_eq_true, ↓reduceIte] at read
       split at read
       · rename_i valid
         obtain ⟨reads, ends⟩ := Bool.and_eq_true_iff.mp valid
         have reads := beq_iff_eq.mp reads
-        exact .member (fun eq => diff' (Eq.trans eq reads)) (reads.trans same) ds cs zero other goes known
-          (.inr ends) rest
+        refine .member (fun eq => diff' (Eq.trans eq reads)) (reads.trans same) ds cs zero other goes known
+          (.inr ends) rest ?_
+        show (n.stateNode resume).map (·.1) = _
+        obtain ⟨after, none_, _⟩ := resume_node ends
+        have after : n.memberEnd resume = n below.point := after
+        have none_ : n resume = none := none_
+        unfold Known at known
+        obtain ⟨p, at_, _⟩ := (Option.any_eq_true _ _).mp known
+        simp [NodeMap.stateNode, none_, after, at_]
       · cases read
 
 /-- While no site has been taken every strand's frames stand. -/
@@ -618,7 +637,7 @@ theorem Stood.readings (h : Stood R.nodeOf R.prog m) (points : PointsRead R m) :
     subst eq
     cases stand with
     | own here => exact absurd here.symm (MemberControl.handover ends).2.2.1
-    | member _ _ ds cs _ _ goes _ _ rest => exact ⟨ds, cs, rest.speaks R.code goes⟩
+    | member _ _ ds cs _ _ goes _ _ rest _ => exact ⟨ds, cs, rest.speaks R.code goes⟩
 
 /-! ## The order of the activations a shift passes over -/
 

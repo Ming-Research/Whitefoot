@@ -1456,6 +1456,7 @@ import Whitefoot.OwnProofs.MemberObjects
 import Whitefoot.OwnProofs.MemberReturns
 import Whitefoot.OwnProofs.MemberBegins
 import Whitefoot.OwnProofs.MemberDispatch
+import Whitefoot.OwnProofs.MemberReading
 import Whitefoot.OwnProofs.MemberRetire
 import Whitefoot.OwnProofs.MemberHandover
 import Whitefoot.OwnProofs.MemberUnheld
