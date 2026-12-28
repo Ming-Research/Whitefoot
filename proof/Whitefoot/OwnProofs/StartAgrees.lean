@@ -48,14 +48,14 @@ theorem types {f : Frame P} (act : f.act = (Code.entryStart (P := P) R.code).act
   | frozen o => rfl
 
 /-- The arguments are bound as a call binds them. -/
-theorem bindings (h : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {b : Body Ty}
+theorem bindings (h : R.EntryChecks) {b : Body Ty}
     (body : R.prog[0]? = some b) :
     EntryBindings b (before (P := P) R.code) (Code.entryStart (P := P) R.code).act
       (Code.entryStart (P := P) R.code).args where
   fresh := before_fresh R.code
-  distinct := boundNames_nodup h.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? body)
-  names := ((realized h).args b body).names
-  copies := ((realized h).args b body).copies
+  distinct := boundNames_nodup h.names (List.mem_of_getElem? body)
+  names := (h.arguments.args b body).names
+  copies := (h.arguments.args b body).copies
 
 omit [DecidableEq Ty] in
 private theorem before_ranges (c : C) : rangesWellFormed (before (P := P) c) = true := by
@@ -77,17 +77,24 @@ end StartState
 
 open StartState
 
-theorem startAgrees : StartAgrees := by
-  intro C P Ty code dec R reach
-  have real := reach.1
-  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.1
+namespace Realized.EntryChecks
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+
+theorem of_realizes {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (h : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (here : on (Machine.start R.code)) : R.EntryChecks :=
+  ⟨bodyChecks_of_realizes h, h.2.2.2.2.2.2.2.2.2.1, realized h, entryBody_of_realizes h here⟩
+
+theorem agrees (real : R.EntryChecks) : R.AllAgree (Machine.start R.code) := by
+  have point := real.point
   refine ⟨rfl, ?_⟩
   intro _ s strand found
   have mem : strand ∈ [({ id := [], frames := [frame R.code] } : Strand P)] := List.mem_of_find?_eq_some found
   obtain rfl := List.mem_singleton.mp mem
   refine ⟨?_, trivial⟩
-  obtain ⟨b, body, node⟩ := entry_body real
-  have args := (realized real).args b body
+  obtain ⟨b, body, node⟩ := real.first
+  have args := real.arguments.args b body
   have values := args.values
   rw [store_eq R.code] at values
   have values := values.unbind fun x v arg q hq y => outside R.code arg hq y
@@ -108,28 +115,29 @@ theorem startAgrees : StartAgrees := by
     (by have apart := args.apart; rw [store_eq R.code] at apart; exact apart)
     (prepared R.code) [] rfl (R.val (Machine.start R.code) (frame R.code))
   rw [← store_eq R.code, ← trace_eq R.code] at made
-  exact reach.atEntry (f := frame R.code) (m' := Machine.start R.code) (frames := [frame R.code]) point body node made
+  exact real.toBodyChecks.atEntry (f := frame R.code) (m' := Machine.start R.code) (frames := [frame R.code]) point body node made
 
-theorem startShares : StartShares := by
-  intro C P Ty code dec R reach live s strand found g hg
-  have real := reach.1
-  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.1
-  have agrees := (startAgrees C P Ty R reach).2 live s strand found
+theorem shares (real : R.EntryChecks) : R.AllShare (Machine.start R.code) := by
+  intro live s strand found g hg
+  have point := real.point
+  have agrees := real.agrees.2 live s strand found
   have mem : strand ∈ [({ id := [], frames := [frame R.code] } : Strand P)] := List.mem_of_find?_eq_some found
   obtain rfl := List.mem_singleton.mp mem
   obtain rfl := List.mem_singleton.mp hg
   obtain ⟨fn, j, b, a, here, body, state, held⟩ := agrees.1
   have same : (0, 0) = (fn, j) := Option.some.inj (point.symm.trans here)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  have node := StepShares.entry_node reach (running R) point body
-  have args := (realized real).args b body
+  obtain ⟨_, hb, node⟩ := real.first
+  rw [body] at hb
+  cases hb
+  have args := real.arguments.args b body
   have bound := bindings real body
   have ranges : rangesWellFormed (Machine.start R.code : Machine P).store = true := by
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at held
     exact held.1.2.2.2
   obtain ⟨a', G, state', shared⟩ := SharesKept.entry_shares (v := R.val (Machine.start R.code) (frame R.code))
     (rt := R.rootTy [frame R.code] (Machine.start R.code : Machine P).store)
-    (act := (frame R.code : Frame P).act) reach body node ranges (by
+    (act := (frame R.code : Frame P).act) real.toBodyChecks body node ranges (by
       intro x t param
       obtain ⟨v, one, two, _⟩ := entry_pair bound.names bound.copies param
       obtain ⟨z, sel, typed⟩ := args.selections x t param v one
@@ -152,5 +160,29 @@ theorem startShares : StartShares := by
         exact (SharesKept.arg_moved (types (R := R) (f := frame R.code) rfl free) rfl).trans typed)
     args.keys
   exact ⟨0, 0, b, a', G, point, body, state', shared⟩
+
+theorem initial (real : R.EntryChecks) : R.AgreedRun (Machine.start R.code) :=
+  .start real.agrees real.shares
+
+end Realized.EntryChecks
+
+/-- Full realization supplies the static checks, each source and each edge. -/
+theorem Realized.realization_iff {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} :
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val ↔
+      R.Static ∧ (∀ m, R.RealizesAt m) ∧ ∀ m src n, R.Carries m src n := by
+  constructor
+  · intro h
+    have entry := Realized.EntryChecks.of_realizes h trivial
+    obtain ⟨_, _, apart, calls, tails, cover, writes, refs, _, _, ⟨_, results⟩, rows, ⟨walks, values⟩, edges, cells⟩ := h
+    exact ⟨⟨entry, apart, calls, tails, cover, writes, refs, results, cells⟩,
+      fun m => ⟨rows m trivial, walks m trivial, values m trivial⟩, fun m src n => edges m n src trivial⟩
+  · rintro ⟨checks, rows, edges⟩
+    exact checks.realizes (fun m _ => rows m) fun m src n _ => edges m src n
+
+theorem startAgrees : StartAgrees := fun _ _ _ _ _ _ reach =>
+  (Realized.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)).agrees
+
+theorem startShares : StartShares := fun _ _ _ _ _ _ reach =>
+  (Realized.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)).shares
 
 end Kernel

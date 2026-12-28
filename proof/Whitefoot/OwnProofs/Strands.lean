@@ -1248,7 +1248,8 @@ theorem StrandsShape.produce {C : Type} [Code C P] {c : C} {env : Env} {m m' : M
     exact .inr (.inr (.inr ⟨g, rest, _, _, _, _, hfr, rfl⟩))
 
 theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val) :
+    {val : Machine P → Frame P → Valuation} {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val) :
     StrandsShape tc prog nodeOf (Machine.start c : Machine P) := by
   have hentry : nodeOf (Code.entry c) = some (0, 0) := hreal.2.2.2.2.2.2.2.2.2.1
   refine ⟨by simp [Machine.start, Machine.startAt], fun _ => rfl, ?_⟩
@@ -1269,9 +1270,11 @@ theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat 
 /-- A step of any strand from a machine a realized run reaches keeps the
 shape. -/
 theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
+    {val : Machine P → Frame P → Valuation} {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val)
     {m m' : Machine P} {s : StrandId} (hrm : Reaches c env (Machine.start c) m)
-    (hsh : StrandsShape tc prog nodeOf m) (hstep : stepBy c env m s = some m') :
+    (hsh : StrandsShape tc prog nodeOf m) (hstep : stepBy c env m s = some m')
+    (here : Reaches c env (Machine.start c) m → on m := by realized_here) :
     StrandsShape tc prog nodeOf m' := by
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m₂ e := by
@@ -1710,10 +1713,13 @@ production of an outcome only records it at the strand that waits
 theorem reached_strands {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
-    (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
-    (hr : Reaches c env (Machine.start c) m) : StrandsShape tc prog nodeOf m := by
-  refine reaches_invariant _ (start_shape hreal) ?_ hr
-  intro m₁ m₂ src hrm hsh hstep
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val) {m : Machine P}
+    (hr : Reaches c env (Machine.start c) m)
+    (past : ∀ u, StrictlyBefore c env m u → on u := by realized_past) :
+    StrandsShape tc prog nodeOf m := by
+  refine reaches_invariant_past (on := on) _ (start_shape hreal) ?_ hr past
+  intro m₁ m₂ src hrm here _ hsh hstep
   cases src with
   | strand s =>
     have hs : stepBy c env m₁ s = some m₂ := hstep
@@ -1733,8 +1739,11 @@ statement. -/
 theorem reached_shape {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
-    (hseq : prog.sequential = true) (hreal : RealizesProgram c env tc pr prog nodeOf val)
-    {m : Machine P} (hr : Reaches c env (Machine.start c) m) : RunShape nodeOf m := by
+    (hseq : prog.sequential = true) {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val)
+    {m : Machine P} (hr : Reaches c env (Machine.start c) m)
+    (past : ∀ u, StrictlyBefore c env m u → on u := by realized_past) :
+    RunShape nodeOf m := by
   obtain ⟨_, hlen, hall⟩ := reached_strands hreal hr
   obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp (hlen hseq)
   have sx := hall x (by rw [hx]; exact List.mem_singleton_self x)
