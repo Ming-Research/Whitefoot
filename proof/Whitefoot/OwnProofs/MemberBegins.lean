@@ -1,5 +1,5 @@
 import Whitefoot.OwnProofs.MemberControls
-import Whitefoot.OwnProofs.MemberJoins
+import Whitefoot.OwnProofs.MemberActions
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.CleanupMachines
 
@@ -17,24 +17,49 @@ namespace Kernel.InOrder
 section
 variable {Q : Type} {s o : StrandId} {site : Nat}
 
+private theorem emit_on (m : Machine Q) (on : m.record = true) (ks : List EvKind) :
+    m.emit s ks = { m with
+      trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)).toArray
+      endedBindings := ks.foldl Machine.noteBindingEvent m.endedBindings } := by
+  unfold Machine.emit
+  rw [ite_eq_left on]
+  rfl
+
+private theorem emit_off (m : Machine Q) (off : m.record = false) (ks : List EvKind) :
+    m.emit s ks = { m with endedBindings := ks.foldl Machine.noteBindingEvent m.endedBindings } := by
+  unfold Machine.emit
+  rw [ite_eq_right (by rw [off]; exact Bool.false_ne_true)]
+  rfl
+
 theorem emit_append (m : Machine Q) (xs ys : List EvKind) :
     (m.emit s xs).emit s ys = m.emit s (xs ++ ys) := by
-  have joined (a : StrandId) :
-      m.trace ++ (xs.map fun k => ({ strand := s, kind := k, origin := a } : Event)).toArray ++
-          (ys.map fun k => ({ strand := s, kind := k, origin := a } : Event)).toArray =
-        m.trace ++ ((xs ++ ys).map fun k => ({ strand := s, kind := k, origin := a } : Event)).toArray := by
+  have joined (g : EvKind → Event) :
+      m.trace ++ (xs.map g).toArray ++ (ys.map g).toArray = m.trace ++ ((xs ++ ys).map g).toArray := by
     apply Array.ext'
     simp
   have ends : ys.foldl Machine.noteBindingEvent (xs.foldl Machine.noteBindingEvent m.endedBindings) =
       (xs ++ ys).foldl Machine.noteBindingEvent m.endedBindings := List.foldl_append.symm
+  have org : (m.emit s xs).originOf s = m.originOf s := by
+    unfold Machine.originOf Machine.strand?
+    rw [Machine.emit_strands]
   cases recorded : m.record with
   | true =>
-    simp only [Machine.emit, Machine.noteBindings, recorded, ↓reduceIte, ends]
-    exact congrArg (fun tr => { m with
-      trace := tr
-      endedBindings := (xs ++ ys).foldl Machine.noteBindingEvent m.endedBindings }) (joined (m.originOf s))
+    have on : (m.emit s xs).record = true := by
+      rw [emit_on m recorded]
+      exact recorded
+    refine (emit_on _ on ys).trans ?_
+    rw [org, emit_on m recorded xs, emit_on m recorded (xs ++ ys)]
+    have both := congr (congrArg (fun (tr : Array Event) (e : List Root) =>
+      ({ m with trace := tr, endedBindings := e } : Machine Q))
+        (joined fun k => { strand := s, kind := k, origin := m.originOf s })) ends
+    exact both
   | false =>
-    simp only [Machine.emit, Machine.noteBindings, recorded, Bool.false_eq_true, ↓reduceIte, ends]
+    have off : (m.emit s xs).record = false := by
+      rw [emit_off m recorded]
+      exact recorded
+    refine (emit_off _ off ys).trans ?_
+    rw [emit_off m recorded xs, emit_off m recorded (xs ++ ys)]
+    exact congrArg (fun e : List Root => ({ m with endedBindings := e } : Machine Q)) ends
 
 theorem next_emit (m : Machine Q) (i : Nat) (args : List (String × Held)) (ks : List EvKind) :
     inOrderNext (m.emit s ks) o site i args = (inOrderNext m o site i args).emit s ks := by
@@ -137,8 +162,12 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m w : Machine P} {t : Stra
 /-- What an execution in order leaves of a launch, begun a member at a time. -/
 theorem launch_after (running : Launch.Running c env m t f fs m.store [] (.overlap ms cells next))
     (choice : env.overlap f.origin (m.counts f.origin).sites = false) (step : stepBy c env m t.id = some w) :
-    ∃ frames, w = (beginEach t.id f.origin (m.counts f.origin).sites (noted m f.origin f.point) 0
-      (ms.map Prod.snd)).setStrand { t with frames := frames, steps := t.steps + 1 } := by
+    w = (beginEach t.id f.origin (m.counts f.origin).sites (noted m f.origin f.point) 0
+      (ms.map Prod.snd)).setStrand { t with
+        frames := (inOrderMembers (m.setCounts f.origin
+          { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) f.origin
+            (m.counts f.origin).sites 0 ms).2 ++ { f with point := next } :: fs
+        steps := t.steps + 1 } := by
   let tick := { t with steps := t.steps + 1 }
   have frames : tick.frames = f :: fs := running.frames
   have ran : execRow tick.reach (Code.rowAt c f.point f.act) m.store [] =
@@ -158,7 +187,6 @@ theorem launch_after (running : Launch.Running c env m t f fs m.store [] (.overl
       beginEach t.id f.origin (m.counts f.origin).sites (noted m f.origin f.point) 0 (ms.map Prod.snd) :=
     (congrArg (fun x : Machine P => x.noteLaunch f.origin (m.counts f.origin).sites f.point)
       (begins_real ms counted 0)).trans (each_note _ counted 0 _ _ _)
-  refine ⟨out.2 ++ { f with point := next } :: fs, ?_⟩
   rw [← body]
   exact (Option.some.inj eq).symm
 

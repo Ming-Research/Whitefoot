@@ -1,0 +1,51 @@
+import Whitefoot.OwnProofs.MemberEnter
+
+/-!
+# An execution in order as a run of the induction
+
+Where the rows of an execution pass the check of the reading in order, its path
+to a machine that has taken no site is a run of the induction: every step is a
+step of the run, but a launch and a member's return, which are pieces.
+-/
+
+namespace Kernel.InOrder
+
+open Numbering
+
+variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty)
+
+/-- The run of the induction up to a machine. -/
+noncomputable def inOrder (sizes : Extra) (last : Machine P) : SeqRun (Program C) (Point P) Ty :=
+  run R (ofExtra sizes) (order last) (schedule R sizes last (Piece R sizes last))
+
+theorem group_simulation (sizes : Extra) {last : Machine P} (limit : NoneTaken last)
+    (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
+    (points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → PointsRead R u) :
+    Simulation R sizes last (schedule R sizes last (Piece R sizes last)) := by
+  have stands : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → Stood R.nodeOf R.prog u :=
+    fun _ reach none_ => stood entry rows points reach none_
+  refine simulateGroups R sizes last (Piece R sizes last) limit rows ?_ ?_ (piece_part R sizes last) ?_ ?_
+  · intro u reach none_ _ t mem _
+    exact (stands u reach none_).waits mem (joins_plain rows reach none_ t mem)
+  · intro u reach none_
+    exact (stands u reach none_).readings (points u reach none_)
+  · intro u t v start timed finish after f rest ms cells next running b fn j node _ body _ check _
+    have reach := (originalPath R sizes start).tail (s := .strand t.id) timed.1
+    exact launch_passes (fun _ _ _ h => h) start timed finish running body check after (stands v reach after)
+  · intro u t v start timed finish after f below tail running exposed ends
+    have before := after.before (originalPath R sizes start) (.step _ _ _ _ timed.1 (.refl _))
+    exact retire_passes R sizes last (fun _ _ _ h => h) start timed finish running exposed ends
+      (stands u (originalPath R sizes start) before t (List.mem_of_find?_eq_some running.lookup)).1
+
+/-- A machine of the execution that has taken no site is one of the run. -/
+theorem in_order {last : Machine P} (reach : Reaches R.code R.env (Machine.start R.code) last)
+    (limit : NoneTaken last) (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
+    (points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → PointsRead R u) :
+    ∃ sizes, StepPath (Timed R.code R.env sizes) (Machine.start R.code) last ∧
+      (inOrder R sizes last).At (project (ofExtra sizes) R.nodeOf last) := by
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
+  exact ⟨sizes, path, (group_simulation R sizes limit entry rows points).atLast path limit rows⟩
+
+end Kernel.InOrder

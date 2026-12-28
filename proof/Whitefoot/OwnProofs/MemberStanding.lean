@@ -20,34 +20,40 @@ open Lineage
 
 variable {C P Ty : Type} [PointReading P]
 
+/-- The point is at a node of the program. -/
+def Known (n : NodeMap P Ty) (prog : OwnProgram Ty) (pt : P) : Prop :=
+  ((n pt).any fun (fn, j) => prog[fn]?.any fun b => decide (j < b.nodes.length)) = true
+
 /-- The frames of strand `s`, from the top down. Only the first activation of a
 strand of its own or of a member has the number zero. -/
-inductive Standing (n : NodeMap P Ty) (s : StrandId) : List (Frame P) → Prop
-  | nil : Standing n s []
+inductive Standing (n : NodeMap P Ty) (prog : OwnProgram Ty) (s : StrandId) : List (Frame P) → Prop
+  | nil : Standing n prog s []
   | own {f : Frame P} {rest : List (Frame P)} (here : f.readAct = f.act)
-      (first : f.act.2 = 0 → f.act.1 = s) (below : Standing n s rest) : Standing n s (f :: rest)
+      (first : f.act.2 = 0 → f.act.1 = s) (below : Standing n prog s rest) : Standing n prog s (f :: rest)
   | member {f below : Frame P} {tail : List (Frame P)} (diff : f.act ≠ f.readAct)
       (same : f.readAct = below.readAct) (ds : f.dests = []) (cs : f.children = [])
       (zero : f.act.2 = 0) (other : f.act.1 ≠ s) (goes : n.memberEnd below.point = none)
+      (known : Known n prog below.point)
       (here : n.memberEnd f.point = none ∨ MemberControl.resumes n f below = true)
-      (rest : Standing n s (below :: tail)) : Standing n s (f :: below :: tail)
+      (rest : Standing n prog s (below :: tail)) : Standing n prog s (f :: below :: tail)
 
-variable {n : NodeMap P Ty} {s : StrandId}
+variable {n : NodeMap P Ty} {prog : OwnProgram Ty} {s : StrandId}
 
-theorem Standing.tail {f : Frame P} {rest : List (Frame P)} (h : Standing n s (f :: rest)) : Standing n s rest := by
+theorem Standing.tail {f : Frame P} {rest : List (Frame P)} (h : Standing n prog s (f :: rest)) :
+    Standing n prog s rest := by
   cases h with
   | own _ _ below => exact below
-  | member _ _ _ _ _ _ _ _ rest => exact rest
+  | member _ _ _ _ _ _ _ _ _ rest => exact rest
 
 /-- A frame that reads its own activation goes on in it. -/
-theorem Standing.goes_on {f f' : Frame P} {rest : List (Frame P)} (h : Standing n s (f :: rest))
+theorem Standing.goes_on {f f' : Frame P} {rest : List (Frame P)} (h : Standing n prog s (f :: rest))
     (here : f.readAct = f.act) (act : f'.act = f.act) (there : f'.readAct = f'.act) :
-    Standing n s (f' :: rest) := by
+    Standing n prog s (f' :: rest) := by
   cases h with
   | own _ first below => exact .own there (by rw [act]; exact first) below
   | member diff => exact absurd here.symm diff
 
-theorem Standing.first {fs : List (Frame P)} (h : Standing n s fs) :
+theorem Standing.first {fs : List (Frame P)} (h : Standing n prog s fs) :
     ∀ f ∈ fs, f.readAct = f.act → f.act.2 = 0 → f.act.1 = s := by
   induction h with
   | nil => exact fun _ mem => by cases mem
@@ -56,7 +62,7 @@ theorem Standing.first {fs : List (Frame P)} (h : Standing n s fs) :
     rcases List.mem_cons.mp mem with rfl | mem
     · exact first
     · exact ih g mem here
-  | member diff _ _ _ _ _ _ _ _ ih =>
+  | member diff _ _ _ _ _ _ _ _ _ ih =>
     intro g mem here
     rcases List.mem_cons.mp mem with rfl | mem
     · exact absurd here.symm diff
@@ -67,7 +73,7 @@ variable [Code C P] (code : C)
 
 include code in
 /-- A frame that is not at a member's end speaks for its activation. -/
-theorem Standing.speaks {f : Frame P} {rest : List (Frame P)} (h : Standing n s (f :: rest))
+theorem Standing.speaks {f : Frame P} {rest : List (Frame P)} (h : Standing n prog s (f :: rest))
     (at_ : n.memberEnd f.point = none) : speaks n f rest := by
   generalize eq : f :: rest = fs at h
   induction h generalizing f rest with
@@ -75,7 +81,7 @@ theorem Standing.speaks {f : Frame P} {rest : List (Frame P)} (h : Standing n s 
   | own here =>
     cases eq
     exact .inl here
-  | member diff same ds cs _ _ goes _ _ ih =>
+  | member diff same ds cs _ _ goes _ _ _ ih =>
     cases eq
     obtain ⟨g, gs, shape, _, act, _⟩ := speaking_head code (ih goes rfl)
     exact .inr ⟨diff, ds, cs, at_, g, gs, shape, same.trans act.symm⟩
@@ -83,7 +89,7 @@ theorem Standing.speaks {f : Frame P} {rest : List (Frame P)} (h : Standing n s 
 include code in
 /-- Every activation the induction's stack shows is one a frame of the strand
 reads its own names in. -/
-theorem Standing.owners {fs : List (Frame P)} (h : Standing n s fs) :
+theorem Standing.owners {fs : List (Frame P)} (h : Standing n prog s fs) :
     ∀ g ∈ stack n fs, ∃ f ∈ fs, f.readAct = f.act ∧ g.act = f.act := by
   induction h with
   | nil => exact fun _ mem => by cases mem
@@ -95,7 +101,7 @@ theorem Standing.owners {fs : List (Frame P)} (h : Standing n s fs) :
     · exact ⟨f, List.mem_cons_self, here, rfl⟩
     · obtain ⟨k, there, facts⟩ := ih g mem
       exact ⟨k, List.mem_cons_of_mem _ there, facts⟩
-  | @member f below tail diff same ds cs _ _ goes _ rest ih =>
+  | @member f below tail diff same ds cs _ _ goes _ _ rest ih =>
     obtain ⟨k, ks, shape, _, act, _⟩ := speaking_head code (rest.speaks code goes)
     have reads := same.trans act.symm
     intro g mem
@@ -112,13 +118,29 @@ theorem Standing.owners {fs : List (Frame P)} (h : Standing n s fs) :
 
 end
 
+omit [PointReading P] in
+/-- A point an edge of the program leads to is no member's end. -/
+theorem follows_ready {b : Body Ty} {fn : Nat} {prev : Node Ty} {pt : P}
+    (ok : MemberControl.follows b fn n prev pt = true) : n.memberEnd pt = none := by
+  simp only [MemberControl.follows, Bool.and_eq_true, Option.isNone_iff_eq_none] at ok
+  exact ok.1
+
+omit [PointReading P] in
+/-- Such a point is at a node of the program. -/
+theorem follows_known {b : Body Ty} {fn : Nat} {prev : Node Ty} {pt : P}
+    (body : prog[fn]? = some b) (ok : MemberControl.follows b fn n prev pt = true) : Known n prog pt := by
+  obtain ⟨⟨g, j⟩, at_, edge⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp ok).2
+  simp only [Bool.and_eq_true, beq_iff_eq] at edge
+  exact (Option.any_eq_true _ _).mpr ⟨(g, j), at_,
+    (Option.any_eq_true _ _).mpr ⟨b, by rw [edge.1.1]; exact body, edge.1.2⟩⟩
+
 /-- The checked queue a launch leaves stands, over what stood below the
 starter. -/
 theorem standing_queue {b : Body Ty} {fn : Nat} {starter : Frame P} {next : P} {prev : Node Ty}
-    {fs rest : List (Frame P)} (queue : MemberControl.Queued b fn n starter next prev fs)
+    {fs rest : List (Frame P)} (queue : MemberControl.Queued b fn n starter next prev fs) (body : prog[fn]? = some b)
     (firsts : ∀ f ∈ fs, f.act = starter.act ∨ (f.act.2 = 0 ∧ f.act.1 ≠ s))
     (distinct : (fs.map Frame.act).Nodup) (first : starter.act.2 = 0 → starter.act.1 = s)
-    (below : Standing n s rest) : Standing n s (fs ++ rest) := by
+    (below : Standing n prog s rest) : Standing n prog s (fs ++ rest) := by
   induction queue with
   | done edge same => exact .own same first below
   | @member prev node f fs edge same ds cs atNode call tail ih =>
@@ -127,28 +149,25 @@ theorem standing_queue {b : Body Ty} {fn : Nat} {starter : Frame P} {next : P} {
     have ne : f.act ≠ starter.act := fun eq =>
       distinct.1 (List.mem_map.mpr ⟨_, starter_mem tail, eq.symm⟩)
     obtain ⟨zero, other⟩ := (firsts f List.mem_cons_self).resolve_left ne
-    have atEntry : ∀ {prev : Node Ty} {pt : P}, MemberControl.follows b fn n prev pt = true →
-        n.memberEnd pt = none := by
-      intro prev pt ok
-      simp only [MemberControl.follows, Bool.and_eq_true, Option.isNone_iff_eq_none] at ok
-      exact ok.1
     have diff : f.act ≠ f.readAct := fun eq => ne (eq.trans same)
     cases tail with
     | done edge' same' =>
-      exact .member diff (same.trans same'.symm) ds cs zero other (atEntry edge') (.inl (atEntry edge)) later
+      exact .member diff (same.trans same'.symm) ds cs zero other (follows_ready edge')
+        (follows_known body edge') (.inl (follows_ready edge)) later
     | member edge' same' _ _ _ _ _ =>
-      exact .member diff (same.trans same'.symm) ds cs zero other (atEntry edge') (.inl (atEntry edge)) later
+      exact .member diff (same.trans same'.symm) ds cs zero other (follows_ready edge')
+        (follows_known body edge') (.inl (follows_ready edge)) later
 
 /-- What a row makes of the frames of its strand, where its control is neither a
 call nor a launch. -/
 private theorem row_stands {new : ActId → Prop} {ctl : Control P} {f : Frame P} {fs gs : List (Frame P)}
-    {md : Mode P} (stand : Standing n s (f :: fs)) (here : f.readAct = f.act)
+    {md : Mode P} (stand : Standing n prog s (f :: fs)) (here : f.readAct = f.act)
     (noCall : ∀ entry args dests resume, ctl ≠ .call entry args dests resume)
     (noGroup : ∀ ms cells next, ctl ≠ .overlap ms cells next)
     (later : ∀ a, new a → a.2 ≠ 0) (entry : EntryReadsOwn ctl)
     (continues : ∀ p ∈ ctl.continuations, ({ f with point := p } : Frame P).readAct = f.act)
     (move : CallProof.RowMove new ctl f fs gs md) :
-    Standing n s gs ∧ ∀ next, CallProof.next? md = some next → ∀ g rest, gs = g :: rest →
+    Standing n prog s gs ∧ ∀ next, CallProof.next? md = some next → ∀ g rest, gs = g :: rest →
       g.readAct = g.act ∧ ({ g with point := next } : Frame P).readAct = g.act := by
   have runs : ∀ {X : Prop} (next : P), CallProof.next? (Mode.run : Mode P) = some next → X :=
     fun _ e => by cases e
@@ -254,39 +273,40 @@ def PointsRead (R : Realized C P Ty) (m : Machine P) : Prop :=
 
 /-- Every strand's frames stand, and one that waits goes on in the activation it
 reads. -/
-def Stood (n : NodeMap P Ty) (m : Machine P) : Prop :=
-  ∀ x ∈ m.strands, Standing n x.id x.frames ∧ ∀ next, CallProof.next? x.mode = some next → Continues x next
+def Stood (n : NodeMap P Ty) (prog : OwnProgram Ty) (m : Machine P) : Prop :=
+  ∀ x ∈ m.strands, Standing n prog x.id x.frames ∧ ∀ next, CallProof.next? x.mode = some next → Continues x next
 
 omit [DecidableEq Ty] in
 /-- A member's call goes on at its end, which the frame under it takes over
 from. -/
 private theorem member_calls {b : Body Ty} {fn k : Nat} {node : Node Ty} {f : Frame P} {fs : List (Frame P)}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {seen : Control P}
-    (stand : Standing n s (f :: fs)) (diff : f.readAct ≠ f.act)
+    (stand : Standing n prog s (f :: fs)) (diff : f.readAct ≠ f.act)
     (read : MemberControl.read b fn n f fs k node (.call entry args dests resume) = some seen) :
-    Standing n s ({ f with point := resume } :: fs) := by
+    Standing n prog s ({ f with point := resume } :: fs) := by
   have different : (f.readAct == f.act) = false := beq_eq_false_iff_ne.mpr diff
   cases dests with
   | cons => simp [MemberControl.read, different] at read
   | nil =>
     cases stand with
     | own here => exact absurd here diff
-    | member diff' same ds cs zero other goes _ rest =>
+    | member diff' same ds cs zero other goes known _ rest =>
       simp only [MemberControl.read, different, Bool.false_eq_true, ↓reduceIte] at read
       split at read
       · rename_i valid
         obtain ⟨reads, ends⟩ := Bool.and_eq_true_iff.mp valid
         have reads := beq_iff_eq.mp reads
-        exact .member (fun eq => diff' (Eq.trans eq reads)) (reads.trans same) ds cs zero other goes (.inr ends) rest
+        exact .member (fun eq => diff' (Eq.trans eq reads)) (reads.trans same) ds cs zero other goes known
+          (.inr ends) rest
       · cases read
 
 /-- While no site has been taken every strand's frames stand. -/
 theorem stood (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
     (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
     (points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → PointsRead R u)
-    (reach : Reaches R.code R.env (Machine.start R.code) m) (limit : NoneTaken m) : Stood R.nodeOf m := by
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (limit : NoneTaken m) : Stood R.nodeOf R.prog m := by
   refine reaches_invariant (c := R.code) (env := R.env)
-    (fun m : Machine P => NoneTaken m → Stood R.nodeOf m) ?_ ?_ reach limit
+    (fun m : Machine P => NoneTaken m → Stood R.nodeOf R.prog m) ?_ ?_ reach limit
   · intro _ x mem
     obtain rfl := List.mem_singleton.mp mem
     refine ⟨.own (entry _) (fun _ => ?_) .nil, fun _ e => by cases e⟩
@@ -324,8 +344,8 @@ theorem stood (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = 
       intro y mem
       have apart : (y.frames.map Frame.act).Nodup := (List.nodup_append.mp
         (StrandOrigins.everyone after _ _ (strand?_of_nodup (distinct_of_reaches after).strands mem)).nodup).1
-      have run_ : ∀ {X : Strand P}, X.mode = .run → Standing R.nodeOf X.id X.frames →
-          Standing R.nodeOf X.id X.frames ∧ ∀ next, CallProof.next? X.mode = some next → Continues X next := by
+      have run_ : ∀ {X : Strand P}, X.mode = .run → Standing R.nodeOf R.prog X.id X.frames →
+          Standing R.nodeOf R.prog X.id X.frames ∧ ∀ next, CallProof.next? X.mode = some next → Continues X next := by
         intro X md stands
         refine ⟨stands, fun next e => ?_⟩
         rw [md] at e
@@ -362,7 +382,7 @@ theorem stood (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = 
               (st := { x with steps := x.steps + 1 }) frames run ⟨_, _, _, _, row⟩ (fun a no al => no
                 ⟨by rw [same]; exact al.1, FrameStep.reservedGrow al.2 fun y => Nat.le_of_eq (by rw [same])⟩)
               control y there
-            rcases rows u path before _ _ _ _ runs frames with ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+            rcases rows u path before _ _ _ _ runs frames with ⟨fn, j, c, a, node, _, inBody, ok⟩ | ⟨below, tail, rfl, ends⟩
             · rw [show R.result u x f = .ok store evs ctl from row] at ok
               obtain ⟨seen, read, _⟩ := checked_control ok
               by_cases group : ∃ ms cells next, ctl = .overlap ms cells next
@@ -399,9 +419,10 @@ theorem stood (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = 
                   have apart : (((inOrderMembers _ _ _ _ _).2 ++ ({ f with point := next } :: fs)).map
                     Frame.act).Nodup := apart
                   rw [split, List.map_append] at apart
-                  show Standing R.nodeOf x.id ((inOrderMembers _ _ _ _ _).2 ++ ({ f with point := next } :: fs))
+                  show Standing R.nodeOf R.prog x.id ((inOrderMembers _ _ _ _ _).2 ++ ({ f with point := next } :: fs))
                   rw [split]
-                  refine standing_queue queue (fun g hg => ?_) (List.nodup_append.mp apart).1 first stand.tail
+                  obtain ⟨_, inProg, _, _, rfl⟩ := nodeAt?_some inBody
+                  refine standing_queue queue inProg (fun g hg => ?_) (List.nodup_append.mp apart).1 first stand.tail
                   rcases List.mem_append.mp hg with hg | hg
                   · obtain ⟨_, _, _, j, act⟩ := CallProof.inOrder_points _ _ _ _ _ g hg
                     refine .inr ?_
@@ -568,7 +589,7 @@ theorem joins_plain (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u
 
 omit [Code C P] [DecidableEq Ty] in
 /-- What the simulation asks of a strand that waits. -/
-theorem Stood.waits {n : NodeMap P Ty} (h : Stood n m) {t : Strand P} (mem : t ∈ m.strands)
+theorem Stood.waits {n : NodeMap P Ty} {prog : OwnProgram Ty} (h : Stood n prog m) {t : Strand P} (mem : t ∈ m.strands)
     (plain : ∀ ids cells next, t.mode = .joining ids cells next → cells = []) : WaitsInFrame t := by
   have go := (h t mem).2
   unfold WaitsInFrame
@@ -580,7 +601,7 @@ theorem Stood.waits {n : NodeMap P Ty} (h : Stood n m) {t : Strand P} (mem : t �
 
 omit [DecidableEq Ty] in
 /-- What the simulation asks of a frame that runs a row. -/
-theorem Stood.readings (h : Stood R.nodeOf m) (points : PointsRead R m) : FrameReadings R m := by
+theorem Stood.readings (h : Stood R.nodeOf R.prog m) (points : PointsRead R m) : FrameReadings R m := by
   intro s t f rest runs frames
   have mem := List.mem_of_find?_eq_some runs.2.2.1
   have stand := (h t mem).1
@@ -589,7 +610,7 @@ theorem Stood.readings (h : Stood R.nodeOf m) (points : PointsRead R m) : FrameR
   · have stands := stand
     cases stands with
     | own here => exact .inl here
-    | member _ _ _ _ _ _ _ here _ =>
+    | member _ _ _ _ _ _ _ _ here _ =>
       rcases here with none_ | ends
       · exact stand.speaks R.code none_
       · exact absurd (resume_node ends).2.1 atNode
@@ -597,7 +618,7 @@ theorem Stood.readings (h : Stood R.nodeOf m) (points : PointsRead R m) : FrameR
     subst eq
     cases stand with
     | own here => exact absurd here.symm (MemberControl.handover ends).2.2.1
-    | member _ _ ds cs _ _ goes _ rest => exact ⟨ds, cs, rest.speaks R.code goes⟩
+    | member _ _ ds cs _ _ goes _ _ rest => exact ⟨ds, cs, rest.speaks R.code goes⟩
 
 /-! ## The order of the activations a shift passes over -/
 
@@ -637,9 +658,9 @@ theorem next_above (reach : Reaches c env (Machine.start c) m) (path : Reaches c
 omit [DecidableEq Ty] in
 /-- The activation of a member that ends is above every activation the induction
 shows on its strand. -/
-theorem member_above {n : NodeMap P Ty} (reach : Reaches c env (Machine.start c) m)
+theorem member_above {n : NodeMap P Ty} {prog : OwnProgram Ty} (reach : Reaches c env (Machine.start c) m)
     (path : Reaches c env m last) (found : m.strand? t.id = some t) {f below : Frame P} {tail : List (Frame P)}
-    (frames : t.frames = f :: below :: tail) (diff : f.act ≠ f.readAct) (stand : Standing n t.id t.frames) :
+    (frames : t.frames = f :: below :: tail) (diff : f.act ≠ f.readAct) (stand : Standing n prog t.id t.frames) :
     f.act = (f.origin, 0) ∧ f.origin ≠ t.id ∧
       ∀ g ∈ stack n t.frames, (order last).rank g.act < (order last).rank (f.origin, 0) := by
   have growth := StrandTrace.growth reach path

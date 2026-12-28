@@ -1460,6 +1460,9 @@ import Whitefoot.OwnProofs.MemberRetire
 import Whitefoot.OwnProofs.MemberHandover
 import Whitefoot.OwnProofs.MemberUnheld
 import Whitefoot.OwnProofs.MemberOrigins
+import Whitefoot.OwnProofs.MemberPieces
+import Whitefoot.OwnProofs.MemberEnter
+import Whitefoot.OwnProofs.MemberRun
 import Whitefoot.OwnProofs.MemberStanding
 import Whitefoot.OwnProofs.CloseStep
 import Whitefoot.OwnProofs.OpenedBinding
