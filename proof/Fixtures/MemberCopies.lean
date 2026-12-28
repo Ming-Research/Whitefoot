@@ -37,7 +37,11 @@ Only the outer join sends the mark to the original binding. -/
 def checkLayers (c : SiteCode) (m : Machine SourcePt) : Bool :=
   let mark := Root.binding ([], 0) (binderName "s" [1])
   let arr := Root.binding ([], 0) (binderName "a" [0])
-  let iterations := m.members.filter fun (_, k) => k.origin.isEmpty
+  -- The two declarations also launch from the root strand.
+  let iterations := m.members.filter fun (_, k) =>
+    k.origin.isEmpty && m.launches.any fun (key, pt) =>
+      key == (k.origin, k.site) && (c.siteAt pt).any fun site =>
+        site.form == .loop && site.first == [2]
   iterations.length == 2 && writes m [] mark && iterations.all fun (y, k) =>
     let children := m.members.filter fun (_, l) => l.origin == y
     let copy := (copyPlace (y, 0) 0).root
