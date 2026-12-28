@@ -480,7 +480,6 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
-import Fixtures.MeasureArrival
 import Fixtures.MeasureJoin
 import Fixtures.ReferentVersions
 import Fixtures.ParameterReads
