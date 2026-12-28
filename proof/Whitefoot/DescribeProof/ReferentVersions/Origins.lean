@@ -216,8 +216,8 @@ theorem OriginCases.values (cases_ : OriginCases R src m prior s id p.fn row kno
   exact support.prefixOf.apply know.laws well formed.1 taken initial v given cover
 
 /-- The parameters valid at a cut last until then. -/
-theorem OriginCases.lasts (cases_ : OriginCases R src m prior s id p.fn row known used) (know : RunsKnown R src)
-    (accepts : R.Accepts src) {pre post : List (Act (R.setting src))}
+theorem OriginCases.lasts (cases_ : OriginCases R src m prior s id p.fn row known used)
+    {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (b : ArrivalAt (R.setting src)) :
     Lasting known used (fun r => formalValid (st.applyAll pre) b r = true) b := by
   intro r d valid _ found
