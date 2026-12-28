@@ -9,6 +9,6 @@ def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
-      EveryDescribed FormsTake
+      StartedCallsPrecede → HeaderPartsFollow → EveryDescribed FormsTake
 
 end Kernel
