@@ -32,6 +32,31 @@ def headOf (w : Option Owned) : Option (Option Nat × Nat) :=
 /-- A place has the same tag and number of parts in both stores. -/
 def SameHead (s t : Store) (d : Place) : Prop := headOf (ownedAt t d) = headOf (ownedAt s d)
 
+theorem headOf_tag {x y : Option Owned} (h : headOf x = headOf y) : x.bind Owned.tag? = y.bind Owned.tag? := by
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some _ => cases h
+  | some _ =>
+    cases y with
+    | none => cases h
+    | some _ => exact (Prod.mk.inj (Option.some.inj h)).1
+
+/-- An aggregate stays one of the same tag and size where the head is the same. -/
+theorem head_agg {x y : Option Owned} {hp : Bool} {t : Nat} {ps : Parts} (old : x = some (.agg hp t ps))
+    (same : headOf y = headOf x) : ∃ k ys, y = some (.agg k t ys) ∧ ps.length = ys.length := by
+  subst old
+  cases y with
+  | none => cases same
+  | some v =>
+    have h : (v.tag?, v.partCount) = (some t, ps.length) := Option.some.inj same
+    obtain ⟨tag, count⟩ := Prod.mk.inj h
+    obtain ⟨k, ys, rfl, len⟩ := header_agg (show SameHeader (.agg hp t ps) v from ⟨tag.symm, count.symm⟩)
+    exact ⟨k, ys, rfl, len⟩
+
+theorem SameHead.tag {s t : Store} {d : Place} (h : SameHead s t d) : tagAt t d = tagAt s d := headOf_tag h
+
 /-- A write changes the head only of what it covers. -/
 theorem put_head {s t : Store} {p d : Place} {y : Option Held} (put : s.put p y = some t)
     (off : p.covers d ≠ true) : SameHead s t d := by
@@ -54,16 +79,8 @@ theorem NamedPlaces.Named.of_heads {l : HeaderLoc} {projected : Bool} {o y : Own
     intro r i s eq
     obtain ⟨hp, t, ps, old, lt⟩ := n.stands r i s eq
     change o.at? r = some (.agg hp t ps) at old
-    have h := same r i s eq
-    rw [old] at h ⊢
-    cases now : y.at? r with
-    | none => rw [now] at h; cases h
-    | some v =>
-      rw [now] at h
-      have h : (v.tag?, v.partCount) = (some t, ps.length) := Option.some.inj h
-      obtain ⟨tag, count⟩ := Prod.mk.inj h
-      obtain ⟨k, ys, rfl, len⟩ := header_agg (show SameHeader (.agg hp t ps) v from ⟨tag.symm, count.symm⟩)
-      exact ⟨k, t, ys, rfl, len ▸ lt, rfl⟩
+    obtain ⟨k, ys, now, len⟩ := head_agg old (same r i s eq)
+    exact ⟨k, t, ys, now, len ▸ lt, headOf_tag (same r i s eq)⟩
   have stands : Stands (some y) q := by
     intro r i s eq
     obtain ⟨hp, t, ps, at_, lt, _⟩ := found r i s eq
@@ -121,12 +138,13 @@ theorem NamesHeld.kept_above (n : NamesHeld σ locs root projection base parent 
     NamesHeld σ locs root projection base parent ty refTy g (storeView projection base parent t :: cs) := by
   obtain ⟨z, post⟩ := Option.isSome_iff_exists.1 whole
   intro p hp
-  obtain ⟨d, hd, hr, mode, q, T, u, el, path, hty, type, all⟩ := n p hp
-  refine ⟨d, hd, hr, mode, q, T, u, el, path, hty, type, fun v hv => ?_⟩
+  obtain ⟨d, hd, hr, mode, q, T, u, el, path, hty, type, agree, all⟩ := n p hp
+  have lands : LandsFrom projection base parent p q := versionPath_lands path
+  refine ⟨d, hd, hr, mode, q, T, u, el, path, hty, type,
+    agree.cons old fun r i s' eq => headOf_tag (landed_heads lands (same p hp) eq), fun v hv => ?_⟩
   rcases List.mem_cons.1 hv with rfl | mem
   · obtain ⟨w, hw, named⟩ := all _ old
     refine ⟨z, post, named.of_heads fun r i s' eq => ?_⟩
-    have lands : LandsFrom projection base parent p q := versionPath_lands path
     have heads := landed_heads lands (same p hp) eq
     rw [post, hw] at heads
     exact heads
@@ -140,20 +158,23 @@ theorem NamesHeld.put_above {old new x : Option Held}
     (off : ∀ z ∈ heldPlaces g, ∀ u, LandsFrom projection base parent z u → q <+: u → q = u) :
     NamesHeld σ locs root projection base parent ty refTy g (ownedOf new :: cs) := by
   intro z hz
-  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, all⟩ := n z hz
-  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, fun c hc => ?_⟩
-  rcases List.mem_cons.1 hc with rfl | mem
-  · have way : LandsFrom projection base parent z r := versionPath_lands path
+  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree, all⟩ := n z hz
+  have after : (∃ m, ownedOf new = some m ∧ Named σ d projection.isSome m u T el r) ∧
+      TagsKept (ownedOf old) (ownedOf new) r := by
+    have way : LandsFrom projection base parent z r := versionPath_lands path
     obtain ⟨w, value, named⟩ := all _ before
     rcases wrote with ⟨nil, _⟩ | ⟨a, b, _, rfl, rfl, set⟩
     · subst nil
       obtain rfl := off z hz r way List.nil_prefix
       obtain ⟨m, eq⟩ := Option.isSome_iff_exists.1 whole
-      refine ⟨m, eq, named.of_above ?_⟩
-      intro r i s none_
-      exact absurd none_.symm (by simp)
+      refine ⟨⟨m, eq, named.of_above ?_⟩, ?_⟩ <;>
+        exact fun r i s none_ => absurd none_.symm (by simp)
     · cases value
-      exact ⟨b, rfl, named.of_above (put_shapes set (off z hz r way))⟩
+      have shapes := put_shapes set (off z hz r way)
+      exact ⟨⟨b, rfl, named.of_above shapes⟩, shapes.tags named.stands⟩
+  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree.cons before after.2, fun c hc => ?_⟩
+  rcases List.mem_cons.1 hc with rfl | mem
+  · exact after.1
   · exact all c mem
 
 /-! ## What lies above the elements of a run -/

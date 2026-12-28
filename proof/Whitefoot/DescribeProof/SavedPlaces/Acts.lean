@@ -21,7 +21,7 @@ variable {σ : StateSetting} {S T : State σ} {a b : ArrivalAt σ} {v w : SValua
 def NamedValue (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) : Prop :=
   S.placesKnown x = true → ((S.tyOf x).bind σ.referent).isSome = true →
   ∀ t, (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
-  ∀ g, contentIn (evalAll σ v S) x = some g → NamedReference S v a x t.root g (S.locationsOf t x)
+  ∀ g, contentIn (evalAll σ v S) x = some g → NamedTarget S v a x t g
 
 def NamedWith (S : State σ) (v : SValuation) (a : ArrivalAt σ) (made : List String) : Prop :=
   PlacesNamed S v a ∧ ∀ x ∈ made, NamedValue S v a x
@@ -52,7 +52,7 @@ theorem NamedValue.heldWithin (laws : StateLaws σ) {ref : String} {t : RefTarge
     (one : (S.targetsOf S.nodes.length (S.canon ref)).filter (RefTarget.selected v (evalAll σ v S)) = [t])
     (content : contentIn (evalAll σ v S) (S.canon ref) = some g) :
     heldWithin σ S v t ref = true :=
-  (named known refer t one g content).heldWithin laws content
+  (named known refer t one g content).1.heldWithin laws content
 
 theorem NamedValue.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (q : Quiet S T) (keeps : KeepsInputs S v w) (took : w.took = v.took) (place : w.place = v.place)

@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Header.HeadsAbove
 import Whitefoot.StateProof.Header.ReturnedPlaces
 import Whitefoot.StateProof.CallWrites
 
@@ -7,8 +8,10 @@ import Whitefoot.StateProof.CallWrites
 After its writes a table row's call puts into each version it wrote the window the row
 gives at the versions' operands (`storedStep`). A reference that is still valid leads to a
 place above the window, beside it or below it. Above and beside it the shapes are those
-before. Below it the row's window has the place, with the tags of the version before the
-call or of the store after it (`leadsBelow`), and those two are alike by the invariant.
+before. Below it the row's window has the place, and each value above the place has the tag and the
+number of parts it had in the version before the call or in the store after it (`leadsBelow`).
+The tags of those two are alike by the invariant. The numbers of parts carry this from a part of
+a run to the run it was taken of, which need not be valid after the call (`Under.leads`).
 -/
 
 namespace Kernel.StateProof.NamedPlaces
@@ -49,10 +52,18 @@ theorem aggregates_stand {w : Option Owned} {s : Path} : aggregatesAbove w s = t
     show decide (s[i] < ps.length) = true
     exact decide_eq_true lt'
 
-/-- Where two contents both have a place, so has a third, with each tag above it from one of
+/-- Each value above the place has the tag and the number of parts of one of two others. -/
+def HeadsFrom (a b c : Option Owned) (q : Path) : Prop :=
+  ∀ r i s, q = r ++ i :: s →
+    headOf (c.bind (·.at? r)) = headOf (a.bind (·.at? r)) ∨ headOf (c.bind (·.at? r)) = headOf (b.bind (·.at? r))
+
+theorem HeadsFrom.tags {a b c : Option Owned} {q : Path} (h : HeadsFrom a b c q) : TagsFrom a b c q :=
+  fun r i s eq => (h r i s eq).imp headOf_tag headOf_tag
+
+/-- Where two contents both have a place, so has a third, with each head above it from one of
 the two. -/
 def LeadsOn (old new out : Option Owned) (s : Path) : Prop :=
-  Stands old s → Stands new s → Stands out s ∧ TagsFrom old new out s
+  Stands old s → Stands new s → Stands out s ∧ HeadsFrom old new out s
 
 /-- The condition on a row's window, for one valid reference. -/
 theorem leads_on {st : State σ} {v : SValuation} {a' : ArrivalAt σ} {z p : Place}
@@ -143,7 +154,7 @@ theorem NamesHeld.window {m m' w' : Owned} {before after : Option Owned} {q : Pa
     have high : Stands after (q ++ s) := eq ▸ stands _ ha
     have both : TagsKept before after (q ++ s) := eq ▸ agree _ hb _ ha
     obtain ⟨here, from_⟩ := leads p hp s (path.trans (congrArg some eq)) low.below high.below
-    exact ⟨here, from_.agree (.refl _ _) both.below⟩
+    exact ⟨here, from_.tags.agree (.refl _ _) both.below⟩
   refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree.cons hb tags, fun c hc => ?_⟩
   rcases List.mem_cons.1 hc with eq | hc
   · obtain ⟨_, same, named⟩ := all _ now
@@ -151,7 +162,56 @@ theorem NamesHeld.window {m m' w' : Owned} {before after : Option Owned} {q : Pa
     exact ⟨m', eq, wild_kept _ ((agree _ now _ hb).trans tags) st named.along, st⟩
   · exact all c hc
 
-open CallWrites (stored_version window_full window_given window_path window_before content_placeOf placeOf_append)
+/-- What the condition says of one part of a run it says of the whole run: the values above an
+element are above the part too, and give each of them the size it had. -/
+theorem Under.leads {h : Held} (under : Under projection base parent h g) (apart : Apart projection parent)
+    {c : Place} (mem : c ∈ heldPlaces g) (names : NamesHeld σ locs root projection base parent ty refTy g cs)
+    {before after out : Option Owned} (hb : before ∈ cs) (ha : after ∈ cs) {z : Place} {q : Path}
+    (at_ : LandsFrom projection base parent z q)
+    (own : ∀ s, RangeSource.versionPath ⟨root, "", projection, []⟩ base parent c = some (q ++ s) →
+      LeadsOn (before.bind (·.at? q)) (after.bind (·.at? q)) out s)
+    {p : Place} (hp : p ∈ heldPlaces h) {s : Path}
+    (path : RangeSource.versionPath ⟨root, "", projection, []⟩ base parent p = some (q ++ s)) :
+    LeadsOn (before.bind (·.at? q)) (after.bind (·.at? q)) out s := by
+  intro sb sa
+  have each : ∀ r i t, s = r ++ i :: t →
+      (∃ hp t ps, (out.bind fun w => w.at? r) = some (.agg hp t ps) ∧ i < ps.length) ∧
+        (headOf (out.bind (·.at? r)) = headOf ((before.bind (·.at? q)).bind (·.at? r)) ∨
+          headOf (out.bind (·.at? r)) = headOf ((after.bind (·.at? q)).bind (·.at? r))) := by
+    intro r i t eq
+    have way : LandsFrom projection base parent p (q ++ s) := versionPath_lands path
+    have here := at_.append r
+    obtain ⟨over, ne⟩ := under p hp _ way (q ++ r) i t (by rw [eq, List.append_assoc]) _ here c mem
+    obtain ⟨j, rest, lands⟩ : ∃ j rest, LandsFrom projection base parent c (q ++ (r ++ j :: rest)) := by
+      obtain ⟨cr, cp⟩ := c
+      obtain ⟨rootEq, rest, pathEq⟩ := ov_covers_iff.1 over
+      dsimp only at rootEq pathEq
+      subst rootEq
+      subst pathEq
+      cases rest with
+      | nil => exact absurd (by rw [List.append_nil]) ne
+      | cons j rest =>
+        have l := here.append (j :: rest)
+        rw [List.append_assoc q r (j :: rest)] at l
+        exact ⟨j, rest, l⟩
+    have found := path_of_lands (src := ⟨root, "", projection, []⟩) apart lands
+    obtain ⟨_, _, _, _, u, _, _, _, path', _, _, _, all⟩ := names c mem
+    obtain rfl : u = q ++ (r ++ j :: rest) := Option.some.inj (path'.symm.trans found)
+    have stands : ∀ d ∈ cs, Stands d (q ++ (r ++ j :: rest)) := by
+      intro d hd
+      obtain ⟨_, rfl, named⟩ := all d hd
+      exact named.stands
+    obtain ⟨_, heads⟩ := own _ found (stands _ hb).below (stands _ ha).below
+    rcases heads r j rest rfl with e | e
+    · obtain ⟨_, t', ps, old, lt⟩ := sb r i t eq
+      obtain ⟨k, ys, now, len⟩ := head_agg old e
+      exact ⟨⟨k, t', ys, now, len ▸ lt⟩, .inl e⟩
+    · obtain ⟨_, t', ps, old, lt⟩ := sa r i t eq
+      obtain ⟨k, ys, now, len⟩ := head_agg old e
+      exact ⟨⟨k, t', ys, now, len ▸ lt⟩, .inr e⟩
+  exact ⟨fun r i t eq => (each r i t eq).1, fun r i t eq => (each r i t eq).2⟩
+
+open CallWrites (stored_version window_full window_given window_path window_before content_placeOf)
 open Extend (ThroughInv CallFormed WF)
 open Writes (Same)
 
@@ -164,6 +224,23 @@ def NamedAfter (st X : State σ) (u : SValuation) (root ev : String) (refTy : Op
       ((st.projectionOf root).bind (contentIn (evalAll σ u st))) (st.tyOf ev) refTy g
       (contentValue (evalAll σ u X) y :: rest)
 
+/-- The path of a window leads from the root's place, or from its capture, to the window's. -/
+theorem window_lands {st : State σ} {info : CallInfo σ} {u : SValuation} {op : String} {k : Nat}
+    {t : TableTarget} (hx : (k, t) ∈ (tableCall st info op).windows) {z : Place} {q : Path}
+    (hpl : t.place u (evalAll σ u st) = some (z, q)) :
+    LandsFrom (st.projectionOf t.src.root) (u.place t.src.root)
+      ((st.projectionOf t.src.root).bind (contentIn (evalAll σ u st))) z q := by
+  obtain ⟨_, ref, before, _, _, _, hte⟩ := Extend.tableTarget_spec (Extend.windows_targets hx)
+  unfold TableTarget.place at hpl
+  split at hpl
+  · split at hpl
+    · obtain ⟨q', h4, h5⟩ := Option.map_eq_some_iff.1 hpl
+      cases h5
+      rw [hte] at h4 ⊢
+      exact versionPath_lands h4
+    · cases hpl
+  · cases hpl
+
 /-- One window of a table row's call. -/
 theorem NamedAfter.window (laws : StateLaws σ) {st X : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
     {u : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} (w : WF st)
@@ -174,8 +251,13 @@ theorem NamedAfter.window (laws : StateLaws σ) {st X : State σ} {info : CallIn
     (K : CallWrites.Captured st u a a' root c) {refTy : Option σ.Ty} {g : Held} {locs : List HeaderLoc}
     {rest : List (Option Owned)} (hb : contentValue (evalAll σ u st) ev ∈ rest)
     (ha : ownedOf (rootContent st a' root) ∈ rest)
-    (leads : ∀ z old new out, leadsBelow σ st u a' root z old new out = true →
-      ∀ s, (⟨z.root, z.path ++ s⟩ : Place) ∈ heldPlaces g → LeadsOn old new out s)
+    (leads : ∀ z q wk w',
+      LandsFrom (st.projectionOf root) (u.place root) ((st.projectionOf root).bind (contentIn (evalAll σ u st))) z q →
+      (ownedOf (rootContent st a' root)).bind (·.at? q) = some wk →
+      leadsBelow σ st u a' root z ((contentValue (evalAll σ u st) ev).bind (·.at? q)) (some wk) (some w') = true →
+      ∀ p ∈ heldPlaces g, ∀ s, RangeSource.versionPath ⟨root, "", st.projectionOf root, []⟩ (u.place root)
+        ((st.projectionOf root).bind (contentIn (evalAll σ u st))) p = some (q ++ s) →
+          LeadsOn ((contentValue (evalAll σ u st) ev).bind (·.at? q)) (some wk) (some w') s)
     (n : NamedAfter st X u root ev refTy g locs rest) :
     NamedAfter st (storedStep info.site (tableCall st info op) X (k, t)) u root ev refTy g locs rest := by
   obtain ⟨y, now, type, names⟩ := n
@@ -223,10 +305,10 @@ theorem NamedAfter.window (laws : StateLaws σ) {st X : State σ} {info : CallIn
           rw [Writes.contentValue_eq, content]
           have put_ := names.window List.mem_cons_self (List.mem_cons_of_mem _ hb) (List.mem_cons_of_mem _ ha) hput
             (fun e he s path => by
-              have lands := K.path "" e (q ++ s) path
-              have place : e = ⟨z.root, z.path ++ s⟩ := Option.some.inj (lands.symm.trans (placeOf_append hq s))
+              have lands := window_lands hx hpl
+              rw [at_] at lands
               rw [stored]
-              exact leads z _ _ _ below s (place ▸ he))
+              exact leads z q wk w' lands stored below e he s path)
           refine put_.weaken (fun _ h => h) fun d hd => ?_
           rcases List.mem_cons.1 hd with h | h
           · rw [h]

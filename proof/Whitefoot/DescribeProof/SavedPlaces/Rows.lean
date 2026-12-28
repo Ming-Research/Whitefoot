@@ -33,22 +33,25 @@ theorem reached_row (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : i
   exact written_reached laws ok (callFormed_of formed) (FollowsProof.coversUnder_same memo took place cover)
     (rooted_call formed) (returned_of memo place took back) inputs
 
-/-- What holds of one valid reference in the state the call's writes and its row's windows
-make. Each window is taken with the version before the call and the store after it, which
-the row's comparison of its operands speaks of (`leadsBelow`). -/
+/-- What holds of one reference in the state the call's writes and its row's windows make,
+given that it names its places in the store after the call. Each window is taken with the
+version before the call and that store, which the row's comparison of its operands speaks
+of (`leadsBelow`). -/
 theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : info.formedIn S = true)
     (cover : CoversUnder σ S a v) (back : CallReturned σ S info v a b params result)
     (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
     (inputs : CallInputs S info b w) {root ev : String} (hroot : S.rootVer root = some ev) {refTy : Option σ.Ty}
-    {g : Held} {locs : List HeaderLoc} {ty : σ.Ty} (there : ReferentThere σ b.store ty g)
-    (tags : ∀ p ∈ heldPlaces g, Above a.store b.store p)
-    (post : ownedOf (rootContent S b root) = storeView (S.projectionOf root) (w.place root)
-      ((S.projectionOf root).bind (contentIn (evalAll σ w S))) b.store)
-    (leads : ∀ z x y w', leadsBelow σ S w b root z x y w' = true →
-      ∀ s, (⟨z.root, z.path ++ s⟩ : Place) ∈ heldPlaces g → LeadsOn x y w' s)
+    {g : Held} {locs : List HeaderLoc}
+    (leads : ∀ z q wk w',
+      LandsFrom (S.projectionOf root) (w.place root) ((S.projectionOf root).bind (contentIn (evalAll σ w S))) z q →
+      (ownedOf (rootContent S b root)).bind (·.at? q) = some wk →
+      leadsBelow σ S w b root z ((contentValue (evalAll σ w S) ev).bind (·.at? q)) (some wk) (some w') = true →
+      ∀ p ∈ heldPlaces g, ∀ s, RangeSource.versionPath ⟨root, "", S.projectionOf root, []⟩ (w.place root)
+        ((S.projectionOf root).bind (contentIn (evalAll σ w S))) p = some (q ++ s) →
+          LeadsOn ((contentValue (evalAll σ w S) ev).bind (·.at? q)) (some wk) (some w') s)
     (n : NamesHeld σ locs root (S.projectionOf root) (w.place root)
       ((S.projectionOf root).bind (contentIn (evalAll σ w S))) (S.tyOf ev) refTy g
-      [contentValue (evalAll σ w S) ev, ownedOf (rootContent S a root)]) :
+      [ownedOf (rootContent S b root), contentValue (evalAll σ w S) ev]) :
     NamedAfter S (callValued σ S info) w root ev refTy g locs
       [ownedOf (rootContent S b root), contentValue (evalAll σ w S) ev] := by
   have ok := wellFormed_iff.1 wf
@@ -71,16 +74,10 @@ theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : 
     rw [eq] at type wrote
     rw [tyOf_cases wf wt sub (.inl hev)] at type
     rw [content_cases w wf wt sub (.inl hev)] at wrote
-    rw [Writes.contentValue_eq, root_storeView cw (captured_rooted cw rooted) hroot] at n
-    have all := n.returned there tags post wrote
+    rw [Writes.contentValue_eq (evalAll σ w S) ev] at n ⊢
     refine ⟨y, now, type, ?_⟩
-    rw [Writes.contentValue_eq, Writes.contentValue_eq, post]
-    refine all.weaken (fun _ h => h) fun d hd => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hd ⊢
-    rcases hd with h | h | h
-    · exact .inl h
-    · exact .inr (.inl h)
-    · exact .inr (.inr (.inl h))
+    rw [Writes.contentValue_eq]
+    exact n.written (List.mem_cons_of_mem _ List.mem_cons_self) List.mem_cons_self wrote
   unfold callValued
   cases hop : σ.rowOp info.callee with
   | none => exact start
@@ -145,7 +142,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
   have place := after.2.1.trans (back.1.2.1.trans cover.2.1.symm)
   have took := after.1.trans (back.1.2.2.1.trans cover.1.symm)
   refine n.returned laws wf formed cover after keeps back.1.2.1 back.1.2.2.1 al valid kept hp ?_
-  intro r x p t g ty ev mem known at_ still one content there tags hroot names
+  intro r x p t g ty ev mem known at_ still one content there heads hroot names y h under some_ namesY
   have store : rootContent U b t.root = rootContent S b t.root := by
     unfold rootContent
     rw [same]
@@ -173,14 +170,65 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
     rw [memo, ← sel]
     unfold RefTarget.selected SValuation.holds
     rw [took]
-  rw [← memo] at content names
-  rw [← place] at names
-  obtain ⟨y, now, type, held⟩ := valued_named laws wf formed cover back after keeps inputs hroot there tags post
-    (fun z _ _ _ h s hs => leads_on h mem known at_ still listed sel content hs) names
-  have hy : V.has y = true := has_of_isVer (wf_rootVer wv (t.root, y) (mem_of_lookup _ now))
-  refine ⟨y, (q.rootVer t.root).trans now, (tyOf_cases wv wu q.adds.nodes (.inl hy)).trans type, ?_⟩
-  have value : contentValue (evalAll σ w U) y = contentValue (evalAll σ w V) y := by
-    rw [Writes.contentValue_eq, Writes.contentValue_eq, content_cases w wv wu q.adds.nodes (.inl hy)]
+  have cw : CoversUnder σ S a w := FollowsProof.coversUnder_same memo took place cover
+  have apart := capture_apart laws cw hroot
+  have underW : SourceUnder S w t.root h g := by
+    unfold SourceUnder
+    rw [memo, place]
+    exact under
+  rw [← memo] at content names namesY
+  rw [← place] at names namesY
+  rw [Writes.contentValue_eq, root_storeView cw (captured_rooted cw rooted) hroot] at names namesY
+  have own := names.kept (List.mem_cons_of_mem _ List.mem_cons_self) (present_of_there there)
+    fun c hc d over ne => (heads c hc d over ne).tag
+  have all : NamesHeld σ (S.locationsOf t y) t.root (S.projectionOf t.root) (w.place t.root)
+      ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) (S.tyOf ev) (S.tyOf y) h
+      (storeView (S.projectionOf t.root) (w.place t.root)
+        ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) b.store ::
+        [ownedOf (contentIn (evalAll σ w S) ev),
+          storeView (S.projectionOf t.root) (w.place t.root)
+            ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) a.store]) := by
+    intro q hq
+    obtain ⟨c, hc⟩ := some_ q hq
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, each⟩ := own c hc
+    obtain ⟨u, whole, _⟩ := each _ List.mem_cons_self
+    exact namesY.kept_above (List.mem_cons_of_mem _ List.mem_cons_self) (by rw [whole]; rfl)
+      (Under.heads underW hc (heads c hc)) q hq
+  have two : ∀ d ∈ [ownedOf (rootContent S b t.root), contentValue (evalAll σ w S) ev],
+      d ∈ (storeView (S.projectionOf t.root) (w.place t.root)
+        ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) b.store ::
+        [ownedOf (contentIn (evalAll σ w S) ev),
+          storeView (S.projectionOf t.root) (w.place t.root)
+            ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) a.store]) := by
+    intro d hd
+    rcases List.mem_cons.1 hd with eq | hd
+    · rw [eq, post]
+      exact List.mem_cons_self
+    · rw [List.mem_singleton.1 hd, Writes.contentValue_eq]
+      exact List.mem_cons_of_mem _ List.mem_cons_self
+  have own := own.weaken (fun _ h => h) two
+  have leads : ∀ z q wk w',
+      LandsFrom (S.projectionOf t.root) (w.place t.root)
+        ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) z q →
+      (ownedOf (rootContent S b t.root)).bind (·.at? q) = some wk →
+      leadsBelow σ S w b t.root z ((contentValue (evalAll σ w S) ev).bind (·.at? q)) (some wk) (some w') = true →
+      ∀ p ∈ heldPlaces h, ∀ s, RangeSource.versionPath ⟨t.root, "", S.projectionOf t.root, []⟩ (w.place t.root)
+        ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) p = some (q ++ s) →
+          LeadsOn ((contentValue (evalAll σ w S) ev).bind (·.at? q)) (some wk) (some w') s := by
+    intro z q wk w' lands stored below e he s path
+    obtain ⟨c, hc⟩ := some_ e he
+    rw [← stored]
+    refine Under.leads underW apart hc own (List.mem_cons_of_mem _ List.mem_cons_self) List.mem_cons_self lands ?_ he path
+    intro s' pathC
+    have eq : c = ⟨z.root, z.path ++ s'⟩ := lands_unique (versionPath_lands pathC) (lands.append s')
+    rw [stored]
+    exact leads_on below mem known at_ still listed sel content (eq ▸ hc)
+  obtain ⟨z, now, type, held⟩ :=
+    valued_named laws wf formed cover back after keeps inputs hroot leads (all.weaken (fun _ h => h) two)
+  have hz : V.has z = true := has_of_isVer (wf_rootVer wv (t.root, z) (mem_of_lookup _ now))
+  refine ⟨z, (q.rootVer t.root).trans now, (tyOf_cases wv wu q.adds.nodes (.inl hz)).trans type, ?_⟩
+  have value : contentValue (evalAll σ w U) z = contentValue (evalAll σ w V) z := by
+    rw [Writes.contentValue_eq, Writes.contentValue_eq, content_cases w wv wu q.adds.nodes (.inl hz)]
   rw [store, value, ← memo, ← place]
   refine held.weaken (fun _ h => h) fun d hd => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hd ⊢

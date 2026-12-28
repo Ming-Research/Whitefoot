@@ -81,9 +81,9 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     · have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
         params result v u A hv callBack given entry cv al keeps hu cu
       have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
-        (fun r x z g root place before still content =>
-          (ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
-            v hv cv r x z g root place before still content).2.2)
+        (fun r x z g root place before still content y hy d over ne => SameHead.tag
+          ((ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
+            v hv cv r x z g root place before still content).2.2 y hy d over ne))
       exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
         (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
     · exact named.call laws grown call cv callBack cu keeps hu.2.2 al valid kept trivial

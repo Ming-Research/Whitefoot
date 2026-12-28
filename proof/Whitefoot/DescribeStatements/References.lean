@@ -114,9 +114,10 @@ references select, since the machine did it in another activation.
   nothing out, and the callee's row writes no prefix of the target [OP-12]. So a
   reference to a value the target is part of refers to a whole value before the
   call and after it, until the act that writes the result.
-  Nor does the call change the tag of a value above a place the reference holds
-  (`tagAt`), for a write of a whole variant ends what refers into it. So steps lead
-  still to the place, and to each place above it.
+  Nor does the call change the tag of a value above a place the reference holds, or
+  the number of its parts, for a write of a whole variant or of a whole window ends
+  what refers into it. So steps lead still to the place, and to each place above it,
+  and a slot of a storage above it is one still.
 
 Between a strand's own rows the state's reads say it: `Untouched` compares the
 whole content of each root and of each formal's referent. -/
@@ -140,7 +141,8 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
           targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
       (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
-      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p →
+        (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount))
 
 /-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
 of the store, and so takes no statement of what a row's acts are: those rest on

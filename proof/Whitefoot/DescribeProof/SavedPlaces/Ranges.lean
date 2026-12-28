@@ -252,13 +252,13 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       · exact was.named.1.held laws wf al (valid held) held
       · exact was.named.2 _ made
     rw [← targetsOf_canon _ canon] at one
-    obtain ⟨ev, rootVer, names⟩ := (source known' refer u one _ content).quiet wf wt q output.1 placeKept has
-    rw [sameRoot] at rootVer names
-    refine ⟨ev, rootVer, ?_⟩
+    obtain ⟨⟨ev, rootVer, names⟩, level, _⟩ := (source known' refer u one _ content).quiet wf wt q output.1 placeKept has
+    rw [sameRoot] at rootVer names level
     have cap : tg.capture = .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)) := rfl
     have fixedU : u.cond = [] ∧ u.choice = none :=
       ⟨List.isEmpty_iff.1 noCond, Option.isNone_iff_eq_none.1 noChoice⟩
     rw [some_]
+    refine ⟨⟨ev, rootVer, ?_⟩, sourced_run rfl (Under.part level fun _ h => run_part h)⟩
     refine NamesHeld.sliced (y := S.canon ref) wt hasT member cap (names.weaken ?_ fun _ h => h) ?_ _ _
     · rw [Locations.locations_in u wf wt q.adds.nodes has]
       refine List.Subset.trans ?_ (List.Subset.of_eq (Locations.locations_in tg wf wt q.adds.nodes has).symm)
@@ -329,10 +329,15 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
         have form := (leads (by rw [formal]; rfl) path).trans chosen
         simp only [formalPlace, formal, hr, hty, captured, Option.bind_eq_bind, Option.bind_some] at form
         exact ⟨g1, formal_starts cover was.captured hr formal captured, there, form⟩
+    have runs : tg.capture.mode?.isSome = true := by
+      rw [show tg.capture.mode? = some mode from isMode]
+      rfl
+    have level : Sourced (S.perform (.formRange name len root path ty sel e)) w a tg (.range b1 es ks) :=
+      sourced_run runs (under_run below)
     -- Nothing is to be named of an empty run, whose version may have no content.
     by_cases empty : es = []
     · subst empty
-      refine ⟨ver, (q.rootVer root).trans hr, ?_⟩
+      refine ⟨⟨ver, (q.rootVer root).trans hr, ?_⟩, level⟩
       intro z hz
       cases (show z ∈ [] from hz)
     obtain ⟨e0, some0⟩ := List.exists_mem_of_ne_nil _ empty
@@ -366,7 +371,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     obtain ⟨q1, lands, walk⟩ := direct_walk laws wf cover was.captured hr hty starts named sel1 there value typed1
     have present := run_present laws cover was.captured captured
       (typed_selection laws ks sel1 typed1 there) elem0 fits tags
-    refine NamedReference.after wf wt q output.1 placeKept (root := root) hr ?_
+    refine ⟨NamedReference.after wf wt q output.1 placeKept (root := root) hr ?_, level⟩
     rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
     refine NamesHeld.direct_run (t := tg) (mode := mode) (steps := tg.capture.steps) ?_ (capture_apart laws cover hr) lands
       walk elem0 newType below (fun k hk => (present ver hr q1 lands k hk).2) fun k hk => (present ver hr q1 lands k hk).1

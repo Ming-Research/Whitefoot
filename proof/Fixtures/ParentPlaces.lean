@@ -1,5 +1,6 @@
 import Fixtures.RunSlots
 import Fixtures.CallPremises
+import Whitefoot.DescribeProof.SavedPlaces.Prefix
 import Whitefoot.Interface.Relations
 
 /-!
@@ -301,3 +302,5 @@ def judged : Except String (List Part) := do
   (fun ps => ps.length == 1 && ps.all fun p => left p && p.within && !p.altered) judged
 
 end ParentPlaces.Page
+
+#print axioms Kernel.DescribeProof.SavedPlaces.source_within_prefix

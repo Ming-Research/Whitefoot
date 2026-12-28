@@ -1,5 +1,6 @@
 import Whitefoot.StateProof.Header.TargetLocations
 import Whitefoot.StateProof.Header.ReturnedPlaces
+import Whitefoot.StateProof.Header.HeadsAbove
 import Whitefoot.DescribeProof.VersionsKept
 
 /-!
@@ -42,6 +43,23 @@ theorem NamedReference.heldWithin (laws : StateLaws σ) {ref : String} {t : RefT
   rw [ver, Option.any_some, value]
   exact named.within laws (E.canon ref) List.mem_cons_self
 
+/-- `Under` in the view a state has of a root. -/
+def SourceUnder (S : State σ) (v : SValuation) (root : String) (h g : Held) : Prop :=
+  Under (S.projectionOf root) (v.place root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) h g
+
+/-- What a target records of its source, beside the names of the reference `g` itself: the
+values above one of the places of `g` are above all of them, and where the target is a part
+of another reference `y`, the locations of `y` name each place `y` holds. It does not say
+that a binding holds `y`, nor that `y` is valid. -/
+def Sourced (S : State σ) (v : SValuation) (a : ArrivalAt σ) (t : RefTarget) (g : Held) : Prop :=
+  SourceUnder S v t.root g g ∧ ∀ y below, t.capture = .element y below →
+    ∃ h, S.has y = true ∧ contentIn (evalAll σ v S) y = some h ∧ (∃ c, c ∈ heldPlaces g) ∧
+      SourceUnder S v t.root h g ∧ NamedReference S v a y t.root h (S.locationsOf t y)
+
+/-- The names of a reference at its selected target, and of that target's source. -/
+def NamedTarget (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (t : RefTarget) (g : Held) : Prop :=
+  NamedReference S v a x t.root g (S.locationsOf t x) ∧ Sourced S v a t g
+
 /-- The assertion at a point of a run. Only a reference actually held
 at a valid binding is required here. -/
 def PlacesNamed (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
@@ -49,7 +67,7 @@ def PlacesNamed (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
     ∀ p, a.place r = some p → σ.refValid a.history p.root = true →
     ∀ t, (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
     ∀ g, a.store.get? p = some g →
-      NamedReference S v a x t.root g (S.locationsOf t x)
+      NamedTarget S v a x t g
 
 /-- The content of one version made by the header. This includes an
 unoccupied root and an input that has no parts. -/
@@ -214,7 +232,7 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have ref := ok.referent r ls hr
   rw [← type] at ref
   rw [incoming_eq hx] at one
-  obtain ⟨ver, found, names⟩ := n r x (mem_of_lookup _ hx) check.1.1.1 ref p hp live t one g hg
+  obtain ⟨⟨ver, found, names⟩, _⟩ := n r x (mem_of_lookup _ hx) check.1.1.1 ref p hp live t one g hg
   have has := has_of_isVer (wf_rootVer wi (r, x) (mem_of_lookup _ hx))
   have step := transfer x t.root g located
     ⟨ver, found, names.weaken (Locations.target_all wi has t) (fun _ h => h)⟩

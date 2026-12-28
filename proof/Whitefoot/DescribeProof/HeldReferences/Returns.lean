@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.WaysKept.HostEvents
 import Whitefoot.DescribeProof.HeldReferences.ReturnTags
 import Whitefoot.DescribeProof.HeldReferences.CallVersions
 import Whitefoot.DescribeProof.HeldReferences.Standing
+import Whitefoot.StateProof.Header.HeadsAbove
 
 /-!
 # References that survive a call
@@ -18,7 +19,8 @@ open StateProof StateProof.Extend StateProof.Growing
 variable {σ : StateSetting} {P : Prop}
 
 /-- The selected target of the old version resolves in the returned
-store. Its original witness is available for comparing the paths. -/
+store. Its original witness is available for comparing the paths. Each
+value above a held place keeps its tag and its number of parts. -/
 def Survives (P : Prop) (S : State σ) (v : SValuation) (a b : ArrivalAt σ)
     (A : Place → σ.Ty → Prop) : Prop :=
   ∀ r ver p h t ty, (r, ver) ∈ S.roots → a.place r = some p →
@@ -28,7 +30,7 @@ def Survives (P : Prop) (S : State σ) (v : SValuation) (a b : ArrivalAt σ)
     (∃ tg, (S.targetsOf S.nodes.length ver).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
       Settled σ S v a.store A tg h ty ∧ targetAt σ S v b.store tg h ty = true) ∧
     (P → ReferentThere σ b.store ty h) ∧
-    ∀ x ∈ heldPlaces h, ∀ d : Place, d.covers x = true → d ≠ x → tagAt b.store d = tagAt a.store d
+    ∀ x ∈ heldPlaces h, ∀ d : Place, d.covers x = true → d ≠ x → SameHead a.store b.store d
 
 /-- A binding of the caller that still holds a valid reference was
 valid at the end of argument evaluation. -/
@@ -342,12 +344,12 @@ theorem survives_call (ways : KeepsWays R src env start m prior)
   refine ⟨A, al, ?_⟩
   intro r ver x g t ty root place valid still content type ref known
   obtain ⟨tg, one, settled⟩ := al.held r ver x root place valid g t ty content type ref known
-  obtain ⟨target, there, tags⟩ := ways.returns s act p q a a1 a2 b inputs args out trace back ended
+  obtain ⟨target, there, heads⟩ := ways.returns s act p q a a1 a2 b inputs args out trace back ended
     pre info post S into state v hv cv r ver x g root place valid still content
   have mem := List.mem_filter.1 (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ver).filter
     (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by rw [one]; exact List.mem_cons_self)
   exact ⟨⟨tg, one, settled, target tg mem.1 mem.2 ty settled.at_⟩,
-    fun hp => there t ty type ref (typed hp r ver x g t ty root place valid content type ref known), tags⟩
+    fun hp => there t ty type ref (typed hp r ver x g t ty root place valid content type ref known), heads⟩
 
 theorem continuation_listed {p q : SPt} {pre post : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} {S : State (R.setting src)}
@@ -464,9 +466,9 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
       params result v u A hv callBack given entry cv al keeps hu cu
     have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
-      (fun r x z g root place before still content =>
-        (ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
-          v hv cv r x z g root place before still content).2.2)
+      (fun r x z g root place before still content y hy d over ne => SameHead.tag
+        ((ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
+          v hv cv r x z g root place before still content).2.2 y hy d over ne))
     exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
       (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
 

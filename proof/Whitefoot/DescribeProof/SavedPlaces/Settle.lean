@@ -69,10 +69,16 @@ theorem PlacesNamed.settled (rooted : S.formalsRooted = true) (cover : CoversUnd
   rw [place] at at_
   have inside : p ∈ coverPlaces σ S v a := cover_mem.2 ⟨r, x, mem, .inl ⟨plain, at_⟩⟩
   have get := (sameHeld_eq (List.all_eq_true.1 kept.1 p inside)).trans held
-  obtain ⟨ev, ver, names⟩ := n r x hx known ref p at_ (valid r x p mem own at_ live) t one g get
-  refine ⟨ev, ver, ?_⟩
-  rw [root_untouched rooted cover entry place kept (mem_of_lookup _ ver)]
-  exact names
+  have move : ∀ {y : String} {k : Held} {ls : List HeaderLoc},
+      NamedReference S v a y t.root k ls → NamedReference S v b y t.root k ls := by
+    rintro y k ls ⟨ev, ver, names⟩
+    refine ⟨ev, ver, ?_⟩
+    rw [root_untouched rooted cover entry place kept (mem_of_lookup _ ver)]
+    exact names
+  obtain ⟨own, level, source⟩ := n r x hx known ref p at_ (valid r x p mem own at_ live) t one g get
+  refine ⟨move own, level, fun y below cap => ?_⟩
+  obtain ⟨k, has, value, some_, under, names⟩ := source y below cap
+  exact ⟨k, has, value, some_, under, move names⟩
 
 /-- The settlement obligation of the run induction. The invariant of
 the reference selection proof excludes synthetic roots as holders. -/

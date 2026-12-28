@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.SavedPlaces.Entering
 import Whitefoot.DescribeProof.HeldReferences.Known
+import Whitefoot.DescribeProof.HeldReferences.Next
 import Whitefoot.StateProof.Header.Locations
 
 /-!
@@ -11,9 +12,9 @@ only the older nodes. The capture of a formal root is one such node.
 
 namespace Kernel.DescribeProof.SavedPlaces
 
-open StateProof StateProof.Growing StateProof.HeaderArrived
+open StateProof StateProof.Growing StateProof.HeaderArrived StateProof.SavedInput HeldReferences
 
-variable {σ : StateSetting} {S T : State σ} {u w : SValuation} {a : ArrivalAt σ}
+variable {σ : StateSetting} {S T : State σ} {u v w : SValuation} {a b : ArrivalAt σ}
 
 /-- The same node selects the same targets throughout a quiet extension. -/
 theorem selected_shared (wf : S.WellFormed = true) (wt : T.WellFormed = true)
@@ -67,6 +68,49 @@ theorem NamedReference.quiet {t : RefTarget} (wf : S.WellFormed = true) (wt : T.
   unfold rootContent
   rw [quiet.formal?]
 
+/-- The capture of a formal root is a value of the older state. -/
+theorem capture_kept (wf : S.WellFormed = true) (wt : T.WellFormed = true) (sub : ∀ n ∈ S.nodes, n ∈ T.nodes)
+    (keeps : KeepsInputs S v w) (root : String) :
+    (S.projectionOf root).bind (contentIn (evalAll σ w T)) =
+      (S.projectionOf root).bind (contentIn (evalAll σ v S)) := by
+  cases hp : S.projectionOf root with
+  | none => rfl
+  | some c =>
+    obtain ⟨d, found, _, rfl⟩ := projection_formal hp
+    exact content_kept wf wt sub keeps (has_of_isVal (wf_known wf (root, d) (known_of_formal found)).2)
+
+theorem projection_same {root : String} (formal : T.formal? root = S.formal? root) :
+    T.projectionOf root = S.projectionOf root := by
+  unfold State.projectionOf
+  rw [formal]
+
+theorem SourceUnder.kept {root : String} {h g : Held} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S v w) (place : w.place root = v.place root)
+    (formal : T.formal? root = S.formal? root) (under : SourceUnder S v root h g) : SourceUnder T w root h g := by
+  unfold SourceUnder
+  rw [projection_same formal, place, capture_kept wf wt sub keeps root]
+  exact under
+
+/-- An extension of the state that leaves the root's place, capture and content. -/
+theorem Sourced.carried {t : RefTarget} {g : Held} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S v w) (place : w.place t.root = v.place t.root)
+    (formal : T.formal? t.root = S.formal? t.root) (store : rootContent T b t.root = rootContent S a t.root)
+    (version : ∀ ev, S.rootVer t.root = some ev → ∃ y, T.rootVer t.root = some y ∧
+      T.tyOf y = T.tyOf ev ∧ contentIn (evalAll σ w T) y = contentIn (evalAll σ w T) ev)
+    (n : Sourced S v a t g) : Sourced T w b t g := by
+  refine ⟨n.1.kept wf wt sub keeps place formal, fun y below cap => ?_⟩
+  obtain ⟨h, has, value, some_, under, names⟩ := n.2 y below cap
+  exact ⟨h, has_of_sub sub has, (content_kept wf wt sub keeps has).trans value, some_,
+    under.kept wf wt sub keeps place formal, names.carried wf wt sub keeps has place formal store version⟩
+
+theorem Sourced.quiet {t : RefTarget} {g : Held} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (quiet : Extend.Quiet S T) (keeps : KeepsInputs S v w) (place : w.place = v.place)
+    (n : Sourced S v a t g) : Sourced T w a t g := by
+  refine n.carried wf wt quiet.adds.nodes keeps (congrFun place t.root) (quiet.formal? t.root) ?_
+    (fun ev ver => ⟨ev, (quiet.rootVer t.root).trans ver, rfl, rfl⟩)
+  unfold rootContent
+  rw [quiet.formal?]
+
 /-- Renaming the holder needs only inclusion of its locations. Each
 place keeps its own witness even if the new name has other targets. -/
 theorem NamedReference.rename {t t' : RefTarget} {x y root : String} {g : Held}
@@ -91,6 +135,27 @@ theorem NamedReference.joined {t : RefTarget} (wf : S.WellFormed = true) {x y ro
     (node : (⟨y, .ver (.joined j ins), ty⟩ : SNode σ) ∈ S.nodes) (input : ins[i]? = some x)
     (n : NamedReference S u a x root g (S.locationsOf t x)) : NamedReference S u a y root g (S.locationsOf { t with cond := ⟨j, i⟩ :: t.cond } y) :=
   n.rename type (Locations.target_joined wf node hx input t)
+
+theorem NamedTarget.carried {t : RefTarget} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S u w)
+    {x : String} {g : Held} {b : ArrivalAt σ} (hx : S.has x = true)
+    (place : w.place t.root = u.place t.root) (formal : T.formal? t.root = S.formal? t.root)
+    (store : rootContent T b t.root = rootContent S a t.root)
+    (version : ∀ ev, S.rootVer t.root = some ev → ∃ y, T.rootVer t.root = some y ∧
+      T.tyOf y = T.tyOf ev ∧ contentIn (evalAll σ w T) y = contentIn (evalAll σ w T) ev)
+    (n : NamedTarget S u a x t g) : NamedTarget T w b x t g :=
+  ⟨n.1.carried wf wt sub keeps hx place formal store version, n.2.carried wf wt sub keeps place formal store version⟩
+
+theorem NamedTarget.quiet {t : RefTarget} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (quiet : Extend.Quiet S T) (keeps : KeepsInputs S u w) (place : w.place = u.place)
+    {x : String} {g : Held} (hx : S.has x = true) (n : NamedTarget S u a x t g) : NamedTarget T w a x t g :=
+  ⟨n.1.quiet wf wt quiet keeps place hx, n.2.quiet wf wt quiet keeps place⟩
+
+theorem NamedTarget.copied {t : RefTarget} (wf : S.WellFormed = true) {x y : String} {g : Held}
+    (hx : S.has x = true) (hy : S.has y = true) (type : S.tyOf y = S.tyOf x)
+    (copy : S.targetsOf S.nodes.length y = S.targetsOf S.nodes.length x)
+    (n : NamedTarget S u a x t g) : NamedTarget S u a y t g :=
+  ⟨n.1.copied wf hx hy type copy, n.2⟩
 
 theorem PlacesNamed.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (quiet : Extend.Quiet S T) (keeps : KeepsInputs S u w) (took : w.took = u.took)

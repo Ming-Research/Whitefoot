@@ -279,7 +279,8 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
       rfl
     · rw [under] at tagged
       exact tagged
-  refine NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) (root := root) hr ?_
+  refine ⟨NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) (root := root) hr ?_,
+    sourced_place fun _ _ no => by cases (show Capture.plain = _ from no)⟩
   rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
   refine NamesHeld.direct (t := tg) (q := q1) (el := s) ?_ refers (capture_apart laws cover hr) lands
     (tags_alike laws cover hr tags List.mem_cons_self lands) walk

@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.HeldReferences.Returns
 import Whitefoot.DescribeProof.SavedPlaces.Slots
+import Whitefoot.DescribeProof.SavedPlaces.Sources
 import Whitefoot.StateProof.Header.ReturnedPlaces
 
 /-!
@@ -8,7 +9,9 @@ import Whitefoot.StateProof.Header.ReturnedPlaces
 Only an old binding can have a known target. Its content is unchanged,
 but the version at the target root can be new. Use the same location
 for the old version, the returned store and the version written by the
-row. No intermediate reference is needed at the return.
+row. No intermediate reference is needed at the return. The run a part was
+taken of need not be valid then. What the return keeps above the part it
+keeps above the run (`SourceUnder`), so both are shown the same way.
 -/
 
 namespace Kernel.DescribeProof.SavedPlaces
@@ -62,15 +65,20 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
       σ.refValid b.history p.root = true →
       (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
       contentIn (evalAll σ v S) x = some g → ReferentThere σ b.store ty g →
-      (∀ p ∈ heldPlaces g, Above a.store b.store p) → S.rootVer t.root = some ev →
+      (∀ c ∈ heldPlaces g, ∀ d : Place, d.covers c = true → d ≠ c → SameHead a.store b.store d) →
+      S.rootVer t.root = some ev →
       NamesHeld σ (S.locationsOf t x) t.root (S.projectionOf t.root) (v.place t.root)
         ((S.projectionOf t.root).bind (contentIn (evalAll σ v S))) (S.tyOf ev) (S.tyOf x) g
         [contentValue (evalAll σ v S) ev, ownedOf (rootContent S a t.root)] →
+      ∀ y h, SourceUnder S v t.root h g → (∀ q ∈ heldPlaces h, ∃ c, c ∈ heldPlaces g) →
+      NamesHeld σ (S.locationsOf t y) t.root (S.projectionOf t.root) (v.place t.root)
+        ((S.projectionOf t.root).bind (contentIn (evalAll σ v S))) (S.tyOf ev) (S.tyOf y) h
+        [contentValue (evalAll σ v S) ev, ownedOf (rootContent S a t.root)] →
       let U := callContinuation σ S info
-      ∃ y, U.rootVer t.root = some y ∧ U.tyOf y = S.tyOf ev ∧
-        NamesHeld σ (S.locationsOf t x) t.root (S.projectionOf t.root) (v.place t.root)
-          ((S.projectionOf t.root).bind (contentIn (evalAll σ v S))) (S.tyOf ev) (S.tyOf x) g
-          [contentValue (evalAll σ w U) y, ownedOf (rootContent U b t.root)])
+      ∃ z, U.rootVer t.root = some z ∧ U.tyOf z = S.tyOf ev ∧
+        NamesHeld σ (S.locationsOf t y) t.root (S.projectionOf t.root) (v.place t.root)
+          ((S.projectionOf t.root).bind (contentIn (evalAll σ v S))) (S.tyOf ev) (S.tyOf y) h
+          [contentValue (evalAll σ w U) z, ownedOf (rootContent U b t.root)])
     (n : PlacesNamed S v a) : PlacesNamed (callContinuation σ S info) w b := by
   let U := callContinuation σ S info
   have more := callContinuation_wf laws (wellFormed_iff.1 wf) formed
@@ -104,9 +112,23 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
   rw [content_kept wf wt sub keeps hx] at content
   have live := valid.known cover al old localRoot posA content typed refer known still
   rw [selected_shared wf wt sub keeps (after.1.trans (took.trans cover.1.symm)) hx] at one
-  have was := n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)
-  obtain ⟨_, there, tags⟩ := kept r x p g u ty old posA live still content typed refer known
-  exact was.returned wf wt sub keeps hx (after.2.1.trans (place.trans cover.2.1.symm)) (formal t.root)
-    fun ev ver names => writes r x p t g u ev old known at_ still one content (there hp) tags ver names
+  obtain ⟨own, level, source⟩ :=
+    n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)
+  obtain ⟨_, there, heads⟩ := kept r x p g u ty old posA live still content typed refer known
+  obtain ⟨ev, ver, names⟩ := id own
+  have placeT : w.place = v.place := after.2.1.trans (place.trans cover.2.1.symm)
+  have carry : ∀ {y : String} {h : Held}, S.has y = true → SourceUnder S v t.root h g →
+      (∀ q ∈ heldPlaces h, ∃ c, c ∈ heldPlaces g) → NamedReference S v a y t.root h (S.locationsOf t y) →
+      NamedReference U w b y t.root h (U.locationsOf t y) := by
+    intro y h hy under some_ was
+    refine was.returned wf wt sub keeps hy placeT (formal t.root) fun ev' ver' names' => ?_
+    have same : ev' = ev := Option.some.inj (ver'.symm.trans ver)
+    rw [same] at names' ⊢
+    exact writes r x p t g u ev old known at_ still one content (there hp) heads ver names y h under some_ names'
+  refine ⟨carry hx level (fun q hq => ⟨q, hq⟩) own,
+    level.kept wf wt sub keeps (congrFun placeT t.root) (formal t.root), fun y below cap => ?_⟩
+  obtain ⟨h, has, value, some_, under, was⟩ := source y below cap
+  exact ⟨h, has_of_sub sub has, (content_kept wf wt sub keeps has).trans value, some_,
+    under.kept wf wt sub keeps (congrFun placeT t.root) (formal t.root), carry has under (fun _ _ => some_) was⟩
 
 end Kernel.DescribeProof.SavedPlaces

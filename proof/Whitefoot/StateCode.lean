@@ -1600,8 +1600,8 @@ def aggregatesAbove (w : Option Owned) (s : Path) : Bool :=
 /-- Whether the window a table row gives a version still leads to each place a reference
 valid after the call holds below the window's place `p`: where the window of the version
 before the call (`old`) and that of the store after it (`new`) both have the place,
-so has the window given (`out`), each tag above the place being the one there in one of
-the two. A row may move an element that a valid reference refers to a part of, and the
+so has the window given (`out`), each value above the place having the tag and the number
+of parts of the one there in one of the two. So a slot beside the place is one still. A row may move an element that a valid reference refers to a part of, and the
 element then at the slot is another in the version than in the store, where the state
 observes neither (`windowAlike`). -/
 def leadsBelow (σ : StateSetting) (st : State σ) (v : SValuation) (a' : ArrivalAt σ) (root : String) (p : Place)
@@ -1614,8 +1614,8 @@ def leadsBelow (σ : StateSetting) (st : State σ) (v : SValuation) (a' : Arriva
       let s := e.path.drop p.path.length
       !p.covers e || !(aggregatesAbove old s && aggregatesAbove new s) ||
           aggregatesAbove out s && (List.range s.length).all fun i =>
-            let tag := fun (w : Option Owned) => (w.bind (·.at? (s.take i))).bind Owned.tag?
-            tag out == tag old || tag out == tag new
+            let head := fun (w : Option Owned) => (w.bind (·.at? (s.take i))).map fun x => (x.tag?, x.partCount)
+            head out == head old || head out == head new
 
 /-- Whether an operation table row gives at the operands of the state's
 versions what it gives at the store's. A version agrees with the store only

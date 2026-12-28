@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.SavedPlaces.Read
+import Whitefoot.DescribeProof.SavedPlaces.Sources
 
 /-!
 # Locations of a slice of a run [REF-4]
@@ -29,7 +30,7 @@ theorem NamedWith.formed (laws : StateLaws σ) (wf : S.WellFormed = true)
     (ok : ∀ t ∈ ts, TargetOk S t)
     (give : ∀ t ∈ ts, t.selected v (evalAll σ v S) = true → ∀ g,
       t.given σ v (evalAll σ v S) S.tyOf name = some g →
-      NamedReference (S.perform act) w a name t.root g ((S.perform act).locationsOf t name)) :
+      NamedTarget (S.perform act) w a name t g) :
     NamedWith (S.perform act) w b (madeNext S made act) := by
   have same := quiet_same quiet taken
   subst b
@@ -183,9 +184,10 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
       rw [← targetsOf_canon _ canon] at one
       have parent := source known' (by rw [typed, Option.bind_some, refers]; rfl) u one _ content
       obtain ⟨q, wt⟩ := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
-      obtain ⟨ev, root, names⟩ := parent.quiet wf wt.wellFormed q output.1
+      obtain ⟨⟨ev, root, names⟩, level, _⟩ := parent.quiet wf wt.wellFormed q output.1
         (after.2.1.trans cover.2.1.symm) has
-      refine ⟨ev, root, NamesHeld.sliced wt.wellFormed (has_of_mem (node?_mem node).1) member rfl names ?_ _ _⟩
+      refine ⟨⟨ev, root, NamesHeld.sliced wt.wellFormed (has_of_mem (node?_mem node).1) member rfl names ?_ _ _⟩,
+        sourced_run rfl (Under.part level fun _ h => run_part h)⟩
       rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1,
         tyOf_cases wf wt.wellFormed q.adds.nodes (.inl has), typed]
     · obtain ⟨⟨baseTy, elem, b1, es1, ks1, baseType, element, newType, own', below⟩, _⟩ :=
@@ -207,12 +209,13 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
       rw [← targetsOf_canon _ canon] at chosen
       have parent := source known' (by rw [baseType]; rfl) _ chosen _ old
       obtain ⟨q, wt⟩ := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
-      obtain ⟨ev, root, names⟩ := parent.quiet wf wt.wellFormed q output.1
+      obtain ⟨⟨ev, root, names⟩, _⟩ := parent.quiet wf wt.wellFormed q output.1
         (after.2.1.trans cover.2.1.symm) has
-      refine ⟨ev, root, NamesHeld.taken (steps := [.range]) (mode := mode) names
+      refine ⟨⟨ev, root, NamesHeld.taken (steps := [.range]) (mode := mode) names
         (fun _ hd hr => Locations.locations_slice wt.wellFormed (has_of_mem (node?_mem node).1) member rfl hd hr)
         (capture_apart laws after root) ?_ element ?_ below
-        (fun q lands k mem => (fits ev root q lands k mem).2) fun q lands k mem => (fits ev root q lands k mem).1⟩
+        (fun q lands k mem => (fits ev root q lands k mem).2) fun q lands k mem => (fits ev root q lands k mem).1⟩,
+        sourced_run rfl (under_run below)⟩
       · rw [tyOf_cases wf wt.wellFormed q.adds.nodes (.inl has)]
         exact baseType
       · rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1]
