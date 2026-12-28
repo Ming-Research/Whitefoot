@@ -1,8 +1,4 @@
-import Whitefoot.DescribeProof.MeasureCalls
-import Whitefoot.DescribeProof.MeasureRanges
-import Whitefoot.DescribeProof.MeasureTransfers
-import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
-import Whitefoot.DescribeProof.ReferentVersions.Separation
+import Whitefoot.DescribeProof.MeasureCuts
 
 /-! # Using the completed versions at a measure read -/
 
