@@ -1,0 +1,94 @@
+import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Forms.ListDelivery
+import Whitefoot.DescribeProof.Forms.Returning.ListTypes
+
+/-!
+# Completed list items along one execution (#2124)
+
+Count machines rather than completed items. A holding row can keep the
+count unchanged and a call can take many steps before its result arrives.
+The comparison for a completed item includes the write and all cleanup
+up to the ready machine. No valuation crosses from one prefix to another.
+-/
+
+namespace Kernel.FormsProof.ListStage
+
+open DescribeProof
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits} {fn : SourceFn} {pos : SPos} {es : List Tree}
+  {s : StrandId} {f : Frame SourcePt} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+
+/-- A predecessor at the same return. Its row either held operands for
+this item or delivered it, possibly through a callee. -/
+def ListPredecessor {σ : StateSetting} (sp : SourceStateParams σ) (fn : SourceFn) (pos : SPos) (es : List Tree)
+    (s : StrandId) (f : Frame SourcePt) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∃ n earlier g, (n :: earlier) <:+ prior ∧ Ready n s g ∧
+    g.point.fn = fn.name ∧ g.point.pos = pos ∧ g.point.caller = none ∧ g.readAct = f.readAct ∧
+    let i := count es.length g.point.phase
+    (f.point.phase = 20 + 2 * i + 1 ∧ Earlier f.readAct i n.store m.store) ∨
+    (f.point.phase = afterListed es.length i ∧ ∃ e, es[i]? = some e ∧
+      Filled σ f.readAct i n.store m.store (sp.exprTy fn pos e))
+
+private theorem other_step (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: n :: earlier))
+    (ready : Ready m s f) (was : Ready n s f) (same : m.strand? s = n.strand? s) :
+    ∀ j, m.store.get? (listSlot f.readAct j) = n.store.get? (listSlot f.readAct j) := by
+  have both : (∃ from_, stepAt (R.started src start received) env n from_ = some m) ∧
+      Execution (R.started src start received) env (n :: earlier) := ex
+  obtain ⟨⟨_, step⟩, prev⟩ := both
+  have reach := newest_reached prev
+  obtain ⟨owned, run⟩ := Others.owned_reached h free reach
+  rw [Others.read_ready h free reach was]
+  obtain ⟨live, st, found, _, _, _, _, frames⟩ := was
+  have busy : st.frames ≠ [] := by rw [frames]; exact List.cons_ne_nil _ _
+  have kept := Others.unread_kept owned run (Others.owned_reached h free (newest_reached ex)).1
+    step ready.1 found same busy
+  have own : f.act.1 = s := by
+    refine (ExitHistory.frame_ids owned live (List.mem_of_find?_eq_some found) f ?_).trans
+      (ExitOthers.strand_id found)
+    rw [frames]
+    exact List.mem_cons_self
+  exact fun _ => StrandLocal.get?_same kept own
+
+theorem occupied_of_arrivals (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (arrivals : ∀ n earlier g, DescribedSoFar (R := R) src env start received n earlier →
+      R.Described src env start (n :: earlier) → Ready n s g →
+      g.point.fn = fn.name → g.point.pos = pos → g.point.caller = none →
+      count es.length g.point.phase ≠ 0 → Reader.Arrives (n :: earlier) s g →
+      ListPredecessor (R.stateParams src) fn pos es s g n earlier)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (now : R.Described src env start (m :: prior)) (ready : Ready m s f)
+    (name : f.point.fn = fn.name) (place : f.point.pos = pos) (plain : f.point.caller = none) :
+    Occupied (R.stateParams src) fn pos es f.readAct m.store (count es.length f.point.phase) := by
+  by_cases zero : count es.length f.point.phase = 0
+  · rw [zero]
+    exact Occupied.start
+  rcases same_or_arrives so.execution ready with ⟨n, earlier, rfl, was, same⟩ | launch | arrives
+  · have sub := List.suffix_refl (n :: earlier)
+    have old := occupied_of_arrivals h free arrivals (soFar_before so sub) (so.before _ sub) was name place plain
+    exact old.keep fun j _ => other_step h free so.execution ready was same j
+  · obtain ⟨_, _, _, _, _, launched⟩ := launch
+    simp [SourcePt.callAct?, plain] at launched
+  · obtain ⟨n, earlier, g, sub, was, called, atPos, caller, act, delivery⟩ :=
+      arrivals m prior f so now ready name place plain zero arrives
+    have old := occupied_of_arrivals h free arrivals (soFar_before so sub) (so.before _ sub) was called atPos caller
+    rw [act] at old
+    dsimp only at delivery
+    rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, same, value, got, typed⟩
+    · rw [phase, held_count]
+      exact old.keep same
+    · rw [phase]
+      refine old.finish same item ?_
+      intro v stored
+      obtain rfl := Held.owned.inj (Option.some.inj (stored.symm.trans got))
+      exact typed
+termination_by prior.length
+decreasing_by
+  all_goals first | exact Nat.lt_succ_self _ | (have := sub.length_le; simp only [List.length_cons] at this; omega)
+
+end Kernel.FormsProof.ListStage

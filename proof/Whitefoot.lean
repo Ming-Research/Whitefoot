@@ -1651,6 +1651,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Propagating
 import Whitefoot.DescribeProof.Forms.Returning.After
 import Whitefoot.DescribeProof.Forms.Returning.Lists
 import Whitefoot.DescribeProof.Forms.Returning.ListTypes
+import Whitefoot.DescribeProof.Forms.Returning.Occupied
 import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.ListRows
 import Whitefoot.DescribeProof.Forms.Returning.Successor
