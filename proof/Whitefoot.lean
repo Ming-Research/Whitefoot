@@ -1615,6 +1615,7 @@ import Whitefoot.DescribeProof.Forms.ParameterActs
 import Whitefoot.DescribeProof.Forms.ParameterRoots
 import Whitefoot.DescribeProof.Forms.ParameterStates
 import Whitefoot.DescribeProof.Forms.ParameterTransfers
+import Whitefoot.DescribeProof.Forms.AtomicOpening
 import Whitefoot.DescribeProof.Forms.AtomicParameters
 import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.AtomicStops
@@ -1690,6 +1691,7 @@ import Whitefoot.DescribeProof.Forms.BeginApart
 import Whitefoot.DescribeProof.Forms.BeginReplay
 import Whitefoot.DescribeProof.Forms.WaitingHandle
 import Whitefoot.DescribeProof.Forms.WaitingOrigin
+import Whitefoot.DescribeProof.Forms.WaitingBinder
 import Whitefoot.DescribeProof.Forms.WaitingEdge
 import Whitefoot.DescribeProof.Forms.WaitingRead
 import Whitefoot.DescribeProof.Forms.Closed

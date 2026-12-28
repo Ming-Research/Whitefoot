@@ -186,10 +186,11 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
   {hd : Atomic} {n : P}
 
 /-- Each access of the row that begins an atomic statement reads, but for the write
-of the statement's binding. -/
+of the binding its node names. -/
 theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) :
-    ∃ x, ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place = Place.binding f.act x := by
+    ∃ x, Pr.BeginAt R f x ∧
+      ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place = Place.binding f.act x := by
   have reach := hfrom.1
   have run := SharesKept.running_of hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run hres
@@ -205,7 +206,7 @@ theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm :
   have only := StepShares.single_of at'.formed last rfl
   let d : RowDone C P Ty := SharesKept.contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have only : d.node.evs = [.atomicBegin x p guard] := only
-  refine ⟨x, fun a mem nonread => ?_⟩
+  refine ⟨x, ⟨fn, j, b, node, at'.point, at'.body, at'.atNode, p, guard, last⟩, fun a mem nonread => ?_⟩
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show a ∈ RowEvent.accesses d.toRowRun.events from mem)
   exact (RowShares.begin_write d.toRowContext only y nonread).1
 
@@ -216,7 +217,7 @@ theorem begin_keeps (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : 
     (written : ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = Place.binding f.act y) :
     SameOn (fun r => r ≠ .binding f.act y) m.store store ∧
       ∀ q ts b, RowEvent.refBind q ts b ∈ evs → q = .binding f.act y := by
-  obtain ⟨x, only⟩ := begin_writes hfrom hp hm hfr hres
+  obtain ⟨x, _, only⟩ := begin_writes hfrom hp hm hfr hres
   obtain ⟨a, mem, nonread, place⟩ := written
   have same : x = y := by
     have eq := congrArg Place.root ((only a mem nonread).symm.trans place)
@@ -228,15 +229,16 @@ theorem begin_keeps (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : 
   exact ⟨kept, fun q ts b mem => Classical.not_not.1 (apart _ mem)⟩
 
 omit [DecidableEq Ty] in
-/-- What the step of such a row adds to the row's events binds no reference, and its
-strand holds nothing, before or after it. -/
+/-- The step of such a row records the row's events, and what it adds to them binds
+no reference. Its strand holds nothing, before or after it. -/
 theorem begins_added {c : C} {env : Env} {k k1 : Machine P} (recording : k.record = true) (ready : Ready k s f)
     (running : k.strand? s = some st)
     (row : execRow st.reach (Code.rowAt c f.point f.act) k.store [] = .ok store evs (.atomicBegin o hd n))
     (step : stepBy c env k s = some k1) :
     st.holding = [] ∧ (∃ st1, k1.strand? s = some st1 ∧ st1.holding = []) ∧
       ∃ new : List Event, k1.trace = k.trace ++ new.toArray ∧
-        ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → RowEvent.refBind q ts b ∈ evs := by
+        (∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → RowEvent.refBind q ts b ∈ evs) ∧
+          ∀ ev ∈ evs, ∃ e ∈ new, e.kind = ev.toEvKind := by
   obtain ⟨_, _, _, _, eff, N, es, raw, rfl⟩ := row_step ready running row step
   obtain ⟨holds, strands⟩ := Strands.ctlAtomicBegin_strands raw
   have holds : st.holding = [] := holds
@@ -257,8 +259,17 @@ theorem begins_added {c : C} {env : Env} {k k1 : Machine P} (recording : k.recor
           (by assumption)).installed _
       · cases raw
   obtain ⟨more, trace', apart⟩ := quiet.events
-  obtain ⟨new, trace, kinds⟩ := ExitSeparate.afterRow_new k s store evs recording
-  refine ⟨holds, ⟨_, there, holds⟩, new ++ more, ?_, fun e mem q ts b kind => ?_⟩
+  obtain ⟨new, trace, kinds, logs⟩ : ∃ new : List Event, (k.afterRow s store evs).trace = k.trace ++ new.toArray ∧
+      (∀ e ∈ new, ∃ ev ∈ evs, e.kind = ev.toEvKind) ∧ ∀ ev ∈ evs, ∃ e ∈ new, e.kind = ev.toEvKind := by
+    refine ⟨_, RowKept.trace_after k recording s store evs, fun e mem => ?_, fun ev mem =>
+      ⟨_, List.mem_map.2 ⟨_, List.mem_map.2 ⟨ev, mem, rfl⟩, rfl⟩, rfl⟩⟩
+    obtain ⟨_, inside, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨ev, mem, rfl⟩ := List.mem_map.1 inside
+    exact ⟨ev, mem, rfl⟩
+  refine ⟨holds, ⟨_, there, holds⟩, new ++ more, ?_, fun e mem q ts b kind => ?_, fun ev mem => ?_⟩
+  rotate_left 2
+  · obtain ⟨e, inside, same⟩ := logs ev mem
+    exact ⟨e, List.mem_append_left _ inside, same⟩
   · show N.trace = _
     rw [trace', trace, Array.append_assoc]
     simp
@@ -481,7 +492,7 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
   have hfrom : (w.realized src env entryStart received).StepFrom made' s x n1 :=
     ⟨owned, run.agree, running, step, run.share, run, (good n1 reach1).1.2.2.2.2⟩
   obtain ⟨kept, binds⟩ := begin_keeps hfrom ran.owes ran.mode ran.frames row written
-  obtain ⟨holds, ⟨st1, found1, holds1⟩, new, trace, refs⟩ :=
+  obtain ⟨holds, ⟨st1, found1, holds1⟩, new, trace, refs, _⟩ :=
     begins_added (ExitHistory.recording owned) ready running row step
   obtain ⟨stored, st1', callers1, found1', going1, pend1, mode1, frames1⟩ := begins_after ready running row step
   obtain rfl := Option.some.inj (found1.symm.trans found1')

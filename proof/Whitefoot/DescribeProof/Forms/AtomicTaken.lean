@@ -40,15 +40,18 @@ theorem apart_moved {T : State σ} {b : ArrivalAt σ} {r : Root} (apart : StoreR
   exact here
 
 /-- The entry of an atomic statement's block is taken where the object's state is
-of its type and meets the invariants the type carries. -/
+of its type and meets the invariants the type carries. The history after it can be
+another that counts the state's references as valid alike. -/
 theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (cover : CoversUnder σ st a v)
     (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) (apart : StoreRootApart st a p.root) {w : Owned}
     (read : a.store.get? p = some (.owned w)) (typed : typedHeld σ (.owned w) ty = true)
-    (constants : ConstantsKept σ.toRelSetting a.entry a.store) {old : σ.History}
+    (constants : ConstantsKept σ.toRelSetting a.entry a.store) {old history : σ.History}
+    (kept : historyKept st a { placeState a root p with history } = true)
     (meets : ∀ k ∈ σ.carries ty, Holds σ.toRelSetting
       (binderFrame σ a.store old (σ.carriedClause k).1 p.root w ty) (σ.carriedClause k).2) :
-    ActTaken σ st (v.supply [(ver, some (.owned w))]) a (placeState a root p) (.atomic root ver ty site) := by
+    ActTaken σ st (v.supply [(ver, some (.owned w))]) a { placeState a root p with history }
+      (.atomic root ver ty site) := by
   have after := (DescribeProof.RootTypes.perform_wf laws well formed).wellFormed
   have shape := atomic_shape well.wellFormed formed
   obtain ⟨_, base, nodes⟩ := atomic_nodes well.wellFormed formed v typed
@@ -59,11 +62,7 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
   have fresh := (placementFresh_parts checks.1.1.1.2).2.1
   refine ⟨p, ⟨ite_eq_left rfl, apart⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
     fun _ _ _ _ => rfl, nodes, atomic_store laws well.wellFormed after shape fresh rooted cover read typed,
-    atomic_facts laws well.wellFormed after formed v typed constants meets, ?_, path⟩
-  refine List.all_eq_true.2 fun ⟨r, u⟩ _ => ?_
-  refine (Option.all_eq_true _ _).2 fun q _ => (Option.all_eq_true _ _).2 fun held _ => ?_
-  show (held.targets.isNone || σ.refValid a.history q.root == σ.refValid a.history q.root) = true
-  rw [beq_self_eq_true, Bool.or_true]
+    atomic_facts laws well.wellFormed after formed v typed constants meets, kept, path⟩
 
 /-- The reference to the whole state names the place of the state, and carries no
 key set, as no reference leads to an ordinary root. -/
