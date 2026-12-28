@@ -222,7 +222,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
     intro s' pathC
     have eq : c = ⟨z.root, z.path ++ s'⟩ := lands_unique (versionPath_lands pathC) (lands.append s')
     rw [stored]
-    exact leads_on below mem known at_ still listed sel content (eq ▸ hc)
+    exact Kernel.StateProof.NamedPlaces.leads_on below mem known at_ still listed sel content (eq ▸ hc)
   obtain ⟨z, now, type, held⟩ :=
     valued_named laws wf formed cover back after keeps inputs hroot leads (all.weaken (fun _ h => h) two)
   have hz : V.has z = true := has_of_isVer (wf_rootVer wv (t.root, z) (mem_of_lookup _ now))

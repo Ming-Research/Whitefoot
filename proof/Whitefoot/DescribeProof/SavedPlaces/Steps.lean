@@ -24,16 +24,16 @@ theorem act_names (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ) : 
   refine (?_ : NamesAct S act) made wf formed coded kept a b v w cover lasts was taken output after caps typed
   cases act with
   | constant => exact False.elim coded
-  | read => exact read_names laws ..
-  | form => exact form_names laws params ..
-  | formRange => exact formRange_names laws params ..
-  | refPart => exact refPart_names laws ..
-  | slice => exact slice_names laws ..
-  | declare => exact declare_names laws ..
-  | write => exact write_names laws ..
-  | through => exact through_names laws ..
-  | atomic => exact atomic_names laws ..
-  | leave => exact leave_names laws ..
+  | read => exact read_names laws _ _ _
+  | form => exact form_names laws params _ _ _ _ _
+  | formRange => exact formRange_names laws params _ _ _ _ _ _ _
+  | refPart => exact refPart_names laws _ _ _ _
+  | slice => exact slice_names laws _ _ _ _ _ _ _ _
+  | declare => exact declare_names laws _ _ _ _
+  | write => exact write_names laws _ _ _ _
+  | through => exact through_names laws _ _ _ _
+  | atomic => exact atomic_names laws _ _ _ _
+  | leave => exact leave_names laws _
   | _ => exact quiet_names laws rfl rfl
 
 theorem names_step (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src) : NamesStep R src := by

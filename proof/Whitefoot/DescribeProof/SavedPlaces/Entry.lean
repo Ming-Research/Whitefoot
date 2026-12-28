@@ -79,7 +79,9 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
         ((S.projectionOf (referentName x)).bind (contentIn (evalAll σ v S))) _ _
       rw [proj, hm, Option.map_some, Option.bind_some, parent]
       exact under_capture apart fun _ h => h
-  refine ⟨⟨_, entryRoots_rootVer_ref ha.1 hp, ?_⟩, sourced⟩
+  refine ⟨(?_ : NamedReference (entryRoots σ sig) v a (entryVerName x) (referentName x) g
+    ((entryRoots σ sig).locationsOf (paramTarget σ sig x) (entryVerName x))), sourced⟩
+  refine ⟨_, entryRoots_rootVer_ref ha.1 hp, ?_⟩
   rw [proj, rootTy, typed, snap, store, cover.2.1, place]
   cases g with
   | owned _ => cases captured

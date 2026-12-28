@@ -124,7 +124,7 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
     refine was.returned wf wt sub keeps hy placeT (formal t.root) fun ev' ver' names' => ?_
     have same : ev' = ev := Option.some.inj (ver'.symm.trans ver)
     rw [same] at names' ⊢
-    exact writes r x p t g u ev old known at_ still one content (there hp) heads ver names y h under some_ names'
+    exact writes r x p t g ty ev old known at_ still one content (there hp) heads ver names y h under some_ names'
   refine ⟨carry hx level (fun q hq => ⟨q, hq⟩) own,
     level.kept wf wt sub keeps (congrFun placeT t.root) (formal t.root), fun y below cap => ?_⟩
   obtain ⟨h, has, value, some_, under, was⟩ := source y below cap

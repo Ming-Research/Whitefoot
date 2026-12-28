@@ -155,7 +155,9 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
     | none =>
       have before := prior.known cover al mem own at_ content typed ref known valid
       obtain ⟨⟨tg, one, was, now⟩, _, same⟩ := kept r ver p g t ty mem at_ before valid content typed ref known
-      refine ⟨tg, one, settled_return was now same (anchor_tags was.at_ same ?_)⟩
+      have above : ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x :=
+        fun x hx d over ne => (same x hx d over ne).tag
+      refine ⟨tg, one, settled_return was now above (anchor_tags was.at_ above ?_)⟩
       rintro base ks rfl
       exact empty r ver p base ks t ty mem own at_ before valid content typed ref known
   · rw [place]
