@@ -86,11 +86,14 @@ def FrameParametersValid (R : Reader) (src : SourceProgram) (m : Machine SourceP
 
 /-- A frame may be evaluating its ordinary row or waiting for an atomic
 statement. Checking its handle does not require exclusive access to the object. -/
+def EvaluatingFrame (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  Ready m s f ∨ (m.ended = none ∧ ∃ strand callers o header seen next,
+    m.strand? s = some strand ∧ strand.pending = [] ∧ strand.mode = .atomic o header seen next ∧
+    strand.frames = f :: callers)
+
 def EvaluatingParametersValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s f, (Ready m s f ∨ (m.ended = none ∧ ∃ strand callers o header seen next,
-    m.strand? s = some strand ∧ strand.pending = [] ∧ strand.mode = .atomic o header seen next ∧
-    strand.frames = f :: callers)) → FrameParametersValid R src m prior s f
+  ∀ s f, EvaluatingFrame m s f → FrameParametersValid R src m prior s f
 
 section Evaluation
 

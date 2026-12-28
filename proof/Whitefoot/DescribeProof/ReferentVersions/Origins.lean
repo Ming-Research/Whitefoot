@@ -72,6 +72,21 @@ theorem OriginCases.start (cases_ : OriginCases R src m prior s id row)
       (transfers_formed R src accepts know.reads _ _ _ listed) taken
       (cases_.trace.standing know ⟨[], rfl⟩ stands S state)
 
+/-- Recover the invariant at any covered prefix, including one before
+a holder read. Identifying the capture with a place in the entry store
+is only needed later when a consumer requests a direct walk. -/
+theorem OriginCases.values (cases_ : OriginCases R src m prior s id row)
+    (know : RunsKnown R src) (accepts : R.Accepts src) (origin : Origin R src m prior s id p st a inputs)
+    {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    {b out} (taken : ActsTaken (R.setting src) st pre a b inputs out) :
+    ValuesUnder row (st.applyAll pre) b out := by
+  obtain ⟨well, initial⟩ := cases_.start know accepts origin
+  have formed := transfers_formed R src accepts know.reads _ _ _ listed
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  have support := cases_.edits _ _ _ _ origin _ listed
+  exact support.prefixOf.apply know.laws well formed.1 taken initial
+
 theorem versions_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
       ∃ row, OriginCases R src m prior s id row)
@@ -79,11 +94,7 @@ theorem versions_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
   rintro p st a inputs from_ _ pre post listed rfl b out taken v given cover
   obtain ⟨s, id, origin⟩ := origin_of_start from_
   obtain ⟨row, cases_⟩ := localCases _ _ _ _ _ _ origin
-  obtain ⟨well, initial⟩ := cases_.start know accepts origin
-  have formed := transfers_formed R src accepts know.reads _ _ _ listed
-  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-  have support := cases_.edits _ _ _ _ origin _ listed
-  have values := support.prefixOf.apply know.laws well formed.1 taken initial v given cover
+  have values := cases_.values know accepts origin listed taken v given cover
   exact values_at_cut values know.laws cover (cases_.roots _ _ _ _ origin pre post listed) post
 
 end Kernel.ReferentVersions

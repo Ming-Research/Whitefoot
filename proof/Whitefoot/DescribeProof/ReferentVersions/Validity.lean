@@ -26,25 +26,16 @@ structure BindingAt (st : State σ) (a : ArrivalAt σ) (x : String) (q : Place) 
   reference : h.targets.isNone = false
 
 theorem binding_at (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    {f : SourceFn} {pos : SPos} (known : KnownThere f pos st)
     {d : FormalReads} {ver : String} (formal : st.formal? r = some d) (root : st.rootVer r = some ver)
-    (fixed : referentAt f pos d.parameter = some r) (param : ParameterRoot st d) :
+    (kept : st.rootVer d.parameter = some (entryVerName d.parameter)) (plain : st.formal? d.parameter = none) :
     ∃ q h, BindingAt st a d.parameter q h ∧ a.capture d = some h := by
-  obtain ⟨⟨old, mem⟩, plain⟩ := param
-  have found : ∃ n, st.rootVer d.parameter = some n := by
-    cases eq : st.rootVer d.parameter with
-    | none => exact absurd eq (lookup_ne_none _ mem)
-    | some n => exact ⟨n, rfl⟩
-  obtain ⟨n, at_⟩ := found
-  have kept := (known _ _ _ fixed at_).2
-  simp only [State.passedKept, formal, Option.all_some, beq_iff_eq] at kept
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) (mem_of_lookup _ root)
   dsimp only at agree
   unfold RootAgreement at agree
   rw [formal] at agree
   obtain ⟨c, _, parts⟩ := Iterations.formalParts_of laws agree
-  have saved := captured laws cover formal root ⟨⟨old, mem⟩, plain⟩ parts.capture
   have member := mem_of_lookup _ kept
+  have saved := captured laws cover formal root ⟨⟨_, member⟩, plain⟩ parts.capture
   obtain ⟨p, placed, holds⟩ := cover.2.2.2.1 (d.parameter, entryVerName d.parameter) member
   dsimp only at holds
   unfold RootAgreement at holds
