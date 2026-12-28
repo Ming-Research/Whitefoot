@@ -23,16 +23,10 @@ namespace CountedSubscripts
 
 open Kernel RelProbe StateProbe StateCounter StatementInstances TemporaryWays
 
-theorem counted_iff {σ : StateSetting} [DecidableEq σ.Ty] {st : State σ} {v : SValuation} {path : SPath} :
-    PathCounted σ st v path ↔ countedB st v path = true := by
-  refine ⟨fun h => List.all_eq_true.2 fun x mem => ?_, countedB_sound⟩
-  obtain ⟨z, eq, ok⟩ := h x mem
-  simpa only [eq] using ok
-
 /-- An array of nine elements. -/
 def nine : Owned :=
   .agg false 0 (Parts.ofList [some (u 9), some (u 9), some (u 0),
-    some (.agg false 0 (Parts.ofList ((List.range 9).map fun k => some (u k))))])
+    some (.agg false 0 (Parts.ofList ((List.range 9).map fun (k : Nat) => some (u k))))])
 
 def array : Cx := ({} : Cx).applyAll [.lit "b" nine (T.arr u64), .declare "xs" "xs" "b" "xs0"]
 

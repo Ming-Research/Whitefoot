@@ -352,6 +352,16 @@ theorem countedB_sound {st : State σ} {v : SValuation} {path : SPath} (holds : 
   · next z eq => exact ⟨z, eq, one⟩
   · cases one
 
+omit [DecidableEq σ.Ty] in
+theorem counted_iff {st : State σ} {v : SValuation} {path : SPath} :
+    PathCounted σ st v path ↔ countedB st v path = true := by
+  refine ⟨fun h => List.all_eq_true.2 fun x mem => ?_, countedB_sound⟩
+  obtain ⟨z, eq, ok⟩ := h x mem
+  simpa only [eq] using ok
+
+instance {st : State σ} {v : SValuation} {path : SPath} : Decidable (PathCounted σ st v path) :=
+  decidable_of_iff (countedB st v path = true) counted_iff.symm
+
 /-- Whether a value is a reference to a run. -/
 def isRun : Option Held → Bool
   | some (.range ..) => true
