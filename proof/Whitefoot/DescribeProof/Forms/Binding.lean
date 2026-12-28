@@ -46,20 +46,18 @@ structure BindingRows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
       (.write (Place.binding f.readAct name) (.ref p keys) next) u acc
 
 theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
-    {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {permits : HostPermits} (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) :
     BindingRows R src m f strand := by
-  refine ⟨fun path => row_goes h free reach ready found path, ?_⟩
+  refine ⟨fun path => row_goes h tries ready found path, ?_⟩
   intro name p keys next u acc ending path
-  rw [Others.read_ready h free reach ready] at path ⊢
+  rw [Others.read_ready h.toLandsAt ready] at path ⊢
   let dst := Place.binding f.act name
   let value := Held.ref p keys
   let a : Access := { kind := .write, place := dst }
   obtain ⟨added, after, t, step⟩ : ∃ added after t, RowAdvance strand.reach (.write dst value next) u
       { kind := .write, place := dst.redirectBy strand.reach.redirect } added after t :=
-    row_goes h free reach ready found path
+    row_goes h tries ready found path
   have change : RowAdvance strand.reach (.write dst value next) u a (RowEvent.ofWrite a dst value) next t := by
     cases step with
     | write _ hd hp =>
@@ -73,13 +71,13 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
     exact does_outside (fun owner => (normalExit_apart owner).elim)
   left
   letI := R.bodyTypes src
-  obtain ⟨owned, run⟩ := row_runs h free reach ready found
+  obtain ⟨owned, run⟩ := row_runs h ready found
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   have result : (w.realized src env start received).result m strand f =
       .ok t (acc ++ RowEvent.ofWrite a dst value) ctl :=
     (CutRow.path_runs (RowPrefix.step path change)).trans rfl
   obtain ⟨fn, j, b, node, input, out, at_⟩ := SharesKept.at_of owned run result
-  let d := SharesKept.contextOf owned (Others.owned_reached h free reach).2 run stack result at_
+  let d := SharesKept.contextOf owned h.owned.2 run stack result at_
   let x : RowAccess d.toRowRun := ⟨_, u, acc, a, _, _, t, path, change, rfl⟩
   have record : RowEvent.refBind (.binding d.f.act name) [p] value.support ∈ x.added :=
     List.mem_cons_of_mem _ List.mem_cons_self
