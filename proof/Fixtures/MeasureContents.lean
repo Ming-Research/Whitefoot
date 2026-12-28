@@ -87,3 +87,39 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' : Arrival
   exact ⟨w, fromCall, raw, selections⟩
 
 end MeasureContents
+
+namespace MeasureContents
+
+open Kernel Kernel.StateProof
+
+variable {σ : StateSetting} {a b : ArrivalAt σ} {st : State σ} {v : SValuation}
+  {prior out : SValuation → Prop}
+
+-- The caller chooses the input. A later ordinary root read must use the
+-- value reached from that choice, including when a name was reused.
+example {acts : List (Act σ)} (laws : StateLaws σ) (taken : ActsTaken σ st acts a b prior out)
+    (wf : st.WellFormed = true) (formed : st.actsFormed acts = true)
+    (input : prior v) (cover : CoversUnder σ st a v) :
+    ∃ w, out w ∧ KeepsInputs st v w ∧
+      ∀ r ver ty path y x, (st.applyAll acts).formal? r = none →
+        (st.applyAll acts).rootVer r = some ver → (st.applyAll acts).tyOf ver = some ty →
+        Bounds.ReadsAt (st.applyAll acts) ver path y →
+        contentIn (evalAll σ w (st.applyAll acts)) y = some (.owned x) →
+        ∃ target, Holds1 (st.applyAll acts) w y x target ∧ typedHeld σ (.owned x) target = true := by
+  obtain ⟨w, accepted, kept, after, _⟩ := acts_inputs laws taken wf formed input cover
+  exact ⟨w, accepted, kept, fun _ _ _ _ _ _ plain root type read value =>
+    ordinary_read_at laws after plain root type read value⟩
+
+-- The summary values and clause inputs belong to the same iteration.
+example {derives : State σ → Obligation → Bool} {h : HeaderInfo} {nexts : List (State σ)}
+    {s : State σ} (sound : DerivesSound σ derives) (arrived : ArrivesAtHeader σ st h nexts s a v)
+    (apart : (headerValues σ derives st h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
+    (accepted : headerRejection derives h st nexts = none) (input : prior v)
+    (available : ReadsAvailable σ (headerValues σ derives st h) a h.stated (FromHeader st s h a prior)) :
+    ∃ u w, FromHeader st s h a prior w ∧ CoversUnder σ (header σ derives st h) a w ∧
+      CoversUnder σ (headerSummaries st h) a u ∧ KeepsHeaderValues σ st h u w := by
+  obtain ⟨u, w, fromHeader, covered, summaries, kept, _⟩ :=
+    header_inputs sound arrived apart accepted input available
+  exact ⟨u, w, fromHeader, covered, summaries, kept⟩
+
+end MeasureContents
