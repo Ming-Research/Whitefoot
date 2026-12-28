@@ -85,12 +85,17 @@ theorem arrived_at_once
       n1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = f :: callers ∧
       Arrivals.CleanupOnly st1.pending := by
   obtain ⟨n1, sub, step, _, _⟩ := left_by h free ex ready arrives row
-  obtain ⟨st1, g1, callers, found, mode, frames, _, cleanup⟩ :=
+  obtain ⟨st1, g1, callers, found, mode, frames, act, cleanup⟩ :=
     Arrivals.runs_after (c := R.started src start received) row.ready row.running row.row step once
+  have reach : ∀ {x rest}, (x :: rest) <:+ prior →
+      Reaches (R.started src start received) env (Machine.start (R.started src start received)) x := fun {x rest} there =>
+    newest_reached (execution_suffix (m :: prior) x rest ex (there.trans (List.suffix_cons m prior)))
+  have own : g.act = f.readAct := (Others.read_ready h free (reach row.before) row.ready).symm.trans row.own
   obtain ⟨st, seen, _, stack, _⟩ :=
     Arrivals.store_since (R := w.realized src env start received)
       (fun _ reach => Others.owned_reached h free reach) found mode frames cleanup prior m ex sub ready.1
-      fun x rest before size => row.last x rest before (by simp only [List.length_cons] at size; omega) _ row.own
+      fun x rest before size is => row.last x rest before (by simp only [List.length_cons] at size; omega) g1
+        ((Others.read_ready h free (reach before) is).trans (act.trans own)) is
   obtain ⟨_, actual, there, _, _, _, _, top⟩ := id ready
   obtain rfl := Option.some.inj (there.symm.trans seen)
   have resumed := (List.cons.inj (top.symm.trans stack)).1
