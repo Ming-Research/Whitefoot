@@ -654,7 +654,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
       ((st.tyOf ver).bind fun t => pathTy σ t (path.canonical st.canon)) = some bt → ∃ w, σ.typed w bt = true)
     (h : rangeAt σ st v a name root path ty selector extent = true) :
     ∃ g, v.own name = some g ∧ RefTarget.fits
-      ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false⟩
+      ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false⟩
       σ v (evalAll σ v st) st.tyOf g = true := by
   obtain ⟨tc, ver', baseTy, p, source, b, g, hcells, hver', hbase, hp, hsource, hb, hg, hown⟩ := rangeAt_parts h
   rw [hver] at hver'
@@ -690,7 +690,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     · have hne : ¬ (path.canonical st.canon).isEmpty = true := fun h1 => he (List.isEmpty_iff.1 h1)
       rw [ite_eq_right hne, hrt] at hb
       exact hb
-  have hsrc : SourceOf ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false⟩
+  have hsrc : SourceOf ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none, false, false⟩
       p ((st.projectionOf root).bind (contentIn (evalAll σ v st))) source := by
     rcases hheld with h1 | ⟨c, b0, es0, ks0, h1, h2, h3⟩
     · exact Or.inl h1

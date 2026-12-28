@@ -221,7 +221,7 @@ of the state after the read of the selection's holder, whose value the walk and 
 state agree on, that the reference is valid and resolves, that the map has its table,
 and that the one target the reference selects is a run whose number its root's
 version gives (`EntriesFacts`). The word is there, as for `ReferencesForm`. Nothing
-is said of the act that forms the reference, or of what it makes. -/
+is said of the act that forms the reference, or of what it makes. #2226 proves it. -/
 def EntriesForm : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
@@ -264,7 +264,8 @@ def SelectionForm : Prop :=
     ∀ later st b held, K.Edge (acts ++ later) st b held → NamesPlaced rd.names f.readAct st b held →
     ∀ steps acc k, K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names (steps + 1)
         (.node "atom" [.node "borrow_expr" [o, p]]) k) acc st b →
-      (∀ t evs y, K.Ends b.store (withPlace (R.params src) (R.source src) f.readAct rd.names steps map) (.gives t evs y) →
+      (∀ t evs y, K.Ends b.store (withPlace (R.params src) (R.source src) f.readAct rd.names steps map)
+        (.gives t evs y) →
         t.placeExists y.place = true) ∧
       ∀ ty pre, acts = pre ++ selectionActs name (name ++ " map") (name ++ " set") ty →
         ∀ c out, ActsTaken (R.setting src) st pre b c held out →
@@ -373,7 +374,8 @@ theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
 theorem atomActs_borrow (none_ : runBorrow? p = none) (one : entriesBorrow? rd.key p = none)
     (gives : atomActs rd name (fuel + 1) (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x)) :
     x = name ∧ ∃ as at_ ty form, placeActs rd name fuel p = some (as, at_) ∧
-      rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧ at_.forming name ty (rd.measure p) = some form ∧
+      rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧
+        at_.forming name ty (rd.measure p) = some form ∧
         acts = as ++ [form] := by
   have h : (match runBorrow? p with
       | some run => (runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map
@@ -445,7 +447,8 @@ theorem atomActs_selection (none_ : runBorrow? p = none) {map set : Tree}
   obtain ⟨toSet, forSet, made⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨ty, typed, made⟩ := Option.bind_eq_some_iff.1 made
   cases made
-  exact ⟨rfl, as, at_, bs, at', first, second, rty, sty, ty, toMap, toSet, typedMap, typedSet, typed, forMap, forSet, rfl⟩
+  exact ⟨rfl, as, at_, bs, at', first, second, rty, sty, ty, toMap, toSet, typedMap, typedSet, typed,
+    forMap, forSet, rfl⟩
 
 /-- A borrow of the entries that a key set selects walks the map's place and the set's,
 and reads the set once. -/
@@ -1339,7 +1342,8 @@ theorem operands_taken (places : PlacesStep) (forms : ReferencesForm) (entries :
     ∀ n, PlacesTo K fn rd q written n ∧ AtomsTo K fn rd q written n
   | 0 => ⟨placesTo_zero, atoms_taken forms entries selections given placesTo_zero⟩
   | n + 1 =>
-    have here := places _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given n (operands_taken places forms entries selections given n).2
+    have here := places _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given n
+      (operands_taken places forms entries selections given n).2
     ⟨here, atoms_taken forms entries selections given here⟩
 
 end TheAtoms

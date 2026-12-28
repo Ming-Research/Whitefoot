@@ -78,9 +78,11 @@ def PlaceAt.Keys (q : PlaceAt) (st : State σ) (v : SValuation) (keys : List Pla
 /-- The part `path` of the target `t`, which the reference `ref` selects, is
 the readonly number `w` of a map [PRE-1, MSR-1]. It is found from the state's
 version, by the reference's own source, and from the content the reference has
-in the store, and the two agree. No path that a write could take leads there. -/
+in the store, and the two agree. Where the version is a whole map, a reference
+to the number has a path there too, which leads to the same word. No path that a write could take leads there. -/
 structure NumberAt (st : State σ) (v : SValuation) (s : Store) (ref : String)
     (t : RefTarget) (path : SPath) (ver : String) (w : EntriesWord) : Prop where
+  marked : t.capture.isRun = true ∨ t.writable = false
   canonical : st.canon (st.canon ref) = st.canon ref
   version : st.rootVer t.root = some ver
   present : ∃ u, contentValue (evalAll σ v st) ver = some u
@@ -94,8 +96,9 @@ structure NumberAt (st : State σ) (v : SValuation) (s : Store) (ref : String)
     let memo := evalAll σ v st
     let src := st.rangeSource t.root (t.capture.source (st.canon ref))
     let below := t.capture.below ++ path.canonical st.canon
-    src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo))
-      (contentIn memo src.ref) (st.tyOf src.ref) (contentValue memo ver) below = none ∧
+    (∀ r, src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo))
+      (contentIn memo src.ref) (st.tyOf src.ref) (contentValue memo ver) below = some r →
+        r.1 = w.place ∧ (contentValue memo ver).bind (·.at? r.2) = some w.value) ∧
     src.number σ (v.place t.root) (src.projection.bind (contentIn memo))
       (contentIn memo src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue memo ver) below t.path = some w
 
@@ -113,10 +116,11 @@ structure NumberFound (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref :
 
 /-- A place reached through a reference to the length of selected entries,
 with no step below it, is the number `w`. The code knows no root of such a
-reference, whose selection only its holder has. -/
+reference, whose selection only its holder has. Its target is marked as one that
+may be a length (`RefTarget.writable`), also below a cover a header saved. -/
 def PlaceAt.IsNumber (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (w : EntriesWord) : Prop :=
   q.root = none ∧ q.path = [] ∧ ∃ ref, q.through = some ref ∧ ∃ t ver,
-    t.entriesLength = true ∧ NumberFound st a v ref [] t ver w
+    t.writable = false ∧ NumberFound st a v ref [] t ver w
 
 /-- A place as the acts read it: the storage their paths lead to
 (`PlaceAt.Is`), or the readonly number of selected entries, found with the key
@@ -139,7 +143,8 @@ theorem PlaceAt.Reads.written {q : PlaceAt} {st : State σ} {a : ArrivalAt σ} {
       (List.mem_filter.1 (found.one.symm ▸ List.mem_singleton.2 rfl :
         t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
     have ordinary := (formed.1.1.1.2 t mem).2.2
-    simp [number] at ordinary
+    rw [number] at ordinary
+    cases ordinary
 
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, a place with
@@ -160,9 +165,11 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
-moves a part (`heldMoves`); and an atomic statement's guard, which reads the
-bindings of its block. With each are the position its types are read at and the
-tree the source wrote for one of its trees, by which the reading types it. -/
+moves a part (`heldMoves`), at the phase the symbolic code has the point at;
+and the guard at the entry of an atomic statement, which
+reads the bindings of its block before the block can reassign them. With each
+are the position its types are read at and the tree the source wrote for one of
+its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
     List (Tree × ActReads σ × Nat × SPos × (Tree → Tree)) :=
   match stmtAt f.body pt.pos with
@@ -178,7 +185,7 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
-      if s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
+      if pt.phase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
         [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
       else []
 

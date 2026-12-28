@@ -1330,7 +1330,8 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     capture := if l.plain then .plain else .saved l
     projection := bases.projectionOf l.root
     choice := some (h.choiceName r l.root)
-    entriesLength := l.entriesLength }
+    entriesLength := l.entriesLength
+    lengths := l.lengths }
 
 def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (bases : State σ)
     (r : String) (ls : List HeaderLoc) : List RefTarget :=
