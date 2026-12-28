@@ -190,12 +190,13 @@ theorem exit_edge {e : SymEdge σ} (h : e ∈ exitEdges prm sp src f) :
 abbrev headerPt (f : SourceFn) (q : SPos) : SPt := { fn := f.name, pos := q, tag := "header" }
 
 /-- What a header's part of the table is: the header, entered from the last
-point of the walk of the edge `e0`; the invariants after it; and the point
-after them. The part's next-header inputs are the last points of other edges'
-walks that pass the header, and its record for the arrivals has the header's
-own information and its entering input. -/
-theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm sp src f settled q = some part) :
-    ∃ e0 ∈ liveEdges prm sp src f, headerOf e0.passed = some q ∧
+point of the walk of the edge `e0`, the loop statement's own at its first
+phase; the invariants after it; and the point after them. The part's
+next-header inputs are the last points of other edges' walks that pass the
+header, none of them that statement's own at its first phase, and its record
+for the arrivals has the header's own information and its entering input. -/
+theorem headerPart_full {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm sp src f settled q = some part) :
+    ∃ e0 ∈ liveEdges prm sp src f, entersOwn e0 q = true ∧ headerOf e0.passed = some q ∧
       ∃ (rest : List Passed) (info : HeaderInfo),
         part.1 = (headerPt f q, .header (chainOf f (sp.localInvariant f) e0).2.2.1.1
             (chainOf f (sp.localInvariant f) e0).2.2.1.2 info) ::
@@ -204,7 +205,7 @@ theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
             (passChain (σ := σ) f (sp.localInvariant f) (headerPt f q) "header" (headerPt f q, []) rest 0 []).2.1.1
             (passChain (σ := σ) f (sp.localInvariant f) (headerPt f q) "header" (headerPt f q, []) rest 0 []).2.1.2)] ∧
         part.2.1.1 = headerPt f q ∧
-        (∀ x ∈ part.2.1.2, ∃ e ∈ liveEdges prm sp src f, headerOf e.passed = some q ∧
+        (∀ x ∈ part.2.1.2, ∃ e ∈ liveEdges prm sp src f, entersOwn e q = false ∧ headerOf e.passed = some q ∧
           x = (chainOf f (sp.localInvariant f) e).2.2.1) ∧
         part.2.2.1 = (q, info, (chainOf f (sp.localInvariant f) e0).2.2.1) := by
   unfold fnHeaderPart headerPartOf at h
@@ -222,7 +223,7 @@ theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
     have headed := (chain_facts f (sp.localInvariant f) e0).2.2.1
     rw [shape] at headed
     simp only [Bool.and_eq_true, beq_iff_eq] at is
-    refine ⟨e0, he, by rw [← headed]; exact is.2, rest, ?_⟩
+    refine ⟨e0, he, is.1, by rw [← headed]; exact is.2, rest, ?_⟩
     cases o : Kernel.headerOf prm sp src f q e0.dst (liveEdges prm sp src f) with
     | none => rw [o] at h; cases h
     | some opened =>
@@ -234,12 +235,33 @@ theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
       obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hx
       obtain ⟨hc, passes⟩ := List.mem_filter.1 hc
       obtain ⟨e, he', rfl⟩ := List.mem_map.1 hc
-      refine ⟨e, he', ?_, rfl⟩
-      rw [← (chain_facts f (sp.localInvariant f) e).2.2.1]
       have passes : ((chainOf f (sp.localInvariant f) e).2.2.2.map (·.1) == some q &&
         !entersOwn (chainOf f (sp.localInvariant f) e).1 q) = true := passes
-      exact beq_iff_eq.1 (Bool.and_eq_true_iff.1 passes).1
+      rw [chainOf_edge, Bool.and_eq_true, Bool.not_eq_true'] at passes
+      refine ⟨e, he', passes.2, ?_, rfl⟩
+      rw [← (chain_facts f (sp.localInvariant f) e).2.2.1]
+      exact beq_iff_eq.1 passes.1
   · cases h
+
+/-- What a header's part of the table is, without which edges are the loop
+statement's own. -/
+theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm sp src f settled q = some part) :
+    ∃ e0 ∈ liveEdges prm sp src f, headerOf e0.passed = some q ∧
+      ∃ (rest : List Passed) (info : HeaderInfo),
+        part.1 = (headerPt f q, .header (chainOf f (sp.localInvariant f) e0).2.2.1.1
+            (chainOf f (sp.localInvariant f) e0).2.2.1.2 info) ::
+          (passChain (σ := σ) f (sp.localInvariant f) (headerPt f q) "header" (headerPt f q, []) rest 0 []).1 ++
+          [(SPt.of e0.dst, .step
+            (passChain (σ := σ) f (sp.localInvariant f) (headerPt f q) "header" (headerPt f q, []) rest 0 []).2.1.1
+            (passChain (σ := σ) f (sp.localInvariant f) (headerPt f q) "header" (headerPt f q, []) rest 0 []).2.1.2)] ∧
+        part.2.1.1 = headerPt f q ∧
+        (∀ x ∈ part.2.1.2, ∃ e ∈ liveEdges prm sp src f, headerOf e.passed = some q ∧
+          x = (chainOf f (sp.localInvariant f) e).2.2.1) ∧
+        part.2.2.1 = (q, info, (chainOf f (sp.localInvariant f) e0).2.2.1) := by
+  obtain ⟨e0, he0, _, passes, rest, info, shape, at', inputs, record⟩ := headerPart_full h
+  exact ⟨e0, he0, passes, rest, info, shape, at', fun x hx =>
+    have ⟨e, he, _, input⟩ := inputs x hx
+    ⟨e, he, input⟩, record⟩
 
 /-- The acts a point no header's walk ends at takes, each with its point, are the
 last of the walks of the edges that arrive there. -/
