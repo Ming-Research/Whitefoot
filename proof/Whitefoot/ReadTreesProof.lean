@@ -185,7 +185,7 @@ theorem kid_tokens {n : String} {k : Tree} {ks : List Tree} (mem : k ∈ ks) : k
 /-- Tokens in the order of their offsets are each there once and have a width. -/
 theorem ascending_spans : ∀ {ts : List Tok} {lo : Nat}, ascending lo ts = true →
     (∀ t ∈ ts, lo ≤ t.start ∧ t.start < t.stop) ∧ ts.Nodup
-  | [], _, _ => ⟨fun _ mem => by cases mem, .nil⟩
+  | [], _, _ => ⟨fun _ mem => (List.not_mem_nil mem).elim, List.nodup_nil⟩
   | t :: ts, lo, h => by
     rw [ascending, Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq] at h
     obtain ⟨⟨low, wide⟩, rest⟩ := h
