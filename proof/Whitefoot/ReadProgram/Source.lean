@@ -1,0 +1,396 @@
+import Whitefoot.ReadBodies.Types
+import Whitefoot.ReadProgram.Instances
+import Whitefoot.ReadProgram.Names
+import Whitefoot.ReadTrees
+import Whitefoot.Rows
+
+/-!
+# The source the rows run (FN-2, FN-6, GRAM-1)
+
+The rows and the chapters that read a body look a function, a type and a
+constant up by one name, and a type at a place of the tree by the tree alone.
+So the source holds a function for each instance (`unitInstances`), whose
+types are the instance's own, with the names of `ReadRecords/InstanceNames.lean`
+and `Names.lean`, and no two of its declarations share an offset.
+
+A declaration is rewritten to tokens, and the grammar derives its tree from
+them again. So the tree has the grammar's shape whatever was written, and one
+that does not derive is reported and left out. Chapter 6 resolves every name
+that is rewritten, in the record that writes it, an alias there included. No
+declaration of an accepted program has the spelling of a constant that is
+visible where it is declared [TYPE-6], except a name a clause binds for
+itself, which the walk carries.
+
+What stays as written: the names of bindings, parameters, fields, variants and
+labels; the prelude's functions and types, and the operations; and in a type's
+own declaration, its generic list and the names of the groups it uses, which no
+row and no judgment of a state reads.
+-/
+
+namespace Kernel.ReadProgram
+
+open Modules (DeclRef Inst Site FileId ModId DeclView CallW CallStep)
+open ReadRecords (Unread Form child? leaves leaf? pathNames pathOf nodeSpan)
+
+/-! ## Tokens -/
+
+/-- A word to write: its shape and its text. -/
+abbrev Word := Shape × String
+
+/-- A word of the grammar with the shape the lexer gives it. -/
+def word (s : String) : Word :=
+  match formSegment 0 (bytesOf s) with
+  | .ok [t] => (t.shape, s)
+  | _ => (.punct, s)
+
+/-- What a rewritten node gives: its tokens, and what could not be written. -/
+structure Out where
+  toks : List Tok := []
+  unread : List Unread := []
+  deriving Inhabited
+
+instance : Append Out := ⟨fun a b => { toks := a.toks ++ b.toks, unread := a.unread ++ b.unread }⟩
+
+def Out.join (os : List Out) : Out := { toks := os.flatMap (·.toks), unread := os.flatMap (·.unread) }
+
+/-- Words in place of some tokens, each with the span of the whole. -/
+def inPlace (ts : List Tok) (ws : List Word) : Out :=
+  let start := (ts.head?.map (·.start)).getD 0
+  let stop := (ts.getLast?.map (·.stop)).getD 0
+  { toks := ws.map fun w => { shape := w.1, text := w.2, start, stop } }
+
+/-! ## Closed types -/
+
+mutual
+/-- A function argument of a closed type as the instance it names. -/
+def instOf : FnTy → Option Inst
+  | .param _ => none
+  | .fn r ts cs fs => (instsOf fs).map fun fs =>
+      ⟨r, ts.map (Ty.toTyRef 0) ++ cs.map (CArg.toTyRef 0), fs⟩
+
+def instsOf : List FnTy → Option (List Inst)
+  | [] => some []
+  | f :: fs => (instOf f).bind fun i => (instsOf fs).map (i :: ·)
+end
+
+/-- A closed const argument. -/
+def constWords : CArg → Option (List Word)
+  | .lit n => some [(.num, toString n)]
+  | _ => none
+
+/-- An argument list in its angle brackets, or nothing for an empty one. -/
+def angled : List (List Word) → List Word
+  | [] => []
+  | a :: rest => word "<" :: a ++ rest.flatMap (word "," :: ·) ++ [word ">"]
+
+/-- A function argument by the name of its instance. -/
+def fnWords (name : Inst → String) (f : FnTy) : Option (List Word) :=
+  (instOf f).map fun i => [word "fn", (.lower, name i)]
+
+mutual
+/-- A closed type, a nominal's arguments in the order in which `Ty` holds
+them. That order is one for all uses, and may differ from the declaration's
+between kinds. -/
+def typeWords (name : Inst → String) : Ty → Option (List Word)
+  | .param _ | .run false _ => none
+  | .run true e => (typeWords name e).map fun e => word "Run" :: angled [e]
+  | .named d ts cs fs =>
+    (typesWords name ts).bind fun ts => (cs.mapM constWords).bind fun cs =>
+      (fs.mapM (fnWords name)).map fun fs => (.upper, nominalName d) :: angled (ts ++ cs ++ fs)
+  | t => some [word t.text]
+
+def typesWords (name : Inst → String) : List Ty → Option (List (List Word))
+  | [] => some []
+  | t :: ts => (typeWords name t).bind fun t => (typesWords name ts).map (t :: ·)
+end
+
+/-! ## The walk -/
+
+/-- What the walk of one declaration reads: its scope, the names of the
+instances, and the instance it is of with its actuals and the calls chapter 6
+typed in it, for a function. -/
+structure Setting where
+  scope : NameScope
+  name : Inst → String
+  /-- The callee of a call, by the instance's typed calls and otherwise by its
+  resolution, as a clause's. -/
+  called : CallW → Option Inst := fun _ => none
+  inst : Option (Inst × List Ty × List CArg × List FnTy) := none
+
+/-- An argument of a list at an instance. -/
+def argumentWords (e : Setting) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (a : L3.Argument) : Option (List Word) :=
+  match L3.typeParts [a], L3.constants [a], L3.fnParts [a] with
+  | [t], _, _ => typeWords e.name (t.subst σ ρ φ)
+  | _, [c], _ => constWords (c.subst ρ)
+  | _, _, [f] => fnWords e.name (f.subst σ ρ φ)
+  | _, _, _ => none
+
+/-- The file a declaration is in, with no role. -/
+def Setting.at (e : Setting) : ReadRecords.Where := { file := e.scope.f }
+
+def Setting.report (e : Setting) (form : Form) (n : Tree) : Out :=
+  { toks := n.tokens, unread := [{ site := nodeSpan e.scope.f n, form }] }
+
+/-- An optional `targs` at an instance, after a group's expansion [FN-3]. -/
+def closedArguments (e : Setting) (list : Tree) : Option (List Word) :=
+  e.inst.bind fun (_, σ, ρ, φ) =>
+    (L3.FullArguments.read e.scope none (nodeSpan e.scope.f list)
+      ((ReadRecords.readTargs e.at (some list)).1.map ReadRecords.spelledToks)).bind fun xs =>
+      (xs.mapM (argumentWords e σ ρ φ)).map angled
+
+/-- A `type` at an instance. -/
+def closedType (e : Setting) (n : Tree) : Option (List Word) :=
+  e.inst.bind fun (_, σ, ρ, φ) =>
+    match elabTy e.scope none (nodeSpan e.scope.f n) (ReadRecords.spelledToks (ReadRecords.readType e.at n).1) with
+    | .ok t => typeWords e.name (t.subst σ ρ φ)
+    | .error _ => none
+
+/-- The name of the type a path names, where it names a declared one. A type
+parameter, a prelude type and a group's name have none. -/
+def nominalAt (e : Setting) (names : List Tok) : Option String :=
+  match lookup e.scope (typeNameUse (pathOf names) none (ReadRecords.spanOf e.scope.f names)) with
+  | .ok (.target (.decl r _) _) => some (nominalName (DeclId.ofRef e.scope.p.stdRoot r))
+  | _ => none
+
+/-- A type's written name, in place of its path's tokens. -/
+def typeNameOut (e : Setting) (ts : List Tok) : Out :=
+  match nominalAt e (pathNames ts) with
+  | some x => inPlace ts [(.upper, x)]
+  | none => { toks := ts }
+
+/-- The constant a name of a value position names. -/
+def constantAt (e : Setting) (t : Tok) : Option ConstId :=
+  match lookup e.scope (constNameUse t.text none (ReadRecords.tokSpan e.scope.f t)) with
+  | .ok (.local l) => e.inst.map fun i => .parameter i.1 l.name
+  | .ok (.target (.decl r _) _) => some (.named r)
+  | _ => none
+
+def constantOut (e : Setting) (bound : List String) (t : Tok) : Out :=
+  if bound.contains t.text then { toks := [t] } else
+    match constantAt e t with
+    | some c => inPlace [t] [(.lower, constantName c)]
+    | none => { toks := [t] }
+
+/-- A name in a `const`, which stands inside a type: its value. A type's own
+parameter keeps its name. -/
+def valueOut (e : Setting) (t : Tok) : Out :=
+  match constNameInt e.scope none (ReadRecords.tokSpan e.scope.f t) t.text with
+  | some z => if z ≥ 0 then inPlace [t] [(.num, toString z.toNat)] else { toks := [t] }
+  | none => { toks := [t] }
+
+/-- A token that stands for itself. The suffix of a generic literal names a
+type parameter, and the literal is that of the actual [FORM-5]: `0_T` and
+`1_T` are `0.0` and `1.0` of a float type. -/
+def leafOut (e : Setting) (t : Tok) : Out :=
+  match e.inst, ReadRecords.literalParts t with
+  | some (_, σ, _, _), (body, [.name ⟨.here, [x]⟩ 0]) =>
+    match σ[typeParamIndex e.scope.d x]? with
+    | some (.float b) => inPlace [t] [(t.shape, s!"{body}.0_f{b}")]
+    | some (.int b s) => inPlace [t] [(t.shape, s!"{body}_{(Ty.int b s).text}")]
+    | _ => e.report .unreadType (.leaf t)
+  | _, _ => { toks := [t] }
+
+/-- The callee of a construction: its type's name and arguments, and its
+variant after them where the source leaves the enum out. -/
+def constructionOut (e : Setting) (callee : Tree) (id : DeclId) (variant : Option String) : Out :=
+  let list := ((ReadRecords.partsOf callee).pack).bind (child? · "targs")
+  match list, list.bind (closedArguments e) with
+  | some l, none => e.report .unreadType l
+  | _, args => inPlace callee.tokens ((.upper, nominalName id) :: args.getD [] ++
+      (variant.toList.flatMap fun v => [word "::", (.upper, v)]))
+
+/-- The kids of a call after its callee and the arguments it writes after
+`::`. -/
+def afterArguments : List Tree → List Tree
+  | .leaf t :: list :: rest => if t.text == "::" && list.prod == "targs" then rest else .leaf t :: list :: rest
+  | ks => ks
+
+/-- A node of a declaration with its names resolved. `bound` are the names of
+the clauses around it. -/
+def rewrite (e : Setting) : Nat → List String → Tree → Out
+  | _, _, .leaf t => leafOut e t
+  | 0, _, n => e.report .unbuiltDeclaration n
+  | fuel + 1, bound, .node p kids =>
+    let n := Tree.node p kids
+    let go := rewrite e fuel bound
+    -- the tokens of its own that satisfy `x` as `f` writes them
+    let own (x : Terminal) (f : Tok → Out) : Out := Out.join (kids.map fun
+      | .leaf t => if satisfies t x then f t else leafOut e t
+      | k => go k)
+    if p == "type" then
+      if e.inst.isSome then
+        match closedType e n with
+        | some ws => inPlace n.tokens ws
+        | none => e.report .unreadType n
+      else own .typeid fun t => typeNameOut e [t]
+    else if p == "targs" && e.inst.isSome then
+      match closedArguments e n with
+      | some ws => inPlace n.tokens ws
+      | none => e.report .unreadType n
+    else if p == "type_path" then typeNameOut e (leaves n)
+    else if p == "let_stmt" then own .typeid fun t => typeNameOut e [t]
+    else if p == "const" then own .ident (valueOut e)
+    else if p == "pbase" || p == "arm" || p == "epsuffix" || p == "erange" then
+      -- a field's name follows a `.`, and an index is in brackets
+      if p == "epsuffix" && ReadRecords.writes n "." then { toks := n.tokens } else own .ident (constantOut e bound)
+    else if p == "range_clause" || p == "ensures_clause" then
+      let inner := bound ++ ReadRecords.clauseBinders n
+      Out.join (kids.map (rewrite e fuel inner))
+    else if p == "call" then
+      let marker := kids.takeWhile (·.prod != "callee")
+      match (ReadRecords.readCall e.at n).1, child? n "callee" with
+      | some c, some callee =>
+        let rest := (kids.drop marker.length).drop 1
+        let start : Out := { toks := marker.flatMap Tree.tokens }
+        match calleeOf e.scope none c with
+        | some (.source ..) | some (.formal _) | some (.member ..) =>
+          match e.called c with
+          | some j => start ++ inPlace callee.tokens [(.lower, e.name j)] ++ Out.join ((afterArguments rest).map go)
+          | none => e.report .unresolvedCallee n
+        | some (.construct id v) => start ++ constructionOut e callee id v ++ Out.join (rest.map go)
+        | some (.prelude _) | some (.op _) => Out.join (kids.map go)
+        | none => e.report .unresolvedCallee n
+      | _, _ => e.report .unresolvedCallee n
+    else Out.join (kids.map go)
+
+/-! ## The declarations -/
+
+/-- One declaration of the source: the instance it is and its name, for a
+function; the file and the span it is written at; its production and its
+tokens there. -/
+structure Piece where
+  inst : Option Inst := none
+  name : String := ""
+  site : Site
+  production : String
+  out : Out
+
+/-- The node a declaration's record was read from. -/
+def declarationNode (trees : List (FileId × Tree)) (f : FileId) (d : DeclView) : Option Tree :=
+  (trees.lookup f).bind fun t => (t.kids.flatMap Tree.kids).find? fun n => n.prod != "" && nodeSpan f n == d.site
+
+/-- A declaration's tokens under a name, without its generic list where it is
+an instance's. -/
+def named (e : Setting) (n : Tree) (x : Terminal) (w : Word) : Out :=
+  let upTo := n.kids.takeWhile fun
+    | .leaf t => !satisfies t x
+    | .node .. => true
+  match n.kids.drop upTo.length with
+  | own :: rest =>
+    let rest := if e.inst.isSome then rest.filter (·.prod != "generics") else rest
+    { toks := upTo.flatMap Tree.tokens } ++ inPlace own.tokens [w] ++
+      Out.join (rest.map (rewrite e (ReadRecords.steps n) []))
+  | [] => e.report .unbuiltDeclaration n
+
+/-- What the source is built from: the program as chapter 6 reads it and as it
+types it, its inventory, the trees of its records and the instances. -/
+structure Parts where
+  given : Given
+  raw : Modules.Program
+  typed : Modules.Program
+  inv : Inventory
+  trees : List (FileId × Tree)
+  instances : List Inst
+
+def partsOf (g : Given) (src : SourceProgram) : Parts :=
+  let raw := ReadRecords.readProgram src
+  let typed := raw.typed g.modules g.types
+  { given := g, raw, typed, inv := Inventory.ofProgram g.modules g.types raw, trees := ReadRecords.treesOf src .source,
+    instances := instancesOf g typed }
+
+/-- The name of an instance: `main` for the one the execution starts at. A
+program that has no entry starts nothing, and no function of it is `main`. -/
+def Parts.name (b : Parts) (i : Inst) : String :=
+  match entryOf b.typed with
+  | some r => ReadRecords.unitName ⟨r, [], []⟩ i
+  | none => ReadRecords.instanceName i
+
+/-- The struct and enum declarations of the bound unit. -/
+def nominalUnits (b : Parts) : List Piece :=
+  match Modules.boundUnit b.raw with
+  | .ok u => u.modules.flatMap fun m => (Modules.moduleDecls b.raw m).filterMap fun (f, d) =>
+      if d.kind == .struct || d.kind == .enum then
+        let e : Setting := { scope := .of b.given.modules b.given.types b.raw m f d, name := b.name }
+        some <| match declarationNode b.trees f d with
+          | some n => { site := d.site, production := n.prod,
+                        out := named e n .typeid (.upper, nominalName (DeclId.ofRef b.raw.stdRoot (.decl m d.name))) }
+          | none => { site := d.site, production := "",
+                      out := { unread := [{ site := d.site, form := .unbuiltDeclaration }] } }
+      else none
+  | _ => []
+
+/-- The function of an instance, or nothing for one without a source body. -/
+def functionUnit (b : Parts) (i : Inst) : Option Piece :=
+  (Modules.definitionOf b.raw i.fn).map fun (m, f, d) =>
+    let scope := NameScope.of b.given.modules b.given.types b.raw m f d
+    let nt := (typeBinders d.header.generics).length
+    let calls := Modules.callsOf b.given.modules b.typed i
+    let called (c : CallW) : Option Inst :=
+      (calls.findSome? fun
+        | .inst j s => if s == c.site then some j else none
+        | .op .. => none).orElse fun _ =>
+      -- a clause's call is in no typed body
+      ((calleeView scope nt 0 c).bind fun v => Modules.stepOf b.given.modules b.typed m f i { callee := v, site := c.site }).bind fun
+        | .inst j _ => some j
+        | .op .. => none
+    match declarationNode b.trees f d, instanceArgs b.inv nt i.tys, instanceFns b.inv i.fns with
+    | some n, some (σ, ρ), some φ =>
+      { inst := some i, name := b.name i, site := d.site, production := n.prod,
+        out := named { scope, name := b.name, called, inst := some (i, σ, ρ, φ) } n .ident (.lower, b.name i) }
+    | _, _, _ => { inst := some i, name := b.name i, site := d.site, production := "",
+                   out := { unread := [{ site := d.site, form := .unbuiltDeclaration }] } }
+
+/-- Every declaration, in the order in which their offsets lie. -/
+def unitsOf (b : Parts) : List Piece := nominalUnits b ++ b.instances.filterMap (functionUnit b)
+
+/-- The distance between the offsets of two declarations: past the end of
+every record. -/
+def strideOf (src : SourceProgram) : Nat := src.records.foldl (fun n r => max n r.2.2.length) 0 + 1
+
+/-- A declaration's tree, its offsets moved by its place among them, or none
+where its tokens do not derive, hold a name no reader gives, or declare
+another function than the one it is of. -/
+def Piece.tree (stride : Nat) (k : Nat) (u : Piece) : Option Tree :=
+  match (production? u.production).isSome, derive u.production (u.out.toks.map (shiftTok (k * stride))) with
+  | true, .ok d =>
+    if d.tokens.all Tok.readable && d.paramsShaped && u.inst.isSome == (u.production == "fn_decl") &&
+        (u.inst.isNone || (readFn d).name == u.name) then some d else none
+  | _, _ => none
+
+/-- The source of some declarations. -/
+def assemble (ds : List Tree) : Source := readSource (.node "program" (ds.map fun d => .node "item" [d]))
+
+/-- The trees of the declarations, each with its unit. -/
+def builtUnits (stride : Nat) (us : List Piece) : List (Piece × Option Tree) :=
+  (Modules.indexed us).map fun (k, u) => (u, u.tree stride k)
+
+/-- The source the rows run, with one function for each instance that has a
+source body. -/
+def sourceOf (g : Given) (src : SourceProgram) : Source :=
+  assemble ((builtUnits (strideOf src) (unitsOf (partsOf g src))).filterMap (·.2))
+
+/-- What the source leaves out: the walk of the calls where it is not whole,
+each name and type that does not resolve, and each declaration that is not
+built. -/
+def unreadSource (g : Given) (src : SourceProgram) : List Unread :=
+  let b := partsOf g src
+  unreadWalk g b.typed ++ (builtUnits (strideOf src) (unitsOf b)).flatMap fun (u, t) =>
+    u.out.unread ++ if t.isNone && u.out.unread.isEmpty then [{ site := u.site, form := .unbuiltDeclaration }] else []
+
+/-! ## The way back -/
+
+/-- Where a span of the source is written: the instance whose function it is
+in, none in a type's declaration, and the span in its record. -/
+def originOf (g : Given) (src : SourceProgram) (start stop : Nat) : Option (Option Inst × Site) :=
+  let stride := strideOf src
+  ((unitsOf (partsOf g src))[start / stride]?).map fun u =>
+    (u.inst, ⟨u.site.file, start % stride, stop - start / stride * stride⟩)
+
+/-- Whether a function of the source is an instance of a generic one. A
+judgment that chapter 6, 7 or 10 makes of the written body alone is not made
+of it again [OWN-16, OP-5, PRF-1]. -/
+def concreteOf (g : Given) (src : SourceProgram) (name : String) : Bool :=
+  let b := partsOf g src
+  b.instances.any fun i => b.name i == name && !(i.tys.isEmpty && i.fns.isEmpty)
+
+end Kernel.ReadProgram

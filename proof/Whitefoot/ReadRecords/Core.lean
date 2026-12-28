@@ -31,6 +31,19 @@ inductive Form where
   | missingRecord
   /-- A record of the bound unit that the input gives more than once. -/
   | repeatedRecord
+  /-- A function of the bound unit whose calls the walk does not follow to
+  their end [FN-6]. -/
+  | unfinishedWalk
+  /-- An entry of the graph beside its first: the source the rows run starts
+  at one [PROG-3]. -/
+  | furtherEntry
+  /-- A callee that names no function, operation or construction here. -/
+  | unresolvedCallee
+  /-- A written type that gives no closed type at an instance. -/
+  | unreadType
+  /-- A declaration whose instance does not derive with the reader's names,
+  or whose record is not found. -/
+  | unbuiltDeclaration
   /-- A node with no arm in its reader, by its production. -/
   | node (production : String)
   deriving Repr, BEq, DecidableEq, Inhabited

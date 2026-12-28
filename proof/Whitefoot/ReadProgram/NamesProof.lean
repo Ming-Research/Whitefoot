@@ -1,0 +1,111 @@
+import Whitefoot.ReadProgram.Names
+import Whitefoot.ReadRecords.InstanceNamesProof
+
+/-!
+# Two constants or two types with one name are one (CONST-2, TYPE-2)
+-/
+
+namespace Kernel.ReadProgram
+
+open ReadRecords (component_injective instance_injective text_injective instanceChars instanceName instanceName_chars)
+
+theorem constantName_chars (c : ConstId) : (constantName c).toList = match c with
+    | .named r => '@' :: 'c' :: Modules.component r.text []
+    | .parameter i x => '@' :: 'g' :: Modules.component x (instanceChars i []) := by
+  cases c <;> simp [constantName]
+
+theorem constantName_injective {a b : ConstId} (e : constantName a = constantName b) : a = b := by
+  have chars := congrArg String.toList e
+  rw [constantName_chars, constantName_chars] at chars
+  cases a with
+  | named r =>
+    cases b with
+    | named s =>
+      simp only [List.cons.injEq, true_and] at chars
+      rw [text_injective (component_injective chars).1]
+    | parameter i x => simp at chars
+  | parameter i x =>
+    cases b with
+    | named s => simp at chars
+    | parameter j y =>
+      simp only [List.cons.injEq, true_and] at chars
+      obtain ⟨rfl, rest⟩ := component_injective chars
+      rw [(instance_injective i j [] [] rest).1]
+
+theorem constantName_head (c : ConstId) : (constantName c).toList.head? = some '@' := by
+  rw [constantName_chars]
+  cases c <;> rfl
+
+/-- A name that starts with another character is no constant's. No written
+name starts with `@`, and neither does a binding's, which is its written name
+with its position. -/
+theorem constantName_apart (c : ConstId) {s : String} (h : s.toList.head? ≠ some '@') : constantName c ≠ s :=
+  fun e => h (e ▸ constantName_head c)
+
+/-- No declaration writes a constant's name. -/
+theorem constantName_written (c : ConstId) {s : String}
+    (h : L3.SourceRecord.token [.ident, .typeid, .opname] s = true) : constantName c ≠ s :=
+  constantName_apart c (L3.name_start h)
+
+theorem instance_second (i : Modules.Inst) : ∃ c rest, instanceChars i [] = c :: rest ∧ (c = '+' ∨ c = '.') := by
+  obtain ⟨fn, tys, fns⟩ := i
+  rw [instanceChars, Modules.component]
+  cases fn.text.toList with
+  | nil => exact ⟨_, _, rfl, .inr rfl⟩
+  | cons => exact ⟨_, _, rfl, .inl rfl⟩
+
+/-- A constant's name is no instance's. -/
+theorem constantName_instance (c : ConstId) (i : Modules.Inst) : constantName c ≠ instanceName i := by
+  intro e
+  have chars := congrArg String.toList e
+  obtain ⟨x, rest, form, which⟩ := instance_second i
+  rw [constantName_chars, instanceName_chars, form] at chars
+  cases c <;> simp only [List.cons.injEq, true_and] at chars <;>
+    rcases which with rfl | rfl <;> exact absurd chars.1 (by decide)
+
+theorem constantName_unit (c : ConstId) (entry i : Modules.Inst) : constantName c ≠ ReadRecords.unitName entry i := by
+  unfold ReadRecords.unitName
+  split
+  · exact constantName_apart c (by decide)
+  · exact constantName_instance c i
+
+/-- Two declared types with one name are one, a prelude type's name being one
+that a source can write. -/
+theorem nominalName_injective {a b : DeclId} (pa : ∀ n, a = .prelude n → n.toList.head? ≠ some '@')
+    (pb : ∀ n, b = .prelude n → n.toList.head? ≠ some '@') (e : nominalName a = nominalName b) : a = b := by
+  have chars := congrArg String.toList e
+  cases a with
+  | prelude n =>
+    cases b with
+    | prelude m => exact congrArg _ e
+    | host p =>
+      refine absurd ?_ (pa n rfl)
+      rw [show n = nominalName (.host p) from e]
+      simp [nominalName]
+    | program m x =>
+      refine absurd ?_ (pa n rfl)
+      rw [show n = nominalName (.program m x) from e]
+      simp [nominalName]
+  | host p =>
+    cases b with
+    | prelude m =>
+      refine absurd ?_ (pb m rfl)
+      rw [show m = nominalName (.host p) from e.symm]
+      simp [nominalName]
+    | host q =>
+      simp only [nominalName, String.toList_ofList, List.cons.injEq, true_and] at chars
+      rw [(component_injective chars).1]
+    | program m x => simp [nominalName] at chars
+  | program m x =>
+    cases b with
+    | prelude n =>
+      refine absurd ?_ (pb n rfl)
+      rw [show n = nominalName (.program m x) from e.symm]
+      simp [nominalName]
+    | host q => simp [nominalName] at chars
+    | program n y =>
+      simp only [nominalName, String.toList_ofList, List.cons.injEq, true_and] at chars
+      obtain ⟨rfl, rfl⟩ := L3.Names.key_injective (component_injective chars).1
+      rfl
+
+end Kernel.ReadProgram
