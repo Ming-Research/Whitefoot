@@ -1675,6 +1675,8 @@ import Whitefoot.DescribeProof.Forms.Returning.CallSlots
 import Whitefoot.DescribeProof.Forms.Returning.Occupied
 import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.ListRows
+import Whitefoot.DescribeProof.Forms.Returning.ListTargets
+import Whitefoot.DescribeProof.Forms.Returning.ListArrived
 import Whitefoot.DescribeProof.Forms.Returning.Successor
 import Whitefoot.DescribeProof.Forms.Returning.Stages
 import Whitefoot.DescribeProof.Forms.Returning.Scope
