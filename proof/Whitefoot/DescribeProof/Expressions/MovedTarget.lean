@@ -140,7 +140,7 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
     rw [nodeAccessesFrom_append, List.getElem?_append_left before] at at_
     obtain ⟨l, x, r, left', right', parts, reads, _⟩ :=
       nodeAccesses_at d.widths d.context pre 0 d.input i s at_
-    have goes := I.S.goes (show x ∈ pre by rw [parts]; simp)
+    have goes := I.S.goes x (by rw [parts]; simp)
     have plain := CutRow.unmarked_event (kw := d.widths) (c := d.context)
       (st := l.foldl (fun st e => (evStep d.context st e).1) d.input) (k := 0 + l.length) goes s
     rw [reads, mark'] at plain
