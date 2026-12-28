@@ -87,6 +87,7 @@ variable (R : Realized C P Ty) (sizes : Extra)
 local notation "view" => project (ofExtra sizes) R.nodeOf
 local notation "mapped" => strand Point.own (stack R.nodeOf) (boundary sizes)
 
+omit [Code C P] in
 /-- A launch or return can change the store and the trace between
 boundaries. Only its own strand changes in the strand list. -/
 theorem inside_set {base : Machine (Point P)} {st : Strand (Point P)}
