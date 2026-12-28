@@ -14,7 +14,7 @@ namespace Kernel.FormsProof.ParameterRoots
 
 open StateProof StateProof.Extend DescribeProof DescribeProof.KnownReferents
 
-variable {σ : StateSetting} {st : State σ} {F : Fixes}
+variable {σ : StateSetting} {st : State σ} {F : DescribeProof.KnownReferents.Fixes}
 
 private theorem set_present {r : String} (s : State σ) (root ver : String)
     (h : (s.rootVer r).isSome = true) : ((s.setRoot root ver).rootVer r).isSome = true := by
@@ -39,8 +39,8 @@ private theorem present_after (laws : StateLaws σ) (well : WF st) {a : Act σ}
   | true => rw [(perform_quiet laws well a formed q).1.rootVer]; exact h
   | false =>
     cases a with
-    | constant .. => exact absurd calm id
-    | leave .. => cases plain
+    | constant name k => exact absurd calm id
+    | leave root => cases plain
     | declare x root v ver => exact declared st x root v ver h
     | write root place wk ver =>
       change ((st.write root (place.canonical st.canon) (st.canonWrite wk) ver).rootVer r).isSome = true
@@ -89,7 +89,7 @@ private theorem calm_step (laws : StateLaws σ) (sound : F.Sound) (well : WF st)
     have source : e ∈ F.known := by rw [← good.known]; exact mem
     exact off e source
 
-theorem walk (laws : StateLaws σ) (sound : F.Sound) {acts : List (Act σ)} (walks : Walks F acts) :
+theorem walk (laws : StateLaws σ) (sound : F.Sound) {acts : List (Act σ)} (walks : DescribeProof.KnownReferents.Walks F acts) :
     ∀ {s : State σ}, WF s → Good F s → ParameterRoots s → s.actsFormed acts = true →
       ParameterRoots (s.applyAll acts) := by
   induction walks with

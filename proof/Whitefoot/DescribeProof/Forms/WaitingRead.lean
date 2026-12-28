@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Forms.AtomicParameters
+import Whitefoot.DescribeProof.Forms.ParameterStates
 import Whitefoot.DescribeProof.Forms.WaitingEdge
 
 /-!
@@ -40,7 +42,7 @@ theorem waiting_read (h : DescribePremises w permits src env start received)
     (exists_ : m.store.placeExists place = true) (handle : m.store.get? place = some (.owned (.handle o))) :
     let done := acts ++ [Act.read (σ := R.setting src) name root q.path]
     ∃ a out, Along R src m prior s f state inputs done a out ∧ a.store = m.store ∧
-      ValidAs m s f.readAct [] (state.applyAll done) a := by
+      (state.applyAll done).formalsRooted = true ∧ ValidAs m s f.readAct [] (state.applyAll done) a := by
   intro done
   obtain ⟨after, transfer⟩ := id edge
   have all := H.formed _ transfer
@@ -59,8 +61,13 @@ theorem waiting_read (h : DescribePremises w permits src env start received)
       (R.source src) fn f.point) (fuel := tree.stmt.tokens.length * 4 + 8)
     (by rw [rowReads, H.stands]; exact List.mem_cons_self) (x := x)
     (by rw [single]; exact List.mem_cons_self) inside gives root_ direct along edge well.wellFormed
-    (ReferentsKnown.acts h.laws initial formed.1 known) one walk exists_ handle
-  refine ⟨a, out, reached, store, ?_⟩
+    (FormalsNamed.acts h.laws initial formed.1 known) one walk exists_ handle
+  have params := ParameterRoots.at_point h.accepts h.reads h.laws H.state H.mem
+    (DescribeProof.KnownReferents.of_fn H.named H.caller)
+  have eaten : Formed.Eating done := Formed.eating_append
+    ((Formed.walks_eat _ _).place name p _ gives) (Formed.eating_one rfl)
+  have rooted := operands_rooted h.laws initial all.1 eaten (params.rooted initial)
+  refine ⟨a, out, reached, store, rooted, ?_⟩
   have before := (Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := state)
     (strand := st) h.validity).valid
   have same := (validAs_reads reads).mp (valid.2 before)

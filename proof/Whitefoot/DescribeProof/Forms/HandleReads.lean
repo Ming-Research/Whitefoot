@@ -21,7 +21,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {done : List (Act (R.setting src))} {acc : List RowEvent}
 
 private theorem does_handle (row : Evaluates R src env start m prior s f st strand fn tree rd fuel id)
-    (plain : strand.reach.redirect = []) (known : ReferentsKnown st)
+    (plain : strand.reach.redirect = []) (known : FormalsNamed st)
     {q : PlaceAt} {r name : String} (root : q.root = some r) (direct : q.through = none)
     (along : Along R src m prior s f st inputs done a held)
     (edge : OnEdge R src f st (done ++ [.read name r q.path]))
@@ -57,7 +57,7 @@ private theorem does_handle (row : Evaluates R src env start m prior s f st stra
       have one := all.2
       simp only [State.actsFormed, Bool.and_true] at one
       have read := handle_read_taken row.laws root direct well.wellFormed
-        (ReferentsKnown.acts row.laws initial all.1 known) one names exists_ got
+        (FormalsNamed.acts row.laws initial all.1 known) one names exists_ got
       refine (more _ _ _ (along.step read (fun _ => rfl)) ⟨advance, ?_⟩).2 why stop owner
       rw [validAs_reads (fun e mem => by rw [List.mem_singleton.1 mem]; rfl)]
       simp only [Act.formedIn, Bool.and_eq_true] at one
@@ -76,7 +76,7 @@ private theorem does_handle (row : Evaluates R src env start m prior s f st stra
 /-- The acts up to an operation failure while looking up any one of the
 targets suffice. No assumption about a later handle is needed. -/
 theorem does_handles (row : Evaluates R src env start m prior s f st strand fn tree rd fuel id)
-    (plain : strand.reach.redirect = []) (known : ReferentsKnown st)
+    (plain : strand.reach.redirect = []) (known : FormalsNamed st)
     {tag : Nat → String → String} {ps : List Tree} {i : Nat} {acts : List (Act (R.setting src))}
     (inside : ∀ p ∈ ps, Walked fn f.point.pos id p ∧ p.prod = "place")
     (made : handleReads rd fuel tag (ps.zipIdx i) = some acts)

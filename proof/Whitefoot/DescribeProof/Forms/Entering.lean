@@ -163,7 +163,7 @@ private theorem handle_in_use {σ : StateSetting} {st : State σ} {q : PlaceAt} 
 the waiting frame. Neither reads through a formal referent. -/
 theorem handle_read_taken {σ : StateSetting} (laws : StateLaws σ) {q : PlaceAt} {name r : String}
     (root : q.root = some r) (direct : q.through = none) {st : State σ} (well : st.WellFormed = true)
-    (known : ReferentsKnown st) (formed : (Act.read name r q.path : Act σ).formedIn st = true)
+    (known : FormalsNamed st) (formed : (Act.read name r q.path : Act σ).formedIn st = true)
     {a : ArrivalAt σ} {held : SValuation → Prop} {place : Place} {o : ObjId}
     (names : ∀ v, held v → CoversUnder σ st a v → a.store.placeExists place = true →
       q.InUse st [.read name r q.path] → q.Is st a v place)
@@ -196,7 +196,7 @@ theorem handle_taken {env : Env} {start : EntryStart} (expressions : Expressions
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (along : Along R src m prior s f st inputs [] (R.reading src m prior s f) inputs)
     (edge : OnEdge R src f st (acts ++ [.read name r q.path]))
-    (well : (st.applyAll acts).WellFormed = true) (known : ReferentsKnown (st.applyAll acts))
+    (well : (st.applyAll acts).WellFormed = true) (known : FormalsNamed (st.applyAll acts))
     (formed : (Act.read name r q.path : Act (R.setting src)).formedIn (st.applyAll acts) = true)
     {events : List RowEvent} {place : Place}
     (walk : Walks (Q := SourcePt) strand.reach m.store

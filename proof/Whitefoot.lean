@@ -1611,7 +1611,6 @@ import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Completed
 import Whitefoot.DescribeProof.Forms.AtomicNodes
 import Whitefoot.DescribeProof.Forms.ParameterRoots
-import Whitefoot.DescribeProof.Forms.ParameterActs
 import Whitefoot.DescribeProof.Forms.AtomicParameters
 import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.AtomicStops
