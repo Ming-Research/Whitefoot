@@ -87,7 +87,7 @@ jobs:
             grep -E 'exit |test result:' "$RUNNER_TEMP/$ARM.log"
             echo "$ARM microseconds [decisions, root hits, trials, settled hits, vacuity calls]"
             grep 'instances-of-two-rounds' "$PROBE"
-            sort -k2,2rn "$PROBE" | head -5
+            sort -k2,2rn "$PROBE" | sed -n '1,5p'
             wc -l "$PROBE"
           done
           diff <(cut -d' ' -f1 "$RUNNER_TEMP/base.txt" | sort) <(cut -d' ' -f1 "$RUNNER_TEMP/point.txt" | sort)
