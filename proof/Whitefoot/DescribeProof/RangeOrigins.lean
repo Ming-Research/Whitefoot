@@ -31,7 +31,7 @@ theorem root_before (laws : StateLaws σ) {r : String} : ∀ {acts : List (Act �
   | [], _, _, _, _, none_ => none_
   | act :: acts, st, w, formed, evals, none_ => by
     obtain ⟨one, rest⟩ := formed_cons formed
-    refine root_before laws (RootTypes.perform_wf laws w one) rest
+    refine root_before laws (st := st.perform act) (acts := acts) (RootTypes.perform_wf laws w one) rest
       (fun x mem => evals x (List.mem_cons_of_mem _ mem)) ?_
     rcases operand_act_cases (evals act List.mem_cons_self) with ⟨root, ver, rfl⟩ | ⟨quiet, _⟩
     · by_cases same : r = root
