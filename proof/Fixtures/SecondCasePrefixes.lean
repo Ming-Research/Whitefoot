@@ -1,3 +1,4 @@
+import Whitefoot.FactsStep
 import Whitefoot.PremiseWalk
 import Whitefoot.ReadyArrivalsProof
 import Fixtures.SecondCaseWalk

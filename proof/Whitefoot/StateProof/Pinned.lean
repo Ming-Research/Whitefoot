@@ -139,7 +139,11 @@ theorem Alike.supplied {st T : State σ} {v w : SValuation} (h : Alike st v w) (
   · obtain ⟨x, found⟩ := Option.isSome_iff_exists.mp made
     exact evalNode_named (v := v.supply batch) (w := w.supply batch) h.place h.took memo _ n
       (by simp only [SValuation.supply, found, Option.getD_some])
-      (by simp only [SValuation.supply, found])
+      (by
+        simp only [SValuation.supply, found]
+        cases x with
+        | none => rfl
+        | some y => cases y <;> rfl)
   intro n mem
   cases old : st.has n.name with
   | false => exact .inl (all n mem old)
