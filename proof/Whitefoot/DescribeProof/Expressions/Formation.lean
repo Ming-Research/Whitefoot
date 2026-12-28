@@ -9,13 +9,15 @@ import Whitefoot.DescribeProof.Expressions.PartReads
 parameter, the content of a whole root, the place both the version and the store lead
 to, and the key sets (`FormationFacts`). `formation_facts` gives them of one state
 and one arrival from what is known there of its roots and of the targets its references
-select (`FormationReady`), the validity and the led paths of the parameters.
+select (`FormationReady`), and from the validity, the content and the led paths of
+the parameters at this use.
 
 - A whole root that is no parameter's referent has the content the store holds, an
   owned value (`Store.borrowedThere`). That its version is typed does not say so,
   since any reference is of a type with no range and no variants (`typedHeld`).
-- A whole referent of a parameter has the content its version has while the parameter
-  is valid.
+- A whole referent of a parameter has the content its version has. That is asked only
+  of the referent the new reference is formed to, or that the reference it is formed
+  through selects. A parameter that ended can have a version with no content.
 - The key sets of a projected referent are those of what the parameter was passed.
 
 `references_form_of` takes the two cuts of a row's edge to it. The validity comes from
@@ -35,26 +37,21 @@ variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation}
 references select.
 
 - `parameters`: a parameter's binding is a root of the state and no referent.
-- `contents`: the version of a valid parameter's referent has a content. One that
-  ended can have none, since a write may have replaced what it referred to.
 - `whole`: every other root is a whole binding or the whole state of an object.
 - `targets`: a selected target records the projection of its root, but for a run a
-  parameter was passed whole.
-- `lasting`: where a valid reference selects a whole referent, the parameter of that
-  referent is valid too: both refer to one place, and what ends one ends the other. -/
+  parameter was passed whole. -/
 structure FormationReady (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop where
   parameters : ∀ r d, st.formal? r = some d →
     (∃ ver, (d.parameter, ver) ∈ st.roots) ∧ st.formal? d.parameter = none
-  contents : ∀ r, (st.formal? r).isSome = true → formalValid st a r = true →
-    ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V
   whole : ∀ r ver p, (r, ver) ∈ st.roots → st.formal? r = none → a.place r = some p → p.path = []
   targets : ∀ ref, referenceValid st a v ref = true → ∀ t ∈ st.targetsOf st.nodes.length ref,
     t.selected v (evalAll σ v st) = true →
       ((∃ m, t.capture = .formal m) ∧ t.path = [] ∧ (st.projectionOf t.root).isSome = true) ∨
         t.projection = st.projectionOf t.root
-  lasting : ∀ ref, referenceValid st a v ref = true → ∀ t ∈ st.targetsOf st.nodes.length ref,
-    t.selected v (evalAll σ v st) = true → t.path = [] → st.projectionOf t.root = none →
-      formalValid st a t.root = true
+
+/-- The version of a root that is a parameter's referent has a content. -/
+def ReferentFilled (st : State σ) (v : SValuation) (r : String) : Prop :=
+  (st.formal? r).isSome = true → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V
 
 /-! ## The content of a whole root -/
 
@@ -79,11 +76,11 @@ theorem whole_at {r : String} {q : Place} (plain : st.projectionOf r = none)
 
 /-- A root whose whole place a reference can be formed to has a version with a content. -/
 theorem root_has_content (covers : CoversUnder σ st a v) (ready : FormationReady st a v) {r : String} {p : Place}
-    (plain : st.projectionOf r = none) (valid : formalValid st a r = true) (at_ : placeAtPath σ st v r [] = some p)
+    (plain : st.projectionOf r = none) (filled : ReferentFilled st v r) (at_ : placeAtPath σ st v r [] = some p)
     (there : a.store.borrowedThere p = true) :
     ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V := by
   cases own : st.formal? r with
-  | some d => exact ready.contents r (by rw [own]; rfl) valid
+  | some d => exact filled (by rw [own]; rfl)
   | none =>
     obtain ⟨place, ver, version⟩ := whole_at plain at_
     have got := own_version covers own version place
@@ -234,7 +231,7 @@ theorem projected_keys (laws : StateLaws σ) (covers : CoversUnder σ st a v) (r
 /-- Where the one target of a reference leads, by a path with no step, its root's version
 has a content. -/
 theorem through_content (covers : CoversUnder σ st a v) (ready : FormationReady st a v) {ref : String} {t : RefTarget}
-    {path : SPath} {place : Place} (valid : t.path = [] → formalValid st a t.root = true)
+    {path : SPath} {place : Place} (filled : ReferentFilled st v t.root)
     (at_ : throughPlace σ st v a.store ref t path = some place)
     (there : a.store.borrowedThere place = true) (empty : t.path ++ path = [])
     (plain : st.projectionOf t.root = none) :
@@ -243,7 +240,7 @@ theorem through_content (covers : CoversUnder σ st a v) (ready : FormationReady
   rcases Writes.throughPlace_at at_ with ⟨_, led⟩ | ⟨_, _, _, led⟩
   · subst below
     rw [above] at led
-    exact root_has_content covers ready plain (valid above) led there
+    exact root_has_content covers ready plain filled led there
   · have content := address_content (Option.map_eq_some_iff.2 ⟨_, led, rfl⟩)
     exact content
 
@@ -254,6 +251,9 @@ theorem formation_facts (laws : StateLaws σ) (well : st.WellFormed = true) (cov
     (after : ∀ r, at_.root = some r → formalValid st a r = true)
     (led : ∀ r, at_.root = some r → (st.formal? r).isSome = true → at_.path ≠ [] →
       placeUnder σ st v r at_.path = (formalPlace σ st v a r at_.path).filter a.store.placeExists)
+    (filled : ∀ r, at_.root = some r → ReferentFilled st v r)
+    (reached : ∀ ref, at_.root = none → at_.through = some ref → ∀ t ∈ st.targetsOf st.nodes.length ref,
+      t.selected v (evalAll σ v st) = true → ReferentFilled st v t.root)
     (there : a.store.borrowedThere place = true) (is_ : at_.Is st a v place) (has : at_.Keys st v keys) :
     FormationFacts start b st a v at_ keys := by
   constructor
@@ -268,7 +268,7 @@ theorem formation_facts (laws : StateLaws σ) (well : st.WellFormed = true) (cov
     refine ⟨before r root, after r root, formal_leads laws well covers ready (led r root) here, ?_, ?_⟩
     · intro empty plain
       rw [empty] at here
-      exact root_has_content covers ready plain (after r root) here there
+      exact root_has_content covers ready plain (filled r root) here there
     · intro ref projection
       exact projected_keys laws covers ready projection version (after r root)
   · intro root ref through t mem chosen
@@ -281,8 +281,7 @@ theorem formation_facts (laws : StateLaws σ) (well : st.WellFormed = true) (cov
     have recorded : t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root :=
       fun run _ => selected_projection (ready.targets ref valid t mem chosen) run
     refine ⟨recorded, fun empty plain =>
-      through_content covers ready (fun whole => ready.lasting ref valid t mem chosen whole plain) found there empty
-        plain,
+      through_content covers ready (reached ref root through t mem chosen) found there empty plain,
       fun own input => ?_⟩
     unfold PlaceAt.Keys at has
     rw [through] at has
@@ -303,6 +302,9 @@ cut of its edge.
 
 - `valid`: the parameter of each referent a later act goes to is valid there.
 - `led`: the version and the store lead each later act to one place.
+- `filled`: the referent each later act goes to has a content there.
+- `reached`: so has the referent of a target that a later act goes to through a
+  reference, whatever became of that referent's parameter.
 - `ready`: what the state has of its roots and its references' targets. -/
 structure FormationInputs : Prop where
   valid : ∀ {acc acts st a held}, InRow R src m prior s f acc acts st a held → ∀ v, held v →
@@ -310,6 +312,13 @@ structure FormationInputs : Prop where
       formalValid st a r = true
   led : ∀ {acts st a held}, OnEdge R src m prior s f acts st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → ledAlike (R.setting src) st v a acts = true
+  filled : ∀ {acc acts st a held}, InRow R src m prior s f acc acts st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ act ∈ acts, ∀ r path, act.place? = some ⟨.root r, path⟩ →
+      ReferentFilled st v r
+  reached : ∀ {acts st a held}, OnEdge R src m prior s f acts st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ act ∈ acts, ∀ ref path, act.place? = some ⟨.through ref, path⟩ →
+      ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll (R.setting src) v st) = true →
+        ReferentFilled st v t.root
   ready : ∀ {acts st a held}, OnEdge R src m prior s f acts st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → FormationReady st a v
 
@@ -329,6 +338,11 @@ theorem references_form_of
     simp only [PlaceAt.forming, root, Option.some.injEq] at forming
     subst forming
     rfl
+  have passes : ∀ ref, at_.root = none → at_.through = some ref → act.place? = some ⟨.through ref, at_.path⟩ := by
+    intro ref root through
+    simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+    subst forming
+    rfl
   have next_ := K.edge_after (Formed.place_rootless found) edge taken
   have here := given.edge next_
   have well := (here.formed h.accepts h.reads h.laws).1
@@ -339,7 +353,10 @@ theorem references_form_of
     (fun r root => inputs.valid initial u earlier covered act (List.mem_append_right _ List.mem_cons_self) r _
       (goes r root))
     (fun r root => inputs.valid final v holds covers act List.mem_cons_self r _ (goes r root))
-    (fun r root known steps => ?_) there is_ has
+    (fun r root known steps => ?_)
+    (fun r root => inputs.filled final v holds covers act List.mem_cons_self r _ (goes r root))
+    (fun ref root through => inputs.reached here v holds covers act List.mem_cons_self ref _ (passes ref root through))
+    there is_ has
   exact ledAlike.place (inputs.led here v holds covers) List.mem_cons_self (more := [])
     (by rw [List.append_nil]; exact goes r root) known steps
 
