@@ -456,7 +456,7 @@ theorem allRead_resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
 
 /-- What can supply the destination of a whole-binding write. -/
 def BindingWrite (b : Body Ty) (e : Ev Ty) (y : String) : Prop :=
-  y ∈ e.boundRefs ∨ (∃ p guard, e = .atomicBegin y p guard) ∨
+  y ∈ e.boundRefs ∨ y ∈ e.begun ∨
   (∃ t, b.decl? y = some (t, .own)) ∨ (b.decl? y = none ∧ isEntryName y = false)
 
 /-- What an access of an event owes a reference that survives it. -/
@@ -727,6 +727,29 @@ theorem cert_init (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src T
       (wInfo.resolve sU).mono fun e he => List.mem_append.mpr (.inr he)
     obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
     exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) sa hs l' hl'
+
+/-- A close writes its binding whole. The handle it consumes is its control's,
+no access of the row's. -/
+theorem cert_close (c : Ctx Ty) (a : AState Ty) (k : Nat) (x y : String)
+    (facts : EvFacts c a (.close x y)) (clean : (evStep c a (.close x y)).2 = []) :
+    ∃ evs, Survives c a (.close x y) evs ∧
+      ∀ sa ∈ evAccesses kw c a k (.close x y), ∀ l' ∈ sa.locs, AnswersIn c (.close x y) sa l' evs := by
+  let ls : List (Leaf Ty) := [.use (wholeOf y) .move]
+  have step : evStep c a (.close x y) =
+      ((writeEffect c (useLeaves c a ls).1 (wholeOf x)).bind x, (useLeaves c a ls).2) := rfl
+  rw [step] at clean
+  obtain ⟨evsU, sU, _⟩ := useLeaves_steps c a ls clean
+  obtain ⟨evsW, sW, wInfo⟩ := writeInfo_steps c (useLeaves c a ls).1 (wholeOf x)
+  have total : Steps c a (evStep c a (.close x y)).1 (evsU ++ evsW) := by
+    rw [step]
+    exact (sU.trans sW).bind x
+  refine ⟨evsU ++ evsW, total.survives, ?_⟩
+  intro sa hs l' hl'
+  simp only [evAccesses, List.mem_singleton] at hs
+  have wi : WriteInfo c a (wholeOf x) (evsU ++ evsW) :=
+    (wInfo.resolve sU).mono fun e he => List.mem_append.mpr (.inr he)
+  obtain ⟨t, hd⟩ := isOwn_decl (facts.own x (by simp [Ev.valueWrites]))
+  exact binder_cert wi (Or.inr (Or.inr (Or.inl ⟨t, hd⟩))) sa hs l' hl'
 
 theorem cert_share (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (s : Src Ty) (t : Ty)
     (clean : (evStep c a (.share x s t)).2 = []) :
@@ -1175,19 +1198,19 @@ theorem cert_selectRef (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (v
     exact ref_binder_cert facts (List.mem_map.mpr ⟨(x, i), hb, rfl⟩) _ _ rfl l' hl'
 
 theorem cert_atomicBegin (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (h : RPlace Ty)
-    (g : List (RPlace Ty)) (facts : EvFacts c a (.atomicBegin x h g)) :
+    (g : AtomicHead Ty) (facts : EvFacts c a (.atomicBegin x h g)) :
     ∃ evs, Survives c a (.atomicBegin x h g) evs ∧
       ∀ sa ∈ evAccesses kw c a k (.atomicBegin x h g), ∀ l' ∈ sa.locs,
         AnswersIn c (.atomicBegin x h g) sa l' evs := by
   refine ⟨[], fun _ _ _ ev hev => by simp at hev, ?_⟩
   intro sa hs l' hl'
-  simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hs
-  rcases hs with hs | rfl | rfl
-  · exact .of_read (allRead_resolveAccesses c a h sa hs)
+  simp only [evAccesses, List.mem_append, List.mem_flatMap, List.mem_map, List.mem_singleton] at hs
+  rcases hs with ⟨y, _, hs | rfl⟩ | ⟨y, hy, rfl⟩
+  · exact .of_read (allRead_resolveAccesses c a y.2 sa hs)
   · exact .of_read rfl
-  · obtain ⟨t, hd⟩ := facts.begin x h g rfl
-    exact untyped_binder_cert (fun t' h' => by rw [hd] at h'; cases h')
-      (Or.inr (Or.inl ⟨h, g, rfl⟩)) _ rfl l' hl'
+  · have begun : y.1 ∈ (Ev.atomicBegin x h g).begun := List.mem_map.mpr ⟨y, hy, rfl⟩
+    obtain ⟨t, hd⟩ := facts.begin y.1 begun
+    exact untyped_binder_cert (fun t' h' => by rw [hd] at h'; cases h') (Or.inr (Or.inl begun)) _ rfl l' hl'
 
 /-- Every event but a window operation. -/
 theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFacts c a e)
@@ -1212,6 +1235,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | storeRef r into => exact cert_reads c a k _ AllRead.nil
   | pop b x => exact absurd rfl (notPop b x)
   | share x s t => exact cert_share c a k x s t clean
+  | close x y => exact cert_close c a k x y facts clean
   | scopeExit scopes => exact cert_reads c a k _ AllRead.nil
   | branch p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append (AllRead.single rfl))
   | start f args dest => exact cert_start c a k f args dest clean

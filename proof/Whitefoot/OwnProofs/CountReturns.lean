@@ -162,7 +162,7 @@ store is asked of each write by itself, and of a sole one at the store it
 finds. -/
 theorem writes_into {hs held : List ObjId} {Θ : Says} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
-      (∀ o ∈ hs, M.outstanding o ≠ 0) → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
+      StatesHeld M hs → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
       ws.Pairwise (fun w z => w.1.overlaps z.1 = false) → (∀ w ∈ ws, ∀ o, heldCount o (M.store.get? w.1) = 0) →
       (∀ w ∈ ws, ∀ s t : Store, (ws = [w] → s = M.store) → s.put w.1 (some w.2) = some t → Θ.holds s → Θ.holds t) →
       Moves s hs [] [] [] (fun o => (ws.flatMap (·.2.handleList)).count o) (fun _ => 0) M M' Θ
@@ -178,13 +178,15 @@ theorem writes_into {hs held : List ObjId} {Θ : Says} (sub : ∀ o ∈ held, o 
       have first := Moves.write unique put out sub (fun a x root _ => mine _ List.mem_cons_self a x root)
         (typed (d, v) List.mem_cons_self M.store · fun _ => rfl)
       have stored := StoreSame.lifecycleWrite_put put
-      have still : ∀ o ∈ hs, N.outstanding o ≠ 0 := by
-        intro o ho zero
+      have still : StatesHeld N hs := by
+        intro o ho
+        refine ⟨?_, first.shared (out o ho).2⟩
+        intro zero
         have eq : N.outstanding o + (storeHandles M.store).count o + v.handleList.count o =
           M.outstanding o + (storeHandles N.store).count o + heldCount o (M.store.get? d) := first.balance o
         have count : (storeHandles N.store).count o + heldCount o (M.store.get? d) =
           (storeHandles M.store).count o + v.handleList.count o := put_count unique stored o
-        have := out o ho
+        have := (out o ho).1
         omega
       have rest := writes_into sub ws (first.unique unique) ok still
         (fun w hw => mine w (List.mem_cons_of_mem _ hw)) apart (fun w hw o => by
@@ -368,7 +370,7 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ :
           List.mem_of_find?_eq_some some_⟩, ?_, decl'⟩
         obtain ⟨w, set, _⟩ := put_root_value written
         rw [stored, set, Store.root?_setRoot_other _ _ (by rw [at_]; exact fun h => nomatch h), kept k hk]
-        exact names
+        exact ⟨[], names⟩
       obtain ⟨t₂, same, mem'⟩ := (back.typed H eq).binders o _ binder
       obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj same)
       obtain ⟨_, grows⟩ := T.grows H eq
@@ -512,6 +514,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
     (.empty T.row.hpend0) (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
     (fun x hx _ c => ?_) (fun i hi => ?_) (.empty T.row.hpend0) back
     (T.linked (congrArg awaited T.row.hmode) fun _ hg => .inl hg) (fun _ _ _ h => .inl h)
+    (fun _ _ => .empty T.row.hpend0)
   · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq, alone]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
   · rcases left_over T c with rfl | c
@@ -601,7 +604,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
         · obtain ⟨w, only⟩ := List.length_eq_one_iff.mp len
           rw [res_, only] at some_
           obtain rfl := Option.some.inj some_
-          exact T.joined back hist_ to link (by simp [only]) root)
+          exact T.joined back hist_ to link (by simp [only]) root) (fun _ _ => .empty T.row.hpend0)
     · obtain ⟨st', def_⟩ : ∃ y : Strand P, y = { st with
           frames := [], steps := st.steps + 1, completed := true, result := res } := ⟨_, rfl⟩
       have id : st'.id = st.id := by rw [def_]
@@ -680,6 +683,9 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
       (fun x _ _ c => ?_) (fun i hi => ?_) (.none rfl) back
       (T.linked (congrArg awaited T.row.hmode) fun _ hg => by cases hg) (fun _ _ _ h => .inl h)
+      (fun _ _ _ _ due => by
+        have due : _ ∈ [Pending.release (discardedResultPlace f.act) (releaseWalk R.tc t), .drop f.act] := due
+        simp at due)
     · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
         (by rw [childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
     · show StrandCount.Ready (Edged R m₂) st.id m₂.store [.release (discardedResultPlace f.act) (releaseWalk R.tc t), .drop f.act]
@@ -733,12 +739,13 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     intro a b k h eq
     omega
   exact {
-    registry := ⟨h.registry.shared, h.registry.state, h.registry.registered, h.registry.plain⟩
+    registry := ⟨h.registry.state, h.registry.registered, h.registry.plain⟩
     active := h.active
+    shared := h.shared
     balance := fun o => (h.balance o).trans (shift _ _ _ _ (sum o))
     visits := h.visits
     queue := fun y hy => ⟨ready_sub (fun edge => edge.back more) (h.queue y hy).ready fun _ _ _ => rfl, fun p hp => ((h.queue y hy).items p hp).keep (fun _ s => s)
-      fun _ _ w => w⟩
+      (fun _ _ w => w) fun _ ob here => ⟨ob, here, rfl⟩⟩
     due := h.due
     cover := h.cover
     wait := h.wait
@@ -748,7 +755,8 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     live := h.live
     once := h.once
     released := h.released
-    typed := fun H eq => ⟨(h.typed H eq).roots, (h.typed H eq).binders, (h.typed H eq).results⟩ }
+    typed := fun H eq => ⟨(h.typed H eq).roots, (h.typed H eq).binders, (h.typed H eq).results,
+      (h.typed H eq).delivers⟩ }
 
 /-- A strand whose last frame returns holds no object: no atomic statement is
 open at a return. -/
@@ -806,7 +814,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
           ⟨fun r t root => (back.typed H eq).roots r t (strands ▸ root), fun o d h =>
             (back.typed H eq).binders o d (StatementBindings.names_congr strands.symm store.symm h),
             fun y hy v result a x to link t root =>
-              (back.typed H eq).results y hy v result a x to link t (strands ▸ root)⟩⟩
+              (back.typed H eq).results y hy v result a x to link t (strands ▸ root), (back.typed H eq).delivers⟩⟩
   refine ended carried (T.moves.ended.trans T.live) fields.1 store fields.2.1 strands fields.2.2.1 fields.2.2.2
     more (fun o => ?_) (fun y hy id => ?_)
   · match r, few with
@@ -832,6 +840,7 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
   | goto n => exact goto T hss back
   | scopeExit es rs n => exact scopeExit exits T hss back
   | call entry args dests resume => exact call T hss back
+  | tail entry args rel => exact tail exits T hss back
   | ret r =>
     cases callers with
     | cons g rest => exact caller T hss back
@@ -840,14 +849,12 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
       · exact root T outer hss back
       · exact last T outer hss back
   | create kind w v dest n =>
-    cases kind with
-    | shared => exact create T hss back
-    | _ => exact False.elim T.row.rf.edge
-  | tail entry args rel => exact tail exits T hss back
+    exact create T hss back
   | start entry args dest n walk => exact start T hss back
   | join n => exact join T hss back
   | joinOne dest n => exact joinOne T hss back
   | share o dest n => exact share T hss back
+  | close handle dest n => exact close T hss back
   | atomicBegin o hd n => exact atomicBegin T hss back
   | atomicEnd n => exact atomicEnd T hss back
   | input dest n => exact CountHost.input T bare hss back

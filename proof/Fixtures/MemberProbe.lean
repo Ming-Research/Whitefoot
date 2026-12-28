@@ -34,7 +34,7 @@ def movedOut (f : SourceFn) : List String :=
       | .node "atom" [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => (scopeAt f p).lookup x.text
       | _ => none
 
-/-- A source's rows with the second case's parameters, where every edge
+/-- A source's rows with the parameters of the derived sites, where every edge
 releases each binding it leaves but the reference variables and those moved
 out: none of a program here holds a handle. -/
 def codeOf (source : Source) : SourceCodeK :=
@@ -88,7 +88,7 @@ structure Program where
   every : Bool := false
   /-- The sites, where they are not the derived ones. -/
   sites : Option (List SourceSite) := none
-  /-- Sites that are among the derived ones. -/
+  /-- Sites that must be derived and launched in both modes. -/
   among : List Listed := []
   /-- Whether its iterations declare a reference. The rows release none
   (`codeOf`), so the last one stays in the store of the source run without
@@ -114,6 +114,15 @@ def reference (p : Program) : Option (List (Option Held) × Machine SourcePt) :=
 def withoutRefs (m : Machine SourcePt) : Machine SourcePt :=
   { m with store := { m.store with roots := m.store.roots.filter (·.2.targets.isNone) } }
 
+/-- Each visit to the site must have members in the requested mode. A launch
+of a preceding run of declarations has its own key even in the same strand. -/
+def launchedAs (c : SiteCode) (m : Machine SourcePt) (takes : Bool) (x : Listed) : Bool :=
+  let visits := m.launches.filter fun (_, pt) =>
+    (c.siteAt pt).any fun s => (s.first, s.count, s.form) == x
+  !visits.isEmpty && visits.all fun (key, _) =>
+    let members := m.members.filter fun (_, k) => (k.origin, k.site) == key
+    !members.isEmpty && members.all fun (_, k) => k.taken == takes
+
 /-- What is wrong with a program's executions. -/
 def wrong (p : Program) : List String :=
   let c := p.code
@@ -137,18 +146,22 @@ def wrong (p : Program) : List String :=
           | none => [s!"{p.name}, {what}, schedule {i}: out of steps"]
           | some (ok, vs, m) =>
             (if ok then [] else [s!"{p.name}, {what}, schedule {i}: a row of a place that is not its own"]) ++
-              (if alike vs m && m.members.any (·.2.taken) == takes then []
+              (p.among.filter fun x => !launchedAs c m takes x).map (fun x =>
+                s!"{p.name}, {what}, schedule {i}: missing or wrong launch of {reprStr x}") ++
+              (if alike vs m && (!takes || !m.members.isEmpty) && m.members.all (·.2.taken == takes) then []
                 else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
                   (st.id, st.frames.map (·.point)))}"])) ++
       if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 60 first start then []
       else [s!"{p.name}: some schedule ends otherwise"]
 
-/-- A certified loop called by `main`, over an array of 64 elements. -/
+/-- The caller gives the certified loop three iterations and a bound of four. -/
+def fillMain : List String :=
+  ["fn main() -> status: std::process::ExitStatus pure {", array "a" 64,
+    "  fill(a: &a, words: 4_u64, count: 3_u64);", "  return exit_status(code: 0_u8);", "}"]
+
 def rows : Source :=
   SiteCertificates.fill SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o")
-    ["alias exit_status = std::process::exit_status;"]
-    ["fn main() -> status: std::process::ExitStatus pure {", array "a" 64,
-      "  fill(a: &a, words: 4_u64, count: 3_u64);", "  return exit_status(code: 0_u8);", "}"]
+    ["alias exit_status = std::process::exit_status;"] fillMain
 
 /-- A program whose `main` calls `f` with a reference `r` to its local, which
 the line `local_` declares. `row` is the rest of the header of `f` and `body`
@@ -168,7 +181,64 @@ def moved (n : Nat) : Program :=
     watch := [("z", [2], u64V 3), ("b", [4], cells [0, 0, 0])],
     sites := some [{ fn := "main", first := [5], count := 2 }] }
 
-def programs : List Program := [
+def putLoop : Program :=
+  { name := "put at the iteration's index", source := putAt "i",
+    watch := [("a", [0], cells [0, 1, 2])], among := [([1], 1, .loop)] }
+
+def putPair : Program :=
+  { name := "put from the caller's index beside a write", source := putValue 0,
+    watch := [("a", [0], cells [9, 7]), ("dst", [2], u64V 7)], among := [([4], 2, .run)] }
+
+/-- At the launch that starts the calls, read the derived element's offset
+in each calling member. The declarations before the pair can launch too. -/
+def callOffsets (c : SiteCode) (site : Listed) (indices : List Nat) :
+    Nat → Machine SourcePt → Option (List Nat)
+  | 0, _ => none
+  | n + 1, m => do
+    if let some (key, pt) := m.launches.head? then
+      if (c.siteAt pt).any (fun s => s.fn == "main" && (s.first, s.count, s.form) == site) then
+        let view := c.launchView pt
+        let values ← indices.mapM fun i => do
+          let (y, _) ← m.members.find? fun (_, k) => (k.origin, k.site) == key && k.taken && k.index == i
+          let g ← (← m.strand? y).frames.head?
+          let rightFrame : Bool := match site.2.2, g.point.caller with
+            | .loop, some (.member _) | .run, some (.call _) => true
+            | _, _ => false
+          guard rightFrame
+          let p ← (view.member i).accesses.findSome? fun a =>
+            a.place.filter fun p => p.place.root == .binding (binderName "a" [0])
+          let [o] := p.offsets | none
+          guard o.isRead
+          offsetAt y p.fn m o
+        return values
+    callOffsets c site indices n (← (nextMachines c taking.unordered m).head?)
+
+def putNumbers (p : Program) (indices : List Nat) : Option (List Nat) := do
+  let [site] := p.among | none
+  let c := p.code
+  callOffsets c site indices fuel (Machine.start c)
+
+#guard putNumbers putLoop [0, 1, 2] == some [0, 1, 2]
+#guard putNumbers putPair [0] == some [1]
+
+/-- Use the exact sources whose site lists are checked in `DerivedSites`. -/
+def arrayRuns : List Program := [
+  { name := "the inner invariant bounds the read of c[j]", source := held (noted "j <= q") "j",
+    watch := [("a", [0], cells [2, 2, 2]), ("c", [1], cells [0, 0, 0])], among := [lets, ([2], 1, .loop)] },
+  { name := "the read of c[q] runs beside the assignment of j", source := held (noted "j <= q") "q",
+    watch := [("a", [0], cells [2, 2, 2]), ("c", [1], cells [0, 0, 0])],
+    among := [lets, ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)] },
+  { name := "a wrapping sum beside the write", source := afterWrap,
+    watch := [("a", [0], cells [1, 0])], among := [([1, 0, 0], 2, .run)] },
+  { name := "one iteration writes the first element", source := oneWrite,
+    watch := [("a", [0], cells [1, 0, 0])], among := [([1], 1, .loop)] },
+  { name := "one iteration fills the array from the first element", source := wholeWrite,
+    watch := [("a", [0], cells [0, 0, 0])], among := [([1], 1, .loop)] },
+  { name := "a read in a later iteration than the write", source := laterRead,
+    watch := [("a", [0], cells [1, 1, 1])], among := [([1, 0, 0], 2, .run)] }]
+
+def programs : List Program := arrayRuns ++ [
+  putLoop, putPair,
   { name := "an unsigned sum saturates only at the join",
     source := mainOf ("  let s = 250_u8;" :: times 2 ["    set s = s +sat 3_u8;"]),
     watch := [("s", [0], .owned (.int 8 false 255))] },
@@ -206,6 +276,17 @@ def programs : List Program := [
     watch := [("a", [0], cells [0, 0, 0]), ("x", [2], u64V 1)] },
   { name := "rows of a width the caller gives", source := rows,
     watch := [("a", [0], cells ((List.range 64).map fun k => if k == 4 then 1 else if k == 8 then 2 else 0))] },
+  { name := "a named range fact puts the read past all three writes",
+    source := SiteCertificates.limit ["use small(q);"] ["alias exit_status = std::process::exit_status;"] fillMain,
+    watch := [("a", [0], cells ((List.range 64).map fun k => if k == 1 then 1 else if k == 2 then 2 else 0))],
+    among := [([0], 1, .certified)] },
+  { name := "only one iteration calls the function that replaces the whole array",
+    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+      (times 3 ["    if i == 1_u64 {", "      let x = r^[0_u64];", "      let y = x +wrap 4_u64;",
+        "      replace(dst: r, v: y);", "    }"])
+      ["fn replace(dst: &Array<u64, 3>, v: u64) -> result: unit writes(dst) {",
+        "  set dst^ = array_filled::<u64, 3>(value: v);", "  return unit;", "}"],
+    watch := [("a", [0], cells [4, 4, 4])], among := [([0], 1, .loop)] },
   { name := "two elements through a reference",
     source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
       ["  set r^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"] [],
@@ -215,13 +296,23 @@ def programs : List Program := [
       ([array "b" 3] ++ times 3 ["    set r^[i] = i;"] ++ times 3 ["    set b[i] = i;"]) [],
     watch := [("a", [0], cells [0, 1, 2])] },
   { name := "a loop that copies from one parameter to another",
-    source := programOf (["alias exit_status = std::process::exit_status;",
-      "fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit reads(b), writes(a) {"] ++
-      times 3 ["    let x = b^[i];", "    set a^[i] = x;"] ++
-      ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3,
-        "  let b = array_filled::<u64, 3>(value: 5_u64);", "  pour(a: &a, b: &b);",
-        "  return exit_status(code: 0_u8);", "}"]),
+    source := copyParameters,
     watch := [("a", [0], cells [5, 5, 5])] },
+  { name := "a loop over a parameter that is a part of an array",
+    source := programOf (["alias exit_status = std::process::exit_status;",
+      "fn pour(r: &[u64]) -> result: unit writes(r) contract {", "  requires 3_u64 <= r^.len;", "} {"] ++
+      times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}",
+        "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  pour(r: &a[2_u64..5_u64]);",
+        "  return exit_status(code: 0_u8);", "}"]),
+    watch := [("a", [0], cells [0, 0, 0, 1, 2, 0])], among := [([0], 1, .loop)] },
+  { name := "the original prefix and rebound suffix of a slice at a nonzero offset",
+    source := programOf ["alias exit_status = std::process::exit_status;",
+      "fn paint(r: &[u64]) -> result: unit writes(r) contract {", "  requires 4_u64 <= r^.len;", "} {",
+      "  let q = &r^[0_u64..2_u64];", "  set r = &r^[2_u64..4_u64];",
+      "  set q^[1_u64] = 3_u64;", "  set r^[0_u64] = 4_u64;", "  return unit;", "}",
+      "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  paint(r: &a[1_u64..5_u64]);",
+      "  return exit_status(code: 0_u8);", "}"],
+    watch := [("a", [0], cells [0, 0, 3, 4, 0, 0])], among := [([2], 2, .run)] },
   { name := "two calls that read through a reference",
     source := given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
@@ -271,6 +362,25 @@ def programs : List Program := [
     source := six ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  let q = &a[k..4_u64];", "  set r^[0_u64] = 1_u64;",
       "  set q^[1_u64] = 2_u64;"],
     watch := [("a", [0], cells [0, 1, 2, 0, 0, 0])] },
+  { name := "a declaration by a conditional", source := conditional "y",
+    watch := [("y", [1], u64V 1), ("z", [2], u64V 4)], among := [([2], 2, .run)] },
+  { name := "a loop through a reference that an assignment has rebound",
+    source := mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]),
+    watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])], among := [([4], 1, .loop)] },
+  { name := "a loop through a reference that a branch has rebound",
+    source := mainOf ([array "a" 3, array "b" 3, "  let c = 0_u64;", "  let r = &a;", "  if c == 0_u64 {", "    set r = &b;",
+      "  }"] ++ times 3 ["    set r^[i] = i;"]),
+    watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])], among := [([5], 1, .loop)] },
+  { name := "a copy of a reference rebound since beside the element that one leads to",
+    source := six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
+      "  set a[0_u64] = 2_u64;"],
+    watch := [("a", [0], cells [2, 1, 0, 0, 0, 0])], among := [([5], 2, .run)] },
+  { name := "a loop through a reference that each round rebinds alike",
+    source := turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"]),
+    watch := [("a", [0], cells [0, 1, 2, 0, 1, 2])], among := [([3, 0, 0, 0, 0], 1, .loop)] },
+  { name := "a loop through a reference that each round rebinds to another shape",
+    source := unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]),
+    watch := [("a", [0], cells [0, 0, 1, 2, 0, 0])], among := [([4, 0, 0, 0, 0], 1, .loop)] },
   { name := "loops through a copy of a reference, made before the loop and by each iteration",
     source := six (["  let r = &a;", "  let c = r;"] ++ times 2 ["    set c^[i] = 5_u64;"] ++
       times 2 ["    let q = r;", "    let k = i + 2_u64;", "    set q^[k] = 6_u64;"]),
@@ -291,6 +401,28 @@ def programs : List Program := [
         "  set p^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;", "  set q^[0_u64] = 3_u64;", "  set w^[5_u64] = 6_u64;",
         "  set a[6_u64] = 4_u64;"]),
     watch := [("a", [0], cells [2, 1, 0, 3, 0, 6, 4])], among := [([2], 1, .loop), ([6], 5, .run)] },
+  { name := "one element and a whole binding, each written where one iteration goes",
+    source := mainOf ([array "a" 2, "  let s = 7_u64;"] ++ times 3 ["    if i == 1_u64 {", "      set a[0_u64] = 5_u64;",
+      "    }", "    if i == 2_u64 {", "      set s = i;", "    }"]),
+    watch := [("a", [0], cells [5, 0]), ("s", [1], u64V 2)], among := [([2], 1, .loop)] },
+  { name := "a whole array written where one iteration goes, beside a read of one element there",
+    source := mainOf (array "a" 2 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];", "      let y = x +wrap 4_u64;",
+      "      set a = array_filled::<u64, 2>(value: y);", "    }"]),
+    watch := [("a", [0], cells [4, 4])], among := [([1], 1, .loop)] },
+  { name := "both branches give each iteration its own offset",
+    source := mainOf (array "a" 3 :: times 3 ["    let k = 0_u64;", "    if i < 1_u64 {", "      set k = i;",
+      "    } else {", "      let m = i + 0_u64;", "      set k = m;", "    }", "    if k < 3_u64 {",
+      "      set a[k] = 7_u64;", "    }"]),
+    watch := [("a", [0], cells [7, 7, 7])], among := [([1], 1, .loop)] },
+  { name := "iterations that each prove the invariant of a loop inside them",
+    source := mainOf (array "a" 8 :: times 2 ["    let base = i * 4_u64;", "    let m = 0_u64;", "    for (",
+      "      j in 0_u64..3_u64,", "      invariant low: m <= j", "    ) {", "      set m = j;", "    }",
+      "    let k = base + m;", "    set a[k] = 9_u64;"]),
+    watch := [("a", [0], cells [0, 0, 9, 0, 0, 0, 9, 0])], among := [([1], 1, .loop)] },
+  { name := "two statements that write one element, apart by the conditions of their branches",
+    source := mainOf ([array "a" 2, "  let x = 5_u64;", "  if x < 4_u64 {", "    set a[0_u64] = 1_u64;", "  }",
+      "  if 4_u64 <= x {", "    set a[0_u64] = 2_u64;", "  }"]),
+    watch := [("a", [0], cells [2, 0])], among := [([2], 2, .run)] },
   moved 1]
 
 /-- Whether a program stops before its end, in order and with its site taken,

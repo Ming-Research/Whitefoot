@@ -52,6 +52,18 @@ inductive Arg (Ty : Type) where
   | own (l : Leaf Ty)
   | ref (p : RPlace Ty)
 
+/-- What an atomic statement's begin has besides its target: the places its
+guard reads, and the bindings of the states beside the target with the places
+of their handles, `before` of them written before the target [SHARE-2]. -/
+structure AtomicHead (Ty : Type) where
+  guard : List (RPlace Ty) := []
+  beside : List (String × RPlace Ty) := []
+  before : Nat := 0
+
+/-- Every binding of a statement with its handle's place, in written order. -/
+def AtomicHead.named {Ty : Type} (g : AtomicHead Ty) (x : String) (h : RPlace Ty) : List (String × RPlace Ty) :=
+  g.beside.take g.before ++ (x, h) :: g.beside.drop g.before
+
 -- spec WIN-2 0df6d2cbf794f1ef
 /-- One event of a node, as chapter 7 judges it.
 
@@ -92,8 +104,9 @@ inductive Arg (Ty : Type) where
 - `storeRef r into`: a reference stored into an aggregate [REF-3].
 - `pop b x`: a window operation that removes the last element of `b` into
   `x` [OP-10].
-- `share x s t`: a shared object of state type `t` is created, holding `s`,
-  its handle bound to `x` [EXEC-2].
+- `share x s t`: an object is created, of the kind the type of `x` names, a
+  shared object, a frozen one or a one-word cell, with content of type `t`,
+  holding `s`, its handle bound to `x` [EXEC-2, SHARE-1, PRE-1].
 - `scopeExit scopes`: the bindings of `scopes` leave scope, innermost scope
   first, each listed in declaration order.
 - `branch p`: the node's first successor when the Bool at `p` is true.
@@ -111,13 +124,18 @@ inductive Arg (Ty : Type) where
   after the row.
 - `handle x h`: `x` is bound to a further handle to the object the handle at
   `h` names, a share of the object [EXEC-2].
-- `atomicBegin x h guard`: an atomic statement begins on the object the
-  handle at `h` names: it reads the handle once, and binds `x` to a reference
-  to the object's whole state, the path `⟨.state x, []⟩` [SHARE-2]; `guard`
-  are the places its guard reads, through `x` [SHARE-3].
-- `atomicEnd x`: the atomic statement whose binding is `x` completes, ending
-  its exclusive access to the state [SHARE-3]; `x` leaves scope at the scope
-  exit that follows it. -/
+- `close x y`: the shared handle the binding `y` holds is closed, and `x`, a
+  binding of the option of the object's state type, is bound to the close's
+  result [EXEC-2, PRE-1]. The row writes `x` the result of a close that is not
+  the last end of a handle, and the control consumes `y`.
+- `atomicBegin x h g`: an atomic statement begins on the object the handle at
+  `h` names, its target, and on those `g` lists beside it: it reads each
+  handle once, in written order, and binds each name `y` to a reference to
+  its object's whole state, the path `⟨.state y, []⟩` [SHARE-2]; `g.guard`
+  are the places its guard reads, through these bindings [SHARE-3].
+- `atomicEnd x`: the atomic statement whose target's binding is `x`
+  completes, ending its exclusive access to its states [SHARE-3]; its
+  bindings leave scope at the scope exit that follows it. -/
 inductive Ev (Ty : Type) where
   | init (x : String) (s : Src Ty)
   | assign (p : RPlace Ty) (s : Src Ty)
@@ -144,7 +162,8 @@ inductive Ev (Ty : Type) where
   | joinOne (x : String)
   | input (x : String) (t : Ty)
   | handle (x : String) (h : RPlace Ty)
-  | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
+  | close (x y : String)
+  | atomicBegin (x : String) (h : RPlace Ty) (g : AtomicHead Ty)
   | atomicEnd (x : String)
 
 /-- A place that a relation written in the body reads [REL-3], or a step of a

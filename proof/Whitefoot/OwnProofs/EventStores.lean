@@ -571,7 +571,7 @@ theorem BoundaryFacts.holds (F : BoundaryFacts d pre s trace prior) (own : ∀ y
     exact ⟨t, w.held, z, stored, decl, sel⟩
   state := by
     rintro y binder o ks bound r held z ⟨g, found, ok⟩ stored' sel' q hq rootq
-    by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.entry d.f.act).toList
+    by_cases opened : (⟨.state o, []⟩ : Place) ∈ d.b.openState d.j d.entry d.f.act
     · obtain ⟨t, _, _, ty, fit⟩ := F.opened _ opened
       exact ⟨_, t, .inl (at_root ty), fit, ov_covers_iff.mpr ⟨rootq, List.nil_prefix⟩⟩
     -- the statement's object is no place a parameter was passed
@@ -595,7 +595,7 @@ theorem BoundaryFacts.holds (F : BoundaryFacts d pre s trace prior) (own : ∀ y
       rw [rootq] at eq
       rcases List.mem_append.mp hz with hole | inside
       · obtain ⟨name, t', w', param, _, saved, target⟩ := EntryOccupancy.hole_parts hole
-        exact F.apart name t' y o ks w' z param binder bound saved (.inl target) eq
+        exact F.apart.1 name t' y o ks w' z param binder bound saved (.inl target) eq
       · obtain ⟨_, o', rfl, _⟩ := F.opened _ inside
         obtain rfl : o' = o := Root.state.inj eq
         exact opened inside

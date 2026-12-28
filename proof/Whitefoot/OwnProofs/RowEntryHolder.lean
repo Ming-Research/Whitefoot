@@ -119,6 +119,7 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     (free : h.name ∉ refWrites e) : Earlier h input (evStep c a e).1 := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | assign p s =>
     have hs := ha.leaves c s.leaves
     simp only [evStep]
@@ -132,14 +133,14 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     · split <;> first | exact hs | exact hs.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
   | read | test | storeRef | branch | join => exact ha
-  | formRef x p => exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs] using free) p
+  | formRef x p => exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs, Ev.begun] using free) p
   | formRange x p lo hi =>
     simp only [evStep, formRange]
     split
     · exact ha
-    · exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs] using free) _
+    · exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs, Ev.begun] using free) _
   | formEntries x m keys i =>
-    have ne : h.name ≠ x := by simpa [refWrites, Ev.boundRefs] using free
+    have ne : h.name ≠ x := by simpa [refWrites, Ev.boundRefs, Ev.begun] using free
     simp only [evStep]
     split
     · unfold AState.bindEntries
@@ -155,7 +156,7 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
       have ne : h.name ≠ x := by
         intro eq
         apply free
-        simp only [refWrites, Ev.boundRefs, List.append_nil]
+        simp only [refWrites, Ev.boundRefs, Ev.begun, List.append_nil]
         exact List.mem_map.mpr ⟨(x, i), mem, eq.symm⟩
       exact hs.bindRef ne _ _
   | select | destructure =>
@@ -174,7 +175,9 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
   | scopeExit => exact (ha.invalidate _ _ _).exit _
   | start => exact ha.leaves _ _
   | joinOne | input | handle => exact (ha.write _ _).bind _
-  | atomicBegin x _ _ => exact ha.bindRef (x := x) (by simpa [refWrites, Ev.boundRefs] using free) _ _
+  | atomicBegin x p g =>
+    refine AState.bindStates_keeps ha fun s hs y hy => hs.bindRef (x := y.1) (fun eq => free ?_) _ _
+    exact List.mem_append_right _ (List.mem_map.mpr ⟨y, hy, eq.symm⟩)
   | atomicEnd => exact ha.invalidate _ _ _
 
 theorem earlier_of_unbound (c : Ctx Ty) (es : List (Ev Ty)) (free : h.name ∉ es.flatMap refWrites)

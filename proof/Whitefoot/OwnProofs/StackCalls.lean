@@ -229,10 +229,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
   case call n => exact go n stays.2
   case ret => exact True.intro
   case tail => exact True.intro
-  case create kind walk value dest n =>
-    cases kind
-    · exact go n stays
-    all_goals exact stays.elim
+  case create kind walk value dest n => exact go n stays
   case start n _ => exact go n stays
   case join n =>
     obtain ⟨k, hk, _⟩ := stays
@@ -241,6 +238,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
     obtain ⟨k, hk, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩
   case share n => exact go n stays
+  case close n => exact go n stays
   case atomicBegin n =>
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩
@@ -412,7 +410,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts w
       exact fun eq => Nat.ne_of_lt lt (congrArg Prod.snd eq)
     · exact (row_lent reach run res (old.lent (ExitHistory.recordedAt reach))).recorded
         (ExitHistory.recordedAfter reach run res)
-  call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ => by
+  call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ _ => by
     have kept := call_entries_recorded reach run res after store
     exact ⟨m, s, st, f, u, es, entry, args, reach, run, rfl, res, rfl, kept⟩
   tail {m s st f callers u es entry args rel N} reach run _ res input reachN store _ kept := by

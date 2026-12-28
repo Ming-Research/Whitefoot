@@ -7,7 +7,7 @@ import Whitefoot.DescribeProof.KnownReferents.Scopes
 # A match keeps fixed references (part L8, #2193)
 
 An arm binds payloads, never a whole referent. On a consuming match
-the final write waits until after the payloads have been read.
+the write follows the payload reads and precedes the declarations.
 -/
 
 namespace Kernel.DescribeProof.KnownReferents
@@ -58,15 +58,27 @@ theorem value_ok (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (
   ⟨.calm (machine_clear reads hf (x := "%scrutinee") (by decide) q) .nil,
     walks_one (local_leave reads hf formal _ _), fun _ h => by cases h⟩
 
-theorem arm_walks {opt : Option (Matched σ)} (safe : Formed.Gives opt (MatchOK F))
-    (clear : ArmClear F s q) (step : RootTypes.ArmStep s q v opt as) : Walks F as := by
+theorem walks_pairs {before after : List (Act σ)} {pairs : List (Act σ × Act σ)}
+    (w : Walks F before) (each : ∀ l ∈ pairs, Calm F l.1 ∧ Calm F l.2) (u : Walks F after) :
+    Walks F (before ++ pairs.map (·.1) ++ after ++ pairs.map (·.2)) := by
+  refine ((w.append (walks_all ?_)).append u).append (walks_all ?_)
+  · intro a ha
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.1 ha
+    exact (each l hl).1
+  · intro a ha
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.1 ha
+    exact (each l hl).2
+
+theorem arm_walks {after : List (Act σ)} {opt : Option (Matched σ)} (safe : Formed.Gives opt (MatchOK F))
+    (clear : ArmClear F s q) (u : Walks F after)
+    (step : RootTypes.ArmStep s q v after opt as) : Walks F as := by
   obtain ⟨a, k, _, _, ha, rfl | ⟨x, _, _, takes, hx, _, rfl, all⟩⟩ := step
-  · exact walks_one trivial
+  · exact .calm trivial u
   have ok := safe x hx
-  refine .calm trivial ((ok.hold.append (walks_flatten ?_)).append ok.drop)
+  refine .calm trivial ((walks_pairs ok.hold ?_ u).append ok.drop)
   intro l hl
   obtain ⟨b, hb, name, take, _, pay, rfl⟩ := all l hl
-  exact .calm (ok.payload name _ b.1 take pay) (.calm (clear k a ha b hb) .nil)
+  exact ⟨ok.payload name _ b.1 take pay, clear k a ha b hb⟩
 
 theorem arm_locals {est : List String} (h : est = [] ∨ ∃ k, est = (boundIn s k (q ++ [k])).map (·.2)) :
     Locals est := by

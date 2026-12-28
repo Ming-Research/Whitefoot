@@ -54,7 +54,9 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
     have same : u.root? (.binding f.act y) = m.store.root? (.binding f.act y) :=
       BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
         (fun z eq => (Root.binding.inj eq).2 ▸ hy)
-        (fun z _ e he h g => (rf.plain plain).1 e he z h g)
+        (fun z _ e he begun => by
+          obtain ⟨x, p, g, _, eq, _⟩ := Ev.begin_of_begun begun
+          exact (rf.plain plain).1 e he x p g eq)
     exact input fn j b rf.point rf.body y hy ⟨r, held, ts, same ▸ get, ht, sel⟩
   have edge := rf.edge
   cases ctl
@@ -66,10 +68,7 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
   case atomicEnd n =>
     intro y _ _ x hx
     exact (StateHeld.row_leaves atomicStackHolds reach run stack res).ends n rfl x hx
-  case create kind walk value dest n =>
-    cases kind
-    · exact old edge.1
-    all_goals exact edge.elim
+  case create kind walk value dest n => exact old edge.1
   case endExecution => exact old edge
   case tail entry args rel => exact old (rf.tail entry args rel rfl).1
   all_goals first
@@ -146,21 +145,19 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
     case call => exact to edge.2.2
     case ret => exact True.intro
     case tail => exact True.intro
-    case create kind walk value dest n =>
-      cases kind
-      · exact to edge.2
-      all_goals exact edge.elim
+    case create kind walk value dest n => exact to edge.2
     case start => exact to edge.2.2
     case join => exact ⟨to edge.2, trivial⟩
     case joinOne => exact ⟨to edge.2, trivial⟩
     case share => exact to edge.2
+    case close => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
     case input => exact to edge.2
     case host => exact to edge.2
     case endExecution => exact True.intro
     all_goals exact edge.elim
-  call {m s st f callers u es entry n args dests N} reach run _ res _ _ hN _ := by
+  call {m s st f callers u es entry n args dests N} reach run _ res _ _ hN _ _ := by
     rw [hN]
     exact entered_below reach run res (ReferenceNames.call_refs reach run res)
   tail {m s st f callers u es entry args rel N} reach run _ res _ _ hN _ _ := by
@@ -251,7 +248,7 @@ theorem parameterStateApart : ParameterStateApart := by
     unfold Body.isRefParam
     exact List.any_eq_true.mpr ⟨_, param, by simp⟩
   have isBinder : d.b.atomicBinders.contains binder = true := by simpa using bound
-  have opened : StatesOpened d.b d.m.store d.m.store d.f.act := by
+  have opened : ParametersOpened d.b d.m.store d.m.store d.f.act := by
     intro name t binder o ks v z param hb here saved target root
     have apart := OpenBelow.entry_apart d.runs d.running d.point d.body saved (.inl target) root
     unfold Body.stateApart at apart

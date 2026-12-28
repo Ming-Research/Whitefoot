@@ -570,19 +570,21 @@ theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesS
     obtain ⟨rfl, rfl, rfl⟩ := e5
     have nl : ∀ w ∈ h.writes, w.1 ≠ rl := fun w hw he => (hnw w hw).1 (by rw [ok.nameLower, he])
     have nu : ∀ w ∈ h.writes, w.1 ≠ ru := fun w hw he => (hnw w hw).2 (by rw [ok.nameUpper, he])
-    have hplace := hun.1
+    have placeB := hun.1 b.root (Or.inr ⟨b, hc, rfl⟩)
+    have placeL := hun.1 rl (Or.inl ⟨vl, mem_of_lookup _ ok.verLower⟩)
+    have placeU := hun.1 ru (Or.inl ⟨vu, mem_of_lookup _ ok.verUpper⟩)
     obtain ⟨p2, q2, hp2, hq2, heq⟩ := hb b hc
     have hq3 : a.place b.next = some q2 := by simpa using hq2
     have e6 : p = p2 := by
-      rw [hplace] at hp2
+      rw [placeB] at hp2
       exact Option.some.inj (hp.symm.trans hp2)
     subst e6
     obtain ⟨hfn, ver, hvn, htn⟩ := ok.next st hst
     obtain ⟨p3, hp3, _, ht3⟩ := plain_agrees hcov hfn hvn
     have e7 : q2 = p3 := Option.some.inj (hq3.symm.trans hp3)
     subst e7
-    refine ⟨sl', su', ⟨pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z + 1, by rw [hplace]; exact hpl,
-      by rw [hplace]; exact hpu, by rw [hplace]; exact hp,
+    refine ⟨sl', su', ⟨pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z + 1, by rw [placeL]; exact hpl,
+      by rw [placeU]; exact hpu, by rw [placeB]; exact hp,
       endpoint_kept hun fl ok.verLower ok.tyLower sl' nl hpl hgl,
       endpoint_kept hun fu ok.verUpper ok.tyUpper su' nu hpu hgu, hg1, by omega, fun _ => by omega,
       Or.inr ⟨ht3 _ _ (heq.symm.trans hg1) htn, nl⟩⟩⟩

@@ -88,17 +88,14 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
           exact .inr ⟨p, g, actual, ws, hl, rfl⟩
     · contradiction
   case create k w v dest n =>
-    cases k
-    case shared =>
-      simp only [Control.pendingDest, List.mem_singleton] at hq
-      subst hq
-      have h := (Bool.and_eq_true_iff.mp hc).2
-      split at h
-      · rename_i x src t hl
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
-        exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
-      · contradiction
-    all_goals simp at hc
+    simp only [Control.pendingDest, List.mem_singleton] at hq
+    subst hq
+    have h := (Bool.and_eq_true_iff.mp hc).2
+    split at h
+    · rename_i x src t hl
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
+    · contradiction
   case share o dest n =>
     simp only [Control.pendingDest, List.mem_singleton] at hq
     subst hq
@@ -227,8 +224,7 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
     (hn : b.nodes[j]? = some node)
     (hnone : ∀ s', R.rootTy st.frames s' r = none)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
-    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
-      e ≠ Ev.atomicBegin y h g)
+    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun)
     (hr : m.store.root? r = some (.ref q0)) :
     ∀ q ∈ ctl.pendingDest, q.path = [] → q.root ≠ r := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run

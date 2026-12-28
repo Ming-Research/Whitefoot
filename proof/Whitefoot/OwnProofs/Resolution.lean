@@ -355,6 +355,11 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     (h : (evStep c a e).2 = []) (hp : p ∈ e.places) : placeReady c a p := by
   cases e with
   | init x s | share x s t => exact source (src := s) h hp
+  | close x y =>
+    obtain rfl := List.mem_singleton.mp hp
+    apply Ready.place
+    apply (leaves c a [.use (wholeOf y) .move]).2 h
+    exact List.mem_filterMap.mpr ⟨_, List.mem_singleton_self _, rfl⟩
   | assign q s =>
     obtain ⟨hs, hq⟩ := assigned h
     rcases List.mem_cons.mp hp with rfl | hm
@@ -456,9 +461,9 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     obtain rfl := List.mem_singleton.mp hp
     exact (access (by simpa [evStep] using h)).place
   | atomicBegin x q gd =>
-    obtain rfl := List.mem_singleton.mp hp
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
     simp only [evStep, List.append_eq_nil_iff] at h
-    exact (access (by simpa using h.1)).place
+    exact (access (by simpa using List.filterMap_eq_nil_iff.mp h.1 y hy)).place
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent
@@ -583,6 +588,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
   cases e with
   | init x src | share x src t =>
     exact (h.restrict (leaves c a src.leaves).1).write c (wholeOf x)
+  | close x y => exact (h.restrict (leaves c a [.use (wholeOf y) .move]).1).write c (wholeOf x)
   | assign p src =>
     have hs := h.restrict (leaves c a src.leaves).1
     simp only [evStep]
@@ -607,10 +613,9 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
   | joinOne x | input x _ => exact h.write c (wholeOf x)
   | handle x _ => exact h.write c (wholeOf x)
   | atomicBegin x q gd =>
-    simp only [evStep]
-    apply h.bindRef
-    simp only [evTyped] at ht
-    split at ht <;> first | contradiction | rename_i t u hx _; simp [Body.isRef, hx]
+    refine AState.bindStates_keeps h fun s hs y hy => hs.bindRef ?_ _
+    obtain ⟨t, _, decl, _⟩ := Ev.begun_typed ht hy
+    simp [Body.isRef, decl]
   | atomicEnd x => exact h.restrict ((Restricts.refl a).invalidate c _ _)
   | formRef x p =>
     apply h.form

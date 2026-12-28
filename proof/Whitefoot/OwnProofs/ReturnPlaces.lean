@@ -196,8 +196,8 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
       good.resolve_root (p := p) (fun z eq =>
         (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (by simp [Ev.places]) z eq).elim) hl y
         ((Joins.known_root l).symm.trans known)
-    have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
-      intro p' g mem
+    have noBegin : ∀ (z : String) (p : RPlace Ty) (g : AtomicHead Ty), Ev.atomicBegin z p g ∉ d.node.evs := by
+      intro z p' g mem
       rw [d.toRowRun.atomic_only mem] at last
       cases last
     exact away.1.statement y binder o' ks (WriteSource.binder_start d.toRowRun binder noBegin d.finalBoundary bound)
@@ -518,15 +518,17 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      have h2 := ctlCreate_strands hss
-      rw [S.hM1s] at h2
-      exact set_vacant_one (st := st) reach live old h2 rfl others
-        (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
-    | _ => exact False.elim S.rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | share o dest n =>
     have h2 := ctlShare_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
     rw [S.hM1s] at h2
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
@@ -666,7 +668,8 @@ theorem production_vacant {m' : Machine P} {s : StrandId} (reach : R.Reached m) 
 
 /-- A step of a strand keeps the places the frames of each strand return to. -/
 theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m) {s : StrandId}
-    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : AllVacant R m₂ := by
+    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive) : AllVacant R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
@@ -683,7 +686,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    obtain ⟨⟨st', strands, id, frames, _⟩, states⟩ := pending_states reach hend hs hp hss
+    obtain ⟨⟨st', strands, id, frames, _⟩, states⟩ := pending_states reach hend hs hp hss later
     have same : ∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
         Outer R r → RootKept.Same r m.store m₂.store := by
       intro y hy far r read out
@@ -737,8 +740,8 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
         (by rw [frames]; exact vacant_head (f := g) (f' := { g with point := next }) rfl own)
     · have store := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
       have own := mine fun _ _ _ _ _ _ => .of_eq store
-      obtain ⟨st', strands, id, _, cases_⟩ := atomic_out hend hs hcomp hexh hp hmode hfr
-        ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
+      obtain ⟨st', strands, id, _, cases_⟩ :=
+        atomic_out hend hs hcomp hexh hp hmode hfr hss
       refine still strands id (fun _ _ _ _ _ _ => .of_eq store) ?_
       rcases cases_ with ⟨_, frames, _⟩ | ⟨_, _, frames, _⟩
       · rw [frames]
@@ -778,8 +781,8 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant R m
         split at next
         · exact (Option.some.inj next).symm
         · cases next
-      rw [eq]
-      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu)
+      rw [eq] at reach ⊢
+      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu reach.statementsLive)
     | host s => exact production_vacant here run (old here) step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step

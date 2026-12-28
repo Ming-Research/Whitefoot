@@ -28,7 +28,7 @@ private def updateIn (handle ty : T) (init : Owned) (p : RPlace T) (callee : Bod
     { locals := [("h", handle, .own), ("v", ty, .ref)]
       nodes := [
         nd [.share "h" (.leaf (lit init)) ty] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.update p 1 [] []] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -123,11 +123,11 @@ its value [WIN-1, OP-12]. -/
 
 private def slotUpdate : Lowered :=
   updateIn "Shared<Slots<Box<u64>>>" "Slots<Box<u64>>"
-    (storage 2 2 0 [some (strct [u 1]), some (strct [u 2])])
+    (storage 2 2 0 [some (boxed (u 1)), some (boxed (u 2))])
     (via "v" [.index "Slots<Box<u64>>" 0]) (identity "Box<u64>")
 
 private def slotStates : List Owned :=
-  let b := some (strct [u 5])
+  let b := some (boxed (u 5))
   [storage 2 2 0 [none, b], storage 2 2 0 [b, none], storage 2 2 0 [none, none],
    storage 2 2 0 [b, b], storage 2 2 0 [none, some (u 5)]]
 
@@ -162,7 +162,7 @@ private def startedHandle (bad : Bool) : Lowered :=
         nd [retStatus 0] []] },
     { params := [("h", handle, .own)], locals := [("w", ty, .ref)], results := ["unit"],
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["h"]]] [4],
@@ -188,10 +188,10 @@ private def twoObjects : Lowered :=
       nodes := [
         nd [.share "a" (.leaf (lit (u 1))) "u64"] [1],
         nd [.share "b" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [2],
-        nd [.atomicBegin "x" (B "a") []] [3],
+        nd [.atomicBegin "x" (B "a") {}] [3],
         nd [.atomicEnd "x"] [4],
         nd [.scopeExit [["x"]]] [5],
-        nd [.atomicBegin "y" (B "b") []] [6],
+        nd [.atomicBegin "y" (B "b") {}] [6],
         nd [.atomicEnd "y"] [7],
         nd [.scopeExit [["y"]]] [8],
         nd [.scopeExit [["a", "b"]]] [9],

@@ -80,13 +80,15 @@ structure TRow where
   segmented : Bool := false
   handle : Bool := false
   primitive : Bool := false
+  cell : Bool := false
   releaseAction : Bool := false
-  state : Option String := none
+  object : Option (ObjKind × String) := none
   keyed : Bool := false
   keySet : Bool := false
   entryView : Option String := none
   readOnly : Bool := false
   run : Bool := false
+  size : Option Nat := none
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -95,22 +97,22 @@ def rows : List TRow := [
   { name := "unit", copy := true, primitive := true },
   { name := "bool", copy := true, variants := [[], []] },
   { name := "Status", copy := true, fields := ["u8"] },
-  { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
-  { name := "SharedRead", handle := true, releaseAction := true, state := some "u64", readOnly := true },
-  { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
-  { name := "Shared<bool>", handle := true, releaseAction := true, state := some "bool" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
-  { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
-  { name := "Shared<Deep>", handle := true, releaseAction := true, state := some "Deep" },
+  { name := "Shared", handle := true, releaseAction := true, object := some (.shared, "u64") },
+  { name := "SharedRead", handle := true, releaseAction := true, object := some (.shared, "u64"), readOnly := true },
+  { name := "Shared<u8>", handle := true, releaseAction := true, object := some (.shared, "u8") },
+  { name := "Shared<bool>", handle := true, releaseAction := true, object := some (.shared, "bool") },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, object := some (.shared, "Slots<u64>") },
+  { name := "Shared<Outer>", handle := true, releaseAction := true, object := some (.shared, "Outer") },
+  { name := "Shared<Deep>", handle := true, releaseAction := true, object := some (.shared, "Deep") },
   { name := "Shared<Slots<Box<u64>>>", handle := true, releaseAction := true,
-    state := some "Slots<Box<u64>>" },
-  { name := "Shared<Shelves>", handle := true, releaseAction := true, state := some "Shelves" },
-  { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, state := some "Ring<Shared>" },
-  { name := "Shared<Link>", handle := true, releaseAction := true, state := some "Link" },
+    object := some (.shared, "Slots<Box<u64>>") },
+  { name := "Shared<Shelves>", handle := true, releaseAction := true, object := some (.shared, "Shelves") },
+  { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, object := some (.shared, "Ring<Shared>") },
+  { name := "Shared<Link>", handle := true, releaseAction := true, object := some (.shared, "Link") },
   { name := "Link", variants := [[], ["Shared<Link>"]] },
-  { name := "Box<u64>", fields := ["u64"], releaseAction := true },
+  { name := "Box<u64>", fields := ["u64"], cell := true, releaseAction := true },
   { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
-  { name := "Box<Slots<u8>>", fields := ["Slots<u8>"], releaseAction := true },
+  { name := "Box<Slots<u8>>", fields := ["Slots<u8>"], cell := true, releaseAction := true },
   { name := "Slots<Box<u64>>", elem := some "Box<u64>", window := true,
     rangeKind := some .contiguous },
   { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
@@ -166,8 +168,8 @@ def rows : List TRow := [
   { name := "EB", variants := [["Box<u64>"], ["u64"]] },
   { name := "PairEB", fields := ["EB", "EB"] },
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
-  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, object := some (.shared, "WindowRecord") },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, object := some (.shared, "Slots<u64>") },
   { name := "Opt<u64>", variants := [[], ["u64"]] },
   { name := "Opt<Three>", variants := [[], ["u64"], ["u64"]] },
   { name := "Map<Three>", elem := some "Opt<Three>", releaseAction := true, keyed := true },
@@ -179,12 +181,12 @@ def rows : List TRow := [
   { name := "MapPair", fields := ["Map<u8>", "Map<u8>"] },
   { name := "Option<Three>", variants := [[], ["Box<u64>"], ["Box<u64>"]] },
   { name := "Map<Three>", elem := some "Option<Three>", keyed := true, releaseAction := true },
-  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
+  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, object := some (.shared, "Map<u8>") },
   { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
   { name := "CancelState", fields := ["bool"] },
-  { name := "Shared<CancelState>", handle := true, releaseAction := true, state := some "CancelState" },
-  { name := "SharedRead<CancelState>", handle := true, releaseAction := true, state := some "CancelState",
+  { name := "Shared<CancelState>", handle := true, releaseAction := true, object := some (.shared, "CancelState") },
+  { name := "SharedRead<CancelState>", handle := true, releaseAction := true, object := some (.shared, "CancelState"),
     readOnly := true },
   { name := "CancelSource", fields := ["Shared<CancelState>"] },
   { name := "CancelWatch", fields := ["SharedRead<CancelState>"] },
@@ -194,7 +196,14 @@ def rows : List TRow := [
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
   { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
-  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] }]
+  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] },
+  { name := "Frozen<u64>", handle := true, releaseAction := true, object := some (.frozen, "u64") },
+  { name := "Frozen<Frozen<u64>>", handle := true, releaseAction := true, object := some (.frozen, "Frozen<u64>") },
+  { name := "DecisionState", copy := true, variants := [[], [], []] },
+  { name := "DecisionCell", handle := true, releaseAction := true, object := some (.word, "DecisionState") },
+  { name := "Option<u64>", copy := true, variants := [[], ["u64"]] },
+  { name := "Shared<FrozenLink>", handle := true, releaseAction := true, object := some (.shared, "FrozenLink") },
+  { name := "FrozenLink", variants := [[], ["Shared<FrozenLink>", "Frozen<Frozen<u64>>"]] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -228,9 +237,12 @@ def cells : TypeCells T where
   handle t := (row t).handle
   primitive t := (row t).primitive
   scalar := scalarOf
+  cell t := (row t).cell
   releaseAction t := (row t).releaseAction
   word := "u64"
-  state t := (row t).state
+  size t := (row t).size
+  noValue t := (row t).run
+  object t := (row t).object
   keyed t := (row t).keyed
   keySet t := (row t).keySet
   entryView t := (row t).entryView
@@ -526,12 +538,23 @@ def releasePlace (act : ActId) : Loc T → Option Place
   | .path ⟨.binding x, s⟩ => (stepsPath s).map fun p => ⟨.binding act x, p⟩
   | _ => none
 
-/-- The place of object `o`'s state a guard's place names through the atomic
-statement's binding `x`, whose reference is to the whole state [SHARE-2]. -/
-def guardPlace (x : String) (o : ObjId) (p : RPlace T) : Option Place :=
+/-- The place of the state a guard's place names through a binding of the
+atomic statement: `named` pairs each binding with the object whose whole state
+it refers to [SHARE-2]. -/
+def guardPlace (named : List (String × ObjId)) (p : RPlace T) : Option Place :=
   match p.root, p.steps with
-  | .binding y, .deref :: rest => if y == x then (stepsPath rest).map fun path => ⟨.state o, path⟩ else none
+  | .binding y, .deref :: rest => (named.lookup y).bind fun o => (stepsPath rest).map fun path => ⟨.state o, path⟩
   | _, _ => none
+
+/-- Go on from the objects the handles at `ps` name, read in order. -/
+def handlesRow (b : Body T) (act : ActId) : List (RPlace T) → (List ObjId → Row Pt) → Row Pt
+  | [], k => k []
+  | p :: ps, k =>
+    resolveRow b act p fun sel => onePlace sel fun q =>
+      .read q fun hv =>
+        match hv with
+        | .owned (.handle o) => handlesRow b act ps fun os => k (o :: os)
+        | _ => .outside "an atomic statement's handle place that holds no handle"
 
 /-- A guard's test: a read of each of its places in order, then `test` of the
 values read. -/
@@ -638,8 +661,9 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       | some vs => .finish (.ret vs)
       | none => .outside whyReturnRef
   | .share x s t =>
+    let kind := ((b.decl? x).bind fun d => (cells.object d.1).map (·.1)).getD .shared
     leavesRow b act s.leaves fun hs =>
-      .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
+      .finish (.create kind (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
   | .start f args dest =>
     leavesRow b act args fun hs =>
       let walk := startResultWalk cells L.prog[f]? dest.isSome
@@ -653,17 +677,20 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
         match hv with
         | .owned (.handle o) => .finish (.share o (Place.binding act x) next)
         | _ => .outside "a further handle of a place that holds no handle"
+  | .close x y =>
+    .write (Place.binding act x) (.owned (.agg false 0 .nil))
+      (.finish (.close (Place.binding act y) (Place.binding act x) next))
   | .atomicBegin x h g =>
-    resolveRow b act h fun sel => onePlace sel fun q =>
-      .read q fun hv =>
-        match hv with
-        | .owned (.handle o) =>
-          match g.mapM (guardPlace x o) with
-          | some ps =>
-            .write (Place.binding act x) (.ref ⟨.state o, []⟩)
-              (.finish (.atomicBegin o { test := fun _ => guardTest ps (L.guardOf fn x) } next))
-          | none => .outside "a guard's place this lowering does not resolve"
-        | _ => .outside "an atomic statement's handle place that holds no handle"
+    let named := g.named x h
+    handlesRow b act (named.map (·.2)) fun os =>
+      let binds := (named.map (·.1)).zip os
+      let at_ := min g.before g.beside.length
+      match os[at_]?, g.guard.mapM (guardPlace binds) with
+      | some o, some ps =>
+        writesRow act (binds.map fun (y, i) => (y, .ref ⟨.state i, []⟩))
+          (.finish (.atomicBegin o { beside := os.eraseIdx at_, test := fun _ => guardTest ps (L.guardOf fn x) } next))
+      | none, _ => .outside "an atomic statement that names no target"
+      | _, none => .outside "a guard's place this lowering does not resolve"
   | .atomicEnd _ => .finish (.atomicEnd next)
   | .branch p =>
     resolveRow b act p fun sel => onePlace sel fun q =>
@@ -1157,12 +1184,10 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
           let a := pre.foldl (fun x e => (evStep c x e).1) input
           let rt := stackRootTy L.prog { node := fun p => some p } st.frames s
           let openFits : Bool :=
-            match b.openBinder j with
-            | some x =>
-              match b.decl? x, b.openState j m.store f.act with
+            (b.openBinders j).all fun x =>
+              match b.decl? x, boundState m.store f.act x with
               | some (t, .ref), some q => holdsFitExcept cells s t q holes
               | _, _ => true
-            | none => true
           let entryKeys := b.params.all fun p =>
             (s.root? (.binding f.act (entryName p.1))).all (keySetsHeld b f.act s)
           let shaped := liveFit cells s b f.act holes a && entryTargetsFit cells s b f.act holes && openFits
@@ -1177,7 +1202,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
             | some v => keySetsHeld b f.act s v &&
               (!((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
                 heldFits cells s (rowHoles m.store b f.act holes ++
-                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v)
+                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act)) b h.name v)
             | none => false
           let kept := entered.all fun t =>
             !(outsideAct f.act t &&
@@ -1373,7 +1398,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let here := s!"function {fn} node {j}"
     let beginFindings : List Finding :=
       match res with
-      | .ok store _ (.atomicBegin o ..) =>
+      | .ok store _ (.atomicBegin target hd _) => (hd.held target).flatMap fun o =>
         let types := (created.filter (·.1 == o)).map Prod.snd
         (if m.walks.any (·.1 == o) then [] else [("realizes", s!"{here}: creation record")]) ++
         (if !types.isEmpty && types.all (beginAtType cells L.prog { node := some } st.frames f store o)
@@ -1742,7 +1767,7 @@ def atomicWaitB (prog : OwnProgram T) (g : Frame Pt) (next : Pt) : Bool :=
 /-- `Strands.StrandShape` for the lowering's points, where every point is at
 a node. -/
 def strandShapeB (cells : TypeCells T) (prog : OwnProgram T) (xs : List (Strand Pt)) (x : Strand Pt) : Bool :=
-  x.redirect.isEmpty && x.within.isEmpty && decide (x.holding.length ≤ 1) && (!x.completed || x.frames.isEmpty) &&
+  x.redirect.isEmpty && x.within.isEmpty && decide x.holding.Nodup && (!x.completed || x.frames.isEmpty) &&
     (match x.mode, x.frames with
      | .run, _ => true
      | .joining ids [] next, g :: _ => joiningB cells prog xs g ids next
@@ -1866,9 +1891,9 @@ def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) (start : Entry
   objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o +
       (start.callerHandles s).count o) &&
     s.roots.all fun (r, v) =>
-      match r with
-      | .state o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
-      | _ => true
+      match r.object? with
+      | some o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
+      | none => true
 
 /-- `EndsByHost`, decided. -/
 def endsByHost (t : Array Event) : Bool :=
