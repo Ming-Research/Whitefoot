@@ -391,10 +391,10 @@ def DescribedRunsCovered : Prop :=
   ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     (sym : C) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P),
+    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
-    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
+    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms
 
 /-- What a join says at an execution's arrivals: under the premises of
 `DescribedRunsCovered`, each ready strand of the execution is covered by
@@ -407,10 +407,10 @@ def JoinBoundsAtArrivals : Prop :=
   ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     (sym : C) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P),
+    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
-    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
+    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
       ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
         (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
           fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
@@ -932,10 +932,10 @@ def overlayRooms (σ : StateSetting) (projected : Bool) (h : Owned) (ty : σ.Ty)
 is an allocation, or no aggregate. -/
 def Owned.header (w : Owned) : Option (Bool × Nat) := w.shape.map fun s => (s.1, s.2.1)
 
-/-- The content `o` has a part at `q`, which may hold no value, that can hold
-`h`'s there, and `h` holds the value the part is directly in. -/
+/-- The content `o` has a part at `q`, inside no map, which may hold no value,
+that can hold `h`'s there, and `h` holds the value the part is directly in. -/
 def PartOfBoth (o h : Owned) (q : Path) : Prop :=
-  q = [] ∨ ((o.setAt q (h.at? q)).isSome = true ∧ (h.at? q.dropLast).isSome = true)
+  q = [] ∨ ((o.setAt q (h.at? q)).isSome = true ∧ (h.at? q.dropLast).isSome = true ∧ o.unmapped q = true)
 
 /-- STATE-5 of a header version, for every valuation, where the loop does not
 change the whole root. The version is the entering content with parts taken
