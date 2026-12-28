@@ -142,21 +142,24 @@ end Forming
 the binding read. For a formal root, #2199 supplies validity before the walk
 and at formation, #2191 supplies the path agreement and #2193 the capture.
 For an indirect target the place step needs its projection and the parent
-of a selected element. -/
+of a selected element. Either way the version of a parameter's referent has the
+store's tags above the place (`tagsAlike`). -/
 structure FormationFacts {σ : StateSetting} (start : State σ) (b : ArrivalAt σ)
     (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (keys : List Place) : Prop where
   root : ∀ r, q.root = some r → formalValid start b r = true ∧ formalValid st a r = true ∧
     leadsAlike σ st v a r q.path = true ∧
     (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V) ∧
-    ∀ ref, st.projectionOf r = some ref →
-      ((contentIn (evalAll σ v st) ref).map Held.selectors).getD [] = rootKeys st a r
+    (∀ ref, st.projectionOf r = some ref →
+      ((contentIn (evalAll σ v st) ref).map Held.selectors).getD [] = rootKeys st a r) ∧
+    tagsAlike σ st v a r ((placeUnder σ st v r q.path).map (.ref · [])) = true
   through : q.root = none → ∀ ref, q.through = some ref →
     ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
       (t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root) ∧
       (t.path ++ q.path = [] → st.projectionOf t.root = none →
         ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V) ∧
       (∀ own : Option Held, (own.map Held.selectors).getD [] = keys →
-        partKeys st (evalAll σ v st) (st.canon ref) own t = keys)
+        partKeys st (evalAll σ v st) (st.canon ref) own t = keys) ∧
+      ∀ p, throughPlace σ st v a.store ref t q.path = some p → tagsAlike σ st v a t.root (some (.ref p [])) = true
 
 /-- What remains to be supplied for formation after the acts that find a
 place. At each cut the standing row and edge give an `InRow` by
@@ -417,10 +420,10 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
               v holds covers y.place y.keys there is says.2
             ⟨is, {
               root := fun r known => by
-                obtain ⟨before, valid, leads, whole, capture⟩ := facts.root r known
+                obtain ⟨before, valid, leads, whole, capture, tags⟩ := facts.root r known
                 have keys := BindingKeys.at_formation given found (given.edge edge_).next placed taken holds covers
                   is says.2 known before valid
-                exact ⟨valid, leads, whole, keys, fun ref proj => (capture ref proj).trans keys⟩
+                exact ⟨valid, leads, whole, keys, fun ref proj => (capture ref proj).trans keys, tags⟩
               through := fun unknown ref through => by
                 have keys := says.2
                 unfold PlaceAt.Keys at keys

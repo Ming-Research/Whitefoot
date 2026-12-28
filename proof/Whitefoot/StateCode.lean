@@ -877,17 +877,42 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
-/-- Whether the version a state has of a parameter's referent has each element of the run
-among its parts. The version can be older than the store, and a run formed in the store
-can have slots it lacks (`Fixtures/OlderVersionRuns.lean`). The version of an ordinary
-root is what the store has. -/
-def runInVersion (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (run : Option Held) : Bool :=
+/-- What an arrival's store holds of a root, as the root's versions hold it:
+an ordinary root's content, or what the store holds at the places a formal's
+capture selects. -/
+def rootContent {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : String) : Option Held :=
+  match st.formal? r with
+  | some d => ((a.capture d).bind (captureContents a.store)).map Held.owned
+  | none => (a.place r).bind a.store.get?
+
+/-- Whether the version a state has of a parameter's referent and the store have the same
+tag at each value above each place held. A location that the places are later found by
+steps through fields, elements and payloads, and only at a payload does the step itself
+read the tag. The version of an ordinary root is what the store has. -/
+def tagsAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String)
+    (held : Option Held) : Bool :=
   let memo := evalAll σ v st
   let src : RangeSource := ⟨root, "", st.projectionOf root, []⟩
-  (st.formal? root).isNone || (run.toList.flatMap heldPlaces).all fun e =>
+  let version := (st.rootVer root).bind (contentValue memo)
+  let stored := ownedOf (rootContent st a root)
+  (st.formal? root).isNone || (held.toList.flatMap heldPlaces).all fun e =>
+    (src.versionPath (v.place root) (src.projection.bind (contentIn memo)) e).all fun q =>
+      (List.range q.length).all fun i =>
+        (version.bind (·.at? (q.take i))).bind Owned.tag? == (stored.bind (·.at? (q.take i))).bind Owned.tag?
+
+/-- Whether the version a state has of a parameter's referent has each element of the run
+among its parts, below values with the tags the store has (`tagsAlike`). The version can
+be older than the store, and a run formed in the store can have slots it lacks
+(`Fixtures/OlderVersionRuns.lean`). The version of an ordinary root is what the store has. -/
+def runInVersion (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String)
+    (run : Option Held) : Bool :=
+  let memo := evalAll σ v st
+  let src : RangeSource := ⟨root, "", st.projectionOf root, []⟩
+  ((st.formal? root).isNone || (run.toList.flatMap heldPlaces).all fun e =>
     ((st.rootVer root).bind (contentValue memo)).any fun y =>
       (src.versionPath (v.place root) (src.projection.bind (contentIn memo)) e).any fun q =>
-        y.unmapped q && (y.at? q.dropLast).any fun s => q.getLast?.any fun k => decide (k < s.partCount)
+        y.unmapped q && (y.at? q.dropLast).any fun s => q.getLast?.any fun k => decide (k < s.partCount)) &&
+    tagsAlike σ st v a root run
 
 /-- The state's joins record each join input that a target's conditions name, where they
 record the join at all. A read through a reference passes over an input that no record of
@@ -946,7 +971,9 @@ formals. The resulting store has typed observations, and the history after it
 counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
 store has at their path, as an access through a reference does (`leadsAlike`,
-`throughPlace`). A new root has a store root to itself, whose whole content its
+`throughPlace`). Above a place a reference is formed of, and above each element of a run
+not taken of another run, the version of a parameter's referent has the store's tags
+(`tagsAlike`). A new root has a store root to itself, whose whole content its
 version gives. The elements a run is formed of are slots of what it is taken of
 (`TakesSlots`), of the version of a parameter's referent too (`runInVersion`), which a path
 of it leads to the same place in (`leadsAlike`); those of a run taken of another run are
@@ -1045,28 +1072,30 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       (extent.isNone || st.versionRead root path ||
         independentRead σ st v a (st.formationTarget name) root path) = true ∧
       (contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
-        some (rootKeys st a root)
+        some (rootKeys st a root) ∧
+      tagsAlike σ st v a root ((placeUnder σ st v root path).map (.ref · [])) = true
   | .refPart name ref path ty =>
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
       referenceValid st a v ref = true ∧
       ∃ t p, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t path = some p ∧
         (contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
-          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors
+          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors ∧
+        tagsAlike σ st v a t.root (some (.ref p [])) = true
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
       ((∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) ≠ some (.range b es ks)) →
         TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name) ∧
           ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-            runInVersion σ st v t.root (v.own name) = true)
+            runInVersion σ st v a t.root (v.own name) = true)
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
       ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
           contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
         TakesSlots σ (st.versionType root path) (some ty) (v.own name) ∧
-          leadsAlike σ st v a root path = true ∧ runInVersion σ st v root (v.own name) = true)
+          leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (v.own name) = true)
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
@@ -1792,14 +1821,6 @@ def HeaderInfo.indexValues {σ : StateSetting} (h : HeaderInfo) (input : State �
         (((h.indexPath r l.root l.path).subscripts.zip t.path.subscripts).lookup key).bind
           (contentIn (evalAll σ v input))
       else none
-
-/-- What an arrival's store holds of a root, as the root's versions hold it:
-an ordinary root's content, or what the store holds at the places a formal's
-capture selects. -/
-def rootContent {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : String) : Option Held :=
-  match st.formal? r with
-  | some d => ((a.capture d).bind (captureContents a.store)).map Held.owned
-  | none => (a.place r).bind a.store.get?
 
 /-- What each root the header overlays holds at the arrival, by the name of
 the header's version of it. -/

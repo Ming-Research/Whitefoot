@@ -421,13 +421,14 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       (extent.isNone || st.versionRead root path ||
         independentRead σ st v a (st.formationTarget name) root path) &&
       decide ((contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
-        some (rootKeys st a root))
+        some (rootKeys st a root)) &&
+      tagsAlike σ st v a root ((placeUnder σ st v root path).map (.ref · []))
     then some a else none
   | .refPart name ref path ty =>
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
     | [t] =>
       if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
-        (throughPlace σ st v a.store ref t path).isSome &&
+        ((throughPlace σ st v a.store ref t path).any fun p => tagsAlike σ st v a t.root (some (.ref p []))) &&
         decide ((contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
           (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) then some a else none
     | _ => none
@@ -456,7 +457,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
       ((sel.canonical st.canon).parent?.any (fun r => isRun (contentIn (evalAll σ v st) r)) ||
         takesSlotsB (st.versionType root path) (some ty) (v.own name) &&
-          (leadsAlike σ st v a root path && runInVersion σ st v root (v.own name)))
+          (leadsAlike σ st v a root path && runInVersion σ st v a root (v.own name)))
     then some a else none
   | .slice name len ref mode lo hi ty e =>
     if newNodesB st v (.slice name len ref mode lo hi ty e) &&
@@ -464,7 +465,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       (isRun (contentIn (evalAll σ v st) (st.canon ref)) ||
         takesSlotsB ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name) &&
           match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
-          | [t] => runInVersion σ st v t.root (v.own name)
+          | [t] => runInVersion σ st v a t.root (v.own name)
           | _ => true)
     then some a else none
   | .measureAt name root path m =>
@@ -592,7 +593,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
     · rename_i e
       cases h
       simp only [Bool.and_eq_true] at e
-      exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, e.1.1.2, e.1.2, of_decide_eq_true e.2⟩
+      exact ⟨rfl, newNodesB_sound e.1.1.1.1.1, e.1.1.1.1.2, e.1.1.1.2, e.1.1.2, of_decide_eq_true e.1.2, e.2⟩
     · cases h
   | refPart name ref path ty =>
     simp only [takeAct] at h
@@ -601,9 +602,9 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       split at h
       · rename_i e
         cases h
-        simp only [Bool.and_eq_true, Option.isSome_iff_exists] at e
-        obtain ⟨p, hp⟩ := e.1.2
-        exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, t, p, ht, hp, of_decide_eq_true e.2⟩
+        simp only [Bool.and_eq_true, Option.any_eq_true] at e
+        obtain ⟨p, hp, tags⟩ := e.1.2
+        exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, t, p, ht, hp, of_decide_eq_true e.2, tags⟩
       · cases h
     · cases h
   | atomic root ver ty site =>

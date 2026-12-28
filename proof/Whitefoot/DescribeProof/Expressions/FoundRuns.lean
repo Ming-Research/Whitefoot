@@ -232,7 +232,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
     (within : parent = none →
-      leadsAlike σ st v a root path = true ∧ runInVersion σ st v root (some (.range r es ks)) = true)
+      leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (some (.range r es ks)) = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (own : v.own name = some (.range r es ks)) :
     ActTaken σ st v a a (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))) ∧
@@ -347,7 +347,7 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       (st.tyOf (st.canon ref)).bind σ.referent = some base ∧ σ.element base = some el ∧ σ.element target = some el ∧
         ∃ w, σ.typed w base = true)
     (within : ∀ p ps, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ps) →
-      runInVersion σ st v t.root (some (.range r es ks)) = true)
+      runInVersion σ st v a t.root (some (.range r es ks)) = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (own : v.own name = some (.range r es ks)) :
     ActTaken σ st v a a (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) ∧

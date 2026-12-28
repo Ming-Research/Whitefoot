@@ -66,8 +66,8 @@ def judged (ofReference : Bool) (lo hi : Nat) : Option (List Bool × List Bool) 
 /-- The condition alone, in the state before the run is formed. -/
 def versionHas (lo hi : Nat) : Option Bool := do
   let acts := (bound false lo hi).dropLast.dropLast
-  let (_, w) ← takeActsWith history (given lo hi) start acts entered (given lo hi)
-  return runInVersion σ (start.applyAll acts) w "r^" (some (elements lo hi))
+  let (b, w) ← takeActsWith history (given lo hi) start acts entered (given lo hi)
+  return runInVersion σ (start.applyAll acts) w b "r^" (some (elements lo hi))
 
 /-- Whether a location that is only a prefix names each of three slots of an
 array of two whose second slot is vacant, and the array itself as an element. -/
