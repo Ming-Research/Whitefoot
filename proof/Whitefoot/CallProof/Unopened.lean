@@ -57,7 +57,7 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
   have same : h = fr := (only (is.trans act.symm)).2
   subst fr
   have shut : WaitingAbove.Above R waits h.point rest :=
-    WaitingAbove.at_top (WaitingAbove.waitingTracking formed R.facts) begun.reached ready stack
+    WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) begun.reached ready stack
   have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) ready
     (agree.1 _ _ _ point)).1
   rw [is] at first
