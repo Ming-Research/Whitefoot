@@ -66,7 +66,8 @@ theorem step_of_taken (step : ∀ made, S.WellFormed = true → act.formedIn S =
     CoversUnder σ (S.perform act) b w → NamedWith (S.perform act) w b (madeNext S made act)) :
     StepAt NamedWith S act := by
   intro made wf formed coded kept a b v w cover lasts was from_ after
-  obtain ⟨_, batch, rfl, _, fresh, taken, output⟩ := from_
+  obtain ⟨u, batch, same, _, fresh, taken, output⟩ := from_
+  subst u
   have keeps : KeepsInputs S v (v.supply batch) := fun _ _ => by rw [evalAll_supply v S batch fresh]
   obtain ⟨A, al, follows⟩ := lasts
   refine step made wf formed coded kept a b _ w (coversUnder_supply batch fresh cover) ?_ ?_ taken output after
@@ -77,6 +78,17 @@ theorem step_of_taken (step : ∀ made, S.WellFormed = true → act.formedIn S =
       x has (fun _ _ => trivial) tracked⟩
   · exact ⟨was.1.quiet wf wf (.refl S) keeps rfl rfl, fun x mem =>
       (was.2 x mem).quiet wf wf (.refl S) keeps rfl rfl (follows x mem).1⟩
+
+/-- A quiet act that creates no reference has no new location to
+supply. It still has to preserve every earlier temporary. -/
+theorem quiet_step (laws : StateLaws σ) (quiet : act.quiet = true) (none_ : act.makesReference? = none) :
+    StepAt NamedWith S act := by
+  apply step_of_taken
+  intro made wf formed _ _ a b v w cover lasts was taken output after
+  refine was.quiet laws wf formed quiet cover lasts taken output after ?_
+  intro name eq
+  rw [none_] at eq
+  cases eq
 
 theorem read_step (laws : StateLaws σ) (name root : String) (path : SPath) :
     StepAt NamedWith S (.read name root path) := by
