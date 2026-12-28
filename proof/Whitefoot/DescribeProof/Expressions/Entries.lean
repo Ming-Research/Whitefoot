@@ -322,6 +322,6 @@ theorem entries_found (well : st.WellFormed = true) {a : ArrivalAt σ} {name : S
     · show selectedReadPlace σ a.store _ rty (.range ⟨m, true⟩ es ks) [.field "len"] = _
       simp [selectedReadPlace, view, stored, inside, guard]
     · simp only [shape.1, shape.2, List.nil_append, State.rangeSource, canonical, content]
-      exact ⟨fun r address => nomatch (show (none : Option (Place × Path)) = some r from address), number⟩
+      exact ⟨fun r address => (nomatch (show (none : Option (Place × Path)) = some r from address)), number⟩
 
 end Kernel.FormsProof
