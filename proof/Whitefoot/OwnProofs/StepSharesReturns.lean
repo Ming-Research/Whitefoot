@@ -291,7 +291,7 @@ structure Takes (R : SeqRun C P Ty) (gs : List (Frame P)) (u : Store) (d : Place
 
 section Writes
 variable {gs : List (Frame P)} {u w w' : Store} (reach : R.Reached m)
-  (order : gs.Pairwise fun f g => R.order.rank g.act < R.order.rank f.act) (idle : ∀ h ∈ gs, Idle u h.act)
+  (order : gs.Pairwise fun f g => R.order.rank g.act < R.order.rank f.act)
   (names : ∀ h ∈ gs, ∀ i k c, R.nodeOf h.point = some (i, k) → R.prog[i]? = some c →
     ReferenceNames.Names u h.act c)
 include reach order names
@@ -452,7 +452,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach live hs).1
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have fid : R.order.home f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid
-  obtain ⟨low, idle, names⟩ := ended_low reach hfrom.2.2.2.2.2.1 shares run hfr hres
+  obtain ⟨low, names⟩ := ended_low reach hfrom.2.2.2.2.2.1 shares run hfr hres
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have away : ∀ t (o : Strand P), t ≠ s → ∀ q, StrandLocal.Readable R.order.home t o.holding q → ∀ x, q ≠
     .binding f.act x := by

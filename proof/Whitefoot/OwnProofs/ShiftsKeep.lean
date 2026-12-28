@@ -226,12 +226,11 @@ theorem shiftsShare : ShiftsShare := by
       rw [sh.frames]
       exact rootTy_head sh.node _
     rcases List.mem_cons.mp mem with rfl | hg
-    · obtain ⟨⟨fn, j, b, a, G, point, held⟩, prepared⟩ :=
+    · obtain ⟨fn, j, b, a, G, point, held⟩ :=
         (shares reach run sh sh.found (there _ List.mem_cons_self)).types types
       have keeps : SharesKept.Keeps R (R.val m sh.f) m'.store
           ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest) { sh.f with point := sh.pt, origin := sh.origin } :=
-        ⟨⟨fn, j, b, a, G, sh.node.trans point, held⟩, fun fn j b point body =>
-          prepared fn j b (sh.node.symm.trans point) body⟩
+        ⟨fn, j, b, a, G, sh.node.trans point, held⟩
       exact keeps.land reach wf
         (SharesKept.carried (g := sh.f) reach goes sh.found sh.now sh.frames rfl rfl (.inl ⟨rfl, rfl⟩))
     · exact ((shares reach run sh sh.found (there _ (List.mem_cons_of_mem _ hg))).types types).land reach wf
