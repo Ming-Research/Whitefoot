@@ -75,3 +75,7 @@ end MeasureCuts
 #print axioms Kernel.StateProof.header_bases_at
 #print axioms Kernel.StateProof.header_selection_at
 #print axioms Kernel.StateProof.projected_cut_at
+
+#print axioms Kernel.StateProof.call_written_bases
+#print axioms Kernel.StateProof.call_valued_bases
+#print axioms Kernel.StateProof.call_selection_at
