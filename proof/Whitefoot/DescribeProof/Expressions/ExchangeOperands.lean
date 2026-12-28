@@ -44,9 +44,8 @@ private theorem withPlace_bare {names : List (String × String)} {x : Tok} {r : 
     (scope : List.lookup x.text names = some r) (k : KeyedPlace → Row Q) :
     withPlace prm source act names 3 (bareReferent x) k = .read (Place.binding act r) (follow k) := by
   unfold bareReferent
-  simp only [withPlace, tree_kids, scope, withSteps]
-  congr 1
-  funext h
+  simp only [withPlace, tree_kids, scope, withSteps, wordLeaf]
+  refine congrArg (Row.read (Place.binding act r)) (funext fun h => ?_)
   cases h <;> rfl
 
 private theorem placeActs_bare {rd : ActReads σ} {x : Tok} {r name : String} {fuel : Nat}
@@ -98,10 +97,22 @@ private theorem bare_evaluated {Q : Type} {E : Prop} {K : Walking (R.setting src
   let quiet : ActReads (R.setting src) := { rd with exprTy := fun _ => none, measure := fun _ => none }
   have scope' : List.lookup x.text quiet.names = some r := scope
   have gives : atomActs quiet name 2 (bareAtom x) = some ([.read name r []], name) := by
-    unfold bareAtom
-    rw [atomActs]
-    simp only [tree_kids]
-    rw [placeActs_name scope']
+    have form : atomActs quiet name 2 (bareAtom x) = (do
+        let (as, q) ← placeActs quiet name 1 (.node "place" [.node "pbase" [.leaf x]])
+        return (as ++ [← q.reading name], name)) := by
+      have kids : (bareAtom x).kids = [.node "place" [.node "pbase" [.leaf x]]] := rfl
+      rw [atomActs, kids]
+      split
+      · grind
+      · grind
+      · grind
+      · grind
+      · rename_i p same
+        simp only [List.cons.injEq, and_true] at same
+        subst same
+        rfl
+      · grind
+    rw [form, placeActs_name scope']
     rfl
   have walk := name_evaluated (K := K) (rd := quiet) (fuel := fuel) (fuel' := 0) (k := k) (n := bareAtom x)
     (prm := R.params src) (source := R.source src) h.laws wf rfl scope' rfl rfl gives formed
@@ -222,6 +233,12 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
     rw [walk] at whole row ⊢
     rcases K.read row with ⟨why, owner, stop⟩ | ⟨evs, y, y', _, ends, _, _, _, _⟩
     · exact .stops why stop fun operation => absurd operation owner
+    have same : ∀ {α : Type} {W : (α → Row SourcePt) → Row SourcePt} {e e' : WalkEnd α},
+        K.Ends b.store W e → K.Ends b.store W e' → e = e' := by
+      intro α W e e' one two
+      have one : Walks strand.reach b.store W e := one
+      have two : Walks strand.reach b.store W e' := two
+      exact Walks.unique one two
     by_cases ref : ∃ p ks, y = .ref p ks
     · obtain ⟨p, ks, rfl⟩ := ref
       have cut : K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names 3 (bareReferent x)
@@ -234,7 +251,7 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
         | _ => exact .outside _ _
       have first := (operands_taken places forms given 3).1.places 3 (Nat.le_refl _) (bareReferent x) rfl (.inr rfl)
         fuel' name _ z made later st b held acc _ edge placed cut
-      have there : Walks strand.reach b.store
+      have there : K.Ends b.store
           (withPlace (R.params src) (R.source src) f.readAct rd.names 3 (bareReferent x) :
             (KeyedPlace → Row SourcePt) → Row SourcePt)
           (.gives b.store evs { place := p, keys := ks }) := by
@@ -245,9 +262,9 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
         intro k acc
         exact ends (follow k) acc
       cases first with
-      | stops why stop _ => cases Walks.unique there stop
+      | stops why stop _ => cases same there stop
       | gives events u u' c out ends' taken left value alike stands =>
-        obtain ⟨store, rfl, rfl⟩ := WalkEnd.gives.inj (Walks.unique there ends')
+        obtain ⟨store, rfl, rfl⟩ := WalkEnd.gives.inj (same there ends')
         cases alike
         refine .gives evs (.ref p ks) (.ref p ks) c out ?_ taken left ?_ (.refl _) stands
         · rw [← store]
@@ -256,9 +273,9 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
           cases eq
           exact value v hv covers
     · cases whole with
-      | stops why stop _ => cases Walks.unique ends stop
+      | stops why stop _ => cases same ends stop
       | gives events u u' c out ends' taken left _ alike stands =>
-        obtain ⟨_, _, rfl⟩ := WalkEnd.gives.inj (Walks.unique ends ends')
+        obtain ⟨_, _, rfl⟩ := WalkEnd.gives.inj (same ends ends')
         exact .gives events y u' c out ends' taken left (fun _ _ _ p ks eq => absurd ⟨p, ks, eq⟩ ref) alike stands
   · cases refers
 
