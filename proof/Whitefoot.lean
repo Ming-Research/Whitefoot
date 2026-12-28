@@ -1820,6 +1820,7 @@ import Whitefoot.DescribeProof.Forms.MatchOpening
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Closed
+import Whitefoot.DescribeProof.Forms.CallStops
 import Whitefoot.DescribeProof.Others.Places
 import Whitefoot.DescribeProof.Others.Origins
 import Whitefoot.DescribeProof.Forms.PlainGroup
@@ -1938,6 +1939,7 @@ import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Expressions.AtomForms
 import Whitefoot.DescribeProof.Expressions.OperationShape
+import Whitefoot.DescribeProof.Expressions.OperationRest
 import Whitefoot.DescribeProof.Expressions.OperationTaken
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.Operations

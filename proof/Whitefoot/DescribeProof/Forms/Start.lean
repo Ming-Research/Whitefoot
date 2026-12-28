@@ -168,6 +168,42 @@ private theorem prepares_refs (p : SourcePt) (home : String → ActId) (names : 
       · cases ran
         exact absurd owner (by decide +kernel)
 
+/-- The row at a point of an overlap site that is not yet launching gathers
+the references of the members, whose reads stop for no operation. -/
+theorem site_prepares {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (ready : Ready m s f) (caller : f.point.caller = none) {z : SourceSite}
+    (site : (R.code src).siteAt f.point = some z) :
+    f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act) := by
+  change f.point.phase = 0 ∧ Prepares f.point ((R.code src).rowAt f.point f.act)
+  obtain ⟨running, strand, at_, _, owes, mode, _, frames⟩ := ready
+  have row : (R.code src).rowAt f.point f.act =
+      siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
+    simp only [SiteCode.rowAt, site]
+  have form : z.form = .run := by
+    have listed := List.find?_some site
+    cases kind : z.form <;> simp [caller, kind] at listed ⊢
+  refine ⟨SiteCode.siteAt_run site form, ?_⟩
+  obtain ⟨g, fnz, _, sound⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
+  simp only [form] at sound
+  obtain ⟨ms, launch, _⟩ := RowReasons.mapM_ok_each (sound.2.2.1 f.point.inside f.act f.point.refs)
+  simp only [siteRow, fnz, form, launch] at row
+  split at row
+  · split at row
+    · rw [row]
+      exact fun _ _ => does_outside fun owner => normalExit_apart owner
+    · exfalso
+      have impossible := fun ms cells next =>
+        never_launches h free reach running at_ owes mode frames (store := m.store) (events := [])
+          (ms := ms) (cells := cells) (next := next)
+      change ∀ ms cells next, execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] ≠
+        .ok m.store [] (.overlap ms cells next) at impossible
+      rw [row] at impossible
+      exact impossible _ _ _ rfl
+  · rw [row]
+    exact prepares_refs _ _ _
+
 variable (R src m prior s f) in
 /-- The strand executes the row of the statement `s0` of the function `fn`
 next, in the state `st0`, and `inputs` are the valuations of a run that stands
@@ -243,31 +279,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
         sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
       simp only [SiteCode.plainRow, found, header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   | some z =>
-    have row : (R.code src).rowAt f.point f.act =
-        siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
-      simp only [SiteCode.rowAt, site]
-    have form : z.form = .run := by
-      have listed := List.find?_some site
-      cases kind : z.form <;> simp [caller, kind] at listed ⊢
-    refine .inr (.inl ⟨SiteCode.siteAt_run site form, ?_⟩)
-    obtain ⟨g, fnz, _, sound⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
-    simp only [form] at sound
-    obtain ⟨ms, launch, _⟩ := RowReasons.mapM_ok_each (sound.2.2.1 f.point.inside f.act f.point.refs)
-    simp only [siteRow, fnz, form, launch] at row
-    split at row
-    · split at row
-      · rw [row]
-        exact fun _ _ => does_outside fun owner => normalExit_apart owner
-      · exfalso
-        have impossible := fun ms cells next =>
-          never_launches h free reach running at_ owes mode frames (store := m.store) (events := [])
-            (ms := ms) (cells := cells) (next := next)
-        change ∀ ms cells next, execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] ≠
-          .ok m.store [] (.overlap ms cells next) at impossible
-        rw [row] at impossible
-        exact impossible _ _ _ rfl
-    · rw [row]
-      exact prepares_refs _ _ _
+    exact .inr (.inl (site_prepares h free reach ready caller site))
 
 namespace Here
 
