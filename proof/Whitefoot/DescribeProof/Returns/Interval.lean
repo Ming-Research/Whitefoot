@@ -43,6 +43,7 @@ structure SourceInterval (w : Witness R) (src : SourceProgram) (env : Env) (star
   begins : ∃ s₀ caller g, BeginsAt (R.started src start received) env (ms j) s₀ caller g (ms (j + 1)) k.act
   stored : (ms (j + 1)).store = bindArgs store k.act passed
   running : RunningFrame (R.started src start received) env (ms e) s under k
+  roots : ∀ name h, (name, h) ∈ passed → ∀ q ∈ heldPlaces h, KeptRoot s under.holding k.act q.root
   declaration : ∃ i f b, ∃ cb : Body R.BodyTy, ∃ id,
     AtNode (R.functions src) (w.realization src) k.point callee i f b ∧
     cb.params = f.boundary.bodyParams ∧ EntryBindings cb store id passed
@@ -103,7 +104,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   obtain ⟨_, _, stackEnd, waits⟩ := frames
   have same := callee_act from_ pending mode stack row.row here body atNode final called path
     (Others.owned_reached h free endFrame.1).1 endFrame.2.2.1 stackEnd waits
-  obtain ⟨_, begun, _⟩ :=
+  obtain ⟨_, begun, checked, clear, _⟩ :=
     call_checked_with_destinations from_ pending mode stack row.row here body atNode final called calleeBody
   obtain ⟨fn, i, site⟩ := source
   obtain ⟨_, at_, _⟩ := chained_all
@@ -135,11 +136,15 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     have eq := Began.same premises.run begins (Nat.lt_trans after last) ended (Nat.le_of_lt last) started le
     rw [← eq, boundaryOf, hf] at ofName
     have matchBody : f.boundary = boundary := Option.some.inj ofName
-    refine ⟨premises, after, last, ?_, ?_, endFrame, i, f, b, cb, id, ?_, ?_, bindings⟩
+    refine ⟨premises, after, last, ?_, ?_, endFrame, ?_, i, f, b, cb, id, ?_, ?_, bindings⟩
     · rw [same]
       exact ⟨s₀, st₀, g₀, begins⟩
     · rw [same]
       exact begun.stored
+    · intro name h' mem q hq
+      rw [same]
+      exact (passed_roots begun checked path (Others.owned_reached h free endFrame.1).1
+        endFrame.2.1 endFrame.2.2.1 clear mem q hq).1
     · rw [callee, ← eq]
       exact node
     · rw [matchBody]

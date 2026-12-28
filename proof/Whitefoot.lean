@@ -1706,6 +1706,7 @@ import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Signature
+import Whitefoot.DescribeProof.Returns.Source
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Returns.Turns
 import Whitefoot.DescribeProof.Returns.Physical

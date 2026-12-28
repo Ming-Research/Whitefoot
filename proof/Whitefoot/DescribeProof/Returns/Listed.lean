@@ -316,6 +316,28 @@ theorem passed_capture {R : Reader} {src : SourceProgram} {entry : SourcePt}
 
 open CallProof
 
+/-- Readings needed at the nodes whose writes are covered during the call. -/
+def WriteReadings {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
+    (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
+    (j last : Nat) (s₁ : StrandId) (under : Strand P) (k : Frame P)
+    (fn : String) (f : Fn T K) (b : BodyView T) (sig : EntrySig σ)
+    (params : List (RootEntry σ.toRelSetting)) : Prop :=
+    ∀ q, j < q → q ≤ last → ∀ s y fr n,
+      RunningFrame c env (ms q) s y fr → fr.act = k.act → AtNode prog r fr.point fn n f b →
+      let o := r.states fn n
+      let val := r.val (ms q) fr
+      let first := (ms (j + 1)).store
+      EntryPositionsRead σ f.boundary o val sig params first ∧
+      ∀ e ∈ f.boundary.row, e.cat = .writes → ∀ ts offset, EntryAt o e ts offset →
+        ∀ d, o.CoversDuring val first k.act (r.targets (ms q) fr) true ⟨.refParam e.root, e.steps⟩ d →
+        ParentsThere first d → KeptRoot s₁ under.holding k.act d.root → (∀ x, d.root ≠ .constant x) →
+        ∀ x, rootSel first k.act (.refParam e.root) = some x →
+        ∀ t ty, (e.root, t, true) ∈ sig.params → σ.referent t = some ty →
+        (∃ u, ParameterListed σ o.tc f.boundary o (formalReads σ sig e.root) ty u) ∧
+        FitsAlong o.tc val first (Shaped o.tc) x (stepsDuringCall ts) ∧
+        stepsHeld o.tc val first x (stepsDuringCall ts) = true ∧
+        VariantsHeld o.tc val first x (stepsDuringCall ts)
+
 /-- The node witnessing a write may precede the return node. Both
 belong to the function begun by this call. Read the path at the
 witnessing node, but select its root and parts in the entry store. -/
@@ -346,21 +368,7 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
       contentIn (evalAll σ v st) (st.canon ref) = some h →
       (∃ p, captureTyped σ rty (sig.ranges.lookup name) a1.store p h = true) ∧
       StoresAlike.HeldAgree a1.store store h)
-    (matched : ∀ q, j < q → q ≤ last → ∀ s y fr n,
-      RunningFrame c env (ms q) s y fr → fr.act = k.act → AtNode prog r fr.point fn n f b →
-      let o := r.states fn n
-      let val := r.val (ms q) fr
-      let first := (ms (j + 1)).store
-      EntryPositionsRead σ f.boundary o val sig params first ∧
-      ∀ e ∈ f.boundary.row, e.cat = .writes → ∀ ts offset, EntryAt o e ts offset →
-        ∀ d, o.CoversDuring val first k.act (r.targets (ms q) fr) true ⟨.refParam e.root, e.steps⟩ d →
-        ParentsThere first d → KeptRoot s₁ under.holding k.act d.root → (∀ x, d.root ≠ .constant x) →
-        ∀ x, rootSel first k.act (.refParam e.root) = some x →
-        ∀ t ty, (e.root, t, true) ∈ sig.params → σ.referent t = some ty →
-        (∃ u, ParameterListed σ o.tc f.boundary o (formalReads σ sig e.root) ty u) ∧
-        FitsAlong o.tc val first (Shaped o.tc) x (stepsDuringCall ts) ∧
-        stepsHeld o.tc val first x (stepsDuringCall ts) = true ∧
-        VariantsHeld o.tc val first x (stepsDuringCall ts)) :
+    (matched : WriteReadings c env prog r ms j last s₁ under k fn f b sig params) :
     ListedAt (fun d => (RowCovers c env prog r ms last k.act (ms (j + 1)).store true d ∧
       ParentsThere (ms (j + 1)).store d) ∧ KeptRoot s₁ under.holding k.act d.root ∧
       ∀ x, d.root ≠ .constant x) st info a1 v := by
