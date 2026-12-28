@@ -565,7 +565,9 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     rw [Others.read_ready h free reach ready]
     exact ready_own h free reach ready
   have same := result_beside (u := a2.store) (d := (listSlot g.act i).root)
-    (one_binding_written (d := listSlot g.act i) rfl (fun _ mem => (List.mem_filter.1 mem).1)
+    (one_binding_written (d := listSlot g.act i)
+      (empty := Control.vacated store (.call entry given [listSlot g.act i] resume)) rfl
+      (fun _ mem => (List.mem_filter.1 mem).1)
       (kept.kept under running) size puts)
   let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
   let T := (S.applyAll (walkLeaves ed c.after).2).readMeasures
