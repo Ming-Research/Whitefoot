@@ -63,6 +63,6 @@ theorem edge_demands (laws : StateLaws σ) (cells : SourceCells σ) {act : Act �
     · exact NoDemand.refl _
   | _ =>
     apply evaluation_demands cells
-    exact Bool.or_eq_false_iff.mpr ⟨rfl, Bool.not_eq_false'.mpr shape⟩
+    exact Bool.or_eq_false_iff.mpr ⟨rfl, by rw [Bool.not_eq_false']; exact shape⟩
 
 end Kernel.StateProof
