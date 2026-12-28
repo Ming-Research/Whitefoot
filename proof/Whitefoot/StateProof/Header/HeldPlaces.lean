@@ -158,9 +158,72 @@ def Below (σ : StateSetting) (projection : Option String) (q : Path) (el : σ.T
     (r, e) ∈ wildParts σ (projection.isSome && q.isEmpty) (w.at? q) el rest ∧
     Stands (w.at? q) r ∧ (w.at? (q ++ r)).isSome = true
 
-theorem NamesHeld.child (wf : S.WellFormed = true) (hx : S.has x = true)
-    (ht : t ∈ S.targetsOf S.nodes.length x) {way rest : SPath} (cap : t.capture = .element y way)
-    {g : Held} (n : NamesHeld σ (S.locationsOf t y) t.root projection base parent ty refTy g cs)
+/-- Every target admitted by the selected target's filter is itself
+selected. Thus uniqueness lets us unpack a location at this very
+target, even after a copy or join. -/
+theorem location_of_unique (wf : S.WellFormed = true) (hx : S.has x = true)
+    {v : SValuation} {memo : List (String × Option Held)}
+    (only : (S.targetsOf S.nodes.length x).filter (RefTarget.selected v memo) = [t])
+    {l : HeaderLoc} (mem : l ∈ S.locationsOf t x) : l ∈ one (S.locationsOf t) t := by
+  have selected : t ∈ (S.targetsOf S.nodes.length x).filter (RefTarget.selected v memo) := by
+    rw [only]
+    exact List.mem_cons_self
+  have active := (List.mem_filter.1 selected).2
+  rw [target_fold wf hx, List.mem_eraseDups, List.mem_flatMap] at mem
+  obtain ⟨u, hu, found⟩ := mem
+  obtain ⟨here, path⟩ := List.mem_filter.1 hu
+  have chosen : u.selected v memo = true := by
+    simp only [State.onTargetPath, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem] at path
+    simp only [RefTarget.selected, SValuation.holds, Bool.and_eq_true, List.all_eq_true] at active ⊢
+    exact ⟨fun a h => active.1 a (path.2 a h), by rw [path.1]; exact active.2⟩
+  have selectedU : u ∈ (S.targetsOf S.nodes.length x).filter (RefTarget.selected v memo) :=
+    List.mem_filter.2 ⟨here, chosen⟩
+  rw [only] at selectedU
+  have eq : u = t := List.mem_singleton.1 selectedU
+  subst u
+  exact found
+
+theorem child_append (d : HeaderLoc) (a b : SPath) :
+    childLoc (childLoc d a) b = childLoc d (a ++ b) := by
+  cases cover : d.cover <;> simp [childLoc, cover, SPath.shape, List.map_append, List.append_assoc]
+
+/-- A further projection through an element retains the *original*
+parent name. Append to its suffix without asking that parent to be
+live, or even to have a binding. -/
+theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.has y = true)
+    {v : SValuation} {memo : List (String × Option Held)} {u : RefTarget}
+    (only : (S.targetsOf S.nodes.length y).filter (RefTarget.selected v memo) = [u])
+    (ht : t ∈ S.targetsOf S.nodes.length x) {old : State σ} {way : SPath}
+    (part : old.partTarget y way u = some t)
+    {l : HeaderLoc} (mem : l ∈ S.locationsOf u y) (root : l.root = u.root) :
+    childLoc l way ∈ S.locationsOf t x := by
+  unfold State.partTarget at part
+  obtain ⟨ver, _, eq⟩ := Option.map_eq_some_iff.1 part
+  have found := location_of_unique wf hy only mem
+  cases cap : u.capture with
+  | plain =>
+    rw [cap] at eq
+    subst t
+    simp only [one, cap, Capture.parent?, Capture.mode?, Capture.steps, List.mem_singleton] at found
+    subst l
+    refine target_mem wf hx ht ?_
+    simp [one, cap, Capture.parent?, Capture.mode?, Capture.steps, childLoc, runLoc, SPath.shape]
+  | element z below =>
+    rw [cap] at eq
+    subst t
+    simp only [one, cap] at found
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.1 found
+    obtain ⟨memD, rootD⟩ := List.mem_filter.1 hd
+    rw [child_append]
+    exact locations_child wf hx ht (y := z) (way := below ++ way) rfl memD (beq_iff_eq.1 rootD)
+  | _ =>
+    rw [cap] at eq
+    subst t
+    exact locations_child wf hx ht (y := y) (way := way) rfl mem root
+
+theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way rest : SPath}
+    (extend : ∀ d ∈ locs, d.root = rootName → childLoc d way ∈ more)
+    {g : Held} (n : NamesHeld σ locs rootName projection base parent ty refTy g cs)
     {p : Place} (mem : p ∈ heldPlaces g)
     (step : match g with
       | .range .. => ∃ i, way = .index i :: rest
@@ -168,7 +231,7 @@ theorem NamesHeld.child (wf : S.WellFormed = true) (hx : S.has x = true)
     (apart : Apart projection parent) {r : Path} {e : σ.Ty} (type : newTy.bind σ.referent = some e)
     (walk : ∀ q el, LandsFrom projection base parent p q → placeType σ refTy g = some el →
       Below σ projection q el rest r e cs) :
-    NamesHeld σ (S.locationsOf t x) t.root projection base parent ty newTy (.ref (p.below r) keys) cs := by
+    NamesHeld σ more rootName projection base parent ty newTy (.ref (p.below r) keys) cs := by
   intro z hz
   obtain rfl := List.mem_singleton.1 (show z ∈ [p.below r] from hz)
   obtain ⟨d, hd, root, kind, q, T, u, el, path, hty, old, all⟩ := n p mem
@@ -176,7 +239,7 @@ theorem NamesHeld.child (wf : S.WellFormed = true) (hx : S.has x = true)
     cases g with
     | range _ _ _ => exact .inl ⟨kind, step⟩
     | _ => exact .inr ⟨Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind), step⟩
-  refine ⟨_, locations_child wf hx ht cap hd root, ?_, ?_, q ++ r, T, u, e,
+  refine ⟨_, extend d hd root, ?_, ?_, q ++ r, T, u, e,
     path_below apart path r, hty, type, ?_⟩
   · unfold childLoc
     split <;> exact root
