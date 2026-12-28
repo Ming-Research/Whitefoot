@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.Calls
-import Whitefoot.DescribeProof.Expressions.Guards
+import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Whitefoot.DescribeProof.Expressions.Handles
 
 /-!
@@ -13,15 +13,14 @@ tracks the keys of each projection.
 namespace Kernel.DescribeProof
 
 /-- Compose the five walks given the place step (#2200), formation of
-references (#2226), exchanges (#2224) and atomic readings (#2225). -/
+references (#2226), exchanges (#2224) and handle reads (#2225). -/
 theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm)
     (exchange : EveryDescribed RowExchanges)
-    (positions : ∀ (R : Reader) src, R.Reads src → GuardPositions (R.source src))
     (handles : EveryDescribed HandlesRead) : ExpressionsTakeActs := by
   intro covered formed typed ways selects refs led keys writes others R w permits src env start received h free m prior so
   refine ⟨values_of_exchange places forms covered formed typed ways selects refs led keys writes others exchange
       R w permits src env start received h free m prior so, ?_,
-    guards_taken places forms covered formed typed ways selects refs led keys others positions
+    guards_of_reads places forms covered formed typed ways selects refs led keys others
       R w permits src env start received h free m prior so,
     handles_of_reads places forms covered formed typed ways selects refs led keys others handles
       R w permits src env start received h free m prior so,
