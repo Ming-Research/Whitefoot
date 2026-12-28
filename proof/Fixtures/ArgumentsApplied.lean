@@ -431,7 +431,7 @@ theorem no_summary : ∀ f ∈ prog, f.boundary.NamesNoSummary := by
   intro f mem
   unfold prog at mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl <;> exact ⟨by decide +kernel, fun k mem => by cases mem⟩
+  rcases mem with rfl | rfl <;> exact ⟨by decide +kernel, by decide +kernel⟩
 
 theorem values (twice : Bool) : StartArgsAreValues (P := Pt) (code twice) := by
   intro pt act r s s' accs entry xs dest next walk h
@@ -472,6 +472,7 @@ theorem made (twice : Bool) : EntryCallMade (code twice) prog real entryCall := 
       chosen := fun y paths given => by cases (show (none : Option CallArg) = some (.ref paths) from given)
       selects := ⟨by cases twice <;> decide +kernel, fun _ _ _ _ mem => (none_ mem).elim⟩
       owned := fun _ => .inl ⟨"a", rfl⟩
+      unopened := rfl
       plain := fun y l h => by
         rw [(exact_some (p := loc "a") h).2]
         exact fun t mem => by cases (show t ∈ ([] : List (StepR FTy)) from mem)
@@ -599,14 +600,14 @@ def judge : Judges Unit where
   steps := fun _ => { form := fun _ => .ok [], derive := fun _ => .ok [] }
   basis := fun _ _ => false
   identity := fun _ _ => false
-  body := fun _ => []
+  body := fun _ _ => []
   callees := []
   next := fun _ => []
   oneWord := fun _ => false
   nodes := []
   holdsHandle := fun _ => false
 
-def reading : LaunchReading Pt Unit FTy where
+def reading : RunReading Pt Unit FTy where
   views := fun _ => .run []
   states := fun _ => real.states "main" 0
   loc := fun _ _ => none
@@ -627,7 +628,9 @@ theorem runs_read (twice : Bool) : RunsRead (code twice) {} prog real judge read
   judged _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
   listed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
   calls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
-  opened _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  waits _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  opens _ _ _ _ _ _ _ _ yes := by cases (show false = true from yes)
+  passes _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
 
 theorem states_held (twice : Bool) : ∀ q, q ≤ 3 → PassedStatesHeldAt (code twice) {} real (ms twice) q := by
   intro p hp q act x u le _ hu y _ h _ _
@@ -775,7 +778,10 @@ theorem first_step {l : Loc FTy} {step : StepR FTy} {ts ss : List (StepR FTy)} {
 
 /-- The one storage a path passed steps through is the window. -/
 theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
-    (h : real.ArgumentStorage (code twice) {} prog (ms twice) q act w) : w = v ([], 0) "a" := by
+    (h : real.ArgumentStorage (code twice) {} prog entryCall (ms twice) q act w) : w = v ([], 0) "a" := by
+  rcases h with h | ⟨_, paths, _, arg, _⟩
+  rotate_left
+  · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
   obtain ⟨j, s, st, g, gn, k, gf, gb, site, paths, a, _, begins, at₀, node, arg, mem, l, l', step, ts, res, _, _,
     through, _, sel⟩ := h
   obtain ⟨_, _, _, rfl⟩ := begins_at begins
@@ -799,7 +805,7 @@ theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
   rfl
 
 theorem changes (twice : Bool) :
-    ∀ q, q < 3 → StorageChangesNamedAt (code twice) {} prog real (ms twice) q := by
+    ∀ q, q < 3 → StorageChangesNamedAt (code twice) {} prog real entryCall (ms twice) q := by
   intro q lt act w _ storage
   obtain rfl := storage_at storage
   exact .inl fun _ _ => keeps_of (window_kept twice q lt)
@@ -827,7 +833,7 @@ theorem positions_kept (twice : Bool) (n : Machine Pt) : CoverPositionsKeptAt (c
       obtain rfl := List.append_cancel_left both
       subst eq
       exact Entry.positions e mem
-    | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
+    | read rd _ mem _ _ => exact absurd mem (no_contract_read rd)
   · intro m₀ s₀ st₀ g m₁ k w cv x ts us begins _ at₀ node
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
@@ -839,6 +845,10 @@ theorem states_missed (twice : Bool) (n : Machine Pt) :
     ParametersMissOpenedStatesAt (code twice) {} prog real n := by
   intro s st fr fn i f x a u v _ _ _ _ opened
   cases (show false = true from opened)
+
+theorem states_apart (twice : Bool) (n : Machine Pt) : OpenedStatesApartAt (code twice) {} real n := by
+  intro s st fr fn i a a' t t' u v _ _ opened
+  exact (List.not_mem_nil (show (a, t) ∈ ([] : List (String × FTy)) from opened)).elim
 
 theorem answered (twice : Bool) : (Query.ltLen (symIx "i") ⟨.binding "a", []⟩).holds cells (fun _ => 3)
     (ms twice 1).store (head (ms twice 1)).act = true := by
@@ -871,7 +881,7 @@ theorem kept (twice : Bool) :
     (fun _ _ => lawful) no_summary (values twice) (made twice) (run_to twice) (stay_local twice) (references twice)
     (fun _ _ taken => by cases taken) (runs_read twice) (passed_stand twice) (states_held twice) (changes twice)
     (fun q le => frames_held twice q (Nat.lt_succ_of_le le))
-    (fun n _ => ⟨positions_kept twice n, states_missed twice n⟩)
+    (fun n _ => ⟨positions_kept twice n, states_missed twice n, states_apart twice n⟩)
     (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers twice n))
 
 /-- Whether the head frame of the one strand runs a row. -/

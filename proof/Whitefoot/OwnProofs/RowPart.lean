@@ -16,19 +16,18 @@ the machine left there decides whether the next one is defined.
 `RowPart` is a row cut after some of its accesses: the machine before it, the
 store and the records at the cut, what the row does from there, and what it
 attempted up to there and attempts next (`attemptRealizes`). Every cut of a
-completed row that makes no claim gives one (`RowPart.ofRun`), and so does
+completed row that claims nothing but cells' words gives one (`RowPart.ofRun`), and so does
 every cut of any row under `RowsAttemptTheirNode` (`RowPart.ofPrefix`), so
 what is proved of a `RowPart` holds of both.
 
-The four statements at the end give `RowStopsExcluded` once a row's first
+The three statements at the end give `RowStopsExcluded` once a row's first
 access of an event is known to be defined from what the store holds before the
 event: what it holds there (`PartBoundariesHold`), an
-event's accesses past its first (`LaterAccessesDefined`), a transfer's
-(`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`).
+event's accesses past its first (`LaterAccessesDefined`) and a guard's reads
+(`GuardReadsDefined`).
 `OwnProofs/RowStops.lean` composes them. `OwnProofs/PartBoundaries.lean` proves
-what the store holds, `OwnProofs/LaterAccesses.lean` an event's later accesses,
-`OwnProofs/FirstAccess.lean` a transfer's accesses and
-`OwnProofs/GuardReads.lean` a guard's. None says that the row completes.
+what the store holds, `OwnProofs/LaterAccesses.lean` an event's later accesses
+and `OwnProofs/GuardReads.lean` a guard's. None says that the row completes.
 -/
 
 namespace Kernel
@@ -224,7 +223,7 @@ end
 /-- A row of a realized run up to a cut: the machine it starts in, with the
 analysis's state on entry to its node, and the store, the records and the
 rest of the row at the cut. `attempts` is of the whole row, completed or
-stuck. A transfer's row is one of these too. -/
+stuck. -/
 structure RowPart (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   R : Realized C P Ty
   m : Machine P
@@ -263,8 +262,10 @@ def cut (d : RowPart C P Ty) {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) : RowPart C P Ty :=
   { d with row, store := s, events := acc, path }
 
-/-- A cut of a completed row that makes no claim. -/
-def ofRun (d : RowDone C P Ty) (claimless : ∀ x v, RowEvent.access x v ∈ d.events → x.claim = false)
+/-- A cut of a completed row that claims nothing but cells' words. -/
+def ofRun (d : RowDone C P Ty) (marked : ∀ (i : Nat) x sa, (RowEvent.accesses d.events)[i]? = some x →
+      (nodeAccesses (keyWidths (d.R.val d.m d.f)) (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs)[i]? = some sa →
+        x.claim = true → sa.isWord = true)
     {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) : RowPart C P Ty where
   R := d.R
@@ -290,7 +291,7 @@ def ofRun (d : RowDone C P Ty) (claimless : ∀ x v, RowEvent.access x v ∈ d.e
   attempts := by
     have at_ := d.nodeAtRow
     rw [d.full] at at_
-    exact attempts_of_realized d.R d.reached d.running d.point at_ d.ran claimless
+    exact attempts_of_realized d.R d.reached d.running d.point at_ d.ran marked
   agrees := d.agrees
   shared := d.shared
   history := d.history
@@ -384,21 +385,34 @@ theorem here : attemptRealizes d.context d.R.prog d.R.nodeOf d.st.reach d.st.fra
     d.f.act (rowStoreBefore d.R.code d.m d.st d.f) d.input d.node d.row d.store d.events = true :=
   Row.attempts_here (d.path.attemptsAll d.attempts)
 
-/-- The node's access the next one of the row realizes. -/
+/-- The node's access the next one of the row realizes. Only an access of a
+cell's word is a claim [SHARE-3]. -/
 theorem next {a : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access a value) :
-    a.claim = false ∧ ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
+    ∃ sa, (a.claim = true → sa.isWord = true) ∧
+      (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
       accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act [a.place] a sa = true ∧
       accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
         a sa = true ∧
       value.all (fun v => (nodeWriteAt d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f)
-        (RowEvent.accesses d.events) 0 0 d.input d.node.evs d.made).any (·.stores d.R.tc v)) = true := by
+        (RowEvent.accesses d.events) 0 0 d.input d.node.evs d.made).any (·.stores d.R.tc v)) = true ∧
+      (d.row.claimed d.st.reach d.store).all (fun v => (nodeWriteAt d.widths d.context
+        (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses d.events) 0 0 d.input d.node.evs d.made).any
+          (·.stores d.R.tc v)) = true := by
   have h := d.here
   unfold attemptRealizes at h
-  simp only [starts, Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨_, plain, any⟩ := h
-  obtain ⟨sa, at_, fits⟩ := any_witness any
+  simp only [starts, Bool.and_eq_true] at h
+  obtain ⟨sa, at_, fits⟩ := any_witness h.2
   simp only [Bool.and_eq_true] at fits
-  exact ⟨plain, sa, at_, fits.1.1, fits.1.2, fits.2⟩
+  obtain ⟨⟨⟨⟨mark, matched⟩, held⟩, stores⟩, claims⟩ := fits
+  exact ⟨sa, fun claim => by simpa [claim] using mark, at_, matched, held, stores, claims⟩
+
+omit [DecidableEq Ty] in
+/-- An access that realizes one of storage is no claim. -/
+theorem _root_.Kernel.unclaimed {a : Access} {sa : SAccess Ty} (marked : a.claim = true → sa.isWord = true)
+    (plain : sa.isWord = false) : a.claim = false :=
+  Bool.eq_false_iff.mpr fun claim => by
+    rw [marked claim] at plain
+    cases plain
 
 theorem outside {why : String} (starts : d.row.attempt d.st.reach = .outside why) :
     stuckOwner why ≠ some .ownership := by
@@ -426,13 +440,13 @@ theorem constant_fit {x : String} {t : Ty} (ty : d.R.rootTy d.st.frames d.store 
 theorem acts : d.store.acts = d.m.store.acts :=
   d.path.keeps (Q := fun s => s.acts = d.m.store.acts) rfl fun move h => (RowFormedStep.advance_acts move).trans h
 
-/-- The analysis's state at an event boundary of an ordinary node names live
+/-- The analysis's state at an event boundary of a node names live
 owners and declared references alone. -/
-theorem inv {pre : List (Ev Ty)} (ordinary : d.node.transfers = false) (inside : pre <+: d.node.evs) :
+theorem inv {pre : List (Ev Ty)} (inside : pre <+: d.node.evs) :
     RowOwners.RInv d.context (d.after pre) := by
   obtain ⟨entry, ok⟩ := RowOwners.node_facts d.reached.1 d.body d.atNode d.state
   exact entry.events (prog := d.R.prog) (fn := d.fn) fun e he =>
-    ok e (inside.subset he) (Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary e (inside.subset he)))
+    ok e (inside.subset he)
 
 /-- What the store holds at the boundary after the events `pre`: a value of
 its type's shape in each live binding, each reached entry target and the
@@ -447,8 +461,8 @@ the activation the selection has its type's shape already (`selectedIn`). -/
 structure Boundary (pre : List (Ev Ty)) : Prop where
   live : liveFit d.R.tc d.store d.b d.f.act [] (d.after pre) = true
   entries : entryTargetsFit d.R.tc d.store d.b d.f.act [] = true
-  opened : ∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
-    d.b.openState d.j d.m.store d.f.act = some q → holdsFitExcept d.R.tc d.store t q [] = true
+  opened : ∀ x t q, x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) →
+    boundState d.m.store d.f.act x = some q → holdsFitExcept d.R.tc d.store t q [] = true
   held : ∀ h ∈ (d.after pre).holders, h.invalid = none → ∃ w : RowSelection Ty,
     selectedIn d.R.tc (d.R.val d.m d.f) d.store (d.m.afterRow d.strand d.store d.events).trace
       (d.R.rootTy d.st.frames d.store) d.b d.f.act (rowEntryTargets d.m.store d.b d.f.act d.j) h w = true ∧
@@ -513,8 +527,7 @@ accesses of the events before one of its node, whether or not it completes,
 the store holds what the analysis says there (`RowPart.Boundary`). -/
 def PartBoundariesHold : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty),
-    transfersFollowTailCalls d.R.prog = true → programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
-    d.node.transfers = false → d.BoundariesHold
+    programPlacesNamed d.R.tc d.R.pr d.R.prog = true → d.BoundariesHold
 
 /-- OWN-1, OWN-17, REF-2, WIN-1 and SHARE-2: each access of an event past its
 first is defined, given what the store holds before each event. Its earlier
@@ -524,18 +537,10 @@ ties to the statement's handle. -/
 def LaterAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty),
     HeadersMatchTheirStatements d.R →
-    transfersFollowTailCalls d.R.prog = true → programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
-    readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true → d.node.transfers = false → d.BoundariesHold →
+    programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
+    readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true → d.BoundariesHold →
     d.node.evs = pre ++ e :: post → (nodeAccesses d.widths d.context d.input pre).length < d.made →
     d.made < (nodeAccesses d.widths d.context d.input (pre ++ [e])).length → d.row.StartsDefined d.st.reach d.store
-
-/-- FN-10, OWN-1 and REF-3: each access of a transfer past its first is
-defined: it takes an argument the self-tail call before it left, or writes a
-parameter or its entry target. -/
-def TransferAccessesDefined : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty),
-    transfersFollowTailCalls d.R.prog = true → programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
-    d.node.transfers = true → 0 < d.made → d.row.StartsDefined d.st.reach d.store
 
 /-- SHARE-2, OWN-17 and REF-2: where an atomic statement's guard is evaluated,
 each of its reads is of a place that exists, holds a value and admits it, and
@@ -544,10 +549,10 @@ def GuardReadsDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat))
     (next : P),
-    R.Reached m → HeadersMatchTheirStatements R → transfersFollowTailCalls R.prog = true →
+    R.Reached m → HeadersMatchTheirStatements R →
     programPlacesNamed R.tc R.pr R.prog = true → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
-    (h.test (seen.map (·.1))).ReadsDefined [o] m.store
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers → (h.test (seen.map (·.1))).ReadsDefined (h.held o) m.store
 
 end Kernel

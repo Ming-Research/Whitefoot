@@ -162,14 +162,15 @@ def Test.rename (r : Renaming) : Test → Test
 
 def Atomic.rename (r : Renaming) (a : Atomic) : Atomic :=
   { readOnly := a.readOnly, words := a.words.map (Place.rename r),
-    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r }
+    test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r,
+    beside := a.beside.map r.obj }
 
 def Family.rename (r : Renaming) : Family → Family
   | .op identity combine =>
     .op (identity.rename r) fun a b => (combine (a.rename r.symm) (b.rename r.symm)).rename r
   | .mark constant => .mark (constant.rename r)
 
-def Cell.rename (r : Renaming) (c : Cell) : Cell := ⟨c.cell.rename r, c.family.rename r⟩
+def Cell.rename (r : Renaming) (c : Cell) : Cell := { c with cell := c.cell.rename r, family := c.family.rename r }
 
 /-- Arguments bound to parameters, renamed. -/
 def renameArgs (r : Renaming) (args : List (String × Held)) : List (String × Held) :=

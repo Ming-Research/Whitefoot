@@ -63,7 +63,7 @@ def passed (readsKey : Bool) : Lowered :=
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
         nd [.init "bytes" (.leaf (lit source))] [2],
-        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [3],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] [] false] [3],
         nd [.scopeExit [["table", "bytes"]]] [4],
         nd [retStatus 0] []] },
     { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)],
@@ -78,16 +78,16 @@ def passed (readsKey : Bool) : Lowered :=
 
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/
-private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
+private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option (Subject T))) := do
   let L := keyed use 1 3
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let first := (nodeAccesses kw c a node.evs).take n
   guard (first.all (·.kind == .read))
-  return first.map fun s => (s.locs, s.key)
+  return first.map fun s => (s.locs, s.subject)
 
-private def binding : List (Loc T) × Option KeyRead := ([bindingLoc "k"], some ⟨"k", 5, none⟩)
-private def keyByte (n : Nat) : List (Loc T) × Option KeyRead :=
-  ([.path (at_ "bytes" [.range "Array<u8>" 1 3])], some ⟨"k", 5, some n⟩)
+private def binding : List (Loc T) × Option (Subject T) := ([bindingLoc "k"], some (.key ⟨"k", 5, none⟩))
+private def keyByte (n : Nat) : List (Loc T) × Option (Subject T) :=
+  ([.path (at_ "bytes" [.range "Array<u8>" 1 3])], some (.key ⟨"k", 5, some n⟩))
 
 -- The static list holds the reference and one read of what it names.
 #guard [Use.form, .assign].all fun use => listed oneRead use 2 == some [binding, keyByte 0]
@@ -153,7 +153,7 @@ private def realizedAs (use : Use) (key : List (Fin 256)) (patch : Row Pt → Ro
   let (m, f, res) ← stepAt L (0, 4)
   let (st, _) ← rootFrame m
   let val : Valuation := fun s => if s == 5 then Sparse.index key else s.own
-  return stepRealizes cells val L.prog some L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells val L.prog { node := some } L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
 
 private def both (key : List (Fin 256)) (patch : Row Pt → Row Pt) : List (Option Bool) :=
   [realizedAs .form key patch, realizedAs .assign key patch]
@@ -227,7 +227,7 @@ private def guarded (syms : List (Sym × String)) (between : List (Ev T) := []) 
         nd [.formRange "k" (B "bytes") 1 3] [3],
         nd (between ++ [.scopeExit []]) [4],
         nd [.share "h" (.leaf (lit (u 1))) "u64"] [5],
-        nd [.atomicBegin "v" (B "h") [entry]] [6],
+        nd [.atomicBegin "v" (B "h") { guard := [entry] }] [6],
         nd [.atomicEnd "v"] [7],
         nd [.scopeExit [["v"]]] [8],
         nd [.scopeExit [["table", "bytes", "k", "h"]]] [9],
@@ -269,7 +269,8 @@ private def byteHeld (place : Place) (n : Nat) (key : List (Fin 256) := [97, 255
     | none => some m.store
     | some p => m.store.put p none
   return accessHeld c (fun s => if s == 5 then Sparse.index key else s.own) m.store now
-    (stackRootTy L.prog some st.frames now) f.act [] { kind := .read, place } ⟨.read, [], false, none, some ⟨"k", 5, some n⟩⟩
+    (stackRootTy L.prog { node := some } st.frames now) f.act [] { kind := .read, place }
+    ⟨.read, [], false, none, some (.key ⟨"k", 5, some n⟩)⟩
 
 #eval expectEq "a byte read at its place" [byteHeld (element 1) 0, byteHeld (element 2) 1] [some true, some true]
 -- The comparison is of the place alone where it holds no value.

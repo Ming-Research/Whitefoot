@@ -12,7 +12,7 @@ itself and not only for a place above it, so an access of an event the
 reference survives covers no key set the location selects, and the location
 selects the same key set after it. The comparison is the one the targets use
 (`rowComparisonSound`), read under the key set's valuation: the answers hold
-under it (`ProvesHolds`), the entries that ground an answer name no symbol,
+under it (`FrameAnswersThroughout`), the entries that ground an answer name no symbol,
 and the access's own location names no identity of a key set
 (`SelectorIdentities`).
 -/
@@ -214,7 +214,7 @@ theorem comparisons_under (d : RowContext C P Ty) (v : Valuation) (now : Store)
     simpa [RPlace.extend] using cover
 
 theorem answers_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) :
-    ∀ q, d.context.proves q = true → q.holds d.context.tc v d.m.store d.f.act = true :=
+    ∀ q, d.context.proves q = true → q.answerHolds d.context.tc v d.m.store d.f.act = true :=
   d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point v vals
 
 theorem entry_held (d : RowContext C P Ty) : heldWellFormed d.m.store d.f.act = true := by
@@ -271,10 +271,7 @@ theorem operand_place {e : Ev Ty} {p : RPlace Ty} {m : Spell} (mem : Leaf.use p 
   cases e with
   | init | share => exact source mem
   | assign => exact List.mem_cons_of_mem _ (source mem)
-  | ret s r =>
-    cases s with
-    | none => exact (List.not_mem_nil (show _ ∈ ([] : List (Leaf Ty)) from mem)).elim
-    | some s => exact List.mem_append.mpr (.inl (source mem))
+  | ret s r => exact List.mem_append.mpr (.inl (Src.mem_places.mpr (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)))
   | select | destructure =>
     obtain rfl := List.mem_singleton.mp mem
     exact List.mem_singleton_self _
@@ -456,21 +453,27 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
   have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, inside, count⟩
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
   have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
-  have matched := facts.2.1
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-  have kind : x.access.kind = sa.kind := matched.1.1.1
-  have mark : x.access.updateTarget = sa.updateTarget := matched.1.1.2
+  obtain ⟨kind, mark⟩ := matched_kind facts.2.1
   have snr : sa.kind ≠ .read := fun h => nonread (kind.trans h)
   obtain ⟨evs, sv, ans⟩ := RowEditAccess.event_answers events
   have cert := ans sa mem popOnly
   have passed := fun ev (he : ev ∈ evs) => (sv h hc.2.1 hc.2.2.1 ev he).2 k hk
   have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
+  by_cases word : sa.isWord = true
+  · have at_ := (matched_word facts.2.1 word).2.1
+    obtain ⟨_, typed, _⟩ := reads_typed reads
+    obtain ⟨o, place⟩ := Access.word_of at_
+    have misses : x.access.place.covers q = false := untyped_misses (word_untyped d x.before at_) typed
+    exact ⟨misses, reads_after x reads wf (word_roots nonread at_) nonread misses
+      (fun _ => ⟨fun _ eq => (by rw [place] at eq; cases eq), fun _ eq => (by rw [place] at eq; cases eq)⟩)
+      (.inr (.inl (by rw [place])))⟩
+  have plain : sa.isWord = false := Bool.eq_false_iff.mpr word
   have compare := compare_under d vals facts.2.2.2.2.1 facts.2.2.2.2.2.1 (StatesApart.at_access d x)
-  obtain ⟨l', y, hl', selects, here⟩ := select_at events inside count nonread popOnly carried
+  obtain ⟨l', y, hl', selects, here⟩ := select_at events inside count nonread popOnly plain carried
   have mine := selects_plain (access_plain events mem popOnly snr hl') vals q selects
   have key := reads_selects reads
   have answers := cert l' hl'
-  have place := RowEditAccess.answered_place atEvent cert nonread
+  have place := RowEditAccess.answered_place atEvent cert nonread plain
   obtain ⟨tq, typedQ, _⟩ := reads_typed reads
   have law := RowEditAccess.lawful d
   have apart : ∀ {l0 : Loc Ty} {y0 : Sel} {a : Place}, l0.selectsUnder d.R.tc v x.before d.f.act (G.atKey q) y0 →

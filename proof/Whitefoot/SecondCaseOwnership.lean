@@ -15,7 +15,8 @@ namespace Kernel
 theorem provesHoldsOfCover : ProvesHoldsOfCover := by
   intro C P T _ _ _ _ σ r c env tc prog derives heads stAt nodeOf val pr fromState covered sound agree values headers
   intro m s strand f fn j running point v keys q yes
-  obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running
+  apply Query.answer_of_holds
+  obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running (Option.isSome_iff_exists.2 ⟨_, point⟩)
   have cov := all prior ex
   cases ha : r.aligned nodeOf stAt m s f prior with
   | none => rw [ha] at cov; exact False.elim cov
@@ -24,6 +25,7 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
     rw [ha] at cov
     have he := ha
     unfold ArrivalReading.aligned at he
+    have point : nodeOf f.point = some (fn, j) := point
     rw [point] at he
     cases hs : stAt fn j with
     | none => simp [hs] at he

@@ -2,7 +2,9 @@ import Lean
 import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
+import Whitefoot.Prelude.Supplied
 import Whitefoot.Walk
+import Whitefoot.SecondCaseBodies
 
 /-!
 # A lowering of checked bodies to the machine, for the fixtures of part L4
@@ -37,6 +39,10 @@ open Kernel
 
 /-- The fixtures' types, named. -/
 abbrev T := String
+
+/-- Whether the program's entry has no parameter. -/
+def entryHasNoParameter {Ty : Type} (prog : OwnProgram Ty) : Bool :=
+  prog[0]?.all (·.params.isEmpty)
 
 end OwnFixture
 
@@ -75,13 +81,15 @@ structure TRow where
   segmented : Bool := false
   handle : Bool := false
   primitive : Bool := false
+  cell : Bool := false
   releaseAction : Bool := false
-  state : Option String := none
+  object : Option (ObjKind × String) := none
   keyed : Bool := false
   keySet : Bool := false
   entryView : Option String := none
   readOnly : Bool := false
   run : Bool := false
+  size : Option Nat := none
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -90,22 +98,22 @@ def rows : List TRow := [
   { name := "unit", copy := true, primitive := true },
   { name := "bool", copy := true, variants := [[], []] },
   { name := "Status", copy := true, fields := ["u8"] },
-  { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
-  { name := "SharedRead", handle := true, releaseAction := true, state := some "u64", readOnly := true },
-  { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
-  { name := "Shared<bool>", handle := true, releaseAction := true, state := some "bool" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
-  { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
-  { name := "Shared<Deep>", handle := true, releaseAction := true, state := some "Deep" },
+  { name := "Shared", handle := true, releaseAction := true, object := some (.shared, "u64") },
+  { name := "SharedRead", handle := true, releaseAction := true, object := some (.shared, "u64"), readOnly := true },
+  { name := "Shared<u8>", handle := true, releaseAction := true, object := some (.shared, "u8") },
+  { name := "Shared<bool>", handle := true, releaseAction := true, object := some (.shared, "bool") },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, object := some (.shared, "Slots<u64>") },
+  { name := "Shared<Outer>", handle := true, releaseAction := true, object := some (.shared, "Outer") },
+  { name := "Shared<Deep>", handle := true, releaseAction := true, object := some (.shared, "Deep") },
   { name := "Shared<Slots<Box<u64>>>", handle := true, releaseAction := true,
-    state := some "Slots<Box<u64>>" },
-  { name := "Shared<Shelves>", handle := true, releaseAction := true, state := some "Shelves" },
-  { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, state := some "Ring<Shared>" },
-  { name := "Shared<Link>", handle := true, releaseAction := true, state := some "Link" },
+    object := some (.shared, "Slots<Box<u64>>") },
+  { name := "Shared<Shelves>", handle := true, releaseAction := true, object := some (.shared, "Shelves") },
+  { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, object := some (.shared, "Ring<Shared>") },
+  { name := "Shared<Link>", handle := true, releaseAction := true, object := some (.shared, "Link") },
   { name := "Link", variants := [[], ["Shared<Link>"]] },
-  { name := "Box<u64>", fields := ["u64"], releaseAction := true },
+  { name := "Box<u64>", fields := ["u64"], cell := true, releaseAction := true },
   { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
-  { name := "Box<Slots<u8>>", fields := ["Slots<u8>"], releaseAction := true },
+  { name := "Box<Slots<u8>>", fields := ["Slots<u8>"], cell := true, releaseAction := true },
   { name := "Slots<Box<u64>>", elem := some "Box<u64>", window := true,
     rangeKind := some .contiguous },
   { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
@@ -161,8 +169,8 @@ def rows : List TRow := [
   { name := "EB", variants := [["Box<u64>"], ["u64"]] },
   { name := "PairEB", fields := ["EB", "EB"] },
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
-  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, object := some (.shared, "WindowRecord") },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, object := some (.shared, "Slots<u64>") },
   { name := "Opt<u64>", variants := [[], ["u64"]] },
   { name := "Opt<Three>", variants := [[], ["u64"], ["u64"]] },
   { name := "Map<Three>", elem := some "Opt<Three>", releaseAction := true, keyed := true },
@@ -174,12 +182,12 @@ def rows : List TRow := [
   { name := "MapPair", fields := ["Map<u8>", "Map<u8>"] },
   { name := "Option<Three>", variants := [[], ["Box<u64>"], ["Box<u64>"]] },
   { name := "Map<Three>", elem := some "Option<Three>", keyed := true, releaseAction := true },
-  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
+  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, object := some (.shared, "Map<u8>") },
   { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
   { name := "CancelState", fields := ["bool"] },
-  { name := "Shared<CancelState>", handle := true, releaseAction := true, state := some "CancelState" },
-  { name := "SharedRead<CancelState>", handle := true, releaseAction := true, state := some "CancelState",
+  { name := "Shared<CancelState>", handle := true, releaseAction := true, object := some (.shared, "CancelState") },
+  { name := "SharedRead<CancelState>", handle := true, releaseAction := true, object := some (.shared, "CancelState"),
     readOnly := true },
   { name := "CancelSource", fields := ["Shared<CancelState>"] },
   { name := "CancelWatch", fields := ["SharedRead<CancelState>"] },
@@ -189,7 +197,18 @@ def rows : List TRow := [
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
   { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
-  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] }]
+  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] },
+  { name := "Frozen<u64>", handle := true, releaseAction := true, object := some (.frozen, "u64") },
+  { name := "Frozen<Frozen<u64>>", handle := true, releaseAction := true, object := some (.frozen, "Frozen<u64>") },
+  { name := "DecisionState", copy := true, variants := [[], [], []] },
+  { name := "DecisionCell", handle := true, releaseAction := true, object := some (.word, "DecisionState") },
+  { name := "Option<u64>", copy := true, variants := [[], ["u64"]] },
+  { name := "Shared<FrozenLink>", handle := true, releaseAction := true, object := some (.shared, "FrozenLink") },
+  { name := "FrozenLink", variants := [[], ["Shared<FrozenLink>", "Frozen<Frozen<u64>>"]] },
+  { name := "Frozen<DecisionState>", handle := true, releaseAction := true, object := some (.frozen, "DecisionState") },
+  { name := "Shared<DecisionState>", handle := true, releaseAction := true, object := some (.shared, "DecisionState") },
+  { name := "Verdict", fields := ["DecisionCell", "u8"] },
+  { name := "Shared<Verdict>", handle := true, releaseAction := true, object := some (.shared, "Verdict") }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -223,9 +242,12 @@ def cells : TypeCells T where
   handle t := (row t).handle
   primitive t := (row t).primitive
   scalar := scalarOf
+  cell t := (row t).cell
   releaseAction t := (row t).releaseAction
   word := "u64"
-  state t := (row t).state
+  size t := (row t).size
+  noValue t := (row t).run
+  object t := (row t).object
   keyed t := (row t).keyed
   keySet t := (row t).keySet
   entryView t := (row t).entryView
@@ -332,6 +354,12 @@ def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row
   | .claim p u k => .claim p u fun h => patchRow f g (k h)
   | .outside why => .outside why
   | .finish c => .finish (g c)
+
+/-- A self-tail transfer whose arguments bind what `f` gives for each name and
+the value bound to it; another control as it is. -/
+def tailBinds (f : String → Held → Held) : Control Pt → Control Pt
+  | .tail entry args rel => .tail entry (args.map fun (x, h) => (x, f x h)) rel
+  | c => c
 
 /-- The derivation gives the function's facts and those specific to this node.
 A bound on a reference may hold only at the node where it is used. -/
@@ -472,6 +500,15 @@ def srcValue : Src T → List Held → Held
   | .op _ _, hs => .owned (.agg false 0 (Parts.ofList (hs.map fun h => some (ownedOf h))))
   | _, _ => .owned .unit
 
+/-- The values a return gives, one for each source in order, from the values
+`hs` its operands hold; none where a source is a reference. -/
+def returned : List (Src T) → List Held → Option (List Owned)
+  | [], _ => some []
+  | s :: ss, hs =>
+    match srcValue s (hs.take s.leaves.length), returned ss (hs.drop s.leaves.length) with
+    | .owned v, some vs => some (v :: vs)
+    | _, _ => none
+
 /-- A call's arguments: an owned operand's value, or the reference a place
 forms. -/
 def argsRow (b : Body T) (act : ActId) : List (Arg T) → (List Held → Row Pt) → Row Pt
@@ -494,13 +531,6 @@ def bindingsOf (cb : Option (Body T)) (hs : List Held) : List (String × Held) :
     let ps := cb.params.zip hs
     ps.map (fun (p, h) => (p.1, h)) ++ (ps.filter (·.1.2.2 == .ref)).map fun (p, h) => (entryName p.1, h)
 
-/-- The bindings a self transfer writes the value `h` it moves into, for its
-parameter `p`: the parameter's, and a reference parameter's entry target. -/
-def paramBinds : Option (String × T × BindMode) → Held → List (String × Held)
-  | some (x, _, .ref), h => [(x, h), (entryName x, h)]
-  | some (x, _, _), h => [(x, h)]
-  | none, h => [("", h)]
-
 /-- The machine path of a static path of fields and payload fields. -/
 def stepsPath : List (StepR T) → Option Path
   | [] => some []
@@ -513,12 +543,23 @@ def releasePlace (act : ActId) : Loc T → Option Place
   | .path ⟨.binding x, s⟩ => (stepsPath s).map fun p => ⟨.binding act x, p⟩
   | _ => none
 
-/-- The place of object `o`'s state a guard's place names through the atomic
-statement's binding `x`, whose reference is to the whole state [SHARE-2]. -/
-def guardPlace (x : String) (o : ObjId) (p : RPlace T) : Option Place :=
+/-- The place of the state a guard's place names through a binding of the
+atomic statement: `named` pairs each binding with the object whose whole state
+it refers to [SHARE-2]. -/
+def guardPlace (named : List (String × ObjId)) (p : RPlace T) : Option Place :=
   match p.root, p.steps with
-  | .binding y, .deref :: rest => if y == x then (stepsPath rest).map fun path => ⟨.state o, path⟩ else none
+  | .binding y, .deref :: rest => (named.lookup y).bind fun o => (stepsPath rest).map fun path => ⟨.state o, path⟩
   | _, _ => none
+
+/-- Go on from the objects the handles at `ps` name, read in order. -/
+def handlesRow (b : Body T) (act : ActId) : List (RPlace T) → (List ObjId → Row Pt) → Row Pt
+  | [], k => k []
+  | p :: ps, k =>
+    resolveRow b act p fun sel => onePlace sel fun q =>
+      .read q fun hv =>
+        match hv with
+        | .owned (.handle o) => handlesRow b act ps fun os => k (o :: os)
+        | _ => .outside "an atomic statement's handle place that holds no handle"
 
 /-- A guard's test: a read of each of its places in order, then `test` of the
 values read. -/
@@ -574,9 +615,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
     leafRow b act l fun h =>
       let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
       writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (coverName k i, part i)) next
-  | .call _ args _ _ true =>
-    argsRow b act args fun hs =>
-      writesRow act ((List.range hs.length).zip hs |>.map fun (i, h) => (tempName "arg" i, h)) next
+  | .call _ _ _ _ true => .outside "a self-tail call without its scope exit"
   | .pop base x =>
     match b.placeTy cells base with
     | some t =>
@@ -614,28 +653,22 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   let next := (fn, succAt node 0)
   match e with
   | .scopeExit _ => .finish (.scopeExit ends rel next)
-  | .call f args _ dest false =>
-    argsRow b act args fun hs => .finish (callControl L f hs (dest.map (Place.binding act)).toList next)
+  | .call f args _ dests false =>
+    argsRow b act args fun hs => .finish (callControl L f hs (dests.map (Place.binding act)) next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
         .finish (callControl L f (h :: hs) [q] next)
       if targetConsumed c p then .consume q rest true else .read q rest
-  | .ret s _ =>
-    leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
-      match s.map fun s => srcValue s hs with
-      | some (.owned v) => .finish (.ret [v])
-      | none => .finish (.ret [])
-      | some _ => .outside whyReturnRef
-  | .transfer f n =>
-    let params := ((L.prog[f]?).map (·.params)).getD []
-    let rec moves : List Nat → Row Pt
-      | [] => .finish (.goto (f, 0))
-      | i :: is => .consume (Place.binding act (tempName "arg" i)) fun h => writesRow act (paramBinds params[i]? h) (moves is)
-    moves (List.range n)
+  | .ret ss _ =>
+    leavesRow b act (ss.flatMap Src.leaves) fun hs =>
+      match returned ss hs with
+      | some vs => .finish (.ret vs)
+      | none => .outside whyReturnRef
   | .share x s t =>
+    let kind := ((b.decl? x).bind fun d => (cells.object d.1).map (·.1)).getD .shared
     leavesRow b act s.leaves fun hs =>
-      .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
+      .finish (.create kind (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
   | .start f args dest =>
     leavesRow b act args fun hs =>
       let walk := startResultWalk cells L.prog[f]? dest.isSome
@@ -649,17 +682,20 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
         match hv with
         | .owned (.handle o) => .finish (.share o (Place.binding act x) next)
         | _ => .outside "a further handle of a place that holds no handle"
+  | .close x y =>
+    .write (Place.binding act x) (.owned (.agg false 0 .nil))
+      (.finish (.close (Place.binding act y) (Place.binding act x) next))
   | .atomicBegin x h g =>
-    resolveRow b act h fun sel => onePlace sel fun q =>
-      .read q fun hv =>
-        match hv with
-        | .owned (.handle o) =>
-          match g.mapM (guardPlace x o) with
-          | some ps =>
-            .write (Place.binding act x) (.ref ⟨.state o, []⟩)
-              (.finish (.atomicBegin o { test := fun _ => guardTest ps (L.guardOf fn x) } next))
-          | none => .outside "a guard's place this lowering does not resolve"
-        | _ => .outside "an atomic statement's handle place that holds no handle"
+    let named := g.named x h
+    handlesRow b act (named.map (·.2)) fun os =>
+      let binds := (named.map (·.1)).zip os
+      let at_ := min g.before g.beside.length
+      match os[at_]?, g.guard.mapM (guardPlace binds) with
+      | some o, some ps =>
+        writesRow act (binds.map fun (y, i) => (y, .ref ⟨.state i, []⟩))
+          (.finish (.atomicBegin o { beside := os.eraseIdx at_, test := fun _ => guardTest ps (L.guardOf fn x) } next))
+      | none, _ => .outside "an atomic statement that names no target"
+      | _, none => .outside "a guard's place this lowering does not resolve"
   | .atomicEnd _ => .finish (.atomicEnd next)
   | .branch p =>
     resolveRow b act p fun sel => onePlace sel fun q =>
@@ -673,13 +709,30 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
         .finish (.goto (fn, succAt node (if tag == v then 0 else 1)))
   | e => evRow c b act st k e (.finish (.goto next))
 
+/-- The row of a node that reads or claims the word of the cell a reference
+variable names and returns what it holds after: the one the supplied functions
+of [PRE-1] run (`Prelude.decision`). A claim's value is the literal operand of
+the operation the node returns; with none the word is read. -/
+def decisionRow (act : ActId) (h : RPlace T) (s : Src T) : Row Pt :=
+  match h, s with
+  | ⟨.binding r, [.deref]⟩, .op _ [] => .read (Place.binding act r) fun cell => Prelude.decision cell none
+  | ⟨.binding r, [.deref]⟩, .op _ [.lit v] => .read (Place.binding act r) fun cell => Prelude.decision cell (some v)
+  | _, _ => .outside "a decision this lowering does not lower"
+
 /-- The events of a node in order from its event at index `k`, the last
-ending with its control. -/
+ending with its control. A self-tail call and the scope exit after it end in
+one transfer, which binds what the call passes in the next activation and
+carries the releases of the scopes left [FN-10]. -/
 def evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) : Nat → AState T → List (Ev T) → Row Pt
   | _, _, [] => .finish (.goto (fn, succAt node 0))
   | k, st, [e] => lastRow L c b fn act node st rel ends k e
-  | k, st, e :: es => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 es)
+  | k, st, e :: e' :: es =>
+    match e, e', es with
+    | .decide h _, .ret [s] _, [] => decisionRow act h s
+    | .call f args _ _ true, .scopeExit _, [] =>
+      argsRow b act args fun hs => .finish (.tail (f, 0) (bindingsOf L.prog[f]? hs) rel)
+    | _, _, _ => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 (e' :: es))
 
 /-- The states on entry to the nodes of function `fn`, whose body is `b`:
 those `ins` lists for it, or the analysis's. -/
@@ -805,8 +858,8 @@ def readSyms (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn j : 
 abbrev Finding := String × String
 
 /-- The owners `ReleasedExactlyOnce` says a step does not lose: each root a
-scope exit ends that holds a value owning an allocation or a handle is one it
-releases, and no binding of a returning activation holds such a value. -/
+scope exit ends, and each root of an activation a self-tail transfer replaces,
+that holds a value owning an allocation or a handle is one it releases, and no binding of a returning activation holds such a value. -/
 def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
   | .ok store _ (.scopeExit ends rel _) =>
     (ends.map (Root.binding act)).filterMap fun r =>
@@ -814,6 +867,14 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
       | some (.owned v) =>
         if v.releaseWork && !(rel.map (·.1)).contains (⟨r, []⟩ : Place) then
           some ("ReleasedExactlyOnce", s!"{here}: a scope exit ends an owner it does not release")
+        else none
+      | _ => none
+  | .ok store _ (.tail _ _ rel) =>
+    (store.activationRoots act).filterMap fun r =>
+      match store.root? r with
+      | some (.owned v) =>
+        if v.releaseWork && !(rel.map (·.1)).contains (⟨r, []⟩ : Place) then
+          some ("ReleasedExactlyOnce", s!"{here}: a self-tail transfer leaves an owner it does not release")
         else none
       | _ => none
   | .ok store _ (.ret _) =>
@@ -830,21 +891,21 @@ def sameHandles (a b : List ObjId) : Bool :=
   (a ++ b).all fun o => a.count o == b.count o
 
 /-- Whether the walk a started context carries for its result ends, at the
-value its last return gives, the handles the walk of the function's result
-type `result` ends. -/
-def resultWalked (cells : TypeCells T) (m : Machine Pt) (f : Frame Pt) (result : Option T) (ctl : Control Pt) :
+value its last return gives, the handles the walk of the function's one
+result type ends. -/
+def resultWalked (cells : TypeCells T) (m : Machine Pt) (f : Frame Pt) (results : List T) (ctl : Control Pt) :
     Bool :=
   match ctl with
   | .ret [v] =>
-    match (m.strands.find? (·.id == f.act.1)).bind (·.resultRelease), result with
-    | some w, some t => w v == releaseWalk cells t v
+    match (m.strands.find? (·.id == f.act.1)).bind (·.resultRelease), results with
+    | some w, [t] => w v == releaseWalk cells t v
     | _, _ => true
   | _ => true
 
 /-- The step premises of `ReleasedExactlyOnce` a step at a frame breaks: its
 row drops or makes a handle, or leaves a temporary its node releases of
 another shape than the release's type (`RowsKeepHandles`); or a walk its scope
-exit carries ends other handles than its type's derived walk, or than the
+exit or its self-tail transfer carries ends other handles than its type's derived walk, or than the
 handles the value holds, at the value the release meets, each release
 consuming its place before the next (`ExitsWalkTheirType`); or its return
 leaves a value with release work in a binding of a copied type
@@ -875,7 +936,7 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals
       | _ => true
     let walks : Bool :=
       match ctl with
-      | .scopeExit _ rel _ =>
+      | .scopeExit _ rel _ | .tail _ _ rel =>
         let tys := rels.filterMap fun (l, t) => (releasePlace f.act l).map fun _ => t
         rel.length == tys.length &&
           ((rel.zip tys).foldl (fun (acc : Bool × Store) x =>
@@ -900,7 +961,7 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals
       (if typed then [] else [("RowsKeepHandleTypes", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
       (if copies then [] else [("ReturnedCopiesOwnNothing", here)]) ++
-      (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)]) ++
+      (if resultWalked cells m f c.body.results ctl then [] else [("StartsWalkTheirType", here)]) ++
       (if (ctl.hostHandles env f.origin (m.counts f.origin) store).isEmpty then [] else
         [("HostValuesHoldNoHandle", here)]) ++
       (if controlValuesFit env c (valOf vals f.act) L.prog node store m f ctl then [] else [("HostValuesFit", here)])
@@ -911,8 +972,7 @@ analysis's state on entry to their node (`frameAgrees`, the roots' types read
 from the strand's frames `frames`): the running frame, but at the places
 `releasing` whose releases the strand owes, and each frame waiting on a call,
 but at the places `holes` the frames above it write on their return. Check
-each waiting frame's prepared arguments and the possible writes of `above`
-against its bindings, references and saved destinations (`waitsHeld`). -/
+the possible writes of `above` against its bindings, references and saved destinations (`waitsHeld`). -/
 def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
     List (Frame Pt) → List Place → List Place → Option (Frame Pt) → List Finding
   | [], _, _, _ => []
@@ -923,7 +983,7 @@ def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machi
       | some b =>
         match ((analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]?).bind id with
         | some a =>
-          frameAgrees cells (valOf vals g.act) m.store m.trace (stackRootTy L.prog (fun p => some p) frames m.store) b g.act
+          frameAgrees cells (valOf vals g.act) m.store m.trace (stackRootTy L.prog { node := fun p => some p } frames m.store) b g.act
             holes releasing a
         | none => false
       | none => false
@@ -997,70 +1057,22 @@ def entryHoldersKept (act : ActId) (input out : AState T) (evs : List RowEvent) 
 /-- The statements of block D's part 4 but `RowLastBinding` that fail after
 the row a frame `f` runs, from the store it leaves `store`, its records `evs`
 and its control `ctl`, against the analysis's states `input` and `out` on
-entry to and after the node: the fits of the live own-mode bindings, of the
-entry targets the row reaches and of the argument temporaries, the owners,
-the entries apart, the entries' types, the references well formed, and the
+entry to and after the node: the fits of the live own-mode bindings and of the
+entry targets the row reaches, the owners, the entries apart, the entries' types, the references well formed, and the
 holders on entry (`RowEntryHolder`). -/
 def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) (f : Frame Pt) (b : Body T)
     (input out : AState T) (store : Store) (evs : List RowEvent) (ctl : Control Pt) : List Finding :=
   let holes := ctl.pendingDest
-  let rootTy := stackRootTy L.prog (fun p => some p) st.frames store
+  let rootTy := stackRootTy L.prog { node := fun p => some p } st.frames store
   let named : List (String × Bool) :=
     [("RowLiveFit", liveFit cells store b f.act holes out),
      ("RowEntryTargetsFit", entryTargetsFit cells store b f.act holes),
-     ("RowTemporariesFit", temporariesFit cells store b f.act holes),
      ("RowOwnersLive", ownersLive store b f.act holes ctl.releasedPlaces out),
      ("RowEntriesApart", rowsApartHeld store b f.act),
      ("RowEntriesTyped", entriesTyped cells store rootTy b f.act),
      ("RowHeldWellFormed", heldWellFormed store f.act),
      ("RowEntryHolder", entryHoldersKept f.act input out evs)]
   named.filterMap fun (k, ok) => if ok then none else some (k, s!"function {f.point.1} node {f.point.2}")
-
-/-- Whether each self-tail call of the node frame `f` runs at machine `m`
-selects, for each reference parameter, what `RowTailSelections` states: no
-pending destination; a reference argument, with no referent step among its
-written steps and its holder valid before the call; and one selection, the
-temporary's in the store the row leaves `store`, a part of the parameter's
-type there or a descriptor word (`RowEdit.selectionPlaced`), that the argument
-resolves to at the event's boundary, freshly at its operand with the
-node's earlier bindings, and after the operands, where the temporary is
-written with the value it keeps. The analysis's state on entry is `input`. -/
-def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m : Machine Pt) (st : Strand Pt)
-    (f : Frame Pt) (b : Body T) (input : AState T) (store : Store) (ctl : Control Pt) : Bool :=
-  let c := ctxAt cells (L.pr f.point.1) b f.point.2
-  let evs := (b.nodes.getD f.point.2 {}).evs
-  let before := rowStoreBefore L m st f
-  let rt := stackRootTy L.prog (fun p => some p) st.frames
-  (List.range evs.length).all fun k =>
-    match evs[k]? with
-    | some (.call g args ws dest true) =>
-      let pre := evs.take k
-      let a := capturesThrough c val f.act before input pre
-      let offset := fun (xs : List (Arg T)) => a.accesses + (xs.flatMap fun
-        | .own l => leafAccesses (keyWidths val) c a.input l
-        | .ref p => resolveAccesses (keyWidths val) c a.input p).length
-      let stop := (capturesThrough c val f.act before input (pre ++ [.call g args ws dest true])).accesses
-      ctl.pendingDest.isEmpty &&
-      (List.range b.params.length).all fun i =>
-        match b.params[i]? with
-        | some (_, t, .ref) =>
-          let temp := Root.binding f.act (tempName "arg" i)
-          match args[i]?, store.root? temp, before a.accesses, before (offset (args.take i)),
-            before (offset args), before stop with
-          | some (.ref p), some v, some s, some now, some source, some prepared =>
-            (match v.sel? with
-             | some x =>
-               RowEdit.selectionPlaced cells store (rt store) t x &&
-                 (resolveFormation c val s f.act [] p).any v.selects &&
-                 (RowEdit.fresh c val m.store now (rt now) f.act a.refs p).any v.selects &&
-                 (resolveFormation c val source f.act [] p).any v.selects
-             | none => false) &&
-              !(writtenSteps c p).2.any (fun step => match step with | .deref => true | _ => false) &&
-              (holderOf c p).all (fun r => (a.input.holders.find? (·.name == r)).any (·.invalid.isNone)) &&
-              prepared.root? temp == some v
-          | _, _, _, _, _, _ => false
-        | _ => true
-    | _ => true
 
 /-- Whether a selected slot is counted wherever the binding requires it. -/
 def bindingSlotOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame Pt)
@@ -1186,14 +1198,12 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
         | none => [("BoundaryShaped", s!"{here}: no store at boundary {n}")]
         | some s =>
           let a := pre.foldl (fun x e => (evStep c x e).1) input
-          let rt := stackRootTy L.prog (fun p => some p) st.frames s
+          let rt := stackRootTy L.prog { node := fun p => some p } st.frames s
           let openFits : Bool :=
-            match b.openBinder j with
-            | some x =>
-              match b.decl? x, b.openState j m.store f.act with
+            (b.openBinders j).all fun x =>
+              match b.decl? x, boundState m.store f.act x with
               | some (t, .ref), some q => holdsFitExcept cells s t q holes
               | _, _ => true
-            | none => true
           let entryKeys := b.params.all fun p =>
             (s.root? (.binding f.act (entryName p.1))).all (keySetsHeld b f.act s)
           let shaped := liveFit cells s b f.act holes a && entryTargetsFit cells s b f.act holes && openFits
@@ -1208,11 +1218,11 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
             | some v => keySetsHeld b f.act s v &&
               (!((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
                 heldFits cells s (rowHoles m.store b f.act holes ++
-                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v)
+                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act)) b h.name v)
             | none => false
           let kept := entered.all fun t =>
             !(outsideAct f.act t &&
-              slotFilled cells m.store (stackRootTy L.prog (fun p => some p) st.frames m.store) t) ||
+              slotFilled cells m.store (stackRootTy L.prog { node := fun p => some p } st.frames m.store) t) ||
               slotFilled cells s rt t
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
             (if entryKeys then [] else [("EntryKeySetsHeld", s!"{here}: boundary {n}")]) ++
@@ -1224,8 +1234,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
 frame `f` of strand `st` runs at machine `m`: the boundary clauses of part 4c
 (`boundaryFindings`), those of part 4 on what the row
-leaves (`rowEstablishedFindings`) and on a self-tail call's arguments
-(`tailSelectionsHold`), and those on its accesses, each read
+leaves (`rowEstablishedFindings`), and those on its accesses, each read
 from `execRow` of the row's prefixes (`rowAccesses`), for each reference
 variable valid at an event boundary of the row, its end included, over the
 accesses before that boundary (`RowAccess.SurvivesTo`),
@@ -1267,7 +1276,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     match (pass.ins[j]?).bind id, (pass.outs[j]?).bind id, execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
     | some input, some out, .ok store evs ctl =>
       let val := valOf vals f.act
-      let rootTy := stackRootTy L.prog (fun p => some p) st.frames
+      let rootTy := stackRootTy L.prog { node := fun p => some p } st.frames
       let node := b.nodes.getD j {}
       let holes := selectionHoles m.store b f.act j node ctl
       let kept : KeepsTest := keeps.getD fun before x a w =>
@@ -1335,7 +1344,6 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         windowFindings s ++ (valid a).flatMap fun h => accessFindings h k ++ selectionFindings h s es
       boundaryFindings cells L vals m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
       rowEstablishedFindings cells L st f b input out store evs ctl ++
-        (if tailSelectionsHold cells L val m st f b input store ctl then [] else [("RowTailSelections", here)]) ++
         final ++ ((atEnd ++ inside).filter fun x => !final.contains x).eraseDups
     | _, _, _ => []
 
@@ -1373,7 +1381,7 @@ def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
 (`stepRealizesAt`), begins a statement only where no frame of its strand names
 state (`rowOutsideState`) and leaves the open state whole (`rowStateFit`). -/
 def rowPassesAt (at? : Option (Ctx T × AState T × Node T)) (nodes : Nat → Nat → Option (Ctx T × AState T × Node T))
-    (val : Valuation) (prog : OwnProgram T) (nodeOf : Pt → Option (Nat × Nat)) (fn : Nat) (st : Store) (act : ActId)
+    (val : Valuation) (prog : OwnProgram T) (nodeOf : NodeMap Pt T) (fn : Nat) (st : Store) (act : ActId)
     (before : Nat → Option Store) (frames : List (Frame Pt)) (res : RowResult Pt) : Bool :=
   stepRealizesAt at? val prog nodeOf fn st act before frames res &&
     rowOutsideState at? nodes nodeOf st act frames res && rowStateFit at? st act res
@@ -1386,12 +1394,11 @@ name, `realizes`), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control
-writes later and the places it releases, where the node does not transfer
-(`RowEventsAgree`'s conclusion), and
+writes later and the places it releases (`RowEventsAgree`'s conclusion), and
 the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there; and, at a step that realizes
-its node, where the node does not transfer and the frame agrees on entry, the
+its node, where the frame agrees on entry, the
 statements of block D's parts 4 to 6 on the row, each by its name
 (`rowFindings`). -/
 def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
@@ -1403,14 +1410,14 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let an := analyzeBody cells (L.pr fn) b
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := rowPassesAt (nodeAt? cells L.prog L.pr fn j) (nodeAt? cells L.prog L.pr) (valOf vals f.act) L.prog
-      some fn m.store f.act (rowStoreBefore L m st f) st.frames res
+      { node := some } fn m.store f.act (rowStoreBefore L m st f) st.frames res
     let here := s!"function {fn} node {j}"
     let beginFindings : List Finding :=
       match res with
-      | .ok store _ (.atomicBegin o ..) =>
+      | .ok store _ (.atomicBegin target hd _) => (hd.held target).flatMap fun o =>
         let types := (created.filter (·.1 == o)).map Prod.snd
         (if m.walks.any (·.1 == o) then [] else [("realizes", s!"{here}: creation record")]) ++
-        (if !types.isEmpty && types.all (beginAtType cells L.prog some st.frames f store o)
+        (if !types.isEmpty && types.all (beginAtType cells L.prog { node := some } st.frames f store o)
          then [] else [("realizes", s!"{here}: creation type")])
       | _ => []
     let unrealized : List Finding :=
@@ -1420,22 +1427,20 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         let val := valOf vals f.act
         let before := rowStoreBefore L m st f
         let reason :=
-          if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
+          if !stepActs c fn L.prog { node := some } st.frames val m.store f.act before st0 node store evs ctl then here
           else if !writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl then s!"{here}: what it writes"
           else if !openStateFit c m.store store f.act node ctl then s!"{here}: open state"
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
-          else if !rowSources c L.prog val m.store (stackRootTy L.prog some st.frames) f.act before
+          else if !rowSources c L.prog val m.store (stackRootTy L.prog { node := some } st.frames) f.act before
               ⟨st0, 0, 0, []⟩ node.evs then s!"{here}: what it forms"
           else s!"{here}: atomic sources"
         [("realizes", reason)]
       | _, _ => [("realizes", here)]
-    let transfers := ((b.nodes[j]?).map Node.transfers).getD false
     let afterRow : List Finding :=
       match res, (an.pass.outs[j]?).bind id with
       | .ok store evs ctl, some o =>
-        if transfers then [] else
         if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace
-            (stackRootTy L.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
+            (stackRootTy L.prog { node := fun p => some p } st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
             (ctl.waitingBinder (b.nodes.getD j {}))
         then []
         else [("RowEventsAgree", here)]
@@ -1443,11 +1448,11 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let entryAgrees : Bool :=
       match (an.pass.ins[j]?).bind id with
       | some a =>
-        frameAgrees cells (valOf vals f.act) m.store m.trace (stackRootTy L.prog (fun p => some p) st.frames m.store) b
+        frameAgrees cells (valOf vals f.act) m.store m.trace (stackRootTy L.prog { node := fun p => some p } st.frames m.store) b
           f.act [] [] a
       | none => false
     let rows : List Finding :=
-      if (realized || !beginFindings.isEmpty) && !transfers && entryAgrees then rowFindings cells L vals m st f
+      if (realized || !beginFindings.isEmpty) && entryAgrees then rowFindings cells L vals m st f
       else []
     let joins : List Finding :=
       if joinsTakeUnboundStarts m f res then [] else [("JoinsTakeUnboundStarts", here)]
@@ -1517,7 +1522,7 @@ def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine
          else [("HostStopsExcluded", s!"function {f.point.1} node {f.point.2}: a place that does not exist")])
     | .atomic _ _ _ _, _, f :: _ =>
       if st.completed then [] else
-        (if guardStateFit cells L.prog some m st then []
+        (if guardStateFit cells L.prog { node := some } m st then []
          else [("realizes", s!"function {f.point.1} node {f.point.2}: guard state")]) ++
         (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
           (k ++ " atomic", w)
@@ -1606,7 +1611,7 @@ under which the descriptions of the variables the loop may rebind select what
 they hold (`arriveSyms`). -/
 def stepVals (L : Lowered) (m : Machine Pt) (vals : Vals) (cells : TypeCells T := OwnFixture.cells) : Vals :=
   m.strands.foldl (fun vs st =>
-    let rt := stackRootTy L.prog some st.frames m.store
+    let rt := stackRootTy L.prog { node := some } st.frames m.store
     let vs := st.frames.foldl (fun vs f => arriveSyms cells L m vs rt f.act f.point.1 f.point.2) vs
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ => readSyms L m vs f.act f.point.1 f.point.2
@@ -1667,11 +1672,11 @@ def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : Lis
     | [] => []
     | f :: waiting =>
       (if acts.contains f.act then
-        carriedMoved cells L m before now (stackRootTy L.prog some st.frames m.store) f s!"function {f.point.1} node {f.point.2}"
+        carriedMoved cells L m before now (stackRootTy L.prog { node := some } st.frames m.store) f s!"function {f.point.1} node {f.point.2}"
       else []) ++
       waiting.flatMap fun g =>
         if firsts.contains g.act then
-          carriedMoved cells L m before now (stackRootTy L.prog some st.frames m.store) g s!"function {g.point.1} node {g.point.2}, waiting"
+          carriedMoved cells L m before now (stackRootTy L.prog { node := some } st.frames m.store) g s!"function {g.point.1} node {g.point.2}, waiting"
         else
           now.filterMap fun ((a, i), v) =>
             if a == g.act && valOf before a i != v then
@@ -1713,11 +1718,11 @@ def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) (env : 
 def firstFn (fs : List (Frame Pt)) : Option Nat := fs.getLast?.map (·.point.1)
 
 /-- `Strands.ResultFits` for the lowering's points: while strand `y` has not
-completed, the activation it began with runs a function whose result type is
-`t`, and a result it holds is an owned value of `t`'s shape. -/
+completed, the activation it began with runs a function whose one result is of
+type `t`, and a result it holds is an owned value of `t`'s shape. -/
 def resultFitsB (cells : TypeCells T) (prog : OwnProgram T) (y : Strand Pt) (t : T) : Bool :=
   (y.completed || (match firstFn y.frames with
-    | some fn => ((prog[fn]?).bind (·.result)) == some t
+    | some fn => (prog[fn]?).map (·.results) == some [t]
     | none => false)) &&
   match y.result with
   | some (.owned v) => fitsTy cells t v
@@ -1778,7 +1783,7 @@ def atomicWaitB (prog : OwnProgram T) (g : Frame Pt) (next : Pt) : Bool :=
 /-- `Strands.StrandShape` for the lowering's points, where every point is at
 a node. -/
 def strandShapeB (cells : TypeCells T) (prog : OwnProgram T) (xs : List (Strand Pt)) (x : Strand Pt) : Bool :=
-  x.redirect.isEmpty && x.within.isEmpty && decide (x.holding.length ≤ 1) && (!x.completed || x.frames.isEmpty) &&
+  x.redirect.isEmpty && x.within.isEmpty && decide x.holding.Nodup && (!x.completed || x.frames.isEmpty) &&
     (match x.mode, x.frames with
      | .run, _ => true
      | .joining ids [] next, g :: _ => joiningB cells prog xs g ids next
@@ -1896,13 +1901,15 @@ def Report.rowStatements (r : Report) : List Finding :=
       "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
       "RowBoundarySelected"].contains k
 
-/-- `HandlesEndedOrKept`'s two conclusions over the objects `objs`. -/
-def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) : Bool :=
-  objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o) &&
+/-- `HandlesEndedOrKept`'s two conclusions over the objects `objs`, for an
+entry that started with `start`. -/
+def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) (start : EntryStart := {}) : Bool :=
+  objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o +
+      (start.callerHandles s).count o) &&
     s.roots.all fun (r, v) =>
-      match r with
-      | .state o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
-      | _ => true
+      match r.object? with
+      | some o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
+      | none => true
 
 /-- `EndsByHost`, decided. -/
 def endsByHost (t : Array Event) : Bool :=
@@ -1914,13 +1921,13 @@ def endsByHost (t : Array Event) : Bool :=
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status
-holding no handle, every handle ended but those the states of objects hold
-(`endedOrKept`); and every free comes just after a
+holding no handle, every handle ended but those the states of objects and the
+storage of the entry's caller hold (`endedOrKept`); and every free comes just after a
 consumption by the same strand, the release whose value owned what it frees.
 As in the statement, the end clause speaks of no trace that says the host
 ended the execution (`endsByHost`): one the host terminates or a host call
 ends keeps its handles as they are [HOST-2, EXEC-5]. -/
-def Report.releasedOnce (r : Report) : Bool :=
+def Report.releasedOnce (r : Report) (start : EntryStart := {}) : Bool :=
   let t := r.machine.trace
   let objs := r.machine.objects.map (·.1)
   let freesReleased := (List.range t.size).all fun i =>
@@ -1939,7 +1946,7 @@ def Report.releasedOnce (r : Report) : Bool :=
     | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
     (r.machine.ended.isNone || endsByHost t ||
-      endedOrKept t r.machine.store objs) && freesReleased
+      endedOrKept t r.machine.store objs start) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/
 def Report.handleEnds (r : Report) : List ObjId :=

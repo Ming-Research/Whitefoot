@@ -1,3 +1,4 @@
+import Whitefoot.Arrivals
 import Whitefoot.StateRows
 import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
@@ -163,6 +164,55 @@ def SeparationsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
         sp.separation f x.1 = some (c.measures σ.toRelSetting (separationNameTy src prm sp f x.1 x.2 c))
     | none => sp.separation f x.1 = none
 
+/-! ## The bindings whose referent the source fixes [REF-1, OWN-1] -/
+
+/-- Whether a place at a position starts from the referent of its base, where
+the base is a binding whose referent the source fixes. -/
+def throughReferent (f : SourceFn) (pos : SPos) (p : Tree) : Bool :=
+  match p.kids with
+  | .node "pbase" [.leaf x] :: steps => ((scopeAt f pos).lookup x.text).all fun r =>
+      !knownReference f r || (steps.take 1).any isReferentStep
+  | _ => true
+
+/-- Whether a borrowed place is the whole run a reference parameter is of,
+through the parameter or a copy of it. -/
+def borrowsRun (f : SourceFn) (pos : SPos) (p : Tree) : Bool :=
+  match p.kids with
+  | [.node "pbase" [.leaf x], s] => isReferentStep s && ((scopeAt f pos).lookup x.text).any fun r =>
+      (referentAt f pos r).any fun root => f.rangeParams.any (referentName · == root)
+  | _ => false
+
+/-- Whether an expression at a position takes no value from such a binding but
+a copy of its reference: the binding is read whole, neither moved nor borrowed,
+and any other place based on it starts from its referent. The referent is
+borrowed whole only where it is no run. -/
+def copiesReferences (f : SourceFn) (pos : SPos) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "atom" [.node "borrow_expr" [_, p]]] => throughReferent f pos p && !borrowsRun f pos p
+  | [.node "atom" [.leaf _, p]] => throughReferent f pos p
+  | [.node "atom" [p]] => p.kids.length == 1 || throughReferent f pos p
+  | _ => true
+
+/-- Whether each expression of a function's body does, the `move` of the value
+a destructuring takes apart among them (`rowExprs`). -/
+def referencesCopied (f : SourceFn) : Bool :=
+  (typedExprs f).all (fun x => copiesReferences f x.1 x.2) &&
+    (statementsOf f).all fun x => (rowExprs x.2.stmt).all (copiesReferences f x.1)
+
+/-- A binding whose referent the source fixes holds the reference it was bound
+with wherever it is in scope.
+
+- `used`: the body may pass the reference, bind an alias or go through it
+  to its referent [REF-1]. The binding has a reference kind [TYPE-8] and
+  supplies no own-mode root for a consumption [OWN-1]. The binding itself
+  cannot be borrowed [REF-1]. A run is only the base of a subscript, a range
+  or a measure, so no borrow is of the whole of one [TYPE-7].
+- `released`: no edge releases it, since a reference owns nothing [STOR-3]. -/
+structure ReferencesRead (src : Source) (prm : RowParams) : Prop where
+  used : ∀ f ∈ src.fns, referencesCopied f = true
+  released : ∀ f ∈ src.fns, ∀ (pt : SourcePt) (gone : List String), pt.fn = f.name →
+    ∀ r ∈ releasedRoots prm pt gone, knownReference f r = false
+
 /-! ## The operation table's queries -/
 
 /-- A setting's domain queries are the operation table's [REL-1, OP-17], where
@@ -177,12 +227,30 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
 
 /-! ## The condition -/
 
+/-- A struct declares an invariant. An enclosing type can carry it through
+an owned part, such as an array element or an enum payload [INV-2].
+Each carrier has no referent and its typed values are aggregates. -/
+def StructCarriers (σ : StateSetting) : Prop :=
+  ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
+    ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
+
 /-- The parameters and the setting of a symbolic code are read from the
 source and the operation table the rows run. `bound` is what the store's
 named constants hold at the start of an execution.
 
 - `table`, `operation`: at each value row of the operation table the rows run
   the table, and the setting applies a row as the rows do [OP-17].
+- `rowKeys`: where an expression the source types calls a row, the key the acts
+  name the row by reads back as the row and the type arguments the call writes,
+  so the setting applies the row the call runs [CALL-6].
+- `borrows`: no operand that a row, a construction or a run of elements takes the
+  value of borrows a place: a row's operands have its types [OP-17], an aggregate
+  holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
+  of these, since a map takes a reference as its key [TYPE-12]. And no expression
+  borrows the length of selected entries, which the acts would form a reference to as
+  to a field, while it is a value of the reference to the entries (`MeasureSelects`).
+- `nullary`: a construction of a struct or variant without a field writes none
+  [GRAM-8].
 - `total`: a call that resolves to an operation a declaration names is a call
   of the declaration, which owes its requirements and applies no row
   (`declaredCall?`), so the operation has no Domain of its own to stop at: a
@@ -213,10 +281,14 @@ named constants hold at the start of an execution.
 - `rows`: the effect rows, the references to runs and the call graph are
   those the source writes, and what a declaration outside it promises holds of
   what the rows return (`RowsRead`, `StateRows.lean`).
+- `known`: the body and its edges leave each binding whose referent the source
+  fixes with the reference it was bound with (`ReferencesRead`) [OWN-1, REF-1].
 - `references`, `states`: a reference to a type refers to that type, and the
   type of an object's state is given of a handle's type alone [SHARE-1].
-- `carried`: the types carry an invariant only where a struct declares one,
-  and each struct's invariants read [INV-2].
+- `carried`: the reader reads every declaration's invariants. If no struct
+  declares an invariant, no type carries one [INV-2].
+- `carriers`: a type carrying an invariant of its own or of an owned part
+  has no referent and each of its typed values is an aggregate [INV-2, TYPE-2].
 - `headers`, `locals`: a loop's header has the invariants it writes, and a
   statement is a local invariant exactly where it is written as one, each
   measure they name read as one by the types the program gives the names in
@@ -228,13 +300,28 @@ named constants hold at the start of an execution.
   the integer it is folded to where it is folded to one, and its type is no
   reference's [CONST-2].
 - `counts`: each value of `u64` is a value of the type a length is read at
-  [MSR-1]. -/
+  [MSR-1].
+- `integers`: an integer's value is of its own type alone, so that a clause
+  given a literal for a name reads what the literal's node holds [TYPE-1].
+- `unmeasured`: an integer's type has no measure [TYPE-12].
+- `parameters`: a parameter's name is an IDENT, so it is no referent's name and
+  none a statement declares (`referentBinding`, `declaredInBody`) [FORM-3].
+- `required`: each type invariant that a function's entry takes as a
+  requirement is one that a call of the function owes [REL-3]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
     OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws
   operation : ∀ (r : String) (ws : List Owned),
     σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
+  rowKeys : ∀ f ∈ src.fns, ∀ p ∈ typedExprs f, ∀ (ck : List Tree) (row : String), p.2.kids = [.node "call" ck] →
+    resolveCall prm src (.node "call" ck) = .operation row →
+      rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
+  borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
+    (∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none) ∧
+      ∀ p, borrowedOutright x.2 = some p → ∀ b, measured? prm src p ≠ some (b, .entries)
+  nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
+    resolveCall prm src (.node "call" ck) = .construction tag [] → callArgs ck = []
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →
     (sp.declared row).isSome = true → ∀ (targs : List String) (ws : List Owned) (why : String),
       prm.operation row targs ws = .error why → stuckOwner why ≠ some .operations
@@ -268,10 +355,12 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   types : TypesRead src prm sp
   places : PlacesRead src prm sp
   rows : RowsRead src prm sp
+  known : ReferencesRead src prm
   references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
+  carriers : StructCarriers σ
   headers : HeadersRead src prm sp
   locals : LocalsRead src prm sp
   separations : SeparationsRead src prm sp
@@ -279,6 +368,13 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
   counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+  integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
+    ty = σ.int bits signed
+  unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none
+  parameters : ∀ f ∈ src.fns, ∀ x ∈ f.params, referentBinding x = none ∧ declaredInBody x = false
+  required : ∀ f ∈ src.fns, ∀ sig d, sp.entry f = some sig → sp.declared f.name = some d → ∀ x c,
+    (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
+      (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting d.ctx
 
 end Types
 

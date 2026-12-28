@@ -512,10 +512,11 @@ def preludeConflicts (pr : Modules.Params) (l3 : L3Params) (name : String) (cs :
   (cs.flatMap fun c => (ps.filter fun q => competes c q false).map fun q => (q, s!"prelude::{name}")).mergeSort
     fun a b => decide (a.1.domain.rank ≤ b.1.domain.rank)
 
--- spec TYPE-6 e13f0cf968d3443b
-/-- Condition 2: a field binder that is not fresh: its spelling is its
+-- spec TYPE-6 5b096756c6e2fb38
+/-- Condition 2: an arm's field binder that is not fresh: its spelling is its
 paired field's, an earlier binder's of its list, or that of a competing
-lexical declaration live where its arm or statement begins. -/
+lexical declaration live where its arm begins. A struct destructuring's
+binder is a local binding, which conditions 4 and 5 judge. -/
 def cond2 (live : List (DeclClass × String)) (l : LocalDecl) : Option Rejection :=
   match l.field with
   | none => none

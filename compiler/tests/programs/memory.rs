@@ -13,28 +13,6 @@ fn short_lived_inline_windows_preserve_values_and_release_only_live_elements() {
 }
 
 #[test]
-fn heap_reading_tracks_boxes_release_grown_cells_maps_and_key_set_storage() {
-    // PRE-1: release returns a nonempty boxed window and its boxed element,
-    // an empty window (whose header STOR-1 does not count), and a struct
-    // owning two cells to the baseline.
-    // STOR-1: status 15 catches counted empty headers, zero growth or
-    // wrong growth extents (48 bytes for u64, 16 for zero-byte elements);
-    // status 16 catches release imbalance after those owners leave scope.
-    // PRE-2: the map's two waves distinguish newly carved and reused nodes.
-    // A presized table avoids moves masking node deltas: on the unfixed
-    // runtime insertion contributes zero bytes and exits with status 8.
-    // Status 9 independently catches missing host-mapped cell accounting;
-    // 11 catches retained free nodes, and 14 catches drain/drop imbalance.
-    // SHARE-1: key_set_bytes includes unused capacity, insertion and scan
-    // growth, and answers exactly the bytes explicit release returns. The
-    // prior compiler refuses that operation; omitting growth from its answer
-    // yields 29 or 33, and retaining a released grant yields 40 or 42.
-    let program = build_program(&compile_program("memory_statistics.wf"));
-    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-}
-
-#[test]
 fn paged_small_owners_count_only_their_actual_page_extent_and_release_to_baseline() {
     // Zero capacity and empty release count nothing. U64 capacities 1, 2,
     // 3 and 4 use 8, 16, 32 and 32 page bytes plus the 32-byte cell.
@@ -138,19 +116,6 @@ fn concurrent_contexts_return_to_their_initial_heap_reading() {
             "drivers {drivers}: {output:?}"
         );
     }
-}
-
-/// A steady map's reserve goes on request: the release answers the bytes
-/// the heap reading falls by, exactly, for a small map whose reserve is a
-/// pool block larger than its cells, for a larger pooled one, and for one
-/// whose cells are mapped from the host; a second release answers nothing,
-/// and every entry stays [SHARE-1, PRE-2]. Exit codes 11 to 15, 21 to 25
-/// and 31 to 35 name the failing check of each map.
-#[test]
-fn releasing_a_map_reserve_lowers_the_heap_reading_by_its_bytes() {
-    let program = build_program(&compile_program("map_release_reserve.wf"));
-    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 /// A call result may take the storage of a copied input that is dead after

@@ -138,7 +138,7 @@ theorem walks_consume {P : Type} (r : StrandReach) (t : Store) (p : Place) :
 
 /-! ## The row beside the arrival -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {E : Prop}
 
@@ -173,8 +173,8 @@ theorem alike_at {u t : Store} (keeps : KeepsComplete u t) (same : E → t = u) 
   same := fun e => by rw [same e, row] at there; exact (Option.some.inj there).symm
 
 /-- After a read the row goes on with a value like the one the arrival has. -/
-theorem RowAt.read (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem RowAt.read (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt}
     (at_ : RowAt R src m s f strand E (.read p k) acc st a) :
     ∃ y, (∀ x, a.store.get? (p.redirectBy strand.reach.redirect) = some x → Alike E x y) ∧
@@ -195,27 +195,20 @@ theorem onEdge_after {prior : List (Machine SourcePt)} {xs ys : List (Act (R.set
     {held out : SValuation → Prop} {b : ArrivalAt (R.setting src)}
     (edge : OnEdge R src m prior s f (xs ++ ys) st a held)
     (taken : ActsTaken (R.setting src) st xs a b held out) : OnEdge R src m prior s f ys (st.applyAll xs) b out := by
-  obtain ⟨st0, before, after, inputs, mem, state, rfl, stands, first⟩ := edge
-  exact ⟨st0, before ++ xs, after, inputs, by simpa using mem, state, (State.applyAll_append _ _ _).symm, stands,
+  obtain ⟨st0, a0, before, after, inputs, mem, rfl, from_, first⟩ := edge
+  exact ⟨st0, a0, before ++ xs, after, inputs, by simpa using mem, (State.applyAll_append _ _ _).symm, from_,
     first.append taken⟩
 
 /-- The first acts of an edge are on it. -/
 theorem onEdge_first {prior : List (Machine SourcePt)} {xs ys : List (Act (R.setting src))} {held : SValuation → Prop}
     (edge : OnEdge R src m prior s f (xs ++ ys) st a held) : OnEdge R src m prior s f xs st a held := by
-  obtain ⟨st0, before, after, inputs, mem, state, same, stands, first⟩ := edge
-  exact ⟨st0, before, ys ++ after, inputs, by simpa using mem, state, same, stands, first⟩
+  obtain ⟨st0, a0, before, after, inputs, mem, same, from_, first⟩ := edge
+  exact ⟨st0, a0, before, ys ++ after, inputs, by simpa using mem, same, from_, first⟩
 
-/-- A row and an act that take the same part leave the arrival each reference
-the row has at a root. -/
-theorem _root_.Kernel.KeepsComplete.references {u t : Store} (keeps : KeepsComplete u t) {σ : StateSetting}
-    (st : State σ) (act : ActId) : KeepsReferences st act u t := by
-  intro r _ held there is
-  have whole : held.complete = true := by
-    cases held with
-    | owned v => cases is
-    | _ => rfl
-  have kept := keeps.kept ⟨.binding act r.1, []⟩ held (by rw [Store.get?_root]; exact there) whole
-  rwa [Store.get?_root] at kept
+/-- The row has at the roots of the state each reference the arrival has. -/
+theorem _root_.Kernel.KeepsComplete.keepsReferences {u t : Store} (keeps : KeepsComplete u t) {σ : StateSetting}
+    (st : State σ) (act : ActId) : KeepsReferences st act u t :=
+  fun _ _ held there is => keeps.references _ held there is
 
 end DescribeProof
 end Kernel

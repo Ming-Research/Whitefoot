@@ -105,7 +105,7 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
         rw [lookup_entry c.nexts (nexts.nodup nodup) hx]
         rfl
       rw [found, Bool.and_eq_true] at here
-      have one := List.all_eq_true.1 here.1 _ hi
+      have one := List.all_eq_true.1 (Bool.and_eq_true_iff.1 here.1).1 _ hi
       have hs' : stateAt c derives p0 = some st := hs
       simpa only [hs', Option.all_some] using one
   · obtain ⟨⟨p0, before, info⟩, hx, e⟩ := List.mem_map.1 h
@@ -117,14 +117,39 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
     split at none'
     · rename_i formed
       simp only [Bool.and_eq_true] at formed
-      exact formed.1.1
+      exact formed.1.1.1
     · cases none'
 
 /-! ## Acts taken from a covered arrival -/
 
-/-- The arrival a run reaches by the first acts of a transfer is covered, under
-a valuation those acts admit, by the state they give, and its stores hold the
-named constants as the setting folds them. -/
+/-- The arrival a run reaches by acts formed in the state it stands in is
+covered, under a valuation those acts admit, by the state they give, and its
+stores hold the named constants as the setting folds them. -/
+theorem taken_covers (covered : StepStaysCovered) (R : Reader) (src : SourceProgram) (accepts : R.Accepts src)
+    (reads : R.Reads src) (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
+    {p : SPt} {st : State (R.setting src)} {acts : List (Act (R.setting src))}
+    {a a' : ArrivalAt (R.setting src)} {prior out : SValuation → Prop} (formed : st.actsFormed acts = true)
+    (state : R.stateAt src p = some st) (run : R.Run src p a prior)
+    (taken : ActsTaken (R.setting src) st acts a a' prior out) :
+    (st.applyAll acts).WellFormed = true ∧
+      StoresFold a' ∧ ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll acts) a' v := by
+  have code := acceptedCodeFormed R src accepts reads
+  obtain ⟨st0, v, h0, hp, hc, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a prior laws sound
+    accepts.headers code run
+  have folds : StoresFold a := storesFold_of_run (c := R.symbolic src) (derives := R.derives src)
+    (fun q b inputs reached _ _ => by
+      obtain ⟨s, w, h1, h2, h3, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) q b inputs laws sound
+        accepts.headers code reached
+      exact ⟨s, w, h1, h2, h3⟩) run ⟨v, hp⟩
+  have same : stateAt (R.symbolic src) (R.derives src) p = some st := state
+  rw [same] at h0
+  cases h0
+  obtain ⟨wf, w, hw, hcw⟩ := FormsProof.acts_covered laws taken
+    (accepted_wellFormed R src accepts reads laws p st same) formed ⟨v, hp, hc⟩
+  obtain ⟨_, he, hk⟩ := acts_keepConstants taken hw
+  exact ⟨wf, storesFold_kept folds he hk, w, hw, hcw⟩
+
+/-- `taken_covers` of the first acts of a transfer. -/
 theorem transfer_covers (covered : StepStaysCovered) (R : Reader) (src : SourceProgram) (accepts : R.Accepts src)
     (reads : R.Reads src) (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
@@ -134,22 +159,8 @@ theorem transfer_covers (covered : StepStaysCovered) (R : Reader) (src : SourceP
     (taken : ActsTaken (R.setting src) st pre a a' prior out) :
     (st.applyAll pre).WellFormed = true ∧
       StoresFold a' ∧ ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll pre) a' v := by
-  have formed := acceptedCodeFormed R src accepts reads
-  obtain ⟨st0, v, h0, hp, hc, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a prior laws sound
-    accepts.headers formed run
-  have folds : StoresFold a := storesFold_of_run (c := R.symbolic src) (derives := R.derives src)
-    (fun q b inputs reached _ _ => by
-      obtain ⟨s, w, h1, h2, h3, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) q b inputs laws sound
-        accepts.headers formed reached
-      exact ⟨s, w, h1, h2, h3⟩) run ⟨v, hp⟩
-  have same : stateAt (R.symbolic src) (R.derives src) p = some st := state
-  rw [same] at h0
-  cases h0
   have all := transfers_formed R src accepts reads p st _ transfer
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at all
-  obtain ⟨wf, w, hw, hcw⟩ := FormsProof.acts_covered laws taken
-    (accepted_wellFormed R src accepts reads laws p st same) all.1 ⟨v, hp, hc⟩
-  obtain ⟨_, he, hk⟩ := acts_keepConstants taken hw
-  exact ⟨wf, storesFold_kept folds he hk, w, hw, hcw⟩
+  exact taken_covers covered R src accepts reads laws sound all.1 state run taken
 
 end Kernel.DescribeProof

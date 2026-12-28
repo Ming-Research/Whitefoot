@@ -8,12 +8,13 @@ use std::fmt::Write as _;
 
 use crate::semantic::kernel::derive::{Outcome, contradictory_with_no_case, interval, judge};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
+use crate::semantic::kernel::relation::Site;
+use crate::semantic::kernel::relation::recording::FormationRecord;
 use crate::semantic::kernel::relation::{Read, Relation};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
-use crate::semantic::place_graph::counted;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
 
 use super::redundancy::judge_unit;
@@ -109,10 +110,10 @@ pub(super) fn descents(levels: usize, subscripts: bool, names: &[&str], body: &s
 /// The work of forming the values `goal` reads in `state`, its places
 /// resolved, compared and formed, and the goal over them.
 pub(super) fn formed_with_work(posed: &Posed, state: &mut State<'_>, goal: &str) -> (usize, Point, Relation<ValueId>) {
-    counted::take();
+    let counting = Counting::start();
     let before = state.parts_resolved() + state.value_count();
     let (point, goal) = posed.goal(state, goal);
-    let work = state.parts_resolved() + state.value_count() - before + counted::take().pairs;
+    let work = state.parts_resolved() + state.value_count() - before + counting.of(Tally::PlacePair) as usize;
     (work, point, goal)
 }
 

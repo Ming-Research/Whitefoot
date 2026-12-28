@@ -1,10 +1,10 @@
-# The sentence coverage of the model of the redesigned specification,
-# spec/next/kernel-spec.md and kernel-appendix.md, by the library under
-# Whitefoot/. `lake exe coverage` checks it in its second pass
-# (Coverage.lean); `lake exe coverage --show ID --next` prints a block's lines
+# The sentence coverage of the model of the specification,
+# spec/kernel-spec.md and kernel-appendix.md, by the library under
+# Whitefoot/. `lake exe coverage` checks it
+# (Coverage.lean); `lake exe coverage --show ID` prints a block's lines
 # with their hashes and dispositions.
 #
-# A block is a rule's lines, cut as for the active specification; the data
+# A block is a rule's lines; the data
 # rows of one of two tables: TABLE.construct, the construct table under
 # `### Construct table`, and TABLE.operation, the operation table under
 # `### Operation table`; or a lead block, LEAD.<slug>, the lines under a
@@ -52,7 +52,7 @@
 # outside with that reason. The cancellation functions of `std::time` have
 # bodies there and are no host functions: their lines are marked at the text of
 # those bodies (`Prelude/Cancellation.lean`). Every rule or table row a chapter adds needs its
-# entry here in the same change (spec/next/README.md).
+# entry here in the same change.
 # Lines starting with `#` are comments.
 
 # Chapter 2, the execution model: part L1.
@@ -277,7 +277,7 @@ outside TYPE-6 aee264c37c7f7e3b a range clause's variables and name are visible 
 outside FN-2 cd850362ce81f1a6 forming and judging each relation at an instance, its arguments substituted, is REL-5's and REL-6's judgment (part L7)
 outside FN-2 d8772834b9ec7243 whether an instance is uninhabited is STATE-1's judgment (part L8)
 outside FN-5 a55773cd6adbea3c compiler: what the checked program keeps of an instantiation [DIAG-2]
-outside FN-5 0abb84bc5559849b a template's hypothesis of a formal contract and a call's use of postconditions are CALL-6's (part L8)
+outside FN-5 91e69f1108a225e6 a template's hypothesis of a formal contract is CALL-6's (part L8) and what a binding derives is REL-6's (part L7)
 outside OP-9 c50d7c477109f9a3 allocator and address-index representability are STOR-6's (part L14), heap exhaustion the trusted base's resource failure, SCOPE-3's (part L14) and STOR-8's (part L1)
 outside OP-9 fbf20e397805d219 what is not program execution, target-layout and resource failure among it, is SCOPE-3's (part L14)
 outside OP-9 53e87809fe712882 Rejection: none.
@@ -1043,14 +1043,14 @@ outside PRE-2 625b482b445e3682 declaration text of a host module's interface rec
 outside PRE-2 5fb716f6fea71d5c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 bea87531b8e07e03 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 9de416d3e7a9ffee declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 99b480f51e6707b1 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3232bc9a93435033 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 df2efdac0133fc52 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 1313ba66f7f0bac5 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 6f0d1862109ede6f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 018f86e2aa48e366 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 948f7fc3ece411fe declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 6875c8bdb42dcda7 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 14fe3bbec9c208e4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f78eaac4aa0d5a6b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 dd022e31c7110b24 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 b8662a60f52710dc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 308c7ba9f9ae7615 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)

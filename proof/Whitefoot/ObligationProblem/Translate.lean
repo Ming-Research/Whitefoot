@@ -111,6 +111,8 @@ structure Env (σ : StateSetting) where
   vers : List VerKey := []
   keys : List Key := []
   doms : List (DomKey σ) := []
+  /-- Measures read by the premises of this obligation. -/
+  premiseMeasures : List (Term × String) := []
 
 /-- The first number of a range clause's own atoms, above every atom a list
 numbers. -/
@@ -687,9 +689,24 @@ def measureClosure (σ : StateSetting) (tyOf : String → Option σ.Ty) :
     if seen.any fun q => q.1.beq p.1 && q.2 == p.2 then measureClosure σ tyOf n seen todo
     else measureClosure σ tyOf n (seen ++ [p]) (todo ++ measuresIn ((measureRels σ tyOf p).flatMap Rel.reads))
 
+/-- Every initial occurrence takes one queue entry, duplicates included.
+TYPE-12's Measures cells refer only to measures of the same base. Each
+distinct cell on that base is expanded at most once, so counting every
+read its relations can enqueue covers the entire walk, including cycles. -/
+def allMeasures (σ : StateSetting) (tyOf : String → Option σ.Ty) (todo : List (Term × String)) :
+    List (Term × String) :=
+  let bases := todo.foldl (init := ([] : List Term)) fun seen p =>
+    if seen.any (·.beq p.1) then seen else p.1 :: seen
+  let work := bases.foldl (init := todo.length) fun n t =>
+    match typeOf σ.toRelSetting tyOf t with
+    | none => n
+    | some ty => (σ.partMeasures ty).foldl (init := n) fun k m =>
+        k + (measuresIn ((measureRels σ tyOf (t, m)).flatMap Rel.reads)).length
+  measureClosure σ tyOf work [] todo
+
 /-- The measures the relations read, with those their cells name. -/
 def measuresOf (σ : StateSetting) (tyOf : String → Option σ.Ty) (rs : List Rel) : List (Term × String) :=
-  measureClosure σ tyOf 256 [] (measuresIn (rs.flatMap Rel.reads))
+  allMeasures σ tyOf (measuresIn (rs.flatMap Rel.reads))
 
 /-- A form with no translation is left out. -/
 def skip {α : Type} : Tr σ α → Tr σ (Option α)
@@ -1942,15 +1959,25 @@ def exTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
         ← exLe E n.name (if i == 0 then chosen else other))
   | _ => .ok []
 
-/-- A type fact says that the values it names exist under its condition. -/
+/-- A node and those it is a copy of a part of, one through another. -/
+def Env.copied (E : Env σ) : Nat → String → List String
+  | 0, x => [x]
+  | n + 1, x =>
+    x :: match (E.st.node? x).bind E.copyOf with
+      | some c => E.copied n c.1
+      | none => []
+
+/-- A type fact says that the values it names exist under its condition, and
+with each the nodes it is read from, as a part exists only in a whole that
+does. -/
 def presentTr (E : Env σ) (f : Fact) : Tr σ (List Lit × List Lit) :=
   if f.source == .type && E.asksEx then do
     let c ← condTr E f.cond
-    let ls ← f.stated.names.mapM fun x =>
-      match findAt Key.same E.keys (.ex x), (E.st.tyOf x).bind (defaultHeld σ) with
-      | some a, some _ => if E.st.isVal x then pure [exists_ a] else pure []
-      | _, _ => pure []
-    return (c, ls.flatten)
+    return (c, f.stated.names.flatMap fun x =>
+      if E.st.isVal x && ((E.st.tyOf x).bind (defaultHeld σ)).isSome then
+        (E.copied E.st.nodes.length x).filterMap fun y =>
+          (findAt Key.same E.keys (.ex (E.holder y))).map exists_
+      else [])
   else return ([], [])
 
 /-- A type fact says, under its condition, that a part whose copy it names is
@@ -1997,7 +2024,7 @@ def measureFactsTr (E : Env σ) (todo : List (Term × String)) : Tr σ (List Lit
       let ends := match σ.range (σ.int 64 false) with
         | some (lo, hi) => if r.typed then [Lit.le (Affine.ofConst lo - e), Lit.le (e - Affine.ofConst hi)] else []
         | none => []
-      return (ends ++ rs.map (·.lit)).map (under ds)) (measureClosure σ (E.typeName {}) 256 [] todo)
+      return (ends ++ rs.map (·.lit)).map (under ds)) (allMeasures σ (E.typeName {}) todo)
   return ls.flatten
 
 /-- The reads of a clause that name none of its bound variables. -/
@@ -2005,46 +2032,60 @@ def closedReads (c : RangeClause) : List Term :=
   ((c.binders.flatMap fun b => b.lo.reads ++ b.hi.reads) ++ (c.guards ++ c.concl).flatMap Rel.reads).filter
     fun t => t.names.all fun x => !c.binders.any (·.var == x)
 
+/-- The definedness of a subscript reads the base length even when
+the written term has no measure selection. In a premise these facts
+remain conditional on the measured term being defined, just as for
+the goal (`measureFactsTr`). -/
+def neededMeasures (ts : List Term) : List (Term × String) :=
+  measuresIn ts ++ ts.filterMap fun
+    | .index t _ => some (t, "len")
+    | _ => none
+
+def premiseReads : Stated → List Term
+  | .rel r => r.reads
+  | .range c => closedReads c
+
 /-- An obligation as a goal, with the facts it brings. `shown` says that a
 clause's ranges are known to have values. -/
 def goalTr (E : Env σ) (shown : Bool) : Stated → Tr σ (Goal × List Lit)
   | .rel r => do
     let x ← relTr E { needs := true } r
     let ds ← needOf x
-    let ms ← measureFactsTr E (measuresIn r.reads)
+    let ms ← measureFactsTr E (neededMeasures r.reads ++ E.premiseMeasures)
     return (.rel (Der.bandAll (ds ++ [x.lit])), x.facts ++ ms)
   | .range c => do
     let s ← clauseTr E [] true shown [] c
-    let ms ← measureFactsTr E (measuresIn (closedReads c))
+    let ms ← measureFactsTr E (neededMeasures (closedReads c) ++ E.premiseMeasures)
     if readsOrdered s then return (.clause s, ms) else .error .none
 
 /-! ## The problem -/
 
 /-- What the case `i` of the join `j`, whose selector is `a`, says beside that the
-join took that input. -/
-def caseTr (E : Env σ) (links : List (List Lit × Lit)) (j : String) (a : Nat) (i : Nat) : Tr σ (List Lit) := do
+join took that input: each fact of the problem whose condition is that and no
+more, which holds where the case is taken [DER-1]. -/
+def caseTr (E : Env σ) (stated : List (List Lit × Lit)) (j : String) (a : Nat) (i : Nat) : Tr σ (List Lit) := do
   let out ← (E.st.joins.filter fun e => e.2.1 == j && !e.2.2.contains i).mapM fun e => leftOut E e.1
-  return out ++ (links.filter fun l => decide (l.1 = [.eq (Affine.var a - Affine.ofConst (i : Int))])).map (·.2)
+  return out ++ (stated.filter fun l => decide (l.1 = [.eq (Affine.var a - Affine.ofConst (i : Int))])).map (·.2)
 
-/-- The join an atom selects a case of. A join's case says of the truth values
-computed on its input alone what `tagTr` does (`links`), and that no condition
-holds under which the join took another input. So the last case, the bypass, is
+/-- The join an atom selects a case of. A join's case says what the facts under
+that input alone do (`stated`), a branch's condition among them, and that no
+condition holds under which the join took another input. So the last case, the bypass, is
 contradictory wherever the join was reached. A conditional version's are its
 ways to be made, each with what the cases it takes say. A choice is probed by
 its cases alone and is no item [DER-1], so what a case says is written in it.
 `facts` gives each fact and range fact of the problem by its condition and the
 values it names. -/
-def joinTr (E : Env σ) (facts : List (List Lit × List Der.Atom)) (links : List (List Lit × Lit)) (a : Nat) :
+def joinTr (E : Env σ) (facts : List (List Lit × List Der.Atom)) (stated : List (List Lit × Lit)) (a : Nat) :
     Key → Tr σ (Option Der.Join)
   | .join j => do
-    let cases ← (List.range (E.arity j + 1)).mapM (caseTr E links j a)
+    let cases ← (List.range (E.arity j + 1)).mapM (caseTr E stated j a)
     return some {
       id := a, sel := a, cases,
       names := facts.flatMap fun f => if (f.1.flatMap Lit.atoms).contains a then f.2 else [] }
   | .select x => do
     let cases ← (E.selectCases x).mapM fun c => do
       let ls ← c.mapM (tookTr E)
-      let more ← c.mapM fun t => do caseTr E links t.join (← E.key (.join t.join)) t.input
+      let more ← c.mapM fun t => do caseTr E stated t.join (← E.key (.join t.join)) t.input
       return ls ++ more.flatten
     return if cases.isEmpty then none else some { id := a, sel := a, cases }
   | _ => .ok none
@@ -2362,7 +2403,6 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
   let ns := E.reached
   let rs := E.ranges (E.typeLits facts asked more)
   let fs := E.facts rs facts more
-  let ls := E.links
   let ds := E.defs
   let ss := ((facts.filterMap fun f => (schemaTr E f).toOption) ++
     held.filterMap fun s => (heldTr E s).toOption).map (originSchema ds)
@@ -2374,7 +2414,7 @@ def Env.problem (E : Env σ) (facts : List Fact) (held : List Stated) (asked : S
       | _ => none,
     vers := ds,
     truths := ns.flatMap fun n => orNone (truthTr E n),
-    joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named ls i k).toOption).join,
+    joins := E.keys.zipIdx.filterMap fun (k, i) => ((joinTr E named fs i k).toOption).join,
     goal := originGoal ds goal, next := localBase + 4096 }
 
 /-- A clause as a fact with no condition. -/
@@ -2387,7 +2427,8 @@ def Env.sound (E : Env σ) : Bool :=
 
 def envOf (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
     (goal : Stated) : Env σ :=
-  let E : Env σ := { st, typed, made }
+  let ps := (facts.drop st.facts.length).map (·.stated) ++ held
+  let E : Env σ := { st, typed, made, premiseMeasures := neededMeasures (ps.flatMap premiseReads) }
   ((E.fill facts held shown goal).fill facts held shown goal).fill facts held shown goal
 
 def _root_.Kernel.Stated.isRel : Stated → Bool

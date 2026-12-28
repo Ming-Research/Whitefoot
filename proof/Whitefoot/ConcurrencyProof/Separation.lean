@@ -49,7 +49,7 @@ theorem startedStrandIsolated : StartedStrandIsolated := by
 /-- [PAR-1], [PAR-2]: accesses of different members of a taken site conflict
 only where one of them is the machine's release of an object. -/
 theorem permissionSeparates : PermissionSeparates := by
-  intro C P Q _ c env J V den m separation permitted reach covered sites names i j e e' he he' apart
+  intro C P Q _ c env J V den m separation positions permitted reach covered sites names i j e e' he he' apart
     relI relJ
   obtain ⟨k, k', ⟨y, pre, mem⟩, ⟨y', pre', mem'⟩, taken, taken', origin, site, ne⟩ := apart
   obtain ⟨b, launch, starts, starts'⟩ :=
@@ -68,7 +68,7 @@ theorem permissionSeparates : PermissionSeparates := by
       | true =>
         have far := LaunchAccesses.accessFar sites permitted names launch starts he kind pre relI
         have sep : d.place.overlaps a.place = false :=
-          JoinSiblingsApart.viewsApart separation sites permitted launch starts starts' ne mem' mem
+          JoinSiblingsApart.viewsApart separation positions sites permitted launch starts starts' ne mem' mem
             (covered i e a y k he kind relI mem taken pre)
             (covered j e' d y' k' he' kind' relJ mem' taken' pre')
             (Bool.or_eq_true_iff.mp writing) fun own cl hc both => far.resolve_left own cl hc both.1

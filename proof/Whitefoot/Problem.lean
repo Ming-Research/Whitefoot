@@ -286,6 +286,86 @@ def truthLit (a : Atom) (b : Bool) : Lit :=
 negation is `Lit.neg` of it. -/
 def valueEq (parts : List Lit) : Lit := bandAll parts
 
+/-- What an equality compares of a type, a list of parts: an integer, a
+struct's field by its label, a variant's payload under the tag that the label
+`tag` reads and the variant's number `k`, or an array by its length, `none`
+where the instance does not fix it. An enum is its tag, an integer, and then
+each variant's payload. -/
+inductive EqShape where
+  | empty
+  | int
+  | field (label : Nat) (part rest : EqShape)
+  | payload (tag k : Nat) (part rest : EqShape)
+  | array (length : Option Nat) (element : EqShape)
+
+namespace EqShape
+
+/-- The most parts of an array that an equality lists. -/
+def arrayPartsMost : Nat := 512
+
+-- spec REL-1 fbcce7530691a0bc
+/-- How many parts a type has, its integer parts and variant tags, those of
+every variant's payload included; `none` where the instance does not fix the
+number. An array whose elements have no parts has none, whatever its length. -/
+def count : EqShape → Option Nat
+  | .empty => some 0
+  | .int => some 1
+  | .field _ part rest | .payload _ _ part rest =>
+    match part.count, rest.count with
+    | some m, some n => some (m + n)
+    | _, _ => none
+  | .array length element =>
+    match element.count with
+    | some 0 => some 0
+    | some n => length.map (n * ·)
+    | none => none
+
+/-- Whether an array is one part, compared whole. -/
+def whole (length : Option Nat) (element : EqShape) : Bool :=
+  match (EqShape.array length element).count with
+  | some n => arrayPartsMost < n
+  | none => true
+
+/-- How many parts an equality compares, an array compared whole being one. -/
+def listed : EqShape → Nat
+  | .empty => 0
+  | .int => 1
+  | .field _ part rest | .payload _ _ part rest => part.listed + rest.listed
+  | .array length element =>
+    if whole length element then 1 else (length.getD 0) * element.listed
+
+-- spec DER-2 4f141ed97f649734
+/-- Whether an equality of two values of the type puts each problem that names
+it over the atoms' ceiling, whichever values its parts hold. -/
+def overCeiling (s : EqShape) : Bool := 4096 < s.listed
+
+-- spec REL-1 fbcce7530691a0bc
+/-- The equality of two arrays compared whole, one domain atom of the
+predicate `pred` over the two values in one order: it holds where they are one
+value, and the theory step gives nothing else of it. -/
+def wholeLit (pred : Nat) (a b : Atom) : Lit :=
+  if a == b then Lit.top
+  else if a < b then .dom pred [Affine.var a, Affine.var b] true
+  else .dom pred [Affine.var b, Affine.var a] true
+
+/-- The comparisons of the parts of two values, `l` and `r` giving the atom of
+each value's read along a path; `valueEq` of them is the equality. A part
+through a payload is compared where the left value holds its variant, the tags
+being compared beside it. -/
+def parts (pred : Nat) (l r : List Step → Atom) : EqShape → List Step → List Lit
+  | .empty, _ => []
+  | .int, p => [.eq (Affine.var (l p) - Affine.var (r p))]
+  | .field label part rest, p => part.parts pred l r (p ++ [.sel label]) ++ rest.parts pred l r p
+  | .payload tag k part rest, p =>
+    (part.parts pred l r p).map (fun q => .bor (variantLit (l (p ++ [.sel tag])) k false) q) ++
+      rest.parts pred l r p
+  | .array length element, p =>
+    if whole length element then [wholeLit pred (l p) (r p)]
+    else (List.range (length.getD 0)).flatMap fun i =>
+      element.parts pred l r (p ++ [.sub (Affine.ofConst (i : Int))])
+
+end EqShape
+
 /-- What a write puts at its place [STATE-3]: an integer value, an aggregate
 value that is the read of another version along a path, or a value of its
 own (a call's write, or a consumption, which leaves no value). -/

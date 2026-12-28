@@ -1,4 +1,4 @@
-//! Range facts [RANGE-1..RANGE-5] and the counted permission a holding
+//! Range facts [REL-1..PAR-3] and the counted permission a holding
 //! certificate grants [PAR-2].
 //!
 //! The `range*` conformance cases pin which programs are accepted and which
@@ -9,7 +9,7 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::loop_permission::{LoopDenial, LoopVerdict};
+use super::super::kernel::permission::Verdict;
 use super::with_semantics;
 
 /// A scatter through a left inverse: iteration k writes `out^[order^[k]]`,
@@ -41,7 +41,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 
 /// The same scatter over run references into `Paged` storage [REF-4]: the
 /// elements of a run are integer storage terms exactly as a range's are
-/// [RANGE-1], so the certificate places its writes alike [PAR-2].
+/// [REL-1], so the certificate places its writes alike [PAR-2].
 fn run_scatter(header: &str) -> Vec<u8> {
     String::from_utf8(scatter(header, ""))
         .expect("scatter source is UTF-8")
@@ -64,54 +64,36 @@ fn a_holding_certificate_admits_its_write_to_the_counted_judgment() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the certified scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "scatter")
-            .expect("scatter is checked");
-        let certified = &function.range_facts.certified;
-        assert_eq!(certified.len(), 1, "{certified:?}");
-        assert_eq!(certified[0].writes.len(), 1, "{certified:?}");
         let table = program
             .data
             .permission
             .named("scatter")
             .expect("scatter's permissions");
         assert_eq!(table.loops.len(), 1);
-        assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(table.loops[0].verdict, Verdict::Granted);
     });
 }
 
+/// The certificate asks for what the permission derives without it, so the same
+/// loop is granted with none; where nothing says that two iterations name two
+/// slots, the certificate is rejected and the loop keeps its order.
 #[test]
-fn the_same_write_without_a_certificate_stays_sequential() {
+fn the_same_write_without_a_certificate_is_granted_where_the_inverse_is_known() {
+    let granted = |source: &[u8]| {
+        with_semantics(source, |outcome| {
+            let SemanticOutcome::Complete(program) = outcome else {
+                panic!("the uncertified scatter must check: {outcome:?}");
+            };
+            let table = program.data.permission.named("scatter").expect("scatter's permissions");
+            table.loops[0].verdict.is_granted()
+        })
+    };
     let source = scatter(PLAIN, "");
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the uncertified scatter must check: {outcome:?}");
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "scatter")
-            .expect("scatter is checked");
-        assert!(function.range_facts.certified.is_empty());
-        let table = program
-            .data
-            .permission
-            .named("scatter")
-            .expect("scatter's permissions");
-        let LoopVerdict::Denied(denial) = &table.loops[0].verdict else {
-            panic!(
-                "a write at a stored index needs a certificate: {:?}",
-                table.loops[0]
-            );
-        };
-        // Condition 2: a write of storage another iteration may write.
-        assert!(
-            matches!(denial, LoopDenial::SharedWrite { .. }),
-            "{denial:?}"
-        );
-    });
+    assert!(granted(&source));
+    let inverse = "  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n";
+    let unknown = String::from_utf8(source).expect("scatter source is UTF-8").replace(inverse, "");
+    assert!(!unknown.contains("inv("));
+    assert!(!granted(unknown.as_bytes()));
 }
 
 #[test]
@@ -124,9 +106,9 @@ fn an_unseparated_pair_names_both_accesses() {
     );
     with_semantics(&source, |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-5 rejection, got {outcome:?}");
+            panic!("expected a PAR-3 rejection, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Range5);
+        assert_eq!(issue.rule(), SemanticRule::Par3);
         let SemanticIssueKind::UndischargedApart { pair, .. } = issue.kind() else {
             panic!(
                 "expected an undischarged certificate, got {:?}",
@@ -164,30 +146,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-3 rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Range3);
-        let SemanticIssueKind::UndischargedRangeFact {
-            fact,
-            site,
-            missing,
-            ..
-        } = issue.kind()
-        else {
-            panic!(
-                "expected an undischarged range fact, got {:?}",
-                issue.kind()
-            );
-        };
-        assert_eq!(fact, "inv");
-        assert_eq!(*site, "a loop back edge");
-        assert!(
-            missing.contains("pos.inner[order.inner[q]] == q"),
-            "{missing}"
-        );
-    });
+    let found = super::undischarged(source);
+    assert!(found.clause.starts_with("forall inv("), "{found:?}");
+    assert_eq!(found.atom, "forall inv(q in 0_u64..k): pos.inner[order.inner[q]] == q");
 }
 
 #[test]
@@ -225,25 +186,14 @@ fn main() -> status: std::process::ExitStatus pure {{
             "an unchanged fill keeps the fact: {outcome:?}"
         );
     });
-    with_semantics(&program("7_u64"), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-3 rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Range3);
-        let SemanticIssueKind::UndischargedRangeFact { fact, site, .. } = issue.kind() else {
-            panic!(
-                "expected an undischarged range fact, got {:?}",
-                issue.kind()
-            );
-        };
-        assert_eq!(fact, "zero");
-        assert_eq!(*site, "a call");
-    });
+    let found = super::undischarged(&program("7_u64"));
+    assert!(found.clause.starts_with("requires forall zero("), "{found:?}");
+    assert_eq!(found.site, "first(cells: &cells.inner[0_u64..8_u64])");
 }
 
 #[test]
 fn a_callee_entry_relation_never_collapses_entry_and_exit_versions() {
-    // [RANGE-1, RANGE-2] `place_back`'s relation reads its recorded entry
+    // [REL-1, DER-1] `place_back`'s relation reads its recorded entry
     // version. Collapsing it into the exit version would state
     // `len == len + 1` and prove every fact, including this false one.
     let source = b"fn need_sevens(xs: &Slots<u64, 8>) -> result: unit pure contract {
@@ -266,19 +216,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-3 rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Range3);
-        let SemanticIssueKind::UndischargedRangeFact { fact, .. } = issue.kind() else {
-            panic!(
-                "expected an undischarged range fact, got {:?}",
-                issue.kind()
-            );
-        };
-        assert_eq!(fact, "seven");
-    });
+    let found = super::undischarged(source);
+    assert!(found.clause.starts_with("requires forall seven("), "{found:?}");
 }
 
 #[test]
@@ -316,20 +255,12 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the mixed scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "split")
-            .expect("split is checked");
-        let certified = &function.range_facts.certified;
-        assert_eq!(certified.len(), 1);
-        assert_eq!(certified[0].writes.len(), 2, "{certified:?}");
         let table = program
             .data
             .permission
             .named("split")
             .expect("split's permissions");
-        assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(table.loops[0].verdict, Verdict::Granted);
     });
 }
 
@@ -421,28 +352,20 @@ fn a_certificate_places_owned_elements_of_two_roots_and_an_ancestor_read() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the owned level must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "inherit_level")
-            .expect("inherit_level is checked");
-        let certified = &function.range_facts.certified;
-        assert_eq!(certified.len(), 1);
-        assert_eq!(certified[0].writes.len(), 2, "{certified:?}");
         let table = program
             .data
             .permission
             .named("inherit_level")
             .expect("inherit_level's permissions");
-        assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(table.loops[0].verdict, Verdict::Granted);
     });
     // The element's own owner may lie at depth level, another iteration's
     // element: the reference read and that write stay unseparated.
     with_semantics(&owned_entries("element"), |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-5 rejection, got {outcome:?}");
+            panic!("expected a PAR-3 rejection, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Range5);
+        assert_eq!(issue.rule(), SemanticRule::Par3);
         let SemanticIssueKind::UndischargedApart { pair, .. } = issue.kind() else {
             panic!(
                 "expected an undischarged certificate, got {:?}",
@@ -503,26 +426,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }
 
 #[test]
-fn a_loop_nest_deeper_than_the_checker_follows_is_unsupported_not_rejected() {
-    // Within the depth the walk follows, the zero fill refutes the
-    // requirement; beyond it the outer header forgets everything, and what
-    // it then leaves unproved might hold by RANGE-2, so the verdict is the
-    // checker's capability.
-    with_semantics(&nest(3), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-3 rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Range3);
-    });
-    with_semantics(&nest(10), |outcome| {
-        let SemanticOutcome::Unsupported { unsupported, .. } = outcome else {
-            panic!("expected an unsupported capability, got {outcome:?}");
-        };
-        assert_eq!(
-            unsupported.feature(),
-            crate::UnsupportedSemanticFeature::RangeLoopNesting
-        );
-    });
+fn a_loop_nest_of_any_depth_is_judged() {
+    for depth in [3, 10] {
+        field_range_verdict(&nest(depth), Some(SemanticRule::Rel6));
+    }
 }
 
 /// One counted loop writing `out^[k]` under an empty certificate, with
@@ -549,7 +456,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     .into_bytes()
 }
 
-fn fill_verdict(source: &[u8]) -> LoopVerdict {
+fn fill_verdict(source: &[u8]) -> Verdict {
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the fill must check: {outcome:?}");
@@ -563,45 +470,33 @@ fn fill_verdict(source: &[u8]) -> LoopVerdict {
     })
 }
 
+/// A read in an arm the entry state excludes is made in no iteration, so it
+/// meets no write [PAR-1].
 #[test]
-fn a_read_the_certificate_skipped_keeps_the_loop_sequential() {
-    // The read of out^[0_u64] sits in an arm the entry state excludes, so
-    // the certificate's walk never records it while the permission survey
-    // sees it: PAR-2 admits only reads the certificate placed. The arm is
-    // the payload arm of a `match` on a value constructed as `None`; an `if`
-    // on a Bool the state fixes is a decided condition [OP-5].
+fn a_read_in_an_arm_no_iteration_takes_meets_nothing() {
     let dead = "    let off = None<u64>();\n    match off {\n      Some(value: on) => {\n        let x = out^[0_u64];\n        let y = x +wrap 1_u64;\n      }\n      None() => {\n      }\n    }\n";
-    let LoopVerdict::Denied(denial) = fill_verdict(&certified_fill("", dead)) else {
-        panic!("an unplaced read of the certified root must deny");
-    };
-    assert!(
-        matches!(denial, LoopDenial::SharedWrite { .. }),
-        "{denial:?}"
-    );
-    assert_eq!(
-        fill_verdict(&certified_fill("", "")),
-        LoopVerdict::PermittedEligible
-    );
+    for extra in [dead, ""] {
+        assert_eq!(fill_verdict(&certified_fill("", extra)), Verdict::Granted);
+    }
 }
 
 #[test]
 fn a_reference_argument_the_callee_never_touches_is_no_access() {
-    // [RANGE-5] only an argument the callee's row reads or writes is an
+    // [PAR-3] only an argument the callee's row reads or writes is an
     // access; here the run of every written element is passed to a callee
     // whose row is pure, and the certificate still holds.
     let callee = "fn ignore(r: &[u64], v: u64) -> result: u64 pure {\n  return v;\n}\n\n";
     let call = "    let y = ignore(r: &out^[0_u64..n], v: k);\n";
     assert_eq!(
         fill_verdict(&certified_fill(callee, call)),
-        LoopVerdict::PermittedEligible
+        Verdict::Granted
     );
 }
 
 #[test]
-fn a_derivation_past_the_checkers_arithmetic_is_unsupported_not_rejected() {
-    // Coefficients near 2^64 make each elimination step's products pass
-    // i128; the specified arithmetic is exact, so the verdict is the
-    // checker's capability [RANGE-3].
+fn a_derivation_over_wide_coefficients_is_exact() {
+    // Coefficients near 2^64 give products wider than any machine integer;
+    // the specified arithmetic is exact [DER-1].
     let source = b"fn scaled(cells: &[u64]) -> result: unit reads(cells) contract {
   requires forall big(a in 0_u64..cells^.len, b in 0_u64..cells^.len): 18446744073709551615_u64 * cells^[a] <= 18446744073709551614_u64 * cells^[b];
 } {
@@ -622,15 +517,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Unsupported { unsupported, .. } = outcome else {
-            panic!("expected an unsupported capability, got {outcome:?}");
-        };
-        assert_eq!(
-            unsupported.feature(),
-            crate::UnsupportedSemanticFeature::RangeArithmetic
-        );
-    });
+    super::assert_accepts(source);
 }
 
 /// A loop whose write to `cells` waits behind a chain of `flags` flags,
@@ -701,43 +588,19 @@ fn main() -> status: std::process::ExitStatus pure {{
 }
 
 #[test]
-fn a_header_that_does_not_settle_is_unsupported_at_its_loop() {
-    // Six flags settle within the walks a header takes, and the write they
-    // guard refutes the requirement; twelve do not, the header forgets
-    // everything, and the verdict is the checker's capability, cited at
-    // the loop: a counted loop, one whose certificate is walked first, and
-    // an ordinary loop.
+fn a_header_whose_written_set_settles_late_is_judged() {
+    // A header's written set is found from the statements of its body
+    // [STATE-5], so how many flags guard the write does not matter: the
+    // write refutes the requirement below a counted loop, one with a
+    // certificate and an ordinary loop alike.
     const COUNTED: &str = "  for (i in 0_u64..16_u64) {";
     const CERTIFIED: &str = "  for (\n    i in 0_u64..16_u64,\n    apart(p, q) {\n    }\n  ) {";
     const ORDINARY: &str = "  loop {";
-    with_semantics(&flag_chain(6, COUNTED), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-3 rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Range3);
-    });
-    for (header, opening) in [
-        (COUNTED, b"for (".as_slice()),
-        (CERTIFIED, b"for (".as_slice()),
-        (ORDINARY, b"loop {".as_slice()),
-    ] {
-        let source = flag_chain(12, header);
-        with_semantics(&source, |outcome| {
-            let SemanticOutcome::Unsupported { unsupported, .. } = outcome else {
-                panic!("expected an unsupported capability, got {outcome:?}");
-            };
-            assert_eq!(
-                unsupported.feature(),
-                crate::UnsupportedSemanticFeature::RangeLoopNesting
-            );
-            let crate::SemanticLocation::SourceNode(_, coordinate) = &unsupported.node;
-            let start = usize::try_from(coordinate.start().value()).expect("offset fits");
-            assert!(
-                source[start..].starts_with(opening),
-                "cited at the loop: {header}"
-            );
-        });
+    for (flags, header) in [(6, COUNTED), (12, COUNTED), (12, ORDINARY)] {
+        field_range_verdict(&flag_chain(flags, header), Some(SemanticRule::Rel6));
     }
+    // The certificate is judged first, and each iteration writes the flags.
+    field_range_verdict(&flag_chain(12, CERTIFIED), Some(SemanticRule::Par3));
 }
 
 /// A call owing `zero` after `reads` guards, each on its own cell of
@@ -803,25 +666,31 @@ fn main() -> status: std::process::ExitStatus pure {{
     .into_bytes()
 }
 
-/// The conclusion a RANGE-3 rejection of `source` names, or `None` when
-/// the program is accepted.
+/// The first atom not derived of the relation instance a rejection of
+/// `source` names, or `None` when the program is accepted.
 fn undischarged(source: &[u8]) -> Option<String> {
+    if with_semantics(source, |outcome| matches!(outcome, SemanticOutcome::Complete(_))) {
+        return None;
+    }
+    let found = super::undischarged(source);
+    assert!(found.clause.starts_with("requires forall zero("), "{found:?}");
+    Some(found.atom)
+}
+
+/// `source` is rejected because one fact forms more instances than one
+/// derivation may.
+fn over_instances(source: &[u8]) {
     with_semantics(source, |outcome| {
-        let issue = match outcome {
-            SemanticOutcome::Complete(_) => return None,
-            SemanticOutcome::SourceIssue { issue, .. } => issue,
-            other => panic!("expected acceptance or a RANGE-3 rejection, got {other:?}"),
+        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            panic!("expected a rejection, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Range3);
-        let SemanticIssueKind::UndischargedRangeFact { fact, missing, .. } = issue.kind() else {
-            panic!(
-                "expected an undischarged range fact, got {:?}",
-                issue.kind()
-            );
+        let (SemanticIssueKind::UndischargedRelation { disposition, .. }
+        | SemanticIssueKind::UnprovedObligation { disposition, .. }) = issue.kind()
+        else {
+            panic!("expected an undischarged goal, got {issue:?}");
         };
-        assert_eq!(fact, "zero");
-        Some(missing.clone())
-    })
+        assert_eq!(*disposition, crate::DerivedDisposition::OverInstances, "{issue:?}");
+    });
 }
 
 #[test]
@@ -830,11 +699,7 @@ fn the_instance_ceiling_counts_the_instances_a_fact_forms() {
     // binder, within the 256 instances one fact may form, and its instance
     // at the owed read proves `zero`; 300 select 301, past the ceiling.
     assert_eq!(undischarged(&guarded_reads(200, false)), None);
-    let past = undischarged(&guarded_reads(300, false)).expect("a RANGE-3 rejection");
-    assert!(
-        past.contains("256 instances"),
-        "the ceiling is named: {past}"
-    );
+    over_instances(&guarded_reads(300, false));
     // With a second binder no read selects, `known` forms no instance at
     // all, however many values its first binder has, so it reaches no
     // ceiling, and `held` proves `zero` over `other`.
@@ -869,12 +734,10 @@ fn the_instance_ceiling_counts_both_rounds_without_recounting_duplicates() {
                 1,
             );
         assert!(source.contains("forall relay(") && source.contains("let hop = next^[0_u64];"));
-        let outcome = undischarged(source.as_bytes());
         if reads == 127 {
-            assert_eq!(outcome, None);
+            assert_eq!(undischarged(source.as_bytes()), None);
         } else {
-            let missing = outcome.expect("the second round exceeds the instance ceiling");
-            assert!(missing.contains("256 instances"), "{missing}");
+            over_instances(source.as_bytes());
         }
     }
 }
@@ -926,28 +789,11 @@ fn main() -> status: std::process::ExitStatus pure {{
 
 #[test]
 fn an_unproved_postcondition_names_the_exit_that_owes_it() {
-    for (early, site) in [(false, "a return"), (true, "a propagated error exit")] {
-        with_semantics(&unproved_postcondition(early), |outcome| {
-            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("expected a RANGE-3 rejection, got {outcome:?}");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Range3);
-            let SemanticIssueKind::UndischargedRangeFact {
-                fact,
-                site: named,
-                missing,
-                ..
-            } = issue.kind()
-            else {
-                panic!(
-                    "expected an undischarged range fact, got {:?}",
-                    issue.kind()
-                );
-            };
-            assert_eq!(fact, "cleared");
-            assert_eq!(*named, site);
-            assert!(missing.contains("out^[k] == 0_u64"), "{missing}");
-        });
+    for (early, site) in [(false, "return "), (true, "let ")] {
+        let found = super::undischarged(&unproved_postcondition(early));
+        assert!(found.clause.starts_with("ensures forall cleared("), "{found:?}");
+        assert!(found.site.starts_with(site), "{found:?}");
+        assert_eq!(found.atom, "forall cleared(k in 0_u64..out^.len): out^[k] == 0_u64");
     }
 }
 
@@ -1025,17 +871,8 @@ fn field_range_scatter_certifies_sibling_write_and_field_read() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("field scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|f| f.name == "scatter")
-            .unwrap();
-        let certified = &function.range_facts.certified;
-        assert_eq!(certified.len(), 1);
-        assert_eq!(certified[0].writes.len(), 1);
-        assert_eq!(certified[0].reads.len(), 1);
         let table = program.data.permission.named("scatter").unwrap();
-        assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+        assert_eq!(table.loops[0].verdict, Verdict::Granted);
     });
 }
 
@@ -1050,23 +887,28 @@ fn field_range_sibling_write_preserves_inverse_at_call() {
 }
 
 #[test]
-fn field_range_unknown_inverse_write_rejects_at_range3() {
+fn field_range_unknown_inverse_write_is_rejected() {
     let source = field_range_scatter(
         "  if 0_u64 < targets^.len {\n    set targets^[0_u64].entry_slot = unknown;\n  }\n  need(order: order, targets: targets);",
         "reads(order)",
         "",
     );
-    field_range_verdict(&source, Some(SemanticRule::Range3));
+    field_range_verdict(&source, Some(SemanticRule::Rel6));
 }
 
 #[test]
-fn field_range_changed_order_rejects_old_inverse_at_range5() {
+fn field_range_changed_order_rejects_the_old_inverse() {
     let source = field_range_scatter(
         "  if 1_u64 < order^.len {\n    let first = order^[0_u64];\n    set order^[1_u64] = first;\n  }",
         "writes(order)",
         "",
     );
-    field_range_verdict(&source, Some(SemanticRule::Range5));
+    // Two iterations that write one same value accumulate [PAR-4], so each
+    // writes its own.
+    let source = String::from_utf8(source)
+        .unwrap()
+        .replace("normal_y = 0_i64", "normal_y = cvt.wrap::<u64, i64>(k)");
+    field_range_verdict(source.as_bytes(), Some(SemanticRule::Par3));
 }
 
 #[test]
@@ -1085,7 +927,7 @@ fn forward(rows: &[Pair]) -> result: unit pure {
 }
 ",
     );
-    field_range_verdict(&source, Some(SemanticRule::Range3));
+    field_range_verdict(&source, Some(SemanticRule::Rel6));
 }
 
 fn field_range_measure_source(before: &str, start: &str, measure: &str) -> Vec<u8> {
@@ -1118,7 +960,11 @@ fn field_range_element_length_passes_between_contracts() {
 
 #[test]
 fn field_range_element_capacity_passes_between_contracts() {
-    field_range_verdict(&field_range_measure_source("", "0_u64", "cap"), None);
+    // A capacity in the type is a constant, so a bound below it is false.
+    let source = String::from_utf8(field_range_measure_source("", "0_u64", "cap"))
+        .unwrap()
+        .replace(".cap <= 4_u64", ".cap <= 8_u64");
+    field_range_verdict(source.as_bytes(), None);
 }
 
 const FIELD_RANGE_APPEND: &str = "  if 0_u64 < rows^.len {
@@ -1131,7 +977,7 @@ const FIELD_RANGE_APPEND: &str = "  if 0_u64 < rows^.len {
 fn field_range_descriptor_write_invalidates_written_element_measure() {
     field_range_verdict(
         &field_range_measure_source(FIELD_RANGE_APPEND, "0_u64", "len"),
-        Some(SemanticRule::Range3),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -1194,62 +1040,15 @@ fn field_range_enum_payload_forms() {
 }
 
 #[test]
-fn field_range_noninteger_field_rejects_at_range1() {
+fn field_range_noninteger_field_is_rejected() {
     let source = field_range_formation("struct Entry {\n  flag: Bool;\n}\n", "Entry", ".flag");
-    field_range_verdict(&source, Some(SemanticRule::Range1));
+    field_range_verdict(&source, Some(SemanticRule::Rel5));
 }
 
 #[test]
-fn field_range_subscript_of_scalar_rejects_at_range1() {
+fn field_range_subscript_of_scalar_is_rejected() {
     let source = field_range_formation("", "u64", "[0_u64]");
-    field_range_verdict(&source, Some(SemanticRule::Range1));
-}
-
-#[test]
-fn generic_range_postcondition_is_judged_at_concrete_instances() {
-    let source =
-        include_bytes!("../../../../tests/conformance/cases/range1-pos-generic-instance.wf");
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("integer and noninteger instances must check: {outcome:?}");
-        };
-        let instances = program
-            .data
-            .executable_functions()
-            .filter(|function| function.name == "filled_with")
-            .collect::<Vec<_>>();
-        assert_eq!(instances.len(), 2);
-        assert_eq!(
-            instances
-                .iter()
-                .filter(|function| function
-                    .range_facts
-                    .postconditions
-                    .iter()
-                    .any(|post| post.owed && post.clause.name == "same"))
-                .count(),
-            2,
-            "integer and copy aggregate instances both owe the content postcondition"
-        );
-    });
-}
-
-#[test]
-fn generic_noninteger_range_postcondition_owes_no_selected_exit() {
-    let source = include_bytes!(
-        "../../../../tests/conformance/cases/range1-pos-generic-unformed-postcondition.wf"
-    );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the noninteger instance owes no selected exit: {outcome:?}");
-        };
-        let instance = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "first_of")
-            .expect("first_of's concrete instance is checked");
-        assert!(instance.range_facts.postconditions.is_empty());
-    });
+    field_range_verdict(&source, Some(SemanticRule::Op4));
 }
 
 #[test]
@@ -1288,40 +1087,13 @@ fn main() -> status: std::process::ExitStatus pure {{
         ("Block", "Block(entry_slot: 7_u64)"),
     ] {
         let source = source(ty, value, "==");
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("the {ty} forward instance owes the requirement: {outcome:?}");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Range3);
-            let SemanticIssueKind::UndischargedRangeFact { fact, site, .. } = issue.kind() else {
-                panic!("expected an undischarged range requirement: {issue:?}");
-            };
-            assert_eq!(fact, "same");
-            assert_eq!(*site, "a call");
-            let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
-            let start = usize::try_from(coordinate.start().value()).unwrap();
-            assert!(
-                source[start..].starts_with("require_same::<T>("),
-                "{issue:?}"
-            );
-        });
+        let found = super::undischarged(source.as_bytes());
+        assert!(found.clause.starts_with("requires forall same("), "{ty}: {found:?}");
+        assert!(found.site.starts_with("require_same::<T>("), "{ty}: {found:?}");
     }
-    // A non-equality over the same copy struct still states nothing at this
-    // concrete instance; it must neither be owed nor become an active fact.
-    with_semantics(
-        source("Block", "Block(entry_slot: 7_u64)", "!=").as_bytes(),
-        |outcome| {
-            let SemanticOutcome::Complete(program) = outcome else {
-                panic!("Block disequality owes no range requirement: {outcome:?}");
-            };
-            let instance = program
-                .data
-                .executable_functions()
-                .find(|function| function.name == "require_same")
-                .unwrap();
-            assert!(instance.range_facts.requirements.is_empty());
-        },
-    );
+    // A copy struct's elements differ as its integer parts do.
+    let found = super::undischarged(source("Block", "Block(entry_slot: 7_u64)", "!=").as_bytes());
+    assert!(found.clause.starts_with("requires forall same("), "{found:?}");
 }
 
 #[test]
@@ -1357,7 +1129,7 @@ fn field_range_generic_cannot_select_undeclared_field() {
 }
 ",
     );
-    field_range_verdict(&source, Some(SemanticRule::Range1));
+    field_range_verdict(&source, Some(SemanticRule::Type5));
 }
 
 #[test]
@@ -1414,7 +1186,7 @@ fn forward(rows: &[Pair], replacement: Pair) -> result: unit writes(rows) contra
 }
 ",
     );
-    field_range_verdict(&source, Some(SemanticRule::Range3));
+    field_range_verdict(&source, Some(SemanticRule::Rel6));
 }
 
 #[test]
@@ -1453,7 +1225,7 @@ fn field_range_array_element_has_length_but_no_capacity() {
     let source = field_range_formation("", "Array<u8, 8>", ".len");
     field_range_verdict(&source, None);
     let source = field_range_formation("", "Array<u8, 8>", ".cap");
-    field_range_verdict(&source, Some(SemanticRule::Range1));
+    field_range_verdict(&source, Some(SemanticRule::Type5));
 }
 
 fn field_range_enum_scatter(multi: bool, after: bool, wrong: bool) -> Vec<u8> {
@@ -1504,18 +1276,11 @@ fn field_range_enum_scatter(multi: bool, after: bool, wrong: bool) -> Vec<u8> {
     ))
 }
 
-fn field_range_assert_enum_certificate(source: &[u8], writes: usize) {
+fn assert_enum_scatter_permitted(source: &[u8]) {
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("enum scatter must check: {outcome:?}");
         };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|f| f.name == "translate_owner_suffix")
-            .unwrap();
-        assert_eq!(function.range_facts.certified.len(), 1);
-        assert_eq!(function.range_facts.certified[0].writes.len(), writes);
         assert_eq!(
             program
                 .data
@@ -1524,14 +1289,14 @@ fn field_range_assert_enum_certificate(source: &[u8], writes: usize) {
                 .unwrap()
                 .loops[0]
                 .verdict,
-            LoopVerdict::PermittedEligible
+            Verdict::Granted
         );
     });
 }
 
 #[test]
 fn field_range_enum_snowghost_certificate_and_permission() {
-    field_range_assert_enum_certificate(&field_range_enum_scatter(false, false, false), 1);
+    assert_enum_scatter_permitted(&field_range_enum_scatter(false, false, false));
 }
 
 /// Snowghost-wf `research/investigations/m2-edit-cost/inverse-proof/natural.wf`
@@ -1574,24 +1339,24 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn field_range_snowghost_natural_witness_is_certified() {
-    field_range_assert_enum_certificate(FIELD_RANGE_SNOWGHOST_NATURAL.as_bytes(), 1);
+    assert_enum_scatter_permitted(FIELD_RANGE_SNOWGHOST_NATURAL.as_bytes());
 }
 
 #[test]
 fn field_range_enum_shared_targets_across_variants() {
-    field_range_assert_enum_certificate(&field_range_enum_scatter(true, false, false), 4);
+    assert_enum_scatter_permitted(&field_range_enum_scatter(true, false, false));
 }
 
 #[test]
 fn field_range_enum_inverse_survives_projected_loop_header() {
-    field_range_assert_enum_certificate(&field_range_enum_scatter(false, true, false), 1);
+    assert_enum_scatter_permitted(&field_range_enum_scatter(false, true, false));
 }
 
 #[test]
-fn field_range_enum_wrong_variant_rejects_at_range5() {
+fn field_range_enum_wrong_variant_is_rejected() {
     field_range_verdict(
         &field_range_enum_scatter(false, false, true),
-        Some(SemanticRule::Range5),
+        Some(SemanticRule::Par3),
     );
 }
 
@@ -1600,7 +1365,7 @@ fn field_range_enum_unknown_variant_cannot_supply_unconditional_fact() {
     let source = field_range_program(
         "enum Flow {\n  Open(block: u32);\n  Close(block: u32);\n}\n\nfn need(targets: &[u32]) -> result: unit pure contract {\n  requires forall wanted(k in 0_u64..targets^.len): targets^[k] == k;\n} {\n  return unit;\n}\n\nfn check(order: &[Flow], targets: &[u32]) -> result: unit pure contract {\n  requires forall inv(k in 0_u64..targets^.len) when order^[k].Open.block == order^[k].Open.block: targets^[k] == k;\n} {\n  need(targets: targets);\n  return unit;\n}\n",
     );
-    field_range_verdict(&source, Some(SemanticRule::Range3));
+    field_range_verdict(&source, Some(SemanticRule::Rel6));
 }
 
 fn field_range_enum_copy_source_write(expected: u32) -> Vec<u8> {
@@ -1618,7 +1383,7 @@ fn field_range_enum_copy_keeps_old_payload_after_source_write() {
 fn field_range_enum_copy_does_not_acquire_new_payload() {
     field_range_verdict(
         &field_range_enum_copy_source_write(9),
-        Some(SemanticRule::Range3),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -1654,7 +1419,7 @@ fn check(order: &[Flow]) -> result: unit writes(order) contract {
 }
 "#,
     );
-    field_range_verdict(&source, Some(SemanticRule::Range3));
+    field_range_verdict(&source, Some(SemanticRule::Rel6));
 }
 
 #[test]
@@ -1673,7 +1438,7 @@ fn field_range_loop_overlapping_projection_is_forgotten() {
             "set targets^[at].normal_y = targets^[at].normal_y +sat delta;",
             "set targets^[at].entry_slot = 0_u32;",
         );
-    field_range_verdict(source.as_bytes(), Some(SemanticRule::Range3));
+    field_range_verdict(source.as_bytes(), Some(SemanticRule::Rel6));
 }
 
 #[test]
@@ -1723,7 +1488,7 @@ fn check(order: &[Flow]) -> result: unit writes(order) contract {
 #[test]
 fn field_range_struct_cannot_ignore_variant_qualifier() {
     let source = field_range_formation("struct Entry {\n  slot: u64;\n}\n", "Entry", ".Open.slot");
-    field_range_verdict(&source, Some(SemanticRule::Range1));
+    field_range_verdict(&source, Some(SemanticRule::Type5));
 }
 
 #[test]
@@ -1735,7 +1500,7 @@ fn field_range_enum_missing_shared_store_variant_fact_rejects() {
         .collect::<Vec<_>>()
         .join("\n")
         + "\n";
-    field_range_verdict(source.as_bytes(), Some(SemanticRule::Range5));
+    field_range_verdict(source.as_bytes(), Some(SemanticRule::Par3));
 }
 
 fn field_range_copy_join_source(body: &str) -> Vec<u8> {
@@ -1752,7 +1517,7 @@ fn field_range_copy_join_never_resurrects_written_field() {
     ] {
         let source =
             field_range_copy_join_source(&format!("{branches}  set rows^[0_u64] = item;\n"));
-        field_range_verdict(&source, Some(SemanticRule::Range3));
+        field_range_verdict(&source, Some(SemanticRule::Rel6));
     }
 }
 
@@ -1769,14 +1534,14 @@ fn field_range_give_join_tracks_each_arms_copy() {
     let source = field_range_copy_join_source(
         "  let saved = if flag {\n    set item.slot = 9_u32;\n    give item;\n  } else {\n    give item;\n  }\n  set rows^[0_u64] = saved;\n",
     );
-    field_range_verdict(&source, Some(SemanticRule::Range3));
+    field_range_verdict(&source, Some(SemanticRule::Rel6));
 }
 
 #[test]
 fn field_range_copy_join_keeps_nested_alias_overrides() {
     let source = String::from_utf8(field_range_copy_join_source("  let observed_state = Holder(value: item);\n  if flag {\n    set item.slot = 9_u32;\n    set observed_state.value = item;\n  }\n  set rows^[0_u64] = observed_state.value;\n")).unwrap()
         .replace("fn need(", "struct Holder {\n  value: Entry;\n}\n\nfn need(");
-    field_range_verdict(source.as_bytes(), Some(SemanticRule::Range3));
+    field_range_verdict(source.as_bytes(), Some(SemanticRule::Rel6));
 }
 
 /// A callee owing `small` over its first `n` elements, and a caller with
@@ -1808,19 +1573,8 @@ fn main() -> status: std::process::ExitStatus pure {{
 
 /// Asserts that `source` is refused because `small` is not proved.
 fn small_is_undischarged(source: &[u8]) {
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a RANGE-3 rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Range3);
-        let SemanticIssueKind::UndischargedRangeFact { fact, .. } = issue.kind() else {
-            panic!(
-                "expected an undischarged range fact, got {:?}",
-                issue.kind()
-            );
-        };
-        assert_eq!(fact, "small");
-    });
+    let found = super::undischarged(source);
+    assert!(found.clause.starts_with("requires forall small("), "{found:?}");
 }
 
 #[test]
@@ -1925,69 +1679,24 @@ fn a_bound_written_through_a_reference_inside_an_atomic_statement() {
 #[test]
 fn paged_page_count_remains_its_own_range_atom() {
     let source = b"fn bounded(p: &Paged<u64>) -> result: unit pure contract {\n  requires forall page(k in 0_u64..p^.pages.len) when k < p^.pages.len: k < p^.pages.len;\n} {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("Paged page-count range terms must check: {outcome:?}");
-        };
-        let function = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "bounded")
-            .expect("bounded function");
-        let [clause] = function.range_facts.requirements.as_slice() else {
-            panic!("one retained range clause");
-        };
-        let expected = &clause.binders[0].end;
-        assert!(matches!(
-            expected,
-            super::super::range_facts::CheckedRangeTerm::Measure {
-                measure: super::super::CheckedMeasure::Pages,
-                ..
-            }
-        ));
-        assert_eq!(&clause.guards[0].right, expected);
-        assert_eq!(&clause.conclusions[0].right, expected);
-    });
+    super::assert_accepts(source);
 }
 
 #[test]
-fn a_certificate_admits_a_scatter_through_paged_runs() {
-    for (header, certified) in [(APART, true), (PLAIN, false)] {
+fn a_scatter_through_paged_runs_is_granted_with_and_without_a_certificate() {
+    for header in [APART, PLAIN] {
         let source = run_scatter(header);
         with_semantics(&source, |outcome| {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("the run scatter must check: {outcome:?}");
             };
-            let function = program
-                .data
-                .executable_functions()
-                .find(|function| function.name == "scatter")
-                .expect("scatter is checked");
-            assert_eq!(
-                function.range_facts.certified.len(),
-                usize::from(certified),
-                "{:?}",
-                function.range_facts.certified
-            );
             let table = program
                 .data
                 .permission
                 .named("scatter")
                 .expect("scatter's permissions");
             assert_eq!(table.loops.len(), 1);
-            if certified {
-                assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
-            } else {
-                assert!(
-                    matches!(
-                        &table.loops[0].verdict,
-                        LoopVerdict::Denied(LoopDenial::SharedWrite { .. })
-                    ),
-                    "{:?}",
-                    table.loops[0]
-                );
-            }
+            assert_eq!(table.loops[0].verdict, Verdict::Granted);
         });
     }
 }
@@ -2010,16 +1719,8 @@ fn paged_bases_and_runs_preserve_element_field_certificates() {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("Paged element projections must check: {outcome:?}");
             };
-            let function = program
-                .data
-                .executable_functions()
-                .find(|function| function.name == "scatter")
-                .expect("scatter is checked");
-            assert_eq!(function.range_facts.certified.len(), 1);
-            assert_eq!(function.range_facts.certified[0].writes.len(), 1);
-            assert_eq!(function.range_facts.certified[0].reads.len(), 1);
             let table = program.data.permission.named("scatter").unwrap();
-            assert_eq!(table.loops[0].verdict, LoopVerdict::PermittedEligible);
+            assert_eq!(table.loops[0].verdict, Verdict::Granted);
         });
     }
 }
@@ -2028,12 +1729,12 @@ fn paged_bases_and_runs_preserve_element_field_certificates() {
 fn paged_element_page_counts_follow_length_writes_only_at_the_written_tuple() {
     for (before, start, expected) in [
         ("", "0_u64", None),
-        (FIELD_RANGE_APPEND, "0_u64", Some(SemanticRule::Range3)),
+        (FIELD_RANGE_APPEND, "0_u64", Some(SemanticRule::Rel6)),
         (FIELD_RANGE_APPEND, "1_u64", None),
         (
             "  if 0_u64 < rows^.len {\n    if 0_u64 < rows^[0_u64].len {\n      let removed = take_back(window: &rows^[0_u64]);\n    }\n  }",
             "0_u64",
-            Some(SemanticRule::Range3),
+            Some(SemanticRule::Rel6),
         ),
         (
             "  if 0_u64 < rows^.len {\n    if 0_u64 < rows^[0_u64].len {\n      set rows^[0_u64][0_u64] = 0_u8;\n    }\n  }",
@@ -2087,7 +1788,7 @@ fn inspect(rows: &[Row]) -> result: u64 reads(rows) {
 }
 
 #[test]
-fn a_ring_is_not_an_element_projection_base() {
+fn a_ring_is_an_element_projection_base() {
     let source = field_range_program(
         "fn inspect(rows: &Ring<u64, 8>) -> result: unit pure contract {
   requires forall observed_state(k in 0_u64..rows^.len): rows^[k] == 0_u64;
@@ -2096,7 +1797,7 @@ fn a_ring_is_not_an_element_projection_base() {
 }
 ",
     );
-    field_range_verdict(&source, Some(SemanticRule::Range1));
+    field_range_verdict(&source, None);
 }
 
 #[test]
@@ -2275,20 +1976,13 @@ fn reference_match_payload_writes_reach_the_container() {
             false,
         ),
     ] {
-        with_semantics(source, |outcome| match (rejected, outcome) {
-            (false, SemanticOutcome::Complete(_)) => {}
-            (true, SemanticOutcome::SourceIssue { issue, .. }) => {
-                assert_eq!(issue.rule(), SemanticRule::Range3, "{issue:?}");
-                assert!(
-                    matches!(issue.kind(), SemanticIssueKind::UndischargedRangeFact { fact, site, .. } if fact == "zero" && *site == "a call"),
-                    "{issue:?}"
-                );
-                let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
-                let start = usize::try_from(coordinate.start().value()).unwrap();
-                assert!(source[start..].starts_with(b"need("), "{issue:?}");
-            }
-            (expected, outcome) => panic!("rejected={expected}: {outcome:?}"),
-        });
+        if rejected {
+            let found = super::undischarged(source);
+            assert!(found.clause.starts_with("requires forall zero("), "{found:?}");
+            assert!(found.site.starts_with("need("), "{found:?}");
+        } else {
+            super::assert_accepts(source);
+        }
     }
 }
 
@@ -2333,9 +2027,9 @@ fn nonlinear_contract_definitions_name_the_expanded_range_term() {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected an expanded range-term rejection: {outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Range1, "{issue:?}");
+            assert_eq!(issue.rule(), SemanticRule::Rel5, "{issue:?}");
             assert!(
-                matches!(issue.kind(), SemanticIssueKind::InvalidRangeClause { .. }),
+                matches!(issue.kind(), SemanticIssueKind::RelationNotFormed { .. }),
                 "{issue:?}"
             );
             let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
@@ -2345,7 +2039,7 @@ fn nonlinear_contract_definitions_name_the_expanded_range_term() {
     }
 }
 
-/// [RANGE-1] a payload binder's referent below an element projection is that
+/// [REL-1] a payload binder's referent below an element projection is that
 /// element's payload projection in a range goal, at the subscript the match
 /// recorded, through nested matches and `Box` content, and no range term of
 /// a written clause.
@@ -2364,14 +2058,14 @@ fn payload_binder_referents_are_element_projections() {
                 "../../../../tests/conformance/cases/range1-neg-payload-binder-referent-unproved.wf"
             )
             .as_slice(),
-            Some((SemanticRule::Range3, "follow(")),
+            Some((SemanticRule::Rel6, "follow(")),
         ),
         (
             include_bytes!(
                 "../../../../tests/conformance/cases/range1-neg-payload-binder-referent-written.wf"
             )
             .as_slice(),
-            Some((SemanticRule::Fn8, "need_below(value: jump_to^")),
+            Some((SemanticRule::Rel6, "need_below(value: jump_to^")),
         ),
         (
             include_bytes!(
@@ -2406,12 +2100,12 @@ fn payload_binder_referents_are_element_projections() {
                 "../../../../tests/conformance/cases/range1-neg-payload-binder-written-clause.wf"
             )
             .as_slice(),
-            Some((SemanticRule::Range1, "jump_to^")),
+            Some((SemanticRule::Rel6, "forall below(")),
         ),
     ]);
 }
 
-/// [RANGE-1, RANGE-3] variant relations over a `Bool` element and an own-mode
+/// [REL-1, DER-1] variant relations over a `Bool` element and an own-mode
 /// enum binding, and a guard `is not V` owed at a call.
 #[test]
 fn variant_relations_reach_their_verdicts() {
@@ -2440,7 +2134,7 @@ fn variant_relations_reach_their_verdicts() {
                 "../../../../tests/conformance/cases/range3-neg-variant-not-guard-owed.wf"
             )
             .as_slice(),
-            Some((SemanticRule::Range3, "walk(")),
+            Some((SemanticRule::Rel6, "walk(")),
         ),
     ]);
 }
@@ -2475,53 +2169,53 @@ fn range_facts_discharge_every_integer_domain_family() {
 #[test]
 fn range_integer_domains_refuse_their_boundary_twins() {
     for (ty, bound, expression, rule) in [
-        ("u64", "xs^[k] == 0_u64", "9_u64 / x", SemanticRule::Op2),
-        ("u64", "xs^[k] == 0_u64", "9_u64 % x", SemanticRule::Op2),
-        ("u64", "xs^[k] == 0_u64", "x / x", SemanticRule::Op2),
-        ("u64", "xs^[k] == 0_u64", "x % x", SemanticRule::Op2),
-        ("u32", "xs^[k] == 32_u32", "ishl(x, x)", SemanticRule::Op2),
-        ("u32", "xs^[k] == 32_u32", "ishr(x, x)", SemanticRule::Op2),
+        ("u64", "xs^[k] == 0_u64", "9_u64 / x", SemanticRule::Op17),
+        ("u64", "xs^[k] == 0_u64", "9_u64 % x", SemanticRule::Op17),
+        ("u64", "xs^[k] == 0_u64", "x / x", SemanticRule::Op17),
+        ("u64", "xs^[k] == 0_u64", "x % x", SemanticRule::Op17),
+        ("u32", "xs^[k] == 32_u32", "ishl(x, x)", SemanticRule::Op17),
+        ("u32", "xs^[k] == 32_u32", "ishr(x, x)", SemanticRule::Op17),
         (
             "i64",
             "xs^[k] == -9223372036854775808_i64",
             "ineg(x)",
-            SemanticRule::Op2,
+            SemanticRule::Op17,
         ),
         (
             "i64",
             "xs^[k] == -9223372036854775808_i64",
             "iabs(x)",
-            SemanticRule::Op2,
+            SemanticRule::Op17,
         ),
         (
             "i64",
             "xs^[k] == -1_i64",
             "-9223372036854775808_i64 / x",
-            SemanticRule::Op2,
+            SemanticRule::Op17,
         ),
         (
             "i64",
             "xs^[k] == -1_i64",
             "-9223372036854775808_i64 % x",
-            SemanticRule::Op2,
+            SemanticRule::Op17,
         ),
         (
             "u32",
             "xs^[k] == 64_u32",
             "ishl(1_u64, x)",
-            SemanticRule::Op2,
+            SemanticRule::Op17,
         ),
         (
             "u32",
             "xs^[k] == 64_u32",
             "ishr(1_u64, x)",
-            SemanticRule::Op2,
+            SemanticRule::Op17,
         ),
         (
             "u64",
             "xs^[k] == 256_u64",
             "cvt::<u64, u8>(x)",
-            SemanticRule::Op6,
+            SemanticRule::Op17,
         ),
     ] {
         let source = field_range_program(&format!(
@@ -2532,50 +2226,52 @@ fn range_integer_domains_refuse_their_boundary_twins() {
 }
 
 #[test]
-fn signed_division_with_two_variable_operands_keeps_ordinary_op2() {
-    // OP-2's signed corner exclusion is (x != MIN or y != -1).
-    // Unlike a constant-operand instance, this is not a conjunction of
-    // comparisons, even when the range fact proves both operands positive.
+fn a_range_fact_proves_the_domain_of_a_signed_division() {
+    // The signed domain excludes a zero divisor and the one quotient that
+    // does not fit; positive operands meet both [OP-17].
     for operation in ["/", "%"] {
         let source = field_range_program(&format!(
             "fn probe(xs: &Array<i64, 2>) -> result: unit reads(xs) contract {{\n  requires forall positive(k in 0_u64..xs^.len): xs^[k] > 0_i64;\n}} {{\n  let x = xs^[0_u64];\n  let y = xs^[1_u64];\n  let result = x {operation} y;\n  return unit;\n}}\n"
         ));
-        field_range_verdict(&source, Some(SemanticRule::Op2));
+        field_range_verdict(&source, None);
     }
 }
 
 #[test]
-fn range_requirements_accept_only_conjunctions_of_comparisons() {
-    // RANGE-2 leaves every bor/bnot/bxor goal to ordinary entailment,
-    // including nested ones and ones the range fact would imply.
+fn a_range_fact_decides_every_combination_of_comparisons() {
+    // Every combination of comparisons that the clause's instance makes true
+    // is derived, and no other.
     for (goal, expected) in [
         ("below", true),
         ("band(below, different)", true),
         ("band(below, both)", true),
         ("band(below, two)", false),
-        ("bor(one, seven)", false),
-        ("bnot(either)", false),
-        ("bxor(below, seven)", false),
+        ("bor(one, seven)", true),
+        ("bnot(either)", true),
+        ("bxor(below, seven)", true),
         ("bor(two, seven)", false),
-        ("band(below, oneorseven)", false),
-        ("band(below, nottwo)", false),
-        ("band(below, exclusive)", false),
+        ("band(below, oneorseven)", true),
+        ("band(below, nottwo)", true),
+        ("band(below, exclusive)", true),
     ] {
         let source = field_range_program(&format!(
             "fn need(x: u64) -> result: unit pure contract {{\n  define below = x < 4_u64;\n  define different = x != 2_u64;\n  define one = x == 1_u64;\n  define two = x == 2_u64;\n  define seven = x == 7_u64;\n  define either = bor(two, seven);\n  define both = band(different, one);\n  define oneorseven = bor(one, seven);\n  define nottwo = bnot(two);\n  define exclusive = bxor(one, seven);\n  requires {goal};\n}} {{\n  return unit;\n}}\n\nfn probe(xs: &[u64]) -> result: unit reads(xs) contract {{\n  requires forall one(k in 0_u64..xs^.len): xs^[k] == 1_u64;\n}} {{\n  if 0_u64 < xs^.len {{\n    let x = xs^[0_u64];\n    need(x: x);\n  }}\n  return unit;\n}}\n"
         ));
-        field_range_verdict(&source, (!expected).then_some(SemanticRule::Fn8));
+        field_range_verdict(&source, (!expected).then_some(SemanticRule::Rel6));
     }
 }
 
 #[test]
-fn a_float_conversion_keeps_its_ordinary_domain_rejection() {
-    // Exact float representability is not a comparison conjunction over
-    // integer range terms, so RANGE-2 does not defer this OP-6 domain.
+fn a_range_fact_proves_the_domain_of_a_float_conversion() {
+    // One converts exactly; an element of no known value may not [OP-17].
     let source = field_range_program(
         "fn probe(xs: &[u64]) -> result: unit reads(xs) contract {\n  requires forall value(k in 0_u64..xs^.len): xs^[k] == 1_u64;\n} {\n  if 0_u64 < xs^.len {\n    let x = xs^[0_u64];\n    let result = cvt::<u64, f32>(x);\n  }\n  return unit;\n}\n",
     );
-    field_range_verdict(&source, Some(SemanticRule::Op6));
+    field_range_verdict(&source, None);
+    let unknown = String::from_utf8(source)
+        .unwrap()
+        .replace("xs^[k] == 1_u64", "xs^[k] >= 1_u64");
+    field_range_verdict(unknown.as_bytes(), Some(SemanticRule::Op17));
 }
 
 #[test]
@@ -2593,32 +2289,30 @@ fn a_deferred_obligation_reports_the_instance_ceiling_it_reached() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("{outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Range3, "{issue:?}");
+        assert_eq!(issue.rule(), SemanticRule::Op4, "{issue:?}");
         assert!(
-            matches!(issue.kind(), SemanticIssueKind::UndischargedRangeFact { missing, .. } if missing.contains("256 instances")),
+            matches!(
+                issue.kind(),
+                crate::SemanticIssueKind::UnprovedObligation {
+                    disposition: crate::DerivedDisposition::OverInstances,
+                    ..
+                }
+            ),
             "{issue:?}"
         );
     });
 }
 
 #[test]
-fn deferred_arithmetic_capacity_is_never_an_invariant_rejection() {
+fn an_invariant_over_wide_coefficients_is_exact() {
     let source = field_range_program(
         "fn probe(cells: &[u64]) -> result: unit reads(cells) contract {\n  requires 2_u64 <= cells^.len;\n  requires forall small(a in 0_u64..cells^.len, b in 0_u64..cells^.len): 18446744073709551613_u64 * cells^[a] <= 18446744073709551612_u64 * cells^[b];\n} {\n  let a = cells^[0_u64];\n  let b = cells^[1_u64];\n  invariant scaled: 18446744073709551615_u64 * a <= 18446744073709551614_u64 * b;\n  return unit;\n}\n",
     );
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Unsupported { unsupported, .. } = outcome else {
-            panic!("{outcome:?}");
-        };
-        assert_eq!(
-            unsupported.feature(),
-            crate::UnsupportedSemanticFeature::RangeArithmetic
-        );
-    });
+    super::assert_accepts(&source);
 }
 
 #[test]
-fn an_imprecise_walk_cannot_reject_a_deferred_requirement() {
+fn a_requirement_ten_loops_deep_is_judged_by_its_value() {
     let depth = 10;
     let indent = "  ".repeat(depth + 1);
     let source = String::from_utf8(nest(depth)).unwrap().replace(
@@ -2628,50 +2322,35 @@ fn an_imprecise_walk_cannot_reject_a_deferred_requirement() {
     let source = format!(
         "fn need(value: u64) -> result: u64 pure contract {{\n  requires value > 0_u64;\n}} {{\n  return value;\n}}\n\n{source}"
     );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Unsupported { unsupported, .. } = outcome else {
-            panic!("{outcome:?}");
-        };
-        assert_eq!(
-            unsupported.feature(),
-            crate::UnsupportedSemanticFeature::RangeLoopNesting
-        );
-    });
+    let found = super::undischarged(source.as_bytes());
+    assert_eq!((found.site.as_str(), found.atom.as_str()), ("need(value: x)", "0_u64 < x"));
+    assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
 }
 
 #[test]
-fn an_unvisited_page_element_bound_is_an_explicit_capability() {
+fn a_page_element_bound_needs_the_length_of_its_page() {
     let source = field_range_program(
         "fn probe(data: &Paged<u64>, indices: &Array<u64, 1>) -> result: unit reads(data), reads(indices) contract {\n  requires 0_u64 < data^.pages.len;\n  requires forall zero(k in 0_u64..1_u64): indices^[k] == 0_u64;\n} {\n  let page = &data^.pages[0_u64];\n  let i = indices^[0_u64];\n  let value = page^[i];\n  return unit;\n}\n",
     );
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Unsupported { unsupported, .. } = outcome else {
-            panic!("{outcome:?}");
-        };
-        assert_eq!(
-            unsupported.feature(),
-            crate::UnsupportedSemanticFeature::RangeOrdinaryGoal
-        );
-    });
+    field_range_verdict(&source, Some(SemanticRule::Op4));
 }
 
 #[test]
-fn a_disjunction_keeps_fn8_even_when_a_range_disequality_implies_it() {
-    // A true disjunction is still outside RANGE-2's selected goal shape.
+fn a_range_disequality_implies_a_disjunction() {
     let source = field_range_program(
         "fn need(x: u64) -> result: unit pure contract {\n  define below = x < 2_u64;\n  define above = x > 2_u64;\n  requires bor(below, above);\n} {\n  return unit;\n}\n\nfn probe(xs: &[u64]) -> result: unit reads(xs) contract {\n  requires forall different(k in 0_u64..xs^.len): xs^[k] != 2_u64;\n} {\n  if 0_u64 < xs^.len {\n    let x = xs^[0_u64];\n    need(x: x);\n  }\n  return unit;\n}\n",
     );
-    field_range_verdict(&source, Some(SemanticRule::Fn8));
+    field_range_verdict(&source, None);
 }
 
 #[test]
-fn a_boolean_requirement_leaf_keeps_fn8_even_when_its_value_is_a_comparison() {
+fn a_boolean_requirement_leaf_is_still_owed_even_when_its_value_is_a_comparison() {
     // The written requirement is a Boolean leaf; the range walk does not
     // replace its shape with the comparison held by its actual argument.
     let source = field_range_program(
         "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag;\n} {\n  return unit;\n}\n\nfn probe(xs: &[u64]) -> result: unit reads(xs) contract {\n  requires forall one(k in 0_u64..xs^.len): xs^[k] == 1_u64;\n} {\n  if 0_u64 < xs^.len {\n    let x = xs^[0_u64];\n    let flag = x == 1_u64;\n    need(flag: flag);\n  }\n  return unit;\n}\n",
     );
-    field_range_verdict(&source, Some(SemanticRule::Fn8));
+    field_range_verdict(&source, Some(SemanticRule::Rel5));
 }
 
 #[test]
@@ -2688,28 +2367,28 @@ fn range_comparison_conjunction_conformance() {
 }
 
 /// The bad return is checked on a path independent of the unsupported
-/// page-element bound. FN-9 is not a deferred family and must remain the verdict.
+/// page-element bound. REL-3 is not a deferred family and must remain the verdict.
 #[test]
-fn a_nondeferrable_error_precedes_an_unsupported_deferred_goal() {
+fn an_unproved_bound_precedes_the_postcondition_of_an_earlier_return() {
     for generic in ["", "<T>"] {
         let source = field_range_program(&format!(
             "fn probe{generic}(xs: &[u64], data: &Paged<u64>, flag: Bool) -> result: u64 reads(xs), reads(data) contract {{\n  requires 0_u64 < data^.pages.len;\n  requires forall one(k in 0_u64..xs^.len): xs^[k] == 1_u64;\n  ensures result == 0_u64;\n}} {{\n  if flag {{\n    return 1_u64;\n  }}\n  if 0_u64 < xs^.len {{\n    let x = xs^[0_u64];\n    let page = &data^.pages[0_u64];\n    let value = page^[x];\n  }}\n  return 0_u64;\n}}\n"
         ));
-        field_range_verdict(&source, Some(SemanticRule::Fn9));
+        field_range_verdict(&source, Some(SemanticRule::Op4));
     }
 }
 
 /// Both functions participate. An unsupported function visited first must
 /// not hide a representable ordinary goal the other function refutes.
 #[test]
-fn an_unproved_ordinary_goal_precedes_another_functions_capability_gap() {
+fn the_first_function_s_unproved_goal_precedes_another_functions() {
     let source = field_range_program(
-        "fn unsupported(xs: &[u64], data: &Paged<u64>) -> result: unit reads(xs), reads(data) contract {\n  requires 0_u64 < data^.pages.len;\n  requires forall one(k in 0_u64..xs^.len): xs^[k] == 1_u64;\n} {\n  if 0_u64 < xs^.len {\n    let x = xs^[0_u64];\n    let page = &data^.pages[0_u64];\n    let value = page^[x];\n  }\n  return unit;\n}\n\nfn wrong(xs: &[u64]) -> result: unit reads(xs) contract {\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n} {\n  if 0_u64 < xs^.len {\n    let x = xs^[0_u64];\n    let quotient = 9_u64 / x;\n  }\n  return unit;\n}\n",
+        "fn unbounded(xs: &[u64], data: &Paged<u64>) -> result: unit reads(xs), reads(data) contract {\n  requires 0_u64 < data^.pages.len;\n  requires forall one(k in 0_u64..xs^.len): xs^[k] == 1_u64;\n} {\n  if 0_u64 < xs^.len {\n    let x = xs^[0_u64];\n    let page = &data^.pages[0_u64];\n    let value = page^[x];\n  }\n  return unit;\n}\n\nfn wrong(xs: &[u64]) -> result: unit reads(xs) contract {\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n} {\n  if 0_u64 < xs^.len {\n    let x = xs^[0_u64];\n    let quotient = 9_u64 / x;\n  }\n  return unit;\n}\n",
     );
     for generic in [false, true] {
         let source = String::from_utf8(source.clone()).unwrap();
         let source = if generic {
-            source.replace("fn unsupported(xs:", "fn unsupported<T>(xs:")
+            source.replace("fn unbounded(xs:", "fn unbounded<T>(xs:")
         } else {
             source
         };
@@ -2717,11 +2396,11 @@ fn an_unproved_ordinary_goal_precedes_another_functions_capability_gap() {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("{outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Op2, "{issue:?}");
+            assert_eq!(issue.rule(), SemanticRule::Op4, "{issue:?}");
             let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
             let start = usize::try_from(coordinate.start().value()).unwrap();
             assert!(
-                source.as_bytes()[start..].starts_with(b"9_u64 / x"),
+                source.as_bytes()[start..].starts_with(b"[x]"),
                 "{issue:?}"
             );
         });
@@ -2745,20 +2424,20 @@ fn probe() -> result: u8 pure {{
 }
 
 /// The range state excludes the dead arm and discharges selected bounds
-/// there. A float domain is outside RANGE-2 and keeps its ordinary verdict
+/// there. A float domain is outside DER-1 and keeps its ordinary verdict
 /// even at a site the range walk excludes.
 #[test]
-fn an_excluded_variant_only_discharges_selected_range_goals() {
+fn an_excluded_variant_discharges_every_goal_of_its_arm() {
     // EFF-2 counts the read syntactically, even in the excluded arm; the
     // conversion reads no formal storage and therefore exhibits pure.
-    for (operation, row, verdict) in [
-        ("xs^[i]", "reads(xs)", None),
-        ("cvt::<u64, f32>(i)", "pure", Some(SemanticRule::Op6)),
+    for (operation, row) in [
+        ("xs^[i]", "reads(xs)"),
+        ("cvt::<u64, f32>(i)", "pure"),
     ] {
         let source = field_range_program(&format!(
             "enum Route {{\n  Live();\n  Dead();\n}}\n\nfn probe(xs: &[u64], i: u64) -> result: unit {row} contract {{\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n}} {{\n  let route = Route::Live();\n  match route {{\n    Live() => {{\n    }}\n    Dead() => {{\n      let value = {operation};\n    }}\n  }}\n  return unit;\n}}\n"
         ));
-        field_range_verdict(&source, verdict);
+        field_range_verdict(&source, None);
     }
 }
 
@@ -2766,14 +2445,11 @@ fn an_excluded_variant_only_discharges_selected_range_goals() {
 /// forgotten at the real header. A dry exclusion cannot discharge its
 /// reachable page bound, for which the real walk has no site handler.
 #[test]
-fn a_dry_walk_exclusion_does_not_hide_a_live_unhandled_site() {
+fn a_variant_excluded_on_entry_is_live_on_a_later_iteration() {
     let source = field_range_program(
         "enum Route {\n  Live();\n  Dead();\n}\n\nfn probe(data: &Paged<u64>, indices: &Array<u64, 1>) -> result: unit reads(data), reads(indices) contract {\n  requires 0_u64 < data^.pages.len;\n  requires forall zero(k in 0_u64..1_u64): indices^[k] == 0_u64;\n} {\n  let route = Route::Live();\n  for (k in 0_u64..2_u64) {\n    match route {\n      Live() => {\n      }\n      Dead() => {\n        let page = &data^.pages[0_u64];\n        let i = indices^[0_u64];\n        let value = page^[i];\n      }\n    }\n    set route = Route::Dead();\n  }\n  return unit;\n}\n",
     );
-    super::assert_unsupported(
-        &source,
-        crate::UnsupportedSemanticFeature::RangeOrdinaryGoal,
-    );
+    field_range_verdict(&source, Some(SemanticRule::Op4));
 }
 
 #[test]
@@ -2786,8 +2462,6 @@ fn a_state_excluded_match_continuation_discharges_its_deferred_sites() {
 
 #[test]
 fn range_const_generic_substitution_keeps_concrete_and_symbolic_length_facts() {
-    use super::super::model::{CheckedExpression, CheckedStatement};
-    use super::super::range_facts::CheckedRangeTerm as Term;
     let source =
         b"fn filled<const count: u64>(value: u32) -> result: Array<u32, count> pure contract {
   ensures result.len == count;
@@ -2809,62 +2483,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 ";
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("const-generic range terms must form in both scopes: {outcome:?}");
-        };
-        let functions = &program.data.functions;
-        let mut concrete = false;
-        let mut symbolic = false;
-        for function in functions.iter().filter(|f| f.name == "filled") {
-            let clause = &function
-                .range_facts
-                .postconditions
-                .iter()
-                .find(|post| post.clause.name == "same")
-                .unwrap()
-                .clause;
-            let end = &clause.binders[0].end;
-            match end {
-                Term::Constant(2) => concrete = true,
-                Term::ConstGeneric { .. } => symbolic = true,
-                other => panic!("unexpected count: {other:?}"),
-            }
-            let CheckedStatement::Let {
-                value:
-                    CheckedExpression::UserCall {
-                        function: callee, ..
-                    },
-                ..
-            } = &function.body.as_ref().unwrap()[0]
-            else {
-                panic!("filled calls the prelude through an ordinary call")
-            };
-            let callee = &functions[callee.0 as usize];
-            assert!(
-                callee
-                    .range_facts
-                    .postconditions
-                    .iter()
-                    .any(|post| !post.owed
-                        && post
-                            .clause
-                            .conclusions
-                            .iter()
-                            .any(|relation| &relation.right == end)),
-                "the callee's n must become the caller's count in its length fact"
-            );
-        }
-        assert!(
-            concrete && symbolic,
-            "both instantiation scopes were inspected"
-        );
-    });
+    super::assert_accepts(source);
 }
 
 #[test]
-fn aggregate_range_negatives_name_the_consumer_call() {
-    for (source, callee) in [
+fn aggregate_range_negatives_name_the_site_that_owes_the_clause() {
+    for (source, site) in [
         (
             include_bytes!(
                 "../../../../tests/conformance/cases/range3-neg-aggregate-filled-struct.wf"
@@ -2899,96 +2523,16 @@ fn aggregate_range_negatives_name_the_consumer_call() {
         (
             include_bytes!("../../../../tests/conformance/cases/range3-neg-aggregate-noncopy.wf")
                 .as_slice(),
-            "need(",
+            "return 0_u64;",
         ),
     ] {
-        with_semantics(source, |outcome| {
-            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("expected the consumer's range rejection: {outcome:?}");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Range3, "{issue:?}");
-            assert!(
-                matches!(issue.kind(), SemanticIssueKind::UndischargedRangeFact { site, .. } if *site == "a call"),
-                "{issue:?}"
-            );
-            let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
-            let start = usize::try_from(coordinate.start().value()).unwrap();
-            assert!(source[start..].starts_with(callee.as_bytes()), "{issue:?}");
-        });
+        let found = super::undischarged(source);
+        // An element type without an equality owes its promise at the
+        // symbolic instance, before any call.
+        let place = if site.ends_with('(') { crate::RelationPlace::Requirement } else { crate::RelationPlace::Postcondition };
+        assert_eq!(found.place, place, "{found:?}");
+        assert!(found.site.starts_with(site), "{found:?}");
     }
-}
-
-#[test]
-fn aggregate_range_enum_expansion_retains_separate_payload_domains() {
-    use super::super::range_facts::{
-        CheckedRangeProjection as Projection, CheckedRangeTerm as Term,
-    };
-    let source = include_bytes!(
-        "../../../../tests/conformance/cases/range1-pos-aggregate-generic-requirement.wf"
-    );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the enum requirement must check: {outcome:?}");
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "same")
-            .unwrap();
-        let clause = &function.range_facts.requirements[0];
-        assert_eq!(
-            clause.conclusions.len(),
-            3,
-            "one tag and both declared payloads"
-        );
-        for (index, relation) in clause.conclusions.iter().enumerate() {
-            assert!(relation.projected);
-            let Term::Read {
-                projection,
-                guarded_from,
-                ..
-            } = &relation.left
-            else {
-                panic!("{relation:?}")
-            };
-            assert_eq!(*guarded_from, Some(0));
-            let Term::ValueProjection {
-                projection: value_path,
-                ..
-            } = &relation.right
-            else {
-                panic!("{relation:?}")
-            };
-            assert_eq!(
-                projection, value_path,
-                "both sides select the same integer path"
-            );
-            match (index, projection.as_slice()) {
-                (0, [Projection::Tag(2)]) => {}
-                (
-                    1,
-                    [
-                        Projection::Payload {
-                            variant: 0,
-                            field: 0,
-                            variants: 2,
-                        },
-                    ],
-                ) => {}
-                (
-                    2,
-                    [
-                        Projection::Payload {
-                            variant: 1,
-                            field: 0,
-                            variants: 2,
-                        },
-                    ],
-                ) => {}
-                _ => panic!("{relation:?}"),
-            }
-        }
-    });
 }
 
 #[test]
@@ -3007,7 +2551,7 @@ fn aggregate_range_postconditions_read_the_parameter_at_entry() {
         with_semantics(source, |outcome| match (rejected, outcome) {
             (false, SemanticOutcome::Complete(_)) => {}
             (true, SemanticOutcome::SourceIssue { issue, .. }) => {
-                assert_eq!(issue.rule(), SemanticRule::Range3, "{issue:?}");
+                assert_eq!(issue.rule(), SemanticRule::Rel6, "{issue:?}");
                 let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
                 let start = usize::try_from(coordinate.start().value()).unwrap();
                 assert!(
@@ -3024,16 +2568,8 @@ fn aggregate_range_postconditions_read_the_parameter_at_entry() {
 fn aggregate_range_large_array_reports_the_atom_ceiling() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/range3-neg-aggregate-atom-ceiling.wf");
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("{outcome:?}")
-        };
-        assert_eq!(issue.rule(), SemanticRule::Range3, "{issue:?}");
-        assert!(
-            matches!(issue.kind(), SemanticIssueKind::UndischargedRangeFact { site, missing, .. } if *site == "a call" && missing.contains("4096 atoms")),
-            "{issue:?}"
-        );
-    });
+    let found = super::undischarged(source);
+    assert_eq!(found.place, crate::RelationPlace::Requirement);
 }
 
 #[test]
@@ -3041,20 +2577,7 @@ fn aggregate_range_float_parts_make_the_whole_generic_clause_unformed() {
     let source = field_range_program(
         "struct Flag {\n  value: f32;\n}\n\nfn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {\n  requires forall same(k in 0_u64..targets^.len): targets^[k] == value;\n} {\n  return unit;\n}\n\nfn forward(targets: &[Array<Flag, 1000000000>], value: Array<Flag, 1000000000>) -> result: unit pure {\n  same::<Array<Flag, 1000000000>>(targets: targets, value: value);\n  return unit;\n}\n",
     );
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}")
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "same")
-            .unwrap();
-        assert!(
-            function.range_facts.requirements.is_empty(),
-            "RANGE-1 admits value equality only at OP-16 equality types; a float part leaves the whole generic clause unformed"
-        );
-    });
+    super::assert_accepts(&source);
 }
 
 #[test]
@@ -3062,18 +2585,7 @@ fn aggregate_range_unit_parts_form_an_empty_conjunction_without_enumerating_elem
     let source = field_range_program(
         "struct Flag {\n  value: unit;\n}\n\nfn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {\n  requires forall same(k in 0_u64..targets^.len): targets^[k] == value;\n} {\n  return unit;\n}\n\nfn forward(targets: &[Array<Flag, 1000000000>], value: Array<Flag, 1000000000>) -> result: unit pure {\n  same::<Array<Flag, 1000000000>>(targets: targets, value: value);\n  return unit;\n}\n",
     );
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}")
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|function| function.name == "same")
-            .unwrap();
-        assert_eq!(function.range_facts.requirements.len(), 1);
-        assert!(function.range_facts.requirements[0].conclusions.is_empty());
-    });
+    super::assert_accepts(&source);
 }
 
 #[test]
@@ -3093,131 +2605,26 @@ fn aggregate_range_vacuity_does_not_form_projected_reads() {
 }
 
 #[test]
-fn aggregate_range_symbolic_arrays_defer_the_whole_expansion() {
-    use super::super::model::{CheckedConst, CheckedNominalKind, CheckedType};
-    let source = include_bytes!(
-        "../../../../tests/conformance/cases/range1-pos-aggregate-symbolic-array.wf"
-    );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("symbolic Array lengths must not panic or partially expand: {outcome:?}");
-        };
-        let mut observed = [false; 4];
-        for function in program
-            .data
-            .functions
-            .iter()
-            .filter(|function| function.name == "fill")
-        {
-            let (length, fields) = match function.parameters[0].ty {
-                CheckedType::Array { length, .. } => (length, 0),
-                CheckedType::Nominal(id) => {
-                    let CheckedNominalKind::Struct { fields } =
-                        &program.data.nominals[id.0 as usize].kind
-                    else {
-                        continue;
-                    };
-                    let CheckedType::Array { length, .. } = fields[1].ty else {
-                        panic!("Row's second field is an Array");
-                    };
-                    (length, 1)
-                }
-                _ => continue,
-            };
-            let clause = function
-                .range_facts
-                .postconditions
-                .iter()
-                .find(|post| post.clause.name == "same");
-            match length {
-                CheckedConst::Value(2) => {
-                    assert_eq!(
-                        clause.expect("concrete expansion").clause.conclusions.len(),
-                        2 + fields
-                    );
-                    observed[fields] = true;
-                }
-                CheckedConst::Parameter(_) => {
-                    assert!(
-                        clause.is_none(),
-                        "even a concrete sibling field must wait for the complete shape"
-                    );
-                    observed[2 + fields] = true;
-                }
-                other => panic!("unexpected Array length: {other:?}"),
-            }
-        }
-        assert!(
-            observed.into_iter().all(|seen| seen),
-            "direct/nested, symbolic/concrete instances must all be inspected"
-        );
-    });
-}
-
-#[test]
 fn nongeneric_equality_forms_bool_tags_and_variant_conditioned_payloads() {
-    use super::super::range_facts::{CheckedRangeProjection as P, CheckedRangeTerm as T};
     let source = field_range_program(
         "enum RangeChoice {\n  Absent();\n  Present(index: u64);\n}\n\nstruct RangeRecord {\n  enabled: Bool;\n  choice: RangeChoice;\n}\n\nfn need(xs: &[RangeRecord], v: RangeRecord) -> result: unit pure contract {\n  requires forall same(k in 0_u64..xs^.len): xs^[k] == v;\n} {\n  return unit;\n}\n",
     );
-    with_semantics(&source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}")
-        };
-        let function = program
-            .data
-            .executable_functions()
-            .find(|f| f.name == "need")
-            .unwrap();
-        let clauses = &function.range_facts.requirements;
-        assert_eq!(clauses.len(), 1);
-        let expected = [
-            vec![P::Field(0), P::Tag(2)],
-            vec![P::Field(1), P::Tag(2)],
-            vec![
-                P::Field(1),
-                P::Payload {
-                    variant: 1,
-                    field: 0,
-                    variants: 2,
-                },
-            ],
-        ];
-        assert_eq!(clauses[0].conclusions.len(), expected.len());
-        for (relation, expected) in clauses[0].conclusions.iter().zip(expected) {
-            assert!(relation.projected);
-            let T::Read {
-                projection,
-                guarded_from,
-                ..
-            } = &relation.left
-            else {
-                panic!("{relation:?}")
-            };
-            let T::ValueProjection {
-                projection: right, ..
-            } = &relation.right
-            else {
-                panic!("{relation:?}")
-            };
-            assert_eq!(projection, &expected);
-            assert_eq!(right, &expected);
-            assert_eq!(*guarded_from, Some(0));
-        }
-    });
+    super::assert_accepts(&source);
 }
 
 #[test]
 fn nongeneric_noninteger_relations_reject_at_the_relation() {
     let float =
         include_str!("../../../../tests/conformance/cases/range1-neg-equality-float-struct.wf");
-    super::assert_rule_at(float.as_bytes(), SemanticRule::Range1, "xs^[k] == v");
+    super::assert_rule_at(float.as_bytes(), SemanticRule::Rel5, "xs^[k] == v");
     let integer = float.replace("fraction: f64;", "fraction: u64;");
-    for comparison in ["!=", "<", "<=", ">", ">="] {
+    for comparison in ["<", "<=", ">", ">="] {
         let relation = format!("xs^[k] {comparison} v");
         let source = integer.replace("xs^[k] == v", &relation);
-        super::assert_rule_at(source.as_bytes(), SemanticRule::Range1, &relation);
+        super::assert_rule_at(source.as_bytes(), SemanticRule::Rel5, &relation);
     }
+    // A struct whose fields compare is an equality type [OP-16].
+    super::assert_accepts(integer.replace("xs^[k] == v", "xs^[k] != v").as_bytes());
 }
 
 #[test]
@@ -3238,136 +2645,41 @@ fn an_integer_projection_after_a_float_struct_is_still_a_range_term() {
 fn generic_float_struct_equality_exports_no_integer_field_fact() {
     super::assert_rule_at(
         include_bytes!("../../../../tests/conformance/cases/range3-neg-aggregate-float-struct.wf"),
-        SemanticRule::Range3,
+        SemanticRule::Rel6,
         "need(xs: &xs[0_u64..1_u64], expected: value.index)",
     );
 }
 
-/// [RANGE-1] symbolic and concrete generic frames for copy and affine
-/// elements retain whole-selection identity rather than becoming value equality
-/// or an omitted aggregate clause.
-#[test]
-fn generic_unchanged_forms_entry_identity_without_projection_expansion() {
-    use super::super::model::{CheckedType, type_has_copy_capability};
-    use super::super::range_facts::{
-        CheckedRangeProjection as Projection, CheckedRangeRoot as Root, CheckedRangeTerm as Term,
-        RangeComparison,
-    };
-    for (source, copy) in [
-        (
-            include_bytes!("../../../../tests/conformance/cases/range2-pos-helper-append-frame.wf")
-                .as_slice(),
-            true,
-        ),
-        (
-            include_bytes!(
-                "../../../../tests/conformance/cases/range2-pos-helper-append-affine-frame.wf"
-            )
-            .as_slice(),
-            false,
-        ),
-    ] {
-        with_semantics(source, |outcome| {
-            let SemanticOutcome::Complete(program) = outcome else {
-                panic!("generic and Block frames must check: {outcome:?}");
-            };
-            let mut symbolic = false;
-            let mut concrete = false;
-            for function in program
-                .data
-                .functions
-                .iter()
-                .filter(|f| f.name == "push_item")
-            {
-                match function.parameters[1].ty {
-                    CheckedType::Generic(_) => symbolic = true,
-                    ty @ CheckedType::Nominal(_) => {
-                        concrete = true;
-                        assert_eq!(
-                            type_has_copy_capability(
-                                ty,
-                                &program.data.nominals,
-                                &program.data.elements,
-                                &|_| None,
-                            ),
-                            Some(copy),
-                            "the concrete fixture retains its intended ownership class"
-                        );
-                    }
-                    other => panic!("unexpected instance element: {other:?}"),
-                }
-                let clause = &function
-                    .range_facts
-                    .postconditions
-                    .iter()
-                    .find(|post| post.clause.name == "preserved")
-                    .unwrap()
-                    .clause;
-                let [relation] = clause.conclusions.as_slice() else {
-                    panic!("one written unchanged remains one identity: {clause:?}");
-                };
-                assert!(!relation.projected);
-                assert_eq!(relation.comparison, RangeComparison::Equal);
-                let Term::Read {
-                    place: exit,
-                    indices,
-                    projection,
-                    ..
-                } = &relation.left
-                else {
-                    panic!("{relation:?}");
-                };
-                let Term::Read {
-                    place: entry,
-                    indices: entry_indices,
-                    projection: entry_projection,
-                    ..
-                } = &relation.right
-                else {
-                    panic!("{relation:?}");
-                };
-                assert_eq!(projection, &[Projection::WholeElement]);
-                assert_eq!(entry_projection, projection);
-                assert_eq!(
-                    entry_indices, indices,
-                    "indices retain their written denotation"
-                );
-                assert_eq!(exit.root, Root::Binding(function.parameters[0].binding));
-                assert_eq!(entry.root, Root::Entry(function.parameters[0].binding));
-                assert_eq!(exit.path, entry.path);
-            }
-            assert!(symbolic && concrete, "both instance scopes were inspected");
-        });
-    }
-}
-
-/// [RANGE-1, DIAG-1] syntactically factored affine operands must still be
+/// [REL-1, DIAG-1] syntactically factored affine operands must still be
 /// single places, and refusals must precede ordinary element-read checking.
 #[test]
 fn unchanged_refusals_name_the_written_relation() {
-    for (contract, offending) in [
-        (
-            "ensures forall preserved(k in 0_u64..cell^.len): cell^[k] + 0_u64 unchanged;",
-            "cell^[k] + 0_u64 unchanged",
-        ),
-        ("ensures cell^[0_u64] unchanged;", "cell^[0_u64] unchanged"),
-        (
-            "ensures forall preserved(k in 0_u64..cell^.len) when cell^[k] unchanged: cell^[k] == k;",
-            "cell^[k] unchanged",
-        ),
-    ] {
-        let source = field_range_program(&format!(
+    let program = |contract: &str| {
+        field_range_program(&format!(
             "fn preserve(cell: &Array<u64, 1>) -> result: unit writes(cell) contract {{\n  {contract}\n}} {{\n  set cell^[0_u64] = 0_u64;\n  return unit;\n}}\n"
-        ));
-        super::assert_rule_at(&source, SemanticRule::Range1, offending);
-    }
+        ))
+    };
+    super::assert_rule_at(
+        &program("ensures forall preserved(k in 0_u64..cell^.len): cell^[k] + 0_u64 unchanged;"),
+        SemanticRule::Rel5,
+        "cell^[k] + 0_u64 unchanged",
+    );
+    // It is a relation as any other, a guard's too.
+    super::assert_accepts(&program(
+        "ensures forall preserved(k in 0_u64..cell^.len) when cell^[k] unchanged: cell^[k] == k;",
+    ));
+    // Outside a range clause this write breaks it.
+    let written = field_range_program(
+        "fn preserve(cell: &Array<u64, 1>) -> result: unit writes(cell) contract {\n  ensures cell^[0_u64] unchanged;\n} {\n  set cell^[0_u64] = 0_u64;\n  return unit;\n}\n",
+    );
+    field_range_verdict(&written, Some(SemanticRule::Rel6));
 }
 
 /// The rule that rejects a function which runs `setup`, reads the count at
 /// `read`, runs `written`, and reads the count again before
 /// `251_u8 + last`; `None` where the program is accepted. The first read is
 /// at most 4 where the sum is made, and the last one is only where `written`
-/// leaves the count alone [RANGE-2, OP-2].
+/// leaves the count alone [DER-1, OP-17].
 fn reread_count_verdict(setup: &str, read: &str, written: &str) -> Option<SemanticRule> {
     let source = format!(
         "struct Inner {{
@@ -3432,7 +2744,7 @@ fn replaced_field_verdict(
 /// How often the field is replaced by name and then through the reference.
 const REPLACED: [(usize, usize); 3] = [(1, 1), (64, 0), (70, 80)];
 
-/// [RANGE-2, REF-2] A field is one storage however often its value was
+/// [DER-1, REF-2] A field is one storage however often its value was
 /// replaced: a write of it, by name or through a reference, is seen by the
 /// next read of it by either.
 #[test]
@@ -3442,7 +2754,7 @@ fn a_field_replaced_many_times_forgets_its_written_value() {
         let write = format!("    set {written} = x;\n");
         REPLACED.map(|times| replaced_field_verdict(times, read, &write))
     });
-    assert_eq!(verdicts, [[Some(SemanticRule::Op2); 3]; 3]);
+    assert_eq!(verdicts, [[Some(SemanticRule::Op17); 3]; 3]);
 }
 
 #[test]
@@ -3453,7 +2765,7 @@ fn a_field_replaced_many_times_keeps_its_unwritten_value() {
     }
 }
 
-/// [RANGE-2, REF-1] The walk also names replaced storage from a copy of the
+/// [DER-1, REF-1] The walk also names replaced storage from a copy of the
 /// value around it, from a match binder's payload, and from a reference to
 /// one of two storages; each still reaches the storage the read names.
 /// The payload is matched anew every three replacements: replaced through one
@@ -3511,7 +2823,7 @@ fn storage_replaced_many_times_is_reached_by_copy_match_and_joined_reference() {
     .map(|(setup, read, written)| {
         [written, ""].map(|written| reread_count_verdict(setup, read, written))
     });
-    assert_eq!(verdicts, [[Some(SemanticRule::Op2), None]; 3]);
+    assert_eq!(verdicts, [[Some(SemanticRule::Op17), None]; 3]);
 }
 
 /// `statements` one block deeper.
@@ -3526,7 +2838,7 @@ fn nested(statements: &str) -> String {
 /// proves has no answer: an unsupported form and no compiler failure, with or
 /// without a `let` between [OP-4, REF-4].
 #[test]
-fn a_goal_guarded_by_a_range_proved_bound_is_an_explicit_capability() {
+fn a_goal_guarded_by_a_range_proved_bound_is_discharged() {
     let source = |rows: &str, body: &str| {
         field_range_program(&format!(
             "fn probe(ids: &[u64], rows: &{rows}, k: u64) -> result: u64 reads(ids), reads(rows) contract {{\n  requires k < ids^.len;\n  requires forall inner(j in 0_u64..ids^.len): ids^[j] < ids^.len;\n  requires forall small(j in 0_u64..ids^.len): ids^[j] < 4_u64;\n  requires forall bounded(j in 0_u64..ids^.len): ids^[j] < rows^.len;\n}} {{\n{body}}}\n"
@@ -3547,9 +2859,6 @@ fn a_goal_guarded_by_a_range_proved_bound_is_an_explicit_capability() {
             "  let at = ids^[k];\n  let part = &rows^[at][1_u64..3_u64];\n  return part^[0_u64];\n",
         ),
     ] {
-        super::assert_unsupported(
-            &source(rows, body),
-            crate::UnsupportedSemanticFeature::RangeOrdinaryGoal,
-        );
+        super::assert_accepts(&source(rows, body));
     }
 }

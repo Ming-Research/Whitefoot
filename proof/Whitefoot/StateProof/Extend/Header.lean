@@ -322,7 +322,7 @@ theorem targets_has {h : HeaderInfo} {st T : State σ} (w : WF st) (ok : HeaderO
     rcases List.mem_append.1 hy' with hy' | hy'
     · rcases List.mem_append.1 hy' with hy' | hy'
       · rw [← he] at hy'
-        have hy'' : y ∈ (if l.plain then Capture.plain else .saved l.mode).operands := hy'
+        have hy'' : y ∈ (if l.plain then Capture.plain else .saved l).operands := hy'
         split at hy'' <;> exact absurd hy'' List.not_mem_nil
       · exact hb.has (has_of_isVal (h3 y (Option.mem_toList.1 hy')))
     · refine hc y (List.mem_map.2 ⟨l, hl, ?_⟩)
@@ -557,7 +557,7 @@ theorem headerValues_wf (hl : StateLaws σ) (derives : State σ → Obligation �
 
 theorem header_wf (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {h : HeaderInfo} {st : State σ}
     (w : WF (headerValues σ derives st h)) :
-    Adds (headerValues σ derives st h) (header σ derives st h) ∧ WF (header σ derives st h) := by
+    QuietWF (headerValues σ derives st h) (header σ derives st h) := by
   unfold header
   dsimp only
   split
@@ -568,12 +568,12 @@ theorem header_wf (hl : StateLaws σ) (derives : State σ → Obligation → Boo
       (some ((h.invariants.map HeaderInvariant.stated).flatMap Stated.readUses)) = R at hQ ⊢
     obtain ⟨s, m⟩ := R
     dsimp only
-    have hf : ∀ {T : State σ}, FactsWF s T → Adds (headerValues σ derives st h) T ∧ WF T := fun hf =>
-      ⟨hQ.quiet.adds.trans hf.1.quiet.adds, hf.2⟩
+    have hf : ∀ {T : State σ}, FactsWF s T → QuietWF (headerValues σ derives st h) T := fun hf =>
+      ⟨hQ.quiet.trans hf.1.quiet, hf.2⟩
     refine hf (factsWF_foldl hQ.wf _ fun t _ wt a _ => ?_)
     obtain ⟨c, i⟩ := a
     exact addMapped_wf wt _ _ _ _ none (Or.inl rfl)
-  · exact ⟨Adds.refl _, w⟩
+  · exact ⟨Quiet.refl _, w⟩
 
 end Extend
 end StateProof
@@ -588,6 +588,6 @@ theorem headerExtends : HeaderExtends := by
   have h2 := headerValues_wf hl derives w ok
   have h3 := header_wf hl derives h2.2
   exact ⟨h1.rooted.adds.extends, h1.wf.wellFormed, h2.1.extends, h2.2.wellFormed,
-    (h1.rooted.adds.trans (h2.1.trans h3.1)).extends, h3.2.wellFormed⟩
+    (h1.rooted.adds.trans (h2.1.trans h3.1.adds)).extends, h3.2.wellFormed⟩
 
 end Kernel

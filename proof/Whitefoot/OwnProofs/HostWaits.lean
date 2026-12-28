@@ -20,7 +20,7 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept Strands SharesKept
-open Realized (OpenAs StackStatesFit HeaderFit OpenFit)
+open Realized (StackStatesFit HeaderFit OpenFit CallerKept CallerFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' m₀ : Machine P} {x X : Strand P}
   {f : Frame P} {callers : List (Frame P)} {b : Body Ty} {a : AState Ty} {k : Nat} {dest : Place}
@@ -36,6 +36,8 @@ abbrev framesAt (R : Realized C P Ty) (m : Machine P) (x : Strand P) (f : Frame 
   a := a
   v := R.val m
   objects := x.holding
+  types := R.StateNamed m
+  top := x.id = []
 
 /-- The first frame of strand `x` is `f`, above `callers`, on entry to a node
 of body `b` with state `a`. -/
@@ -85,8 +87,9 @@ theorem _root_.Kernel.HostWrites.Lands.move {T T' : Frames P Ty} {u u' : Store} 
 omit [Code C P] in
 /-- The valuations and the objects of the frames say nothing of the places. -/
 theorem _root_.Kernel.HostWrites.Lands.valued {u : Store} {q : Place} {ty : Ty} {v v' : Frame P → Valuation} {o o' : List ObjId}
-    (old : Lands R { f, callers, b, a, v := v, objects := o } u q ty) :
-    Lands R { f, callers, b, a, v := v', objects := o' } u q ty :=
+    {types types' : ObjId → Ty → Prop} {p p' : Prop}
+    (old : Lands R { f, callers, b, a, v := v, objects := o, types, top := p } u q ty) :
+    Lands R { f, callers, b, a, v := v', objects := o', types := types', top := p' } u q ty :=
   old.move rfl rfl (fun g _ e here => ⟨g, e, here, rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩)
     (fun _ _ _ _ _ => rfl) fun above g rest suf => ⟨above, g, rest, suf, rfl⟩
 
@@ -113,18 +116,6 @@ theorem same_state {c : P} {fn j fn' j' : Nat} {b' : Body Ty} {a' : AState Ty} (
   rw [body] at body'
   rw [state] at state'
   exact ⟨rfl, rfl, (Option.some.inj body').symm, (Option.some.inj state').symm⟩
-
-/-- Each frame that waits on a call holds no prepared reference. -/
-theorem suspended_unprepared (reach : R.Reached m) {frames : List (Frame P)} :
-    ∀ (gs : List (Frame P)) (holes : List Place) (top : Frame P), R.SuspendedAgree m frames holes top gs →
-      ∀ g ∈ gs, noPreparedRefs m.store g.act = true
-  | [], _, _, _, g, mem => by cases mem
-  | y :: ys, holes, top, agree, g, mem => by
-    simp only [Realized.SuspendedAgree] at agree
-    rcases List.mem_cons.mp mem with rfl | mem
-    · obtain ⟨_, _, _, _, waits⟩ := waits_of reach agree.2.1
-      exact waits.unprepared
-    · exact suspended_unprepared reach ys _ y agree.2.2.2 g mem
 
 /-- The names under which the frames of a strand that waits for the host hold
 references. -/
@@ -175,8 +166,8 @@ theorem Stands.static (stands : Stands R x f callers b a) (reach : R.Reached m) 
 /-- Both invariants of the frames of a strand that waits for the host, and
 what they rest on, in the form a write keeps them in. -/
 theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (mem : x ∈ m.strands)
-    (mode : x.mode = .host k dest writes next produced) (stands : Stands R x f callers b a)
-    (bare : noPreparedRefs m.store f.act = true) : Level R (framesAt R m x f callers b a) m [dest] := by
+    (mode : x.mode = .host k dest writes next produced) (stands : Stands R x f callers b a) :
+    Level R (framesAt R m x f callers b a) m [dest] := by
   have frames := stands.frames
   obtain ⟨fn, j, point, body, state⟩ := stands.node
   obtain ⟨⟨fn', j', b', a', point', body', state', agree⟩, low⟩ := waiting_agrees reach run live mem mode frames
@@ -190,14 +181,22 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
   have names : ∀ g ∈ f :: callers, ∀ {fn j : Nat} {b : Body Ty}, R.nodeOf g.point = some (fn, j) →
       R.prog[fn]? = some b → ReferenceNames.Names m.store g.act b := fun g hg _ _ _ point body =>
     waiting_names reach live mem mode (by rw [frames]; exact hg) point body
-  have facts : ∀ g ∈ f :: callers, noPreparedRefs m.store g.act = true → ∀ {fn j : Nat} {b : Body Ty} {a : AState Ty},
+  have facts : ∀ g ∈ f :: callers, ∀ {fn j : Nat} {b : Body Ty} {a : AState Ty},
       R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
         UpdateReturn.Facts R.tc (R.val m g) m.store (R.rootTy (f :: callers) m.store) b g.act a := by
-    intro g hg empty fn j b a point body state
-    obtain ⟨⟨fn', j', b', a', G, point', body', state', shared⟩, _⟩ := shares g hg
+    intro g hg fn j b a point body state
+    obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares g hg
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state point body state point' body' state'
-    exact facts_of reach order hg point body empty (fun _ live => state_own reach body state live)
+    exact facts_of reach order hg point body (fun _ live => state_own reach body state live)
       (state_paths reach body state) (names g hg point body) shared.1
+  have awaited : x.awaited = [dest] := by
+    unfold Strand.awaited
+    rw [mode]
+  have kept := ReturnPlaces.callerFit reach run x mem
+  have typed : ∀ y t, R.nodeOf.callerTy (callerRoot y) = some t →
+      R.rootTy (f :: callers) m.store (callerRoot y) = some t := fun y t typed =>
+    (ReturnPlaces.caller_type reach mem (gs := f :: callers) (fun k hk => by rw [frames]; exact hk)
+      (StackOrder.callerAct_of_typed reach typed) m.store y).trans typed
   refine
     { record := ExitHistory.recording reach
       recorded := fun r w ts root targets => ?_
@@ -206,20 +205,21 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
           nd := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
           facts := ?_, names := ?_, shares := ?_
           keeps := fun g hg => shares g (List.mem_cons_of_mem _ hg)
-          roots := fun above g rest suf p hp => ?_, opened := fun g hg t opened o ho => ?_ }
+          roots := fun above g rest suf p hp => ?_, opened := fun g hg opened o ho t named => ?_
+          lent := typed, bottom := fun k last => kept.bottom k (by rw [frames]; exact last) }
       top := agree
       low := (Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m) (y := m) rfl rfl [dest] f callers
         fun _ _ => rfl).mpr low
-      fits := ?_ }
+      fits := ?_, lent := fun top y t given => ?_ }
   · obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach r w ts root targets
     exact ⟨i, last⟩
   · rintro g c e (⟨rfl, rfl, rfl⟩ | ⟨hg, fn, r, point, body, state⟩)
-    · exact facts _ List.mem_cons_self bare point body state
-    · exact facts g (List.mem_cons_of_mem _ hg) (suspended_unprepared reach callers _ _ low g hg) point body state
+    · exact facts _ List.mem_cons_self point body state
+    · exact facts g (List.mem_cons_of_mem _ hg) point body state
   · rintro g c e (⟨rfl, rfl, rfl⟩ | ⟨hg, fn, r, point, body, _⟩)
     · exact names _ List.mem_cons_self point body
     · exact names g (List.mem_cons_of_mem _ hg) point body
-  · obtain ⟨⟨fn', j', b', a', G, point', body', state', shared⟩, _⟩ := shares f List.mem_cons_self
+  · obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares f List.mem_cons_self
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state point body state point' body' state'
     exact ⟨G, shared⟩
   · obtain ⟨younger, eq⟩ := suf
@@ -234,11 +234,11 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     have hg : g ∈ x.frames := by rw [frames]; exact hg
     obtain ⟨younger, older, split⟩ := List.append_of_mem hg
     rw [← frames]
-    exact OpenStates.state_type reach mem ((Hold.hold_inv reach).sh x mem) (fun _ h => h) hg split opened ho
+    exact OpenStates.state_type reach mem ((Hold.hold_inv reach).sh x mem) (fun _ h => h) hg split opened ho named
   · have fits := (run.fits x mem).1
-    have awaited : x.awaited = [dest] := by
-      unfold Strand.awaited
-      rw [mode]
+    rw [awaited, frames] at fits
+    exact fits
+  · have fits := kept.fit (by rw [frames]; exact List.cons_ne_nil _ _) top y t given
     rw [awaited, frames] at fits
     exact fits
 
@@ -251,7 +251,7 @@ theorem _root_.Kernel.HostWrites.Level.arrives {N : Machine P} {L : List Place} 
     (found' : m'.strand? s = some X) (stack : X.frames = x.frames) (store : m'.store = N.store)
     (trace : ∀ r, refValid N.trace r = true → refValid m'.trace r = true) :
     R.StackAgrees m' L [] X.frames ∧
-      ∀ g ∈ X.frames, R.SharesAt m' X.frames g ∧ R.PreparedAt m'.store X.frames g := by
+      ∀ g ∈ X.frames, R.SharesAt m' X.frames g := by
   have before := stands.frames
   have after : X.frames = f :: callers := stack.trans before
   obtain ⟨fn, j, point, body, state⟩ := stands.node
@@ -278,9 +278,7 @@ theorem _root_.Kernel.HostWrites.Level.arrives {N : Machine P} {L : List Place} 
       rw [after, store]
       rcases List.mem_cons.mp hg with rfl | hg
       · obtain ⟨G, shared⟩ := level.rests.shares
-        have here : (framesAt R m x g callers b a).At R g b a := .inl ⟨rfl, rfl, rfl⟩
-        exact ⟨⟨fn, j, b, a, G, point, body, state, shared⟩,
-          (SharesKept.Idle.of_empty (level.rests.facts g b a here).unprepared).prepared⟩
+        exact ⟨fn, j, b, a, G, point, body, state, shared⟩
       · exact level.rests.keeps g hg
     refine keeps.land reach wf (carried_at reach goes step found found' before after rfl ?_)
     rcases List.mem_cons.mp hg with rfl | hg
@@ -289,13 +287,12 @@ theorem _root_.Kernel.HostWrites.Level.arrives {N : Machine P} {L : List Place} 
 
 /-! ## The places a waiting call writes -/
 
-/-- What a strand's waiting host call `k` rests on at machine `m`: its first
-frame holds no prepared reference, the place of the outcome takes it and, until
-the host has produced it, each place the host writes takes its value. -/
+/-- What a strand's waiting host call `k` rests on at machine `m`: the
+place of the outcome takes it and, until the host has produced it, each place
+the host writes takes its value. -/
 def Awaits (R : Realized C P Ty) (m : Machine P) (x : Strand P) (k : Nat) (dest : Place) (writes : List Place)
     (produced : Option Held) : Prop :=
   ∀ f callers b a, Stands R x f callers b a →
-    ((m.store.roots.map (·.1)).Nodup → noPreparedRefs m.store f.act = true) ∧
     (∃ td v, R.env.inputs.hostOutcome x.origin k = .owned v ∧ fitsTy R.tc td v = true ∧
       Lands R (framesAt R m x f callers b a) m.store dest td) ∧
     (produced = none → Ready R (framesAt R m x f callers b a) m.store dest writes
@@ -338,11 +335,9 @@ theorem call_awaits {d : RowDone C P Ty} (stack : d.st.frames = d.f :: callers) 
       · obtain ⟨rfl, tail⟩ := List.cons.inj eq
         exact ⟨d.f, g, rest, by rw [tail]; exact List.suffix_refl _, rfl⟩
       · exact ⟨above, g, rest, suf.trans (List.suffix_cons _ _), rfl⟩
-  refine ⟨fun _ => ?_, ?_, fun _ => moved⟩
-  · rw [store]
-    exact unprepared h
-  · obtain ⟨td, v, out, fit, lands, _⟩ := moved.last
-    exact ⟨td, v, out, fit, lands⟩
+  refine ⟨?_, fun _ => moved⟩
+  obtain ⟨td, v, out, fit, lands, _⟩ := moved.last
+  exact ⟨td, v, out, fit, lands⟩
 
 /-- The host's writes for a waiting call leave the strand's frames in
 agreement but at the place of the outcome, which takes it. -/
@@ -353,9 +348,8 @@ theorem produced_level (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
       m'.store = N.store ∧ m'.trace = N.trace ∧ R.env.inputs.hostOutcome x.origin k = .owned v ∧
       fitsTy R.tc td v = true ∧ Lands R (framesAt R m x f callers b a) N.store dest td := by
   obtain ⟨_, _, _, _, _, live, _⟩ := HostCalls.produced_strands step
-  obtain ⟨bare, _, ready⟩ := awaits f callers b a stands
+  obtain ⟨_, ready⟩ := awaits f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
   obtain ⟨vs, u, wrote, eq⟩ := OtherRoots.produced_event reach mem mode step
   obtain ⟨td, v, out, fit, after, lands⟩ := (ready rfl).produced reach (stands.static reach mem) wrote
     (Machine.emit_store _ _ _) (Level.emit level _ trivial)
@@ -375,7 +369,7 @@ theorem awaits_waiting (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
       (fun d stack ctl live store => call_awaits stack live ctl store) here agreed made.running made.frames res
       made.live (OtherRoots.made_store made step)
   · intro m m' x here _ before _ waits same old k d ws n p mode f callers b a stands
-    obtain ⟨bare, last, ready⟩ := old k d ws n p mode f callers b a stands
+    obtain ⟨last, ready⟩ := old k d ws n p mode f callers b a stands
     have own : ∀ g ∈ f :: callers, ∀ y, m'.store.root? (.binding g.act y) = m.store.root? (.binding g.act y) :=
       fun g hg y => same (.binding g.act y)
         ((reached_inv1 here.1 here.2.2.1).2 x before g (by rw [stands.frames]; exact hg)).1
@@ -387,21 +381,17 @@ theorem awaits_waiting (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
       · rcases at' with ⟨rfl, _⟩ | ⟨hg, _⟩
         · exact own _ List.mem_cons_self y
         · exact own g (List.mem_cons_of_mem _ hg) y
-    refine ⟨fun nd => ?_, ?_, fun fresh => (ready fresh).map move⟩
-    · exact unprepared_same (fun n _ => own f List.mem_cons_self n) nd
-        (bare (reachableWellFormed C P R.code R.env m here.2.2.1).2.1)
-    · obtain ⟨td, v, out, fit, lands⟩ := last
-      exact ⟨td, v, out, fit, move _ List.mem_cons_self _ lands⟩
+    refine ⟨?_, fun fresh => (ready fresh).map move⟩
+    obtain ⟨td, v, out, fit, lands⟩ := last
+    exact ⟨td, v, out, fit, move _ List.mem_cons_self _ lands⟩
   · intro m m' x k d ws n here agreed step before mode old k' d' ws' n' p mode' f callers b a stands
     cases (show (Mode.host k d ws n (some (R.env.inputs.hostOutcome x.origin k)) : Mode P) = .host k' d' ws' n' p
       from mode')
     obtain ⟨N, td, v, level, store, _, out, fit, lands⟩ := produced_level here agreed before mode step
       (old k d ws n none mode) (stands := (⟨stands.frames, stands.node⟩ : Stands R x f callers b a))
-    refine ⟨fun _ => ?_, ⟨td, v, out, fit, ?_⟩, fun no => nomatch no⟩
-    · rw [store]
-      exact (level.rests.facts f b a (.inl ⟨rfl, rfl, rfl⟩)).unprepared
-    · rw [store]
-      exact Lands.valued lands
+    refine ⟨⟨td, v, out, fit, ?_⟩, fun no => nomatch no⟩
+    rw [store]
+    exact Lands.valued lands
 
 /-! ## The host's production -/
 
@@ -434,7 +424,7 @@ theorem production (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
 theorem production_own (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (step : stepAt R.code R.env m (.host s) = some m') (found : m'.strand? s = some X) :
     R.StackAgrees m' X.awaited (pendingPlaces X.pending) X.frames ∧
-      ∀ g ∈ X.frames, R.SharesAt m' X.frames g ∧ R.PreparedAt m'.store X.frames g := by
+      ∀ g ∈ X.frames, R.SharesAt m' X.frames g := by
   obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, before, _, owes, stands, level, store, trace, _, after⟩ :=
     production reach run step
   obtain rfl := Option.some.inj (after.symm.trans found)
@@ -486,16 +476,29 @@ theorem production_shares (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
     (OtherStrands.same_of_quiet reach.2.2.1 step quiet).root g hg
 
 theorem production_fits (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
-    (step : stepAt R.code R.env m (.host s) = some m') : OpenFit R m' := by
+    (step : stepAt R.code R.env m (.host s) = some m') : OpenStates.FitsAs R (R.StateNamed m) m' := by
   obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, found, id, _, stands, level, store, _, strands, _⟩ :=
     production reach run step
   refine OpenStates.set_awaiting (extra := []) (st := x) run.fits (st' := answered R x k dest writes next)
     (by rw [List.append_nil]; exact strands) rfl (fun _ no => nomatch no) (fun y hy ne o ho => ?_) ?_
   · exact OtherRoots.production_root reach step hy (by rw [← id]; exact ne) (r := .state o) ho fun _ h => nomatch h
   · refine ⟨?_, (run.fits x (List.mem_of_find?_eq_some found)).2⟩
-    show StackStatesFit R m'.store x.frames x.holding [dest]
+    show StackStatesFit R (R.StateNamed m) m'.store x.frames x.holding [dest]
     rw [store, stands.frames]
     exact level.fits
+
+/-- The host's production keeps the storage of the entry's caller. -/
+theorem production_lent (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
+    (step : stepAt R.code R.env m (.host s) = some m') : CallerFit R m' := by
+  obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, _, id, _, stands, level, store, _, strands, _⟩ :=
+    production reach run step
+  refine ReturnPlaces.set_lent_one (st := x) (ReturnPlaces.callerFit reach run)
+    (st' := answered R x k dest writes next) strands rfl (fun y hy ne _ root z t _ => ?_) ?_
+  · exact OtherRoots.production_root reach step hy (by rw [← id]; exact ne) (r := callerRoot z) root.symm
+      fun _ h => nomatch h
+  · show CallerKept R m'.store (x.id = []) x.frames [dest]
+    rw [stands.frames]
+    exact level.lends store fun h => h
 
 /-! ## The step that takes the outcome -/
 
@@ -519,7 +522,7 @@ theorem resumed {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending =
   obtain ⟨v, m₁, given', wrote, rfl⟩ := HostCalls.resume_step live found going more owes mode taken
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   rw [Strand.reached_nil red] at wrote
-  obtain ⟨bare, ⟨td, w, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
+  obtain ⟨⟨td, w, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
   have value : v = .owned w := by
     rcases (HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode).2 with none' | some'
     · cases none'.symm.trans given'
@@ -527,7 +530,6 @@ theorem resumed {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending =
       exact out
   rw [value] at wrote
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
   have after := write_outcome reach (stands.static reach mem) (Level.emit level s (k := .hostResume k) trivial)
     (by rw [Machine.emit_store]; exact lands) fit wrote
   exact ⟨m₁, f, callers, b, a, stands, after, by rw [eq]; rfl, by rw [eq]; rfl, by rw [eq]; exact strands⟩
@@ -561,13 +563,23 @@ theorem resume_shares {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pen
       store (fun r ok => by rw [trace]; exact ok)).2 g hg
 
 theorem resume_fits {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending = []) (waits : x.atHost) :
-    OpenFit R m' := by
+    OpenStates.FitsAs R (R.StateNamed m) m' := by
   obtain ⟨N, f, callers, b, a, stands, level, store, _, strands⟩ := resumed from_ owes waits
   refine OpenStates.set_fit_one (st := x) from_.2.2.2.2.2.1.fits strands rfl (Strand.awaited_run rfl)
     (others_hold from_ owes) ⟨?_, (from_.2.2.2.2.2.1.fits x (List.mem_of_find?_eq_some from_.2.2.1)).2⟩
-  show StackStatesFit R m'.store x.frames x.holding []
+  show StackStatesFit R (R.StateNamed m) m'.store x.frames x.holding []
   rw [store, stands.frames]
   exact level.fits
+
+/-- The step that takes the outcome keeps the storage of the entry's caller. -/
+theorem resume_lent {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending = []) (waits : x.atHost) :
+    CallerFit R m' := by
+  obtain ⟨N, f, callers, b, a, stands, level, store, _, strands⟩ := resumed from_ owes waits
+  refine ReturnPlaces.set_kept_one (st := x) (ReturnPlaces.callerFit from_.1 from_.2.2.2.2.2.1) strands rfl
+    (Strand.awaited_run rfl) (others_lent from_ owes) ?_
+  show CallerKept R m'.store (x.id = []) x.frames []
+  rw [stands.frames]
+  exact level.lends store fun h => h
 
 end HostSites
 end Kernel

@@ -218,9 +218,15 @@ impl State<'_> {
                     self.anchors(*value, seen, anchors);
                 }
             }
+            Node::Product(factors) => {
+                for factor in factors {
+                    self.anchors(*factor, seen, anchors);
+                }
+            }
             Node::InIteration { value, .. } => self.anchors(*value, seen, anchors),
             Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Identity { .. }
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Unspecified

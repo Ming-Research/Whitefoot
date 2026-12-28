@@ -1,7 +1,6 @@
-//! [EFF-5, REF-2, OWN-7] the new checker's answers about random places held
-//! to the rule read by brute force: every assignment of small numbers to a
-//! program's indices that its requirements admit is tried, and two places are
-//! apart where at one position, past none but index steps and identical
+//! [EFF-5, REF-2, OWN-7] the checker's answers about random places held to the rule read by brute
+//! force: every assignment of small numbers to a program's indices that its requirements admit is
+//! tried, and two places are apart where at one position, past none but index steps and identical
 //! ranges, the two steps select different storage in every assignment.
 //!
 //! The indices are related by order alone and each array is far longer than
@@ -306,8 +305,8 @@ const fn action(held: Held) -> &'static str {
     }
 }
 
-/// How many of `wanted` programs with a question were apart and were not,
-/// and those the new checker answers otherwise than the rule.
+/// How many of `wanted` programs with a question were apart and were not, and those the checker
+/// answers otherwise than the rule.
 fn judged(random: &mut Random, reference: bool, wanted: usize) -> ([usize; 2], Vec<String>) {
     let (mut told, mut wrong) = ([0; 2], Vec::new());
     let mut tried = 0;

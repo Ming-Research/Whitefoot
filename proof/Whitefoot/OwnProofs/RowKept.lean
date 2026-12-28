@@ -881,7 +881,7 @@ def EntryChange (tc : TypeCells Ty) (e : Ty) (below : List Path) (old new : Opti
 
 theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} {y : Owned}
     (rel : Under tc ty holes (.agg hp tag (mapParts cap s)) y)
-    (no : holes.contains [] = false) (elem : tc.elem ty = some e) :
+    (no : holes.contains [] = false) (elem : tc.elem ty = some e) (plain : s.numbers = .map false) :
     ∃ s', y = .agg hp tag (mapParts cap s') ∧ s'.numbers = s.numbers ∧
       ∀ j, EntryChange tc e (pathsUnder (pathsUnder holes Layout.slots) j) (s.find? j) (s'.find? j) := by
   rcases rel with rfl | ⟨l, mem, rest, w, u, ht, edit⟩
@@ -937,17 +937,16 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
         | nil => exact empty (List.append_eq_nil_iff.mp hl).1
         | cons k ks =>
           rw [hl] at edit'
-          cases kind : s.numbers <;> cases ks <;>
-            simp [kind, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at edit'
+          cases ks <;> simp [plain, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at edit'
       | some ps =>
         rw [hf] at get
         cases ps with
         | nil => simp [Sparse.unpack] at get
         | vacant r =>
-          simp only [Sparse.unpack, Option.some.injEq] at get
+          simp only [Sparse.unpack, plain, Sparse.present, Option.some.injEq] at get
           exact ⟨_, rfl, get.symm⟩
         | full v r =>
-          simp only [Sparse.unpack, Option.some.injEq] at get
+          simp only [Sparse.unpack, plain, Sparse.present, Option.some.injEq] at get
           exact ⟨_, rfl, get.symm⟩
     obtain ⟨ps, hps, rfl⟩ := entry
     have shape : ∃ qs, b = .agg false 1 qs := by
@@ -961,12 +960,12 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
     obtain ⟨qs, rfl⟩ := shape
     have packed : pw = some qs ∧ qs ≠ .nil := by
       cases qs with
-      | nil => cases kind : s.numbers <;> simp [Sparse.pack, Sparse.absent, kind] at hpw
+      | nil => simp [Sparse.pack, Sparse.packOther, Sparse.absent, plain] at hpw
       | vacant r =>
-        simp only [Sparse.pack, Option.some.injEq] at hpw
+        simp only [Sparse.pack, plain, Sparse.stored, Option.some.injEq] at hpw
         exact ⟨hpw.symm, by simp⟩
       | full v r =>
-        simp only [Sparse.pack, Option.some.injEq] at hpw
+        simp only [Sparse.pack, plain, Sparse.stored, Option.some.injEq] at hpw
         exact ⟨hpw.symm, by simp⟩
     obtain ⟨rfl, nn⟩ := packed
     exact .inr (.inr (.inr ⟨ps, qs, hps, rfl, nn, .inr ⟨l, down (down mem), rest, w, u, ht', edit'⟩⟩))
@@ -1005,7 +1004,30 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
         intro hp tag ps ps' ha hb
         subst a b
         simp only [fitsF, ite_eq_right free, Bool.and_eq_true] at old ⊢
-        refine ⟨old.1, ?_⟩
+        refine ⟨⟨old.1.1, old.1.2.1, ?_⟩, ?_⟩
+        · have node := old.1.2.2
+          cases closed : ((tc.elem ty).isNone || tc.keyed ty) with
+          | true => exact (nodeFits_parts closed).trans node
+          | false =>
+            obtain ⟨some_, dense⟩ := Bool.or_eq_false_iff.mp closed
+            obtain ⟨e, he⟩ : ∃ e, tc.elem ty = some e := by
+              cases h : tc.elem ty with
+              | none =>
+                rw [h] at some_
+                cases some_
+              | some e => exact ⟨e, rfl⟩
+            have body := old.2
+            simp only [he, dense, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
+            have slots := body.2.1
+            split at slots
+            · rename_i a b c sh st xs rest
+              obtain ⟨ys, hy, _, _⟩ :=
+                storage_edit (hp := hp) (tag := tag) (a := a) (b := b) (c := c) (sh := sh)
+                  (st := st) (xs := xs) (rest := rest) rel no he
+              unfold storage at hy
+              cases hy
+              exact nodeFits_slots.trans node
+            · contradiction
         have body := old.2
         cases he : tc.elem ty with
         | none =>
@@ -1039,7 +1061,10 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
               split at body
               · first | exact ⟨_, _, rfl⟩ | (refine ⟨_, _, ?_⟩; assumption)
               · contradiction
-            obtain ⟨s', hy, kind, children⟩ := map_edit (hp := hp) (tag := tag) (cap := cap) (s := s) rel no he
+            have plain : s.numbers = .map false := by
+              simp only [mapParts, Bool.and_eq_true] at body
+              exact Sparse.fits_numbers s 0 body.2
+            obtain ⟨s', hy, kind, children⟩ := map_edit (hp := hp) (tag := tag) (cap := cap) (s := s) rel no he plain
             cases hy
             simp only [mapParts, Bool.and_eq_true, decide_eq_true_eq] at body ⊢
             simp [Owned.size, Parts.size, mapParts] at fuel
@@ -1121,8 +1146,8 @@ theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     ∃ ty, typedAt tc s rt ty q = true ∨ (b.writesParam name = false ∧ wordTyped tc s rt ty q = true) := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   have ok := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  rcases Bool.or_eq_true_iff.mp ok.1 with typed | word
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  rcases Bool.or_eq_true_iff.mp ok with typed | word
   case inr =>
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
     obtain ⟨p, ks, root, word⟩ := bindingWord_iff.mp word
@@ -1728,9 +1753,13 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
     left
     have mem : sa ∈ left ++ sa :: right := by simp
     rw [← hacc] at mem
-    simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at hmatch
-    obtain ⟨⟨⟨kind, _⟩, _⟩, l, hl, hcon, _⟩ := hmatch
-    have nread' : sa.kind ≠ .read := fun h => rd ((beq_iff_eq.mp kind).trans h)
+    have kind := (matched_kind hmatch).1
+    rcases matched_cases hmatch with ⟨_, _, word, _⟩ | ⟨_, located⟩
+    · obtain ⟨o, place⟩ := Access.word_of word
+      exact (congrArg Place.path place).trans rfl
+    obtain ⟨l, hl, here⟩ := List.any_eq_true.mp located
+    have hcon := (Bool.and_eq_true_iff.mp here).1
+    have nread' : sa.kind ≠ .read := fun h => rd (kind.trans h)
     obtain ⟨y, rfl⟩ := bound_event _ _ _ e sa mem hp nread' l hl
     have place : x.access.place = Place.binding d.f.act y := by
       simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places, Loc.known,

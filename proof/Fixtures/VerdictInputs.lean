@@ -905,8 +905,9 @@ private def waitingPair (declares defines : Bool) :=
 
 end InventoryBoundaries
 
-/-- GRAM-2 takes a full targ at a group introduction. Compare the complete
-spelling of the outer argument with the single binder field of the view.
+/-- GRAM-2 takes a full targ at a group introduction. A binder of the view
+holds a single name or literal, so the complete spelling of another argument
+is no binder. The view keeps such an argument in `others`, with its position.
 Keep a failed derivation distinct from a failed format check. -/
 private def groupArgumentSpelling (src : String) : Option (String × Bool) := do
   let .derived tree _ := judgeRecord .source (bytesOf src) | none

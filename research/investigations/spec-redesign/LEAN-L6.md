@@ -84,6 +84,7 @@ the one the trusted base owes among the trusted base's conditions.
 | `ArgumentsStillSelectAt` | `ArgumentsStillSelect` ([S5-PREMISES/2064.md](S5-PREMISES/2064.md)); EFF-5, REF-1, WAIT-3 | the path of each reference argument, those of the call that starts the execution included, still selects what was passed, while the activation or one it began has a frame. In an execution that overlapped members it speaks of the parameters the callee's row names (`ParamKept`; [S5-PREMISES/2095.md](S5-PREMISES/2095.md)) |
 | `EntryCallMade` | the trusted base that starts the entry with its invocation inputs [PROG-3] | the start is an ordinary call: EFF-5 accepts it of the paths of its caller, those paths select what the entry was passed, and it writes no named constant (`EntryCall.Made`). `entry_apart` proves from it, and from the paths still selecting (`EntryCallKeptAt`, in `ArgumentsStillSelectAt`), what the call of any other activation gives (`CoversApart`) |
 | `ParametersMissOpenedStatesAt` | #1225, from #762's reading and L4 (`ParameterStateApart`); SHARE-2, WAIT-1 | at a running frame, what a reference parameter of its function refers to has other roots than the state one of the function's atomic statements opens (`besideOpened`) |
+| `OpenedStatesApartAt` | #1225, from #762's reading and L4 (`StatesBeside`); SHARE-1, SHARE-2 | at a running frame, two states of different declared types that the function's atomic statements open have different roots, since an object keeps the type it was created with (`statesApart`; [S5-PREMISES/2125.md](S5-PREMISES/2125.md)) |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
 | `ResultUntouched` | L2 (GRAM-13, ERR-3), L4 (OWN-1, OWN-7, REF-3, STOR-3), L12 (WAIT-2, WAIT-3, PAR-1) | between the exit's write and the return sink's consumption, no step of this path accesses any place overlapping the reached temporary or begins or ends its binding's activation [EXEC-2, EXEC-3] |
@@ -241,12 +242,17 @@ start and makes no shared access gives no step taken there one.
     of a range-reference parameter becomes a value of its argument and no read
     of the argument's path (`Boundary.capturedLength`): two references to one
     page may have captured two lengths [REF-4].
+    In a read of an invariant a parameter's type carries, only that
+    parameter's referent is replaced (`typePositionAtCall`): every other name
+    is the declaring type's.
   - `Boundary.toPlaceCtx` gives L7's `PlaceCtx` the parameters with their
     types, the reference parameters whose row writes the referent, the
     result binders and whether the build supplies the definition.
   L6 needs no derivation of its own: whether two positions are proved apart
   is asked of the state by OWN-7's judgment. The invariants a parameter's
-  type carries are part L11's, which L7's setting gives.
+  type carries are part L11's. `TypeSys.invariantReads` gives L6 what they
+  read through a parameter [EFF-5], and `carriedReads` is its meaning over
+  L7's setting ([LEAN-L4/1891.md](LEAN-L4/1891.md)).
 - **L12, concurrency and overlap permission (item 500).** The owner decided
   that whichever of L6 and item 500 merges later aligns the machine. L12
   merged first, and this part aligned at the places `LEAN-L12.md` lists:
@@ -319,8 +325,8 @@ start and makes no shared access gives no step taken there one.
   L6's view for the same reason. The machine's return and call now carry
   result lists: a return carries one value per declared result, a value and
   never a reference as L4's correction made it [REF-3] (`Control.ret` of
-  owned values), which L4's `RealizesProgram`, `retFits` and its lowering
-  fixture read as one result or none, and `Control.pendingDest` gives a
+  owned values), which L4's `RealizesProgram` and `retFits` compare with the
+  results a body declares, in order, and `Control.pendingDest` gives a
   call's destinations. L4 also keeps each reference parameter's entry target
   (`entryName`), through which `rootSel` selects a path rooted at the
   parameter; L6's `RefArgsRealized` asks that a call bind each reference
@@ -479,7 +485,7 @@ against the host's production of an outcome:
     sets aside the host effects of members after one that has not completed;
     `Fixtures/HostTermination.lean` checks both instances against it.
 - L4's `ReleasedExactlyOnce` requires each handle to have ended, or to be in
-  the state of an object with a handle left, only when the root returns a
+  the state or value of an object with a handle left, only when the root returns a
   status holding no handle. Its end clause (`HandlesEndedOrKept`) and `Report.releasedOnce` both exclude traces with a
   `hostTermination` event. In `Fixtures/OwnershipCounterexamples.lean`,
   `terminatedAfterShare` shows why. The host ends the execution just after

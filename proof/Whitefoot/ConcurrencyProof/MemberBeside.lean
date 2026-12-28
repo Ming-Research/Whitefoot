@@ -393,7 +393,8 @@ theorem siblingsApart (facts : MemberFacts c env J V den T m) {i j : Nat} {e e' 
     (still' : m.objectReleaseAt j = false) (over : a.overlaps a' = true) :
     a.writes = false ∧ a'.writes = false := by
   obtain ⟨k, k', hk, hk', rest⟩ := siblings
-  have none := permissionSeparates C P Q c env J V den m facts.separation facts.permitted facts.reached
+  have none := permissionSeparates C P Q c env J V den m facts.separation facts.faithful.positions
+    facts.permitted facts.reached
     facts.faithful.covered facts.faithful.sites facts.faithful.names i j e e' hi hj
     ⟨k, k', ⟨w, pre, hk⟩, ⟨v, pre', hk'⟩, rest⟩ still still'
   have clash : conflict m.trace i j =

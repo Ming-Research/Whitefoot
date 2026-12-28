@@ -4,7 +4,7 @@ import Whitefoot.WalkRealizes
 /-!
 # Boundary cases of the shared state checks
 
-Lowered graphs whose expected results follow from the draft
+Lowered graphs whose expected results follow from the specification
 specification's OP-12, SHARE-2, SHARE-3, EXEC-2 and WIN-1, independently of
 the compiler. The inputs that supply a store after a row keep the machine,
 the row's records and its control fixed and change only the object's state;
@@ -17,8 +17,8 @@ open Kernel OwnFixture
 
 /-- An identity callee for an update of a place of type `t`. -/
 private def identity (t : T) : Body T :=
-  { params := [("old", t, .own)], result := some t,
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+  { params := [("old", t, .own)], results := [t],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }
 
 /-- One statement over an object of state type `ty` whose block is one
 update of the place `p`, followed by the handback. Node 2 is the update
@@ -28,7 +28,7 @@ private def updateIn (handle ty : T) (init : Owned) (p : RPlace T) (callee : Bod
     { locals := [("h", handle, .own), ("v", ty, .ref)]
       nodes := [
         nd [.share "h" (.leaf (lit init)) ty] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.update p 1 [] []] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -53,7 +53,7 @@ private def suppliedStates (l : Lowered) (j : Nat) (dest : Option (List Nat)) (v
     ctl.pendingDest == (dest.map (q.below ·)).toList &&
     (vacated.all fun p => !s.holds (q.below p)))
   return vs.map fun v =>
-    rowPassesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 0 m.store f.act
+    rowPassesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog { node := some } 0 m.store f.act
       (rowStoreBefore l m st f) st.frames (.ok (s.setRoot q.root (some (.owned v))) es ctl)
 
 /-! ## A consuming update two fields below the state
@@ -123,11 +123,11 @@ its value [WIN-1, OP-12]. -/
 
 private def slotUpdate : Lowered :=
   updateIn "Shared<Slots<Box<u64>>>" "Slots<Box<u64>>"
-    (storage 2 2 0 [some (strct [u 1]), some (strct [u 2])])
+    (storage 2 2 0 [some (boxed (u 1)), some (boxed (u 2))])
     (via "v" [.index "Slots<Box<u64>>" 0]) (identity "Box<u64>")
 
 private def slotStates : List Owned :=
-  let b := some (strct [u 5])
+  let b := some (boxed (u 5))
   [storage 2 2 0 [none, b], storage 2 2 0 [b, none], storage 2 2 0 [none, none],
    storage 2 2 0 [b, b], storage 2 2 0 [none, some (u 5)]]
 
@@ -160,9 +160,9 @@ private def startedHandle (bad : Bool) : Lowered :=
         nd [.joinOne "pending"] [3],
         nd [.scopeExit [["h", "pending"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("h", handle, .own)], locals := [("w", ty, .ref)], result := some "unit",
+    { params := [("h", handle, .own)], locals := [("w", ty, .ref)], results := ["unit"],
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["h"]]] [4],
@@ -188,10 +188,10 @@ private def twoObjects : Lowered :=
       nodes := [
         nd [.share "a" (.leaf (lit (u 1))) "u64"] [1],
         nd [.share "b" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [2],
-        nd [.atomicBegin "x" (B "a") []] [3],
+        nd [.atomicBegin "x" (B "a") {}] [3],
         nd [.atomicEnd "x"] [4],
         nd [.scopeExit [["x"]]] [5],
-        nd [.atomicBegin "y" (B "b") []] [6],
+        nd [.atomicBegin "y" (B "b") {}] [6],
         nd [.atomicEnd "y"] [7],
         nd [.scopeExit [["y"]]] [8],
         nd [.scopeExit [["a", "b"]]] [9],

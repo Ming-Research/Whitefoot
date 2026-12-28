@@ -326,7 +326,7 @@ theorem near_of_trace {src : StepSource} {ids : List StrandId}
     (step : stepAt c env u src = some n) (made : Trace Any (u.originOf src.concerns) ids u n)
     (kids : ∀ x ∈ ids, Child u (u.originOf src.concerns) x) : ∀ e ∈ stepEvents u n, Near e := by
   intro e he acc kind
-  have reached := made.events he
+  have reached := made.kind he fun _ _ _ h => by rw [kind] at h; cases h
   rcases StepEvents.source step he with ⟨_, origin, _⟩ | ⟨_, v, other⟩
   · rw [kind] at reached
     rw [origin]
@@ -350,8 +350,8 @@ theorem near_open (steps : Preserves c env n)
     Reaches c env u n → ∀ e ∈ u.trace.toList, Near e := by
   refine reaches_invariant (c := c) (env := env)
     (fun u : Machine P => Reaches c env u n → ∀ e ∈ u.trace.toList, Near e) ?_ ?_ reach
-  · intro _ e he
-    cases he
+  · intro _ e he acc kind
+    exact absurd kind (Machine.start_event_access he acc)
   · intro a b src before ih step rest e he
     have path : Reaches c env a n := .step _ _ _ _ step rest
     have pre := prefix_of_reaches before (.step _ _ _ _ step (.refl _))
@@ -374,7 +374,7 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
         StepCounts.terminated (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record step
       refine ⟨⟨_, trace, fun e he => ?_⟩, ?_⟩
       · cases List.mem_singleton.mp he
-        trivial
+        exact .inl (by trivial)
       · unfold terminateStep at step
         split at step <;> try contradiction
         split at step <;> try contradiction
@@ -675,8 +675,8 @@ theorem bindingsOrdered : BindingsOrdered := by
           simp only at at'
           simp [Machine.cleanupObject?, at']
         · rfl
-      have none := permissionSeparates C P Q c env J V den m' separation permitted reach' faithful.covered
-        faithful.sites faithful.names i j e e' hi hj apart (program i e a hi kind place)
+      have none := permissionSeparates C P Q c env J V den m' separation faithful.positions permitted reach'
+        faithful.covered faithful.sites faithful.names i j e e' hi hj apart (program i e a hi kind place)
         (program j e' a' hj kind' (same.trans place))
       rw [clash] at none
       cases none
