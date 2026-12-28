@@ -520,39 +520,87 @@ def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : Str
 
 /-! ## Calls -/
 
-/-- A call of a declared function: the name its callee resolves to, what the
-function declares, its named arguments, and, where the rows carry it out where
-the call stands, the row's name with the type arguments the call writes
-(`rowKeyOf`). -/
+/-- How the rows carry out a call of a declared function: they enter the body of
+a function of the source; they call the instance of a library or host function
+the call names (`RowParams.target`); or they carry it out where the call stands,
+as an operation. -/
+inductive CallWay where
+  | body
+  | target (t : CallTarget)
+  | inPlace (key : String)
+
+/-- A call of a declared function: its name, an instance's own for a library or
+host function (`CallTarget.name`), what the function declares, its named
+arguments, and how the rows carry it out. -/
 structure DeclaredCall (σ : StateSetting) where
   callee : String
   decl : DeclaredFn σ
   args : List (String × Tree)
-  applies : Option String := none
+  way : CallWay
 
-/-- Whether the rows enter the callee's body, a function of the source. -/
-def DeclaredCall.enters {σ : StateSetting} (dc : DeclaredCall σ) : Bool := dc.applies.isNone
+/-- The operation and its written type arguments when the row applies it. -/
+def DeclaredCall.applies {σ : StateSetting} (dc : DeclaredCall σ) : Option String :=
+  match dc.way with
+  | .inPlace key => some key
+  | _ => none
 
-/-- The declared function an expression calls without a marker, with its
-named arguments: a function of the source, or a function a declaration names
-that the rows carry out where the call stands [CALL-6]. -/
+/-- Whether the row that makes the call ends with it, so that a later row takes
+the result: every call but one carried out where it stands (`callsFunction`). -/
+def DeclaredCall.endsRow {σ : StateSetting} (dc : DeclaredCall σ) : Bool :=
+  dc.applies.isNone
+
+/-- The declared function an expression of the function `caller` calls without a
+marker, with its named arguments: a function of the source, the instance of a
+library or host function, whose arguments stand for its parameters in order, or a
+function a declaration names that the rows carry out where the call stands
+[CALL-6]. A call whose instance or whose declaration is not known is none. -/
 def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
-    (e : Tree) : Option (DeclaredCall σ) :=
-  match callOf prm src e with
-  | some (g, as) =>
-    (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as } : DeclaredCall σ)
-  | none =>
+    (caller : String) (e : Tree) : Option (DeclaredCall σ) :=
+  match callOf prm src e, instanceOf? prm src caller none e with
+  | some (g, as), _ =>
+    (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, way := .body } : DeclaredCall σ)
+  | none, some (t, as) =>
+    (sp.declared t.name).map fun d =>
+      ({ callee := t.name, decl := d, args := (t.params.map (·.1)).zip as, way := .target t } : DeclaredCall σ)
+  | none, none =>
     match e.kids with
     | [.node "call" ck] =>
       if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
       else
         let inPlace := fun (name : String) (d : DeclaredFn σ) =>
-          ({ callee := name, decl := d, applies := some (rowKeyOf name (callTargs ck)),
+          ({ callee := name, decl := d, way := .inPlace (rowKeyOf name (callTargs ck)),
              args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
         match resolveCall prm src (.node "call" ck) with
         | .operation row => (sp.declared row).map (inPlace row)
         | _ => none
     | _ => none
+
+/-- The names of the results of a call that a result list is bound from [FN-1]: as
+the source declares them, or as the declaration of a library or host function
+gives them. -/
+def listResults {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String)
+    (e : Tree) : Option (List String) :=
+  match callOf prm src e with
+  | some (g, _) => some g.results
+  | none => (instanceOf? prm src caller none e).bind fun (t, _) =>
+      (sp.declared t.name).map fun d => d.ctx.results.map (·.1)
+
+/-- What the starting call an expression of the function `caller` is calls, with
+its named arguments: a function of the source, or the instance of a library
+function [WAIT-3]. -/
+def startedCall? (prm : RowParams) (src : Source) (caller : String) (e : Tree) :
+    Option (String × List (String × Tree)) :=
+  match spawnOf prm src e with
+  | some (g, as) => some (g.name, as)
+  | none => (instanceOf? prm src caller (some "spawn") e).map fun (t, as) => (t.name, (t.params.map (·.1)).zip as)
+
+/-- The in-place update a `set` statement of the function `caller` makes by a
+call that ends its row [OP-12]: the callee's first parameter, and the updated
+place. -/
+def updatedBy? (prm : RowParams) (src : Source) (caller : String) (s : Tree) : Option (String × Tree) :=
+  match updateOf prm src s with
+  | some u => some (u.param, u.place)
+  | none => (targetUpdateOf? prm src caller s).bind fun u => u.target.params.head?.map fun p => (p.1, u.place)
 
 /-- What a declared call is given, each argument evaluated by `value` under
 the name `nm` gives it, its result named `result` and its site `site`. The
@@ -581,10 +629,10 @@ def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
 first argument is a read of the target, which keeps its version until the
 result replaces it: no point lies between the taking of the value and the
 write [OP-12]. The write goes to the place that read located. -/
-def updateActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : DeclaredCall σ) (u : UpdateCall)
-    (nm : String → String) (result site ver : String) : Option (List (Act σ) × CallInfo σ × Act σ) := do
-  let old := nm s!"argument {u.param}"
-  let (as, q) ← placeActs rd old fuel u.place
+def updateActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : DeclaredCall σ) (param : String)
+    (place : Tree) (nm : String → String) (result site ver : String) : Option (List (Act σ) × CallInfo σ × Act σ) := do
+  let old := nm s!"argument {param}"
+  let (as, q) ← placeActs rd old fuel place
   let (take, put) ← match q.root, q.through with
     | some root, none => some (Act.read (σ := σ) old root q.path, Act.write root q.path (.value result) ver)
     | some root, some r => some (.read old root q.path, .through r q.path (.value result) ver)

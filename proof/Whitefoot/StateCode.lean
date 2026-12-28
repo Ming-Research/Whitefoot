@@ -2361,10 +2361,11 @@ def State.hasRootsOf {σ : StateSetting} (st T : State σ) : Bool :=
 /-- Whether each next-header input keeps what the header takes from the
 entering state: its nodes, and the version of each formal's referent the loop
 does not write [STATE-5]; and that the entering state has the root of each such
-referent, so that both read the referents through the same parameters. The
-header also lists every write an input's versions show (`HeaderInfo.unlisted`):
-its own version has the entering content elsewhere. A header's arrival over a
-back edge also checks that the entering state has the counted binder's root. -/
+referent, so that both read the referents through the same parameters.
+A counted loop's entering state has the binder's root, which its preheader
+declares, so the header has no root an arrival comes without. The header
+lists every write an input's versions show (`HeaderInfo.unlisted`) so it
+can keep the entering content elsewhere. -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   entering.knownRooted && h.counted.all (fun b => (entering.rootVer b.root).isSome) && nexts.all fun s =>

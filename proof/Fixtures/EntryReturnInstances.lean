@@ -335,7 +335,7 @@ there names (`Reader.SlotsHold`). -/
 def slotsB (q : SourcePt) (act : ActId) (now : ArrivalAt secondCaseStateSetting) (w : SValuation)
     (to_ : State secondCaseStateSetting) : Bool :=
   slotsAgree secondCaseStateSetting to_ w now act
-    (hiddenSlots secondCaseParams source sym (Code.rowAt code q act) q act)
+    (hiddenSlots secondCaseParams (secondCaseStateParams source) source sym (Code.rowAt code q act) q act)
 
 /-- The edges from `start`, whose arrival is `a` under `v`, lead to the
 machine's arrival `now` at a statement's point: every name the state there
