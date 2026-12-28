@@ -121,7 +121,7 @@ theorem step (h : Overlays N R o y x z) (i : Nat) (short : R [] → ∀ t, ¬ N 
     · exact .inl rfl
     cases tag
     rcases h.takes.at_one n with e | ⟨le, e⟩
-    · exact .inr (.inl ((at_part hp t zs i).trans e))
+    · exact .inr (.inl ((at_part hp _ zs i).trans e))
     · have len : ys.length = zs.length := (same_header h.out fixed h.ends h.laid).2
       exact .inl (by rw [at_part, at_part, e, past_end (len ▸ le)])
   · rcases one_or_sequences h.out h.ends h.laid with rfl | ⟨hp, t, os, ys, zs, rfl, rfl, rfl⟩
@@ -135,8 +135,8 @@ theorem step (h : Overlays N R o y x z) (i : Nat) (short : R [] → ∀ t, ¬ N 
     cases hx : x.at? [i] with
     | none => exact .inl rfl
     | some b =>
-      refine .inr ⟨b, rfl, n, d1, d2, h.takes.child ((at_part hp t zs i).symm.trans hz) hx,
-        h.roomy.child ((at_part hp t zs i).symm.trans hz) hx, ?_⟩
+      refine .inr ⟨b, rfl, n, d1, d2, h.takes.child ((at_part hp _ zs i).symm.trans hz) hx,
+        h.roomy.child ((at_part hp _ zs i).symm.trans hz) hx, ?_⟩
       have step := h.mix.step i
       rw [ho, hx, hz] at step
       rcases step with e | e | ⟨_, _, _, e1, e2, e3, m⟩
