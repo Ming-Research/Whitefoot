@@ -513,7 +513,7 @@ theorem Begins.rooted {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_
           | deref =>
             have isRef : d.b.isRef y = true := (Bool.and_eq_true_iff.mp referent).1
             have none_ : (if d.b.isRef y then some y else none) = none := none_
-            rw [if_pos isRef] at none_
+            rw [ite_eq_left isRef] at none_
             cases none_
           | _ => exact (Bool.and_eq_true_iff.mp referent).1
       cases decl : d.b.decl? y with
