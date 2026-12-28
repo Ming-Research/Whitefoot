@@ -109,7 +109,7 @@ def atOf (n : Nat) : Modules.Inst := ⟨.decl (bundleModuleOf reads) "at", [[.co
     s!"{n}_u64", ";", "return", s!"{n}_u64", ";", "}"]
 -- the element of the constant is what the rows cannot read
 #guard formsOf reads == [.constantPlace]
-#eval tableOf reads |>.map (·.2.2)
+#guard (tableOf reads).map (·.2.2) == [none, some 3, some 5]
 
 /-! ## Types, literals and variants at two instances -/
 

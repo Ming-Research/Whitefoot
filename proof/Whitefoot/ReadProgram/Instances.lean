@@ -37,13 +37,6 @@ structure Given where
 def typedProgram (g : Given) (src : SourceProgram) : Modules.Program :=
   (ReadRecords.readProgram src).typed g.modules g.types
 
-/-- The function the execution starts at: a bundle's `main`, or the function
-the build selects in a module program [PROG-3, MOD-9]. -/
-def entryOf (g : Given) (p : Modules.Program) : Option DeclRef :=
-  match p.main with
-  | .bundle _ => some (.decl ⟨p.ownRoot, []⟩ "main")
-  | .graph _ => g.entry
-
 /-- The functions of the bound unit that have a body in the source, each with
 its record. -/
 def unitFunctions (p : Modules.Program) : List (DeclRef × FileId × DeclView) :=
@@ -51,6 +44,15 @@ def unitFunctions (p : Modules.Program) : List (DeclRef × FileId × DeclView) :
   | .ok u => u.modules.flatMap fun m => (p.implRecords m).flatMap fun f =>
       ((p.view f).decls.filter fun d => d.kind == .func && d.body).map fun d => (.decl m d.name, f, d)
   | _ => []
+
+/-- The function the execution starts at: a bundle's `main`, or the function
+the build selects in a module program [PROG-3, MOD-9]. It is an ordinary
+function of the bound unit with a body and without generic parameters, and
+nothing starts where the build selects none that is. -/
+def entryOf (g : Given) (p : Modules.Program) : Option DeclRef :=
+  (match p.main with
+    | .bundle _ => some (.decl ⟨p.ownRoot, []⟩ "main")
+    | .graph _ => g.entry).filter fun r => (unitFunctions p).any fun (s, _, d) => s == r && !d.generic
 
 /-- Where the walk of the calls starts: the entry, and each function of the
 bound unit that takes no argument in `<…>`. -/
@@ -86,16 +88,14 @@ def programSite (p : Modules.Program) : Site :=
   | .graph r => { file := (r, ReadRecords.graphName) }
 
 /-- What the walk leaves unread: each root whose own walk does not end within
-the fuel, or the first where only the walk of them all does not; and the entry,
-where the build selects none or one that is no ordinary function of the bound
-unit with a body and without generic parameters [MOD-9]. -/
+the fuel, or the first where only the walk of them all does not; and the
+program, where nothing starts it. -/
 def unreadWalk (g : Given) (p : Modules.Program) : List Unread :=
   let unfinished := if (walk g p).2 then [] else
     match (roots g p).filter fun i => !Modules.closureEnds g.modules g.fuel p i.fn with
     | [] => (roots g p).take 1
     | rs => rs
-  let selected := (entryOf g p).any fun r => (unitFunctions p).any fun (s, _, d) => s == r && !d.generic
   unfinished.map (fun i => { site := Modules.declSite p i.fn, form := .unfinishedWalk }) ++
-    if selected then [] else [{ site := programSite p, form := .unselectedEntry }]
+    if (entryOf g p).isSome then [] else [{ site := programSite p, form := .unselectedEntry }]
 
 end Kernel.ReadProgram
