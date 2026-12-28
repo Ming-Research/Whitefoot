@@ -107,7 +107,7 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
   · unfold sourceRowOf at ran
     obtain ⟨_, _, eq⟩ := InPlaceCalls.sourceRow_joins five ran
     cases eq
-  swap
+  rotate_left
   · obtain ⟨body, result⟩ := stage_lands found named caller stands ran edge called stage
     exact ⟨body, .inr ⟨xs, i, second, stage, result⟩⟩
   have one := rowed_side derived rowed
@@ -239,7 +239,7 @@ theorem Delivered.destination (named : pt.fn = f.name) (stands : stmtAt f.body p
       leavingRootsBy posInfo f pt.pos 0 target.1.1 target.1.2 = [] ∧
       leavesAtomic f.body pt.pos target.1.1 target.1.2 = true := by
   rcases h.2 with ordinary | ⟨_, _, _, _, _, rfl, list⟩
-  swap
+  rotate_left
   · exact .inl list.destination
   obtain ⟨s, rd, fuel, l, _, landed, _, next, result⟩ := ordinary
   obtain ⟨q, at_, dst, _⟩ := result.goes
@@ -341,7 +341,7 @@ theorem Delivered.properties (h : Delivered prm src f pt t act dests entry resum
       cases second
   · refine ⟨list.arguments, list.continues, fun atomic _ => ?_⟩
     rw [(stage_facts stage).1] at atomic
-    cases atomic
+    exact (by decide : "return_stmt" ≠ "atomic_stmt") atomic
 
 /-- The continuation of a call that enters a body comes from a live
 edge of the caller. An exit's in-place call cannot supply this row. -/
