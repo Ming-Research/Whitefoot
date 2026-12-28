@@ -48,6 +48,34 @@ state still has every node that the state which entered the loop had. -/
 def StaysInside (inside kept : List (Visit σ)) (t : State σ) : Prop :=
   ∀ V ∈ kept, V ∈ inside ∧ ∀ n ∈ V.enter.nodes, n ∈ t.nodes
 
+/-- What the store and the clauses give on entering a loop. -/
+structure LoopEntered (row : List RowEntry) (derive : State σ → Obligation → Bool) (enter : State σ)
+    (h : HeaderInfo) (nexts : List (State σ)) (a : ArrivalAt σ) (out : SValuation → Prop) : Prop where
+  binder : BinderHolds σ h enter a false
+  summary : ∀ u, out u → CoversUnder σ enter a u → SummaryInputs σ enter enter h u a
+  ends : ReadsHeld σ enter a (enter.valueReads h.endpoints)
+  batch : ReadsHeld σ (baseBatchState enter h) a ((baseBatchState enter h).readsFor h.stated)
+  sources : ∀ u, out u → CoversUnder σ enter a u →
+    ReadSources σ (baseBatchState enter h) u a (h.stated.flatMap Stated.readUses)
+  available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter enter h a out)
+  cuts : ∀ u, out u → CoversUnder σ enter a u → HeaderCuts row enter enter h nexts a u
+
+/-- What a further iteration, whose last state is `s`, keeps of the arrival
+`prev` at the header before it. -/
+structure LoopRepeated (row : List RowEntry) (derive : State σ → Obligation → Bool) (enter s : State σ)
+    (h : HeaderInfo) (nexts : List (State σ)) (prev a : ArrivalAt σ) (out : SValuation → Prop) : Prop where
+  unchanged : UnwrittenKept σ enter h prev a
+  binder : BinderHolds σ h enter a true
+  next : NextBinder enter h prev a
+  took : TookKept enter prev a
+  summary : ∀ u, out u → CoversUnder σ s a u → SummaryInputs σ enter s h u a
+  batch : ReadsHeld σ (nextBatchState s h) a
+    ((nextBatchState s h).readsFor h.stated ++ (nextBatchState s h).valueReads h.endpoints)
+  sources : ∀ u, out u → CoversUnder σ s a u →
+    ReadSources σ (nextBatchState s h) u a (h.stated.flatMap Stated.readUses)
+  available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter s h a out)
+  cuts : ∀ u, out u → CoversUnder σ s a u → HeaderCuts row enter s h nexts a u
+
 /-- The edges an activation took to an arrival at a point, with the loops it
 is inside there. An edge may leave loops. Only a header's edge adds one, and a
 back edge replaces the visit it starts from. -/

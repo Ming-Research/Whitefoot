@@ -1,5 +1,6 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateSourceCode
 
 /-!
 # Checks that decide an act and an edge of symbolic code under one valuation

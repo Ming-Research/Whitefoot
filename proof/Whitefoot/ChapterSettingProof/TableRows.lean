@@ -152,6 +152,49 @@ theorem truth_key {r : String} {k : TruthRow} (h : truthOfRow r = some k) :
     | (cases h; done)
     | decide +kernel
 
+theorem bool2_decode {o : Op} {ws : List Owned} {d : Bool × Bool} (h : rowBool2.decode o [] ws = some d) :
+    ws = [Owned.bool d.1, Owned.bool d.2] := by
+  match ws, h with
+  | [], h =>
+    change (none : Option (Bool × Bool)) = some d at h
+    cases h
+  | [_], h =>
+    change (none : Option (Bool × Bool)) = some d at h
+    cases h
+  | _ :: _ :: _ :: _, h =>
+    change (none : Option (Bool × Bool)) = some d at h
+    cases h
+  | [a, b], h =>
+    replace h : (match (generalizing := false) boolOf? a, boolOf? b with
+      | some x, some y => some (x, y)
+      | _, _ => none) = some d := h
+    cases ea : boolOf? a with
+    | none =>
+      rw [ea] at h
+      cases h
+    | some x =>
+      cases eb : boolOf? b with
+      | none =>
+        rw [ea, eb] at h
+        cases h
+      | some y =>
+        rw [ea, eb] at h
+        cases h
+        rw [boolOf_some ea, boolOf_some eb]
+
+theorem bnot_decode {o : Op} {ws : List Owned} {d : Bool} (h : rowBnot.decode o [] ws = some d) :
+    ws = [Owned.bool d] := by
+  match ws, h with
+  | [], h =>
+    change (none : Option Bool) = some d at h
+    cases h
+  | _ :: _ :: _, h =>
+    change (none : Option Bool) = some d at h
+    cases h
+  | [a], h =>
+    replace h : boolOf? a = some d := h
+    rw [boolOf_some h]
+
 /-- A truth row takes truth values and gives the truth its row states of them. -/
 theorem truth_row {r : String} {k : TruthRow} {ws : List Owned} {z : Owned} (h : truthOfRow r = some k)
     (app : tableRow r ws = some z) :
@@ -162,24 +205,7 @@ theorem truth_row {r : String} {k : TruthRow} {ws : List Owned} {z : Owned} (h :
     intro o rows ap
     rw [Op.apply_single rows] at ap
     obtain ⟨d, hd, hz⟩ := eval_some ap
-    have hd' : (match ws with
-      | [a, b] =>
-        match boolOf? a, boolOf? b with
-        | some x, some y => some (x, y)
-        | _, _ => none
-      | _ => none) = some (d : Bool × Bool) := hd
-    split at hd'
-    · rename_i a b
-      cases ea : boolOf? a with
-      | none => simp [ea] at hd'
-      | some x =>
-        cases eb : boolOf? b with
-        | none => simp [ea, eb] at hd'
-        | some y =>
-          simp only [ea, eb, Option.some.injEq] at hd'
-          subst hd'
-          exact ⟨x, y, by rw [boolOf_some ea, boolOf_some eb], hz⟩
-    · cases hd'
+    exact ⟨d.1, d.2, bool2_decode hd, hz⟩
   unfold truthOfRow at h
   split at h
   · cases h
@@ -195,13 +221,7 @@ theorem truth_row {r : String} {k : TruthRow} {ws : List Owned} {z : Owned} (h :
     have ap := tableRow_some (o := .bnot) key (by decide +kernel) app
     rw [Op.apply_single (row := rowBnot) rfl] at ap
     obtain ⟨d, hd, rfl⟩ := eval_some ap
-    have hd' : (match ws with
-      | [a] => boolOf? a
-      | _ => none) = some (d : Bool) := hd
-    split at hd'
-    · rename_i a
-      exact ⟨[d], _, by rw [boolOf_some hd']; rfl, rfl, rfl⟩
-    · cases hd'
+    exact ⟨[d], _, bnot_decode hd, rfl, rfl⟩
   · cases h
 
 /-! ## Domain queries -/

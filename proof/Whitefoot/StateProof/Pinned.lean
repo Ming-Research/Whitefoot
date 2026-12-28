@@ -10,6 +10,7 @@ this where the nodes it makes are computed from older ones, or take a content
 that the act's evidence fixes. -/
 
 namespace Kernel.StateProof
+open Extend FollowsProof
 
 variable {σ : StateSetting}
 

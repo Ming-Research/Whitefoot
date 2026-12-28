@@ -922,16 +922,6 @@ def answersHold (u : IndexUse) (b : Body String) (st : State secondCaseStateSett
       | none => false) &&
     queryAgreesAt secondCaseCells b u.node st a val a.store act u.questions
 
-/-- Both spellings of the bound must compare the same operands as the
-translated obligation `i < 4`, even when two different offsets both fit. -/
-def boundOperands (fr : RelFrame secondCaseRelSetting) (store : Store)
-    (act : ActId) (val : Valuation) : Query String → Bool
-  | .ltLen offset base =>
-    evalInt secondCaseRelSetting fr (.name "i") == some (Int.ofNat (val offset)) &&
-    lenOf secondCaseCells val store act base == some 4 &&
-    (offset :: base.steps.flatMap StepR.syms).all fun i => !i.keyed
-  | _ => false
-
 def operandsMatch (u : IndexUse) (st : State secondCaseStateSetting)
     (a : ArrivalAt secondCaseStateSetting) (act : ActId) (val : Valuation) : Bool :=
   u.questions.all (boundOperands (a.frameOf st) a.store act val)
