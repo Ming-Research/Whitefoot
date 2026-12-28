@@ -19,7 +19,7 @@ def HolderUnder (ms : Nat → Machine SourcePt) (j t : Nat) (v : StrandId) : Han
   | .result s | .statement s => v <+: s
   | .status => False
 
-theorem HolderUnder.next (hld : HolderUnder ms j t v h) : HolderUnder ms j (t + 1) v h := by
+theorem HolderUnder.later (hld : HolderUnder ms j t v h) : HolderUnder ms j (t + 1) v h := by
   cases h with
   | place q => exact StoredBy.mono hld (Nat.le_succ _)
   | _ => exact hld
@@ -120,7 +120,7 @@ theorem MemberLaunch.holders (V : MemberLaunch c env ms p j st g members cells n
     have old := HandleOrder.live_before reach step live absent
     have past := ih ju (by omega)
     rcases HandleSteps.holders_gain reach step holder held with kept | put
-    · exact (past i own old holder kept).next
+    · exact (past i own old holder kept).later
     have from_ : GainsHandle (ms u) (ms (u + 1)) src i := by
       by_cases took : ∃ h, (ms u).heldAt i h = true ∧ (ms u).takes (ms (u + 1)) src i h = true
       · exact .inl took

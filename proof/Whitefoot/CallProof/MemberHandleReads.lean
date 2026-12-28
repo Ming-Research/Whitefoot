@@ -111,6 +111,31 @@ theorem MemberInputs.holder_apart (I : MemberInputs c env r J view ms p)
   have impossible := ov_apart_of_covers apart over cov
   simp [Place.overlaps, ov_covers_refl] at impossible
 
+/-- The exact holder under a frozen link points to another object
+of this member. The chain ends in a mutable binding or state. -/
+theorem selection_source
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (V : MemberLaunch c env ms p j st g members cells next v l) (free : ¬ Race (ms j).trace)
+    (holders : ∀ i : ObjId, v <+: i.1 → (ms t).liveAt i = true →
+      ∀ q, (ms t).heldAt i (.place q) = true → StoredBy ms j t v q)
+    {z : Strand SourcePt} {f : Frame SourcePt} {source : Place → Prop} {o : ObjId}
+    (sel : SelectsHandle (ms t).store z f source o)
+    (links : ∀ q i, source q → q.root = .frozen i → (ms t).liveAt i = true) :
+    (ms t).liveAt o = true → v <+: o.1 →
+      ∃ q, source q ∧ q.root.immutableB = false ∧ ∃ d, q.covers d = true ∧ StoredBy ms j t v d := by
+  induction sel with
+  | @selected q h i from_ _ get has root =>
+    intro live own
+    obtain ⟨d, cov, held⟩ := HandlePlaces.handle_place get has
+    have plain : q.root.immutableB = false := by
+      rcases root with ⟨_, _, eq⟩ | ⟨_, eq, _⟩ <;> rw [eq] <;> rfl
+    exact ⟨q, from_, plain, d, cov, holders i own live d held⟩
+  | @frozen u q h i _ from_ root get has ih =>
+    intro live own
+    obtain ⟨d, cov, held⟩ := HandlePlaces.handle_place get has
+    exact ih (links q u from_ root) ((holders i own live d held).frozen history V free
+      ((ov_covers_iff.mp cov).1.trans root))
+
 /-- Only the mutable source needs a read witness. At every frozen link,
 the exact handle place determines the owner of the next object. -/
 theorem MemberInputs.selection_apart (I : MemberInputs c env r J view ms p)
@@ -128,20 +153,10 @@ theorem MemberInputs.selection_apart (I : MemberInputs c env r J view ms p)
       ReadLayer view (ms p) (ms j) g y k { kind := .read, place := q })
     (links : ∀ q i, source q → q.root = .frozen i → (ms t).liveAt i = true) :
     (ms t).liveAt o = true → ¬ v <+: o.1 := by
-  induction sel with
-  | @selected q h i from_ _ get has root =>
-    intro live own
-    obtain ⟨d, cov, held⟩ := HandlePlaces.handle_place get has
-    have plain : q.root.immutableB = false := by
-      rcases root with ⟨_, _, eq⟩ | ⟨_, eq, _⟩ <;> rw [eq] <;> rfl
-    obtain ⟨b, over, read⟩ := reads q from_ plain
-    exact I.holder_apart run cut lt made history L V ne ys free read
-      (ov_covers_trans over cov) (holders i own live d held)
-  | @frozen u q h i _ from_ root get has ih =>
-    intro live own
-    obtain ⟨d, cov, held⟩ := HandlePlaces.handle_place get has
-    exact ih (links q u from_ root) ((holders i own live d held).frozen history V free
-      ((ov_covers_iff.mp cov).1.trans root))
+  intro live own
+  obtain ⟨q, from_, plain, d, cov, stored⟩ := selection_source history V free holders sel links live own
+  obtain ⟨b, over, read⟩ := reads q from_ plain
+  exact I.holder_apart run cut lt made history L V ne ys free read (ov_covers_trans over cov) stored
 
 #print axioms MemberInputs.selection_apart
 
