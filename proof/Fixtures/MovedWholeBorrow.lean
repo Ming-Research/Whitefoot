@@ -9,7 +9,8 @@ import Fixtures.UnreachedReads
 row of `f(a: &c, b: 0_u64)`, run after `c` was moved out, forms the reference
 without an access, and the place exists although nothing is held there. No path
 of the state leads there, for `RefTarget.given` takes the content of the
-version even where the path is empty.
+version even where the path is empty. `Store.borrowedThere` asks for that
+content, and the statements about a direct borrow use it.
 
 The body below borrows `out` at that operand, and every comparison of the rows
 passes, as in #2231. So the content of the binding is no consequence of the
@@ -61,18 +62,51 @@ def other : Lowered := program (B "out")
 
 def same : Lowered := program (B "c")
 
-/-- The place the borrow gives, whether it exists, and whether it holds
-anything. -/
+/-- The place the borrow gives, whether it exists, and whether a reference
+can be formed to it. -/
 def borrowed : Option (Place × Bool × Bool) := do
   let x ← (sitesOf other).find? (·.frame.point == (0, 3))
   let .ok s [] (.endExecution _ _ (.ref p _)) :=
     execRow x.strand.reach (firstOperand fun h => .finish (.endExecution "" [] h)) x.machine.store [] | none
-  return (p, s.placeExists p, (s.get? p).isSome)
+  return (p, s.placeExists p, s.borrowedThere p)
 
 #guard borrowed == some (at0 "c", true, false)
 #guard accepted cells other.pr other.prog
 #guard firstRefusal other nine == []
 #guard !accepted cells same.pr same.prog
+
+/-! ## The condition
+
+A pair whose binding holds both parts, whose first part was moved out, and
+which was moved whole. A binding of a reference holds one too. -/
+
+def pair (parts : Parts) : Store :=
+  ({ acts := [([], 0)] } : Store).setRoot (.binding ([], 0) "pair") (some (.owned (.agg false 0 parts)))
+
+def full : Store := pair (.full (u 0) (.full (u 1) .nil))
+
+def partMoved : Store := pair (.vacant (.full (u 1) .nil))
+
+def movedWhole : Store := { acts := [([], 0)] }
+
+/-- The root holds a reference, which has no value of its own to refer to. -/
+def referring : Store :=
+  ({ acts := [([], 0)] } : Store).setRoot (.binding ([], 0) "pair") (some (.ref (at0 "other") []))
+
+def whole : Place := at0 "pair"
+
+#guard full.borrowedThere whole
+-- A value that lacks a part is still a value of its root.
+#guard partMoved.borrowedThere whole
+#guard movedWhole.placeExists whole && !movedWhole.borrowedThere whole
+#guard referring.placeExists whole && referring.holds whole && !referring.borrowedThere whole
+-- The slot of the part that was moved is a place still.
+#guard partMoved.borrowedThere (whole.below [0]) && !partMoved.holds (whole.below [0])
+#guard !movedWhole.borrowedThere (whole.below [0]) && !partMoved.borrowedThere (whole.below [2])
+
+/-- Of a place below its root the condition is that it exists. -/
+example (s : Store) (p : Place) (steps : p.path ≠ []) : s.borrowedThere p = s.placeExists p :=
+  PlaceFrame.borrowed_of_steps steps
 
 /-! ## The act -/
 

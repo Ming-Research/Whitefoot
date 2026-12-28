@@ -425,7 +425,7 @@ theorem grounded_words (d : RowContext C P Ty) {s : Store} {q : Place} {t : Ty} 
     (start : RowFormedStep.Grounded d s q) (base : RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) q = some t)
     (desc : descriptor s q = some (n, h, c)) : n < 2 ^ 64 ∧ c < 2 ^ 64 := by
   have ta := (RowEdit.storage_facts base).1
-  obtain ⟨K, _, again, good⟩ := start (RowHeldFit.root_typed ta)
+  obtain ⟨K, _, again, good, _⟩ := start (RowHeldFit.root_typed ta)
   obtain ⟨there, fit⟩ := good.part t ta
   obtain ⟨L, _, no, fit⟩ := FormedFit.clear again rfl there good.occ ta fit
   exact desc_small (RowEditAccess.lawful d) fit no base desc

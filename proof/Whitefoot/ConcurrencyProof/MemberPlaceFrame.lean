@@ -775,6 +775,66 @@ theorem exists_iff (s : Store) (p : Place) :
     rw [dl]
     exact ⟨fun h l' j' e => by obtain ⟨rfl, rfl⟩ := snoc_inj e; exact h, fun h => h l j rfl⟩
 
+theorem owns_holds {s : Store} {p : Place} (h : s.ownsValue p = true) : s.holds p = true := by
+  unfold Store.ownsValue at h
+  unfold Store.holds
+  cases here : s.get? p with
+  | none => simp [here] at h
+  | some _ => rfl
+
+/-- What a root holds alone decides whether it holds an owned value. -/
+theorem owns_of_root {s t : Store} {r : Root} (h : s.root? r = t.root? r) :
+    s.ownsValue ⟨r, []⟩ = t.ownsValue ⟨r, []⟩ := by
+  have h : s.get? ⟨r, []⟩ = t.get? ⟨r, []⟩ := h
+  unfold Store.ownsValue
+  rw [h]
+
+/-- A place with a part is one below a root that holds an owned value. -/
+theorem owns_of_part {s : Store} {r : Root} {l : Path} {j : Nat} (h : hasPart s ⟨r, l⟩ j = true) :
+    s.ownsValue ⟨r, []⟩ = true := by
+  have some_ : ∃ v, s.get? ⟨r, l⟩ = some (.owned v) := by
+    unfold hasPart at h
+    split at h
+    · next eq => exact ⟨_, eq⟩
+    · next eq => exact ⟨_, eq⟩
+    · cases h
+  obtain ⟨v, here⟩ := some_
+  cases l with
+  | nil => simp [Store.ownsValue, here]
+  | cons i l =>
+    cases root : s.root? r with
+    | none => simp [Store.get?, root] at here
+    | some x =>
+      cases x with
+      | owned w =>
+        have whole : s.get? ⟨r, []⟩ = some (.owned w) := root
+        simp [Store.ownsValue, whole]
+      | ref => simp [Store.get?, root] at here
+      | range => simp [Store.get?, root] at here
+
+/-- `Store.borrowedThere` asks that the place exists, and of a whole root that
+it holds an owned value. -/
+theorem borrowed_iff (s : Store) (p : Place) :
+    s.borrowedThere p = true ↔ s.placeExists p = true ∧ (p.path = [] → s.ownsValue p = true) := by
+  unfold Store.borrowedThere
+  rw [Bool.and_eq_true]
+  refine and_congr_right fun here => ⟨fun whole empty => ?_, fun whole => ?_⟩
+  · obtain ⟨r, path⟩ := p
+    obtain rfl : path = [] := empty
+    exact whole
+  · by_cases empty : p.path = []
+    · obtain ⟨r, path⟩ := p
+      obtain rfl : path = [] := empty
+      exact whole rfl
+    · have last := ((exists_iff s p).mp here).2.2 _ _ (List.dropLast_concat_getLast empty).symm
+      exact owns_of_part last
+
+/-- Below a root a reference can be formed wherever the place exists. -/
+theorem borrowed_of_steps {s : Store} {p : Place} (steps : p.path ≠ []) :
+    s.borrowedThere p = s.placeExists p :=
+  Bool.eq_iff_iff.mpr ⟨fun h => ((borrowed_iff s p).mp h).1,
+    fun h => (borrowed_iff s p).mpr ⟨h, fun empty => absurd empty steps⟩⟩
+
 /-- The place one step below another exists where that one exists and holds
 an aggregate with the part. -/
 theorem exists_snoc (s : Store) (r : Root) (l : Path) (i : Nat) :

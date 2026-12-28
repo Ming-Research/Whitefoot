@@ -1090,8 +1090,8 @@ def recordHeld (ts : List Place) (support : RefSupport) : Option Held :=
 row of activation `act` of body `b`: at each access whose records bind, in
 `act`, a reference variable of `bound` (those the node's events bind), the
 variable, whether the places the record selects exist in the store before the
-access and the key sets the reference depends on lie outside the variable's
-own binding, and whether, where the places and a range's base lie outside the
+access, a whole root among them holding an owned value, and the key sets the
+reference depends on lie outside the variable's own binding, and whether, where the places and a range's base lie outside the
 activation, they hold values of the variable's declared shape but at the
 places `holes` of the variable exempts and the key sets are backed (true
 within the activation). -/
@@ -1101,7 +1101,7 @@ def formedPlacesJudged (cells : TypeCells T) (b : Body T) (act : ActId) (bound :
     | .refBind (.binding a name) ts support =>
       match (if a == act && bound.contains name then recordHeld ts support else none) with
       | some held =>
-        [(name, ts.all x.before.placeExists && support.selectors.all (·.root != .binding act name),
+        [(name, ts.all x.before.borrowedThere && support.selectors.all (·.root != .binding act name),
           !(ts.all (outsideAct act) && support.base.all (outsideAct act)) ||
             heldFits cells x.before (holes name) b name held)]
       | none => []
