@@ -156,7 +156,7 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     ∃ B, After σ S u a A (.write root place wk ver) w b B := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2
-  obtain ⟨p, c, valid, under, gives, put, same, attributed, apart, typed, hist, alike⟩ := taken
+  obtain ⟨p, c, valid, under, gives, put, same, attributed, apart, typed, hist, alike, _⟩ := taken
   obtain ⟨tp, led⟩ := write_led wS al cover formed valid under attributed alike
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -389,7 +389,7 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     ∃ B, After σ S u a A (.through ref place wk ver) w b B := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2.wellFormed
-  obtain ⟨t, p, c, among, _, one, valid, under, gives, put, same, attributed, apart, typed, hist, resolves⟩ := taken
+  obtain ⟨t, p, c, among, _, one, valid, under, gives, put, same, attributed, apart, typed, hist, resolves, _⟩ := taken
   have F := through_formed wf formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, knownRef⟩ := formed

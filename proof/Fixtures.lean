@@ -473,6 +473,7 @@ import Fixtures.StoreWays
 import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
 import Fixtures.TemporaryWays
+import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays

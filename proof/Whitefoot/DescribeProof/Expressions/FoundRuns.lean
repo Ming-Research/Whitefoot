@@ -152,6 +152,9 @@ theorem run_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
   have typed : typedHeld σ (.range r es ks) ty = true := by
     unfold typedHeld
     rw [inRange, Bool.true_and]
+    show (σ.referent ty).isSome = true
+    rw [refers]
+    rfl
   unfold NewNodesTaken
   generalize st.perform act = T at next nodes self ⊢
   have sub : ∀ n ∈ st.nodes, n ∈ T.nodes := fun n inside => by
