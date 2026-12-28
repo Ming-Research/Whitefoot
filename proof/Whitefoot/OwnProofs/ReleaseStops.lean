@@ -680,7 +680,7 @@ theorem SeqRun.releaseStopsExcluded : SeqRun.ReleaseStopsExcluded := by
     | drop a =>
       have ready := (count.queue st mem).ready
       rw [due] at ready
-      have idle := activation_idle reach.2.2.1.wellFormed.2.1 ready.2.1
+      have idle := activation_idle reach.2.2.1.wellFormed.2.1 (ready.2.1 edged)
       simp only [pendingStep, idle, Bool.false_eq_true, ↓reduceIte] at step
       cases step
   | nil =>

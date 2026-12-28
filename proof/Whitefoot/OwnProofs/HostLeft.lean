@@ -145,7 +145,7 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
     exact Option.some.inj (prog.symm.trans prog')
   subst same
   have old := level_waiting reach run live mem mode stands
-  have order : (g :: callers).Pairwise fun f g => g.act.2 < f.act.2 := (stands.static reach mem).order
+  have order : (g :: callers).Pairwise fun f g => R.order.rank g.act < R.order.rank f.act := (stands.static reach mem).order
   have below : ∀ h ∈ callers, h.act ≠ g.act := fun h hh eq => by
     have lt := (List.pairwise_cons.mp order).1 h hh
     rw [eq] at lt

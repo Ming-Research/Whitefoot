@@ -32,7 +32,7 @@ abbrev accs (d : RowPart C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) : List (SAcces
 /-- What the proofs on the accesses of an event `e` read of the row: the
 premises of the statement, and the row's cut at the boundary before `e`. -/
 structure Inside (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty) where
-  headers : HeadersMatchTheirStatements d.R
+  headers : d.R.HeadersMatchTheirStatements
   named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true
   states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
   split : d.node.evs = pre ++ e :: post

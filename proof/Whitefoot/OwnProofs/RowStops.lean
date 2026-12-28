@@ -171,8 +171,8 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             (by rw [alone]; simpa only [List.any_cons, List.any_nil, Bool.or_false] using others) hf point
             (by simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt])
           rw [alone] at header
-          have reads := guard C P Ty R m s st g callers o h seen next reach headers named live hs hp hm words
-            others hf
+          have reads := guard C P Ty R m s st g callers o h seen next reach headers named live
+            (reach.2.2.1.calm hx) hs hp hm words others hf
           split at step
           · rename_i why' bad
             cases step

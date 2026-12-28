@@ -505,7 +505,7 @@ read. None is of a one-word cell: a guard reads bindings, constants and what
 its reference variables select, and a selected place lies at a root of a type,
 which a cell's word is not. -/
 theorem guardReadsDefined : GuardReadsDefined := by
-  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live calm hs hp hm words others hf
+  intro C P Ty _ _ R m s st f callers o h seen next reach headers named live calm hs hp hm words others hf
   obtain ⟨_, all, each⟩ := GuardReads.attempts_checked reach headers named live calm hs hp hm words others hf
   exact GuardReads.reads_of_attempts (fun q k acc ok => ⟨(each q k acc ok).1, (each q k acc ok).2.1⟩) _ [] all
 

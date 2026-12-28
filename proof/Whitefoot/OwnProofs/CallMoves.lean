@@ -297,7 +297,7 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
   have stands := at'.standing h direct old there
   have rel := FrameStep.stepAt_rel (src := .strand s)
     h.1.2.2.1.inv h.2.2.2.1
-  exact ⟨stands, spared_moves next grows all rel old there stands (saved_present h) (waited_present h)⟩
+  exact ⟨stands, spared_moves next grows all rel old there stands (saved_present h direct) (waited_present h)⟩
 
 /-- `Ongoing.At.move` for the host's production of an outcome, which moves no
 frame. -/
