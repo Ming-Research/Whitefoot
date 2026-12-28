@@ -1063,6 +1063,8 @@ import Whitefoot.CallProof.MemberHit
 import Whitefoot.CallProof.MemberListed
 import Whitefoot.CallProof.MemberCuts
 import Whitefoot.CallProof.MemberCompanion
+import Whitefoot.CallProof.MemberWindow
+import Whitefoot.CallProof.MemberContributions
 import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
