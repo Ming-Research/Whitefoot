@@ -155,12 +155,21 @@ private theorem noInstances {src : Source} {prm : RowParams}
   rw [empty] at found
   cases found
 
+omit [DecidableEq σ.Ty] in
+private theorem noInstanceResults {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    (empty : ∀ caller offset, prm.target caller offset = none) : InstanceResultsRead src prm sp := by
+  intro f _ x _ t as d inst
+  obtain ⟨offset, found⟩ := instanceOf?_target inst
+  rw [empty] at found
+  cases found
+
 /-- What the kernel decides, and what holds of a reading at every state,
 value and type, make a reading that is true of a source without invariants and
 separation certificates. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
     (instances : InstanceArgumentsWritten (readSource tree) prm)
+    (instanceResults : InstanceResultsRead (readSource tree) prm sp)
     (parses : ∃ (kind : RecordKind) (bs : Bytes) (toks : List Tok), judgeRecord kind bs = .derived tree toks)
     (table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
       OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws)
@@ -204,6 +213,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   table := table
   operation := operation
   instanceArguments := instances
+  instanceResults := instanceResults
   rowKeys := by
     intro f hf p hp ck row kids target
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.rowKeys f hf) p hp
@@ -670,7 +680,7 @@ private theorem firstCase_released : ∀ f ∈ firstCaseSource.fns, ∀ (pt : So
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts
-    (noInstances (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
+    (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read firstCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
     (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
@@ -809,7 +819,7 @@ private theorem secondCase_released : ∀ f ∈ secondCaseSource.fns, ∀ (pt : 
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts
-    (noInstances (fun _ _ => rfl)) ?_ secondCase_table
+    (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read secondCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)

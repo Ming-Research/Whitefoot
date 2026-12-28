@@ -8,7 +8,8 @@ Each reading here is one the library proves true (`StateReadingProof.lean`)
 or the zero division's, with one field changed, or the rows with one changed,
 and `StateReading` refuses it. One is a small program's of its own, whose
 borrow no other condition reads, and two change the setting: `TypesRead`
-refuses an unknown element and `PlacesRead` another slot.
+refuses an unknown element and `PlacesRead` another slot. The last section reads
+the results of a host function in the order of its fields, and in the other.
 -/
 
 namespace Kernel.StateReadingControls
@@ -436,6 +437,105 @@ theorem byValue_not_reading (bound : List (String × Owned)) :
     refine ⟨⟨⟨hn, hp⟩, hr⟩, fun x hx => ?_⟩
     simp only [Bool.not_eq_true', Option.isNone_iff_eq_none]
     exact reading.parameters f hf x hx
+  revert all
+  decide +kernel
+
+/-! ## The results of a library or host function -/
+
+/-- The items of a program that binds two results of a function it does not
+define. -/
+def halvesItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let (low, high) = split(value: 3_u64);",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"]))
+
+/-- Its source. -/
+def halves : Source := readSource (.node "program" (CTree.toTreeList halvesItems))
+
+/-- The function is a host function. -/
+def splitTarget : CallTarget := {
+  name := "split"
+  copy := true
+  kind := .host "split" [] false
+  params := [("value", .owned)] }
+
+def halvesParams : RowParams :=
+  { firstCaseParams with
+    callee := fun src path => if path == ["split"] then .external "split" else firstCaseParams.callee src path
+    target := fun _ _ => some splitTarget }
+
+/-- The first case's setting, with two fields: `first` before `second`. -/
+abbrev halvesSetting : StateSetting :=
+  { firstCaseStateSetting with
+    field := fun _ name =>
+      if name == "first" then some (0, wordMT) else if name == "second" then some (1, wordMT) else none }
+
+/-- A reading that declares `split` with results of these names. -/
+def halvesReading (names : List String) : SourceStateParams halvesSetting :=
+  { entry := fun _ => none
+    declared := fun name =>
+      if name == "split" then
+        some { params := ["value"], contract := { params := ["value"], result := "", requires := [], ensures := [] },
+               resultTy := wordMT, ctx := { results := names.map fun x => (x, wordMT) } }
+      else none
+    litTy := fun _ => none
+    exprTy := fun _ _ _ => none
+    refOf := fun _ => none
+    stateOf := fun _ => none
+    headerInvariants := fun _ _ => []
+    localInvariant := fun _ _ => none
+    separation := fun _ _ => none
+    rowReading := fun _ _ _ => none }
+
+/-- Whether the results of the instance an expression calls, if it calls one,
+are the fields of its value in order. -/
+def resultsRead {σ : StateSetting} (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (caller : String)
+    (e : Tree) : Bool :=
+  match (instanceOf? prm src caller none e).bind fun y => sp.declared y.1.name with
+  | some d => d.ctx.results.length == 1 ||
+      (d.ctx.results.map (·.1)).zipIdx.all fun y => (σ.field d.resultTy y.1).map (·.1) == some y.2
+  | none => true
+
+theorem instanceResults_iff {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ} :
+    InstanceResultsRead src prm sp ↔
+      (src.fns.all fun f => (typedExprs f).all fun x => resultsRead src prm sp f.name x.2) = true := by
+  constructor
+  · intro reading
+    refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => ?_
+    unfold resultsRead
+    split
+    · rename_i d found
+      obtain ⟨⟨t, as⟩, inst, declared⟩ := Option.bind_eq_some_iff.1 found
+      by_cases one : d.ctx.results.length = 1
+      · exact Bool.or_eq_true_iff.2 (.inl (beq_iff_eq.2 one))
+      · refine Bool.or_eq_true_iff.2 (.inr (List.all_eq_true.2 fun y mem => beq_iff_eq.2 ?_))
+        exact reading f hf x hx t as d inst declared one y.2 y.1 (List.mem_zipIdx_iff_getElem?.1 mem)
+    · rfl
+  · intro all f hf x hx t as d inst declared several k r at_
+    have here := List.all_eq_true.mp (List.all_eq_true.mp all f hf) x hx
+    unfold resultsRead at here
+    rw [inst, Option.bind_some, declared] at here
+    rcases Bool.or_eq_true_iff.1 here with one | each
+    · exact absurd (beq_iff_eq.1 one) several
+    · exact beq_iff_eq.1 (List.all_eq_true.1 each (r, k) (List.mem_zipIdx_iff_getElem?.2 at_))
+
+/-- The program calls the function and binds what the reading declares, so the
+two results below are of that call. -/
+theorem halves_called : (halves.fns.any fun f => (typedExprs f).any fun x =>
+    (instanceOf? halvesParams halves f.name none x.2).any fun y =>
+      ((halvesReading ["first", "second"]).declared y.1.name).any fun d => d.ctx.results.length == 2) = true := by
+  decide +kernel
+
+/-- Declared in the order of the fields, the results are read. -/
+theorem halves_read : InstanceResultsRead halves halvesParams (halvesReading ["first", "second"]) :=
+  instanceResults_iff.2 (by decide +kernel)
+
+/-- Declared in the other order, they are not: the row would write the first
+part to the binder of `second`, and the acts would read the second. -/
+theorem swapped_not_read : ¬ InstanceResultsRead halves halvesParams (halvesReading ["second", "first"]) := by
+  intro reading
+  have all := instanceResults_iff.1 reading
   revert all
   decide +kernel
 

@@ -1643,6 +1643,7 @@ import Whitefoot.DescribeProof.Forms.ResumedRows
 import Whitefoot.DescribeProof.Forms.ResumedMatch
 import Whitefoot.DescribeProof.Forms.ResumedSet
 import Whitefoot.DescribeProof.Forms.TupleAfter
+import Whitefoot.DescribeProof.Forms.TupleNames
 import Whitefoot.DescribeProof.Forms.SetTargets
 import Whitefoot.DescribeProof.Forms.SetHistory
 import Whitefoot.DescribeProof.Forms.SetResult

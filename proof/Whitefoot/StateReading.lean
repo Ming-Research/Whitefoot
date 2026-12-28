@@ -250,6 +250,15 @@ def InstanceArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
       InstanceExpression prm src pt pi marked e → instanceOf? prm src pt.fn marked e = some (t, as) →
       as.length = t.params.length
 
+/-- Each result of a library or host function that a call names is the field of
+its index in the type of the value the call returns [FN-1]. The function has no
+body in the source, so `PlacesRead.lists`, which reads the names from a
+function's own, does not cover it. A list of one result is that value. -/
+def InstanceResultsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (t : CallTarget) (as : List Tree) (d : DeclaredFn σ),
+    instanceOf? prm src f.name none x.2 = some (t, as) → sp.declared t.name = some d → d.ctx.results.length ≠ 1 →
+      ∀ (k : Nat) (r : String), (d.ctx.results.map (·.1))[k]? = some r → (σ.field d.resultTy r).map (·.1) = some k
+
 /-! ## The condition -/
 
 /-- The parameters and the setting of a symbolic code are read from the
@@ -262,6 +271,8 @@ named constants hold at the start of an execution.
   name the row by reads back as the row and the type arguments the call writes,
   so the setting applies the row the call runs [CALL-6].
 - `instanceArguments`: a supplied instance takes all the written operands.
+- `instanceResults`: the results a supplied instance declares are the fields of
+  its one value, in order.
 - `borrows`: no operand that a row, a construction or a run of elements takes the
   value of borrows a place: a row's operands have its types [OP-17], an aggregate
   holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
@@ -335,6 +346,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     resolveCall prm src (.node "call" ck) = .operation row →
       rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
   instanceArguments : InstanceArgumentsWritten src prm
+  instanceResults : InstanceResultsRead src prm sp
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
     (∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none) ∧
       ∀ p, borrowedOutright x.2 = some p → ∀ b, measured? prm src p ≠ some (b, .entries)

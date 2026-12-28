@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.Destructured
 import Whitefoot.DescribeProof.Forms.ResultMatched
 import Whitefoot.DescribeProof.Forms.ResumedMatch
+import Whitefoot.DescribeProof.Forms.TupleNames
 
 /-!
 # A result list a library or host function returned (part L8, #2122)
@@ -10,7 +11,7 @@ Such a function returns its results as one value. The row takes it out of the
 slot and writes its parts to the binders in order. The acts put it into a binding
 of their own, `%results`, read each result there by its name, declare the binder
 of it, and let that binding leave (`tuple_after_takes`). The two agree where the
-result a name reads is the part of the same index (`ordered`).
+result a name reads is the part of the same index (`results_in_order`).
 -/
 
 namespace Kernel
@@ -38,7 +39,7 @@ theorem full_parts : ∀ (l : List (Option Owned)) (n : Nat), (∀ k, k < n → 
     obtain ⟨w, first⟩ := full 0 (by omega)
     rw [List.getElem?_cons_zero] at first
     obtain rfl := Option.some.inj first
-    rw [List.filterMap_cons_some (b := w) rfl] at got
+    rw [List.filterMap_cons_some (f := id) (a := some w) (b := w) rfl] at got
     cases k with
     | zero =>
       rw [List.getElem?_cons_zero] at got ⊢
@@ -59,7 +60,7 @@ theorem listed_writes {act : ActId} {pos : SPos} {get : Nat → Owned} : ∀ (rs
   | [], _ :: _, _, _, no, _, _ => by simp at no
   | _ :: _, _ :: _, [], _, _, no, _ => by simp at no
   | r :: rs, x :: names, u :: parts, n, one, two, each => by
-    have rest := listed_writes rs names parts (n + 1) (by simpa using one) (by simpa using two) fun k w at_ => by
+    have rest := listed_writes (act := act) (pos := pos) (get := get) rs names parts (n + 1) (by simpa using one) (by simpa using two) fun k w at_ => by
       have := each (k + 1) w (by rw [List.getElem?_cons_succ]; exact at_)
       rw [show n + 1 + k = n + (k + 1) by omega]
       exact this
@@ -193,14 +194,16 @@ theorem declare_beside {σ : StateSetting} (laws : StateLaws σ) {st : State σ}
   refine ⟨?_, ?_, ?_⟩
   · have off : (root == o) = false := beq_eq_false_iff_ne.2 ne
     rw [formal?_eq] at own
-    have known : (st.perform (.declare y root x ver')).known = st.known := by rw [eq]; rfl
+    have known : (st.perform (.declare y root x ver')).known = st.known := by
+      rw [eq]
+      exact addNode_known st ver' _ t
     have names : (st.perform (.declare y root x ver')).names = (y, root) :: st.names := by rw [eq]
     rw [formal?_eq, known, names, List.any_cons]
     dsimp only
     rw [off, Bool.false_or]
     exact own
   · rw [eq]
-    exact (setRoot_rootVer_ne _ _ ne.symm).trans now
+    exact (setRoot_rootVer_ne _ _ ne.symm).trans ((addNode_rootVer st ver' _ t o).trans now)
   · obtain ⟨n, found, is⟩ := Extend.node?_of_tyOf type
     rw [← is]
     exact Extend.tyOf_of_node? (adds.kept _ n found)
@@ -266,9 +269,12 @@ theorem does_listed (row : AtReads R src env entryStart m prior s f st0 strand f
       obtain ⟨r', there', is⟩ := rootless_roots (rootless_one (a := .read name o [.field field]) rfl) _ r there
       rw [← is]
       exact off x mem ne r' there'
-    refine does_binds_beside row (aside := aside) [y]
+    have path' : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+        (writeAll ([y].map (PartBinding.write f.readAct))
+          (writeAll (zs.map fun z => PartBinding.write f.readAct z.2) next)) t acc := path
+    refine does_binds_beside row (aside := aside) [y] (t := t) (acc := acc)
       (next := writeAll (zs.map fun z => PartBinding.write f.readAct z.2) next) (along.step taken fun _ => rfl) edgeD
-      places (fun x mem => ?_) (fun x mem w from_ covers => ?_) path beside (fun x mem => ?_) aside1.valid
+      places (fun x mem => ?_) (fun x mem w from_ covers => ?_) path' beside (fun x mem => ?_) aside1.valid
       fun b last t' acc' along' places' path' beside' valid' kept => ?_
     · rw [List.mem_singleton.1 mem]
       exact ⟨free1, apart1⟩
@@ -619,8 +625,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {st0 : State (R.setting src)} {inputs : SValuation → Prop}
 
 /-- The source's statement binds the same list as the row's. -/
-theorem list_back {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {bound : Nat}
-    {pos : SPos} (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) (hs : stmtAt fn.body pos = some s0)
+theorem list_back {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
+    {bound : List (String × Owned)} {pos : SPos} (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) (hs : stmtAt fn.body pos = some s0)
     {c : Tree} (find : (RootTypes.rowStmt fn pos s0).kids.find? (·.prod == "call") = some c) :
     ∃ pm, Back s0 pm (RootTypes.rowStmt fn pos s0) := by
   cases move : partMove? (scopeAt fn pos) s0.stmt with
@@ -641,10 +647,7 @@ theorem list_back {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams 
     exact List.find?_eq_none.1 none_ k hk (by rw [place]; rfl)
 
 /-- A result list whose results a library or host function returned goes on by
-its edge.
-
-- `ordered`: each result the call declares is the field of its index in the type
-  of the call's result. -/
+its edge. -/
 theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env entryStart received) (plain : m.Plain)
     (others : OthersKeep R src env m prior)
@@ -657,10 +660,7 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     (kind : pi.stmt.prod = "let_stmt") {k : String} (form : formOf pi.stmt = some (k, "tuple"))
     (value : valueForm? pi.stmt = none) (passes : propagated? pi.stmt = none) {c : Tree}
     (find : pi.stmt.kids.find? (·.prod == "call") = some c) {t : CallTarget} {as : List Tree}
-    (inst : instanceOf? (R.params src) (R.source src) fn.name none (.node "expr" [c]) = some (t, as))
-    (ordered : ∀ d, (R.stateParams src).declared t.name = some d →
-      (bindsAfter pi.stmt).length = d.ctx.results.length → ∀ (k : Nat) (r : String),
-        (d.ctx.results.map (·.1))[k]? = some r → ((R.setting src).field d.resultTy r).map (·.1) = some k) :
+    (inst : instanceOf? (R.params src) (R.source src) fn.name none (.node "expr" [c]) = some (t, as)) :
     Takes R src m prior s f st0 inputs strand fn f.point pi rd fuel (R.reading src m prior s f).store [] := by
   have begun := h.begun premises.validity source read
   have actual := source.trans (read.row f.act)
@@ -705,13 +705,12 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨d, declared, rfl, way, results⟩ := cases_
   have type : valueTy st0 (takenName f.point.pos) = some dc.decl.resultTy :=
     returned.listed test tuple dc (by rw [find]; exact decl) t way
-  have binds : ∀ x ∈ bindsAfter pi.stmt, Word x := by
-    have kind0 := kind
+  obtain ⟨pm, back⟩ : ∃ pm, Back s0 pm pi.stmt := by
     have find0 := find
-    have tuple0 := tuple
-    rw [is] at kind0 find0 tuple0 ⊢
-    obtain ⟨pm, back⟩ := list_back premises.reads h.mem h.stands find0
-    rw [tuple_binds back kind0 tuple0]
+    rw [is] at find0 ⊢
+    exact list_back premises.reads h.mem h.stands find0
+  have binds : ∀ x ∈ bindsAfter pi.stmt, Word x := by
+    rw [tuple_binds back kind tuple]
     exact after_word premises.reads h.mem h.stands
   have fresh : ∀ x ∈ bindsAfter pi.stmt,
       binderName x f.point.pos ∉ [resultsName f.point.pos, hiddenName "result" f.point.pos] := by
@@ -757,7 +756,8 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       exact (Bool.and_eq_true_iff.1 held).2
     rw [point] at row begun ⊢
     exact tuple_after_takes row premises.validity kind form value passes find inst decl way results type
-      (fun long => ordered _ declared (long.trans (List.length_map _))) free owned unnamed content typed spares fresh
+      (fun long => results_in_order premises.reads h.mem h.stands back kind tuple find inst declared
+        (long.trans (List.length_map _))) free owned unnamed content typed spares fresh
       begun
 
 end Reached
