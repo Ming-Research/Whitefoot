@@ -640,7 +640,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
         rw [withRunOf, none_]
         rfl
       rw [walk] at stands ⊢
-      refine (place_taken given atoms (by omega) basePlace baseTyped parts.base edge0 placed needs.base stands).bind_late
+      refine (place_taken given atoms (by omega) basePlace (.of_walked basePlace baseTyped) parts.base edge0 placed needs.base stands).bind_late
         needs.apart (V := fun kp k => withEnds (R.params src) (R.source src) f.readAct rd.names (fuel + 1) run.step run.lo
           run.hi k (KeyedPlace.borrowed kp)) ?_
       intro evs h h' c0 out0 taken0 _ value0 alike stands0
