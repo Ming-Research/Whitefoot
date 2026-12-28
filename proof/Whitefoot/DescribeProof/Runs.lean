@@ -72,16 +72,6 @@ theorem since_traced (since : R.Since src s act passes q visited previous earlie
   | settles m prior f a inputs _ ready same settled valid took ih =>
     exact .settles m prior f a inputs ih ready same settled valid took
 
-/-- The machines up to the visit begin those the stretch reads. -/
-theorem since_suffix (since : R.Since src s act passes q visited previous earlier ms p a inputs) :
-    visited <:+ ms := by
-  induction since with
-  | visit _ => exact List.suffix_refl _
-  | along _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
-  | returned _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
-  | later m ms _ _ _ _ ih => exact ih.trans (List.suffix_cons m ms)
-  | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
-
 /-- A stretch ends at its visit's point or at one that `passes` holds of. -/
 theorem since_ends (since : R.Since src s act passes q visited previous earlier ms p a inputs) : p = q ∨ passes p := by
   induction since with

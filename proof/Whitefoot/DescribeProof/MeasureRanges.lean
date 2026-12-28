@@ -88,20 +88,28 @@ theorem projected_element_typed {σ : StateSetting} {ty : σ.Ty} {src : RangeSou
   exact ⟨found, el, element, typedHeld_of_typed laws (atSlot j x found)⟩
 
 /-- An element read at its subscript in the original capture, and a part
-below it. No type of the whole run is involved. -/
+below it, where the path reads no number of a table. No type of the whole run is
+involved. -/
 theorem projected_slot_typed {σ : StateSetting} {src : RangeSource} {c ver : String} {v : SValuation}
     {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {path : SPath} {b : RunBase}
     {es ks : List Place} {ty : σ.Ty} {x : Owned} (laws : StateLaws σ)
     (projected : src.projection = some c) (whole : src.ref = c)
     (capture : contentIn memo c = some (.range b es ks)) (apart : placesApart es = true)
     (refers : (tyOf c).bind σ.referent = some ty) (base : ReadBase σ ty (contentValue memo ver) true)
+    (plain : src.number σ (v.place src.root) (contentIn memo c) (contentIn memo c) (tyOf c) (tyOf ver)
+      (contentValue memo ver) path = none)
     (read : src.read σ v memo tyOf ver path = some (.owned x)) :
     ∃ target, pathTy σ ty path = some target ∧ typedHeld σ (.owned x) target = true := by
   obtain ⟨el, w, element, value, slots⟩ := base
   unfold RangeSource.read at read
   simp only [value, projected, whole, capture, Option.bind_eq_bind, Option.bind_some] at read
-  obtain ⟨⟨q, k⟩, address, got⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨u, part, eq⟩ := Option.map_eq_some_iff.mp got
+  simp only [value, capture] at plain
+  split at read
+  case h_2 =>
+    rw [plain] at read
+    cases read
+  rename_i q k address
+  obtain ⟨u, part, eq⟩ := Option.map_eq_some_iff.mp read
   cases eq
   obtain ⟨i, rest, z, _, y, _, target, eq, _, _, _, first, walk, last, _⟩ :=
     address_slot projected apart refers element address part
