@@ -508,7 +508,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
       have res : (w.realized src env start received).result made st g =
           .ok store events (.call entry args dests resume) := row.ran
       obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
-      obtain ⟨_, fa, cb, _, _, enter, callee, _, _, _, _, refs⟩ :=
+      obtain ⟨_, fa, cb, _, _, enter, callee, _, _, _, refs⟩ :=
         rowCallArguments (SharesKept.contextOf owned.1 owned.2 run row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := enter
       have callee : (R.bodies src)[fa]? = some cb := callee
