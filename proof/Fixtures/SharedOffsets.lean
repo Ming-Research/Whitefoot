@@ -127,7 +127,7 @@ def copySlots : Option Bool := do
   let some (.one a) := rootSel st f.act (.refParam "a") | none
   let sides := c.same p q
   let ps := comparedPaths (p.loc.mapSyms (siteSide sides false)) (q.loc.mapSyms (siteSide sides true))
-  let v := joinSides (fun _ => i) (fun _ => j)
+  let v := joinSides (fun _ => i) (fun _ => i)
   let .one x ← concretize siteCells v st f.act ps.1 | none
   let .one y ← concretize siteCells v st f.act ps.2 | none
   return x == b.below (Layout.slotPath 0) && y == a.below (Layout.slotPath 1) &&
