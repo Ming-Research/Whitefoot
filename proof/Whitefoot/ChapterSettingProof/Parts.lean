@@ -60,6 +60,11 @@ def PartsCell.hasFields : PartsCell → Bool
   | .contentOwned | .fieldsOwned | .payloadFieldsOwned => true
   | _ => false
 
+/-- Whether a Parts cell gives a type slots: its elements' or its entries'. -/
+def PartsCell.hasSlots : PartsCell → Bool
+  | .elementsOwned | .elementsReached | .entriesOwned | .entriesReached => true
+  | _ => false
+
 theorem fields_no_measure {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts.hasFields = true) :
     measuresOf inv t = [] := by
   have all := rowOf_all (P := fun r => !r.parts.hasFields || (r.measures.filter (· != .noMeasure)).isEmpty)

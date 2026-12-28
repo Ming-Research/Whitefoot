@@ -9,7 +9,8 @@ import Whitefoot.DescribeProof.WaysKept.Bridge
 `ChapterInput.stepsCover`: from a type of a value, each part `I.cells` gives is one
 a step of the chapters' setting leads to. A type of a value is one no part of
 which is a reference's run or a view of a map's entries, for no value holds a
-reference [EXEC-1] (`Placeable`).
+reference [EXEC-1] (`Placeable`). `ChapterInput.stepsWithin`: the setting has no
+other step from such a type.
 -/
 
 namespace Kernel
@@ -259,6 +260,154 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
     rw [(partMode_some (ok s (.here s)).1).2, Bool.not_false, Bool.true_and]
     exact word
 
+/-- No row with parts is a handle's. -/
+private theorem parts_no_handle {t : Ty}
+    (h : (rowOf I.inv t).parts.hasSlots = true ∨ (rowOf I.inv t).parts.hasFields = true) : I.cells.handle t = false := by
+  have all := rowOf_all
+    (P := fun r => !(r.parts.hasSlots || r.parts.hasFields) || !(r.release == .handle)) (by decide +kernel) I.inv t
+  have some_ : ((rowOf I.inv t).parts.hasSlots || (rowOf I.inv t).parts.hasFields) = true := Bool.or_eq_true_iff.2 h
+  rw [some_] at all
+  show ((rowOf I.inv t).release == .handle) = false
+  simpa using all
+
+/-- A type with elements or entries is neither a primitive nor a handle. -/
+private theorem elem_open {t v : Ty} (h : I.cells.elem t = some v) :
+    (I.cells.primitive t || I.cells.handle t) = false := by
+  have he : L3.slotType I.inv t = some v := h
+  unfold L3.slotType elementType at he
+  have slots : (rowOf I.inv t).parts.hasSlots = true := by
+    generalize (rowOf I.inv t).parts = parts at he ⊢
+    cases parts <;> first
+      | rfl
+      | (exfalso
+         cases t with
+         | named d ts cs fs => cases ts <;> cases he
+         | _ => cases he)
+  have no : ((rowOf I.inv t).parts == .payloadFieldsOwned) = false := by
+    generalize (rowOf I.inv t).parts = parts at slots ⊢
+    cases parts <;> first
+      | rfl
+      | cases slots
+  rw [parts_no_handle (.inl slots), Bool.or_false]
+  cases t with
+  | named id ts cs fs =>
+    show ((rowOf I.inv (.named id ts cs fs)).parts == .payloadFieldsOwned && _) = false
+    rw [no]
+    rfl
+  | run paged e =>
+    show ((rowOf I.inv (.run paged e)).parts == .payloadFieldsOwned && _) = false
+    rw [no]
+    rfl
+  | param i =>
+    show ((rowOf I.inv (.param i)).parts == .payloadFieldsOwned && _) = false
+    rw [no]
+    rfl
+  | int b sg =>
+    exfalso
+    generalize (rowOf I.inv (.int b sg)).parts = parts at he
+    cases parts <;> cases he
+  | float b =>
+    exfalso
+    generalize (rowOf I.inv (.float b)).parts = parts at he
+    cases parts <;> cases he
+  | unit =>
+    exfalso
+    generalize (rowOf I.inv .unit).parts = parts at he
+    cases parts <;> cases he
+
+/-- A type that holds fields holds no payloads. -/
+private theorem fields_plain (plain : StructsPlain I) {s : Ty} {d : Decl} (decl : I.inv.declOf s = some d)
+    (parts : (rowOf I.inv s).parts.hasFields = true) (no : (rowOf I.inv s).parts ≠ .payloadFieldsOwned) :
+    I.cells.variants s = [] ∧ (I.cells.primitive s || I.cells.handle s) = false := by
+  rw [parts_no_handle (.inr parts), Bool.or_false]
+  cases s with
+  | named id ts cs fs =>
+    refine ⟨?_, ?_⟩
+    · show L3.payloadTypes I.inv (.named id ts cs fs) = []
+      cases cell : (rowOf I.inv (.named id ts cs fs)).parts with
+      | fieldsOwned =>
+        have found : I.inv.find? id = some d := decl
+        have empty := plain id d found (fields_struct cell found)
+        have none_ : d.variantsByTag id = [] := by
+          unfold Decl.variantsByTag
+          split <;> simp [empty]
+        simp [L3.payloadTypes, cell, decl, none_]
+      | payloadFieldsOwned => exact absurd cell no
+      | _ => simp [L3.payloadTypes, cell]
+    · show ((rowOf I.inv (.named id ts cs fs)).parts == .payloadFieldsOwned && _) = false
+      rw [beq_false_of_ne no]
+      rfl
+  | _ => cases decl
+
+/-- An enum with a payload is neither a primitive nor a handle. -/
+private theorem payload_open {s : Ty} (cell : (rowOf I.inv s).parts = .payloadFieldsOwned) {k : Nat} {us : List Ty}
+    (variant : (I.cells.variants s)[k]? = some us) : (I.cells.primitive s || I.cells.handle s) = false := by
+  rw [parts_no_handle (.inr (by rw [cell]; rfl)), Bool.or_false]
+  have listed : (L3.payloadTypes I.inv s)[k]? = some us := variant
+  have some_ : (L3.payloadTypes I.inv s).isEmpty = false := by
+    cases list : L3.payloadTypes I.inv s with
+    | nil => simp [list] at listed
+    | cons _ _ => rfl
+  cases s with
+  | named id ts cs fs =>
+    show (_ && (L3.payloadTypes I.inv (.named id ts cs fs)).isEmpty) = false
+    rw [some_, Bool.and_false]
+  | _ =>
+    exfalso
+    unfold L3.payloadTypes at listed
+    split at listed <;> first | contradiction | simp at listed
+
+/-- Each step of the setting's from a type of a value is one of chapter 7's cells. -/
+theorem stepsWithin (plain : StructsPlain I) : StepsWithin I.chapterSetting I.cells I.placeTy := by
+  intro t s tag p u known step
+  obtain ⟨rfl, ok⟩ := placeTy_spec known
+  have path : ∀ k, I.chapterSetting.toRelSetting.slotPath (.owned s) k = [Layout.slots, k] :=
+    slotPath_stored (I := I) (partMode_some (ok s (.here s)).1).2
+  cases step with
+  | slot k _ elem =>
+    obtain ⟨_, v, el, mode⟩ := element_spec (I := I) (t := s) elem
+    obtain ⟨rfl, _⟩ := partMode_some mode
+    exact ⟨v, placeTy_owned (ok.child (.inr (.inr el))), elem_open el, .inr ⟨k, path k, el⟩⟩
+  | entry k _ held =>
+    have held : (if I.cells.keyed s then (I.cells.elem s).bind partMode else none) = some u := held
+    split at held
+    · obtain ⟨v, el, mode⟩ := Option.bind_eq_some_iff.1 held
+      obtain ⟨rfl, _⟩ := partMode_some mode
+      exact ⟨v, placeTy_owned (ok.child (.inr (.inr el))), elem_open el, .inr ⟨k, path k, el⟩⟩
+    · cases held
+  | field f i _ field =>
+    obtain ⟨parts, no, ⟨d, decl, _⟩, found⟩ := field_spec (I := I) (t := s) (f := f) (i := i) (m := u) field
+    obtain ⟨v, at_, mode⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨rfl, _⟩ := partMode_some mode
+    obtain ⟨none_, open_⟩ := fields_plain plain decl parts no
+    refine ⟨v, placeTy_owned (ok.child (.inl (List.mem_of_getElem? at_))), open_,
+      .inl ⟨i, rfl, elem_none parts, fun w agg _ => ?_⟩⟩
+    cases w with
+    | agg heap n ps => simpa [partTy, none_] using at_
+    | _ => simp [Owned.tag?] at agg
+  | payload vn f vs i _ names field some_ index =>
+    obtain ⟨vars, k, var, tagged, named, _, _, found⟩ :=
+      payload_spec (I := I) (t := s) (vn := vn) (f := f) (i := i) (m := u) field
+    obtain ⟨v, both, mode⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨us, variant, at_⟩ := Option.bind_eq_some_iff.1 both
+    obtain ⟨rfl, _⟩ := partMode_some mode
+    have names : (I.tagged (.owned s)).map (·.map (·.name)) = some vs := names
+    rw [tagged] at names
+    obtain rfl := Option.some.inj names
+    have cell := (tagged_spec tagged).1
+    refine ⟨v, placeTy_owned (ok.child (.inr (.inl ⟨us, List.mem_of_getElem? variant, List.mem_of_getElem? at_⟩))),
+      payload_open cell variant, .inl ⟨i, rfl, elem_none (by rw [cell]; rfl), fun w agg same => ?_⟩⟩
+    cases w with
+    | agg heap n ps =>
+      obtain rfl : n = k := Option.some.inj ((show some n = tag from same).trans (index.symm.trans named))
+      cases list : I.cells.variants s with
+      | nil => simp [list] at variant
+      | cons a l =>
+        rw [list] at variant
+        simp only [partTy, list, variant, Option.getD_some]
+        exact at_
+    | _ => simp [Owned.tag?] at agg
+
 /-- No other type of the setting has the type of a value in a place, where the map
 `own` gives such a type only to the type of its values. -/
 theorem placeTy_one {own : MT → Option Ty} (values : ∀ m t, own m = some t → Placeable I t → m = .owned t)
@@ -287,6 +436,14 @@ theorem windowSteps (I : ChapterInput) : WindowSteps I.chapterSetting I.cells I.
         exact eq.symm
     · intro window l len
       exact Nat.lt_of_lt_of_le inside (window_len window measure len)
+  single t u a z k known selected := by
+    obtain ⟨rfl, _⟩ := placeTy_spec known
+    have found : I.slot (.owned u) a z = some k := selected
+    simp only [slot] at found
+    split at found
+    · cases found
+    · rename_i no
+      exact Bool.eq_false_iff.2 fun yes => no (by simp [yes])
 
 /-! ## Descriptor words lie outside the paths of typed parts -/
 

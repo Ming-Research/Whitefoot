@@ -20,7 +20,8 @@ namespace Kernel.WaysKept
 
 variable {T : Type} {tc : TypeCells T}
 
-private theorem word_value {a : Owned} {i n : Nat} (h : a.wordAt i = some n) :
+/-- A word is an integer the value holds. -/
+theorem word_read {a : Owned} {i n : Nat} (h : a.wordAt i = some n) :
     ∃ z, a.at? [i] = some (.int 64 false z) ∧ 0 ≤ z ∧ z.toNat = n := by
   unfold Owned.wordAt at h
   split at h
@@ -43,9 +44,9 @@ theorem shaped_slots {u : T} {a : Owned} (shape : windowShaped tc u a = true) {h
   obtain ⟨hp, tag, b1, s1, n, b2, s2, m, b3, s3, d, sh, st, xs, rest, rfl⟩ := window_form shape
   rw [window_iff] at shape
   obtain ⟨⟨count, bound, _⟩, filled⟩ := shape
-  obtain ⟨_, atHead, _, rfl⟩ := word_value head
-  obtain ⟨_, atCap, _, rfl⟩ := word_value cap
-  obtain ⟨_, atLen, _, rfl⟩ := word_value len
+  obtain ⟨_, atHead, _, rfl⟩ := word_read head
+  obtain ⟨_, atCap, _, rfl⟩ := word_read cap
+  obtain ⟨_, atLen, _, rfl⟩ := word_read len
   simp only [Layout.head, Layout.cap, Layout.len, Owned.at?, Parts.get?, Option.some.injEq,
     Owned.int.injEq] at atHead atCap atLen
   obtain ⟨_, _, rfl⟩ := atHead
@@ -93,8 +94,8 @@ theorem capacity_kept {u : T} {a b : Owned} (left : windowShaped tc u a = true) 
   obtain ⟨_, _, ys, slots', size', _⟩ := shaped_slots right head' cap' len'
   rw [slots, slots'] at count
   have eq : ys.length = xs.length := Option.some.inj count
-  obtain ⟨z, at_, low, num⟩ := word_value cap
-  obtain ⟨z', at', low', num'⟩ := word_value cap'
+  obtain ⟨z, at_, low, num⟩ := word_read cap
+  obtain ⟨z', at', low', num'⟩ := word_read cap'
   have same : z = z' := by omega
   rw [at_, at', same]
 

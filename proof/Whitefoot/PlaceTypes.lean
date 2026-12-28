@@ -39,8 +39,19 @@ structure StepsCover (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty �
   layout : ∀ t, σ.slotsPath t = [] ∨ σ.slotsPath t = [Layout.slots]
   words : ∀ (t : σ.Ty) (s : Ty) (z : Path), placeTy t = some s → wordPath tc s z = true → σ.word t z = true
 
+/-- Each step of a type of a value in a place is one chapter 7's cells have: to a
+field, or to a payload field of the variant the tag selects, or to a slot of a
+storage or a map. So a place steps lead to from a typed place is typed as well. -/
+def StepsWithin (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty → Option Ty) : Prop :=
+  ∀ (t : σ.Ty) (s : Ty) (tag : Option Nat) (p : Path) (u : σ.Ty), placeTy t = some s → TypeStep σ tag t p u →
+    ∃ v, placeTy u = some v ∧ (tc.primitive s || tc.handle s) = false ∧
+      ((∃ i, p = [i] ∧ tc.elem s = none ∧
+          ∀ w : Owned, w.tag?.isSome = true → w.tag? = tag → partTy tc s w i = some v) ∨
+        ∃ k, p = [Layout.slots, k] ∧ tc.elem s = some v)
+
 /-- The locations and index calculation that connect a lookup on a stored
-type to chapter 7. The slot of a projected range has no such descriptor. -/
+type to chapter 7. The slot of a projected range has no such descriptor, and an
+offset into a run of segments selects no slot. -/
 structure WindowSteps (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty → Option Ty) : Prop where
   len : ∀ t a p, σ.measurePath t a "len" = some p → p = [Layout.len]
   support : ∀ t a z p, p ∈ σ.layoutSupport t a (.slot z) → p = [Layout.cap] ∨ p = [Layout.head]
@@ -49,6 +60,7 @@ structure WindowSteps (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty �
     (∀ h c, a.wordAt Layout.head = some h → a.wordAt Layout.cap = some c →
       (tc.subscript u).slot h c z.toNat = k) ∧
     (tc.window u = true → ∀ l, a.wordAt Layout.len = some l → z.toNat < l)
+  single : ∀ t u a z k, placeTy t = some u → σ.slot t a z = some k → tc.segmented u = false
 
 /-- A word a reference may name lies inside its value and apart from every
 part a step of the value's type leads to: a measure, or another descriptor word. -/
@@ -57,7 +69,7 @@ def WordsApart (σ : StateSetting) : Prop :=
     z ≠ [] ∧ ∀ tag p el, TypeStep σ tag ty p el → pathsApart p z = true
 
 /-- The setting has a type for each type chapter 7 gives a root of a store
-(`stackRootTy`), and its steps are the cells'.
+(`stackRootTy`), and its steps are the cells' (`steps`, `within`).
 
 - `windows`: the physical descriptor words and slots of a stored window.
 - `apart`: no step of a type reaches one of its words or passes through one.
@@ -69,6 +81,7 @@ def WordsApart (σ : StateSetting) : Prop :=
 structure PlaceTypes (σ : StateSetting) (tc : TypeCells Ty) (ownType placeTy : σ.Ty → Option Ty)
     (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) : Prop where
   steps : StepsCover σ tc placeTy
+  within : StepsWithin σ tc placeTy
   windows : WindowSteps σ tc placeTy
   apart : WordsApart σ
   one : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → placeTy u = some s → t = u
