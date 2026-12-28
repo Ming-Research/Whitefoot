@@ -279,19 +279,26 @@ A successful run alone does not show that the symbolic code is formed.
 Check all points and all calls, and require the call under test to have a
 state and the expected reference argument. -/
 
-def formation (prm : RowParams) (text callee param : String)
-    (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)) := tracedParams) : Except String (List String) := do
+def inspectCall {α : Type} (prm : RowParams) (text callee param : String)
+    (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)))
+    (inspect : (tree : Tree) → let σ := tracedOf (typeDeclsOf tree); SrcCode σ → List (SPt × State σ) → SPt → State σ →
+      CallInfo σ → String → Except String α) : Except String α := do
   let some tree := treeOf text | throw "no tree"
   let σ := tracedOf (typeDeclsOf tree)
   let c : SrcCode σ := Kernel.srcCode prm (readParams tree) (readSource tree)
   let derives : State σ → Obligation → Bool := ObligationProblem.derives
   let states := Kernel.statesOf c derives
   let calls := c.owedCalls.filter fun (_, _, info) => info.callee == callee
-  let [(p, _, info)] := calls | throw s!"{callee}: {calls.length} calls"
-  unless (states.lookup p).isSome && (info.refs.lookup param).isSome do
-    throw s!"{callee}: missing state or argument {param}"
-  return (unformedSteps c derives states).map (fun q => s!"step {q.fn} {q.pos} {q.phase} {q.tag}") ++
-    (unformedCalls c states).map (fun (q, fn) => s!"call {fn} at {q.fn} {q.pos} {q.phase}")
+  let [(p, before, info)] := calls | throw s!"{callee}: {calls.length} calls"
+  let some st := states.lookup p | throw s!"{callee}: missing state"
+  let some r := info.refs.lookup param | throw s!"{callee}: missing argument {param}"
+  inspect tree c states p (st.applyAll before) info r
+
+def formation (prm : RowParams) (text callee param : String)
+    (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)) := tracedParams) : Except String (List String) := do
+  inspectCall prm text callee param readParams fun _ c states _ _ _ _ => do
+    return (unformedSteps c ObligationProblem.derives states).map (fun q => s!"step {q.fn} {q.pos} {q.phase} {q.tag}") ++
+      (unformedCalls c states).map (fun (q, fn) => s!"call {fn} at {q.fn} {q.pos} {q.phase}")
 
 def formed (low : OwnFixture.Lowered) (what text callee : String) (param := "slot") (prm := DeclaredPlaces.params) : IO Unit := do
   unless accepted PassedOwnership.types low.pr low.prog do
@@ -436,8 +443,43 @@ def arrayChecks : Except String (List String) := do
 
 #eval expectRun "array reading: type equations" List.isEmpty arrayChecks
 
-#eval expectRun "ordinary reading rejects a range for an array" (fun errors => !errors.isEmpty)
-  (formation DeclaredPlaces.params arrayFormal "first" "run")
+structure ArrayCall where
+  point : SPt
+  actualArray : Bool
+  same : Bool
+  formed : Bool
+  rejected : Bool
+  deriving Repr
+
+def arrayCall (text : String) (reading : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree))) :
+    Except String ArrayCall :=
+  inspectCall DeclaredPlaces.params text "first" "run" reading fun tree c states p here info r => do
+    let σ := tracedOf (typeDeclsOf tree)
+    let some formal := info.ctx.params.lookup "run" | throw "missing formal"
+    let some actual := here.tyOf (here.canon r) | throw "missing actual type"
+    unless p.fn == "main" && here.readsVal r && (σ.referent formal).isSome do
+      throw "expected a readable reference in main"
+    let array := refTy (.array .u64 2)
+    unless some formal == array do throw "wrong array formal"
+    unless some actual == array || some actual == refTy (runTy (.int .u64)) do
+      throw "unexpected actual type"
+    return { point := p, actualArray := some actual == array, same := σ.sameTy formal actual,
+      formed := info.argumentsFormed here, rejected := (unformedCalls c states).contains (p, "first") }
+
+def mismatched (a : ArrayCall) := !a.actualArray && !a.same && !a.formed && a.rejected
+
+#eval expectRun "first.run in both readings" (fun (a, b) =>
+    a.point == b.point && mismatched a && b.actualArray && b.same && b.formed && !b.rejected)
+  (do return (← arrayCall arrayFormal tracedParams, ← arrayCall arrayFormal arrayReading))
+
+def unrelated := program (pairDecl ++ seeDecl ++
+  "fn first(run: &Array<u64, 2>) -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  [cells, "  let a = first(run: &v[1_u64..3_u64]);", pair, "  let b = see(slot: &s);", "  let e = a;"]
+
+#eval expectRun "unrelated error at see" (fun errors => errors.any (·.startsWith "call see at main"))
+  (formation DeclaredPlaces.params unrelated "first" "run" arrayReading)
+#eval expectRun "trial: an unrelated error should suffice" mismatched (arrayCall unrelated arrayReading)
+
 #eval expectRun "array reading: formation" List.isEmpty
   (formation DeclaredPlaces.params arrayFormal "first" "run" arrayReading)
 #eval expectPassed "array reading: a run at an ordinary parameter"
