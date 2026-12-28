@@ -23,15 +23,21 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 private theorem sharing_single {name : String} {pos : SPos} {t : Tree}
     (kind : t.prod = "return_stmt") (mem : e ∈ rowExprs t)
     (makes : (∃ op args, objectOf prm src e = some (op, args)) ∨
-      ∃ callee args, spawnOf prm src e = some (callee, args))
+      ∃ callee args, startedCall? prm src name e = some (callee, args))
     (edge : stmtEdges prm sp src fn { fn := name, pos, phase := 0 } t rd fuel ≠ []) :
     t.kids.filter (·.prod == "expr") = [e] := by
   have absent : ∀ tag, exprActs prm sp src rd σ.truth fuel tag e = none := by
     intro tag
     rcases makes with ⟨op, args, made⟩ | ⟨callee, args, spawn⟩
     · exact object_no_value made σ.truth tag
-    · obtain ⟨ck, _, kids, _, resolved, _⟩ := start_call spawn
-      simp only [exprActs, kids, resolved]
+    · unfold startedCall? at spawn
+      split at spawn
+      · rename_i g vals body
+        obtain ⟨ck, _, kids, _, resolved, _⟩ := start_call body
+        simp only [exprActs, kids, resolved]
+      · obtain ⟨⟨t, vals⟩, inst, _⟩ := Option.map_eq_some_iff.1 spawn
+        obtain ⟨ck, _, marker, resolved, _⟩ := instance_start_call inst
+        simp only [exprActs, (SourceStarts.spawnCall_shape marker).1, resolved]
   have test : testKind? t = none := by simp [testKind?, valueForm?, kind]
   rw [SourceStarts.return_rows kind] at mem
   cases es : t.kids.filter (·.prod == "expr") with
@@ -57,7 +63,7 @@ has just one expression because replacing operands preserves the list length. -/
 theorem OpenAt.sharing_kids (row : OpenAt prm sp src fn pt s0 pi rd fuel written gone)
     (grown : Grown s0.stmt) (form : s0.stmt.prod = "let_stmt" → formOf s0.stmt = none)
     (mem : e ∈ rowExprs pi.stmt) (makes : (∃ op args, objectOf prm src e = some (op, args)) ∨
-      ∃ callee args, spawnOf prm src e = some (callee, args))
+      ∃ callee args, startedCall? prm src pt.fn e = some (callee, args))
     (edge : stmtEdges prm sp src fn { fn := pt.fn, pos := pt.pos, phase := 0 } pi.stmt rd fuel ≠ []) :
     ∃ original, RowKids original s0.stmt := by
   have single := fun ret => sharing_single ret mem makes edge
@@ -131,7 +137,7 @@ position would leave the point without an edge. -/
 private theorem OpenAt.sharing_form (row : OpenAt prm sp src fn pt s0 pi rd fuel written gone)
     (root : RootTypes.Root s0.stmt) (mem : e ∈ rowExprs pi.stmt)
     (makes : (∃ op args, objectOf prm src e = some (op, args)) ∨
-      ∃ callee args, spawnOf prm src e = some (callee, args))
+      ∃ callee args, startedCall? prm src pt.fn e = some (callee, args))
     (edge : stmtEdges prm sp src fn { fn := pt.fn, pos := pt.pos, phase := 0 } pi.stmt rd fuel ≠ [])
     (kind : s0.stmt.prod = "let_stmt") : formOf s0.stmt = none := by
   apply Classical.byContradiction
@@ -159,8 +165,8 @@ private theorem OpenAt.sharing_form (row : OpenAt prm sp src fn pt s0 pi rd fuel
     rcases makes with ⟨_, _, obj⟩ | ⟨_, _, start⟩
     · obtain ⟨ck, kids, _⟩ := object_call obj
       exact ⟨ck, kids, (object_alone (sp := sp) fn.name obj).2.1⟩
-    · obtain ⟨ck, kids, _, _, declared, _⟩ := start_alone (sp := sp) fn.name start
-      exact ⟨ck, kids, declared⟩
+    · obtain ⟨ck, marker⟩ := started_marked start
+      exact ⟨ck, (SourceStarts.spawnCall_shape marker).1, start_alone fn.name marker⟩
   obtain ⟨ck, kids, declared⟩ := call
   rw [rowExprs, lets] at mem
   obtain ⟨c, found, eq⟩ := direct_call kids (hasLeaf pi.stmt.kids "move") pi.stmt.kids no (Option.mem_toList.1 mem)
@@ -204,7 +210,7 @@ theorem sharing_expression {R : Reader} {source : SourceProgram} {env : Env} {st
     (row : OpenAt (R.params source) (R.stateParams source) (R.source source) fn f.point s0 pi reads fuel written gone)
     (mem : e ∈ rowExprs pi.stmt)
     (makes : (∃ op args, objectOf (R.params source) (R.source source) e = some (op, args)) ∨
-      ∃ callee args, spawnOf (R.params source) (R.source source) e = some (callee, args))
+      ∃ callee args, startedCall? (R.params source) (R.source source) f.point.fn e = some (callee, args))
     (covered : StepStaysCovered) (described : R.Described source env start (m :: prior)) :
     SharingRow R source env m prior s f strand := by
   have edge := row.some_ (H.listed h.accepts h.reads).1

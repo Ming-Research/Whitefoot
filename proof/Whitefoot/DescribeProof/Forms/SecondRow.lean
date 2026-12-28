@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InstanceArguments
 import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.ReferencesHome
 import Whitefoot.DescribeProof.Forms.SecondStatement
@@ -316,17 +317,6 @@ theorem start_call {g : SourceFn} {as : List (String × Tree)} (spawn : spawnOf 
     exact ⟨ck, name, kids, marked, resolved, found, rfl⟩
   · cases spawn
 
-/-- The source's call starts the function that the statement read starts. -/
-theorem Restated.spawn (same : Restated prm src written s t e e' ck ck') {g : SourceFn} {name : String}
-    (marked : hasLeaf ck' "spawn" = true) (resolved : resolveCall prm src (.node "call" ck') = .function name)
-    (found : src.fn? name = some g) : ∃ as, spawnOf prm src e = some (g, as) := by
-  rw [same.leaf] at marked
-  rw [same.resolved] at resolved
-  refine ⟨((callArgs ck).zip g.params).map fun ((n, a), p) => (n.getD p, a), ?_⟩
-  unfold spawnOf spawnCall?
-  rw [same.source]
-  simp only [Tree.kids, marked, ↓reduceIte, resolved, found, Option.map_some]
-
 end Calls
 
 /-! ## The strand -/
@@ -468,10 +458,9 @@ theorem start_restated {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env entryStart received) (H : Here R src m prior s f strand fn s0 st0 inputs)
     (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone)
     {e e' : Tree}
-    (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {g : SourceFn} {as : List (String × Tree)}
-    (spawn : spawnOf (R.params src) (R.source src) e' = some (g, as)) :
-    (∃ ck ck', Restated (R.params src) (R.source src) written s0.stmt pi.stmt e e' ck ck') ∧
-      (∃ as', spawnOf (R.params src) (R.source src) e = some (g, as')) ∧
+    (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {g : String} {as : List (String × Tree)}
+    (starts : RowStart pi.stmt e')
+    (spawn : startedCall? (R.params src) (R.source src) f.point.fn e' = some (g, as)) :
       (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn) ∧
       ∀ y ∈ gone, ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧
         (moveOf x ∈ as.map (·.2) ∨ ∃ b ∈ as.map (·.2), Borrowing b) := by
@@ -479,26 +468,41 @@ theorem start_restated {w : Witness R} {permits : HostPermits}
   have inside : e ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_singleton.2 rfl
   obtain ⟨named, other⟩ := row_named inside
   have W := row_written (root_of (stmt_derived h.reads H.mem H.stands)) inside
-  obtain ⟨ck', name, call, marked, resolved, found, rfl⟩ := start_call spawn
+  obtain ⟨ck', marker⟩ := started_marked spawn
+  have call := (SourceStarts.spawnCall_shape marker).1
   obtain ⟨ck, same, left⟩ := open_.restated kids W mem call
   have own : e.kids = [.node "call" ck] := by rw [same.source]; rfl
   have operands := (call_operands h.reads H.mem here H.stands named other inside own).2.2
-  have statement : (f.point.pos, s0) ∈ statementsOf fn :=
-    List.mem_filterMap.2 ⟨f.point.pos, here, by rw [H.stands]; rfl⟩
-  have arity : (callArgs ck).length = g.params.length :=
-    h.reads.arguments fn H.mem _ statement e inside ck own name g (same.resolved.symm.trans resolved) found
-  have count : (callArgs ck').length = (callArgs ck).length := by
-    have := congrArg List.length same.args
-    simpa [argumentsOf] using this
-  have args : (((callArgs ck').zip g.params).map fun ((n, a), p) => (n.getD p, a)).map (·.2) = argumentsOf ck' := by
-    rw [List.map_map]
-    have first : ((fun x : String × Tree => x.2) ∘
-        fun (x : (Option String × Tree) × String) => (x.1.1.getD x.2, x.1.2)) =
-        (fun x : Option String × Tree => x.2) ∘ Prod.fst := rfl
-    show List.map ((fun x : String × Tree => x.2) ∘ fun (x : (Option String × Tree) × String) =>
-      (x.1.1.getD x.2, x.1.2)) _ = _
-    rw [first, ← List.map_map, List.map_fst_zip (by omega)]
-  refine ⟨⟨ck, ck', same⟩, same.spawn marked resolved found, fun z there => ?_, fun y gone_ => ?_⟩
+  have args : as.map (·.2) = argumentsOf ck' := by
+    unfold startedCall? at spawn
+    split at spawn
+    · rename_i g0 as0 body
+      cases spawn
+      obtain ⟨ck1, name, call1, _, resolved, found, rfl⟩ := start_call body
+      have sameCall : ck1 = ck' := by simpa using call1.symm.trans call
+      subst ck1
+      have statement : (f.point.pos, s0) ∈ statementsOf fn :=
+        List.mem_filterMap.2 ⟨f.point.pos, here, by rw [H.stands]; rfl⟩
+      have arity : (callArgs ck).length = g0.params.length :=
+        h.reads.arguments fn H.mem _ statement e inside ck own name g0 (same.resolved.symm.trans resolved) found
+      have count : (callArgs ck').length = (callArgs ck).length := by
+        have := congrArg List.length same.args
+        simpa [argumentsOf] using this
+      show (((callArgs ck').zip g0.params).map fun ((n, a), p) => (n.getD p, a)).map (·.2) = argumentsOf ck'
+      rw [List.map_map]
+      have first : ((fun x : String × Tree => x.2) ∘
+            fun (x : (Option String × Tree) × String) => (x.1.1.getD x.2, x.1.2)) =
+            (fun x : Option String × Tree => x.2) ∘ Prod.fst := rfl
+      show List.map ((fun x : String × Tree => x.2) ∘ fun (x : (Option String × Tree) × String) =>
+          (x.1.1.getD x.2, x.1.2)) _ = _
+      rw [first, ← List.map_map, List.map_fst_zip (by omega)]
+    · obtain ⟨⟨t, vals⟩, inst, eq⟩ := Option.map_eq_some_iff.1 spawn
+      cases eq
+      obtain ⟨orig, info, site⟩ := open_.start_site H.stands starts
+      obtain ⟨ck1, _, mark, _, valsEq⟩ := instance_start_call inst
+      obtain rfl := Option.some.inj (mark.symm.trans marker)
+      exact (CallTaken.start_operands_of_reading h.reads.instanceArguments H.fn_ info site inst).1.trans valsEq
+  refine ⟨fun z there => ?_, fun y gone_ => ?_⟩
   · have there : z.2 ∈ argumentsOf ck' := by
       rw [← args]
       exact List.mem_map_of_mem there

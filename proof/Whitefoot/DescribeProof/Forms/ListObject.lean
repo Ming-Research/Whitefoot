@@ -149,7 +149,8 @@ private theorem list_object_edges {σ : StateSetting} {sp : SourceStateParams σ
   rw [stands]
   dsimp only
   rw [listed]
-  simp only [listEdges, List.getElem?_cons_zero, whole, objectEdges, actReads, object, later, List.append_nil]
+  have noCall := (object_alone (sp := sp) fn.name object).2.1
+  simp only [listEdges, List.getElem?_cons_zero, whole, objectEdges, actReads, object, noCall, later, List.append_nil]
   cases args with
   | nil => rfl
   | cons a as => cases as <;> rfl

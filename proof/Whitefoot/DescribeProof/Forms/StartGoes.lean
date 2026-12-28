@@ -22,45 +22,39 @@ namespace Kernel
 
 namespace FormsProof
 
-open DescribeProof DescribeProof.Formed StateProof
+open DescribeProof DescribeProof.Formed DescribeProof.RootTypes StateProof
 
 /-! ## The forms -/
 
 section Forms
 
-variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {e : Tree} {g : SourceFn}
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {e : Tree} {g : String}
   {as : List (String × Tree)} {fn : SourceFn} {name : String} {pos : SPos} {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
 
-/-- A call that starts a function calls none and makes no object, and its arguments
-are those of the call it marks. -/
-theorem start_alone (caller : String) (spawn : spawnOf prm src e = some (g, as)) : ∃ ck, e.kids = [.node "call" ck] ∧
-    hasLeaf ck "spawn" = true ∧ callOf prm src e = none ∧ declaredCall? prm sp src caller e = none ∧
-      ∀ z ∈ as, z.2 ∈ (callArgs ck).map (·.2) := by
-  obtain ⟨ck, call⟩ := SourceStarts.spawnOf_marked spawn
-  obtain ⟨kids, marked⟩ := SourceStarts.spawnCall_shape call
+/-- A marked start cannot select a plain call edge. -/
+theorem start_alone (caller : String) {ck : List Tree} (call : spawnCall? e = some ck) :
+    declaredCall? prm sp src caller e = none := by
   have none_ : callOf prm src e = none := SourceStarts.callOf_none call
-  refine ⟨ck, kids, marked, none_, ?_, ?_⟩
-  · unfold declaredCall?
-    simp [none_, instanceOf?, kids, marked]
-  · unfold spawnOf at spawn
-    rw [call] at spawn
-    dsimp only at spawn
-    split at spawn
-    · obtain ⟨g', _, eq⟩ := Option.map_eq_some_iff.1 spawn
-      cases eq
-      intro z mem
-      obtain ⟨⟨⟨n, a⟩, p⟩, paired, rfl⟩ := List.mem_map.1 mem
-      exact List.mem_map.2 ⟨(n, a), (List.of_mem_zip paired).1, rfl⟩
-    · cases spawn
+  obtain ⟨kids, marked⟩ := SourceStarts.spawnCall_shape call
+  simp [declaredCall?, none_, instanceOf?, kids, marked]
 
-/-- The row of a start: the arguments, then the start of `g`, which goes on at `n`. -/
-def launchRow (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (scope : List (String × String))
-    (fuel : Nat) (g : SourceFn) (as : List (String × Tree)) (dest : Option Place) (n : SourcePt) : Row SourcePt :=
-  withArgs prm src act scope fuel as fun args =>
-    match ownedAll (args.map (·.2)) with
-    | none => .outside "a starting call's argument that is a reference"
-    | some _ =>
-      .finish (.start (entryWith g).1 args dest n (if dest.isNone then prm.resultRelease pt g else none))
+def sourceFinish (prm : RowParams) (pt : SourcePt) (g : SourceFn) (names : List String)
+    (dest : Option Place) (n : SourcePt) (hs : List Held) : Row SourcePt :=
+  let args := names.zip hs
+  match ownedAll (args.map (·.2)) with
+  | none => .outside "a starting call's argument that is a reference"
+  | some _ =>
+    .finish (.start (entryWith g).1 args dest n (if dest.isNone then prm.resultRelease pt g else none))
+
+theorem source_finish (prm : RowParams) (pt : SourcePt) (g : SourceFn) (names : List String)
+    (dest : Option Place) (n : SourcePt) : LaunchFinish names dest n (sourceFinish prm pt g names dest n) := by
+  intro hs
+  unfold sourceFinish
+  dsimp only
+  split
+  · exact .inl ⟨_, rfl, by decide +kernel⟩
+  · rename_i vs owned
+    exact .inr ⟨_, _, vs, rfl, owned⟩
 
 /-- The edges of a start, which go to `target`. -/
 def launchEdges (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pt : SourcePt)
@@ -87,23 +81,23 @@ theorem launch_edges {pt : SourcePt} {q : Arrival} {acts : List (Act σ)} {info 
 
 /-- Such a row consumes a whole binding that an argument moves, and stops where an
 argument is a borrow. -/
-theorem launch_spends {r : StrandReach} (straight : r.redirect = []) {pt : SourcePt} {act : ActId}
+theorem launch_spends {r : StrandReach} (straight : r.redirect = []) {act : ActId}
     {scope : List (String × String)} {x y : String} (there : scope.lookup x = some y)
-    (what : moveOf x ∈ as.map (·.2) ∨ ∃ b ∈ as.map (·.2), Borrowing b) {dest : Option Place} {n : SourcePt} :
-    Spends r (.binding act y) (launchRow prm src pt act scope fuel g as dest n) := by
-  unfold launchRow withArgs
+    (what : moveOf x ∈ as.map (·.2) ∨ ∃ b ∈ as.map (·.2), Borrowing b) {dest : Option Place}
+    {n : SourcePt} {k : List Held → Row SourcePt} (finish : LaunchFinish (as.map (·.1)) dest n k) :
+    Spends r (.binding act y) (withAtoms prm src act scope fuel (as.map (·.2)) k) := by
   rcases what with mem | borrow
   · refine spends_atoms straight there mem fun hs => ?_
-    dsimp only
-    split
-    · exact quiet_outside _
-    · exact quiet_finish _
+    rcases finish hs with ⟨why, eq, _⟩ | ⟨entry, walk, vs, eq, _⟩
+    · rw [eq]; exact quiet_outside _
+    · rw [eq]; exact quiet_finish _
   · refine (stops_atoms borrow fun hs len off => ?_).spends _
     have all : ((as.map (·.1)).zip hs).map (·.2) = hs :=
       List.map_snd_zip (by rw [len, List.length_map, List.length_map]; exact Nat.le_refl _)
-    dsimp only
-    rw [all, ownedAll_none off]
-    exact stops_outside _
+    rcases finish hs with ⟨why, eq, _⟩ | ⟨entry, walk, vs, _, owned⟩
+    · rw [eq]; exact stops_outside _
+    · rw [all, ownedAll_none off] at owned
+      cases owned
 
 variable (prm sp src) in
 /-- The statement starts the call of its expression `e`, whose result goes to `dest`,
@@ -111,22 +105,46 @@ and goes on at `target`. -/
 structure Launches (fn : SourceFn) (pt : SourcePt) (pi : PosInfo) (rd : ActReads σ) (fuel : Nat) (e : Tree)
     (target : Option Arrival) (dest : ActId → Option Place) : Prop where
   edges : stmtEdges prm sp src fn pt pi.stmt rd fuel = launchEdges prm sp src fn pt rd fuel target e
-  row : ∀ act g as q, spawnOf prm src e = some (g, as) → target = some q →
-    stmtRow (fun q _ => q) prm src posInfo pt act fn pi =
-      launchRow prm src pt act pi.scope pi.fuel g as (dest act) { fn := pt.fn, pos := q.1.1, phase := q.1.2 }
+  starts : RowStart pi.stmt e
+  row : ∀ act g as q, startedCall? prm src pt.fn e = some (g, as) →
+    (∀ t args, instanceOf? prm src pt.fn (some "spawn") e = some (t, args) →
+      let pairs := (t.params.map (·.1)).zip args
+      pairs.map (·.2) = args ∧ pairs.map (·.1) = t.params.map (·.1)) →
+    target = some q → ∃ k, LaunchFinish (as.map (·.1)) (dest act) { fn := pt.fn, pos := q.1.1, phase := q.1.2 } k ∧
+      stmtRow (fun q _ => q) prm src posInfo pt act fn pi =
+        withAtoms prm src act pi.scope pi.fuel (as.map (·.2)) k
 
 /-- A call started as a whole statement. -/
 theorem expr_launches (kind : pi.stmt.prod = "expr_stmt") (next : pi.next = followingWith fn.body pos) {c : Tree}
-    {rest : List Tree} (kids : pi.stmt.kids = c :: rest) (spawn : spawnOf prm src (.node "expr" [c]) = some (g, as)) :
+    {rest : List Tree} (kids : pi.stmt.kids = c :: rest) (named : name = fn.name)
+    (spawn : startedCall? prm src name (.node "expr" [c]) = some (g, as)) :
     Launches prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel (.node "expr" [c])
       ((followingWith fn.body pos).map (stmtContinuation posInfo fn pos)) fun _ => none := by
-  obtain ⟨_, _, _, call, declared, _⟩ := start_alone (sp := sp) fn.name spawn
+  obtain ⟨ck, marker⟩ := started_marked spawn
+  have call := SourceStarts.callOf_none (prm := prm) (src := src) marker
+  have declared := start_alone (prm := prm) (src := src) (sp := sp) fn.name marker
+  have object := SourceStarts.objectOf_none (prm := prm) (src := src) marker
+  have plain := SourceStarts.instanceOf_unmarked (prm := prm) (src := src) (caller := name) marker
+  rw [named] at spawn
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
-  refine ⟨?_, fun act g as q spawn goes => ?_⟩
-  · simp only [stmtEdges, launchEdges, early0, test, kind, kids, declared, startedCall?, spawn, Option.getD_none,
+  refine ⟨?_, .alone kind kids, fun act g as q started count goes => ?_⟩
+  · simp only [stmtEdges, launchEdges, early0, test, kind, kids, declared, spawn, Option.getD_none,
       ↓reduceIte] <;> rfl
   · obtain ⟨t, on, rfl⟩ := Option.map_eq_some_iff.1 goes
-    simp only [stmtRow, early0, kind, kids, call, spawn, next, on, Option.map_some, ↓reduceIte] <;> rfl
+    change startedCall? prm src name (.node "expr" [c]) = some (g, as) at started
+    unfold startedCall? at started
+    split at started
+    · rename_i callee pairs body
+      cases started
+      refine ⟨_, source_finish prm { fn := name, pos, phase := 0 } callee _ _ _, ?_⟩
+      simp only [stmtRow, early0, kind, kids, call, body, next, on, Option.map_some, ↓reduceIte] <;> rfl
+    · rename_i body
+      obtain ⟨⟨t, args⟩, inst, eq⟩ := Option.map_eq_some_iff.1 started
+      cases eq
+      obtain ⟨vals, names⟩ := count t args inst
+      rw [names, vals]
+      refine ⟨_, instance_finish t _ _, ?_⟩
+      simp only [stmtRow, early0, kind, kids, call, body, next, on, Option.map_some, ↓reduceIte, object, plain, inst] <;> rfl
 
 /-- One whose result a binding takes. -/
 theorem let_launches (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none)
@@ -134,16 +152,36 @@ theorem let_launches (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt =
     (next : pi.next = followingWith fn.body pos) {k : Tree} {x : Tok} {rest : List Tree}
     (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs e : Tree}
     (right : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = some rhs)
-    (expr : rhs.kids.find? (·.prod == "expr") = some e) (spawn : spawnOf prm src e = some (g, as)) :
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) (named : name = fn.name)
+    (spawn : startedCall? prm src name e = some (g, as)) :
     Launches prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel e (followingWith fn.body pos) fun act =>
       some (Place.binding act (binderName x.text pos)) := by
-  obtain ⟨_, _, _, call, declared, _⟩ := start_alone (sp := sp) fn.name spawn
+  obtain ⟨ck, marker⟩ := started_marked spawn
+  have call := SourceStarts.callOf_none (prm := prm) (src := src) marker
+  have declared := start_alone (prm := prm) (src := src) (sp := sp) fn.name marker
+  have object := SourceStarts.objectOf_none (prm := prm) (src := src) marker
+  have plain := SourceStarts.instanceOf_unmarked (prm := prm) (src := src) (caller := name) marker
+  rw [named] at spawn
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
-  refine ⟨?_, fun act g as q spawn on => ?_⟩
-  · simp only [stmtEdges, launchEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, startedCall?, spawn,
+  refine ⟨?_, .bound kind noValue (by rw [kids]; exact right) expr, fun act g as q started count on => ?_⟩
+  · simp only [stmtEdges, launchEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, spawn,
       Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte] <;> rfl
-  · simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, next, on, Option.map_some,
-      Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
+  · change startedCall? prm src name e = some (g, as) at started
+    unfold startedCall? at started
+    split at started
+    · rename_i callee pairs body
+      cases started
+      refine ⟨_, source_finish prm { fn := name, pos, phase := 0 } callee _ _ _, ?_⟩
+      simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, body, next, on, Option.map_some,
+        Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
+    · rename_i body
+      obtain ⟨⟨t, args⟩, inst, eq⟩ := Option.map_eq_some_iff.1 started
+      cases eq
+      obtain ⟨vals, names⟩ := count t args inst
+      rw [names, vals]
+      refine ⟨_, instance_finish t _ _, ?_⟩
+      simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, body, next, on, Option.map_some,
+        Nat.zero_ne_one, beq_iff_eq, ↓reduceIte, object, plain, inst] <;> rfl
 
 end Forms
 
@@ -175,12 +213,11 @@ theorem start_shape {σ : StateSetting} {src : Source} {prm : RowParams} {sp : S
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {ty : SourceTyping}
     (accepts : sourceRejections prm src ty = []) {fn : SourceFn} (hf : fn ∈ src.fns) {pos : SPos} {s0 : Tree}
     (here : pos ∈ fnPositions fn) (stands : stmtAt fn.body pos = some s0) (named : s0.stmt.prod ≠ "")
-    (free : s0.stmt.prod ∉ RootTypes.guardNames) {e : Tree} (mem : e ∈ rowExprs s0.stmt) {g : SourceFn}
-    {as : List (String × Tree)} (spawn : spawnOf prm src e = some (g, as)) :
+    (free : s0.stmt.prod ∉ RootTypes.guardNames) {e : Tree} (mem : e ∈ rowExprs s0.stmt) {ck : List Tree}
+    (kids : e.kids = [.node "call" ck]) (marked : hasLeaf ck "spawn" = true) :
     (∃ a y b c ck, s0.stmt = SourceStarts.letCall a y b ck c ∧ formOf s0.stmt = none ∧
       spawnBinding? s0 = some (y.text, ck) ∧ e = .node "expr" [.node "call" ck]) ∨
       (s0.stmt.prod = "expr_stmt" ∧ ∃ c rest, s0.stmt.kids = c :: rest ∧ e = .node "expr" [c]) := by
-  obtain ⟨ck, kids, marked, _, _, _⟩ := start_alone (sp := sp) fn.name spawn
   have own := own_whole _ _ _ (call_operands reads hf here stands named free mem kids).1
   rcases (SourceStarts.placed accepts hf stands own (by simp [isSpawnCall, Tree.prod, Tree.kids, marked])).1 with
     binds | whole
@@ -226,18 +263,18 @@ theorem does_start (row : Evaluates R src env entryStart m prior s f st0 strand 
     (argued : Argued rd fuel nm as ps)
     (inside : ∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn)
     {a : ArrivalAt (R.setting src)} (along : Along R src m prior s f st0 inputs [] a held)
-    (edge : OnEdge R src f st0 (argumentActs ps)) (callee : SourceFn)
+    (edge : OnEdge R src f st0 (argumentActs ps)) {k : List Held → Row SourcePt}
+    (finish : LaunchFinish (as.map (·.1)) dest n k)
     (stood : Stood R src m s f st0 strand
-      (launchRow (R.params src) (R.source src) pt f.readAct rd.names fuel callee as dest n) acc [] a) :
+      (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) k) acc [] a) :
     Does strand.reach (LaunchEnd R src m prior s f st0 inputs as ps dest n) (R.SiteReached src)
-      (launchRow (R.params src) (R.source src) pt f.readAct rd.names fuel callee as dest n) a.store acc := by
-  unfold launchRow withArgs at stood ⊢
+      (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) k) a.store acc := by
   refine does_args row argued inside along edge stood fun hs b out acc along' _ stood' stand => ?_
   rw [List.nil_append] at along' stood' stand
-  dsimp only
-  split
-  · exact does_outside fun owner => absurd owner (by decide +kernel)
-  · next owned =>
+  rcases finish hs with ⟨why, eq, ne⟩ | ⟨entry, walk, vs, eq, owned⟩
+  · rw [eq]
+    exact does_outside fun owner => absurd owner ne
+  · rw [eq]
     refine does_finish ⟨hs, b, out, _, _, along', rfl, stood'.valid, stand, fun z mem => ?_, rfl⟩
     obtain ⟨v, eq⟩ := ownedAll_values owned (List.mem_map_of_mem mem)
     rw [eq]
@@ -271,8 +308,8 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
     {e e' : Tree} {target : Option Arrival} {dest : ActId → Option Place}
     (launches : Launches (R.params src) (R.stateParams src) (R.source src) fn (opening f.point) pi rd fuel e' target
       dest)
-    (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {callee : SourceFn}
-    (spawn : spawnOf (R.params src) (R.source src) e' = some (callee, as))
+    (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {callee : String}
+    (spawn : startedCall? (R.params src) (R.source src) f.point.fn e' = some (callee, as))
     (goes : ∀ q, target = some q → throughCompletion fn.body f.point.pos 0 q = q ∧
       leavingRootsBy posInfo fn f.point.pos 0 q.1.1 q.1.2 [] = [] ∧
       hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
@@ -304,8 +341,8 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       exact absurd rfl some_
     | some q =>
       obtain ⟨stays, quiet, slots⟩ := goes q there
-      have started : startedCall? (R.params src) (R.source src) fn.name e' = some (callee.name, as) := by
-        simp only [startedCall?, spawn]
+      have started := spawn
+      rw [H.named] at started
       obtain ⟨ps, argued, rfl, values⟩ := start_argued made started
       rw [there, launch_edges (pt := opening f.point) stays quiet] at edges
       have only : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
@@ -328,14 +365,16 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         have all := H.formed _ transfer
         rw [actsFormed_append, Bool.and_eq_true] at all
         exact all.1
-      obtain ⟨_, _, operands, held⟩ := start_restated h H open_ kids mem spawn
+      obtain ⟨operands, held⟩ := start_restated h H open_ kids mem launches.starts spawn
       have row := H.evaluates h.laws expressions open_.reads
       have begun := H.opened h.validity source open_
-      have shape := launches.row f.readAct callee as q spawn there
+      obtain ⟨orig, pos, site⟩ := open_.start_site H.stands launches.starts
+      obtain ⟨k, finish, shape⟩ := launches.row f.readAct callee as q spawn
+        (fun _ _ inst => CallTaken.start_operands_of_reading h.reads.instanceArguments H.fn_ pos site inst) there
       rw [open_.scope, open_.fuels] at shape
       have stood := begun.stood
       rw [shape] at stood
-      have does := does_start row argued operands begun.along onEdge callee stood
+      have does := does_start row argued operands begun.along onEdge finish stood
       refine ⟨fun t events c ran _ => ?_, by rw [source, open_.row, ← H.own, shape]; exact does.2⟩
       have ran' := ran
       rw [source, open_.row, ← H.own, shape] at ran'
@@ -352,7 +391,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
           exact binder_own _ _
         · obtain ⟨x, _, looked, what⟩ := held y mem
           rw [source, open_.row, ← H.own, shape]
-          exact launch_spends H.reach_plain looked what
+          exact launch_spends H.reach_plain looked what finish
       obtain ⟨run, callers, frames⟩ := ready_running reach H.ready H.at_
       have mine : f.readAct.1 = s := by
         rw [H.own, ExitHistory.frame_ids (Others.owned_reached h free reach).1 run.2.1
@@ -383,8 +422,8 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
 theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (H : Here R src m prior s f strand fn s0 st0 inputs)
     (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone)
-    {e e' : Tree} (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {callee : SourceFn}
-    (spawn : spawnOf (R.params src) (R.source src) e' = some (callee, as))
+    {e e' : Tree} (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {callee : String}
+    (spawn : startedCall? (R.params src) (R.source src) f.point.fn e' = some (callee, as))
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (ex : Execution (R.started src entryStart received) env (m :: prior)) (others : OthersKeep R src env m prior)
     (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior) :
@@ -395,8 +434,13 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
   have inside : e ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_singleton.2 rfl
   obtain ⟨named, other⟩ := row_named inside
   have here := (H.listed h.accepts h.reads).2.2
-  obtain ⟨⟨ck0, ck', same⟩, ⟨as0, spawn0⟩, _, _⟩ := start_restated h H open_ kids mem spawn
-  rcases start_shape h.reads h.accepts.contexts H.mem here H.stands named other inside spawn0 with
+  obtain ⟨ck', marker⟩ := started_marked spawn
+  obtain ⟨call, marked⟩ := SourceStarts.spawnCall_shape marker
+  have W := row_written (root_of (stmt_derived h.reads H.mem H.stands)) inside
+  obtain ⟨ck0, same, _⟩ := open_.restated kids W mem call
+  have own : e.kids = [.node "call" ck0] := by rw [same.source]; rfl
+  rw [same.leaf] at marked
+  rcases start_shape h.reads h.accepts.contexts H.mem here H.stands named other inside own marked with
     ⟨a, y, b, k, ck, shape, form, binds, eq⟩ | ⟨kind, _⟩
   · obtain rfl : ck = ck0 := by
       simpa using eq.symm.trans same.source
@@ -413,7 +457,7 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
       (k := .leaf a) (x := y)
       (rest := [.leaf b, .node "ordinary_let_rhs" [.node "expr" [.node "call" ck'], .leaf k]])
       (by rw [shape']; rfl) (rhs := .node "ordinary_let_rhs" [.node "expr" [.node "call" ck'], .leaf k])
-      (by simp [Tree.prod]) (e := e') (by rw [same.call]; simp [Tree.prod, Tree.kids]) spawn
+      (by simp [Tree.prod]) (e := e') (by rw [same.call]; simp [Tree.prod, Tree.kids]) H.named spawn
     rw [← at_] at launches
     refine launch_goes h H source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes
     refine ⟨Formed.stays H.stands (.inl next), started_quiet h.reads H.mem H.stands binds next, ?_⟩
@@ -442,7 +486,7 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
       rw [eq]
       simp [propagated?, Tree.prod, Tree.kids]
     have launches := expr_launches (sp := R.stateParams src) (name := f.point.fn) (pi := pi) (rd := rd) (fuel := fuel)
-      kind' open_.next (c := c0) (rest := [.leaf b]) (by rw [stmt]; rfl) spawn
+      kind' open_.next (c := c0) (rest := [.leaf b]) (by rw [stmt]; rfl) H.named spawn
     rw [← at_] at launches
     refine launch_goes h H source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes
     obtain ⟨t', on', rfl⟩ := Option.map_eq_some_iff.1 next
