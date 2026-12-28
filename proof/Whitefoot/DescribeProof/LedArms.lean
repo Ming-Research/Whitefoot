@@ -55,11 +55,10 @@ theorem MatchSources.payload (src : MatchSources f as m) {name tag field : Strin
     exact ⟨direct, by simpa [SPath.subscripts] using subs⟩
   unfold Kernel.Matched.payload at made
   split at made
-  · next root _ eq =>
-    obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 made
+  · obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 made
     intro _ _ h
     cases h
-    exact path r (eq.trans hr)
+    exact path r hr
   · next ref root _ eq =>
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
     intro _ _ h
@@ -126,7 +125,7 @@ theorem matched_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
       place p = some m → MatchSources f as m := by
     intro p shape h
     obtain ⟨same, how⟩ := RootTypes.scrutinee_acts made shape
-    rcases how with ⟨xs, q, hp, _, _, rest⟩ | ⟨one, measured⟩
+    rcases how with ⟨xs, q, _, hp, _, rest⟩ | ⟨one, measured⟩
     · have sub : ∀ a ∈ xs, a ∈ as := by
         intro a mem
         rcases rest with ⟨_, eq⟩ | ⟨_, _, eq⟩ <;> rw [eq] <;> exact List.mem_append_left _ mem
@@ -138,9 +137,8 @@ theorem matched_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
       · next root eq _ =>
         cases h
         exact ⟨fun _ he => direct _ (eq.trans he), fun _ he => nomatch he, fun _ he => nomatch he⟩
-      · next root ref eq _ =>
-        cases h
-        exact ⟨fun _ he => direct _ (eq.trans he), fun _ he => nomatch he, fun _ he => nomatch he⟩
+      · cases h
+        exact ⟨direct, fun _ he => nomatch he, fun _ he => nomatch he⟩
       · cases h
     · exact absurd measured (plain p one)
   split at selected
