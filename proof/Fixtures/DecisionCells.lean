@@ -1,4 +1,6 @@
 import Fixtures.OwnershipStopsTesting
+import Whitefoot.ViewsStatements
+import Whitefoot.WaitingForm
 
 /-!
 # Programs that read and claim a decision cell's word (#2120)
@@ -15,8 +17,9 @@ the cell in an object's state, claims it in an atomic statement through a
 helper whose row is `reads(cell)`, and reads the verdict through a further
 handle. Each realizes its program under every environment, from the kernel's
 walk of its code, and every machine it reaches meets the premises of the
-statements about runs. Its other premises are checked along its run
-(`OwnStopsTesting.missed`).
+statements about runs. The checks below cover the ownership bodies and their
+executions. These hand-written bodies have no source syntax, certified loops
+or chapter 9 view to compare with them.
 
 The rest are programs one clause refuses, each checked at that clause.
 -/
@@ -116,11 +119,56 @@ def claimsInStatement : Lowered :=
       (2, lit% (analyzeBody cells (noFacts 2) (claiming written)).pass.ins),
       (3, lit% (analyzeBody cells (noFacts 3) reading).pass.ins)] }
 
-/-- Each run's status, its stop, its findings and the premises of
-`OwnershipPremises` it misses. -/
+/-- The supplied operations do not wait. Only the second program's entry
+begins an atomic statement. Its helper must be callable inside it. -/
+theorem twice_waits : WaitsFormed (fun _ => false) claimsTwice.prog := by decide +kernel
+
+theorem statement_waits : WaitsFormed (fun fn => fn == 0) claimsInStatement.prog := by decide +kernel
+
+#guard !callsOutsideStatements (fun fn => fn == 0 || fn == 1) claimsInStatement.prog
+
+/-- A range can occur only at a root (`Store.get?`). Check its count even
+at the terminal machine. At a running frame check the state left by the row
+and the moves on the edges to which `EdgeInputs` applies. -/
+private def extraAt (L : Lowered) (m : Machine Pt) : Bool :=
+  let counted := m.store.roots.all fun
+    | (_, .range _ es _) => decide (es.length < 2 ^ 64)
+    | _ => true
+  counted && (m.ended.isSome || m.strands.all fun st =>
+    guardStateFit cells L.prog { node := some } m st && deliveredStateFit cells L.prog some m st &&
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ =>
+      let row := Code.rowAt L f.point f.act
+      let site := nodeAt? cells L.prog L.pr f.point.1 f.point.2
+      let res := execRow st.reach row m.store []
+      rowStateFit site m.store f.act res &&
+        match site, res with
+        | some (c, _, node), .ok _ evs _ =>
+          let edge := node.evs.all fun
+            | .scopeExit _ => true
+            | e => !e.endsStep
+          !edge || edgeMovesFit cells c.body f.act st.reach row f.point m.store node.evs (RowEvent.accesses evs)
+        | _, _ => false
+    | _, _, _ => true)
+
+/-- Extend the ownership stop checks with the body-only checks from
+`ViewPremises` and the remaining machine checks. Require the same bounded
+run that `missed` checks to include the terminal machine. -/
+private def failedChecks (L : Lowered) : List String :=
+  let ms := machines L 60 (Machine.start L)
+  let checks : List (String × Bool) :=
+    [("terminal machine", ms.getLast?.any fun m => m.ended.isSome),
+     ("otherEventsTyped", otherEventsTyped cells L.prog),
+     ("writtenStructural", writtenStructural cells L.pr L.prog),
+     ("constantsUnwritten", constantsUnwritten cells L.pr L.prog),
+     ("no exchanges", (programOp11 cells L.pr (fun _ _ _ => false) L.prog).isEmpty),
+     ("range counts, state contents and edge moves", ms.all (extraAt L))]
+  missed L ++ checks.filterMap fun (name, ok) => if ok then none else some name
+
+/-- Each run's status, stop, findings and failed ownership checks. -/
 def ran (L : Lowered) : Option Nat × Option String × List Finding × List String :=
   let r := checkRun L
-  (r.exit, (OwnStops.stop L).map (·.1), r.findings, missed L)
+  (r.exit, (OwnStops.stop L).map (·.1), r.findings, failedChecks L)
 
 #eval expectEq "a cell claimed twice, and one claimed in a statement" ([claimsTwice, claimsInStatement].map ran)
   (List.replicate 2 (some 0, none, [], []))
@@ -222,6 +270,15 @@ def accessesAt (L : Lowered) (pt : Pt) : Option (List (Bool × Bool)) := do
   [some [(true, true), (true, true), (true, true)], some [(true, true), (true, true), (false, true)],
    some [(true, true), (true, true), (true, true)], some [(true, true), (true, true), (false, true)]]
 
+-- Hold the word, write kind and static claim fixed. Only the machine's
+-- claim mark changes.
+#eval expectEq "a claim and an ordinary write to the same word"
+  ([true, false].map fun claim =>
+    accessMatches cells Sym.own {} {} ([], 0) []
+      { kind := .write, place := ⟨.word ([], 0), []⟩, claim }
+      ⟨.write, [], false, none, some (.word (via "cell") true)⟩)
+  [true, false]
+
 /-- A body that reads the handle twice and names no word. Its row's third
 access is a read or a claim of the cell's word, or the second read of the
 parameter. -/
@@ -294,12 +351,13 @@ def eitherCell (other : Bool) : Lowered :=
   [([], some 0), (["function 0 node 6"], some 0)]
 
 /-- The type of the event's handle: only a cell's handle type has a word. -/
-def decidesOn (t : T) : Bool :=
+def decidesOn (t : T) : List Bool :=
   let b : Body T := { reading with params := [("cell", t, .ref)] }
-  [false, true].all fun claim => evTyped cells [b] 0 b (.decide (via "cell") claim)
+  [false, true].map fun claim => evTyped cells [b] 0 b (.decide (via "cell") claim)
 
 #eval expectEq "a decision on a cell's handle, a frozen object's, a shared object's and a word"
-  (["DecisionCell", "Frozen<DecisionState>", "Shared<DecisionState>", "u64"].map decidesOn) [true, false, false, false]
+  (["DecisionCell", "Frozen<DecisionState>", "Shared<DecisionState>", "u64"].map decidesOn)
+  [[true, true], [false, false], [false, false], [false, false]]
 
 /-- Whether the claim of `claimsTwice` for the value `wish`, the first or the
 one after it, leaves a value of the word's type (`writesHeld`). -/
