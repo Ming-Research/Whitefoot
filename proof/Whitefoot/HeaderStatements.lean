@@ -173,11 +173,12 @@ def IterationKeeps (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
             CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
             KeepsInputs (est.applyAll eacts) u v
 
-/-- #2183. It is to be proved along the activation's own steps from the last
-arrival at the header (`Runs.lean`): the rows of the loop's body take the acts
-of their edges, whose writes the header lists (`HeaderInfo.writes`), so what it
-does not list stays. `HeaderPartsFollow` gives this of a referent the loop
-writes in part. -/
+/-- #2183. It is proved along the stretch since the last arrival at the header
+(`Reader.Since`), but for the contents in `UnwrittenKept` and for `NextBinder`
+(`DescribeProof/Headers/Back.lean`, `Records.lean` and `Further.lean`). Of a root
+the loop keeps in part, `HeaderPartsFollow` compares the versions, which gives the
+contents where the store has a value at both arrivals. That it still has one is to
+be carried along the stretch. -/
 def LoopsGoOn : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → HeaderPartsFollow →
     EveryDescribed fun R src _ _ m prior => IterationKeeps R src m prior

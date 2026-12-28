@@ -1028,6 +1028,11 @@ L8's comparison of two arrivals at a loop's header asks the same place only of t
 - rejected: an agent proposed asking it of every root and clearing the places an atomic statement opened when it is left; the architect rejected it for the owner, because the definition of where names lie would change and merged proofs would be redone.
 - replaced: asking it of every root was on main; the architect changed it for the owner, because a run whose loop body has an atomic statement does not meet it.
 
+### decision l8-an-iteration-links-valuations-since-the-last-visit
+L8 links each valuation at a loop's back edge to some valuation at the header's last visit, and says what the loop keeps for every stretch of the run since that visit.
+- replaced: asking that all valuations of two iterations agree on the entering state was on main; the architect changed it for the owner, because nothing fixes the values of an arm not taken, so ordinary programs do not meet it.
+- rejected: an agent proposed keeping that comparison, clearing an untaken arm's values at a join and making all others unique; the architect rejected it for the owner, because shared join and header definitions would change and each statement and call would need a uniqueness proof.
+
 ### decision lean-ownership-check-judges-invariant-reads
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
