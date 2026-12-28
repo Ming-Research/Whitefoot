@@ -43,10 +43,7 @@ private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : Fa
     Option Sample := do
   let (s, f) ← (readyOf k.prev).find? fun sf => sf.2.point.fn == "fill"
   let p := SPt.of f.point
-  dbg_trace "point {repr p}"
-  match SymCode.into sym p with
-  | .entry _ | .header .. => pure ()
-  | _ => none
+  guard (p.pos == [0] && (p.phase == 0 || p.phase == 2))
   let st ← stateAt sym secondCaseDerives p
   dbg_trace "reads {repr (demanded st)}"
   let [(name, "len")] := demanded st | none
