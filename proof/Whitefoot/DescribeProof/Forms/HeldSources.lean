@@ -385,7 +385,10 @@ theorem Here.stage_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w
     simp [updateOperands, isInPlaceUpdate, none_]
   have single : updateOperands (.node "return_stmt" [e]) = 0 := by
     simp [updateOperands, isInPlaceUpdate, Tree.kids, expr]
-  have only : rowExprs (.node "return_stmt" [e]) = [e] := by simp [rowExprs, Tree.prod, Tree.kids, expr]
+  have only : rowExprs (.node "return_stmt" [e]) = [e] := by
+    have kind : (Tree.node "return_stmt" [e]).prod = "return_stmt" := rfl
+    have kids : (Tree.node "return_stmt" [e]).kids = [e] := rfl
+    simp [rowExprs, kind, kids, expr]
   have direct := h.direct_parts premises.accepts premises.reads e row
   refine stage_first h premises expressions writes free so borrows described stage at_ moves
     (fun gives edge => h.held_read premises.accepts premises.reads premises.laws ?_ moves (.inl single) ?_ gives edge)
