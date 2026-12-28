@@ -1286,7 +1286,8 @@ def callCompared (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
       ({ argument := e.argument, place := p, writes := e.consumes } : ComparedPart)
   places.any fun ps => comparedApart σ sig s params ps
 
-/-- A write below an aggregate leaves its shape alone. The frame
+/-- A write below an aggregate preserves its shape, and one below a sparse
+parent preserves its entry default. The frame
 on disjoint places alone would allow a tag change with every field
 unchanged. L4 supplies this for each proper prefix of the written place `w`
 that no other place written through its root covers. A value under a written
@@ -1299,6 +1300,7 @@ def ancestorsKept (written : List (String × Place)) (s t : Store) (w : String �
     (written.any fun x => x.1 == w.1 && x.2.covers p) || match s.get? p, t.get? p with
     | some (.owned (.agg h tag ps)), some (.owned (.agg k tag' qs)) =>
       h == k && tag == tag' && ps.length == qs.length
+    | some (.owned (.keyed m)), some (.owned (.keyed n)) => decide (n.numbers = m.numbers)
     | _, _ => false
 
 /-- The places a call's row writes, each with the root written, resolved in

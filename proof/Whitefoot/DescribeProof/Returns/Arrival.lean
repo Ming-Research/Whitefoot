@@ -28,7 +28,7 @@ def ListedAt {σ : StateSetting} (s : StrandId) (holding : List ObjId) (act : Ac
   let ws := callPlaces σ st info v a1.store
   (∀ d, D d → ∃ w ∈ ws, w.2.covers d = true) ∧
   (∀ w ∈ ws, ∀ i < w.2.path.length,
-    ∃ hp tag ps, a1.store.get? ⟨w.2.root, w.2.path.take i⟩ = some (.owned (.agg hp tag ps))) ∧
+    ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩) ∧
   ∀ w ∈ ws, KeptRoot s holding act w.2.root ∧
     ∀ d ∈ vacant, d.overlaps w.2 = false
 

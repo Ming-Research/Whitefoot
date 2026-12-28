@@ -19,12 +19,17 @@ def Listed (ws : List (String × Place)) (q : Place) : Prop := ∃ x, (x, q) ∈
 
 variable {ws : List (String × Place)} {a b : Store}
 
-/-- Change of a part preserves the shape above it. Only ancestors of the
-original written places need be aggregates, including above an empty slot. -/
+/-- Strict ancestors must be containers even if the last slot is empty. -/
+def ParentAt (s : Store) (p : Place) : Prop :=
+  (∃ hp tag ps, s.get? p = some (.owned (.agg hp tag ps))) ∨
+  ∃ m, s.get? p = some (.owned (.keyed m))
+
+/-- The physical ancestors can include a sparse parent above the
+parameter's referent. Only the version path requires aggregates throughout. -/
 theorem ancestors (edits : KeptOutside (fun _ => True) (Listed ws) a b)
     (separate : ∀ w ∈ ws, ∀ v ∈ ws, v.2.covers w.2 = true → v.1 = w.1)
     (shapes : ∀ w ∈ ws, ∀ i < w.2.path.length,
-      ∃ hp tag ps, a.get? ⟨w.2.root, w.2.path.take i⟩ = some (.owned (.agg hp tag ps))) :
+      ParentAt a ⟨w.2.root, w.2.path.take i⟩) :
     ∀ w ∈ ws, ancestorsKept ws a b w = true := by
   intro w hw
   unfold ancestorsKept
@@ -42,17 +47,27 @@ theorem ancestors (edits : KeptOutside (fun _ => True) (Listed ws) a b)
   have head := edits.head (q := p) trivial (by
     rintro d ⟨x, hx⟩
     exact Bool.eq_false_iff.mpr fun cov => hit ⟨(x, d), hx, cov⟩)
-  obtain ⟨hp, tag, ps, was⟩ := shapes w hw i (List.mem_range.mp hi)
-  change a.get? p = _ at was
-  rw [was] at head
-  have after : ∃ qs, b.get? p = some (.owned (.agg hp tag qs)) ∧ ps.length = qs.length := by
-    generalize b.get? p = h at head ⊢
-    cases head with
-    | same => exact ⟨_, rfl, rfl⟩
-    | agg len => exact ⟨_, rfl, len⟩
-  obtain ⟨qs, now, len⟩ := after
-  simp only [p] at was now
-  simp [was, now, len]
+  rcases shapes w hw i (List.mem_range.mp hi) with ⟨hp, tag, ps, was⟩ | ⟨m, was⟩
+  · change a.get? p = _ at was
+    rw [was] at head
+    have after : ∃ qs, b.get? p = some (.owned (.agg hp tag qs)) ∧ ps.length = qs.length := by
+      generalize b.get? p = h at head ⊢
+      cases head with
+      | same => exact ⟨_, rfl, rfl⟩
+      | agg len => exact ⟨_, rfl, len⟩
+    obtain ⟨qs, now, len⟩ := after
+    simp only [p] at was now
+    simp [was, now, len]
+  · change a.get? p = _ at was
+    rw [was] at head
+    have after : ∃ n : Sparse, b.get? p = some (.owned (.keyed n)) ∧ n.numbers = m.numbers := by
+      generalize b.get? p = h at head ⊢
+      cases head with
+      | same => exact ⟨_, rfl, rfl⟩
+      | keyed eq => exact ⟨_, rfl, eq⟩
+    obtain ⟨n, now, eq⟩ := after
+    simp only [p] at was now
+    simp [was, now, eq]
 
 variable {R : Reader} {src : SourceProgram} {prior earlier : List (Machine SourcePt)} {s : StrandId}
   {made atEnd : Machine SourcePt} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
@@ -66,7 +81,7 @@ theorem takenAfter (same : a1.sameBut a2)
     (edits : KeptOutside (fun _ => True) (Listed ws) a1.store a2.store)
     (separate : ∀ w ∈ ws, ∀ v ∈ ws, v.2.covers w.2 = true → v.1 = w.1)
     (shapes : ∀ w ∈ ws, ∀ i < w.2.path.length,
-      ∃ hp tag ps, a1.store.get? ⟨w.2.root, w.2.path.take i⟩ = some (.owned (.agg hp tag ps)))
+      ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩)
     {Z : Root → Prop} (kept : StrandLocal.SameOn Z atEnd.store (a2.store.emptied (c.vacated store)))
     (targets : ∀ w ∈ ws, Z w.2.root ∧ ∀ d ∈ c.vacated store, d.overlaps w.2 = false) :
     TakenAfter R src prior s made earlier g store events c ws a1 a2 params atEnd where

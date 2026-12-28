@@ -130,11 +130,15 @@ theorem placeOf_order {c : Held} (ha : Apart c) {x y : Path} {z z' : Place} (hy 
 
 /-! ## What a returned call says of the store -/
 
-/-- Above a place of `W`, where no place of `W` is, both stores hold an
-aggregate of one variant and one size. -/
+/-- A physical ancestor may be outside the captured version, as when a
+parameter refers to the payload of a map entry. A sparse parent keeps its
+default. The frame separately protects entries away from the writes. -/
+def SameParent (s t : Store) (z : Place) : Prop :=
+  (∃ hp tg ps qs, ownedAt s z = some (.agg hp tg ps) ∧ ownedAt t z = some (.agg hp tg qs) ∧ ps.length = qs.length) ∨
+  ∃ m n, ownedAt s z = some (.keyed m) ∧ ownedAt t z = some (.keyed n) ∧ n.numbers = m.numbers
+
 def KeptAbove (W : Place → Prop) (s t : Store) : Prop :=
-  ∀ q, W q → ∀ z : Place, z.covers q = true → z ≠ q → (∀ q', W q' → q'.covers z = false) →
-    ∃ hp tg ps qs, ownedAt s z = some (.agg hp tg ps) ∧ ownedAt t z = some (.agg hp tg qs) ∧ ps.length = qs.length
+  ∀ q, W q → ∀ z : Place, z.covers q = true → z ≠ q → (∀ q', W q' → q'.covers z = false) → SameParent s t z
 
 /-- The store `t` after a change of `s` at the places of `W`. -/
 structure Changed (W : Place → Prop) (s t : Store) : Prop where
@@ -148,8 +152,7 @@ theorem Changed.value {W : Place → Prop} {s t : Store} (C : Changed W s t) {z 
 /-- What `ancestorsKept` says of the places written through one root. -/
 theorem ancestors_agg {written : List (String × Place)} {s t : Store} {x : String} {q : Place}
     (h : ancestorsKept written s t (x, q) = true) {z : Place} (hz : z.covers q = true) (hne : z ≠ q)
-    (hno : ∀ y, (x, y) ∈ written → y.covers z = false) : ∃ hp tg ps qs, ownedAt s z = some (.agg hp tg ps) ∧
-      ownedAt t z = some (.agg hp tg qs) ∧ ps.length = qs.length := by
+    (hno : ∀ y, (x, y) ∈ written → y.covers z = false) : SameParent s t z := by
   obtain ⟨r, rfl⟩ := covers_split hz
   have hr : r ≠ [] := by
     intro he
@@ -165,6 +168,7 @@ theorem ancestors_agg {written : List (String × Place)} {s t : Store} {x : Stri
   rw [List.take_left] at h1
   change ((written.any fun y => y.1 == x && y.2.covers z) || match s.get? z, t.get? z with
     | some (.owned (.agg h tag ps)), some (.owned (.agg k tag' qs)) => h == k && tag == tag' && ps.length == qs.length
+    | some (.owned (.keyed m)), some (.owned (.keyed n)) => decide (n.numbers = m.numbers)
     | _, _ => false) = true at h1
   have hnone : (written.any fun y => y.1 == x && y.2.covers z) = false := by
     rw [List.any_eq_false]
@@ -175,21 +179,26 @@ theorem ancestors_agg {written : List (String × Place)} {s t : Store} {x : Stri
     rw [hno y hm] at hb
     cases hb
   rw [hnone, Bool.false_or] at h1
-  rw [ownedAt_eq, ownedAt_eq]
+  unfold SameParent
+  simp only [ownedAt_eq]
   split at h1
   · next h2 h3 =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h1
     obtain ⟨⟨rfl, rfl⟩, h4⟩ := h1
     rw [h2, h3]
-    exact ⟨_, _, _, _, rfl, rfl, h4⟩
+    exact Or.inl ⟨_, _, _, _, rfl, rfl, h4⟩
+  · next h2 h3 =>
+    rw [h2, h3]
+    exact Or.inr ⟨_, _, rfl, rfl, of_decide_eq_true h1⟩
   · cases h1
 
 theorem KeptAbove.shape {W : Place → Prop} {s t : Store} (K : KeptAbove W s t) {q z : Place} (hq : W q)
     (hz : z.covers q = true) (hne : z ≠ q) (hno : ∀ q', W q' → q'.covers z = false) :
     (ownedAt t z).map Owned.shape = (ownedAt s z).map Owned.shape := by
-  obtain ⟨hp, tg, ps, qs, h1, h2, h3⟩ := K q hq z hz hne hno
-  rw [h1, h2]
-  simp only [Option.map_some, Owned.shape, h3]
+  rcases K q hq z hz hne hno with ⟨hp, tg, ps, qs, h1, h2, h3⟩ | ⟨m, n, h1, h2, _⟩
+  · rw [h1, h2]
+    simp only [Option.map_some, Owned.shape, h3]
+  · simp only [h1, h2, Option.map_some, Owned.shape]
 
 /-- A place no written place covers keeps the shape of its value. -/
 theorem Changed.shape {W : Place → Prop} {s t : Store} (C : Changed W s t) {z : Place}
@@ -215,14 +224,19 @@ theorem Changed.ranged {W : Place → Prop} {s t : Store} (C : Changed W s t) {z
         (ownedAt s z).all (fun w => inTypeRange σ (.owned w) ty) := by
   by_cases hq : ∃ q, W q ∧ z.covers q = true
   · obtain ⟨q, hw, hc⟩ := hq
-    obtain ⟨hp, tg, ps, qs, h1, h2, _⟩ := C.above q hw z hc (fun he => by
+    have parent := C.above q hw z hc (fun he => by
       have := h q hw
       rw [← he, covers_self] at this
       cases this) h
-    rw [h1, h2]
-    refine ⟨rfl, fun ty => ?_⟩
-    show inTypeRange σ (.owned (.agg hp tg qs)) ty = inTypeRange σ (.owned (.agg hp tg ps)) ty
-    exact inRange_tag ty (.inl ⟨tg, rfl, rfl⟩)
+    rcases parent with ⟨hp, tg, ps, qs, h1, h2, _⟩ | ⟨m, n, h1, h2, _⟩
+    · rw [h1, h2]
+      refine ⟨rfl, fun ty => ?_⟩
+      show inTypeRange σ (.owned (.agg hp tg qs)) ty = inTypeRange σ (.owned (.agg hp tg ps)) ty
+      exact inRange_tag ty (.inl ⟨tg, rfl, rfl⟩)
+    · rw [h1, h2]
+      refine ⟨rfl, fun ty => ?_⟩
+      show inTypeRange σ (.owned (.keyed n)) ty = inTypeRange σ (.owned (.keyed m)) ty
+      exact inRange_tag ty (.inr ⟨n, m, rfl, rfl⟩)
   · rw [C.value fun q hw => ?_]
     · exact ⟨rfl, fun _ => rfl⟩
     · unfold Place.overlaps
