@@ -91,30 +91,84 @@ private def fromMap (ks : Prelude.KeySet) : Bool :=
 
 #guard sets.all fromMap
 
-/-- An aggregate owns two maps of the same type. Only the first is selected. -/
-private def nested (ks : Prelude.KeySet) : Bool :=
+/-- `struct State` owns two maps of the same type. -/
+private def twoMaps : StateSetting :=
   let decl : Decl := { fields := [{ name := "users", ty := table }, { name := "other", ty := table }] }
-  let input := { ChapterSettingCases.input with inv := Inventory.of [("State", decl)] }
-  let σ := input.chapterSetting
+  ({ ChapterSettingCases.input with inv := Inventory.of [("State", decl)] } : ChapterInput).chapterSetting
+
+private def stateValue := Owned.agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0)])
+
+private def savedAt (path : SPath) : HeaderLoc :=
+  { root := "s", steps := path.shape ++ [.run .entries, .place (.field "len")] }
+
+/-- Only the first map of the state is selected. -/
+private def nested (ks : Prelude.KeySet) : Bool :=
+  let σ := twoMaps
   let root := MT.owned (ChapterSettingCases.ownTy "State")
-  let value := Owned.agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0)])
   let userMap := m.below [0]
   let q := userMap.below [Layout.lengths, ks.keys.length]
   let cap := (Sel.entries userMap ks).capture [first]
   let v : SValuation := { place := fun _ => some m, own := fun _ => none,
                           base := fun _ => none, took := fun _ => none }
-  let memo := [("state", some (.owned value : Held)), ("before", some cap)]
+  let memo := [("state", some (.owned stateValue : Held)), ("before", some cap)]
   let types := fun x => if x == "state" then some root else some (MT.ref (.one view))
   let t : RefTarget := { cond := [], root := "s", ver := "state", path := [.field "users"],
                          capture := .element "before" [.field "len"], entriesLength := true }
-  let loc : HeaderLoc := { root := "s", steps := t.path.shape ++ [.run .entries, .place (.field "len")] }
+  let loc := savedAt t.path
   let saved := { t with capture := Capture.saved loc }
-  let placed := saved.placed σ loc (some m) none (some root) (some value) (some (.owned Ty.u64))
+  let placed := saved.placed σ loc (some m) none (some root) (some stateValue) (some (.owned Ty.u64))
   t.given σ v memo types "made" == some (.ref q [first]) &&
     ({ t with path := [.field "other"] } : RefTarget).given σ v memo types "made" == none &&
     placed q && !placed ((m.below [1]).below [Layout.lengths, ks.keys.length])
 
 #guard sets.all nested
+
+/-- The uses of a length whose map is `path` below the owned root, at the
+place `map`: a length borrowed from the supplied selection, and one a header
+saved. Each has to pass the target check, find the word in the store and read
+the number of entries. `rival` is another map of the root. The names of the
+checks that fail are given. -/
+private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num : σ.Ty) (value : Owned)
+    (path : SPath) (map : Place) (rival : Option (SPath × Place)) (ks : Prelude.KeySet) : List String :=
+  let q := map.below [Layout.lengths, ks.keys.length]
+  let word := Held.ref q [first]
+  let s : Store := { acts := [([], 0)], roots := [(m.root, .owned value)] }
+  let v : SValuation :=
+    { place := fun _ => some m, took := fun _ => none
+      base := fun x => if x == "state" then some value else none
+      own := fun x => if x == "before" then some ((Sel.entries map ks).capture [first])
+        else if x == "holder" || x == "kept" then some word else none }
+  let run : RefTarget := { cond := [], root := "s", ver := "state", path, capture := .formal .run }
+  let saved := { run with capture := .saved (savedAt path), choice := some "holder", entriesLength := true }
+  let st : State σ := ((({} : State σ).addNode "state" (.ver .base) root).setRoot "s" "state").addNode
+    "before" (.val (.ref [run])) ref
+  let borrow : Act σ := .refPart "length" "before" [.field "len"] one
+  let formed := borrow.formedIn st
+  let st := ((st.perform borrow).addNode "holder" (.val .own) one).addNode "kept" (.val (.ref [saved])) one
+  let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
+  check formed "formation" ++ ["length", "kept"].flatMap fun x =>
+    match st.targetsOf st.nodes.length x with
+    | [t] =>
+      let read : Act σ := .readThrough "count" x []
+      let after := st.perform read
+      check (contentIn (evalAll σ v st) x == some word) (x ++ " content") ++
+      check (targetAt σ st v s t word num) (x ++ " target") ++
+      check (throughReadPlace σ st v s x t [] == some q) (x ++ " address") ++
+      check (throughPlace σ st v s x t []).isNone (x ++ " write") ++
+      check (read.formedIn st && contentIn (evalAll σ v after) (after.canon "count") ==
+        some (.owned (.int 64 false ks.keys.length))) (x ++ " read") ++
+      check (rival.all fun (path, map) =>
+        !targetAt σ st v s { t with path } word num &&
+          !targetAt σ st v s t (.ref (map.below [Layout.lengths, ks.keys.length]) [first]) num) (x ++ " rival")
+    | _ => [x ++ " targets"]
+
+#eval OwnFixture.expectEq "length of an owned map"
+  (sets.map (ownedUses setting (.owned table) (.ref (.one view)) (.ref (.one Ty.u64)) (.owned Ty.u64)
+    (.emptyMap 0) [] m none)) [[], [], []]
+#eval OwnFixture.expectEq "length of a map in a field"
+  (sets.map (ownedUses twoMaps (.owned (ChapterSettingCases.ownTy "State")) (.ref (.one view))
+    (.ref (.one Ty.u64)) (.owned Ty.u64) stateValue [.field "users"] (m.below [0])
+    (some ([.field "other"], m.below [1])))) [[], [], []]
 
 /-- The only observation of the referent is its length. -/
 private def ctx (observes : Bool) : StateSetting :=
