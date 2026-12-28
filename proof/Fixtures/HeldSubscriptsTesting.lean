@@ -38,7 +38,7 @@ def judged (call : String) : Option (Bool × Bool × Bool × Nat × Nat × Nat) 
     (edges.all fun (p, acts) => (states.lookup p).all (·.actsFormed acts),
       c.order.all (SymCode.temporariesKept c fun q => states.lookup q),
       c.starts.all fun (p, acts, _) => (states.lookup p).all (·.temporariesKept [] acts),
-      c.starts.length, (unformedCalls c states).length, (incompleteFlow params (readSource tree) c states).length)
+      c.starts.length, (unformedCalls c states).length, (incompleteFlow DeclaredPlaces.params (readSource tree) c states).length)
 
 def cases : List (String × (Bool × Bool × Bool × Nat × Nat × Nat)) := [
   ("take(x: v[s.lo..s.hi][s.k], token: move s.token)", (true, true, true, 0, 0, 0)),

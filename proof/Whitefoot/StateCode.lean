@@ -2131,7 +2131,8 @@ a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, and one replaced by another of that type
 leaves a value of the whole's, a measure's facts hold of the value it
-measures, an integer type has no referent, a type with elements has the
+measures, an integer type, a referent's type and a part's type have no
+referent, a type with elements has the
 measure `len`, outside which a subscript selects no slot, a measure lies where
 the type says, the length bears on a subscript, of an element or a segment, only by
 whether it admits the position,
@@ -2267,10 +2268,6 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- A type of selected entries declares no field, so its `len` is only the measure
   that counts them [MSR-1, PRE-1] (L3). -/
   entries_no_field : ∀ (ty el : σ.Ty) (f : String), σ.entryElement ty = some el → σ.field ty f = none
-  /-- No part of a value is a reference: a field, a payload field and an element are of
-  value types [TYPE-8] (L3). -/
-  part_no_referent : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
-    (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) → σ.referent el = none
   /-- A selector admitted on a range uses the ordered capture and
   positions. The elements it names cannot depend on the selected values. -/
   projection_row_slots : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
@@ -2292,6 +2289,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
+  /-- What a reference refers to is no reference [REF-1] (L3). -/
+  referent_not_reference : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
+  /-- Nor is a part of a value: no field, payload field or element has a type
+  of references [REF-1] (L3). -/
+  part_plain : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
+    (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) → σ.referent el = none
   /-- Nor has it elements, so a measure, which is a `u64`, is no place a run
   is taken of [OP-15, REF-4] (L3). -/
   int_no_element : ∀ (b : Nat) (s : Bool), σ.element (σ.int b s) = none

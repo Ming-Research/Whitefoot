@@ -32,17 +32,17 @@ theorem path_no_referent (laws : StateLaws σ) : ∀ {path : SPath} {ty el : σ.
         simp only [pathTy] at h
         obtain ⟨⟨i, t⟩, part, eq⟩ := Option.bind_eq_some_iff.1 h
         obtain rfl : t = el := Option.some.inj eq
-        exact laws.part_no_referent ty t (.inl ⟨f, i, part⟩)
+        exact laws.part_plain ty t (.inl ⟨f, i, part⟩)
       | payload vn f =>
         simp only [pathTy] at h
         obtain ⟨⟨i, t⟩, part, eq⟩ := Option.bind_eq_some_iff.1 h
         obtain rfl : t = el := Option.some.inj eq
-        exact laws.part_no_referent ty t (.inr (.inl ⟨vn, f, i, part⟩))
+        exact laws.part_plain ty t (.inr (.inl ⟨vn, f, i, part⟩))
       | index i =>
         simp only [pathTy] at h
         obtain ⟨t, part, eq⟩ := Option.bind_eq_some_iff.1 h
         obtain rfl : t = el := Option.some.inj eq
-        exact laws.part_no_referent ty t (.inr (.inr part))
+        exact laws.part_plain ty t (.inr (.inr part))
     · rw [pathTy_cons] at h
       obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
       exact path_no_referent laws h e
