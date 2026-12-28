@@ -20,7 +20,7 @@ open Kernel
 
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)

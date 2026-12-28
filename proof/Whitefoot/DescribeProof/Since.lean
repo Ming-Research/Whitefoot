@@ -436,7 +436,7 @@ theorem runs_since {R : Realized C P Ty}
           · exact .inr ⟨e, List.mem_append_right _ he, kind⟩
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
     · have away := not_supplied (R := R.run) found (not_at_host mode) step
-      obtain ⟨more, trace', quiet'⟩ := source_elsewhere (R := R.run) reach run next step live mine found busy
+      obtain ⟨more, trace', quiet'⟩ := source_elsewhere (R := R.run) reach run next step mine found busy
       have same : y.strand? s = y0.strand? s := record_kept reach found mine away step live
       have kept := source_keeps (R := R.run) reach run next step mine away found busy
       refine ⟨st1, same.trans found, mode, frames, fun b => (since b).trans (.kept (kept.root _ strand)),

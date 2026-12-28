@@ -507,7 +507,7 @@ variable [DecidableEq Ty]
 /-- All steps after the root or initial dereference. A measure can only
 be terminal, whereas this path ends in an index. -/
 private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
-    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.holds tc val st act = true)
+    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.answerHolds tc val st act = true)
     (last : p.steps.getLast? = some (.index u i))
     (bounds : boundedIn pr p = true) (variants : variantsProved pr p = true)
     (parts : namesPart p = false) (ht : slotStepTyped tc b p n = true)
@@ -619,7 +619,7 @@ theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
   exact aux _ p.steps hp
 
 private theorem follow {k : Nat} {u : Ty} {i : Sym}
-    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.holds tc val st act = true)
+    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.answerHolds tc val st act = true)
     (last : p.steps.getLast? = some (.index u i))
     (bounds : boundedIn pr p = true) (variants : variantsProved pr p = true)
     (parts : namesPart p = false)

@@ -510,11 +510,11 @@ def realizes (R : SeqRun C P Ty) : Prop :=
   (R.creationsWalk ∧ R.hostValuesFit) ∧
     R.capturesKept ∧ LawfulCells R.tc
 
-/-- `ProvesHolds` at the machines of the run. -/
+/-- `ProvesHoldsAt` at the machines of the run. -/
 def provesHolds (R : SeqRun C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
     R.Running m s st f → R.nodeOf f.point = some (fn, j) →
-    ∀ v, KeyVals (R.val m f) v → ∀ q, R.pr fn j q = true → q.holds R.tc v m.store f.act = true
+    ∀ v, KeyVals (R.val m f) v → ∀ q, R.pr fn j q = true → q.answerHolds R.tc v m.store f.act = true
 
 /-- `RunPremises` at a machine of the run. -/
 def premises (R : SeqRun C P Ty) (m : Machine P) : Prop :=

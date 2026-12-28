@@ -334,7 +334,7 @@ Part L14 takes the remaining steps separately from #2118. -/
 def OwnershipStepsProgress : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
-    ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val →
+    FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val →
     constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
     RaceFreeRuns R.code R.env →
     RowsAttemptTheirNode R → HeadersMatchTheirStatements R →

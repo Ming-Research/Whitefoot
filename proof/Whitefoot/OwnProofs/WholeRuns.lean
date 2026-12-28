@@ -98,7 +98,7 @@ theorem run_realizes : R.run.realizes ↔ RealizesProgram R.code R.env R.tc R.pr
   exact Iff.rfl
 
 omit [DecidableEq Ty] in
-theorem run_provesHolds : R.run.provesHolds ↔ ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val := by
+theorem run_provesHolds : R.run.provesHolds ↔ FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val := by
   unfold SeqRun.provesHolds
   rw [running_eq]
   exact Iff.rfl
@@ -285,7 +285,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- `SeqRun.reached_of_realizes` at the machines an execution reaches. -/
 theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
@@ -300,7 +300,7 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
 /-- The objects atomic statements hold or have begun on live at every machine
 of such a run. -/
 theorem statementObjectsLive_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
@@ -313,7 +313,7 @@ theorem statementObjectsLive_of_realizes (real : RealizesProgram R.code R.env R.
 /-- The premises of the statements about runs, at a machine of such a run
 whose trace has no race. -/
 theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
