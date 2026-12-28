@@ -1,3 +1,4 @@
+import Fixtures.PassedOwnership
 import Fixtures.OwnershipCases
 import Fixtures.TakenParts
 import Fixtures.TemporaryBases
@@ -285,24 +286,34 @@ def formation (prm : RowParams) (text callee param : String) : Except String (Li
   return (unformedSteps c derives states).map (fun q => s!"step {q.fn} {q.pos} {q.phase} {q.tag}") ++
     (unformedCalls c states).map (fun (q, fn) => s!"call {fn} at {q.fn} {q.pos} {q.phase}")
 
-def formed (what text callee : String) (param := "slot") (prm := DeclaredPlaces.params) : IO Unit :=
+def formed (low : OwnFixture.Lowered) (what text callee : String) (param := "slot") (prm := DeclaredPlaces.params) : IO Unit := do
+  unless accepted PassedOwnership.types low.pr low.prog do
+    let errors := checkOwnership PassedOwnership.types low.pr low.prog
+    throw (IO.userError s!"{what}: {repr (errors.map (·.rule))}")
+  let some tree := treeOf text | throw (IO.userError what)
+  let some fn := (readSource tree).fn? callee | throw (IO.userError callee)
+  let some body := low.prog[1]? | throw (IO.userError what)
+  unless body.params.map Prod.fst == fn.params &&
+      (body.params.filter (·.2.2 == .ref)).map Prod.fst == fn.refParams do
+    throw (IO.userError s!"{what}: chapter 7 parameters")
   expectRun what List.isEmpty (formation prm text callee param)
 
-#eval formed "variable" variable_ "see"
-#eval formed "temporary" temporary "see"
-#eval formed "below" below "see"
-#eval formed "run" run_ "first" "run"
-#eval formed "run below" runBelow "first" "run"
-#eval formed "empty beside" emptyBeside "drain" "run"
-#eval formed "empty" emptyRun "first" "run"
-#eval formed "assigned" assigned "see"
-#eval formed "again" again "see"
-#eval formed "beside" (beside "o") "take"
-#eval formed "part beside" partBeside "keep"
-#eval formed "update sibling" (updated "s.count") "renew"
-#eval formed "update other" (updated "k") "renew"
-#eval formed "refilled" refilled "remake"
-#eval formed "atomic" inAtomic "see" "slot" atomicParams
+#eval formed (PassedOwnership.pair true false false) "variable" variable_ "see"
+#eval formed (PassedOwnership.pair false false false) "temporary" temporary "see"
+#eval formed (PassedOwnership.pair false true false) "below" below "see"
+#eval formed (PassedOwnership.run 1 3 false false) "run" run_ "first" "run"
+#eval formed (PassedOwnership.run 1 2 true false) "run below" runBelow "first" "run"
+#eval formed (PassedOwnership.run 0 0 false true) "empty beside" emptyBeside "drain" "run"
+#eval formed (PassedOwnership.run 0 0 false false) "empty" emptyRun "first" "run"
+#eval formed (PassedOwnership.pair false false true) "assigned" assigned "see"
+#eval formed (TakenParts.updateBeside [.field 0] []) "overlapping update" TakenParts.partTaken "renew" "r"
+#eval formed PassedOwnership.rebound "again" again "see"
+#eval formed (PassedOwnership.beside false) "beside" (beside "o") "take"
+#eval formed (PassedOwnership.beside true) "part beside" partBeside "keep"
+#eval formed (PassedOwnership.update (OwnFixture.at_ "s" [.field 0])) "update sibling" (updated "s.count") "renew"
+#eval formed (PassedOwnership.update (OwnFixture.B "k")) "update other" (updated "k") "renew"
+#eval formed PassedOwnership.refill "refilled" refilled "remake"
+#eval formed PassedOwnership.opened "atomic" inAtomic "see" "slot" atomicParams
 
 def wrongType := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s);", "  let e = a;"]
 
@@ -332,7 +343,7 @@ def wrongType := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s);"
 -- The binding referred to is moved by a later argument. The callee does not read
 -- through its parameter, where the run would stop.
 #eval expectPassed "beside its own binding's move"
-  [("take", [{ made "slot" with made := false, typed := false }])] (here (argumentEnded "s"))
+  [("take", [{ made "slot" with made := false, typed := false }])] (passed DeclaredPlaces.params (argumentEnded "s") { judgments := (false, false) })
 #eval expectPassed "beside another's, of the same callee" [("take", [made "slot"])] (here (argumentEnded "o"))
 -- A reference to one place is not read as a run.
 #eval expectPassed "a place in a run's mode" [("see", [{ made "slot" with typed := false }])]
@@ -423,7 +434,7 @@ def siblingMoved (moved : String) := program (purseDecl ++ ignoreDecl) ["  let s
 -- As it runs, the first row ends the owner, so the act that then forms the
 -- reference to its other field is not taken: that place holds nothing.
 #eval expectRun "a sibling moved, as it runs" (· == "main [2] 11: act (some 0) of 3 is not taken")
-  (match here (siblingMoved "s") with | .error e => .ok e | .ok found => .error s!"{repr found}")
+  (match passed DeclaredPlaces.params (siblingMoved "s") { judgments := (true, false) } with | .error e => .ok e | .ok found => .error s!"{repr found}")
 #eval expectPassed "another's part moved, of the same callee" [("drop_one", [made "slot"])] (here (siblingMoved "o"))
 
 /-! ## References to the entries of a map -/
