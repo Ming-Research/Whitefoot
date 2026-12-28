@@ -1,6 +1,7 @@
 import Fixtures.LaunchCover
 import Fixtures.RowCover
 import Whitefoot.SourceSiblings
+import Whitefoot.CallProof.MemberRedirect
 
 /-!
 # Bounds at a call member's launch [OP-4, PAR-1]
@@ -203,3 +204,39 @@ example {Q : Type} {c : Started SiteCode} {env : Env} {prog : Prog T K}
   exact ⟨runViewAt (R := R) read site form, states g.point s fn i f b here node⟩
 
 end
+
+namespace ArgumentRuns.MemberBounds
+open Kernel Kernel.CallProof
+
+private def increment : FootAccess Nat :=
+  { use := .opWrite 0 "add" true true, place := some 0 }
+
+private def enabled : Nat → Option AccBy
+  | 0 => some (.op "add")
+  | _ => none
+
+-- Both entries name the original binding. Only active accumulation
+-- permits that comparison without a proof of separation.
+example : pairOk (fun _ _ => .unproved) enabled increment increment = true := by decide
+example : pairOk (fun _ _ => .unproved) (fun _ => none) increment increment = false := by decide
+example : pairOk (fun _ _ => .unproved) enabled { increment with use := .write } increment = false := by decide
+example : pairOk (fun _ _ => .proved) enabled { increment with use := .write } increment = true := by decide
+
+-- A hypothetical external write covered by this active entry cannot
+-- supply the witness required for the physical comparison.
+example {T : Type} [DecidableEq T] {J : Judges Nat} {r : LaunchReading SourcePt Nat T}
+    {m : Machine SourcePt} {g : Frame SourcePt} {count : Nat} {cs : List Cell}
+    {z : StrandId} {l : MemberKey} {d : Access} {x : Place}
+    (active : (r.views g.point).acc J 0 = some (.op "add"))
+    (entry : increment ∈ ((r.views g.point).member l.index).accesses)
+    (selected : launchDenotes r m g l.index 0 x) (covers : x.covers d.place = true)
+    (outside : ¬ OwnRoot z d.place.root) :
+    ¬ WriterFacts J r m g count cs z l d := by
+  intro W
+  have no := W.ordinary outside entry (.inr ⟨0, x, rfl, selected, covers⟩) increment.use
+  simp [accumulatingPair, increment, Use.cell?, active] at no
+
+#print axioms Kernel.CallProof.WriterFacts.ordinary
+#print axioms Kernel.CallProof.RedirectInputs.writer
+
+end ArgumentRuns.MemberBounds
