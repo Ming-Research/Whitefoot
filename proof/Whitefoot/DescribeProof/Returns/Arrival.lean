@@ -20,6 +20,35 @@ variable {R : Reader} {src : SourceProgram} {prior earlier : List (Machine Sourc
   {dests : List Place} {rs : List Owned} {st : State (R.setting src)} {info : CallInfo (R.setting src)}
   {a1 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
 
+/-- The resolved writes cover the physical edits, including those of
+nested calls, without covering another root's writes or a moved target. -/
+def ListedAt {σ : StateSetting} (s : StrandId) (holding : List ObjId) (act : ActId)
+    (D : Place → Prop) (st : State σ) (info : CallInfo σ) (a1 : ArrivalAt σ) (v : SValuation)
+    (vacant : List Place) : Prop :=
+  let ws := callPlaces σ st info v a1.store
+  (∀ d, D d → ∃ w ∈ ws, w.2.covers d = true) ∧
+  (∀ w ∈ ws, ∀ z ∈ ws, z.2.covers w.2 = true → z.1 = w.1) ∧
+  (∀ w ∈ ws, ∀ i < w.2.path.length,
+    ∃ hp tag ps, a1.store.get? ⟨w.2.root, w.2.path.take i⟩ = some (.owned (.agg hp tag ps))) ∧
+  ∀ w ∈ ws, KeptRoot s holding act w.2.root ∧
+    ∀ d ∈ vacant, d.overlaps w.2 = false
+
+/-- The single arrival constructed from the machine's edits. All
+valuations see this store, even if their lists of writes differ. -/
+structure Restored (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
+    (events : List RowEvent) (c : Control SourcePt) (act : ActId) (D : Place → Prop)
+    (st : State (R.setting src)) (info : CallInfo (R.setting src)) (passed : List (String × Held))
+    (args : SValuation → Prop) (a1 a2 : ArrivalAt (R.setting src)) (atEnd : Machine SourcePt) : Prop where
+  same : a1.sameBut a2
+  history : a2.history = R.history src atEnd.trace
+  kept : ∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding act) atEnd.store
+    (a2.store.emptied (c.vacated store))
+  replayed : KeptOutside (fun _ => True) D a1.store a2.store
+  taken : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
+    TakenAfter R src prior s made earlier g store events c
+      (callPlaces (R.setting src) st info v a1.store) a1 a2 (parameters act info passed) atEnd
+
 /-- One valuation suffices to show that no edit can touch a vacated
 destination. Restore once, then compare with the writes listed by each
 valuation separately. The parameter entries and history both refer to
@@ -33,21 +62,10 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     (edits : KeptOutside (KeptRoot s under.holding h.act) D
       (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
     (listed : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
-      let ws := callPlaces (R.setting src) st info v a1.store
-      (∀ d, D d → ∃ w ∈ ws, w.2.covers d = true) ∧
-      (∀ w ∈ ws, ∀ z ∈ ws, z.2.covers w.2 = true → z.1 = w.1) ∧
-      (∀ w ∈ ws, ∀ i < w.2.path.length,
-        ∃ hp tag ps, a1.store.get? ⟨w.2.root, w.2.path.take i⟩ = some (.owned (.agg hp tag ps))) ∧
-      ∀ w ∈ ws, KeptRoot s under.holding h.act w.2.root ∧
-        ∀ d ∈ (Control.call entry passed dests resume).vacated store, d.overlaps w.2 = false) :
+      ListedAt s under.holding h.act D st info a1 v ((Control.call entry passed dests resume).vacated store)) :
     (∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false) ∧
-    ∃ a2 : ArrivalAt (R.setting src), a1.sameBut a2 ∧ a2.history = R.history src atEnd.trace ∧
-      (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding h.act) atEnd.store
-        (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) ∧
-      KeptOutside (fun _ => True) D a1.store a2.store ∧
-      ∀ v, args v → CoversUnder (R.setting src) st a1 v →
-        TakenAfter R src prior s made earlier g store events (.call entry passed dests resume)
-          (callPlaces (R.setting src) st info v a1.store) a1 a2 (parameters h.act info passed) atEnd := by
+    ∃ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
+      h.act D st info passed args a1 a2 atEnd := by
   have away : ∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false := by
     obtain ⟨v, hv, cov⟩ := value
     obtain ⟨cover, _, _, targets⟩ := listed v hv cov
