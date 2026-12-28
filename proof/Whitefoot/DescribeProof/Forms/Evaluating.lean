@@ -120,7 +120,7 @@ theorem OperandActs.rootless {acts : List (Act σ)} (h : OperandActs acts) : Roo
   cases a with
   | write _ path kind _ =>
     cases path <;> cases kind <;> (first | rfl | cases ok)
-  | through .. => cases ok
+  | through _ _ _ _ => cases ok
   | _ => exact ok
 
 theorem operand_nil : OperandActs ([] : List (Act σ)) := fun _ h => by cases h
