@@ -20,10 +20,11 @@ loop's is that of their parts, and every other such node is an unresolved
 write. Evaluating a statement's own operands is part of that statement [PAR-1].
 
 A place is resolved (`readPlace`) to a binding or to a reference parameter's
-target with field and element steps. A reference the member itself declares
-stands for the place it was formed from [REF-1]. An element's offset is a
-symbol, whose meaning the place keeps beside it (`SiteOffset`): a literal, or
-the value a binding holds where the statement that evaluates it begins. A place
+target with field and element steps. A reference variable that no assignment
+rebinds stands for the place it was formed from [REF-1]. An element's offset is
+a symbol, whose meaning the place keeps beside it (`SiteOffset`): a literal, the
+value a binding holds where the statement that evaluates it begins, or one that
+the formation of a reference declared outside the member captured. A place
 this file does not resolve, and an effect entry with a path below its parameter,
 give an access with no place, which overlaps every place [PAR-1], so what is
 not read here is refused, never permitted.
@@ -123,6 +124,7 @@ def siteBounds (prm : RowParams) (src : Source) (f : SourceFn) (path : List Solo
           | none => basisInterval st v .u64))
   fun o => match o with
     | .lit n => some (Itv.single n)
+    | .captured .. => none
     | .value r p => do
       let atPoint ← bounds.get.lookup { fn := f.name, pos := p }
       let interval ← atPoint.get.lookup r
@@ -188,7 +190,7 @@ def declaredInside (m : SoloMember) (f : SourceFn) : List String :=
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
   | .owned (.int ..) | .owned .unit => true
-  | .owned t => t == Ty.bool || t == exitStatusTy || (siteElement? (.owned t)).isSome ||
+  | .owned t => t == Ty.bool || t == exitStatusTy || (siteSubscript? (.owned t)).isSome ||
     (siteInner? (.owned t)).isSome ||
     (structOf? (.owned t)).isSome
   | _ => false
@@ -202,12 +204,18 @@ def fieldIndex (src : Source) (x : String) : Option Nat :=
     | [(_, fields)] => fields.findIdx? (· == x)
     | _ => none
 
-/-- Whether a step is one `MemberCtx.readPlace` gives. -/
+/-- Whether a step is a field or an element of an array. -/
 def isPlain : StepR String → Bool
   | .field _ => true
   | .measure m => m == Layout.len
   | .index t _ => t == arrayCell
   | _ => false
+
+/-- Whether a step is a field, or an element or a range of an array, the steps
+the places of `MemberCtx.readPlace` have. -/
+def isKept : StepR String → Bool
+  | .range t _ _ => t == arrayCell
+  | s => isPlain s
 
 /-- Whether an entry of an effect row names a path at or above the steps
 `steps` below the reference parameter `x`. A path that writes another step than
@@ -224,7 +232,7 @@ they are below two of its reference parameters, and the row names a path at or
 above each, one of them by a write. Every caller has then proved the two paths
 disjoint [OWN-7, EFF-5]. -/
 def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
-  p.place.steps.all isPlain && q.place.steps.all isPlain &&
+  p.place.steps.all isKept && q.place.steps.all isKept &&
     match p.place.root, q.place.root, src.fnDecl? p.fn with
     | .refParam x, .refParam y, some d =>
       let names := fun (written : Bool) (z : String) (r : SitePlace) =>
@@ -232,8 +240,12 @@ def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
       p.fn == q.fn && x != y && ((names true x p && names false y q) || (names false x p && names true y q))
     | _, _, _ => false
 
-/-- Where a `let` forms the reference the binding `r` holds, and the place it
-borrows. -/
+/-- The place a reference variable of the source refers to, as a place. -/
+def referentPlaceOf (x : Tok) : Tree := .node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]]
+
+/-- Where a `let` gives the binding `r` the reference it holds, and the place
+that refers to: the one it borrows, or the referent of the reference variable it
+copies. -/
 def formedFrom (f : SourceFn) (r : String) : Option (SPos × Tree) :=
   (fnPositions f).findSome? fun p =>
     if !(declaredBy f p).contains r then none
@@ -243,13 +255,67 @@ def formedFrom (f : SourceFn) (r : String) : Option (SPos × Tree) :=
       let value : Option Tree := rhs.bind fun t => t.kids.find? (·.prod == "expr")
       match value with
       | some (.node _ [.node "atom" [.node "borrow_expr" [_, q]]]) => some (p, q)
+      | some (.node _ [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]]) => some (p, referentPlaceOf x)
       | _ => none
+
+/-- How many components of a path a field or an element step selects. -/
+def stepWidth : StepR String → Nat
+  | .field _ | .measure _ => 1
+  | .index .. => 2
+  | _ => 0
+
+/-- Whether a step selects a run of elements. -/
+def selectsRun : StepR String → Bool
+  | .range .. => true
+  | _ => false
+
+/-- Where a reference variable keeps offset `n` of the place it was formed for,
+which has these steps, and the variable that holds the run the offset is
+counted in, if it is counted in one. The borrow wrote the last `own` steps, below the referent
+of the variable `through` where it goes through one. The variable keeps no
+offset counted in a run that the borrow itself forms. -/
+def capturedPart (through : Option String) (own n : Nat) (steps : List (StepR String)) :
+    Option (HeldPart × Option String) :=
+  (steps.findIdx? (·.syms.contains (.at n))).bind fun k =>
+    let after := steps.drop (k + 1)
+    let within : Option (Option String) :=
+      if (steps.take k).getLast?.any selectsRun then
+        if k + own == steps.length then through.map some else none
+      else some none
+    match steps[k]? with
+    | some (.index ..) => if after.all isPlain then within.map (HeldPart.slot (after.map stepWidth).sum, ·) else none
+    | some (.range _ lo _) =>
+      if after.isEmpty then within.map (if lo == .at n then HeldPart.first else HeldPart.stop, ·) else none
+    | _ => none
+
+/-- The reference variable that a place written at a position of a function goes
+through, if it goes through one, and how many steps it writes below that
+variable's referent or its base. -/
+def writtenBelow (f : SourceFn) (p : SPos) (t : Tree) : Option String × Nat :=
+  match t.kids with
+  | .node "pbase" [.leaf x] :: s :: rest =>
+    if isReferentStep s then ((scopeAt f p).lookup x.text, rest.length) else (none, rest.length + 1)
+  | _ => (none, 0)
+
+/-- The place `borrowed` that a borrow at `formed` names, as the variable
+`holder` it formed keeps it: each offset the borrow evaluated is one the
+variable captured. The offsets of a reference the borrow goes through stay that
+variable's. -/
+def ResolvedPlace.heldBy (q : ResolvedPlace) (f : SourceFn) (holder : String) (formed : SPos) (borrowed : Tree) :
+    Option ResolvedPlace :=
+  let (through, own) := writtenBelow f formed borrowed
+  let kept : SiteOffset × Nat → Option SiteOffset := fun (o, n) =>
+    match o with
+    | .value root _ => (capturedPart through own n q.place.steps).map fun (part, within) =>
+        SiteOffset.captured root formed holder part within
+    | _ => some o
+  (q.offsets.zipIdx.mapM kept).map fun offsets => { q with offsets }
 
 /-- Whether a call in the statement at a position may change a binding before
 the statement's offsets are evaluated: in an assignment, whose target is
 evaluated after the call, any call but one of an operation or a construction. The
 offsets of such a statement are then not read, though nothing a call is given
-may change most of them (#2138). The operands of a call are evaluated before it
+may change most of them (#2167). The operands of a call are evaluated before it
 enters its callee [CALL-6], and no other statement evaluates an offset after
 one. -/
 def callsOut (prm : RowParams) (src : Source) (f : SourceFn) (p : SPos) : Bool :=
@@ -299,19 +365,29 @@ def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlac
       else (c.fieldStep q.ty x.text).bind fun (i, ty) =>
         selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.field i]⟩, offsets := q.offsets, ty } rest
     | [.leaf _, a, .leaf _] =>
-      match q.ty.bind siteElement?, c.offsetOf p a with
+      match q.ty.bind siteSubscript?, c.offsetOf p a with
       | some e, some o =>
         selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.index arrayCell (.at q.offsets.length)]⟩,
                         offsets := q.offsets ++ [o], ty := some (.owned e) } rest
       | _, _ => none
-    | _ => none
+    | _ =>
+      match q.ty.bind siteSubscript?, rangeEnds? s with
+      | some e, some (lo, hi) =>
+        match c.offsetOf p lo, c.offsetOf p hi with
+        | some l, some h =>
+          let n := q.offsets.length
+          selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.range arrayCell (.at n) (.at (n + 1))]⟩,
+                          offsets := q.offsets ++ [l, h], ty := some (.owned (.run false e)) } rest
+        | _, _ => none
+      | _, _ => none
 
 /-- The place a `place` node at a position names. Through a reference it is
-below the target of a parameter no assignment rebinds, or below the place such
-a reference declared in the member was formed from. Through any other outer
-reference variable, as in `let r = &a;` before a loop that writes `r^[i]`, it
-names none, though [PAR-1] reads the place it leads to (#2138). `fuel` bounds the
-chain of references. -/
+below the target of a parameter, or below the place the variable was formed from
+(`formedFrom`), where no assignment rebinds either. The offsets of a reference
+declared outside the member, as in `let r = &a[k];` before a loop, are those its
+formation captured [REF-1]. It names none through a parameter that is a run,
+through a variable that a `match` or an atomic statement binds, or through one
+that some statement rebinds (#2149). `fuel` bounds the chain of references. -/
 def readPlace : Nat → SPos → Tree → Option ResolvedPlace
   | 0, _, _ => none
   | fuel + 1, p, t =>
@@ -324,15 +400,16 @@ def readPlace : Nat → SPos → Tree → Option ResolvedPlace
         | [] => some { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
         | s :: rest =>
           if isReferentStep s then
-            if rebindsRoot c.f (fnPositions c.f) r then none
+            if rebindsRoot c.f (fnPositions c.f) r || c.f.rangeParams.contains r then none
             else if c.f.refParams.contains r then
               c.selectSteps p { place := ⟨.refParam r, []⟩, ty := (c.tys.lookup r).bind fun
                 | .ref (.one u) => some (.owned u)
                 | _ => none } rest
-            else if c.inner.contains r then
+            else
               (formedFrom c.f r).bind fun (q, borrowed) =>
-                (readPlace fuel q borrowed).bind fun from_ => c.selectSteps p from_ rest
-            else none
+                (readPlace fuel q borrowed).bind fun from_ =>
+                  (if c.inner.contains r then some from_ else from_.heldBy c.f r q borrowed).bind fun from_ =>
+                    c.selectSteps p from_ rest
           else
             match c.tys.lookup r with
             | some (.ref _) | some (.unread _) => none
@@ -554,8 +631,7 @@ reference it names was formed from. -/
 def referredPlace (p : SPos) (a : Tree) : Option ResolvedPlace :=
   match a.kids with
   | [.node "borrow_expr" [_, t]] => c.placeAt p t
-  | [.node "place" [.node "pbase" [.leaf x]]] =>
-    c.placeAt p (.node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]])
+  | [.node "place" [.node "pbase" [.leaf x]]] => c.placeAt p (referentPlaceOf x)
   | _ => none
 
 /-- Whether an argument passes a cell on: it borrows a place of one or a whole
@@ -678,7 +754,7 @@ declares (`declares`). A call takes the row its callee's class selects and,
 when it calls a function of the source, that function's effect row at its
 actuals [EFF-5] and the reads of the key sets its reference arguments depend on
 (`dependencyReads`). A call of a function with no source body gives a write with
-no place, though its declared row names what it writes (#2138). Any other node
+no place, though its declared row names what it writes (#2149). Any other node
 takes its own row's accesses, which have no place (`unplaced`), and its
 children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth. -/
 def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)
@@ -791,7 +867,8 @@ cell `i`, or a place that may reach the cell, as one that is not resolved
 may. -/
 def touched (i : Nat) (σ : HeldState) (p : SPos) (ts : List Tree) : Bool :=
   ts.any fun t => (c.namedIn p t).any (fun x => σ.held x != .clean) ||
-    t.subtrees.any fun n => n.prod == "place" && (c.placeAt p n).all fun q => c.cellOf q == some i
+    (ownNodes true ((t.tokens.length + 1) * 128) t).any fun n =>
+      n.prod == "place" && (c.placeAt p n).all fun q => (c.cells[i]?).any (·.meets q.shape)
 
 /-- An expression that is a row with an accumulation identity over the present
 value of a cell's place and an operand that names nothing of the cell: the atom
@@ -1075,7 +1152,7 @@ def misuses (p : SPos) (n : Tree) (i : Nat) : Bool :=
       q.offsets.any (·.isOf (σ.map (·.1))) ||
         match c.valueAt i σ p e with
         | some .clean => false
-        | some (.result _ _) => !(kept || c.partOf q == some i)
+        | some (.result _ _) => !(kept || c.partOf q == some i) || !(c.accumulatesCell p n i).any (·.clean)
         | some _ => !kept
         | none => true
 
@@ -1227,7 +1304,7 @@ it declares one, or assigns one declared outside, or a variable whose type is
 not known. The machine takes a reference a member forms to be of its own
 activation (`RowEvent.validOrigin`), so such a statement is no member here;
 #2116 admits it. The type of a declaration by a conditional or a `match` is not
-read, so it is none either (#2138). A reference declared inside the member is its own. -/
+read, so it is none either (#2167). A reference declared inside the member is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with
@@ -1241,11 +1318,15 @@ def bindsReference : Bool :=
       | _ => false
 
 /-- A read of each cell, where the member may reach one unseen: through an
-access with no place, or through a reference variable declared outside it; and of
+access with no place, through a reference variable declared outside it, or
+through a run whose relative offset is not a step of a cell shape; and of
 a cell whose temporaries are not followed. -/
 def unseen : List (FootAccess SitePlace) :=
   if c.cells.isEmpty then []
-  else if c.accesses.any (·.place.isNone) || !c.outerRefs.isEmpty then c.cells.zipIdx.map fun (s, i) => c.otherRead i s
+  else if c.accesses.any (·.place.isNone) || !c.outerRefs.isEmpty ||
+      c.accesses.any (fun a => a.place.any fun q =>
+        q.place.steps.any selectsRun && c.cells.any (·.meets q.shape)) then
+    c.cells.zipIdx.map fun (s, i) => c.otherRead i s
   else (c.cells.zipIdx.filter fun (_, i) => ((c.held[i]?).bind id).isNone).map fun (s, i) => c.otherRead i s
 
 /-- The shapes of the places of a cell's type that a node of the member names where
@@ -1330,6 +1411,23 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
 
 /-! ## What a callee does with a reference parameter's referent -/
 
+/-- Check the operand against the other writable parameters as well.
+A caller may give them cells, including projections below the argument. -/
+def MemberCtx.mixedOperands (c : MemberCtx) (x : ParamPart) : Bool :=
+  match c.src.fnDecl? c.f.name with
+  | none => true
+  | some d =>
+    let others := c.f.refParams.filter fun y =>
+      y != x.param && (rowEntries d).any (fun e => e.param == y && e.writes)
+    if others.isEmpty then false else
+      let parts := c.candidates.filter fun s =>
+        match s.root with
+        | .refParam y => others.contains y
+        | _ => false
+      let together := c.withCells (c.cells ++ CellShape.joined parts)
+      (c.member.positions c.f).any fun p =>
+        (c.stmt? p).any fun n => (together.accumulatesCell p n 0).any fun a => !a.clean
+
 /-- Through a call [PAR-4] restricts reads and writes of the entire referent.
 An access of a sibling part is neither an accumulation nor a read of an old
 value. A length whose descriptor is outside the cell is an ordinary
@@ -1359,7 +1457,7 @@ def bodyUses (prm : RowParams) (src : Source) (g : String) (x : ParamPart) : Lis
   | none => [.other]
   | some f =>
     let c := MemberCtx.body prm src f x
-    if !f.refParams.contains x.param || rebindsRoot f (fnPositions f) x.param ||
+    if !f.refParams.contains x.param || c.mixedOperands x || rebindsRoot f (fnPositions f) x.param ||
         c.nodes.any (fun (_, n) => n.prod == "call" && hasLeaf n.kids "musttail") then [.other]
     else c.view.accesses.filterMap (BodyUse.ofAccess x.param)
 

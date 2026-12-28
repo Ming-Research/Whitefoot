@@ -210,7 +210,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      -- The machine runs a statement that names states that settle once beside
      -- its target; chapter 7's relation admits none (`controlMatches`, #2125).
      -- It never writes a state beside the target, so a handle that could write
-     -- one has no row. The draft admits such a handle in the module that
+     -- one has no row. The specification admits such a handle in the module that
      -- declares the state's type, and no function of the host modules writes
      -- one so.
      .exact "an atomic statement that may write a settled state beside its target",

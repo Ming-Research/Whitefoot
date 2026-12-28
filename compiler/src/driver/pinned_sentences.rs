@@ -22,12 +22,9 @@
 //! kept complete rather than counted: a count is a second record of the same
 //! thing and drifts, and this one already had.
 //!
-//! - `parameter #{ordinal}` in `entailment::flow::render_goal_datum`, and the
-//!   `[parameter #{ordinal}]` subscript step beside it, name a formal, and
-//!   only *concrete* goals are rendered.
 //! - `no operand in position {index} for this row` in
 //!   `check::expressions::calls` needs more operands than the selected row
-//!   takes; [OP-1] rejects the arity first.
+//!   takes; [OP-7] rejects the arity first.
 //! - [EFF-1]'s non-parameter-root reason and its repair need an effect root
 //!   that resolves to a value and is not a parameter; the resolver rejects
 //!   every such root as an unresolved `EffectRoot` use first.
@@ -48,9 +45,6 @@
 //! `slice_of`'s "a borrow of a runtime value binding or a named const" pair no
 //! longer exist anywhere in the compiler, regions and view formers having left
 //! the language [REF-1, REF-4].
-//!
-//! C2 deletes the PAR-3 staging report and its three exclusive sentences.
-//! Ordinary call diagnostics remain pinned below.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
@@ -147,7 +141,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // The section-order repair is pinned by a requirement written after a
     // postcondition rather than by a definition written after a requirement.
     // Both are the same [GRAM-2] mistake and the sentence names both, but the
-    // frontier a `define` leaves after the [MSR-5] clause production is one
+    // frontier a `define` leaves after the [REL-2] clause production is one
     // whose expectation list carries IDENT, and [FORM-3]'s reserved-word row
     // owns it before [GRAM-2]'s production repair is reached. That selection
     // is recorded for the owner in the batch report; the sentence itself
@@ -165,7 +159,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "GRAM-2",
+        rule: "REL-1",
         sentences: &[
             "a `contract_block` is written in one fixed order: all `define` definitions first, then all `requires` requirements, then all `ensures` postconditions. A clause of an earlier section written after a later one is not admitted, so move it above the first clause of the later section",
         ],
@@ -206,10 +200,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "MOD-5",
+        rule: "MOD-13",
         sentences: &[
-            "qualified-const-in-a-set.wf:3:22: error[MOD-5]: UnexpectedToken\n",
-            "\n  marker:                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  expected: [\"::\", \"(\"]\n  found: \"pkg::qualified_source::marker\"\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
+            "]: UnexpectedToken\n",
+            "\n  marker:                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  expected: [\"::\", \"(\"]\n  found: \"pkg::qualified_source::marker\"\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
         ],
     },
     Probe {
@@ -226,7 +220,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "GRAM-9",
         sentences: &[
             "qualified-const-as-an-argument.wf:6:27: error[GRAM-9]: UnexpectedToken\n",
-            "\n  found: \"pkg::\"\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
+            "\n  found: \"pkg::\"\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `marker` here, add `alias marker = pkg::qualified_source::marker;` to this record's alias header and write `marker` in place of `pkg::qualified_source::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
         ],
     },
     // -------------------------------------------------------------------
@@ -244,10 +238,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: &[
-            "InvalidEntryFormer",
+            "]: RelationNotFormed\n",
             "entry",
+            "\n  mechanical_fix: write `entry` and `unchanged` only in an `ensures`, over a place below a reference parameter whose effect row writes it\n",
         ],
     },
     Probe {
@@ -265,8 +260,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "CALL-6",
         sentences: &[
+            "]: ContradictoryPublishedRelations\n",
             "ContradictoryPublishedRelations",
-            "state one consistent relation set: a contract whose clauses cannot hold together publishes every fact at every caller",
+            "\n  mechanical_fix: weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type\n",
         ],
     },
     // -------------------------------------------------------------------
@@ -343,7 +339,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [FN-8, CALL-1] and [OP-4]: the residual names the caller's place.
+    // [REL-3, STATE-3] and [OP-4]: the residual names the caller's place.
     // -------------------------------------------------------------------
     Probe {
         name: "prelude-range-residual.wf",
@@ -359,11 +355,14 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         // Regression for the range-root substitution: the goal must retain
         // the range holder's own `len` rather than becoming `header.len`
         // (ref4-neg-a-requirement-over-a-range-reference-is-the-ranges-length).
-        sentences: &["\n  instantiated_goal: wide <= view^.len\n"],
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: wide <= view^.len\n",
+        ],
     },
     Probe {
         name: "bounds-residual.wf",
@@ -376,7 +375,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "OP-4",
-        sentences: &["\n  residual: pick < table.len\n"],
+        sentences: &[
+            "]: UnprovedObligation\n",
+            "\n  obligation: pick < table.len\n",
+            "\n  mechanical_fix: change what reaches `table[pick]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `pick < table.len` holds there, or change the operation or clause that poses it\n",
+        ],
     },
     // -------------------------------------------------------------------
     // [FN-2]: written type and region arguments.
@@ -549,7 +552,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-5",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: this type spelled with no type arguments\n  found: a written `<...>` type-argument list on a type that takes none\n",
@@ -566,7 +569,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-3",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: an integer type, which the parameter's `Int` bound requires\n  found: f64\n",
@@ -583,7 +586,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-3",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: a float type, which the parameter's `Float` bound requires\n  found: u64\n",
@@ -602,7 +605,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-5",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: Result with both type arguments written: as a type `Result<u64, IoError>`, and as a variant constructor `Ok<u64, IoError>(value: v)`\n  found: Result with no written type-argument list\n",
@@ -618,7 +621,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-5",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: Result<T, E> with exactly two type arguments\n  found: a Result type-argument list of a different length\n",
@@ -634,7 +637,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-5",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: a type in each Result type-argument position\n  found: a const argument in a Result type-argument position\n",
@@ -650,7 +653,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-5",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: Option with its type argument written: as a type `Option<u64>`, and as a variant constructor `Some<u64>(value: v)`\n  found: Option with no written type-argument list\n",
@@ -666,7 +669,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-5",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: Option<T> with exactly one type argument\n  found: an Option type-argument list of a different length\n",
@@ -682,7 +685,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-5",
+        rule: "FN-2",
         sentences: &[
             "]: TypeMismatch\n",
             "\n  expected: a type in the Option type-argument position\n  found: a const argument in the Option type-argument position\n",
@@ -694,10 +697,10 @@ fn main() -> status: std::process::ExitStatus pure {
     // `indexed-operand-is-not-a-place`, `indexed-place-is-a-scalar`). v0.60
     // reads a measure as the `psuffix` `P.len` [OP-15, MSR-1], so no source
     // reaches those sentences; they join the unreachable list above. The
-    // measure place's own defects are pinned by the [OP-4] and [INV-1] probes.
+    // measure place's own defects are pinned by the [OP-4] and [REL-3] probes.
     // Retired with the view kinds it named. `Slice<T>`, arenas and providers
     // are not types in v0.60, and [GRAM-3]'s `type` has no reference
-    // production, so no written source reaches [STOR-5] at all: the rule is
+    // production, so no written source reaches [TYPE-8] at all: the rule is
     // now the closing clause for a substituted generic instance alone. Its
     // sentence joins the unreachable list in this module's header.
     // -------------------------------------------------------------------
@@ -1090,18 +1093,18 @@ fn main() -> status: std::process::ExitStatus pure {
     Probe {
         name: "integer-match-runtime-label.wf",
         source: include_bytes!("../../../tests/conformance/cases/gram12-neg-nonconst-label.wf"),
-        rule: "GRAM-12",
+        rule: "TYPE-6",
         sentences: &[
-            "integer-match-runtime-label.wf:4:5: error[GRAM-12]: UnresolvedUse\n",
+            "]: UnresolvedUse\n",
             "\n  mechanical_fix: write one in-scope named const of the scrutinee's exact integer type, or an integer literal of that type\n",
         ],
     },
     Probe {
         name: "integer-match-else-before-value.wf",
         source: include_bytes!("../../../tests/conformance/cases/gram12-neg-else-not-final.wf"),
-        rule: "GRAM-12",
+        rule: "GRAM-14",
         sentences: &[
-            "integer-match-else-before-value.wf:3:5: error[GRAM-12]: InvalidIntegerMatchArm\n",
+            "]: InvalidIntegerMatchArm\n",
             "\n  reason: an integer match has at most one `else`, in its final arm\n",
             "\n  mechanical_fix: keep one `else` arm and move it after every value arm\n",
         ],
@@ -1109,9 +1112,9 @@ fn main() -> status: std::process::ExitStatus pure {
     Probe {
         name: "integer-match-else-without-value.wf",
         source: include_bytes!("../../../tests/conformance/cases/gram12-neg-else-only.wf"),
-        rule: "GRAM-12",
+        rule: "GRAM-14",
         sentences: &[
-            "integer-match-else-without-value.wf:2:3: error[GRAM-12]: InvalidIntegerMatchArm\n",
+            "]: InvalidIntegerMatchArm\n",
             "\n  reason: an integer match has at least one value arm\n",
             "\n  mechanical_fix: add a literal or named-const value arm\n",
         ],
@@ -1119,9 +1122,9 @@ fn main() -> status: std::process::ExitStatus pure {
     Probe {
         name: "integer-match-duplicate-value.wf",
         source: include_bytes!("../../../tests/conformance/cases/gram12-neg-duplicate-const-value.wf"),
-        rule: "GRAM-12",
+        rule: "GRAM-14",
         sentences: &[
-            "integer-match-duplicate-value.wf:10:5: error[GRAM-12]: DuplicateIntegerMatchValue\n",
+            "]: DuplicateIntegerMatchValue\n",
             "\n  value: 7\n",
             "\n  earlier: ",
             "\n  mechanical_fix: remove the later arm or give it a distinct integer value\n",
@@ -1168,7 +1171,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [FN-8]: the goal, rendered in the source terms of the caller.
+    // [REL-3]: the goal, rendered in the source terms of the caller.
     // -------------------------------------------------------------------
     Probe {
         name: "goal-with-an-infix-operation.wf",
@@ -1185,8 +1188,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
-        sentences: &["\n  instantiated_goal: s +wrap 1_u64 < 10_u64\n"],
+        rule: "REL-1",
+        sentences: &[
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: a contract computes with exact `+`, `-` and `*` over the integers, whose values no type bounds, and with no other infix operation: write the exact operation here, and keep this one for the body [REL-1, REL-2]\n",
+        ],
     },
     Probe {
         name: "goal-with-a-numeric-conversion.wf",
@@ -1205,11 +1211,14 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
-        // PRE-1's filled fact and RANGE-2's exact integer conversions now
+        rule: "REL-6",
+        // PRE-1's filled fact and DER-1's exact integer conversions now
         // prove this element's value. At the strict upper boundary, the
         // converted actual still fails the requirement and pins its spelling.
-        sentences: &["\n  instantiated_goal: cvt::<u32, u64>(s) < 10_u64\n"],
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: s <= 9_u32\n",
+        ],
     },
     Probe {
         name: "goal-with-a-reinterpretation.wf",
@@ -1226,13 +1235,16 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
-        sentences: &["\n  instantiated_goal: reinterpret::<i64, u64>(s) < 10_u64\n"],
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: reinterpret::<i64, u64>(s) <= 9_u64\n",
+        ],
     },
     Probe {
         name: "goal-with-a-float-literal.wf",
         source: br#"fn need(x: f64) -> out: f64 pure contract {
-  requires flt(x, 1.0_f64);
+  requires flt(x, 1.0_f64) is True;
 } {
   return x;
 }
@@ -1243,8 +1255,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
-        sentences: &["\n  instantiated_goal: flt(v, 1.0_f64)\n"],
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: flt(v, 1.0_f64) is True\n",
+        ],
     },
     Probe {
         name: "goal-over-an-admitted-index-actual.wf",
@@ -1260,8 +1275,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
-        sentences: &["\n  instantiated_goal: data[0_u64] < 10_u8\n"],
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: data[0_u64] <= 9_u8\n",
+        ],
     },
     Probe {
         name: "goal-over-a-dereferenced-holder.wf",
@@ -1281,10 +1299,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         // [OP-15] spells a measure read through a reference `names^.len`;
         // the pinned sentence preserves that explicit reference step.
-        sentences: &["\n  instantiated_goal: 9_u64 <= names^.len\n"],
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: 9_u64 <= names^.len\n",
+        ],
     },
     Probe {
         // A generic callee is named as a call writes it [FN-2], never by the
@@ -1301,11 +1322,14 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
-        sentences: &["\n  concrete_callee: need::<4>\n"],
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: 9_u64 <= 3_u64\n",
+        ],
     },
     // -------------------------------------------------------------------
-    // [FN-9]: the selected return, named by its instance.
+    // [REL-3]: the selected return, named by its instance.
     // -------------------------------------------------------------------
     Probe {
         name: "postcondition-of-a-generic-instance.wf",
@@ -1320,8 +1344,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
-        sentences: &["\n  concrete_function: bad::<u8>\n"],
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: ‹a relation that never holds›\n",
+        ],
     },
     // -------------------------------------------------------------------
     // [PROV-6] and [GRAM-8]: a generic nominal instance is named as its
@@ -1415,34 +1442,6 @@ fn main() -> status: std::process::ExitStatus pure {
             "one iteration must leave every outer binding in the status the next one starts from: commit a value back into it before the backedge, or declare and consume it inside the body",
         ],
     },
-    // [VIEW-4]: the same commit at a *copy* view, whose target [LIV-2]'s own
-    // condition would admit with nothing consumed.
-    // -------------------------------------------------------------------
-    // [BLK-1] and [PROV-1]: the container nominals a construct may not name
-    // and the store region an extent always writes.
-    // -------------------------------------------------------------------
-    // -------------------------------------------------------------------
-    // [INV-1]: the one `call` an affine factor admits is a measure former.
-    // -------------------------------------------------------------------
-    Probe {
-        name: "an-affine-factor-that-is-not-a-measure.wf",
-        source: br#"fn main() -> status: std::process::ExitStatus pure {
-  let limit = 4_u64;
-  let seen = 0_u64;
-  for (
-    at in 0_u64..4_u64,
-    invariant bounded: seen <= imin(limit, limit)
-  ) {
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "INV-1",
-        sentences: &[
-            "an affine factor calls something other than a measure former",
-            "write P.len, P.cap or P.head over a measured place",
-        ],
-    },
     // Typed reference, field and Box-content steps retain their source spelling.
     Probe {
         name: "entry-box-content.wf",
@@ -1459,8 +1458,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
-        sentences: &["\n  relation: cell^.inner.len = entry(cell)^.inner.len\n"],
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: cell^.inner.len == ‹a part of what cell held at entry›\n",
+        ],
     },
     Probe {
         name: "entry-field-box-content.wf",
@@ -1481,8 +1483,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
-        sentences: &["\n  relation: cell^.storage.inner.len = entry(cell)^.storage.inner.len\n"],
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  atom: cell^.storage.inner.len == ‹a part of what cell held at entry›\n",
+        ],
     },
     Probe {
         name: "loop-invariant-box-content.wf",
@@ -1499,10 +1504,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
-            "\n  incoming_edge: preheader\n",
-            "\n  required_relation: cell^.inner.len == 1_u64\n",
+            "]: UndischargedRelation\n",
+            "\n  atom: cell^.inner.len == 1_u64\n",
         ],
     },
     // Retired with the rules whose sentences they pinned. Each probe below
@@ -1533,7 +1538,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // [REF-1, REF-3, REF-4] and the window rules [WIN-1, WIN-3, OP-10],
     // whose own sentences are pinned by the probes that remain above.
     // -------------------------------------------------------------------
-    // [OP-4, ENT-5] a call's covering row removed facts about the measure,
+    // [OP-4, STATE-3] a call's covering row removed facts about the measure,
     // but those facts, put back, do not prove this bound, so the repair names
     // no call and keeps the ordinary routes.
     // -------------------------------------------------------------------
@@ -1565,8 +1570,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "OP-4",
         sentences: &[
-            "]: UndischargedBoundsObligation\n",
-            "\n  mechanical_fix: `next < context^.blocks.inner.len` is not proved here: when facts that reach the access imply it",
+            "]: UnprovedObligation\n",
+            "\n  obligation: next < context^.blocks.inner.len\n",
+            "\n  mechanical_fix: guard `context^.blocks.inner[next]` with `if next < context^.blocks.inner.len { ... }`, so that it is reached only where `next < context^.blocks.inner.len` holds\n",
         ],
     },
     // -------------------------------------------------------------------
@@ -1604,8 +1610,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "OP-4",
         sentences: &[
-            "]: UndischargedBoundsObligation\n",
-            "\n  mechanical_fix: `at < context^.blocks.inner.len` is not proved here: when facts that reach the access imply it",
+            "]: UnprovedObligation\n",
+            "\n  obligation: at < context^.blocks.inner.len\n",
+            "\n  mechanical_fix: add `requires at < index;` to the function, so that each caller establishes it; or guard `context^.blocks.inner[at]` with `if at < context^.blocks.inner.len { ... }`, so that it is reached only where `at < context^.blocks.inner.len` holds\n",
         ],
     },
     // -------------------------------------------------------------------
@@ -1691,36 +1698,32 @@ fn main() -> status: std::process::ExitStatus pure {
 ];
 
 /// Every sentence in the corpus is rendered by a program that reaches it.
+/// Every probe that fails is reported.
 #[test]
 fn every_diagnostic_sentence_is_pinned_by_a_probe() {
-    for probe in PROBES {
-        let failure = compile(
-            &[SourceInput::new(probe.name, probe.source)],
-            CompilerLimits::default(),
-        )
-        .expect_err(probe.name);
-        assert_eq!(
-            failure.kind(),
-            CompilationFailureKind::Source,
-            "{}: a probe rejects source, and never stops on compiler capability: {failure}",
-            probe.name
-        );
-        assert_eq!(
-            failure.rule_id(),
-            Some(probe.rule),
-            "{}: {failure}",
-            probe.name
-        );
-        // The complete record `whitefootc` prints, kind name included. Every
-        // field is one `\n  label: value` line; the closing newline lets a
-        // probe pin a last field as a complete line too.
-        let rendered = format!("{failure}\n");
-        for sentence in probe.sentences {
-            assert!(
-                rendered.contains(sentence),
-                "{}: the rendered rejection no longer carries this sentence.\nwanted: {sentence}\ngot:    {rendered}",
-                probe.name,
-            );
-        }
+    let failures = PROBES.iter().filter_map(|probe| checked(probe).err()).collect::<Vec<_>>();
+    assert!(failures.is_empty(), "{} probes fail:\n{}", failures.len(), failures.join("\n\n"));
+}
+
+fn checked(probe: &Probe) -> Result<(), String> {
+    let name = probe.name;
+    let Err(failure) = compile(&[SourceInput::new(name, probe.source)], CompilerLimits::default()) else {
+        return Err(format!("{name}: accepted"));
+    };
+    if failure.kind() != CompilationFailureKind::Source {
+        return Err(format!("{name}: a probe rejects source, and never stops on compiler capability: {failure}"));
+    }
+    if failure.rule_id() != Some(probe.rule) {
+        return Err(format!("{name}: expected {}: {failure}", probe.rule));
+    }
+    // The complete record `whitefootc` prints, kind name included. Every
+    // field is one `\n  label: value` line; the closing newline lets a
+    // probe pin a last field as a complete line too.
+    let rendered = format!("{failure}\n");
+    match probe.sentences.iter().find(|sentence| !rendered.contains(**sentence)) {
+        Some(sentence) => Err(format!(
+            "{name}: the rendered rejection no longer carries this sentence.\nwanted: {sentence}\ngot:    {rendered}"
+        )),
+        None => Ok(()),
     }
 }

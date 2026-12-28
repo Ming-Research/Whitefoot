@@ -57,15 +57,35 @@ called activation touched storage that is not the activation's own. -/
 structure Found where
   wrong : List String := []
   outside : Nat := 0
+  indices : List (Option Nat × Option Nat) := []
 
 instance : Append Found where
-  append a b := ⟨a.wrong ++ b.wrong, a.outside + b.outside⟩
+  append a b := ⟨a.wrong ++ b.wrong, a.outside + b.outside, a.indices ++ b.indices⟩
 
 /-- The machine each member was launched into. -/
 abbrev Launches := List (StrandId × Machine SourcePt)
 
 def Launches.after (l : Launches) (m m' : Machine SourcePt) : Launches :=
   l ++ (m'.members.drop m.members.length).map fun (y, _) => (y, m')
+
+/-- In `changed`, observe the waiting caller's index at the write through
+`both`'s first parameter. Coverage alone allows an unresolved call path. -/
+def indicesAtWrite (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) (now : Option Begun)
+    (accs : List Access) : List (Option Nat × Option Nat) :=
+  match now, (m.memberLine y s).find? (fun g => g.point.fn == "both" && g.point.inside.isNone) with
+  | some b, some callee =>
+    if b.point.fn != "outer" then [] else
+    match m.store.get? (.binding callee.act (entryName "p")) with
+    | some (.ref target _) =>
+      if accs.any (fun a => a.writes && a.place == target) then
+        let k := binderName "k" [0]
+        let current := match m.store.get? (.binding f.act k) with
+          | some (.owned (.int 64 false n)) => some n.toNat
+          | _ => none
+        [(b.offset y f.act (.value k [1]), current)]
+      else []
+    | _ => []
+  | _, _ => []
 
 def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
   ((called m).filter (·.2.2 == s)).foldl (init := {}) fun found (y, f, _) =>
@@ -80,7 +100,8 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
     found ++ {
       wrong := operand ++ bad.map fun a => s!"member {y}, activation {f.act} at {reprStr (now.map fun b =>
         (b.point.fn, b.point.pos, b.point.phase))}: {if a.writes then "write" else "read"} of {reprStr a.place}"
-      outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length }
+      outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length
+      indices := indicesAtWrite m y s f now accs }
 
 /-- Member `y` alone from its launch. -/
 def alone (c : SiteCode) (when_ : When) (env : Env) (l : Launches) (y : StrandId) :
@@ -139,13 +160,17 @@ def computed : Source :=
     "  mark(a: &h, v: v);"
 
 /-- Passes an element and the binding its subscript reads to a function that
-changes the binding before it writes the element. -/
-def changed : Source :=
+writes both. -/
+def changing (value : String) : Source :=
   wrapped ["fn both(p: &u64, q: &u64) -> result: unit writes(p), writes(q) {", "  set q^ = 0_u64;",
-    "  set p^ = 7_u64;", "  return unit;", "}",
+    s!"  set p^ = {value};", "  return unit;", "}",
     "fn outer(a: &Array<u64, 3>, j: u64) -> result: unit writes(a) contract {", "  requires j < 3_u64;", "} {",
     "  let k = j;", "  both(p: &a^[k], q: &k);", "  return unit;", "}"]
     "  outer(a: &h, j: 2_u64);"
+
+/-- Reading `q^` in the second assignment orders the two writes even with every
+permitted site taken. -/
+def changed : Source := changing "q^ +wrap 7_u64"
 
 /-- A call of `f` with the iteration's own element. -/
 def ownElement (f : String) : List String := ["    let r = &a[i];", s!"    {f}(s: r, v: i);"]
@@ -163,13 +188,16 @@ def shown : List (String × Source) := [
     mainWith (twice ++ onElement "store" ["  set s^ = twice(k: v);"])
       ["  let x = 0_u64;", "  let y = 0_u64;", "  store(s: &x, v: 1_u64);", "  store(s: &y, v: 2_u64);"]),
   ("a callee that computes a subscript", computed),
-  ("a callee whose call changes a subscript", changed)]
+  ("a callee whose writes can overlap", changing "7_u64")]
 
-def problems (what : String) (source : Source) : List String :=
+def problems (what : String) (source : Source) (checkIndex : Bool := false) : List String :=
   let c := siteCodeOf (codeOf source)
   (if c.sites.isEmpty then [s!"{what}: no site"] else []) ++
     (run c .row).flatMap fun (how, found) =>
-      found.wrong.eraseDups.map (s!"{what}, {how}: " ++ ·) ++
+      (if checkIndex &&
+          (found.indices.isEmpty || !found.indices.all (· == (some 2, some 0))) then
+        [s!"{what}, {how}: saved and current indices {reprStr found.indices}"]
+      else []) ++ found.wrong.eraseDups.map (s!"{what}, {how}: " ++ ·) ++
         (if found.outside == 0 then [s!"{what}, {how}: no access of outside storage under a call"] else [])
 
 /-- Each execution of a program has an access that is not covered where the places
@@ -180,6 +208,7 @@ def missed (what : String) (source : Source) (when_ : When) : List String :=
 
 #eval show IO Unit from do
   let found := shown.flatMap (fun (what, source) => problems what source) ++
+    problems "a callee whose call changes a subscript" changed true ++
     missed "read at the launch" computed .launch
   unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
 
@@ -189,6 +218,7 @@ def accumulating : List AccumulatedForms.Accepted :=
 
 #eval show IO Unit from do
   let found := accumulating.flatMap fun a => problems a.name a.source
-  unless accumulating.length == 8 && found.isEmpty do throw <| IO.userError ("\n".intercalate found)
+  unless accumulating.length == 9 do throw <| IO.userError s!"expected 9 accumulating calls, got {accumulating.length}"
+  unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
 
 end CalleeCover

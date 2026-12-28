@@ -190,6 +190,13 @@ def accepted : List Accepted := [
   { name := "a field beside a read of another", watch := ("s", [0], .owned (pair 5)),
     source := tally ["    set s.count = s.count +wrap 1_u64;", "    let o = s.other;"],
     first := [1], cells := [(below "s" 0 ".0", "+wrap u64")] },
+  { name := "an operand from a separate field", watch := ("s", [0], .owned (pair 9)),
+    source := tally ["    set s.count = s.count +wrap s.other;"],
+    first := [1], cells := [(below "s" 0 ".0", "+wrap u64")] },
+  { name := "an operand from a separate element", watch := bins [8, 2, 0, 0],
+    source := mainOf ([array "h" 4, "  set h[1_u64] = 2_u64;"] ++
+      times 4 ["    set h[0_u64] = h[0_u64] +wrap h[1_u64];"]),
+    first := [2], cells := [(below "h" 0 "[0]", "+wrap u64")] },
   { name := "a field of each element", watch := tallied [2, 2, 3, 1],
     source := tallies ["    set h[k].count = h[k].count +wrap 1_u64;"],
     first := [6], cells := [(below "h" 1 "[*].0", "+wrap u64")] },
@@ -258,6 +265,16 @@ structure Refused where
   unresolvedWrite : Bool := false
 
 def refused : List Refused := [
+  { name := "a kept sum of two accumulated fields",
+    source := tally ["    let t = s.count +wrap s.other;", "    set s.count = s.count +wrap i;",
+      "    set s.other = s.other +wrap i;"], first := [1] },
+  { name := "a kept sum of two accumulated elements",
+    source := mainOf (array "h" 4 :: times 4 ["    let t = h[0_u64] +wrap h[1_u64];",
+      "    set h[0_u64] = h[0_u64] +wrap i;", "    set h[1_u64] = h[1_u64] +wrap i;"]), first := [1] },
+  { name := "a kept sum of two copied elements",
+    source := mainOf (array "h" 4 :: times 4 ["    let a = h[0_u64];", "    let b = h[1_u64];",
+      "    let t = a +wrap b;", "    set h[0_u64] = h[0_u64] +wrap i;",
+      "    set h[1_u64] = h[1_u64] +wrap i;"]), first := [1] },
   { name := "an element read besides", source := histogramWith ["    set a[i] = h[0_u64];", addOne], first := [6] },
   -- The offset-one variant is now a required permission in IndexedMembers.
   { name := "two rows on elements through a parameter",

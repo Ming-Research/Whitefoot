@@ -12,6 +12,11 @@ import Fixtures.MapReferences
 import Fixtures.MapReferencesTesting
 import Fixtures.ReferenceTable
 import Fixtures.MapScans
+import Fixtures.Fragment.Integers
+import Fixtures.Fragment.Syntax
+import Fixtures.Fragment.Lexer
+import Fixtures.Fragment.Parser
+import Fixtures.Fragment.Static
 import Fixtures.FragmentRelations
 import Fixtures.Examples
 import Fixtures.Orders
@@ -90,6 +95,8 @@ import Fixtures.DerivedSites
 import Fixtures.SiteCertificates
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
+import Fixtures.FormedReferences
+import Fixtures.SharedOffsets
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
@@ -208,6 +215,7 @@ import Fixtures.OwnershipTargets
 import Fixtures.ExchangeRuns
 import Fixtures.ExchangeTargets
 import Fixtures.OwnershipPayloadWrites
+import Fixtures.CallKeepsReads
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
@@ -227,8 +235,8 @@ import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
 import Fixtures.OpenStatesFit
-import Fixtures.DraftReferenceGaps
-import Fixtures.DraftReferenceGapsTesting
+import Fixtures.ReferenceGaps
+import Fixtures.ReferenceGapsTesting
 import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
@@ -309,8 +317,8 @@ import Fixtures.InPlaceMoments
 import Fixtures.InPlaceResults
 import Fixtures.InPlaceResultsTesting
 import Fixtures.DeclaredPlacesTesting
-import Fixtures.DraftAgreement
-import Fixtures.DraftAgreementTesting
+import Fixtures.TypeAgreement
+import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ChangedParts
@@ -434,6 +442,7 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.WordReferents
@@ -443,4 +452,6 @@ import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.OuterReferencesTesting
+import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents

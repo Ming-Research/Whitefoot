@@ -271,22 +271,43 @@ def ParamPart.shape (x : ParamPart) : CellShape := { root := .refParam x.param, 
 
 /-! ## What a temporary holds of a cell -/
 
-/-- What an element's offset is: a literal, or the value the binding `root`
-holds where the statement at `here` begins. -/
+/-- Where a reference variable keeps an offset its formation captured: the
+slot of its place that `after` more path components follow, or, of a run, the
+first of its elements or the one after its last. -/
+inductive HeldPart where
+  | slot (after : Nat)
+  | first
+  | stop
+  deriving DecidableEq, Repr
+
+/-- What an element's offset, or an end of a range, is: a literal; the value the binding `root` holds
+where the statement at `here` begins; or, of a reference variable `holder` that
+the member finds formed, the value `root` had where the statement at `formed`
+formed it, which the variable keeps in its part `part` [REF-1]. An offset among
+the elements of a run is counted in the run that the variable `within` holds. -/
 inductive SiteOffset where
   | lit (n : Nat)
   | value (root : String) (here : SPos)
+  | captured (root : String) (formed : SPos) (holder : String) (part : HeldPart)
+    (within : Option String)
   deriving DecidableEq, Repr
+
+/-- Whether the member's own run reads an offset; a literal and a captured one
+are what they are at its launch. -/
+def SiteOffset.isRead : SiteOffset → Bool
+  | .value .. => true
+  | _ => false
 
 /-- An offset without the statement that evaluates it: two of one binding are
 equal where nothing gave the binding another value between the two. -/
 def SiteOffset.still : SiteOffset → SiteOffset
   | .lit n => .lit n
+  | o@(.captured ..) => o
   | .value r _ => .value r []
 
 /-- Whether an offset is the value of one of these bindings. -/
 def SiteOffset.isOf (names : List String) : SiteOffset → Bool
-  | .lit _ => false
+  | .lit _ | .captured .. => false
   | .value r _ => names.contains r
 
 /-- What a binding of a member holds of one cell: nothing that depends on it,

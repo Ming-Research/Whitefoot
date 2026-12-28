@@ -41,6 +41,10 @@ def siteElement? : MT → Option Ty
   | .owned (.named (.prelude "Array") [e] [] _) => some e
   | t => (arrayOf? t).map Prod.fst
 
+/-- An array subscript or a subscript relative to a run. -/
+def siteSubscript? (t : MT) : Option Ty :=
+  (siteElement? t).orElse fun _ => runOf? t
+
 def siteInner? : MT → Option Ty
   | .owned t => (boxContent t).filter fun u => (siteElement? (.owned u)).isSome
   | _ => none
@@ -128,7 +132,12 @@ program's, with the fields of the source's structs. -/
 def siteRelSetting (src : Source) : RelSetting :=
   { secondCaseRelSetting with
     field := fieldTy? src
-    element := fun t => ((siteElement? t).orElse fun _ => runOf? t).map MT.owned
+    referent := fun t =>
+      match t with
+      | .ref (.one t) => some (MT.owned t)
+      | .ref (.run _ e) => some (MT.owned (.run false e))
+      | _ => none
+    element := fun t => (siteSubscript? t).map MT.owned
     slot := fun t v z => (siteLength t v).bind fun n => if 0 ≤ z ∧ z.toNat < n then some z.toNat else none
     hasMeasure := fun t m => m == "len" && ((siteElement? t).isSome || (runOf? t).isSome)
     measure := fun t m v => if m == "len" then (siteLength t v).map Int.ofNat else none }
@@ -180,13 +189,16 @@ def sitePlaceTy (src : Source) (env : List (String × MT)) (p : Tree) : Option M
         if isReferentStep s then
           match t with
           | .ref (.one u) => some (MT.owned u)
+          | .ref (.run paged e) => some (MT.owned (.run paged e))
           | _ => none
         else
           match s.kids with
           | [.leaf _, .leaf f] =>
             if f.text == "len" && (siteElement? t).isSome then some (.owned (.int 64 false))
             else (fieldTy? src t f.text).map (·.2)
-          | .leaf _ :: a :: _ => if a.prod == "atom" then (siteElement? t).map MT.owned else none
+          | .leaf _ :: a :: more =>
+            if a.prod != "atom" then none else
+              (siteSubscript? t).map fun e => if hasNode more "range_tail" then MT.owned (.run false e) else MT.owned e
           | _ => none) (List.lookup x.text env)
   | _ => none
 
@@ -200,7 +212,7 @@ def siteAtomTy (src : Source) (env : List (String × MT)) (a : Tree) : Option MT
   | [.node "borrow_expr" [_, p]] =>
     (sitePlaceTy src env p).bind fun t =>
       match t with
-      | .owned t => some (MT.ref (.one t))
+      | .owned t => some (MT.ref (RefKind.ofReferent t))
       | .ref _ | .unread _ => none
   | [.leaf _, p] => sitePlaceTy src env p
   | [p] => sitePlaceTy src env p

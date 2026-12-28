@@ -336,29 +336,75 @@ it establishes. -/
 def Member.barred (J : Judges Q) (m : Member Q) : Bool :=
   m.mayWait || J.reachesWord m.calls || m.leaves || J.writesHandle m || J.obligations m != .proved
 
+namespace BodyAcc
+
+abbrev Key := String × ParamPart
+abbrev Reading := String → ParamPart → List BodyUse
+
+/-- Materialize each reached body once. The equality lets the proof read the
+stored list as the actual uses of the parameter. -/
+structure Recorded (body : Reading) where
+  key : Key
+  uses : List BodyUse
+  read : uses = body key.1 key.2
+
+def discover (body : Reading) (keys : List (String × String)) :
+    Nat → List Key → List (Recorded body) → List (Recorded body)
+  | 0, _, done => done
+  | n + 1, pending, done =>
+    let fresh := pending.eraseDups.filter fun k => keys.contains (k.1, k.2.param) && !done.any (·.key == k)
+    if fresh.isEmpty then done else
+      let more : List (Recorded body) := fresh.map fun k => ⟨k, body k.1 k.2, rfl⟩
+      let next := more.flatMap fun r => r.uses.filterMap fun
+        | .call f x => some (f, x)
+        | _ => none
+      discover body keys n next (more ++ done)
+
+/-- An absent entry has no justification. An entry containing none is a
+successful summary with no write. -/
+abbrev Table := List (Key × Option AccBy)
+
+def get (table : Table) (k : Key) : Option (Option AccBy) :=
+  (table.find? (·.1 == k)).map (·.2)
+
+def combine : Option AccBy → Option AccBy → Option (Option AccBy)
+  | none, w | w, none => some w
+  | some a, some b => if a == b then some (some a) else none
+
+def summarize (table : Table) (uses : List BodyUse) : Option (Option AccBy) :=
+  uses.foldl (fun acc u =>
+    match acc, u with
+    | none, _ => none
+    | some w, .op row old clean => if old && clean then combine w (some (.op row)) else none
+    | some w, .mark value clean => if clean then combine w (some (.mark value)) else none
+    | some w, .oldRead onlyOld => if onlyOld then some w else none
+    | some w, .measureRead reached => if reached then none else some w
+    | some _, .other => none
+    | some w, .call g y => (get table (g, y)).bind (combine w)) (some none)
+
+/-- Every new entry reads only earlier rounds, so no cycle can supply its
+own justification. Each round scans at most the recorded uses. -/
+def resolve {body : Reading} (records : List (Recorded body)) : Nat → Table
+  | 0 => []
+  | n + 1 =>
+    let table := resolve records n
+    table ++ records.filterMap fun r =>
+      if (get table r.key).isSome then none
+      else (summarize table r.uses).map (r.key, ·)
+
+def reached (body : Reading) (inventory : List (String × String)) (roots : List Key) : List (Recorded body) :=
+  let keys := inventory.eraseDups
+  discover body keys keys.length roots []
+
+end BodyAcc
+
 -- spec PAR-4 1f1578d67fbb5441
-/-- The ways a callee's body writes a part of a reference parameter's referent, along
-the calls that pass it on: `some` when the body writes it only by
-accumulations and reads it only as their old values or in a measure none of
-those writes reaches, along a chain of calls
-that never returns to a callee's parameter it has passed (`seen`), whatever part
-of it, `none` otherwise. The fuel bounds the chain by the number of callees' parameters, so a
-chain that would need more is a cycle. -/
-def Judges.bodyAcc (J : Judges Q) : Nat → List (String × String) → String → ParamPart → Option (List AccBy)
-  | 0, _, _, _ => none
-  | fuel + 1, seen, f, x =>
-    if seen.contains (f, x.param) then none else
-    (J.body f x).foldl
-      (fun acc u =>
-        match acc, u with
-        | none, _ => none
-        | some xs, .op row fromOld clean => if fromOld && clean then some (xs ++ [.op row]) else none
-        | some xs, .mark value clean => if clean then some (xs ++ [.mark value]) else none
-        | some xs, .oldRead onlyOld => if onlyOld then some xs else none
-        | some xs, .measureRead reached => if reached then none else some xs
-        | some _, .other => none
-        | some xs, .call g y => (J.bodyAcc fuel ((f, x.param) :: seen) g y).map (xs ++ ·))
-      (some [])
+/-- Summaries for calls on a cell, keyed by the remaining projection.
+Passing on a part only drops a prefix. Allow a chain as deep as the number
+of declared parameters and leave unresolved dependencies refused. -/
+def Judges.bodyAcc (J : Judges Q) (roots : List BodyAcc.Key) : BodyAcc.Table :=
+  if roots.isEmpty then [] else
+    BodyAcc.resolve (BodyAcc.reached J.body J.callees roots) J.callees.eraseDups.length
 
 -- spec PAR-4 e3c169a9593c52cc
 -- spec PAR-4 ddf7062f173f574b
@@ -378,6 +424,9 @@ def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Na
   let lawful : AccBy → Bool := fun
     | .op row => J.identity cell row
     | .mark _ => true
+  let table := J.bodyAcc (uses.filterMap fun
+    | .callWrite i f x => if serves == .loop && i == cell then some (f, x) else none
+    | _ => none)
   let ways := uses.foldl
     (fun acc u =>
       match acc with
@@ -391,8 +440,8 @@ def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Na
         | .cellRead _ onlyOld => if onlyOld then some xs else none
         | .callWrite _ f x =>
           if serves == .loop then
-            match J.bodyAcc (J.callees.length + 1) [] f x with
-            | some ys => if ys.all lawful then some (xs ++ ys) else none
+            match BodyAcc.get table (f, x) with
+            | some ys => if ys.toList.all lawful then some (xs ++ ys.toList) else none
             | none => none
           else none
         | _ => some xs)

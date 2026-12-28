@@ -48,7 +48,26 @@ structure Accepted where
 
 def sumTo (n : Int) : List Watched := [("s", [0], u64V n)]
 
+/-- Two branches forward the same parameter at each level. Only one branch
+runs, but the accumulation judgment must account for both. -/
+def branching : Source :=
+  let layer := fun (f g : String) => over f
+    ["  if v == 0_u64 {", s!"    {g}(p: p, v: 1_u64);", "  } else {", s!"    {g}(p: p, v: v);", "  }"]
+  calling (adder ++ layer "inner" "add" ++ layer "outer" "inner") ["    outer(p: &s, v: i);"]
+
+/-- Repeated paths to the same update need only one way of accumulating. -/
+def branchingProblem : List String :=
+  let j := siteJudges DerivedSites.params branching [] []
+  let key : BodyAcc.Key := ("outer", "p")
+  match BodyAcc.get (j.bodyAcc [key]) key with
+  | some (some (.op "+wrap u64")) => []
+  | some ways => [s!"branching: expected one +wrap u64 summary, got {repr ways}"]
+  | none => ["branching: the forwarding body was refused"]
+
 def accepted : List Accepted := [
+  { name := "two levels of branching calls", source := branching, watch := sumTo 17 },
+  { name := "an unused result with an independent amount",
+    source := calling [] ["    let t = s +wrap i;", "    set s = s +wrap i;"], watch := sumTo 16 },
   { name := "a call that adds", source := calling adder ["    add(p: &s, v: i);"], watch := sumTo 16 },
   { name := "a callee whose temporary is initialized by False",
     source := mainWith ["fn collect(p: &Bool, v: Bool) -> result: unit writes(p) {",
@@ -122,13 +141,53 @@ def copyBesideMark : Source := calling [] ["    let t = s;", "    if i == 2_u64 
 /-- A difference that nothing reads, of the value itself. -/
 def unreadDifference : Source := twoSides ["    let d = s - 1_u64;", "    set s = s +wrap 3_u64;"]
 
-def refused : List Refused := [
+/-- Each write is an accumulation on its own. The unused sum also needs
+an operand that is independent of every accumulated cell. -/
+def mixed (before : List String) (sum : String) : Source :=
+  mainOf (["  let s = 1_u64;", "  let u = 2_u64;"] ++
+    times 2 (before ++ [sum, "    set s = s +wrap i;", "    set u = u +wrap i;"]))
+
+def mixedCall : Source :=
+  mainWith ["fn both(p: &u64, q: &u64, v: u64) -> result: unit writes(p), writes(q) {",
+    "  let t = p^ +wrap q^;", "  set p^ = p^ +wrap v;", "  set q^ = q^ +wrap v;", "  return unit;", "}"]
+    (["  let s = 1_u64;", "  let u = 2_u64;"] ++ times 2 ["    both(p: &s, q: &u, v: i);"])
+
+/-- A copy of the reference still reads the very cell being updated. -/
+def twiceThroughCopy (body : List String) (forward : Bool := false) : Source :=
+  let twice := ["fn twice(p: &u64) -> result: unit writes(p) {", "  let q = p;"] ++
+    body ++ ["  return unit;", "}"]
+  let relay := ["fn relay(p: &u64) -> result: unit writes(p) {", "  let r = p;",
+    "  twice(p: r);", "  return unit;", "}"]
+  let fn := if forward then "relay" else "twice"
+  mainWith (twice ++ if forward then relay else [])
+    (["  let s = 1_u64;"] ++ times 2 [s!"    {fn}(p: &s);"])
+
+def copiedRefCases : List Refused := [
+  { name := "the same cell through a copied reference",
+    source := twiceThroughCopy ["  set p^ = p^ +wrap q^;"] },
+  { name := "a kept sum through a copied reference",
+    source := twiceThroughCopy ["  let t = p^ +wrap q^;", "  set p^ = t;"] },
+  { name := "a scalar copied through a reference",
+    source := twiceThroughCopy ["  let t = q^;", "  set p^ = p^ +wrap t;"] },
+  { name := "the copied reference as the first operand",
+    source := twiceThroughCopy ["  set p^ = q^ +wrap p^;"] },
+  { name := "a copied reference forwarded to a doubling callee",
+    source := twiceThroughCopy ["  set p^ = p^ +wrap q^;"] true }]
+
+def refused : List Refused := copiedRefCases ++ [
+  { name := "a kept sum of two cells", source := mixed [] "    let t = s +wrap u;", first := [2] },
+  { name := "a kept sum of two copied cells",
+    source := mixed ["    let a = s;", "    let b = u;"] "    let t = a +wrap b;", first := [2] },
+  { name := "a callee that keeps a sum of two cells", source := mixedCall, first := [2] },
   { name := "a callee that compares the referent",
     source := calling (over "below" ["  if p^ < 100_u64 {", "    set p^ = p^ +wrap v;", "  }"]) ["    below(p: &s, v: i);"] },
   { name := "a callee that returns it",
     source := calling (over "taken" ["  let t = p^;", "  set p^ = p^ +wrap v;"] "u64" "t") ["    let x = taken(p: &s, v: i);"] },
   { name := "a callee that adds it to itself",
     source := calling (over "twofold" ["  set p^ = p^ +wrap p^;"]) ["    twofold(p: &s, v: i);"] },
+  { name := "a valid update followed by a duplicated operand",
+    source := calling (over "again" ["  set p^ = p^ +wrap v;", "  set p^ = p^ +wrap p^;"])
+      ["    again(p: &s, v: i);"] },
   { name := "a callee that writes its value over it",
     source := calling (over "put" ["  set p^ = v;"]) ["    put(p: &s, v: i);"] },
   { name := "a callee that writes one constant over it (#2157)",
@@ -256,7 +315,7 @@ def controls : List (String × Bool) := [
     stopsAt unreadDifference [2] (byRow "+wrap") [2, 0, 0] (run := true))]
 
 def problems : List String :=
-  accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
+  branchingProblem ++ accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
     (if SiteCertificates.outcome certified == [("PAR-3: write sum, write sum", false)] then []
       else [s!"a call in a certified loop: {SiteCertificates.outcome certified}"]) ++
     controls.filterMap fun (what, ok) => if ok then none else some s!"not so: {what}"

@@ -28,4 +28,4 @@ open Kernel
         let unresolved := (c.accesses.filter (·.place.isNone)).length
         let why := if c.proved then [] else m.unproved prm src f (soloCode prm src f (outer ++ [m]))
         IO.println s!"INDEX {id} {f.name} {p} outer={outer.length} missing={unresolved} proved={c.proved} listed={listed} cells={(s.cells prm src).length} {why}"
-  unless count == 78 do throw <| IO.userError s!"found {count} loops"
+  unless count == 81 do throw <| IO.userError s!"found {count} loops"

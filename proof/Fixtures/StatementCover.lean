@@ -35,10 +35,12 @@ def ownerFor (m : Machine SourcePt) (y : StrandId) (r : String) : Option ActId :
     | some (.call act) => act
     | _ => ((f.point.inside.bind (·.outer.lookup r))).getD f.act
 
-/-- The value of an offset, where the statement at `pt` evaluates it: a binding
-as the running frame of the member names it. -/
+/-- A captured offset comes from the outer reference. The running frame
+supplies a binding that the statement at `pt` evaluates. -/
 def offsetValue (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) : SiteOffset → Option Nat
   | .lit n => some n
+  | o@(.captured _ _ holder _ _) =>
+    (ownerFor m y holder).bind fun act => launchOffset m.store act o
   | .value r here => do
     guard (pt.any (·.pos == here))
     let f ← (m.memberLine y s).find? fun f => f.act == (y, 0) || f.point.inside.isSome

@@ -14,9 +14,10 @@ but for those an argument that passes the cell on to a call would make
 (`MemberCtx.bare_told`), and one with no place by one with none.
 
 So where a step under the call touches the cell, the statement the function is
-executing accumulates the cell or keeps its value in a temporary, or passes the
-cell on to a call (`calleeCode_touchesAccumulate`), and what that call's function
-does with it is accepted too (`Judges.Accepts.call`).
+executing accumulates the cell or keeps its value, reports an accepted call
+write (`Judges.Accepts.body`), or passes the referent as an argument
+(`calleeCode_touchesAccumulate`). Passing alone does not establish a write.
+For a reported member call, `cellAcc_accepts` gives acceptance.
 -/
 
 namespace Kernel
@@ -558,7 +559,7 @@ end MemberCtx
 /-- The judgment accepts what the body of the function `g` does with the part `x`
 of what a reference parameter leads to. -/
 def Judges.Accepts {Q : Type} (J : Judges Q) (g : String) (x : ParamPart) : Prop :=
-  ∃ fuel seen ways, J.bodyAcc fuel seen g x = some ways
+  ∃ roots n way, ((g, x), way) ∈ BodyAcc.resolve (BodyAcc.reached J.body J.callees roots) n
 
 /-- What a body does with the referent is accepted use by use. -/
 def BodyUse.accumulates {Q : Type} (J : Judges Q) : BodyUse → Prop
@@ -569,26 +570,42 @@ def BodyUse.accumulates {Q : Type} (J : Judges Q) : BodyUse → Prop
   | .other => False
   | .call g y => J.Accepts g y
 
+private theorem resolved_body {body : BodyAcc.Reading} {records : List (BodyAcc.Recorded body)}
+    {key : BodyAcc.Key} {way : Option AccBy} {n : Nat} (h : (key, way) ∈ BodyAcc.resolve records n) :
+    ∃ m < n, BodyAcc.summarize (BodyAcc.resolve records m) (body key.1 key.2) = some way := by
+  induction n with
+  | zero => cases h
+  | succ n ih =>
+    rw [BodyAcc.resolve] at h
+    rcases List.mem_append.mp h with old | fresh
+    · obtain ⟨m, lt, got⟩ := ih old
+      exact ⟨m, Nat.lt_succ_of_lt lt, got⟩
+    obtain ⟨r, _, new⟩ := List.mem_filterMap.mp fresh
+    split at new
+    · cases new
+    obtain ⟨w, got, eq⟩ := Option.map_eq_some_iff.mp new
+    change (r.key, w) = (key, way) at eq
+    cases Prod.mk.inj eq with
+    | intro k v =>
+      rw [r.read, k, v] at got
+      exact ⟨n, Nat.lt_succ_self _, got⟩
+
 theorem Judges.Accepts.uses {Q : Type} {J : Judges Q} {g : String} {x : ParamPart} (h : J.Accepts g x) :
     ∀ u ∈ J.body g x, u.accumulates J := by
-  obtain ⟨fuel, seen, ways, h⟩ := h
+  obtain ⟨roots, n, way, mem⟩ := h
+  obtain ⟨m, _, got⟩ := resolved_body mem
   intro u hu
-  cases fuel with
-  | zero => cases h
-  | succ fuel =>
-    unfold Judges.bodyAcc at h
-    split at h
-    · cases h
-    obtain ⟨xs, ys, step⟩ := foldl_each_some (fun _ => rfl) (J.body g x) [] ways h u hu
-    cases u with
-    | op row fromOld clean => cases fromOld <;> cases clean <;> first | exact ⟨rfl, rfl⟩ | simp at step
-    | mark v clean => cases clean <;> first | exact rfl | simp at step
-    | oldRead onlyOld => cases onlyOld <;> first | exact rfl | simp at step
-    | measureRead reached => cases reached <;> first | exact rfl | simp at step
-    | other => cases step
-    | call f y =>
-      obtain ⟨zs, got, _⟩ := Option.map_eq_some_iff.mp step
-      exact ⟨fuel, _, zs, got⟩
+  unfold BodyAcc.summarize at got
+  obtain ⟨xs, ys, step⟩ := foldl_each_some (fun _ => rfl) (J.body g x) none way got u hu
+  cases u with
+  | op row fromOld clean => cases fromOld <;> cases clean <;> first | exact ⟨rfl, rfl⟩ | simp at step
+  | mark v clean => cases clean <;> first | exact rfl | simp at step
+  | oldRead onlyOld => cases onlyOld <;> first | exact rfl | simp at step
+  | measureRead reached => cases reached <;> first | exact rfl | simp at step
+  | other => cases step
+  | call f y =>
+    obtain ⟨w, found, _⟩ := Option.bind_eq_some_iff.mp step
+    exact ⟨roots, m, w, EntryStart.mem_of_lookup found⟩
 
 /-- Where a cell is accepted, so is what each call that writes it does. -/
 theorem cellAcc_accepts {Q : Type} {J : Judges Q} {serves : Serves} {uses : List Use} {i : Nat} {w : AccBy}
@@ -605,7 +622,12 @@ theorem cellAcc_accepts {Q : Type} {J : Judges Q} {serves : Serves} {uses : List
     split at step
     · split at step
       · rename_i zs got
-        exact ⟨_, _, zs, got⟩
+        unfold BodyAcc.get at got
+        have mem := EntryStart.mem_of_lookup got
+        unfold Judges.bodyAcc at mem
+        split at mem
+        · cases mem
+        exact ⟨_, _, zs, mem⟩
       · cases step
     · cases step
   · cases h
