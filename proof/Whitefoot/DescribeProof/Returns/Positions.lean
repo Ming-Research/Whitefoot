@@ -158,10 +158,91 @@ theorem actual_write {info : CallInfo σ} {canon : String → String} {name r : 
   | window w =>
     simp at rest
     rw [← rest.2]
-    cases h : (σ.rowOp info.callee).isSome <;> simp [h, substitute, selection, RowRegion.reached]
+    cases (σ.rowOp info.callee).isSome <;> simp [substitute, selection, RowRegion.reached]
   | _ =>
     simp at rest
     rw [← rest.2]
     simp [substitute, selection, RowRegion.reached]
+
+private def observe (eval : Term → Option Int) (s : SStep) : ObservationStep :=
+  match s with
+  | .field a => .field a
+  | .payload v a => .payload v a
+  | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing
+
+private def middle (part : SRowSelection) : ObservationPath :=
+  match part with
+  | .whole => []
+  | .measure m => [.measure m]
+  | sel => [.group sel]
+
+private theorem observe_map {p : SPath} {eval read : Term → Option Int}
+    (same : ∀ n ∈ p.subscripts, read (.name (f n)) = eval (.name n)) :
+    (p.map (step f)).map (observe read) = (p.map (observe eval)).map (rename f) := by
+  rw [List.map_map, List.map_map]
+  refine List.map_congr_left fun s hs => ?_
+  cases s with
+  | field | payload => rfl
+  | index n =>
+    have eq := same n (List.mem_filterMap.mpr ⟨.index n, hs, rfl⟩)
+    dsimp only [Function.comp_apply, step, observe]
+    rw [eq]
+    cases eval (.name n) <;> rfl
+
+private theorem observe_agrees {p : SPath} {eval : Term → Option Int} {s : ObservationStep}
+    (mem : s ∈ p.map (observe eval)) : agrees f i j s := by
+  obtain ⟨a, _, rfl⟩ := List.mem_map.mp mem
+  cases a with
+  | field | payload => trivial
+  | index n =>
+    unfold observe
+    cases eval (.name n) <;> trivial
+
+theorem positions (f : String → String) (row : RowRegion) :
+    (substitute f row).positions = row.positions.map f := by
+  have path (p : SPath) : (p.map (step f)).subscripts = p.subscripts.map f := by
+    induction p with
+    | nil => rfl
+    | cons s p ih =>
+      cases s with
+      | field | payload => exact ih
+      | index n => exact congrArg (List.cons (f n)) ih
+  obtain ⟨p, sel, q⟩ := row
+  simp only [substitute, RowRegion.positions, path, List.map_append]
+  cases sel <;> rfl
+
+/-- Only names actually used in the row have to be compared. This also
+covers the subscripts of fields below a selected element. -/
+theorem substituted_counted {d : FormalReads} {t : T} {row : RowRegion} {eval read : Term → Option Int}
+    (h : CountedRow σ tc d eval val ty t row ts)
+    (same : ∀ n ∈ row.positions, read (.name (f n)) = eval (.name n)) :
+    CountedRow σ tc d read val ty t (substitute f row) ts := by
+  obtain ⟨p, sel, q⟩ := row
+  refine counted (f := f) h ?_ ?_ ?_
+  · change (p.map (step f)).map (observe read) ++ middle (selection f sel) ++ (q.map (step f)).map (observe read) =
+      (p.map (observe eval) ++ middle sel ++ q.map (observe eval)).map (rename f)
+    rw [List.map_append, List.map_append,
+      observe_map (f := f) (eval := eval) (read := read) (p := p) (fun n hn =>
+        same n (List.mem_append_left _ (List.mem_append_left _ hn))),
+      observe_map (f := f) (eval := eval) (read := read) (p := q) (fun n hn =>
+        same n (List.mem_append_right _ hn))]
+    cases sel <;> rfl
+  · intro s mem
+    change s ∈ p.map (observe eval) ++ middle sel ++ q.map (observe eval) at mem
+    rcases List.mem_append.mp mem with initial | suffix
+    · rcases List.mem_append.mp initial with front | group
+      · exact observe_agrees front
+      cases sel with
+      | whole => cases group
+      | interval a b =>
+        rw [List.mem_singleton.mp group]
+        exact ⟨same a (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)),
+          same b (List.mem_append_left _ (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)))⟩
+      | page a | segment a =>
+        rw [List.mem_singleton.mp group]
+        exact same a (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
+      | _ => rw [List.mem_singleton.mp group]; trivial
+    · exact observe_agrees suffix
+  · cases sel <;> rfl
 
 end Kernel.DescribeProof.Returns.Positions
