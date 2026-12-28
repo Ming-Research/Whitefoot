@@ -296,7 +296,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
           number_form (v := v.supply batch) laws well formed (found.supply well fresh)
         exact ⟨⟨[], fun _ _ => rfl, (given_ [] fun _ _ => rfl).1⟩, fun batch fresh _ =>
-          ⟨(given_ batch fresh).2.1.trans (congrArg₂ (fun q ks => some (Held.ref q ks)) at_ carried),
+          ⟨(given_ batch fresh).2.1.trans (by show some (Held.ref w.place w.keys) = _; rw [at_, carried]),
             (given_ batch fresh).2.2⟩⟩
       obtain ⟨valid, carried, of_⟩ := there.through root ref through
       obtain ⟨⟨t, one, place⟩, _, _⟩ := is_.2 ref through
