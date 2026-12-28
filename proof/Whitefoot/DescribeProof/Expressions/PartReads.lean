@@ -447,7 +447,7 @@ theorem source_type (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       rw [capture] at run
       simp [Capture.isRun, Capture.mode?] at run
     | ref q ks =>
-      rcases source with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨number, _⟩ | ⟨par', below', _, ty', same, _, refers', ⟨ty'', leads, sameTy⟩, _⟩
+      rcases source with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨number, _⟩ | ⟨par', below', _, ty', same, _, _, refers', ⟨ty'', leads, sameTy⟩, _⟩
       · exact absurd plain other
       · rw [capture] at saved
         simp [Capture.isSaved] at saved

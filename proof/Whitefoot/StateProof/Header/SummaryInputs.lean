@@ -429,7 +429,7 @@ theorem parent_at (A : Arrived E I h nexts a0 a v0 v w) {root ev : String} {p : 
     obtain ⟨b, es, ks, rfl, _⟩ := range_of_mode F2.held hm
     have held := F2.held
     simp only [captureTyped, Bool.and_eq_true] at held
-    obtain ⟨⟨⟨_, hb⟩, _⟩, hall⟩ := held
+    obtain ⟨⟨⟨⟨_, hb⟩, _⟩, _⟩, hall⟩ := held
     refine ⟨.range b es ks, Or.inr ⟨d.capture, b, es, ks, rfl, rfl, fun e he => ?_⟩, F2.capture,
       (A.kept (has_of_content F1.capture)).trans F1.capture⟩
     cases hel : σ.element ty2 with
