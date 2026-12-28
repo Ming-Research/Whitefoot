@@ -7,8 +7,9 @@ import Whitefoot.StateReadingProof
 Each reading here is one the library proves true (`StateReadingProof.lean`)
 or the zero division's, with one field changed, or the rows with one changed,
 and `StateReading` refuses it. One is a small program's of its own, whose
-borrow no other condition reads, and two change the setting: `TypesRead`
-refuses an unknown element and `PlacesRead` another slot. The last two sections read
+borrow no other condition reads, and three change the setting: `StateReading`
+refuses a `u64` past its range, `TypesRead` an unknown element and `PlacesRead`
+another slot. The last two sections read
 the results of a host function in the order of its fields, and in the other, and
 the parts that a statement moves.
 -/
@@ -45,6 +46,27 @@ theorem undividing_not_reading {σ : StateSetting} (src : Source) (sp : SourceSt
   decide +kernel
 
 /-! ## The types -/
+
+/-- The first case's setting, whose integer types have each integer of their
+width and signedness, in range or not. -/
+def unbounded : StateSetting :=
+  { firstCaseStateSetting with
+    typed := fun v t => match v with
+      | .int bits signed _ => firstCaseStateSetting.typed (.int bits signed 0) t
+      | v => firstCaseStateSetting.typed v t }
+
+/-- No reading into it is true: a `u64` is below 2^64 [TYPE-1]. -/
+theorem unbounded_not_reading (src : Source) (prm : RowParams) (sp : SourceStateParams unbounded)
+    (bound : List (String × Owned)) : ¬ StateReading src prm sp bound := by
+  intro reading
+  exact absurd (reading.words (2 ^ 64) (by decide +kernel)) (by decide +kernel)
+
+/-- A reading that types no literal is refused: a loop's update adds the `u64`
+literal 1 [GRAM-13]. -/
+theorem unstepped_not_reading {σ : StateSetting} (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
+    (bound : List (String × Owned)) : ¬ StateReading src prm { sp with litTy := fun _ => none } bound := by
+  intro reading
+  cases reading.step
 
 /-- A reading that is true gives each value that is passed on the type of
 where it goes. -/

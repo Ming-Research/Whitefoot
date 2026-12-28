@@ -227,6 +227,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (locals : ∀ f pos, sp.localInvariant f pos = none) (separations : ∀ f pos, sp.separation f pos = none)
     (constants : ∀ x, σ.constant x = none)
     (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true)
+    (words : ∀ z : Int, σ.typed (.int 64 false z) (σ.int 64 false) = true → inRange 64 false z = true)
+    (step : sp.litTy (.int 64 false 1) = some (σ.int 64 false))
     (integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
       ty = σ.int bits signed)
     (unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned),
@@ -346,6 +348,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [constants x] at h
     exact absurd h (by simp)
   counts := counts
+  words := words
+  step := step
   integers := integers
   unmeasured := unmeasured
   parameters := by
@@ -426,6 +430,11 @@ theorem mtTyped_u64 {z : Int} (h : inRange 64 false z = true) :
   simp [inRange] at h
   simp [mtTyped, MT.range]
   omega
+
+/-- A value of the type is one of `u64`. -/
+theorem mtTyped_inRange {z : Int} (h : mtTyped (.int 64 false z) (.owned (.int 64 false)) = true) :
+    inRange 64 false z = true :=
+  (inRange_iff IntTy.u64 z).2 (mtTyped_word.1 h)
 
 /-- An integer is a value of its own type alone. -/
 theorem mtTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
@@ -707,7 +716,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts
     (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read firstCase_released ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64) (fun _ => mtTyped_inRange) rfl
     (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
@@ -848,7 +857,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read secondCase_released ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64) (fun _ => mtTyped_inRange) rfl
     (fun _ _ _ _ => secondCaseTyped_integer) (fun _ _ _ _ => secondCase_unmeasured)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩

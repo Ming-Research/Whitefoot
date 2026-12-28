@@ -74,7 +74,8 @@ theorem leaving_keeps : ∀ (gone : List String) (st : State σ),
     exact ⟨root.trans (lookup_filter_ne g r ne st.roots), fun y h => names y (lookup_kept ne h)⟩
 
 /-- Once a counted loop's own edge has made its acts, the capture of the lower
-endpoint and the binder have versions of one value. -/
+endpoint and the binder have versions of one value, and the capture of the upper
+one has its version too. -/
 theorem Binds.together {st : State σ} {x : String} {q : SPos} {e : SymEdge σ} (word : Word x)
     (h : Binds x (binderName x (q ++ [0])) q e) (formed : st.actsFormed e.acts = true) :
     ∃ l v1 v3 t1 t3, (st.applyAll e.acts).names.lookup "#lower" = some (hiddenName "lower" q) ∧
@@ -82,8 +83,10 @@ theorem Binds.together {st : State σ} {x : String} {q : SPos} {e : SymEdge σ} 
       (st.applyAll e.acts).names.lookup x = some (binderName x (q ++ [0])) ∧
       (st.applyAll e.acts).rootVer (binderName x (q ++ [0])) = some v3 ∧
       (⟨v1, .ver (.value l), t1⟩ : SNode σ) ∈ (st.applyAll e.acts).nodes ∧
-      (⟨v3, .ver (.value l), t3⟩ : SNode σ) ∈ (st.applyAll e.acts).nodes := by
-  obtain ⟨_, _, pre, l, u, v1, v2, ver, rest, acts, stays, lower⟩ := h
+      (⟨v3, .ver (.value l), t3⟩ : SNode σ) ∈ (st.applyAll e.acts).nodes ∧
+      (st.applyAll e.acts).names.lookup "#upper" = some (hiddenName "upper" q) ∧
+      ((st.applyAll e.acts).rootVer (hiddenName "upper" q)).isSome = true := by
+  obtain ⟨_, _, pre, l, u, v1, v2, ver, rest, acts, stays, lower, higher⟩ := h
   rw [acts] at formed ⊢
   rw [applyAll_append, applyAll_append]
   have three := (formed_append (formed_append formed).1).2
@@ -93,6 +96,9 @@ theorem Binds.together {st : State σ} {x : String} {q : SPos} {e : SymEdge σ} 
   have xLower : x ≠ "#lower" := hash (by decide)
   have rootLower : binderName x (q ++ [0]) ≠ hiddenName "lower" q := fun same =>
     hash (y := "#" ++ "lower") (by decide) (binder_name same)
+  have xUpper : x ≠ "#upper" := hash (by decide)
+  have rootUpper : binderName x (q ++ [0]) ≠ hiddenName "upper" q := fun same =>
+    hash (y := "#" ++ "upper") (by decide) (binder_name same)
   have upperLower : hiddenName "upper" q ≠ hiddenName "lower" q := fun same =>
     absurd (binder_name same) (by decide)
   simp only [State.actsFormed, Bool.and_eq_true, Act.formedIn, State.perform] at three
@@ -117,7 +123,8 @@ theorem Binds.together {st : State σ} {x : String} {q : SPos} {e : SymEdge σ} 
   obtain ⟨nodes, stay⟩ := leaving_keeps rest s3
   obtain ⟨rootL, nameL⟩ := stay _ lower
   obtain ⟨rootX, nameX⟩ := stay _ stays
-  refine ⟨s0.canon l, v1, ver, t1, t3, nameL _ ?_, rootL.trans ?_, nameX _ ?_, rootX.trans ?_, ?_, ?_⟩
+  obtain ⟨rootU, nameU⟩ := stay _ higher
+  refine ⟨s0.canon l, v1, ver, t1, t3, nameL _ ?_, rootL.trans ?_, nameX _ ?_, rootX.trans ?_, ?_, ?_, nameU _ ?_, ?_⟩
   · rw [names3, names2, names1, List.lookup_cons, beq_false_of_ne (Ne.symm xLower), List.lookup_cons,
       show ("#lower" == "#upper") = false by decide, List.lookup_cons, beq_self_eq_true]
   · unfold State.rootVer
@@ -133,6 +140,14 @@ theorem Binds.together {st : State σ} {x : String} {q : SPos} {e : SymEdge σ} 
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)
   · rw [nodes, nodes3, canon]
     exact List.mem_cons_self
+  · rw [names3, names2, List.lookup_cons, beq_false_of_ne (Ne.symm xUpper), List.lookup_cons, beq_self_eq_true]
+  · have there : s3.rootVer (hiddenName "upper" q) = some v2 := by
+      unfold State.rootVer
+      rw [roots3, List.lookup_cons, beq_false_of_ne (Ne.symm rootUpper)]
+      refine (lookup_filter_ne _ _ (Ne.symm rootUpper) s2.roots).trans ?_
+      rw [roots2, List.lookup_cons, beq_self_eq_true]
+    rw [rootU, there]
+    rfl
 
 /-! ## The arrival at the header -/
 
@@ -158,7 +173,7 @@ theorem header_binds (reads : R.Reads src) (accepts : R.Accepts src) (laws : Sta
   dsimp only at counted ⊢
   rw [at_, made]
   rw [is] at counted
-  obtain ⟨s0, x, hs, kind, one, root, lower⟩ := headerInfo_counts counts opened b counted
+  obtain ⟨s0, x, hs, kind, one, root, lower, _⟩ := headerInfo_counts counts opened b counted
   unfold entersOwn at enters
   rw [Bool.and_eq_true] at enters
   have here : e.src.pos = q' := eq_of_beq enters.1
@@ -199,7 +214,7 @@ theorem binder_enters (covered : StepStaysCovered) {w : Witness R} {permits : Ho
     have state' : stateAt (R.symbolic src) (R.derives src) (SPt.of e.src) = some st := state
     simp only [Into.formedIn, state', Option.map_some, Option.getD_some, Bool.and_eq_true] at here
     exact here.1.1.1
-  obtain ⟨l, v1, v3, t1, t3, nameL, rootL, nameX, rootX, nodeL, nodeX⟩ := Binds.together word binds formed
+  obtain ⟨l, v1, v3, t1, t3, nameL, rootL, nameX, rootX, nodeL, nodeX, _⟩ := Binds.together word binds formed
   have listed : (SPt.of e.src, some st, e.acts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     have listed := listed_transfer (R.symbolic src) (R.derives src) (p := SPt.of e.src) (acts := e.acts)
       (.inl ⟨_, RootsLive.into_listed h.reads into (fun eq => by cases eq), List.mem_singleton.2 rfl⟩)
