@@ -6,7 +6,7 @@ A function a member calls may keep a cell's old value in a temporary of its own.
 The return ends its activation while the temporary is bound, and so does the end
 of the activation a self-tail transfer replaces. Neither reads what the bindings
 hold but to ask whether one has something to release, and both record the roots
-that end, which the stores of the runs list alike (`order`). So from two machines
+that end, whose order agrees because this activation holds no cell. So from two machines
 that differ at `V` such a step is one step, after which they differ at the
 bindings of `V` in the other activations alone (`leaving`, `endsAlike`).
 
@@ -16,6 +16,8 @@ over part L1's machine, for the comparison of runs in part L12 (#2186).
 
 namespace Kernel
 namespace Varied
+
+variable {mask : Root → Bool}
 
 open MoreHandles FrameStep
 
@@ -52,16 +54,16 @@ theorem without_left (V : Root → Bool) (act : ActId) (t : Store) :
   show (!(V x.1 && stays act x.1)) = !V x.1
   rw [kept, Bool.and_true]
 
-theorem Alike.leave {t u : Store} (h : Alike V ks ls t u) (act : ActId) :
-    Alike (leaving V act) (goneRoots (leaving V act) (t.dropActivation act))
+theorem Alike.leave {t u : Store} (h : Alike mask V ks ls t u) (act : ActId) :
+    Alike mask (leaving V act) (goneRoots (leaving V act) (t.dropActivation act))
       (goneRoots (leaving V act) (u.dropActivation act)) (t.dropActivation act) (u.dropActivation act) :=
   alikeOf (by rw [without_left, without_left, ← drop_without, ← drop_without, h.same])
     (by rw [order_drop, order_drop, h.ordered])
 
 variable {m m' n : Machine P} {b : Nat} {es : List Effect}
 
-theorem Vary.leave (h : Vary V ks ls m n) (act : ActId) :
-    Vary (leaving V act) (goneRoots (leaving V act) (m.store.dropActivation act))
+theorem Vary.leave (h : Vary mask V ks ls m n) (act : ActId) :
+    Vary mask (leaving V act) (goneRoots (leaving V act) (m.store.dropActivation act))
       (goneRoots (leaving V act) (n.store.dropActivation act)) (m.dropActivation act) (n.dropActivation act) := by
   obtain ⟨t, rfl, al⟩ := h.out
   exact .of (t := t.dropActivation act) rfl (al.leave act)
@@ -81,13 +83,20 @@ release. -/
 def Flat (xs : List (Root × Held)) (act : ActId) : Prop :=
   ∀ x v, (Root.binding act x, v) ∈ xs → v.releaseWork = false
 
+theorem Vary.orderedEnd (h : Vary mask V ks ls m n) (away : Away mask act) :
+    activationEnd n act = activationEnd m act := by
+  obtain ⟨t, rfl, al⟩ := h.out
+  unfold activationEnd
+  dsimp only
+  rw [al.orderedRoots away]
+
 /-- A return to a caller, from machines that differ at `V`. -/
 theorem returnAlike {env : Env} {st : Strand P} {f g : Frame P} {rest : List (Frame P)} {results : List Owned}
-    {xs : List Access} {es' : List Effect} (h : Vary V ks ls m n)
+    {xs : List Access} {es' : List Effect} (h : Vary mask V ks ls m n) (away : Away mask f.act)
     (ok : applyControl env m st f (g :: rest) (.ret results) xs es = .next m' es') (rec : Open b m)
     (quiet : Quiet V b m') (flat : Flat (ks ++ ls) f.act) :
     ∃ n', applyControl env n st f (g :: rest) (.ret results) xs es = .next n' es' ∧
-      (∃ ks' ls', Vary (leaving V f.act) ks' ls' m' n') ∧
+      (∃ ks' ls', Vary mask (leaving V f.act) ks' ls' m' n') ∧
       ∀ r, leaving V f.act r = true → n'.store.root? r = n.store.root? r := by
   simp only [applyControl] at ok ⊢
   by_cases joined : (!f.children.isEmpty) = true
@@ -115,7 +124,7 @@ theorem returnAlike {env : Env} {st : Strand P} {f g : Frame P} {rest : List (Fr
     rec.goes (((Goes.refl _).emit _ _).same rfl rfl)
   have left := (h.emit st.id (activationEnd m f.act)).leave f.act
   obtain ⟨n₁, e₁, h₁⟩ := left.writes writes (Quiet.writes (quiet₁.leave f.act) writes rec')
-  rw [h.store.held_work fun x v mem => .inr (flat x v mem), ite_eq_right kept, ite_eq_right received, h.ends]
+  rw [h.store.held_work fun x v mem => .inr (flat x v mem), ite_eq_right kept, ite_eq_right received, h.orderedEnd away]
   simp only [e₁]
   refine ⟨_, rfl, ⟨_, _, h₁.setStrand _⟩, fun r hr => ?_⟩
   have at_ : n₁.store.root? r = ((n.emit st.id (activationEnd m f.act)).store.dropActivation f.act).root? r :=
@@ -134,9 +143,9 @@ inductive Ending [Code C P] (c : C) (m : Machine P) (s : StrandId) (act : ActId)
 
 /-- The step that ends an activation, from machines that differ at `V`, whose
 values there have nothing to release. -/
-theorem endsAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (raw : stepStrand c env m s = .next m' es)
-    (inv : Inv m) (ends : Ending c m s act) (quiet : Quiet V m.trace.size m') (flat : Flat (ks ++ ls) act) :
-    ∃ n', stepStrand c env n s = .next n' es ∧ (∃ ks' ls', Vary (leaving V act) ks' ls' m' n') ∧
+theorem endsAlike [Code C P] {c : C} {env : Env} (h : Vary mask V ks ls m n) (raw : stepStrand c env m s = .next m' es)
+    (away : Away mask act) (inv : Inv m) (ends : Ending c m s act) (quiet : Quiet V m.trace.size m') (flat : Flat (ks ++ ls) act) :
+    ∃ n', stepStrand c env n s = .next n' es ∧ (∃ ks' ls', Vary mask (leaving V act) ks' ls' m' n') ∧
       ∀ r, leaving V act r = true → n'.store.root? r = n.store.root? r := by
   have opened : Open m.trace.size m := ⟨inv.record, Nat.le_refl _⟩
   obtain ⟨running, ⟨st', found', active'⟩, room⟩ := stepStrand_next_shape raw
@@ -162,7 +171,7 @@ theorem endsAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (raw : s
     have same : (n.store.activation act).any Held.releaseWork = (m.store.activation act).any Held.releaseWork := by
       rw [activation_held, activation_held]
       exact h.store.held_work fun x v mem => .inr (flat x v mem)
-    rw [same, ite_eq_right kept, h.ends]
+    rw [same, ite_eq_right kept, h.orderedEnd away]
     have left := (h.emit st.id (activationEnd m act)).leave act
     exact ⟨_, rfl, ⟨_, _, left.setStrand _⟩, fun r hr =>
       (root?_left hr (n.emit st.id (activationEnd m act)).store).trans (by rw [emit_store])⟩
@@ -180,7 +189,7 @@ theorem endsAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (raw : s
     obtain ⟨u, row', al⟩ := h.store.row _ row free
     rw [next, rowStep_ok (st := { st with steps := st.steps + 1 }) frames row']
     have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
-    obtain ⟨n', taken, vary, others⟩ := returnAlike base raw opened' quiet flat
+    obtain ⟨n', taken, vary, others⟩ := returnAlike base away raw opened' quiet flat
     refine ⟨n', taken, vary, fun r hr => (others r hr).trans ?_⟩
     have at_ : u.root? r = n.store.root? r := kept_right h.store al ((Bool.and_eq_true _ _).mp hr).1
     refine Eq.trans (congrArg (fun z : Store => z.root? r) ?_) at_

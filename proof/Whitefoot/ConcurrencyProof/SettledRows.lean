@@ -16,6 +16,8 @@ for the comparison of runs in part L12 (#2186).
 namespace Kernel
 namespace Varied
 
+variable {mask : Root → Bool}
+
 open MoreHandles FrameStep Operand
 
 variable {Q : Type}
@@ -199,10 +201,10 @@ variable {ι : Type} {V : Root → Bool} {r : StrandReach} {s s' : Store} {t : �
   {x : String} {w : Held}
 
 /-- A read before the row, of a binding at which the runs agree. -/
-theorem Gives.led (gives : Gives r V s t whole k b v s' evs ctl) (at_ : P.redirectBy r.redirect = .binding act x)
+theorem Gives.led (gives : Gives mask r V s t whole k b v s' evs ctl) (at_ : P.redirectBy r.redirect = .binding act x)
     (free : V (.binding act x) = false) (begun : s.acts.contains act = true)
-    (here : s.root? (.binding act x) = some w) (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) :
-    Gives r V s t (.read P fun _ => whole) k b v s'
+    (here : s.root? (.binding act x) = some w) (alike : ∀ i, ∃ ks ls, Alike mask V ks ls s (t i)) :
+    Gives mask r V s t (.read P fun _ => whole) k b v s'
       ([.access { kind := .read, place := .binding act x } none] ++ evs) ctl := by
   intro i
   obtain ⟨s₁, t₁, before, same, ordered, left, right, ok, run⟩ := gives i
@@ -221,9 +223,9 @@ theorem Gives.led (gives : Gives r V s t whole k b v s' evs ctl) (at_ : P.redire
     ([.access { kind := .read, place := .binding act x } none] ++ l) ctl) eq'.symm)
 
 /-- A read once the row has the value, of a binding at which the runs agree. -/
-theorem Gives.after (gives : Gives r V s t whole k b v s' evs ctl)
+theorem Gives.after (gives : Gives mask r V s t whole k b v s' evs ctl)
     (same : ∀ u, k (.owned u) = .read P fun _ => k' (.owned u)) (at_ : P.redirectBy r.redirect = .binding act x)
-    (free : V (.binding act x) = false) : Gives r V s t whole k' b v s' evs ctl := by
+    (free : V (.binding act x) = false) : Gives mask r V s t whole k' b v s' evs ctl := by
   intro i
   obtain ⟨s₁, t₁, before, alike, ordered, left, right, ok, run⟩ := gives i
   have al := alikeOf alike ordered
@@ -234,10 +236,10 @@ theorem Gives.after (gives : Gives r V s t whole k b v s' evs ctl)
   exact (run_read at_ (by rw [al.acts]; exact begun) ((al.root free).trans held)).trans go
 
 /-- A row that goes on from what such a binding holds, and leaves it. -/
-theorem Gives.settled (gives : Gives r V s t (settle P w whole) k b v s' evs ctl)
+theorem Gives.settled (gives : Gives mask r V s t (settle P w whole) k b v s' evs ctl)
     (at_ : P.redirectBy r.redirect = .binding act x) (free : V (.binding act x) = false)
     (here : s.root? (.binding act x) = some w) (leaves : Leaves (.binding act x) evs)
-    (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) : Gives r V s t whole k b v s' evs ctl := by
+    (alike : ∀ i, ∃ ks ls, Alike mask V ks ls s (t i)) : Gives mask r V s t whole k b v s' evs ctl := by
   intro i
   obtain ⟨s₁, t₁, before, same, ordered, left, right, ok, run⟩ := gives i
   obtain ⟨ks, ls, al⟩ := alike i
