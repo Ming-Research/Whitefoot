@@ -1,13 +1,11 @@
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
-import Fixtures.RowActsInstances
-import Whitefoot.StateReadingProof
 
 /-! Selection and borrowing in the opening of the entries length loop [PRE-1, MSR-1]. -/
 
 namespace SelectedLength
 
-open Kernel Fixture StateCounter RelProbe
+open Kernel
 
 namespace Numbers
 
@@ -51,69 +49,75 @@ private def lengthAt (ks : Prelude.KeySet) : Bool :=
 
 #guard sets.all lengthAt
 
+/-- The only observation of the referent is its length. -/
+private def ctx (observes : Bool) : StateSetting :=
+  { setting with rowPaths := fun _ _ =>
+      if observes then [{ path := [], selection := .measure "len" }] else [] }
+
+private def signature (observes : Bool) : EntrySig (ctx observes) :=
+  { fn := "walk", params := [("es", .ref (.one view), true)], ranges := [("es", .run)],
+    contract := { params := ["es"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+private def project (observes : Bool) (name : String) : List (Act (ctx observes)) :=
+  [.read (name ++ " base") "es" [], .refPart name (name ++ " base") [.field "len"] (.ref (.one Ty.u64))]
+
+private def headPt : SPt := { fn := "walk", pos := [1] }
+
+private def loopCode (observes : Bool) : FnCode (ctx observes) :=
+  let start : SPt := { fn := "walk", pos := [0] }
+  let info : HeaderInfo := { name := "each", writes := [] }
+  let enter := project observes "initial" ++ [.declare "r" "r" "initial" "start r"]
+  let back := project observes "later" ++ [.write "r" [] (.value "later") "next r"]
+  { table := [(start, .entry (signature observes)), (headPt, .header start enter info)],
+    nexts := [(headPt, [(headPt, back)])],
+    headers := [(headPt, { info, holders := ["r"], scope := ["es", "r"],
+      written := [.known "r" { path := [] }], anywhere := [] })] }
+
+private def valuation (ks : Prelude.KeySet) (h : HeaderInfo) (word : Held) : SValuation :=
+  let sel := Sel.entries m ks
+  { base := fun x => if x == entryVerName "es^" then some (projectRange store sel.places) else none
+    own := fun x => if x == "&es" then some (sel.capture [first])
+      else if x == h.choiceName "r" "es^" || x == h.summaryName "r" then some word else none
+    place := fun x => if x == "es^" then some m else none
+    took := fun _ => none }
+
+private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String := do
+  let code := loopCode observes
+  let hs ← code.settle 6
+  let h ← hs.lookup headPt
+  let states := code.statesWith hs
+  let [enter, back] := code.headerInputs states headPt | none
+  let [loc] ← h.summaries.lookup "r" | none
+  if loc.plain || loc.mode.isSome || !loc.path.isEmpty then return "shape"
+  for input in [enter, back] do
+    let v ← input.rootVer "r"
+    if FnCode.locations hs input v != [loc] then return "input"
+  if !h.formedIn enter [back] then return "header"
+  let st ← states.lookup headPt
+  let root ← st.rootVer "r"
+  let ts := st.targetsOf st.nodes.length root
+  let [t] := ts | none
+  let word := Held.ref (m.below [Layout.lengths, ks.keys.length]) [first]
+  let v := valuation ks h word
+  let memo := evalAll (ctx observes) v st
+  if !activeChoice v memo ts || activeChoice v memo [t, t] then return "choice"
+  if contentIn memo root != some word then return "saved reference"
+  if !targetAt (ctx observes) st v store t word (.owned Ty.u64) then return "target"
+  if st.versionRead "es^" [] then return "whole"
+  let read := st.perform (.read "held" "r" [])
+  let act : Act (ctx observes) := .readThrough "count" "held" []
+  if act.formedIn read != observes then return "observation"
+  if observes then
+    let after := read.perform act
+    if contentIn (evalAll (ctx observes) v after) (after.canon "count") !=
+        some (.owned (.int 64 false ks.keys.length)) then return "value"
+  return "ok"
+
+#guard (signature true).formed
+#guard (stateAtEntry (ctx true) (signature true)).actsFormed (project true "initial")
+#eval OwnFixture.expectEq "length at a settled header"
+  (sets.map fun ks => (loopCheck true ks).getD "missing") ["ok", "ok", "ok"]
+#guard loopCheck false {} == some "ok"
+
 end Numbers
-
-def text : String :=
-  "fn walk(m: &ConcurrentHashMap<u8>, first: &KeySet) -> result: u64 reads(m), reads(first) {\n" ++
-  "  let before = &m^[first^];\n  let length = &before^.len;\n  return length^;\n}\n"
-
-def selection : String := Id.run do
-  let .derived tree _ := judgeRecord .source (bytesOf text) | return "parse"
-  let src := readSource tree
-  let some f := src.fn? "walk" | return "function"
-  let some (_, e) := (typedExprs f).find? fun x => x.1 == [0] && (borrowedOutright x.2).isSome
-    | return "borrow"
-  let [atom] := e.kids | return "atom"
-  let act : ActId := ([], 0)
-  let table := Place.binding act "table"
-  let keys := Place.binding act "keys"
-  let store : Store := { acts := [act], roots := [(table.root, .owned (.emptyMap 0)),
-    (keys.root, .owned MapMeasures.twoKeys.owned), (.binding act "m", .ref table),
-    (.binding act "first", .ref keys)] }
-  let row : Row Unit := withAtom Fixture.params src act (scopeAt f [0]) 60 atom fun h =>
-    .write (.binding act "result") h (.finish (.goto ()))
-  match execRow {} row store [] with
-  | .stuck why => return why
-  | .ok result _ _ =>
-    let expected := Held.range table.keyedBase [table.entry [], table.entry [0, 255]] [keys]
-    return if result.root? (.binding act "result") == some expected then "selected" else "wrong selection"
-
-#eval OwnFixture.expectEq "selection by a KeySet place" selection "selected"
-
-def observed : Option (Bool × Bool) := do
-  let .derived tree _ := judgeRecord .source (bytesOf text) | none
-  let src := readSource tree
-  let f ← src.fn? "walk"
-  let (_, e) ← (typedExprs f).find? fun x => x.1 == [1] && (borrowedOutright x.2).isSome
-  let [atom] := e.kids | none
-  let names := scopeAt f [1]
-  let r ← names.lookup "before"
-  let prm : RowParams := { Fixture.params with measure := fun _ _ => some .entries }
-  let rd : ActReads cx :=
-    { names, referent := referentAt f [1], place := referentPlaceAt f [1],
-      litTy := fun _ => none, exprTy := fun _ => some (T.ref u64), measure := measured? prm src }
-  let act : ActId := ([], 0)
-  let table := Place.binding act "table"
-  let keys := Place.binding act "keys"
-  let selection := Held.range table.keyedBase [table.entry [], table.entry [0, 255]] [keys]
-  let store : Store := { acts := [act], roots := [(table.root, .owned (.emptyMap 0)),
-    (keys.root, .owned MapMeasures.twoKeys.owned), (.binding act r, selection)] }
-  let row : Row Unit := withAtom prm src act names 60 atom fun h =>
-    .write (.binding act "result") h (.finish (.goto ()))
-  let .ok result _ _ := execRow {} row store [] | none
-  let expected := Held.ref (table.below [Layout.lengths, 2]) [keys]
-  let (acts, _) ← atomActs rd "length" 60 atom
-  let [.read x b [], .refPart n y [.field "len"] ty] := acts | none
-  guard (b == r && x == y)
-  -- This stand-in tests the old offset restriction alone. The typed
-  -- Entries case above checks the actual address.
-  let sig := { sigOf [(r, T.ref (.projection u64), true)] with ranges := [(r, .run)] }
-  let st := entryRoots cx sig
-  let after := st.perform (.read x b [])
-  guard ((Act.read x b [] : Act cx).formedIn st && (after.targetsOf after.nodes.length y).any (·.capture.isRun))
-  return (result.root? (.binding act "result") == some expected,
-    (Act.refPart n y [.field "len"] ty : Act cx).formedIn after)
-
-#guard observed == some (true, true)
-
 end SelectedLength
