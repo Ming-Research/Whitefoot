@@ -34,7 +34,7 @@ private theorem outside_unchanged {m n : Machine SourcePt} {src : StepSource}
 
 /-- Every redirect added after this launch goes to a root owned by
 the member. An external destination therefore came from its starter. -/
-theorem MemberLaunch.inherited (L : MemberLaunch c env ms p j st g members cells next y k)
+theorem MemberLaunch.inherited_redirect (L : MemberLaunch c env ms p j st g members cells next y k)
     (run : RunTo c env ms p) (jt : j < t) (tp : t ≤ p)
     (z : Strand SourcePt) (look : (ms t).strand? z.id = some z) (below : y <+: z.id)
     (e : CellPlaces × Place) (mem : e ∈ z.redirect) (outside : ¬ OwnRoot y e.2.root) :

@@ -75,7 +75,7 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
       have sameRoot := congrArg Place.root eq
       have destRoot : a.place.root = dest.root := sameRoot
       have sid := Lineage.foundId look
-      have inherited := L.inherited run jt le z (by rw [sid]; exact look)
+      have inherited := L.inherited_redirect run jt le z (by rw [sid]; exact look)
         (by rw [sid]; exact ys) (cl, dest)
         (by rw [← ReplayPlaces.redirectOf]; exact List.mem_of_find?_eq_some found)
         (by change ¬ OwnRoot y dest.root; rw [← destRoot]; exact outside)
