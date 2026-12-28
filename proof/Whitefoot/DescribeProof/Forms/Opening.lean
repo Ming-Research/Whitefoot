@@ -27,20 +27,19 @@ variable {σ : StateSetting}
 
 /-! ## Lists of acts that open no state -/
 
-/-- Whether an act gives the state a root that is another place's: the state an
-atomic statement opens, or a root declared by a name that stands for a
-referent. -/
+/-- Whether an act writes a call's effect or gives the state another place's
+root. Such a root names an open object, a referent or a constant. -/
 def opening : Act σ → Bool
-  | .atomic .. => true
+  | .atomic .. | .constant .. => true
   | .declare _ root _ _ => (referentBinding root).isSome
-  | _ => false
+  | a => writesEffect a
 
 /-- A declaration of a binding gives the state a root of its own. -/
 theorem opening_binder (x y : String) (pos : SPos) (v ver : String) :
     opening (.declare (σ := σ) y (binderName x pos) v ver) = false := by
   simp [opening, FormsProof.binder_own]
 
-/-- No act of a list gives the state a root of another place. -/
+/-- No act of a list gives the state a root of another place or writes an effect. -/
 def Closed (acts : List (Act σ)) : Prop := ∀ a ∈ acts, opening a = false
 
 theorem closed_append {xs ys : List (Act σ)} (h : Closed xs) (h' : Closed ys) : Closed (xs ++ ys) :=
@@ -50,7 +49,7 @@ theorem closed_nil : Closed ([] : List (Act σ)) := fun _ h => by cases h
 
 theorem closed_rootless {acts : List (Act σ)} (h : Rootless acts) : Closed acts := fun a mem => by
   have := h a mem
-  cases a <;> first | rfl | exact absurd this (by simp [rooting])
+  cases a <;> first | rfl | exact this | exact absurd this (by simp [rooting])
 
 theorem opens_closed {e : SymEdge σ} (h : Closed e.acts) : e.opens = [] := by
   unfold SymEdge.opens
