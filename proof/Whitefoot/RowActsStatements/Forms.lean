@@ -317,8 +317,9 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
 forms. -/
 def GroupReachesEdges (group : RowGroup) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
-    ExpressionsTakeActs → OthersAndAtomic → EveryDescribed (GroupTakesEdges group)
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
+      ExpressionsTakeActs → OthersAndAtomic →
+      EveryDescribed (GroupTakesEdges group)
 
 /-- The jumps, and the statements of one expression that enters no function
 and makes no object (#2025). -/
@@ -343,7 +344,7 @@ does not change it (`FollowsAfter`). The four groups of forms give it
 (`formsReachEdges_of_groups`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → RootKeysKept → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed StepsTakeEdges
 

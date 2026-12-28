@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.RowReads
+import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Holding
 import Whitefoot.DescribeProof.Forms.ListDelivery
@@ -96,7 +97,24 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
   have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
     premises.validity
   rw [steps, ← same] at stood ⊢
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives' here.along edge stood
+  -- A share reads the place it borrows, and a creation takes no reference.
+  refine does_borrow (rd := rd) stood.path (fun _ t es q keys _ => ?_) fun present => ?_
+  · cases op with
+    | create kind walk => exact .inr (does_outside fun owner => absurd owner (object_apart (by simp)))
+    | share =>
+      by_cases placed : t.placeExists q = true
+      · exact .inl placed
+      refine .inr ?_
+      show Does _ _ _ (Row.read q _) _ _
+      have same : q.redirectBy strand.reach.redirect = q := by
+        rw [here.reach_plain]
+        rfl
+      unfold Does
+      simp only [execRow, Access.defined, same, placed, Bool.false_and]
+      exact ⟨fun _ _ _ eq => (nomatch eq), fun why eq owner => by
+        rw [← RowResult.stuck.inj eq] at owner
+        exact absurd owner (by decide +kernel)⟩
+  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives' here.along edge stood present
     fun h b out acc along' _ stood' _ => ?_
   rw [List.nil_append] at along' stood'
   cases op with
@@ -170,7 +188,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
   have eatsArg := atom_eats gives
   have all : Eating (acts ++ [.own x ty]) := eating_append eatsArg (eating_one rfl)
   have onEdge : OnEdge R src f st0 (acts ++ [.own x ty]) := by
-    obtain ⟨_, begins, mem⟩ := (here.listed premises.accepts premises.reads).2.1 edge member
+    obtain ⟨_, begins, _, mem⟩ := (here.listed premises.accepts premises.reads).2.1 edge member
     obtain ⟨after, eq⟩ := begins.1 _ _ made all.rootless.plain
     exact ⟨after, eq ▸ mem⟩
   have does := object_argument premises here row inside gives onEdge.before steps

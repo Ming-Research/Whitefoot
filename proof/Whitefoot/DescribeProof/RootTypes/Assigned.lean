@@ -7,7 +7,8 @@ The source types an assigned value as its target [TYPE-5]
 (`passedEquations`), the acts of the value's expression leave a value of that
 type (`walk_typed`), and the acts of the target find a place whose path reaches
 it (`target_written`). So the act that writes is one of the type of its place
-(`assigned_typed`), as what takes a write asks (`Act.WritesTyped`).
+(`assigned_typed`), as what takes a write asks (`Act.WritesTyped`). The source gives
+the value a type, since it gives one to each place the acts find (`assigned_given`).
 -/
 
 namespace Kernel.DescribeProof.RootTypes
@@ -45,9 +46,39 @@ theorem assigned_typed (reads : StateReading src prm sp bound) (laws : StateLaws
   rw [applyAll_append]
   refine target_written laws found gives w1 f2 (rooted.along laws w f1 (expr_rootless value))
     (written_place reads laws hf map walks.types (written_none rfl) rfl is place) fun ty h => ?_
-  obtain ⟨t, given, own⟩ := walk_typed (m := noMove) reads laws hf map walks.types
-    (by rw [written_none rfl]; exact expr) value w f1 rooted
-  obtain rfl : t = ty := Option.some.inj (given.symm.trans (passes ty h))
+  obtain ⟨t, given, own⟩ :=
+    walk_typed (m := noMove) reads laws hf map walks.types (by rw [written_none rfl]; exact expr) value w f1 rooted
+  have same : t = ty := Option.some.inj (given.symm.trans (passes ty h))
+  subst t
   exact (keeps_acts laws w1 (formed_append f2).1).value own
+
+/-- Where the acts of a target find its place, the source gives the value a type. -/
+theorem assigned_given (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) {p e : Tree} (is : p.prod = "place")
+    (place : (pos, placeExpr p) ∈ typedExprs f)
+    (passes : ∀ ty, sp.exprTy f pos (placeExpr p) = some ty → sp.exprTy f pos e = some ty) {fuel : Nat}
+    {tag v : String} {ws : List (Act σ)} (writes : targetActs (scopeReads prm sp src f pos) fuel tag v p = some ws) :
+    (sp.exprTy f pos e).isSome = true := by
+  unfold targetActs at writes
+  obtain ⟨⟨as, q⟩, found, _⟩ := Option.bind_eq_some_iff.1 writes
+  have fit : Each Fit p := ((typed_fit reads hf _ place).kid (k := .node "atom" [p]) List.mem_cons_self).kid
+    List.mem_cons_self
+  obtain ⟨ty, typed⟩ : ∃ ty, sp.exprTy f pos (placeExpr p) = some ty := by
+    cases p with
+    | leaf _ => exact absurd (show "" = "place" from is) (by decide)
+    | node pr ks =>
+      have fixed := fixed_place (prm := prm) (sp := sp) (src := src) (rootTy := rootTy) (pageTy := pageTy) (f := f) pos
+        pr ks
+      by_cases measured : (measured? prm src (.node pr ks)).isSome = true
+      · rw [ite_eq_left measured] at fixed
+        obtain ⟨t, _, given⟩ := map.toMapGiven.expr place fixed
+        exact ⟨t, given⟩
+      · rw [ite_eq_right measured] at fixed
+        obtain ⟨_, selected⟩ := acts_selected (sp := sp) (rootTy := rootTy) (pageTy := pageTy) (f := f) (pos := pos)
+          (fun _ => rfl) fit found
+        obtain ⟨t, _, given⟩ := map.toMapGiven.expr place (fixed.trans selected)
+        exact ⟨t, given⟩
+  rw [passes ty typed]
+  rfl
 
 end Kernel.DescribeProof.RootTypes

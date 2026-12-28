@@ -6,11 +6,10 @@ import Whitefoot.DescribeProof.VersionsKept
 /-!
 # The roots of the names a statement reads (part L8, #2182)
 
-A name in scope stands for a binding of the function: a parameter, or a binder
-keyed by its position. So its root is no reference parameter's referent, which
-is what each formal of a state is (`referents_known`), and no temporary of a
-self-tail call. An expression that reads a name therefore reads an ordinary root
-(`OnEdge.named`).
+A name in scope denotes a parameter or a binding keyed by its position.
+Its root is distinct from the referents of reference parameters. These
+referents account for all the formals of a state (`referents_known`),
+so the root is ordinary throughout the edge (`OnEdge.named`).
 -/
 
 namespace Kernel
@@ -177,33 +176,6 @@ theorem BindingRoot.own (reads : StateReading source prm sp bound) (hf : fn ∈ 
       ← List.reverse_reverse r.toList, ends, List.reverse_cons]
   · rfl
 
-theorem temporary_chars (i : Nat) : (tempName "arg" i).toList = '$' :: 'a' :: 'r' :: 'g' :: (toString i).toList := by
-  show ("$" ++ "arg" ++ toString i).toList = _
-  rw [String.toList_append, show ("$" ++ "arg").toList = ['$', 'a', 'r', 'g'] by decide]
-  rfl
-
-theorem BindingRoot.no_temporary (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {r : String}
-    (h : BindingRoot fn r) (i : Nat) : r ≠ tempName "arg" i := by
-  rcases h with h | ⟨x, q, rfl⟩
-  · intro e
-    refine param_char reads hf h (c := '$') (by decide) ?_
-    rw [e, temporary_chars]
-    exact List.mem_cons_self
-  · intro e
-    have mem : '@' ∈ (tempName "arg" i).toList := by
-      rw [← e, binder_chars]
-      exact List.mem_append_right _ List.mem_cons_self
-    rw [temporary_chars] at mem
-    rcases List.mem_cons.1 mem with h | mem
-    · exact absurd h (by decide)
-    rcases List.mem_cons.1 mem with h | mem
-    · exact absurd h (by decide)
-    rcases List.mem_cons.1 mem with h | mem
-    · exact absurd h (by decide)
-    rcases List.mem_cons.1 mem with h | mem
-    · exact absurd h (by decide)
-    · exact absurd (CallReads.digits_of i '@' mem) (by decide)
-
 /-- A name a reading of a statement gives a root stands for a binding of the
 function. -/
 theorem reading_root (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {pt : SourcePt} {tree : Tree}
@@ -275,16 +247,14 @@ theorem _root_.Kernel.EdgeFrom.formals (accepts : R.Accepts src) (reads : R.Read
     have args := applyAll_referents laws before initial formed (referents_known R src accepts reads laws _ _ state)
     exact ⟨well, args.of_known roots.known⟩
 
-/-- Part of the way along an edge, a name that a reading of the point gives a
-root stands for an ordinary root, which is no parameter's referent and no
-temporary of a self-tail call. -/
+/-- At any prefix of the edge, a name in scope gives an ordinary root
+whose name does not designate a parameter's referent. -/
 theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {x r : String}
-    (scope : List.lookup x rd.names = some r) : st.formal? r = none ∧ referentBinding r = none ∧
-      ∀ i, r ≠ tempName "arg" i := by
+    (scope : List.lookup x rd.names = some r) : st.formal? r = none ∧ referentBinding r = none := by
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have root := reading_root reads hf listed scope
   obtain ⟨st0, _, before, after, _, transfer, rfl, origin, _⟩ := edge
@@ -292,7 +262,7 @@ theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads sr
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
   obtain ⟨well, initial⟩ := origin.formals accepts reads laws
   have known := applyAll_referents laws before well all.1.1 initial
-  exact ⟨known.ordinary fun y => root.no_referent reads hf y, root.own reads hf, root.no_temporary reads hf⟩
+  exact ⟨known.ordinary fun y => root.no_referent reads hf y, root.own reads hf⟩
 
 end DescribeProof
 end Kernel

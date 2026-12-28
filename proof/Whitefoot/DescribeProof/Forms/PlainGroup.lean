@@ -49,10 +49,10 @@ open DescribeProof FormsProof
 
 /-- `PlainFormsReachEdges` holds. -/
 theorem plainFormsReachEdges : PlainFormsReachEdges := by
-  intro covered formed typed ways references referents alike keys writes expressions others
-    R w permits src env entryStart received premises free m prior so
-  have expressions := expressions covered formed typed ways references referents alike keys writes others
-    R w permits src env entryStart received premises free m prior so
+  intro covered formed typed ways references referents alike keys writes expressions others R w permits
+    src env entryStart received premises free m prior so
+  have expressions := expressions covered formed typed ways references referents alike keys writes others R w permits
+    src env entryStart received premises free m prior so
   have writes := writes R w permits src env entryStart received premises free m prior so
   have others := others covered formed R w permits src env entryStart received premises free m prior so
   have reach := newest_reached so.execution
@@ -75,8 +75,8 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
       unfold runLeavePhase
       omega
     rcases h.source_or_blocked ph jumps with source | stops
-    · exact plain_takes h premises expressions writes source group (fun _ => spare_of premises plain)
-        (slots_apart h premises.accepts premises.reads premises.laws)
+    · exact plain_takes h premises (binding_rows premises free reach ready at_ h.reach_plain) expressions writes source
+        group (fun _ => spare_of premises plain) (slots_apart h premises.accepts premises.reads premises.laws)
     · exact stops _ _
   exact {
     goes := fun described s f ready inSource group _ m1 st1 g step live _ found on _ strand store events c at_ row => by

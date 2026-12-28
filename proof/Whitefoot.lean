@@ -1689,6 +1689,8 @@ import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.EdgeArrivals
+import Whitefoot.DescribeProof.Forms.Binding
+import Whitefoot.DescribeProof.Forms.BorrowTarget
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.EdgeEnd
@@ -1698,7 +1700,6 @@ import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.ListSlots
 import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.Forms.ValuesGiven
 import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.Forms.PlainRows
 import Whitefoot.DescribeProof.Forms.ArmEdges
@@ -1782,8 +1783,6 @@ import Whitefoot.DescribeProof.Formed.Released
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
-import Whitefoot.DescribeProof.HeaderCounters
-import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.HoldersKept
@@ -1822,6 +1821,16 @@ import Whitefoot.DescribeProof.Expressions.AtomForms
 import Whitefoot.DescribeProof.Expressions.OperationRow
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.Operations
+import Whitefoot.DescribeProof.Expressions.AtomShapes
+import Whitefoot.DescribeProof.Expressions.BindingKeys
+import Whitefoot.DescribeProof.Expressions.Borrows
+import Whitefoot.DescribeProof.Expressions.Constructions
+import Whitefoot.DescribeProof.Expressions.Values
+import Whitefoot.DescribeProof.Expressions.BorrowStores
+import Whitefoot.DescribeProof.Expressions.Taken
+import Whitefoot.DescribeProof.Expressions.GuardSite
+import Whitefoot.DescribeProof.Expressions.Guards
+import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

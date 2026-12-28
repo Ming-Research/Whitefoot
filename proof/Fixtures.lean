@@ -316,6 +316,7 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
+import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
 import Fixtures.InPlaceOrder
 import Fixtures.InPlaceResults
@@ -416,6 +417,7 @@ import Fixtures.ArgumentStops
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.GuardEntry
 import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements

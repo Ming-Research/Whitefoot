@@ -16,9 +16,8 @@ What takes a place, or writes, the test refuses itself.
 
 The header of the statement the strand waits at is the one its source gives it
 (`waitingHeader_of_rows`), since it names no object beside its target
-(`StrandShape.alone`), and its whole test is checked (`guard_checked`). That
-the test is a walk of the guard's tree, which `GuardAt` asks of where a walk
-begins, is not proved here (#2182).
+(`StrandShape.alone`), and its whole test is checked (`guard_checked`). The
+link to the typed guard tree uses `GuardPositions` in `Guards.lean` (#2225).
 -/
 
 namespace Kernel

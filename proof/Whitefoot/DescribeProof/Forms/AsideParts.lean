@@ -53,7 +53,7 @@ theorem onEdge_upto {pt : SourcePt} {established : List String} {k : Nat} {targe
     exact absurd rfl some_
   | some q =>
     rw [h] at listed
-    obtain ⟨acts', begins, mem⟩ := listed _ (List.mem_singleton.2 rfl)
+    obtain ⟨acts', begins, _, mem⟩ := listed _ (List.mem_singleton.2 rfl)
     obtain ⟨after, eq⟩ := begins.1 acts _ (List.append_assoc _ _ _) plain
     exact ⟨after, eq ▸ mem⟩
 

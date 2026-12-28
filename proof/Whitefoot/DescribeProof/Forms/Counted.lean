@@ -185,6 +185,7 @@ theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (atoms : b.kids.filter (·.prod == "atom") = [lo, hi]) (binds : bindsIn pi.stmt 0 = [x])
     (inside : ∀ e ∈ [lo, hi], (f.point.pos, written (atomExpr e)) ∈ typedExprs fn)
     (given : ∀ e ∈ [lo, hi], (rd.exprTy (atomExpr e)).isSome = true)
+    (direct : ∀ e ∈ [lo, hi], borrowedOutright (atomExpr e) = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -253,12 +254,13 @@ theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       rw [atom_row isLo]
       intro stood
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads (inside lo List.mem_cons_self) lower
-        begun.along edgeLo stood ?_
+        begun.along edgeLo stood (fun borrow => absurd (direct lo List.mem_cons_self) borrow) ?_
       intro h1 a1 out1 acc1 along1 _ stood value1
       rw [List.nil_append] at along1 stood value1
       rw [atom_row isHi] at stood ⊢
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads
-        (inside hi (List.mem_cons_of_mem _ List.mem_cons_self)) upper along1 edgeHi stood ?_
+        (inside hi (List.mem_cons_of_mem _ List.mem_cons_self)) upper along1 edgeHi stood
+        (fun borrow => absurd (direct hi (List.mem_cons_of_mem _ List.mem_cons_self)) borrow) ?_
       intro h2 a2 out2 acc2 along2 walked stood value2
       have value1 := valued_kept row.laws walked (along_ edgeHi).1 (along_ edgeHi).2 rootlessHi
         fun v holds covers => ⟨(value1 v holds covers).1, (value1 v holds covers).2 (given lo List.mem_cons_self)⟩

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.History
@@ -36,11 +37,13 @@ open DescribeProof
 /-! ## Stores that differ at places taken -/
 
 /-- The store `s` holds what `t` does at every place that overlaps none of
-`taken`, and what it holds complete anywhere, `t` holds there. -/
+`taken`, what it holds complete anywhere, `t` holds there, and a place that
+exists in it exists in `t`. -/
 structure Holed (taken : List Place) (s t : Store) : Prop where
   same : ∀ p, (∀ q ∈ taken, q.overlaps p = false) → s.get? p = t.get? p
   complete : KeepsComplete s t
   acts : s.acts = t.acts
+  remain : PlacesRemain s t
 
 theorem overlaps_root {q : Place} {r : Root} {path : Path} (apart : q.root ≠ r) : q.overlaps ⟨r, path⟩ = false := by
   simp [Place.overlaps, Place.covers, apart, Ne.symm apart]
@@ -90,7 +93,7 @@ theorem put_shrinks {s s' : Store} {q p : Place} (put : s.put q none = some s') 
       rw [here] at none_
       cases none_
 
-theorem Holed.refl (t : Store) : Holed [] t t := ⟨fun _ _ => rfl, keepsComplete_refl t, rfl⟩
+theorem Holed.refl (t : Store) : Holed [] t t := ⟨fun _ _ => rfl, keepsComplete_refl t, rfl, .refl t⟩
 
 namespace Holed
 
@@ -126,6 +129,7 @@ theorem take (h : Holed taken s t) {q : Place} (put : s.put q none = some s')
       obtain rfl := h.complete.leaves p z y before there leaf
       exact was.leaves p x z got before leaf
   acts := (FrameStep.put_acts put).trans h.acts
+  remain := h.remain.take put
 
 /-- The row and the acts take one place. -/
 theorem takeBoth (h : Holed taken s t) {q : Place} (apart : ∀ x ∈ taken, x.overlaps q = false)
@@ -145,6 +149,7 @@ theorem takeBoth (h : Holed taken s t) {q : Place} (apart : ∀ x ∈ taken, x.o
         rw [there, there']
   complete := h.complete.consume one two
   acts := (FrameStep.put_acts one).trans (h.acts.trans (FrameStep.put_acts two).symm)
+  remain := h.remain.takeBoth one two
 
 /-- Both set a root, which ends the holes under it. -/
 theorem close (h : Holed taken s t) (r : Root) (x : Option Held) :
@@ -180,6 +185,7 @@ theorem close (h : Holed taken s t) (r : Root) (x : Option Held) :
       · rw [Store.get?_setRoot_other _ _ at_] at got there
         exact h.complete.leaves p y z got there leaf
   acts := by rw [FrameStep.setRoot_acts, FrameStep.setRoot_acts]; exact h.acts
+  remain := h.remain.close h.acts r x
 
 end Holed
 
