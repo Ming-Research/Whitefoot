@@ -58,6 +58,7 @@ import Fixtures.ElementCellsTesting
 import Fixtures.HostSteps
 import Fixtures.BoundContextSchedules
 import Fixtures.Starvation
+import Fixtures.ReadableTokens
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase

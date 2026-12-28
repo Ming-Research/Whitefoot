@@ -1,0 +1,47 @@
+import Whitefoot.SyntaxStatements
+
+/-!
+# The trees of a source with one function for each instance (GRAM-1, FN-6)
+
+The rows run a source that holds a function for each concrete instance. Its
+trees are the grammar's, but a function, a constant and a nominal of it have
+names the reader computes (`ReadRecords/InstanceNames.lean`), which no lexer
+forms. `Tree.Readable` says what still holds of such a tree: it has the
+grammar's shape at every node, each token is one the lexer forms or carries a
+name the reader gives, and a parameter keeps the word its declaration writes.
+A tree a record derives is one (`ReadTreesProof.lean`).
+-/
+
+namespace Kernel
+
+/-- Whether a token carries a name the reader gives. It stands where the source
+writes an IDENT or a TYPEID, starts with `@`, and has none of the characters
+that mark a held value, a referent and a displaced value. -/
+def Tok.given (t : Tok) : Bool :=
+  (t.shape == .lower || t.shape == .upper) && t.text.toList.head? == some '@' &&
+    t.text.toList.all fun c => c != '#' && c != '^' && c != '$'
+
+/-- Whether a token is one a source the reader builds may hold. -/
+def Tok.readable (t : Tok) : Bool := t.shaped || t.given
+
+mutual
+/-- Whether every word a parameter of the tree writes itself is one the lexer
+forms: its name is a binding's, not one the reader gives. -/
+def Tree.paramsShaped : Tree → Bool
+  | .leaf _ => true
+  | .node p ks => (p != "param" || ks.all fun
+      | .leaf t => t.shaped
+      | .node .. => true) && Tree.paramsShapedList ks
+
+def Tree.paramsShapedList : List Tree → Bool
+  | [] => true
+  | k :: ks => k.paramsShaped && Tree.paramsShapedList ks
+end
+
+/-- A declaration of a source the reader builds. -/
+structure Tree.Readable (d : Tree) : Prop where
+  shapes : Shapes (.ref d.prod) [d]
+  tokens : ∀ t ∈ d.tokens, t.readable = true
+  params : d.paramsShaped = true
+
+end Kernel

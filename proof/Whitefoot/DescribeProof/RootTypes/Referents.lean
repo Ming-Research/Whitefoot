@@ -88,9 +88,9 @@ theorem let_shape {s rhs : Tree} (h : Derived s) (is : s.prod = "let_stmt")
 
 /-- Such a `let` binds its name after it. -/
 theorem let_binds {s0 rhs : Tree} {k x o : Tok} (hs : s0.stmt = .node "let_stmt" [.leaf k, .leaf x, .leaf o, rhs])
-    (low : x.shape = .lower) (shaped : x.shaped = true) : bindsAfter s0 = [x.text] := by
+    (low : x.shape = .lower) (shaped : x.readable = true) : bindsAfter s0 = [x.text] := by
   have paren : x.text ≠ "(" := fun e => by
-    have p := shaped_text paren_formed shaped e
+    have p := readable_text paren_formed (by decide) shaped e
     rw [low] at p
     cases p
   have form : formOf (.node "let_stmt" [.leaf k, .leaf x, .leaf o, rhs]) = none := by
@@ -138,7 +138,7 @@ theorem let_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
     cases hk
     rfl
   subst same
-  have shaped : x.shaped = true := (R.derived.kid (k := .leaf x) (by rw [hk]; simp)).self
+  have shaped : x.readable = true := (R.derived.kid (k := .leaf x) (by rw [hk]; simp)).self
   have isRhs : rhs.prod = "ordinary_let_rhs" := eq_of_beq (by have is := List.find?_some right; exact is)
   have isExpr : e.prod = "expr" := eq_of_beq (by have is := List.find?_some expr; exact is)
   have noOutcome : propagated? s0.stmt = none := by

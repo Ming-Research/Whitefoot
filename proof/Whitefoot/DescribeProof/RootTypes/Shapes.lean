@@ -34,7 +34,7 @@ theorem let_place {s p : Tree} (R : Root s) (is : s.prod = "let_stmt") (mem : p 
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
   obtain ⟨l, rfl⟩ := node_of place (by decide)
   have mem : Tree.node "place" l ∈ ks := mem
-  have words : ∀ t, Tree.leaf t ∈ ks → t.shaped = true := fun t ht => (R.derived.kid (k := .leaf t) ht).self
+  have words : ∀ t, Tree.leaf t ∈ ks → t.readable = true := fun t ht => (R.derived.kid (k := .leaf t) ht).self
   obtain ⟨pr, hp, shape⟩ := R.derived.self
   have rhs : pr.rhs = .seq [.k "let", .alt [
       .seq [.term .ident, .k "=", .alt [.r "ordinary_let_rhs", .r "propagate_let_rhs", .r "value_match", .r "value_if"]],
@@ -65,7 +65,7 @@ theorem let_place {s p : Tree} (R : Root s) (is : s.prod = "let_stmt") (mem : p 
     · obtain ⟨t, rfl, type_⟩ := inv_term g2
       have upper : t.shape = .upper := eq_of_beq type_
       have paren : t.text ≠ "(" := fun e => by
-        have p := shaped_text paren_formed (words t (by simp)) e
+        have p := readable_text paren_formed (by decide) (words t (by simp)) e
         rw [upper] at p
         cases p
       show formOf (.node "let_stmt" (.leaf k :: .leaf t :: (rest ++ []))) = _
@@ -129,9 +129,9 @@ theorem part_after {s0 p fb : Tree} (R : Root s0.stmt) (is : s0.stmt.prod = "let
 /-- The words of a `let` of one name. -/
 theorem name_after {s0 r : Tree} (R : Root s0.stmt) (is : s0.stmt.prod = "let_stmt") (mem : r ∈ s0.stmt.kids)
     (right : r.prod ∈ letRights) : ∃ k x o, s0.stmt = .node "let_stmt" [.leaf k, .leaf x, .leaf o, r] ∧
-      x.shape = .lower ∧ x.shaped = true ∧ bindsAfter s0 = [x.text] := by
+      x.shape = .lower ∧ x.readable = true ∧ bindsAfter s0 = [x.text] := by
   obtain ⟨k, x, o, shape, low⟩ := let_right R.derived.self is mem right
-  have shaped : x.shaped = true := (R.derived.kid (k := .leaf x) (by rw [shape]; simp [Tree.kids])).self
+  have shaped : x.readable = true := (R.derived.kid (k := .leaf x) (by rw [shape]; simp [Tree.kids])).self
   exact ⟨k, x, o, shape, low, shaped, let_binds shape low shaped⟩
 
 theorem right_own {s r : Tree} (R : Root s) (is : s.prod = "let_stmt") (mem : r ∈ s.kids) (right : r.prod ∈ letRights) :

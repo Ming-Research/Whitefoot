@@ -238,9 +238,11 @@ theorem machine_formed : ∀ w ∈ machineWords,
      | _ => false) = true := by
   decide +kernel
 
+theorem machine_plain : ∀ w ∈ machineWords, w.toList.head? ≠ some '@' := by decide +kernel
+
 theorem sat_machine {w : String} (hw : w ∈ machineWords) {tok : Tok} {x : Terminal} (hs : satisfies tok x = true)
-    (hsh : tok.shaped = true) (ht : tok.text = w) : x = .fixed w := by
-  have hp := shaped_text (machine_formed w hw) hsh ht
+    (hsh : tok.readable = true) (ht : tok.text = w) : x = .fixed w := by
+  have hp := readable_text (machine_formed w hw) (machine_plain w hw) hsh ht
   cases x with
   | fixed s =>
     have e : tok.text = s := eq_of_beq hs
@@ -256,8 +258,8 @@ theorem Wrote.free {s : Tree} {x : String} (h : Wrote s x) (d : Each Derived s) 
     x.toList.head? ≠ some '#' ∧ x ∉ machineWords := by
   obtain ⟨u, below, t, ht, rfl⟩ := h
   have du := d.below below
-  have shaped : t.shaped = true := (du.kid ht).self
-  refine ⟨shaped_head shaped, fun hw => ?_⟩
+  have shaped : t.readable = true := (du.kid ht).self
+  refine ⟨readable_head shaped, fun hw => ?_⟩
   cases u with
   | leaf _ => cases ht
   | node p ks =>
@@ -547,16 +549,22 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 /-- A parameter's name is letters, digits and underscores. -/
 theorem param_word (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) :
     ∀ p ∈ f.params, ∀ c ∈ p.toList, isLowerCont c.toNat = true := by
-  obtain ⟨d, rfl, derived⟩ := decl_derived reads hf
+  obtain ⟨d, hd, isFn, rfl⟩ := reads.functions f hf
+  have derived := declaration_derived reads hd
+  have words := (reads.derived d hd).params
   intro x hx c hc
   obtain ⟨p, hp, hx⟩ := List.mem_filterMap.1 hx
   obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 hx
   split at hp
   · next pl found =>
     obtain ⟨mem, is⟩ := List.mem_filter.1 hp
-    have dp := (derived.kid (List.mem_of_find?_eq_some found)).kid mem
+    have listed := List.mem_of_find?_eq_some found
+    have dp := (derived.kid listed).kid mem
     obtain ⟨ks, rfl⟩ := node_of (eq_of_beq is) (by decide)
-    have shaped : t.shaped = true := (dp.kid (first_word ht)).self
+    have shaped : t.shaped = true := by
+      obtain ⟨dks, rfl⟩ := node_of isFn (by decide)
+      obtain ⟨pks, rfl⟩ := node_of (found_prod found) (by decide)
+      exact ReadTrees.param_shaped (ReadTrees.params_kid (ReadTrees.params_kid words listed) mem) (first_word ht)
     obtain ⟨pr, hpr, shape⟩ := dp.self
     have rhs : pr.rhs = .seq [.term .ident, .k ":",
         .alt [.r "type", .seq [.k "&", .alt [.r "type", .seq [.k "[", .r "type", .k "]"]]]]] :=

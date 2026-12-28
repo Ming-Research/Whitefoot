@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.ClauseReads.OwedReads
-import Whitefoot.DescribeProof.ClauseReads.ParameterNames
+import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 
 /-!
@@ -153,7 +153,7 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
   have own : referentBinding x = none := by
     obtain ⟨sig', entered', _, params, _⟩ := h.reads.entry f hf
     obtain rfl := Option.some.inj (entered.symm.trans entered')
-    exact parameter_own h.reads hf (params ▸ param)
+    exact (FormsProof.params_own h.reads hf x (params ▸ param)).1
   obtain rfl : Place.binding k.act x = p := by
     have here : (R.reading src n later s k).place x = some (Place.binding k.readAct x) := by
       show placesAt _ _ _ _ x = _

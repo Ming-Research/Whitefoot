@@ -96,11 +96,11 @@ derives. -/
 theorem grown_at {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
     {pos : SPos} {s : Tree} (stands : stmtAt f.body pos = some s) : Grown s.stmt := by
-  obtain ⟨dks, rfl, shapes, _⟩ := fn_derived reads hf
+  obtain ⟨dks, rfl, readable⟩ := fn_derived reads hf
   have whole : Grown (.node "fn_decl" dks) := by
     rintro p ks eq
     cases eq
-    exact shapes
+    exact readable.shapes
   exact (Grown.stmtAt (fun x mem => whole.firstBraced (List.mem_filter.1 mem).1) stands).stmt
 
 end FormsProof

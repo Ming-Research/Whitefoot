@@ -330,7 +330,7 @@ omit reads laws hf map here hs w in
 /-- Restoring held operands leaves the name of a single binding alone. -/
 theorem single_back (is : s.prod = "let_stmt") {k x o : Tok} {rhs : Tree}
     (shape : s0.stmt = .node "let_stmt" [.leaf k, .leaf x, .leaf o, m.written rhs])
-    (low : x.shape = .lower) (shaped : x.shaped = true) : bindsAfter s = [x.text] := by
+    (low : x.shape = .lower) (shaped : x.readable = true) : bindsAfter s = [x.text] := by
   obtain ⟨l, rfl⟩ := node_of is (by decide)
   have kids : [Tree.leaf k, .leaf x, .leaf o, m.written rhs] = l.map m.written := by
     rw [← show s0.stmt.kids = [Tree.leaf k, .leaf x, .leaf o, m.written rhs] by rw [shape]; rfl]

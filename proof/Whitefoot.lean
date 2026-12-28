@@ -318,6 +318,8 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateTypes
 import Whitefoot.StatePlaces
 import Whitefoot.StateRows
+import Whitefoot.ReadTrees
+import Whitefoot.ReadTreesProof
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
 import Whitefoot.StatePlacesProof
@@ -1632,7 +1634,6 @@ import Whitefoot.DescribeProof.ClauseReads.Declared
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.ClauseReads.OwedReads
-import Whitefoot.DescribeProof.ClauseReads.ParameterNames
 import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd

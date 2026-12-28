@@ -4,6 +4,7 @@ import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
 import Whitefoot.Front
 import Whitefoot.StuckOwners
+import Whitefoot.ReadTrees
 
 /-!
 # A reading of the records that is true of them
@@ -262,10 +263,10 @@ named constants hold at the start of an execution.
   table's query of them (`QueriesRead`).
 - `lengths`: a count up to a value a `u64` has is a value of `u64`, so that a
   run's length is one wherever an offset or an endpoint is past it [REF-4].
-- `derived`, `functions`, `keys`, `functionKeys`: each declaration is an item
-  of a tree its record derives [GRAM-2], each function is a declaration's
-  reading, and no two functions and no two bindings of one function have one
-  key.
+- `derived`, `functions`, `keys`, `functionKeys`: each declaration has the
+  grammar's shape, over tokens the lexer forms and names the reader gives
+  (`Tree.Readable`) [GRAM-2, FN-6], each function is a declaration's reading,
+  and no two functions and no two bindings of one function have one key.
 - `entry`, `contract`, `declared`: each function is entered with its declared
   parameters, by value or by reference, and its written contract, each measure
   the contract names read as one by the types of the signature and the named
@@ -337,8 +338,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
       (σ.apply r ws).isSome = true
   lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
     typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true
-  derived : ∀ d ∈ src.decls, ∃ (kind : RecordKind) (bs : Bytes) (tree : Tree) (toks : List Tok),
-    judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids
+  derived : ∀ d ∈ src.decls, d.Readable
   functions : ∀ f ∈ src.fns, ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ readFn d = f
   functionKeys : (src.fns.map (·.name)).Nodup
   keys : ∀ f ∈ src.fns, (bindingRoots f).Nodup
