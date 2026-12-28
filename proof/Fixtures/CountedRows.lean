@@ -47,6 +47,7 @@ def tempsFit (tc : TypeCells Ty) (b : Body Ty) (store : Store) (act : ActId) (re
         | _ => true
     | _ => true
 
+omit [DecidableEq Ty] in
 theorem tempsFit_at {tc : TypeCells Ty} {b : Body Ty} {store : Store} {act : ActId} {rels : List (Loc Ty × Ty)}
     (ok : tempsFit tc b store act rels = true) {x : String} {t : Ty} (mem : ((bindingLoc x : Loc Ty), t) ∈ rels)
     (none_ : b.decl? x = none) {v : Owned} (got : store.root? (.binding act x) = some (.owned v)) :
