@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.LedEdges
+import Whitefoot.DescribeProof.LedRows
 
 /-!
 # From source statements to offset producers on transfers (#2191)
@@ -101,7 +101,15 @@ variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ}
 
 def FunctionSources (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) : Prop :=
-  ∀ pt : SourcePt, pt.fn = f.name → EdgesSources f (symEdgesOf prm sp src f pt)
+  ∀ e, e ∈ liveEdges prm sp src f ∨ e ∈ exitEdges prm sp src f → EdgeSources f e
+
+theorem function_sources {consts} (reads : StateReading src prm sp consts) (laws : StateLaws σ)
+    (hf : f ∈ src.fns) : FunctionSources prm sp src f := by
+  intro e he
+  have mem := he.elim (fun h => (live_edge h).1) (fun h => (exit_edge h).1)
+  have live : e.src ∈ reachable (entryOf f) (fnEdges prm sp src f).2 :=
+    List.contains_iff_mem.1 (he.elim (fun h => (List.mem_filter.1 h).2) (fun h => (List.mem_filter.1 h).2))
+  exact sym_sources reads laws hf (RootTypes.at_position mem) live e (edge_at prm sp src f mem).1
 
 theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = some sig) :
     (∀ t ∈ (buildFn prm sp src f settled).table, IntoSources f f.name t.2) ∧
@@ -109,7 +117,7 @@ theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = s
     ∀ s ∈ (buildFn prm sp src f settled).starts, s.1.fn = f.name ∧ PathSources f s.2.1 := by
   have chain := fun e (he : e ∈ liveEdges prm sp src f) =>
     have at_ := live_at prm sp src f he
-    chainOf_sources f (sp.localInvariant f) (of_fn at_.2.1 at_.2.2) (W e.src at_.2.1 e at_.1)
+    chainOf_sources f (sp.localInvariant f) (of_fn at_.2.1 at_.2.2) (W e (.inl he))
   refine ⟨fun t ht => ?_, fun n hn x hx => ?_, fun s hs => ?_⟩
   · rw [buildFn_table prm sp src f settled entry] at ht
     rcases List.mem_append.1 ht with ht | ht
@@ -156,9 +164,7 @@ theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = s
     · obtain ⟨r, hr, ht⟩ := List.mem_flatMap.1 ht
       obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
       obtain ⟨efn, caller⟩ := exit_at he
-      have mem := (List.mem_filter.1 he).1
-      rw [fnEdges_eq] at mem
-      have E := W e.src efn e (edge_at prm sp src f (List.mem_filter.1 mem).1).1
+      have E := W e (.inr he)
       have own := of_fn efn caller
       unfold SymEdge.exitPoints at found
       cases ex : e.exit with
@@ -191,7 +197,7 @@ theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = s
     obtain ⟨e, he, eq⟩ := List.mem_filterMap.1 hs
     obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 eq
     have at_ := live_at prm sp src f he
-    exact ⟨of_fn at_.2.1 at_.2.2, (W e.src at_.2.1 e at_.1).start x hx⟩
+    exact ⟨of_fn at_.2.1 at_.2.2, (W e (.inl he)).start x hx⟩
 
 theorem part_sources (R : Reader) (src : SourceProgram) {f : SourceFn}
     (W : FunctionSources (R.params src) (R.stateParams src) (R.source src) f) {sig : EntrySig (R.setting src)}
@@ -206,15 +212,14 @@ theorem part_sources (R : Reader) (src : SourceProgram) {f : SourceFn}
   · split <;> exact table_sources W entry
 
 theorem transfer_sources {R : Reader} {prog : SourceProgram}
-    (reads : R.Reads prog)
-    (rows : ∀ g ∈ (R.source prog).fns, StatementSources (R.params prog) (R.stateParams prog) (R.source prog) g)
+    (reads : R.Reads prog) (laws : StateLaws (R.setting prog))
     (hf : f ∈ (R.source prog).fns) {p : SPt} {st : State (R.setting prog)} {acts : List (Act (R.setting prog))}
     (mem : (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog)) (fn : p.fn = f.name) :
     PathSources f acts := by
   obtain ⟨g, hg, part⟩ := RootTypes.transfers_parts R prog mem
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
   have W : FunctionSources (R.params prog) (R.stateParams prog) (R.source prog) g :=
-    fun _ here => sym_sources reads hg (rows g hg) here
+    function_sources reads laws hg
   obtain ⟨inTable, inNexts, inStarts⟩ := part_sources R prog W entry
   have plain : ∀ {q : SPt} {as : List (Act (R.setting prog))} {state : Option (State (R.setting prog))},
       q.fn = g.name → PathSources g as → (p, some st, acts) = (q, state, as) → PathSources f acts := by
