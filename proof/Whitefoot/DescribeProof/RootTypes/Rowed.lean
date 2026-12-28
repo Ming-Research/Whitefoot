@@ -57,12 +57,13 @@ structure Reached (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
 theorem returned_of {caller : String} (h : Taking s → Returned prm sp src caller s pos st) :
     Returned prm sp src caller s pos st :=
   ⟨fun kind e he => (h (.inl ⟨kind, .inl ⟨e, he⟩⟩)).outcome kind e he, fun kind => (h (.inr kind)).scrutinee kind,
-    fun kind tuple => (h (.inl ⟨kind, .inr tuple⟩)).listed kind tuple⟩
+    fun kind tuple => (h (.inl ⟨kind, .inr tuple⟩)).listed kind tuple,
+    fun kind tuple => (h (.inl ⟨kind, .inr tuple⟩)).named kind tuple⟩
 
 theorem Returned.keeps {caller : String} {T : State σ} (h : Returned prm sp src caller s pos st) (k : Keeps st T) :
     Returned prm sp src caller s pos T := by
   refine ⟨fun kind e he => ?_, fun kind => ?_, fun kind tuple dc called t way =>
-    k.value (h.listed kind tuple dc called t way)⟩
+    k.value (h.listed kind tuple dc called t way), h.named⟩
   · obtain ⟨dc, called, val⟩ := h.outcome kind e he
     exact ⟨dc, called, k.value val⟩
   · obtain ⟨c, dc, found, called, val⟩ := h.scrutinee kind
