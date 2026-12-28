@@ -93,10 +93,14 @@ def readX := ["let e = x^;", "let g = e;"]
 def rebound := reading (taken ++ [away] ++ readX)
 def ofPartOfRun := reading (["let s = &v[0_u64..4_u64];", "let r = &s^[1_u64..4_u64];", "let x = &r^[0_u64];",
   "set r = &v[0_u64..1_u64];", away, "set x^ = 9_u64;"] ++ readX)
-/-- The element the field is of is itself taken of a run. -/
+/-- The field is recorded as a part of the run the element is of, not of `y`. -/
 def fieldBelow := program pairDecl (lines (["let c = Pair(left: 1_u64, right: 2_u64);",
   "let v = array_filled::<Pair, 4>(value: c);", "let s = &v[0_u64..4_u64];", "let y = &s^[0_u64];",
   "let x = &y^.right;", "set y = &v[2_u64];", away, "set v[3_u64] = c;", "set x^ = 9_u64;"] ++ readX))
+/-- A loop's header saves `y`, so the field after it is taken of one place. -/
+def ofSaved := program pairDecl (lines (["let c = Pair(left: 1_u64, right: 2_u64);",
+  "let v = array_filled::<Pair, 4>(value: c);", "let y = &v[0_u64];"] ++ twice "i" ["set y = &v[i];"] ++
+  ["let x = &y^.right;", "set y = &v[2_u64];", "set v[3_u64] = c;", "set x^ = 9_u64;"] ++ readX))
 def inBranch := reading (taken ++ ["if 0_u64 < v[0_u64] {", "  " ++ away, "}"] ++ readX)
 /-- The arms take the element of different runs, and both runs are left. -/
 def fromBranches := reading (["let s = &v[0_u64..4_u64];", "let r = &v[1_u64..3_u64];", "let x = &s^[0_u64];",
@@ -122,7 +126,8 @@ def left (p : Part) : Bool := !p.parentHeld && p.parentRun
 
 #eval expectWithin "rebound" rebound [left, (·.parentHeld)]
 #eval expectWithin "ofPartOfRun" ofPartOfRun [left]
-#eval expectWithin "fieldBelow" fieldBelow [fun p => !p.parentHeld && !p.parentRun]
+#eval expectWithin "fieldBelow" fieldBelow [left]
+#eval expectWithin "ofSaved" ofSaved [fun p => !p.parentHeld && !p.parentRun]
 #eval expectWithin "inBranch" inBranch [left]
 #eval expectWithin "fromBranches" fromBranches [left]
 #eval expectWithin "acrossLoop" acrossLoop [left]
