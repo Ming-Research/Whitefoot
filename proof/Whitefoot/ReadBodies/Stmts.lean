@@ -137,7 +137,7 @@ def makeObject (at_ : At Ty) (op : ObjectOp) (as : List Tree) (x : String) : Rd 
       | some y => declared y
       | none => (·.1) <$> need (at_.types.atom at_.pos (at_.source a)) (.untyped "an object's content")
     emit (.share x (.leaf l) t)
-  | .share, .ref p => emit (.handle x (referentOf p))
+  | .share, .ref p => emit (.handle x p)
   | _, _ => throw (.form "an object operation of another argument")
 
 /-- Evaluate what stands at a call position into the binding `x`. The answer
@@ -173,7 +173,6 @@ def resumed (at_ : At Ty) : Rd Ty (Leaf Ty × Ty) := do
 
 /-- A reference variable is bound to what an operand names [REF-1, REF-4]. -/
 def form (r : String) (p : RPlace Ty) : Rd Ty Unit := do
-  let p := referentOf p
   match p.steps.getLast? with
   | some (.range _ lo hi) => emit (.formRange r { p with steps := p.steps.dropLast } lo hi)
   | some (.keys i) =>

@@ -143,8 +143,8 @@ def capture (at_ : At Ty) (a : Tree) (x : Option String) : Rd Ty Sym := do
                syms := m.syms ++ (x.map (i, ·)).toList }
   return i
 
-/-- An operand: a value, or a reference, a written place it is formed to or a
-reference variable by its bare name [REF-1]. -/
+/-- An operand: a value, or a reference, by the place it is formed to; a
+reference variable's bare name stands for its referent [REF-1]. -/
 inductive Operand (Ty : Type) where
   | val (l : Leaf Ty)
   | ref (p : RPlace Ty)
@@ -169,10 +169,6 @@ def At.measureAt (at_ : At Ty) (p : Tree) : Option MeasureRead :=
     (at_.types.place at_.pos (at_.source p) (p.kids.length - 2)).bind fun (t, _) =>
       if (at_.types.field t m.text).isSome then none else at_.types.measure t m.text
   | _ => none
-
-/-- A reference to what a place denotes: the place, or what a reference
-variable written by its bare name is formed to. -/
-def referentOf (p : RPlace Ty) : RPlace Ty := if p.steps.isEmpty then { p with steps := [.deref] } else p
 
 mutual
 /-- The operand an atom gives (`withAtom`). -/
@@ -206,7 +202,7 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
         if whole then
           match q.root with
           | .binding _ =>
-            if (← at_.wholeMode p) == .ref then return .ref q
+            if (← at_.wholeMode p) == .ref then return .ref { q with steps := [.deref] }
           | _ => pure ()
         return .val (.use q .bare)
     | _ => throw (.form "an atom of no form")
@@ -283,11 +279,11 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
           access
           if at_.inp.tc.keySet k then
             let i ← capture at_ a none
-            modify fun m => { m with selections := m.selections ++ [(i, referentOf q)] }
+            modify fun m => { m with selections := m.selections ++ [(i, q)] }
             go (.keys i)
           else
             match q.root, q.steps with
-            | .binding r, [] => do go (.key (← capture at_ a (some r)))
+            | .binding r, [.deref] => do go (.key (← capture at_ a (some r)))
             | _, _ => throw .key
         else
           let i ← offsetOf at_ fuel a
@@ -375,7 +371,7 @@ def valueOf (at_ : At Ty) (e : Tree) : Rd Ty (Value Ty) :=
       | none => return .src (.agg false tag (← parts.mapM Operand.leaf))
     | .exchange => do
       match ← atomsOf at_ (args.map (·.2)) with
-      | [.ref p, .ref q] => return .swap (referentOf p) (referentOf q)
+      | [.ref p, .ref q] => return .swap p q
       | _ => throw (.form "an exchange of no two references")
     | .function name | .external name => throw (.callee name)
     | .object _ => throw (.form "an object's creation or share outside a call position")
@@ -387,7 +383,8 @@ def spend : Operand Ty → Rd Ty Unit
   | .val (.lit _) => pure ()
   | .val (.use p .bare) => emit (.read p)
   | .val (.use p .move) => emit (.destructure (.use p .move) [] [])
-  | .ref p => if p.steps.isEmpty then emit (.read p) else throw (.form "a reference that nothing takes")
+  | .ref ⟨root, [.deref]⟩ => emit (.read ⟨root, []⟩)
+  | .ref _ => throw (.form "a reference that nothing takes")
 
 /-- The operand atoms of an expression that enters no function, where nothing
 but its operands is asked, as of a test: each is read by an event of its own. -/
