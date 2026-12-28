@@ -243,7 +243,7 @@ def checks (m : M) (records : ArrivalState Pt) (ts : List Trail) : String :=
     match ts.find? (fun t => decide (t.act = f.act)), records.get (recordKey id f), secondCasePointOf f.point,
         secondCaseStateAt f.point.1 f.point.2 with
     | some t, some r, some p, some st =>
-      s!" act {decide (f.act = (id, f.point.1))} fn {decide (t.fn = f.point.1)} point {decide (t.stand.point = p)} {pt t.stand.point} {pt p} last {decide (r.last = f.point)} entry {sameStore r.entry t.store} took {r.took.length} opened {r.opened.length} store {sameStore t.stand.arrival.store m.store} history {decide (@Eq ValidityDigest t.stand.arrival.history (ValidityDigest.ofTrace m.trace))} operands {operandsB m f st t.stand.arrival}"
+      s!" act {decide (f.act = (id, f.point.1))} fn {decide (t.fn = f.point.1)} point {decide (t.stand.point = p)} {pt t.stand.point} {pt p} last {decide (r.last = f.point)} entry {sameStore r.entry t.store} took {r.took.length} opened {r.opened.length} store {sameStore t.stand.arrival.store m.store} history {sameHistory t.stand.arrival.history (ValidityDigest.ofTrace m.trace)} operands {operandsB m f st t.stand.arrival}"
     | t, r, p, st => s!" trail {t.isSome} record {r.isSome} point {p.isSome} state {st.isSome}")
 
 partial def run (m : M) (records : ArrivalState Pt) (ts : List Trail) (n : Nat) : String :=

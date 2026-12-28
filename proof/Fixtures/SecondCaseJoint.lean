@@ -22,7 +22,7 @@ at a returning row (`asked_stays`), so the answers are said of every frame.
 -/
 
 namespace SecondCaseRuns.LoweredWalk
-open Kernel OwnFixture SecondCaseBody ReadyArrivalsProof PathInstances JointInduction EntryReturnInstances
+open Kernel StateProof OwnFixture SecondCaseBody ReadyArrivalsProof PathInstances JointInduction EntryReturnInstances
 
 /-! ## The evidence at one machine -/
 
@@ -42,6 +42,8 @@ def operandsB (m : M) (f : F) (st : S) (a : A) : Bool :=
   | some b => secondCaseIndices.all fun u =>
     !(u.fn == f.point.1 && u.node == f.point.2) || u.questions.all (operandB m f b st a)
 
+def sameHistory (a b : ValidityDigest) : Bool := decide (a = b)
+
 /-- The trail of a running frame's activation stands at the arrival the records
 give it. -/
 def standsAt (m : M) (records : ArrivalState Pt) (trails : List Trail) (s : Strand Pt) (f : F) : Bool :=
@@ -52,7 +54,7 @@ def standsAt (m : M) (records : ArrivalState Pt) (trails : List Trail) (s : Stra
       decide (f.act = (s.id, f.point.1)) && (decide (t.fn = f.point.1) && (decide (t.stand.point = p) &&
         (decide (r.last = f.point) && (sameStore r.entry t.store && (r.took.isEmpty && (r.opened.isEmpty &&
           (sameStore t.stand.arrival.store m.store &&
-            (decide (@Eq ValidityDigest t.stand.arrival.history (ValidityDigest.ofTrace m.trace)) &&
+            (sameHistory t.stand.arrival.history (ValidityDigest.ofTrace m.trace) &&
               operandsB m f st t.stand.arrival))))))))
     | _, _, _, _ => false
 
@@ -204,13 +206,10 @@ private theorem read_eq {records : ArrivalState Pt} {r : ArrivalRecord Pt} {act 
     (base : SameBase (entryArrival act first before) b) (store : b.store = m.store)
     (history : @Eq ValidityDigest b.history (ValidityDigest.ofTrace m.trace)) :
     reading.readAt records s f m = some b := by
-  have here : (r.last == f.point) = true := by
-    rw [last]
-    exact beq_self_eq_true _
   have read : reading.readAt records s f m =
       some (arrivalRead secondCaseStateSetting reading.history reading.referent (some records) s f m) := by
     unfold ArrivalReading.readAt
-    simp [found, here]
+    simp [found, last, guard]
   rw [read]
   obtain ⟨base, place, joins⟩ := base
   cases b
@@ -232,7 +231,7 @@ theorem frame_stands (walked : Enumerated) (ex : Execution secondCaseLowered env
   rw [stays, Bool.false_or] at h
   split at h
   · rename_i t r p st trail record point state
-    simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+    simp only [sameHistory, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
     obtain ⟨act, fn, at_, last, entry, took, opened, store, history, operands⟩ := h
     have same : t.act = f.act := by simpa using List.find?_some trail
     obtain ⟨body, inside, prior, _, reached⟩ := good t (List.mem_of_find?_eq_some trail)
