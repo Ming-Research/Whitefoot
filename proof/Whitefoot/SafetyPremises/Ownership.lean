@@ -51,8 +51,7 @@ structure LaunchedRunFacts : Prop where
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
-  7's descriptions and the state's summaries have the same targets (#2088),
-  the state at each head covers its arrivals (`StepStaysCovered`, open, #893)
+  7's descriptions and the state's summaries have the same targets (#2088)
   and the holder holds one place. It is still owed for the symbols a formation
   captures (`Sym.at`), which need that the lowering gives each formation its
   own (#1225); for the paths a summary holds no separate offsets of, a run's

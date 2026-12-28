@@ -11,6 +11,9 @@ index `i` of the block `b` are the points at and inside the later statements
 of the block, the statement's own later phases, and the points that make and
 complete the joins of a site after it: a starting call's join has the starting
 statement's position, which may be before the statement or be its own.
+
+No edge gets inside a statement but from the statement or from inside it: its
+later phases and its blocks are reached through it (`Inside`).
 -/
 
 namespace Kernel.DescribeProof.Formed
@@ -37,11 +40,53 @@ def Beyond (body : List Tree) (b : SPos) (i made : Nat) (pos : SPos) (phase : Na
   Following b i pos ∨ ∃ k, pos = b ++ [k] ∧
     ((k = i ∧ phase ≠ 0 ∧ phase ≠ made) ∨ ((phase = 5 ∨ phase = 6) ∧ ∀ n, JoinIndex body b k n → i < n))
 
+/-- The point `(pos, phase)` is inside the statement at `q`, or at a phase of
+it other than its first and the one that makes its join. -/
+def Inside (q : SPos) (pos : SPos) (phase : Nat) : Prop :=
+  q <+: pos ∧ (pos = q → phase ≠ 0 ∧ phase ≠ 5)
+
 /-- An edge from `(pos, phase)` to `(pos', phase')` gets past no statement
-without a block that it does not start at. -/
-def Enters (body : List Tree) (pos : SPos) (phase : Nat) (pos' : SPos) (phase' : Nat) : Prop :=
-  ∀ b i made, Blockless body b i → Beyond body b i made pos' phase' →
+without a block that it does not start at, and inside no statement that it does
+not start at or in. -/
+structure Enters (body : List Tree) (pos : SPos) (phase : Nat) (pos' : SPos) (phase' : Nat) : Prop where
+  past : ∀ b i made, Blockless body b i → Beyond body b i made pos' phase' →
     pos = b ++ [i] ∨ Beyond body b i made pos phase
+  inside : ∀ q : SPos, q.length % 2 = 1 → Inside q pos' phase' → q <+: pos
+
+/-- A walk that arrives inside a statement resumed in a block of it. -/
+theorem resume_in {body : List Tree} {q : SPos} : ∀ (fuel : Nat) (here : Bool) (c : SPos) (j : Nat) (a : Arrival),
+    resumeCore body fuel here c j = some a → Inside q a.1.1 a.1.2 → q <+: c := by
+  intro fuel
+  induction fuel with
+  | zero => intro here c j a h; simp [resumeCore] at h
+  | succ fuel ih =>
+    intro here c j a h within
+    cases block : blockAt body c with
+    | none =>
+      rw [resumeCore] at h
+      simp [block] at h
+    | some ss =>
+      rcases resume_step block h with ⟨m, at1, first⟩ | ⟨_, _, _, rest⟩
+      · obtain ⟨under, own⟩ := within
+        rw [at1] at under own
+        rcases List.prefix_concat_iff.1 under with same | under
+        · obtain ⟨zero, five⟩ := own same.symm
+          rcases first with e | e
+          · exact absurd e zero
+          · exact absurd e five
+        · exact under
+      · have out : ∀ ph, a.1 = (c.dropLast, ph) → q <+: c := by
+          intro ph at1
+          have under := within.1
+          rw [at1] at under
+          exact under.trans (List.dropLast_prefix c)
+        rcases rest with ⟨_, at1⟩ | ⟨_, _, r, inner, eq⟩ | ⟨_, at1⟩ | ⟨_, at1⟩ | ⟨_, r, inner, eq⟩
+        · exact out _ at1
+        · exact ih _ _ _ _ inner (by rw [eq]; exact within)
+        · exact out _ at1
+        · exact out _ at1
+        · exact (ih _ _ _ _ inner (by rw [eq]; exact within)).trans
+            ((List.dropLast_prefix _).trans (List.dropLast_prefix _))
 
 theorem Blockless.no_block {body : List Tree} {b : SPos} {i k : Nat} {ss : List Tree} (h : Blockless body b i)
     (block : blockAt body ((b ++ [i]) ++ [k]) = some ss) : False := by
@@ -235,16 +280,23 @@ theorem inside_beyond {pos q b : SPos} {i made phase : Nat} (less : Blockless bo
 
 theorem enters_following {pos q : SPos} {phase : Nat} {a : Arrival} (run : Runnable body pos) (under : q <+: pos)
     (odd : q.length % 2 = 1) (h : followingWith body q = some a) : Enters body pos phase a.1.1 a.1.2 :=
-  fun _ _ _ less beyond => inside_beyond less run under odd (following_beyond less odd h beyond)
+  ⟨fun _ _ _ less beyond => inside_beyond less run under odd (following_beyond less odd h beyond),
+    fun _ _ within => (resume_in _ _ _ _ _ h within).trans ((List.dropLast_prefix q).trans under)⟩
 
 theorem enters_entering {pos q : SPos} {phase k : Nat} {a : Arrival} (run : Runnable body pos) (under : q <+: pos)
-    (odd : q.length % 2 = 1) (h : enterWith body q k = some a) : Enters body pos phase a.1.1 a.1.2 :=
-  fun _ _ _ less beyond => inside_beyond less run under odd (.inr (enter_beyond less odd h beyond))
+    (odd : q.length % 2 = 1) (h : enterWith body q k = some a) : Enters body pos phase a.1.1 a.1.2 := by
+  refine ⟨fun _ _ _ less beyond => inside_beyond less run under odd (.inr (enter_beyond less odd h beyond)),
+    fun q' odd' within => ?_⟩
+  rcases List.prefix_concat_iff.1 (resume_in _ _ _ _ _ h within) with same | inner
+  · rw [same, List.length_append, List.length_singleton] at odd'
+    omega
+  · exact inner.trans under
 
 /-- To a phase that joins nothing of a statement the point is at or
 inside. -/
 theorem enters_phase {pos q : SPos} {phase p : Nat} (run : Runnable body pos) (under : q <+: pos)
     (odd : q.length % 2 = 1) (five : p ≠ 5) (six : p ≠ 6) : Enters body pos phase q p := by
+  refine ⟨?_, fun _ _ within => within.1.trans under⟩
   intro b i made less beyond
   refine inside_beyond less run under odd ?_
   rcases beyond with after | ⟨k, eq, ⟨rfl, _⟩ | ⟨ph, _⟩⟩
@@ -253,6 +305,7 @@ theorem enters_phase {pos q : SPos} {phase p : Nat} (run : Runnable body pos) (u
   · omega
 
 theorem enters_own {pos : SPos} {phase p : Nat} (five : p ≠ 5) (six : p ≠ 6) : Enters body pos phase pos p := by
+  refine ⟨?_, fun _ _ within => within.1⟩
   intro b i made _ beyond
   rcases beyond with after | ⟨k, eq, ⟨rfl, _⟩ | ⟨ph, _⟩⟩
   · exact .inr (.inl after)
@@ -260,6 +313,7 @@ theorem enters_own {pos : SPos} {phase p : Nat} (five : p ≠ 5) (six : p ≠ 6)
   · omega
 
 theorem enters_six {pos : SPos} : Enters body pos 5 pos 6 := by
+  refine ⟨?_, fun _ _ within => within.1⟩
   intro b i made _ beyond
   rcases beyond with after | ⟨k, eq, ⟨rfl, _⟩ | ⟨_, all⟩⟩
   · exact .inr (.inl after)
@@ -269,8 +323,9 @@ theorem enters_six {pos : SPos} : Enters body pos 5 pos 6 := by
 /-- What the first phase is past, every phase is. -/
 theorem Enters.moved {pos pos' : SPos} {phase phase' : Nat} (h : Enters body pos 0 pos' phase') :
     Enters body pos phase pos' phase' := by
+  refine ⟨?_, h.inside⟩
   intro b i made less beyond
-  rcases h b i made less beyond with eq | after | ⟨k, eq, ⟨rfl, zero, _⟩ | ⟨ph, _⟩⟩
+  rcases h.past b i made less beyond with eq | after | ⟨k, eq, ⟨rfl, zero, _⟩ | ⟨ph, _⟩⟩
   · exact .inl eq
   · exact .inr (.inl after)
   · exact absurd rfl zero
@@ -280,6 +335,11 @@ theorem Enters.moved {pos pos' : SPos} {phase phase' : Nat} (h : Enters body pos
 theorem enters_chain {c : SPos} {i0 j : Nat} {ss : List Tree} {key : Option Nat} (block : blockAt body c = some ss)
     (from' : i0 ∈ joinsAt body c ss key) (to' : j ∈ joinsAt body c ss key) :
     Enters body (c ++ [i0]) 5 (c ++ [j]) 5 := by
+  refine ⟨?_, fun q _ within => ?_⟩
+  case refine_2 =>
+    rcases List.prefix_concat_iff.1 within.1 with same | under
+    · exact absurd rfl (within.2 same.symm).2
+    · exact under.trans (List.prefix_append _ _)
   intro b i made _ beyond
   have source : JoinIndex body c i0 (key.getD ss.length) := ⟨ss, key, block, from', rfl⟩
   have target : JoinIndex body c j (key.getD ss.length) := ⟨ss, key, block, to', rfl⟩
@@ -307,9 +367,10 @@ theorem enters_chain {c : SPos} {i0 j : Nat} {ss : List Tree} {key : Option Nat}
 theorem enters_joined {c : SPos} {i0 : Nat} {ss : List Tree} {key : Option Nat} {a : Arrival}
     (even : c.length % 2 = 0) (only : ∀ n, JoinIndex body c i0 n → n = key.getD ss.length)
     (h : joinTarget body c ss key = some a) : Enters body (c ++ [i0]) 6 a.1.1 a.1.2 := by
-  intro b i made less beyond
   unfold joinTarget at h
   dsimp only at h
+  refine ⟨?_, fun _ _ within => (resume_in _ _ _ _ _ h within).trans (List.prefix_append _ _)⟩
+  intro b i made less beyond
   rcases resume_beyond less _ _ _ _ a even h beyond with ⟨same, lt⟩ | after
   · subst same
     refine .inr (.inr ⟨i0, rfl, .inr ⟨.inr rfl, fun n index => ?_⟩⟩)
