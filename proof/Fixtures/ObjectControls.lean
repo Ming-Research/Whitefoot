@@ -207,7 +207,7 @@ def beginsOn (handle content : T) (v : Owned) : OwnProgram T := [
     locals := [("h", handle, .own), ("x", content, .ref)]
     nodes := [
       nd [.share "h" (.leaf (lit v)) content] [1],
-      nd [.atomicBegin "x" (B "h") []] [2],
+      nd [.atomicBegin "x" (B "h") {}] [2],
       nd [.atomicEnd "x"] [3],
       nd [.scopeExit [["x"]]] [4],
       nd [.scopeExit [["h"]]] [5],
@@ -266,7 +266,7 @@ def further (handle : Ty) : Bool :=
   typed [("h", handle, .own), ("g", handle, .own)] (.handle "g" ⟨.binding "h", []⟩)
 
 def begun (handle content : Ty) : Bool :=
-  typed [("h", handle, .own), ("x", content, .ref)] (.atomicBegin "x" ⟨.binding "h", []⟩ [])
+  typed [("h", handle, .own), ("x", content, .ref)] (.atomicBegin "x" ⟨.binding "h", []⟩ {})
 
 def closed (handle result : Ty) : Bool :=
   typed [("h", handle, .own), ("got", result, .own)] (.close "got" "h")

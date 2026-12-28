@@ -24,20 +24,28 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {entry : P} {args : List (String × Held)} {dests : List Place} {resume : P}
 
-/-- The key sets a reference valid in an agreeing frame was selected by are
-live. -/
-theorem holder_keys_live {tc : TypeCells Ty} {val : Valuation} {tr : History} {rt : Root → Option Ty}
+/-- The key sets and handles a reference valid in an agreeing frame was
+selected by are live, and the frozen values it names stand on those handles. -/
+theorem holder_roots_live {tc : TypeCells Ty} {val : Valuation} {tr : History} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
     (agree : frameAgrees tc val store tr rt b act holes releasing a = true) {z : Holder Ty} (hz : z ∈ a.holders)
     (valid : z.invalid = none) {w : Held} (found : store.root? (.binding act z.name) = some w) :
-    ∀ k ∈ w.selectors, EntryKeys.Backed store k := by
+    selectorRootsLive store w = true := by
   obtain ⟨x, _, root, _, _, _, _, fits⟩ := holder_of_frameAgrees agree hz valid
   rw [found] at root
   obtain rfl := Option.some.inj root
   unfold heldFits at fits
   split at fits
-  · exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp fits).2
+  · exact (Bool.and_eq_true_iff.mp fits).2
   · cases fits
+
+/-- The key sets such a reference was selected by are live. -/
+theorem holder_keys_live {tc : TypeCells Ty} {val : Valuation} {tr : History} {rt : Root → Option Ty}
+    {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
+    (agree : frameAgrees tc val store tr rt b act holes releasing a = true) {z : Holder Ty} (hz : z ∈ a.holders)
+    (valid : z.invalid = none) {w : Held} (found : store.root? (.binding act z.name) = some w) :
+    ∀ k ∈ w.selectors, EntryKeys.Backed store k :=
+  fun _ hk => Anchors.backed_of (holder_roots_live agree hz valid found) hk
 
 /-- What a call spares: the caller's frame agrees with the state `o` after the
 calling node, and what the callee's structural entries write and the places that

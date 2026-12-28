@@ -518,9 +518,9 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     obtain rfl := List.mem_singleton.mp hp
     exact (access (by simpa [evStep] using h)).place
   | atomicBegin x q gd =>
-    obtain rfl := List.mem_singleton.mp hp
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
     simp only [evStep, List.append_eq_nil_iff] at h
-    exact (access (by simpa using h.1)).place
+    exact (access (by simpa using List.filterMap_eq_nil_iff.mp h.1 y hy)).place
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent
@@ -670,10 +670,9 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
   | joinOne x | input x _ => exact h.write c (wholeOf x)
   | handle x _ => exact h.write c (wholeOf x)
   | atomicBegin x q gd =>
-    simp only [evStep]
-    apply h.bindRef
-    simp only [evTyped] at ht
-    split at ht <;> first | contradiction | rename_i t u hx _; simp [Body.isRef, hx]
+    refine AState.bindStates_keeps h fun s hs y hy => hs.bindRef ?_ _
+    obtain ⟨t, _, decl, _⟩ := Ev.begun_typed ht hy
+    simp [Body.isRef, decl]
   | atomicEnd x => exact h.restrict ((Restricts.refl a).invalidate c _ _)
   | formRef x p =>
     apply h.form

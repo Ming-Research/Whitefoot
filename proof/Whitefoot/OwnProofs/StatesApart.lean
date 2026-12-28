@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowPrefixReferences
+import Whitefoot.OwnProofs.RowBegins
 
 /-!
 # What a function is passed beside the states it opens [OWN-7, WAIT-1]
@@ -79,25 +80,31 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
   exfalso
   rw [← same] at record
   rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with atomic | source
-  · unfold atomicBindMatches at atomic
-    split at atomic
-    · rename_i z p guard last
-      obtain ⟨pre, events⟩ := List.getLast?_eq_some_iff.mp last
-      have mem : Ev.atomicBegin z p guard ∈ d.node.evs := by rw [events]; simp
-      have no := List.any_eq_false.mp noBegin _ mem
-      exact no rfl
-    · cases atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
+    exact List.any_eq_false.mp noBegin _ (Ev.mem_of_getLast? last) rfl
   · obtain ⟨pre, e, post, i, name, events, bound, root, _⟩ := source
     have eq : y = name := (Root.binding.inj root).2
     subst name
     exact RowBinding.binder_not_atomic (d := d) (by rw [events]; simp) (List.mem_of_getElem? bound) hy
 
 /-- The states' bindings of the store `now` name a state only where the store
-on entry does, or the step begins a statement. -/
-private theorem opened_of (d : RowContext C P Ty) {now : Store}
+on entry does, or the step begins a statement, whose bindings hold at each
+cut what they held on entry or hold at the row's end. -/
+private theorem opened_of (d : RowContext C P Ty) {now : Store} {i : Nat}
+    (le : i ≤ (RowEvent.accesses d.events).length) (cut : d.snapshot i = some now)
     (kept : d.node.beginsAtomic = false → ∀ y ∈ d.b.atomicBinders, ∀ q ks,
       now.root? (.binding d.f.act y) = some (.ref q ks) → d.m.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     StatesOpened d.context.body d.m.store now d.f.act := by
+  refine ⟨?_, fun x hx y hy o kx ky rx ry => RowBegins.names_alike d ?_ hx hy rx ry⟩
+  rotate_left
+  · cases begins : d.node.beginsAtomic with
+    | false => exact fun z hz q ks root => .inl (kept begins z hz q ks root)
+    | true =>
+      obtain ⟨e, he, isBegin⟩ := List.any_eq_true.mp begins
+      cases e with
+      | atomicBegin n p g => exact RowBegins.begin_source (d.toRowRun.atomic_only he) le cut
+      | _ => simp at isBegin
   intro name t binder o ks v z param hb here saved target root
   cases begins : d.node.beginsAtomic with
   | true => exact absurd (d.no_begin_of_state param saved (.inl target) root) (by simp [begins])
@@ -111,13 +118,10 @@ private theorem opened_of (d : RowContext C P Ty) {now : Store}
 /-- In the store before each access of a step. -/
 theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
     StatesOpened d.context.body d.m.store x.before d.f.act := by
-  apply opened_of
+  have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length :=
+    Nat.le_of_lt (RowBegins.access_lt x)
+  refine opened_of d count x.path.storeBefore ?_
   intro noBegin
-  have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
-    obtain ⟨pre, e, sa, position⟩ := x.positions.1
-    have lt := (List.getElem?_eq_some_iff.mp (x.static_at position)).1
-    rw [d.access_count]
-    exact Nat.le_of_lt lt
   exact d.toRowRun.prefix_invariant
     (Q := fun s => ∀ y ∈ d.b.atomicBinders, ∀ q ks, s.root? (.binding d.f.act y) = some (.ref q ks) →
       d.m.store.root? (.binding d.f.act y) = some (.ref q ks))
@@ -127,7 +131,11 @@ theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
 /-- At each event boundary of a step. -/
 theorem at_boundary (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) : StatesOpened d.context.body d.m.store s d.f.act := by
-  apply opened_of
+  have le : (d.captures pre).accesses ≤ (RowEvent.accesses d.events).length := by
+    obtain ⟨tail, ht⟩ := cut.1
+    rw [(d.capturePositions pre).2.1, d.access_count, ← ht, (d.capturePositions pre).2.2.2 tail, List.length_append]
+    exact Nat.le_add_right _ _
+  refine opened_of d le (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1 ?_
   intro noBegin
   exact d.toRowRun.boundary_invariant
     (Q := fun s => ∀ y ∈ d.b.atomicBinders, ∀ q ks, s.root? (.binding d.f.act y) = some (.ref q ks) →
@@ -146,7 +154,7 @@ theorem _root_.Kernel.RootsBeside.swap {p q : SRoot} (h : RootsBeside entry now 
 /-- A reference parameter and the state of a statement of the body select
 different storage. -/
 theorem rootsBeside [DecidableEq Ty] {b : Body Ty} {name binder : String}
-    (opened : StatesOpened b entry now act) (param : b.isRefParam name = true)
+    (opened : ParametersOpened b entry now act) (param : b.isRefParam name = true)
     (bound : b.atomicBinders.contains binder = true) :
     RootsBeside entry now act (.refParam name) (.state binder) := by
   obtain ⟨⟨x, t, m⟩, mem, eq⟩ := List.any_eq_true.mp param
@@ -182,6 +190,30 @@ theorem rootsBeside [DecidableEq Ty] {b : Body Ty} {name binder : String}
       rcases ha with ha | ha
       · exact .inl (by simpa [Sel.places, Held.targets] using ha)
       · exact .inr ha
+
+/-- The states two bindings of the body's statements open, declared with
+different types, are different storage. -/
+theorem statesBeside {b : Body Ty} {p q : SRoot} (opened : StatesOpened b entry now act)
+    (beside : StatesBeside b p q) : RootsBeside entry now act p q := by
+  obtain ⟨x, y, rfl, rfl, hx, hy, ne⟩ := beside
+  have named : ∀ {z : String} {w : Sel}, rootSel now act (.state z) = some w → ∃ o ks,
+      now.root? (.binding act z) = some (.ref ⟨.state o, []⟩ ks) ∧ w = .one ⟨.state o, []⟩ := by
+    intro z w hw
+    simp only [rootSel] at hw
+    split at hw
+    case h_2 => cases hw
+    rename_i o ks here
+    exact ⟨o, ks, here, (Option.some.inj hw).symm⟩
+  intro u v hu hv a ha c hc
+  obtain ⟨o, kx, hereX, rfl⟩ := named hu
+  obtain ⟨i, ky, hereY, rfl⟩ := named hv
+  have ea : a = ⟨.state o, []⟩ := by simpa [Sel.places, Sel.base?] using ha
+  have ec : c = ⟨.state i, []⟩ := by simpa [Sel.places, Sel.base?] using hc
+  subst ea
+  subst ec
+  intro same
+  cases same
+  exact ne (opened.2 x hx y hy o kx ky hereX hereY)
 
 end
 

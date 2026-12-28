@@ -167,11 +167,12 @@ theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m
         fun live st mem => (no_statements reach live mem).2.1⟩,
       fun live st mem f after o capture => ?_⟩,
     FrozenContentsFit.of_no_handles fun _ => rfl, fun live => handles_live m (live_node reach live),
-    fun _ _ _ run => (row_ok run).2.2.2⟩
+    fun _ _ _ run => (row_ok run).2.2.2, fun s st f fn j run point => ?_⟩
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).1
-  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).2
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).2.1
   · rw [(no_statements reach live mem).2.2] at capture
     cases capture
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2.2
 
 private theorem no_apart {fn j : Nat} {p q : RPlace String}
     (h : secondCasePr fn j (.apart p q) = true) : False := by

@@ -527,7 +527,7 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
       rw [same]
       exact replaced' (by rw [empty]; exact Plain.nil)
     · obtain ⟨X, same, _, empty, _⟩ := Hold.atomic_out live found going fuel hp mode hfr
-        ((reached_inv1 reach.1 reach.2.2.1).1.held_alone found mode) next
+        next
       refine two ?_
       rw [same]
       exact replaced' (by rw [empty]; exact nothing)

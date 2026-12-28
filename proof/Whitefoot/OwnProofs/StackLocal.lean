@@ -273,7 +273,7 @@ omit [Code C P] in
 /-- A valid reference of a frame that agrees with the analysis is live. -/
 theorem live_of_agrees {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    {waiting : Option (String × Place)}
+    {waiting : List (String × Place)}
     (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) {g : Holder Ty}
     (mem : g ∈ a.holders) (valid : g.invalid = none) {held : Held} (root : s.root? (.binding act g.name) = some held) :
     selectorRootsLive s held = true := by
@@ -297,7 +297,7 @@ names of frozen values, no event of the step at one of these, and gives the
 frame a valuation that keeps or carries the old one's. -/
 theorem frameAgrees_named {tc : TypeCells Ty} {val val' : Valuation} {s s' : Store} {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    {waiting : Option (String × Place)}
+    {waiting : List (String × Place)}
     (h : SameOn Z s s') (kept : FrozenBindings.FrozenKept s s' act)
     (lands : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held, s.root? (.binding act gg.name) = some held →
       held.intoFrozen = true →

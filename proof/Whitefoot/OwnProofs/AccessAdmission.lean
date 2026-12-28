@@ -60,8 +60,9 @@ theorem holder_src (S : CutRow.Standing d pre) {g : Holder Ty}
   · show g ∈ (S.row.captures pre).input.holders
     rw [S.state]
     exact mem
-  · intro p gs at_
-    have goes := S.goes (.atomicBegin g.name p gs) at_
+  · intro e at_ begun
+    obtain ⟨y, p, gs, _, rfl, _⟩ := Ev.begin_of_begun begun
+    have goes := S.goes (.atomicBegin y p gs) at_
     simp [Ev.endsStep] at goes
   · obtain ⟨held, ts, root, rest⟩ := here
     exact ⟨held, ts, root, rest⟩
@@ -69,7 +70,7 @@ theorem holder_src (S : CutRow.Standing d pre) {g : Holder Ty}
 /-- The strand holds the object of a state with an origin. -/
 theorem src_holding (S : CutRow.Standing d pre) {ts : List (Loc Ty)} {ds : List (SelectionDep Ty)} {o : ObjId}
     (src : StateLanding.Src S.row.toRowRun ts ds o) : o ∈ d.st.holding := by
-  rcases src with named | ⟨_, _, held, _⟩
+  rcases src with named | ⟨_, _, ⟨held, _⟩, _⟩
   · obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
     exact StateHeld.named_held atomicStackHolds d.reached d.running.2.1 d.running.2.2.1 d.f
       (by rw [stack]; exact List.mem_cons_self) o (.inl named)
@@ -247,13 +248,9 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
     · cases at_.symm.trans root
     obtain ⟨_, src⟩ := state_src path₁ S B refs (valid x through) hz hq
     obtain ⟨g, found, src⟩ := src o (root.symm.trans at_)
-    have held : o ∈ d.st.holding := src_holding S src
-    have free : d.st.readOnly = false := by
-      cases ro : d.st.readOnly with
-      | false => rfl
-      | true =>
-        exfalso
-        rcases src with named | ⟨y, label, _, has | ⟨_, none_, _⟩⟩
+    -- a frame's open statement, whose target `o` is, lets the strand write the state
+    obtain ⟨k, hk, open_⟩ : ∃ k ∈ d.st.frames, WritableStates.WritableAt d.R d.m.trace k o := by
+        rcases src with named | ⟨y, opened, binds, has | ⟨_, none_, _⟩⟩
         · rcases source with ⟨e, mem, writes, z', hz', cover⟩ | ⟨y, _, root'⟩ | ⟨y, o', known, root', ks, bound⟩
           · -- a caller's statement lets it write
             have ready := FrameSteps.ready (WritableStates.writableTracking d.R readOnly) d.reached d.running.2.1 strand
@@ -262,13 +259,8 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
             simp only [FrameSteps.Stack] at all
             have input := (show WritableStates.Kept d.R d.m.store d.m.trace d.f callers from all.1.2.2).1
               d.fn d.j d.b d.point d.body
-            obtain ⟨k, hk, fnk, jk, bk, xk, point, body, label, writable⟩ :=
-              input.entry (ExitHistory.recordedAt d.reached) mem writes hz' cover at_
-            have atomic := StateLanding.atomic_of_binder (BinderSet.label_binder jk (Pr.label_lt label) xk label)
-            have no := OpenStates.openReadOnly headers d.history strand ro (g := k)
-              (by rw [stack]; exact List.mem_cons_of_mem _ hk) ⟨fnk, jk, point, body, atomic, label⟩
-            rw [writable] at no
-            cases no
+            obtain ⟨k, hk, open_⟩ := input.entry (ExitHistory.recordedAt d.reached) mem writes hz' cover at_
+            exact ⟨k, by rw [stack]; exact List.mem_cons_of_mem _ hk, open_⟩
           · cases at_.symm.trans root'
           · -- a statement's binding names no state an entry binding does
             have same : o' = o := Root.state.inj (root'.symm.trans at_)
@@ -276,29 +268,25 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
             rw [known, same] at bound
             have bound : d.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) := bound
             have start := binder_before S opens ((refs y (binder_ref d opens)).symm.trans bound)
-            exact OpenBelow.binder_unnamed d.reached d.running d.point d.body opens
-              ⟨_, [⟨.state o, []⟩], start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ (.inl named)
+            exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body opens
+              ⟨_, [⟨.state o, []⟩], start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ (.inl named)).elim
         · -- the statement open at the node lets it write
           obtain ⟨l', hl', at'⟩ := StateLanding.has_resolve through found y has
           have writable := kept l' hl' y at'
-          have atomic := StateLanding.atomic_of_binder (BinderSet.label_binder d.j (Pr.label_lt label) y label)
-          have no := OpenStates.openReadOnly headers d.history strand ro (g := d.f)
-            (by rw [stack]; exact List.mem_cons_self) ⟨d.fn, d.j, d.point, d.body, atomic, label⟩
-          rw [writable] at no
-          cases no
+          exact ⟨d.f, by rw [stack]; exact List.mem_cons_self, d.fn, d.j, d.b, y, d.point, d.body,
+            WritableStates.open_written opened writable, writable, binds.2⟩
         · cases none_
-    have some_ : d.st.holding.isEmpty = false := by
-      cases h : d.st.holding with
-      | nil => rw [h] at held; cases held
-      | cons => rfl
-    have first : d.st.holding.take 1 = d.st.holding := by
-      rcases ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st strand).holding with none_ | ⟨_, one⟩
-      · rw [none_]
-        rfl
-      · rw [one]
-        rfl
-    simp only [Strand.writes, Strand.reach, some_, StrandReach.writeHolding, free, Bool.false_eq_true, ↓reduceIte, first]
-    exact List.contains_iff_mem.mpr held
+    have free : d.st.readOnly = false := by
+      cases ro : d.st.readOnly with
+      | false => rfl
+      | true =>
+        obtain ⟨fnk, jk, bk, xk, point, body, label, writable, _⟩ := open_
+        have atomic := StateLanding.atomic_of_binder (BinderSet.label_binder jk (Pr.label_lt label) xk label)
+        have no := OpenStates.openReadOnly headers d.history strand ro (g := k) hk ⟨fnk, jk, point, body, atomic, label⟩
+        rw [writable] at no
+        cases no
+    exact List.contains_iff_mem.mpr
+      (WritableStates.first_written (open_.first d.reached d.running.2.1 d.running.2.2.1 hk) free)
 
 end Cut
 

@@ -68,7 +68,7 @@ def covered (x : Both) (writes : Bool := false) : Option (Nat × Nat × Nat × N
   let accs := RowEvent.accesses evs
   let passed : Store → Place → Bool := fun now q => match q.root with
     | .binding act _ => act != f.act
-    | .state s => !o.opened.any fun x => (now.root? (.binding f.act x)).bind Held.targets == some [⟨.state s, []⟩]
+    | .state s => !o.openedNames.any fun x => (now.root? (.binding f.act x)).bind Held.targets == some [⟨.state s, []⟩]
     | _ => false
   let outside : List (Nat × Access) := (List.range accs.length).filterMap fun n =>
     (accs[n]?).bind fun a => (rowStoreBefore x.low m st f n).bind fun now =>

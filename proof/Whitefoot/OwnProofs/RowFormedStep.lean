@@ -194,7 +194,7 @@ section Row
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem waiting_none (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false) :
-    d.ctl.waitingBinder d.node = none := by
+    d.ctl.waitingBinder d.node = [] := by
   unfold Control.waitingBinder
   split
   · split
@@ -217,8 +217,8 @@ structure Before (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop
   consts : ConstantsKept.ConstsSame d.m.store s
   live : liveFit d.R.tc s d.b d.f.act [] (d.captures pre).input = true
   entries : entryTargetsFit d.R.tc s d.b d.f.act [] = true
-  opened : ∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
-    d.b.openState d.j d.m.store d.f.act = some q → holdsFitExcept d.R.tc s t q [] = true
+  opened : ∀ x t q, x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) →
+    boundState d.m.store d.f.act x = some q → holdsFitExcept d.R.tc s t q [] = true
 
 theorem advance_roots {r : StrandReach} {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent}
     (adv : RowAdvance r row s a added next t) (hs : RootsExist s) : RootsExist t := by
@@ -409,25 +409,15 @@ theorem entry_at (F : Before d pre s) {l : Place} (hl : l ∈ rowHoles d.m.store
 gives its object there: a row that begins no statement keeps that type to its
 end, where `openStateRootTyped` gives it. -/
 theorem open_at (F : Before d pre s) {l : Place}
-    (hl : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+    (hl : l ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames s l.root = some t ∧
       holdsFitExcept d.R.tc s t l [] = true := by
-  cases hopen : d.b.openState d.j d.m.store d.f.act with
-  | none => simp [hopen] at hl
-  | some z =>
-    simp only [hopen, Option.toList_some, List.mem_singleton] at hl
-    subst hl
-    have parts := hopen
-    unfold Body.openState at parts
-    obtain ⟨y, hb, hs⟩ := Option.bind_eq_some_iff.mp parts
-    obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
-    have binder := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 y
-      (OpenStateRootTyped.label_of_open hb)
-    obtain ⟨t, hd⟩ := RowEditEvents.atomic_ref d.toRowRun binder
-    refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hopen⟩
-    have last := openStateRootTyped C P Ty d y t _ hb hd hs
-    rw [F.types]
-    exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
+  obtain ⟨y, o, hb, binder, hs, rfl, _⟩ := OpenStateRootTyped.opened_binding d.toRowRun hl
+  obtain ⟨t, hd⟩ := RowEditEvents.atomic_ref d.toRowRun binder
+  refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hs⟩
+  have last := openStateRootTyped C P Ty d y t _ hb hd hs
+  rw [F.types]
+  exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
 
 /-- The entry target of a reached reference parameter is among the row's
 reached entry targets. -/
@@ -464,7 +454,7 @@ theorem restart_outside (F : Before d pre s) (r : Root) :
       simp [RowEdit.addressTy, hT, RowEdit.route]
     exact project law (constant_fit_of d F.consts hT) ta tq
       (ov_covers_iff.mpr ⟨hcq, List.nil_prefix⟩) (ancestors pq) held
-  have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
+  have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hl
   rcases List.mem_append.mp hl' with hE | hO
   · obtain ⟨tl, fl, tyl⟩ := entry_at F hE
     have nc : ∀ c, l.root ≠ .constant c := fun c eq => hc ⟨c, (ov_covers_iff.mp cov).1.trans eq⟩
@@ -775,7 +765,7 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
           obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
           by_cases same : l = z
           · subst same
-            have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
+            have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hl
             rcases List.mem_append.mp hl' with hE | hO
             · obtain ⟨_, fl, _⟩ := entry_at F hE
               exact .inl (holds_of_fit fl (by simp [exemptUnder]))
@@ -854,7 +844,8 @@ theorem record_event (d : RowContext C P Ty) {name : String} (mem : name ∈ d.n
       x.sourceAt pre e i name ts support := by
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
     atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
-  · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
     rw [only] at mem
     simp [Ev.boundRefs] at mem
@@ -1582,7 +1573,7 @@ theorem rowFormedStep : RowFormedStep := by
   refine ⟨present, apart, fun outs => heldFits_mono (fun z hz => ?_) (fits (Bool.and_eq_true_iff.mp outs).1)⟩
   unfold selectionHoles
   rw [waiting_none d.toRowRun noBegin]
-  have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hz
+  have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hz
   rcases List.mem_append.mp hz' with h | h
   · refine List.mem_append_left _ ?_
     unfold rowHoles at h ⊢

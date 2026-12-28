@@ -29,7 +29,7 @@ namespace DescribeProof.AtomicPoints
 open CallProof Home Others Began
 open AtomicInside (entries)
 
-variable {src : Source} {K K' : ActId → SPos → ObjId → Prop} {hold : List ObjId} {a : ActId} {p n : SourcePt}
+variable {src : Source} {K K' : ActId → SPos → List ObjId → Prop} {hold : List ObjId} {a : ActId} {p n : SourcePt}
   {T L : List (ActId × SourcePt)}
 
 /-- An atomic statement is open at the point. -/
@@ -46,11 +46,11 @@ theorem Shut.away (h : Shut src p) (b : SPos) : ¬ OpenAt src b p := fun ⟨f, f
 /-! ## The points a strand's activations go on at -/
 
 /-- Among the points activations go on at, a statement is open at one at most, and
-there `hold` is the object `K` gives. -/
-structure Tops (src : Source) (K : ActId → SPos → ObjId → Prop) (hold : List ObjId) (T : List (ActId × SourcePt)) :
+there `hold` is the list of objects `K` gives. -/
+structure Tops (src : Source) (K : ActId → SPos → List ObjId → Prop) (hold : List ObjId) (T : List (ActId × SourcePt)) :
     Prop where
   staged : ∀ x ∈ T, Staged src x.2
-  held : ∀ x ∈ T, ∀ b, OpenAt src b x.2 → ∃ o, K x.1 b o ∧ hold = [o]
+  held : ∀ x ∈ T, ∀ b, OpenAt src b x.2 → K x.1 b hold ∧ hold ≠ []
   one : T.Pairwise fun x y => ∀ b c, OpenAt src b x.2 → ¬ OpenAt src c y.2
 
 theorem Tops.nil : Tops src K hold [] :=
@@ -58,8 +58,7 @@ theorem Tops.nil : Tops src K hold [] :=
 
 theorem Tops.none_ (h : Tops src K [] T) : ∀ x ∈ T, ∀ b, ¬ OpenAt src b x.2 := by
   intro x mem b o
-  obtain ⟨_, _, eq⟩ := h.held x mem b o
-  cases eq
+  exact (h.held x mem b o).2 rfl
 
 theorem Tops.drop {x : ActId × SourcePt} (h : Tops src K hold (x :: T)) : Tops src K hold T :=
   ⟨fun y mem => h.staged y (List.mem_cons_of_mem _ mem), fun y mem => h.held y (List.mem_cons_of_mem _ mem),
@@ -67,7 +66,7 @@ theorem Tops.drop {x : ActId × SourcePt} (h : Tops src K hold (x :: T)) : Tops 
 
 theorem Tops.mono (h : Tops src K hold T) (more : ∀ x ∈ T, ∀ b, OpenAt src b x.2 → ∀ o, K x.1 b o → K' x.1 b o) :
     Tops src K' hold T :=
-  ⟨h.staged, fun x mem b o => (h.held x mem b o).imp fun o' ⟨k, eq⟩ => ⟨more x mem b o o' k, eq⟩, h.one⟩
+  ⟨h.staged, fun x mem b o => (h.held x mem b o).imp_left (more x mem b o hold), h.one⟩
 
 /-- Activations that begin come above the others. -/
 theorem Tops.above (h : Tops src K hold T) (shut : ∀ x ∈ L, Shut src x.2) : Tops src K hold (L ++ T) := by
@@ -100,8 +99,8 @@ theorem Tops.goes (h : Tops src K hold ((a, p) :: T)) (staged : Staged src n)
   · exact (List.pairwise_cons.1 h.one).1 y mem b c (back b o)
 
 /-- The head begins a statement, where the strand held no object. -/
-theorem Tops.begins {o : ObjId} (h : Tops src K [] ((a, p) :: T)) (staged : Staged src n)
-    (began : ∀ b, OpenAt src b n → K a b o) : Tops src K [o] ((a, n) :: T) := by
+theorem Tops.begins {o : ObjId} {os : List ObjId} (h : Tops src K [] ((a, p) :: T)) (staged : Staged src n)
+    (began : ∀ b, OpenAt src b n → K a b (o :: os)) : Tops src K (o :: os) ((a, n) :: T) := by
   have below : ∀ x ∈ T, ∀ b, ¬ OpenAt src b x.2 := fun x mem => h.none_ x (List.mem_cons_of_mem _ mem)
   refine ⟨fun x mem => ?_, fun x mem b o' => ?_, List.pairwise_cons.2 ⟨fun y mem _ c _ => below y mem c,
     (List.pairwise_cons.1 h.one).2⟩⟩
@@ -109,7 +108,7 @@ theorem Tops.begins {o : ObjId} (h : Tops src K [] ((a, p) :: T)) (staged : Stag
     · exact staged
     · exact h.staged x (List.mem_cons_of_mem _ mem)
   · rcases List.mem_cons.1 mem with rfl | mem
-    · exact ⟨o, began b o', rfl⟩
+    · exact ⟨began b o', List.cons_ne_nil _ _⟩
     · exact absurd o' (below x mem b)
 
 /-- The head completes the statement that is open there. -/
@@ -128,17 +127,17 @@ theorem Tops.ends (h : Tops src K hold ((a, p) :: T)) (staged : Staged src n) (s
 
 /-! ## A strand -/
 
-/-- The object of the statement a strand is in or waits at. -/
+/-- The objects of the statement a strand is in or waits at. -/
 def objects (md : Mode SourcePt) (hold : List ObjId) : List ObjId :=
   match md with
-  | .atomic o _ _ _ => [o]
+  | .atomic o h _ _ => h.held o
   | _ => hold
 
 /-- A strand goes on where `Tops` says and holds no object while it waits at a
 statement; it waits for anything else inside a statement only where it stays in it;
 and an activation whose frame is on top in a statement executes a row next, or `J`
 says that it executed its last row in the statement. -/
-structure Keeps (src : Source) (K : ActId → SPos → ObjId → Prop) (J : ActId → String → SPos → Prop) (live : Prop)
+structure Keeps (src : Source) (K : ActId → SPos → List ObjId → Prop) (J : ActId → String → SPos → Prop) (live : Prop)
     (y : Strand SourcePt) : Prop where
   tops : Tops src K (objects y.mode y.holding) (targets y.mode y.frames)
   idle : header? y.mode ≠ none → y.holding = []
@@ -222,7 +221,7 @@ theorem control_keeps {st : Strand SourcePt} {ctl : Control SourcePt} {accs : Li
     (frames : st.frames = f :: fs) (run : st.mode = .run) (owes : st.pending = []) (going : st.completed = false)
     (alive : live) (tops : Tops src K st.holding ((f.act, f.point) :: targets .run fs))
     (here : ∀ b, OpenAt src b f.point → J f.act f.point.fn b) (turns : Turns src f.point ctl)
-    (began : ∀ o hd q, ctl = .atomicBegin o hd q → f.point.phase = 0 → K f.act f.point.pos o)
+    (began : ∀ o hd q, ctl = .atomicBegin o hd q → f.point.phase = 0 → K f.act f.point.pos (hd.held o))
     (ok : applyControl env m st f fs ctl accs eff = .next u es) :
     ∀ t ∈ u.strands, t ∈ m.strands ∨ Keeps src K J live t := by
   have one : ∀ {X : Strand SourcePt}, u.strands = Strands.setL m.strands X → Keeps src K J live X →
@@ -380,7 +379,7 @@ theorem control_keeps {st : Strand SourcePt} {ctl : Control SourcePt} {accs : Li
       exact closed.none_ _ List.mem_cons_self b
     refine one e ⟨?_, fun _ => none_, fun g rest n b eq _ o => absurd o (shut eq), fun g rest b eq o =>
       absurd o (shut eq)⟩
-    show Tops src K [target] (targets (.atomic target header [] q) st.frames)
+    show Tops src K (header.held target) (targets (.atomic target header [] q) st.frames)
     rw [frames, targets_waits rfl]
     refine closed.begins (turns.goes q List.mem_cons_self).1 fun b o => ?_
     rcases (turns.goes q List.mem_cons_self).2 b o with ⟨o', _⟩ | ⟨rfl, zero, _⟩
@@ -428,13 +427,12 @@ variable {C : Type} [Code C SourcePt] {c : C} {s : StrandId}
 
 /-- A step of a strand, `turns` saying where its row leads. -/
 theorem strand_keeps {x : Strand SourcePt} {es : List Effect} (here : m.strand? s = some x) (alive : live)
-    (alone : ∀ o h seen next, x.mode = .atomic o h seen next → h.held o = [o])
     (old : Keeps src K J live x) (linked : ∀ g rest b, x.frames = g :: rest → OpenAt src b g.point →
       J g.act g.point.fn b)
     (turns : ∀ g, Ready m s g → ∀ ctl, Ends c g ctl → Turns src g.point ctl)
     (began : ∀ g store evs o hd q, Ready m s g →
       execRow x.reach (Code.rowAt c g.point g.act) m.store [] = .ok store evs (.atomicBegin o hd q) →
-      g.point.phase = 0 → K g.act g.point.pos o)
+      g.point.phase = 0 → K g.act g.point.pos (hd.held o))
     (ok : stepStrand c env m s = .next u es) : ∀ t ∈ u.strands, t ∈ m.strands ∨ Keeps src K J live t := by
   obtain ⟨going, ⟨x', here', live_⟩, room⟩ := stepStrand_next_shape ok
   obtain rfl := Option.some.inj (here.symm.trans here')
@@ -513,7 +511,7 @@ theorem strand_keeps {x : Strand SourcePt} {es : List Effect} (here : m.strand? 
         cases no
       unfold stepStrand at ok
       simp only [going, here, room, live_, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
-      simp only [atomicStep, alone _ _ _ _ mode] at ok
+      simp only [atomicStep] at ok
       have stays : ∀ {X : Strand SourcePt} seen', X.mode = .atomic o h seen' next → X.holding = x.holding →
           X.frames = x.frames → Keeps src K J live X := by
         intro X seen' hm hh hf
@@ -812,16 +810,16 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
         exact tops.staged _ List.mem_cons_self
       have began : ∀ g store evs o hd q, Ready m0 t g →
           execRow z.reach (Code.rowAt (R.code src) g.point g.act) m0.store [] = .ok store evs (.atomicBegin o hd q) →
-          g.point.phase = 0 → LastBegan (R.code src) (m0 :: before) g.act g.point.pos o := by
+          g.point.phase = 0 → LastBegan (R.code src) (m0 :: before) g.act g.point.pos (hd.held o) := by
         intro g store evs o hd q ready row zero
         have own := ready_id h free reached ready
-        refine .now ⟨g, z, store, evs, hd, q, ?_, rfl, rfl, zero, ?_, row⟩
+        refine .now ⟨g, z, store, evs, o, hd, q, ?_, rfl, rfl, zero, ?_, row, rfl⟩
         · rw [own]
           exact ready
         · rw [own]
           exact hz
       rcases strand_keeps (c := R.started src entryStart received) hz live
-          (fun _ _ _ _ md => (reached_strands reach0.1 reach0.2.2.1).held_alone hz md) (old z zmem) (linked z zmem)
+          (old z zmem) (linked z zmem)
           (fun g ready ctl ends => ready_turns h covered free so0 described0 ready (start g ready) ctl ends)
           began raw y hy with same | keeps
       · exact old y same
@@ -850,8 +848,8 @@ theorem act_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     rw [ending_strands step live0 live] at mem
     exact ExitHistory.frame_ids (owned_reached h free (newest_reached earlier)).1 live0 mem k kmem
 
-/-- Where a strand's top frame is in the statement at `b`, the strand holds one
-object, and the activation's record places the statement's root at its state. -/
+/-- Where a strand's top frame is in the statement at `b`, the strand holds the
+object whose state the activation's record gives for the selected binding. -/
 theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
@@ -861,7 +859,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     {b : SPos} (o : Open fn.body b f.point.pos f.point.phase)
     {t : Tree} (stands : stmtAt fn.body b = some t) {x : String} {target : Tree}
     (targets_ : (x, target) ∈ atomicTargets t.stmt) :
-    ∃ obj r, y.holding = [obj] ∧ recordOf R src (m :: prior) s f.readAct = some r ∧
+    ∃ obj r, obj ∈ y.holding ∧ recordOf R src (m :: prior) s f.readAct = some r ∧
       r.opened.lookup (Opening.openedAt b x).1 = some ⟨.state obj, []⟩ := by
   have ymem := List.mem_of_find?_eq_some look
   have kept := keeps h covered free prior m so y ymem
@@ -876,7 +874,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     rw [stands, Option.map_some] at at'
     exact Option.some.inj at'
   -- The object is the one the activation last began the statement on.
-  obtain ⟨obj, began, holds⟩ : ∃ obj, LastBegan (R.code src) prior f.act b obj ∧ y.holding = [obj] := by
+  have began : LastBegan (R.code src) prior f.act b y.holding := by
     have tops := kept.tops
     rw [frames] at tops
     cases next : next? y.mode with
@@ -884,19 +882,19 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       have mode : y.mode = .run := by
         cases e : y.mode <;> rw [e] at next <;> first | rfl | cases next
       rw [mode, targets_run] at tops
-      exact tops.held _ List.mem_cons_self b opens
+      exact (tops.held _ List.mem_cons_self b opens).1
     | some q =>
       obtain ⟨there, free_⟩ := kept.stay f rest q b frames next opens
       rw [targets_waits next] at tops
       have same : objects y.mode y.holding = y.holding := by
         cases e : y.mode <;> rw [e] at free_ <;> first | rfl | cases free_
       rw [same] at tops
-      exact tops.held _ List.mem_cons_self b there
+      exact (tops.held _ List.mem_cons_self b there).1
   -- A strand whose activation executes a row in the statement next.
   have ready_ : ∀ {n later g}, (n :: later) <:+ (m :: prior) → Ready n s g → OpenAt (R.source src) b g.point →
       g.point.fn = f.point.fn → (∃ s1, stmtAt fn.body g.point.pos = some s1) →
         ∃ r o', recordOf R src (n :: later) s g.readAct = some r ∧
-        r.opened.lookup (Opening.openedAt b x).1 = some ⟨.state o', []⟩ ∧ LastBegan (R.code src) later g.act b o' := by
+        r.opened.lookup (Opening.openedAt b x).1 = some ⟨.state o', []⟩ ∧ Named (R.code src) later g.act b o' := by
     rintro n later g sub ready ⟨fn', found', o'⟩ same ⟨s1, at'⟩
     rw [same, found] at found'
     obtain rfl := Option.some.inj found'
@@ -915,8 +913,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     exact List.mem_cons_self
   by_cases top : Ready m s f
   · obtain ⟨r, o1, record, place, began1⟩ := ready_ (List.suffix_refl _) top opens rfl ⟨s0, at_⟩
-    obtain rfl := began.one began1
-    exact ⟨obj, r, holds, record, place⟩
+    exact ⟨o1, r, began.contains began1, record, place⟩
   rcases kept.linked f rest b frames opens with ⟨live, mode, owes, going⟩ |
     ⟨made, earlier, g, sub, ready, act, name, o', later⟩
   · exact absurd ⟨live, y, look, going, owes, mode, rest, frames⟩ top
@@ -953,7 +950,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   rw [act] at readG
   rw [readG] at record
   rw [act] at began1
-  have began2 : LastBegan (R.code src) prior f.act b o1 := by
+  have began2 : Named (R.code src) prior f.act b o1 := by
     refine (began1.more ?_).over sub ?_
     · rintro ⟨k, there, _, pos, phase⟩
       rw [own] at there
@@ -964,7 +961,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     · rintro n' rest' within longer ⟨k, there, same, _⟩
       rw [own] at there
       exact later n' rest' within (by simp only [List.length_cons] at longer; omega) k same there
-  obtain rfl := began.one began2
+  have holds := began.contains began2
   obtain ⟨r2, now⟩ := record_of_ready (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
     (opens := (R.symbolic src).opens) prior m so.execution made earlier s g sub' ready
   obtain ⟨made', earlier', f', left, _, was⟩ := left_from (joinOf := (R.symbolic src).joinOf)
@@ -980,7 +977,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (List.suffix_of_suffix_length_le sub' left.1 (by simp [len])).eq_of_length (by simp [len])
   cases same
   rw [(ready_home h free (reachAt sub') ready).1, act] at now was
-  refine ⟨obj, r, holds, ?_, place⟩
+  refine ⟨o1, r, holds, ?_, place⟩
   rw [readF]
   exact now.trans (was.symm.trans record)
 

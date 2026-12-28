@@ -614,7 +614,7 @@ private theorem answerNoProper (f : Facts c.tc c.proves val entry now act)
       exact covered_noProper f roots hy root.symm pre coverQ hu hv (query_apart apart hv hu).swap clear underU.outside
     | state s =>
       simp only [apartGround, root, hp, hq, Bool.and_eq_true] at checked
-      have apart := (StatesApart.rootsBeside opened checked.2.1 checked.2.2).swap
+      have apart := (StatesApart.rootsBeside opened.1 checked.2.1 checked.2.2).swap
       refine noProper (rootsBeside_beside ?_ (hx.comparedAt roots) (hy.cut.comparedAt roots))
       show RootsBeside entry now act p.root q.root
       rw [hp, hq]

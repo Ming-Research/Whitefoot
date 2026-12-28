@@ -158,8 +158,16 @@ structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
   controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)
   parts : PartsEndPaths prog r
   crossing : CrossingSlotsTouched c env prog r ms p
-  outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
-    RowUntouchedFromOutside c env r ms p j A
+
+/-- For this access alone, a covering write since first execution belongs
+to the same call tree. -/
+def OutsideAt (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p t n : Nat)
+    (x : ActId) (a : Access) : Prop :=
+  ∀ j s₀ st₀ g A, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
+    ∀ e t' n' s' x' a', FirstRuns c env ms j A e → BegunFrom c env ms p A x →
+      PassedTo c env r ms p A t a.place → RefersTo (ms e).store A a.place.root → e ≤ t' →
+      Precedes t' n' t n → MadeAt ms t' n' s' x' a' → a'.writes = true → a'.place.covers a.place = true →
+      BegunFrom c env ms p A x' ∧ ¬ OwnRelease (ms t') s' a'
 
 variable {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P} {p : Nat}
 
@@ -175,12 +183,16 @@ theorem Claim.less {t' t j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h : Cl
   · exact .inr ⟨e₀, Nat.le_trans le₀ le, first, q', s, st, fr, fn, i, f, b, Nat.le_trans le' le, run, is, at_, e, he, fun k => wr (write k),
       covers_less write cov cover⟩
 
-/-- The statement for access `n` of the step after turn `t`. -/
-def Done (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat) : Prop :=
-  ∀ (s : StrandId) (x : ActId) (a : Access), MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+/-- The row part of the induction result for one program access. -/
+def RowAtAccess (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
+    (p t : Nat) (x : ActId) (a : Access) : Prop :=
     ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A →
       j < p → ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
       Claim prog c r env ms t j A a.writes a.place
+
+/-- The statement for access `n` of the step after turn `t`. -/
+def Done (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat) : Prop :=
+  ∀ s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a → RowAtAccess prog c r env ms p t x a
 
 /-- The access being followed, and the statement for those before it. -/
 structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat)
@@ -189,7 +201,9 @@ structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m
   lt : t < p
   made : MadeAt ms t n s x a
   named : ¬ OwnRelease (ms t) s a
-  before : ∀ t' n', Precedes t' n' t n → Done prog c r env ms p t' n'
+  outside : OutsideAt c env r ms p t n x a
+  before : ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
+    a'.writes = true → ¬ OwnRelease (ms t') s' a' → RowAtAccess prog c r env ms p t' x' a'
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- An activation that runs a row after it began has a turn at which it first does. -/
@@ -345,6 +359,45 @@ theorem RowPremises.refers_up (R : RowPremises prog c r env ms p) {q t e : Nat} 
     rw [root] at hv
     exact ⟨y, v, hv, over⟩
 
+/-- To exclude a competing write, even the weaker, read-only hit of the
+callee's entry suffices. Transfer that hit in the current store, with each
+frame's references recalled. This needs no history of previous writes or
+proof that a summary's target is writable in the current store. -/
+theorem Linked.readAt {gn : String} {k i : Nat} {gf f : Fn T K} {gb b : BodyView T} {site : CallSite}
+    {pt pt' : P} {ok : String → Prop} {ch : String → CodePath} {vg v : Valuation} {S s : Store}
+    {ga a : ActId} {tg to_ : Nat × String → Option Sel} {d : Place} {en : Entry} {w : Bool}
+    (L : Linked ok (r.states gn k) vg S ga tg f.boundary site.args (r.states site.callee i) v s a ch)
+    (paths : PathsResolveByStep prog r) (parts : PartsEndPaths prog r) (unnamed : f.boundary.NamesNoSummary)
+    (caller : AtNode prog r pt gn k gf gb) (rk : k ∈ reachableVertices gb) (node : (gb.node k).callSite? = some site)
+    (callee : AtNode prog r pt' site.callee i f b) (ri : i ∈ reachableVertices b)
+    (he : en ∈ f.boundary.row) (kept : ok en.root)
+    (hit : (r.states site.callee i).CoversDuring v s a to_ w ⟨.refParam en.root, en.steps⟩ d) :
+    (∃ ps, f.boundary.argument site.args en.root = some (.ref ps)) ∧
+      (r.states gn k).CoversDuring vg S ga tg false
+        { ch en.root with steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) } d := by
+  obtain ⟨ts, k₀, E⟩ := entry_at paths parts unnamed callee ri he
+  obtain ⟨u, hu, _⟩ := entry_root E hit
+  obtain ⟨⟨ps, arg⟩, roots, selects⟩ := L.passed _ _ en.root u (row_cover he) rfl hu
+  obtain ⟨l, u', res, held, target, sel, pre⟩ := selects kept
+  have mem := L.chosen _ _ arg
+  have plain := paths.passed gn gf gb k site ps _ l caller.fn caller.body rk node (argument_mem arg) mem res
+  obtain ⟨_, resolved⟩ := paths.called gn gf gb k site f b i ps _ en _ l caller.fn caller.body rk node
+    callee.fn callee.body ri he arg mem E.whole res
+  have ns := ViewsProof.subst_noSummary (callee := f.boundary) (args := site.args) (unnamed.1 en he)
+  obtain ⟨us, rfl, len, cuts⟩ := path_cuts paths ns res resolved
+  obtain ⟨_, l', us', res', eq, shapes, vals⟩ := L.steps _ _ _ en.root ts _ (.row en he) (row_cover he) rfl E.whole resolved
+  obtain rfl := Option.some.inj (res.symm.trans res')
+  obtain rfl := extend_inj eq
+  rw [List.length_map] at len
+  obtain rfl : k₀ = 0 := by
+    have shapesLen := from_length shapes
+    have entryLen := E.length
+    omega
+  exact ⟨⟨ps, arg⟩, hits_call (write := false) (p := ch en.root) (qs := en.steps.map (substStep f.boundary site.args))
+    L.cells hu roots pre sel plain (held_plain held) target (fun e => nomatch e) shapes vals E.plain
+    (List.length_map _) (.inr rfl) E.cuts (fun m _ => paths.cut gn k _ m _ res)
+    (fun m => by rw [Nat.zero_add]; exact cuts m) (covers_less (fun e => nomatch e) (ov_covers_refl _) hit)⟩
+
 variable {t n : Nat} {s : StrandId} {x : ActId} {a : Access}
 
 /-- A write that covered the access before it gives it its entry. -/
@@ -359,9 +412,9 @@ theorem Reading.answer (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀
   have less : t' ≤ t := by
     unfold Precedes at pre
     omega
-  obtain ⟨from', named⟩ := F.all.outside j s₀ st₀ g A begins lt no e t n s x a t' n' s' x' a' first F.lt F.made
-    from_ passed refers F.named after pre made writes cov
-  have got := F.before t' n' pre s' x' a' made named j s₀ st₀ g A begins lt no from'
+  obtain ⟨from', named⟩ := F.outside j s₀ st₀ g A begins lt no e t' n' s' x' a' first
+    from_ passed refers after pre made writes cov
+  have got := F.before t' n' pre s' x' a' made writes named j s₀ st₀ g A begins lt no from'
     ((passed.root (covers_root cov).symm).less less)
   exact got.less less (fun _ => writes) cov
 

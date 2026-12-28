@@ -95,7 +95,7 @@ private theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : L
     cases mem
   | g :: rest, objs, holds, mem => by
     obtain ⟨fn, j, b, point, body, cases'⟩ := HoldingChanges.stackHolding_cons holds
-    rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, _, label, _⟩
+    rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, label, _⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
       exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
@@ -177,7 +177,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
     {rest : List (Frame P)} {above : Frame P} (suf : (g :: rest) <:+ st.frames)
     (order : WaitingWrites.Order R (g :: rest))
     {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : WaitingWrites.Waits R m g above fn r b a) {y c : Place}
-    (entry : EntryKey m.store b g.act y) (passed : entryKeysApart m.store b g.act) (foot : Foot R (g :: rest) y.root)
+    (entry : EntryKey m.store b g.act y) (passed : entryKeysApart m.store b g.act) (nf : y.root.isFrozen = false)
     (hc : WaitingWrites.Writes R m id above c) : c.covers y = false := by
   obtain ⟨away, clear⟩ := passed y entry
   refine Bool.eq_false_iff.mpr fun top => ?_
@@ -204,11 +204,9 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
       exact (List.pairwise_cons.mp order.opened).1 u hu ⟨fn, r, b, n, waits.point, waits.body, label⟩ opened
     | constant c => simp [hr] at own
     | frozen o =>
-      rw [wroot, hr] at foot
-      exact foot
-    | word o =>
-      rw [wroot, hr] at foot
-      exact foot
+      rw [wroot, hr] at nf
+      cases nf
+    | word o => simp [hr] at own
   · obtain ⟨q, hq, over⟩ := List.any_eq_true.mp under
     obtain ⟨e, he, writes, selected⟩ := WaitingKept.written_entry hq
     have no := clear e he writes q selected
@@ -321,14 +319,42 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   have root' : m'.store.root? (.binding f.act z.name) = some v := (view _ top).trans root
   -- What the reference selects.
   obtain ⟨G, shared, keys, entries⟩ := after.frame quiet
-  obtain ⟨W, known, _⟩ := RowShares.witness_of_shared shared mem valid
-  obtain ⟨at₁, targets, _, _, qualified, _⟩ := id known
-  have same : W.held = v := Option.some.inj (at₁.symm.trans root)
-  obtain ⟨placed, bases⟩ := RowEditAccess.targets_typed targets qualified
-  obtain ⟨_, declared⟩ := RowEditClass.qualified_ref qualified
-  rw [same] at targets bases
+  -- Its places outside the frozen values have positions in the declared types,
+  -- and a place written off them is off a frozen value.
+  obtain ⟨ts, targets, ⟨_, declared⟩, placed, bases, spared⟩ : ∃ ts, v.targets = some ts ∧
+      (∃ t, b.decl? z.name = some (t, .ref)) ∧
+      (∀ q ∈ ts, q.root.isFrozen = false → RowEdit.Placed R.tc store (R.rootTy st.frames store) q) ∧
+      (∀ c ∈ v.base, c.root.isFrozen = false →
+        ∃ t, RowEdit.storageAt R.tc store (R.rootTy st.frames store) c = some t) ∧
+      ∀ d t, d.root.isFrozen = false → RowEdit.addressTy R.tc store (R.rootTy st.frames store) d = some t →
+        v.selectsInside d = false →
+        (∀ q ∈ ts, Protected d q) ∧ ∀ ob ∈ v.base, Protected d (ob.below [Layout.slots]) := by
+    rcases RowShares.witness_of_shared shared mem valid with ⟨v', at₁, inside, ref⟩ | ⟨W, known, _⟩
+    · obtain rfl : v' = v := Option.some.inj (at₁.symm.trans root)
+      obtain ⟨ts, targets⟩ := WaitingKept.targets_of_frozen inside
+      obtain ⟨all, base⟩ := WaitingKept.frozen_places after.ranges at₁ inside
+      rw [targets] at all
+      have all : ∀ q ∈ ts, q.root.isFrozen = true := all
+      have clear : ∀ {d q : Place}, d.root.isFrozen = false → q.root.isFrozen = true → Protected d q :=
+        fun nf frozen => EntriesTyped.protect_apart fun same => by
+          rw [same, frozen] at nf
+          cases nf
+      refine ⟨ts, targets, RowOperands.isRef_decl ref, fun q hq nf => ?_, fun c hc nf => ?_, fun d t nf _ _ =>
+        ⟨fun q hq => clear nf (all q hq), fun ob hob => clear nf (base ob hob)⟩⟩
+      · rw [all q hq] at nf
+        cases nf
+      · rw [base c hc] at nf
+        cases nf
+    · obtain ⟨at₁, targets, _, _, qualified, _⟩ := id known
+      have same : W.held = v := Option.some.inj (at₁.symm.trans root)
+      obtain ⟨placed, bases⟩ := RowEditAccess.targets_typed targets qualified
+      refine ⟨W.targets, by rw [← same]; exact targets, RowEditClass.qualified_ref qualified,
+        fun q hq _ => placed q hq, fun c hc _ => bases c (by rw [same]; exact hc), fun d t _ address off => ?_⟩
+      obtain ⟨above, base, _⟩ := UpdateReturn.clear_targets after.ranges known address (by rw [same]; exact off)
+      exact ⟨above, fun ob hob => base ob (by rw [same]; exact hob)⟩
   simp only [Machine.afterRow_counts] at apart
   rw [← stored] at apart
+  have standing := holder_roots_live agree mem valid root
   have live := holder_keys_live agree mem valid root
   obtain ⟨_, _, _, _, _, _, before, _⟩ := holder_of_frameAgrees agree mem valid
   -- The roots of the places it names are old, and the frames that wait name them.
@@ -355,14 +381,14 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
     fun _ he => by
       rw [lone _ he rfl] at called
       cases called
-  have states := states z mem valid v W.targets root targets
+  have states := states z mem valid v ts root targets
   have selected : ∀ q, Names v q → ExitFacts.accessible f.act q.root ∧ ExitFacts.stateHeld st.holding q.root := by
     rintro q (hq | ⟨y', hy, rfl⟩)
     · rw [targets] at hq
       exact ⟨access.1 q hq, states.1 q hq⟩
     · exact ⟨access.2 y' hy, states.2 y' hy⟩
-  have roots : ∀ q, Names v q → w.Old q.root ∧ Foot R w.below q.root := by
-    intro q named
+  have roots : ∀ q, Names v q → q.root.isFrozen = false → w.Old q.root ∧ Foot R w.below q.root := by
+    intro q named nf
     obtain ⟨near, state⟩ := selected q named
     cases eq : q.root with
     | binding a x =>
@@ -374,12 +400,12 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       exact ⟨⟨state, opened ob state⟩, opened ob state⟩
     | constant c => exact ⟨True.intro, True.intro⟩
     | frozen c =>
-      rw [eq] at near
-      exact near.elim
+      rw [eq] at nf
+      cases nf
     | word c =>
       rw [eq] at near
       exact near.elim
-  have fixed : Fixed w (.binding f.act z.name) v W.targets :=
+  have fixed : Fixed w (.binding f.act z.name) v ts :=
     { targets
       waiting := ⟨caller, List.mem_cons_self, z.name, rfl⟩
       old := lower caller List.mem_cons_self
@@ -396,10 +422,10 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   obtain ⟨fn₄, r₄, b₄, a₄, waits⟩ := WaitingWrites.waits_of reach' held
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (waits.point.symm.trans again))
   obtain rfl := Option.some.inj (waits.body.symm.trans body)
-  have places : ∀ q, Names v q → Standing q.root m'.store ∧ ((∀ c, w.chosen c → Protected c q) ∨
+  have places : ∀ q, Names v q → q.root.isFrozen = false → Standing q.root m'.store ∧ ((∀ c, w.chosen c → Protected c q) ∨
       Formed R.tc m'.store (R.rootTy w.below m'.store) q ∧ ∀ c, S c → Protected c q) := by
-    intro q named
-    obtain ⟨_, foot⟩ := roots q named
+    intro q named nf
+    obtain ⟨_, foot⟩ := roots q named nf
     have shut : ∀ c, S c → Protected c q := fun c hc => protects_names (apart c hc) named
     have formed : Formed R.tc store (R.rootTy st.frames store) q → Standing q.root m'.store ∧
         ((∀ c, w.chosen c → Protected c q) ∨
@@ -410,20 +436,23 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       exact ⟨typed_standing reach' found suffix type, .inr ⟨moved, shut⟩⟩
     rcases named with hq | ⟨y', hy, rfl⟩
     · rw [targets] at hq
-      rcases placed q hq with address | word
+      rcases placed q hq nf with address | word
       · exact formed (.inl address)
       · exact formed (.inr (.inr (.inr word)))
     · rcases List.mem_append.mp hy with hy | hy
       · obtain ⟨ob, hob, rfl⟩ := List.mem_map.mp hy
-        obtain ⟨t, storage⟩ := bases ob (Option.mem_toList.mp hob)
+        obtain ⟨t, storage⟩ := bases ob (Option.mem_toList.mp hob) nf
         exact formed (.inr (.inl ⟨_, _, t, rfl, storage⟩))
       · have back := live y' hy
-        rcases keys z mem valid v root y' hy with ⟨x, hx, e', at', he⟩ | ⟨_, _, _, _, _, reads⟩
+        rcases FrozenBindings.KeysOf.cases (keys z mem valid v root) hy with frozen | ⟨x, hx, e', at', he⟩ | ⟨_, _, _, _, _, reads⟩
+        · have nf : y'.root.isFrozen = false := nf
+          rw [frozen] at nf
+          cases nf
         · refine ⟨?_, .inl fun c hc => protected_slots ?_⟩
           · obtain ⟨u, there⟩ := backed_present back
             exact present_standing (r := y'.root) reach' ((view _ (off _ foot)).trans there)
           · exact entry_key_off reach' run' suffix order.tail waits ⟨x, hx, e', (entrySame x.1).trans at', he⟩
-              (SharesKept.apart_same entrySame entries) foot (writes c hc)
+              (SharesKept.apart_same entrySame entries) nf (writes c hc)
         · obtain ⟨t, typed, key⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
           exact formed (.inr (.inr (.inl ⟨y', t, rfl, typed, key, back⟩)))
   -- The places that wait for the callee's result.
@@ -453,23 +482,42 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       obtain ⟨T, type, _⟩ := RowHeldFit.typed_parts nc typed
       rw [at'] at type
       simp [Realized.rootTy, stackRootTy, again, body, declared] at type
-    · have address : RowEdit.addressTy R.tc store (R.rootTy st.frames store) d = some t :=
+    · have nf : d.root.isFrozen = false := D.pendingUnfrozen (show d ∈ D.ctl.pendingDest from hd)
+      have address : RowEdit.addressTy R.tc store (R.rootTy st.frames store) d = some t :=
         (RowOperands.addressTy_congr (view _ (off _ foot)).symm (types _).symm).trans (CallFill.address_of_typed nc typed)
-      obtain ⟨above, base, _⟩ := UpdateReturn.clear_targets after.ranges known address
-        (by rw [same]; exact (clear d hd).1)
+      obtain ⟨above, base⟩ := spared d t nf address (clear d hd).1
       rintro q (hq | ⟨y', hy, rfl⟩)
       · rw [targets] at hq
         exact above q hq
       · rcases List.mem_append.mp hy with hy | hy
         · obtain ⟨ob, hob, rfl⟩ := List.mem_map.mp hy
-          exact base ob (by rw [same]; exact Option.mem_toList.mp hob)
+          exact base ob (Option.mem_toList.mp hob)
         · exact protected_slots ((clear d hd).2 y' hy)
-  refine ⟨w, S, W.targets, rfl, rfl, rfl, fixed, during, within_writes, root', ?_, fun q named =>
-    (places q named).1, fun q named => (places q named).2, fun y₁ there up shape k₁ hk d hd => ?_,
+  refine ⟨w, S, ts, rfl, rfl, rfl, fixed, during, within_writes, root', ?_, ?_, fun q named => ?_,
+    fun q named nf => (places q named nf).2, fun y₁ there up shape k₁ hk d hd => ?_,
     fun y₁ there k₁ d ws p u mode => ?_⟩
   · rw [traced]
     exact bindEvents_valid _ _ _ _ _ ((Machine.afterRow_record _ _ _ _).trans (ExitHistory.recording reach))
       (.inl before)
+  · rw [stored]
+    refine Anchors.live_moved (fun q hq back => ?_) (fun q hq nf o get => ?_) (.of_all fun x =>
+      bindArgs_other store act args _ (by simp)) standing
+    · by_cases inside : q.root.isFrozen = true
+      · rw [FrameStep.get?_of_root (bindArgs_other store act args q.root fun x eq => by
+          rw [eq] at inside
+          cases inside)]
+        exact back
+      · obtain ⟨_, foot⟩ := roots _ (.inr ⟨q, List.mem_append_right _ hq, rfl⟩) (Bool.eq_false_iff.mpr inside)
+        rw [FrameStep.get?_of_root (bindArgs_other store act args q.root (off _ foot))]
+        exact back
+    · obtain ⟨_, foot⟩ := roots _ (.inr ⟨q, List.mem_append_right _ hq, rfl⟩) nf
+      rw [FrameStep.get?_of_root (bindArgs_other store act args q.root (off _ foot))]
+      exact get
+  · by_cases inside : q.root.isFrozen = true
+    · intro a x eq
+      rw [eq] at inside
+      cases inside
+    · exact (places q named (Bool.eq_false_iff.mpr inside)).1
   · obtain rfl := Option.some.inj (found.symm.trans there)
     have both : [({ point := entry, act, dests, origin := f.origin } : Frame P)] ++
         (caller :: callers) = up ++ (caller :: callers) := frames.symm.trans shape

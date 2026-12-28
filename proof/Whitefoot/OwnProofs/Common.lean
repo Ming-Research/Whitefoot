@@ -36,6 +36,304 @@ theorem mem_sibling_walk {α : Type} {a : α} {xs ys : List α} {i : Nat} :
   rw [h]
   grind
 
+/-- The bindings of a statement are its target's and those beside it. -/
+theorem AtomicHead.mem_named {Ty : Type} {g : AtomicHead Ty} {x : String} {h : RPlace Ty} {y : String × RPlace Ty} :
+    y ∈ g.named x h ↔ y = (x, h) ∨ y ∈ g.beside := by
+  have whole : y ∈ g.beside ↔ y ∈ g.beside.take g.before ∨ y ∈ g.beside.drop g.before := by
+    rw [← List.mem_append, List.take_append_drop]
+  unfold AtomicHead.named
+  rw [whole, List.mem_append, List.mem_cons]
+  constructor
+  · rintro (left | rfl | right)
+    · exact .inr (.inl left)
+    · exact .inl rfl
+    · exact .inr (.inr right)
+  · rintro (rfl | left | right)
+    · exact .inr (.inl rfl)
+    · exact .inl left
+    · exact .inr (.inr right)
+
+theorem AtomicHead.target_named {Ty : Type} (g : AtomicHead Ty) (x : String) (h : RPlace Ty) :
+    (x, h) ∈ g.named x h :=
+  AtomicHead.mem_named.mpr (.inl rfl)
+
+theorem Ev.target_begun {Ty : Type} (x : String) (h : RPlace Ty) (g : AtomicHead Ty) :
+    x ∈ (Ev.atomicBegin x h g).begun :=
+  List.mem_map.mpr ⟨_, g.target_named x h, rfl⟩
+
+/-- An event that begins a statement with some binding is a begin. -/
+theorem Ev.begin_of_begun {Ty : Type} {e : Ev Ty} {y : String} (hy : y ∈ e.begun) :
+    ∃ x h g q, e = .atomicBegin x h g ∧ (y, q) ∈ g.named x h := by
+  cases e with
+  | atomicBegin x h g =>
+    obtain ⟨⟨z, q⟩, mem, rfl⟩ := List.mem_map.mp hy
+    exact ⟨x, h, g, q, rfl, mem⟩
+  | _ => simp [Ev.begun] at hy
+
+/-- A binding is one of a body's atomic statements' where an event of a node
+begins one with it. -/
+theorem Body.mem_atomicBinders {Ty : Type} {b : Body Ty} {y : String} :
+    y ∈ b.atomicBinders ↔ ∃ node ∈ b.nodes, ∃ e ∈ node.evs, y ∈ e.begun := by
+  unfold Body.atomicBinders
+  simp only [List.mem_flatMap]
+
+theorem mem_freshObjects {o : ObjId} : ∀ {os seen : List ObjId}, o ∈ freshObjects seen os ↔ o ∈ os ∧ o ∉ seen
+  | [], seen => by simp [freshObjects]
+  | p :: os, seen => by
+    simp only [freshObjects]
+    by_cases old : seen.contains p = true
+    · rw [ite_eq_left old, mem_freshObjects, List.mem_cons]
+      refine ⟨fun h => ⟨.inr h.1, h.2⟩, fun h => ⟨h.1.resolve_left fun eq => h.2 ?_, h.2⟩⟩
+      rw [eq]
+      exact List.contains_iff_mem.mp old
+    · have new : p ∉ seen := fun mem => old (List.contains_iff_mem.mpr mem)
+      rw [ite_eq_right old, List.mem_cons, mem_freshObjects, List.mem_cons, List.mem_cons]
+      constructor
+      · rintro (rfl | ⟨mem, out⟩)
+        · exact ⟨.inl rfl, new⟩
+        · exact ⟨.inr mem, fun h => out (.inr h)⟩
+      · rintro ⟨here, out⟩
+        by_cases eq : o = p
+        · exact .inl eq
+        · exact .inr ⟨here.resolve_left eq, fun h => h.elim eq out⟩
+
+/-- The objects a statement holds are its target and those beside it. -/
+theorem Atomic.mem_held {h : Atomic} {o i : ObjId} : i ∈ h.held o ↔ i = o ∨ i ∈ h.beside := by
+  unfold Atomic.held
+  rw [List.mem_cons, mem_freshObjects, List.mem_singleton]
+  constructor
+  · rintro (eq | ⟨mem, _⟩)
+    · exact .inl eq
+    · exact .inr mem
+  · rintro (eq | mem)
+    · exact .inl eq
+    · by_cases eq : i = o
+      · exact .inl eq
+      · exact .inr ⟨mem, eq⟩
+
+/-- Each member of a list has its fellow in a list of the same length. -/
+theorem zip_of_left {α β : Type} {as : List α} {bs : List β} (len : as.length = bs.length) {a : α} (mem : a ∈ as) :
+    ∃ b ∈ bs, (a, b) ∈ as.zip bs := by
+  induction as generalizing bs with
+  | nil => cases mem
+  | cons a' as ih =>
+    cases bs with
+    | nil => cases len
+    | cons b bs =>
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨b, List.mem_cons_self, List.mem_cons_self⟩
+      · obtain ⟨c, hc, both⟩ := ih (Nat.succ.inj len) mem
+        exact ⟨c, List.mem_cons_of_mem _ hc, List.mem_cons_of_mem _ both⟩
+
+theorem zip_of_right {α β : Type} {as : List α} {bs : List β} (len : as.length = bs.length) {b : β} (mem : b ∈ bs) :
+    ∃ a ∈ as, (a, b) ∈ as.zip bs := by
+  induction as generalizing bs with
+  | nil =>
+    cases bs with
+    | nil => cases mem
+    | cons _ _ => cases len
+  | cons a as ih =>
+    cases bs with
+    | nil => cases mem
+    | cons b' bs =>
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨a, List.mem_cons_self, List.mem_cons_self⟩
+      · obtain ⟨c, hc, both⟩ := ih (Nat.succ.inj len) mem
+        exact ⟨c, List.mem_cons_of_mem _ hc, List.mem_cons_of_mem _ both⟩
+
+theorem Ev.mem_begun {Ty : Type} {x : String} {h : RPlace Ty} {g : AtomicHead Ty} {y : String} :
+    y ∈ (Ev.atomicBegin x h g).begun ↔ y = x ∨ ∃ q, (y, q) ∈ g.beside := by
+  constructor
+  · intro mem
+    obtain ⟨⟨z, q⟩, named, rfl⟩ := List.mem_map.mp mem
+    rcases AtomicHead.mem_named.mp named with same | beside
+    · exact .inl (Prod.mk.inj same).1
+    · exact .inr ⟨q, beside⟩
+  · rintro (rfl | ⟨q, beside⟩)
+    · exact Ev.target_begun _ h g
+    · exact List.mem_map.mpr ⟨(y, q), AtomicHead.mem_named.mpr (.inr beside), rfl⟩
+
+/-- An event that is no begin begins no statement with any binding. -/
+theorem Ev.not_begun {Ty : Type} {e : Ev Ty} (plain : ∀ x h g, e ≠ .atomicBegin x h g) (y : String) :
+    y ∉ e.begun := by
+  intro mem
+  obtain ⟨x, h, g, _, eq, _⟩ := Ev.begin_of_begun mem
+  exact plain x h g eq
+
+/-- The names an event begins a statement with are names it has. -/
+theorem Ev.begun_names {Ty : Type} {e : Ev Ty} {y : String} (hy : y ∈ e.begun) : y ∈ e.names := by
+  obtain ⟨x, h, g, q, rfl, mem⟩ := Ev.begin_of_begun hy
+  exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨(y, q), mem, List.mem_cons_self⟩)
+
+/-- Each binding a typed begin names is declared a reference to the state type
+of its handle. -/
+theorem Ev.begun_typed {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
+    {b : Body Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
+    (typed : evTyped tc prog fn b (.atomicBegin x h g) = true) {y : String} {q : RPlace Ty}
+    (mem : (y, q) ∈ g.named x h) :
+    ∃ t th, b.decl? y = some (t, .ref) ∧ b.placeTy tc q = some th ∧ tc.handle th = true ∧
+      tc.state th = some t := by
+  simp only [evTyped, Bool.and_eq_true] at typed
+  have here : (match b.decl? y, b.placeTy tc q with
+      | some (tx, .ref), some th => tc.handle th && tc.state th == some tx
+      | _, _ => false) = true := List.all_eq_true.mp typed.1.1 _ mem
+  split at here
+  · rename_i t th hd hp
+    simp only [Bool.and_eq_true, beq_iff_eq] at here
+    exact ⟨t, th, hd, hp, here.1, here.2⟩
+  · cases here
+
+/-- Members of a list whose images hold a common element are one where no
+element lies in two of the images. -/
+theorem flatMap_member_unique {α β : Type} {l : List α} {f : α → List β} (nd : (l.flatMap f).Nodup) {a c : α}
+    (ha : a ∈ l) (hc : c ∈ l) {x : β} (hx : x ∈ f a) (hy : x ∈ f c) : a = c := by
+  induction l with
+  | nil => cases ha
+  | cons z zs ih =>
+    rw [List.flatMap_cons] at nd
+    obtain ⟨_, rest, apart⟩ := List.nodup_append.mp nd
+    rcases List.mem_cons.mp ha with ea | ha' <;> rcases List.mem_cons.mp hc with ec | hc'
+    · exact ea.trans ec.symm
+    · exact (apart x (ea ▸ hx) x (List.mem_flatMap.mpr ⟨c, hc', hy⟩) rfl).elim
+    · exact (apart x (ec ▸ hy) x (List.mem_flatMap.mpr ⟨a, ha', hx⟩) rfl).elim
+    · exact ih rest ha' hc'
+
+theorem flatMap_member_nodup {α β : Type} {l : List α} {f : α → List β} (nd : (l.flatMap f).Nodup) {a : α}
+    (ha : a ∈ l) : (f a).Nodup := by
+  induction l with
+  | nil => cases ha
+  | cons z zs ih =>
+    rw [List.flatMap_cons] at nd
+    obtain ⟨here, rest, _⟩ := List.nodup_append.mp nd
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact here
+    · exact ih rest ha
+
+theorem Body.target_binder {Ty : Type} (b : Body Ty) (x : String) : x ∈ b.statementBinders x :=
+  List.mem_cons_self
+
+theorem Body.mem_statementBinders {Ty : Type} {b : Body Ty} {x y : String} :
+    y ∈ b.statementBinders x ↔
+      y = x ∨ ∃ node ∈ b.nodes, ∃ h g, Ev.atomicBegin x h g ∈ node.evs ∧ ∃ q, (y, q) ∈ g.beside := by
+  unfold Body.statementBinders
+  rw [List.mem_cons]
+  refine or_congr_right ⟨fun mem => ?_, ?_⟩
+  · obtain ⟨node, hn, mem⟩ := List.mem_flatMap.mp mem
+    obtain ⟨e, he, mem⟩ := List.mem_flatMap.mp mem
+    cases e with
+    | atomicBegin z h g =>
+      have named : y ∈ (if z == x then g.beside.map (·.1) else []) := mem
+      by_cases same : z = x
+      · subst same
+        rw [ite_eq_left (beq_self_eq_true z)] at named
+        obtain ⟨⟨w, q⟩, beside, rfl⟩ := List.mem_map.mp named
+        exact ⟨node, hn, h, g, he, q, beside⟩
+      · rw [ite_eq_right fun eq => same (beq_iff_eq.mp eq)] at named
+        exact (List.not_mem_nil named).elim
+    | _ => simp at mem
+  · rintro ⟨node, hn, h, g, he, q, beside⟩
+    refine List.mem_flatMap.mpr ⟨node, hn, List.mem_flatMap.mpr ⟨_, he, ?_⟩⟩
+    simp only [beq_self_eq_true, ite_true]
+    exact List.mem_map.mpr ⟨(y, q), beside, rfl⟩
+
+/-- The bindings of a statement are those its one begin names: a body's
+statement bindings are distinct. -/
+theorem Body.statementBinders_begun {Ty : Type} {b : Body Ty} (nd : b.atomicBinders.Nodup) {node : Node Ty}
+    (hn : node ∈ b.nodes) {x : String} {h : RPlace Ty} {g : AtomicHead Ty} (he : Ev.atomicBegin x h g ∈ node.evs)
+    {y : String} : y ∈ b.statementBinders x ↔ y ∈ (Ev.atomicBegin x h g).begun := by
+  rw [Body.mem_statementBinders, Ev.mem_begun]
+  refine or_congr_right ⟨?_, fun ⟨q, beside⟩ => ⟨node, hn, h, g, he, q, beside⟩⟩
+  rintro ⟨node', hn', h', g', he', q, beside⟩
+  have at_ : ∀ {n : Node Ty} {h g}, Ev.atomicBegin x h g ∈ n.evs → x ∈ n.evs.flatMap Ev.begun :=
+    fun mem => List.mem_flatMap.mpr ⟨_, mem, Ev.target_begun x _ _⟩
+  unfold Body.atomicBinders at nd
+  obtain rfl := flatMap_member_unique nd hn hn' (at_ he) (at_ he')
+  have same := flatMap_member_unique (flatMap_member_nodup nd hn) he he' (Ev.target_begun x h g)
+    (Ev.target_begun x h' g')
+  obtain ⟨_, _, rfl⟩ := Ev.atomicBegin.inj same
+  exact ⟨q, beside⟩
+
+/-- A binding of a statement is one of the body's. -/
+theorem Body.statementBinders_atomic {Ty : Type} {b : Body Ty} {x y : String} (hx : x ∈ b.atomicBinders)
+    (hy : y ∈ b.statementBinders x) : y ∈ b.atomicBinders := by
+  rcases Body.mem_statementBinders.mp hy with rfl | ⟨node, hn, h, g, he, beside⟩
+  · exact hx
+  · exact Body.mem_atomicBinders.mpr ⟨node, hn, _, he, Ev.mem_begun.mpr (.inr beside)⟩
+
+theorem Body.binders_nodup {Ty : Type} {b : Body Ty} (formed : b.atomicsFormed = true) : b.atomicBinders.Nodup := by
+  simp only [Body.atomicsFormed, Bool.and_eq_true, decide_eq_true_eq] at formed
+  exact formed.1.1.1.1
+
+/-- Each state open on entry to a node is the whole state of the object a
+binding of the open statement references. -/
+theorem Body.mem_openState {Ty : Type} {b : Body Ty} {j : Nat} {s : Store} {act : ActId} {l : Place}
+    (mem : l ∈ b.openState j s act) :
+    ∃ x ∈ b.openBinders j, boundState s act x = some l ∧
+      ∃ o, l = ⟨.state o, []⟩ ∧ s.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by
+  obtain ⟨x, hx, bound⟩ := List.mem_filterMap.mp mem
+  refine ⟨x, hx, bound, ?_⟩
+  unfold boundState at bound
+  split at bound
+  · rename_i o held
+    exact ⟨o, (Option.some.inj bound).symm, held⟩
+  · cases bound
+
+/-- The bindings open on entry to a node are those of the statement the pass
+labels it with. -/
+theorem Body.openBinders_of_label {Ty : Type} {b : Body Ty} {j : Nat} {x : String}
+    (label : (b.opensOnEntry[j]?).bind id = some (some x)) : b.openBinders j = b.statementBinders x := by
+  have opens : b.openBinder j = some x := by
+    unfold Body.openBinder
+    cases h : b.opensOnEntry[j]? with
+    | none => rw [h] at label; cases label
+    | some l =>
+      rw [h] at label
+      obtain rfl : l = some (some x) := label
+      rfl
+  unfold Body.openBinders
+  rw [opens]
+
+/-- What each binding of a statement keeps, all of them keep. -/
+theorem AState.bindStates_keeps {Ty : Type} {I : AState Ty → Prop} {a : AState Ty} {ns : List (String × RPlace Ty)}
+    (start : I a) (step : ∀ s, I s → ∀ y ∈ ns, I (s.bindRef y.1 [.path ⟨.state y.1, []⟩])) :
+    I (a.bindStates ns) := by
+  induction ns generalizing a with
+  | nil => exact start
+  | cons y ys ih =>
+    exact ih (step a start y (List.mem_cons_self ..)) fun s hs z hz => step s hs z (List.mem_cons_of_mem _ hz)
+
+/-- The holders after a statement's bindings are bound: an earlier one of
+another name, or the one a binding was given. -/
+theorem AState.mem_bindStates {Ty : Type} {a : AState Ty} {ns : List (String × RPlace Ty)} {h : Holder Ty} :
+    h ∈ (a.bindStates ns).holders ↔ (h ∈ a.holders ∧ ∀ y ∈ ns, h.name ≠ y.1) ∨
+      ∃ y ∈ ns, h = { name := y.1, targets := [.path ⟨.state y.1, []⟩] } := by
+  induction ns generalizing a with
+  | nil => simp [AState.bindStates]
+  | cons y ys ih =>
+    show h ∈ ((a.bindRef y.1 [.path ⟨.state y.1, []⟩]).bindStates ys).holders ↔ _
+    rw [ih]
+    simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_cons, List.not_mem_nil, or_false,
+      bne_iff_ne, ne_eq]
+    constructor
+    · rintro (⟨⟨old, ne⟩ | rfl, others⟩ | ⟨z, hz, rfl⟩)
+      · refine .inl ⟨old, ?_⟩
+        rintro z (rfl | hz)
+        · exact ne
+        · exact others z hz
+      · exact .inr ⟨y, .inl rfl, rfl⟩
+      · exact .inr ⟨z, .inr hz, rfl⟩
+    · rintro (⟨old, others⟩ | ⟨z, rfl | hz, rfl⟩)
+      · exact .inl ⟨.inl ⟨old, others y (.inl rfl)⟩, fun z hz => others z (.inr hz)⟩
+      · by_cases again : ∃ w ∈ ys, w.1 = z.1
+        · obtain ⟨w, hw, same⟩ := again
+          exact .inr ⟨w, hw, by rw [same]⟩
+        · exact .inl ⟨.inr rfl, fun w hw same => again ⟨w, hw, same.symm⟩⟩
+      · exact .inr ⟨z, hz, rfl⟩
+
+theorem AState.bindStates_live {Ty : Type} (a : AState Ty) (ns : List (String × RPlace Ty)) :
+    (a.bindStates ns).live = a.live :=
+  AState.bindStates_keeps (I := fun s => s.live = a.live) rfl fun _ h _ _ => h
+
 /-- Searches of a list by functions equal on its members agree. -/
 theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β}
     (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
@@ -924,19 +1222,21 @@ theorem stepLeaves_selectors {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val
   (stepLeaves_parts h).boundSelectorsCovered
 
 omit [DecidableEq Ty] in
-/-- A record an atomic statement's begin accounts for writes the statement's
-binding of the step's activation, at a node whose last event begins it. -/
+/-- A record an atomic statement's begin accounts for writes one of the
+statement's bindings of the step's activation, at a node whose last event
+begins it. -/
 theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
     {base : RefSupport} (h : atomicBindMatches act evs r ts base = true) :
-    ∃ x q g, evs.getLast? = some (.atomicBegin x q g) ∧ r = .binding act x := by
+    ∃ y e, evs.getLast? = some e ∧ y ∈ e.begun ∧ r = .binding act y := by
   unfold atomicBindMatches at h
   cases hl : evs.getLast? with
   | none => simp [hl] at h
   | some e =>
     cases e
     case atomicBegin x q g =>
-      simp only [hl, Bool.and_eq_true, beq_iff_eq] at h
-      exact ⟨x, q, g, rfl, h.1.1⟩
+      simp only [hl, Bool.and_eq_true] at h
+      obtain ⟨y, mem, same⟩ := List.any_eq_true.mp h.1.1
+      exact ⟨y.1, _, rfl, List.mem_map.mpr ⟨y, mem, rfl⟩, beq_iff_eq.mp same⟩
     all_goals simp [hl] at h
 
 omit [DecidableEq Ty] in

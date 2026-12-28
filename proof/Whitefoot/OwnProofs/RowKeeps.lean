@@ -77,17 +77,9 @@ theorem base_safe (x : RowAccess d.toRowRun) (wr : x.access.writes = true)
     · obtain ⟨p, u, v, _, row, saved, ht⟩ := EntryOccupancy.entry_parts d hE
       obtain ⟨ty, typed⟩ := EntryOccupancy.entry_typed d hE
       exact safe_of_protected (EntriesTyped.protected_write d row saved ht typed x wr nc)
-    · cases hopen : d.b.openState d.j d.m.store d.f.act with
-      | none => simp [hopen] at hO
-      | some z =>
-        simp only [hopen, Option.toList_some, List.mem_singleton] at hO
-        subst hO
-        have parts := hopen
-        unfold Body.openState at parts
-        obtain ⟨y, _, hs⟩ := Option.bind_eq_some_iff.mp parts
-        obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
-        intro _
-        simp
+    · obtain ⟨_, _, _, _, rfl, _⟩ := Body.mem_openState hO
+      intro _
+      simp
 
 /-- A write of a fitting value over a value. -/
 theorem put_keeps (x : RowAccess d.toRowRun) (names : List String) (wr : x.access.kind = .write) {U : Ty}
@@ -251,14 +243,10 @@ theorem Here.whole_own (H : Here d pre e post s prior) {n : String} {t : Ty} (hn
     rfl
 
 theorem Here.whole_open (H : Here d pre e post s prior) {x : String} {t : Ty} {q : Place}
-    (hb : d.b.openBinder d.j = some x) (hd : d.b.decl? x = some (t, .ref))
-    (ho : d.b.openState d.j d.m.store d.f.act = some q) : Whole d s t q := by
-  have parts := ho
-  unfold Body.openState at parts
-  obtain ⟨y, hb', hs⟩ := Option.bind_eq_some_iff.mp parts
-  obtain rfl : x = y := Option.some.inj (hb.symm.trans hb')
+    (hb : x ∈ d.b.openBinders d.j) (hd : d.b.decl? x = some (t, .ref))
+    (hs : boundState d.m.store d.f.act x = some q) : Whole d s t q := by
   obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
-  refine ⟨H.before.opened x t _ hb hd ho, .inl ?_⟩
+  refine ⟨H.before.opened x t _ hb hd hs, .inl ?_⟩
   have last := openStateRootTyped C P Ty d x t _ hb hd hs
   have ty : RowKept.startTy d (.state o) = some t :=
     (congrFun (RowShares.boundary_types d H.before.noBegin d.finalBoundary) (.state o)).symm.trans last
@@ -445,7 +433,7 @@ theorem Here.shaped_of (H : Here d pre e post s prior) (next : InnerBoundary d (
                 (H.whole_entry hp row hs hv hl (each l hl) (fun c hc => constant ⟨c, hc⟩) nf)).1
         simpa [row] using goal
   · intro x t q hb hd ho
-    exact (keeps t q (.inr (List.mem_append_right _ (by simp [ho]))) (H.whole_open hb hd ho)).1
+    exact (keeps t q (.inr (List.mem_append_right _ (List.mem_filterMap.mpr ⟨x, hb, ho⟩))) (H.whole_open hb hd ho)).1
 
 /-- The store after the event's accesses is the boundary's. -/
 theorem finish {u u' : Store} {prior' : List RowEvent} {L : List (SAccess Ty)}

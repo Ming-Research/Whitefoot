@@ -227,7 +227,7 @@ private theorem unfrozen_not {u : Store} {r : Root} (nf : r.isFrozen = false) : 
 
 /-- A row records no event at a frozen value a handle names, nor does the
 control after it. -/
-private theorem row_events (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+theorem row_events (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
     (frames : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (res : R.result m st f = .ok store evs ctl) :
     Quiet (Handled m.store) m (m.afterRow st.id store evs) ∧

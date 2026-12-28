@@ -604,7 +604,15 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty}
     exact access (by simp [Ev.places]) (by simpa [evStep] using clean) h
   | atomicBegin x p g =>
     simp only [evStep, List.append_eq_nil_iff] at clean
-    exact access (by simp [Ev.places]) (by simpa using clean.1) h
+    have named_ : ∀ y ∈ g.named x p, y.2 ∈ (Ev.atomicBegin x p g).places := fun y hy => List.mem_map.mpr ⟨y, hy, rfl⟩
+    have admitted : ∀ y ∈ g.named x p, accessRejection c a y.2 = none := List.filterMap_eq_nil_iff.mp clean.1
+    simp only [evAccesses] at h
+    cases eq : g.named x p with
+    | nil => exact absurd (g.target_named x p) (by rw [eq]; exact List.not_mem_nil)
+    | cons y ys =>
+      have first : y ∈ g.named x p := by rw [eq]; exact List.mem_cons_self
+      simp only [eq, List.flatMap_cons, List.append_assoc, List.cons_append] at h
+      exact access (named_ y first) (admitted y first) h
   | formRef r p =>
     have ok : formationRejection c a p = none := by
       simp only [evStep, formRef] at clean

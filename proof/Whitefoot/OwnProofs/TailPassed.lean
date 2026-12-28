@@ -242,7 +242,7 @@ end Formation
 event boundary, what its declared type says, holding a fitting value. -/
 theorem RowDone.heldPlaced (d : RowDone C P Ty) (selected : RowBoundarySelected) {pre : List (Ev Ty)}
     {before : Store} {prior : List RowEvent} (cut : d.boundary pre before prior)
-    (waits : d.ctl.waitingBinder d.node = none) (none_ : d.ctl.pendingDest = [])
+    (waits : d.ctl.waitingBinder d.node = []) (none_ : d.ctl.pendingDest = [])
     (agree : RowOperands.Agree d.b d.f.act before d.store) {g : Holder Ty}
     (mem : g ∈ (d.captures pre).input.holders) (valid : g.invalid = none) :
     ∃ v x t, before.root? (.binding d.f.act g.name) = some v ∧ v.sel? = some x ∧

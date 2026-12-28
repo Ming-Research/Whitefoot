@@ -761,7 +761,11 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | swap =>
     simp only [evStep]
     split <;> simp only [write_live] <;> exact same_live ha rfl
-  | read | test | branch | storeRef | join | atomicBegin | atomicEnd => exact same_live ha rfl
+  | read | test | branch | storeRef | join | atomicEnd => exact same_live ha rfl
+  | atomicBegin x p g =>
+    show LiveStep c a (.atomicBegin x p g) (a.bindStates (g.named x p)).live _
+    rw [AState.bindStates_live]
+    exact same_live ha rfl
   | handle x q =>
     have hb := bind_live a x ha
     have hp : LiveStep c a (.handle x q) (a.bind x).live (accessRejection c a q).toList := by

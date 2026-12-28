@@ -363,7 +363,7 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ :
           List.mem_of_find?_eq_some some_⟩, ?_, decl'⟩
         obtain ⟨w, set, _⟩ := put_root_value written
         rw [stored, set, Store.root?_setRoot_other _ _ (by rw [at_]; exact fun h => nomatch h), kept k hk]
-        exact names
+        exact ⟨[], names⟩
       obtain ⟨t₂, same, mem'⟩ := (back.typed H eq).binders o _ binder
       obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj same)
       obtain ⟨_, grows⟩ := T.grows H eq

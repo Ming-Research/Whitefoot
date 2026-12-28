@@ -471,7 +471,7 @@ theorem ov_judgeSteps_append {base : RPlace Ty} {same : Bool}
 /-- A negative prefix answer either separates the two full walks or
 excludes the requested comparison of their actual depths. -/
 theorem ov_prefixWalkFrom {entry : Store} (cells : LawfulCells tc)
-    (hf : ∀ q, pr q = true → q.holds tc val entry act = true)
+    (hf : ∀ q, pr q = true → q.answerHolds tc val entry act = true)
     (hwf : rangesWellFormed st = true) {base : RPlace Ty}
     (hs : SibsO (some sel)) (hn : base.elemsDistinct tc = true → NodupO (some sel))
     (ex : s.foldl (ovStep tc val st) (some sel) = some x) (ox : OkFrom tc val st (some sel) s)

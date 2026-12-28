@@ -850,7 +850,7 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
     obtain ⟨v, hv, each⟩ := RowFormedStep.selFits_iff.mp (fits (RowFormedStep.all_outside ty hy0 oy))
     obtain ⟨v', hv', addr⟩ := RowFormedStep.placed_places ty
     obtain rfl : v = v' := Option.some.inj (hv.symm.trans hv')
-    by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.m.store d.f.act).toList
+    by_cases opened : (⟨.state o, []⟩ : Place) ∈ d.b.openState d.j d.m.store d.f.act
     · obtain ⟨t', o', eq, hT, fit⟩ := RowFormedStep.open_at H.before opened
       rw [types] at hT
       exact ⟨t', ⟨.state o, []⟩, cover, ⟨fit, .inl (rooted rfl hT)⟩, .entry (List.mem_append_right _ opened),
@@ -859,10 +859,10 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
     · have apart : ∀ z ∈ rowEntryTargets d.m.store d.b d.f.act d.j, z.root ≠ y0.root := by
         intro z hz eq
         rw [yroot] at eq
-        have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hz
+        have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hz
         rcases List.mem_append.mp hz' with hz' | hz'
         · obtain ⟨name, u, v, param, _, saved, target⟩ := EntryOccupancy.entry_parts d hz'
-          exact StatesApart.at_access d x name u y o ks v z param binder bound saved (.inl target) eq
+          exact (StatesApart.at_access d x).1 name u y o ks v z param binder bound saved (.inl target) eq
         · obtain ⟨_, o', rfl, _⟩ := RowFormedStep.open_at H.before hz'
           obtain rfl : o' = o := Root.state.inj eq
           exact opened hz'

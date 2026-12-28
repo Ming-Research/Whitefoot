@@ -1543,9 +1543,9 @@ private theorem event_state_root {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn 
   have typed := (callsTyped_at calls body hn he).1
   cases e <;> try exact True.intro
   case atomicBegin x p guard =>
-    intro name eq
+    intro y named name eq
     cases eq
-    exact List.mem_flatMap.mpr ⟨node, hn, List.mem_filterMap.mpr ⟨_, he, rfl⟩⟩
+    exact Body.mem_atomicBinders.mpr ⟨node, hn, _, he, named⟩
   case selectRef p v bs =>
     have check := (Bool.and_eq_true_iff.mp typed).2
     split at check

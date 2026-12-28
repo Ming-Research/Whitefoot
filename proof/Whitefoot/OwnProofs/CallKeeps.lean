@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.OwnProofs.CallMoves
 import Whitefoot.OwnProofs.CallSpares
+import Whitefoot.OwnProofs.FrozenFrames
 
 /-!
 # A call keeps the references of its caller (#2135)
@@ -17,7 +18,9 @@ Which writes of the call lie strictly above a place `z` the reference names
 there, or `z` has a position in the declared types of the frames that wait
 (`Formed`), and then no write at a primitive type lies above it, while the
 other writes lie under the structural entries of the callee's row, which the
-waiting condition keeps off `z`.
+waiting condition keeps off `z`. A place in a frozen value needs neither: no step
+writes the value while a handle names it, and the reference keeps the handle it
+was formed through [SHARE-1].
 -/
 
 namespace Kernel
@@ -29,6 +32,7 @@ open StepCounts (stepEvents_append)
 open WaitingWrites (Foot)
 open Strands (setL strandAt strandAt_setL_self strandAt_setL_other)
 open StateHeld (Opened)
+open StrandLocal (EvApart Handled)
 
 /-! ## The places a reference names -/
 
@@ -37,6 +41,20 @@ to stay valid: one it selects, or the slots of its range's base or of a key set
 it depends on. -/
 def Names (v : Held) (z : Place) : Prop :=
   z ∈ v.targets.getD [] ∨ ∃ y ∈ v.support.places, z = y.below [Layout.slots]
+
+/-- The root of a place a reference names is that of one it records. -/
+theorem names_named {v : Held} {z : Place} (named : Names v z) : ∃ y ∈ v.named, z.root = y.root := by
+  rcases named with hq | ⟨y, hy, rfl⟩
+  · exact ⟨z, List.mem_append_left _ (List.mem_append_left _ hq), rfl⟩
+  · refine ⟨y, ?_, rfl⟩
+    rcases List.mem_append.mp hy with hy | hy
+    · obtain ⟨ob, hob, rfl⟩ := List.mem_map.mp hy
+      have base : v.base = some ob := Option.mem_toList.mp hob
+      refine List.mem_append_left _ (List.mem_append_right _ (Option.mem_toList.mpr ?_))
+      show v.base.map RunBase.toPlace = some ob.toPlace
+      rw [base]
+      rfl
+    · exact List.mem_append_right _ hy
 
 section Positions
 variable {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {p z : Place}
@@ -111,6 +129,20 @@ theorem edits_none {S : Place → Option Held → Prop} {r : Root} {s t : Store}
   | put _ here root _ _ => exact (off _ _ here root).elim
   | same _ eq ih => exact eq.trans ih
 
+/-- What a value's head decides stays where no write lies at or above the
+value. -/
+theorem heads_kept {q : Place} {Q : Option Held → Prop} (stable : ∀ a b, SameHead a b → Q a → Q b) {s u : Store}
+    (edits : Edits (fun p _ => Protected p (q.below [Layout.slots])) q.root s u) (old : Q (s.get? q)) :
+    Q (u.get? q) := by
+  induction edits with
+  | refl => exact old
+  | put _ away _ put ih =>
+    exact stable _ _ (Edit.head (.inr ⟨_, put⟩)
+      (Bool.eq_false_iff.mp (not_covers away (ov_covers_below q _) below_lt))) ih
+  | same _ eq ih =>
+    rw [FrameStep.get?_of_root eq]
+    exact ih
+
 /-- A place under one that replaces no proper ancestor of `z` replaces none. -/
 theorem protected_under {c p z : Place} (h : Protected c z) (cover : c.covers p = true) : Protected p z :=
   fun r above lt hit => h r above lt (ov_covers_trans cover hit)
@@ -123,19 +155,20 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 
 /-- What stays true of the reference `v` in the binding `r₀` of a frame that waits
 below the call: the call selects no place in the binding, `v` names places in
-roots those frames name, and the call selects none in a statement binding of
-theirs. -/
+roots those frames name or in frozen values, and the call selects none in a
+statement binding of theirs. -/
 structure Fixed (w : Ongoing R) (r₀ : Root) (v : Held) (ts : List Place) : Prop where
   targets : v.targets = some ts
   waiting : ∃ k ∈ w.below, ∃ x, r₀ = .binding k.act x
   old : w.Old r₀
   free : ∀ c, w.chosen c → c.root ≠ r₀
-  roots : ∀ z, Names v z → w.Old z.root ∧ Foot R w.below z.root
+  roots : ∀ z, Names v z → z.root.isFrozen = false → w.Old z.root ∧ Foot R w.below z.root
   binders : ∀ k ∈ w.below, ∀ fk jk bk, R.nodeOf k.point = some (fk, jk) → R.prog[fk]? = some bk →
     ∀ x ∈ bk.atomicBinders, w.Old (.binding k.act x) ∧ ∀ c, w.chosen c → c.root ≠ .binding k.act x
 
 /-- At a machine of the call the binding `r₀` holds the reference `v`, and it is
-valid. Of each place `v` names, no place the call selects lies strictly above
+valid, with the handles it was formed through live. Of each place `v` names
+outside the frozen values, no place the call selects lies strictly above
 it, or it is formed and none the structural entries of the callee select does
 (`S`). No place a frame of the call writes on its return, or a host call the
 call's strand waits on names, is in the binding, or lies strictly above a place
@@ -145,19 +178,39 @@ structure Tracked (w : Ongoing R) (S : Place → Prop) (r₀ : Root) (v : Held) 
   within : CallScope.Within S (w.body.structuralRow R.tc) w.call.act m.store
   root : m.store.root? r₀ = some v
   valid : refValid m.trace r₀ = true
+  live : selectorRootsLive m.store v = true
   standing : ∀ z, Names v z → Standing z.root m.store
-  kept : ∀ z, Names v z → (∀ c, w.chosen c → Protected c z) ∨
+  kept : ∀ z, Names v z → z.root.isFrozen = false → (∀ c, w.chosen c → Protected c z) ∨
     Formed R.tc m.store (R.rootTy w.below m.store) z ∧ ∀ c, S c → Protected c z
   saved : ∀ y, m.strand? w.call.strand = some y → ∀ up, y.frames = up ++ w.below → ∀ k ∈ up, ∀ d ∈ k.dests,
     d.root ≠ r₀ ∧ ∀ z, Names v z → Protected d z
   hosts : ∀ y, m.strand? w.call.strand = some y → ∀ k d ws p u, y.mode = .host k d ws p u → ∀ q ∈ d :: ws,
     q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z
 
-/-- The row of a frame of the call keeps each place the reference names: the
+/-- A frozen value the reference names is one a stored handle names. -/
+theorem Tracked.handled (t : Tracked w S r₀ v m) (named : Names v z) (inside : z.root.isFrozen = true) :
+    Handled m.store z.root := by
+  obtain ⟨y, mem, same⟩ := names_named named
+  cases eq : z.root with
+  | frozen o =>
+    obtain ⟨p, held⟩ := Anchors.object_held t.live mem (same.symm.trans eq)
+    exact ⟨o, p, rfl, held⟩
+  | _ => rw [eq] at inside; cases inside
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A place outside the frozen values lies above none in one. -/
+private theorem protect_frozen {q : Place} (nf : q.root.isFrozen = false) (inside : z.root.isFrozen = true) :
+    Protected q z :=
+  EntriesTyped.protect_apart fun same => by
+    rw [same, inside] at nf
+    cases nf
+
+/-- The row of a frame of the call keeps each place the reference names outside
+the frozen values: the
 running row's writes leave every proper ancestor of it. -/
 theorem Tracked.row_kept (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v d.m)
-    (strand : d.strand = w.call.strand) (stack : d.st.frames = d.f :: callers) (named : Names v z) :
-    (WaitingKept.limits d).kept z := by
+    (strand : d.strand = w.call.strand) (stack : d.st.frames = d.f :: callers) (named : Names v z)
+    (nf : z.root.isFrozen = false) : (WaitingKept.limits d).kept z := by
   have reach : d.R.Reached d.m := d.toRowContext.reached
   have found : d.m.strand? w.call.strand = some d.st := by
     rw [← strand]
@@ -170,10 +223,10 @@ theorem Tracked.row_kept (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w
     exact ⟨above ++ [g], by simp⟩
   rw [stack] at shape order
   obtain ⟨later, _⟩ := front_order shape order.acts
-  obtain ⟨old, foot⟩ := fixed.roots z named
+  obtain ⟨old, foot⟩ := fixed.roots z named nf
   refine ⟨WaitingWrites.foot_outside d stack (foot.mono later), ?_⟩
   have agrees := (SharesKept.agrees_top d.history.agree d.running stack d.point d.body d.state).2
-  rcases t.kept z named with all | ⟨formed, some⟩
+  rcases t.kept z named nf with all | ⟨formed, some⟩
   · refine .inl fun p entry _ => ?_
     by_cases root : p.root = z.root
     · obtain ⟨c, hc, over⟩ := origin_allowed d w stack ⟨shape, act, point⟩ t.during.body t.during.live.1
@@ -217,15 +270,18 @@ theorem Tracked.row_dest (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w
       (dest_origin d hq) (by rw [same]; exact fixed.old)
     exact fixed.free c hc ((ov_covers_iff.mp over).1.symm.trans same)
   intro z named
-  have kept := t.row_kept d fixed strand stack named
+  by_cases inside : z.root.isFrozen = true
+  · exact protect_frozen (d.pendingUnfrozen hq) inside
+  have nf : z.root.isFrozen = false := Bool.eq_false_iff.mpr inside
+  have kept := t.row_kept d fixed strand stack named nf
   by_cases root : q.root = z.root
   case neg => exact EntriesTyped.protect_apart root
   have out : Outside d q.root := by
     rw [root]
     exact kept.1
-  rcases t.kept z named with all | ⟨formed, _⟩
+  rcases t.kept z named nf with all | ⟨formed, _⟩
   · obtain ⟨c, hc, over⟩ := origin_allowed d w stack ⟨shape, act, point⟩ t.during.body t.during.live.1
-      (dest_origin d hq) (by rw [root]; exact (fixed.roots z named).1)
+      (dest_origin d hq) (by rw [root]; exact (fixed.roots z named nf).1)
     exact protected_under (all c hc) over
   refine protect fun cover => Nat.le_of_not_lt fun lt => ?_
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some found
@@ -286,14 +342,17 @@ theorem Tracked.row_host (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w
     obtain ⟨c, hc, over⟩ := allowed (by rw [same]; exact fixed.old)
     exact fixed.free c hc ((ov_covers_iff.mp over).1.symm.trans same)
   intro z named
+  obtain ⟨h⟩ := HostPlaces.host_call d ctl
+  by_cases inside : z.root.isFrozen = true
+  · exact protect_frozen (FrozenSteps.named_unfrozen h (List.mem_cons_of_mem _ mem)) inside
+  have nf : z.root.isFrozen = false := Bool.eq_false_iff.mpr inside
   by_cases root : q.root = z.root
   case neg => exact EntriesTyped.protect_apart root
-  have kept := t.row_kept d fixed strand stack named
+  have kept := t.row_kept d fixed strand stack named nf
   have out : Outside d q.root := by
     rw [root]
     exact kept.1
-  obtain ⟨old, _⟩ := fixed.roots z named
-  obtain ⟨h⟩ := HostPlaces.host_call d ctl
+  obtain ⟨old, _⟩ := fixed.roots z named nf
   obtain ⟨y, hy, rfl⟩ : ∃ y ∈ hostWriteTargets d.R.tc h.cb h.hs, y.1 = q := by
     rw [h.written] at mem
     exact List.mem_map.mp mem
@@ -331,25 +390,36 @@ private def Leaves (r₀ : Root) (v : Held) (a : Access) : Prop :=
 
 omit [Code C P] [DecidableEq Ty] in
 private theorem Fixed.support (fixed : Fixed w r₀ v ts) {q : Place} (hq : q ∈ ts ++ v.support.places) :
-    w.Old q.root := by
+    q.root.isFrozen = true ∨ w.Old q.root := by
+  by_cases inside : q.root.isFrozen = true
+  · exact .inl inside
+  have nf : q.root.isFrozen = false := Bool.eq_false_iff.mpr inside
   rcases List.mem_append.mp hq with hq | hq
-  · exact (fixed.roots q (.inl (by rw [fixed.targets]; exact hq))).1
-  · exact (fixed.roots _ (.inr ⟨q, hq, rfl⟩)).1
+  · exact .inr (fixed.roots q (.inl (by rw [fixed.targets]; exact hq)) nf).1
+  · exact .inr (fixed.roots _ (.inr ⟨q, hq, rfl⟩) nf).1
 
-omit [Code C P] [DecidableEq Ty] in
-/-- An event that spares the old roots, and whose access leaves the places the
-reference names, does not end the reference. -/
-private theorem passes_of (fixed : Fixed w r₀ v ts) {e : Event} (spares : w.Spares e)
+/-- An event that spares the old roots and the frozen values handles name, and
+whose access leaves the places the reference names, does not end the
+reference. -/
+private theorem passes_of (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) {e : Event} (spares : w.Spares e)
+    (calm : EvApart (Handled m.store) e)
     (leaves : ∀ a, e.kind = .access a → a.kind ≠ .read → Leaves r₀ v a) : CallWrites.PreservesRef r₀ ts v.support e := by
   have target : ∀ {q : Place}, q ∈ ts → Names v q := fun hq => .inl (by rw [fixed.targets]; exact hq)
+  have handled : ∀ {q : Place}, q ∈ ts ++ v.support.places → q.root.isFrozen = true → Handled m.store q.root :=
+    fun {q} hq inside => (List.mem_append.mp hq).elim (fun hq => t.handled (target hq) inside)
+      fun hq => t.handled (z := q.below [Layout.slots]) (.inr ⟨q, hq, rfl⟩) inside
   constructor
   · intro q us b kind same
     exact spares.binds q us b kind (by rw [same]; exact .inl fixed.old)
   · intro rs kind x hx
     exact ⟨fun same => spares.ends rs kind x hx (by rw [same]; exact .inl fixed.old), fun q hq same =>
-      spares.ends rs kind x hx (.inl (by rw [← same]; exact fixed.support hq))⟩
+      (fixed.support hq).elim (fun inside => calm.2.2.1 rs kind x hx (by rw [← same]; exact handled hq inside))
+        fun old => spares.ends rs kind x hx (.inl (by rw [← same]; exact old))⟩
   · intro o kind q hq same
-    exact spares.completes o kind (.inl (by rw [← same]; exact fixed.support hq))
+    rcases fixed.support hq with inside | old
+    · rw [same] at inside
+      cases inside
+    · exact spares.completes o kind (.inl (by rw [← same]; exact old))
   · intro a kind ne
     obtain ⟨_, all⟩ := leaves a kind ne
     refine ⟨fun q hq => Bool.eq_false_iff.mpr fun hit => ?_, fun q hq => ?_⟩
@@ -375,14 +445,20 @@ private theorem Tracked.made_host (fixed : Fixed w r₀ v ts) (t : Tracked w S r
 touches no old root, or a frame of the call made it by its row or its return, or
 it writes a place a host call of the call names. -/
 private theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
-    (live : m.ended = none) (history : R.AgreedRun m) {e : Event} (leaves : w.Leaves m m' e) {a : Access}
-    (kind : e.kind = .access a) (ne : a.kind ≠ .read) : Leaves r₀ v a := by
+    (live : m.ended = none) (history : R.AgreedRun m) {e : Event} (leaves : w.Leaves m m' e)
+    (calm : EvApart (Handled m.store) e) {a : Access} (kind : e.kind = .access a) (ne : a.kind ≠ .read) : Leaves r₀ v a := by
+  have other : ∀ {z : Place}, a.place.root ≠ z.root → Protected a.place z ∧
+      (a.kind = .consume → a.updateTarget = false → a.place.covers z = false) := fun ne =>
+    ⟨EntriesTyped.protect_apart ne, fun _ _ =>
+      Bool.eq_false_iff.mpr fun cover => ne (ov_covers_iff.mp cover).1.symm⟩
+  have frozen : ∀ z, Names v z → z.root.isFrozen = true → a.place.root ≠ z.root := fun z named inside same =>
+    calm.2.1 a kind ne (by rw [same]; exact t.handled named inside)
   have elsewhere : ¬ w.Old a.place.root → Leaves r₀ v a := by
     intro off
-    refine ⟨fun same => off (by rw [same]; exact fixed.old), fun z named => ?_⟩
-    have ne : a.place.root ≠ z.root := fun same => off (by rw [same]; exact (fixed.roots z named).1)
-    exact ⟨EntriesTyped.protect_apart ne, fun _ _ =>
-      Bool.eq_false_iff.mpr fun cover => ne (ov_covers_iff.mp cover).1.symm⟩
+    refine ⟨fun same => off (by rw [same]; exact fixed.old), fun z named => other ?_⟩
+    by_cases inside : z.root.isFrozen = true
+    · exact frozen z named inside
+    · exact fun same => off (by rw [same]; exact (fixed.roots z named (Bool.eq_false_iff.mpr inside)).1)
   have binding : a.place.root ≠ r₀ := by
     intro same
     obtain ⟨c, hc, over, _⟩ := leaves.spares.changes a kind ne (by rw [same]; exact fixed.old)
@@ -403,8 +479,10 @@ private theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w 
     let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
     obtain ⟨x, access⟩ := SelectionKept.access_of d.toRowRun mem
     refine ⟨binding, fun z named => ?_⟩
+    by_cases inside : z.root.isFrozen = true
+    · exact other (frozen z named inside)
     have keeps := access_keeps (WaitingKept.respects d) x (by rw [access]; exact ne)
-      (t.row_kept d fixed rfl stack named)
+      (t.row_kept d fixed rfl stack named (Bool.eq_false_iff.mpr inside))
     rw [access] at keeps
     exact keeps
   · rw [kind] at made
@@ -502,7 +580,8 @@ private theorem Tracked.hosts_step (fixed : Fixed w r₀ v ts) (t : Tracked w S 
 reference names, leaves the reference as it was. -/
 private theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (reach : R.Reached m)
     (live : m.ended = none) (history : R.AgreedRun m) (next : w.At m') {new : List Event}
-    (grows : m'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves m m' e) (rel : FrameStep.Rel s m m')
+    (grows : m'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves m m' e)
+    (calm : ∀ e ∈ new, EvApart (Handled m.store) e) (handles : HandlesKept m.store m'.store) (rel : FrameStep.Rel s m m')
     (moves : ∀ r, w.Old r → Standing r m.store →
       Standing r m'.store ∧ Edits (WritesUnder.Under w.chosen) r m.store m'.store)
     (within : CallScope.Within S (w.body.structuralRow R.tc) w.call.act m'.store)
@@ -511,7 +590,7 @@ private theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ 
     (hosts : ∀ y, m'.strand? w.call.strand = some y → ∀ k d ws p u, y.mode = .host k d ws p u → ∀ q ∈ d :: ws,
       q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z) : Tracked w S r₀ v m' := by
   have leaves : ∀ e ∈ new, ∀ a, e.kind = .access a → a.kind ≠ .read → Leaves r₀ v a := fun e he a kind ne =>
-    t.event_leaves fixed reach live history (all e he) kind ne
+    t.event_leaves fixed reach live history (all e he) (calm e he) kind ne
   have events : stepEvents m m' = new := stepEvents_append (by rw [grows]; simp)
   -- A root the call selects no place in is as it was.
   have still : ∀ {r : Root}, w.Old r → (∀ c, w.chosen c → c.root ≠ r) → Standing r m.store →
@@ -533,19 +612,54 @@ private theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ 
   obtain ⟨i, last⟩ : ∃ i, lastBind m.trace r₀ = some (i, ts, v.support) := by
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach r₀ v ts t.root fixed.targets
     exact ⟨i, last⟩
-  refine ⟨next, within, root, ?_, fun z named => ?_, fun z named => ?_, saved, hosts⟩
-  · rw [grows]
-    exact (valid_over new last t.valid fun e he => passes_of fixed (all e he).spares (leaves e he)).2
-  · exact (moves _ (fixed.roots z named).1 (t.standing z named)).1
-  · refine (t.kept z named).imp id fun ⟨formed, low⟩ => ⟨?_, low⟩
+  have moved : ∀ z, Names v z → z.root.isFrozen = false →
+      Edits (fun p _ => Protected p z) z.root m.store m'.store := by
+    intro z named nf
     have there := t.standing z named
     have edits := rel.edits z.root fun act name eq =>
-      ⟨there act name eq, (moves _ (fixed.roots z named).1 there).1 act name eq⟩
+      ⟨there act name eq, (moves _ (fixed.roots z named nf).1 there).1 act name eq⟩
     rw [events] at edits
-    rw [types]
-    refine formed.edits edits ?_
+    refine edits.mono ?_
     rintro p u ⟨e, he, a, kind, writes, rfl, _⟩
     exact ((leaves e he a kind fun read => by simp [Access.writes, read] at writes).2 z named).1
+  -- A frozen value it names, and one a selector of it lies in, is as it was.
+  have frozen : ∀ q ∈ v.selectors, q.root.isFrozen = true → m'.store.get? q = m.store.get? q := by
+    intro q hq inside
+    obtain ⟨o, p, eq, held⟩ := t.handled (z := q.below [Layout.slots])
+      (.inr ⟨q, List.mem_append_right _ hq, rfl⟩) inside
+    have eq : q.root = .frozen o := eq
+    exact FrameStep.get?_of_root (by rw [eq]; exact handles p o held)
+  have slots : ∀ q ∈ v.selectors, q.root.isFrozen = false →
+      Edits (fun p _ => Protected p (q.below [Layout.slots])) q.root m.store m'.store := fun q hq nf =>
+    moved (q.below [Layout.slots]) (.inr ⟨q, List.mem_append_right _ hq, rfl⟩) nf
+  refine ⟨next, within, root, ?_, ?_, fun z named => ?_, fun z named nf => ?_, saved, hosts⟩
+  · rw [grows]
+    exact (valid_over new last t.valid fun e he => passes_of fixed t (all e he).spares (calm e he)
+      (leaves e he)).2
+  · refine Anchors.live_moved (fun q hq back => ?_) (fun q hq nf o get => ?_) (.of_handles handles) t.live
+    · by_cases inside : q.root.isFrozen = true
+      · rw [frozen q hq inside]
+        exact back
+      · exact heads_kept (Q := fun h => selectorBacked h = true) (fun _ _ same old => same.backed_eq.trans old)
+          (slots q hq (Bool.eq_false_iff.mpr inside)) back
+    · refine heads_kept (Q := fun h => h = some (.owned (.handle o))) (fun _ _ same old => ?_) (slots q hq nf) get
+      subst old
+      cases same
+      rfl
+  · by_cases inside : z.root.isFrozen = true
+    · intro act name eq
+      rw [eq] at inside
+      cases inside
+    · exact (moves _ (fixed.roots z named (Bool.eq_false_iff.mpr inside)).1 (t.standing z named)).1
+  · refine (t.kept z named nf).imp id fun ⟨formed, low⟩ => ⟨?_, low⟩
+    rw [types]
+    exact formed.edits (moved z named nf) fun _ _ away => away
+
+/-- One list of events is what a trace grew by. -/
+private theorem events_eq {t t' : History} {new new' : List Event} (one : t' = t ++ new.toArray)
+    (two : t' = t ++ new'.toArray) : new' = new := by
+  have eq := congrArg Array.toList (two.symm.trans one)
+  simpa using eq
 
 /-- A step of any strand that leaves the callee on its stack leaves the reference
 as it was. -/
@@ -557,7 +671,10 @@ theorem Tracked.step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h :
   have reach := h.1
   have rel := FrameStep.stepAt_rel (src := .strand s)
     (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
-  refine t.after fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 next grows all rel (fun r old there => ?_) ?_
+  obtain ⟨new', grows', calm⟩ := FrozenFrames.step_events h
+  obtain rfl := events_eq grows grows'
+  refine t.after fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 next grows all calm
+    (FrozenSteps.handles_by reach h.2.2.2.2.2.1 h.2.2.2.1) rel (fun r old there => ?_) ?_
     (t.saved_step fixed h direct) (t.hosts_step fixed h)
   · obtain ⟨stands, edits, _⟩ := t.during.move h direct stays goes old there
     exact ⟨stands, edits⟩
@@ -600,7 +717,9 @@ theorem Tracked.produce (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (
         exact strandAt_setL_other was same
       obtain rfl := Option.some.inj (now.symm.trans there)
       exact ⟨rfl, fun k' d ws p u eq => ⟨u, eq⟩⟩
-  refine t.after fixed reach live history next grows all rel (fun r old there => ?_) ?_ (fun y there up shape => ?_)
+  obtain ⟨new', grows', calm⟩ := FrozenFrames.production_events reach history (ExitHistory.recording reach) step
+  obtain rfl := events_eq grows grows'
+  refine t.after fixed reach live history next grows all calm (FrozenSteps.handles_production reach history step) rel (fun r old there => ?_) ?_ (fun y there up shape => ?_)
     fun y there k d ws p u eq => ?_
   · obtain ⟨stands, edits, _⟩ := t.during.produce reach step old there
     exact ⟨stands, edits⟩
@@ -644,7 +763,8 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
         rw [← hy]
         exact congrArg (Strands.strandAt · w.call.strand) strands.symm
       obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt here r₀ v ts t.root fixed.targets
-      refine ⟨now, by rw [store]; exact t.within, by rw [store]; exact t.root, ?_, by rw [store]; exact t.standing,
+      refine ⟨now, by rw [store]; exact t.within, by rw [store]; exact t.root, ?_, by rw [store]; exact t.live,
+        by rw [store]; exact t.standing,
         by rw [store]; exact t.kept, fun y hy => t.saved y (found y hy),
         fun y hy => t.hosts y (found y hy)⟩
       have push : m'.trace = m.trace ++ [(⟨[], .hostTermination status, [], true⟩ : Event)].toArray :=
@@ -724,7 +844,9 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
   have record : (m.afterRow st.id store evs).record = true := (Machine.afterRow_record _ _ _ _).trans recording
   have ended := congrArg Machine.trace
     (FrameStep.emit_eq (m.afterRow st.id store evs) st.id (activationEnd (m.afterRow st.id store evs) g.act) record)
-  have firsts : ∀ e ∈ first, CallWrites.PreservesRef r₀ ts v.support e := by
+  obtain ⟨first', grows', calm⟩ := (FrozenFrames.row_events h run stack res).1.events
+  obtain rfl := events_eq grows grows'
+  have firsts : ∀ e ∈ first', CallWrites.PreservesRef r₀ ts v.support e := by
     intro e he
     obtain ⟨ev, mem, kind⟩ := rows e he
     have spares := t.during.row reach h.2.2.2.2.2.1 run res mem kind
@@ -743,8 +865,8 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
         | refBind => cases is
       have dest := Dests.marked_dest acts.1.2 a mem mark
       cases dest
-    exact passes_of fixed spares fun a is ne =>
-      t.event_leaves fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 leaves is ne
+    exact passes_of fixed t spares (calm e he).1 fun a is ne =>
+      t.event_leaves fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 leaves (calm e he).1 is ne
   have ends : ∀ e ∈ FrameStep.emitted (m.afterRow st.id store evs) st.id
       (activationEnd (m.afterRow st.id store evs) g.act), CallWrites.PreservesRef r₀ ts v.support e := by
     intro e he
@@ -752,12 +874,14 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
     obtain ⟨roots, rfl, own⟩ := OwedRetire.activationEnd_own hk
     refine passes_end rfl fun r hr => ?_
     obtain ⟨x, rfl⟩ := own r hr
-    exact ⟨fun same => apart x same.symm, fun q hq same => away x (by rw [← same]; exact fixed.support hq)⟩
+    exact ⟨fun same => apart x same.symm, fun q hq same =>
+      (fixed.support hq).elim (fun inside => by rw [same] at inside; cases inside)
+        fun old => away x (by rw [← same]; exact old)⟩
   have after : lastBind ((m.afterRow st.id store evs).emit st.id
         (activationEnd (m.afterRow st.id store evs) g.act)).trace r₀ = some (i, ts, v.support) ∧
       refValid ((m.afterRow st.id store evs).emit st.id
         (activationEnd (m.afterRow st.id store evs) g.act)).trace r₀ = true := by
-    obtain ⟨bound, valid⟩ := valid_over first last t.valid firsts
+    obtain ⟨bound, valid⟩ := valid_over first' last t.valid firsts
     rw [← grows] at bound valid
     rw [ended]
     exact valid_over _ bound valid ends

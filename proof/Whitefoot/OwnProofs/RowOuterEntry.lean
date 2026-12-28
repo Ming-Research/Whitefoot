@@ -627,7 +627,7 @@ theorem valid_before (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {p
       obtain ⟨_, count', row', path', _⟩ := d.finalBoundary
       rw [(path.same_cut d.f.point path' (count.trans count'.symm)).2]
       exact d.toRowRun.binds_of_refWrites (List.mem_flatMap.mpr ⟨_, inNode, List.mem_append_right _ ha⟩)
-    | _ => simp at ha
+    | _ => simp [Ev.begun] at ha
 
 /-- The reference variable a formed place goes through is a user's, valid at
 the event. -/
@@ -874,7 +874,8 @@ theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
   · exact ih r ts base old user
   rcases (rowPrefixBindings C P Ty d).1.2 ⟨row, u0, acc, a, added, next, t, path, step, rest⟩ _ ts base new with
     atomic | ⟨pre, e, post, i, name, split, slot, _, source⟩
-  · obtain ⟨y, q0, g0, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape atomic
     have begins : d.node.beginsAtomic = true := List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩
     refine ⟨fun q hq _ => ?_, fun _ _ => .inl begins⟩

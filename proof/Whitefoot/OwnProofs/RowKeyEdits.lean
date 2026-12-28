@@ -12,7 +12,7 @@ itself and not only for a place above it, so an access of an event the
 reference survives covers no key set the location selects, and the location
 selects the same key set after it. The comparison is the one the targets use
 (`rowComparisonSound`), read under the key set's valuation: the answers hold
-under it (`ProvesHolds`), the entries that ground an answer name no symbol,
+under it (`FrameAnswersThroughout`), the entries that ground an answer name no symbol,
 and the access's own location names no identity of a key set
 (`SelectorIdentities`).
 -/
@@ -224,7 +224,7 @@ theorem comparisons_under (d : RowContext C P Ty) (v : Valuation) (now : Store)
     simpa [RPlace.extend] using cover
 
 theorem answers_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) :
-    ∀ q, d.context.proves q = true → q.holds d.context.tc v d.m.store d.f.act = true :=
+    ∀ q, d.context.proves q = true → q.answerHolds d.context.tc v d.m.store d.f.act = true :=
   d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point v vals
 
 theorem entry_held (d : RowContext C P Ty) : heldWellFormed d.m.store d.f.act = true := by
