@@ -22,7 +22,11 @@ theorem project_endHandle (m : Machine P) (s : StrandId) (o : ObjId) (r : Option
   simp only [endHandle, show (projected m).obj? o = m.obj? o from rfl, set, project_emit]
   cases m.obj? o with
   | none => rfl
-  | some ob => split <;> first | rfl | split <;> rfl
+  | some ob =>
+    dsimp only
+    split
+    · rfl
+    split <;> rfl
 
 theorem project_endHandles (m : Machine P) (s : StrandId) (os : List ObjId) :
     endHandles (projected m) s os = (endHandles m s os).map (withPending clock n) := by
@@ -70,11 +74,13 @@ theorem project_endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (r : Option
   cases m.obj? o with
   | none => rfl
   | some ob =>
+    dsimp only
     split
     · rfl
     cases r with
-    | none => split <;> rfl
+    | none => dsimp only; split <;> rfl
     | some dest =>
+      dsimp only
       split
       · rfl
       split
@@ -87,5 +93,53 @@ theorem project_endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (r : Option
       exact congrArg (fun x => Except.ok (ε := String) (x, ([] : List Pending)))
         (project_emit clock n { u with store } s
           [.access { kind := .consume, place := root }, .access { kind := .write, place := dest }])
+
+/-- Reading several frames as one still leaves a frame until the
+last activation has returned. -/
+theorem stack_empty (fs : List (Frame P)) : (stack n fs).isEmpty = fs.isEmpty := by
+  cases fs with
+  | nil => rfl
+  | cons f rest =>
+    change (push n f (stack n rest)).isEmpty = false
+    cases stack n rest with
+    | nil => rfl
+    | cons g gs => rw [push]; split <;> rfl
+
+def projectStep : StrandStep P → StrandStep (Point P)
+  | .next u es => .next (projected u) es
+  | .stop reason => .stop reason
+  | .absent => .absent
+  | .completed => .completed
+
+local notation "mapped" => strand Point.own (stack n) clock.number
+
+theorem project_pending (m : Machine P) (st : Strand P) (p : Pending) :
+    pendingStep (projected m) (mapped st) p = projectStep clock n (pendingStep m st p) := by
+  have idEq : (mapped st).id = st.id := rfl
+  have storeEq : (projected m).store = m.store := rfl
+  cases p with
+  | release dest walk =>
+    simp only [pendingStep, storeEq, idEq, project_release]
+    cases release walk m st.id dest with
+    | error => rfl
+    | ok pair =>
+      rcases pair with ⟨u, ps⟩
+      simp only [Except.map, withPending, projectStep, project_set]
+      rfl
+  | endOfLife o r =>
+    simp only [pendingStep, idEq, project_endOfLife]
+    cases endOfLife m st.id o r with
+    | error => rfl
+    | ok pair =>
+      rcases pair with ⟨u, ps⟩
+      simp only [Except.map, withPending, projectStep, project_set]
+      rfl
+  | drop act =>
+    have empty : (mapped st).frames.isEmpty = st.frames.isEmpty := stack_empty n st.frames
+    simp only [pendingStep, storeEq, idEq, empty, project_emit]
+    split
+    · rfl
+    simp only [projectStep, project_set]
+    rfl
 
 end Kernel.InOrder
