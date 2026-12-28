@@ -116,7 +116,7 @@ theorem SetRead.place_typed (S : SetRead sp fn pos s0 s rd written pm p e) (fit 
   have base : ∀ {x : Tok} {steps : List Tree}, p.kids = .node "pbase" [.leaf x] :: steps →
       p = .node "place" p.kids ∧ pm.held.lookup x.text = none := by
     intro x steps hk
-    obtain ⟨whole, _, _, word⟩ := place_shape (m := pm) (by rw [S.still]; exact fit) hk
+    obtain ⟨whole, _, _, word⟩ := place_shape (m := pm) S.atoms (by rw [S.still]; exact fit) hk
     exact ⟨by rw [hk]; exact whole, not_held S.atoms word⟩
   constructor
   · intro x steps held path t u hk below ht hu
@@ -312,8 +312,9 @@ theorem assigned_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) 
     obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
     have before : e0.exit = none ∧ e0.dst.pos = pt.pos ∧ e0.dst.phase = 1 := by
       cases called : e0.call <;> rw [called] at live same one <;> exact ⟨live, same, one⟩
-    exact ⟨m, .inr rfl, (assigned_leaves (assigned_sends (pt := { pt with phase := 0 }) _ _ hs rfl stmt kind update
-      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun (_, r) => .leave r) pt).reads fun _ => rfl⟩
+    refine ⟨m, .inr rfl, ?_⟩
+    exact assigned_leaves (assigned_sends (pt := { pt with phase := 0 }) _ _ hs rfl stmt kind update
+      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun x => .leave x.2) pt
 
 end SlotOrigin
 

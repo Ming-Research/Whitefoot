@@ -161,7 +161,7 @@ theorem stmtRow_near (fn : src.fn? p.fn = some f) (next_ : pi.next = followingWi
     edge_ fun a h => by cases h; exact near_here
   have jumpLoop : ∀ {est own first q}, RowFinishes (All (Near f p))
       (edge (fun q _ => q) prm info f act p.pos p.phase est (some ((q, 3), [])) first own) :=
-    edge_ fun a h => by cases h; exact near_lit (by decide)
+    edge_ fun a h => by cases h; exact near_lit (ph := 3) (by decide)
   have chosen : ∀ {est k q}, testTarget info f p.pos p.phase est pi.stmt k
       (testEdge f.body p.pos pi.stmt pi.next k) = some q → Near f p { fn := p.fn, pos := q.1.1, phase := q.1.2 } := by
     intro est k q h

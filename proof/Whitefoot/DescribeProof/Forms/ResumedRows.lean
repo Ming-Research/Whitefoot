@@ -108,7 +108,7 @@ theorem slot_free (premises : DescribePremises w permits src env entryStart rece
 
 /-- A row that begins by taking the result has the slot listed, under the name
 the acts give the result. -/
-theorem Here.slot_listed (h : Here R src m prior s f strand fn s0 st0 inputs) {copy : Bool} {k : Held → Row SourcePt}
+theorem Here.slot_listed (_h : Here R src m prior s f strand fn s0 st0 inputs) {copy : Bool} {k : Held → Row SourcePt}
     (row : Code.rowAt (R.code src) f.point f.act =
       takeOne (Place.binding f.readAct (hiddenName "result" f.point.pos)) (some copy) k) :
     (hiddenName "result" f.point.pos, RootTypes.takenName f.point.pos, none) ∈
