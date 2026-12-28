@@ -9,11 +9,11 @@ the other selects (`refPart_taken`). Two facts of that target are asked for.
 
 - `selected_projection`: it records the reference its root's paths are selected
   through. A run a parameter was passed whole is the one that need not.
-- `selected_keys`: the key sets `partKeys` reads from it are those of the other
+- `formed_part_keys`: the key sets `partKeys` reads from it are those of the other
   reference. The other's value was given by the target, or handed on by a copy
   or a join from a value that was, so its key sets are the ones of the
   reference the target's path was selected through, or of the run an element
-  was taken of (`target_carries`).
+  was taken of (`target_keys`).
 
 Neither asks where the acts that found the place end, what act forms the
 reference, or what the new reference is named.
@@ -40,19 +40,19 @@ theorem selected_projection {st : State σ} {t : RefTarget}
 
 /-- The key sets of `h` are those of what the target's own path is selected
 through: the reference its root records, or the run an element was taken of. -/
-structure Carries (memo : List (String × Option Held)) (t : RefTarget) (h : Held) : Prop where
+structure KeysThrough (memo : List (String × Option Held)) (t : RefTarget) (h : Held) : Prop where
   plain : t.capture = .plain → ∀ c, t.projection = some c →
     ((contentIn memo c).map Held.selectors).getD [] = h.selectors
   element : ∀ run below, t.capture = .element run below →
     ((contentIn memo run).map Held.selectors).getD [] = h.selectors
 
-theorem Carries.alike {memo : List (String × Option Held)} {t u : RefTarget} {h : Held} (was : Carries memo u h)
-    (same : u.capture = t.capture ∧ u.projection = t.projection) : Carries memo t h :=
+theorem KeysThrough.alike {memo : List (String × Option Held)} {t u : RefTarget} {h : Held} (was : KeysThrough memo u h)
+    (same : u.capture = t.capture ∧ u.projection = t.projection) : KeysThrough memo t h :=
   ⟨fun plain c projection => was.plain (same.1.trans plain) c (same.2.trans projection),
     fun run below element => was.element run below (same.1.trans element)⟩
 
-theorem Carries.keyed {memo : List (String × Option Held)} {t : RefTarget} {g h : Held} (was : Carries memo t g)
-    (same : h.selectors = g.selectors) : Carries memo t h :=
+theorem KeysThrough.keyed {memo : List (String × Option Held)} {t : RefTarget} {g h : Held} (was : KeysThrough memo t g)
+    (same : h.selectors = g.selectors) : KeysThrough memo t h :=
   ⟨fun plain c projection => (was.plain plain c projection).trans same.symm,
     fun run below element => (was.element run below element).trans same.symm⟩
 
@@ -60,9 +60,9 @@ theorem same_selectors {g h : Held} (same : sameHeld (some h) (some g) = true) :
   cases h <;> cases g <;> simp [sameHeld, Held.same, Held.selectors] at same ⊢ <;> simp [same]
 
 /-- What a target gives has the key sets of what it was selected through. -/
-theorem given_carries {t : RefTarget} {v : SValuation} {memo : List (String × Option Held)}
+theorem given_keys {t : RefTarget} {v : SValuation} {memo : List (String × Option Held)}
     {tyOf : String → Option σ.Ty} {name : String} {h : Held} (given : t.given σ v memo tyOf name = some h) :
-    Carries memo t h := by
+    KeysThrough memo t h := by
   constructor
   · intro plain c projection
     unfold RefTarget.given at given
@@ -87,12 +87,12 @@ theorem ver_evaluated {v : SValuation} {memo : List (String × Option Held)} {ty
 /-- The value a reference has carries the key sets of the target it selects,
 through every copy and join it was handed on by. The selected targets agree
 in what they were selected through. -/
-theorem target_carries {st : State σ} (well : st.WellFormed = true) {v : SValuation} :
+theorem target_keys {st : State σ} (well : st.WellFormed = true) {v : SValuation} :
     ∀ (n : Nat) (x : String) (t : RefTarget) (h : Held), t ∈ st.targetsOf n x →
       t.selected v (evalAll σ v st) = true →
       (∀ u ∈ st.targetsOf n x, u.selected v (evalAll σ v st) = true →
         u.capture = t.capture ∧ u.projection = t.projection) →
-      contentIn (evalAll σ v st) (st.canon x) = some h → Carries (evalAll σ v st) t h
+      contentIn (evalAll σ v st) (st.canon x) = some h → KeysThrough (evalAll σ v st) t h
   | 0, _, _, _, mem, _, _, _ => (List.not_mem_nil mem).elim
   | n + 1, x, t, h, mem, chosen, alone, content => by
     obtain ⟨node, inside, named⟩ := node_of_has (Iterations.has_of_content content)
@@ -131,14 +131,14 @@ theorem target_carries {st : State σ} (well : st.WellFormed = true) {v : SValua
               cases agree
             | some g =>
               rw [given] at agree
-              exact ((given_carries given).alike same).keyed (same_selectors agree)
+              exact ((given_keys given).alike same).keyed (same_selectors agree)
           · cases gives
         · have gives := val_content well inside kind content
           unfold nodeContent at gives
           rw [kind] at gives
           dsimp only at gives
           rw [first] at gives
-          exact (given_carries gives).alike same
+          exact (given_keys gives).alike same
     · have stored : st.targetsOf (n + 1) x = st.targetsOf n y := by
         rw [paths]
         rcases kind with kind | kind | ⟨o, kind⟩ <;> rw [kind] <;> rfl
@@ -155,7 +155,7 @@ theorem target_carries {st : State σ} (well : st.WellFormed = true) {v : SValua
           rw [kind] at gives
           exact gives
       rw [stored] at mem alone
-      refine target_carries well n y t h mem chosen alone ?_
+      refine target_keys well n y t h mem chosen alone ?_
       rw [canon_of_has well (Iterations.has_of_content read)]
       exact read
     · have stored : st.targetsOf (n + 1) x = ins.zipIdx.flatMap fun (y, i) =>
@@ -180,8 +180,8 @@ theorem target_carries {st : State σ} (well : st.WellFormed = true) {v : SValua
         dsimp only at gives
         rw [taken] at gives
         exact gives
-      have was : Carries (evalAll σ v st) u h := by
-        refine target_carries well n y u h below ?_ (fun w listed selected => ?_) ?_
+      have was : KeysThrough (evalAll σ v st) u h := by
+        refine target_keys well n y u h below ?_ (fun w listed selected => ?_) ?_
         · show (v.holds u.cond && choiceHolds (evalAll σ v st) u.choice) = true
           rw [holds.2]
           exact choice
@@ -199,7 +199,7 @@ theorem target_carries {st : State σ} (well : st.WellFormed = true) {v : SValua
 
 /-- The key sets a reference formed below what `ref` refers to is given are
 those of `ref`, where the value of its own it is formed with has them. -/
-theorem selected_keys {st : State σ} (well : st.WellFormed = true) {v : SValuation} {ref : String} {t : RefTarget}
+theorem formed_part_keys {st : State σ} (well : st.WellFormed = true) {v : SValuation} {ref : String} {t : RefTarget}
     {keys : List Place}
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
     (projection : t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root)
@@ -209,7 +209,7 @@ theorem selected_keys {st : State σ} (well : st.WellFormed = true) {v : SValuat
   obtain ⟨mem, chosen⟩ : t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true :=
     List.mem_filter.1 (by rw [one]; exact List.mem_cons_self)
   obtain ⟨h, content, rfl⟩ := Option.map_eq_some_iff.1 held
-  have carried := target_carries well _ ref t h mem chosen (fun u inside selected => by
+  have carried := target_keys well _ ref t h mem chosen (fun u inside selected => by
     have listed : u ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) :=
       List.mem_filter.2 ⟨inside, selected⟩
     rw [one] at listed
