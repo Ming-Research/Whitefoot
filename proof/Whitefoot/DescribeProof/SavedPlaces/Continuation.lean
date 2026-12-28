@@ -20,19 +20,20 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 
 def NamesStep (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S pre act post, (p, some S, pre ++ act :: post) ∈ (R.symbolic src).transfers (R.derives src) →
-    StepAt NamedWith (S.applyAll pre) act
+    NamesAct (S.applyAll pre) act
 
-theorem transfer_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (step : NamesStep R src) {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
+theorem transfer_saved (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (types : TypesStep R src) (step : NamesStep R src)
+    {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     (taken : ActsTaken (R.setting src) S acts a b inputs out)
-    (initial : ∀ v, inputs v → CoversUnder (R.setting src) S a v →
-      (∃ A, Alive (R.setting src) S v a A) ∧ PlacesNamed S v a) :
-    ∀ w, out w → CoversUnder (R.setting src) (S.applyAll acts) b w → PlacesNamed (S.applyAll acts) w b := by
-  refine named_prefix (post := []) know accepts (by rw [List.append_nil]; exact mem) wf ?_ taken initial
-  intro xs op ys eq
-  exact step p S xs op ys (eq ▸ mem)
+    (initial : ∀ v, inputs v → CoversUnder (R.setting src) S a v → SavedAt S v a) :
+    ∀ w, out w → CoversUnder (R.setting src) (S.applyAll acts) b w → SavedAt (S.applyAll acts) w b := by
+  intro w hw cw
+  obtain ⟨_, _, ⟨A, al, _⟩, saved⟩ := named_with_prefix (post := []) know accepts types
+    (by rw [List.append_nil]; exact mem) wf (fun xs op ys eq => step p S xs op ys (eq ▸ mem)) taken initial w hw cw
+  exact ⟨⟨A, al⟩, saved.captured, saved.typed.1, saved.named.1⟩
 
 def WindowNames (R : Reader) (src : SourceProgram) : Prop :=
   let σ := R.setting src
@@ -75,19 +76,20 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     have more := readMeasures_more laws (wellFormed_iff.1 well)
     have before := FormsProof.covers_down laws well cw
     refine PlacesNamed.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) rfl rfl
-      (transfer_named know accepts step (continuation_listed into at_) called rest ?_ w hw before)
+      (transfer_saved know accepts types step (continuation_listed into at_) called rest ?_ w hw before).named
     intro u hu cu
     obtain ⟨v, hv, cv, keeps⟩ := hu.1
     have point := traced_keeps live trace (List.suffix_refl _) S at_
     have listed := (call_transfer know accepts into at_).1
-    have startAt : AtPoint True (S.applyAll pre) v a1 :=
-      transfer_points know accepts (fun _ => types) listed wf taken (fun x hx cx => (point x hx cx).2) v hv cv
-    have named := transfer_named know accepts step listed wf taken
-      (fun x hx cx => ⟨(point x hx cx).2.1, ih S at_ x hx cx⟩) v hv cv
+    have saved := transfer_saved know accepts types step listed wf taken
+      (fun x hx cx => saved_at know at_ cx (point x hx cx).2 (ih S at_ x hx cx)) v hv cv
+    have named := saved.named
+    have startAt : AtPoint True (S.applyAll pre) v a1 := ⟨saved.alive, fun _ => saved.typed⟩
     obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
     obtain ⟨callBack, given⟩ := returned v hv cv
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
-    refine ⟨?_, ?_⟩
+    refine ⟨?_, captured_call laws grown call keeps saved.captured callBack.1.1 callBack.1.2.1,
+      typed_call laws grown call keeps (kept.typed al callBack.1.2.1 valid trivial), ?_⟩
     · by_cases refs : info.refs = []
       · exact ⟨A, resume_values laws grown call refs callBack cv al valid keeps cu⟩
       have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken refs valid
@@ -160,7 +162,7 @@ theorem inputs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     (windows : WindowNames R src) (common : JoinRoots R src) (growth : GrowthInputs R src (m :: prior))
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :
     NamedInputs R src m prior := by
-  have keep := actsKeep_of know accepts live step
+  have keep := actsKeep_of know accepts types live step
   refine namedInputs_of keep fun s act => run_named know keep (live s act) common (header_names know accepts types growth live) ?_
   exact return_named know accepts ways types step validity resume windows (live s act)
 

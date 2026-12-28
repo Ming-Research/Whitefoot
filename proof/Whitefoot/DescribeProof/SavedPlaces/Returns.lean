@@ -43,9 +43,9 @@ theorem NamedReference.returned {t : RefTarget} {x root : String} {g : Held} {ty
       obtain ⟨d, found, _, rfl⟩ := projection_formal hp
       exact ClauseReads.content_shared wf wf wt (fun _ h => h) sub keeps
         (has_of_isVal (wf_known wf (root, d) (known_of_formal found)).2)
-  have post := root_storeView after afterRoots now
+  have post := root_storeView after (captured_rooted after afterRoots) now
   rw [proj, place, parent] at post
-  rw [Writes.contentValue_eq, root_storeView cover beforeRoots ver] at names
+  rw [Writes.contentValue_eq, root_storeView cover (captured_rooted cover beforeRoots) ver] at names
   refine ⟨y, now, ?_⟩
   rw [Locations.locations_in t wf wt sub hx, proj, place, parent, type, tyOf_cases wf wt sub (.inl hx),
     Writes.contentValue_eq, post]

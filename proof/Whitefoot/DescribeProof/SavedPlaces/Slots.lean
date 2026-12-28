@@ -1,6 +1,7 @@
 import Whitefoot.StateProof.PlacesSeen
 import Whitefoot.StateProof.Fits
 import Whitefoot.DescribeProof.SavedPlaces.Slice
+import Whitefoot.DescribeProof.SavedPlaces.Captures
 import Whitefoot.DescribeProof.HeldReferences.Settle
 
 /-!
@@ -20,7 +21,7 @@ variable {σ : StateSetting} {S : State σ} {v : SValuation} {a : ArrivalAt σ}
 
 /-- The current value under a root is the store viewed from the
 places of the entry capture, even after the parameter was rebound. -/
-theorem root_storeView (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
+theorem root_storeView (cover : CoversUnder σ S a v) (caps : Captured S v a)
     (ver : S.rootVer root = some ev) :
     ownedOf (rootContent S a root) = storeView (S.projectionOf root) (v.place root)
       ((S.projectionOf root).bind (contentIn (evalAll σ v S))) a.store := by
@@ -41,7 +42,7 @@ theorem root_storeView (cover : CoversUnder σ S a v) (rooted : S.formalsRooted 
     | some g => cases g <;> rfl
   | some d =>
     obtain ⟨p, g, ty, pos, value, _, typed⟩ := formal_captured cover mem formal
-    have captured := (capture_held cover rooted mem formal).symm.trans value
+    have captured := (caps root ev d mem formal).symm.trans value
     rw [projection_of_formal formal, pos]
     dsimp only
     rw [captured, Option.bind_some]
@@ -167,7 +168,7 @@ theorem physical_slots {base : RunBase} {es ks : List Place} {ty target : σ.Ty}
   rw [← ownedAt_suffix]
   exact Option.isSome_iff_exists.2 ⟨y, value⟩
 
-theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
+theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (caps : Captured S v a)
     {base : RunBase} {es : List Place} {ty : σ.Ty}
     (physical : ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
       Stands (ownedAt a.store base.toPlace) (σ.toRelSetting.slotPath ty k))
@@ -182,7 +183,7 @@ theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (rooted : S.formals
   have store : some y = ownedOf (rootContent S a root) → Stands (y.at? q) (σ.toRelSetting.slotPath ty k) := by
     intro same
     have h := landed_content lands a.store
-    rw [← root_storeView cover rooted ver, ← same, Option.bind_some] at h
+    rw [← root_storeView cover caps ver, ← same, Option.bind_some] at h
     rw [h]
     exact physical k mem
   rcases List.mem_cons.1 hy with now | actual

@@ -72,16 +72,18 @@ theorem NamedWith.source_within (laws : StateLaws σ) {S : State σ} (wf : S.Wel
 
 /-- Both kinds of edge supply the names at the end of the actual
 prefix. The argument acts precede a call. Only the listed continuation
-prefix follows it, and its temporary list starts anew. -/
+prefix follows it, and its temporary list starts anew. The types and
+the captures are carried with the names. A write uses them, and they do
+not follow from the coverage inside an edge. -/
 theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
-    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src) (types : TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
-      HoldsInState R src (fun S v a => (∃ A, Alive (R.setting src) S v a A) ∧ PlacesNamed S v a)
+      HoldsInState R src SavedAt
         (SPt.of f.point) (R.reading src m prior s f) inputs)
     (step : ∀ st xs act ys, (SPt.of f.point, some st, xs ++ act :: ys) ∈
-      (R.symbolic src).transfers (R.derives src) → StepAt NamedWith (st.applyAll xs) act)
+      (R.symbolic src).transfers (R.derives src) → NamesAct (st.applyAll xs) act)
     {T : State (R.setting src)} {a b : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
     {pre post : List (Act (R.setting src))}
     (listed : (SPt.of f.point, some T, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -90,9 +92,9 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
     {w : SValuation} (given : out w) (cover : CoversUnder (R.setting src) (T.applyAll pre) b w) :
     ∃ made, HeldReferences.ActsKept T made (pre ++ post) ∧
       Lasts (R.setting src) (T.applyAll pre) w b (madeAfter T made pre) ∧
-      NamedWith (T.applyAll pre) w b (madeAfter T made pre) := by
+      SavedWith (T.applyAll pre) w b (madeAfter T made pre) := by
   have init : T.WellFormed = true ∧ ∀ u, held u → CoversUnder (R.setting src) T a u →
-      (∃ A, Alive (R.setting src) T u a A) ∧ PlacesNamed T u a := by
+      SavedAt T u a := by
     clear taken given cover listed
     cases origin with
     | point _ _ state stands => exact ⟨know.states _ _ state, point _ stands _ state⟩
@@ -105,20 +107,20 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
       refine ⟨quiet.2.wellFormed, ?_⟩
       intro u hu cov
       rw [← List.append_nil before] at edge
-      have beforeNames := named_with_prefix (pre := before) (post := []) know accepts edge wf
+      have beforeNames := named_with_prefix (pre := before) (post := []) know accepts types edge wf
         (fun xs op ys eq => step S xs op ys (by rw [List.append_nil, eq] at edge; exact edge))
         first (point _ stands S state)
       obtain ⟨v, hv, cv, keeps⟩ := hu.1
       have place := fun x h => before_place know.reads into first ⟨v, hv, cv⟩ (r := x) h
-      obtain ⟨⟨A, al, _⟩, _⟩ := in_place_with False know.laws well call (callValued_values refs)
+      obtain ⟨⟨A, al, _⟩, typed⟩ := in_place_with True know.laws well call (callValued_values refs)
         trace same place hu cov (by
           intro z hz cz
-          obtain ⟨_, _, ⟨B, live, _⟩, _⟩ := beforeNames z hz cz
-          exact ⟨⟨B, live⟩, False.elim⟩)
-      obtain ⟨_, _, _, named⟩ := beforeNames v hv cv
-      have old := named.1.quiet well quiet.2.wellFormed quiet.1 keeps
+          obtain ⟨_, _, ⟨B, live, _⟩, saved⟩ := beforeNames z hz cz
+          exact ⟨⟨B, live⟩, fun _ => saved.typed.1⟩)
+      obtain ⟨_, _, _, saved⟩ := beforeNames v hv cv
+      have old := saved.named.1.quiet well quiet.2.wellFormed quiet.1 keeps
         (cov.1.trans cv.1.symm) (cov.2.1.trans cv.2.1.symm)
-      refine ⟨⟨A, al⟩, ?_⟩
+      refine ⟨⟨A, al⟩, captured_call know.laws well call keeps saved.captured rfl rfl, typed trivial, ?_⟩
       intro root x mem known ref p pos still
       have ownRoot : referentBinding root = none := by
         cases eq : referentBinding root with
@@ -130,7 +132,7 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
           cases known
       exact old root x mem known ref p pos (valid_before_in_place trace same place root x p
         (quiet.1.roots ▸ mem) ownRoot pos still)
-  refine named_with_prefix know accepts listed init.1 ?_ taken init.2 w given cover
+  refine named_with_prefix know accepts types listed init.1 ?_ taken init.2 w given cover
   intro xs op ys eq
   rw [eq, List.append_assoc] at listed
   exact step T xs op (ys ++ post) listed

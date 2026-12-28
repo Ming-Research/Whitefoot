@@ -58,42 +58,19 @@ theorem NamedWith.read (laws : StateLaws σ) (wf : S.WellFormed = true)
     (by rw [type, Option.bind_some, refers]; rfl) p pos live t one g held).copied
     well.wellFormed ht has (typed.trans type.symm) targets
 
-/-- Supplying the inputs for this act leaves every earlier witness
-unchanged. The act itself can therefore use the supplied valuation. -/
-theorem step_of_taken (step : ∀ made, S.WellFormed = true → act.formedIn S = true →
-    Coded S act → ActKept S made act → ∀ a b v w, CoversUnder σ S a v → Lasts σ S v a made →
-    NamedWith S v a made → ActTaken σ S v a b act → ActOutput S act v w →
-    CoversUnder σ (S.perform act) b w → NamedWith (S.perform act) w b (madeNext S made act)) :
-    StepAt NamedWith S act := by
-  intro made wf formed coded kept a b v w cover lasts was from_ after
-  obtain ⟨u, batch, same, _, fresh, taken, output⟩ := from_
-  subst u
-  have keeps : KeepsInputs S v (v.supply batch) := fun _ _ => by rw [evalAll_supply v S batch fresh]
-  obtain ⟨A, al, follows⟩ := lasts
-  refine step made wf formed coded kept a b _ w (coversUnder_supply batch fresh cover) ?_ ?_ taken output after
-  · refine ⟨A, alive_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl cover al, ?_⟩
-    intro x mem
-    obtain ⟨has, tracked⟩ := follows x mem
-    exact ⟨has, (carried_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl a A).tracked
-      x has (fun _ _ => trivial) tracked⟩
-  · exact ⟨was.1.quiet wf wf (.refl S) keeps rfl rfl, fun x mem =>
-      (was.2 x mem).quiet wf wf (.refl S) keeps rfl rfl (follows x mem).1⟩
-
 /-- A quiet act that creates no reference has no new location to
 supply. It still has to preserve every earlier temporary. -/
-theorem quiet_step (laws : StateLaws σ) (quiet : act.quiet = true) (none_ : act.makesReference? = none) :
-    StepAt NamedWith S act := by
-  apply step_of_taken
-  intro made wf formed _ _ a b v w cover lasts was taken output after
-  refine was.quiet laws wf formed quiet cover lasts taken output after ?_
+theorem quiet_names (laws : StateLaws σ) (quiet : act.quiet = true) (none_ : act.makesReference? = none) :
+    NamesAct S act := by
+  intro made wf formed _ _ a b v w cover lasts was taken output after _ _
+  refine was.named.quiet laws wf formed quiet cover lasts taken output after ?_
   intro name eq
   rw [none_] at eq
   cases eq
 
-theorem read_step (laws : StateLaws σ) (name root : String) (path : SPath) :
-    StepAt NamedWith S (.read name root path) := by
-  apply step_of_taken
-  intro made wf formed _ _ a b v w cover lasts was taken output after
-  exact was.read laws wf formed cover lasts taken output after
+theorem read_names (laws : StateLaws σ) (name root : String) (path : SPath) :
+    NamesAct S (.read name root path) := by
+  intro made wf formed _ _ a b v w cover lasts was taken output after _ _
+  exact was.named.read laws wf formed cover lasts taken output after
 
 end Kernel.DescribeProof.SavedPlaces

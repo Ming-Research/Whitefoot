@@ -23,13 +23,21 @@ holds a value. The value may have changed. -/
 def ShapesOn (o y : Owned) (q : Path) : Prop :=
   ∀ r : Path, r <+: q → shapeAt (some y) r = shapeAt (some o) r
 
-theorem ShapesOn.ancestor (h : ShapesOn o y q) (st : Stands (some o) q)
+/-- The shape of every proper prefix. What is at the place itself, and
+whether there is anything, is not compared. -/
+def ShapesAbove (o y : Owned) (q : Path) : Prop :=
+  ∀ (r : Path) (i : Nat) (s : Path), q = r ++ i :: s → shapeAt (some y) r = shapeAt (some o) r
+
+theorem ShapesOn.above (h : ShapesOn o y q) : ShapesAbove o y q :=
+  fun r _ _ eq => h r ⟨_, eq.symm⟩
+
+theorem ShapesAbove.ancestor (h : ShapesAbove o y q) (st : Stands (some o) q)
     {r s : Path} {i : Nat} (eq : q = r ++ i :: s) :
     ∃ hp t ps, y.at? r = some (.agg hp t ps) ∧ i < ps.length ∧
       (y.at? r).bind Owned.tag? = (o.at? r).bind Owned.tag? := by
   obtain ⟨hp, t, ps, old, lt⟩ := st r i s eq
   change o.at? r = some (.agg hp t ps) at old
-  have same := h r ⟨_, eq.symm⟩
+  have same := h r i s eq
   rw [shapeAt_some, shapeAt_some, old] at same
   rw [old]
   cases now : y.at? r with
@@ -41,8 +49,11 @@ theorem ShapesOn.ancestor (h : ShapesOn o y q) (st : Stands (some o) q)
       (show SameHeader (.agg hp t ps) v from shape_parts shape.symm)
     exact ⟨k, t, ys, rfl, len ▸ lt, rfl⟩
 
-theorem NamedPlaces.Named.of_shapes {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
-    (n : Named σ l projected o ty T el q) (h : ShapesOn o y q) :
+/-- A location names the place still where the shapes above it are kept.
+A location of one place also asks that a value is there. -/
+theorem NamedPlaces.Named.of_above {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
+    (n : Named σ l projected o ty T el q) (h : ShapesAbove o y q)
+    (value : (o.at? q).isSome = true → (y.at? q).isSome = true) :
     Named σ l projected y ty T el q := by
   have st : Stands (some y) q := by
     intro r i s eq
@@ -52,10 +63,14 @@ theorem NamedPlaces.Named.of_shapes {l : HeaderLoc} {projected : Bool} {ty el : 
     intro r i s eq
     obtain ⟨_, _, _, _, _, tag⟩ := h.ancestor n.stands eq
     exact tag
-  refine ⟨wild_kept _ tags st n.along, st, fun one => ?_⟩
+  exact ⟨wild_kept _ tags st n.along, st, fun one => value (n.value one)⟩
+
+theorem NamedPlaces.Named.of_shapes {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
+    (n : Named σ l projected o ty T el q) (h : ShapesOn o y q) :
+    Named σ l projected y ty T el q := by
+  refine n.of_above h.above fun value => ?_
   have same := h q (List.prefix_refl _)
   rw [shapeAt_some, shapeAt_some] at same
-  have value := n.value one
   simpa only [Option.isSome_map, value] using congrArg Option.isSome same
 
 /-- Choose one comparison for a complete path. When a written prefix

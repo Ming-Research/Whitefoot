@@ -212,6 +212,7 @@ import Whitefoot.StateProof.Header.SavedInput
 import Whitefoot.StateProof.Header.HeldPlaces
 import Whitefoot.StateProof.Header.KeptPlaces
 import Whitefoot.StateProof.Header.ReturnedPlaces
+import Whitefoot.StateProof.Header.WrittenPlaces
 import Whitefoot.StateProof.CallWrites.Places
 import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.CallWrites.Roots
@@ -1607,6 +1608,7 @@ import Whitefoot.DescribeProof.HeldReferences.Acts
 import Whitefoot.DescribeProof.HeldReferences.Settle
 import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.SavedPlaces.Acts
+import Whitefoot.DescribeProof.SavedPlaces.Captures
 import Whitefoot.DescribeProof.SavedPlaces.Part
 import Whitefoot.DescribeProof.SavedPlaces.Prefix
 import Whitefoot.DescribeProof.SavedPlaces.Backedge
