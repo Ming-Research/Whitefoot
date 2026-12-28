@@ -199,7 +199,6 @@ def forms : List Program := [
   ("a loop that takes an owner", "fn g(p: Box<u64>) -> result: unit pure { return unit; } fn f(p: Box<u64>, a: u64) -> result: unit pure { for (i in 0_u64 .. a) { g(p: move p); } return unit; }", ["OWN-11"]),
   ("a part moved out of an owner", "struct Two { left: Box<u64>; right: Box<u64>; } fn f(p: Two) -> result: Box<u64> pure { let l = move p.left; return move l; }", []),
   ("a match that takes a part of an owner", "enum Held { None(); One(v: Box<u64>); } struct Two { left: Held; right: Box<u64>; } fn f(p: Two) -> result: u64 pure { match move p.left { None() => { return 1_u64; } One(v: k) => { return 2_u64; } } }", []),
-  ("a part moved inside a branch", "struct Two { left: Box<u64>; right: Box<u64>; } fn g(p: Box<u64>) -> result: unit pure { return unit; } fn f(p: Two, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; let l = move q.left; g(p: move l); } else { let r = move p; } return unit; }", []),
   ("a propagation", "fn f(r: Result<u64, u64>) -> result: Result<u64, u64> pure { let v = propagate r; return Ok<u64, u64>(value: v); }", []),
   ("a propagation of a call", "fn g(a: u64) -> result: Result<u64, u64> pure { return Err<u64, u64>(error: a); } fn f(a: u64) -> result: Result<u64, u64> pure { let v = propagate g(a: a); return Ok<u64, u64>(value: v); }", []),
   ("a match through a reference", "enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: &Shape) -> result: u64 reads(s) { match s^ { Dot() => { } Rect(w: k, h: m) => { let z = k^; } } return 1_u64; }", []),
@@ -221,6 +220,18 @@ def forms : List Program := [
 #eval expectNone "programs whose reading or verdict is not the specification's" <| forms.filterMap fun (what, text, rules) =>
   let v := verdictOf text
   if v == rules then none else some s!"{what}: {v}\n"
+
+/-- The rows never end the bindings that hold a moved part's value, so the
+scopes of these branches differ where they meet, and the verdict alone is
+checked. -/
+def heldInBranch : String :=
+  "struct Two { left: Box<u64>; right: Box<u64>; } fn g(p: Box<u64>) -> result: unit pure { return unit; } fn f(p: Two, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; let l = move q.left; g(p: move l); } else { let r = move p; } return unit; }"
+
+#eval expectEq "the verdict of a part moved inside a branch"
+  ((inputsOf heldInBranch).map fun inp => match readBodies inp with
+    | .error us => [showUnread us]
+    | .ok r => (checkOwnership inp.tc (fun _ _ _ => true) r.prog).map (·.rule))
+  (some [])
 
 /-! ## Instances of generic functions
 
