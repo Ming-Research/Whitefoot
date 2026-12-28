@@ -412,13 +412,16 @@ def handlesEnded (t : Array Event) (o : ObjId) : Nat :=
 often as a value holds it, as `handlesHeld` counts the store. -/
 def storeHandles (s : Store) : List ObjId := s.roots.flatMap fun x => x.2.handleList
 
-/-- The handles the states of shared objects hold, among those a store holds
-(`storeHandles`). -/
+/-- The object whose state, frozen value or word a root is. -/
+def Root.object? : Root → Option ObjId
+  | .state o | .frozen o | .word o => some o
+  | _ => none
+
+/-- The handles the states and values of objects hold, among those a store
+holds (`storeHandles`): a shared object's state and a frozen object's value
+may both hold handles [SHARE-1]. -/
 def stateHandles (s : Store) : List ObjId :=
-  s.roots.flatMap fun x =>
-    match x.1 with
-    | .state _ => x.2.handleList
-    | _ => []
+  s.roots.flatMap fun x => if x.1.object?.isSome then x.2.handleList else []
 
 /-- The handles the bindings of the entry's caller hold, among those a store
 holds, where the entry's call brings such bindings (`EntryStart.act`). -/
@@ -675,9 +678,9 @@ def EndsByHost (t : History) : Prop :=
 
 /-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
 status: the handles a trace gives, those of the objects that exist before the
-entry starts among them, are those it ends, those the states of shared objects
+entry starts among them, are those it ends, those the states and values of objects
 still hold and those the bindings of the entry's caller hold, each as often as
-they hold it, and an object whose state is still there to hold one has itself
+they hold it, and an object whose state or value is still there to hold one has itself
 a handle that has not ended.
 
 The entry's caller keeps what it lent: a handle in its storage is its own to
@@ -693,7 +696,7 @@ def HandlesEndedOrKept {P : Type} (start : EntryStart) (m : Machine P) : Prop :=
     ¬ EndsByHost m.trace →
     (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o +
       (start.callerHandles m.store).count o) ∧
-    ∀ o v, (Root.state o, v) ∈ m.store.roots → v.handleList ≠ [] →
+    ∀ (r : Root) (o : ObjId) (v : Held), r.object? = some o → (r, v) ∈ m.store.roots → v.handleList ≠ [] →
       handlesEnded m.trace o < handlesGiven m.trace o
 
 /-- Clauses 4 and 5 concern the store left by the row, even when its control
@@ -716,7 +719,7 @@ allocation an owned value holds is ended or freed once.
 - No handle is ended twice, and when the execution has ended by the root
   context's return, its status holding no handle, every handle has been ended
   exactly once but those the entry's caller holds in the storage it lent and
-  those the states of shared objects hold, whose objects
+  those the states and values of objects hold, whose objects
   have a handle left (`HandlesEndedOrKept`): beside the caller's storage, a
   cycle of handles through states
   is the one way a handle is left. An execution the host terminates or a host
