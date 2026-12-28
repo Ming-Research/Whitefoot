@@ -188,7 +188,7 @@ theorem visits_later (visits : Visits R src s act E ms p a inputs v) (m : Machin
 
 /-- What an arrival settles into has its visits. -/
 theorem visits_settles {m : Machine SourcePt} {prior : List (Machine SourcePt)} {f : Frame SourcePt}
-    (visits : Visits R src s act E (m :: prior) (SPt.of f.point) a inputs v) (ready : Ready m s f ∨ WaitsAtGuard m s f)
+    (visits : Visits R src s act E (m :: prior) (SPt.of f.point) a inputs v) (ready : Ready m s f ∨ Reader.WaitsAtGuard m s f)
     (same : f.readAct = act)
     (settled : Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f))
     (valid : R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f))

@@ -226,6 +226,22 @@ def nested : String := program fourDecl
     !b.stretch && !b.next)
   (visitsAlong atomicParams HeaderPlaces.opening)
 
+/-! ## The counter among the places a header lists
+
+The update is a step to the next header. Where every path of the body leaves the loop
+the update is not reached, and the header lists no change of the counter. -/
+
+/-- Whether the header of the loop at a position lists the counter whole. -/
+def listsCounter (text : String) (pos : SPos) : Option Bool :=
+  (treeOf text).bind fun tree =>
+    match SymCode.into (symOf tree) { fn := "main", pos, tag := "header" } with
+    | .header _ _ h => h.counted.map fun b => h.writes.contains (b.root, { path := [] })
+    | _ => none
+
+#guard listsCounter nested [3] == some true && listsCounter nested [3, 0, 1] == some true
+#guard listsCounter (program "" ["  let k = 1_u64;", "  for (i in 0_u64..2_u64) {", "    set k = i;", "    break;", "  }",
+  "  let e = k;"]) [1] == some false
+
 /-! ## A call in the body, whose result the loop writes -/
 
 def calling : String := program fourDecl
