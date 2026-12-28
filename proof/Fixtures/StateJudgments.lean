@@ -297,4 +297,46 @@ def unreadable : Option (List SiteFault × List SiteFault) := do
   | some ([.unread _], [.noState]) => true
   | _ => false
 
+/-! ## A length only a requirement knows [OP-4]
+
+`requires i < r^.len` publishes the length of the referent's version and not its
+elements, so the version's measure is known where its value is not read. The
+setting is the source's with no length fixed by a type, so an array stands there
+as a window does: its length is its value's own. -/
+
+/-- The setting in which no measure is fixed by its type. -/
+def windows : StateSetting := { sourceStateSettingOf {} with measureFacts := fun _ _ _ _ => [] }
+
+inductive WindowVerdict where
+  | accepted
+  | missingBound
+  | other
+  deriving DecidableEq, Repr
+
+/-- The verdict of the subscript of `r^` by the parameter `i`, in the entry
+state of a function whose row is pure and that requires `i < r^.len` or
+requires nothing, with whether the state reads the referent's value and whether
+it knows the referent's length. -/
+def windowSubscript (required : Bool) : Option (Bool × Bool × WindowVerdict) := do
+  let ref ← refTy (.array .u64 3)
+  let bound : Stated := .rel (.cmp .lt (.name "i") (.measure (.deref (.name "r")) "len"))
+  let sig : EntrySig windows :=
+    { fn := "f", params := [("r", ref, true), ("i", Whitefoot.Ty.int .u64, false)], ctx := {},
+      contract := { params := ["r", "i"], result := "result", ensures := [],
+                    requires := if required then [bound] else [] } }
+  let st := stateAtEntry windows sig
+  let faults := judgeSubscripts (ObligationProblem.derives (σ := windows)) st [.read "k" "i" []]
+    ⟨.root "r^", [.index "k"]⟩
+  let verdict : WindowVerdict := match faults with
+    | [] => .accepted
+    | [.obligation (.entails [] (.rel (.cmp .lt _ (.measure _ "len"))))] => .missingBound
+    | _ => .other
+  return (st.versionRead "r^" [], st.measureKnown "r^" [] "len", verdict)
+
+#eval FirstCaseCorners.expectNone "a length only a requirement knows" <|
+  FirstCaseCorners.problem (windowSubscript true == some (false, true, .accepted))
+    s!"required, the subscript is judged {repr (windowSubscript true)}" ++
+  FirstCaseCorners.problem (windowSubscript false == some (false, false, .missingBound))
+    s!"not required, the subscript is judged {repr (windowSubscript false)}"
+
 end StateJudgmentsProbe

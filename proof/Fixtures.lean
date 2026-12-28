@@ -448,6 +448,7 @@ import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.MeasureContents
+import Fixtures.MeasureCuts
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
@@ -471,6 +472,7 @@ import Fixtures.ReplacedSlots
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
+import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
@@ -480,3 +482,6 @@ import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureArrival
 import Fixtures.MeasureJoin
+import Fixtures.ReferentVersions
+import Fixtures.ParameterReads
+import Fixtures.ReferentVersionsTesting

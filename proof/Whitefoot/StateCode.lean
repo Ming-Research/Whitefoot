@@ -661,6 +661,13 @@ def formalValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : S
   (st.formal? root).all fun d =>
     (a.place d.parameter).any fun p => σ.refValid a.history p.root
 
+/-- What a read starts from: a value of the type, or the elements of a range,
+each a value of the element type or none. -/
+def ReadBase (σ : StateSetting) (ty : σ.Ty) (w : Option Owned) (projected : Bool) : Prop :=
+  if projected then
+    ∃ el a, σ.element ty = some el ∧ w = some a ∧ ∀ i x, a.at? [i] = some x → σ.typed x el = true
+  else ∀ a, w = some a → σ.typed a ty = true
+
 /-- Where a root's place holds a reference, whether its binding is valid at
 this arrival [REF-2]. A read of the root copies that reference. Without this the
 copy of one that has ended counts as valid where it is bound again. -/
@@ -2121,6 +2128,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
+  /-- A part a step reaches in a value of a type is a part of an aggregate: of
+  the value itself, or of the storage that holds its slots [TYPE-12] (L3). -/
+  part_inside : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
+    σ.typed a ty = true → s.part σ a ty = some (p, el) → a.partAt p = true
   /-- What a value of a type holds in a slot is one of the type's elements, whether
   or not an offset selects the slot: a row's selector may name one that none does,
   as `next` of a window [TYPE-12, WIN-2] (L3). -/
