@@ -119,7 +119,9 @@ def Operands (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operand a = true
 
 theorem Operands.rootless {acts : List (Act σ)} (h : Operands acts) : Rootless acts := fun a mem => by
   have := h a mem
-  cases a <;> first | rfl | exact absurd this (by simp [operand])
+  cases a with
+  | write _ _ w _ | through _ _ w _ => cases w <;> first | rfl | cases this
+  | _ => first | rfl | cases this
 
 theorem operands_nil : Operands ([] : List (Act σ)) := fun _ h => by cases h
 
