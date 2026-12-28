@@ -111,6 +111,7 @@ theorem led_of_resolves (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I
     (counted : Counted I v a)
     (resolve : LivePlain I v a fun t g => (∃ old, E.rootVer t.root = some old) → ResolvedAt E I h v a t g) :
     HeaderLed σ E I h v a := by
+  unfold HeaderLed
   intro w S memo r ls hr l hl plain formal target sel g hg
   have ok := headerFormed_of formed
   have wfS := (headerExtends σ (fun _ _ => false) laws E h nexts wf formed).2.1

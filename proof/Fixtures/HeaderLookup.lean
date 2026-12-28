@@ -41,6 +41,7 @@ The two other classifications cannot witness a successful comparison. -/
 theorem checked {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {v : SValuation}
     {a : ArrivalAt σ} {further : Bool}
     (ok : ∀ proj, Result.selected further proj false ∉ inspect E I h v a further .original) : HeaderLed σ E I h v a := by
+  unfold HeaderLed
   intro w S memo r ls hr l hl plain formal t sel g hg
   refine Classical.byContradiction fun bad => ?_
   apply ok t.projection.isSome
