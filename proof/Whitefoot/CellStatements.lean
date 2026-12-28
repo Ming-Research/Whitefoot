@@ -96,9 +96,9 @@ variable (x : MemberCtx)
 /-- A tree's own reading tells no use of a cell as an accumulating one. -/
 theorem treeAccesses_other (p : SPos) (fuel : Nat) (t : Tree) :
     EachAccess (fun a => a.use.cell? ≠ none → a.use.accumulates = false) (x.treeAccesses p fuel t) := by
-  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun u q d plain some_ => ?_⟩ fuel t
-  show (x.access u q).use.accumulates = false
-  have some_ : (x.access u q).use.cell? ≠ none := some_
+  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun at_ u q d plain some_ => ?_⟩ fuel t
+  show (x.access at_ u q).use.accumulates = false
+  have some_ : (x.access at_ u q).use.cell? ≠ none := some_
   unfold MemberCtx.access at some_ ⊢
   cases of : x.cellOf q with
   | none =>
@@ -177,11 +177,11 @@ theorem view_placed {i : Nat} (distinct : x.cells.Nodup) (listed : i < x.cells.l
     intro same
     exact List.pairwise_iff_getElem.mp distinct j i _ listed lt (beq_iff_eq.mp same)
   let q : ResolvedPlace := { place := ⟨.binding x.cells[i], []⟩, ty := x.tys.lookup x.cells[i] }
-  have use : (x.access .read q).use = .cellRead i false := by
+  have use : (x.access x.member.region .read q).use = .cellRead i false := by
     show ((x.cells.findIdx? (· == x.cells[i])).map fun i => otherUse i Use.read).getD Use.read = _
     rw [least]
     rfl
-  have mem : x.access .read q ∈ x.view.accesses := by
+  have mem : x.access x.member.region .read q ∈ x.view.accesses := by
     refine List.mem_append.mpr (.inr ?_)
     unfold unseen
     have some_cell : x.cells.isEmpty = false := by
@@ -246,8 +246,8 @@ theorem SourceSite.view_footMembers {src : Source} {s : SourceSite} {ms : List (
   · cases h
 
 theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {m : SoloMember}
-    {cells : List String} {y : Member SitePlace × Bool} (h : memberOf prm src f outer m cells = some y) :
-    y.1 = (MemberCtx.of prm src f outer m cells).view := by
+    {cells : List String} {within : List (List SoloMember)} {y : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some y) :
+    y.1 = (MemberCtx.of prm src f outer m cells within).view := by
   unfold memberOf at h
   dsimp only at h
   repeat' split at h
@@ -257,7 +257,7 @@ theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : L
 
 /-- The reading of member `m` of a site, with the cells the site lists. -/
 def SourceSite.ctx (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) (m : SoloMember) : MemberCtx :=
-  MemberCtx.of prm src f s.outer m ((s.cells prm src).map (·.root))
+  MemberCtx.of prm src f s.outer m ((s.cells prm src).map (·.root)) s.inner
 
 /-- In a derived site, each access a member's view tells of a listed cell
 accumulates it. -/
@@ -274,7 +274,7 @@ theorem sitesOf_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (s
   | some ms =>
     rw [made] at ok
     obtain ⟨v, view, judged⟩ := (Option.any_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ok).2
-    have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp judged).2 ((s.cells prm src)[i], i)
+    have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp judged).2).1 ((s.cells prm src)[i], i)
       (List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed))
     have accepted := SiteView.acc_accumulates (beq_iff_eq.mp each)
     obtain ⟨g, fn', all⟩ := SourceSite.members_some made

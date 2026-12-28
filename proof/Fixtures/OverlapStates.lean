@@ -9,7 +9,7 @@ import Whitefoot.StateAnswers
 import Whitefoot.DescribeStatements
 import Whitefoot.MemberView
 import Fixtures.DerivedSites
-import Fixtures.SiteCertificates
+import Fixtures.MemberProbe
 
 /-!
 # The states of a program with an overlap site, executed in order
@@ -815,8 +815,6 @@ def morePrograms : List (String × String × List Target) := [
     "      set a[k] = i;", "    }"]), [loopAt "main" [1]]),
   ("a fixed element", text [] [array "a" 3, "  for (i in 1_u64..3_u64) {", "    let x = a[0_u64];",
     "    set a[i] = x;", "  }"], [loopAt "main" [1] [1, 2]]),
-  ("rows", text (SiteCertificates.fillLines SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o"))
-    [array "a" 64, "  fill(a: &a, words: 4_u64, count: 3_u64);"], [loopAt "fill" [0] [0, 1, 2] none .certified]),
   ("copy parameters", parameterPair true, [loopAt "pour" [0]]),
   ("write parameters", parameterPair false, [runAt "pour" [0]]),
   ("read a parameter twice", callsReading, [runAt "f" [2]]),
@@ -833,8 +831,6 @@ def morePrograms : List (String × String × List Target) := [
     "fn write(a: &Array<u64, 3>, k: u64) -> result: unit writes(a) {", "  if 3_u64 <= k {", "    return unit;", "  }",
     "  ask(k: k);", "  set a^[k] = 1_u64;", "  return unit;", "}"] [array "a" 3, "  write(a: &a, k: 1_u64);"],
     [runAt "write" [1]]),
-  ("an inner invariant needed", innerLoop noted "j", [runAt "main" [0]]),
-  ("an inner invariant unused", innerLoop noted "q", [runAt "main" [2, 0, 1, 0, 0] none 2 9]),
   ("an inner bound", innerLoop ["    for (q in 0_u64..3_u64) {"] "q",
     [loopAt "main" [2], runAt "main" [2, 0, 1, 0, 0] (some [2, 0]) 2 9])]
 
@@ -951,13 +947,66 @@ def entersMember (visits : List Visit) : List String :=
   if visits.any fun x => x.frame.point.caller matches some (.member _) then []
   else ["no statement of a non-call member ran"]
 
+def checkTargets (what : String) (tree : Tree) (targets : List Target) : List String :=
+  let S := subject tree
+  checkRun what S fun visits => entersMember visits ++ targets.flatMap fun t => t.check S.code visits
+
 /-- What fails of a program that exercises the reading of a member. -/
 def fails (what source : String) (targets : List Target) : List String :=
   match DeclaredPlaces.treeOf source with
   | none => [s!"{what}: the source has no tree"]
-  | some tree =>
-    let S := subject tree
-    checkRun what S fun visits => entersMember visits ++ targets.flatMap fun t => t.check S.code visits
+  | some tree => checkTargets what tree targets
+
+/-- Both the source reader and the type reader take the declaration of
+each item. Keep the parsed declaration trees, including function bodies. -/
+def declarationTree (decls : List Tree) : Tree :=
+  .node "program" (decls.map fun d => .node "item" [d])
+
+open DerivedSites in
+/-- Use the declarations parsed by the schedule and permission fixtures.
+For a function without a main, append its caller's declarations. -/
+def sharedPrograms : List (String × Source × List Target) :=
+  let call := fun (src : Source) body => readSource (declarationTree (src.decls ++ (mainOf body).decls))
+  let write := fun before after => call (bounded before after) [array "a" 3, "  write(a: &a, k: 1_u64);"]
+  let fill := fun clause => call (rowed clause) [array "a" 64, "  fill(a: &a, words: 4_u64);"]
+  let q := fun pos parent => { loopAt "write" pos [0, 1, 2] parent with binder := "q" }
+  let eight := fun parent => loopAt "fill" [1] [0, 1, 2, 3, 4, 5, 6, 7] parent .certified
+  let localFact := "    invariant low: k < 3_u64;"
+  let cert := ["    for (", "      i in 0_u64..2_u64,", "      apart(p, q) {", "      }",
+    "    ) {", "      set a^[i] = i;", "    }"]
+  let branch := fun body => write [] (["  if k != 7_u64 {"] ++ body ++ ["  }"])
+  let rowsTarget := [loopAt "fill" [0] [0, 1, 2] none .certified]
+  [("rows", MemberProbe.rows, rowsTarget),
+   ("named range fact", MemberProbe.limitRows, rowsTarget),
+   ("inner invariant needed", held (noted "j <= q") "j", [runAt "main" [0], loopAt "main" [2]]),
+   ("inner invariant unused", held (noted "j <= q") "q",
+    [runAt "main" [0], loopAt "main" [2], runAt "main" [2, 0, 1, 0, 0] (some [2, 0]) 2 9]),
+   ("wrapping sum beside write", afterWrap, [runAt "main" [1, 0, 0] none 2 2]),
+   ("one write", oneWrite, [loopAt "main" [1]]),
+   ("whole write", wholeWrite, [loopAt "main" [1]]),
+   ("later read", laterRead, [runAt "main" [1, 0, 0] none 2 3]),
+   ("replace array", MemberProbe.replaceArray, [loopAt "f" [0]]),
+   ("guarded writes", MemberProbe.guardedWrites, [loopAt "main" [2]]),
+   ("guarded fill", MemberProbe.guardedFill, [loopAt "main" [1]]),
+   ("branch index", MemberProbe.branchIndex, [loopAt "main" [1]]),
+   ("inner bound per iteration", MemberProbe.innerBound, [loopAt "main" [1] [0, 1]]),
+   ("guarded pair", MemberProbe.guardedPair, [runAt "main" [2]]),
+   ("exclusive conditions", call (DerivedSites.split "x < 4_u64") [array "a" 3, "  split(a: &a, x: 4_u64);"],
+    [runAt "split" [0]]),
+   ("invariant after call", write [] (low "3_u64"), [q [1] none]),
+   ("invariant before run", write unlessBelow (low "3_u64"), [runAt "write" [1], q [2] (some [2])]),
+   ("local fact", branch ["    let gap = 0_u64;", localFact], [runAt "write" [0]]),
+   ("certificate after call", fill "", [eight none]),
+   ("certificate with requirement", fill "  requires 1_u64 <= words;", [runAt "fill" [0], eight (some [1])]),
+   ("fact after certificate", branch (cert ++ [localFact]),
+    [runAt "write" [0], loopAt "write" [1, 0, 0] [0, 1] (some [1]) .certified]),
+   ("fact before certificate", branch (localFact :: cert),
+    [runAt "write" [0], loopAt "write" [1, 0, 1] [0, 1] (some [1]) .certified])]
+
+#eval show IO Unit from do
+  let bad := sharedPrograms.flatMap fun (what, src, targets) =>
+    checkTargets what (declarationTree src.decls) targets
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 #eval show IO Unit from do
   let bad := (programs ++ morePrograms ++ referencePrograms ++ accumulatingPrograms).flatMap fun (what, source, targets) =>
