@@ -217,26 +217,30 @@ theorem EarlierWrites.fresh_or_listed
 
 /-- The local obligation at a fresh place of a call. An iteration
 or another statement at the same launch gives no instance of it. -/
-def CallStep (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
-    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
-  ∀ t n s x a, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
-      EarlierWrites prog c r env ms p t n (Layers c env view ms p) →
+def CallStepAt (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p t n : Nat)
+    (s : StrandId) (x : ActId) (a : Access) : Prop :=
       ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
         j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
         FreshIn ms j t n y a → OuterReads c env view ms p t y a →
         ReadLayer view (ms p) (ms j) g y k a ∧
           (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a)
 
+def CallStep (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  ∀ t n s x a, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+      EarlierWrites prog c r env ms p t n (Layers c env view ms p) →
+      CallStepAt prog c env r view ms p t n s x a
+
 /-- One step available to the statement proofs. The outer induction
 provides only strictly earlier program writes. -/
-theorem MemberInputs.step (I : MemberInputs c env r J view ms p)
+theorem MemberInputs.stepAtAccess (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
-    (callStep : CallStep prog c env r view ms p)
+    (step : CallStepAt prog c env r view ms p t n s x a)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p)) :
     AllOutsideAt c env r ms p t n x a ∧
       (Reading prog c r env ms p t n s x a → Layers c env view ms p t n s x a) := by
-  have step := callStep t n s x a lt made named history
   have layers : ∀ depth, ∀ j st g members cells next (y : StrandId) k, y.length = depth →
       MemberLaunch c env ms p j st g members cells next y k →
       j < t → ¬ Race (ms j).trace → y <+: s →
@@ -266,6 +270,35 @@ theorem MemberInputs.step (I : MemberInputs c env r J view ms p)
     exact (layers _ _ _ _ _ _ _ _ _ rfl L early free under).1
   · intro F j st g members cells next y k L early free under
     exact (layers _ _ _ _ _ _ _ _ _ rfl L early free under).2 F
+
+/-- One step available to the statement proofs. The outer induction
+provides only strictly earlier program writes. -/
+theorem MemberInputs.step (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (callStep : CallStep prog c env r view ms p)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p)) :
+    AllOutsideAt c env r ms p t n x a ∧
+      (Reading prog c r env ms p t n s x a → Layers c env view ms p t n s x a) := by
+  exact I.stepAtAccess R cut (callStep t n s x a lt made named history) lt made named history
+
+/-- Reconstruct a source read from the writes strictly preceding it.
+The induction hypothesis never needs to store the read itself. -/
+theorem MemberInputs.read_before (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (lt : t < p) (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    {u m : Nat} (pre : Precedes u m t n)
+    (made : MadeAt ms u m s x a) (named : ¬ OwnRelease (ms u) s a)
+    (localStep : EarlierWrites prog c r env ms p u m (Layers c env view ms p) →
+      CallStepAt prog c env r view ms p u m s x a) :
+    Layers c env view ms p u m s x a := by
+  have bound : u < p := by unfold Precedes at pre; omega
+  have earlier : EarlierWrites prog c r env ms p u m (Layers c env view ms p) := by
+    intro v i old
+    exact history v i (by unfold Precedes at pre old ⊢; omega)
+  obtain ⟨outside, finish⟩ := I.stepAtAccess R cut (localStep earlier) bound made named earlier
+  exact finish ⟨R, bound, made, named, fun j z st g A begins _ _ => outside j z st g A begins,
+    fun v i h z b d prior write program => (earlier v i h z b d prior write program).1⟩
 
 /-- What the induction gives at every access, including the first
 conflicting step if there is one. -/

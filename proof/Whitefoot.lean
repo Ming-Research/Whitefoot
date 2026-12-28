@@ -1087,6 +1087,7 @@ import Whitefoot.CallProof.MemberWrites
 import Whitefoot.CallProof.MemberChildren
 import Whitefoot.CallProof.MemberOperands
 import Whitefoot.CallProof.MemberRoots
+import Whitefoot.CallProof.MemberLayer
 import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
