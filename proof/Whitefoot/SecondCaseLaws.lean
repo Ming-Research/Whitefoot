@@ -796,15 +796,22 @@ theorem int_type {b : Nat} {s : Bool} {z : Int} {ty : MT} (h : secondCaseTyped (
   split at h
   · obtain ⟨_, hs, _⟩ := (Option.any_eq_true _ _).1 h
     cases arraySlots_spec hs
-  · obtain ⟨u, rfl⟩ := scalar_owned h
-    unfold mtTyped at h
-    split at h <;> rename_i eq _ <;> first
-      | (cases eq
-         simp only [Bool.and_eq_true, beq_iff_eq] at h
-         obtain ⟨⟨rfl, rfl⟩, _⟩ := h
-         rfl)
-      | cases eq
-      | cases h
+  · unfold mtTyped at h
+    split at h
+    · rename_i b s z' t u heq
+      cases heq
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, _⟩ := h
+      rfl
+    · rename_i heq
+      cases heq
+    · rename_i heq
+      cases heq
+    · rename_i heq
+      cases heq
+    · rename_i heq
+      cases heq
+    · exact absurd h Bool.false_ne_true
 
 theorem typed_owned {w : Owned} {ty : MT} (h : secondCaseTyped w ty = true) : ∃ u, ty = .owned u := by
   unfold secondCaseTyped at h
@@ -870,7 +877,15 @@ theorem row_query (r : String) (ws : List Owned) (z : Owned) (args : Terms)
     | _, _ => none) = _
   have none_ : ([] : List MT).mapM MT.ownedTy? = some [] := rfl
   rw [none_]
-  cases List.mapM (m := Option) MT.ownedTy? ats <;> rfl
+  cases read : List.mapM (m := Option) MT.ownedTy? ats with
+  | none =>
+    show _ = Option.bind (List.mapM (m := Option) MT.ownedTy? ats) _
+    rw [read]
+    rfl
+  | some us =>
+    show _ = Option.bind (List.mapM (m := Option) MT.ownedTy? ats) _
+    rw [read]
+    rfl
 
 /-! ## All of them -/
 
@@ -901,9 +916,9 @@ theorem laws : StateLaws secondCaseStateSetting where
   layout_stable := secondCase_layout_stable
   measure_path := fun _ _ _ _ => rfl
   slot_admitted := fun ty a b z tag count _ _ =>
-    secondCase_layout_stable ty a b (.slot z) tag count (by simp [layoutPaths_nil])
+    secondCase_layout_stable ty a b (.slot z) tag count fun _ mem => absurd mem List.not_mem_nil
   segment_admitted := fun ty a b z tag count _ _ =>
-    secondCase_layout_stable ty a b (.segment z) tag count (by simp [layoutPaths_nil])
+    secondCase_layout_stable ty a b (.segment z) tag count fun _ mem => absurd mem List.not_mem_nil
   layout_apart := layout_apart
   slots_apart := fun _ _ _ _ _ => rfl
   steps_fields := fun _ _ _ _ h => nomatch h

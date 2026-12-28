@@ -17,7 +17,7 @@ predicates of the instance, since a source program and a program whose code is a
 lowering say them of different code. -/
 
 namespace Kernel.JointInduction
-open PrefixInduction ReadyArrivalsProof StateProof
+open PrefixInduction ReadyArrivalsProof StateProof StateProof.Extend
 
 variable {C P : Type} [Code C P]
 

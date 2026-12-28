@@ -137,7 +137,8 @@ theorem Alike.supplied {st T : State σ} {v w : SValuation} (h : Alike st v w) (
   refine fold_same (fun n => (batch.lookup n.name).isSome = true) (fun n memo made => ?_) T.nodes
     (wellFormed_iff.mp wfT).nodup ?_
   · obtain ⟨x, found⟩ := Option.isSome_iff_exists.mp made
-    exact evalNode_named h.place h.took memo _ n (by simp only [SValuation.supply, found, Option.getD_some])
+    exact evalNode_named (v := v.supply batch) (w := w.supply batch) h.place h.took memo _ n
+      (by simp only [SValuation.supply, found, Option.getD_some])
       (by simp only [SValuation.supply, found])
   intro n mem
   cases old : st.has n.name with
