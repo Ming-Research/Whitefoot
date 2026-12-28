@@ -111,12 +111,12 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
       Fixed ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩ R
         (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b) b m₁ := by
+  have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, _, bound, fresh, stacks, selected⟩ :=
-    entry_places_selected after.1 run₀ point₀ row hb' hn' last called step
+    entry_places_selected before.1 run₀ point₀ row hb' hn' last called step
   have pos : 0 < f₁.act.2 := by
     rw [fresh]
     exact (FrameStep.inv_reaches run₀.1 (FrameStep.inv_start R.code)).first _
-  have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
   refine ⟨st₁, f₁, b, pos, hs, hf, hb, fresh, ?_⟩
   refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩) before hs hf size point
     rfl fresh stacks ?_ ?_
@@ -130,7 +130,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     obtain ⟨p, hp, eq⟩ := selected r he wr
     have mem : q ∈ selPlaces R.tc (R.val m₀ g₀) m₁.store f₁.act r.path.place := selPlaces_entry hq
     rw [eq] at mem
-    obtain ⟨cb, hcb, _, _, distinct, passes⟩ := call_selects after.1 run₀ point₀ row hb' hn' last called
+    obtain ⟨cb, hcb, _, _, distinct, passes⟩ := call_selects before.1 run₀ point₀ row hb' hn' last called
     obtain rfl := Option.some.inj (hb.symm.trans hcb)
     obtain ⟨h, _, given, _⟩ := passes r he wr
     have root : m₁.store.root? (.binding f₁.act (entryName r.path.param)) = some h := by

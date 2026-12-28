@@ -1262,7 +1262,7 @@ theorem trailed (plain : literalsWithoutHandles R.prog = true) {H : List (ObjId 
     intro arrived past rows live
     have here := Realized.ReachedOver.before arrived before.reaches taken
     exact goes past (rows _ _ _ before.reaches taken (.refl _)) before.reaches
-      (before.grows_made here.1 made taken) taken
+      (before.grows_made here.1 made) taken
       (ih (Realized.ReachedOver.arrived here) (past.source taken) (fun u v s reach first rest => rows u v s reach first (rest.tail taken))
         (unended taken)) live
   | @kept m m' H src before none_ taken ih =>

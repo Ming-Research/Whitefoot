@@ -172,6 +172,7 @@ theorem creates_fresh {o : ObjId} {t : Ty} (h : Creates R m s o t) :
     rw [eq] at mem
     exact none_ ob mem
 
+omit [DecidableEq Ty] in
 /-- The machines before the last step of a trail are before its end too. -/
 private theorem past_back {on : Machine P → Prop} {m m' : Machine P} {src : StepSource}
     (step : stepAt R.code R.env m src = some m') (past : ∀ u, StrictlyBefore R.code R.env m' u → on u) :
@@ -296,7 +297,6 @@ structure Grows (R : Realized C P Ty) (H H' : List (ObjId × Ty)) (m : Machine P
 
 /-- A step that creates an object adds it to the list. -/
 theorem Trail.grows_made (h : Trail R m H) {o : ObjId} {t : Ty} (made : Creates R m s o t)
-    (step : stepAt R.code R.env m (.strand s) = some m')
     (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) :
     Grows R H ((o, t) :: H) m s where
   keeps _ mem := List.mem_cons_of_mem _ mem
