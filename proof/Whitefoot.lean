@@ -1896,6 +1896,7 @@ import Whitefoot.DescribeProof.WaysKept.Slots
 import Whitefoot.DescribeProof.WaysKept.Stack
 import Whitefoot.DescribeProof.WaysKept.Waiting
 import Whitefoot.DescribeProof.WaysKept.Walks
+import Whitefoot.DescribeProof.WaysKept.WindowEnds
 import Whitefoot.DescribeProof.WaysKept.WindowLayout
 import Whitefoot.DescribeProof.WaysKept.Words
 import Whitefoot.DescribeProof.WaysKept.Written

@@ -59,6 +59,28 @@ theorem window_survives {σ : StateSetting} {tc : TypeCells T} {placeTy : σ.Ty 
   rw [physical h c head cap, ← path] at gone
   exact not_consumed valid bound along above gone
 
+/-- An offset below the actual length at both ends selects the same slot, if
+the other words of the lookup are the same. The measures may be smaller than
+the lengths, by the bounds the setting puts on them. -/
+theorem window_slot_same {σ : StateSetting} {tc : TypeCells T} {placeTy : σ.Ty → Option T}
+    (laws : StateLaws σ) (layout : WindowSteps σ tc placeTy) {t : σ.Ty} {u : T} (known : placeTy t = some u)
+    (window : tc.window u = true) {a b : Owned} {z : Int} {k l l' : Nat} (selected : σ.slot t a z = some k)
+    (len : a.wordAt Layout.len = some l) (len' : b.wordAt Layout.len = some l')
+    (tag : a.tag? = b.tag?) (count : a.partCount = b.partCount)
+    (support : ∀ d ∈ σ.layoutSupport t a (.slot z), a.at? d = b.at? d) (after : z.toNat < l') :
+    σ.slot t b z = some k := by
+  obtain ⟨_, nonneg, _, before⟩ := layout.physical t u a z k known selected
+  have same : SameLayout σ t a b (.slot z) := by
+    refine laws.slot_admitted t a b z tag count (fun d hd => ?_) (fun d hd ne => ?_)
+    · rw [layout.len t a d hd, ← Owned.numberAt_admits, ← Owned.numberAt_admits,
+        Owned.wordAt_number len, Owned.wordAt_number len']
+      simp [offsetBelow, nonneg, before window l len, after]
+    · rcases List.mem_append.mp hd with word | word
+      · exact absurd (Option.mem_toList.mp word) ne
+      · exact support d word
+  have eq : σ.slot t a z = σ.slot t b z := same.2
+  exact eq.symm.trans selected
+
 /-- A decrease past the selected offset consumes its slot. Thus the
 actual length word admits the offset at both ends, even if the measure
 cell imposes a smaller bound. -/
@@ -77,18 +99,9 @@ theorem window_length_change {σ : StateSetting} {tc : TypeCells T} {placeTy : �
       ConsumedSince history i (p.below [Layout.slots, (tc.subscript u).slot h c j])) :
     LengthChange σ history i (p.below (σ.toRelSetting.slotPath t k)) t a b z := by
   have after := window_survives layout valid bound along known window selected above head cap len lost
-  obtain ⟨_, nonneg, _, before⟩ := layout.physical t u a z k known selected
-  have same : SameLayout σ t a b (.slot z) := by
-    refine laws.slot_admitted t a b z tag count (fun d hd => ?_) (fun d hd ne => ?_)
-    · rw [layout.len t a d hd, ← Owned.numberAt_admits, ← Owned.numberAt_admits,
-        Owned.wordAt_number len, Owned.wordAt_number len']
-      simp [offsetBelow, nonneg, before window l len, after]
-    · rcases List.mem_append.mp hd with word | word
-      · exact absurd (Option.mem_toList.mp word) ne
-      · exact support d word
-  have eq : σ.slot t a z = σ.slot t b z := same.2
+  have there := window_slot_same laws layout known window selected len len' tag count support after
   obtain ⟨n, hn, _, lt⟩ := ObligationProblem.slot_within laws element selected
-  obtain ⟨n', hn', _, lt'⟩ := ObligationProblem.slot_within laws element (eq.symm.trans selected)
+  obtain ⟨n', hn', _, lt'⟩ := ObligationProblem.slot_within laws element there
   exact .inr ⟨n, n', hn, hn', lt, fun le => False.elim (Int.not_le.mpr lt' le)⟩
 
 /-- What a change to a descriptor leaves at a stored window. All
