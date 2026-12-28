@@ -41,7 +41,7 @@ def path (p : SPath) : SPath := p.canonical g.node
 
 def target (t : RefTarget) : RefTarget :=
   { t with cond := g.cond t.cond, root := g.root t.root, ver := g.node t.ver, path := g.path t.path,
-    capture := t.capture.canonical g.node, projection := t.projection.map g.node, choice := t.choice.map g.node }
+           capture := t.capture.canonical g.node, projection := t.projection.map g.node, choice := t.choice.map g.node }
 
 def source (s : RangeSource) : RangeSource :=
   { root := g.root s.root, ref := g.node s.ref, projection := s.projection.map g.node }

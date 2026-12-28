@@ -142,7 +142,7 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
   let loc : HeaderLoc := if cover then { root := "s", steps := path.shape, cover := true, lengths := true }
     else savedAt path
   let saved := { run with capture := .saved loc, choice := some "holder", entriesLength := !cover,
-                         lengths := cover }
+                          lengths := cover }
   let st : State σ := ((({} : State σ).addNode "state" (.ver .base) root).setRoot "s" "state").addNode
     "before" (.val (.ref [run])) ref
   let borrow : Act σ := .refPart "length" "before" [.field "len"] one
