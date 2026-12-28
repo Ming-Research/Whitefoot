@@ -178,23 +178,36 @@ def independent : Case where
        boundary := bnd [refP "x" slots4.ty, refP "w" slots4.ty, valP "one" "u64", valP "j" "u64"] row
        body := bodyOf [node [1] [rd (par "x" range), wr (par "x" [.part .last]), wr (par "x" [.measure "len"])],
          finished [wr (par "w" [])]] }]
-  code := [[fun a => .write (v a "a") (.owned slots4.held) (.write (v a "b") (.owned slots4.held) (goTo (0, 1))),
+  code := [[fun a => .write (v a "a") (.owned slots4.held) (.write (v a "b") (.owned (window 3 8)) (goTo (0, 1))),
       fun a => call 1 [("x", .ref (v a "a")), ("w", .ref (v a "b")),
         ("one", .owned (u 1)), ("j", .owned (u 4))] (0, 2), exit],
     [into "x" fun w => .read (slot w 1) fun _ => takeFrom w (goTo (1, 1)),
-     into "w" fun w => .write w (.owned slots4.held) (leave ([], 0))]]
+     into "w" fun w => .write w (.owned slots4.held) (.finish (.ret []))]]
   roots := [[(.binding "a", slots4.ty), (.binding "b", slots4.ty)],
     [(.refParam "x", slots4.ty), (.refParam "w", slots4.ty)]]
 
 #eval expectEq "independent windows pass both functions" (verdicts independent) [true, true]
 #eval expectEq "the range stops standing after removal" (held independent standsBelow) [(true, true), (false, true)]
 
-def remaining : List (List Place) :=
-  independent.runs.flatMap fun h => (machines h).flatMap fun m => (running m).filterMap fun (_, fr) =>
-    if fr.point != (1, 1) then none else
-      (standsBelow m.store fr.act ⟨.refParam "x", [.range slots4.ty (.at 104) (.at 101)]⟩).map Sel.places
+/-- At the second node, both windows have length three. Also compare
+deliberately interfering selections in that store. -/
+def afterRemoval (st : Store) (act : ActId) : Option (List Bool) := do
+  let run (name : String) (lo : Sym) : RPlace T := ⟨.refParam name, [.range slots4.ty lo (.at 101)]⟩
+  let x ← standsBelow st act (run "x" (.at 104))
+  let y ← standsBelow st act (run "w" (.at 104))
+  let empty ← standsBelow st act (run "x" (.at 100))
+  let base ← stands st act ⟨.refParam "x", []⟩
+  let bad : RPlace T := ⟨.refParam "w", [.index slots4.ty (.at 101)]⟩
+  let front ← stands st act (bad.take 0)
+  let a := v ([], 0) "a"
+  return [x.places == [slot a 1, slot a 2], y.places.length == 2,
+    (stands st act (run "w" (.at 104))).isNone, apart x y, apart x x,
+    empty.places.isEmpty, empty.base? == some a.run, apart empty y, apart empty base,
+    (stands st act bad).isNone, x.holds front.storage, x.holds (slot a 1)]
 
-#eval expectEq "only slots one and two remain in the range"
-  (remaining == [[slot (v ([], 0) "a") 1, slot (v ([], 0) "a") 2]]) true
+#eval expectEq "surviving slots, two short ranges, empty base and a standing prefix"
+  (independent.runs.flatMap fun h => (machines h).flatMap fun m => (running m).filterMap fun (_, fr) =>
+    if fr.point != (1, 1) then none else afterRemoval m.store fr.act)
+  [[true, true, true, true, false, true, true, true, false, true, false, true]]
 
 end RangesBelow

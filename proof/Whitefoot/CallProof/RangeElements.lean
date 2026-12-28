@@ -321,7 +321,7 @@ theorem truth_within {lo hi low : Sym}
   · exact .inl (show decide (w k ≤ w low) = true from decide_eq_true empty)
   rcases start with ⟨eq, _⟩ | rfl
   · subst low
-    have ne : lo ≠ k := fun e => empty (by rw [e])
+    have ne : lo ≠ k := fun e => empty (by rw [e]; exact Nat.le_refl _)
     rw [off lo ne] at empty
     refine .inr ⟨rfl, ?_, ?_, ?_⟩
     · cases h : pr (.le hi lo) with
