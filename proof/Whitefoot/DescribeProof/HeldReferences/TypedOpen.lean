@@ -35,7 +35,7 @@ theorem typed_open (wf : S.WellFormed = true) (well : T.WellFormed = true)
   obtain ⟨before, ne⟩ := List.mem_filter.1 old
   rw [op.places r (by simpa using ne)] at at_
   refine typed_old wf well sub keeps cover al was before at_ valid ?_ h t ty
-  intro g held refers still
+  intro _ g held refers still
   exact ⟨op.valid (r, k) before p g at_ held refers still, fun _ _ settled => op.there cover settled⟩
 
 theorem typed_atomic (laws : StateLaws σ) (wf : S.WellFormed = true) {site : String} {ty : σ.Ty}

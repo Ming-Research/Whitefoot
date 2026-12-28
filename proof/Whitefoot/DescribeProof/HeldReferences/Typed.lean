@@ -179,7 +179,7 @@ theorem typed_old {S T : State σ} (wf : S.WellFormed = true) (well : T.WellForm
     {a b : ArrivalAt σ} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop}
     (al : Alive σ S v a A) (was : TypedAt S v a) {r ver : String} (mem : (r, ver) ∈ S.roots)
     {p : Place} (at_ : a.place r = some p) (valid : σ.refValid b.history p.root = true)
-    (stay : ∀ h, a.store.get? p = some h → h.targets.isSome = true → σ.refValid b.history p.root = true →
+    (stay : S.formal? r = none → ∀ h, a.store.get? p = some h → h.targets.isSome = true → σ.refValid b.history p.root = true →
       σ.refValid a.history p.root = true ∧
       ∀ tg ty, Settled σ S v a.store A tg h ty → ReferentThere σ a.store ty h → ReferentThere σ b.store ty h) :
     TypedName T w b.store ver := by
@@ -195,9 +195,69 @@ theorem typed_old {S T : State σ} (wf : S.WellFormed = true) (well : T.WellForm
       cases h with
       | owned x => exact absurd content (al.refers r ver t mem typed (by rw [ref]; rfl) known x)
       | ref | range => rfl
-    obtain ⟨before, move⟩ := stay h held refers valid
+    obtain ⟨before, move⟩ := stay formal h held refers valid
     obtain ⟨tg, _, settled⟩ := al.held r ver p mem at_ before h t ty content typed ref known
     exact move tg ty settled (was r ver p h t ty mem at_ before content typed ref known)
+
+/-- The part of a write needed for an enclosing referent. The
+condition is vacuous for a write apart from all surviving referents. -/
+def Replaces (s : Store) (p : Place) (y : Option Held) (tp : σ.Ty) (h : Held) (ty : σ.Ty) : Prop :=
+  ∀ x ∈ h.typedPlaces ty, x.1.covers p = true →
+    (ownedAt s p).isSome = true ∧ ∃ z, y = some (.owned z) ∧ typedHeld σ (.owned z) tp = true
+
+theorem typed_put (laws : StateLaws σ) {S T : State σ} (wf : S.WellFormed = true)
+    (well : T.WellFormed = true) (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) {v w : SValuation}
+    (keeps : KeepsInputs S v w) {a b : ArrivalAt σ} (cover : CoversUnder σ S a v)
+    (same : a.sameBut b) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (was : TypedAt S v a)
+    {p : Place} {tp : σ.Ty} (led : Reached σ a.store A p tp) {y : Option Held}
+    (put : a.store.put p y = some b.store) {written : String} (apart : PlaceApart S a written p)
+    {k : WriteKind} (gone : y = none → k = .consumed) (hist : historyAfter S a b p y (k.event p) = true)
+    (part : ∀ tg h ty, Settled σ S v a.store A tg h ty → ReferentThere σ a.store ty h →
+      Spares p y (some h) → Replaces (σ := σ) a.store p y tp h ty)
+    (roots : ∀ r ver, (r, ver) ∈ T.roots →
+      ((r, ver) ∈ S.roots ∧ r ≠ written) ∨ TypedName T w b.store ver) : TypedAt T w b := by
+  intro r ver q h t ty mem at_ valid
+  rcases roots r ver mem with ⟨old, off⟩ | new
+  · rw [same.2.1] at at_
+    refine typed_old wf well sub keeps cover al was old at_ valid ?_ h t ty
+    intro formal g held refers still
+    obtain ⟨before, spared⟩ := valid_beside apart gone hist old off formal at_ held refers still
+    refine ⟨before, fun tg el settled there => ?_⟩
+    exact referent_put laws al.aligned settled.places there led put spared (part tg g el settled there spared)
+  · exact new h t ty
+
+/-- Through a reference every changed version is conditional and hence
+has no known place. The remaining bindings use the same history argument
+as for direct writes. -/
+theorem typed_through (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
+    {ref ver : String} {path : SPath} {k : WriteKind}
+    (formed : (Act.through ref path k ver).formedIn S = true) (coded : k ≠ .effect)
+    {v w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (was : TypedAt S v a)
+    (taken : ActTaken σ S v a b (.through ref path k ver))
+    (output : ActOutput S (.through ref path k ver) v w)
+    (part : ∀ t p y tp, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
+      throughPlace σ S v a.store ref t path = some p → WriteGives S (evalAll σ v S) y k →
+      a.store.put p y = some b.store → Reached σ a.store A p tp →
+      ∀ tg h ty, Settled σ S v a.store A tg h ty → ReferentThere σ a.store ty h →
+        Spares p y (some h) → Replaces (σ := σ) a.store p y tp h ty) :
+    TypedAt (S.perform (.through ref path k ver)) w b := by
+  have well := wellFormed_iff.1 wf
+  obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
+  obtain ⟨all, passed, past⟩ := past_through (place := path) (wk := k) well (Writes.through_formed well formed)
+  obtain ⟨t, p, y, among, _, one, valid, under, gives, put, same, attr, apart, _, hist, resolves⟩ := taken
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨has, _⟩, _⟩, _⟩, _⟩, _⟩, known⟩ := formed
+  obtain ⟨tp, led⟩ := through_led laws wf cover al (has_of_isVal has) valid resolves known one under attr
+  refine typed_put laws wf after.wellFormed adds.nodes output.1 cover same al was led put apart
+    (gone_of_gives coded gives) hist (part t p y tp one under gives put led) ?_
+  intro r name mem
+  rcases past.mem (r, name) mem with ⟨old, off⟩ | ⟨_, _, _, _, _, _, _, node, _⟩
+  · exact .inl ⟨old, off t (passed t among)⟩
+  · refine .inr ?_
+    intro _ _ _ _ _ _ known
+    have unknown := unknown_of_kind after.wellFormed (node?_mem node).1 trivial
+    exact Bool.noConfusion (known.symm.trans unknown)
 
 theorem typed_leave (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {made : List String} {root : String} (formed : (Act.leave root).formedIn S = true)
@@ -214,7 +274,7 @@ theorem typed_leave (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
   obtain ⟨old, other⟩ := List.mem_filter.1 mem
   have place : a.place r = some p := by rw [same] at at_; exact at_
   refine typed_old wf well.wellFormed adds.nodes output.1 cover al was.1 old place valid ?_ h t ty
-  intro g held refers still
+  intro _ g held refers still
   have off : (r == root) = false := by simpa using other
   have before := valid_kept (skip := fun x _ => x == root) (ev := .scopeEnd (a.leaving root))
     hist old place off held refers still

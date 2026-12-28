@@ -135,6 +135,28 @@ theorem valid_kept {st : State σ} {a b : ArrivalAt σ} {skip : String → Place
   have both := Bool.and_eq_true_iff.1 one.symm
   exact ⟨both.1, by simpa using both.2⟩
 
+/-- A surviving binding other than the written root held a valid
+reference before the write and the event spares its targets. -/
+theorem valid_beside {S : State σ} {a b : ArrivalAt σ} {written r ver : String}
+    {p q : Place} {y : Option Held} {k : WriteKind} {h : Held}
+    (apart : PlaceApart S a written p) (gone : y = none → k = .consumed)
+    (hist : historyAfter S a b p y (k.event p) = true) (memS : (r, ver) ∈ S.roots)
+    (off : r ≠ written) (formal : S.formal? r = none) (at_ : a.place r = some q)
+    (held : a.store.get? q = some h) (refers : h.targets.isSome = true)
+    (still : σ.refValid b.history q.root = true) :
+    σ.refValid a.history q.root = true ∧ Spares p y (some h) := by
+  have beside := List.all_eq_true.1 apart (r, ver) memS
+  dsimp only at beside
+  rw [formal] at beside
+  have beside : q.overlaps p = false := by simpa [off, at_] using beside
+  have ne : (q == p) = false := by
+    refine Bool.eq_false_iff.2 fun eq => ?_
+    rw [eq_of_beq eq, Place.overlaps, covers_self] at beside
+    cases beside
+  unfold historyAfter at hist
+  obtain ⟨was, kept⟩ := valid_kept (Bool.and_eq_true_iff.1 hist).1 memS at_ ne held refers still
+  exact ⟨was, spares_of_event gone kept⟩
+
 theorem alive_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
     (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (formals : ∀ r, T.formal? r = S.formal? r) {u w : SValuation}
     (keeps : KeepsInputs S u w) (took : w.took = u.took) (place : w.place = u.place) {a b : ArrivalAt σ}
@@ -175,17 +197,7 @@ theorem alive_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = tr
       · exact ne
       · rw [has_of_isVer (wf_rootVer wS _ memS)] at new
         cases new
-    have beside := List.all_eq_true.1 apart (r, ver) memS
-    dsimp only at beside
-    rw [formal] at beside
-    have beside : q.overlaps p = false := by simpa [off, at_] using beside
-    have ne : (q == p) = false := by
-      refine Bool.eq_false_iff.2 fun eq => ?_
-      rw [eq_of_beq eq, Place.overlaps, covers_self] at beside
-      cases beside
-    unfold historyAfter at hist
-    obtain ⟨was, kept⟩ := valid_kept (Bool.and_eq_true_iff.1 hist).1 memS at_ ne held refers still
-    exact ⟨was, spares_of_event gone kept⟩
+    exact valid_beside apart gone hist memS off formal at_ held refers still
   · intro r ver mem
     rcases roots r ver mem with ⟨old, _⟩ | ⟨_, ⟨old, root, typed⟩, plain, bound⟩
     · exact .inl ⟨old, by rw [places], formals r, fun q ty _ _ empty one => spot q ty empty one⟩
