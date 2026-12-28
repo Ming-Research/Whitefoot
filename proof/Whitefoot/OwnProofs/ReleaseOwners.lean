@@ -1117,7 +1117,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
   | atomicEnd =>
     simp [evAccesses]
   | close x y =>
-    simp [evAccesses, Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
+    simp [evAccesses, Destination.source (hs x (by simp [Ev.names]))]
 
 end
 
@@ -1914,12 +1914,6 @@ private theorem route (hr : R.Reached m)
     refine ⟨goes on, ?_⟩
     intro act z hz
     exact (Root.binding.inj hz).2 ▸ hw
-  case atomicBegin o hd p =>
-    have h := (Bool.and_eq_true_iff.mp hc).2
-    split at h
-    · rename_i x q gd hl
-      exact not_tail tails hl rfl
-    · contradiction
   case atomicEnd p =>
     have h := (Bool.and_eq_true_iff.mp hc).2
     split at h
@@ -2285,7 +2279,7 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
         exact off g hg
   | endOfLife o r =>
     have safe : ∀ d, r = some d → Ordinary d.root := by
-      rcases hp with h | ⟨_, _, h, _⟩
+      rcases hp with h | ⟨_, h, _⟩
       · exact h _ (.head _)
       · cases h
     cases hr : endOfLife m st.id o r with
@@ -2597,7 +2591,7 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
       have he := OwnStep.close_strands hc
       rw [reached_dest hd, reached_dest hd] at hc
       obtain ⟨kept, clean⟩ := close_keeps ordinary hc
-      have stack := (ha.advance hn hb row (g := {f with point := p}) rfl rfl next).keep (kept.away _)
+      have stack := (advance (g := {f with point := p}) rfl rfl next).keep (kept.away _)
       cases h
       exact hset _ _ he rfl (kept.away _) rfl (owes (clean.append hp)) stack
     · cases h

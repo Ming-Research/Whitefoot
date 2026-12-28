@@ -125,7 +125,7 @@ private theorem no_create (env : Env) :
 private theorem no_statements {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m)
     (live : m.ended = none) {st : Strand Pt} (mem : st ∈ m.strands) :
     guardStateFit secondCaseCells secondCaseProg { node := some } m st = true ∧
-      deliveredStateFit secondCaseCells secondCaseProg { node := some } m st = true ∧
+      deliveredStateFit secondCaseCells secondCaseProg some m st = true ∧
       beginCapture secondCaseLowered m st = none := by
   have ok := live_node reach live
   simp only [node, Bool.and_eq_true] at ok

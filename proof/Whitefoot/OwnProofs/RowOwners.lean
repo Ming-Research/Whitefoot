@@ -1740,7 +1740,7 @@ private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
         · obtain ⟨z, hz, eq⟩ := List.mem_map.mp closed
           cases eq
           obtain rfl : z = x := SRoot.binding.inj hroot
-          exact .inr (.inr (.inr (.inl (List.mem_append_right _ hz))))
+          exact .inr (.inr (.inr (List.mem_append_right _ hz)))
         cases hs : p.steps with
         | nil =>
           exfalso
@@ -2675,7 +2675,7 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
         · cases e with
           | close z y =>
             obtain rfl := List.mem_singleton.mp closed
-            exact .inr (.inr ⟨_, closed_released hc last, rfl⟩)
+            exact .inr ⟨_, closed_released hc last, rfl⟩
           | _ => simp [Ev.closes] at closed
   -- The pending destinations after the step.
   have hholes : ∀ q ∈ d.ctl.pendingDest, ∀ h, d.store.get? q = some h → h.releaseWork = false := by
