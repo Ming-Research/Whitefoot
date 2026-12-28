@@ -418,13 +418,23 @@ impl Problem {
         (refuted, run.work)
     }
 
-    /// A point satisfying the givens and read congruence survives the theory
-    /// step. Settling preserves it: entailed premises hold there, each
-    /// triggered rule's conclusions hold, and probing leaves a true case of
-    /// each choice. Every trial item has a true case there too, which survives
-    /// by induction on the trial level. Thus the point witnesses only
-    /// non-refutation. We require each implication even under an inactive
-    /// join condition, which may miss a witness.
+    /// Extend the point to one valuation for the theory step [DER-1].
+    /// Give each operation-table domain predicate a fixed truth value per
+    /// row and tuple of evaluated operands (all can be false). Interpret
+    /// whole equality as equality of the evaluated operands, so it is
+    /// reflexive and symmetric. The givens and the selected case of every
+    /// choice already hold by integer evaluation. Each rule has a guard
+    /// false by integer evaluation or has all conclusions true by it, so
+    /// these implications hold under the extension too. Requiring them
+    /// even under an inactive join condition may miss a witness.
+    ///
+    /// This valuation respects read congruence and survives settling:
+    /// entailed literals hold in it, triggered conclusions hold, and
+    /// probing keeps a true case of each choice. A rule trial has either
+    /// a false guard's failure case or the case with all guards and
+    /// conclusions true. Other items also have a true case. The same
+    /// valuation survives those cases by induction on the trial level
+    /// and witnesses only non-refutation.
     pub(super) fn holds_at(&self, point: &Point) -> bool {
         self.given.iter().all(|given| point.holds(&given.literal) == Some(true))
             && self.choices.iter().all(|choice| {
