@@ -8,6 +8,7 @@ import Whitefoot.StateProof.ReturnMeasures
 import Whitefoot.StateProof.HeaderMeasures
 import Whitefoot.StateProof.ActMeasures
 import Whitefoot.StateProof.AtomicMeasures
+import Whitefoot.DescribeProof.EdgeMeasures
 import Whitefoot.DescribeProof.MeasureCells
 
 /-! A local invariant first measures the value of an earlier binding [STATE-2, STATE-3].
