@@ -24,6 +24,7 @@ def RowsAt [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) : Prop :=
     (∃ below tail, rest = below :: tail ∧
       MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
 
+omit [PointReading P] in
 private theorem tail_source {k : Option (ActId × List (Frame P))} {res : RowResult P}
     {u es entry args rel}
     (ran : result (control k) res = .ok u es (.tail entry args rel)) :
@@ -48,7 +49,8 @@ theorem RowsAt.tail {s st f rest u es p args rel} (rows : RowsAt R m)
   rcases rows s st f rest running frames with ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, _, _, ends⟩
   · rw [ran] at ok
     obtain ⟨_, read, _⟩ := checked_control ok
-    by_contra different
+    apply Classical.byContradiction
+    intro different
     simp [MemberControl.read, beq_eq_false_iff_ne.mpr different] at read
   · have finish := (MemberControl.handover ends).1
     unfold Realized.result at ran
