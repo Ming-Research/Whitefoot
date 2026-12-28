@@ -1571,6 +1571,7 @@ import Whitefoot.SafetyProof.StatePath
 import Whitefoot.SafetyProof.JointInduction
 import Whitefoot.SafetyProof.PinnedEdges
 import Whitefoot.SafetyProof.ReaderPath
+import Whitefoot.SafetyProof.WalkPath
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.States
