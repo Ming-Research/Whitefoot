@@ -174,7 +174,7 @@ theorem begin_records (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
   have only : d.node.evs = [.atomicBegin x p guard] := only
   intro a mem nonread
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show a ∈ RowEvent.accesses d.toRowRun.events from mem)
-  obtain ⟨z, begun, at_, record⟩ := (RowShares.begin_write d.toRowContext only y nonread).1
+  obtain ⟨z, begun, at_, _, _, record⟩ := (RowShares.begin_write d.toRowContext only y nonread).1
   exact ⟨(y.advance.binding_write record).1, z,
     ⟨fn, j, b, node, at'.point, at'.body, at'.atNode, _, last, begun⟩, at_⟩
 

@@ -141,7 +141,8 @@ that open one object are taken. -/
 theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
     {S : State σ} (well : WF S) {tag : String → String} {x binder : String} {sty rty : σ.Ty}
     (formed : S.actsFormed (openingActs tag x binder sty rty) = true) (rooted : S.formalsRooted = true)
-    {a : ArrivalAt σ} {M : Store} (alike : Alike M a.store) (constants : ConstantsKept σ.toRelSetting a.entry M)
+    {a : ArrivalAt σ} (away : ∀ i, ReferentsApart S a (.state i))
+    {M : Store} (alike : Alike M a.store) (constants : ConstantsKept σ.toRelSetting a.entry M)
     {act : ActId} {t : Array Event} {o : ObjId} {old : σ.History} (opens : Opens σ M old t act binder sty o)
     (at_binder : a.place binder = some (Place.binding act binder))
     (valid : ∀ r ∈ S.roots, σ.refValid a.history (.binding act r.1) = Kernel.refValid t (.binding act r.1))
@@ -150,6 +151,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
       b.entry = a.entry ∧ b.took = a.took ∧
       (∀ r, b.place r = if r = referentName binder then some ⟨.state o, []⟩ else a.place r) ∧
       (S.applyAll (openingActs tag x binder sty rty)).formalsRooted = true ∧
+      (∀ i, ReferentsApart (S.applyAll (openingActs tag x binder sty rty)) b (.state i)) ∧
       (∀ r ∈ (S.applyAll (openingActs tag x binder sty rty)).roots,
         r.1 = binder ∨ r.1 = referentName binder ∨ r ∈ S.roots) ∧
       ∀ r ∈ (S.applyAll (openingActs tag x binder sty rty)).roots,
@@ -162,6 +164,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
     have back := referentBinding_referentName binder
     rw [← same, own] at back
     cases back
+  have all := formed
   simp only [openingActs, State.actsFormed, Bool.and_true, Bool.and_eq_true] at formed
   obtain ⟨entry, form, bind⟩ := formed
   have shape := atomic_shape well.wellFormed entry
@@ -198,7 +201,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
         cases refers
   have entered : ActsTaken σ S [.atomic (referentName binder) (tag "state") sty (tag "atomic")] a a1 prior _ :=
     taken_one fun v _ covers => ⟨[(tag "state", some (.owned w))], (atomic_nodes well.wellFormed entry v typed).1,
-      atomic_taken laws well entry covers rooted (p := p) rfl read typed constants
+      atomic_taken laws well entry covers rooted (p := p) rfl (away o) read typed constants
         (fun c _ _ _ => (alike.root (.constant c) trivial).symm) kept meets⟩
   -- the reference to the whole state
   obtain ⟨last, opened, content⟩ := opened_formed laws well1.wellFormed shape (a := a1) (p := p)
@@ -247,12 +250,16 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
         (show (if binder = referentName binder then some p else a.place binder) = _ from (ite_eq_right ne).trans at_binder)
         (content v holds) refType rfl rfl free put rfl rfl rfl (after b rfl)⟩
   refine ⟨b, _, entered.append (opened.append bound_), ?_, rfl, rfl, fun _ => rfl,
-    declare_rooted bind rooted2, fun r mem => ?_, fun r mem => ?_⟩
+    declare_rooted bind rooted2, fun i => referents_along laws well all (away i) fun r off => ?_, fun r mem => ?_, fun r mem => ?_⟩
   · refine alike.trans ⟨fun r _ => ?_, fun _ _ _ => Iff.rfl⟩
     by_cases same : r = .binding act binder
     · rw [same, alike.root _ trivial, stored]
       exact Store.root?_setRoot_self _ _ _
     · exact Store.root?_setRoot_other _ _ same
+  · have first : Act.atomic (referentName binder) (tag "state") sty (tag "atomic") ∈ openingActs tag x binder sty rty :=
+      List.mem_cons_self
+    show (if r = referentName binder then some p else a.place r) = a.place r
+    exact ite_eq_right fun e => off _ first (congrArg some e.symm)
   · obtain ⟨_, _, _, roots, _⟩ := declare_state bind
     have mem : r ∈ (((S.perform (.atomic (referentName binder) (tag "state") sty (tag "atomic"))).perform
         (.form (tag "reference") (referentName binder) [] rty none)).perform
@@ -296,7 +303,7 @@ theorem openings_taken (laws : StateLaws σ) {hist : Array Event → σ.History}
     {M : Store} {act : ActId} {t : Array Event} {old : σ.History} (ops : List (ObjectOpening σ))
     {S : State σ} (well : WF S)
     (formed : S.actsFormed (ops.flatMap ObjectOpening.acts) = true) (rooted : S.formalsRooted = true) {a : ArrivalAt σ}
-    (alike : Alike M a.store) (constants : ConstantsKept σ.toRelSetting a.entry M)
+    (away : ∀ i, ReferentsApart S a (.state i)) (alike : Alike M a.store) (constants : ConstantsKept σ.toRelSetting a.entry M)
     (opens : ∀ op ∈ ops, ∃ o, Opens σ M old t act op.binder op.sty o)
     (at_binder : ∀ op ∈ ops, a.place op.binder = some (Place.binding act op.binder))
     (valid : ∀ r ∈ S.roots, σ.refValid a.history (.binding act r.1) = Kernel.refValid t (.binding act r.1))
@@ -315,15 +322,15 @@ theorem openings_taken (laws : StateLaws σ) {hist : Array Event → σ.History}
     have formed : S.actsFormed (op.acts ++ ops.flatMap ObjectOpening.acts) = true := formed
     rw [actsFormed_append, Bool.and_eq_true] at formed
     obtain ⟨o, one⟩ := opens op List.mem_cons_self
-    obtain ⟨b, mid, taken, alike1, entry1, took1, place1, rooted1, roots1, valid1⟩ :=
-      opening_taken laws reads well (tag := op.tag) (x := op.x) (rty := op.rty) formed.1 rooted alike constants one
+    obtain ⟨b, mid, taken, alike1, entry1, took1, place1, rooted1, away1, roots1, valid1⟩ :=
+      opening_taken laws reads well (tag := op.tag) (x := op.x) (rty := op.rty) formed.1 rooted away alike constants one
         (at_binder op List.mem_cons_self) valid named prior
     have apart : ∀ op' : ObjectOpening σ, referentBinding op'.binder = none → op'.binder ≠ referentName op.binder := by
       intro op' own same
       rw [same, referentBinding_referentName] at own
       cases own
     obtain ⟨c, out, rest, alike2, entry2, took2, place2, valid2⟩ := ih (S := S.applyAll op.acts) (a := b)
-      (RootTypes.applyAll_wf laws well formed.1) formed.2 rooted1 alike1 (by rw [entry1]; exact constants)
+      (RootTypes.applyAll_wf laws well formed.1) formed.2 rooted1 away1 alike1 (by rw [entry1]; exact constants)
       (fun op' mem => opens op' (List.mem_cons_of_mem _ mem))
       (fun op' mem => by
         obtain ⟨_, other⟩ := opens op' (List.mem_cons_of_mem _ mem)

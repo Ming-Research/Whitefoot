@@ -12,7 +12,8 @@ holds (`atomic_taken`). The reference formed of the whole state names that
 place and depends on no key set (`opened_formed`). The binding then puts the
 reference at its own place (`binding_taken`). Each says what the arrival has
 to give. The entry changes no root of the store, so the state's root can be one
-that another name of the statement already has.
+that another name of the statement already has. A parameter's referent is not
+there, which acts keep (`referents_along`).
 -/
 
 namespace Kernel.FormsProof
@@ -22,13 +23,58 @@ open StateProof StateProof.Growing DescribeProof.OwnWriteTyped
 variable {σ : StateSetting} {st t : State σ} {root ver site : String} {ty : σ.Ty}
   {a : ArrivalAt σ} {v : SValuation}
 
+/-- A parameter's referent among the roots after acts was one before them, and none of
+the acts placed it. -/
+theorem referents_kept (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {S : State σ}, Extend.WF S →
+    S.actsFormed acts = true → ∀ {r : String} {d : FormalReads}, DescribeProof.RootsMade.HasRoot (S.applyAll acts) r →
+      (S.applyAll acts).formal? r = some d →
+        (∀ act ∈ acts, placed act ≠ some r) ∧ DescribeProof.RootsMade.HasRoot S r ∧ S.formal? r = some d
+  | [], _, _, _, _, _, has, found => ⟨fun _ mem => by cases mem, has, found⟩
+  | act :: acts, S, well, formed, r, d, has, found => by
+    have both : (act.formedIn S && (S.perform act).actsFormed acts) = true := formed
+    rw [Bool.and_eq_true] at both
+    obtain ⟨rest, has1, found1⟩ := referents_kept laws (acts := acts)
+      (DescribeProof.RootTypes.perform_wf laws well both.1) both.2 has found
+    obtain ⟨off, has0, found0⟩ := DescribeProof.OwnWriteApart.older laws well.wellFormed both.1 has1 found1
+    refine ⟨fun act' mem => ?_, has0, found0⟩
+    rcases List.mem_cons.1 mem with rfl | later
+    · exact off
+    · exact rest act' later
+
+/-- Acts that leave the places they do not place a root at keep the referents
+apart from a store root. -/
+theorem referents_along (laws : StateLaws σ) {acts : List (Act σ)} {S : State σ} (well : Extend.WF S)
+    (formed : S.actsFormed acts = true) {b : ArrivalAt σ} {r : Root} (apart : ReferentsApart S a r)
+    (place : ∀ x, (∀ act ∈ acts, placed act ≠ some x) → b.place x = a.place x) :
+    ReferentsApart (S.applyAll acts) b r := by
+  refine List.all_eq_true.2 fun ⟨x, u⟩ mem => ?_
+  show (((S.applyAll acts).formal? x).isNone || (b.place x).all (·.root != r)) = true
+  cases found : (S.applyAll acts).formal? x with
+  | none => rfl
+  | some d =>
+    obtain ⟨off, ⟨u', old⟩, before⟩ := referents_kept laws well formed ⟨u, mem⟩ found
+    have here : ((S.formal? x).isNone || (a.place x).all (·.root != r)) = true :=
+      List.all_eq_true.1 (show S.roots.all _ = true from apart) (x, u') old
+    rw [before] at here
+    rw [place x off]
+    exact here
+
+/-- No referent is placed under a store root that no root reads under. -/
+theorem referents_of {r : Root} (apart : StoreRootApart st a r) : ReferentsApart st a r := by
+  refine List.all_eq_true.2 fun ⟨x, u⟩ mem => ?_
+  have here := List.all_eq_true.1 (show st.roots.all _ = true from apart) (x, u) mem
+  dsimp only at here
+  rw [Bool.and_eq_true] at here
+  show ((st.formal? x).isNone || (a.place x).all (·.root != r)) = true
+  rw [here.1, Bool.or_true]
+
 /-- The entry of an atomic statement's block is taken where the object's state is
 of its type and meets the invariants the type carries in a store (`seen`) with the
 same constants. The history after it can be another that counts the state's
 references as valid alike. -/
 theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (cover : CoversUnder σ st a v)
-    (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) {w : Owned}
+    (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) (apart : ReferentsApart st a p.root) {w : Owned}
     (read : a.store.get? p = some (.owned w)) (typed : typedHeld σ (.owned w) ty = true)
     {seen : Store} (constants : ConstantsKept σ.toRelSetting a.entry seen)
     (alike : ConstantsKept σ.toRelSetting seen a.store) {old history : σ.History}
@@ -45,7 +91,7 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := formed
   simp only [Bool.and_eq_true] at checks
   have fresh := (placementFresh_parts checks.1.1.1.2).2.1
-  refine ⟨p, ⟨ite_eq_left rfl, .inr rfl⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
+  refine ⟨p, ⟨ite_eq_left rfl, apart, .inr rfl⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
     fun _ _ _ _ => rfl, nodes, atomic_store laws well.wellFormed after shape fresh rooted cover read typed,
     atomic_facts laws well.wellFormed after formed v typed constants alike meets, kept, path⟩
 

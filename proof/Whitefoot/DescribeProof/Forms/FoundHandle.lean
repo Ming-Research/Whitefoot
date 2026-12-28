@@ -27,7 +27,7 @@ private def Unwritten : Row P → Prop
   | .outside _ | .finish _ => True
   | .write .. | .claim .. => False
 
-private theorem unwritten_row : OperandRelation (fun r (_ : Row P) => Unwritten r) where
+private theorem unwritten_row : OperandRelation (fun (r _ : Row P) => Unwritten r) where
   outside := fun _ => trivial
   read := fun _ {_ _} h => h
   consume := fun _ {_ _} _ h => h

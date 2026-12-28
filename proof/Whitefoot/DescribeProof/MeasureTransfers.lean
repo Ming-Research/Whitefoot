@@ -76,6 +76,20 @@ theorem acts_inputs {acts : List (Act σ)} (laws : StateLaws σ)
     have eq := output.1 n hn
     rw [evalAll_supply v s batch fresh] at eq
     exact eq.trans (Identities.keeps_down wf next sub kept n hn)
+  | known s act acts a b c prior x h out isVal here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨batch, fresh, one, knows⟩ := here v input cover
+    obtain ⟨u, raw, output⟩ := FormsProof.act_covered laws wf formed.1
+      (coversUnder_supply batch fresh cover) one
+    obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.1
+    obtain ⟨w, done, kept, after, steps⟩ := ih next formed.2
+      (show FromKnown s act a b prior x h u from
+        ⟨⟨v, batch, input, cover, fresh, one, output⟩, (output.2 x isVal).symm.trans knows⟩) raw
+    refine ⟨w, done, ?_, after, .cons fresh one output raw steps⟩
+    intro n hn
+    have eq := output.1 n hn
+    rw [evalAll_supply v s batch fresh] at eq
+    exact eq.trans (Identities.keeps_down wf next sub kept n hn)
 
 /-- Changing the physical store off the observed places keeps the symbolic
 values at the same valuation, even for a partially observed formal. -/

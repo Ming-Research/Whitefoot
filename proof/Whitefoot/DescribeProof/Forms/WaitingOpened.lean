@@ -160,6 +160,14 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
   obtain ⟨entryA, tookA, placesA⟩ := acts_keep h.laws alongA.taken H.wellFormed formedDone along0.admits
   have placeA : a.place = (R.reading src m prior s f).place := funext fun r => placesA r (unplaced rootless r)
   -- the objects' states
+  have empty : st.holding = [] := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, empty, _⟩ := GuardReads.waiting_frame
+      (Others.owned_reached h free (newest_reached so.execution)).1 live look owes mode frames
+    exact empty
+  have away : ∀ i, ReferentsApart (state.applyAll done) a (.state i) := fun i =>
+    referents_along h.laws initial formedDone
+      (referents_of (others.apart s f st callers i look frames (by rw [empty]; exact List.not_mem_nil) state H.state))
+      fun r _ => congrFun placeA r
   obtain ⟨_, folds, _⟩ := transfer_covers (post := opens ++ gs ++ after) covered R src h.accepts h.reads h.laws h.sound
     (by simpa only [List.append_assoc] using transfer) H.state (standing_run along0.stands) alongA.taken
   have stored : ∀ z ∈ atomicTargets tree.stmt, ∃ i : ObjId,
@@ -192,7 +200,7 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     rw [storeA]
     exact .refl _
   obtain ⟨b, out, taken, same, _, _, placeB, validB⟩ := openings_taken h.laws h.validity ops well formedOpens
-    rootedA (act := f.readAct) (t := m.trace) (old := R.history src m.trace) alikeA
+    rootedA (act := f.readAct) (t := m.trace) (old := R.history src m.trace) away alikeA
     (by
       have kept : ConstantsKept (R.setting src).toRelSetting a.entry a.store := fun x ty k hx => (folds x ty k hx).1
       rw [storeA] at kept

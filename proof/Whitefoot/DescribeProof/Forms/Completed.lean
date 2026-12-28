@@ -356,7 +356,8 @@ theorem completed_taken {w : Witness R} {permits : HostPermits}
     (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
     ⟨st1, callers, f.children, found, mode, owes, going⟩, rfl, store, keeps⟩
   rw [State.applyAll_append] at mem
-  refine (now x mem).trans (completes_scope (congrArg some mine) ends named fun _ no => ?_).symm
+  refine (now x mem).trans (completes_scope
+    (show (Root.binding f.readAct x.1).strand? = some s from congrArg some mine) ends named fun _ no => ?_).symm
   cases no
 
 end Arrival

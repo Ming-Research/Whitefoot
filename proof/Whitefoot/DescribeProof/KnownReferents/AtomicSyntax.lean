@@ -110,16 +110,16 @@ theorem handle_named : atomicTargets s.stmt ≠ [] := by
   rw [eq] at D ⊢
   obtain ⟨pr, hp, shape⟩ := D.self
   rw [DeliveryProof.rhs_of DeliveryProof.chk_atomic hp] at shape
-  obtain ⟨_, _, rfl, word, shape⟩ := inv_seqCons shape
-  obtain ⟨t, rfl, _⟩ := inv_term word
-  obtain ⟨_, _, rfl, word, shape⟩ := inv_seqCons shape
-  obtain ⟨x, rfl, _⟩ := inv_term word
-  obtain ⟨_, _, rfl, word, shape⟩ := inv_seqCons shape
-  obtain ⟨is_, rfl, isText⟩ := inv_term word
-  obtain ⟨_, _, rfl, word, shape⟩ := inv_seqCons shape
-  obtain ⟨amp, rfl, ampText⟩ := inv_term word
-  obtain ⟨_, rest, rfl, word, _⟩ := inv_seqCons shape
-  obtain ⟨ps, rfl⟩ := RootTypes.ref_one word
+  obtain ⟨_, _, rfl, word1, shape1⟩ := inv_seqCons shape
+  obtain ⟨t, rfl, _⟩ := inv_term word1
+  obtain ⟨_, _, rfl, word2, shape2⟩ := inv_seqCons shape1
+  obtain ⟨x, rfl, _⟩ := inv_term word2
+  obtain ⟨_, _, rfl, word3, shape3⟩ := inv_seqCons shape2
+  obtain ⟨is_, rfl, isText⟩ := inv_term word3
+  obtain ⟨_, _, rfl, word4, shape4⟩ := inv_seqCons shape3
+  obtain ⟨amp, rfl, ampText⟩ := inv_term word4
+  obtain ⟨_, rest, rfl, word5, _⟩ := inv_seqCons shape4
+  obtain ⟨ps, rfl⟩ := RootTypes.ref_one word5
   have isText : (is_.text == "=") = true := isText
   have ampText : (amp.text == "&") = true := ampText
   have there : (x.text, Tree.node "place" ps) ∈ atomicTargets (.node "atomic_stmt"

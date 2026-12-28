@@ -2138,7 +2138,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
       ActOutput st (.atomic root ver ty site) v w := by
   have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
+  obtain ⟨p, ⟨hp, _, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
   have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
       (st.aliases.lookup (versionReadName ver [])).isNone &&
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform

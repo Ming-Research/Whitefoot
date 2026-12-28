@@ -222,7 +222,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     | _ => none
   | .atomic root ver ty site =>
     (later.place root).bind fun p =>
-      if storeRootApart st a p.root &&
+      if referentsApart st a p.root &&
         sameHeld (a.store.get? p) (contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver) &&
         newNodesB st v (.atomic root ver ty site) &&
         storeTyped σ (st.perform (.atomic root ver ty site))
@@ -365,7 +365,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       cases h
       simp only [Bool.and_eq_true] at c
       obtain ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
-      refine ⟨p, ⟨ite_eq_left rfl, .inl c1⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, kept _ _,
+      refine ⟨p, ⟨ite_eq_left rfl, c1, .inr rfl⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, kept _ _,
         newNodesB_sound c3, c4, fun fact hf new => ?_, ?_, List.isEmpty_iff.1 c6⟩
       · have d := List.all_eq_true.mp c5 fact hf
         simp only [new, Bool.not_true, Bool.false_or] at d

@@ -248,6 +248,7 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
+import Fixtures.ObjectNamedTwice
 import Fixtures.CancellationBesideTesting
 import Fixtures.CancellationBesideRealizes
 import Fixtures.CancellationBesideCornersTesting
