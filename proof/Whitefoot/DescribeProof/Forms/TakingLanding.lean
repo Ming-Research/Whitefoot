@@ -114,16 +114,16 @@ private theorem own_kind {d : String} (h : (testKind? s).getD s.prod = d) (noIf 
 
 /-- The phases of this group past a statement's first row, but for the second
 row of a part move. -/
-def Later (phase : Nat) : Prop :=
+def Resuming (phase : Nat) : Prop :=
   phase = 1 ∨ phase = 2 ∨ phase = 3 ∨ phase = 10 ∨ phase = 16 ∨ phase = 18 ∨ phase = 19
 
 set_option maxHeartbeats 2000000 in
 /-- Each edge of a statement past its first row has no call and goes to such a
 point. -/
 theorem later_lands (prod : prodAt fn.body pt.pos = some s.prod) (ret : s.prod ≠ "return_stmt")
-    (passed : propagated? s = none) (later : Later pt.phase) :
+    (passed : propagated? s = none) (later : Resuming pt.phase) :
     ∀ e ∈ stmtEdges prm sp src fn pt s rd fuel, TakeLanded fn pt e := by
-  unfold Later at later
+  unfold Resuming at later
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
@@ -190,12 +190,12 @@ theorem later_lands (prod : prodAt fn.body pt.pos = some s.prod) (ret : s.prod �
 
 set_option maxHeartbeats 2000000 in
 /-- Past phase 1 only a counted loop and a call statement have edges. -/
-theorem later_kind {e : SymEdge σ} (he : e ∈ stmtEdges prm sp src fn pt s rd fuel) (later : Later pt.phase)
+theorem later_kind {e : SymEdge σ} (he : e ∈ stmtEdges prm sp src fn pt s rd fuel) (later : Resuming pt.phase)
     (one : pt.phase ≠ 1) : s.prod = "for_stmt" ∨ s.prod = "expr_stmt" := by
   refine Classical.byContradiction fun other => ?_
   have noFor : s.prod ≠ "for_stmt" := fun h => other (.inl h)
   have noExpr : s.prod ≠ "expr_stmt" := fun h => other (.inr h)
-  unfold Later at later
+  unfold Resuming at later
   have early : ¬ leavePhase 0 ≤ pt.phase := by
     unfold leavePhase
     omega

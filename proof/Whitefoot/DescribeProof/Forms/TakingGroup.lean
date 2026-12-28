@@ -312,7 +312,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
         · exact absurd second other
       have taken := read.group.trans group
       have finish : s0.stmt.prod ≠ "return_stmt" → propagated? (RootTypes.rowStmt fn f.point.pos s0) = none →
-          Later f.point.phase →
+          Resuming f.point.phase →
           Does strand.reach
             (Went R src m prior s f st0 inputs strand.reach
               (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
