@@ -88,7 +88,7 @@ structure Program where
   every : Bool := false
   /-- The sites, where they are not the derived ones. -/
   sites : Option (List SourceSite) := none
-  /-- Sites that are among the derived ones. -/
+  /-- Sites that must be derived and reached on every schedule checked. -/
   among : List Listed := []
   /-- Whether its iterations declare a reference. The rows release none
   (`codeOf`), so the last one stays in the store of the source run without
@@ -137,18 +137,23 @@ def wrong (p : Program) : List String :=
           | none => [s!"{p.name}, {what}, schedule {i}: out of steps"]
           | some (ok, vs, m) =>
             (if ok then [] else [s!"{p.name}, {what}, schedule {i}: a row of a place that is not its own"]) ++
-              (if alike vs m && m.members.any (·.2.taken) == takes then []
+              (p.among.filter fun x => !m.launches.any fun (_, pt) =>
+                (c.siteAt pt).any fun s => (s.first, s.count, s.form) == x).map (fun x =>
+                  s!"{p.name}, {what}, schedule {i}: never launched {reprStr x}") ++
+              (if alike vs m && (!takes || !m.members.isEmpty) && m.members.all (·.2.taken == takes) then []
                 else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
                   (st.id, st.frames.map (·.point)))}"])) ++
       if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 60 first start then []
       else [s!"{p.name}: some schedule ends otherwise"]
 
-/-- A certified loop called by `main`, over an array of 64 elements. -/
+/-- The caller gives the certified loop three iterations and a bound of four. -/
+def fillMain : List String :=
+  ["fn main() -> status: std::process::ExitStatus pure {", array "a" 64,
+    "  fill(a: &a, words: 4_u64, count: 3_u64);", "  return exit_status(code: 0_u8);", "}"]
+
 def rows : Source :=
   SiteCertificates.fill SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o")
-    ["alias exit_status = std::process::exit_status;"]
-    ["fn main() -> status: std::process::ExitStatus pure {", array "a" 64,
-      "  fill(a: &a, words: 4_u64, count: 3_u64);", "  return exit_status(code: 0_u8);", "}"]
+    ["alias exit_status = std::process::exit_status;"] fillMain
 
 /-- A program whose `main` calls `f` with a reference `r` to its local, which
 the line `local_` declares. `row` is the rest of the header of `f` and `body`
@@ -168,7 +173,23 @@ def moved (n : Nat) : Program :=
     watch := [("z", [2], u64V 3), ("b", [4], cells [0, 0, 0])],
     sites := some [{ fn := "main", first := [5], count := 2 }] }
 
-def programs : List Program := [
+/-- Use the exact sources whose site lists are checked in `DerivedSites`. -/
+def arrayRuns : List Program := [
+  { name := "the inner invariant bounds the read of c[j]", source := held (noted "j <= q") "j",
+    watch := [("a", [0], cells [2, 2, 2]), ("c", [1], cells [0, 0, 0])], among := [lets, ([2], 1, .loop)] },
+  { name := "the read of c[q] runs beside the assignment of j", source := held (noted "j <= q") "q",
+    watch := [("a", [0], cells [2, 2, 2]), ("c", [1], cells [0, 0, 0])],
+    among := [lets, ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)] },
+  { name := "a wrapping sum beside the write", source := afterWrap,
+    watch := [("a", [0], cells [1, 0])], among := [([1, 0, 0], 2, .run)] },
+  { name := "one iteration writes the first element", source := oneWrite,
+    watch := [("a", [0], cells [1, 0, 0])], among := [([1], 1, .loop)] },
+  { name := "one iteration fills the array from the first element", source := wholeWrite,
+    watch := [("a", [0], cells [0, 0, 0])], among := [([1], 1, .loop)] },
+  { name := "a read in a later iteration than the write", source := laterRead,
+    watch := [("a", [0], cells [1, 1, 1])], among := [([1, 0, 0], 2, .run)] }]
+
+def programs : List Program := arrayRuns ++ [
   { name := "an unsigned sum saturates only at the join",
     source := mainOf ("  let s = 250_u8;" :: times 2 ["    set s = s +sat 3_u8;"]),
     watch := [("s", [0], .owned (.int 8 false 255))] },
@@ -206,6 +227,17 @@ def programs : List Program := [
     watch := [("a", [0], cells [0, 0, 0]), ("x", [2], u64V 1)] },
   { name := "rows of a width the caller gives", source := rows,
     watch := [("a", [0], cells ((List.range 64).map fun k => if k == 4 then 1 else if k == 8 then 2 else 0))] },
+  { name := "a named range fact puts the read past all three writes",
+    source := SiteCertificates.limit ["use small(q);"] ["alias exit_status = std::process::exit_status;"] fillMain,
+    watch := [("a", [0], cells ((List.range 64).map fun k => if k == 1 then 1 else if k == 2 then 2 else 0))],
+    among := [([0], 1, .certified)] },
+  { name := "only one iteration calls the function that replaces the whole array",
+    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+      (times 3 ["    if i == 1_u64 {", "      let x = r^[0_u64];", "      let y = x +wrap 4_u64;",
+        "      replace(dst: r, v: y);", "    }"])
+      ["fn replace(dst: &Array<u64, 3>, v: u64) -> result: unit writes(dst) {",
+        "  set dst^ = array_filled::<u64, 3>(value: v);", "  return unit;", "}"],
+    watch := [("a", [0], cells [4, 4, 4])], among := [([0], 1, .loop)] },
   { name := "two elements through a reference",
     source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
       ["  set r^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"] [],
@@ -291,6 +323,28 @@ def programs : List Program := [
         "  set p^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;", "  set q^[0_u64] = 3_u64;", "  set w^[5_u64] = 6_u64;",
         "  set a[6_u64] = 4_u64;"]),
     watch := [("a", [0], cells [2, 1, 0, 3, 0, 6, 4])], among := [([2], 1, .loop), ([6], 5, .run)] },
+  { name := "one element and a whole binding, each written where one iteration goes",
+    source := mainOf ([array "a" 2, "  let s = 7_u64;"] ++ times 3 ["    if i == 1_u64 {", "      set a[0_u64] = 5_u64;",
+      "    }", "    if i == 2_u64 {", "      set s = i;", "    }"]),
+    watch := [("a", [0], cells [5, 0]), ("s", [1], u64V 2)], among := [([2], 1, .loop)] },
+  { name := "a whole array written where one iteration goes, beside a read of one element there",
+    source := mainOf (array "a" 2 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];", "      let y = x +wrap 4_u64;",
+      "      set a = array_filled::<u64, 2>(value: y);", "    }"]),
+    watch := [("a", [0], cells [4, 4])], among := [([1], 1, .loop)] },
+  { name := "both branches give each iteration its own offset",
+    source := mainOf (array "a" 3 :: times 3 ["    let k = 0_u64;", "    if i < 1_u64 {", "      set k = i;",
+      "    } else {", "      let m = i + 0_u64;", "      set k = m;", "    }", "    if k < 3_u64 {",
+      "      set a[k] = 7_u64;", "    }"]),
+    watch := [("a", [0], cells [7, 7, 7])], among := [([1], 1, .loop)] },
+  { name := "iterations that each prove the invariant of a loop inside them",
+    source := mainOf (array "a" 8 :: times 2 ["    let base = i * 4_u64;", "    let m = 0_u64;", "    for (",
+      "      j in 0_u64..3_u64,", "      invariant low: m <= j", "    ) {", "      set m = j;", "    }",
+      "    let k = base + m;", "    set a[k] = 9_u64;"]),
+    watch := [("a", [0], cells [0, 0, 9, 0, 0, 0, 9, 0])], among := [([1], 1, .loop)] },
+  { name := "two statements that write one element, apart by the conditions of their branches",
+    source := mainOf ([array "a" 2, "  let x = 5_u64;", "  if x < 4_u64 {", "    set a[0_u64] = 1_u64;", "  }",
+      "  if 4_u64 <= x {", "    set a[0_u64] = 2_u64;", "  }"]),
+    watch := [("a", [0], cells [2, 0])], among := [([2], 2, .run)] },
   moved 1]
 
 /-- Whether a program stops before its end, in order and with its site taken,

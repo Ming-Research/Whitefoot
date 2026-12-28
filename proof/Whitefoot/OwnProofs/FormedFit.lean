@@ -194,7 +194,7 @@ theorem slot_exists (law : LawfulCells tc) {q : Place} {t : Ty} {L : List Place}
       rw [below_below]; rfl
     by_cases hkey : tc.keyed t = true
     · simp only [Bool.and_eq_true, el, hkey, ↓reduceIte] at hf
-      obtain ⟨_, body⟩ := hf
+      obtain ⟨-, body⟩ := hf
       split at body
       · rename_i cap m
         have slots := child_exists (i := Layout.slots) pq hg (by simp [Parts.length, Layout.slots])

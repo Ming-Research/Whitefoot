@@ -57,19 +57,14 @@ row gives both `len` and `cap` [WIN-1]. `handle` says whether a value of
 the type names an object whose state is a root of its own [OWN-15].
 `primitive` says whether a place of the type has no place under it [TYPE-1].
 `releaseAction` says whether the type's own release ends a handle or frees
-an allocation [STOR-3]. `word` is the type of a descriptor
+an allocation [STOR-3], or a parameter may owe a release [TYPE-12]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
 index and the selector `all` go over it [REF-4]; a type is paged, so that a page
 selection goes over it, where its `pageSize` is positive. `object` is
 the kind of object a handle of the type names, with the type of its state or
-value, and `none` for a type that names no object [SHARE-1, PRE-1].
-`size` is the const argument that a
-type's constant `len` or `cap` equals in every state [TYPE-12], and `none` for
-a type whose storage has no constant measure. `noValue` says whether the type
-is an enum that declares no variant, which has no value: its `fields` and
-`variants` are those of a struct without fields, which has one. -/
+value, and `none` for a type that names no object [SHARE-1, PRE-1]. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -90,15 +85,24 @@ structure TypeCells (Ty : Type) where
   scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
+  /-- The const argument that a type's `len` or `cap` equals in every state,
+  and none for a type whose storage has no constant measure [TYPE-12]. Like
+  `scalar`, it and `noValue` have no default. -/
+  size : Ty → Option Nat
+  /-- Whether a type has no value of its own: the run a reference to elements
+  names, whose elements are the storage's, and an enum without variants, whose
+  `fields` and `variants` are those of a struct without fields, which has one. -/
+  noValue : Ty → Bool
   object : Ty → Option (ObjKind × Ty) := fun _ => none
   canHoldElements : Ty → Bool := fun _ => true
   /-- A map owns its keyed slots. An Entries reference reaches the slots of
   the map it was formed from without owning them. -/
   keyed : Ty → Bool := fun _ => false
+  /-- A Box owns its content in a cell [TYPE-12]. An abstract type can owe
+  a release without being known to own a cell. -/
+  cell : Ty → Bool := fun _ => false
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
-  size : Ty → Option Nat := fun _ => none
-  noValue : Ty → Bool := fun _ => false
   /-- The order in which a release takes the values of a map's entries, an
   input of the execution (`Prelude.MapInputs.releases`) that linking puts
   here. Every statement about release walks holds for each such order. -/

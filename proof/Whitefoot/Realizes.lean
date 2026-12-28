@@ -1131,7 +1131,8 @@ def Leaf.lit? : Leaf Ty → Option Owned
 element type `e` give a value of `t`'s shape [WIN-1]. The model writes such
 an aggregate where a source program calls a window's constructor, which the
 specification gives no syntax: literal descriptor words `len`, `cap` and
-`head` of the word's type (`wordsFit`), at most `cap` filled offsets (`filledEnd`), literal parts after the
+`head` of the word's type (`wordsFit`) and, with the parts after the slots, of
+`t` (`headerFits`), at most `cap` filled offsets (`filledEnd`), literal parts after the
 slots of `t`'s kind (`afterSlots`), and slots that are either one literal,
 the whole value then of `t`'s shape (`fitsTy`), or a struct of `cap` fields
 of type `e`, every one of its `cap` slots then holding a value, so the
@@ -1141,7 +1142,10 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
     let after := rest.filterMap Leaf.lit?
     let filled := (offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
       ((tc.subscript t).slot head.toNat cap.toNat)
-    after.length == rest.length && wordsFit tc (Parts.ofList ([.int w₁ s₁ len, .int w₂ s₂ cap, .int w₃ s₃ head].map some)) &&
+    after.length == rest.length &&
+      (wordsFit tc (Parts.ofList ([.int w₁ s₁ len, .int w₂ s₂ cap, .int w₃ s₃ head].map some)) &&
+        headerFits tc t (.full (.int w₁ s₁ len) (.full (.int w₂ s₂ cap) (.full (.int w₃ s₃ head)
+          (.full (.agg false 0 .nil) (Parts.ofList (after.map some))))))) &&
       afterSlots tc t len cap (Parts.ofList (after.map some)) &&
       decide (filledEnd tc t len.toNat cap.toNat ≤ cap.toNat) &&
       match sl with
@@ -1151,7 +1155,7 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
       | .use p _ =>
         match b.placeTy tc p with
         | some u =>
-          (tc.variants u).isEmpty && (tc.elem u).isNone && !tc.primitive u && !tc.handle u &&
+          (tc.variants u).isEmpty && (tc.elem u).isNone && !tc.primitive u && (!tc.handle u && (!tc.releaseAction u && !tc.cell u)) &&
             !tc.keySet u && tc.fields u == List.replicate cap.toNat e && (List.range cap.toNat).all filled.contains
         | none => false
   | _ => false
@@ -1165,13 +1169,14 @@ a map, a key set or an entries view, whose values only the prelude's own
 bodies make [PRE-1], of a storage type, as a window's constructor gives one
 (`storagePartsTyped`), or of a struct, or of the variant of an enum its tag
 names, each operand of its field's type; or an operation of result type `t`, whose value realization checks is of `t`'s
-shape (`writesMatchSources`). An enum's aggregate carries no heap flag, and
-no other shape reads the flag (`fitsF`). -/
+shape (`writesMatchSources`). An aggregate's heap flag and tag are its type's
+(`flagsFit`). -/
 def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
   | .leaf l => leafTyped tc b t l
   | .op u _ => u == t
   | .agg heap tag parts =>
-    !tc.primitive t && !tc.handle t && (tc.entryView t).isNone && !tc.keyed t && !tc.keySet t &&
+    !tc.primitive t && !tc.handle t && (tc.entryView t).isNone && !tc.keyed t &&
+    (!tc.keySet t && flagsFit tc t heap tag) &&
     match tc.elem t with
     | some e => storagePartsTyped tc b t e parts
     | none =>

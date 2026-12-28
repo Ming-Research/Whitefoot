@@ -178,6 +178,8 @@ def callCells : TypeCells FTy where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .u64
+  size _ := none
+  noValue _ := false
 
 /-- The names the probes' paths use for fields, variants, measures and
 position values, each resolved to its place in this list: distinct names
