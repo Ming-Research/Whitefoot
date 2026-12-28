@@ -19,7 +19,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 theorem cut_reads (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (plain : ∀ g, ReadyArrivalsProof.Ready m s g → g.point.caller = none)
+    (plain : ∀ g, Ready m s g → g.point.caller = none)
     (caller : f.point.caller = none) (found : (R.source src).fn? f.point.fn = some fn)
     (stands : stmtAt fn.body f.point.pos = some stmt) (phase : f.point.phase = 0)
     (kind : stmt.stmt.prod = "atomic_stmt")

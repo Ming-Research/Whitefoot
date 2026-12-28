@@ -74,7 +74,7 @@ theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   have hf := List.mem_of_find?_eq_some fn_
   obtain ⟨rfl, rfl, scope⟩ := target_scope h.reads hf stands kind reads member walked fun mem =>
     direct_at h.accepts h.reads caller fn_ stands phase kind here mem
-  have plain : ∀ g, ReadyArrivalsProof.Ready m s g → g.point.caller = none := by
+  have plain : ∀ g, Ready m s g → g.point.caller = none := by
     rintro g ⟨_, y, there, _, _, run, _⟩
     obtain rfl := Option.some.inj (found.symm.trans there)
     rw [mode] at run
