@@ -70,8 +70,8 @@ def refusedStep (inv : Inventory) (sees : DeclId → Option String → String �
     let next := t.bind (stepType inv · s)
     match s with
     | .field v x =>
-      let declared := match t with
-        | some (.owned u) => (fieldOf inv u x v).map (·.2.2)
+      let declared : Option DeclId := match t with
+        | some (.owned u) => (fieldOf inv u x v).map fun (_, _, owner) => owner
         | _ => none
       if next.isSome && declared.all (sees · v x) then refusedStep inv sees next rest else some n
     | _ => refusedStep inv sees next rest
@@ -126,7 +126,7 @@ def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tre
     | none => ([], [])
     | some q =>
       let variant := (leaf? q .typeid).map (·.text)
-      let result := ((leaf? q .ident).map (·.text)).bind names.lookup
+      let result := ((leaf? q .ident).map (·.text)).bind fun x => names.lookup x
       let subject : Option MT := result.orElse fun _ => names.getLast?.map (·.2)
       ((children q "fieldbind").map fun b =>
         match ((ReadRecords.leaves b).filter (satisfies · .ident)).map (·.text), subject with

@@ -75,6 +75,43 @@ def judged (name : String) (src : SourceProgram) (expected : List (String × Str
 #eval judged "a parameter and a binding of one name" constants []
 #eval judged "two modules' constants of one name" twice []
 
+/-- Two modules with a constant `size` of different values, each read by a
+postcondition of a private function that nothing calls, one in a module that
+the entry does not reach. -/
+def sized : SourceProgram :=
+  let one (n : String) : String :=
+    "const size: u64 = " ++ n ++ ";\n\nfn own() -> result: u64 pure contract {\n  ensures result == size;\n} {\n  return size;\n}\n"
+  modules "fn run() -> result: unit pure {\n  return unit;\n}\n" "" (one "1_u64") "" (one "2_u64")
+
+#eval judged "two modules' constants in postconditions" sized []
+
+/-- A constant's written spelling. -/
+def spelling : ConstId → String
+  | .named (.decl _ x) => x
+  | .named (.prel x) => x
+  | .parameter _ x => x
+
+/-- The control: a table by the written spellings, in which the first constant
+of a spelling answers for every one, and a binding of the spelling meets it. -/
+def bySpelling (src : SourceProgram) (I : ChapterInput) : ChapterInput :=
+  let cs := constantsOf (partsOf given src)
+  { I with consts := fun x =>
+      let written := ((cs.find? (constantName ·.id == x)).map (spelling ·.id)).getD x
+      (cs.find? (spelling ·.id == written)).map fun c => (.owned c.type, c.int?) }
+
+-- the binding `n` of `main` is taken for the parameter of `f`
+#eval demand (if (refused constants (bySpelling constants)).isEmpty then ["a table by spelling accepts the binding"] else [])
+-- the second module's `size` has the first one's value
+#eval demand (if (refused sized (bySpelling sized)).any (·.1 == "state") then [] else
+  [s!"a table by spelling accepts two values: {refused sized (bySpelling sized)}"])
+
+/-! ## A step that decides nothing at an instance [PRF-1, FN-2] -/
+
+def stepped : SourceProgram := bundle
+  "fn f<const n: u64>(x: u64) -> result: unit pure contract {\n  requires x < n;\n} {\n  invariant below: x <= n {\n    use (x < n);\n  }\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  let u = f::<3>(x: 1_u64);\n  return unit;\n}\n"
+
+#eval judged "a redundant step at an instance" stepped []
+
 /-! ## Requirements and postconditions [REL-3, CALL-6] -/
 
 def requiring (argument : String) : SourceProgram := bundle
@@ -83,6 +120,15 @@ def requiring (argument : String) : SourceProgram := bundle
 #eval judged "a requirement met" (requiring "3_u64") []
 #eval judged "a requirement not met" (requiring "9_u64")
   [("requirement", "let x = need(n: 9_u64);"), ("requirement", "let y = need(n: x);")]
+
+/-- The same two calls in module `b`, none of whose functions the entry
+calls. -/
+def requiringApart (argument : String) : SourceProgram :=
+  modules "fn run() -> result: unit pure {\n  return unit;\n}\n" "" "" ""
+    ("fn need(n: u64) -> result: unit pure contract {\n  requires n < 5_u64;\n} {\n  return unit;\n}\n\nfn unused() -> result: unit pure {\n  let x = need(n: " ++ argument ++ ");\n  return unit;\n}\n")
+
+#eval judged "a requirement met in a module the entry does not call" (requiringApart "3_u64") []
+#eval judged "a requirement not met there" (requiringApart "9_u64") [("requirement", "let x = need(n: 9_u64);")]
 
 /-! ## Invariants of a loop and of a point [REL-1, STATE-5] -/
 
