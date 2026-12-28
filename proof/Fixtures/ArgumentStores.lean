@@ -66,6 +66,16 @@ private def field : Place := x.below [0]
 example : ArgumentStoresAgree before after (took field) (moved field) :=
   agrees_of_take (SameOff.of_put (s := before) (q := field) rfl)
 
+-- A host result has one destination. The same distinction applies even
+-- when the host writes through a reference to that destination.
+example : ¬ ArgumentStoresAgree changed full [] (.host "f" [] false x [x] resume) := by
+  intro agree
+  exact (by decide +kernel : changed.get? x ≠ full.get? x) (agree x (by intro empty; cases empty))
+
+example : ArgumentStoresAgree before after (took field) (.host "f" [.int 64 false 7] false field [] resume) := by
+  have same := SameOff.of_put (s := before) (s' := after) (q := field) rfl
+  exact fun z off => same.holds z (off same.empty)
+
 example : after.get? (x.below [1]) = some (word 3) := rfl
 
 -- The parent still has its tag and width after both children are taken.
