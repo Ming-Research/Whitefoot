@@ -475,6 +475,34 @@ def PlainAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arrival
   t.capture = .plain → ∀ d, st.formal? t.root = some d →
     a.capture d = contentIn (evalAll σ v st) d.capture ∧ leadsAlike σ st v a t.root (t.path ++ path) = true
 
+/-- A plain target and the path followed from it select from the target root's
+parent, including when that parent is a captured run. -/
+theorem plain_selection (laws : StateLaws σ) {st : State σ} {v : SValuation} {S : Store} {t : RefTarget}
+    {h : Held} {rty : σ.Ty} {path : SPath} {q : Place} {u : Owned} (plain : t.capture = .plain)
+    (resolves : targetAt σ st v S t h rty = true)
+    (selected : selectedPlace σ S (contentIndex (evalAll σ v st)) rty h path = some q) (owned : ownedAt S q = some u) :
+    ∃ p0 ver base parent, v.place t.root = some p0 ∧ st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
+      parentIn (evalAll σ v st) (st.projectionOf t.root) p0 = some parent ∧
+      selectedPlace σ S (contentIndex (evalAll σ v st)) base parent (t.path ++ path) = some q := by
+  obtain ⟨p0, ver, base, here, at_, _, typed, source⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
+    (tyOf := st.tyOf) resolves (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  cases h with
+  | owned _ => exact source.elim
+  | range _ _ _ =>
+    have run := source.1
+    rw [plain] at run
+    simp [Capture.isRun, Capture.mode?] at run
+  | ref q0 ks =>
+    rcases source with ⟨_, ⟨ty', leads0, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, element, _⟩
+    rotate_left
+    · rw [plain] at saved
+      simp [Capture.isSaved] at saved
+    · rw [plain] at element
+      cases element
+    have eq := laws.same_ty _ _ sameTy
+    subst eq
+    exact ⟨p0, ver, base, parent, here, at_, typed, isParent, selected_join first leads0 selected owned⟩
+
 /-- The part a path goes on to from the place found through a reference is at the place the
 longer path leads to. -/
 theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
@@ -501,58 +529,42 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     split
     · next plain =>
       have plain : t.capture = .plain := by simpa using plain
-      obtain ⟨p0, ver, base, here, at_, _, typed, source⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
-        (tyOf := st.tyOf) resolves (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
-      cases h with
-      | owned _ => exact source.elim
-      | range _ _ _ =>
-        have run := source.1
-        rw [plain] at run
-        simp [Capture.isRun, Capture.mode?] at run
-      | ref q0 ks =>
-        rcases source with ⟨_, ⟨ty', leads0, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, element, _⟩
-        rotate_left
-        · rw [plain] at saved
-          simp [Capture.isSaved] at saved
-        · rw [plain] at element
-          cases element
-        have eq := laws.same_ty _ _ sameTy
-        subst eq
-        have whole := selected_join first leads0 selected (part.owned held)
-        cases formal : st.formal? t.root with
-        | none =>
-          rw [unprojected formal] at isParent
-          cases Option.some.inj isParent
-          have short := (Writes.throughPlace_at place).resolve_right (fun h => by
-            have bad := h.1
-            simp [plain] at bad)
-          exact selected_placed covers formal at_ typed here short.2
-            (fun none_ => part.canonical (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 none_).2).2) whole held
-            part.value part.inside (Writes.walk_ne_nil part.canonical part.walk)
-        | some d =>
-          obtain ⟨captured, alike⟩ := alike plain d formal
-          obtain ⟨p', there, agrees⟩ := covers.2.2.2.1 (t.root, ver) (StateProof.mem_of_lookup _ at_)
-          dsimp only at there agrees
-          have same : p' = p0 := by
-            rw [covers.2.1, there] at here
-            exact Option.some.inj here
-          subst same
-          obtain ⟨h', content', selects⟩ := capture_selects (versionOf_of_agreement laws agrees) formal isParent
-          have written : SPath.canonical (t.path ++ (path ++ more)) st.canon =
-              t.path ++ (path.canonical st.canon ++ more.canonical st.canon) := by
-            rw [canonical_join, canonical_join,
-              canonical_self t.path fun y listed => canon_of_has well (ok.path y listed)]
-          have longer : formalPlace σ st v a t.root (t.path ++ (path ++ more)) = some ⟨p.root, p.path ++ r⟩ := by
-            unfold formalPlace
-            refine Option.bind_eq_some_iff.2 ⟨d, formal, Option.bind_eq_some_iff.2 ⟨base, by
-              rw [at_, Option.bind_some]
-              exact typed, Option.bind_eq_some_iff.2 ⟨h', captured.trans content', ?_⟩⟩⟩
-            rw [selects, written]
-            exact whole
-          have placed := formal_placed formal alike longer
-          unfold placeUnder at placed
-          rw [written] at placed
-          exact placed
+      obtain ⟨p0, ver, base, parent, here, at_, typed, isParent, whole⟩ :=
+        plain_selection laws plain resolves selected (part.owned held)
+      cases formal : st.formal? t.root with
+      | none =>
+        rw [unprojected formal] at isParent
+        cases Option.some.inj isParent
+        have short := (Writes.throughPlace_at place).resolve_right (fun h => by
+          have bad := h.1
+          simp [plain] at bad)
+        exact selected_placed covers formal at_ typed here short.2
+          (fun none_ => part.canonical (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 none_).2).2) whole held
+          part.value part.inside (Writes.walk_ne_nil part.canonical part.walk)
+      | some d =>
+        obtain ⟨captured, alike⟩ := alike plain d formal
+        obtain ⟨p', there, agrees⟩ := covers.2.2.2.1 (t.root, ver) (StateProof.mem_of_lookup _ at_)
+        dsimp only at there agrees
+        have same : p' = p0 := by
+          rw [covers.2.1, there] at here
+          exact Option.some.inj here
+        subst same
+        obtain ⟨h', content', selects⟩ := capture_selects (versionOf_of_agreement laws agrees) formal isParent
+        have written : SPath.canonical (t.path ++ (path ++ more)) st.canon =
+            t.path ++ (path.canonical st.canon ++ more.canonical st.canon) := by
+          rw [canonical_join, canonical_join,
+            canonical_self t.path fun y listed => canon_of_has well (ok.path y listed)]
+        have longer : formalPlace σ st v a t.root (t.path ++ (path ++ more)) = some ⟨p.root, p.path ++ r⟩ := by
+          unfold formalPlace
+          refine Option.bind_eq_some_iff.2 ⟨d, formal, Option.bind_eq_some_iff.2 ⟨base, by
+            rw [at_, Option.bind_some]
+            exact typed, Option.bind_eq_some_iff.2 ⟨h', captured.trans content', ?_⟩⟩⟩
+          rw [selects, written]
+          exact whole
+        have placed := formal_placed formal alike longer
+        unfold placeUnder at placed
+        rw [written] at placed
+        exact placed
     · next other =>
       have other : t.capture ≠ .plain := by simpa using other
       rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, _, k, address⟩
@@ -599,11 +611,10 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
 
 /-! ## The read -/
 
-/-- A read through a reference that the state forms may read, for a target that is not a
-plain place, the target's version along the target's path. -/
-theorem target_known {st : State σ} {ref : String} {path : SPath} {v : SValuation} {memo : List (String × Option Held)}
-    {t : RefTarget} (formed : (st.refReads ref path).isSome = true) (one : st.selectedReadTargets ref v memo = [t])
-    (other : t.capture ≠ .plain) : st.versionRead t.root t.path = true := by
+/-- The selected target of a formed read has an individual read. -/
+theorem target_read_at {st : State σ} {ref : String} {path : SPath} {v : SValuation} {memo : List (String × Option Held)}
+    {t : RefTarget} (formed : (st.refReads ref path).isSome = true) (one : st.selectedReadTargets ref v memo = [t]) :
+    ∃ ty origin r, st.refReadAt ty ref (path.canonical st.canon) origin t = some r := by
   obtain ⟨⟨ty, selection, reads⟩, all_⟩ := Option.isSome_iff_exists.1 formed
   have parts := (refReads_parts all_).2
   have targets : (reads.filter (RefRead.selected (selection.origin v.took) v memo)).map RefRead.target = [t] := by
@@ -621,7 +632,15 @@ theorem target_known {st : State σ} {ref : String} {path : SPath} {v : SValuati
     rw [targets]
     exact List.mem_singleton_self t
   obtain ⟨r, listed, rfl⟩ := List.mem_map.1 inside
-  obtain ⟨_, read⟩ := parts r (List.mem_filter.1 listed).1
+  obtain ⟨origin, read⟩ := parts r (List.mem_filter.1 listed).1
+  exact ⟨ty, origin, r, read⟩
+
+/-- A read through a reference that the state forms may read, for a target that is not a
+plain place, the target's version along the target's path. -/
+theorem target_known {st : State σ} {ref : String} {path : SPath} {v : SValuation} {memo : List (String × Option Held)}
+    {t : RefTarget} (formed : (st.refReads ref path).isSome = true) (one : st.selectedReadTargets ref v memo = [t])
+    (other : t.capture ≠ .plain) : st.versionRead t.root t.path = true := by
+  obtain ⟨_, _, _, read⟩ := target_read_at formed one
   unfold State.refReadAt at read
   obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read
   split at read

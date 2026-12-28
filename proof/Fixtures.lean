@@ -470,6 +470,7 @@ import Fixtures.ReplacedSlots
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
+import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
@@ -477,3 +478,6 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.ReferentVersions
+import Fixtures.ParameterReads
+import Fixtures.ReferentVersionsTesting
