@@ -1,0 +1,265 @@
+import Whitefoot.DescribeProof.Expressions.ExchangeCuts
+import Whitefoot.DescribeProof.Expressions.ExchangeStops
+import Whitefoot.DescribeProof.Expressions.Taken
+
+/-!
+# Locating one operand of an exchange [OP-11]
+
+An operand is a direct borrow or a reference variable. The acts of either
+name the place it refers to (`referredPlace?`), and the row goes on with the
+reference (`referred_evaluated`). Where a variable holds no reference, its
+read is still taken, since the row evaluates the other operand before it
+stops.
+-/
+
+namespace Kernel.DescribeProof
+
+open StateProof RootTypes
+
+/-- What the acts say of an operand's value where it is a reference. -/
+def Refers {σ : StateSetting} (q : PlaceAt) (later : List (Act σ)) : Says σ Held := fun st c v h =>
+  ∀ p ks, h = .ref p ks →
+    (c.store.placeExists p = true → q.InUse st later → q.Is st c v p) ∧ q.Keys st v ks
+
+section Bare
+
+variable {σ : StateSetting} {Q : Type} {prm : RowParams} {source : Source} {act : ActId}
+
+/-- The atom that is the name `x`. -/
+private def bareAtom (x : Tok) : Tree := .node "atom" [.node "place" [.node "pbase" [.leaf x]]]
+
+/-- The place the reference named `x` leads to. -/
+private def bareReferent (x : Tok) : Tree :=
+  .node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]]
+
+private theorem tree_kids (p : String) (ks : List Tree) : (Tree.node p ks).kids = ks := rfl
+
+/-- What the walk of the referent does with the value of the variable. -/
+private def follow (k : KeyedPlace → Row Q) : Held → Row Q
+  | .ref q ks => k { place := q, keys := ks }
+  | .range _ _ _ => .outside "a range reference's referent read whole"
+  | .owned _ => .outside "a referent step of a value that is no reference"
+
+private theorem withPlace_bare {names : List (String × String)} {x : Tok} {r : String}
+    (scope : List.lookup x.text names = some r) (k : KeyedPlace → Row Q) :
+    withPlace prm source act names 3 (bareReferent x) k = .read (Place.binding act r) (follow k) := by
+  unfold bareReferent
+  simp only [withPlace, tree_kids, scope, withSteps]
+  congr 1
+  funext h
+  cases h <;> rfl
+
+private theorem placeActs_bare {rd : ActReads σ} {x : Tok} {r name : String} {fuel : Nat}
+    {acts : List (Act σ)} {q : PlaceAt} (scope : List.lookup x.text rd.names = some r)
+    (made : placeActs rd name fuel (bareReferent x) = some (acts, q)) :
+    acts = [.read (name ++ " reference") r []] := by
+  cases fuel with
+  | zero => unfold placeActs at made; cases made
+  | succ fuel =>
+    cases fuel with
+    | zero =>
+      simp [placeActs, stepsActs, bareReferent, tree_kids, scope, isReferentStep, wordLeaf, hasNode, Tree.prod] at made
+    | succ fuel =>
+      simp [placeActs, stepsActs, bareReferent, tree_kids, scope, isReferentStep, wordLeaf, hasNode, Tree.prod] at made
+      exact made.1.symm
+
+private theorem scope_of_placeActs {rd : ActReads σ} {x : Tok} {name : String} {fuel : Nat}
+    {made : List (Act σ) × PlaceAt} (gives : placeActs rd name fuel (bareReferent x) = some made) :
+    ∃ r, List.lookup x.text rd.names = some r := by
+  cases fuel with
+  | zero => unfold placeActs at gives; cases gives
+  | succ fuel =>
+    cases scope : List.lookup x.text rd.names with
+    | some r => exact ⟨r, rfl⟩
+    | none => simp [placeActs, bareReferent, tree_kids, scope] at gives
+
+end Bare
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
+  {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
+
+/-- The variable is read whole, whatever it holds. -/
+private theorem bare_evaluated {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E}
+    (given : OperandPremises env start received m prior s f K fn rd q written) {x : Tok} {r name : String}
+    (scope : List.lookup x.text rd.names = some r) {fuel : Nat} {later : List (Act (R.setting src))}
+    {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    {acc : List RowEvent} {k : Held → Row Q}
+    (edge : K.Edge ([.read name r []] ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
+    (row : K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) (bareAtom x) k) acc st b) :
+    Evaluated K (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) (bareAtom x)) k
+      [.read name r []] (fun _ _ _ _ => True) (Alike E) [] acc st b held := by
+  obtain ⟨_, _, h⟩ := given.premises
+  obtain ⟨_, _, listed⟩ := given.reads
+  have along := given.edge edge
+  obtain ⟨wf, formed⟩ := along.next.formed h.accepts h.reads h.laws
+  have own := (along.named h.accepts h.reads h.laws given.fn_ listed scope).1
+  let quiet : ActReads (R.setting src) := { rd with exprTy := fun _ => none, measure := fun _ => none }
+  have scope' : List.lookup x.text quiet.names = some r := scope
+  have gives : atomActs quiet name 2 (bareAtom x) = some ([.read name r []], name) := by
+    unfold bareAtom
+    rw [atomActs]
+    simp only [tree_kids]
+    rw [placeActs_name scope']
+    rfl
+  have walk := name_evaluated (K := K) (rd := quiet) (fuel := fuel) (fuel' := 0) (k := k) (n := bareAtom x)
+    (prm := R.params src) (source := R.source src) h.laws wf rfl scope' rfl rfl gives formed
+    (fun _ is => nomatch is) own (fun v hv covers => placed v hv covers x.text r scope) row
+  cases walk with
+  | stops why ends undefined => exact .stops why ends undefined
+  | gives events y z c out ends taken left _ alike stands =>
+    exact .gives events y z c out ends taken left (fun _ _ _ => trivial) alike stands
+
+/-- Either form of an operand is taken, and its value refers to the place
+the acts name. -/
+theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm)
+    {h : DescribePremises w permits src env start received} {free : RaceFreeRuns (R.started src start received) env}
+    {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
+    {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
+    {writes : WritesTake R src env start m prior}
+    (given : OperandPremises env start received m prior s f
+      (cutting (rowWalking h free reach ready found plain writes False)) fn rd q written)
+    {a p : Tree} (atom : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
+    (refers : referredPlace? a = some p) (single : runBorrow? p = none)
+    {fuel fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {z : PlaceAt}
+    (made : placeActs rd name fuel' p = some (acts, z)) {later : List (Act (R.setting src))}
+    {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    {acc : List RowEvent} {k : Held → Row SourcePt} (edge : EdgeOf R src m prior s f (acts ++ later) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (row : (cutting (rowWalking h free reach ready found plain writes False)).Stands
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a k) acc st b) :
+    Evaluated (cutting (rowWalking h free reach ready found plain writes False))
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) k acts (Refers z later) (Alike False)
+      z.paths acc st b held := by
+  let K := cutting (rowWalking h free reach ready found plain writes False)
+  obtain ⟨_, _, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
+  obtain ⟨ks, rfl⟩ := node_of atom (by decide)
+  cases fuel with
+  | zero =>
+    have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names 0 (.node "atom" ks) :
+        (Held → Row SourcePt) → Row SourcePt) = fun _ => .outside "an atom nested deeper than its tokens" := by
+      funext k
+      rw [withAtom]
+    rw [walk]
+    exact .outside (by decide +kernel)
+  | succ fuel =>
+  unfold referredPlace? at refers
+  split at refers
+  · next o t shape =>
+    have shape : ks = [.node "borrow_expr" [o, t]] := shape
+    subst ks
+    cases refers
+    have mem := typed
+    rw [back] at mem
+    obtain ⟨isPlace, direct⟩ := borrow_back h.reads hf held_ mem
+    obtain ⟨single', typedPlace⟩ := direct single
+    rw [← back] at typedPlace
+    have measure : ∀ e, measured? (R.params src) (R.source src) p ≠ some (e, .entries) := by
+      intro e is
+      obtain ⟨e', is⟩ := measured_same (m := mv) is
+      refine (h.reads.borrows fn hf _ mem).2 (mv.written p) ?_ e' is
+      have inner : mv.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [mv.written o, mv.written p] :=
+        written_node (by decide) (by decide)
+      rw [written_expr, written_single, inner]
+      show (if (runBorrow? (mv.written p)).isSome = true then none else some (mv.written p)) = _
+      rw [single'] <;> rfl
+    have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
+        (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row SourcePt) → Row SourcePt) =
+        fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun y => k y.borrowed :=
+      funext fun k => withAtom_borrow rfl single measure k
+    rw [walk] at row ⊢
+    have first := (operands_taken places forms given fuel).1.places fuel (Nat.le_refl _) p isPlace (.inl typedPlace)
+      fuel' name acts z made later st b held acc _ edge placed row
+    exact Evaluated.map (g := KeyedPlace.borrowed) (g' := KeyedPlace.borrowed) first
+      (fun st c v place says p' ks' eq => by cases eq; exact says)
+      (fun x y eq => by cases eq; exact .refl _)
+  · next base shape =>
+    have shape : ks = [.node "place" [base]] := shape
+    subst ks
+    cases refers
+    obtain ⟨x, rfl⟩ : ∃ x, base = .node "pbase" [.leaf x] := by
+      cases fuel' with
+      | zero => unfold placeActs at made; cases made
+      | succ fuel' =>
+        unfold placeActs at made
+        split at made
+        · next x steps kids => exact ⟨x, (List.cons.inj kids).1⟩
+        · cases made
+    obtain ⟨r, scope⟩ := scope_of_placeActs (x := x) made
+    obtain rfl := placeActs_bare (x := x) scope made
+    cases fuel with
+    | zero =>
+      have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (0 + 1) (bareAtom x) :
+          (Held → Row SourcePt) → Row SourcePt) = fun _ => .outside "a place nested deeper than its tokens" := by
+        funext k
+        rw [withAtom_place rfl rfl, withPlace]
+      show Evaluated _ (withAtom (R.params src) (R.source src) f.readAct rd.names (0 + 1) (bareAtom x)) _ _ _ _ _ _ _ _ _
+      rw [walk]
+      exact .outside (by decide +kernel)
+    | succ fuel =>
+    cases fuel with
+    | zero =>
+      have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (0 + 1 + 1) (bareAtom x) :
+          (Held → Row SourcePt) → Row SourcePt) = fun _ => .outside "a place nested deeper than its tokens" := by
+        funext k
+        rw [withAtom_place rfl rfl]
+        simp only [withPlace, tree_kids, scope, withSteps]
+      show Evaluated _ (withAtom (R.params src) (R.source src) f.readAct rd.names (0 + 1 + 1) (bareAtom x))
+        _ _ _ _ _ _ _ _ _
+      rw [walk]
+      exact .outside (by decide +kernel)
+    | succ fuel =>
+    have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) (bareAtom x) :
+        (Held → Row SourcePt) → Row SourcePt) = fun k => .read (Place.binding f.readAct r) k := by
+      funext k
+      rw [withAtom_place rfl rfl, withPlace_name scope]
+    have whole := bare_evaluated (K := K) given scope (fuel := fuel) (k := k) edge placed row
+    change K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) (bareAtom x) k) acc st b at row
+    show Evaluated K (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) (bareAtom x)) k _ _ _ _ _ _ _ _
+    rw [walk] at whole row ⊢
+    rcases K.read row with ⟨why, owner, stop⟩ | ⟨evs, y, y', _, ends, _, _, _, _⟩
+    · exact .stops why stop fun operation => absurd operation owner
+    by_cases ref : ∃ p ks, y = .ref p ks
+    · obtain ⟨p, ks, rfl⟩ := ref
+      have cut : K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names 3 (bareReferent x)
+          fun y => k y.borrowed) acc st b := by
+        refine cutting_stands row ?_
+        rw [withPlace_bare scope]
+        refine .read fun h => ?_
+        cases h with
+        | ref => exact .same _
+        | _ => exact .outside _ _
+      have first := (operands_taken places forms given 3).1.places 3 (Nat.le_refl _) (bareReferent x) rfl (.inr rfl)
+        fuel' name _ z made later st b held acc _ edge placed cut
+      have there : Walks strand.reach b.store
+          (withPlace (R.params src) (R.source src) f.readAct rd.names 3 (bareReferent x) :
+            (KeyedPlace → Row SourcePt) → Row SourcePt)
+          (.gives b.store evs { place := p, keys := ks }) := by
+        have form : (withPlace (R.params src) (R.source src) f.readAct rd.names 3 (bareReferent x) :
+            (KeyedPlace → Row SourcePt) → Row SourcePt) = fun k => .read (Place.binding f.readAct r) (follow k) :=
+          funext fun k => withPlace_bare scope k
+        rw [form]
+        intro k acc
+        exact ends (follow k) acc
+      cases first with
+      | stops why stop _ => cases Walks.unique there stop
+      | gives events u u' c out ends' taken left value alike stands =>
+        obtain ⟨store, rfl, rfl⟩ := WalkEnd.gives.inj (Walks.unique there ends')
+        cases alike
+        refine .gives evs (.ref p ks) (.ref p ks) c out ?_ taken left ?_ (.refl _) stands
+        · rw [← store]
+          exact ends
+        · intro v hv covers p' ks' eq
+          cases eq
+          exact value v hv covers
+    · cases whole with
+      | stops why stop _ => cases Walks.unique ends stop
+      | gives events u u' c out ends' taken left _ alike stands =>
+        obtain ⟨_, _, rfl⟩ := WalkEnd.gives.inj (Walks.unique ends ends')
+        exact .gives events y u' c out ends' taken left (fun _ _ _ p ks eq => absurd ⟨p, ks, eq⟩ ref) alike stands
+  · cases refers
+
+end Kernel.DescribeProof

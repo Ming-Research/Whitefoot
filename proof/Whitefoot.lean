@@ -1759,7 +1759,10 @@ import Whitefoot.DescribeProof.Expressions.Values
 import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.DescribeProof.Expressions.Taken
 import Whitefoot.DescribeProof.Expressions.Exchange
+import Whitefoot.DescribeProof.Expressions.ExchangeCuts
+import Whitefoot.DescribeProof.Expressions.ExchangeLocated
 import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
+import Whitefoot.DescribeProof.Expressions.ExchangeOperands
 import Whitefoot.DescribeProof.Expressions.ExchangePaths
 import Whitefoot.DescribeProof.Expressions.ExchangeReads
 import Whitefoot.DescribeProof.Expressions.ExchangeRecords
