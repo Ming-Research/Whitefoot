@@ -4,6 +4,8 @@ import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.RootTypes.Writes
 import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OwnProofs.Store
+import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # A reference stays live while a call's arguments are evaluated (part L8, #2162)
@@ -245,6 +247,42 @@ theorem move_rootVer (st : State σ) {root r ver : String} (ne : r ≠ root) :
     | some t =>
       obtain ⟨k, eq, _⟩ := Writes.write_shape at_ ty _ _
       rw [eq, setRoot_rootVer_ne _ _ ne, addNode_rootVer]
+
+/-- What a place holds after the acts of an evaluation it held before them: a
+binding they move holds nothing after. -/
+theorem operands_back {q : Place} {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop}, OperandActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out →
+      (∃ v, out v) →
+        (∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.path = []) →
+          b.store.get? q = some h → a.store.get? q = some h
+  | [], _, _, _, _, _, _, _, taken, _, _, stored => by
+    cases taken
+    exact stored
+  | act :: acts, st, a, b, prior, out, evals, formed, taken, some_, whole, stored => by
+    obtain ⟨one, rest⟩ := formed_cons formed
+    cases taken with
+    | cons _ _ _ _ a' _ _ _ here later =>
+      obtain ⟨_, v, batch, _, covers, _, took, _⟩ := taken_from later some_
+      have same : v.place = a.place := covers.2.1
+      have places := operand_act_place (evals act List.mem_cons_self) one took same
+      have stored := operands_back (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_
+        (fun root ver p mem at_ => whole root ver p (List.mem_cons_of_mem _ mem) (by rw [← places]; exact at_)) stored
+      rcases operand_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨_, keeps⟩
+      · obtain ⟨p, there, put, _⟩ := move_taken one took same
+        by_cases eq : p.root = q.root
+        · exfalso
+          obtain ⟨r, path⟩ := p
+          obtain rfl : path = [] := whole moved ver _ List.mem_cons_self there
+          have after : a.store.setRoot r none = a'.store := Option.some.inj put
+          have eq : r = q.root := eq
+          have gone : a'.store.root? q.root = none := by
+            rw [← after, ← eq]
+            exact Store.root?_setRoot_self _ _ _
+          rw [FrameStep.get?_of_root?_none gone] at stored
+          cases stored
+        · exact (get?_put_apart put (ov_overlaps_of_root eq)).symm.trans stored
+      · rw [← (keeps st _ a a').2 took]
+        exact stored
 
 /-- A binding that holds a reference keeps it, valid, while the acts of an
 evaluation move only bindings that the reference has nothing in, and not it. -/
@@ -498,7 +536,8 @@ theorem held_at_end (laws : StateLaws σ) {st : State σ} (w : WF st) {before si
     (content : contentIn (evalAll σ v (st.applyAll (before ++ .read name r [] :: since)))
       ((st.applyAll (before ++ .read name r [] :: since)).canon name) = some h)
     (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : Spared h b since)
-    (own : ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p → p.root ≠ q.root) :
+    (own : b.store.get? q = some h → ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p →
+      p.root ≠ q.root) :
     heldReferenceValid (st.applyAll (before ++ .read name r [] :: since)) a v name = true ∧
       (st.applyAll (before ++ .read name r [] :: since)).holdersOf name ≠ [] := by
   obtain ⟨first, tail⟩ := formed_append formed
@@ -550,7 +589,7 @@ theorem held_at_end (laws : StateLaws σ) {st : State σ} (w : WF st) {before si
         | some _ => rw [is] at none_; cases none_
       · exact valid
     obtain ⟨places, stored, still, version⟩ := holder_kept laws ws later evals rest ⟨v, holds⟩
-      (by rw [quiet.rootVer r, isVer]; rfl) at_ there_ refers isValid spare own
+      (by rw [quiet.rootVer r, isVer]; rfl) at_ there_ refers isValid spare (own there_)
     obtain ⟨_, _, nodes, canon⟩ := operands_keep laws ws later evals
     have known : FormsProof.Known (s.perform (.read name r [])) name := by
       cases alias_ : (s.perform (.read name r [])).aliases.lookup name with
@@ -579,7 +618,8 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     (content : contentIn (evalAll σ v (st.applyAll (before ++ .read name r [] :: since)))
       ((st.applyAll (before ++ .read name r [] :: since)).canon name) = some h)
     (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : Spared h b since)
-    (own : ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p → p.root ≠ q.root) :
+    (own : b.store.get? q = some h → ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p →
+      p.root ≠ q.root) :
     LiveReference st a0 inputs (before ++ .read name r [] :: since) a out v name := by
   obtain ⟨valid, holder⟩ := held_at_end laws w formed read rest holds covers plain evals content refers at_ spare own
   exact .held _ _ _ _ _ valid holder

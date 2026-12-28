@@ -47,7 +47,7 @@ theorem one_covered {st : State σ} {act : Act σ} {b c : ArrivalAt σ} {there a
 
 /-- A reference one of the acts of an evaluation gives is live after them, where
 the bindings they move end nothing it selects or depends on (`spare`), and none of
-them is the binding it was read from (`own`). -/
+them is the binding that held it (`own`). -/
 theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : List (Act σ)} {a0 a : ArrivalAt σ}
     {inputs out : SValuation → Prop} {r : String} {v : SValuation} {h : Held} {ty rty : σ.Ty}
     (formed : st.actsFormed acts = true) (evals : OperandActs acts) (kept : st.temporariesKept [] acts = true)
@@ -57,8 +57,9 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     (refers : h.targets.isSome = true) (type : (st.applyAll acts).tyOf ((st.applyAll acts).canon r) = some ty)
     (isRef : σ.referent ty = some rty) (plain : ∀ s, Act.read r s [] ∈ acts → st.formal? s = none)
     (spare : Spared h a0 acts)
+    (whole : ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a0.place root = some p → p.path = [])
     (own : ∀ root ver p s q, Act.write root [] .consumed ver ∈ acts → a0.place root = some p →
-      Act.read r s [] ∈ acts → a0.place s = some q → p.root ≠ q.root) :
+      Act.read r s [] ∈ acts → a0.place s = some q → a0.store.get? q = some h → p.root ≠ q.root) :
     LiveReference st a0 inputs acts a out v r := by
   obtain ⟨before, act, since, rfl, named⟩ := gives
   obtain ⟨b, there, first, tail⟩ := FormsProof.taken_split before taken
@@ -131,10 +132,11 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
       obtain ⟨q, at_, _⟩ := coversU.2.2.2.1 (s, ver) (StateProof.mem_of_lookup _ isVer)
       obtain ⟨names, known, _⟩ := operands_keep laws w formed1 evals1
       refine live_held laws w formed step rest holds covers ((formal?_of_eq known names s).trans (plain s (by simp)))
-        evals2 content refers at_ (fun root ver p mem there_ => ?_) fun root ver p mem there_ => ?_
+        evals2 content refers at_ (fun root ver p mem there_ => ?_) fun stored root ver p mem there_ => ?_
       · exact spare root ver p (by simp [mem]) (by rw [← place1]; exact there_)
       · exact own root ver p s q (by simp [mem]) (by rw [← place1]; exact there_) (by simp)
           (by rw [← place1]; exact at_)
+          (operands_back evals1 formed1 first some0 (fun root ver p mem => whole root ver p (by simp [mem])) stored)
   | readThrough name ref path =>
     have eq : r = name := (Option.some.inj named).symm
     subst eq

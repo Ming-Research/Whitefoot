@@ -45,7 +45,7 @@ theorem placed_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f �
   obtain ⟨_, _, _, ⟨dc, _, _, _, made, given⟩ | ⟨_, _, _, _, started⟩⟩ :=
     placed_listed reads caller hf named stands ⟨s, rowed, at_⟩ listed (by rw [SPt.of_plain caller]; exact named)
       (by rw [SPt.of_plain caller])
-  · exact declared_moves made (given.2.2 root moved)
+  · exact declared_moves made (given.2.2.1 root moved)
   · exact started_moves started
 
 /-- So does the expression a stage of a result list evaluates. -/
@@ -68,7 +68,7 @@ theorem stage_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f ∈
   · obtain ⟨e', dc, expr', made, given⟩ := call c called
     obtain rfl := Option.some.inj (expr.symm.trans expr')
     rw [← acts, ← eq] at given
-    exact declared_moves made (given.2.2 root moved)
+    exact declared_moves made (given.2.2.1 root moved)
   · rw [none_] at started
     cases started
 
