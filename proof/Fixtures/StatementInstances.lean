@@ -633,38 +633,32 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
     · cases h
   | constant => simp [takeAct] at h
   | formRange name len root path ty sel e =>
-    simp only [takeAct] at h
-    split at h
-    · rename_i c
-      cases h
-      simp only [Bool.and_eq_true] at c
-      refine ⟨rfl, newNodesB_sound c.1.1, c.1.2, fun one => ?_⟩
-      rcases Bool.or_eq_true_iff.1 c.2 with run | slots
-      · obtain ⟨r, parent, run⟩ := any_some run
-        unfold isRun at run
-        split at run
-        · next b es ks held => exact absurd held (one r b es ks parent)
-        · cases run
-      · rw [Bool.and_eq_true, Bool.and_eq_true] at slots
-        exact ⟨takesSlotsB_sound slots.1, slots.2⟩
-    · cases h
+    simp only [takeAct, Option.ite_none_right_eq_some, Option.some.injEq] at h
+    obtain ⟨c, rfl⟩ := h
+    simp only [Bool.and_eq_true] at c
+    refine ⟨rfl, newNodesB_sound c.1.1, c.1.2, fun one => ?_⟩
+    rcases Bool.or_eq_true_iff.1 c.2 with run | slots
+    · obtain ⟨r, parent, run⟩ := any_some run
+      unfold isRun at run
+      split at run
+      · next b es ks held => exact absurd held (one r b es ks parent)
+      · cases run
+    · rw [Bool.and_eq_true, Bool.and_eq_true] at slots
+      exact ⟨takesSlotsB_sound slots.1, slots.2⟩
   | slice name len ref mode lo hi ty e =>
-    simp only [takeAct] at h
-    split at h
-    · rename_i c
-      cases h
-      simp only [Bool.and_eq_true, Bool.or_eq_true] at c
-      refine ⟨rfl, newNodesB_sound c.1.1, c.1.2, fun one => ?_⟩
-      rcases c.2 with run | slots
-      · unfold isRun at run
-        split at run
-        · next b es ks held => exact absurd held (one b es ks)
-        · cases run
-      · refine ⟨takesSlotsB_sound slots.1, fun t eq => ?_⟩
-        have within := slots.2
-        rw [eq] at within
-        exact within
-    · cases h
+    simp only [takeAct, Option.ite_none_right_eq_some, Option.some.injEq] at h
+    obtain ⟨c, rfl⟩ := h
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at c
+    refine ⟨rfl, newNodesB_sound c.1.1, c.1.2, fun one => ?_⟩
+    rcases c.2 with run | slots
+    · unfold isRun at run
+      split at run
+      · next b es ks held => exact absurd held (one b es ks)
+      · cases run
+    · refine ⟨takesSlotsB_sound slots.1, fun t eq => ?_⟩
+      have within := slots.2
+      rw [eq] at within
+      exact within
   | measureAt name root path m =>
     simp only [takeAct] at h
     split at h
