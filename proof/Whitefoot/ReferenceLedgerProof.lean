@@ -74,7 +74,7 @@ def SourceSite.KeepsReferences (prm : RowParams) (src : Source) (s : SourceSite)
     | _ => ∃ t, stmtAt f.body s.first = some t ∧ t.stmt.prod = "for_stmt"
 
 private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {first p : SPos}
-    {v : Member SitePlace × Bool} {cells : List String} {within : List (List SoloMember)}
+    {v : Member SitePlace × Bool} {cells : List CellShape} {within : List (List SoloMember)}
     (h : memberOf prm src f outer (.statement first p) cells within = some v)
     (normal : v.1.leaves = false) :
     (FnReads.of prm src f).keepsReferences p = true ∧
@@ -131,7 +131,7 @@ theorem sitesKeepReferences (base : SourceCodeK) :
     dsimp only at ok
     refine ⟨by omega, placed, fun p hp => ?_⟩
     cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
-        ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root)) s.inner) with
+        ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.shape)) s.inner) with
     | none =>
       rw [views] at ok
       cases ok
@@ -732,6 +732,8 @@ theorem of_siteRow {s : SourceSite} (keeps : s.KeepsReferences prm src) (fn : s.
     exact this
   have inside : ∀ v, f.point.inside = some v → v.fn = s.fn := fun v eq => (before.1.1 v eq).trans fn.symm
   unfold siteRow
+  split
+  · exact .outside _
   rw [fnS]
   dsimp only
   cases form : s.form with
@@ -1121,7 +1123,7 @@ private theorem unknown_row {c : SiteCode} {pt : SourcePt} {act : ActId} (none_ 
     simp only [Bool.and_eq_true, beq_iff_eq] at at_
     unfold siteRow
     rw [at_.1.1, none_]
-    exact .outside _
+    split <;> exact .outside _
   · unfold memberCallRow
     rw [none_]
     exact .outside _
@@ -1329,7 +1331,7 @@ theorem memberBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.param
     (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none)
     {y : Strand SourcePt} (hy : y ∈ m.strands) {g : Frame SourcePt} (hg : g ∈ y.facing) (begins : g.point.phase = 0)
     (calls : ∀ a, g.point.caller ≠ some (.call a)) {f : SourceFn} (fn : base.source.fn? g.point.fn = some f)
-    (outer : List SoloMember) (member : SoloMember) (cells : List String)
+    (outer : List SoloMember) (member : SoloMember) (cells : List CellShape)
     (within : List (List SoloMember)) (withheld : Withheld) (r : String) (outside : (declaredInside member f).contains r = false) :
     let ctx := MemberCtx.of base.params base.source f outer member cells within withheld
     let targets := ctx.targetsAt (g.point.pos, 0) r

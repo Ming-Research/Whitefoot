@@ -1272,7 +1272,7 @@ private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {s : CellSha
     RootPlain s.root := by
   unfold MemberCtx.candidates at h
   obtain ⟨⟨p, n⟩, _, h⟩ := List.mem_flatMap.mp h
-  have scoped : ∀ r, c.inScope p r = true → PlainName r := by
+  have plainInScope : ∀ r, c.inScope p r = true → PlainName r := by
     intro r yes
     obtain ⟨e, mem, eq⟩ := List.any_eq_true.mp yes
     rw [← beq_iff_eq.mp eq]
@@ -1282,7 +1282,7 @@ private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {s : CellSha
     cases r with
     | binding x | refParam x =>
       intro ok
-      exact scoped x (Bool.and_eq_true_iff.mp ok).1
+      exact plainInScope x (Bool.and_eq_true_iff.mp ok).1
     | _ => intro ok; cases ok
   exact eligible _ (List.mem_filter.mp h).2
 
