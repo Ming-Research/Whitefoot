@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.RowHeldFit
+import Whitefoot.DescribeProof.WaysKept.Addresses
 import Whitefoot.DescribeProof.WaysKept.CallerContents
 
 /-!
@@ -70,30 +70,30 @@ open DescribeProof DescribeProof.Formed StateProof.Extend
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-/-- A reference can also stop at a read-only descriptor word. In
-that case follow the typed steps to its owner, then use the physical
-word path. This includes the counts stored under a map's lengths. -/
+/-- A typed path in the state suffices. Where the two addresses
+are known in the machine we can instead project the argument's fit
+directly, including a read-only word below a map entry. This requires
+no inverse of ownType for the intermediate storage types. -/
 def ArgumentPath (R : Reader) (src : SourceProgram) (s : Store)
     (p : Place) (tp : (R.setting src).Ty) (q : Place) (el : (R.setting src).Ty) : Prop :=
   LedFrom (R.setting src) s p tp q el ∨
-    ∃ base bt u ws, LedFrom (R.setting src) s p tp base bt ∧ R.ownType src bt = some u ∧
-      wordPath (R.cells src) u ws = true ∧ q = base.below ws ∧ R.ownType src el = some (R.cells src).word
+    ∃ rt T U, R.ownType src tp = some T ∧ R.ownType src el = some U ∧
+      RowEdit.addressTy (R.cells src) s rt p = some T ∧ RowFormedStep.PlaceAt (R.cells src) s rt U q
 
 theorem ArgumentPath.typed (h : DescribePremises w permits src env start received)
     (law : LawfulCells (R.cells src)) {s last : Store} {held : Held} (heads : HeadsKept s last held)
     {p q : Place} {tp el : (R.setting src).Ty} {a c : Owned} (mem : q ∈ heldPlaces held)
-    (path : ArgumentPath R src s p tp q el) (value : ownedAt last p = some a)
+    (over : p.covers q = true) (path : ArgumentPath R src s p tp q el) (value : ownedAt last p = some a)
     (typed : (R.setting src).typed a tp = true) (found : ownedAt last q = some c) :
     (R.setting src).typed c el = true := by
-  rcases path with led | ⟨base, bt, u, ws, led, own, word, rfl, result⟩
+  rcases path with led | ⟨rt, T, U, own, result, address, target⟩
   · exact below_argument h.laws heads mem (ov_covers_refl _) led value typed found
-  · obtain ⟨b, get⟩ := EntriesTyped.get_owned_of_below (wordPath_ne word) (StateProof.ownedAt_get found)
-    have here : ownedAt last base = some b := by unfold ownedAt; rw [get]
-    have good := below_argument h.laws heads mem (ov_covers_below base ws) led value typed here
-    rw [h.typed bt u own b] at good
-    have fit : holdsFitExcept (R.cells src) last u base [] = true := by
-      simpa [holdsFitExcept, get, exemptUnder, fitsTyExcept, fitsTy] using good
-    obtain ⟨d, read, shape⟩ := ClauseReads.fits_value (RowHeldFit.word_fit law word fit)
+  · have get := StateProof.ownedAt_get value
+    rw [h.typed tp T own a] at typed
+    have fit : holdsFitExcept (R.cells src) last T p [] = true := by
+      simpa [holdsFitExcept, get, exemptUnder, fitsTyExcept, fitsTy] using typed
+    obtain ⟨d, read, shape⟩ := ClauseReads.fits_value
+      (heads.fit_below mem law over address target fit (StateProof.ownedAt_get found))
     rw [StateProof.ownedAt_get found] at read
     cases read
     exact (h.typed el _ result c).trans shape
@@ -179,7 +179,7 @@ theorem body_referent (h : DescribePremises w permits src env start received)
       rfl taken (wellFormed_iff.mp (know.states _ _ state)) formed (call_operands h.reads into)
       admits covers leaves.1 mem place holds valid1 valid2
     have law : LawfulCells (R.cells src) := CountRows.cells_lawful (Others.owned_reached h free reach).1
-    exact ArgumentPath.typed h law heads (HeldReferences.places_held hz)
+    exact ArgumentPath.typed h law heads (HeldReferences.places_held hz) over
       (under _ _ (passedAt e he) _ _ param referent region writes p tp placed z el hz over) value typed last
   · intro z el hz c d old typed diff new off same x hx over ne e he
     exact parts z el hz c d old typed diff new off same x hx over ne _ _ (passedAt e he)
