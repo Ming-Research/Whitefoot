@@ -250,7 +250,7 @@ theorem row_bound {w : Witness R} {permits : HostPermits} {made : Machine Source
     (valid : made.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
       refValid m.trace (.binding act x) = true) : Bound m store act args := by
   obtain ⟨_, _, _, real⟩ := row.realized h
-  exact ⟨stored, entering_distinct h.source.1.2.1 enters real,
+  exact ⟨stored, entering_distinct h.source.1.2.2.2.2.2.2.2.2.1 enters real,
     fun x => StatementBindings.fresh_root (R := w.realized src env entryStart received)
       h.source row.ran new x,
     valid (PlaceFrame.reached h.reaches).1⟩
@@ -289,7 +289,7 @@ theorem noTransfer_before {w : Witness R} {permits : HostPermits}
     {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) :
     EntryRecords.NoTransfer R src entryStart received prior :=
-  fun n later sub => never_tails (h.prior so.execution sub) covered
+  fun n later sub => never_tails (h.earlier so.execution sub) covered
     (so.before _ sub)
 
 theorem row_passed {w : Witness R} {permits : HostPermits} {made : Machine SourcePt} (h : RunsAt w permits src env entryStart received made)
@@ -357,9 +357,9 @@ theorem entered {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
         Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values := by
   have ex := (execution_tail so.execution).2
   have described : R.Described src env entryStart (made :: earlier) := so.before _ (List.suffix_refl _)
-  have runs := h.prior so.execution (List.suffix_refl _)
+  have runs := h.earlier so.execution (List.suffix_refl _)
   have began := first_began h so.execution ready
-    (fun n later sub => never_tails (h.prior so.execution sub) covered (so.before _ sub)) first
+    (fun n later sub => never_tails (h.earlier so.execution sub) covered (so.before _ sub)) first
   have bounds := (PlaceFrame.reached (newest_reached ex)).2.2
   cases began with
   | call row stored valid =>

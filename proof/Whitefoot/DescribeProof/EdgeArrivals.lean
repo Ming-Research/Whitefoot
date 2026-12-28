@@ -161,7 +161,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
   have own : g.readAct = f.readAct := left.2.2.1
   have actF := read_ready h ready
   have exn := execution_suffix (m :: prior) n later ex (sub.trans (List.suffix_cons _ _))
-  have plainG : g.point.caller = none := ready_plain (h.prior ex left.1) left.2.1
+  have plainG : g.point.caller = none := ready_plain (h.earlier ex left.1) left.2.1
   have statementF : PointReading.statement f.point = f.point := (SourcePt.reading_plain plainF).2.1
   have statementG : PointReading.statement g.point = g.point := (SourcePt.reading_plain plainG).2.1
   have mine : f.readAct.1 = s := by
@@ -363,10 +363,6 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
 
 /-! ## Every arrival after a row -/
 
-/-- The strand's next arrival after a row is reached from a run at the row's
-point. A row that calls, calls the host or joins a started call stands where the
-code goes on by a call's return (`EntryCalls.row_passes`), of which this is not
-to speak. -/
 /-- **The arrivals of a landed machine follow the rows executed before it.** Each
 row's edge is asked at its own machine (`steps`), and no strand of the landed
 machine may stand ready to launch a site: no edge arrives there. -/
@@ -383,8 +379,8 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
   subst here
   have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ prior → ∀ k : Frame SourcePt,
       Ready n s k → k.readAct = k.act := fun n rest sub k there =>
-    read_ready (h.prior ex sub).toLandsAt there
-  have ran := h.prior ex left.1
+    read_ready (h.earlier ex sub).toLandsAt there
+  have ran := h.earlier ex left.1
   have own : g.act = f.readAct := (coming made earlier left.1 g left.2.1).symm.trans left.2.2.1
   -- The activation comes to no row from there to the arrival.
   have quiet : ∀ n rest, (n :: rest) <:+ prior → (made :: earlier).length ≤ rest.length →
@@ -402,7 +398,7 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
     ⟨left.1, left.2.1, left.2.2.1, left.2.2.2, running, row⟩
   have none1 : NoneTaken n1 := noneTaken_suffix prior m n1 (made :: earlier) ex so.inOrder sub1
   have sourceG := SiteCode.has_of_ran h.contexts.sites (ready_plain ran left.2.1) row
-  obtain ⟨strand', fn, s0, st0, inputs0, here⟩ := here_of ran covered soMade describedMade left.2.1 sourceG
+  obtain ⟨strand', fn, s0, st0, inputs0, here⟩ := here_of ran covered describedMade left.2.1 sourceG
   obtain rfl := Option.some.inj (running.symm.trans here.at_)
   have ordinary : ∀ q, ctl = .goto q → q.caller = none := by
     rintro q rfl
@@ -562,7 +558,7 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
 theorem edgesReachArrivals : EdgesReachArrivals := by
   intro covered formed typed ways references referents alike keys writes expressions others started parts steps R w permits
     src env start received h free m prior so
-  have runs := h.runs free (newest_reached so.execution)
+  have runs := h.runsAt free (newest_reached so.execution)
   exact arrivals_reached covered (codeKnown covered formed started h.static)
     (fun p q e eacts acts info est st T => parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T)
     runs.toLandsAt (plainReady runs) so (others covered formed R w permits src env start received h free m prior so)

@@ -67,8 +67,8 @@ private theorem live_drops {m : Machine SourcePt} (h : LandsAt w permits src env
     obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
     have reach := newest_reached older
     have prior' := (List.suffix_cons k (old :: l)).trans sub
-    rcases step_frames (EntryRows.never_tails (h.prior so.execution prior') covered (so.before _ prior'))
-        (never_overlaps (h.prior so.execution prior')) step y hy with ⟨x, hx, sameId, kept⟩ | ⟨_, _, _, _, empty, _⟩
+    rcases step_frames (EntryRows.never_tails (h.earlier so.execution prior') covered (so.before _ prior'))
+        (never_overlaps (h.earlier so.execution prior')) step y hy with ⟨x, hx, sameId, kept⟩ | ⟨_, _, _, _, empty, _⟩
     · obtain ⟨g, hg, _⟩ := kept f hf
       have quiet := ih old prior' x hx g hg
       have look := strand?_of_nodup (strandIds_nodup reach) hx
@@ -114,7 +114,7 @@ theorem direct_before {m : Machine SourcePt} (h : LandsAt w permits src env star
   constructor
   · intro s st f store evs entry args rel run res
     obtain ⟨callers, frames⟩ := run.2.2.2.2.2
-    exact EntryRows.never_tails (h.prior so.execution sub) covered (so.before _ sub) (s := s) (st0 := st) (f := f)
+    exact EntryRows.never_tails (h.earlier so.execution sub) covered (so.before _ sub) (s := s) (st0 := st) (f := f)
       (callers := callers) (store := store) (events := evs) (entry := entry) (args := args) (rel := rel)
       ⟨ready_of_running run, run.2.2.1, frames, res⟩
   · intro st hs a owed
@@ -157,17 +157,17 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
       refValid atEnd.trace (.binding k.act (entryName x)) = true ∧ v.counted ∧
       CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
-  have runs₀ := h.prior ex row.before
+  have runs₀ := h.earlier ex row.before
   have reach₀ := runs₀.reaches
   have reachₙ := newest_reached (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior)))
   have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro k l there g' now eq
-    rw [Others.read_ready (h.prior ex there).toLandsAt now,
+    rw [Others.read_ready (h.earlier ex there).toLandsAt now,
       Others.read_ready runs₀.toLandsAt row.ready, eq]
   obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames waits same
   obtain ⟨owned₀, run₀⟩ := runs₀.owned
-  have ownedₙ := (h.prior ex returns.before).source
+  have ownedₙ := (h.earlier ex returns.before).source
   have at₁ : UpTo (R.started src start received) env m n₁ := .of_path (reach₀.tail (s := .strand s) step)
     ((CallScope.reaches_of_above path.above).trans
       (reaches_newest ex (returns.before.trans (List.suffix_cons m prior))))

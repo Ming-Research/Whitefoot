@@ -54,7 +54,7 @@ theorem left_by {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
   · subst same
     exact step
   · have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
-    exact absurd (record_kept (R := w.realized src env start received) (h.prior ex row.before).source row.running same away step live1)
+    exact absurd (record_kept (R := w.realized src env start received) (h.earlier ex row.before).source row.running same away step live1)
       changed
 
 /-- From the machine right after a row that joins every context the activation
@@ -77,7 +77,7 @@ theorem joined_between {w : Witness R} {permits : HostPermits} {m : Machine Sour
   have whole : n1 :: n :: earlier = n1' :: n :: earlier :=
     (List.suffix_of_suffix_length_le sub sub' (by simp)).eq_of_length (by simp)
   obtain rfl := (List.cons.inj whole).1
-  have made := h.prior ex row.before
+  have made := h.earlier ex row.before
   have own : g.act = f.readAct := (read_ready made.toLandsAt row.ready).symm.trans row.own
   obtain ⟨st1, callers, found1, mode1, frames1, pend1, going1⟩ := Arrivals.waits_after row.ready row.running row.row step
   have all := Arrivals.joinsAll_of (R := w.realized src env start received) made.source row.ready row.running row.row
@@ -92,7 +92,7 @@ theorem joined_between {w : Witness R} {permits : HostPermits} {m : Machine Sour
             exact sub2
           · exact sub2.trans ((List.suffix_cons _ _).trans less)
         refine row.last n2 rest shorter (by simp only [List.length_cons] at size; omega) _ ?_ there
-        exact (read_ready (h.prior ex shorter).toLandsAt there).trans own
+        exact (read_ready (h.earlier ex shorter).toLandsAt there).trans own
   refine ⟨st1, z, found1, foundz, ?_, ?_, same, trace⟩
   · exact which.elim (fun eq => by rw [eq]) fun e => e.2.2.2.1
   · rcases which with rfl | ⟨run, stack, owes, _, open_⟩
@@ -138,7 +138,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
   -- A row of the activation is of its own frame.
   have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ prior → ∀ g : Frame SourcePt,
       Ready n s g → g.readAct = g.act := fun n rest sub g there =>
-    read_ready (h.prior ex sub).toLandsAt there
+    read_ready (h.earlier ex sub).toLandsAt there
   -- A moment whose trace the machine's goes on from, no scope left to end.
   have plain : ∀ (t : Array Event) (new : List Event), m.trace = t ++ new.toArray →
       (∀ e ∈ new, Elsewhere f.readAct e) → Kernel.refValid m.trace (.binding f.readAct x) = true →
@@ -157,7 +157,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
   · obtain ⟨names, rel, next, rfl⟩ := exits
     obtain ⟨rfl, rfl⟩ := what
     obtain ⟨n1, sub, mine, live1, _⟩ := left_by h ex ready arrives row
-    have owned := (h.prior ex row.before).source
+    have owned := (h.earlier ex row.before).source
     have record := ExitHistory.recording owned
     have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
     obtain ⟨st1, callers, found1, mode1, frames1, due1, store1, scopes, trace1, quiet1, scopeEnds⟩ :=

@@ -658,7 +658,7 @@ theorem ready_turns {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     Turns (R.source src) g.point ctl := by
   obtain ⟨reach, before, after, evs, ran⟩ := ends
   have source := SiteCode.has_of_ran h.contexts.sites (ready_plain h ready) ran
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered so described ready source
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered described ready source
   rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
   · rw [row] at ran
     exact (own_execRow_finishes reach (sourceRow_leads h.rows.texts H.fn_ H.caller (not_nested h.accepts.contexts H.mem)
@@ -725,7 +725,7 @@ theorem keeps {w : Witness R} {permits : HostPermits} (covered : StepStaysCovere
       exact absurd o (first_shut.away b)
   | cons m0 before ih =>
     intro m h so y mem
-    have h0 := h.prior so.execution (List.suffix_refl _)
+    have h0 := h.earlier so.execution (List.suffix_refl _)
     have so0 := soFar_before so (List.suffix_refl _)
     have described0 : R.Described src env entryStart (m0 :: before) := so.before _ (List.suffix_refl _)
     obtain ⟨⟨from_, step⟩, _⟩ := execution_tail so.execution
@@ -843,7 +843,7 @@ theorem act_own {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
     obtain ⟨⟨from_, step⟩, _⟩ := execution_tail so.execution
     have live0 := running_of_stepAt step
     rw [ending_strands step live0 live] at mem
-    exact ExitHistory.frame_ids (h.prior so.execution (List.suffix_refl _)).source live0 mem k kmem
+    exact ExitHistory.frame_ids (h.earlier so.execution (List.suffix_refl _)).source live0 mem k kmem
 
 /-- Where a strand's top frame is in the statement at `b`, the strand holds the
 object whose state the activation's record gives for the selected binding. -/
@@ -898,7 +898,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
       rcases List.suffix_cons_iff.1 sub with eq | shorter
       · cases eq
         exact plain
-      · exact plainReady (h.prior so.execution shorter)
+      · exact plainReady (h.earlier so.execution shorter)
     have soN : DescribedSoFar (R := R) src env entryStart received n later := by
       rcases List.suffix_cons_iff.1 sub with eq | shorter
       · cases eq
@@ -940,7 +940,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
       exact there
     · exact later n' rest' shorter longer k same there
   have there : ∃ s1, stmtAt fn.body g.point.pos = some s1 := by
-    obtain ⟨_, fn1, s1, _, _, H⟩ := FormsProof.here_of (h.prior so.execution sub) covered (soFar_before so sub) (so.before _ sub) ready
+    obtain ⟨_, fn1, s1, _, _, H⟩ := FormsProof.here_of (h.earlier so.execution sub) covered (so.before _ sub) ready
       (Option.isSome_iff_exists.2 ⟨fn, by rw [name]; exact found⟩)
     have eq := H.fn_
     rw [name, found] at eq

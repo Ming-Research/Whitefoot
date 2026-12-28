@@ -117,7 +117,7 @@ theorem binding_since {w : Witness R} {permits : HostPermits} {m : Machine Sourc
     ∃ o hd n, ctl = .atomicBegin o hd n ∧ ∀ z ∈ atomicTargets t.stmt, ∃ i ∈ hd.held o,
       referredPlace m.store g.act (openedAt g.point.pos z.1).2 = some ⟨.state i, []⟩ ∧
         store.get? (Place.binding g.act (binderName z.1 (g.point.pos ++ [0]))) = some (.ref ⟨.state i, []⟩) := by
-  have ran := (h.prior ex left.1).toLandsAt
+  have ran := (h.earlier ex left.1).toLandsAt
   obtain ⟨ws, ⟨o, hd, n, rfl, writes, targets⟩, _, values⟩ :=
     binds_ran plain (atomicRow_binds found caller stands kind phase) row
   refine ⟨o, hd, n, rfl, ?_⟩
@@ -134,7 +134,7 @@ theorem binding_since {w : Witness R} {permits : HostPermits} {m : Machine Sourc
   have kept := (begin_since (R := w.realized src env entryStart received) found1 going1 pend1 mode1 frames1 prior m ex h.landed sub live
     fun n rest sub' size k same there => left.2.2.2 n rest sub' (by simp only [List.length_cons] at size; omega) k
       (by
-        rw [read_ready (h.prior ex sub').toLandsAt there, same, ← read_ready ran left.2.1]
+        rw [read_ready (h.earlier ex sub').toLandsAt there, same, ← read_ready ran left.2.1]
         exact left.2.2.1) there).2
   have value : m.store.get? (Place.binding g.act (binderName z.1 (g.point.pos ++ [0]))) =
       some (.ref ⟨.state i, []⟩) := by
@@ -173,7 +173,7 @@ theorem recorded_inside {w : Witness R} {permits : HostPermits} {m : Machine Sou
     obtain ⟨r, hr⟩ := record_of_ready (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
       (opens := (R.symbolic src).opens) before m0 (execution_tail so.execution).2 n rest s g sub there
     refine ⟨m0, before, r, rfl, ?_⟩
-    rw [read_ready h ready, ← own, ← read_ready (h.prior so.execution sub).toLandsAt there]
+    rw [read_ready h ready, ← own, ← read_ready (h.earlier so.execution sub).toLandsAt there]
     exact hr
 
 /-- Inside the block of an atomic statement the activation's record places the
@@ -203,7 +203,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : StepSta
     have size : before.length ≤ N := by simpa using size
     rcases same_or_arrives so.execution ready with ⟨m0', before', eq, ready0, same⟩ | launches | arrives
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-      have ran0 := h.prior so.execution (List.suffix_refl _)
+      have ran0 := h.earlier so.execution (List.suffix_refl _)
       obtain ⟨r, o, record, place, began⟩ := ih before m0 size ran0.toLandsAt (plainReady ran0) (soFar_before so (List.suffix_refl _)) s f ready0
         fn c t x target found stands kind targets inside
       refine ⟨r, o, (recordOf_same so.execution same f.readAct).trans record, place, began.more ?_⟩
@@ -220,14 +220,14 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : StepSta
       obtain ⟨made, earlier, g, left, last, recordMade⟩ := left_from (joinOf := (R.symbolic src).joinOf)
         (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) before m0 (execution_tail so.execution).2
         s f.readAct r0 record0
-      have ran := h.prior so.execution left.1
+      have ran := h.earlier so.execution left.1
       have soMade := soFar_before so left.1
       have describedMade := so.before _ left.1
       obtain ⟨n1, strand1, store, events, ctl, sub, step, _, running, row, mem⟩ :=
         next_point h so.execution ready arrives left
       have sourceG := SiteCode.has_of_ran h.contexts.sites
         (ready_plain ran left.2.1) row
-      obtain ⟨strandG, fnG, sG, stG, inputsG, G⟩ := FormsProof.here_of ran covered soMade describedMade left.2.1 sourceG
+      obtain ⟨strandG, fnG, sG, stG, inputsG, G⟩ := FormsProof.here_of ran covered describedMade left.2.1 sourceG
       obtain rfl := Option.some.inj (running.symm.trans G.at_)
       have cameG : Came (R.source src) earlier (g.act, g.point) := by
         obtain ⟨live, z, hz, _, _, mode, callers, frames⟩ := id left.2.1
@@ -249,7 +249,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : StepSta
         rintro n' rest' sub' longer ⟨k, there, act, _⟩
         rw [← actG, idG] at there
         refine left.2.2.2 n' rest' sub' (by simp only [List.length_cons] at longer; omega) k ?_ there
-        rw [read_ready (h.prior so.execution sub').toLandsAt there, act]
+        rw [read_ready (h.earlier so.execution sub').toLandsAt there, act]
         exact own_.symm
       have before_ : Inside c (g.point.pos, g.point.phase) → ∃ o,
           r0.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ ∧

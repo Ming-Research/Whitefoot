@@ -171,9 +171,7 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
     (f.point.phase = 2 ∧ Code.rowAt (R.code src) f.point f.act = loopHeaderRow fn f.point f.act)
 
 theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered)
-    (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
+    (covered : StepStaysCovered) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
     (source : R.InSource src f.point) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
   have caller := Others.ready_plain h ready

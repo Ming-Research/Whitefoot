@@ -261,7 +261,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
   intro passes covered formed typed others rows ways references R w permits src env entryStart received h free m
     prior so more s f ready arrives first sig entered
   letI := R.bodyTypes src
-  have runs := h.runs free (newest_reached so.execution)
+  have runs := h.runsAt free (newest_reached so.execution)
   obtain ⟨i, j, body, fn, b, n, o, K⟩ := nodeRow_of runs (h.rowsApart free so.inOrder) ready
   obtain ⟨g, hg, point, entry⟩ : ∃ g ∈ (R.source src).fns,
       f.point = entryOf g ∧ (R.stateParams src).entry g = some sig := by
@@ -306,7 +306,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
     obtain rfl := Option.some.inj (found.symm.trans passed.found)
     have row : RanRow (R.started src entryStart received) made caller _ k callers store events c :=
       ⟨passed.ready, found, frames, passed.ran⟩
-    obtain ⟨_, _, _, real⟩ := row.realized (h.runs free (newest_reached (execution_tail so.execution).2))
+    obtain ⟨_, _, _, real⟩ := row.realized (h.runsAt free (newest_reached (execution_tail so.execution).2))
     -- What chapters 7 and 9 say where the activation begins.
     obtain ⟨reads, rt, leads⟩ := h.entered free m (made :: earlier) so.execution so.inOrder more s f ready arrives first
       _ hg point sig entry i j body fn b n o K.node K.code K.view

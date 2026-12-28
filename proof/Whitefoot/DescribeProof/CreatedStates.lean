@@ -83,7 +83,7 @@ theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.meets (birth : Birth R sr
   have step := (stepBy_started (R.started src start received) env m s).trans birth.step
   have ran := h.from_ (by_ := .strand s) reach step
   obtain ⟨strand, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row ran
-  obtain ⟨y, fn, s0, st0, inputs, H⟩ := here_of ran covered so described birth.ready
+  obtain ⟨y, fn, s0, st0, inputs, H⟩ := here_of ran covered described birth.ready
     (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran birth.ready) row)
   obtain rfl := Option.some.inj (H.at_.symm.trans run.2.2.1)
   obtain rfl := Option.some.inj (H.state.symm.trans at_)

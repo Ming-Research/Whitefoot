@@ -178,7 +178,7 @@ theorem given_here {m : Machine SourcePt} (h : LandsAt w permits src env entrySt
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have live0 := running_of_stepAt step
     rw [ending_strands step live0 live] at mem
-    obtain ⟨r, record, facts, objects⟩ := given before m0 (h.prior ex (List.suffix_refl _)).toLandsAt earlier
+    obtain ⟨r, record, facts, objects⟩ := given before m0 (h.earlier ex (List.suffix_refl _)).toLandsAt earlier
       (fun n l sub => noTail n l (sub.trans (List.suffix_cons _ _))) live0 y mem g rest sub
     obtain ⟨r', record', entry⟩ := Parameters.record_kept m m0 before record
     exact ⟨r', record', by rw [entry]; exact facts, by rw [entry]; exact objects⟩

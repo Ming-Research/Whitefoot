@@ -84,7 +84,7 @@ theorem row_type {w : Witness R} {permits : HostPermits} {n : Machine SourcePt} 
     (act : Act.atomic root ver ty site ∈ acts) :
     ∃ i own, i ∈ hd.held o ∧ Reader.BoundObject store f.act i root ∧
       OneType w src env start received n i own ∧ R.ownType src ty = some own := by
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered so described ready
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered described ready
     (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h ready) row)
   have reach := newest_reached so.execution
   obtain ⟨owned, agreed⟩ := h.owned
@@ -159,7 +159,7 @@ theorem begun_type {w : Witness R} {permits : HostPermits} {m : Machine SourcePt
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
   have before := soFar_before so sub
-  have ran_ := h.prior so.execution sub
+  have ran_ := h.earlier so.execution sub
   obtain ⟨i, own, held, bound, one, mapped⟩ :=
     row_type ran_ covered before (so.before _ sub) ready found ran.row transfer act
   refine ⟨i, made, earlier, own, held, ?_, sub, one, mapped⟩
@@ -233,8 +233,8 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
       obtain ⟨_, ⟨st', look', going⟩, _⟩ := stepStrand_next_shape took
       obtain rfl := Option.some.inj (look.symm.trans look')
       exact ⟨live, st, look, going, owes, mode, callers, frames⟩
-    have ran := h.prior so.execution before
-    obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of ran covered (soFar_before so before) (so.before _ before) ready
+    have ran := h.earlier so.execution before
+    obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of ran covered (so.before _ before) ready
       (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran ready) row)
     obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
     have creates := creates_at ran.source
@@ -323,7 +323,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
   intro covered _ _ R w permits src env start received h free m prior so s f st callers primary header seen next look owes mode
     frames alone st0 acts root ver ty site transfer act
   have reach := newest_reached so.execution
-  have runs := h.runs free reach
+  have runs := h.runsAt free reach
   have lands := runs.toLandsAt
   obtain ⟨owned, _⟩ := runs.owned
   have mem := List.mem_of_find?_eq_some look
@@ -363,9 +363,9 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
     have met : R.StateMeets src m o ty :=
       preserved_at h.types reach0 step there0
         (fun unheld0 => Kernel.UnheldStates.step_left (R := w.realized src env start received)
-          (h.runs free reach0).source step unheld0 there0)
+          (h.runsAt free reach0).source step unheld0 there0)
         (fun _ hy held unheld => handed_back lands covered so0 described0 step hy held unheld)
-        type (waits_as (h.runs free reach0).toLandsAt covered so0 sub one) (recorded_meets (h.runs free reach0).toLandsAt covered so0 described0.2 sub one type)
+        type (waits_as (h.runsAt free reach0).toLandsAt covered so0 sub one) (recorded_meets (h.runsAt free reach0).toLandsAt covered so0 described0.2 sub one type)
     have live := all_live _ m lands so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun, held]))
     -- Source guards have no word to read first. The guard fit therefore
     -- witnesses a state root, which the registry assigns only to shared objects.
@@ -375,7 +375,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
         (Machine.start (R.started src start received)) n → n.ended = none → n.strands = m.strands →
         HandleMoves.Shared n o := by
       intro n path running strands
-      have fit := (h.runs free path).source.known.contents.guardFit running st (strands.symm ▸ mem)
+      have fit := (h.runsAt free path).source.known.contents.guardFit running st (strands.symm ▸ mem)
       have no : ((header.held primary).any fun i =>
           n.strands.any fun x => x.id != st.id && x.holding.contains i) = false := by
         rw [strands, List.any_eq_false]
@@ -391,7 +391,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
         have hit := (Bool.and_eq_true_iff.mp hits).2
         split at hit
         · obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (CountControls.state_there hit)
-          exact (counted (h.runs free path).toLandsAt running).registry.state .shared o v root
+          exact (counted (h.runsAt free path).toLandsAt running).registry.state .shared o v root
         · cases hit
       · cases fit
     refine held_value met unheld live ?_

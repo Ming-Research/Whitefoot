@@ -171,7 +171,7 @@ theorem waiting_run {w : Witness R} {permits : HostPermits} (h : LandsAt w permi
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
   have source := SiteCode.has_of_ran h.contexts.sites
-    (DescribeProof.Others.ready_plain (h.prior so.execution sub) ready) ran.row
+    (DescribeProof.Others.ready_plain (h.earlier so.execution sub) ready) ran.row
   obtain ⟨inputs, traced, follows, _, started⟩ := (so.before _ sub).1 s f ready source
   obtain ⟨settles, valid, took, followed⟩ :=
     others.waits made earlier sub s f o header seen next st callers ready look owes mode frames idle inputs traced

@@ -261,7 +261,7 @@ theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
   intro frames reach covered formed _ _ _ _ _ _ R w permits src env start received h free m prior so
     s f _ _ made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover z hz
   have soMade := soFar_before so row.before
-  have runs := h.runs free (newest_reached soMade.execution)
+  have runs := h.runsAt free (newest_reached soMade.execution)
   have noTail := EntryRows.noTransfer_before runs covered soMade
   have outside := EntryRecords.reading_outside runs noTail soMade.execution row.ready
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free soMade.inOrder) row.ready

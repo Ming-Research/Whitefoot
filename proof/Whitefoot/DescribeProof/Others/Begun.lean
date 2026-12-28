@@ -393,7 +393,7 @@ theorem begun {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h 
     simp only [List.length_cons] at this ⊢
     omega)
   have reach := newest_reached (execution_suffix (m :: prior) made' earlier' ex (sub.trans (List.suffix_cons _ _)))
-  obtain ⟨owned, run⟩ := (h.prior ex sub).owned
+  obtain ⟨owned, run⟩ := (h.earlier ex sub).owned
   obtain rfl : from_ = .strand s := by
     apply Classical.byContradiction
     intro other

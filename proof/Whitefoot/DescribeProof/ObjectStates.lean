@@ -44,7 +44,7 @@ theorem creation_type (h : LandsAt w permits src env start received m)
     exact stays path (OtherStep.Inv.path (newest_reached ex1) (OtherStep.Inv.start _)) one.there birth.absent
   have path := reaches_between earlier a ex1
     (List.suffix_of_suffix_length_le sub within (by simp only [List.length_cons]; omega))
-  have ran := h.prior ex (List.suffix_of_suffix_length_le before (List.suffix_cons _ _) (by
+  have ran := h.earlier ex (List.suffix_of_suffix_length_le before (List.suffix_cons _ _) (by
     have := sub.length_le
     simp only [List.length_cons] at this ⊢
     omega))
@@ -98,7 +98,7 @@ theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSele
   · subst eq
     exact (so.before _ (List.suffix_refl _)).2
   · subst eq
-    exact objectStep (h.runs free (newest_reached so.execution)).toLandsAt covered
-      (values R w permits src env start received h free _ _ (soFar_before so (List.suffix_refl _))) so
+    exact objectStep (h.runsAt free (newest_reached so.execution)).toLandsAt covered
+      (values R w permits src env start received h free _ _ (DescribeProof.soFar_before so (List.suffix_refl _))) so
 
 end Kernel

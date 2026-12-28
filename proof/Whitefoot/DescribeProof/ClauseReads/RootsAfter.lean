@@ -263,7 +263,7 @@ theorem after_stands (covered : StepStaysCovered) {w : Witness R} {permits : Hos
   obtain ⟨i, j, b, node, r, point, body, nodeAt, mem, rfl, declared, listed⟩ := listed
   have sub0 : (n :: earlier) <:+ (m :: prior) := row.before.trans (List.suffix_cons _ _)
   have reach := newest_reached (execution_suffix (m :: prior) n earlier ex sub0)
-  have hn := h.prior ex row.before
+  have hn := h.earlier ex row.before
   obtain ⟨owned, run⟩ := hn.owned
   have own : g.act = f.readAct := (Others.read_ready hn.toLandsAt row.ready).symm.trans row.own
   obtain ⟨live, strand', found, active, pend, runs, callers, frames⟩ := id row.ready

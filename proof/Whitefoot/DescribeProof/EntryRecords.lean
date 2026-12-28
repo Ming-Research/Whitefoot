@@ -181,7 +181,7 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} :
   | m0 :: before, m, h, noTail, ex, live, y, hy, g, hg => by
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have reach := newest_reached ex
-    have runs0 := h.prior ex (List.suffix_refl _)
+    have runs0 := h.earlier ex (List.suffix_refl _)
     have owned0 := runs0.source.bare
     have old : ∀ a : ActId, BegunFrames.Had m0 a →
         ∃ r, recordOf R src (m :: m0 :: before) a.1 a = some r ∧ OutsideRefs r.entry a := by

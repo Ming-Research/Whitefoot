@@ -666,7 +666,7 @@ theorem born_given {m : Machine SourcePt} (h : LandsAt w permits src env entrySt
       have reachMade : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) made :=
         newest_reached (execution_suffix _ _ _ earlier left.1)
       have act : f'.act = g.act := by
-        rw [← read_ready (h.prior ex left.1).toLandsAt left.2.1, left.2.2.1]
+        rw [← read_ready (h.earlier ex left.1).toLandsAt left.2.1, left.2.2.1]
       refine absurd ?_ (unallocated before m0 earlier (fresh m0 before rfl) made later left.1)
       obtain ⟨_, z, hz, _, _, _, rest', frames⟩ := left.2.1
       exact frame_allocated reachMade (List.mem_of_find?_eq_some hz)
@@ -703,7 +703,7 @@ theorem given :
     intro m h ex noTail live y mem g rest sub
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have live0 := running_of_stepAt step
-    have h0 := h.prior ex (List.suffix_refl _)
+    have h0 := h.earlier ex (List.suffix_refl _)
     obtain ⟨reach0, agreed0⟩ := h0.owned
     have reach := h.landed.arrived
     have step' : stepAt (w.realized src env entryStart received).code (w.realized src env entryStart received).env m0 from_ = some m := step

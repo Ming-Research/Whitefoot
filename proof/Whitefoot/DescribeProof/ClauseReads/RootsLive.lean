@@ -82,7 +82,7 @@ theorem left_by {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
       CallRow R src prior s f.readAct made earlier g' strand store events c →
       (SPt.of g'.point = SPt.of e.src ∨ OnWalk e (SPt.of g'.point)) → g'.point = e.src := by
     intro made earlier g' strand store events c row at'
-    have plain := Others.ready_plain (h.prior ex row.before) row.ready
+    have plain := Others.ready_plain (h.earlier ex row.before) row.ready
     have same := at'.resolve_right fun on => by
       rcases on.class with c' | c' <;> rw [zero plain] at c' <;> cases c'
     exact of_inj plain caller (congrArg SPt.fn same) same
@@ -413,7 +413,7 @@ open DescribeProof.RootsLive in
 /-- The roots the invariants of a program read are live where they are read. -/
 theorem invariantRootsLive : InvariantRootsLive := by
   intro covered formed typed _ _ ways references referents _ R w permits src env start received h free m prior so
-  have runs := h.runs free (newest_reached so.execution)
+  have runs := h.runsAt free (newest_reached so.execution)
   exact invariant_roots covered runs.toLandsAt (Others.plainReady runs) so
     (referents covered formed typed ways references R w permits src env start received h free m prior so)
 

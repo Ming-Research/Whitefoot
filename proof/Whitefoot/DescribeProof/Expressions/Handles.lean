@@ -220,7 +220,7 @@ theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm)
     (checked : EveryDescribed HandlesRead) : EveryDescribed HandlesTake := by
   intro R w permits src env start received h free m prior so live s f strand callers o header seen next found idle mode
     frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row fin walk
-  have good := (h.runs free (newest_reached so.execution)).source
+  have good := (h.runsAt free (newest_reached so.execution)).source
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good live found).1
   let K := handleWalking (R := R) (src := src) (m := m) (s := s) (f := f) (prior := prior) plain
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so

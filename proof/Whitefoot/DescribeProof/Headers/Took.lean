@@ -291,7 +291,7 @@ theorem left_at {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
   | some l =>
     rw [point] at from_
     obtain ⟨made, earlier, g', left, is⟩ := last_left ex point
-    have plain : l.caller = none := is ▸ Others.ready_plain (h.prior ex left.1) left.2.1
+    have plain : l.caller = none := is ▸ Others.ready_plain (h.earlier ex left.1) left.2.1
     have same : SPt.of l = SPt.of e.src ∨ OnWalk e (SPt.of l) → l = e.src := by
       intro at'
       have same := at'.resolve_right fun on => by
@@ -332,7 +332,7 @@ theorem took_recorded {w : Witness R} {permits : HostPermits} {m : Machine Sourc
       cases at'
   | some l =>
     obtain ⟨made, earlier, g', left, is⟩ := last_left ex point
-    have plainL : l.caller = none := is ▸ Others.ready_plain (h.prior ex left.1) left.2.1
+    have plainL : l.caller = none := is ▸ Others.ready_plain (h.earlier ex left.1) left.2.1
     obtain ⟨r, record, here⟩ : ∃ r, Others.recordOf R src prior s f.readAct = some r ∧ r.last = l := by
       unfold Reader.lastPoint at point
       split at point

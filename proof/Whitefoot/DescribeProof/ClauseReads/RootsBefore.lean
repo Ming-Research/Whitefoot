@@ -61,7 +61,7 @@ theorem stands_at_point (reads : R.Reads src) {f : Frame SourcePt}
 /-- Where what is left of a way begins at a point that goes on to `d`, that
 point has a state and the frame stands at `d`. -/
 theorem stands_at {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    {s : StrandId} {f : Frame SourcePt} (caller : f.point.caller = none) {g : SourceFn}
+    {f : Frame SourcePt} (caller : f.point.caller = none) {g : SourceFn}
     (hg : g ∈ (R.source src).fns) {q : SPt} {d : SourcePt} (named : q.fn = g.name)
     (toward : Formed.Toward (R.params src) (R.stateParams src) (R.source src) g q d)
     {passes : SPt → ArrivalAt (R.setting src) → Prop} {b last : ArrivalAt (R.setting src)}

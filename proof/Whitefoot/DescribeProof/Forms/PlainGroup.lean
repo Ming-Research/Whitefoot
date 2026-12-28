@@ -56,7 +56,7 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
   have writes := writes R w permits src env entryStart received premises free m prior so
   have others := others covered formed R w permits src env entryStart received premises free m prior so
   have reach := newest_reached so.execution
-  have runs := premises.runs free reach
+  have runs := premises.runsAt free reach
   have tries := premises.tries free
   have plain := machine_plain premises.static
     (fun u source before step => premises.contexts.places u m source before (free u before) step) reach
@@ -68,7 +68,7 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
             (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
           (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store []) := by
     intro described s f ready inSource group strand at_
-    obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of runs covered so described ready inSource
+    obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of runs covered described ready inSource
     obtain rfl := Option.some.inj (at_.symm.trans h.at_)
     refine ⟨fn, s0, st0, inputs, h, ?_⟩
     rcases h.shape with source | ⟨_, prep⟩ | ⟨header, _⟩
@@ -85,7 +85,7 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
       obtain ⟨fn, s0, st0, inputs, h, does⟩ := takes described s f ready inSource group strand at_
       rcases does with prep | does
       · obtain ⟨_, rfl⟩ := (prep _ _).1 _ _ _ row
-        cases h.ordinary (Others.plainReady (premises.runs free (reach.tail (s := .strand s) (by
+        cases h.ordinary (Others.plainReady (premises.runsAt free (reach.tail (s := .strand s) (by
           exact (stepBy_started (R.started src entryStart received) env m s).trans step))))
           ((stepBy_started (R.started src entryStart received) env m s).trans step) row
       obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ := does.1 _ _ _ row

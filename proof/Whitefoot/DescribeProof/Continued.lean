@@ -276,7 +276,7 @@ theorem next_point {w : Witness R} {permits : HostPermits} {m : Machine SourcePt
   have own : g.act = f.act := ((coming made earlier sub0 g left.2.1).symm.trans left.2.2.1).trans
     (coming m prior (List.suffix_refl _) f ready)
   obtain ⟨n1, from_, sub, step, live1, changed⟩ := left_changed ex left (arrives_any arrives) ready.1
-  have owned := (h.prior ex left.1).source
+  have owned := (h.earlier ex left.1).source
   obtain ⟨_, strand, running, _, due, mode, callers, frames⟩ := id left.2.1
   have mine : stepBy (R.started src start received) env made s = some n1 := by
     by_cases same : from_ = .strand s

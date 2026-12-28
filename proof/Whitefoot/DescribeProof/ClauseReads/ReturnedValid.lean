@@ -140,7 +140,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
   intro s under n later k rs atEnd returns _ q sig into same o owed t ht x atEntry through param apart p held place
     value refers
   have ex' := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior))
-  have runsₙ := h.prior ex returns.before
+  have runsₙ := h.earlier ex returns.before
   have reach := runsₙ.reaches
   have ownedₙ := runsₙ.source
   obtain ⟨live, y, found, _, pending, mode, rest, frames⟩ := returns.ready

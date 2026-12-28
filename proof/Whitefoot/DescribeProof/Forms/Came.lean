@@ -273,7 +273,7 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     (source : R.InSource src g.point) (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
     Leads (R.code src) (R.source src) g ∧ ∃ fn, (R.source src).fn? g.point.fn = some fn ∧ g.point.caller = none ∧
       ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered so described ready source
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered described ready source
   have follows : ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
     rintro ctl ⟨reach, before, after, evs, ran⟩
     rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
@@ -313,7 +313,7 @@ theorem came {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered
     have described0 : R.Described src env entryStart (m0 :: before) := so.before _ (List.suffix_refl _)
     obtain ⟨⟨from_, step⟩, _⟩ := execution_tail so.execution
     have live0 := running_of_stepAt step
-    have h0 := h.prior so.execution (List.suffix_refl _)
+    have h0 := h.earlier so.execution (List.suffix_refl _)
     have old := ih m0 h0.toLandsAt so0 live0
     have reach0 := h0.source
     have reach := h.landed.arrived

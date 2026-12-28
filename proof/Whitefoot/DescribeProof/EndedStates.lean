@@ -65,7 +65,7 @@ theorem began_type {w : Witness R} {permits : HostPermits} {n : Machine SourcePt
     (targets : (x, target) ∈ atomicTargets t.stmt) (zero : g.point.phase = 0) :
     ∃ st0 acts v ty site, (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic (rootOf g.point.pos x) v ty site ∈ acts ∧ StateTy R src fn g.point.pos x ty := by
-  obtain ⟨_, fn', _, st0, _, H⟩ := here_of h covered so described ready (by
+  obtain ⟨_, fn', _, st0, _, H⟩ := here_of h covered described ready (by
     show ((R.source src).fn? g.point.fn).isSome = true
     rw [named, Formed.found_fn h.reads hf]
     rfl)
@@ -120,7 +120,7 @@ theorem one_function {w : Witness R} {permits : HostPermits} (covered : StepStay
       have own : k.readAct = f.readAct := homeK.1.trans (same.trans homeF.1.symm)
       rcases same_or_arrives so.execution ready with ⟨m0', before', eq, ready0, _⟩ | launches | arrives
       · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-        exact ih before m0 size (h.prior so.execution (List.suffix_refl _)) (soFar_before so (List.suffix_refl _)) s f ready0 n later k shorter there same
+        exact ih before m0 size (h.earlier so.execution (List.suffix_refl _)) (soFar_before so (List.suffix_refl _)) s f ready0 n later k shorter there same
       · obtain ⟨_, _, _, _, _, launch⟩ := launches
         rw [SourcePt.callAct?, homeF.2] at launch
         cases launch
@@ -131,7 +131,7 @@ theorem one_function {w : Witness R} {permits : HostPermits} (covered : StepStay
           s k.readAct r record
         rw [own] at left
         have soMade := soFar_before so left.1
-        have ranMade := h.prior so.execution left.1
+        have ranMade := h.earlier so.execution left.1
         have describedMade := so.before _ left.1
         obtain ⟨_, strand1, store, events, ctl, _, _, _, running, row, mem⟩ :=
           next_point h.toLandsAt so.execution ready arrives left
@@ -175,7 +175,7 @@ theorem began_act {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
   rw [ready_id h.toLandsAt ready] at there
   have fn1 := (one_function covered prior.length prior m (Nat.le_refl _) h so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there own).trans named
-  obtain ⟨st0, acts, v, ty, site, transfer, mem, typed⟩ := began_type (h.prior so.execution sub) covered (soFar_before so sub)
+  obtain ⟨st0, acts, v, ty, site, transfer, mem, typed⟩ := began_type (h.earlier so.execution sub) covered (soFar_before so sub)
     (so.before _ sub) there hf fn1 stands kind targets zero
   exact ⟨n, later, g, st0, acts, v, ty, site, sub, ⟨store, begins⟩, there, fn1, rfl, zero, transfer, mem, typed⟩
 
@@ -194,8 +194,8 @@ theorem target_for {w : Witness R} {permits : HostPermits} {m : Machine SourcePt
   have fn1 := (one_function covered prior.length prior m (Nat.le_refl _) h so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there act).trans named
   have so0 := soFar_before so sub
-  have ran := h.prior so.execution sub
-  obtain ⟨strand, fn', s0, st0, inputs, H⟩ := here_of ran covered so0 (so.before _ sub) there (by
+  have ran := h.earlier so.execution sub
+  obtain ⟨strand, fn', s0, st0, inputs, H⟩ := here_of ran covered (so.before _ sub) there (by
     show ((R.source src).fn? g.point.fn).isSome = true
     rw [fn1, Formed.found_fn h.reads hf]
     rfl)
@@ -262,7 +262,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
     obtain ⟨_, ⟨st', look', going⟩, _⟩ := stepStrand_next_shape took
     obtain rfl := Option.some.inj (look.symm.trans look')
     exact ⟨live, st, look, going, owes, mode, callers, frames⟩
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of ran covered so described ready
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of ran covered described ready
     (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran ready) row)
   -- The row is the completion of an atomic statement, and changes no store.
   have ends : (f.point.phase = 7 ∨ f.point.phase = 12) ∧ store = m.store := by
@@ -436,7 +436,7 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} {m : Machine Source
     intro other
     have away := not_supplied (R := w.realized src env start received) found (ready_away first found) step
     have same := record_kept (R := w.realized src env start received)
-      (h.prior so.execution sub).source found other away step live
+      (h.earlier so.execution sub).source found other away step live
     have again := ready_of_same live first same.symm
     rcases List.suffix_cons_iff.1 sub' with eq | shorter
     · obtain ⟨rfl, _⟩ := List.cons.inj eq
@@ -452,7 +452,7 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} {m : Machine Source
   have named := (one_function covered prior.length prior m (Nat.le_refl _) h so s f ready a earlier g
     within first act).trans E.named
   subst b
-  obtain ⟨st0, acts, ver, u, site, transfer, atomic, type⟩ := began_type (h.prior so.execution sub) covered so0 (so.before _ sub)
+  obtain ⟨st0, acts, ver, u, site, transfer, atomic, type⟩ := began_type (h.earlier so.execution sub) covered so0 (so.before _ sub)
     first E.mem named E.stands E.kind E.targets zero
   obtain rfl := StateTy.one h.reads E.mem E.type type
   refine ⟨n, _, g, st0, acts, ver, site, sub', ⟨st, callers, primary, hd, [], next, look, pending, mode, frames, held⟩,

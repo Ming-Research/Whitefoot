@@ -165,7 +165,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
     fun x ty k h' => (h.reads.constants x ty k h').1
   have shape := returnShape_of (continuation_formed code into state)
   -- The node of the call, and the callee chapter 7 enters.
-  have runs₀ := h.prior ex row.before
+  have runs₀ := h.earlier ex row.before
   obtain ⟨owned₀, run₀⟩ := runs₀.owned
   obtain ⟨live, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)

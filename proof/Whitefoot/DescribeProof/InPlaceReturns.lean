@@ -73,7 +73,7 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     (noJoin : ∀ dest next, c ≠ .joinOne dest next) (call : PassesCall (R.symbolic src) (SPt.of g.point)) :
     (SPt.of g.point).phase ≠ 5 ∧ c.evaluatesArguments = true ∧
       ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk := by
-  have ran := h.prior so.execution row.before
+  have ran := h.earlier so.execution row.before
   have caller := Others.ready_plain ran row.ready
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨inputs, traced, _⟩ := (so.before _ row.before).1 s g row.ready

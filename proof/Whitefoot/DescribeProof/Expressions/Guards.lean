@@ -138,7 +138,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)
     frames alone fn fn_ tree rd fuel q written reads g test inside name acts x gives st a held row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩
   intro roots active fin walk
-  have runs := h.runs free (newest_reached so.execution)
+  have runs := h.runsAt free (newest_reached so.execution)
   have site := waiting_site runs.toLandsAt found mode frames
   obtain ⟨stmt, here, kind, guard, listed, same⟩ := at_guard (positions R src h.reads) site fn_ reads test inside
   have mem := List.mem_of_find?_eq_some fn_

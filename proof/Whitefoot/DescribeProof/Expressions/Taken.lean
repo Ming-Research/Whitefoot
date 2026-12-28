@@ -80,7 +80,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm)
     reads e inside name acts x gives st a held acc row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩
   rintro ⟨k, u, prefix_, kept⟩ fin walk target
-  have runs := h.runs free (newest_reached so.execution)
+  have runs := h.runsAt free (newest_reached so.execution)
   obtain ⟨good, run⟩ := row_runs runs ready found
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good run.2.1 found).1
   have takes := writes R w permits src env start received h free m prior so

@@ -247,7 +247,7 @@ theorem calls_keep (covered : StepStaysCovered) {x n1 y : Machine SourcePt}
     · rw [(List.cons.inj eq).2]
       exact List.suffix_refl _
     · exact (List.suffix_cons _ _).trans shorter
-  have reach : Q.Reached x := (h.prior ex' older).source
+  have reach : Q.Reached x := (h.earlier ex' older).source
   have edge₁ : Q.Edge x (.strand s) n1 := (h.suffix ex' sub).edge reach.2.2.1 step
   obtain ⟨_, st₀, found₀, _, pending, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (running.symm.trans found₀)
@@ -269,7 +269,7 @@ theorem calls_keep (covered : StepStaysCovered) {x n1 y : Machine SourcePt}
         exact low
       rw [act] at low
       exact Nat.lt_irrefl _ low
-    · exact (h.prior ex' shorter).source
+    · exact (h.earlier ex' shorter).source
   have quiet : ∀ i rest, (i :: rest) <:+ before → (x :: earlier).length < rest.length → ¬ Acts i s f.act :=
     fun i rest sub' lt => idle i rest sub' (Nat.lt_of_succ_lt lt)
   rcases usable with ⟨own, live⟩ | ⟨ref, g, mem, rfl, valid⟩

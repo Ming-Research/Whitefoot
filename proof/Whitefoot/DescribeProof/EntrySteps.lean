@@ -439,7 +439,9 @@ theorem RanRow.realized {w : Witness R} {permits : HostPermits}
   obtain ⟨fn, j, node, real⟩ := realizes_at h.source.1
     (show RunningFrame (R.started src entryStart received) env m s st' f from
       ⟨h.reaches, live, row.found, owes, mode, callers, row.frames⟩)
-  rw [row.ran] at real
+  have ran : execRow st'.reach (Code.rowAt (w.realized src env entryStart received).code f.point f.act) m.store [] =
+      .ok store events ctl := row.ran
+  rw [ran] at real
   exact ⟨fn, j, node, real⟩
 
 theorem never_overlaps {w : Witness R} {permits : HostPermits}
@@ -460,7 +462,7 @@ theorem first_began {w : Witness R} {permits : HostPermits} {m : Machine SourceP
       ¬ RanRow (R.started src entryStart received) n s st f callers store events (.tail entry args rel))
     (first : R.lastPoint src (made :: earlier) s f = none) : Began (R.started src entryStart received) made m s f := by
   obtain ⟨⟨from_, step⟩, ex0⟩ := execution_tail ex
-  have runs := h.prior ex (List.suffix_refl _)
+  have runs := h.earlier ex (List.suffix_refl _)
   have own := Others.read_ready h ready
   obtain ⟨live, st, found, _, _, _, rest, frames⟩ := ready
   have id_ : st.id = s := ReplaySteps.foundId found
@@ -469,11 +471,11 @@ theorem first_began {w : Witness R} {permits : HostPermits} {m : Machine SourceP
   · obtain ⟨k, hk, act_⟩ := kept f (by rw [frames]; exact List.mem_cons_self)
     obtain ⟨n, later, g, sub, there, eq⟩ := frames_arrived earlier made
       (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _)))
-      (fun n later sub => never_overlaps (h.prior ex (sub.trans (List.suffix_cons _ _)))) ex0
+      (fun n later sub => never_overlaps (h.earlier ex (sub.trans (List.suffix_cons _ _)))) ex0
       (ReadyArrivalsProof.running_of_stepAt step) x hx k hk
     rw [← same, id_] at there
     refine absurd first (arrived_before ex sub there ?_)
-    rw [own, Others.read_ready (h.prior ex sub).toLandsAt there, eq, act_]
+    rw [own, Others.read_ready (h.earlier ex sub).toLandsAt there, eq, act_]
   · rw [frames] at frames'
     injection frames' with top _
     rw [top, ← id_]

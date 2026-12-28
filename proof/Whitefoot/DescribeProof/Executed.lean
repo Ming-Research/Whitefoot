@@ -342,7 +342,7 @@ theorem from_ (h : LandsAt w permits src env start received m) {by_ : StepSource
   h.before ⟨reach, m, by_, step, .refl _⟩
 
 /-- The row of each earlier machine of an execution was executed. -/
-theorem prior (h : LandsAt w permits src env start received m)
+theorem earlier (h : LandsAt w permits src env start received m)
     (ex : Execution (R.started src start received) env (m :: prior)) (sub : (n :: later) <:+ prior) :
     RunsAt w permits src env start received n := by
   have longer : later.length + 1 < (m :: prior).length := by
@@ -360,7 +360,7 @@ theorem suffix (h : LandsAt w permits src env start received m)
   rcases List.suffix_cons_iff.mp sub with eq | shorter
   · cases eq
     exact h
-  · exact (h.prior ex shorter).toLandsAt
+  · exact (h.earlier ex shorter).toLandsAt
 
 theorem edge (h : LandsAt w permits src env start received m) {by_ : StepSource}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) u)
@@ -384,7 +384,7 @@ theorem suffix (h : RunsAt w permits src env start received m)
   rcases List.suffix_cons_iff.mp sub with eq | shorter
   · cases eq
     exact h
-  · exact h.toLandsAt.prior ex shorter
+  · exact h.toLandsAt.earlier ex shorter
 
 /-- The row itself begins no overlap site. -/
 theorem noLaunch (h : RunsAt w permits src env start received m) :
@@ -425,6 +425,6 @@ theorem DescribePremises.tries (h : DescribePremises w permits src env start rec
 theorem DescribePremises.lands (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior)) : LandsAt w permits src env start received m :=
-  (h.runs free (newest_reached ex)).toLandsAt
+  (h.runsAt free (newest_reached ex)).toLandsAt
 
 end Kernel

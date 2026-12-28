@@ -133,7 +133,7 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
       ∃ new : List Event, m.trace = made.trace ++ new.toArray ∧
         ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ e ∈ new, ∀ q ts b,
           e.kind = .refBind q ts b → q ≠ .binding f.readAct x.1 := by
-  have ranAt := h.prior so.execution sub
+  have ranAt := h.earlier so.execution sub
   have before := soFar_before so sub
   have described : R.Described src env entryStart (made :: earlier) := so.before _ sub
   obtain ⟨_, _, _, g, _, _, _, sub', ready', _, ran, eq, _, _⟩ :=
@@ -142,8 +142,8 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
   have same : f = g := (List.cons.inj eq).1
   subst g
   have source := SiteCode.has_of_ran h.contexts.sites
-    (ready_plain (h.prior so.execution sub') ready') ran.row
-  obtain ⟨strand, fn, s0, st0, inputs0, H⟩ := FormsProof.here_of ranAt covered before described ready source
+    (ready_plain (h.earlier so.execution sub') ready') ran.row
+  obtain ⟨strand, fn, s0, st0, inputs0, H⟩ := FormsProof.here_of ranAt covered described ready source
   have staged : AtomicPoints.Staged (R.source src) f.point := by
     obtain ⟨_, y, found, _, _, run, rest, stack⟩ := id ready
     have tops := (keeps covered earlier made ranAt.toLandsAt before y (List.mem_of_find?_eq_some found)).tops
@@ -202,7 +202,7 @@ theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entry
     rintro m0 before rfl s f ready same
     obtain ⟨_, st, found, _, _, _, rest, frames⟩ := id ready
     have found0 : m0.strand? s = some st := same.symm.trans found
-    have ran := h.prior so.execution (List.suffix_refl _)
+    have ran := h.earlier so.execution (List.suffix_refl _)
     obtain ⟨q, at_⟩ := placed_at ran.toLandsAt (plainReady ran) covered (soFar_before so (List.suffix_refl _)) found0 frames
     obtain ⟨kept, slots, quiet⟩ := others_since h so.execution ready same found0
     exact ⟨_, kept, slots, quiet, fun state state_ => at_.readable state_⟩
@@ -236,7 +236,7 @@ end DescribeProof.Others
 from the objects it does not hold. -/
 theorem othersAndAtomic : OthersAndAtomic :=
   fun covered _ _ _ _ _ _ _ _ premises free _ _ so =>
-    have runs := premises.runs free (newest_reached so.execution)
+    have runs := premises.runsAt free (newest_reached so.execution)
     DescribeProof.Others.keeps_arrivals runs.toLandsAt (DescribeProof.Others.plainReady runs) covered so
 
 end Kernel

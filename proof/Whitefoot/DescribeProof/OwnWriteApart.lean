@@ -39,24 +39,6 @@ open StateProof.Extend (fresh_name wellFormed_iff)
 
 /-! ## The node of a row -/
 
-/-- What chapter 9 says of a running row's places in the store of `m`: those its
-function's row holds apart are apart, as are the ranges below them and the entries
-of one parameter that EFF-5 compares. It is a premise beside the evidence of a
-prefix, and only what the row of `m` does next asks it: no arrival does. -/
-structure RowsApart (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (received : start.Formed) (m : Machine SourcePt) : Prop where
-  apart : letI := R.bodyTypes src
-    RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
-  ranges : letI := R.bodyTypes src
-    RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
-  own : letI := R.bodyTypes src
-    OwnEntriesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
-
-theorem _root_.Kernel.DescribePremises.rowsApart (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} (inOrder : NoneTaken m) :
-    RowsApart w src env start received m :=
-  ⟨h.apart free m inOrder, h.ranges free m inOrder, h.own free m inOrder⟩
-
 /-- What chapters 7 and 9 say at the node of the row of the frame `f`, which stands at
 the node `j` of the body `i`: chapter 9's function `fn` with its body `b`, node `n` and
 answers `o` there, each pair of places the function's row holds apart being apart in
@@ -78,6 +60,24 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
+
+/-- What chapter 9 says of a running row's places in the store of `m`: those its
+function's row holds apart are apart, as are the ranges below them and the entries
+of one parameter that EFF-5 compares. It is a premise beside the evidence of a
+prefix, and only what the row of `m` does next asks it: no arrival does. -/
+structure RowsApart (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (m : Machine SourcePt) : Prop where
+  apart : letI := R.bodyTypes src
+    RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  ranges : letI := R.bodyTypes src
+    RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  own : letI := R.bodyTypes src
+    OwnEntriesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+
+theorem _root_.Kernel.DescribePremises.rowsApart (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} (inOrder : NoneTaken m) :
+    RowsApart w src env start received m :=
+  ⟨h.apart free m inOrder, h.ranges free m inOrder, h.own free m inOrder⟩
 
 theorem nodeRow_of {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
     (apart : RowsApart w src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
