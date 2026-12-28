@@ -103,7 +103,7 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
       exact predecessor_after_call h free covered so ready arrives here.named rfl here.caller index item phase row
         returned older now_ placed ret exprs (by simp [← same, declared]) form declared
     | host calls =>
-      obtain ⟨dc, declared⟩ := called_declared here h.accepts h.reads stageAt item form calls
+      obtain ⟨dc, declared⟩ := called_declared here h.accepts h.reads stageAt item form (.inr calls)
       exact filled (fun _ _ _ _ is => nomatch is) (by rw [declared]; rfl)
     | ends _ stops =>
       rw [stops] at goes

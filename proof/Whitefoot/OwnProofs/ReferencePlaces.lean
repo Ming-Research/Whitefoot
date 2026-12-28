@@ -17,7 +17,7 @@ namespace Kernel.ReferencePlaces
 
 section Static
 
-variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {sa : SAccess Ty}
+variable {Ty : Type} {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {sa : SAccess Ty}
 
 /-- An access of a whole binding, of a key's byte, or of nothing. -/
 def Unplaced (sa : SAccess Ty) : Prop :=
@@ -29,36 +29,28 @@ def Known (sa : SAccess Ty) : Prop := sa.kind = .write ∨ sa.place.isSome = tru
 /-- Each access of a list is one of these. -/
 def AllKnown (l : List (SAccess Ty)) : Prop := ∀ sa ∈ l, Known sa
 
-omit [DecidableEq Ty] in
 theorem known_write {ls : List (Loc Ty)} {u : Bool} {p : Option (RPlace Ty)} {k : Option KeyRead} :
     Known (⟨.write, ls, u, p, k⟩ : SAccess Ty) := .inl rfl
 
-omit [DecidableEq Ty] in
 theorem known_placed {kind : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} {k : Option KeyRead} :
     Known (⟨kind, ls, u, some p, k⟩ : SAccess Ty) := .inr (.inl rfl)
 
-omit [DecidableEq Ty] in
 theorem known_nowhere {kind : AccessKind} {u : Bool} {p : Option (RPlace Ty)} {k : Option KeyRead} :
     Known (⟨kind, [], u, p, k⟩ : SAccess Ty) := .inr (.inr (.inr (.inr rfl)))
 
-omit [DecidableEq Ty] in
 theorem all_nil : AllKnown ([] : List (SAccess Ty)) := fun _ mem => absurd mem List.not_mem_nil
 
-omit [DecidableEq Ty] in
 theorem all_cons {l : List (SAccess Ty)} (first : Known sa) (rest : AllKnown l) : AllKnown (sa :: l) :=
   fun _ mem => (List.mem_cons.1 mem).elim (fun is => is ▸ first) (rest _)
 
-omit [DecidableEq Ty] in
 theorem all_append {l l' : List (SAccess Ty)} (first : AllKnown l) (rest : AllKnown l') : AllKnown (l ++ l') :=
   fun _ mem => (List.mem_append.1 mem).elim (first _) (rest _)
 
-omit [DecidableEq Ty] in
 theorem all_flatMap {α : Type} {f : α → List (SAccess Ty)} {l : List α} (each : ∀ x, AllKnown (f x)) :
     AllKnown (l.flatMap f) := fun _ mem => by
   obtain ⟨x, _, mem⟩ := List.mem_flatMap.1 mem
   exact each x _ mem
 
-omit [DecidableEq Ty] in
 theorem all_map {α : Type} {f : α → SAccess Ty} {l : List α} (each : ∀ x, Known (f x)) : AllKnown (l.map f) :=
   fun _ mem => by
     obtain ⟨x, _, is⟩ := List.mem_map.1 mem
@@ -212,7 +204,7 @@ theorem reference_place (bound : ∀ r ts base, RowEvent.refBind r ts base ∈ d
       | owned w => cases targets
       | ref | range =>
         split at held
-        all_goals simp at held
+        all_goals first | contradiction | simp at held
     · exact (found (.inr empty)).elim
 
 end Rows
