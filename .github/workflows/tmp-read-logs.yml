@@ -18,7 +18,7 @@ jobs:
             --jq '.jobs[] | select(.conclusion=="failure") | [.id, .name] | @tsv' > jobs.tsv
           cat jobs.tsv
           while IFS=$'\t' read -r id name; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" | cut -c30- > "$id.log"
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" --allow-escape-sequences | cut -c30- | sed "s/\x1b\[[0-9;]*m//g" > "$id.log"
             echo "######## $id $name: $(wc -l < "$id.log") lines"
             grep -nE 'panicked at|^failures:|^---- |\.\.\. FAILED|^test result: FAILED|printed nothing' "$id.log" | cut -c1-300 | head -60 || true
           done < jobs.tsv
@@ -37,7 +37,7 @@ jobs:
           cat jobs2.tsv
           while IFS=$'\t' read -r id name conclusion; do
             [ "$conclusion" = skipped ] && continue
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" | cut -c30- > "$id.log"
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" --allow-escape-sequences | cut -c30- | sed "s/\x1b\[[0-9;]*m//g" > "$id.log"
             echo "######## $id $name"
             grep -nE 'BUDGET|== (START|END|STOP)|Model name|model name|WHITEFOOT_CPUINFO' "$id.log" | cut -c1-260 | head -80 || true
           done < jobs2.tsv
