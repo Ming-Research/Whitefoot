@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.ArgumentVersions
-import Whitefoot.DescribeProof.BodyEdges
+import Whitefoot.DescribeProof.DeliveryScope
 import Whitefoot.DescribeProof.CallWay
 import Whitefoot.DescribeProof.Entries
 
@@ -44,7 +44,7 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
     let vs := FromCall (st.applyAll e.acts) c.info a1 a2 result.held args
     (∀ v, vs v → CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) →
-    e.dst = resume ∧ ∃ b out, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b vs out ∧
+    ∃ b out, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b vs out ∧
       a2.sameBut b ∧ TakenResult R src m prior s f (S.applyAll (walkLeaves e c.after).2).readMeasures
         (walkLeaves e c.after).1 b out
 
@@ -71,7 +71,11 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   have follow := ReturnVersions.arguments_follow h covered formed free so row at_ edge.arguments initial body
     (params := params) (result := result) (a2 := a2) (fun v hv cov => (returned v hv cov).1)
   obtain ⟨frame, _, moment, _⟩ := returned_writes h free so.execution ready arrives row kept.ends
-  obtain ⟨dst, b, out, taken, same, landing⟩ := takes s f ready arrives made earlier g strand store events
+  have dst : e.dst = resume := by
+    rcases landed.destination here.named here.stands with eq | ⟨_, _, _, init, next, empty, leaves⟩
+    · exact eq
+    · exact absurd empty (BlockBindings.atomic_leaves h.reads h.rows.formed here.mem here.stands init next leaves)
+  obtain ⟨b, out, taken, same, landing⟩ := takes s f ready arrives made earlier g strand store events
     entry given dests resume row frame fn t here.mem here.named here.stands e live source c called landed
     st inputs a1 args at_ argued a2 params result atEnd k rs kept post follow
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm

@@ -130,11 +130,8 @@ private theorem site_short (ne : p ≠ []) (even : p.length % 2 = 0) (local_ : b
 theorem absent_after (ne : p ≠ []) (even : p.length % 2 = 0) (local_ : binderName x p ∉ f.params)
     (runs : Runnable f.body q) (next : followingWith f.body q = some target)
     (lt : target.1.1.length + 1 < p.length) :
-    binderName x p ∉ (if target.1.2 == 0 then
-      match posInfo f target.1.1 with
-      | some i => i.here.filter fun b => !((bindsAfter i.stmt).map (binderName · target.1.1)).contains b
-      | none => rootsBefore f target.1.1
-    else pointScopeBy posInfo f target.1.1 target.1.2) := by
+    binderName x p ∉ SiteResume.arriving f target.1.1 target.1.2 := by
+  unfold SiteResume.arriving
   obtain ⟨t, found, _⟩ := (following_good runs next).2
   have nz : target.1.1 ≠ [] := by intro eq; rw [eq] at found; cases found
   have scope := scope_short ne even local_ nz lt
@@ -156,5 +153,99 @@ theorem absent_after (ne : p ≠ []) (even : p.length % 2 = 0) (local_ : binderN
       · exact site_short ne even local_ nz lt _
       · simp
     · split <;> exact scope _
+
+private theorem inserted {names : List String} {r : String} (mem : r ∈ names) (test : String → Bool)
+    (name : String) : r ∈ names.takeWhile test ++ name :: names.drop (names.takeWhile test).length := by
+  have split := List.takeWhile_append_dropWhile (l := names) (p := test)
+  have eq := congrArg (List.drop (names.takeWhile test).length) split
+  rw [List.drop_append_length] at eq
+  rw [← split] at mem
+  rw [← eq]
+  exact (List.mem_append.mp mem).elim (List.mem_append_left _) fun h =>
+    List.mem_append_right _ (List.mem_cons_of_mem _ h)
+
+private theorem leaving {r : String} (at_ : stmtAt f.body pos = some s)
+    (mem : r ∈ rootsBefore f pos) (diff : target.1.1 ≠ pos)
+    (away : r ∉ SiteResume.arriving f target.1.1 target.1.2) :
+    r ∈ leavingRootsBy posInfo f pos 0 target.1.1 target.1.2 := by
+  have here : pointScopeBy posInfo f pos 0 =
+      (bindsAfter s).reverse.map (binderName · pos) ++ rootsBefore f pos := by
+    simp [pointScopeBy, posInfo, at_, scopeOfPoint, leavePhase]
+  have info : ∃ i, posInfo f pos = some i ∧ i.stmt = s.stmt := by
+    unfold posInfo
+    rw [at_]
+    exact ⟨_, rfl, rfl⟩
+  obtain ⟨i, found, stmt⟩ := info
+  unfold leavingRootsBy
+  dsimp only
+  have missing : (!(SiteResume.arriving f target.1.1 target.1.2).contains r) = true := by simp [away]
+  refine List.mem_filter.mpr ⟨?_, missing⟩
+  have off : (target.1.1 == pos) = false := by simp [diff]
+  simp only [off, Bool.false_and, Bool.false_eq_true, ↓reduceIte, List.nil_append, found,
+    show ¬leavePhase 0 ≤ 0 by decide, stmt, here]
+  have all := List.mem_append_right ((bindsAfter s).reverse.map (binderName · pos)) mem
+  split
+  · have same : (bindsAfter s.stmt).length = ((bindsAfter s).reverse.map (binderName · pos)).length := by
+      rename_i value
+      have kind : s.stmt.prod = "let_stmt" := by
+        unfold valueForm? at value
+        split at value
+        · rename_i k
+          simpa using k
+        · cases value
+      have eq := RootTypes.stmt_same (s := s.stmt) (by rw [kind]; decide)
+      simp only [List.length_map, List.length_reverse]
+      unfold bindsAfter
+      rw [eq]
+    rw [same, List.drop_append_length]
+    exact mem
+  · split
+    · split
+      · exact inserted all _ _
+      · exact all
+    · exact all
+
+theorem atomic_leaves {prm : RowParams} {src : Source} {σ : StateSetting}
+    {sp : SourceStateParams σ} {bound : List (String × Owned)}
+    (reads : StateReading src prm sp bound) (formed : SourceFormed prm src) (hf : f ∈ src.fns)
+    (at_ : stmtAt f.body pos = some s) (init : enclosingInit f.body pos = some (q, x))
+    (next : followingWith f.body q = some target) (leaves : leavesAtomic f.body pos target.1.1 target.1.2 = true) :
+    leavingRootsBy posInfo f pos 0 target.1.1 target.1.2 ≠ [] := by
+  cases around : atomicAround f.body pos with
+  | none => simp [leavesAtomic, around] at leaves
+  | some a =>
+    obtain ⟨prod, under⟩ := around_under at_ around
+    obtain ⟨t, found, kind⟩ := Option.map_eq_some_iff.mp
+      (show (stmtAt f.body a).map (·.stmt.prod) = some "atomic_stmt" from prod)
+    have placed := formed.placed f hf a (mem_bodyPositions found)
+    rw [found, Option.all_some, statementPlaced, Bool.and_eq_true, kind] at placed
+    have some_ : (atomicTargets t.stmt).isEmpty = false := by simpa using placed.1
+    have equal : atomicTargets t.stmt = atomicTargets t := by
+      unfold atomicTargets
+      dsimp only
+      rw [RootTypes.stmt_same (s := t.stmt) (by rw [kind]; decide)]
+    rw [equal] at some_
+    obtain ⟨⟨y, e⟩, mem⟩ := List.exists_mem_of_ne_nil (show atomicTargets t ≠ [] by
+      intro empty
+      rw [empty] at some_
+      cases some_)
+    have name : y ∈ bindsIn t 0 := by
+      simp only [bindsIn, kind, show ("atomic_stmt" == "for_stmt") = false by decide, Bool.false_eq_true,
+        beq_self_eq_true, ↓reduceIte]
+      exact List.mem_map.mpr ⟨_, mem, rfl⟩
+    have inside := before_inside (f := f) found name under
+    obtain ⟨short, lt⟩ := outside_short at_ around init next leaves
+    have odd := stmtAt_length _ _ _ found
+    have even : (a ++ [0]).length % 2 = 0 := by simp; omega
+    have local_ : binderName y (a ++ [0]) ∉ f.params :=
+      fun h => RootTypes.param_binder reads hf h y _ rfl
+    have outside := absent_after (by simp) even local_ (enclosingInit_runs init) next (by simp; omega)
+    have diff : target.1.1 ≠ pos := by
+      have le := under.length_le
+      rw [List.length_append, List.length_singleton] at le
+      intro same
+      rw [same] at short
+      omega
+    exact List.ne_nil_of_mem (leaving at_ inside diff outside)
 
 end Kernel.DescribeProof.BlockBindings
