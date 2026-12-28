@@ -1265,13 +1265,30 @@ def unseen : List (FootAccess SitePlace) :=
     c.cells.zipIdx.map fun (s, i) => c.otherRead i s
   else (c.cells.zipIdx.filter fun (_, i) => ((c.held[i]?).bind id).isNone).map fun (s, i) => c.otherRead i s
 
+/-- Whether the value an assignment gives can be a contribution to a cell: a
+constant, a row over two atoms, or what one of the member's temporaries holds.
+Any other expression is no accumulation (`accumulatesCell`), whatever the cell,
+so its target needs no judgment of one. -/
+def mayContribute (p : SPos) (e : Tree) : Bool :=
+  (constant? c.prm c.src e).isSome || (binaryRow? c.prm c.src e).isSome ||
+    match e.kids with
+    | [.node "atom" [.node "place" ks]] => (c.placeAt p (.node "place" ks)).any fun q =>
+        match q.place with
+        | ⟨.binding x, []⟩ => c.temporaries.contains x
+        | _ => false
+    | _ => false
+
 /-- The shapes of the places of a cell's type that a node of the member names where
-it may accumulate one: an assignment's target, and what a call of a function of the
+it may accumulate one: the target of an assignment that may contribute
+(`mayContribute`), and what a call of a function of the
 source is passed a reference to, or the parts of it that `below` says that
 function may write below that parameter. -/
 def mayCell (below : String → String → List CellShape) (p : SPos) (n : Tree) : List CellShape :=
   match n with
-  | .node "set_stmt" (_ :: t :: _) => ((c.placeAt p t).toList.map (·.shape)).filter (·.ty.isSome)
+  | .node "set_stmt" (_ :: t :: rest) =>
+    if (rest.find? (·.prod == "expr")).any (c.mayContribute p) then
+      ((c.placeAt p t).toList.map (·.shape)).filter (·.ty.isSome)
+    else []
   | .node "call" ck =>
     match resolveCall c.prm c.src n with
     | .function name =>

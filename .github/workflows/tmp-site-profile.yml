@@ -1,5 +1,5 @@
-# Temporary: attributes the build time of two fixtures of the site reader on
-# this branch and on main. Removed before the full check.
+# Temporary: times the fixtures of the site reader on main, on this branch
+# before a change and with it. Removed before the full check.
 name: tmp-site-profile
 on:
   push:
@@ -19,6 +19,8 @@ jobs:
             tree: 05518761f161363ee81c88040c6b5394eecb56fa
           - side: main
             tree: e21fa9767721b599b56c856f8378de751840fc75
+          - side: changed
+            tree: ""
     env:
       CONFIG: ${{ matrix.side }}
     steps:
@@ -29,6 +31,7 @@ jobs:
       - name: Take the sources of the kept build
         env:
           TREE: ${{ matrix.tree }}
+        if: matrix.tree != ''
         run: |
           rm -rf proof
           git read-tree --prefix=measured/ "$TREE"
@@ -47,9 +50,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: proof/.lake
-          key: fast-proof-v3-Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ matrix.tree }}
+          key: fast-proof-v3-Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ matrix.tree || '05518761f161363ee81c88040c6b5394eecb56fa' }}
           restore-keys: |
-            proof-lake-v2-Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ matrix.tree }}
+            proof-lake-v2-Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ matrix.tree || '05518761f161363ee81c88040c6b5394eecb56fa' }}
             proof-lake-v2-Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
       - name: Restore main's module timings
         if: matrix.side == 'main'
@@ -65,26 +68,16 @@ jobs:
           echo "matched ${{ steps.cache.outputs.cache-matched-key }}"
           ls -l proof/whitefoot-times
           grep -rhE 'Site|Nested|MemberProbe|Accumul|RowReasons|DerivedSites|FormedRef|KeptFacts' proof/whitefoot-times | head -60 || true
-      - name: Install perf
-        run: |
-          sudo apt-get update -q >/dev/null
-          sudo apt-get install -yq "linux-tools-$(uname -r)" >/dev/null || sudo apt-get install -yq linux-tools-azure >/dev/null
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
       - name: Bring the build up to date
         working-directory: proof
-        run: perl ../.github/run-check.pl profile-prepare lake build +Fixtures.DerivedSites | tail -30
-      - name: Profile the fixtures
+        run: WHITEFOOT_CHECK_TIMEOUT=1800 perl ../.github/run-check.pl profile-prepare lake build +Fixtures.AccumulatedForms +Fixtures.IndexedExecutions 2>&1 | grep -vE 'Replayed|:c.o|:dynlib' | tail -40
+      - name: Time each fixture alone
         working-directory: proof
         run: |
           grep -m1 'model name' /proc/cpuinfo
-          for m in DerivedSites SiteCertificates; do
+          for m in NestedSites MemberProbe IndexedMembers AccumulatedPlaces; do
+            [ -f "Fixtures/$m.lean" ] || continue
             find .lake/build -path "*Fixtures/$m.*" -delete
-            find .lake/build -path "*Fixtures_$m*" -delete
-            WHITEFOOT_CHECK_TIMEOUT=2400 perl ../.github/run-check.pl "profile-$m" \
-              perf record -e cpu-clock -F 29 --call-graph dwarf,16384 -o "/tmp/$m.data" -- lake build "+Fixtures.$m" 2>&1 | grep -E 'Built Fixtures|error|END|real|user' || true
-            echo "=== $m, own time"
-            timeout 600 perf report -i "/tmp/$m.data" --no-children --no-inline -g none --stdio --percent-limit 0.6 2>/dev/null | grep -v '^#' | grep -v '^$' | cut -c1-180 | head -60 || true
-            echo "=== $m, with callees"
-            timeout 900 perf report -i "/tmp/$m.data" --children --no-inline -g none --stdio --percent-limit 1 2>/dev/null | grep -v '^#' | grep -E 'Kernel|Fixtures' | cut -c1-200 | head -110 || true
+            WHITEFOOT_CHECK_TIMEOUT=1500 perl ../.github/run-check.pl "profile-$m" \
+              lake build "+Fixtures.$m" 2>&1 | grep -vE 'Replayed|RUNNING|:c.o|:dynlib' | tail -25 || true
           done
