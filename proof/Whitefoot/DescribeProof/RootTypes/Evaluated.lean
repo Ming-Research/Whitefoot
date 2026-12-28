@@ -672,7 +672,7 @@ theorem target_written (hl : StateLaws σ) {rd : ActReads σ} {B : String → Op
     obtain ⟨t0, ts', rfl⟩ := List.exists_cons_of_ne_nil ne
     have all := List.all_eq_true.1 f.1.1.1.2 t0 (by rw [targets]; exact List.mem_cons_self)
     rw [Bool.and_eq_true] at all
-    have starts := all.2
+    have starts := (Bool.and_eq_true_iff.1 all.2).1
     rw [runs t0 List.mem_cons_self] at starts
     simpa using starts
   · obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.1 writes
@@ -770,7 +770,7 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_, hty⟩
-        dsimp only at h
+        unfold PlaceAt.forming at h
         split at h
         · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
           cases hform

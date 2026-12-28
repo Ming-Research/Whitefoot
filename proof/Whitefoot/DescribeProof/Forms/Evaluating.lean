@@ -192,7 +192,7 @@ theorem walks_evaluated (rd : ActReads σ) : ∀ fuel, WalksEvaluated rd fuel
           · exact gives_none
           refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          dsimp only
+          unfold PlaceAt.forming
           split
           · exact gives_bind (Q := fun a => outsideEvaluation a = false) (gives_some rfl) fun _ h' =>
               gives_some (evaluated_append h (evaluated_one h'))

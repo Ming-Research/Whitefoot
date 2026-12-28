@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.Entries
 import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads
@@ -64,7 +65,7 @@ theorem found_through_read (laws : StateLaws σ) {st : State σ} (well : st.Well
     rw [one]
     exact List.mem_singleton_self t
   have ok := targetsOf_ok (wellFormed_iff.1 well) _ _ t (List.mem_filter.1 inside).1
-  refine through_read_taken laws well formed valid one holds reads leads got (fun ty selection rs all_ => ?_)
+  refine through_read_taken laws well formed valid one holds reads (throughReadPlace_of leads) got (fun ty selection rs all_ => ?_)
     (fun ty selection rs all_ r listed target => ?_)
   · obtain ⟨⟨rty', refers', type⟩, _⟩ := refReads_parts all_
     rw [refers] at refers'
@@ -78,6 +79,33 @@ theorem found_through_read (laws : StateLaws σ) {st : State σ} (well : st.Well
     rcases List.mem_append.1 listed with listed | listed
     · exact ok.path y listed
     · exact ok.operands y listed
+
+/-- The scalar dereference uses the captured number, without a writable path. -/
+theorem number_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {name ref ver : String}
+    {t : RefTarget} {w : EntriesWord}
+    (formed : (Act.readThrough name ref [] : Act σ).formedIn st = true)
+    (valid : referenceValid st a v ref = true)
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (kept : TargetKept σ st v ref) (other : t.capture ≠ .plain)
+    (position : NumberAt st v a.store ref t [] ver w)
+    (got : a.store.get? w.place = some (.owned w.value))
+    (fits : ∀ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty → σ.typed w.value ty = true) :
+    ActTaken σ st v a a (.readThrough name ref []) ∧
+      contentIn (evalAll σ v (st.perform (.readThrough name ref [])))
+        ((st.perform (.readThrough name ref [])).canon name) = some (.owned w.value) ∧
+      (st.perform (.readThrough name ref [])).isVal ((st.perform (.readThrough name ref [])).canon name) = true := by
+  obtain ⟨c, holds, reads⟩ := readTargets_selected well covers.2.2.1 one (kept t one)
+  have chosen := (List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl :
+    t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).2
+  refine through_read_taken laws well formed valid one holds reads (position.place chosen) got
+    (fun ty selection rs all_ => ?_) (fun ty selection rs all_ r listed target => ?_)
+  · obtain ⟨⟨rty, refers, type⟩, _⟩ := refReads_parts all_
+    change some rty = some ty at type
+    exact fits ty (refers.trans type)
+  · obtain ⟨origin, read⟩ := (refReads_parts all_).2 r listed
+    rw [target] at read
+    exact position.content other read
 
 /-! ## A read at a place its acts name -/
 
@@ -118,6 +146,20 @@ theorem throughReadPlace_supply {st : State σ} {v : SValuation} {batch : List (
   have places : (v.supply batch).place = v.place := rfl
   have holds : ∀ memo, RefTarget.selected (v.supply batch) memo t = RefTarget.selected v memo t := fun _ => rfl
   simp only [throughReadPlace, throughPlace_supply fresh, evalAll_supply v st batch fresh, places, holds]
+
+/-- The number is the same under inputs given to values the state does not have. -/
+theorem _root_.Kernel.NumberAt.supply {st : State σ} {v : SValuation} {s : Store} {ref ver : String} {t : RefTarget}
+    {path : SPath} {w : EntriesWord} (n : NumberAt st v s ref t path ver w) {batch : List (String × Option Held)}
+    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) : NumberAt st (v.supply batch) s ref t path ver w := by
+  have memo := evalAll_supply v st batch fresh
+  exact {
+    canonical := n.canonical
+    version := n.version
+    present := by rw [memo]; exact n.present
+    physical := by rw [memo]; exact n.physical
+    table := n.table
+    immutable := by rw [throughPlace_supply fresh]; exact n.immutable
+    source := by rw [memo]; exact n.source }
 
 /-- The read of a place its acts name is taken, and names what the store has there. -/
 theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)

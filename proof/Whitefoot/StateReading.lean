@@ -239,9 +239,7 @@ named constants hold at the start of an execution.
 - `borrows`: no operand that a row, a construction or a run of elements takes the
   value of borrows a place: a row's operands have its types [OP-17], an aggregate
   holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
-  of these, since a map takes a reference as its key [TYPE-12]. And no expression
-  borrows the length of selected entries, which the acts would form a reference to as
-  to a field, while it is a value of the reference to the entries (`MeasureSelects`).
+  of these, since a map takes a reference as its key [TYPE-12].
 - `nullary`: a construction of a struct or variant without a field writes none
   [GRAM-8].
 - `total`: a call that resolves to an operation a declaration names is a call
@@ -309,8 +307,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     resolveCall prm src (.node "call" ck) = .operation row →
       rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
-    (∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none) ∧
-      ∀ p, borrowedOutright x.2 = some p → ∀ b, measured? prm src p ≠ some (b, .entries)
+    ∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none
   nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
     resolveCall prm src (.node "call" ck) = .construction tag [] → callArgs ck = []
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →

@@ -224,13 +224,15 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- Use #2201 at the actual cut of this transfer. A continuation retains
 its own inputs and history, including the records of the intervening call. -/
-theorem at_formation (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem of_binding (given : OperandPremises env start received m prior s f K fn rd q written)
     {name : String} {fuel : Nat} {p : Tree} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (acts, at_)) {st a c held out}
     (edge : OnEdge R src m prior s f acts st a held) (placed : NamesPlaced rd.names f.readAct st a held)
     (taken : ActsTaken (R.setting src) st acts a c held out) {v : SValuation}
     (holds : out v) (covers : CoversUnder (R.setting src) (st.applyAll acts) c v)
-    {place keys} (is_ : at_.Is (st.applyAll acts) c v place) (has : at_.Keys (st.applyAll acts) v keys)
+    {keys} (isRef : ∀ ref, at_.through = some ref → ∀ value,
+      contentIn (evalAll _ v (st.applyAll acts)) ((st.applyAll acts).canon ref) = some value →
+      value.targets.isNone = false) (has : at_.Keys (st.applyAll acts) v keys)
     {root : String} (known : at_.root = some root)
     (before : formalValid st a root = true) (after_ : formalValid (st.applyAll acts) c root = true) :
     rootKeys (st.applyAll acts) c root = keys := by
@@ -257,8 +259,7 @@ theorem at_formation (given : OperandPremises env start received m prior s f K f
     obtain ⟨ver, version⟩ := version_of_captured capture
     obtain ⟨value, stored_, valid, read⟩ := read_before h.laws wf formed own version
       (fun act mem => roots act (List.mem_cons_of_mem _ mem)) here taken holds covers
-    obtain ⟨⟨_, _, found_⟩, _⟩ := is_.2 ref through
-    have target := reference (a := c) found_ read
+    have target := isRef ref through value read
     have live : (R.setting src).refValid a.history (Place.binding f.readAct r).root = true := by
       simpa [holderValid, here, stored_, target] using valid
     rw [through] at has
@@ -270,6 +271,22 @@ theorem at_formation (given : OperandPremises env start received m prior s f K f
     have same := given.keys s f st0 a0 inputs origin _ pre _ transfer rfl a held ran u admit first fn given.fn_
       tree rd n q written listed r root _ value refers here live stored_ (by rw [version]; rfl) before
     exact same.symm.trans (Option.some.inj says)
+
+/-- An ordinary address already witnesses that the binding holds a reference. -/
+theorem at_formation (given : OperandPremises env start received m prior s f K fn rd q written)
+    {name : String} {fuel : Nat} {p : Tree} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
+    (found : placeActs rd name fuel p = some (acts, at_)) {st a c held out}
+    (edge : OnEdge R src m prior s f acts st a held) (placed : NamesPlaced rd.names f.readAct st a held)
+    (taken : ActsTaken (R.setting src) st acts a c held out) {v : SValuation}
+    (holds : out v) (covers : CoversUnder (R.setting src) (st.applyAll acts) c v)
+    {place keys} (is_ : at_.Is (st.applyAll acts) c v place) (has : at_.Keys (st.applyAll acts) v keys)
+    {root : String} (known : at_.root = some root)
+    (before : formalValid st a root = true) (after_ : formalValid (st.applyAll acts) c root = true) :
+    rootKeys (st.applyAll acts) c root = keys := by
+  refine of_binding given found edge placed taken holds covers ?_ has known before after_
+  intro ref through value read
+  obtain ⟨⟨_, _, found_⟩, _⟩ := is_.2 ref through
+  exact reference (a := c) found_ read
 
 end BindingKeys
 end DescribeProof

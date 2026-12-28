@@ -222,7 +222,7 @@ theorem constructed_typed (reads : StateReading src prm sp bound) (hf : f ∈ sr
     refine ⟨(written_prod atoms a).symm.trans atom, by rw [back]; exact typed, ?_⟩
     refine outright_back reads hf atoms typed ?_
     rw [written_expr]
-    refine (reads.borrows f hf _ mem').1 (m.written a) ?_
+    refine reads.borrows f hf _ mem' (m.written a) ?_
     show m.written a ∈ (match resolveCall prm src (.node "call" (ck.map m.written)) with
       | .operation _ | .construction _ _ => (callArgs (ck.map m.written)).map Prod.snd
       | _ => [])

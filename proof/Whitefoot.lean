@@ -1793,6 +1793,7 @@ import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.DescribeProof.Forms.MovedRead
+import Whitefoot.DescribeProof.Expressions.Entries
 import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads

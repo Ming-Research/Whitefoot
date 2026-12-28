@@ -1,5 +1,6 @@
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
+import Fixtures.NumberChecks
 
 /-! Selection and borrowing in the opening of the entries length loop [PRE-1, MSR-1]. -/
 
@@ -218,6 +219,13 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
     if observes then
       if throughReadPlace (ctx observes) read v store "held" t [] !=
           some (m.below [Layout.lengths, ks.keys.length]) then return "read address"
+      -- The facts of `NumberFound`, which a read through the saved reference takes (#2229).
+      let n := ks.keys.length
+      if !NumberChecks.found read a v "held" [] ⟨m, n, [first]⟩ then return "found"
+      if NumberChecks.found read a v "held" [] ⟨m, n + 1, [first]⟩ ||
+          NumberChecks.found read a v "held" [] ⟨m, n, [other]⟩ ||
+          NumberChecks.found read a v "held" [] ⟨other, n, [first]⟩ ||
+          NumberChecks.found read { a with history := [] } v "held" [] ⟨m, n, [first]⟩ then return "found elsewhere"
       let after := read.perform act
       if contentIn (evalAll (ctx observes) v after) (after.canon "count") !=
           some (.owned (.int 64 false ks.keys.length)) then return "value"

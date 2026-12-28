@@ -199,6 +199,30 @@ def runSource {σ : StateSetting} (rd : ActReads σ) (run : RunBorrow) (q : Plac
       | some r => return { place := some (r.root, r.path ++ q.path), mode }
       | none => return { place := none, mode, parent := some (← q.through), below := q.path }
 
+/-- The number of selected entries belongs to the capture. Even when
+the root is known, its ordinary field path cannot recover the selection, so
+the reference to it is formed through the holder. -/
+def PlaceAt.formationRoot (q : PlaceAt) (how : Option (Tree × MeasureRead)) : Option String :=
+  match how with
+  | some (_, .entries) => if q.path.isEmpty then q.root else none
+  | _ => q.root
+
+theorem PlaceAt.formationRoot_known {q : PlaceAt} {how : Option (Tree × MeasureRead)} {r : String}
+    (h : q.formationRoot how = some r) : q.root = some r := by
+  unfold formationRoot at h
+  split at h
+  · split at h
+    · exact h
+    · cases h
+  · exact h
+
+/-- The act that forms a reference to the place, of the type `ty`. -/
+def PlaceAt.forming {σ : StateSetting} (q : PlaceAt) (name : String) (ty : σ.Ty)
+    (how : Option (Tree × MeasureRead) := none) : Option (Act σ) :=
+  match q.formationRoot how with
+  | some root => some (.form name root q.path ty none)
+  | none => q.through.map fun ref => .refPart name ref q.path ty
+
 /-- The act that reads the place, named `name`: a read of its root, or, where
 the code does not know that, a read through the reference. -/
 def PlaceAt.reading {σ : StateSetting} (q : PlaceAt) (name : String) : Option (Act σ) :=
@@ -267,9 +291,7 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
         | none => do
           let (as, q) ← placeActs rd name fuel p
           let ty ← rd.exprTy (.node "expr" [a])
-          let form ← match q.root with
-            | some root => some (Act.form (σ := σ) name root q.path ty none)
-            | none => q.through.map fun ref => Act.refPart name ref q.path ty
+          let form ← q.forming name ty (rd.measure p)
           return (as ++ [form], name)
     | [.node "borrow_expr" _] => none
     | [.leaf _, p] =>

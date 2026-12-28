@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.Entries
 import Whitefoot.DescribeProof.Expressions.StaysFound
 
 /-!
@@ -10,6 +11,7 @@ found, the value refers to the place.
 
 - `form_taken`: a reference formed below a root.
 - `refPart_taken`: one formed below what a reference refers to.
+- `number_form`: one to the length of selected entries, formed below the selection.
 
 What such a reference refers to is a place, whose value the store may hold or not. The
 path of a root with no step leads to the root's own place whatever is there, and the
@@ -295,6 +297,117 @@ def partKeys (st : State σ) (memo : List (String × Option Held)) (ref : String
   | .plain => keysHeld (st.projectionOf t.root) memo own
   | other => ((contentIn memo (other.source ref)).map Held.selectors).getD []
 
+private theorem part_given_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} {name ref : String} {path : SPath} {ty : σ.Ty}
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) {p : Place} {t : RefTarget}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (place : throughReadPlace σ st v a.store ref t path = some p) (valid : referenceValid st a v ref = true)
+    {u : RefTarget} {out : List Place} (made : st.partTarget (st.canon ref) (path.canonical st.canon) t = some u)
+    (given_ : u.given σ v (evalAll σ v st) st.tyOf name =
+      some (.ref p out))
+    {keys : List Place} (held : (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys) :
+    (ActTaken σ st v a a (.refPart name ref path ty) ↔
+        out = keys) ∧
+      contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
+          ((st.perform (.refPart name ref path ty)).canon name) =
+        some (.ref p out) ∧
+      (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) =
+        true := by
+  have mem : t ∈ st.targetsOf st.nodes.length ref :=
+    (List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl : t ∈ _)).1
+  have formed' := formed
+  simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed'
+  obtain ⟨⟨⟨⟨⟨fresh, _⟩, _⟩, _⟩, _⟩, parts⟩ := formed'
+  obtain ⟨part, _, fits⟩ := (Option.any_eq_true _ _).1 (parts t mem).2
+  obtain ⟨rty, refers⟩ : ∃ rty, σ.referent ty = some rty := by
+    unfold State.placeFormed at fits
+    split at fits
+    · unfold State.referencePath at fits
+      rw [Bool.and_eq_true, Option.any_eq_true] at fits
+      obtain ⟨_, _, _, same⟩ := fits
+      obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
+      exact ⟨rty, refers⟩
+    · rw [Bool.and_eq_true, Option.any_eq_true] at fits
+      obtain ⟨_, _, _, same⟩ := fits
+      obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
+      exact ⟨rty, refers⟩
+    · cases fits
+  obtain ⟨nodes, content, direct, isVal⟩ := reference_added (v := v)
+    (h := .ref p out)
+    (sv := .ref ((st.targetsOf st.nodes.length ref).filterMap (st.partTarget (st.canon ref) (path.canonical st.canon))))
+    laws well rfl formed fresh refers (fun _ eq => by cases eq) (by
+      unfold nodeContent
+      dsimp only
+      rw [found_part (fun x y made => ?_) made _ one]
+      · exact given_
+      · unfold State.partTarget at made
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
+        cases x.capture <;> rfl)
+  refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, t, p, one, place,
+    (congrArg (Option.map Held.selectors) direct).trans ((congrArg some same).trans held.symm)⟩⟩, content, isVal⟩
+  obtain ⟨_, _, _, _, _, _, _, keyed⟩ := taken
+  rw [direct, held] at keyed
+  exact Option.some.inj keyed
+
+/-- A target below an element whose version has no address there, but has the number of
+a selection, gives a reference to the number. -/
+private theorem number_given {st : State σ} {v : SValuation} {u : RefTarget} {parent : String} {below : SPath}
+    {w : EntriesWord} (element : u.capture = .element parent below)
+    (absent : RangeSource.address ⟨u.root, parent, u.projection, []⟩ σ (contentIndex (evalAll σ v st)) (v.place u.root)
+      (u.projection.bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) parent) (st.tyOf parent)
+      (contentValue (evalAll σ v st) u.ver) below = none)
+    (number : RangeSource.number ⟨u.root, parent, u.projection, []⟩ σ (v.place u.root)
+      (u.projection.bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) parent) (st.tyOf parent)
+      (st.tyOf u.ver) (contentValue (evalAll σ v st) u.ver) below u.path = some w) (name : String) :
+    u.given σ v (evalAll σ v st) st.tyOf name = some w.held := by
+  unfold RefTarget.given
+  have other : (Capture.element parent below != .plain) = true := by simp
+  simp only [element, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true, ite_false,
+    other, ite_true, Capture.source, Capture.below]
+  rw [absent]
+  exact congrArg (Option.map EntriesWord.held) number
+
+/-- A reference to the length of selected entries, formed below the selection or below
+another reference to its length, refers to the map's number and has the key sets of the
+selection, though two selections have the same length. -/
+theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} {name ref ver : String} {path : SPath} {ty : σ.Ty} {t : RefTarget} {w : EntriesWord}
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) (found : NumberFound st a v ref path t ver w) :
+    ActTaken σ st v a a (.refPart name ref path ty) ∧
+      contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
+        ((st.perform (.refPart name ref path ty)).canon name) = some w.held ∧
+      (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) = true := by
+  obtain ⟨one, valid, _, other, recorded, n⟩ := found
+  obtain ⟨mem, chosen⟩ := List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl :
+    t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))
+  obtain ⟨h, _, held, _, _, keys⟩ := n.physical
+  have carried : (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some w.keys := by
+    rw [held, Option.map_some, keys]
+  obtain ⟨u, made, given_⟩ : ∃ u, st.partTarget (st.canon ref) (path.canonical st.canon) t = some u ∧
+      u.given σ v (evalAll σ v st) st.tyOf name = some w.held := by
+    obtain ⟨absent, number⟩ := n.source
+    cases capture : t.capture with
+    | plain => exact absurd capture other
+    | element parent below =>
+      have has_ : st.has parent = true := (targetsOf_ok (wellFormed_iff.1 well) _ _ t mem).operands parent (by
+        unfold RefTarget.operands
+        rw [capture]
+        exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.2 rfl))))
+      have source := recorded (by rw [capture]; rfl) (by rw [capture]; rfl)
+      refine ⟨{ t with ver, capture := .element parent (below ++ path.canonical st.canon) }, ?_, ?_⟩
+      · simp only [State.partTarget, n.version, Option.map_some, capture] <;> rfl
+      · simp only [capture, Capture.source, Capture.below, State.rangeSource, canon_of_has well has_, ← source]
+          at absent number
+        exact number_given rfl absent number name
+    | _ =>
+      refine ⟨elementPart st (st.canon ref) (path.canonical st.canon) ver t, ?_, ?_⟩
+      · simp only [State.partTarget, elementPart, n.version, Option.map_some, capture] <;> rfl
+      · simp only [capture, Capture.source, Capture.below, List.nil_append, State.rangeSource, n.canonical]
+          at absent number
+        exact number_given (parent := st.canon ref) rfl absent number name
+  obtain ⟨taken, content, isVal⟩ := part_given_taken laws well formed one (n.place chosen) valid made given_ carried
+  exact ⟨taken.2 rfl, content, isVal⟩
+
 /-- A reference formed below what another refers to, whose one target leads to a place,
 names the place, and the act is taken exactly where the reference carries the other's
 key sets. -/
@@ -315,28 +428,14 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
         some (.ref p (partKeys st (evalAll σ v st) (st.canon ref) (v.own name) t)) ∧
       (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) =
         true := by
+  have reads := formed
+  simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at reads
+  have hasRef : st.has (st.canon ref) = true := StateProof.has_of_isVal reads.1.1.1.1.2
   have mem : t ∈ st.targetsOf st.nodes.length ref :=
     (List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl : t ∈ _)).1
-  have formed' := formed
-  simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed'
-  obtain ⟨⟨⟨⟨⟨fresh, reads⟩, _⟩, _⟩, _⟩, parts⟩ := formed'
-  obtain ⟨part, made, fits⟩ := (Option.any_eq_true _ _).1 (parts t mem).2
+  obtain ⟨_, made, _⟩ := (Option.any_eq_true _ _).1 (reads.2 t mem).2
   unfold State.partTarget at made
   obtain ⟨ver, at_, _⟩ := Option.map_eq_some_iff.1 made
-  have hasRef : st.has (st.canon ref) = true := StateProof.has_of_isVal reads
-  obtain ⟨rty, refers⟩ : ∃ rty, σ.referent ty = some rty := by
-    unfold State.placeFormed at fits
-    split at fits
-    · unfold State.referencePath at fits
-      rw [Bool.and_eq_true, Option.any_eq_true] at fits
-      obtain ⟨_, _, _, same⟩ := fits
-      obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
-      exact ⟨rty, refers⟩
-    · rw [Bool.and_eq_true, Option.any_eq_true] at fits
-      obtain ⟨_, _, _, same⟩ := fits
-      obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
-      exact ⟨rty, refers⟩
-    · cases fits
   -- The part's own place is what the target's path and the reference's lead to.
   obtain ⟨u, made, given_⟩ : ∃ u, st.partTarget (st.canon ref) (path.canonical st.canon) t = some u ∧
       u.given σ v (evalAll σ v st) st.tyOf name =
@@ -426,22 +525,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
         exact (fallback _ (by rw [capture]; simp) (by rw [capture]; rfl) (by rw [capture]; rfl)).trans
           (congrArg (fun ks => some (Held.ref p ks)) (by
             simp only [partKeys, capture, Capture.source]))⟩
-  obtain ⟨nodes, content, direct, isVal⟩ := reference_added (v := v)
-    (h := .ref p (partKeys st (evalAll σ v st) (st.canon ref) (v.own name) t))
-    (sv := .ref ((st.targetsOf st.nodes.length ref).filterMap (st.partTarget (st.canon ref) (path.canonical st.canon))))
-    laws well rfl formed fresh refers (fun _ eq => by cases eq) (by
-      unfold nodeContent
-      dsimp only
-      rw [found_part (fun x y made => ?_) made _ one]
-      · exact given_
-      · unfold State.partTarget at made
-        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
-        cases x.capture <;> rfl)
-  refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, t, p, one, throughReadPlace_of place,
-    (congrArg (Option.map Held.selectors) direct).trans ((congrArg some same).trans held.symm)⟩⟩, content, isVal⟩
-  obtain ⟨_, _, _, _, _, _, _, keyed⟩ := taken
-  rw [direct, held] at keyed
-  exact Option.some.inj keyed
+  exact part_given_taken laws well formed one (throughReadPlace_of place) valid made given_ held
 
 end FormsProof
 
