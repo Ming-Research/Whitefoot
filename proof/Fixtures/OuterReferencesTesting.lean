@@ -3,7 +3,7 @@ import Fixtures.DerivedSites
 
 /-! # Corner cases of accesses through outer references
 
-The reference is `spec/next/kernel-spec.md`: [REF-1] and [REF-4] say which place
+The reference is `spec/kernel-spec.md`: [REF-1] and [REF-4] say which place
 a reference names, [STATE-3] which values are one without a proof, [OWN-7] when
 two places overlap, [PAR-1], [PAR-2] and [PAR-3] what that permits.
 
@@ -92,7 +92,61 @@ def formedAgain (offset : String) : Source :=
   inside (["  let m = lo + 1_u64;", "  let r = &a[m..6_u64];"] ++ times 2 ["    let n = lo + 1_u64;",
     "    let q = &a[n..6_u64];", offset, "    let v = r^[k];", "    set q^[i] = v;"])
 
+/-- Only a continuing path can change the next iteration's target [REF-1].
+On the exit path the assignment still reaches the statements after the loop. -/
+def onEdge (edge : String) : Source :=
+  sixth ["  let r = &a[0_u64];", "  for (j in 0_u64..2_u64) {",
+    "    set r^ = 1_u64;", "    set a[1_u64] = 2_u64;", "    if j == 0_u64 {",
+    "      set r = &a[1_u64];", s!"      {edge};", "    }", "  }",
+    "  set r^ = 3_u64;", "  set a[1_u64] = 4_u64;"]
+
+/-- A single variant makes one arm exhaustive [ERR-2]. An integer match
+would need at least one value arm in addition to its else arm [GRAM-14]. -/
+def oneVariant (body : List String) : Source :=
+  programOf (["enum Choice {", "  Only();", "}", "fn paint(tag: Choice) -> result: unit pure {",
+    array "a" 2, "  let r = &a[0_u64];"] ++ body ++ ["  return unit;", "}"])
+
+def singleArm (edge : String) : Source :=
+  oneVariant ["  for (j in 0_u64..2_u64) {", "    set r^ = 1_u64;", "    set a[1_u64] = 2_u64;",
+    "    set r = &a[1_u64];", "    match tag {", "      Only() => {", s!"        {edge};", "      }",
+    "    }", "  }"]
+
+/-- The delivery is the only way past the initializer. Use distinct roots
+to test permission independently of subscript obligations after a value
+match (#2208). -/
+def singleDelivery (other : String) : Source :=
+  oneVariant ["  let b = 0_u64;", "  let q = &a[0_u64];", "  let x = match tag {", "    Only() => {",
+    "      set r = &b;", "      give 0_u64;", "    }", "  }", "  set r^ = 1_u64;", s!"  set {other} = 2_u64;"]
+
+/-- Check the selected element directly when the old and new targets
+are in the same array. No path past the match retains the old offset. -/
+def deliveredElement : Bool := Id.run do
+  let src := oneVariant ["  let x = match tag {", "    Only() => {", "      set r = &a[1_u64];",
+    "      give 0_u64;", "    }", "  }", "  set r^ = 1_u64;", "  set a[0_u64] = 2_u64;"]
+  let some f := src.fn? "paint" | return false
+  let w := RefFlow.of (FnReads.of secondCaseParams src f)
+  let [some target] := w.targets [3] (binderName "r" [1]) | return false
+  return target.place.root == .binding (binderName "a" [0]) && target.offsets == [.lit 1]
+
+#guard deliveredElement
+
+/-- Each arm on its own writes distinct elements. With a swap, only comparing
+one arm's target of x with the other arm's target of y finds an overlap. -/
+def twoChoices (i j : Nat) : Source :=
+  pouring "c: u64" "pure" [array "a" 4, "  let x = &a[0_u64];", "  let y = &a[1_u64];",
+    "  if c == 0_u64 {", s!"    set x = &a[{i}_u64];", s!"    set y = &a[{j}_u64];", "  }",
+    "  set x^ = 1_u64;", "  set y^ = 2_u64;"]
+
 def questions : List (String × Source × Asked × Bool) := [
+  ("the only match arm breaks", singleArm "break", .pair [2, 0, 0], true),
+  ("the only match arm continues", singleArm "continue", .pair [2, 0, 0], false),
+  ("the only delivery replaces the old target", singleDelivery "q^", .pair [5], true),
+  ("the only delivery reaches the new target", singleDelivery "b", .pair [5], false),
+  ("a rebinding on break never reaches the header", onEdge "break", .pair [2, 0, 0], true),
+  ("a rebinding on continue reaches the next iteration", onEdge "continue", .pair [2, 0, 0], false),
+  ("a rebinding on break reaches the loop exit", onEdge "break", .pair [3], false),
+  ("two disjoint sets of targets", twoChoices 2 3, .pair [4], true),
+  ("two sets overlapping only across arms", twoChoices 1 0, .pair [4], false),
   -- [STATE-3]: which starts are one value.
   ("products in the two orders", starts ["  let x = lo * hi;", "  let y = hi * lo;"] 0 1, .pair [10], true),
   ("the same, one element", starts ["  let x = lo * hi;", "  let y = hi * lo;"] 0 0, .pair [10], false),
@@ -115,6 +169,8 @@ def questions : List (String × Source × Asked × Bool) := [
   -- [OWN-7]: below two ranges only past an identical pair, at every level.
   ("two elements of one part of one run", partsOf "0_u64..4_u64" "0_u64..4_u64" "1_u64..3_u64" "1_u64..3_u64" 1 0,
     .pair [5], true),
+  ("the same with both levels starting at one",
+    partsOf "1_u64..5_u64" "1_u64..5_u64" "1_u64..3_u64" "1_u64..3_u64" 1 0, .pair [5], true),
   ("one element through equal parts of two runs", partsOf "0_u64..4_u64" "1_u64..5_u64" "1_u64..3_u64" "1_u64..3_u64" 1 0,
     .pair [5], false),
   ("two parts of one run that are apart", partsOf "1_u64..5_u64" "1_u64..5_u64" "0_u64..2_u64" "2_u64..4_u64" 1 0,
@@ -236,6 +292,22 @@ def verdictOf (src : Source) : Option CertificateVerdict :=
   | [l] => some (l.verdict secondCaseParams src)
   | _ => none
 
+/-- A slice of a slice of a run [REF-4]. Equal lower endpoints at two
+different depths still give identical steps at each depth [OWN-7]. -/
+def resliced (lo : Nat) (index : String) : Source :=
+  programOf ["fn paint(r: &Run<u64>) -> result: unit writes(r) contract {",
+    "  requires 4_u64 <= r^.len;", "} {", "  let t = &r^[0_u64..4_u64];",
+    s!"  set t = &t^[{lo}_u64..3_u64];", "  for (", "    i in 0_u64..2_u64,",
+    "    apart(p, q) {", "    }", "  ) {", s!"    set t^[{index}] = i;", "  }", "  return unit;", "}"]
+
+/-- The copy keeps both alternatives [REF-1]. The certificate must separate
+the two different ranges too, even though the branch precedes the loop. -/
+def joinedCopy (lo : Nat) : Source :=
+  programOf ["fn paint(c: u64) -> result: unit pure {", array "a" 4,
+    "  let r = &a[0_u64..2_u64];", "  if c == 0_u64 {", s!"    set r = &a[{lo}_u64..4_u64];", "  }",
+    "  if 2_u64 <= r^.len {", "    for (", "      i in 0_u64..2_u64,", "      apart(p, q) {",
+    "      }", "    ) {", "      let t = r;", "      set t^[i] = i;", "    }", "  }", "  return unit;", "}"]
+
 def local_ : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);"]
 
 /-- Loops whose certificate [PAR-3] holds, by what stands before the loop and by
@@ -282,6 +354,17 @@ def failing : List (String × List String × List String) := [
   let fails := failing.map fun (what, first, body) => (what, judged first body)
   IO.println ("\n".intercalate ((holds ++ fails).map fun (what, v) => s!"{what}: {shown v}"))
   let problems :=
+    ([("distinct starts", resliced 1 "i", [("holds", true)]),
+      ("equal starts", resliced 0 "i", [("holds", true)]),
+      ("equal starts and one element", resliced 0 "0_u64",
+        [("PAR-3: write r[0][4][0][3][0], write r[0][4][0][3][0]", false)]),
+      ("copy of disjoint ranges", joinedCopy 2, [("holds", true)])].filterMap fun (what, src, expected) =>
+      let got := SiteCertificates.outcome src
+      if got == expected then none else some s!"{what}: {got}") ++
+    (match SiteCertificates.outcome (joinedCopy 1) with
+    | [("PAR-3: write a[0][2][i], write a[1][4][i]", false)]
+    | [("PAR-3: write a[1][4][i], write a[0][2][i]", false)] => []
+    | got => [s!"copy of overlapping ranges: {got}"]) ++
     (questions.filterMap fun (what, src, asked, expected) =>
       if src.fns.isEmpty then some s!"{what}: does not read"
       else if asked.given src == expected then none

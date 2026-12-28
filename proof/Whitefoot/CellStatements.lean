@@ -95,8 +95,8 @@ variable (x : MemberCtx)
 
 /-- A tree's own reading tells no use of a cell as an accumulating one. -/
 theorem treeAccesses_other (p : SPos) (fuel : Nat) (t : Tree) :
-    EachAccess (fun a => a.use.cell? ≠ none → a.use.accumulates = false) (x.treeAccesses p fuel t) := by
-  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun at_ u q d plain some_ => ?_⟩ fuel t
+    EachAccess (fun a => a.use.cell? ≠ none → a.use.accumulates = false) (x.treeAccesses p fuel true t) := by
+  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun at_ u q d plain some_ => ?_⟩ fuel true t
   show (x.access at_ u q).use.accumulates = false
   have some_ : (x.access at_ u q).use.cell? ≠ none := some_
   unfold MemberCtx.access at some_ ⊢
@@ -135,7 +135,7 @@ statement that accumulates that cell. -/
 theorem statementAccesses_accumulates {p : SPos} {a : FootAccess SitePlace} {i : Nat}
     (told : a ∈ x.statementAccesses p) (cell : a.use.cell? = some i) (acc : a.use.accumulates = true) :
     ∃ s y, x.stmt? p = some s ∧ x.accumulates p s = some y ∧ y.cell = i := by
-  have other : ∀ (s : Tree) (b : FootAccess SitePlace), b ∈ x.treeAccesses p ((s.tokens.length + 1) * 128) s →
+  have other : ∀ (s : Tree) (b : FootAccess SitePlace), b ∈ x.treeAccesses p ((s.tokens.length + 1) * 128) true s →
       b.use.cell? = some i → b.use.accumulates = true → False := by
     intro s b h cell acc
     have no := x.treeAccesses_other p _ s b h (by rw [cell]; exact Option.some_ne_none i)

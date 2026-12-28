@@ -135,6 +135,63 @@ structure ReadUse where
 /-- The two REF-4 kinds have the same ordered selection semantics. -/
 abbrev RangeMode := RangeKind
 
+/-- The selection of a run, as a step below the place the run lies in. -/
+inductive RangeStep where
+  | range | page | segment | segAll
+  deriving DecidableEq, Repr
+
+/-- One step of a location's shape: a step of a storage path, whose subscript
+is `"*"`, or the selection of a run. -/
+inductive ShapeStep where
+  | place (s : SStep)
+  | run (s : RangeStep)
+  deriving DecidableEq, Repr
+
+/-- What a loop's header says of where its holder may refer below one root
+[REF-1]: one static shape, or every place at or below a known prefix
+(`cover`). `suffix` is the steps after a cover's unknown tail: a reference
+formed below a holder keeps them, and a header's description of a holder has
+none [REF-1]. `mode` is the kind of run the holder refers to, where it refers
+to one. -/
+structure HeaderLoc where
+  root : String
+  steps : List ShapeStep
+  cover : Bool := false
+  suffix : List ShapeStep := []
+  mode : Option RangeMode := none
+  deriving DecidableEq, Repr
+
+/-- The storage path at the start of a shape: the place itself where the shape
+selects no run, and otherwise the place the first run lies in. -/
+def HeaderLoc.path (l : HeaderLoc) : SPath :=
+  l.steps.takeWhile (fun s => match s with | .place _ => true | .run _ => false) |>.filterMap fun
+    | .place s => some s
+    | .run _ => none
+
+/-- Whether the path alone gives the place. -/
+def HeaderLoc.plain (l : HeaderLoc) : Bool :=
+  !l.cover && l.mode.isNone && l.steps.all fun
+    | .place _ => true
+    | .run _ => false
+
+/-- A storage path's steps in a shape, each subscript standing for any
+value. -/
+def SPath.shape (p : SPath) : List ShapeStep :=
+  p.map fun
+    | .index _ => .place (.index "*")
+    | s => .place s
+
+/-- The storage steps of a shape. -/
+def shapeStorage (steps : List ShapeStep) : SPath :=
+  steps.filterMap fun
+    | .place s => some s
+    | .run _ => none
+
+/-- The storage path of a location below its root, without the steps that
+select a run: an element of a run is an element of the place the run lies
+in. -/
+def HeaderLoc.storage (l : HeaderLoc) : SPath := shapeStorage l.steps
+
 /-- What a reference's path selects at its end: the place itself, a run of
 elements, or the place `below` what the reference value `parent` refers to:
 a run, and `below` starts with the offset of one of its elements [REF-4], or
@@ -143,7 +200,8 @@ interval uses the values of its two endpoints at formation, and records the
 reference value it is taken through, if any: to an earlier selection it slices,
 or to the one place whose elements it selects. A loop's header knows
 a run, or a place at or below a known one, only as the reference its holder
-has in the iteration (`saved`), with the kind of the run where it is one. -/
+has in the iteration (`saved`), with the location the header gives it, whose
+shape the target's path is a prefix of. -/
 inductive Capture where
   | plain
   | formal (mode : RangeMode)
@@ -151,7 +209,7 @@ inductive Capture where
   | page (index : String)
   | segment (index : String)
   | all
-  | saved (mode : Option RangeMode)
+  | saved (location : HeaderLoc)
   | element (parent : String) (below : SPath)
   deriving DecidableEq, Repr
 
@@ -160,6 +218,16 @@ def Capture.positions : Capture → List String
   | .page i | .segment i => [i]
   | .element _ below => below.subscripts
   | _ => []
+
+/-- The step a run's selection adds to a location's shape. A formal's run
+starts at its own referent root, and a saved reference's shape is its
+header's (`HeaderInfo.locOf`). -/
+def Capture.steps : Capture → List RangeStep
+  | .interval .. => [.range]
+  | .page .. => [.page]
+  | .segment .. => [.segment]
+  | .all => [.segAll]
+  | .formal _ | .plain | .element .. | .saved _ => []
 
 def Capture.parent? : Capture → Option String
   | .interval _ _ _ parent => parent
@@ -174,7 +242,7 @@ def Capture.mode? : Capture → Option RangeMode
   | .plain | .element .. => none
   | .interval mode .. | .formal mode => some mode
   | .page _ | .segment _ | .all => some .contiguous
-  | .saved mode => mode
+  | .saved l => l.mode
 
 /-- Whether the place the target's path names leads to `b`: it is the array
 of a run formed there, and covers whatever a saved reference has, as it does
@@ -306,45 +374,6 @@ def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 the target delivered by a live binding has a capture at this name. -/
 abbrev TargetChoice := String
 
-/-- The selection of a run, as a step below the place the run lies in. -/
-inductive RangeStep where
-  | range | page | segment | segAll
-  deriving DecidableEq, Repr
-
-/-- One step of a location's shape: a step of a storage path, whose subscript
-is `"*"`, or the selection of a run. -/
-inductive ShapeStep where
-  | place (s : SStep)
-  | run (s : RangeStep)
-  deriving DecidableEq, Repr
-
-/-- What a loop's header says of where its holder may refer below one root
-[REF-1]: one static shape, or every place at or below a known prefix
-(`cover`). `suffix` is the steps after a cover's unknown tail: a reference
-formed below a holder keeps them, and a header's description of a holder has
-none [REF-1]. `mode` is the kind of run the holder refers to, where it refers
-to one. -/
-structure HeaderLoc where
-  root : String
-  steps : List ShapeStep
-  cover : Bool := false
-  suffix : List ShapeStep := []
-  mode : Option RangeMode := none
-  deriving DecidableEq, Repr
-
-/-- The storage path at the start of a shape: the place itself where the shape
-selects no run, and otherwise the place the first run lies in. -/
-def HeaderLoc.path (l : HeaderLoc) : SPath :=
-  l.steps.takeWhile (fun s => match s with | .place _ => true | .run _ => false) |>.filterMap fun
-    | .place s => some s
-    | .run _ => none
-
-/-- Whether the path alone gives the place. -/
-def HeaderLoc.plain (l : HeaderLoc) : Bool :=
-  !l.cover && l.mode.isNone && l.steps.all fun
-    | .place _ => true
-    | .run _ => false
-
 def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
@@ -364,6 +393,20 @@ structure RefTarget where
   projection : Option String := none
   choice : Option TargetChoice := none
   deriving DecidableEq, Repr
+
+/-- Whether a header's location of a target's root describes the target: one
+shape where the location is plain, and otherwise a known prefix of the
+target's path and a reference of the same kind [REF-1]. -/
+def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
+  l.root == t.root &&
+    if l.plain then t.capture == .plain && t.path.shape == l.path.shape
+    else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape
+
+/-- Whether a header's location takes in another one: the same places, or, below
+its known prefix, that one's among others. -/
+def HeaderLoc.takesIn (l d : HeaderLoc) : Bool :=
+  l.root == d.root && l.mode == d.mode &&
+    if l.cover then l.steps.isPrefixOf d.steps else !d.cover && l.steps == d.steps
 
 def RefTarget.operands (t : RefTarget) : List String :=
   t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
@@ -398,11 +441,15 @@ def RefSelection.namesJoin (s : RefSelection) (j : String) : Bool :=
 
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
-the projection can name a larger capture than the reference itself. -/
+the projection can name a larger capture than the reference itself. A write
+through a reference also has the locations the reference has below the root,
+on the path selecting this target (`locs`), and what it writes has content only
+where they name the places the reference holds (`RangeSource.within`). -/
 structure RangeSource where
   root : String
   ref : String
   projection : Option String
+  locs : List HeaderLoc := []
   deriving DecidableEq, Repr
 
 def RangeSource.operands (s : RangeSource) : List String := s.ref :: s.projection.toList
@@ -541,7 +588,8 @@ inductive Ver where
   the version `old` with the window that the call's `k`-th reference operand
   names, where `target` is its path, holding what the row's cells give there
   after the call [STATE-3, OP-17]. Where they give nothing the version is
-  `old`, whose written places hold a value of their own. -/
+  `old`, whose written places hold a value of their own, and has no content
+  where the row changes less than those places (`TableCall.lacks`). -/
   | stored (old : String) (call : TableCall) (k : Nat) (target : TableTarget)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
@@ -723,14 +771,28 @@ entered above. -/
 def StateSetting.partsBelow (σ : StateSetting) (entered : Bool) (ty : σ.Ty) : List (SStep × σ.Ty) :=
   (σ.partSteps ty).filter fun s => !(entered && s.1.isPayload)
 
+/-- Count each distinct subproblem once within a traversal. Two fields of
+the same type contribute twice to the position, but share the count of
+their descendants. Depth and the payload restriction both affect it. -/
+def StateSetting.countParts (σ : StateSetting) (depth : Nat) (entered : Bool) (ty : σ.Ty)
+    (seen : List (Nat × Bool × σ.Ty × Nat)) : Nat × List (Nat × Bool × σ.Ty × Nat) :=
+  match seen.find? fun (d, e, t, _) => d == depth && e == entered && σ.sameTy t ty with
+  | some (_, _, _, n) => (n, seen)
+  | none =>
+    let (n, seen) := if σ.isInteger ty then (1, seen) else
+      let start := ((σ.partMeasures ty).length, seen)
+      match depth with
+      | 0 => start
+      | d + 1 =>
+        (σ.partsBelow entered ty).foldl (init := start) fun (k, acc) (s, t) =>
+          let (m, acc) := σ.countParts d (entered || s.isPayload) t acc
+          (k + m, acc)
+    (n, (depth, entered, ty, n) :: seen)
+
 /-- How many integers and measures a type has along at most `depth` steps, an
 integer type itself. -/
-def StateSetting.partCount (σ : StateSetting) : Nat → Bool → σ.Ty → Nat
-  | 0, _, ty => if σ.isInteger ty then 1 else (σ.partMeasures ty).length
-  | depth + 1, entered, ty =>
-    if σ.isInteger ty then 1
-    else (σ.partsBelow entered ty).foldl (fun k s => k + σ.partCount depth (entered || s.1.isPayload) s.2)
-      (σ.partMeasures ty).length
+def StateSetting.partCount (σ : StateSetting) (depth : Nat) (entered : Bool) (ty : σ.Ty) : Nat :=
+  (σ.countParts depth entered ty []).1
 
 /-- How many integers and measures a joined value's type has before the first
 at or below a path, and a measure there, in STATE-4's order; none for a path
@@ -789,8 +851,9 @@ A row not listed changes what it writes. `insert_at`, `remove_at` and
 below the index as before. A header's subscripts stand for any offset
 [STATE-5], so the elements below the index are among the places a header
 takes as changed either way, and a larger list only leaves more to a value of
-its own. Only a header reads this list: the state after one call takes what
-the row gives each place from `rowStored`. -/
+its own. A header reads this list. The state after one call takes what the row
+gives each window from `rowStored`, and the row changes nothing else of the
+window (`RowChanges`). -/
 def changedPlaces (op : String) (writes : List (String × RowRegion)) : List (String × RowRegion) :=
   match op with
   | "grow" | "grow_paged" =>
@@ -808,6 +871,17 @@ def StateSetting.rowChanges (σ : StateSetting) (fn : String) : List (String × 
   match σ.rowOp fn with
   | some op => changedPlaces op (σ.rowWrites fn)
   | none => σ.rowWrites fn
+
+/-- Whether a call of a function changes less than its effect row writes, as
+growth and a ring's front rows do. What the row gives is then all that says
+which parts the call left as they were. -/
+def StateSetting.changesLess (σ : StateSetting) (fn : String) : Bool :=
+  σ.rowChanges fn != σ.rowWrites fn
+
+/-- The places a call of a function changes of what its parameter `x` refers
+to, each from there. -/
+def StateSetting.changesOf (σ : StateSetting) (fn x : String) : List ChangedPlace :=
+  (σ.rowChanges fn).filterMap fun (y, r) => if y == x then r.changed [] else none
 
 /-- The relation `F >= c + 1`. -/
 def atLeastNext (F : Term) (c : Int) : Rel :=

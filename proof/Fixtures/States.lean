@@ -645,7 +645,7 @@ def run (lo hi : String) : St :=
   let st := entry.applyAll (reads "old" ++ [.form "ra" "a" [] (T.ref (T.arr u64)) none])
   let a0 := (st.rootVer "a").getD ""
   let row : RowRegion := { path := [], selection := .interval lo hi }
-  ((st.addNode "a1" (.ver (.region a0 a0 ⟨"a", "ra", none⟩ row)) (T.arr u64)).setRoot "a" "a1").applyAll (reads "new")
+  ((st.addNode "a1" (.ver (.region a0 a0 ⟨"a", "ra", none, []⟩ row)) (T.arr u64)).setRoot "a" "a1").applyAll (reads "new")
 
 #guard kept (run "at 2" "at 4") == [0, 1, 4, 5]
 #guard kept (run "at 2" "at 2") == [0, 1, 2, 3, 4, 5]

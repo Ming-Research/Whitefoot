@@ -93,7 +93,8 @@ theorem fixed_exchange (q : SPos) {ck : List Tree} (h : resolveCall prm src (.no
     | simp [fixedType, Tree.kids, h]
 
 /-- A call of a declared function has the declared result's type. -/
-theorem fixed_call (q : SPos) {ck : List Tree} {d : DeclaredFn σ} (h : calledDecl prm sp src (.node "call" ck) = some d) :
+theorem fixed_call (q : SPos) {ck : List Tree} {d : DeclaredFn σ}
+    (h : calledDecl prm sp src f.name (.node "call" ck) = some d) :
     fixedType prm sp src rootTy pageTy f q (.node "expr" [.node "call" ck]) = some (some d.resultTy) := by
   have known : resolveCall prm src (.node "call" ck) ≠ .exchange := fun e => by
     unfold calledDecl at h
@@ -102,7 +103,7 @@ theorem fixed_call (q : SPos) {ck : List Tree} {d : DeclaredFn σ} (h : calledDe
   have shape : fixedType prm sp src rootTy pageTy f q (.node "expr" [.node "call" ck]) =
       match resolveCall prm src (.node "call" ck) with
       | .exchange => some (sp.litTy .unit)
-      | _ => (calledDecl prm sp src (.node "call" ck)).map fun d => some d.resultTy := by
+      | _ => (calledDecl prm sp src f.name (.node "call" ck)).map fun d => some d.resultTy := by
     first
       | rfl
       | simp [fixedType, Tree.kids]
@@ -291,9 +292,10 @@ theorem selected_after (fit : Fit s) (hk : p.kids = .node "pbase" [.leaf x] :: (
         (sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))))) true path)) = _
   rw [dropped, one, wild] <;> rfl
 
-/-- The source gives a place that goes on from a run the type its path reaches
-from what the run's borrow refers to. -/
-theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+/-- Below a run, the steps after the next subscript start from an element of what
+the run's borrow refers to, and the path after its first offset reaches there the
+type the whole path does. -/
+theorem run_element (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f)
     (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest)) (hb : (scopeAt f q).lookup x.text = some b)
     (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false) (range : hasNode s.kids "range_tail" = true)
@@ -302,7 +304,8 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
     (as : StepsAs rest path') (offset : State.startsAtOffset path' = true) {ty t u : σ.Ty}
     (borrow : sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty)
     (refers : σ.referent ty = some t) (hu : pathTy σ t path' = some u) :
-    selectedTy sp rootTy pageTy f q p = some (some u) := by
+    Fit s ∧ ∃ next more i path2 el, rest = next :: more ∧ path' = .index i :: path2 ∧ StepAs next (.index i) ∧
+      StepsAs more path2 ∧ σ.element t = some el ∧ StepsSelect prm src σ el more ∧ pathTy σ el path2 = some u := by
   have within := run_within hk no range
   obtain ⟨s0, fit, le, he, all⟩ := typed_root reads hf _ typed
   have fp : Each Fit p :=
@@ -310,6 +313,7 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
   have fs : Fit s := (fp.kid (k := s) (by
     rw [hk]
     exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))).self
+  refine ⟨fs, ?_⟩
   obtain ⟨_, notRef⟩ := range_many fs range
   obtain ⟨t1, t2⟩ := run_typed fit le he hk within
   have borrowed := all _ t1
@@ -360,14 +364,103 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
     obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 h3
     have below : pathTy σ el path2 = some u := by
       simpa only [pathTy, hel, Option.bind_some] using hu
-    have goes : reachedPath pageTy t (anyOffset (.index i :: path2)) = some u := by
-      rw [reached_index, hel, Option.bind_some]
-      exact reached_of_path pageTy (after el (h4.symm.trans hel)) as2 below
-    rw [selected_after fs hk hb no range reach forms (path' := .index i :: path2) ⟨sub, as2⟩]
-    show some ((startTy (sp.exprTy f q _) true).bind fun t => reachedPath pageTy t _) = _
-    rw [borrow]
-    show some ((σ.referent ty).bind fun t => reachedPath pageTy t _) = _
-    rw [refers, Option.bind_some, goes]
+    exact ⟨next, rest2, i, path2, el, rfl, rfl, sub, as2, hel, after el (h4.symm.trans hel), below⟩
+
+/-- The source gives a place that goes on from a run the type its path reaches
+from what the run's borrow refers to. -/
+theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f)
+    (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest)) (hb : (scopeAt f q).lookup x.text = some b)
+    (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false) (range : hasNode s.kids "range_tail" = true)
+    {held : Bool} {path path' : SPath} (reach : Below above held path) {run : RunBorrow}
+    (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run)
+    (as : StepsAs rest path') (offset : State.startsAtOffset path' = true) {ty t u : σ.Ty}
+    (borrow : sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty)
+    (refers : σ.referent ty = some t) (hu : pathTy σ t path' = some u) :
+    selectedTy sp rootTy pageTy f q p = some (some u) := by
+  obtain ⟨fs, next, more, i, path2, el, rfl, rfl, sub, as2, hel, sel, below⟩ :=
+    run_element reads laws hf map typed hk hb no range reach forms as offset borrow refers hu
+  have goes : reachedPath pageTy t (anyOffset (.index i :: path2)) = some u := by
+    rw [reached_index, hel, Option.bind_some]
+    exact reached_of_path pageTy sel as2 below
+  rw [selected_after fs hk hb no range reach forms (path' := .index i :: path2) ⟨sub, as2⟩]
+  show some ((startTy (sp.exprTy f q _) true).bind fun t => reachedPath pageTy t _) = _
+  rw [borrow]
+  show some ((σ.referent ty).bind fun t => reachedPath pageTy t _) = _
+  rw [refers, Option.bind_some, goes]
+
+/-- The last of a list is the last of what stands after one of its elements. -/
+theorem last_after {α : Type} (a : α) (l : List α) (b c : α) (more : List α) :
+    (a :: (l ++ b :: c :: more)).getLast? = (c :: more).getLast? := by
+  have parts : a :: (l ++ b :: c :: more) = (a :: (l ++ [b])) ++ (c :: more) := by simp
+  have some_ : (c :: more).getLast? = some (more.getLast?.getD c) := List.getLast?_cons
+  rw [parts, List.getLast?_append, some_]
+  rfl
+
+/-- The setting's fields reach no type along a place that ends in a measure, so
+such a place has every type its path reaches. -/
+theorem measured_place (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f)
+    (measured : (measured? prm src p).isSome = true) {rd : ActReads σ} {B : String → Option σ.Ty}
+    (names : ∀ y, B y = ((scopeAt f q).lookup y).bind rootTy) (scope : ∀ y, rd.names.lookup y = (scopeAt f q).lookup y)
+    (types : ∀ e, rd.exprTy e = sp.exprTy f q e) (o : Option σ.Ty) : PlaceTyped rd B p o := by
+  obtain ⟨m, k, g, how, last, kids, word⟩ := measured_last measured
+  constructor
+  · intro x steps held path t u hk below ht hu
+    exfalso
+    rw [names] at ht
+    cases hb : (scopeAt f q).lookup x.text with
+    | none =>
+      rw [hb] at ht
+      cases held <;> cases ht
+    | some b =>
+      rw [hb] at ht
+      have base := base_steps (f := f) (q := q) hk hb
+      rw [below.1] at base
+      obtain ⟨t', ht', sel⟩ := map.selects _ typed p rfl _ _ _ base
+      have ht' : startTy (rootTy b) held = some t' := ht'
+      have ht : startTy (rootTy b) held = some t := ht
+      rw [ht] at ht'
+      rw [← Option.some.inj ht'] at sel
+      refine measured_untyped kids word sel below.2 ?_ hu
+      rw [hk] at last
+      cases steps with
+      | nil =>
+        have is : Tree.node "pbase" [.leaf x] = m := Option.some.inj last
+        rw [← is] at kids
+        cases kids
+      | cons a steps =>
+        have last : (a :: steps).getLast? = some m := by simpa using last
+        cases held with
+        | false => exact last
+        | true =>
+          cases steps with
+          | nil =>
+            have is : a = m := Option.some.inj last
+            have first : (isReferentStep a || false) = true := below.1
+            rw [is] at first
+            unfold isReferentStep at first
+            rw [kids] at first
+            cases first
+          | cons a' steps =>
+            have last : (a' :: steps).getLast? = some m := by simpa using last
+            exact last
+  · intro x above s rest held path run path' ty t u hk no range reach named forms as offset borrow refers hu
+    exfalso
+    rw [scope] at named
+    obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 named
+    rw [types] at borrow
+    obtain ⟨_, next, more, i, path2, el, rfl, rfl, sub, as2, _, sel, below⟩ :=
+      run_element reads laws hf map typed hk hb no range reach forms as offset borrow refers hu
+    refine measured_untyped kids word sel as2 ?_ below
+    rw [hk] at last
+    cases more with
+    | nil =>
+      have is : next = m := Option.some.inj ((last_after _ above s next []).symm.trans last)
+      obtain ⟨_, _, _, hn⟩ := index_kids sub
+      rw [is, kids] at hn
+      cases hn
+    | cons a more => exact List.getLast?_cons_cons.symm.trans ((last_after _ above s next (a :: more)).symm.trans last)
 
 end Place
 
@@ -420,22 +513,51 @@ theorem lookup_names (q : SPos) (x : String) : ∀ l : List (String × Tree),
       rfl
     | false => exact lookup_names q x l
 
-/-- A name no part move holds a value by is looked up in the scope. -/
-theorem WalkReads.scope (w : WalkReads prm sp src f q m rd) {x : String} (h : m.held.lookup x = none) :
-    rd.names.lookup x = (scopeAt f q).lookup x := by
-  rw [w.names, lookup_append]
-  unfold PartMove.names
-  rw [lookup_names, h] <;> rfl
-
 theorem nameTy_scope {x : String} (h : m.held.lookup x = none) :
     nameTy sp f q m rootTy x = ((scopeAt f q).lookup x).bind rootTy := by
   unfold nameTy
   rw [h] <;> rfl
 
+/-- What a walk reads names and types by, where `B` gives the types of its
+names: a held value's, where `B` has one, is that of the atom the source wrote
+for it. -/
+structure WalkTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
+    (m : PartMove) (rd : ActReads σ) (rootTy : String → Option σ.Ty) (B : String → Option σ.Ty) : Prop where
+  names : ∀ x, rd.names.lookup x = (m.names q ++ scopeAt f q).lookup x
+  exprs : ∀ e, rd.exprTy e = sp.exprTy f q (m.written e)
+  lits : rd.litTy = sp.litTy
+  measure : rd.measure = measured? prm src
+  atoms : HeldAtoms m.held
+  free : ∀ x, m.held.lookup x = none → B x = ((scopeAt f q).lookup x).bind rootTy
+  held : ∀ x a, m.held.lookup x = some a → (q, atomExpr a) ∈ typedExprs f → ∀ t, B x = some t →
+    sp.exprTy f q (atomExpr a) = some t
+
+theorem WalkReads.types (w : WalkReads prm sp src f q m rd) :
+    WalkTypes prm sp src f q m rd rootTy (nameTy sp f q m rootTy) where
+  names := w.names
+  exprs := w.exprs
+  lits := w.lits
+  measure := w.measure
+  atoms := w.atoms
+  free _ h := nameTy_scope h
+  held x a h mem t ht := by
+    unfold nameTy at ht
+    rw [h] at ht
+    exact (w.same x a h mem).trans ht
+
+variable {B : String → Option σ.Ty}
+
+/-- A name no part move holds a value by is looked up in the scope. -/
+theorem WalkTypes.scope (w : WalkTypes prm sp src f q m rd rootTy B) {x : String} (h : m.held.lookup x = none) :
+    rd.names.lookup x = (scopeAt f q).lookup x := by
+  rw [w.names, lookup_append]
+  unfold PartMove.names
+  rw [lookup_names, h] <;> rfl
+
 section Walk
 
 variable (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
-  (map : MapRead prm sp src f rootTy pageTy) (w : WalkReads prm sp src f q m rd)
+  (map : MapRead prm sp src f rootTy pageTy) (w : WalkTypes prm sp src f q m rd rootTy B)
 include reads laws hf map w
 
 /-- A place whose written tree the reading types, in an expression typed as
@@ -444,7 +566,7 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
     (own : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps → (q, placeExpr (m.written p)) ∈ typedExprs f)
     (fixed : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps →
       fixedType prm sp src rootTy pageTy f q e = selectedTy sp rootTy pageTy f q (m.written p)) :
-    PlaceTyped rd (nameTy sp f q m rootTy) p (sp.exprTy f q e) := by
+    PlaceTyped rd B p (sp.exprTy f q e) := by
   have fit : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps → Each Fit (m.written p) := fun x steps hk =>
     ((typed_fit reads hf _ (own x steps hk)).kid (k := .node "atom" [m.written p]) List.mem_cons_self).kid
       List.mem_cons_self
@@ -457,7 +579,7 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
   · intro x steps held path t u hk below ht hu
     obtain ⟨_, is, shape, word⟩ := place_shape w.atoms (fit x steps hk) hk
     have free := not_held w.atoms word
-    rw [nameTy_scope free] at ht
+    rw [w.free _ free] at ht
     refine ends x steps hk ?_
     cases hb : (scopeAt f q).lookup x.text with
     | none =>
@@ -494,6 +616,23 @@ theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
     · rw [w.exprs, written_borrow, formed] at borrow
       rw [prod']
       exact borrow
+
+/-- A place the source types is typed as it, one that ends in a measure among
+them. -/
+theorem written_place (none_ : ∀ t : Tree, m.written t = t) (held : m.held = []) {p : Tree} (is : p.prod = "place")
+    (mem : (q, placeExpr p) ∈ typedExprs f) :
+    PlaceTyped rd B p (sp.exprTy f q (placeExpr p)) := by
+  have free : ∀ y, m.held.lookup y = none := fun y => by rw [held]; rfl
+  cases measured : (measured? prm src p).isSome with
+  | true =>
+    exact measured_place reads laws hf map mem measured (fun y => w.free y (free y)) (fun y => w.scope (free y))
+      (fun e => (w.exprs e).trans (by rw [none_])) _
+  | false =>
+    refine place_typed reads laws hf map w mem (fun _ _ _ => by rw [none_]; exact mem) fun _ _ _ => ?_
+    rw [none_]
+    cases p with
+    | leaf _ => exact absurd (show "" = "place" from is) (by decide)
+    | node pr ks => rw [fixed_place, measured, ite_eq_right (by decide)]
 
 omit laws map w in
 /-- The place a typed `move` consumes is typed as one that is read. -/
@@ -538,7 +677,7 @@ theorem move_place {word x : Tok} {p : Tree} {steps : List Tree}
 
 /-- The equations of an atom whose written tree the reading types. -/
 theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom" ak))) ∈ typedExprs f) :
-    AtomTyped rd (nameTy sp f q m rootTy) (.node "atom" ak) := by
+    AtomTyped rd B (.node "atom" ak) := by
   have reading : rd.exprTy (atomExpr (.node "atom" ak)) = sp.exprTy f q (atomExpr (m.written (.node "atom" ak))) := by
     rw [w.exprs, written_expr]
   constructor
@@ -554,7 +693,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
     subst hk
     rw [reading]
     have source : m.written (.node "atom" [.leaf word, p]) = .node "atom" [.leaf word, m.written p] →
-        PlaceTyped rd (nameTy sp f q m rootTy) p
+        PlaceTyped rd B p
           (sp.exprTy f q (atomExpr (m.written (.node "atom" [.leaf word, p])))) := fun e => by
       rw [e] at mem ⊢
       refine place_typed reads laws hf map w mem (fun x steps hk => ?_) fun _ _ _ => fixed_move q _ _
@@ -586,10 +725,6 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
         rw [written_unheld hw held, written_one (p := "place") _ (by decide) (by decide), written_base]
       | some a =>
         rw [written_held hw held] at mem ⊢
-        rw [w.same x a held mem]
-        have base : nameTy sp f q m rootTy t.text = sp.exprTy f q (atomExpr (heldAtom a)) := by
-          unfold nameTy
-          rw [name, held] <;> rfl
         constructor
         · intro x' steps held' path t' u hk below ht hu
           have named : x' = t := by
@@ -604,9 +739,9 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
           subst first
           cases path with
           | nil =>
-            have ht : nameTy sp f q m rootTy t.text = some t' := ht
+            have ht : B t.text = some t' := ht
             have hu : some t' = some u := hu
-            rw [← base, ht, hu]
+            exact (w.held x a held mem t' (by rw [← name]; exact ht)).trans hu
           | cons _ _ => exact False.elim as
         · intro x' above s rest _ _ _ _ _ _ _ hk
           have hk : [] = above ++ s :: rest := (List.cons.inj hk).2
@@ -700,14 +835,60 @@ theorem resolve_written (atoms : HeldAtoms m.held) (ck : List Tree) :
   rw [found]
 
 omit reads laws hf map w in
-theorem called_written (atoms : HeldAtoms m.held) (ck : List Tree) :
-    calledDecl prm sp src (.node "call" (ck.map m.written)) = calledDecl prm sp src (.node "call" ck) := by
+theorem instance_written (atoms : HeldAtoms m.held) (caller : String) (ck : List Tree) :
+    instanceAt prm caller (.node "call" (ck.map m.written)) = instanceAt prm caller (.node "call" ck) := by
+  have found : (Tree.node "call" (ck.map m.written)).kids.find? (·.prod == "callee") =
+      (Tree.node "call" ck).kids.find? (·.prod == "callee") := callee_written atoms ck
+  unfold instanceAt
+  rw [found]
+
+omit reads laws hf map w in
+theorem called_written (atoms : HeldAtoms m.held) {caller : String} (ck : List Tree) :
+    calledDecl prm sp src caller (.node "call" (ck.map m.written)) = calledDecl prm sp src caller (.node "call" ck) := by
   unfold calledDecl
-  rw [resolve_written atoms]
+  rw [resolve_written atoms, instance_written atoms]
+
+omit reads laws hf map w in
+/-- The names of the results of a call, by what its callee resolves to. -/
+theorem results_shape (caller : String) (ck : List Tree) :
+    listResults prm sp src caller (.node "expr" [.node "call" ck]) =
+      if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
+      else match resolveCall prm src (.node "call" ck) with
+        | .function name => (src.fn? name).map (·.results)
+        | .external _ => (instanceAt prm caller (.node "call" ck)).bind fun t =>
+            (sp.declared t.name).map fun d => d.ctx.results.map (·.1)
+        | _ => none := by
+  have own : callOf prm src (.node "expr" [.node "call" ck]) =
+      if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
+      else match resolveCall prm src (.node "call" ck) with
+        | .function name => (src.fn? name).map fun g =>
+            (g, ((callArgs ck).zip g.params).map fun ((n, a), p) => (n.getD p, a))
+        | _ => none := rfl
+  have other : instanceOf? prm src caller none (.node "expr" [.node "call" ck]) =
+      if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
+      else match resolveCall prm src (.node "call" ck) with
+        | .external _ => (instanceAt prm caller (.node "call" ck)).map fun t => (t, (callArgs ck).map (·.2))
+        | _ => none := by
+    have marks : (["musttail", "spawn"].any fun m => hasLeaf ck m != ((none : Option String) == some m)) =
+        (hasLeaf ck "musttail" || hasLeaf ck "spawn") := by simp
+    rw [← marks]
+    rfl
+  unfold listResults
+  rw [own, other]
+  by_cases marks : (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true
+  · rw [ite_eq_left marks, ite_eq_left marks, ite_eq_left marks]
+    rfl
+  · rw [ite_eq_right marks, ite_eq_right marks, ite_eq_right marks]
+    cases resolveCall prm src (.node "call" ck) with
+    | function name =>
+      dsimp only
+      cases src.fn? name <;> rfl
+    | external name => cases instanceAt prm caller (.node "call" ck) <;> rfl
+    | _ => rfl
 
 /-- The equations of an expression whose written tree the reading types. -/
 theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :
-    ExprTyped prm src rd (nameTy sp f q m rootTy) e := by
+    ExprTyped prm src rd B e := by
   have prod : e.prod = "expr" := (written_prod w.atoms e).symm.trans (typed_prod _ mem)
   have node : ∀ {ks : List Tree}, e.kids = ks → e = .node "expr" ks := fun hk => by
     cases e with
@@ -743,17 +924,15 @@ theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :
     obtain ⟨_, e, h⟩ := map.expr mem (fixed_exchange q same)
     rw [e, h]
 
-/-- The acts of an expression whose written tree the reading types leave its
-name a value of the type the reading gives it, where the roots have the types
-of the bindings. -/
+/-- The reading gives an expression whose written tree it types and that has
+acts a type, and its acts leave its name a value of that type, where the roots
+have the types of the bindings. -/
 theorem walk_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) {fuel : Nat} {name x : String}
     {acts : List (Act σ)} (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, x)) {st : State σ} (wf : WF st)
-    (hf' : st.actsFormed acts = true) (rooted : Rooted rd (nameTy sp f q m rootTy) st) : TypedAfter rd st acts e x := by
+    (hf' : st.actsFormed acts = true) (rooted : Rooted rd B st) :
+    ∃ t, rd.exprTy e = some t ∧ (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t := by
   obtain ⟨u, value, typed⟩ := expr_value laws h wf hf' rooted (expr_typed reads laws hf map w mem)
-  intro t ht
-  rw [typed] at ht
-  cases ht
-  exact value
+  exact ⟨u, typed, value⟩
 
 end Walk
 

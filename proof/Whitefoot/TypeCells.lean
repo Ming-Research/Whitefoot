@@ -62,13 +62,9 @@ word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
 index and the selector `all` go over it [REF-4]; a type is paged, so that a page
-selection goes over it, where its `pageSize` is positive. `state` is the
-state type of a shared object a handle of the type names, and `none` for a
-type that names no shared object [SHARE-1]: the type of the place an atomic
-statement's binding names [SHARE-2]. `content` is, for a handle of a frozen
-object or a one-word cell, the kind of that object and the type of what it
-holds. The handles the entry receives are judged by it (`StartTyped`), and
-cells that leave it out admit no such object there. -/
+selection goes over it, where its `pageSize` is positive. `object` is
+the kind of object a handle of the type names, with the type of its state or
+value, and `none` for a type that names no object [SHARE-1, PRE-1]. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -97,7 +93,7 @@ structure TypeCells (Ty : Type) where
   names, whose elements are the storage's, and an enum without variants, whose
   `fields` and `variants` are those of a struct without fields, which has one. -/
   noValue : Ty → Bool
-  state : Ty → Option Ty := fun _ => none
+  object : Ty → Option (ObjKind × Ty) := fun _ => none
   canHoldElements : Ty → Bool := fun _ => true
   /-- A map owns its keyed slots. An Entries reference reaches the slots of
   the map it was formed from without owning them. -/
@@ -107,7 +103,6 @@ structure TypeCells (Ty : Type) where
   cell : Ty → Bool := fun _ => false
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
-  content : Ty → Option (ObjKind × Ty) := fun _ => none
   /-- The order in which a release takes the values of a map's entries, an
   input of the execution (`Prelude.MapInputs.releases`) that linking puts
   here. Every statement about release walks holds for each such order. -/
@@ -121,6 +116,24 @@ structure TypeCells (Ty : Type) where
   word; one left unset would leave a program that reads the length outside
   the statements of part L4. -/
   run : Ty → Bool := fun _ => false
+
+/-- The state type of the shared object a handle of the type names, and `none`
+for a type that names no shared object [SHARE-1]: the type of the place an
+atomic statement's binding names [SHARE-2]. -/
+def TypeCells.state {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Option Ty :=
+  match tc.object t with
+  | some (.shared, u) => some u
+  | _ => none
+
+/-- A handle type's state type is its object's type. -/
+theorem TypeCells.state_type {Ty : Type} {tc : TypeCells Ty} {t u v : Ty} (object : (tc.object t).map (·.2) = some u)
+    (state : tc.state t = some v) : v = u := by
+  unfold TypeCells.state at state
+  split at state
+  · rename_i w found
+    rw [found] at object
+    exact (Option.some.inj state).symm.trans (Option.some.inj object)
+  · cases state
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed
