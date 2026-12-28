@@ -69,12 +69,12 @@ theorem struck_root {gone : List String}
 took since the boundary before the event. -/
 theorem operands_apart (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right right' : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
-    (inside : xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right')
+    (inside : xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right')
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) {i : Nat} {a : Access}
     (low : (RowEvent.accesses I.acc₁).length ≤ i) (at_ : (RowEvent.accesses d.events)[i]? = some a)
     (nonread : a.kind ≠ .read) : a.place.overlaps acc.place = false := by
@@ -94,7 +94,7 @@ theorem update_apart {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
     (eq : accs d pre (.update p f args ws) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
     (before₁ : left = resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p :: l₁)
-    (rest : args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = l₁ ++ sa :: right)
+    (rest : args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = l₁ ++ sa :: right)
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) {i : Nat} {a : Access}
     (low : (RowEvent.accesses I.acc₁).length ≤ i) (made : (RowEvent.accesses d.events)[i]? = some a)
     (nonread : a.kind ≠ .read) : a.place.overlaps acc.place = false := by
@@ -106,7 +106,7 @@ theorem update_apart {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
   have others : ∀ {b : AState Ty} {K : List Place},
       Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K q →
       (∀ s, i < d.made → (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some s → s.kind ≠ .read →
-        s ∈ l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre))) →
+        s ∈ l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre))) →
       a.place.overlaps acc.place = false := by
     intro b K U own
     obtain ⟨y, hy, root⟩ := struck_root (gone := l.flatMap (takes d.context))

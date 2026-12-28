@@ -297,7 +297,7 @@ theorem control_keeps {st : Strand SourcePt} {ctl : Control SourcePt} {accs : Li
     · exact one e (keeps_running run .nil fun _ _ _ eq => nomatch eq)
     · exact one e (keeps_running run tops.drop fun _ _ _ _ _ => .inl ⟨alive, owes, going⟩)
   | tail entry args rel =>
-    refine one (ReplaySteps.tail_strands ok) (keeps_running run ?_ fun g rest b eq o => ?_)
+    refine one (Strands.tail_strands ok) (keeps_running run ?_ fun g rest b eq o => ?_)
     · show Tops src K st.holding (targets .run (_ :: fs))
       rw [targets_run]
       exact Tops.above (L := [_]) tops.drop fun x mem => by

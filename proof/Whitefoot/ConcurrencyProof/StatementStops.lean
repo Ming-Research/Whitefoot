@@ -143,7 +143,7 @@ theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code
 /-- SHARE-2 and SHARE-3: no strand is stuck at the guard of an atomic
 statement, where the code's guards only read. -/
 theorem guardStops_never (headers : HeadersMatchTheirStatements R)
-    (transfers : transfersFollowTailCalls R.prog = true) (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (named : programPlacesNamed R.tc R.pr R.prog = true)
     (guards : ∀ pt act, RowFinishes Control.GuardReads (Code.rowAt R.code pt act))
     (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ guardStops := by
@@ -170,7 +170,7 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
       simp only [List.any_cons, List.any_nil, Bool.or_false] at alone
       have only : ∀ vs, (hd.test vs).OnlyReads := own_execRow_finishes _ (guards f.point f.act) ran.row
       exact reads_only _ (only _) (guardReadsDefined C P Ty R m s st f callers o hd seen next here headers
-        transfers named live found due mode (by simp [words]) alone frames) test
+        named live found due mode (by simp [words]) alone frames) test
 
 end Runs
 
