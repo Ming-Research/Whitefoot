@@ -146,9 +146,9 @@ theorem waiting_outside (h : DescribePremises w permits src env start received)
     (read : f.readAct = f.act) :
     EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct := by
   have here := List.mem_of_find?_eq_some found
-  obtain ⟨r, record, outside⟩ := EntryRecords.frames_recorded h free prior m never ex live st here f mem
+  obtain ⟨r, record, outside⟩ := EntryRecords.frames_recorded prior m (h.runsAt free (newest_reached ex)).toLandsAt never ex live st here f mem
   have own : f.act.1 = s := (ExitHistory.frame_ids
-    (Others.owned_reached h free (newest_reached ex)).1 live here f mem).trans (ExitOthers.strand_id found)
+    (h.runsAt free (newest_reached ex)).source live here f mem).trans (ExitOthers.strand_id found)
   rw [own, ← read] at record
   rw [(Arrivals.reading_record record).1, read]
   exact outside

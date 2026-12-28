@@ -47,7 +47,7 @@ theorem waiting_test {env : Env} {start : EntryStart} {received : start.Formed}
     obtain ⟨other, held⟩ := hit
     exact alone y mem (bne_iff_ne.mp other) i inside (List.contains_iff_mem.mp held)
   exact ⟨f, callers, frames, clear,
-    (guard_checked h free (newest_reached so.execution) live found idle mode frames clear).1⟩
+    (guard_checked (h.runsAt free (newest_reached so.execution)) (h.tries free) live found idle mode frames clear).1⟩
 
 private theorem guard_result (os : List ObjId) (t : Store) (acc : List Access) (x : Held) :
     (∀ reads, evalTest os (rowTest (guardResult x)) t acc = .ok (true, reads) →
@@ -133,6 +133,13 @@ private theorem handle_in_use {σ : StateSetting} {st : State σ} {q : PlaceAt} 
   | some _ => rfl
   | none => simp [Act.formedIn, State.capturePath, State.versionType, now] at formed
 
+/-- A place that no reference leads to is storage, where it is read. -/
+theorem direct_is {σ : StateSetting} {q : PlaceAt} (direct : q.through = none) {st : State σ} {a : ArrivalAt σ}
+    {v : SValuation} {p : KeyedPlace} (reads : q.Reads st a v p) : q.Is st a v p.place := by
+  rcases reads with is | ⟨_, _, _, _, _, _, through, _⟩
+  · exact is
+  · cases direct.symm.trans through
+
 /-- A handle read has the same justification in the original row and at
 the waiting frame. Neither reads through a formal referent. -/
 theorem handle_read_taken {σ : StateSetting} (laws : StateLaws σ) {q : PlaceAt} {name r : String}
@@ -189,7 +196,8 @@ theorem handle_taken {env : Env} {start : EntryStart} (expressions : Expressions
     expressions.handles live s f strand callers o header seen next found idle mode frames fn fn_ tree rd fuel
       f.point.pos id reads x p target inside name acts q gives _ _ _ _ row _ walk
   have kept : b.store = m.store := kept.trans store
-  have read := handle_read_taken laws root direct well known formed names
+  have read := handle_read_taken laws root direct well known formed
+    (fun v holds covers there uses => direct_is direct (names v holds covers there uses))
     (by rw [kept]; exact exists_) (by rw [kept]; exact handle)
   exact ⟨b, _, along.step (taken.append read) (places_stay (taken.append read)
     (Formed.rootless_append (Formed.place_rootless gives) (Formed.rootless_cons rfl Formed.rootless_nil))),

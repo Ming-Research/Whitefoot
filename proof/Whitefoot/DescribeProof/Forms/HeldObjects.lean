@@ -52,14 +52,14 @@ theorem held_named {w : Witness R} {permits : HostPermits} (h : DescribePremises
       ∀ c ∈ bs, (R.reading src m prior s f).place c.1 = some ⟨.state c.2, []⟩ := by
   obtain ⟨_, strand', look, _, _, mode, callers, frames⟩ := id ready
   obtain rfl := Option.some.inj (at_.symm.trans look)
-  have tops := (keeps h covered free prior m so strand (List.mem_of_find?_eq_some look)).tops
+  have tops := (keeps covered prior m (h.runsAt free (newest_reached so.execution)).toLandsAt so strand (List.mem_of_find?_eq_some look)).tops
   rw [frames, mode, targets_run] at tops
   have began : LastBegan (R.code src) prior f.act b strand.holding :=
     (tops.held _ List.mem_cons_self b ⟨fn, fn_, opened⟩).1
   have each : ∀ z ∈ atomicTargets t.stmt, ∃ i ∈ strand.holding,
       (R.reading src m prior s f).place (referentName (binderName z.1 (b ++ [0]))) = some ⟨.state i, []⟩ := by
     rintro ⟨x, target⟩ hz
-    obtain ⟨i, place, os, store, last, held, _⟩ := placed_inside h covered free so ready fn_ stands kind hz inside
+    obtain ⟨i, place, os, store, last, held, _⟩ := placed_inside (h.runsAt free (newest_reached so.execution)).toLandsAt covered so ready fn_ stands kind hz inside
     have same : strand.holding = os := began.one ⟨store, last⟩
     exact ⟨i, same ▸ held, place⟩
   obtain ⟨bs, names, all⟩ := with_objects _ each
@@ -73,8 +73,8 @@ theorem held_named {w : Witness R} {permits : HostPermits} (h : DescribePremises
   · rintro rfl
     exact KnownReferents.handle_named h.reads mem stands kind (List.map_eq_nil_iff.1 names.symm)
   · obtain ⟨x, target, store, targets, latest, bound⟩ :=
-      target_for h covered free so ready began held mem named stands kind
-    obtain ⟨i', place, _, _, last, _, get⟩ := placed_inside h covered free so ready fn_ stands kind targets inside
+      target_for (h.runsAt free (newest_reached so.execution)) covered so ready began held mem named stands kind
+    obtain ⟨i', place, _, _, last, _, get⟩ := placed_inside (h.runsAt free (newest_reached so.execution)).toLandsAt covered so ready fn_ stands kind targets inside
     have same : i = i' := by
       obtain rfl := (latest.one last).1
       cases bound.symm.trans get

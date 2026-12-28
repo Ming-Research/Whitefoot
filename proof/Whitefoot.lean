@@ -1672,6 +1672,7 @@ import Whitefoot.DescribeProof.Headers.Records
 import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
+import Whitefoot.DescribeProof.Prefix
 import Whitefoot.DescribeProof.ClauseReads.CallsKeep
 import Whitefoot.DescribeProof.ReferencesSelect.Halves
 import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
@@ -1740,6 +1741,7 @@ import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.EdgeArrivals
+import Whitefoot.DescribeProof.EdgeLeaves
 import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.BorrowTarget
 import Whitefoot.DescribeProof.Forms.Simple
@@ -1852,6 +1854,7 @@ import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.DescribeProof.LeftStates
 import Whitefoot.DescribeProof.ObjectRoots
 import Whitefoot.DescribeProof.EndedStates
+import Whitefoot.DescribeProof.ObjectPrefix
 import Whitefoot.DescribeProof.ListedActs
 import Whitefoot.DescribeProof.ObjectRows
 import Whitefoot.DescribeProof.ObjectSites
@@ -1870,6 +1873,7 @@ import Whitefoot.DescribeProof.SitePlaces
 import Whitefoot.DescribeProof.SiteLaunch
 import Whitefoot.DescribeProof.SiteHistory
 import Whitefoot.DescribeProof.SiteBegins
+import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.DescribeProof.SiteTargets
@@ -1878,6 +1882,7 @@ import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.AlikeOverlay
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.DescribeProof.Since
@@ -1905,6 +1910,7 @@ import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.DescribeProof.Forms.MovedRead
+import Whitefoot.DescribeProof.Expressions.Entries
 import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads

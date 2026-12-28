@@ -155,7 +155,7 @@ theorem started_taken {w : Witness R} {permits : HostPermits}
     exact SitePlaces.bind_same _ _ _ fun x elsewhere => elsewhere rfl
   · rw [places] at there
     exact RowControl.elsewhere_of_accessible other _
-      (Arrivals.placed_within (Arrivals.stores_within h free ex) s f there)
+      (Arrivals.placed_within (Arrivals.stores_within (h.runsAt free reach).toLandsAt ex) s f there)
   · obtain ⟨i, is⟩ := starts e mem
     rw [is] at kind
     cases kind

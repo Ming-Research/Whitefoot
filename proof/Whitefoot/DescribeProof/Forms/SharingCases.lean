@@ -62,7 +62,7 @@ theorem sharing_row (h : DescribePremises w permits src env start received) (cov
     (ready : Ready m s f) (source : R.InSource src f.point) (group : R.rowGroup src f.point = .sharing)
     (at_ : m.strand? s = some strand) :
     SharingRow R src env m prior s f strand := by
-  obtain ⟨strand', fn, s0, st0, inputs, H⟩ := here_of h covered free so described ready source
+  obtain ⟨strand', fn, s0, st0, inputs, H⟩ := here_of (h.runsAt free (newest_reached so.execution)) covered described ready source
   obtain rfl := Option.some.inj (at_.symm.trans H.at_)
   by_cases early : f.point.phase = 0 ∨ f.point.phase = afterPartMove
   · cases sharing_head (pt := f.point) (sp := R.stateParams src) (prm := R.params src)

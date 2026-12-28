@@ -53,16 +53,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- The trace with a row's records gives, for each reference the row's store has
 at a root, the record that put it there last. -/
-theorem row_logged {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
-    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+theorem row_logged {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
     (ready : Ready m s f) (found : m.strand? s = some strand)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c) :
     ExitHistory.Logged t (m.afterRow s t events).trace := by
   obtain ⟨running, strand', at_, _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans at_)
-  exact ExitHistory.recordedAfter (R := w.realized src env entryStart received) (Others.owned_reached h free reach).1
-    ⟨reach, running, found, owes, mode, callers, frames⟩ row
+  exact ExitHistory.recordedAfter (R := w.realized src env entryStart received) h.source
+    ⟨h.reaches, running, found, owes, mode, callers, frames⟩ row
 
 /-- Consumptions made after a row put no reference anywhere. -/
 theorem owed_unreferred {x : Root} {owed : List RowEvent} (quiet : ∀ ev ∈ owed, ∃ b, ev = .access b none)

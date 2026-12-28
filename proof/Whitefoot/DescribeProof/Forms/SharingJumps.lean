@@ -289,7 +289,7 @@ theorem jumping_takes {w : Witness R} {permits : HostPermits}
   have source := H.later (by omega) (by omega)
   obtain ⟨pi, rd, fuel, written, read, which⟩ := later_sharing H (by omega)
     (by show f.point.phase ≠ 11; omega) group
-  have takes := jumping_form (H.atRow premises expressions writes read) H.caller H.stands read.kind (by
+  have takes := jumping_form (H.atRow premises.static expressions writes read) H.caller H.stands read.kind (by
       rcases which with h | h | h | h | h | h
       · omega
       · omega
@@ -357,9 +357,11 @@ theorem jumping_goes {w : Witness R} {permits : HostPermits}
   obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ :=
     (jumping_takes premises expressions writes H group at_).1 _ _ _ ran
   obtain ⟨caller, slots⟩ := jumping_landed premises.reads H group at_ edge_
-  have took := went_taken premises.validity (ExitHistory.recording (Others.owned_reached premises free reach).1) H.ready
+  have took := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).source) H.ready
     H.at_ H.reach_plain H.own ran step H.fn_ edge_ noCall noExit noState H.started going
-    (edge_closes H premises free reach others writes ran edge_ noCall noExit (fun _ => by omega) slots going)
+    (edge_closes H (premises.runsAt free reach)
+      (machine_plain premises.static
+        (fun u source before step => premises.contexts.places u _ source (free u before) step) reach) others writes ran edge_ noCall noExit (fun _ => by omega) slots going)
     (((SourcePt.reading_plain caller).1 _).trans H.own.symm) found on
   cases c <;> exact took
 

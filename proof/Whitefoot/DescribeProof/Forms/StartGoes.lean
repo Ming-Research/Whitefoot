@@ -433,10 +433,10 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
           exact launch_spends H.reach_plain looked what finish
       obtain ⟨run, callers, frames⟩ := ready_running reach H.ready H.at_
       have mine : f.readAct.1 = s := by
-        rw [H.own, ExitHistory.frame_ids (Others.owned_reached h free reach).1 run.2.1
+        rw [H.own, ExitHistory.frame_ids (h.runsAt free reach).source run.2.1
           (List.mem_of_find?_eq_some H.at_) f (by rw [frames]; exact List.mem_cons_self), ExitOthers.strand_id H.at_]
       obtain ⟨taken, ends⟩ := started_taken h free ex H.ready H.at_ along places valid mine owned ran step
-      have refs := refs_last (row_logged h free reach H.ready H.at_ ran)
+      have refs := refs_last (row_logged (h.runsAt free reach) H.ready H.at_ ran)
         (references_home H others h.laws along argued.eating formed)
       have gives := start_gives h.laws h.accepts H.wellFormed argued along stand formed values
         (fun acts' info' given => start_only h H only rfl given) (fun mem => start_values made mem) H.at_ ran

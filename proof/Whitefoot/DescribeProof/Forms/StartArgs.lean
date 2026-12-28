@@ -172,17 +172,19 @@ theorem borrow_typed {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree
       rw [actsFormed_append, Bool.and_eq_true] at formed
       have one := formed.2
       simp only [State.actsFormed, Bool.and_true] at one
-      obtain ⟨rty, refers⟩ := forming_refers forming one
-      refine ⟨ty, rty, ?_, refers⟩
       rw [State.applyAll_append]
-      show RootTypes.valueTy ((st.applyAll as).perform form) _ = _
       unfold PlaceAt.forming at forming
       split at forming
-      · cases forming
-        exact RootTypes.value_form one
+      · rename_i r _
+        cases forming
+        obtain ⟨rty, refers⟩ :=
+          forming_refers (at_ := { root := some r, path := at_.path, through := none }) (ty := ty) rfl one
+        exact ⟨ty, rty, RootTypes.value_form one, refers⟩
       · obtain ⟨ref, _, eq⟩ := Option.map_eq_some_iff.1 forming
         cases eq
-        exact RootTypes.value_refPart one
+        obtain ⟨rty, refers⟩ :=
+          forming_refers (at_ := { root := none, path := at_.path, through := some ref }) (ty := ty) rfl one
+        exact ⟨ty, rty, RootTypes.value_refPart one, refers⟩
   · exact absurd rfl borrow
 
 /-- Where each argument's name has a type that refers to nothing, no argument

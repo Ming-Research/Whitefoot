@@ -162,7 +162,8 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
   -- the objects' states
   have empty : st.holding = [] := by
     obtain ⟨_, _, _, _, _, _, _, _, _, empty, _⟩ := GuardReads.waiting_frame
-      (Others.owned_reached h free (newest_reached so.execution)).1 live look owes mode frames
+      (h.runsAt free (newest_reached so.execution)).source
+      (h.runsAt free (newest_reached so.execution)).owned.2 live look owes mode frames
     exact empty
   have away : ∀ i, ReferentsApart (state.applyAll done) a (.state i) := fun i =>
     referents_along h.laws initial formedDone
@@ -219,9 +220,10 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
   have frame : f ∈ st.frames := by
     rw [frames]
     exact List.mem_cons_self
-  have outside := waiting_outside h free (EntryRows.noTransfer_before h covered free so) so.execution live look frame H.own
+  have outside := waiting_outside h free
+    (EntryRows.noTransfer_before (h.runsAt free (newest_reached so.execution)).toLandsAt covered so) so.execution live look frame H.own
   have change : ∀ act : Act (R.setting src), act.changesStore = true → FollowsAfter R src m prior s f act :=
-    fun _ changes => writes_follow covered codeFormed h outside changes
+    fun _ changes => writes_follow covered codeFormed h.static outside changes
   have followsA : ∀ v, mid v → CoversUnder (R.setting src) (state.applyAll done) a v →
       versionsFollow (R.setting src) (state.applyAll done) v a = true :=
     acts_follow h.laws change H.state H.wellFormed H.formed along0.stands done [] (.nil _ _ _) (follows0 state H.state)

@@ -270,21 +270,20 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {acc : List RowEvent}
   {p : Place} {h : Option Held} {t : Store}
 
-theorem recording (K : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+theorem recording (K : RunsAt w permits src env start received m) (ready : Ready m s f)
     (found : m.strand? s = some strand) : m.record = true :=
-  ExitHistory.recording (row_runs K free reach ready found).1
+  ExitHistory.recording (row_runs K ready found).1
 
 /-- After the change the row makes, the last reference the trace records at a root
 that holds one is the one it holds. -/
-theorem makes_recorded (K : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+theorem makes_recorded (K : RunsAt w permits src env start received m)
+    (attempts : RowsAttemptTheirNode (w.realized src env start received)) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (makes : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t) :
     ∀ r x ts, t.root? r = some x → x.targets = some ts → ∃ i,
       lastBind (m.emit s ((acc ++ changeRecords p h).map RowEvent.toEvKind)).trace r = some (i, ts, x.support) := by
   intro r x ts there targets
-  obtain ⟨good, run⟩ := row_runs K free reach ready found
+  obtain ⟨good, run⟩ := row_runs K ready found
   have record : m.record = true := ExitHistory.recording good
   have trace : ∀ es : List RowEvent, (m.emit s (es.map RowEvent.toEvKind)).trace =
       Creation.appendEvents m.trace s (m.originOf s) (es.map RowEvent.toEvKind) := by
@@ -295,7 +294,7 @@ theorem makes_recorded (K : DescribePremises w permits src env start received) (
   rcases makes with ⟨row, u, c, next, path, move⟩ | ⟨⟨u, events, gone, rel, next, before, after, ran, owed, eq⟩, none_, over⟩
   · obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
     have path := RowPrefix.step path move
-    let d := RowPart.ofPrefix good (K.ownership.attempts free) run point body atNode state path
+    let d := RowPart.ofPrefix good attempts run point body atNode state path
     have logged := ExitHistory.recordedCut good s path fun a v mem claim =>
       Option.isNone_iff_eq_none.mp (CutRow.claims_owned (d := d) a (some v) mem claim)
     obtain ⟨i, _, last, _⟩ := logged r x ts there targets

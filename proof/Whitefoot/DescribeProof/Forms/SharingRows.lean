@@ -220,7 +220,8 @@ theorem sharing_expression {R : Reader} {source : SourceProgram} {env : Env} {st
   rcases makes with ⟨op, args, made⟩ | ⟨callee, args, spawn⟩
   · have reach := newest_reached so.execution
     exact object_goes h H row kids mem made (deliveries_stay h H)
-      (machine_plain h free reach) free reach (Arrivals.stores_within h free so.execution) others expressions writes
+      (machine_plain h.static (fun u source before step => h.contexts.places u _ source (free u before) step) reach)
+      free reach (Arrivals.stores_within (h.runsAt free reach).toLandsAt so.execution) others expressions writes
   · exact start_goes h H row kids mem spawn free so.execution others expressions writes
 
 end Kernel.FormsProof

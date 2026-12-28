@@ -36,9 +36,9 @@ theorem step_from {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     {strand : Strand SourcePt} (at_ : m.strand? s = some strand)
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
     (w.realized src env entryStart received).StepFrom m s strand m1 := by
-  obtain ⟨reached, run⟩ := Others.owned_reached h free reach
-  have next := (Others.owned_reached h free (Reaches.tail (s := StepSource.strand s) reach step)).1
-  exact ⟨reached, run.agree, at_, step, run.share, run, next.edge reached.2.2.1 step⟩
+  obtain ⟨reached, run⟩ := (h.runsAt free reach).owned
+  have edge := (h.runsAt free (Reaches.tail (s := StepSource.strand s) reach step)).toLandsAt.edge (by_ := .strand s) reach step
+  exact ⟨reached, run.agree, at_, step, run.share, run, edge⟩
 
 /-- A ready strand's frame runs. -/
 theorem ready_running

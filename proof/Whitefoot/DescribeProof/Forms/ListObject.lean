@@ -233,7 +233,9 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
       simp [leaving, handleEdge, key]
   refine making.sharing h H expressions ?_
   intro t events c m1 st1 g ran step found on
-  refine kept_goes h H making free reach (Arrivals.stores_within h free so.execution) others expressions writes (machine_plain h free reach)
+  refine kept_goes h H making free reach (Arrivals.stores_within (h.runsAt free reach).toLandsAt so.execution)
+    others expressions writes
+    (machine_plain h.static (fun u source before step => h.contexts.places u _ source (free u before) step) reach)
     first_slot_reserved (first_slot_apart H h.accepts h.reads h.laws) ?_ ran step found on
   unfold key
   rw [H.own, first]

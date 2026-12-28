@@ -188,7 +188,7 @@ theorem making_ran (free : RaceFreeRuns (R.started src entryStart received) env)
   have edge := (making.onEdge h H).before.before
   obtain ⟨a, out, along, rfl, valid, control⟩ := (making.evaluated h H expressions).ok ran
   have rootless := atom_rootless making.gives
-  have logged := row_logged h free reach H.ready H.at_ ran
+  have logged := row_logged (h.runsAt free reach) H.ready H.at_ ran
   have before : st0.actsFormed acts = true := by
     obtain ⟨more, transfer⟩ := edge
     have all := H.formed _ transfer

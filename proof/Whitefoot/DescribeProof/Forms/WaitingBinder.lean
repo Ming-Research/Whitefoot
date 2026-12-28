@@ -50,11 +50,11 @@ theorem waiting_binder (h : DescribePremises w permits src env start received)
       ∀ q, Pointed (w.realized src env start received) [] f.act callers q → ∀ v, m.store.get? q = some v →
         v.targets = none := by
   obtain ⟨made, earlier, x, store, evs, _, sub, ready, found, ran, ⟨after, tail, step⟩, idle, _⟩ :=
-    waiting_run h free so others look owes mode frames
+    waiting_run (h.runsAt free (newest_reached so.execution)).toLandsAt so others look owes mode frames
   have before := soFar_before so sub
   have reach := newest_reached before.execution
-  obtain ⟨strand, fn', tree', state, original, H⟩ := here_of h covered free before (so.before _ sub) ready
-    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free reach ready) ran.row)
+  obtain ⟨strand, fn', tree', state, original, H⟩ := here_of (h.runsAt free reach) covered (so.before _ sub) ready
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain (h.runsAt free reach) ready) ran.row)
   obtain rfl := Option.some.inj (H.at_.symm.trans found)
   have sameFn : fn' = fn := Option.some.inj (H.fn_.symm.trans fn_)
   subst fn'
@@ -84,14 +84,15 @@ theorem waiting_binder (h : DescribePremises w permits src env start received)
     Began.begins_after H.ready H.at_ ran.row step
   obtain rfl := Option.some.inj (found1.symm.trans found1')
   obtain ⟨_, since, more, trace', quiet⟩ := AtomicWaits.waiting_since (R := w.realized src env start received)
-    (fun _ reach => Others.owned_reached h free reach) found1 going1 pend1 mode1 frames1 prior m so.execution tail
+    found1 going1 pend1 mode1 frames1 prior m so.execution
+    (h.runsAt free (newest_reached so.execution)).toLandsAt.landed tail
     (fun n rest suffix longer => idle n rest suffix (by simp only [List.length_cons] at longer; omega))
   have own : f.act.1 = s := by
     have own := ExitHistory.frame_ids from_.1 H.ready.1 (List.mem_of_find?_eq_some H.at_) f
       (by rw [ran.frames]; exact List.mem_cons_self)
     rwa [ExitOthers.strand_id H.at_] at own
   rw [holds1] at since
-  obtain ⟨reached, run⟩ := Others.owned_reached h free (newest_reached so.execution)
+  obtain ⟨reached, run⟩ := (h.runsAt free (newest_reached so.execution)).owned
   refine ⟨fun z hz => ⟨?_, fun y held ne there refers valid => ?_⟩, fun q pointed v get => ?_⟩
   rotate_right
   · have near : Readable s [] q.root := by
@@ -156,10 +157,11 @@ theorem waiting_named (h : DescribePremises w permits src env start received)
     (state_ : R.stateAt src (SPt.of f.point) = some state) :
     ∀ r ∈ state.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → q = Place.binding f.readAct r.1 ∨
       (∀ y, q.root ≠ .binding f.readAct y) ∧ ∀ v, m.store.get? q = some v → v.targets = none := by
-  obtain ⟨_, at_⟩ := RootPlaces.placed_at h covered free so look frames
+  obtain ⟨_, at_⟩ := RootPlaces.placed_at (h.runsAt free (newest_reached so.execution)).toLandsAt covered so look frames
   have empty : st.holding = [] := by
     obtain ⟨_, _, _, _, _, _, _, _, _, empty, _⟩ := GuardReads.waiting_frame
-      (Others.owned_reached h free (newest_reached so.execution)).1 live look owes mode frames
+      (h.runsAt free (newest_reached so.execution)).source
+      (h.runsAt free (newest_reached so.execution)).owned.2 live look owes mode frames
     exact empty
   intro r mem q place
   rcases at_.roots state state_ r mem q place with own | ⟨_, holds, _⟩ | ⟨z, points⟩

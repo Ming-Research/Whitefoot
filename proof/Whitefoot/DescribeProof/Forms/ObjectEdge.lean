@@ -62,7 +62,9 @@ theorem sharing_prepares {R : Reader} {src : SourceProgram} {env : Env} {entrySt
   obtain ⟨refs, rfl⟩ := does.1 _ _ _ ran
   refine ⟨(fun _ eq => by cases eq), ?_⟩
   intro m1 st1 g step _ _
-  cases H.ordinary h free reach ((stepBy_started (R.started src entryStart received) env m s).trans step) ran
+  cases H.ordinary (Others.plainReady (h.runsAt free (reach.tail (s := .strand s) (by
+      exact (stepBy_started (R.started src entryStart received) env m s).trans step))))
+    ((stepBy_started (R.started src entryStart received) env m s).trans step) ran
 
 /-! ## The edge -/
 
@@ -595,7 +597,7 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
     rfl
   obtain ⟨run, callers, frames⟩ := ready_running reach H.ready H.at_
   have mine : f.readAct.1 = s := by
-    rw [H.own, ExitHistory.frame_ids (Others.owned_reached h free reach).1 run.2.1 (List.mem_of_find?_eq_some H.at_) f
+    rw [H.own, ExitHistory.frame_ids (h.runsAt free reach).source run.2.1 (List.mem_of_find?_eq_some H.at_) f
       (by rw [frames]; exact List.mem_cons_self), ExitOthers.strand_id H.at_]
   obtain ⟨acts', begins, _, transfer⟩ := (H.listed h.accepts h.reads).2.1 e edge_
   rw [begins.2 passed, acts] at transfer
@@ -604,7 +606,7 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
       .ok m.store [] (.atomicEnd n) := by
     rw [row]
     rfl
-  have logged := row_logged h free reach H.ready H.at_ ran
+  have logged := row_logged (h.runsAt free reach) H.ready H.at_ ran
   have refs : RefsLast st0 f.readAct (m.emit s (([] : List RowEvent).map RowEvent.toEvKind)).trace
       (R.reading src m prior s f) := by
     intro r mem q at_ held there refers

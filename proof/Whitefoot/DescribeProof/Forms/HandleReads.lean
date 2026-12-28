@@ -109,7 +109,8 @@ theorem does_handles (row : Evaluates R src env start m prior s f st strand fn t
         stood fun place b out acc along' _ stood' names => ?_
       refine does_handle row plain known root direct along' all.before (p := place.place)
         (k := fun o => withHandles (R.params src) (R.source src) f.readAct rd.names fuel ps
-          fun os => k (o :: os)) names stood' ?_
+          fun os => k (o :: os))
+        (fun v holds covers there uses => direct_is direct (names v holds covers there uses)) stood' ?_
       intro o out' acc' along'' stood''
       exact ih (fun t mem => inside t (List.mem_cons_of_mem _ mem)) rest along'' all stood''
         (fun os => finish (o :: os))

@@ -191,7 +191,7 @@ theorem waiting_guards (h : DescribePremises w permits src env start received)
   obtain ⟨f, callers, frames, clear, same⟩ := waiting_test h free so live look owes mode alone
   obtain ⟨fn, tree, entry, state, pre, gs, b, inputs, out, O⟩ :=
     waiting_opened h covered codeFormed free so others expressions guarded live look owes mode frames alone
-  exact (opened_test h expressions O (waiting_site h free (newest_reached so.execution) look mode frames) live look owes
+  exact (opened_test h expressions O (waiting_site (h.runsAt free (newest_reached so.execution)).toLandsAt look mode frames) live look owes
     mode frames clear same).2 why test owner
 
 set_option maxHeartbeats 1000000 in
@@ -230,7 +230,7 @@ theorem waiting_enters (h : DescribePremises w permits src env start received)
   rw [eq'] at same
   obtain ⟨fn, tree, entry, state, pre, gs, b, inputs, out, O⟩ :=
     waiting_opened h covered codeFormed free so others expressions guarded live look owes mode frames alone
-  obtain ⟨out', along, takenGs⟩ := (opened_test h expressions O (waiting_site h free reach look mode frames) live look
+  obtain ⟨out', along, takenGs⟩ := (opened_test h expressions O (waiting_site (h.runsAt free reach).toLandsAt look mode frames) live look
     owes mode frames clear same).1 reads tested
   have goes : g = { f with point := next } := by
     unfold Strand.goesOn at on

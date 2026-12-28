@@ -46,7 +46,8 @@ theorem waiting_handle (h : DescribePremises w permits src env start received)
   obtain ⟨stored, waiting, rest, found, going, pend, mode, frames⟩ :=
     Began.begins_after H.ready H.at_ ran.row step
   have kept := (Began.begin_since (R := w.realized src env start received)
-    (fun _ reach => Others.owned_reached h free reach) found going pend mode frames prior m ex sub live
+    found going pend mode frames prior m ex
+    (h.runsAt free (newest_reached ex)).toLandsAt.landed sub live
     (fun n later suffix size g _ => idle n later suffix size g)).2
   rw [stored] at kept
   have local_ : SameOn (Readable s []) store m.store := by
@@ -72,7 +73,7 @@ theorem waiting_handle (h : DescribePremises w permits src env start received)
       change u = _ at eq
       subst u
       exact ⟨i, held, (local_.get? [] (r := .binding f.act (binderName z.1 (f.point.pos ++ [0]))) own).trans before⟩
-    · have plain := ((reached_strands (codeRealizes h.accepts h.ownership free) (newest_reached ex)).2.2 st
+    · have plain := ((reached_strands (h.runsAt free (newest_reached ex)).source.1 (newest_reached ex)).2.2 st
         (List.mem_of_find?_eq_some look)).redirect
       obtain ⟨i, events, place, passes, defined, got, inside⟩ := walks z hz
       exact ⟨i, events, place, begin_replay from_ h.ownership.named (beginsUnheld_of_waits h.ownership.waits from_.1)

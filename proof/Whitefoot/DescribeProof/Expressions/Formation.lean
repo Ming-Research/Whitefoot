@@ -335,12 +335,12 @@ theorem references_form_of
   have inputs := supplied given
   have goes : ∀ r, at_.root = some r → act.place? = some ⟨.root r, at_.path⟩ := by
     intro r root
-    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    simp only [PlaceAt.forming, PlaceAt.formationRoot, root, Option.some.injEq] at forming
     subst forming
     rfl
   have passes : ∀ ref, at_.root = none → at_.through = some ref → act.place? = some ⟨.through ref, at_.path⟩ := by
     intro ref root through
-    simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+    simp only [PlaceAt.forming, PlaceAt.formationRoot, root, through, Option.map_some, Option.some.injEq] at forming
     subst forming
     rfl
   have next_ := K.edge_after (Formed.place_rootless found) edge taken

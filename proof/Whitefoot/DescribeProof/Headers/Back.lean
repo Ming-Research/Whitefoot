@@ -171,7 +171,7 @@ theorem entering_captures {σ : StateSetting} (laws : StateLaws σ) {E : State �
 
 /-- The state at a loop's header, from the state entering the loop. -/
 theorem header_state {env : Env} {start : EntryStart} {received : start.Formed} {w0 : Witness R} {permits : HostPermits}
-    (h : DescribePremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
+    (h : StaticPremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
     {i : HeaderInfo} {est Q : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
     (stateE : R.stateAt src e = some est) (stateQ : R.stateAt src q = some Q) :
     Q = (header (R.setting src) (R.derives src) (est.applyAll eacts) i).readMeasures := by
@@ -221,7 +221,7 @@ theorem settles_back {σ : StateSetting} {T : State σ} {a b : ArrivalAt σ} {v0
 outside the loop, the values of one admitted at that visit, and covers it where
 it covers the arrival now. -/
 theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : HostPermits}
-    (h : DescribePremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
+    (h : StaticPremises w0 permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))}
     {i : HeaderInfo} {est : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
     (stateE : R.stateAt src e = some est) {visited ms : List (Machine SourcePt)} {p : SPt}
     {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
@@ -295,7 +295,7 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
 iteration's edge leaves, where it covers the arrival, has the values of the
 entering state of one that covers the header's last visit. -/
 theorem next_back (covered : StepStaysCovered) {w0 : Witness R} {permits : HostPermits}
-    (h : DescribePremises w0 permits src env start received) {q e p : SPt} {acts eacts : List (Act (R.setting src))}
+    (h : StaticPremises w0 permits src env start received) {q e p : SPt} {acts eacts : List (Act (R.setting src))}
     {i : HeaderInfo} {est st : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
     (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) (stateE : R.stateAt src e = some est)
     (state : R.stateAt src p = some st) {visited ms : List (Machine SourcePt)}
