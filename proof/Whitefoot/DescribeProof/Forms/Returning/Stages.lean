@@ -52,6 +52,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, 0, false))
     (at_ : es[0]? = some e) (whole : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none)
     (object : objectOf (R.params src) (R.source src) e = none) (inside : (f.point.pos, e) ∈ typedExprs fn)
+    (ordinary : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (apart : ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct [s!"#list{0}"])
     (off : ¬ HasRoot st0 s!"#list{0}") (jumps : PlainJump R src m f strand) :
     Does strand.reach
@@ -80,7 +81,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     refine absurd ?_ some_
     rw [stages]
     unfold listEdges
-    simp only [at_, names, whole, object, gives]
+    simp only [at_, names, whole, ordinary, object, gives]
   | some found =>
     obtain ⟨acts, x⟩ := found
     have after : afterListed es.length 0 = 17 ∨ leavePhase 0 ≤ afterListed es.length 0 := by
@@ -90,7 +91,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
         [{ src := f.point, k := 0, dst := { f.point with phase := afterListed es.length 0 }, passed := [], acts }] := by
       rw [stages]
       unfold listEdges
-      simp only [at_, names, whole, object, gives, List.append_nil]
+      simp only [at_, names, whole, ordinary, object, gives, List.append_nil]
       exact stage_edge h.caller h.stands info (by rw [stmt]; exact is)
         (by rw [stmt]; exact statement_grown premises.reads h.mem h.stands) from_ after []
     have holds : Code.rowAt (R.code src) f.point f.act =
@@ -166,7 +167,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     have name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name f.point.pos (scopeAt fn f.point.pos) es)[0]? =
         some x := by
       rw [ListStage.listed_name _ _ _ _ _ _ at_, expr_named gives, first]
-      simp [whole, object]
+      simp [whole, ordinary, object]
     refine ListStage.after (b := { b with store := t }) (next := st0.applyAll acts)
       (v := u) (ph := afterListed es.length 0) h premises.reads stage after ?_
     rw [ListStage.finished_count (List.getElem?_eq_some_iff.mp at_).1]

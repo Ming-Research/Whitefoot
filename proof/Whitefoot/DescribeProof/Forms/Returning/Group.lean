@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.CallPoints
+import Whitefoot.DescribeProof.Forms.Routes
 import Whitefoot.DescribeProof.Forms.PlainTrees
 import Whitefoot.DescribeProof.Forms.Returning.Back
 import Whitefoot.DescribeProof.Forms.Returning.Stages
@@ -85,6 +87,11 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     (simple : ∀ e, x.1.head? = some e →
       partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none ∧
       objectOf (R.params src) (R.source src) e = none)
+    (stops : ∀ es e dc, x = (es, 0, false) → es[0]? = some e →
+      partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none →
+      declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
+      ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
+        stuckOwner why = some .operations → R.SiteReached src)
     (jumps : PlainJump R src m f strand) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
   obtain ⟨es, i, second⟩ := x
@@ -102,7 +109,28 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     | nil => cases at_
     | cons => exact at_)
   have inside := h.return_typed premises.accepts premises.reads kind (e := e) (by rw [exprs]; exact List.mem_of_getElem? at_)
-  have takes := stage_opens h premises expressions first stage at_ whole object inside
+  cases ordinary : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e with
+  | some dc =>
+    obtain ⟨edge, mem⟩ := List.exists_mem_of_ne_nil _ (h.listed premises.accepts premises.reads).1
+    have called : edge.exit = none ∧ edge.call ≠ none := by
+      have atFn := stage
+      rw [h.named] at atFn
+      unfold symEdgesOf at mem
+      simp only [h.stands, atFn] at mem
+      unfold listEdges at mem
+      simp only [at_, whole, ordinary] at mem
+      split at mem
+      · unfold mkEdge at mem
+        obtain ⟨⟨⟨q, ph⟩, passed⟩, _, rfl⟩ := List.mem_map.1 mem
+        exact ⟨rfl, by simp⟩
+      · cases mem
+    obtain ⟨_, atPoint, live⟩ := edge_live premises.accepts premises.reads h.caller h.state h.fn_ mem called.1
+    have passes := EntryCalls.edge_continues premises.accepts premises.reads h.mem (.inl live) called.2
+    rw [atPoint] at passes
+    exact ⟨fun is => by simp [prodAt, h.stands, kind] at is,
+      fun _ _ _ _ no => (no passes).elim, stops es e dc rfl at_ whole ordinary⟩
+  | none => skip
+  have takes := stage_opens h premises expressions first stage at_ whole object inside ordinary
     (return_unselected (pos := f.point.pos) premises plain fun _ mem =>
       .inr (.inr (.inr ⟨0, List.mem_singleton.1 mem⟩))) (h.list_off premises 0) jumps
   exact ⟨fun is => by simp [prodAt, h.stands, kind] at is, fun _ _ _ ran _ => .inl (takes.1 _ _ _ ran), takes.2⟩

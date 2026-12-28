@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Forms.ListDelivery
+import Whitefoot.DescribeProof.Forms.ListReady
 import Whitefoot.DescribeProof.Forms.Returning.ListTypes
 
 /-!
@@ -30,6 +30,38 @@ def ListPredecessor {σ : StateSetting} (sp : SourceStateParams σ) (fn : Source
     (f.point.phase = 20 + 2 * i + 1 ∧ Earlier f.readAct i n.store m.store) ∨
     (f.point.phase = afterListed es.length i ∧ ∃ e, es[i]? = some e ∧
       Filled σ f.readAct i n.store m.store (sp.exprTy fn pos e))
+
+/-- Transport the holding or completing step across the actual cleanup
+interval. The previous ready frame rules out every intervening turn of
+this activation, even if the strand executed other work. -/
+theorem predecessor_after_cleanup
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f)
+    {n n1 : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    (left : LeftFrom prior s f.readAct n earlier g)
+    (name : g.point.fn = fn.name) (place : g.point.pos = pos) (plain : g.point.caller = none)
+    (sub : (n1 :: n :: earlier) <:+ (m :: prior)) {st : Strand SourcePt}
+    (found : n1.strand? s = some st) (mode : st.mode = .run)
+    {callers : List (Frame SourcePt)} (frames : st.frames = f :: callers)
+    (cleanup : Arrivals.CleanupOnly st.pending)
+    {i : Nat} (index : count es.length g.point.phase = i)
+    (delivery :
+      (f.point.phase = 20 + 2 * i + 1 ∧ Earlier g.readAct i n.store (n1.store.emptied st.owedPlaces)) ∨
+      (f.point.phase = afterListed es.length i ∧ ∃ e, es[i]? = some e ∧
+        Filled (R.setting src) g.readAct i n.store (n1.store.emptied st.owedPlaces)
+          ((R.stateParams src).exprTy fn pos e))) :
+    ListPredecessor (R.stateParams src) fn pos es s f m prior := by
+  have kept := slots_since h free ex sub found mode frames cleanup ready fun x rest before size =>
+    left.2.2.2 x rest before (by simpa only [List.length_cons] using size) f rfl
+  refine ⟨n, earlier, g, left.1, left.2.1, name, place, plain, left.2.2.1, ?_⟩
+  dsimp only
+  rw [index]
+  rw [left.2.2.1] at delivery
+  rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, made⟩
+  · exact .inl ⟨phase, same.kept fun j _ => kept j⟩
+  · exact .inr ⟨phase, e, item, made.kept fun j _ => kept j⟩
 
 private theorem other_step (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
