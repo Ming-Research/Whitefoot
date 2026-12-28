@@ -138,19 +138,6 @@ example {derives : State σ → Obligation → Bool} {h : HeaderInfo} {nexts : L
     header_inputs sound arrived apart accepted input available
   exact ⟨u, w, fromHeader, covered, summaries, kept⟩
 
-open HeaderPlaces
-
--- A partial version at the actual input, before overlaying from the store.
-example {h : HeaderInfo} {nexts : List (State σ)} {s : State σ} {r old now : String}
-    {ty : σ.Ty} {x y : Owned} (arrived : ArrivesAtHeader σ st h nexts s a v)
-    (kept : h.keptByNexts st nexts = true) (part : h.takesPart r = true)
-    (first : st.rootVer r = some old) (last : s.rootVer r = some now) (type : st.tyOf old = some ty)
-    (start : contentValue (evalAll σ v st) old = some x)
-    (finish : contentValue (evalAll σ v s) now = some y) :
-    DiffersAt (namedAt σ (h.placesOf r) (st.projectionOf r).isSome ty)
-      (roomsAt σ (h.placesOf r) (st.projectionOf r).isSome ty) x y :=
-  header_input_differs arrived kept part first last type start finish
-
 end MeasureContents
 
 namespace MeasureContents

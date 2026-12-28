@@ -1061,18 +1061,6 @@ theorem mapped_typed_of_version {s : State σ} {S : Bool → Store} {u : ReadUse
     exact hty hno
   · exact ⟨_, h2, hP hno _ h1⟩
 
-/-- A selection of a place that is no range is mapped to a value of the
-referent's type, where the root it selects is no formal's. -/
-theorem mapped_typed {s : State σ} {S : Bool → Store} {u : ReadUse} {b : Bool} {y : String}
-    {h : Held} {target : σ.Ty} {P : Bool → Owned → Prop} {W : Owned} (hs : u.selection = some b)
-    (hy : u.mapped m = some y) (M : Mapped s v S m u.root h target P) (hlen0 : m.length u.root = none)
-    (hW : captureContents (S b) h = some W)
-    (hty : (∀ b' es ks, h ≠ .range b' es ks) → typedHeld σ (.owned W) target = true) (hP : ∀ b' W', ¬ P b' W') :
-    ∃ W' ty, Holds1 s v y W' ty ∧ typedHeld σ (.owned W') ty = true := by
-  obtain ⟨x, held, typed⟩ := mapped_typed_of_version hs hy M hlen0 hW hty
-    (fun _ _ hp => (hP _ _ hp).elim)
-  exact ⟨x, target, held, typed⟩
-
 /-- What the values made for a point's reads give, of the state and the map
 they end in. A use whose root is none of the names is mapped to no value. -/
 theorem values_of_versions (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)

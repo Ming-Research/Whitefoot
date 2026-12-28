@@ -1,7 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.StateProof.Header.Backedge
 import Whitefoot.StateProof.Header.Invariants
-import Whitefoot.StateProof.Header.Overlaid
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Identities
@@ -134,73 +132,5 @@ theorem header_inputs {derives : State σ → Obligation → Bool} {h : HeaderIn
     ⟨latest.1.trans same.1, latest.2.1.trans same.2.1, fun x hx => (latest.2.2 x hx).trans (same.2.2 x hx)⟩
   exact ⟨u, _, carry raw all, raw, summaries, all, ⟨kept, summaries.1, summaries.2.1, roots⟩, fromSummary,
     mid, values, earlier, same, inputs, rfl, selected⟩
-
-open HeaderPlaces
-
--- A partial version at the actual input, before overlaying from the store.
-theorem header_input_differs {h : HeaderInfo} {nexts : List (State σ)} {s : State σ} {r old now : String}
-    {ty : σ.Ty} {x y : Owned} (arrived : ArrivesAtHeader σ st h nexts s a v)
-    (kept : h.keptByNexts st nexts = true) (part : h.takesPart r = true)
-    (first : st.rootVer r = some old) (last : s.rootVer r = some now) (type : st.tyOf old = some ty)
-    (start : contentValue (evalAll σ v st) old = some x)
-    (finish : contentValue (evalAll σ v s) now = some y) :
-    DiffersAt (namedAt σ (h.placesOf r) (st.projectionOf r).isSome ty)
-      (roomsAt σ (h.placesOf r) (st.projectionOf r).isSome ty) x y := by
-    obtain ⟨laws, wf, all, formed, edge⟩ := arrived
-    cases edge with
-    | base =>
-      have eq := Option.some.inj (first.symm.trans last)
-      subst now
-      have same := Option.some.inj (start.symm.trans finish)
-      subst y
-      exact .same x
-    | next _ _ _ _ _ _ _ member raw _ _ _ _ _ _ _ _ _ =>
-      exact backedge_differs laws wf (all _ member) formed kept member raw part first last type start finish
-
-/-- The overlay fold keeps its original left operand as a source for
-retained parts, even when a later pattern crosses an earlier one. -/
-theorem header_overlay_mix (projected : Bool) (old actual : Owned) (ty : σ.Ty)
-    (patterns : List ChangedPlace) :
-    Mix old actual (headerOverlay σ projected old actual ty patterns) := by
-  induction patterns generalizing old with
-  | nil => exact .left _ _
-  | cons c cs ih =>
-    exact (ih (overlayPlace σ projected old actual ty c)).trans (overlayPlace_mix projected old actual ty c)
-
-open Iterations Growing
-open HeaderSummary (versionName)
-
-/-- The right operand here is the physical value selected by rootContent.
-In particular the difference lemma for the incoming symbolic version
-alone does not give a difference lemma for this operand. -/
-theorem header_overlay_at {h : HeaderInfo} {nexts : List (State σ)} {s : State σ}
-    {r old : String} {ty : σ.Ty} {x z : Owned} {u : SValuation}
-    (arrived : ArrivesAtHeader σ st h nexts s a v) (inputs : HeaderInputs σ st h a v u)
-    (overlay : r ∈ h.overlayRoots) (first : st.rootVer r = some old) (type : st.tyOf old = some ty)
-    (node : (⟨versionName h r, .ver (.header old (h.placesOf r) (st.projectionOf r).isSome), ty⟩ :
-      SNode σ) ∈ (headerSummaries st h).nodes)
-    (part : (h.placesOf r).any ChangedPlace.whole = false)
-    (listed : (h.placesOf r).any ChangedPlace.everyValue = false)
-    (start : contentValue (evalAll σ v st) old = some x)
-    (physical : rootContent st a r = some (.owned z)) :
-    let pj := (st.projectionOf r).isSome
-    let names := namedAt σ (h.placesOf r) pj ty
-    let rooms := roomsAt σ (h.placesOf r) pj ty
-    ∃ y, contentIn (evalAll σ u (headerSummaries st h)) (versionName h r) = some (.owned y) ∧
-      DiffersAt names rooms x y ∧ TakesAt names y z ∧ Roomy rooms y z ∧ Mix x z y := by
-  obtain ⟨laws, wf, _, formed, _⟩ := arrived
-  have ok := (headerExtends σ (fun _ _ => false) laws st h nexts wf formed).2.1
-  have sub := (header_grows ((headerParts_of laws formed).avoids old)).nodes
-  have has := has_of_tyOf type
-  have before : contentValue (evalAll σ u (headerSummaries st h)) old = some x := by
-    rw [contentValue_cases u wf ok sub (.inl has)]
-    obtain ⟨n, hn, rfl⟩ := node_of_has has
-    unfold contentValue at start ⊢
-    rw [← inputs.1 n hn, start]
-  have actual : u.own (versionName h r) = rootContent st a r := own_value inputs.2.2.2 overlay first
-  have value := header_over ok u node (Bool.eq_false_iff.1 part) before
-    ((tyOf_cases wf ok sub (.inl has)).trans type) (actual.trans physical)
-  obtain ⟨takes, room⟩ := overlay_takes laws listed (st.projectionOf r).isSome x z ty
-  exact ⟨_, value, overlay_differs _ _ _ _ _, takes, room, header_overlay_mix _ _ _ _ _⟩
 
 end Kernel.StateProof
