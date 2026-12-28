@@ -76,9 +76,10 @@ theorem ordinary_content (cover : CoversUnder σ S a v) (ver : S.rootVer root = 
   unfold RootAgreement at agree
   rw [ordinary] at agree
   unfold rootContent contentValue
-  rw [ordinary, pos, agree.1]
-  change ownedOf (a.store.get? p) = ownedOf (a.store.get? p)
-  rfl
+  rw [ordinary, pos, agree.1, Option.bind_some]
+  cases a.store.get? p with
+  | none => rfl
+  | some g => cases g <;> rfl
 
 theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
     {base : RunBase} {es : List Place} {ty : σ.Ty}
