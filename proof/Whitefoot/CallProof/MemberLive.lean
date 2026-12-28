@@ -52,9 +52,9 @@ theorem MemberEndpoint.bottom (end_ : MemberEndpoint c env J view (ms p))
       | host s =>
         obtain ⟨⟨frames, _⟩, _⟩ := SerialJoins.produced step was look
         rw [frames]
-        exact old z was (StrandOrigins.steps_active (by discriminate) step was)
+        exact old z was (StrandOrigins.steps_active (src := .host s) (fun h => nomatch h) step was)
       | strand s =>
-        have prior := old z was (StrandOrigins.steps_active (by discriminate) step was)
+        have prior := old z was (StrandOrigins.steps_active (src := .strand s) (fun h => nomatch h) step was)
         obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
         have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches jt tp
         have rest := run.reaches tp (Nat.le_refl _)
