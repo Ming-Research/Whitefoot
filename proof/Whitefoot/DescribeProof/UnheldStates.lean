@@ -10,7 +10,8 @@ A step at a machine where no strand holds an object leaves its state as it was,
 or without a value after release or delivery to a close (`UnheldStates.step_left`).
 The invariants of a value's type read that value and the constants alone
 (`invariantsMet_store`), so the state meets after the step what it met before
-(`stateMeets_step`).
+(`stateMeets_step`). `stateMeets_kept` takes what the one step left, so an
+argument over an execution prefix needs no premise about other executions.
 -/
 
 namespace Kernel
@@ -19,14 +20,12 @@ namespace UnheldStates
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
-/-- A step made where no strand holds the object `o` keeps what its state
-meets. -/
-theorem stateMeets_step {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m m' : Machine SourcePt}
+/-- What an unheld state meets survives a step that left it as `Left` says. -/
+theorem stateMeets_kept {m m' : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     {from_ : StepSource} (step : stepAt (R.started src start received) env m from_ = some m')
-    {o : ObjId} (unheld : ∀ y ∈ m.strands, o ∉ y.holding) (here : m.obj? o ≠ none) {ty : (R.setting src).Ty}
+    {o : ObjId} (left : Kernel.UnheldStates.Left o m m') (unheld : ∀ y ∈ m.strands, o ∉ y.holding)
+    (here : m.obj? o ≠ none) {ty : (R.setting src).Ty}
     (met : R.StateMeets src m o ty) : R.StateMeets src m' o ty := by
   intro _
   obtain ⟨live, value⟩ := met unheld
@@ -37,8 +36,7 @@ theorem stateMeets_step {w : Witness R} {permits : HostPermits}
     intro ob' found'
     rw [found, found'] at life
     exact ⟨life.1, life.2.2.1⟩
-  rcases Kernel.UnheldStates.step_left (R := w.realized src env start received) (Others.owned_reached h free reach).1 step
-    unheld here with same | ⟨gone, ob0, found0, dead⟩ | ⟨gone, ob0, found0, dead⟩
+  rcases left with same | ⟨gone, ob0, found0, dead⟩ | ⟨gone, ob0, found0, dead⟩
   · have look : m'.store.get? { root := .state o, path := [] } = m.store.get? { root := .state o, path := [] } :=
       StateProof.get?_of_same_root _ same
     refine ⟨fun ob' found' shared alive => ?_, fun v holds => ?_⟩
@@ -67,6 +65,18 @@ theorem stateMeets_step {w : Witness R} {permits : HostPermits}
     · change m'.store.root? (.state o) = some (.owned v) at holds
       rw [gone] at holds
       cases holds
+
+/-- A step made where no strand holds the object `o` keeps what its state
+meets. -/
+theorem stateMeets_step {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m m' : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {from_ : StepSource} (step : stepAt (R.started src start received) env m from_ = some m')
+    {o : ObjId} (unheld : ∀ y ∈ m.strands, o ∉ y.holding) (here : m.obj? o ≠ none) {ty : (R.setting src).Ty}
+    (met : R.StateMeets src m o ty) : R.StateMeets src m' o ty :=
+  stateMeets_kept reach step (Kernel.UnheldStates.step_left (R := w.realized src env start received)
+    (Others.owned_reached h free reach).1 step unheld here) unheld here met
 
 end UnheldStates
 end DescribeProof

@@ -13,7 +13,7 @@ the value at the object's root and writes the handle to a separate binding
 
 namespace Kernel.DescribeProof.CreatedStates
 
-open ReadyArrivalsProof EndedStates Others FormsProof ObjectsMade GuardedStates
+open ReadyArrivalsProof EndedStates Others FormsProof ObjectsMade GuardedStates ObjectPrefix
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m m' : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -54,15 +54,7 @@ theorem judged {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obli
   rw [type] at one
   exact List.map_eq_nil_iff.1 one
 
-/-- A step at which an object appears, with the row and frame at its point. -/
-structure Birth (R : Reader) (src : SourceProgram) (env : Env) (m m' : Machine SourcePt)
-    (s : StrandId) (f : Frame SourcePt) (o : ObjId) : Prop where
-  step : stepBy (R.code src) env m s = some m'
-  ready : Ready m s f
-  absent : m.obj? o = none
-  present : m'.obj? o ≠ none
-
-theorem Birth.row (birth : Birth R src env m m' s f o) (h : DescribePremises w permits src env start received)
+theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.row (birth : Birth R src env m m' s f o) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     ∃ st store evs k walk v d next,
@@ -82,7 +74,7 @@ theorem Birth.row (birth : Birth R src env m m' s f o) (h : DescribePremises w p
 
 /-- At the machine just after creation the object has the type of the value
 the state gave its name, and meets what the type carries. -/
-theorem Birth.meets (birth : Birth R src env m m' s f o) (h : DescribePremises w permits src env start received)
+theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.meets (birth : Birth R src env m m' s f o) (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (expressions : ExpressionsTake R src env start m prior)

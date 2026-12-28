@@ -1694,6 +1694,7 @@ import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.DescribeProof.LeftStates
 import Whitefoot.DescribeProof.ObjectRoots
 import Whitefoot.DescribeProof.EndedStates
+import Whitefoot.DescribeProof.ObjectPrefix
 import Whitefoot.DescribeProof.ListedActs
 import Whitefoot.DescribeProof.ObjectRows
 import Whitefoot.DescribeProof.ObjectSites

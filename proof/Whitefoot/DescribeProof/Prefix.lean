@@ -1,11 +1,24 @@
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Headers.Whole
+import Whitefoot.DescribeProof.ObjectPrefix
+import Whitefoot.DescribeProof.Others.Proved
 import Whitefoot.DescribeProof.Rows
+import Whitefoot.DescribeProof.SiteReturns
 
 /-! # Description at one execution prefix
 
 Histories are newest first. Keep the actual tail when consulting an earlier
-call, even when several executions reach the same machine. -/
+call, even when several executions reach the same machine.
+
+`ProgramFacts` holds what the source and its acceptance give. `LocalAt` holds
+what the execution to one machine gives, each at the strand, frame, row or step
+that uses it; none of it speaks of another execution, of a row the machine would
+execute next, or of the description it leads to. From both and the descriptions
+of the strict predecessors come the eight fields of `PiecesAt` (`others_field`
+to `sites_field`), the description of the machine (`prefix_description`) and,
+along one history, of every machine of it (`prefixes_described`). What an
+outgoing row does is asked separately, once its machine is described
+(`prefix_pieces`). -/
 
 namespace Kernel.DescribeProof
 
@@ -49,35 +62,177 @@ theorem prefix_inputs (ex : Execution (R.started src start received) env (m :: p
   | nil => exact True.intro
   | cons n later => exact (earlier n later sub).1
 
+/-- What the source, its acceptance and the settings give, of no execution. -/
+structure ProgramFacts (R : Reader) (src : SourceProgram) : Prop where
+  known : CodeKnown R src
+  accepts : R.Accepts src
+  reads : R.Reads src
+  validity : ReadsTrace (R.setting src) (R.history src)
+  types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
+  sites : SitesFormed (R.code src)
+  parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q
+
+/-- What the execution to `m` gives at the places its arrivals read.
+
+- `source`, `counted`: the points and the held values of the calls and stores
+  already passed;
+- `localReturns` to `invariants`: that what a passed return's or invariant's
+  clauses read is there;
+- `entries` to `host`: what an entry or a return that has happened left;
+- `entry`, `further`: the join or header the arrival passed;
+- `back`: that a binding valid now was valid at the arrival's moment;
+- `others`: what the last step left of a strand it did not move;
+- `incoming`: the edge of the row that led to the arrival;
+- `objects`: what the last step did to the shared objects;
+- `rows`, `local_`: the rows whose steps were taken, and their places. -/
+structure LocalAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  source : ∀ s act made earlier g strand store events c,
+    CallRow R src prior s act made earlier g strand store events c → R.InSource src g.point
+  counted : ∀ n ∈ m :: prior, ∀ p h, n.store.get? p = some h → h.counted
+  localReturns : ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior
+  externalReturns : ReturnReadsOf R src (fun callee => (R.declaration src callee).isSome = true) m prior
+  invariants : InvariantReads R src m prior
+  entries : EntryDescribed R src env start m prior
+  store : ReturnKeepsStore R src env start m prior
+  guarantees : ReturnGivesGuarantees R src env start m prior
+  inPlace : InPlaceCallDescribed R src env start m prior
+  host : HostCallDescribed R src env start m prior
+  entry : JoinsEnter R src m prior
+  further : IterationKeeps R src m prior
+  back : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ t ends, R.Moment src m prior s f t ends →
+    ∀ state : State (R.setting src), ∀ x, BindingBack m f t ends state x
+  others : Others.OthersLocal R src m prior
+  incoming : ArrivalsReached R src env start m prior
+  objects : ∀ n rest, prior = n :: rest → ObjectPrefix.ObjectStep R src env m n rest
+  rows : MemberStacks.SourceRowsTo (R.started src start received) env m
+  local_ : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n
+
+section Fields
+
+variable (facts : ProgramFacts R src) (so : DescribedSoFar (R := R) src env start received m prior)
+  (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
+  (here : LocalAt R src env start received m prior)
+
+include facts so here
+
+theorem others_field : OthersKeep R src env m prior :=
+  Others.others_at facts.known.states facts.validity so.execution here.others
+
+theorem objects_field : R.ObjectStatesHold src env start (m :: prior) :=
+  ObjectPrefix.objects_prefix facts.types so.execution
+    (fun n rest eq => (so.before (n :: rest) (by rw [eq]; exact List.suffix_refl _)).2) here.objects
+
+theorem reads_field : ReadsThere R src m prior :=
+  readsAtPrefix facts.reads facts.known.laws so.execution here.counted here.localReturns here.externalReturns here.invariants
+
+omit facts so in
+theorem joins_field : JoinsTake R src m prior := joinsTake_of here.entry here.further
+
+omit so in
+theorem since_field : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ t ends, R.Moment src m prior s f t ends →
+    ∀ a, R.ValidIn src f.readAct t ends (SPt.of f.point) a →
+      R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f) :=
+  fun s f ready arrives t ends moment _ valid =>
+    moment_from_at facts.validity (here.back s f ready arrives t ends moment) valid
+
+theorem sites_field : SiteStepsTake R src env start m prior :=
+  SiteSteps.site_steps facts.accepts facts.reads facts.known.laws facts.validity facts.sites facts.known.formed facts.parts
+    here.rows here.local_ so
+
+include calls
+
+theorem enters_field : EntersAndReturns R src env start m prior :=
+  entersAndReturns here.source facts.known so (reads_field facts so here) (fun p a inputs run => by
+    obtain ⟨st, _, state, _⟩ := facts.known.covered p a inputs run
+    exact ⟨st, state⟩) calls here.entries here.store here.guarantees here.inPlace here.host
+
 /-- No outgoing row of the newest machine is needed to establish its input. -/
-theorem prefix_description (known : CodeKnown R src) (reads : R.Reads src)
-    (validity : ReadsTrace (R.setting src) (R.history src))
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
-    (source : ∀ s act made earlier g strand store events c,
-      CallRow R src prior s act made earlier g strand store events c → R.InSource src g.point)
-    (counted : ∀ n ∈ m :: prior, ∀ p h, n.store.get? p = some h → h.counted)
-    (localReturns : ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior)
-    (externalReturns : ReturnReadsOf R src (fun callee => (R.declaration src callee).isSome = true) m prior)
-    (invariants : InvariantReads R src m prior)
-    (entries : EntryDescribed R src env start m prior) (store : ReturnKeepsStore R src env start m prior)
-    (guarantees : ReturnGivesGuarantees R src env start m prior)
-    (inPlace : InPlaceCallDescribed R src env start m prior) (host : HostCallDescribed R src env start m prior)
-    (entry : JoinsEnter R src m prior) (further : IterationKeeps R src m prior)
-    (back : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ t ends, R.Moment src m prior s f t ends →
-      ∀ state : State (R.setting src), ∀ x, BindingBack m f t ends state x)
-    (others : OthersKeep R src env m prior) (incoming : ArrivalsReached R src env start m prior)
-    (objects : R.ObjectStatesHold src env start (m :: prior)) (sites : SiteStepsTake R src env start m prior) :
-    R.DescribedBefore src env start (m :: prior) := by
-  have available := readsAtPrefix reads known.laws so.execution counted localReturns externalReturns invariants
-  have enters := entersAndReturns source known so available (fun p a inputs run => by
-    obtain ⟨st, _, state, _⟩ := known.covered p a inputs run
-    exact ⟨st, state⟩) calls entries store guarantees inPlace host
+theorem prefix_description : R.DescribedBefore src env start (m :: prior) := by
   intro ms sub
   rcases List.suffix_cons_iff.mp sub with rfl | shorter
-  · exact describe_incoming known so others incoming objects available enters (joinsTake_of entry further)
-      (fun s f ready arrives t ends moment _ valid =>
-        moment_from_at validity (back s f ready arrives t ends moment) valid) sites
+  · exact describe_incoming facts.known so (others_field facts so here) here.incoming (objects_field facts so here)
+      (reads_field facts so here) (enters_field facts so calls here) (joins_field here) (since_field facts here)
+      (sites_field facts so here)
   · exact so.before ms shorter
+
+/-- `rows`, the eighth field, joins the incoming edge with what the machine's
+own rows do, which may take the description above. -/
+theorem prefix_pieces
+    (outgoing : R.Described src env start (m :: prior) → ArrivalsReached R src env start m prior →
+      RowsTake R src env start m prior) : PiecesAt R src env start m prior where
+  others := others_field facts so here
+  rows := outgoing (prefix_description facts so calls here _ (List.suffix_refl _)) here.incoming
+  objects := objects_field facts so here
+  reads := reads_field facts so here
+  enters := enters_field facts so calls here
+  joins := joins_field here
+  since := since_field facts here
+  sites := sites_field facts so here
+
+/-- Every ready strand of the history is described, and a strand stuck for a
+reason of an operation's reached a site that is undefined. -/
+theorem prefix_conclusions
+    (outgoing : R.Described src env start (m :: prior) → ArrivalsReached R src env start m prior →
+      RowsTake R src env start m prior) :
+    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+      (m :: prior) ∧
+    ∀ s why, RunsSource (R := R) src m s → stepStrand (R.code src) env m s = .stop (.stuck why) →
+      stuckOwner why = some .operations → R.SiteReached src := by
+  have all := prefix_description facts so calls here
+  exact ⟨arrivals_described so.execution all,
+    (prefix_pieces facts so calls here outgoing).rows.stops (all _ (List.suffix_refl _))⟩
+
+end Fields
+
+/-- The description at a machine from its strict predecessors, in the shape a
+common induction over executions supplies them. -/
+theorem description_step (facts : ProgramFacts R src)
+    (ex : Execution (R.started src start received) env (m :: prior)) (order : NoneTaken m)
+    (past : ∀ u v from_, Reaches (R.started src start received) env (Machine.start (R.started src start received)) u →
+      stepAt (R.started src start received) env u from_ = some v →
+      Reaches (R.started src start received) env v m → ∀ ys, Execution (R.started src start received) env (u :: ys) →
+        R.Described src env start (u :: ys) ∧ CallsTake R src env start u ys)
+    (here : DescribedSoFar (R := R) src env start received m prior → LocalAt R src env start received m prior) :
+    R.DescribedBefore src env start (m :: prior) := by
+  obtain ⟨so, calls⟩ := prefix_inputs ex order past
+  exact prefix_description facts so calls (here so)
+
+/-- Along one history, each machine is described before its outgoing calls are
+used, and those before the next machine. -/
+theorem prefixes_described (facts : ProgramFacts R src) : ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
+    Execution (R.started src start received) env (m :: prior) → NoneTaken m →
+    (∀ n later, (n :: later) <:+ (m :: prior) → DescribedSoFar (R := R) src env start received n later →
+      LocalAt R src env start received n later) →
+    (∀ n later, (n :: later) <:+ (m :: prior) → DescribedSoFar (R := R) src env start received n later →
+      CallsTake R src env start n later) →
+    R.DescribedBefore src env start (m :: prior) ∧
+      ∀ n later, (n :: later) <:+ (m :: prior) → CallsTake R src env start n later := by
+  intro prior
+  induction prior with
+  | nil =>
+    intro m ex order inputs outgoing
+    have so : DescribedSoFar (R := R) src env start received m [] := ⟨ex, order, fun ms sub => by
+      rw [List.suffix_nil.mp sub]
+      exact True.intro⟩
+    have none_ : ∀ n later, (n :: later) <:+ ([] : List (Machine SourcePt)) → CallsTake R src env start n later :=
+      fun _ _ sub => absurd (List.suffix_nil.mp sub) (List.cons_ne_nil _ _)
+    refine ⟨prefix_description facts so none_ (inputs m [] (List.suffix_refl _) so), fun n later sub => ?_⟩
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      exact outgoing _ _ (List.suffix_refl _) so
+    · exact none_ n later shorter
+  | cons m0 rest ih =>
+    intro m ex order inputs outgoing
+    have onto : ∀ {ms}, ms <:+ (m0 :: rest) → ms <:+ (m :: m0 :: rest) := fun sub => sub.trans (List.suffix_cons _ _)
+    obtain ⟨before, calls⟩ := ih m0 (execution_tail ex).2 (noneTaken_before ex order)
+      (fun n later sub => inputs n later (onto sub)) (fun n later sub => outgoing n later (onto sub))
+    have so : DescribedSoFar (R := R) src env start received m (m0 :: rest) := ⟨ex, order, before⟩
+    refine ⟨prefix_description facts so calls (inputs m _ (List.suffix_refl _) so), fun n later sub => ?_⟩
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      exact outgoing _ _ (List.suffix_refl _) so
+    · exact calls n later shorter
 
 end Kernel.DescribeProof
