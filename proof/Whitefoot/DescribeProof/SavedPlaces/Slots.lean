@@ -59,7 +59,7 @@ theorem root_storeView (cover : CoversUnder σ S a v) (rooted : S.formalsRooted 
         exact h.symm
     | range b es ks =>
       simp only [captureTyped, Bool.and_eq_true] at typed
-      rw [typed.1.1.1, if_pos rfl]
+      rw [typed.1.1.1, ite_eq_left rfl]
       change some (projectRange a.store es) =
         (contentIn (evalAll σ v S) d.capture).bind (captureContents a.store)
       rw [value]
@@ -76,7 +76,7 @@ theorem ordinary_content (cover : CoversUnder σ S a v) (ver : S.rootVer root = 
   unfold RootAgreement at agree
   rw [ordinary] at agree
   unfold rootContent contentValue
-  rw [ordinary, pos, agree.1, Option.bind_some]
+  rw [ordinary, pos, Option.bind_some, ← agree.1]
   cases a.store.get? p with
   | none => rfl
   | some g => cases g <;> rfl
