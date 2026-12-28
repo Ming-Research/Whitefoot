@@ -90,12 +90,15 @@ inductive ArgumentSource (R : Reader) (src : SourceProgram) (fn : SourceFn) (cal
       ArgumentSource R src fn caller tree entry u.rest t acc
 
 /-- A list stage evaluates only its selected expression. On a part move's
-first row `listedExpr` is absent, and on the second it reads the held names. -/
+first row `listedExpr` is absent, and on the second it reads the held names. A
+self-tail call in a function that starts a call as a whole statement evaluates
+its arguments at phase 16, after the join of its first row, and no other
+statement comes to that phase (`stmtRow`) [FN-10, WAIT-3]. -/
 def ArgumentPhase (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : SourcePt)
     (tree : Tree) (entry : Store) (args : List Tree) (u : Store) (acc : List RowEvent) : Prop :=
   ∃ pi, posInfo fn pt.pos = some pi ∧
     match listStage? (R.params src) (R.source src) pt.fn pi.stmt pt.phase with
-    | none => (pt.phase = 0 ∨ pt.phase = afterPartMove) ∧
+    | none => (pt.phase = 0 ∨ pt.phase = afterPartMove ∨ pt.phase = 16) ∧
         ArgumentSource R src fn pt.fn tree entry args u acc
     | some (es, i, second) => u = entry ∧ acc = [] ∧ ∃ e,
         listedExpr pi.scope es i second = some e ∧

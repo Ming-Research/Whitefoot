@@ -322,7 +322,7 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (H : Known w permi
       (at_.inside e ck call kids) declared inst count read source ⟨pi0, pos0, ?_⟩
       (row.trans (eq.trans (by rw [sc]))) ran
     rw [stage0]
-    refine ⟨at_.phase, .call call ?_⟩
+    refine ⟨at_.phase.imp_right .inl, .call call ?_⟩
     rw [at_.name]
     exact .target (CallShape.instance_call inst) inst
   · rw [row, stop] at ran
@@ -395,7 +395,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
       have phase : ArgumentPhase R src fn f.point pi.stmt m.store (others.map (·.2)) t acc := by
         refine ⟨pi0, pos0, ?_⟩
         rw [stage0]
-        refine ⟨at_.phase, ?_⟩
+        refine ⟨at_.phase.imp_right .inl, ?_⟩
         rw [values]
         exact .targetUpdate kind (by rw [at_.name]; exact update)
       refine instance_present borrows H described ready found (initial := initial)
