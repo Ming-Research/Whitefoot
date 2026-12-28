@@ -626,7 +626,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
           | agg heap tag parts =>
           by_cases hkey : tc.keyed t = true
           · simp only [Bool.and_eq_true, el, hkey, ↓reduceIte] at fit
-            obtain ⟨_, hs⟩ := fit
+            obtain ⟨-, hs⟩ := fit
             split at hs
             · rename_i cap s0
               have hb := Bool.and_eq_true_iff.mp hs
@@ -649,7 +649,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
             · contradiction
           have hkey' : tc.keyed t = false := Bool.eq_false_iff.mpr hkey
           simp only [Bool.and_eq_true, el, hkey', Bool.false_eq_true, ↓reduceIte] at fit
-          obtain ⟨_, hw, hs, -⟩ := fit
+          obtain ⟨-, hw, hs, -⟩ := fit
           split at hs
           · rename_i a b cc sh st xs rest0
             obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh0, st0, xs0, rest1, hv⟩ :=
