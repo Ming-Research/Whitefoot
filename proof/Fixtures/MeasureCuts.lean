@@ -65,3 +65,7 @@ end MeasureCuts
 #print axioms Kernel.DescribeProof.traced_entry_inputs
 #print axioms Kernel.StateProof.acts_version_inputs
 #print axioms Kernel.StateProof.raw_measure_read
+
+#print axioms Kernel.StateProof.single_edit_at
+#print axioms Kernel.StateProof.range_edit_at
+#print axioms Kernel.StateProof.returned_cut_at
