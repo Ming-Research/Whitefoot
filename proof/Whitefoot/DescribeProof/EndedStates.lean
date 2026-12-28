@@ -71,7 +71,10 @@ theorem began_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
     (targets : atomicTargets t.stmt = [(x, target)]) (zero : g.point.phase = 0) :
     ∃ st0 acts v ty site, (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic (rootOf g.point.pos x) v ty site ∈ acts ∧ StateTy R src fn g.point.pos x ty := by
-  obtain ⟨_, fn', _, st0, _, H⟩ := here_of h covered free so described ready
+  obtain ⟨_, fn', _, st0, _, H⟩ := here_of h covered free so described ready (by
+    show ((R.source src).fn? g.point.fn).isSome = true
+    rw [named, Formed.found_fn h.reads hf]
+    rfl)
   obtain rfl : fn' = fn := Formed.same_of_nodup_map h.reads.functionKeys fn' H.mem fn hf (H.named.symm.trans named)
   obtain ⟨some_, all, here⟩ := H.listed h.accepts h.reads
   obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ some_
@@ -194,7 +197,10 @@ theorem single_target {w : Witness R} {permits : HostPermits} (h : DescribePremi
   have fn1 := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there act).trans named
   have so0 := soFar_before so sub
-  obtain ⟨strand, fn', s0, st0, inputs, H⟩ := here_of h covered free so0 (so.before _ sub) there
+  obtain ⟨strand, fn', s0, st0, inputs, H⟩ := here_of h covered free so0 (so.before _ sub) there (by
+    show ((R.source src).fn? g.point.fn).isSome = true
+    rw [fn1, Formed.found_fn h.reads hf]
+    rfl)
   obtain rfl : fn' = fn := Formed.same_of_nodup_map h.reads.functionKeys fn' H.mem fn hf (H.named.symm.trans fn1)
   obtain rfl := Option.some.inj (H.stands.symm.trans stands)
   have reach := newest_reached so0.execution
@@ -250,6 +256,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain rfl := Option.some.inj (look.symm.trans look')
     exact ⟨live, st, look, going, owes, mode, callers, frames⟩
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered free so described ready
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached so.execution) ready) row)
   -- The row is the completion of an atomic statement, and changes no store.
   have ends : (f.point.phase = 7 ∨ f.point.phase = 12) ∧ store = m.store := by
     have ran : execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
@@ -370,7 +377,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain ⟨_, _, _, shape⟩ := parts z (Bool.and_eq_true_iff.1 value).2
     rw [eq] at shape
     cases shape
-  refine ⟨fun ob found _ alive => ?_, fun z there => ?_⟩
+  refine ⟨fun ob found shared alive => ?_, fun z there => ?_⟩
   · -- An object that lives keeps its state while no strand holds it.
     have unended : m'.ended = none := Classical.byContradiction fun ended =>
       unheld st (by
@@ -380,7 +387,9 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     have life : HandleCount.life m' o = some true := by
       unfold HandleCount.life
       rw [found, Option.map_some, alive]
-    obtain ⟨v, root⟩ := Option.isSome_iff_exists.1 (count.live o life unheld)
+    obtain ⟨k, some_⟩ := count.live o life unheld
+    obtain ⟨v, root⟩ := Option.isSome_iff_exists.1 some_
+    obtain rfl := count.registry.shared (o := o) (k := k) ⟨ob, found, shared⟩ root
     have get : m'.store.get? ⟨.state o, []⟩ = some v := root
     have bare := StackOrder.object_owned (R := w.realized src env start received)
       (owned_reached h free (reach.tail step)).1 (k := .shared) (o := o) get

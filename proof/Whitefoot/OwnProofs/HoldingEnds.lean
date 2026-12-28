@@ -102,6 +102,9 @@ theorem ends_step (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .ne
           · exact (always same).elim
           all_goals exact (never same rfl rfl).elim
         | share o' dest n => exact (never (ctlShare_strands hss) rfl rfl).elim
+        | close handle dest n =>
+          obtain ⟨_, _, _, _, same⟩ := ctlClose_strands hss
+          exact (never same rfl rfl).elim
         | create kind w v dest n => exact (never (ctlCreate_strands hss) rfl rfl).elim
         | input dest n => exact (never (ctlInput_strands hss) rfl rfl).elim
         | host name args waits d ws n =>

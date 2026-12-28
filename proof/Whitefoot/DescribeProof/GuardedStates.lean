@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.GuardPoints
+import Whitefoot.SourceRowsProof
 import Whitefoot.DescribeProof.EndedStates
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.ListedActs
@@ -81,6 +83,7 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
       f.point.phase = 0 ∧ OneType w src env start received n o own ∧
       ∀ ty, StateTy R src fn f.point.pos z ty → R.ownType src ty = some own := by
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered free so described ready
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached so.execution) ready) row)
   have reach := newest_reached so.execution
   obtain ⟨owned, agreed⟩ := owned_reached h free reach
   obtain ⟨live, y, found, going, owes, run, callers, stack⟩ := id ready
@@ -220,6 +223,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
       obtain rfl := Option.some.inj (look.symm.trans look')
       exact ⟨live, st, look, going, owes, mode, callers, frames⟩
     obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered free (soFar_before so before) (so.before _ before) ready
+      (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached (soFar_before so before).execution) ready) row)
     obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
     have creates : CreationsWalkTheirType (R.started src start received) env (R.cells src) (R.bodies src) w.nodeOf := by
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := owned.1
@@ -318,11 +322,39 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
         exact meets_other h.types type' type E.met
     obtain ⟨live, value⟩ := met unheld
     obtain ⟨ob, found, alive⟩ := all_live h free _ m so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun, Atomic.target_mem_held]))
+    -- Source guards have no word to read first. The guard fit therefore
+    -- witnesses a state root, which the registry assigns only to shared objects.
+    have words := (GuardPoints.noWords (c := R.started src start received)
+      (siteCode_guardsNameNoWord (R.code src)) reach look mode).1
+    have beside := (shapes.2.2 st mem).alone _ _ _ _ mode
+    have atGuard : ∀ {n}, Reaches (R.started src start received) env
+        (Machine.start (R.started src start received)) n → n.ended = none → n.strands = m.strands →
+        HandleMoves.Shared n o := by
+      intro n path running strands
+      have fit := (owned_reached h free path).1.known.contents.guardFit running st (strands.symm ▸ mem)
+      have no : (n.strands.any fun x => x.id != st.id && x.holding.contains o) = false := by
+        rw [strands, List.any_eq_false]
+        intro y hy
+        simp [unheld y hy]
+      unfold guardStateFit at fit
+      simp only [owes, mode, words, List.getElem?_nil, Option.isSome_none, Atomic.held, beside,
+        freshObjects, List.any_cons, List.any_nil, no, Bool.false_or] at fit
+      split at fit
+      · split at fit
+        · obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (CountControls.state_there fit)
+          exact (counted h free path running).registry.state .shared o v root
+        · cases fit
+      · cases fit
     have shared : ob.kind = .shared := by
-      obtain ⟨ob0, found0⟩ := Option.ne_none_iff_exists'.1 there0
+      by_cases running : m.ended = none
+      · obtain ⟨_, there, shared⟩ := atGuard reach running rfl
+        obtain rfl := Option.some.inj (found.symm.trans there)
+        exact shared
+      have previous := running_of_stepAt step
+      obtain ⟨ob0, found0, shared0⟩ := atGuard reach0 previous (ending_strands step previous running).symm
       have life := (OtherStep.Inv.step inv0 step).life o
       rw [found0, found] at life
-      exact life.1.trans ((counted h free reach0 (running_of_stepAt step)).registry.shared o ob0 found0)
+      exact life.1.trans shared0
     obtain ⟨v, get⟩ := live ob found shared alive
     obtain ⟨typed, invariants⟩ := value v get
     exact ⟨v, get, typed, invariants⟩

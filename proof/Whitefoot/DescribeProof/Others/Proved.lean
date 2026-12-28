@@ -52,7 +52,14 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
         VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs) := by
   have before := soFar_before so sub
   have described : R.Described src env entryStart (made :: earlier) := so.before _ sub
-  obtain ⟨strand, fn, s0, st0, inputs0, H⟩ := FormsProof.here_of h covered free before described ready
+  obtain ⟨_, _, _, g, _, _, _, sub', ready', _, ran, eq, _, _⟩ :=
+    FormsProof.waited prior m so.execution st seen look mode
+  rw [frames] at eq
+  have same : f = g := (List.cons.inj eq).1
+  subst g
+  have source := SiteCode.has_of_ran h.contexts.sites
+    (Home.ready_home h free (newest_reached (soFar_before so sub').execution) ready').2 ran.row
+  obtain ⟨strand, fn, s0, st0, inputs0, H⟩ := FormsProof.here_of h covered free before described ready source
   have reach0 := newest_reached before.execution
   obtain ⟨owned, _⟩ := owned_reached h free reach0
   have staged : AtomicPoints.Staged (R.source src) f.point := by

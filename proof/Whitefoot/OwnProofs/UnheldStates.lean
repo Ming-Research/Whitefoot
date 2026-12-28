@@ -5,8 +5,7 @@ import Whitefoot.OwnProofs.OtherRoots
 
 A strand writes the state of an object only while it holds the object, or in
 the step that makes it. So a step at a machine where no strand holds an object
-leaves its state as it was, but for the release of an object whose life has
-ended, after which the state holds no value (`step_state`). The host writes
+leaves its state as it was, except when released or delivered to a close, after which the state holds no value (`step_state`). The host writes
 only what the strand that waits for it names, which is no such state
 (`production_state`).
 -/
@@ -24,7 +23,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m�
 object's life had ended. -/
 def Left (o : ObjId) (m m' : Machine P) : Prop :=
   RootKept.Same (.state o) m.store m'.store ∨
-    m'.store.root? (.state o) = none ∧ ∃ ob, m.obj? o = some ob ∧ ob.live = false
+    m'.store.root? (.state o) = none ∧ (∃ ob, m.obj? o = some ob ∧ ob.live = false) ∨
+    m'.store.root? (.state o) = none ∧ ∃ ob, m'.obj? o = some ob ∧ ob.live = false
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A release of a whole root leaves nothing there. -/
@@ -83,7 +83,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
             · subst eq
               obtain ⟨ob, found, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
                 (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (by rw [hp]; exact List.mem_cons_self) rfl
-              exact .inr ⟨by rw [store]; exact release_gone hr, ob, found, dead⟩
+              exact .inr (.inl ⟨by rw [store]; exact release_gone hr, ob, found, dead⟩)
             · exact other fun root => eq (Root.state.inj root)
           | frozen => exact other fun root => nomatch root
           | word => exact other fun root => nomatch root
@@ -91,14 +91,28 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
         · exact other fun root => off a "%spawn-result" root.symm
         · exact other fun root => off a x (root.symm.trans bound)
     | endOfLife o' recv =>
-      obtain rfl : recv = none := origin
-      cases hr : endOfLife m st.id o' none with
+      have due : ExitFacts.lifeReceiver R st.frames recv rest := origin
+      cases hr : endOfLife m st.id o' recv with
       | error err => simp [pendingStep, hr] at hss
       | ok res =>
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hss
         cases hss
-        exact .inl (show RootKept.Same (.state o) m.store m₃.store from .of_eq (StoreSame.endOfLife_none_store hr))
+        cases recv with
+        | none => exact .inl (.of_eq (StoreSame.endOfLife_none_store hr))
+        | some d =>
+          obtain ⟨f, callers, x, _, rfl⟩ := due.root
+          obtain ⟨ob, _, _, _, _, _, put, _⟩ := life_put hr
+          have kept := RootKept.put_same put (Ne.symm (off f.act x))
+          by_cases eq : Root.state o = ob.kind.root o'
+          · have same : o = o' := by
+              cases kind : ob.kind <;> rw [kind] at eq <;> cases eq <;> rfl
+            subst o'
+            refine .inr (.inr ⟨?_, ConsumeKeeps.endOfLife_dead hr⟩)
+            change m₃.store.root? (.state o) = none
+            unfold RootKept.Same at kept
+            rw [kept, ← eq, Store.root?_setRoot_self]
+          · exact .inl ((RootKept.setRoot_same _ _ eq).trans kept)
     | drop act =>
       simp only [pendingStep] at hss
       split at hss
@@ -160,11 +174,11 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
               spared ((stateRootsHeld C P Ty R m s st reach hend hs f top).1 p hp)
           | share o dest n => exact share_ctl_same hss red (own rfl dest List.mem_cons_self)
           | create kind w v dest n =>
+            refine create_ctl_same hss ?_ red (own rfl dest List.mem_cons_self)
+            intro same
+            rw [hM1c] at same
             cases kind with
             | shared =>
-              refine create_ctl_same hss ?_ red (own rfl dest List.mem_cons_self)
-              intro same
-              rw [hM1c] at same
               obtain ⟨ob, found⟩ := Option.ne_none_iff_exists'.mp here
               obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
               have at_ : q = o := by simpa using List.find?_some hq
@@ -173,7 +187,10 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
               have below := wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq)
               rw [show o = (f.origin, (m.counts f.origin).creations) from Root.state.inj same] at below
               exact Nat.lt_irrefl _ below
-            | _ => exact False.elim rf.edge
+            | frozen | word => cases same
+          | close handle dest n =>
+            obtain ⟨x, place, _⟩ := rf.closes _ _ _ rfl
+            exact close_ctl_same hss red (.other fun root => off f.act x (by rw [← root, place]; rfl))
           | input dest n => exact input_ctl_same hss red (own rfl dest List.mem_cons_self)
           | host name args waits d ws n =>
             exact host_ctl_same hss red fun q hq =>

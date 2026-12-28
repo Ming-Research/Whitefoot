@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Others.Home
 import Whitefoot.ConcurrencyProof.AtomicInside
 import Whitefoot.DescribeProof.Continued
 import Whitefoot.DescribeProof.Entries
@@ -237,25 +238,20 @@ def Continues (src : Source) (fn : SourceFn) (p : SourcePt) (ctl : Control Sourc
 private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase = 2)
     (fit : Fit fn.body (p.pos, p.phase)) (act : ActId) :
     RowFinishes (Continues (R.source src) fn p) (loopHeaderRow fn p act) := by
-  have moves : ∀ q : SourcePt, q.fn = p.fn → q.pos = p.pos → q.phase ≠ 7 → q.phase ≠ 8 →
+  have other : Formed.prodAt fn.body p.pos ≠ some "atomic_stmt" := by
+    intro atomic
+    have phases := fit atomic
+    dsimp only at phases
+    omega
+  have moves : ∀ q : SourcePt, q.fn = p.fn → q.pos = p.pos →
       Continues (R.source src) fn p (.goto q) := by
-    intro q name pos seven eight
+    intro q name pos
     refine ⟨fun n mem => ?_, fun _ mem => nomatch mem⟩
-    have dest : n = q := List.mem_singleton.mp mem
+    have eq : n = q := List.mem_singleton.mp mem
     subst n
-    refine ⟨name, ⟨?_, ?_⟩⟩
-    · intro c _ inside
-      rcases inside with pref | ⟨_, eq⟩
-      · change (c ++ [0]) <+: q.pos at pref
-        rw [pos] at pref
-        exact .inl (.inl pref)
-      · exact (eq.elim seven eight).elim
-    · intro atomic
-      change Formed.prodAt fn.body q.pos = some "atomic_stmt" at atomic
-      rw [pos] at atomic
-      have phases := fit atomic
-      dsimp only at phases
-      omega
+    refine ⟨name, ?_⟩
+    rw [pos]
+    exact goes_phase other
   unfold loopHeaderRow
   split
   · exact .outside _
@@ -265,15 +261,9 @@ private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase
       · refine readRefs_finishes _ ?_ _ _
         intro refs
         refine .finish _ ?_
-        refine moves _ ?_ ?_ ?_ ?_
-        · rfl
-        · rfl
-        all_goals change loopLaunchPhase ≠ _; decide
+        refine moves _ ?_ ?_ <;> rfl
       · refine .finish _ ?_
-        refine moves _ ?_ ?_ ?_ ?_
-        · rfl
-        · rfl
-        all_goals change leavePhase 1 ≠ _; decide
+        refine moves _ ?_ ?_ <;> rfl
     · exact .outside _
 
 /-- The controls of the row a strand executes next lead where `Leads` says. -/
@@ -281,10 +271,10 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
-    (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
+    (source : R.InSource src g.point) (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
     Leads (R.code src) (R.source src) g ∧ ∃ fn, (R.source src).fn? g.point.fn = some fn ∧ g.point.caller = none ∧
       ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready source
   have follows : ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
     rintro ctl ⟨reach, before, after, evs, ran⟩
     rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
@@ -306,8 +296,10 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremise
 /-- Each point a strand's activations go on at fits its statement, and is inside no
 atomic statement unless the activation executed a row before. -/
 theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) : ∀ (prior : List (Machine SourcePt))
-    (m : Machine SourcePt), DescribedSoFar (R := R) src env entryStart received m prior → m.ended = none → ∀ y ∈ m.strands,
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) : ∀
+    (prior : List (Machine SourcePt))
+    (m : Machine SourcePt), DescribedSoFar
+    (R := R) src env entryStart received m prior → m.ended = none → ∀ y ∈ m.strands,
       ∀ x ∈ targets y.mode y.frames, Came (R.source src) prior x := by
   intro prior
   induction prior with
@@ -350,7 +342,8 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
       have hy : y ∈ u.strands := by
         rw [eq] at mem
         exact mem
-      rcases strand_moves (c := R.started src entryStart received) (new := fun _ => m0.ended = none ∧ z.pending = [] ∧ z.mode = .run) hz
+      rcases strand_moves (c := R.started src entryStart received)
+          (new := fun _ => m0.ended = none ∧ z.pending = [] ∧ z.mode = .run) hz
           (fun _ _ l p r => ⟨l, p, r⟩) raw y hy with same | moved
       · exact came_later (old y same x there)
       by_cases hr : ∃ g rest, z.frames = g :: rest ∧ Ready m0 t g
@@ -366,8 +359,12 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
         have own : g ∈ z.frames := by
           rw [frames]
           exact List.mem_cons_self
-        have leads := (ready_leads h covered free so0 described0 ready
-          (old0 _ (mem_targets List.mem_cons_self)).1).1
+        have leads : Leads (R.code src) (R.source src) g := by
+          intro ctl ends
+          obtain ⟨_, _, _, _, ran⟩ := id ends
+          have source := SiteCode.has_of_ran h.contexts.sites (Home.ready_home h free (newest_reached earlier) ready |>.2) ran
+          exact (ready_leads h covered free so0 described0 ready source
+            (old0 _ (mem_targets List.mem_cons_self)).1).1 ctl ends
         rcases moved with ⟨move, _⟩ | born
         · rw [frames, mode] at move
           refine move_came move leads ⟨m0, before, g, List.suffix_refl _, ?_, rfl⟩ old0 x there
@@ -394,14 +391,16 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
           cases there
         | cons g rest =>
           obtain ⟨X, here, mode', frames', _⟩ :=
-            own_step (R := w.realized src env entryStart received) reach0 hz run frames (fun r => hr ⟨g, rest, frames, r⟩) step
+            own_step (R := w.realized src env entryStart received) reach0 (owned_reached h free (newest_reached earlier)).2 hz run frames
+              (fun r => hr ⟨g, rest, frames, r⟩) step
           obtain ⟨k, kmem, kact⟩ := targets_frame there
           have yid : y.id = t := by
             rw [← ExitHistory.frame_ids reach live mem k kmem]
             rcases move_acts move k kmem with ⟨f, fmem, same⟩ | fresh
             · rw [← same, ExitHistory.frame_ids reach0 live0 zmem f fmem, zid]
             · exact (none_ frames fresh).elim
-          obtain rfl := Option.some.inj ((strand_listed (R := w.realized src env entryStart received) reach.2.2.1 mem yid).symm.trans here)
+          obtain rfl := Option.some.inj
+            ((strand_listed (R := w.realized src env entryStart received) reach.2.2.1 mem yid).symm.trans here)
           refine came_later (old z zmem x ?_)
           rw [run, frames]
           rw [mode', frames'] at there

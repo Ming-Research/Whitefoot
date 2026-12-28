@@ -93,7 +93,7 @@ structure Closes (m1 : Machine SourcePt) (owed : List RowEvent) : Prop where
   next : ∃ T, R.stateAt src (SPt.of e.dst) = some T ∧ ∀ x ∈ T.roots, ∃ y ∈ (st0.applyAll e.acts).roots, y.1 = x.1
   slots : ∀ st1, m1.strand? s = some st1 → ∀ v, out v →
     slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
         f.readAct) = true
   gives : R.StartGives src m s f (st0.applyAll e.acts) out
 

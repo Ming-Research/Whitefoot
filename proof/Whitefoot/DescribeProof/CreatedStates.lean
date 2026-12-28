@@ -13,7 +13,7 @@ the value at the object's root and writes the handle to a separate binding
 
 namespace Kernel.DescribeProof.CreatedStates
 
-open ReadyArrivalsProof Others FormsProof ObjectsMade GuardedStates
+open ReadyArrivalsProof EndedStates Others FormsProof ObjectsMade GuardedStates
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m m' : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -25,22 +25,18 @@ theorem installed {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P 
     {walk : Owned → List ObjId} {v : Owned} {d : Place} {next : P}
     (step : A.StepFrom n s st n') (run : RunningFrame A.code A.env n s st g)
     (row : A.result n st g = .ok store evs (.create k walk v d next)) :
-    n'.store.get? ⟨.state (g.origin, (n.counts g.origin).creations), []⟩ = some (.owned v) := by
-  have shared : k = .shared := by
-    obtain ⟨_, _, _, _, _, _, at_⟩ := SharesKept.at_of step.1 run row
-    have control := at_.control
-    cases k
-    · rfl
-    all_goals simp [controlMatches] at control
-  subst k
+    n'.ended = none ∧
+      n'.store.root? (k.root (g.origin, (n.counts g.origin).creations)) = some (.owned v) := by
   obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination step.1 run row
   obtain ⟨_, fr⟩ := run.2.2.2.2.2
-  have put := (WaitingCreate.step_of step run fr row).stored
+  have created := WaitingCreate.step_of step run fr row
+  refine ⟨created.live, ?_⟩
+  have put := created.stored
   let id : ObjId := (g.origin, (n.counts g.origin).creations)
-  have same : (store.setRoot (.state id) (some (.owned v))).setRoot (.binding g.act name)
+  have same : (store.setRoot (k.root id) (some (.owned v))).setRoot (.binding g.act name)
       (some (.owned (.handle id))) = n'.store := Option.some.inj put
-  change n'.store.root? (.state id) = _
-  rw [← same, Store.root?_setRoot_ne _ _ _ _ (by intro e; cases e), Store.root?_setRoot_same]
+  change n'.store.root? (k.root id) = _
+  rw [← same, Store.root?_setRoot_ne _ _ _ _ (by cases k <;> intro e <;> cases e), Store.root?_setRoot_same]
 
 /-- The check at a listed creation is made in the state after its argument's acts. -/
 theorem judged {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
@@ -97,15 +93,20 @@ theorem Birth.meets (birth : Birth R src env m m' s f o) (h : DescribePremises w
   have reach := newest_reached so.execution
   obtain ⟨strand, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row h free reach
   obtain ⟨y, fn, s0, st0, inputs, H⟩ := here_of h covered free so described birth.ready
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached so.execution) birth.ready) row)
   obtain rfl := Option.some.inj (H.at_.symm.trans run.2.2.1)
   obtain rfl := Option.some.inj (H.state.symm.trans at_)
   have step := (stepBy_started (R.started src start received) env m s).trans birth.step
   have from_ := RootsLive.step_from (R := w.realized src env start received) (fun _ => owned_reached h free)
     reach H.at_ step
-  have get : m'.store.get? ⟨.state o, []⟩ = some (.owned v) := by
-    rw [id]
-    exact installed from_ run row
-  refine fun _ => ⟨fun _ _ _ _ => ⟨v, get⟩, fun z there => ?_⟩
+  obtain ⟨live, root⟩ := installed from_ run row
+  rw [← id] at root
+  have registry := (counted h free (reach.tail (s := .strand s) step) live).registry
+  refine fun _ => ⟨fun ob found shared _ => ?_, fun z there => ?_⟩
+  · obtain rfl := registry.shared (k := k) (o := o) ⟨ob, found, shared⟩ root
+    exact ⟨v, root⟩
+  obtain rfl := registry.shared (o := o) (k := k) (registry.state .shared o (.owned z) there) root
+  have get : m'.store.get? ⟨.state o, []⟩ = some (.owned v) := root
   cases get.symm.trans there
   obtain ⟨b, out, u, along, ⟨after, edge⟩, same, utype, typed, value⟩ :=
     ObjectRows.created_value H covered h.accepts h.reads h.laws h.sound h.validity expressions row listed

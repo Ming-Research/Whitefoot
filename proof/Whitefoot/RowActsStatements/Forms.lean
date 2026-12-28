@@ -128,7 +128,7 @@ def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       let a1 := { a with store := m1.store.emptied st1.owedPlaces }
       versionsFollow (R.setting src) (st0.applyAll e.acts) v a1 = true ∧
         slotsAgree (R.setting src) (st0.applyAll e.acts) v a1 g.readAct
-          (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
+          (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
             g.readAct) = true
 
 /-- `EdgeTakenBy` of some run at the row. -/
@@ -148,7 +148,9 @@ def Reader.RunAtRow (R : Reader) (src : SourceProgram) (prior : List (Machine So
     (∀ n later, (n :: later) <:+ prior → earlier.length < later.length → ∀ g, ¬ Ready n s g) ∧
     R.Traced src s f.readAct (made :: earlier) (SPt.of f.point) (R.reading src made earlier s f) inputs
 
-/-- What one step of a strand is of the edges of its point, but for a call.
+/-- What one step of a strand is of the edges of its point, but for a call. It
+is of the steps of the source's rows (`InSource`): a definition the build
+supplies has no edges.
 
 - `goes`: a row at a point that makes no call, after which the strand goes on
   in the same activation, took an edge to the point it goes on at. Of a row
@@ -162,8 +164,9 @@ def Reader.RunAtRow (R : Reader) (src : SourceProgram) (prior : List (Machine So
 - `ends`, `stops`: as in `FormsTake`; each speaks of one step already. -/
 structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
-  goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
-    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
+  goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.InSource src f.point →
+    ¬ PassesCall (R.symbolic src) (SPt.of f.point) → ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 →
+      m1.strand? s = some st1 →
       st1.goesOn = some g → g.act = f.act →
       ∀ strand store events c, m.strand? s = some strand →
         execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
@@ -176,13 +179,13 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start :
     st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
       ∃ inputs, R.RunAtRow src prior s f inputs ∧ R.EdgeTakenBy src m prior s f g m1 st1 m1.view [] inputs
-  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → R.InSource src f.point → m.strand? s = some st →
     f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
-  stops : R.Described src env start (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
-    stuckOwner why = some .operations → R.SiteReached src
+  stops : R.Described src env start (m :: prior) → ∀ s why, RunsSource (R := R) src m s →
+    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why = some .operations → R.SiteReached src
 
 /-! ### The forms in four groups
 
@@ -209,11 +212,11 @@ inductive RowGroup where
 
 /-- The group of a statement's phase 0. A call takes its arguments, which is
 all that is left to say of its row where the strand enters no function. -/
-def openingGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) : RowGroup :=
+def openingGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) : RowGroup :=
   let es := rowExprs s
-  if es.any fun e => (objectOf prm src e).isSome || (spawnOf prm src e).isSome then .sharing
+  if es.any fun e => (objectOf prm src e).isSome || (startedCall? prm src caller e).isSome then .sharing
   else if s.prod == "return_stmt" || (propagated? s).isSome then .returning
-  else if es.any fun e => (callOf prm src e).isSome || (declaredCall? prm sp src e).isSome then .taking
+  else if es.any fun e => callsFunction prm src caller e || (declaredCall? prm sp src caller e).isSome then .taking
   else match s.prod with
   | "atomic_stmt" => .sharing
   | "loop_stmt" | "invariant_stmt" | "break_stmt" | "continue_stmt" | "expr_stmt" | "give_stmt" | "if_stmt"
@@ -226,11 +229,11 @@ def openingGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams �
   | _ => .taking
 
 /-- The group of a phase of a statement whose row is `stmtRow`'s. -/
-def stmtGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (phase : Nat) :
+def stmtGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (phase : Nat) :
     RowGroup :=
   if leavePhase 0 ≤ phase then .plain
   else match phase with
-  | 0 => openingGroup prm sp src s
+  | 0 => openingGroup prm sp src caller s
   | 8 => .plain
   | 5 | 6 | 7 | 12 | 15 => .sharing
   | 13 => if s.prod == "return_stmt" || s.prod == "let_stmt" then .returning else .sharing
@@ -261,14 +264,14 @@ def pointGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
       else .taking
     | none =>
       match partMove? pi.scope pi.stmt with
-      | none => stmtGroup prm sp src pi.stmt pt.phase
+      | none => stmtGroup prm sp src pt.fn pi.stmt pt.phase
       | some m =>
         if pt.phase = 0 then .taking
         else if pt.phase = afterPartMove then
-          match openingGroup prm sp src m.stmt with
+          match openingGroup prm sp src pt.fn m.stmt with
           | .plain => .taking
           | group => group
-        else stmtGroup prm sp src m.stmt pt.phase
+        else stmtGroup prm sp src pt.fn m.stmt pt.phase
 
 /-- `pointGroup` under the reader's parameters. -/
 def Reader.rowGroup (R : Reader) (src : SourceProgram) (pt : SourcePt) : RowGroup :=
@@ -278,9 +281,9 @@ def Reader.rowGroup (R : Reader) (src : SourceProgram) (pt : SourcePt) : RowGrou
 operation's domain or a subscript reached a site (`stops`), and so did the
 test of a guard (`guards`), which is of the group of atomic statements as the
 step into their block is (`enters`). -/
-structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
-  goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = group →
+structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.InSource src f.point → R.rowGroup src f.point = group →
     ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
       st1.goesOn = some g → g.act = f.act →
@@ -291,12 +294,12 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
           let gone := names.map (Root.binding f.act)
           R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach store events gone rel) gone
         | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view []
-  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → R.rowGroup src f.point = group →
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → R.InSource src f.point → R.rowGroup src f.point = group →
     m.strand? s = some st → f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
-  stops : R.Described src env start (m :: prior) → ∀ s f st why, Ready m s f → R.rowGroup src f.point = group →
+  stops : R.Described src env start (m :: prior) → ∀ s f st why, Ready m s f → R.InSource src f.point → R.rowGroup src f.point = group →
     m.strand? s = some st → execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
     stuckOwner why = some .operations → R.SiteReached src
   enters : group = .sharing → R.Described src env start (m :: prior) → ∀ s f st callers o header seen next,
@@ -313,7 +316,7 @@ forms. -/
 def GroupReachesEdges (group : RowGroup) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic →
-    EveryDescribed (GroupTakesEdges group)
+      EveryDescribed (GroupTakesEdges group)
 
 /-- The jumps, and the statements of one expression that enters no function
 and makes no object (#2025). -/

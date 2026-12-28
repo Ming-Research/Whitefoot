@@ -146,6 +146,9 @@ theorem row_after {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {f
     exact one e (goes rfl rfl)
   | create kind walk value dest q => exact one (Strands.ctlCreate_strands ok) (goes rfl rfl)
   | share o dest q => exact one (Strands.ctlShare_strands ok) (goes rfl rfl)
+  | close handle dest q =>
+    obtain ⟨_, _, _, _, e⟩ := Strands.ctlClose_strands ok
+    exact one e (goes rfl rfl)
   | scopeExit ends rel q =>
     obtain ⟨_, e⟩ := Strands.scopeExit_strands ok
     exact one e (goes rfl rfl)

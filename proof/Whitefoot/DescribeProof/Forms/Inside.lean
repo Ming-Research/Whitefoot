@@ -214,16 +214,18 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         s f.readAct r0 record0
       have soMade := soFar_before so left.1
       have describedMade := so.before _ left.1
-      obtain ⟨strandG, fnG, sG, stG, inputsG, G⟩ := FormsProof.here_of h covered free soMade describedMade left.2.1
       obtain ⟨n1, strand1, store, events, ctl, sub, step, _, running, row, mem⟩ :=
         next_point h free so.execution ready arrives left
+      have sourceG := SiteCode.has_of_ran h.contexts.sites
+        (ready_home h free (newest_reached soMade.execution) left.2.1).2 row
+      obtain ⟨strandG, fnG, sG, stG, inputsG, G⟩ := FormsProof.here_of h covered free soMade describedMade left.2.1 sourceG
       obtain rfl := Option.some.inj (running.symm.trans G.at_)
       have cameG : Came (R.source src) earlier (g.act, g.point) := by
         obtain ⟨live, z, hz, _, _, mode, callers, frames⟩ := id left.2.1
         refine came h covered free earlier made soMade live z (List.mem_of_find?_eq_some hz) _ ?_
         rw [mode, frames]
         exact mem_targets List.mem_cons_self
-      obtain ⟨_, fn1, found1, _, follows⟩ := ready_leads h covered free soMade describedMade left.2.1 cameG.1
+      obtain ⟨_, fn1, found1, _, follows⟩ := ready_leads h covered free soMade describedMade left.2.1 sourceG cameG.1
       obtain ⟨sameFn, goes⟩ := (follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point mem
       obtain rfl := Option.some.inj (found1.symm.trans G.fn_)
       obtain rfl : fn1 = fn := by
@@ -280,7 +282,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
             rintro q rfl
             have eq : f.point = q := List.mem_singleton.mp mem
             rw [← eq]
-            exact ready_plain h free (newest_reached so.execution) ready
+            exact (ready_home h free (newest_reached so.execution) ready).2
           rcases G.row row ordinary with code | ⟨header, _⟩
           · exact ⟨code, by rw [← code]; exact row⟩
           · omega

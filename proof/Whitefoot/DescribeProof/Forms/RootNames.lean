@@ -174,7 +174,8 @@ private theorem roots_write (st : State σ) (root : String) (place : SPath) (w :
   · exact .same rfl
 
 private theorem roots_writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) (ver : String) : RootsFrom st (st.writeThrough ref targets place w ver) := by
+    (w : WriteKind) (ver : String) (region : State.ThroughSource) :
+    RootsFrom st (st.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine rootsFrom_foldl ?_ _ _
   rintro T ⟨t, i⟩
@@ -206,7 +207,7 @@ theorem act_roots {act : Act σ} (rootless : DescribeProof.Formed.rooting act = 
     exact .grown (((grown_addValue _ _ _ _).trans (grown_addValue _ _ _ _)).trans
       (grown_addFact _ _ _ _ (by decide)))
   | write root place w ver => exact roots_write _ _ _ _ _
-  | through ref place w ver => exact roots_writeThrough _ _ _ _ _ _
+  | through ref place w ver => exact roots_writeThrough _ _ _ _ _ _ _
   | branch c truth site => exact .grown (grown_addFact _ _ _ _ (by decide))
   | arm s arms k site => exact .grown (grown_arm _ _ _ _ _)
   | declare => cases rootless

@@ -36,22 +36,73 @@ def accesses {P : Type} : Row P → Store → List (Bool × Place)
 /-- A loop whose upper endpoint reads a binding. -/
 def counted : String := program "" ["  let n = 2_u64;", "  for (i in 0_u64..n) {", "    let t = i;", "  }"]
 
+def currentEntry (code : SourceCode) (f : Frame SourcePt) : Row SourcePt :=
+  Code.rowAt code f.point f.act
+
+/-- The former entry row specialized to `0_u64..n`. Writing the lower
+capture before reading `n` leaves both captures correct in this program. -/
+def oldEntry (_ : SourceCode) (f : Frame SourcePt) : Row SourcePt :=
+  let lower := Place.binding f.act (hiddenName "lower" [1])
+  let upper := Place.binding f.act (hiddenName "upper" [1])
+  let binder := Place.binding f.act (binderName "i" [1, 0])
+  .write lower (.owned (.int 64 false 0)) (.read (Place.binding f.act (binderName "n" [0])) fun u =>
+    match u with
+    | .owned (.int 64 false _) =>
+      .write upper u (.read lower fun b => .write binder b (.finish (.goto { f.point with phase := 2 })))
+    | _ => .outside "a counted loop endpoint that is no u64")
+
 /-- The accesses of the row at the loop's entry in the run, by the names of
 their bindings. -/
-def entered : List (List (Bool × String)) :=
+def enteredAt (text : String) (pos : SPos) (inputs : List String)
+    (entry : SourceCode → Frame SourcePt → Row SourcePt) : List (List (Bool × String)) :=
+  (treeOf text).toList.flatMap fun tree =>
+    let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
+    (DeclaredPlaces.machines code).filterMap fun m => do
+      let f ← StatementInstances.atPoint m
+      guard (f.point.pos == pos && f.point.phase == 0)
+      let names := inputs ++ [hiddenName "lower" pos, hiddenName "upper" pos, binderName "i" (pos ++ [0])]
+      return (accesses (entry code f) m.store).map fun (write, p) =>
+        (write, (names.find? fun x => Place.binding f.act x == p).getD "")
+
+def entered := enteredAt counted [1] [binderName "n" [0]]
+
+-- The upper endpoint is read first, and then the three bindings are written,
+-- the last from the first.
+def expected : List (List (Bool × String)) :=
+  [[(false, binderName "n" [0]), (true, hiddenName "lower" [1]), (true, hiddenName "upper" [1]),
+    (false, hiddenName "lower" [1]), (true, binderName "i" [1, 0])]]
+
+#guard entered currentEntry == expected
+#guard entered oldEntry != expected
+#guard entered oldEntry == [[(true, hiddenName "lower" [1]), (false, binderName "n" [0]),
+  (true, hiddenName "upper" [1]), (false, hiddenName "lower" [1]), (true, binderName "i" [1, 0])]]
+
+/-- Whether that row leaves 0 in the lower capture and `upper` in the upper
+one. -/
+def captured (entry : SourceCode → Frame SourcePt → Row SourcePt) (upper : Int) : List Bool :=
   (treeOf counted).toList.flatMap fun tree =>
     let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
     (DeclaredPlaces.machines code).filterMap fun m => do
       let f ← StatementInstances.atPoint m
       guard (f.point.pos == [1] && f.point.phase == 0)
-      let names := [binderName "n" [0], hiddenName "lower" [1], hiddenName "upper" [1], binderName "i" [1, 0]]
-      return (accesses (Code.rowAt code f.point f.act) m.store).map fun (write, p) =>
-        (write, (names.find? fun x => Place.binding f.act x == p).getD "")
+      let strand ← m.strand? []
+      let .ok store _ _ := execRow strand.reach (entry code f) m.store [] | none
+      return [("lower", 0), ("upper", upper)].all fun (x, n) =>
+        sameHeld (store.get? (Place.binding f.act (hiddenName x [1]))) (some (.owned (.int 64 false n)))
 
--- The upper endpoint is read first, and then the three bindings are written,
--- the last from the first.
-#guard entered == [[(false, binderName "n" [0]), (true, hiddenName "lower" [1]), (true, hiddenName "upper" [1]),
-  (false, hiddenName "lower" [1]), (true, binderName "i" [1, 0])]]
+-- The upper capture has the value `n` had.
+#guard captured currentEntry 2 == [true]
+#guard captured currentEntry 0 == [false]
+#guard captured oldEntry 2 == [true]
+
+-- Even an empty interval reads both endpoints once, lower first [GRAM-13].
+-- Distinct bindings expose a reversed read and a premature capture.
+def descending : String := program "" ["  let lo = 3_u64;", "  let hi = 1_u64;", "  for (i in lo..hi) {", "  }"]
+
+#guard enteredAt descending [2] [binderName "lo" [0], binderName "hi" [1]] currentEntry ==
+  [[(false, binderName "lo" [0]), (false, binderName "hi" [1]),
+    (true, hiddenName "lower" [2]), (true, hiddenName "upper" [2]),
+    (false, hiddenName "lower" [2]), (true, binderName "i" [2, 0])]]
 
 /-! ## An operand that is moved and taken apart -/
 
@@ -100,7 +151,10 @@ def ordered (text : String) (pos : SPos) (change : ∀ {σ : StateSetting}, List
 def destructured : String := program purseDecl ["  let s = make_purse(first: 6_u64);",
   "  let Purse(count: c, token: t) = move s;", "  let x = c;"]
 
-def matched : String := program folderDecl ["  let o = make_ticket(first: 6_u64);", "  let k = 0_u64;",
+def matched : String := program
+  ("nocopy enum Ticket {\n  Blank();\n  Issued(serial: u64, seat: u64);\n}\n\n" ++
+    "fn make_ticket(first: u64) -> made: Ticket pure {\n  return Ticket::Issued(serial: first, seat: 7_u64);\n}\n\n")
+  ["  let o = make_ticket(first: 6_u64);", "  let k = 0_u64;",
   "  match move o {", "    Blank() => {", "      set k = 1_u64;", "    }", "    Issued(serial: n, seat: w) => {",
   "      set k = w;", "      set k = n;", "    }", "  }", "  let e = k;"]
 
@@ -109,5 +163,18 @@ def matched : String := program folderDecl ["  let o = make_ticket(first: 6_u64)
 -- The order in which the bindings are made before the operand is consumed.
 #guard ordered destructured [1] (change := consumedLast) == [false]
 #guard ordered matched [2] (change := consumedLast) == [false]
+
+-- The arm with no binders still consumes the same owner exactly once
+-- [OWN-13]. The order checks above select only edges with binders.
+def armMoves : List (Nat × List String) :=
+  (treeOf matched).toList.flatMap fun tree =>
+    let src := readSource tree
+    (src.fn? "main").toList.flatMap fun fn =>
+      (symEdgesOf DeclaredPlaces.params (declaredParams tree none) src fn { fn := "main", pos := [2], phase := 0 }).map
+        fun e => (e.k, e.acts.filterMap fun
+          | .write root [] .consumed _ => some root
+          | _ => none)
+
+#guard armMoves == [(0, [binderName "o" [0]]), (1, [binderName "o" [0]])]
 
 end CountedEndpoints

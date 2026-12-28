@@ -14,7 +14,8 @@ import Whitefoot.DescribeProof.PointEdges
 `Described` gives a symbolic run at each point where a strand executes a row
 next. `Here` is what a row and the edges of its point take of that: the
 statement at the point, the state there, the run, and whether the row
-executes the statement or prepares a site. `here_of` gives it. The point has an edge (`point_edge`),
+executes the statement, prepares a run of members or tests a counted site's
+header. `here_of` gives it. The point has an edge (`point_edge`),
 and the code then has a transfer for each edge of it (`Here.listed`).
 -/
 
@@ -139,11 +140,12 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
 theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f) :
+    (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
+    (source : R.InSource src f.point) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
   have reach := newest_reached so.execution
   have caller := Others.ready_plain h free reach ready
-  obtain ⟨inputs, traced, follows, slots, started⟩ := described.1 s f ready
+  obtain ⟨inputs, traced, follows, slots, started⟩ := described.1 s f ready source
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨st0, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
     inputs h.laws h.sound h.accepts.headers formed (traced_run traced)

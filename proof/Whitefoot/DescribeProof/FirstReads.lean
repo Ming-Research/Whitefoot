@@ -748,13 +748,13 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
     | some pi =>
       have fine := fresh f pi hf hi
       have own := names f (List.mem_of_find?_eq_some hf)
-      obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+      have counter := counter_apart (pt := pt) own hi act
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp hi
       have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
         intro y r found_ same
         cases same
         rw [← eq] at found_
         exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt own pt.pos).lookup found_)
-      have counter := counter_apart (pt := pt) own hi act
       by_cases zero : pt.phase = 0
       · cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
         | some found =>

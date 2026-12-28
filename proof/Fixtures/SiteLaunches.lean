@@ -26,10 +26,13 @@ open Lean Elab Term in
 elab "program_source%" : term => return Probe.RowsRealized.sourceExpr program
 
 /-- The loop's code, with its derived site. -/
-def code : SiteCode :=
+def sites : SiteCode :=
   ⟨{ source := program_source%, params := secondCaseParams }, [{ fn := "main", first := [1], form := .loop }]⟩
 
-#guard sitesOf secondCaseParams code.base.source == code.sites
+#guard sitesOf secondCaseParams sites.base.source == sites.sites
+
+/-- An execution of it, whose entry receives nothing. -/
+def code : Started SiteCode := ⟨sites, {}, EntryStart.formed_empty⟩
 
 def env : Env := { overlap := fun _ _ => true }
 
@@ -96,7 +99,7 @@ def second : StrandId := lit% ((started.members.find? (·.2.index == 1)).map (·
 /-- The place the view of an iteration names. -/
 def element : SitePlace :=
   { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩
-    offsets := [.value (binderName "k" [1, 0, 0]) [1, 0, 1]], fn := "main", path := [.iteration [1]] }
+    offsets := [.value (binderName "k" [1, 0, 0]) [1, 0, 1]], fn := "main", path := [.iteration [1]], here := [1, 0, 1] }
 
 /-- A strand's run alone, with what it read last of the offset. -/
 def alone : Nat → Machine SourcePt → List (Option Nat) → Machine SourcePt × List (Option Nat)
@@ -119,14 +122,14 @@ theorem alone_seen : ∀ (n : Nat) (m : Machine SourcePt) (seen : List (Option N
 def firstSeen : List (Option Nat) := seenAt second element.fn element.offsets started []
 
 def toWrite : Nat := lit%
-  ((List.range 20).find? fun n => lastRead second element.fn element.offsets (alone n started firstSeen).1).getD 0
+  ((List.range 20).find? fun n => standsAt second element.fn element.here (alone n started firstSeen).1).getD 0
 
 def writing : Machine SourcePt × List (Option Nat) := alone toWrite started firstSeen
 
 /-- The element of the array at an index. -/
 def slot (i : Nat) : Place := (Place.binding ([], 0) (binderName "a" [0])).below (Layout.slotPath i)
 
-def reading : LaunchReading SourcePt SitePlace String := siteReading code env
+noncomputable def reading : LaunchReading SourcePt SitePlace String := siteReading code env
 
 /-- The value the second iteration computes. -/
 def two : Valuation := fun s => if s == .at 0 then 2 else 0
@@ -171,7 +174,7 @@ theorem starts : MemberStarts code env atLaunch (frameOf atLaunch) 1 second star
 iteration writes when it reaches the statement: the array's last. -/
 theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
     written = [slot 2] := by
-  refine ⟨⟨?_, element.loc, two, rfl, ⟨?_, .inr ⟨second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩⟩,
+  refine ⟨⟨?_, element.loc, two, rfl, ⟨?_, second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩,
     ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
   · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
       decide +kernel

@@ -1,8 +1,8 @@
 import Whitefoot.DescribeStatements.Formed
 
 /-!
-Other sources preserve what the state reads. `DescribeProof/Others.lean`
-proves the `others` clause apart from the placement of hidden slots. For
+Other sources preserve what the state reads, including hidden slots.
+`DescribeProof/Others/Proved.lean` proves `OthersAndAtomic`. For
 members run in order, `SiteFramesStand` records whose frames a strand reads.
 -/
 

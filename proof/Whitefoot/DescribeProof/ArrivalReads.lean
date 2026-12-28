@@ -155,18 +155,16 @@ theorem places_within {entry : Store} (ok : HoldsWithin entry) {opened : List (S
 
 section Reading
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- Every machine of an execution holds references only into what the activation
 of each may read. -/
-theorem stores_within {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {ms : List (Machine SourcePt)}
-    (ex : Execution (R.started src entryStart received) env ms) :
+theorem stores_within {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
     ∀ n ∈ ms, HoldsWithin n.store := by
   intro n hn
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem hn
-  exact holds_within (R := w.realized src env entryStart received)
+  exact holds_within (R := w.realized src env start received)
     (owned_reached h free (newest_reached (execution_suffix ms n earlier ex ⟨later, eq.symm⟩))).1
 
 /-- Each root an arrival places is at one the activation it is read in may
@@ -372,7 +370,7 @@ slot. -/
 theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
     (headed : (Formed.headerOf e.passed).isSome = true) {pt : SourcePt} (dst : e.dst = pt) (act : ActId) :
-    hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
+    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
   obtain ⟨good, dfn, plain, _⟩ := live_arrives _ _ _ fn e live
   rw [dst] at good dfn plain
   obtain ⟨q, found⟩ := Option.isSome_iff_exists.1 headed

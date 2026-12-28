@@ -171,10 +171,10 @@ def segmentsValue (v : Owned) : Bool :=
 #guard segmentsValue (L3.segmentsMake [2, 0, 3] (u 5))
 #guard segmentsValue (segmentRunOf 1 [0, 2] [u 5, u 6])
 
-/-- Whether the fit admits the value and the start's typing refuses
-it, in its cell too. -/
+/-- Whether the fit refuses the value, and with it the start's typing, in its
+cell too. -/
 def refusedSegments (v : Owned) : Bool :=
-  fitsTy actual segments v && !value segments v && !value (.prelude "Box" [segments]) (boxed v)
+  !fitsTy actual segments v && !value segments v && !value (.prelude "Box" [segments]) (boxed v)
 
 -- Boundaries that end past the elements or before their end, and too few of
 -- them: the count gives a segment that the machine does not select.
@@ -450,8 +450,7 @@ def readsAfterRelease : Lowered :=
 /-- The cells where `Shared` stands for a handle of a frozen `u64`. -/
 def frozenCells : TypeCells T :=
   { cells with
-    state := fun _ => none
-    content := fun t => if t == "Shared" then some (.frozen, "u64") else none }
+    object := fun t => if t == "Shared" then some (.frozen, "u64") else none }
 
 /-- The value of the frozen object. -/
 def frozenValue : Place := ⟨.frozen ([], 0), []⟩

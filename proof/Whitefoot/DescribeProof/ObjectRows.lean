@@ -52,11 +52,13 @@ theorem Makes.call (h : Makes prm src e) : ∃ ck op, e.kids = [.node "call" ck]
       · cases h
   · cases h
 
-theorem Makes.undeclared (h : Makes prm src e) : declaredCall? prm sp src e = none := by
+theorem Makes.undeclared {caller : String} (h : Makes prm src e) : declaredCall? prm sp src caller e = none := by
   obtain ⟨ck, op, kids, tail, plain, callee⟩ := h.call
   have calls : callOf prm src e = none := by simp [callOf, kids, tail, plain, callee]
   unfold declaredCall?
-  rw [calls]
+  have inst : instanceOf? prm src caller none e = none := by
+    simp [instanceOf?, kids, callee]
+  rw [calls, inst]
   simp [kids, tail, plain, callee]
 
 theorem Makes.unspawned (h : Makes prm src e) : spawnOf prm src e = none := by
@@ -71,6 +73,14 @@ theorem Makes.unspawned (h : Makes prm src e) : spawnOf prm src e = none := by
     cases kids'
     rw [plain] at marked
     cases marked
+
+theorem Makes.not_started {caller : String} (h : Makes prm src e) : startedCall? prm src caller e = none := by
+  obtain ⟨ck, op, kids, _, _, callee⟩ := h.call
+  unfold startedCall?
+  rw [h.unspawned]
+  have inst : instanceOf? prm src caller (some "spawn") e = none := by
+    simp [instanceOf?, kids, callee]
+  simp [inst]
 
 theorem Makes.unread (h : Makes prm src e) {rd : ActReads σ} {truth : σ.Ty} {fuel : Nat} {name : String} :
     exprActs prm sp src rd truth fuel name e = none := by
@@ -524,11 +534,11 @@ theorem stmtEdges_made {s e a : Tree} {op : ObjectOp} {rd : ActReads σ} {fuel :
   have only : ∀ {e'}, RowCall s e' → Makes prm src e' := fun h => by
     rw [← rowCall_same one at_ h]
     exact makes
-  have noCall : ∀ {e' dc}, declaredCall? prm sp src e' = some dc → RowCall s e' → False := fun found h => by
+  have noCall : ∀ {e' dc}, declaredCall? prm sp src f.name e' = some dc → RowCall s e' → False := fun found h => by
     rw [(only h).undeclared] at found
     cases found
-  have noStart : ∀ {e' x}, spawnOf prm src e' = some x → RowCall s e' → False := fun found h => by
-    rw [(only h).unspawned] at found
+  have noStart : ∀ {e' x}, startedCall? prm src f.name e' = some x → RowCall s e' → False := fun found h => by
+    rw [(only h).not_started] at found
     cases found
   have noValue : ∀ {e' nm x}, exprActs prm sp src rd σ.truth fuel nm e' = some x → RowCall s e' → False :=
     fun found h => by
@@ -540,7 +550,7 @@ theorem stmtEdges_made {s e a : Tree} {op : ObjectOp} {rd : ActReads σ} {fuel :
       rw [(only h).dispatched, (only h).unread] at found
       cases found
   have noTuple : (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ {dc},
-      ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c])) = some dc → False := by
+      ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src f.name (.node "expr" [c])) = some dc → False := by
     intro kind tuple dc found
     obtain ⟨c, call, declared⟩ := Option.bind_eq_some_iff.1 found
     exact noCall declared (call_tuple kind tuple call)

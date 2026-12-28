@@ -418,7 +418,7 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
       (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n :=
     fun n reach => owned_reached h free reach
   -- The row that began the wait is the one the strand executed at `made`.
-  obtain ⟨made', earlier', x, f', callers', store, evs, sub', ready', running, ran, eq, idle'⟩ :=
+  obtain ⟨made', earlier', x, f', callers', store, evs, sub', ready', running, ran, eq, _, idle'⟩ :=
     FormsProof.waited prior m ex st seen look mode
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq

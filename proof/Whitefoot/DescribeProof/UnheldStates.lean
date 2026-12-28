@@ -7,7 +7,7 @@ import Whitefoot.StateProof.ValueFrames
 # The state of an object no strand holds stays of its type (#2011)
 
 A step at a machine where no strand holds an object leaves its state as it was,
-or without a value where the object's life had ended (`UnheldStates.step_left`).
+or without a value after release or delivery to a close (`UnheldStates.step_left`).
 The invariants of a value's type read that value and the constants alone
 (`invariantsMet_store`), so the state meets after the step what it met before
 (`stateMeets_step`).
@@ -38,7 +38,7 @@ theorem stateMeets_step {w : Witness R} {permits : HostPermits}
     rw [found, found'] at life
     exact ⟨life.1, life.2.2.1⟩
   rcases Kernel.UnheldStates.step_left (R := w.realized src env start received) (Others.owned_reached h free reach).1 step
-    unheld here with same | ⟨gone, ob0, found0, dead⟩
+    unheld here with same | ⟨gone, ob0, found0, dead⟩ | ⟨gone, ob0, found0, dead⟩
   · have look : m'.store.get? { root := .state o, path := [] } = m.store.get? { root := .state o, path := [] } :=
       StateProof.get?_of_same_root _ same
     refine ⟨fun ob' found' shared alive => ?_, fun v holds => ?_⟩
@@ -60,6 +60,12 @@ theorem stateMeets_step {w : Witness R} {permits : HostPermits}
       cases alive
     · have none_ : m'.store.get? { root := .state o, path := [] } = none := gone
       rw [none_] at holds
+      cases holds
+  · refine ⟨fun ob' found' _ alive => ?_, fun v holds => ?_⟩
+    · obtain rfl := Option.some.inj (found0.symm.trans found')
+      exact Bool.noConfusion (dead.symm.trans alive)
+    · change m'.store.root? (.state o) = some (.owned v) at holds
+      rw [gone] at holds
       cases holds
 
 end UnheldStates

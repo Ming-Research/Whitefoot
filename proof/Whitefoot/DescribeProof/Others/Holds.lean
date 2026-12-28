@@ -659,8 +659,9 @@ theorem ready_turns {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (staged : Staged (R.source src) g.point) (ctl : Control SourcePt) (ends : Ends (R.code src) g ctl) :
     Turns (R.source src) g.point ctl := by
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
   obtain ⟨reach, before, after, evs, ran⟩ := ends
+  have source := SiteCode.has_of_ran h.contexts.sites (ready_home h free (newest_reached so.execution) ready).2 ran
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready source
   rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
   · rw [row] at ran
     exact (own_execRow_finishes reach (sourceRow_leads h.rows.texts H.fn_ H.caller (not_nested h.accepts.contexts H.mem)
@@ -941,6 +942,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     · exact later n' rest' shorter longer k same there
   have there : ∃ s1, stmtAt fn.body g.point.pos = some s1 := by
     obtain ⟨_, fn1, s1, _, _, H⟩ := FormsProof.here_of h covered free (soFar_before so sub) (so.before _ sub) ready
+      (Option.isSome_iff_exists.2 ⟨fn, by rw [name]; exact found⟩)
     have eq := H.fn_
     rw [name, found] at eq
     obtain rfl := Option.some.inj eq
