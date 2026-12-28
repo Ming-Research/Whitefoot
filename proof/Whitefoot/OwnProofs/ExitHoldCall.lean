@@ -272,8 +272,10 @@ theorem tail_inv {entry : P} {args : List (String × Held)} {rel : List (Place �
     ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
   have hfm : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
   have hentry : R.nodeOf entry = some (fn, 0) := S.rf.edge.2
-  have hnoopen : ∀ x, ¬ OpenAt R f x := fun x ho =>
-    (S.rf.tail entry args rel rfl).2 x (openAt_node S.rf.point S.rf.body ho).2
+  have hnoopen : ∀ x, ¬ OpenAt R f x := by
+    intro x ho
+    obtain ⟨_, t, label, _⟩ := openAt_node S.rf.point S.rf.body ho
+    exact (S.rf.tail entry args rel rfl).2 t label
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
     intro a x hp
     have hc := tail_same (r := .binding a x) hss fun y heq => by

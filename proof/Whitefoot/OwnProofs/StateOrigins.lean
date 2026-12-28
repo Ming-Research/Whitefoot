@@ -137,7 +137,7 @@ theorem originsAt_of_trackedAt {Ty : Type} {store : Store} {trace : History} {he
     {act : ActId} {b : Body Ty} {j : Nat} {a : AState Ty}
     (h : trackedAt store trace held act b j a) : originsAt store trace held act b j a := by
   intro o ⟨g, mem, valid, s⟩
-· rcases h.1 g mem valid o s with e | ⟨_, ⟨t, lab, _⟩, ⟨ho, _⟩, _⟩
+  rcases h.1 g mem valid o s with e | ⟨_, ⟨t, lab, _⟩, ⟨ho, _⟩, _⟩
   · exact Or.inr e
   · exact Or.inl ⟨t, lab, ho⟩
 

@@ -49,7 +49,7 @@ theorem tracked_keep (k : FrameSteps.Holds u t v t' act) (h : trackedAt u t held
     trackedAt v t' held act b j a := by
   obtain ⟨holders, binders, targets⟩ := h
   refine ⟨fun g hg valid o sel => ?_, binders, fun g hg valid o sel => ?_⟩
-  · rcases holders g hg valid o (k.1 g.name (.state o) sel) with e | right
+  · rcases holders g hg valid o (k.1 g.name (.state o) sel) with e | ⟨x, opened, binds, has⟩
     · exact .inl (entryRecords_keep k.2 e)
     · exact .inr ⟨x, opened, bindsHeld_keep k.2 binds, has⟩
   · obtain ⟨uses, i, ts, base, last, sl⟩ := sel

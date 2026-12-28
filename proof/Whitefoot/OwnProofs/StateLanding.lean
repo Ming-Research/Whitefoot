@@ -2495,7 +2495,7 @@ theorem origins_here (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) (held : 
     originsAt d.store (after d) held d.f.act d.b d.j d.input := by
   intro o sel
   obtain ⟨g, hg, valid, s⟩ := sel
-· have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
+  have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
     (fun _ => ⟨free g hg valid, input_user d hg⟩) (.state o) s
   rcases tin.1 g hg valid o points with en | ⟨_, ⟨t, hl, _⟩, ⟨ho, _⟩, _⟩
   · exact Or.inr (entry_kept d en)
@@ -2513,7 +2513,7 @@ theorem plain_kept (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
     rcases (store_src d tin (List.append_nil _).symm (fun _ hy => by cases hy) hg valid
         (d.output_user hm) (none_begun nb h.name)).1 sel with en | ⟨x, hl, ho, has⟩
     · exact Or.inl (entry_kept d en)
-    · exact Or.inr found
+    · exact Or.inr ⟨x, hl, binds_kept d (open_binder hl) (none_begun nb x) ho, has⟩
   · intro x hx h hm name valid
     have free : h.name ∉ d.node.evs.flatMap refWrites := by
       intro mem
@@ -2806,7 +2806,7 @@ theorem end_kept (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List
       · exact absurd has (miss y hy).2
   refine ⟨fun g hm valid o sel => Or.inl (origin g hm valid o sel), ?_,
     fun g hm valid o sel => Or.inl (origin g hm valid o sel.1)⟩
-· intro y hy g hm name valid
+  intro y hy g hm name valid
   obtain ⟨hin, miss⟩ := missed g hm valid
   obtain ⟨⟨t, lab, hy'⟩, has⟩ := tin.2.1 y hy g hin name valid
   rw [hl] at lab
