@@ -8,7 +8,7 @@ import Whitefoot.DescribeProof.Expressions.Operands
 
 A borrow of a run of elements is the run (`PlacesTo.runs`). A borrow of a place
 finds the place and forms a reference to it (`borrow_taken`): the acts find it
-too, where the store has one there, and one more act forms the reference below
+too, where the store has one there and a whole root holds an owned value, and one more act forms the reference below
 its root or through the reference it is reached by. What that act takes of the
 state beside the place is `ReferencesForm`.
 
@@ -187,7 +187,7 @@ def ReferencesForm : Prop :=
     ∀ c out, ActsTaken (R.setting src) st acts b c held out →
     ∀ acc events first next, K.Stands first acc st b → K.Stands next (acc ++ events) (st.applyAll acts) c →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
-    ∀ place keys, c.store.placeExists place = true → at_.Is (st.applyAll acts) c v place →
+    ∀ place keys, c.store.borrowedThere place = true → at_.Is (st.applyAll acts) c v place →
       at_.Keys (st.applyAll acts) v keys → FormationFacts st b (st.applyAll acts) c v at_ keys
 
 /-- What remains to be supplied for a reference to the length of selected entries:
@@ -816,7 +816,9 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm)
         rw [how, is] at forming
         rcases length_taken entries given is selected found forming given_ edge placed stands with
           ⟨t, evs, word, ks, ends, absent⟩ | done
-        · exact .inl ⟨by rw [outright]; simp, t, evs, word, ks, ends, absent⟩
+        · exact .inl ⟨by rw [outright]; simp, t, evs, word, ks, ends, by
+            unfold Store.borrowedThere
+            rw [absent, Bool.false_and]⟩
         · exact .inr done
     have measure := fun e is' => is ⟨e, is'⟩
     have ordinary : at_.forming name ty = some form := by
@@ -848,7 +850,7 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm)
       obtain ⟨goes, at_place, mem⟩ := forming_goes forming
       exact .inr (.stops why (K.map KeyedPlace.borrowed ends) (undefined.used at_place mem _ _ _))
     | gives events y z c out ends taken left value alike row =>
-      cases there : c.store.placeExists y.place with
+      cases there : c.store.borrowedThere y.place with
       | false =>
         exact .inl ⟨by rw [outright]; simp, c.store, events, y.place, y.keys, K.map KeyedPlace.borrowed ends, there⟩
       | true =>
@@ -860,7 +862,7 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm)
         obtain ⟨last, acts, names⟩ := place_formed h.laws wf forming formed (prior := out) (p := y.place)
           (keys := y.keys) fun v holds covers => by
             have says := value v holds covers
-            rcases says.1 there (forming_inUse forming formed) with is | number
+            rcases says.1 (Bool.and_eq_true_iff.mp there).1 (forming_inUse forming formed) with is | number
             rotate_left
             · exact .inr number
             have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace (.inl typedPlace) fuel' name as at_
