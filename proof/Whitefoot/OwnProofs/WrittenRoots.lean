@@ -209,7 +209,8 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     exact rooted_leaves good places
   | atomicBegin x p guard =>
     simp only [evAccesses]
-    exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) (.cons (fun _ => binder x) .nil))
+    exact .append (.flatMap fun y _ => .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil))
+      (.map fun y _ _ => binder y.1)
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 end Roots

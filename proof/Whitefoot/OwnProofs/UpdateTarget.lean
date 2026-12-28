@@ -78,7 +78,7 @@ theorem target_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : L
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
       (fun name eq => (RowOperands.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans known)
-    have start := WriteSource.binder_start d.toRowRun binder (fun z g begins => by
+    have start := WriteSource.binder_start d.toRowRun binder (fun _ z g begins => by
       rw [d.atomic_only begins] at last
       simp at last) d.finalBoundary bound
     rcases held o root with opened | named

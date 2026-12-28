@@ -39,7 +39,7 @@ def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
   m.ended = none →
     ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
-    m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false →
+    (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
@@ -48,7 +48,7 @@ def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ∀ st a held, InRow R src m prior s f [] acts st a held →
     TypedAfter rd st acts g x ∧
     ((∀ r, a.store.root? r = m.store.root? r) → (∀ i, i ∈ a.store.acts ↔ i ∈ m.store.acts) →
-      ∀ fin : WalkEnd Held, TestWalks [o] a.store
+      ∀ fin : WalkEnd Held, TestWalks (header.held o) a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
         WalkTaken st acts a held (fun _ _ => True) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
 
@@ -91,16 +91,15 @@ site.
   uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
   It is walked with the fuel of the reading or less, as the place inside an
   atom is: the row of a statement that moves a part takes such a place.
-- `guards`: the guard of an atomic statement, tested under the object it
-  takes, in the store the acts before it leave. They begin at the machine that
-  tests it, whose row has bound the statement's reference already: the act
-  that binds it can put there what is there, and it is asked that it did, so
-  that the two stores hold the same at every root, though not as one list
-  (`Fixtures/RowActsInstances.lean`). What chapter 7 says of a guard's reads is
-  said of the machine's store, while no other strand holds the object
-  (`HeadersMatchTheirStatements`), as where a statement is tested
-  (`atomicStep`). The execution has not ended there, as chapter 7 asks too.
-  The test is not part of a row, so its records are none.
+- `guards`: `atomicStep` evaluates the guard over all required objects
+  (`header.held o`) only when no other strand holds any of them [SHARE-2].
+  Even with the target free, the strand waits if another strand holds a
+  cancellation object named beside it. The row has already bound each
+  handle's reference. The preceding acts must leave a store that agrees
+  with the machine's at every root and on which activations are present
+  (`Fixtures/RowActsInstances.lean`). This lets the walk use chapter 7's
+  facts about guard reads in the live machine (`HeadersMatchTheirStatements`).
+  The test takes place outside the row and has no row records.
 - `handles`: the place of an atomic statement's handle, found again for a
   strand that waits at the statement, from an arrival with no record of a row
   (`InRow`). The edge into the block finds it before it binds the statement's

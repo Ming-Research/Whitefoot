@@ -1217,7 +1217,11 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
       all_goals first
         | exact hy
         | exact mem_write (mem_write hy)
-  | read | test | branch | storeRef | join | atomicBegin | atomicEnd =>
+  | read | test | branch | storeRef | join | atomicEnd =>
+    exact ⟨fun hy => .inl hy, fun hy => .inl hy⟩
+  | atomicBegin x h g =>
+    have live : (evStep c a (.atomicBegin x h g)).1.live = a.live := AState.bindStates_live _ _
+    rw [live]
     exact ⟨fun hy => .inl hy, fun hy => .inl hy⟩
   | joinOne x | input x _ | handle x _ =>
     refine ⟨fun hy => ?_, fun hy => .inl (mem_bind (s := writeEffect c a (wholeOf x)) x (mem_write hy))⟩
@@ -1695,13 +1699,15 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat}
       simp at hk
   | atomicBegin x h g =>
     rcases List.mem_append.mp hsa with h' | h'
-    · exact absurd hk (noWrites_resolve c a h sa h')
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h'
-      rcases h' with rfl | rfl
-      · simp at hk
-      · obtain rfl := List.mem_singleton.mp hl
-        obtain rfl := binding_root hy
-        exact .inr (.inr (List.mem_append_right _ (List.mem_singleton_self _)))
+    · obtain ⟨z, _, h'⟩ := List.mem_flatMap.mp h'
+      rcases List.mem_append.mp h' with h' | h'
+      · exact absurd hk (noWrites_resolve c a z.2 sa h')
+      · obtain rfl := List.mem_singleton.mp h'
+        simp at hk
+    · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp h'
+      obtain rfl := List.mem_singleton.mp hl
+      obtain rfl := binding_root hy
+      exact .inr (.inr (List.mem_append_right _ (List.mem_map.mpr ⟨z, hz, rfl⟩)))
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [evAccesses] at hsa
 
 omit [DecidableEq Ty] in
@@ -2246,21 +2252,28 @@ theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     · contradiction
   all_goals simp [Control.pendingDest] at hq
 
-/-- An atomic statement's begin, a node's last event, leaves its binding a
-reference to the object's state [SHARE-2]. -/
+/-- An atomic statement's begin, a node's last event, leaves each binding it
+names a reference to an object's state [SHARE-2]. -/
 theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x : String} {h : RPlace Ty}
-    {g : List (RPlace Ty)} (hl : evs.getLast? = some (.atomicBegin x h g)) :
-    ∃ o, store.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by
+    {g : AtomicHead Ty} (hl : evs.getLast? = some (.atomicBegin x h g)) {y : String}
+    (hy : y ∈ (Ev.atomicBegin x h g).begun) :
+    ∃ o, store.root? (.binding act y) = some (.ref ⟨.state o, []⟩) := by
   unfold controlMatches at hc
   generalize nodeReleases c st0 evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
   cases ctl
-  case atomicBegin o _ n =>
+  case atomicBegin o hd n =>
     simp only [hl, Bool.and_eq_true, beq_iff_eq] at hc
-    exact ⟨_, hc.2.1.1⟩
+    obtain ⟨_, ⟨⟨root, _⟩, len, zips⟩, _⟩ := hc
+    rcases Ev.mem_begun.mp hy with rfl | ⟨q, mem⟩
+    · exact ⟨o, root⟩
+    · obtain ⟨i, _, both⟩ := zip_of_left len mem
+      have here := List.all_eq_true.mp zips _ both
+      simp only [Bool.and_eq_true, beq_iff_eq] at here
+      exact ⟨i, here.1⟩
   case create k w v dest n =>
     cases k <;> simp [hl] at hc
   all_goals simp [hl, Ev.goesOn, Ev.endsStep] at hc
@@ -2372,14 +2385,13 @@ private theorem refs_quiet {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram
     exact captures_held _ hbr b hb' v hv
   · cases e
     case atomicBegin y h g =>
-      obtain rfl := List.mem_singleton.mp ha
       rcases last_of_mem he with hd | hl
       · have := hmid _ hd
         simp [Ev.endsStep] at this
-      · obtain ⟨q, hq⟩ := atomic_held hc hl
+      · obtain ⟨q, hq⟩ := atomic_held hc hl ha
         rw [hq] at hv
         cases hv
-    all_goals simp at ha
+    all_goals simp [Ev.begun] at ha
 
 /-- A pending destination that was live before the node's last event, of a
 call, a creation, a further handle or a join, has a primitive declared type. -/

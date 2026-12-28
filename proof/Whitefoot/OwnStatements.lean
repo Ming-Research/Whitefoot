@@ -484,13 +484,21 @@ def handlesFound (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat �
     | _, some t, some h => h.typedHandles c.tc t
     | _, _, _ => []
 
+/-- The objects a begin names, each at the state type of the handle written to
+read it: the target `o`, read through `h`, and those beside it. Of a handle
+with no such type it says nothing. -/
+def handlesBegun (tc : TypeCells Ty) (b : Body Ty) (h : RPlace Ty) (g : AtomicHead Ty) (o : ObjId) (hd : Atomic) :
+    List (ObjId × Ty) :=
+  ((h, o) :: (g.beside.map (·.2)).zip hd.beside).filterMap fun (p, i) =>
+    ((b.placeTy tc p).bind tc.state).map (i, ·)
+
 /-- The typed handles an event hands on that its written accesses do not say
 the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, a
 self-tail call's transfer included, of an update and of a start; those of each
 returned value, at the type of its result; and the object of a further handle
-or of a begun statement, at the state type of the handle it is written to
-read. -/
+returned value, at the type of its result; the object of a further handle, at the
+the objects of a begun statement (`handlesBegun`). -/
 def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
     List (ObjId × Ty) :=
@@ -501,8 +509,8 @@ def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram
   | .call f _ _ _ false, .call _ args _ _ | .call f _ _ _ true, .tail _ args _ | .update _ f _ _, .call _ args _ _
   | .start f _ _, .start _ args _ _ _ => handlesPassed c.tc prog f args
   | .ret _ _, .ret vs => (c.body.results.zip vs).flatMap fun (t, v) => typedHandles c.tc t v
-  | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
-    (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
+  | .handle _ h, .share o _ _ => (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
+  | .atomicBegin _ h g, .atomicBegin o hd _ => handlesBegun c.tc c.body h g o hd
   | _, _ => []
 
 /-- Whether each typed handle an event of a node hands on (`handlesHandedOn`)

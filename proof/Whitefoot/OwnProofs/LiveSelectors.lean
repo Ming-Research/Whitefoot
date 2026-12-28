@@ -366,7 +366,7 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
   | start => exact ha.leaves _ _
   | join => exact ha
   | joinOne | input | handle => exact (ha.write _ _).bind _
-  | atomicBegin x h g => exact ha.bindRef x _ _ (fun d hd => by simp at hd)
+  | atomicBegin => exact AState.bindStates_keeps ha fun s hs y _ => hs.bindRef y.1 _ _ (fun d hd => by simp at hd)
   | atomicEnd => exact ha.invalidate _ _ _
 
 theorem SelectorsLive.events {a : AState Ty} (ha : SelectorsLive a) (ht : TargetsLive a) (c : Ctx Ty)
