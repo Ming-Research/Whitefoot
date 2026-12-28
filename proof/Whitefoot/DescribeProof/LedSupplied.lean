@@ -73,7 +73,7 @@ theorem supplied_steps : ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act 
           cases eq
           cases step with
           | index x => exact False.elim (notIndex x rfl)
-          | field _ | payload .. => exact supplied_steps fuel _ _ _ _ steps
+          | field _ | payload _ _ => exact supplied_steps fuel _ _ _ _ steps
     · cases h
 
 theorem supplied_place {fuel : Nat} {p : Tree} {q : PlaceAt}
@@ -118,15 +118,15 @@ theorem producer (laws : StateLaws σ) {a : Act σ} {st : State σ} (wf : WF st)
     | none =>
       cases out
       exact ⟨by simp [Act.gives], _, value_form formed⟩
-  | read .. =>
+  | read =>
     cases out
     obtain ⟨_, _, _, _, ty⟩ := value_read laws wf formed
     exact ⟨by simp [Act.gives], _, ty⟩
-  | readThrough .. =>
+  | readThrough =>
     cases out
     obtain ⟨_, _, ty⟩ := value_readThrough laws wf formed
     exact ⟨by simp [Act.gives], _, ty⟩
-  | lit .. | measureAt .. | measureThrough .. | lengthOf .. | refPart .. | formRange .. | slice .. =>
+  | lit | measureAt | measureThrough | lengthOf | refPart | formRange | slice =>
     cases out
     refine ⟨by simp [Act.gives], ?_⟩
     first
@@ -167,5 +167,12 @@ theorem Supplied.before {done future : List (Act σ)} (supplied : Supplied (done
   exact False.elim (fresh_unknown (gives_fresh next.2.1 gives (by
     rintro _ _ _ rfl
     cases out)) known)
+
+/-- The place walker need not reconstruct the producing actions. -/
+theorem OffsetMade.of_place {fuel : Nat} {p : Tree} {q : PlaceAt}
+    (made : placeActs rd name fuel p = some (acts, q)) (laws : StateLaws σ) {st : State σ}
+    (well : st.WellFormed = true) (formed : st.actsFormed acts = true) :
+    ∀ i ∈ q.path.subscripts, OffsetMade st acts i :=
+  fun i mem => (supplied_place made i mem).made laws well formed
 
 end Kernel.LedAlike
