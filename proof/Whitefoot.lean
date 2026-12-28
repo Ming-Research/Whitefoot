@@ -1423,6 +1423,12 @@ import Whitefoot.ConcurrencyProof.OwedPoints
 import Whitefoot.ConcurrencyProof.OwedRows
 import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
+import Whitefoot.OwnProofs.CloseStep
+import Whitefoot.OwnProofs.OpenedBinding
+import Whitefoot.OwnProofs.OtherStrandsAgree
+import Whitefoot.OwnProofs.OwedDelivery
+import Whitefoot.OwnProofs.Receivers
+import Whitefoot.OwnProofs.StepSharesClose
 import Whitefoot.TargetLayout
 import Whitefoot.StartTyped
 import Whitefoot.OwnTypes
