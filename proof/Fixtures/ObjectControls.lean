@@ -225,6 +225,9 @@ def beginsOn (handle content : T) (v : Owned) : OwnProgram T := [
 -- A close whose result is no option of the state's type: the state's own type,
 -- the option of another, and an enum of another shape.
 #guard ["u64", "Option<u8>", "Opt<Three>", "Slots<u64>"].all fun t => !callsTyped cells (closesWith "first" t)
+-- Even with the same variants, a heap cell cannot receive the inline Some.
+#guard closeResult cells "Option<u64>" "u64"
+#guard !closeResult { cells with cell := fun t => t == "Option<u64>" } "Option<u64>" "u64"
 -- A statement on a frozen object and on a decision cell.
 #guard !callsTyped cells (beginsOn "Frozen<u64>" "u64" (u 1))
 #guard !callsTyped cells (beginsOn "DecisionCell" "DecisionState" (.agg false 0 .nil))

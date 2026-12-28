@@ -77,6 +77,7 @@ theorem suffixDepth_cons (e : Bool) (a : StepR Ty) :
   | false =>
     cases a with
     | deref => exact .inr fun _ => rfl
+    | content => exact .inl ⟨1, fun _ => Nat.one_pos, fun _ => rfl⟩
     | field f => exact .inl ⟨1, fun _ => Nat.one_pos, fun _ => rfl⟩
     | payload v f => exact .inl ⟨1, fun _ => Nat.one_pos, fun _ => rfl⟩
     | measure m => exact .inl ⟨1, fun _ => Nat.one_pos, fun _ => rfl⟩
@@ -183,66 +184,67 @@ theorem walk_kind {s : List (StepR Ty)} (hd : .deref ∉ s)
       rw [ih (fun h => hd (List.mem_cons_of_mem _ h)) he, kind]
       rfl
 
-theorem clears_iff : x.clears y ↔ ∀ w, ovCell (some x) w → w.covers y.storage = false := by
+theorem clears_iff : x.clears y ↔ ∀ w, ovCell (some x) w → w.strikes y.storage = false := by
   constructor
   · intro h w hw
+    refine ov_outside_of fun nf => ?_
     cases c : w.covers y.storage with
     | false => rfl
-    | true => exact (ov_holds_iff.mpr ⟨w, hw, c⟩).symm.trans h
-  · intro h
+    | true => exact (ov_holds_iff.mpr ⟨w, hw, c⟩).symm.trans (h ((ov_frozen_covers c).trans nf))
+  · intro h nf
     cases c : x.holds y.storage with
-    | false => exact c
+    | false => rfl
     | true =>
       obtain ⟨w, hw, cov⟩ := ov_holds_iff.mp c
-      exact absurd (cov.symm.trans (h w hw)) (by decide)
+      have out := (ov_frozen_covers cov).symm.trans nf
+      exact cov.symm.trans (ov_unfrozen out (h w hw))
 
-theorem clears_places (h : x.clears y) : ∀ w ∈ x.places, w.covers y.storage = false :=
+theorem clears_places (h : x.clears y) : ∀ w ∈ x.places, w.strikes y.storage = false :=
   fun w hw => clears_iff.mp h w (.inl hw)
 
 theorem clears_of_apart (h : x.Apart y) : x.clears y := by
   refine clears_iff.mpr fun w hw => ?_
   obtain ⟨a, ha, haw⟩ := ov_cell_reach hw
-  have away : a.covers y.storage = false := by
-    cases y with
-    | one p => exact (ov_no_prefix_of_apart (h.1 a ha p List.mem_cons_self)).2
-    | elems b es => exact h.2.1 a ha b rfl
-  cases c : w.covers y.storage with
-  | false => rfl
-  | true => exact (ov_covers_trans haw c).symm.trans away
+  refine ov_strikes_under ?_ haw
+  cases y with
+  | one p => exact ov_clear_strikes (h.1 a ha p List.mem_cons_self)
+  | elems b es => exact h.2.1 a ha b rfl
 
 theorem clears_of_depth (hx : SibsO (some x)) (h : y.storage.path.length < x.pathDepth) : x.clears y := by
-  refine clears_iff.mpr fun w hw => ?_
+  refine clears_iff.mpr fun w hw => ov_outside_of fun _ => ?_
   apply ov_no_cover
   rw [ov_cell_depth hx hw]
   exact h
 
+theorem clears_frozen (hx : SibsO (some x)) (fx : x.inFrozen = true) : x.clears y := by
+  refine clears_iff.mpr fun w hw => ?_
+  simp [Place.strikes, ov_cell_frozen hx hw, fx]
+
 /-- What lies under an enclosed selection lies under the outer one, the number
 of selected entries included. -/
 theorem cell_under {u : Sel} (enc : Encloses (some u) x.places x.base?) {w : Place}
-    (hw : ovCell (some x) w) : Under (some u) w := by
+    (hw : ovCell (some x) w) (nf : w.root.isFrozen = false) : Under (some u) w := by
   cases x with
   | one p =>
-    rw [ov_cell_one.mp hw]
-    exact enc.1 p List.mem_cons_self
+    rw [ov_cell_one.mp hw] at nf ⊢
+    exact enc.1 p List.mem_cons_self nf
   | elems b es =>
     rcases ov_cell_elems.mp hw with hw | ⟨map, n, rfl⟩
-    · exact enc.1 w hw
-    · rcases enc.2 b rfl with ⟨a, ha, cov⟩ | ⟨es', eq⟩
+    · exact enc.1 w hw nf
+    · rcases enc.2 b rfl nf with ⟨a, ha, cov⟩ | ⟨es', eq⟩
       · exact ⟨a, ha, ov_covers_trans cov (ov_covers_below b.toPlace _)⟩
       · cases eq
         exact ⟨_, ov_cell_elems.mpr (.inr ⟨map, n, rfl⟩), ov_covers_refl _⟩
 
 theorem clears_under {u : Sel} (h : u.clears y) (enc : Encloses (some u) x.places x.base?) :
     x.clears y := by
-  refine clears_iff.mpr fun w hw => ?_
-  obtain ⟨a, ha, haw⟩ := cell_under enc hw
-  cases c : w.covers y.storage with
-  | false => rfl
-  | true => exact (ov_covers_trans haw c).symm.trans (clears_iff.mp h a ha)
+  refine clears_iff.mpr fun w hw => ov_outside_of fun nf => ?_
+  obtain ⟨a, ha, haw⟩ := cell_under enc hw nf
+  exact ov_unfrozen nf (ov_strikes_under (clears_iff.mp h a ha) haw)
 
 /-- Places below a selection reach below its storage. -/
 theorem clears_below (hy : SibsO (some y)) (hx : SibsO (some x)) (hz : SibsO (some z))
-    (enc : Encloses (some z) y.places y.base?) (deep : y.storage.path.length < x.pathDepth) : x.clears z := by
+    (enc : Encloses (some z) y.places y.base?) (nf : y.inFrozen = false) (deep : y.storage.path.length < x.pathDepth) : x.clears z := by
   refine clears_of_depth hx (Nat.lt_of_le_of_lt ?_ deep)
   have under : ∀ {w : Place}, Under (some z) w → z.storage.path.length ≤ w.path.length := by
     rintro w ⟨a, ha, haw⟩
@@ -252,9 +254,9 @@ theorem clears_below (hy : SibsO (some y)) (hx : SibsO (some x)) (hz : SibsO (so
     | one => exact Nat.le_refl _
     | elems b es => exact Nat.le_add_right _ _
   cases y with
-  | one q => exact under (enc.1 q List.mem_cons_self)
+  | one q => exact under (enc.1 q List.mem_cons_self nf)
   | elems b es =>
-    rcases enc.2 b rfl with h | ⟨_, e⟩
+    rcases enc.2 b rfl nf with h | ⟨_, e⟩
     · exact under h
     · cases e
       exact Nat.le_refl _
@@ -264,11 +266,18 @@ theorem clears_of_ends {s t : List (StepR Ty)} {u : Sel} (hwf : rangesWellFormed
     (hu : SibsO (some u)) (hs : .deref ∉ s) (ht : .deref ∉ t)
     (hz : s.foldl (ovStep tc val now) (some u) = some z) (hy : t.foldl (ovStep tc val now) (some u) = some y)
     (h : EndsAbove u.base?.isSome s t) : y.clears z := by
-  obtain ⟨_, m, hm, lz⟩ := ov_suffixDepth hwf hu hs hz
-  obtain ⟨sy, n, hn, ly⟩ := ov_suffixDepth hwf hu ht hy
+  intro nz
+  by_cases ny : y.inFrozen = true
+  ·
+    have sy := ov_sibs_fold (tc := tc) (val := val) hwf t hu
+    rw [hy] at sy
+    exact clears_frozen (y := z) sy ny nz
+  have ny := Bool.eq_false_iff.mpr ny
+  obtain ⟨_, m, hm, lz⟩ := ov_suffixDepth hwf hu hs hz nz
+  obtain ⟨sy, n, hn, ly⟩ := ov_suffixDepth hwf hu ht hy ny
   obtain ⟨le, lt⟩ := h m n hm hn
   have kind := walk_kind hs hz
-  refine clears_of_depth sy ?_
+  refine clears_of_depth (y := z) sy ?_ nz
   rw [ly]
   cases z with
   | one q =>
@@ -401,7 +410,7 @@ theorem RowFacts.cut_clears (f : RowFacts tc pr val entry now act) (g : RowsClea
         rw [hu] at start
         have hs : StepR.deref ∉ (p.take k).steps := fun m => dz _ m rfl
         have ht : StepR.deref ∉ q.steps := fun m => dy _ m rfl
-        exact clears_under (clears_of_ends f.ranges start hs ht hz hv (h _)) ey
+        exact clears_under (clears_of_ends f.ranges start hs ht hz hv (h _)) ey.outside
   · rcases hj with h | h
     · rcases judge_noApart h with h | h
       · unfold judge at h

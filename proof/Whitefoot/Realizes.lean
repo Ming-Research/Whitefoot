@@ -1225,7 +1225,7 @@ is of type `t`, the option of that type [PRE-1]: an enum of a variant with no
 field and one whose field is of type `t`, and none of the types whose values
 have another form (`fitsF`). -/
 def closeResult (tc : TypeCells Ty) (tx t : Ty) : Bool :=
-  tc.variants tx == [[], [t]] && !tc.primitive tx && !tc.handle tx && (tc.entryView tx).isNone &&
+  tc.variants tx == [[], [t]] && flagsFit tc tx false 1 && !tc.primitive tx && !tc.handle tx && (tc.entryView tx).isNone &&
     (tc.elem tx).isNone
 
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its

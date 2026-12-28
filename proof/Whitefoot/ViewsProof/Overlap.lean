@@ -280,7 +280,12 @@ theorem cutClears {entry : Store} (facts : RowFacts tc pr val entry st act) (row
         simp only [judgeLoc, beq_self_eq_true, ite_true] at hj
         obtain ⟨sel, fy⟩ := fromTarget hr tr hy
         obtain ⟨sibs, nodup⟩ := formed_sibs fy.formed
-        obtain ⟨sy, m, hm, ly⟩ := ov_suffixDepth facts.ranges sibs fy.noDeref fy.walk
+        by_cases ny : y.inFrozen = true
+        · have sy := ov_sibs_fold (tc := tc) (val := val) facts.ranges s' sibs
+          rw [fy.walk] at sy
+          exact clears_frozen sy ny
+        have ny := Bool.eq_false_iff.mpr ny
+        obtain ⟨sy, m, hm, ly⟩ := ov_suffixDepth facts.ranges sibs fy.noDeref fy.walk ny
         cases c with
         | cover a' t' s₀ _ =>
           obtain ⟨rfl, rfl, pre⟩ := cut
@@ -323,7 +328,7 @@ theorem cutClears {entry : Store} (facts : RowFacts tc pr val entry st act) (row
               omega
           have under : Encloses (concretize tc val st act a) sel.places sel.base? := by
             simp only [Loc.targetHeld, fy.target, Option.any_some, Bool.and_eq_true] at tl
-            exact cover_iff.mp tl.2
+            exact (cover_iff.mp tl.2).outside
           obtain ⟨rest, split⟩ := cut.2
           have none_ := noDeref resolved
           have enc : Encloses (concretize tc val st act p) sel.places sel.base? := by
@@ -344,12 +349,12 @@ theorem cutClears {entry : Store} (facts : RowFacts tc pr val entry st act) (row
             | none => rw [hu, ov_none] at hz'; cases hz'
             | some u =>
               rw [hu] at hz' start
-              refine (ov_suffixDepth facts.ranges start (fun mem => ?_) hz').1
-              have : StepR.deref ∈ a.steps := by
-                rw [← split]
-                exact List.mem_append_left _ mem
-              exact none_ _ this rfl
-          exact clears_below sibs sy sz enc deep
+              have sz := ov_sibs_fold (tc := tc) (val := val) facts.ranges p.steps start
+              rw [hz'] at sz
+              exact sz
+          have ns : sel.inFrozen = false := Bool.eq_false_iff.mpr fun inside =>
+            Bool.false_ne_true (ny.symm.trans (ov_fold_frozen facts.ranges sibs fy.noDeref fy.walk (.inl inside)))
+          exact clears_below sibs sy sz enc ns deep
       · have ne : ¬ u = t := fun e => eq e.symm
         simp only [judgeLoc, beq_iff_eq, eq, ne, ite_false] at hj
         exact known (hj.imp (separated_of (by simp)) (separated_of (by simp)))

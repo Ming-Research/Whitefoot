@@ -1212,11 +1212,11 @@ theorem Sel.Apart.beside {x y : Sel} (h : x.Apart y) : x.beside y :=
   ⟨fun w hw z hz => h.1 w (Sel.places_reach hw) z (Sel.places_reach hz),
     fun w hw => h.2.1 w (Sel.places_reach hw), fun w hw => h.2.2 w (Sel.places_reach hw)⟩
 
-/-- The storage a step from the second selection starts at, its one place or
+/-- Outside frozen values, the storage a step from the second selection starts at, its one place or
 the base of its range, lies under nothing the first selects: under none of its
 places, nor under the number of the entries of a map it selects. The elements
 of a range are not asked of: they are places its own path selects. -/
-def Sel.clears (x y : Sel) : Prop := x.holds y.storage = false
+def Sel.clears (x y : Sel) : Prop := y.storage.root.isFrozen = false → x.holds y.storage = false
 
 /-- Whether a machine place is one that a location selects: one of a path's
 places, or a place under what a cover's anchor selects (`Sel.holds`) or in a
