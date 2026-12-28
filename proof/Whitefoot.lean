@@ -29,6 +29,7 @@ import Whitefoot.Delivery
 import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Rows
+import Whitefoot.RowExpressions
 import Whitefoot.Forms
 import Whitefoot.Example
 import Whitefoot.Embed
@@ -1698,6 +1699,7 @@ import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.DeclaredCalls
+import Whitefoot.DescribeProof.InstanceArguments
 import Whitefoot.DescribeProof.RowCalls
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
