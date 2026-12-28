@@ -521,12 +521,12 @@ theorem return_scope {pi : PosInfo} {pos : SPos} {ph : Nat} (info : posInfo fn p
 
 /-- An edge between two phases of a result list goes where it says, and no
 binding leaves on it. -/
-theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat} {acts : List (Act σ)}
+theorem stage_edge_with {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat} {acts : List (Act σ)}
     (caller : pt.caller = none) (stands : stmtAt fn.body pt.pos = some s0) (info : posInfo fn pt.pos = some pi)
     (is : pi.stmt.prod = "return_stmt") (grown : Grown pi.stmt) (from_ : pt.phase = 0 ∨ leavePhase 0 ≤ pt.phase)
-    (to : ph = 17 ∨ leavePhase 0 ≤ ph) (owns : List (String × String)) :
-    mkEdge fn pt [] 0 (some ((pt.pos, ph), [])) acts none owns =
-      [{ src := pt, k := 0, dst := { pt with phase := ph }, passed := [], acts, owns }] := by
+    (to : ph = 17 ∨ leavePhase 0 ≤ ph) (call : Option (SymCall σ)) (owns : List (String × String)) :
+    mkEdge fn pt [] 0 (some ((pt.pos, ph), [])) acts call owns =
+      [{ src := pt, k := 0, dst := { pt with phase := ph }, passed := [], acts, call, owns }] := by
   have stays : leavesAtomic fn.body pt.pos pt.pos ph = false := by
     unfold leavesAtomic
     cases around : atomicAround fn.body pt.pos with
@@ -563,11 +563,20 @@ theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat}
     have own : (ph == 12) = false := beq_eq_false_iff_ne.2 (by omega)
     unfold leavingRootsBy
     simp [info, form, is, later, own, return_scope info is grown from_, dest]
-  unfold mkEdge
-  simp only [Option.map_some, through, Option.toList_some, List.map_cons, List.map_nil, none_, List.append_nil]
-  cases pt
-  obtain rfl := caller
-  rfl
+  cases call <;> unfold mkEdge
+  all_goals
+    simp only [Option.map_some, through, Option.toList_some, List.map_cons, List.map_nil, none_, List.append_nil]
+    cases pt
+    obtain rfl := caller
+    rfl
+
+theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat} {acts : List (Act σ)}
+    (caller : pt.caller = none) (stands : stmtAt fn.body pt.pos = some s0) (info : posInfo fn pt.pos = some pi)
+    (is : pi.stmt.prod = "return_stmt") (grown : Grown pi.stmt) (from_ : pt.phase = 0 ∨ leavePhase 0 ≤ pt.phase)
+    (to : ph = 17 ∨ leavePhase 0 ≤ ph) (owns : List (String × String)) :
+    mkEdge fn pt [] 0 (some ((pt.pos, ph), [])) acts none owns =
+      [{ src := pt, k := 0, dst := { pt with phase := ph }, passed := [], acts, owns }] :=
+  stage_edge_with caller stands info is grown from_ to none owns
 
 /-- The first of the two rows of an expression of a result list that moves a
 part goes on by the point's edge. -/
