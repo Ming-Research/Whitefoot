@@ -328,10 +328,10 @@ def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : P
   | _, _, _, _ => .error "a close of a place that holds no handle"
 
 -- spec SHARE-2 68d11f1e3039559a
-/-- An atomic statement begins, having read its one handle: from this step
-it counts as one handle of the object that handle names, until it completes
-[EXEC-2]; it takes effect at a later step [SHARE-3]. It read a handle of the
-object, so it is defined only while the object has a handle that has not
+/-- An atomic statement begins on one of the objects it names, having read a
+handle of each: from this step it counts as one handle of the object, until it
+completes [EXEC-2]; it takes effect at a later step [SHARE-3]. It read a handle
+of the object, so it is defined only while the object has a handle that has not
 ended. -/
 def beginStatement (m : Machine P) (s : StrandId) (o : ObjId) : Except String (Machine P) :=
   match m.obj? o with
@@ -340,9 +340,33 @@ def beginStatement (m : Machine P) (s : StrandId) (o : ObjId) : Except String (M
     else .error "an atomic statement on an object every handle of which has ended"
   | none => .error "an atomic statement on no object"
 
-/-- An atomic statement completes, ending the handle it counted as for the
-object it holds, given as the list of that one object; its completion is no
-shared effect. -/
+/-- An atomic statement begins on each object it names, in order. -/
+def beginStatements (m : Machine P) (s : StrandId) : List ObjId → Except String (Machine P)
+  | [] => .ok m
+  | o :: os =>
+    match beginStatement m s o with
+    | .error e => .error e
+    | .ok m => beginStatements m s os
+
+/-- What each begin on one object keeps, a statement's begin on all of its
+objects keeps. -/
+theorem beginStatements_keeps {R : Machine P → Prop} {s : StrandId} {os : List ObjId}
+    (one : ∀ {m n : Machine P} {o : ObjId}, o ∈ os → R m → beginStatement m s o = .ok n → R n)
+    {m n : Machine P} (h : R m) (ok : beginStatements m s os = .ok n) : R n := by
+  induction os generalizing m with
+  | nil =>
+    simp only [beginStatements, Except.ok.injEq] at ok
+    exact ok ▸ h
+  | cons o os ih =>
+    simp only [beginStatements] at ok
+    split at ok
+    · cases ok
+    · rename_i first
+      exact ih (fun mem => one (List.mem_cons_of_mem _ mem)) (one (List.mem_cons_self ..) h first) ok
+
+/-- An atomic statement completes on each object of the list, those it holds,
+in order, ending the handle it counted as for each; its completion is no shared
+effect. -/
 def completeStatement (m : Machine P) (s : StrandId) : List ObjId →
     Except String (Machine P × List Pending)
   | [] => .ok (m, [])

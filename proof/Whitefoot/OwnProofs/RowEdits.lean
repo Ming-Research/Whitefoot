@@ -108,7 +108,7 @@ theorem structural_protected (respects : Respects d k) (kept : k.kept z)
   · exact EntriesTyped.protect_apart root
 
 /-- A write at a typed address replaces no proper ancestor of a kept place. -/
-private theorem address_protected (respects : Respects d k)
+theorem address_protected (respects : Respects d k)
     (chain : Chain k d.R.tc (startTy d.toRowContext) d.m.store s) (kept : k.kept z) (origin : WriteSource.Origin d.toRowRun p)
     (nc : ∀ c, p.root ≠ .constant c) {t : Ty} (address : RowEdit.addressTy d.R.tc s (startTy d.toRowContext) p = some t)
     (parts : d.R.tc.primitive t = false → WriteSource.OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row p) :
@@ -284,6 +284,38 @@ private theorem last_unbound {r : Root} {id origin : StrandId} {es : List RowEve
       have ne : q ≠ r := fun eq => h ⟨ts, base, by rw [eq]; exact List.mem_cons_self⟩
       simp [RowEvent.toEvKind, ne]
 
+/-- An access that takes a value away takes it from a binding of the activation
+or from a slot of a window, so it covers no kept place. -/
+private theorem takes_none (respects : Respects d k) (x : RowAccess d.toRowRun)
+    (step : Step k d.R.tc (startTy d.toRowContext) x.before x.access.place x.after) (kind : x.access.kind = .consume)
+    (mark : x.access.updateTarget = false) {q : Place} (kept : k.kept q) : x.access.place.covers q = false := by
+  refine Bool.eq_false_iff.mpr fun hit => ?_
+  have root := (ov_covers_iff.mp hit).1
+  rcases WriteSource.consume_origin d.toRowContext x kind mark with
+    ⟨y, own⟩ | ⟨pre, op, dest, post, s, prior, events, boundary, take, i, place⟩
+  · exact (respects.outside q (.inl kept)).own y (root.trans own)
+  · have fixed : ∀ c, take.window.root ≠ .constant c := fun c eq => step.fixed c (by rw [place]; exact eq)
+    have window : Protected take.window q :=
+      structural_protected respects kept (WriteSource.take_structural d.toRowContext events boundary take) fixed
+    rw [place] at hit
+    have lt : take.window.path.length < q.path.length :=
+      Nat.lt_of_lt_of_le below_lt (ov_covers_iff.mp hit).2.length_le
+    exact window _ (ov_covers_trans (ov_covers_below _ _) hit) lt (ov_covers_refl _)
+
+/-- An access of the row that is no read replaces no proper ancestor of a kept
+place, and one that takes a value away covers none. -/
+theorem access_keeps (respects : Respects d k) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read) {q : Place}
+    (kept : k.kept q) : Protected x.access.place q ∧
+      (x.access.kind = .consume → x.access.updateTarget = false → x.access.place.covers q = false) := by
+  have inside : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
+    obtain ⟨more, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+    rw [whole]
+    simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
+    omega
+  have step := step_at respects x read
+    (d.toRowRun.prefix_invariant (Q := Reach d k) .start (Reach.advance respects) _ inside x.path rfl)
+  exact ⟨step.protect q kept, fun kind mark => takes_none respects x step kind mark kept⟩
+
 /-- An access of the row takes no kept target of a reference nor its kept
 base: the tests of its path (`keepsPathTests`). -/
 private theorem keeps_path (respects : Respects d k) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read)
@@ -303,20 +335,10 @@ private theorem keeps_path (respects : Respects d k) (x : RowAccess d.toRowRun) 
     exact step.protect q (targets q mem) _ (ov_covers_iff.mpr ⟨hit.1.1.symm, hit.2⟩) hit.1.2 (ov_covers_refl _)
   by_cases marked : x.access.kind = .consume ∧ x.access.updateTarget = false
   · obtain ⟨kind, mark⟩ := marked
-    have clear : w.targets.any x.access.place.covers = false := by
-      refine Bool.eq_false_iff.mpr fun bad => ?_
-      obtain ⟨q, mem, hit⟩ := List.any_eq_true.mp bad
-      have root := (ov_covers_iff.mp hit).1
-      rcases WriteSource.consume_origin d.toRowContext x kind mark with
-        ⟨y, own⟩ | ⟨pre, op, dest, post, s, prior, events, boundary, take, i, place⟩
-      · exact (respects.outside q (.inl (targets q mem))).own y (root.trans own)
-      · have fixed : ∀ c, take.window.root ≠ .constant c := fun c eq => step.fixed c (by rw [place]; exact eq)
-        have window : Protected take.window q :=
-          structural_protected respects (targets q mem) (WriteSource.take_structural d.toRowContext events boundary take) fixed
-        rw [place] at hit
-        have lt : take.window.path.length < q.path.length :=
-          Nat.lt_of_lt_of_le below_lt (ov_covers_iff.mp hit).2.length_le
-        exact window _ (ov_covers_trans (ov_covers_below _ _) hit) lt (ov_covers_refl _)
+    have clear : w.targets.any x.access.place.covers = false :=
+      List.any_eq_false.mpr fun q mem hit => by
+        rw [takes_none respects x step kind mark (targets q mem)] at hit
+        cases hit
     simp only [keepsPathTests, invEvOf, kind, mark, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
       Bool.not_eq_true']
     exact ⟨clear, noBase⟩

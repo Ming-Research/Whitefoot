@@ -1,6 +1,7 @@
 //! The reserved-word table of the language manual's first chapter, checked
-//! two ways. Every word in it must be refused by the compiler as a name
-//! [FORM-3], and each of its three classes must equal the set the active
+//! two ways. Every word in it must be refused by the compiler as a name, a
+//! grammar word by its shape [FORM-3] and an operation name or mode word as
+//! reserved [OP-7, TYPE-6], and each of its three classes must equal the set the active
 //! specification defines, so a word the specification adds or removes fails
 //! this test until the manual says so.
 
@@ -75,7 +76,7 @@ fn quoted(line: &str) -> Vec<&str> {
 
 /// The three classes as the active specification defines them: the fixed
 /// lowercase words of its grammar [FORM-3], the dotless operation names of
-/// its operation table [OP-1], and the mode suffixes of the OPNAME form
+/// its operation table [OP-7], and the mode suffixes of the OPNAME form
 /// [FORM-3].
 fn specification_sets(specification: &str) -> Result<[BTreeSet<String>; 3], String> {
     let grammar = fence_bodies(specification, "wf-ebnf")
@@ -85,18 +86,22 @@ fn specification_sets(specification: &str) -> Result<[BTreeSet<String>; 3], Stri
         .filter(|word| is_lower_word(word))
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
-    let operations = fence_bodies(specification, "wf-ops")
-        .iter()
-        .flatten()
-        .filter_map(|line| line.strip_prefix('|'))
-        .filter_map(|row| row.split('|').next())
+    // A row marked as called through its record names that record [PRE-1],
+    // and no operation family.
+    let operations = specification
+        .lines()
+        .skip_while(|line| !line.starts_with("| Operation |"))
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+        .filter_map(|row| row.split('|').nth(1))
+        .filter(|cell| !cell.contains("called through its record"))
         .flat_map(|cell| cell.split('`').skip(1).step_by(2))
         .filter(|name| is_lower_word(name))
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
     let modes = specification
         .lines()
-        .find(|line| line.starts_with("[FORM-3]"))
+        .find(|line| line.contains("OPNAME `"))
         .and_then(|line| line.split_once("\\.(")?.1.split_once(')'))
         .map(|(alternatives, _)| {
             alternatives
@@ -135,6 +140,7 @@ fn check_table(chapter: &str, specification: &str) -> Vec<String> {
         Err(error) => return vec![error],
     };
     let mut failures = Vec::new();
+    let [grammar, ..] = &expected;
     for ((class, words), expected) in CLASSES.iter().zip(&table).zip(&expected) {
         let listed = words.iter().cloned().collect::<BTreeSet<_>>();
         if listed.len() != words.len() {
@@ -153,11 +159,12 @@ fn check_table(chapter: &str, specification: &str) -> Vec<String> {
             ));
         }
         for word in words {
-            match name_rejection(word).as_deref() {
-                Some("FORM-3") => {}
-                other => failures.push(format!(
-                    "expected `{word}` as a parameter name to be rejected citing FORM-3; actual {other:?}"
-                )),
+            let rule = if grammar.contains(word) { "FORM-3" } else { "TYPE-6" };
+            let rejection = name_rejection(word);
+            if rejection.as_deref() != Some(rule) {
+                failures.push(format!(
+                    "expected `{word}` as a parameter name to be rejected citing {rule}; actual {rejection:?}"
+                ));
             }
         }
     }
@@ -190,16 +197,16 @@ fn the_manual_reserved_word_table_matches_the_specification_and_the_compiler() {
 #[test]
 fn a_table_that_drops_or_adds_a_word_is_reported() {
     let specification = concat!(
-        "[FORM-3] Lexical classes: OPNAME `[a-z][a-z0-9_]*\\.(wrap|sat)`.\n",
+        "The name classes are: OPNAME `[a-z][a-z0-9_]*\\.(wrap|sat)`.\n",
         "```wf-ebnf GRAM-2\n",
         "item := \"fn\" | \"[0-9]+\" | \"let\";\n",
         "```\n",
-        "```wf-ops\n",
-        "| op | domain |\n",
-        "|---|---|\n",
+        "\n",
+        "| Operation | Domain |\n",
+        "| --- | --- |\n",
         "| `+wrap` `ineg` | int |\n",
         "| `cvt` | any |\n",
-        "```\n",
+        "| `place_back`, called through its record [PRE-1] | window |\n",
     );
     let table = |grammar: &str, operations: &str, modes: &str| {
         format!("grammar: {grammar}\noperations: {operations}\nmodes: {modes}\n")

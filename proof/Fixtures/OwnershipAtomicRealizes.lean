@@ -154,8 +154,8 @@ has begun on lives (`statementObjectsLiveB`), and the word of each cell a
 stored handle names is there (`wordsThereB`). Begins are checked against the
 creations on the walked path, which the walk carries (`createdAlong`). -/
 def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
-  envFree L m && m.record && realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m &&
-    statementObjectsLiveB m && HandleTypes.wordsThereB cells L.prog (fun p => some p) m
+  envFree L m && m.record && realizedAt L cells L.prog L.pr { node := fun p => some p } Sym.own L.insOf m &&
+    statementObjectsLiveB m && HandleTypes.wordsThereB cells L.prog { node := fun p => some p } m
 
 /-- The test at each machine where no strand has a step: the trace has no
 race by events. -/
@@ -164,10 +164,10 @@ def raceFreeEnd (_ : Unit) (m : Machine Pt) : Bool := !racesE m.trace.toList
 /-- What the walk of a lowering carries: the creations its path ran and
 whether every begin on it was at its object's creation type. -/
 def createdAlong (L : Lowered) : Created T → Machine Pt → Created T :=
-  Created.next L cells L.prog fun p => some p
+  Created.next L cells L.prog { node := fun p => some p }
 
 /-- What it carries at the start. -/
-def createdStart (L : Lowered) : Created T := Created.start L cells L.prog fun p => some p
+def createdStart (L : Lowered) : Created T := Created.start L cells L.prog { node := fun p => some p }
 
 /-- The test at each end of a walk that carries the creations: they were
 begun on at their types, and the trace has no race by events. -/
@@ -177,7 +177,7 @@ def typedEnd (a : Created T) (m : Machine Pt) : Bool := a.ok && raceFreeEnd () m
 trace and `realizedAt`. -/
 theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
     envFree L m = true ∧ m.record = true ∧
-      realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m = true := by
+      realizedAt L cells L.prog L.pr { node := fun p => some p } Sym.own L.insOf m = true := by
   simp only [realizedTest, Bool.and_eq_true] at h
   exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2⟩
 
@@ -204,7 +204,7 @@ theorem typedEnd_raceFree (a : Created T) (m : Machine Pt) (h : typedEnd a m = t
 
 /-- The transcription's run, as the statements of part L4 take it. -/
 def firstRealized (env : Env) : Realized Lowered Pt T :=
-  ⟨firstAtomic, env, cells, firstAtomic.pr, firstAtomic.prog, fun p => some p, fun _ _ => Sym.own⟩
+  ⟨firstAtomic, env, cells, firstAtomic.pr, firstAtomic.prog, { node := fun p => some p }, fun _ _ => Sym.own⟩
 
 /-! ## Controls -/
 

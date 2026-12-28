@@ -85,17 +85,22 @@ theorem mem_paths {o : ObjId} : ∀ (l : Path) (v : Owned), v.at? l = some (.han
         | none =>
           rw [found] at hw
           obtain rfl := Option.some.inj hw
-          cases kind : s.numbers <;> simp [kind, Sparse.absent, Owned.handlePaths, Parts.handlePaths] at rest
+          cases kind : s.numbers with
+          | map b => cases b <;> simp [kind, Sparse.absent, Owned.handlePaths, Parts.handlePaths] at rest
+          | filled w =>
+            cases w <;> simp [kind, Sparse.absent, EntryFill.parts, Owned.handlePaths, Parts.handlePaths] at rest
         | some ps =>
           rw [found] at hw
-          cases ps with
-          | nil => simp [Sparse.unpack] at hw
-          | vacant r =>
-            obtain rfl := Option.some.inj hw
+          by_cases empty : ps = .nil
+          · subst empty
+            simp [Sparse.unpack] at hw
+          rw [Sparse.unpack_present empty] at hw
+          obtain rfl := Option.some.inj hw
+          rcases Sparse.present_cases s.numbers ps with eq | ⟨eq, _⟩
+          · rw [eq] at rest
             exact ⟨_, rfl, by simpa only [Owned.handlePaths] using rest⟩
-          | full v r =>
-            obtain rfl := Option.some.inj hw
-            exact ⟨_, rfl, by simpa only [Owned.handlePaths] using rest⟩
+          · rw [eq] at rest
+            simp [Owned.handlePaths, Parts.handlePaths] at rest
       obtain ⟨ps, found, mem⟩ := some_
       have all := sparse_path mem s 0 i found
       rw [Nat.zero_add] at all

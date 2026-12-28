@@ -246,7 +246,7 @@ theorem touches_apart {o : OverlapAt T} {val : Valuation} {entry now : Store} {a
     {targets : Nat × String → Option Sel} {l r : Loc T} {w : Place}
     (hl : LocTouches true o.tc val now act targets l w) (hr : LocTouches false o.tc val now act targets r w)
     (sep : Grounded o val entry now act l r) : False := by
-  obtain ⟨_, facts, rows, gone, judged⟩ := sep
+  obtain ⟨_, facts, rows, gone, _, judged⟩ := sep
   obtain ⟨q, vs, y, rfl, _, hq, tq, sq, how⟩ := hl
   obtain ⟨c, us, x, rfl, nd, hc, tc', sc, plain, meets, side⟩ := hr
   have known := extend_known hc nd
@@ -305,7 +305,7 @@ theorem touch_root {k : Bool} {o : OverlapAt T} {val : Valuation} {st : Store} {
     rw [← extend_root c us, rooted _ res] at hz
     exact ⟨z, hz, fun ok r => meets.root (roots ok r)⟩
 
-variable [ContractReads K]
+variable [TypeSys T] [ContractReads K]
 
 /-- An entry of function `self`'s row is at a path that steps through the
 storage at `w`: a beginning of it selects storage that whatever holds `w`
@@ -440,7 +440,7 @@ theorem Linked.touch {k : Bool} (L : Linked ok og vg S ga tg callee args o v s a
     obtain ⟨⟨paths, arg⟩, _, selects⟩ := L.passed _ _ en.root u (row_cover he) rfl hu
     obtain ⟨l, u', hl, held, target, sel, pre⟩ := selects (named en he)
     obtain ⟨l', hl'⟩ := called en he paths arg _ _ res hl
-    obtain ⟨us, rfl, shapes, nd, go⟩ := L.goes (.row en he) (row_cover he) rfl res hu hl held target sel pre hl'
+    obtain ⟨us, rfl, shapes, nd, go, _⟩ := L.goes (.row en he) (row_cover he) rfl res hu hl held target sel pre hl'
     obtain ⟨X', held', target', sel', pX⟩ := go n X hX
     obtain ⟨e, shown, is⟩ := row_access he arg (L.chosen _ _ arg)
     refine ⟨e, shown, fun no => (by cases no), ⟨en.root, paths, arg, by rw [is]⟩, _, by rw [is]; exact hl',

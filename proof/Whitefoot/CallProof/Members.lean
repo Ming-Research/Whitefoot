@@ -116,7 +116,8 @@ variable {k : Bool} {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g₀ : Frame
 
 /-- An access of a frame that member `y` began touches a storage: the member
 does, where each cover of the frame's function that touches it says so. -/
-theorem Setting.enter (H : Setting prog c r env e ms n) (opens : MembersOpenNoStateAt c env r ms n)
+theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
+    (passes : MembersPassNoStateAt c env prog r ms n)
     (const : ∀ o, w.root ≠ .constant o) (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {t : Nat} {s : StrandId}
     {st : Strand P} {g : Frame P} {gn : String} {i : Nat} {gf : Fn T K} {gb : BodyView T} {a : PathAccess}
     (from_ : BegunFrom c env ms n (y, 0) g.act) (le : t ≤ n) (run : RunningFrame c env (ms t) s st g)
@@ -141,9 +142,11 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (opens : MembersOpenNoSt
     exact absurd (roots (fun R => R = .constant o)
       ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩) (const o)
   | state o =>
-    have shut := opens j t s₀ s st₀ st g₀ g y key gn i o begins le run from_ at₀.site
-    rw [opened o root] at shut
-    cases shut
+    by_cases own : g.act = (y, 0)
+    · exact absurd root (passes j t s₀ s st₀ st g₀ g y key gn i gf gb a o begins le run own at₀ mem)
+    · have no := shut j t s₀ s st₀ st g₀ g y key gn i o begins le run from_ own at₀.site
+      rw [opened o root] at no
+      cases no
   | refParam z =>
     by_cases own : g.act = (y, 0)
     · exact .inr ⟨t, s, st, g, gn, i, gf, gb, a, z, le, run, own, at₀, bound, mem, write, root, touches⟩
@@ -154,7 +157,8 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (opens : MembersOpenNoSt
 
 /-- A cover that touches a storage, of a frame that member `y` began, says that
 the member does. -/
-theorem Setting.climb (H : Setting prog c r env e ms n) (opens : MembersOpenNoStateAt c env r ms n)
+theorem Setting.climb (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
+    (passes : MembersPassNoStateAt c env prog r ms n)
     (calls : MembersCallAt c env prog r ms n) (const : ∀ o, w.root ≠ .constant o)
     (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {a : ActId} (h : BegunFrom c env ms n (y, 0) a) :
     InUse c env ms n a → a ≠ (y, 0) →
@@ -180,7 +184,7 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (opens : MembersOpenNoSt
           at₀.body reached₀ node at'.fn at'.body reached hen arg (linked.chosen en.root paths arg) res res')
         (fun x paths l arg res => H.paths.passed gn gf gb k' site paths (ch x) l at₀.fn at₀.body reached₀ node
           (argument_mem arg) (linked.chosen x paths arg) res) touches
-      refine H.enter opens const begins before (Nat.le_of_lt lt) begins₁.running at₀ (call_bound node)
+      refine H.enter shut passes const begins before (Nat.le_of_lt lt) begins₁.running at₀ (call_bound node)
         (call_contributes node (boundary_of at'.fn) ha) write (fun o root => ?_)
         (fun no cover => ih usedg no j' s' st₁ g gn k' gf gb (Nat.le_of_lt lt) begins₁.running rfl at₀ cover) there
       exact H.paths.opened gn gf gb k' site paths (ch z) o at₀.fn at₀.body reached₀ node (argument_mem arg)
@@ -200,15 +204,16 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (opens : MembersOpenNoSt
 
 /-- A write shown at a node of a frame that member `y` began names a storage:
 the member touches it. -/
-theorem Setting.wrote (H : Setting prog c r env e ms n) (opens : MembersOpenNoStateAt c env r ms n)
+theorem Setting.wrote (H : Setting prog c r env e ms n) (shut : CalleesOpenNoStateAt c env r ms n)
+    (passes : MembersPassNoStateAt c env prog r ms n)
     (calls : MembersCallAt c env prog r ms n) (const : ∀ o, w.root ≠ .constant o)
     (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {t : Nat} {s : StrandId} {st : Strand P} {g : Frame P}
     (from_ : BegunFrom c env ms n (y, 0) g.act) (used : InUse c env ms n g.act) (le : t ≤ n)
     (run : RunningFrame c env (ms t) s st g) (names : r.WriteNames prog (ms t) g (ms n).store w) :
     MemberTouches true prog r c env ms n y w := by
   obtain ⟨gn, i, gf, gb, at₀, bound, a, mem, write, opened, reaches⟩ := names
-  exact H.enter opens const begins from_ le run at₀ bound mem (fun _ => write) opened
-    (fun no cover => H.climb opens calls const begins from_ used no t s st g gn i gf gb le run rfl at₀ cover)
+  exact H.enter shut passes const begins from_ le run at₀ bound mem (fun _ => write) opened
+    (fun no cover => H.climb shut passes calls const begins from_ used no t s st g gn i gf gb le run rfl at₀ cover)
     (reaches_touches.mp reaches)
 
 end
@@ -216,7 +221,7 @@ end
 /-- The view of a run lists an access of a member's first frame, at a location
 that touches the storage in the launch's frame as the access does in the
 member's. -/
-theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e ms n)
+theorem Setting.at_launch {R : RunReading P Q T} (H : Setting prog c r env e ms n)
     (listed : MembersListedAt c env prog r R ms n) {j : Nat} {st : Strand P} {g : Frame P} {y : StrandId}
     {key : MemberKey} (begins : MemberBegins c env ms n j st.id st g y key) {gn : String} {k₀ : Nat} {gf : Fn T K}
     {gb : BodyView T} (at₀ : AtNode prog r g.point gn k₀ gf gb) (node : (gb.node k₀).callSite? = none)
@@ -225,7 +230,7 @@ theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e 
     (A : MemberAccess k prog r c env ms n y w t s' st' fr fn i f b x z) :
     gf.boundary.RowNames z ∧
       (∃ v, rootSel (ms j).store g.act (.refParam z) = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → ok w.root) ∧
-      ∃ u ∈ ((R.views g.point).member key.index).accesses, ∃ q l, u.own = false ∧
+      ∃ u ∈ ((R.views g.point).member key.index).accesses, ∃ q l, u.own = false ∧ u.use.cell? = none ∧
         (k = true → u.use.writes = true) ∧ u.place = some q ∧ R.loc g.point q = some l ∧
         l.known.root = .refParam z ∧ LocTouches k (r.states gn k₀).tc (r.val (ms j) g)
           ((ms j).store.recall (ms n).store g.act) g.act (r.targets (ms j) g) l w := by
@@ -250,7 +255,7 @@ theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e 
   have hv₀ := (refs v hv).1
   rw [rootSel_recall] at hv₀
   obtain ⟨l, res, loc⟩ := touches
-  obtain ⟨u, hu, q, l', own, uses, place, named, reads⟩ := listed j t st.id s' st st' g fr y key gn i gf gb x z l begins
+  obtain ⟨u, hu, q, l', own, cell, uses, place, named, reads⟩ := listed j t st.id s' st st' g fr y key gn i gf gb x z l begins
     after le run act at' mem root res
   have from_ : l.known.root = .refParam z := (H.paths.rooted _ _ _ _ res).trans root
   have to_ : l'.known.root = .refParam z := (reads_root reads).symm.trans from_
@@ -258,11 +263,11 @@ theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e 
     rw [from_, to_]
     exact refs)
   rw [H.paths.cells gn i gn k₀] at loc'
-  exact ⟨⟨en, he, name⟩, ⟨v, hv₀, roots⟩, u, hu, q, l', own, fun e => uses (write e), place, named, to_, loc'⟩
+  exact ⟨⟨en, he, name⟩, ⟨v, hv₀, roots⟩, u, hu, q, l', own, cell, fun e => uses (write e), place, named, to_, loc'⟩
 
 /-- Where a permitted run launched two members, no write of the one names a
 storage that a path of the other steps through. -/
-theorem Setting.members_apart {J : Judges Q} {R : LaunchReading P Q T} (H : Setting prog c r env e ms n)
+theorem Setting.members_apart {J : Judges Q} {R : RunReading P Q T} (H : Setting prog c r env e ms n)
     (rows : RowsStayLocalIn c env (ms n)) (reads : RunsRead c env prog r J R ms n) {j : Nat} {st : Strand P}
     {g : Frame P} {members members' : List (P × List (String × Held))} {cells cells' : List Cell} {next next' : P}
     {y z : StrandId} {key key' : MemberKey} (hy : MemberLaunch c env ms n j st g members cells next y key)
@@ -290,13 +295,13 @@ theorem Setting.members_apart {J : Judges Q} {R : LaunchReading P Q T} (H : Sett
     exact members_part H.run hy.begins hz.begins ne from_ from'
   · exact parted hy.begins root from_ (H.at_launch reads.listed hz.begins at₀ node usedz A').2.1
   · exact parted hz.begins root' from' (H.at_launch reads.listed hy.begins at₀ node usedy A).2.1
-  · obtain ⟨names, _, u, hu, q, l, own, uses, place, loc, root, there⟩ :=
+  · obtain ⟨names, _, u, hu, q, l, own, none_, uses, place, loc, root, there⟩ :=
       H.at_launch reads.listed hy.begins at₀ node usedy A
-    obtain ⟨names', _, u', hu', q', l', own', _, place', loc', root', there'⟩ :=
+    obtain ⟨names', _, u', hu', q', l', own', _, _, place', loc', root', there'⟩ :=
       H.at_launch reads.listed hz.begins at₀ node usedz A'
-    obtain ⟨⟨xs, view, len, none_⟩, states⟩ :=
+    obtain ⟨⟨xs, view, len⟩, states⟩ :=
       reads.viewed j lt st.id st g members cells next gn k₀ gf gb running hy.site hy.choice at₀
-    obtain ⟨⟨xs', view', len', _⟩, _⟩ :=
+    obtain ⟨⟨xs', view', len'⟩, _⟩ :=
       reads.viewed j lt st.id st g members' cells' next' gn k₀ gf gb running hz.site hz.choice at₀
     obtain rfl : xs = xs' := SiteView.run.inj (view.symm.trans view')
     have index : key.index ≠ key'.index := fun e => ne (by rw [hy.id, hz.id, e])

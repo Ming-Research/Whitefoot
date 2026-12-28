@@ -125,13 +125,15 @@ theorem in_place_no_reference {R : Reader} {src : SourceProgram} {prior earlier 
     {params : List (RootEntry (R.setting src).toRelSetting)} {c : Control SourcePt}
     (ends : CallEnds R src prior s made earlier g store events params atEnd c)
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
-    (noJoin : ∀ dest next, c ≠ .joinOne dest next) :
+    (noJoin : ∀ dest next, c ≠ .joinOne dest next)
+    (noHost : ∀ fn passed waits dest writes next, c ≠ .host fn passed waits dest writes next) :
     ∀ e ∈ params, e.held.targets.isNone = true := by
   intro e he
   cases ends with
   | body entry passed dests resume => exact absurd rfl (noCall entry passed dests resume)
   | joined dest next => exact absurd rfl (noJoin dest next)
-  | inPlace _ _ _ _ values =>
+  | host fn passed waits dest writes next => exact absurd rfl (noHost fn passed waits dest writes next)
+  | inPlace _ _ _ _ _ _ _ _ _ _ _ values =>
     obtain ⟨w, eq⟩ := values e he
     rw [eq]
     rfl
@@ -210,7 +212,7 @@ def moved : Lowered := {
       locals := [("b", "Box<u64>", .own)],
       nodes := [
         nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
-        nd [.call 1 [.own (mv (B "b"))] [] none false] [2],
+        nd [.call 1 [.own (mv (B "b"))] [] [] false] [2],
         nd [.scopeExit [["b"]]] [3],
         nd [retStatus 0] []] },
     releaseFn "Box<u64>"] }
@@ -278,7 +280,7 @@ def afterCall : Lowered := {
         nd [.init "y" (pair 1 2), .init "z" (.leaf (lit (u 0))), .init "c" (.leaf (lit (bool true)))] [1],
         nd [.formRef "r" (at_ "y" [.field 0])] [2],
         nd [.branch (B "c")] [3, 4],
-        nd [.call 1 [.ref (B "z")] [B "z"] none false] [5],
+        nd [.call 1 [.ref (B "z")] [B "z"] [] false] [5],
         nd [.assign (B "y") (pair 3 4)] [5],
         nd [.scopeExit [["y", "z", "c", "r"]]] [6],
         nd [retStatus 0] []] },
@@ -295,7 +297,7 @@ def rebound : Lowered := {
       locals := [("z", "u64", .own)],
       nodes := [
         nd [.init "z" (.leaf (lit (u 0)))] [1],
-        nd [.call 1 [.ref (B "z")] [B "z"] none false] [2],
+        nd [.call 1 [.ref (B "z")] [B "z"] [] false] [2],
         nd [.scopeExit [["z"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "u64", .ref)], row := [rowWrites "p"],
@@ -586,7 +588,7 @@ theorem fails_before_both :
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
     obtain rfl := List.mem_singleton.1 mem
-    rcases judged with ⟨-, none_, -⟩ | ⟨scopes, hs, still, -⟩
+    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, still, -⟩
     · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
     · have same : scopes = [["t"], ["k"]] := by
         have e := Option.some.inj hs
@@ -631,7 +633,7 @@ theorem fails_inside_loop :
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
     obtain rfl := List.mem_singleton.1 mem
-    rcases judged with ⟨-, none_, -⟩ | ⟨scopes, hs, still, -⟩
+    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, still, -⟩
     · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
     · have same : scopes = [["t"], ["k"]] := by
         have e := Option.some.inj hs

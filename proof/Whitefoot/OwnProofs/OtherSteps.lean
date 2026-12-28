@@ -217,7 +217,7 @@ theorem result_quiet (law : LawfulCells tc) (old : frameAgrees tc val store trac
     (root : store.root? (.binding act name) = some held) : held.releaseWork = false := by
   unfold frameAgrees fitsIn liveFit ownersLive at old
   simp only [Bool.and_eq_true, List.all_eq_true] at old
-  obtain ⟨⟨⟨⟨⟨live, _⟩, _⟩, ⟨owners, _⟩⟩, _⟩, _⟩ := old
+  obtain ⟨⟨⟨⟨live, _⟩, ⟨owners, _⟩⟩, _⟩, _⟩ := old
   by_cases here : name ∈ a.live
   · have fit := live name here
     simp only [decl] at fit
@@ -252,7 +252,9 @@ private theorem stack_more {frames : List (Frame P)} {releasing : List Place} (h
     exact ⟨⟨fn, j, b, a, point, body, state,
       ConsumeKeeps.frameAgrees_valid (fun _ no => by cases no) (fun _ valid => valid) agree⟩, waits⟩
 
-private theorem allAgree_replaced (hfrom : R.StepFrom m s st m') {X : Strand P}
+/-- A step that replaces its own strand's record keeps the agreement where the
+new stack agrees. -/
+theorem allAgree_replaced (hfrom : R.StepFrom m s st m') {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s)
     (quiet : X.awaited = []) (stack : m'.ended = none → R.StackAgrees m' [] [] X.frames) : R.AllAgree m' := by
   refine RowControl.allAgree_of_others otherStrandsAgree hfrom (SharesKept.own_strand hfrom strands id)
@@ -304,7 +306,8 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
   have quiet := atomic_quiet reach live hs running unspent hp hm hss
   have stored : (commit n e).store = m.store := StackOrder.atomic_store (u := n) live hs running unspent hp hm hss
   obtain ⟨X, strands, xid, _, _, _, _, _, kind⟩ :=
-    Strands.atomic_strands live hs running unspent hp hm hfr hss
+    Strands.atomic_strands live hs running unspent hp hm hfr
+      ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := SharesKept.own_strand hfrom strands (xid.trans sid)
   have before := hfrom.2.1.2 live s st hs
@@ -596,7 +599,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
         z ∈ a.holders := fun z hz valid => (RowEditAccess.write_survives _ _ _ z valid hz).1
     have before : frameAgrees R.tc (R.val m g) x.store x.trace (R.rootTy st.frames x.store) b g.act
         [Place.binding g.act name] [] ((writeEffect (ctxAt R.tc (R.pr fn) b j) a (wholeOf name)).bind name) = true := by
-      refine opened agree (fun held root => result_quiet law agree decl lands root) (fun z hz => ?_) (fun z hz => ?_)
+      refine OpenedBinding.opened agree (fun held root => result_quiet law agree decl lands root) (fun z hz => ?_) (fun z hz => ?_)
         keptIn
       · exact RowOwners.mem_bind _ (by rw [RowOwners.live_write]; exact hz)
       · have more := RowOwners.sub_bind hz
@@ -611,7 +614,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
       intro z hz valid held root
       have shares := same_keeps reach live hfrom.2.1 hfrom.2.2.2.2.1 hs (u := x.store)
         (fun r reads => dropped_reads m.store notMine reads) g top
-      obtain ⟨⟨fn', j', b', a', G, point', body', state', shared⟩, _⟩ := shares
+      obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := shares
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')
       obtain rfl := Option.some.inj (state.symm.trans state')

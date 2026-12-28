@@ -69,7 +69,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
           have h : passedOutside act (.binding act (entryName name), .range c ps ks) = true :=
             List.all_eq_true.mp outside _ (ov_root?_mem get)
           have hne : (act != act) = false := by simp
-          simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne, Bool.false_or,
+          simp only [passedOutside, ov_isEntryName, Bool.not_true, hne, Bool.false_or,
             Bool.and_eq_true] at h
           have out : outsideAct act c.toPlace = true :=
             List.all_eq_true.mp h.2 c.toPlace (by simp [Held.support, RefSupport.places, Held.base])
@@ -91,15 +91,12 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
     (∃ l ∈ g.targets, l.root = .binding x) ∨ ∃ k ∈ g.dependencies, k.selector.root = .binding x := by
   have mem' : g ∈ (S.row.captures pre).input.holders := by rw [S.state]; exact mem
   obtain ⟨w, selected, _⟩ := S.sound.selected g mem' valid
-  obtain ⟨t, decl⟩ := RowEditClass.qualified_ref selected.2.1
-  have user : machineName g.name = false := RowTail.decl_not_machine S.row.toRowRun decl
-  have root₁ : S.store.root? (.binding d.f.act g.name) = some w.held := selected.root
-  obtain rfl : held = w.held := Option.some.inj
-    (stored.symm.trans ((S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans root₁))
+  have root₁ : d.store.root? (.binding d.f.act g.name) = some w.held := selected.root
+  obtain rfl : held = w.held := Option.some.inj (stored.symm.trans root₁)
   obtain rfl : ts = w.targets := Option.some.inj (targets.symm.trans selected.places)
   have direct := (RowEdit.witness_resolved (d := S.row.toRowRun) (List.prefix_refl pre) mem' selected.member).1
   have resolved : Joins.Resolved w.loc := fun s hs eq => direct (eq ▸ hs)
-  have selection : locHolds d.R.tc (d.R.val d.m d.f) S.store d.f.act w.loc w.targets w.held.base = true :=
+  have selection : locHolds d.R.tc (d.R.val d.m d.f) d.store d.f.act w.loc w.targets w.held.base = true :=
     selected.selection
   rcases hq with hq | hq
   · exact .inl ⟨w.loc, selected.member, RowHeldFit.local_root S.outside resolved selection hq root⟩
@@ -110,9 +107,9 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
   obtain ⟨G, shared⟩ := S.row.shared
   have quiet : ∀ e ∈ S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e he n p guard rfl
-    have goes := S.goes he
+    have goes := S.goes _ he
     simp [Ev.endsStep] at goes
-  rcases RowKeySets.boundaries_keyed S.row shared quiet pre S.store S.events S.row.finalBoundary g mem' valid w.held
+  rcases RowKeySets.boundaries_keyed S.row shared quiet pre d.store d.events S.row.finalBoundary g mem' valid w.held
       root₁ q hk with entry | ⟨k, hk, _, v, _, sel⟩
   · have out : outsideAct d.f.act q = true := (shared.2.2 q entry).1
     unfold outsideAct at out
@@ -128,9 +125,9 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
 
 /-! ## The state after some operands -/
 
-/-- The state after the first events of an ordinary node holds live the root
+/-- The state after the first events of a node holds live the root
 of each key set a valid reference depends on. -/
-theorem selectors_live (d : RowPart C P Ty) (ordinary : d.node.transfers = false) (inside : pre <+: d.node.evs) :
+theorem selectors_live (d : RowPart C P Ty) (inside : pre <+: d.node.evs) :
     LiveSelectors.SelectorsLive (d.after pre) := by
   obtain ⟨entry, ok⟩ := RowOwners.node_facts d.reached.1 d.body d.atNode d.state
   obtain ⟨hacc, hform, _, htyped, _⟩ := d.reached.1
@@ -149,7 +146,7 @@ theorem selectors_live (d : RowPart C P Ty) (ordinary : d.node.transfers = false
   have keys := (LiveSelectors.pass_selectors_live hp hform d.body formed d.j hj).1
   rw [eqi] at keys
   exact keys.events entry.targets d.context (prog := d.R.prog) (fn := d.fn) pre fun e he =>
-    (ok e (inside.subset he) (Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary e (inside.subset he)))).formed
+    (ok e (inside.subset he)).formed
 
 section Arguments
 variable {c : Ctx Ty}
@@ -200,29 +197,6 @@ theorem first_accepted {x : Arg Ty} {r : List (Arg Ty)} {b : AState Ty} {rs : Li
     rw [RowEditEvents.argsFrom_ref] at clean
     exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c r _ _ clean)).2
 
-omit [DecidableEq Ty] in
-/-- An operand's one access that is no read takes a value and marks no update's
-target. -/
-theorem operand_takes {kw : ReadWidths} {a : AState Ty} {x : Arg Ty} {sa : SAccess Ty}
-    (mem : sa ∈ RowTail.argAccesses kw c a x) (nonread : sa.kind ≠ .read) :
-    sa.kind = .consume ∧ sa.updateTarget = false := by
-  cases x with
-  | ref p => exact absurd (resolveAccesses_read mem) nonread
-  | own l =>
-    cases l with
-    | lit v => cases mem
-    | use p m =>
-      cases m with
-      | bare =>
-        rcases List.mem_append.mp mem with h | h
-        · exact absurd (resolveAccesses_read h) nonread
-        · exact absurd (valueRead_read h) nonread
-      | move =>
-        rcases List.mem_append.mp mem with h | h
-        · exact absurd (resolveAccesses_read h) nonread
-        · rw [List.mem_singleton.mp h]
-          exact ⟨rfl, rfl⟩
-
 end Arguments
 
 /-- No location the analysis holds of the reference `g` is rooted at one of
@@ -262,12 +236,24 @@ theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nod
 
 /-! ## The trace since a boundary -/
 
+/-- The trace after the records `acc` of the row. -/
+def logged (d : RowPart C P Ty) (acc : List RowEvent) : History :=
+  Creation.appendEvents d.m.trace d.strand (d.m.originOf d.strand) (acc.map RowEvent.toEvKind)
+
+/-- An access that stores no reference adds one event. -/
+theorem logged_access (acc : List RowEvent) (a : Access) (v : Option Held) :
+    logged d (acc ++ [.access a v]) =
+      (logged d acc).push ⟨d.strand, .access a, d.m.originOf d.strand, false⟩ := by
+  simp only [logged, List.map_append, List.map_cons, List.map_nil, Creation.append_more, Creation.append_cons,
+    Creation.append_nil]
+  rfl
+
 /-- The accesses between two cuts of a row that keep the reference in root `r`
 valid, none of them a write, leave its last record and its validity. -/
 theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
     (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁) {r : Root}
-    {w : RowSelection Ty} {i : Nat} (last : lastBind (CutRow.logged d acc₁) r = some (i, w.targets, w.held.support))
-    (old : refValid (CutRow.logged d acc₁) r = true) {N : Nat}
+    {w : RowSelection Ty} {i : Nat} (last : lastBind (logged d acc₁) r = some (i, w.targets, w.held.support))
+    (old : refValid (logged d acc₁) r = true) {N : Nat}
     (keeps : ∀ {row : Row P} {s : Store} {acc : List RowEvent}
       (_ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) (a : Access)
       (sa : SAccess Ty), (RowEvent.accesses acc₁).length ≤ (RowEvent.accesses acc).length →
@@ -280,8 +266,8 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
     {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
     (RowEvent.accesses acc₁).length ≤ (RowEvent.accesses acc).length → (RowEvent.accesses acc).length ≤ N →
-      lastBind (CutRow.logged d acc) r = some (i, w.targets, w.held.support) ∧
-        refValid (CutRow.logged d acc) r = true := by
+      lastBind (logged d acc) r = some (i, w.targets, w.held.support) ∧
+        refValid (logged d acc) r = true := by
   induction path with
   | entry =>
     intro le _
@@ -307,7 +293,7 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
       | consume => exact ⟨_, rfl⟩
       | write ha => exact absurd (by rw [ha]) kept.1
       | claim ha => exact absurd (by rw [ha]) kept.1
-    rw [CutRow.logged_access]
+    rw [logged_access]
     exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2⟩
 
 omit [DecidableEq Ty] in
@@ -333,12 +319,12 @@ before an event: its last record there is of what the store holds, and it is
 valid. -/
 theorem held_at (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none) :
     ∃ w : RowSelection Ty, ∃ i, I.s₁.root? (.binding d.f.act g.name) = some w.held ∧ w.held.targets = some w.targets ∧
-      lastBind (CutRow.logged d I.acc₁) (.binding d.f.act g.name) = some (i, w.targets, w.held.support) ∧
-      refValid (CutRow.logged d I.acc₁) (.binding d.f.act g.name) = true := by
+      lastBind (logged d I.acc₁) (.binding d.f.act g.name) = some (i, w.targets, w.held.support) ∧
+      refValid (logged d I.acc₁) (.binding d.f.act g.name) = true := by
   obtain ⟨w, selected, _⟩ := I.B.held g mem valid
   obtain ⟨root, places, _, _, _, ok, _⟩ := selectedIn_iff.mp selected
   have root : I.s₁.root? (.binding d.f.act g.name) = some w.held := root
-  have trace : (d.m.afterRow d.strand I.s₁ I.acc₁).trace = CutRow.logged d I.acc₁ :=
+  have trace : (d.m.afterRow d.strand I.s₁ I.acc₁).trace = logged d I.acc₁ :=
     RowKept.trace_after d.m (ExitHistory.recording d.reached) d.strand I.s₁ I.acc₁
   have ok : refValid (d.m.afterRow d.strand I.s₁ I.acc₁).trace (.binding d.f.act g.name) = true := ok
   have logged := ExitHistory.recordedCut d.reached d.strand I.path₁ fun a v mem claim =>
@@ -355,7 +341,7 @@ theorem valid_since (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.af
       (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some sa → sa.kind ≠ .read →
       sa.kind = .consume ∧ sa.updateTarget = false ∧ ∃ y ∈ gone, Strikes sa y)
     (le : (RowEvent.accesses I.acc₁).length ≤ d.made) :
-    refValid (CutRow.logged d d.events) (.binding d.f.act g.name) = true := by
+    refValid (logged d d.events) (.binding d.f.act g.name) = true := by
   obtain ⟨w, i, root, places, last, ok⟩ := held_at I mem valid
   refine (valid_between I.path₁ last ok (N := d.made) (fun _ a sa low high index matched _ kind mark nonread => ?_)
     d.path le (Nat.le_refl _)).2
@@ -375,7 +361,7 @@ theorem bare_valid (I : Inside d pre post e) {left right : List (SAccess Ty)} {s
     (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
     (reads : ∀ s ∈ left, s.kind = .read) {x : String} (valid : FirstEvent.Valid (d.after pre).holders x) :
-    refValid (CutRow.logged d d.events) (.binding d.f.act x) = true := by
+    refValid (logged d d.events) (.binding d.f.act x) = true := by
   obtain ⟨g, found, valid⟩ := valid
   obtain rfl : g.name = x := by simpa using List.find?_some found
   refine valid_since I (List.mem_of_find?_eq_some found) valid (gone := []) (fun y hy => by cases hy)
@@ -391,7 +377,7 @@ theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
-    (before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left')
+    (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) (i : Nat) (s : SAccess Ty) (low : (RowEvent.accesses I.acc₁).length ≤ i)
     (high : i < d.made) (at_ : (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some s)
     (nonread : s.kind ≠ .read) :
@@ -419,16 +405,16 @@ theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
-    (before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left')
+    (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {y : String}
     (through : Through d.context p y) :
-    refValid (CutRow.logged d d.events) (.binding d.f.act y) = true := by
+    refValid (logged d d.events) (.binding d.f.act y) = true := by
   have strikes := operands_strike I clean places eq count hx before reads
   have rooted : ∀ y ∈ xs, Rooted y := by
     rintro y hy q m rfl z hz
     rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
   rw [hx] at clean
-  obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.inv I.good.liveNodup (selectors_live d I.ordinary I.inside)
+  obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.inv I.good.liveNodup (selectors_live d I.inside)
     (fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)) clean hp through
   refine valid_since I mem ok apart strikes ?_
   rw [I.count₁, count]

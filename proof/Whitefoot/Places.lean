@@ -236,7 +236,7 @@ them, and for a window part; `cap`, the element total, for the selector `all`;
 and the boundaries of a run for one of its segments [REF-4]. The length a
 measure step names, as a location's last step, is with a run's element total,
 which only a write of the whole storage changes. A step's own read of `len`,
-a part's or a page's, is not one of these: the draft attributes that read to
+a part's or a page's, is not one of these: the specification attributes that read to
 the path that names it. -/
 def StepR.positionWords (tc : TypeCells Ty) (last : Bool) : StepR Ty → List Nat
   | .index t _ | .range t _ _ | .page t _ => if (tc.subscript t).reads then [Layout.head, Layout.cap] else []
@@ -1419,8 +1419,11 @@ def Parts.size : Parts → Nat
   | .vacant r => Parts.size r + 1
   | .full v r => Owned.size v + Parts.size r + 1
 
+/-- The nodes of the stored entries. A filled default counts as the largest,
+so that an absent entry is smaller than what holds it. -/
 def Sparse.size : Sparse → Nat
-  | .nil _ => 0
+  | .nil (.map _) => 0
+  | .nil (.filled _) => 4
   | .cell _ ps r => Parts.size ps + Sparse.size r + 1
 end
 
@@ -1445,7 +1448,7 @@ def slotsFitF (fit : Owned → List Path → Bool) (ps : List Path) : Nat → Pa
 /-- The implicit default is None, which the map case of fitsF checks once.
 Only a pending destination can exempt a stored entry or its payload. -/
 def Sparse.fits (fit : Owned → List Path → Bool) (holes : List Path) : Sparse → Nat → Bool
-  | .nil numbers, _ => !numbers
+  | .nil numbers, _ => decide (numbers = .map false)
   | .cell gap ps tail, start =>
     let below := pathsUnder holes (start + gap)
     (below.contains [] || (match ps with
@@ -1506,18 +1509,74 @@ def wordsFit (tc : TypeCells Ty) : Parts → Bool
   | .full l (.full c (.full h _)) => tc.scalar tc.word l && tc.scalar tc.word c && tc.scalar tc.word h
   | _ => false
 
+/-- Whether `ps` are `n + 1` boundaries, each a value of the word's type, none
+below `low` or the one before it, and the last `total` [OP-13]. -/
+def boundsUp (tc : TypeCells Ty) (total : Int) : Int → Nat → Parts → Bool
+  | low, 0, .full (.int b s z) .nil => tc.scalar tc.word (.int b s z) && decide (low ≤ z) && z == total
+  | low, n + 1, .full (.int b s z) rest =>
+    tc.scalar tc.word (.int b s z) && decide (low ≤ z) && boundsUp tc total z n rest
+  | _, _, _ => false
+
+/-- Whether `ps` are the boundaries of `len` segments of `cap` elements
+[OP-13]: one more than the segments, from 0 to the number of the elements, none
+below the one before it. -/
+def boundsFit (tc : TypeCells Ty) (len cap : Int) : Parts → Bool
+  | .full (.int b s z) rest => z == 0 && boundsUp tc cap 0 len.toNat (.full (.int b s z) rest)
+  | _ => false
+
+/-- Whether what a storage of type `t` keeps beside its slots is its type's: a
+head below the capacity, or 0, where the subscript reads one, and 0 where it
+reads none [WIN-1]; the capacity the type names, where it names one [TYPE-12];
+the slots and the boundaries nodes of the storage's own allocation; and
+boundaries that are those of its segments (`boundsFit`). No slot is read. -/
+def headerFits (tc : TypeCells Ty) (t : Ty) : Parts → Bool
+  | .full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head) (.full (.agg h k _) rest))) =>
+    (!h && k == 0) && (head == 0 || (tc.subscript t).reads && decide (head < cap)) &&
+      (tc.size t).all (fun n => cap == Int.ofNat n) &&
+      match rest with
+      | .full (.agg h k bounds) _ => (!h && k == 0) && boundsFit tc len cap bounds
+      | _ => true
+  | _ => false
+
+/-- Whether the allocation flag and the tag of an aggregate node are of type
+`t`: the type has a value; the node is an allocation
+exactly for a `Box`, a map or a key set [STOR-3], a window or an
+array being a node of what holds it; and its tag is 0 but in an enum. -/
+def flagsFit (tc : TypeCells Ty) (t : Ty) (heap : Bool) (tag : Nat) : Bool :=
+  !tc.noValue t && heap == (if (tc.elem t).isNone then tc.cell t || tc.keySet t else tc.keyed t) &&
+    (tag == 0 || !(tc.variants t).isEmpty)
+
+/-- Whether an aggregate node is one of type `t`: its flag and tag are
+(`flagsFit`), and so are a storage's words (`headerFits`), a map's being judged
+by its shape. -/
+def nodeFits (tc : TypeCells Ty) (t : Ty) (heap : Bool) (tag : Nat) (parts : Parts) : Bool :=
+  flagsFit tc t heap tag && ((tc.elem t).isNone || tc.keyed t || headerFits tc t parts)
+
+omit [DecidableEq Ty] in
+/-- A node that is no storage of slots is judged without its parts. -/
+theorem nodeFits_parts {tc : TypeCells Ty} {t : Ty} {heap : Bool} {tag : Nat} {ps ps' : Parts}
+    (h : ((tc.elem t).isNone || tc.keyed t) = true) : nodeFits tc t heap tag ps = nodeFits tc t heap tag ps' := by
+  simp only [nodeFits, h, Bool.true_or]
+
+omit [DecidableEq Ty] in
+/-- A storage's node is judged without its slots. -/
+theorem nodeFits_slots {tc : TypeCells Ty} {t : Ty} {heap sh : Bool} {tag st : Nat} {a b c : Owned} {xs ys rest : Parts} :
+    nodeFits tc t heap tag (.full a (.full b (.full c (.full (.agg sh st xs) rest)))) =
+      nodeFits tc t heap tag (.full a (.full b (.full c (.full (.agg sh st ys) rest)))) := by
+  cases a <;> cases b <;> cases c <;> rfl
+
 /-- Whether a value belongs to type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
 or nothing: a primitive holds a scalar of its own type (`TypeCells.scalar`),
 a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose words are
-values of the word's type (`wordsFit`) and whose initialized slots fit its
-element type, or a map whose entries do and whose
-lengths are as it was made with (`Layout.lengths`), a key set its keys, with
+values of the word's type (`wordsFit`) and of its type (`headerFits`) and whose initialized slots fit its
+element type, or a map whose entries do, whose capacity is a value of the
+word's type and whose lengths are as it was made with (`Layout.lengths`), a key set its keys, with
 words of the word's type too, an enum the payload fields of the
 variant its discriminant selects, in place, since only a box is an allocation
 of its own [STOR-8], and a struct its fields, each part present and fitting
-its type. A map's element type is an entry's (`TypeCells.entryType`), so every
+its type; and each aggregate a node of its type (`nodeFits`). A map's element type is an entry's (`TypeCells.entryType`), so every
 value that fits it can be stored as one. Within a storage only a slot's path, or a path under
 a slot, exempts: a path at the slots component or at a descriptor word
 exempts nothing, neither being a typed position (`typeAtPath`), while a
@@ -1534,14 +1593,14 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
     | .handle _ => tc.handle t
     | .keyed _ => false
     | .agg heap tag parts =>
-      !tc.primitive t && !tc.handle t && (tc.entryView t).isNone &&
+      !tc.primitive t && !tc.handle t && ((tc.entryView t).isNone && nodeFits tc t heap tag parts) &&
       (match tc.elem t with
        | some e =>
          let sl := pathsUnder ps Layout.slots
          if tc.keyed t then
            match parts with
-           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil true)) .nil)))) =>
-             decide (0 ≤ cap) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
+           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil (.map true))) .nil)))) =>
+             (decide (0 ≤ cap) && tc.scalar tc.word (.int 64 false cap)) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false
          else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&

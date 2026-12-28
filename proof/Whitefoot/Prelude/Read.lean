@@ -70,9 +70,14 @@ private def namesInRange (r : Tree) : Option (List String) := do
   let bs ← (children r "range_binder").mapM fun b => (text b).head?
   return x.text :: bs
 
+/-- A clause's tokens. The word after a `.` selects a field, so it is no
+binder even where one has its name. -/
+private def clauseToks (binders : List String) (selects : Bool) : List String → List STok
+  | [] => []
+  | t :: ts => (if binders.contains t && !selects then .binder t else .lit t) :: clauseToks binders (t == ".") ts
+
 private def clause (binders : List String) (n : Tree) : Option Clause := do
-  let toks := ((text n).drop 1).dropLast.map fun t =>
-    if binders.contains t then STok.binder t else STok.lit t
+  let toks := clauseToks binders false ((text n).drop 1).dropLast
   match n.prod with
   | "requires_clause" => return .requires toks
   | "ensures_clause" => return .ensures toks

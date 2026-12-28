@@ -73,10 +73,12 @@ section Facts
 variable {σ : StateSetting} [DecidableEq σ.Ty]
 
 /-- Whether an entry has a function's name, its parameters and which of them
-are references. -/
+are references, and each parameter's name is neither a referent's nor one a
+statement declares. -/
 def entryRead (sp : SourceStateParams σ) (f : SourceFn) : Bool :=
   (sp.entry f).any fun sig => sig.fn == f.name && sig.params.map (·.1) == f.params &&
-    sig.params.all fun p => p.2.2 == f.refParams.contains p.1
+    (sig.params.all fun p => p.2.2 == f.refParams.contains p.1) &&
+    f.params.all fun x => (referentBinding x).isNone && !declaredInBody x
 
 /-- Whether a call of a function reads its entry's parameters, and its
 result's type once. -/
@@ -102,6 +104,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   entries : (src.fns.all (entryRead sp)) = true
   calls : (src.fns.all (declaredRead sp)) = true
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
+  copied : src.fns.all referencesCopied = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
   noLocal : (src.fns.all fun f => (statementsOf f).all fun x => x.2.stmt.prod != "invariant_stmt") = true
@@ -141,12 +144,18 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       d.params = f.params → d.contract = sig.contract)
     (types : TypesRead (readSource tree) prm sp) (places : PlacesRead (readSource tree) prm sp)
     (rows : RowsRead (readSource tree) prm sp)
+    (released : ∀ f ∈ (readSource tree).fns, ∀ (pt : SourcePt) (gone : List String), pt.fn = f.name →
+      ∀ r ∈ releasedRoots prm pt gone, knownReference f r = false)
     (references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t)
     (states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o)
     (carries : ∀ t : σ.Ty, σ.carries t = []) (headers : ∀ f pos, sp.headerInvariants f pos = [])
     (locals : ∀ f pos, sp.localInvariant f pos = none) (separations : ∀ f pos, sp.separation f pos = none)
     (constants : ∀ x, σ.constant x = none)
-    (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true) :
+    (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true)
+    (integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
+      ty = σ.int bits signed)
+    (unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned),
+      σ.measure (σ.int bits signed) m w = none) :
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
@@ -169,7 +178,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     | some sig =>
       rw [he] at h
       simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
-      exact ⟨sig, rfl, h.1.1, h.1.2, h.2⟩
+      exact ⟨sig, rfl, h.1.1.1, h.1.1.2, h.1.2⟩
   contract := contract
   declared := by
     intro f hf d hd
@@ -191,6 +200,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   types := types
   places := places
   rows := rows
+  known := ⟨List.all_eq_true.mp facts.copied, released⟩
   references := references
   states := states
   carried := by
@@ -226,6 +236,56 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [constants x] at h
     exact absurd h (by simp)
   counts := counts
+  integers := integers
+  unmeasured := unmeasured
+  parameters := by
+    intro f hf x hx
+    have h := List.all_eq_true.mp facts.entries f hf
+    unfold entryRead at h
+    cases he : sp.entry f with
+    | none => rw [he] at h; exact absurd h (by simp)
+    | some sig =>
+      rw [he] at h
+      simp only [Option.any_some, Bool.and_eq_true, List.all_eq_true] at h
+      have own := h.2 x hx
+      simp only [Bool.not_eq_true', Option.isNone_iff_eq_none] at own
+      exact own
+  required := by
+    intro f _ sig d _ _ x c h
+    -- No type carries an invariant, so there is no position of a requirement.
+    unfold invariantPositions at h
+    dsimp only at h
+    exfalso
+    rcases List.mem_append.1 h with h | h
+    · split at h
+      · cases h
+      · obtain ⟨⟨_, ty⟩, _, h⟩ := List.mem_flatMap.1 h
+        obtain ⟨_, h, _⟩ := List.mem_map.1 h
+        rcases List.mem_append.1 h with h | h
+        · have h : _ ∈ σ.carries ty := h
+          rw [carries ty] at h
+          cases h
+        · cases hr : σ.toRelSetting.referent ty with
+          | none =>
+            rw [hr] at h
+            cases h
+          | some t =>
+            rw [hr] at h
+            have h : _ ∈ σ.carries t := h
+            rw [carries t] at h
+            cases h
+    · split at h
+      · cases h
+      · rcases List.mem_append.1 h with h | h
+        · obtain ⟨⟨_, _⟩, _, h⟩ := List.mem_flatMap.1 h
+          obtain ⟨_, _, same⟩ := List.mem_map.1 h
+          cases same
+        · obtain ⟨⟨_, _⟩, _, h⟩ := List.mem_flatMap.1 h
+          dsimp only at h
+          split at h
+          · obtain ⟨_, _, same⟩ := List.mem_map.1 h
+            cases same
+          · cases h
 
 end Facts
 
@@ -256,6 +316,38 @@ theorem mtTyped_u64 {z : Int} (h : inRange 64 false z = true) :
   simp [inRange] at h
   simp [mtTyped, MT.range]
   omega
+
+/-- An integer is a value of its own type alone. -/
+theorem mtTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
+    (h : mtTyped (.int bits signed z) t = true) : t = .owned (.int bits signed) := by
+  unfold mtTyped at h
+  split at h
+  · rename_i b s z' t u heq
+    cases heq
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, _⟩ := h
+    rfl
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · rename_i heq
+    cases heq
+  · exact absurd h (by simp)
+
+theorem secondCaseTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
+    (h : secondCaseTyped (.int bits signed z) t = true) : t = .owned (.int bits signed) := by
+  unfold secondCaseTyped at h
+  split at h
+  · exact absurd h (by simp [Owned.arraySlots])
+  · exact mtTyped_integer h
+
+theorem secondCase_unmeasured {bits : Nat} {signed : Bool} {m : String} {w : Owned} :
+    secondCaseRelSetting.measure (.owned (.int bits signed)) m w = none := by
+  show (if (m == "len") = true then (lengthOf? (.owned (.int bits signed)) w).map Int.ofNat else none) = none
+  split <;> rfl
 
 theorem ownedTy_some {t : MT} {u : Ty} (h : t.ownedTy? = some u) : t = .owned u := by
   cases t with
@@ -416,6 +508,20 @@ theorem arrayFilled_total {targs : List String} {ws : List Owned} {why : String}
     · injection h with h; subst h; decide +kernel
   · injection h with h; subst h; decide +kernel
 
+/-! ## The bindings an edge releases -/
+
+theorem released_place {prm : RowParams} {pt : SourcePt} {gone : List String} {r : String}
+    (h : r ∈ releasedRoots prm pt gone) :
+    ∃ act w, (Place.binding act r, w) ∈ prm.release pt ([], 0) gone := by
+  unfold releasedRoots at h
+  obtain ⟨⟨⟨root, path⟩, w⟩, mem, e⟩ := List.mem_filterMap.1 h
+  dsimp only at e
+  split at e
+  · next a r' =>
+    cases e
+    exact ⟨a, w, mem⟩
+  · cases e
+
 /-! ## The first case -/
 
 private theorem firstCase_total (path : List String) (row : String)
@@ -442,6 +548,7 @@ theorem firstCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
+  copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
@@ -461,12 +568,32 @@ private theorem firstCase_called : ∀ d ∈ firstCaseSource.decls, d.prod = "fn
     (firstCaseDeclared firstCaseSource (readFn d).name).isSome = true := by
   decide +kernel
 
+/-- An edge releases no reference of the first case that the source fixes the
+referent of. -/
+private theorem firstCase_released : ∀ f ∈ firstCaseSource.fns, ∀ (pt : SourcePt) (gone : List String),
+    pt.fn = f.name → ∀ r ∈ releasedRoots firstCaseParams pt gone, knownReference f r = false := by
+  intro f hf pt gone here r hr
+  obtain ⟨act, w, hp⟩ := released_place hr
+  have hp : (Place.binding act r, w) ∈ releasesOf firstCaseLive pt ([], 0) gone := hp
+  unfold releasesOf at hp
+  obtain ⟨b, _, h⟩ := List.mem_filterMap.1 hp
+  obtain ⟨⟨k, t⟩, found, e⟩ := Option.map_eq_some_iff.1 h
+  have same : Root.binding ([], 0) b = Root.binding act r := congrArg (fun x => x.1.root) e
+  cases same
+  have key : k = (pt.fn, r) := eq_of_beq (by have is := List.find?_some found; exact is)
+  subst key
+  have all : (firstCaseSource.fns.all fun f => firstCaseLive.all fun x =>
+      x.1.1 != f.name || !knownReference f x.1.2) = true := by decide +kernel
+  have h := List.all_eq_true.1 (List.all_eq_true.1 all f hf) _ (List.mem_of_find?_eq_some found)
+  simpa [here] using h
+
 /-- The reading of the first case is true of it. -/
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
-    (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
+    (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read firstCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
@@ -534,6 +661,7 @@ theorem secondCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
+  copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
@@ -577,13 +705,31 @@ private theorem secondCase_entryContract (f : SourceFn) :
   | none => rfl
   | some _ => rfl
 
+/-- An edge releases no reference of the second case that the source fixes the
+referent of. -/
+private theorem secondCase_released : ∀ f ∈ secondCaseSource.fns, ∀ (pt : SourcePt) (gone : List String),
+    pt.fn = f.name → ∀ r ∈ releasedRoots secondCaseParams pt gone, knownReference f r = false := by
+  intro f hf pt gone here r hr
+  obtain ⟨act, w, hp⟩ := released_place hr
+  have hp : (Place.binding act r, w) ∈ (gone.filter fun b => secondCaseLive.contains (pt.fn, b)).map fun b =>
+    (Place.binding ([], 0) b, secondCaseWalk) := hp
+  obtain ⟨b, hb, e⟩ := List.mem_map.1 hp
+  have same : Root.binding ([], 0) b = Root.binding act r := congrArg (fun x => x.1.root) e
+  cases same
+  have live : (pt.fn, r) ∈ secondCaseLive := List.contains_iff_mem.1 (List.mem_filter.1 hb).2
+  have all : (secondCaseSource.fns.all fun f => secondCaseLive.all fun x =>
+      x.1 != f.name || !knownReference f x.2) = true := by decide +kernel
+  have h := List.all_eq_true.1 (List.all_eq_true.1 all f hf) _ live
+  simpa [here] using h
+
 /-- The reading of the second case is true of it. -/
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
-    secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
+    secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read secondCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ _ _ _ => secondCaseTyped_integer) (fun _ _ _ _ => secondCase_unmeasured)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩

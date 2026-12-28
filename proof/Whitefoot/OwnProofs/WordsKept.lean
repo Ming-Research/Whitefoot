@@ -127,32 +127,28 @@ theorem whole_words (d : RowWhole C P Ty) (o : ObjId) : Kept o d.m.store d.store
 
 variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
-/-- `whole_words` of a running frame's row. A self-tail transfer's writes its
-own activation's bindings. -/
+/-- `whole_words` of a running frame's row. -/
 theorem row_words {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (o : ObjId) : Kept o m.store u := by
-  cases tr : node.transfers with
-  | true => exact .inl (BinderSet.transfer_keeps reach run res point body hn tr fun _ eq => nomatch eq)
-  | false =>
-    obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-    obtain ⟨h1, h2⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
-    rw [← h1, ← h2] at hz
-    have exec := res
-    unfold Realized.result at exec
-    rw [exec] at hz
-    obtain ⟨c, a0, node', hat, _, _⟩ := stepRealizes_ok hz
-    obtain ⟨b', body', hi, _, _⟩ := nodeAt?_some hat
-    obtain rfl : b = b' := Option.some.inj (body.symm.trans body')
-    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-    have lt := (List.getElem?_eq_some_iff.mp hn).1
-    exact whole_words (StepRow.whole
-      { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
-        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
-        atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }) o
+  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
+  obtain ⟨h1, h2⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+  rw [← h1, ← h2] at hz
+  have exec := res
+  unfold Realized.result at exec
+  rw [exec] at hz
+  obtain ⟨c, a0, node', hat, _, _⟩ := stepRealizes_ok hz
+  obtain ⟨b', body', hi, _, _⟩ := nodeAt?_some hat
+  obtain rfl : b = b' := Option.some.inj (body.symm.trans body')
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  have lt := (List.getElem?_eq_some_iff.mp hn).1
+  exact whole_words (StepRow.whole
+    { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
+      store := u, events := es, ctl, runs := reach.bare, running := run, point, body
+      atNode := hn, state := Realized.stateAt_of body hi
+      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }) o
 
 end WordsKept
 end Kernel

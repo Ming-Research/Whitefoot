@@ -33,7 +33,7 @@ theorem root_class_of {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.a
     (hheld : accessHeld (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) (d.R.val d.m d.f) d.m.store x.before
       (d.R.rootTy d.st.frames x.before) d.f.act x.prior x.access sa = true) (plain : sa.isWord = false) :
     (∃ e ∈ d.node.evs, ∃ y, x.access.place = Place.binding d.f.act y ∧
-      WholeNames.Ev.WholeName d.b e y) ∨
+      WholeNames.Ev.WholeName e y) ∨
     d.R.rootTy d.st.frames x.before x.access.place.root ≠ none := by
   have hee : e ∈ d.node.evs := by simp [hevs]
   cases hp : sa.place with

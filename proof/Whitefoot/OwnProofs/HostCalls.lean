@@ -48,7 +48,7 @@ theorem mem_setL {xs : List (Strand P)} {y x : Strand P} (h : x ∈ setL xs y) :
 /-- A strand that waits on the host after a step of strand `s` waited before
 it and is another strand, or made its call in that step. -/
 theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m m' : Machine P} {s : StrandId}
     (hrm : Reaches c env (Machine.start c) m) (hstep : stepBy c env m s = some m')
     (idle : ∀ y ∈ m.strands, y.atHost → y.pending = []) {x : Strand P} (hx : x ∈ m'.strands) (hh : x.atHost) :
@@ -212,10 +212,12 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
             rw [e, hs] at found
             rw [← Option.some.inj found] at hh
             exact running hmode hh
+          | tail entry args rel => exact .inl (quiet (tail_strands hss) rfl (here rfl) keep)
           | _ => simp [Control.realizable, Control.concurrent] at ok
     · obtain ⟨st', h2, id', _, _, _, _, _, _, hmd, _⟩ := joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact .inl (quiet h2 id' (running hmd) same)
-    · obtain ⟨st', h2, id', _, _, _, _, _, hcase⟩ := atomic_strands hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', h2, id', _, _, _, _, _, hcase⟩ := atomic_strands hend hs hcomp hexh hp hmode hfr
+        ((reached_strands hreal hrm).held_alone hs hmode) hss
       refine .inl (quiet h2 id' ?_ same)
       rcases hcase with ⟨_, _, _, hmd⟩ | ⟨_, hmd, _⟩
       · rintro ⟨_, _, _, _, _, h⟩
@@ -235,7 +237,7 @@ each later step keeps it, one of another strand, the host's production of the
 strand's outcome, which the strand then holds, one for another strand, and
 the host's termination. -/
 theorem hostCall_induction {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (Q : Machine P → Strand P → Prop)
     (call : ∀ {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {dest : Place}
@@ -254,7 +256,7 @@ theorem hostCall_induction {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat →
   suffices all : ∀ x ∈ m.strands, x.atHost → x.pending = [] ∧ Q m x from all x hx hh
   refine reaches_invariant (fun m => ∀ x ∈ m.strands, x.atHost → x.pending = [] ∧ Q m x) ?_ ?_ reach
   · intro x hx hh
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     obtain ⟨_, _, _, _, _, h⟩ := hh
     cases h
@@ -304,7 +306,7 @@ theorem hostCall_induction {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat →
 its call at an earlier machine of the run, and is what the call left of it but
 for the outcome, once the host has produced it. -/
 theorem hostCall_made {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
     (reach : Reaches c env (Machine.start c) m) {x : Strand P} (hx : x ∈ m.strands) (hh : x.atHost) :
     ∃ m₀ m₁ s st f callers store evs name args dest writes next produced,
@@ -338,7 +340,7 @@ theorem hostCall_made {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat 
 
 /-- A strand that waits on the host owes no step. -/
 theorem idle {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
     (reach : Reaches c env (Machine.start c) m) {x : Strand P} (hx : x ∈ m.strands) (hh : x.atHost) :
     x.pending = [] :=
@@ -545,7 +547,7 @@ structure Passes (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (store : 
 
 /-- The event a host call ends its node with, the host function it calls and
 the values it passes (`Passes`). -/
-theorem host_passes {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem host_passes {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
     {act : ActId} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
     {n : P} (matched : controlMatches c fn prog nodeOf val st0 evs store act
@@ -609,7 +611,7 @@ function `cb` of its name that waits or not as it does, the values `hs` it
 passes, each owned or one its own argument forms, and the places it lets the host
 write, those `cb`'s row selects of them, each holding a value of its type
 [HOST-2]. -/
-theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
     {act : ActId} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
     {n : P} (matched : controlMatches c fn prog nodeOf val st0 evs store act
@@ -672,7 +674,7 @@ theorem supplied_counts {env : Env} {m m' : Machine P} (h : m'.counts = m.counts
 /-- Every value the environment gives a step of a realized run is of its
 declared type (`HostValuesFit`). -/
 theorem values_fit {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P} (run : RunningFrame c env m s st f)
     (live : st.completed = false)
@@ -686,7 +688,7 @@ theorem values_fit {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
 /-- Every value the environment gives a step of a realized run holds no
 reference (`HostValuesFit`). -/
 theorem supplied_at {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P} (run : RunningFrame c env m s st f)
     (live : st.completed = false)
@@ -732,7 +734,7 @@ theorem supplied_at {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat �
 /-- Each place a row's call to the host lets the host write holds a value in
 the store the row leaves [HOST-2]. -/
 theorem written_value {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
     {dest : Place} {writes : List Place} {n : P} (run : RunningFrame c env m s st f)
@@ -755,7 +757,7 @@ theorem written_value {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat 
 /-- The outcome and the values the host writes for a strand that waits on it
 hold no reference. -/
 theorem supplied_waiting {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
     (reach : Reaches c env (Machine.start c) m) {x : Strand P} (hx : x ∈ m.strands) {k : Nat} {dest : Place}
     {writes : List Place} {next : P} {produced : Option Held} (mode : x.mode = .host k dest writes next produced) :

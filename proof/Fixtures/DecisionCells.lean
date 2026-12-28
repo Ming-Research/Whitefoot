@@ -37,9 +37,9 @@ def killed : Owned := .agg false 2 .nil
 value `wish`, or reads it, with an event that is a claim or not as `claims`
 says. -/
 def deciding (claims : Bool) (wish : Option Owned) : Body T :=
-  { params := [("cell", "DecisionCell", .ref)], row := [rowReads "cell"], result := some "DecisionState",
+  { params := [("cell", "DecisionCell", .ref)], row := [rowReads "cell"], results := ["DecisionState"],
     nodes := [nd [.decide (via "cell") claims,
-      .ret (some (.op "DecisionState" (wish.toList.map lit))) none] []] }
+      .ret [(.op "DecisionState" (wish.toList.map lit))] none] []] }
 
 /-- `decision_cell_read`, and a claim for `wish`: `claim_written` and
 `claim_killed` [PRE-1]. -/
@@ -52,15 +52,15 @@ def claiming (wish : Owned) : Body T := deciding true (some wish)
 read it through a further handle. The status is 0 where all three saw
 `Written`. -/
 def twiceMain : Body T :=
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("c", "DecisionCell", .own), ("d", "DecisionCell", .own), ("first", "DecisionState", .own),
       ("second", "DecisionState", .own), ("seen", "DecisionState", .own)],
     nodes := [
       nd [.share "c" (.leaf (lit openState)) "DecisionState"] [1],
       nd [.handle "d" (B "c")] [2],
-      nd [.call 1 [.ref (B "c")] [] (some "first") false] [3],
-      nd [.call 2 [.ref (B "c")] [] (some "second") false] [4],
-      nd [.call 3 [.ref (B "d")] [] (some "seen") false] [5],
+      nd [.call 1 [.ref (B "c")] [] ["first"] false] [3],
+      nd [.call 2 [.ref (B "c")] [] ["second"] false] [4],
+      nd [.call 3 [.ref (B "d")] [] ["seen"] false] [5],
       nd [.test (B "first") 1] [6, 10],
       nd [.test (B "second") 1] [7, 10],
       nd [.test (B "seen") 1] [8, 10],
@@ -82,7 +82,7 @@ def claimsTwice : Lowered :=
 /-- An object holds the cell and a byte. Its statement claims the cell in the
 state through `accepting`, and reads it through the further handle `obs`. -/
 def statementMain : Body T :=
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("cell", "DecisionCell", .own), ("obs", "DecisionCell", .own), ("shared", "Shared<Verdict>", .own),
       ("state", "Verdict", .ref), ("won", "DecisionState", .own), ("seen", "DecisionState", .own)],
     nodes := [
@@ -90,8 +90,8 @@ def statementMain : Body T :=
       nd [.handle "obs" (B "cell")] [2],
       nd [.share "shared" (.agg false 0 [mv (B "cell"), lit (.int 8 false 7)]) "Verdict"] [3],
       nd [.atomicBegin "state" (B "shared") []] [4],
-      nd [.call 1 [.ref (via "state" [.field 0])] [] (some "won") false] [5],
-      nd [.call 3 [.ref (B "obs")] [] (some "seen") false] [6],
+      nd [.call 1 [.ref (via "state" [.field 0])] [] ["won"] false] [5],
+      nd [.call 3 [.ref (B "obs")] [] ["seen"] false] [6],
       nd [.atomicEnd "state"] [7],
       nd [.scopeExit [["state"]]] [8],
       nd [.test (B "won") 1] [9, 11],
@@ -104,10 +104,10 @@ def statementMain : Body T :=
 /-- A helper with the row `reads(cell)` that claims the cell. -/
 def accepting : Body T :=
   { params := [("cell", "DecisionCell", .ref)], row := [rowReads "cell"], locals := [("won", "DecisionState", .own)],
-    result := some "DecisionState",
+    results := ["DecisionState"],
     nodes := [
-      nd [.call 2 [.ref (via "cell")] [] (some "won") false] [1],
-      nd [.ret (some (.leaf (bare (B "won")))) none] []] }
+      nd [.call 2 [.ref (via "cell")] [] ["won"] false] [1],
+      nd [.ret [(.leaf (bare (B "won")))] none] []] }
 
 def claimsInStatement : Lowered :=
   { prog := [statementMain, accepting, claiming written, reading],
@@ -135,7 +135,7 @@ structure Walked (L : Lowered) : Prop where
     (Machine.start L) = true
 
 theorem Walked.realizes {L : Lowered} (h : Walked L) (plain : L.patch = []) (quiet : ∀ fn j q, L.pr fn j q = false)
-    (env : Env) : RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
+    (env : Env) : RealizesProgram L env cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) := by
   refine realizes_of_walk h.static rfl (lowering_creationsWalkTheirType L plain) cells_lawful h.rebound
     (insOf_eq L h.agree) h.walked (realizedTest_parts L) ?_ env
   intro m _ _ _ _ _ _ fn j _ p q yes
@@ -147,7 +147,7 @@ about runs, the word of each cell with a handle among them. -/
 theorem Walked.premises {L : Lowered} (h : Walked L) (plain : L.patch = [])
     (quiet : ∀ fn j q, L.pr fn j q = false) (env : Env) (m : Machine Pt)
     (reach : Reaches L env (Machine.start L) m) :
-    RunPremises L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) m :=
+    RunPremises L env cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) m :=
   runPremises_of_walk (h.realizes plain quiet) (insOf_eq L h.agree) h.walked (realizedTest_parts L)
     (realizedTest_live L) typedEnd_ok typedEnd_raceFree quiet h.consts (realizedTest_words L) env m reach
 
@@ -167,17 +167,17 @@ theorem claimsInStatement_walked : Walked claimsInStatement where
 
 /-- The program that claims a cell twice realizes its program. -/
 theorem claimsTwice_realizes (env : Env) :
-    RealizesProgram claimsTwice env cells claimsTwice.pr claimsTwice.prog (fun p => some p) (fun _ _ => Sym.own) :=
+    RealizesProgram claimsTwice env cells claimsTwice.pr claimsTwice.prog { node := fun p => some p } (fun _ _ => Sym.own) :=
   claimsTwice_walked.realizes rfl (fun _ _ _ => rfl) env
 
 /-- The program that claims a cell in an atomic statement realizes its program. -/
 theorem claimsInStatement_realizes (env : Env) :
-    RealizesProgram claimsInStatement env cells claimsInStatement.pr claimsInStatement.prog (fun p => some p)
+    RealizesProgram claimsInStatement env cells claimsInStatement.pr claimsInStatement.prog { node := fun p => some p }
       (fun _ _ => Sym.own) :=
   claimsInStatement_walked.realizes rfl (fun _ _ _ => rfl) env
 
 example (env : Env) (m : Machine Pt) (reach : Reaches claimsTwice env (Machine.start claimsTwice) m) :
-    WordsThere cells claimsTwice.prog (fun p => some p) m :=
+    WordsThere cells claimsTwice.prog { node := fun p => some p } m :=
   ((claimsTwice_walked.premises rfl (fun _ _ _ => rfl) env m reach).2.2.2.2.2.2 m reach (.refl _)).words
 
 /-- info: 'OwnDecisions.claimsTwice_realizes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -204,7 +204,7 @@ def accessesAt (L : Lowered) (pt : Pt) : Option (List (Bool × Bool)) := do
     match pairs[n]?, before n with
     | some (x, sa), some now =>
       some (accessMatches cells val m.store now f.act ctl.pendingDest x sa,
-        accessHeld c val m.store now (stackRootTy L.prog some st.frames now) f.act (rows.take n) x sa)
+        accessHeld c val m.store now (stackRootTy L.prog { node := some } st.frames now) f.act (rows.take n) x sa)
     | _, _ => none
 
 -- A claim described as a read and a read described as a claim: the word access
@@ -220,7 +220,7 @@ access is a read or a claim of the cell's word, or the second read of the
 parameter. -/
 def readsHandle : Body T :=
   { deciding false none with nodes := [nd [.read (via "cell"), .read (via "cell"),
-      .ret (some (.leaf (lit openState))) none] []] }
+      .ret [(.leaf (lit openState))] none] []] }
 
 def reachesWord (word : Option Bool) : Lowered :=
   { prog := twice readsHandle,
@@ -252,7 +252,7 @@ def reachesWord (word : Option Bool) : Lowered :=
 The row claims the word of the cell whose handle it read, or of `b`'s. -/
 def eitherCell (other : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("a", "DecisionCell", .own), ("b", "DecisionCell", .own), ("flag", "bool", .own),
           ("r", "DecisionCell", .ref)],
         nodes := [

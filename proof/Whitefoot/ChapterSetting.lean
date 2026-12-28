@@ -88,10 +88,19 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
   scalar
     | .owned t, v => tc.scalar t v
     | _, _ => false
+  cell
+    | .owned t => tc.cell t
+    | _ => false
   releaseAction
     | .owned t => tc.releaseAction t
     | _ => false
   word := .owned tc.word
+  size
+    | .owned t => tc.size t
+    | _ => none
+  noValue
+    | .owned t => tc.noValue t
+    | _ => false
   object
     | .owned t => (tc.object t).map fun p => (p.1, .owned p.2)
     | _ => none
@@ -182,7 +191,10 @@ structure ChapterInput where
   /-- The order in which a release takes a map's entries (L4). -/
   order : EntryOrder
   /-- The type of each named const and const generic, and the integer it folds
-  to where it is one (`evalConsts`, L3). -/
+  to where it is one (`evalConsts`, L3). One table serves the whole program, so
+  each constant has a name of its own in it, which the source trees use: not
+  that of another function's const generic or another module's constant, nor
+  that of a binding it does not compete with [TYPE-6]. -/
   consts : String → Option (MT × Option Int)
   /-- What a function's effect row names below a parameter (L6). -/
   rowPaths : String → String → List RowRegion
@@ -408,14 +420,12 @@ def describes (t : Ty) (w : Owned) : Bool :=
     (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) (constCapacityOf t) w) &&
     (!I.cells.segmented t || w.boundaried)
 
-/-- What the setting asks of a value of a type beside its fit (`fitsTy`), at
-every level. An integer has its type's width and sign and lies in its range,
-and a float is an encoding of its format: the fit asks these too
-(`TypeCells.scalar`), and they stand here so that a law reads a value's form
-from this one definition. A storage's words are the ones its type admits; a node
-is an allocation exactly for a `Box`, a map and a key set; a struct has tag 0;
-and an enum holds one of its variants, so one with none has no value. The fuel
-is the value's size, which every step down consumes. -/
+/-- What the fit of a value of a type (`fitsTy`) says of it at every level, in
+the terms a law reads: a value that fits is `proper` (`proper_of_fits`), and
+nothing is asked of a value here. An integer has its type's width and sign and
+lies in its range, and a float is an encoding of its format. A storage's words
+are the ones its type admits; only a Box, map or key set is an allocation.
+A struct has tag 0 and an enum holds one of its variants. The fuel is the value's size, which every step down consumes. -/
 def proper : Nat → Ty → Owned → Bool
   | 0, _, _ => false
   | n + 1, t, v =>
@@ -436,17 +446,18 @@ def proper : Nat → Ty → Owned → Bool
              !h && k == 0 && I.describes t v && slotsFitF (fun w _ => proper n e w) [] 0 slots
            | _ => false)
       | none =>
-        if (rowOf I.inv t).parts == .payloadFieldsOwned then
-          !heap && ((I.cells.variants t)[tag]?).any fun fs => partsFitF (fun u w _ => proper n u w) [] 0 fs parts
-        else
-          tag == 0 && heap == (isCell I.inv t || I.cells.keySet t) &&
+        if (I.cells.variants t).isEmpty then
+          !I.cells.noValue t && tag == 0 && heap == (isCell I.inv t || I.cells.keySet t) &&
             if I.cells.keySet t then
               (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) none v)
             else partsFitF (fun u w _ => proper n u w) [] 0 (I.cells.fields t) parts
+        else
+          !heap && ((I.cells.variants t)[tag]?).any fun fs => partsFitF (fun u w _ => proper n u w) [] 0 fs parts
 
-/-- Whether a value is a value of a type [TYPE-12]. No value is a run. -/
+/-- Whether a value is a value of a type [TYPE-12]: chapter 7's one judgment of
+it, `fitsTy`. No value is a run. -/
 def typed (w : Owned) : MT → Bool
-  | .owned t => !(MT.owned t).isRun && fitsTy I.cells t w && I.proper (w.size + 1) t w
+  | .owned t => fitsTy I.cells t w
   | _ => false
 
 /-- An integer type's least and greatest value. -/

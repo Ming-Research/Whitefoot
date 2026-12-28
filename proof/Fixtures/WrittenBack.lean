@@ -39,8 +39,8 @@ def slot (i : String) (k : Nat) : RPlace T × CodePath :=
 
 /-- `keep(old: u64) -> u64`. -/
 def keep : Body T :=
-  { params := [("old", "u64", .own)], result := some "u64",
-    nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }
+  { params := [("old", "u64", .own)], results := ["u64"],
+    nodes := [nd [.ret [.leaf (bare (B "old"))] none] []] }
 
 def keepFn : Fn T Clause := fn 2 (bnd [valP "old" "u64"] [] ["u64"]) [gives "u64"]
 
@@ -51,7 +51,7 @@ def updated : Both where
       locals := [("w", "Ring<u64>", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 3 4 1 [none, some (u 3), some (u 4), some (u 5)])))] [1],
-        nd [.call 1 [.ref (B "w"), .own (lit (u 1)), .own (lit (u 0))] [B "w"] none false] [2],
+        nd [.call 1 [.ref (B "w"), .own (lit (u 1)), .own (lit (u 0))] [B "w"] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own), ("j", "u64", .own)], row := [rowWrites "r"],
@@ -124,7 +124,7 @@ def cursorUpdated : Both where
       nodes := [
         nd [.init "w" (.leaf (lit (strct [storage 2 2 0 [some (u 1), some (u 2)],
           storage 2 2 1 [some (u 3), some (u 4)]])))] [1],
-        nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [B "w"] none false] [2],
+        nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [B "w"] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("t", "RingPair", .ref), ("i", "u64", .own)], row := [rowWrites "t"], syms := [(.at 100, "i")],

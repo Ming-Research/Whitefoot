@@ -78,7 +78,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                     _ => return Err(BackendFailure::InvalidIr),
                 };
                 // The `exact` family retains either a discharged source
-                // domain obligation [OP-2] or a counted loop's hidden update,
+                // domain obligation [OP-17] or a counted loop's hidden update,
                 // whose representability the checker proves [FN-1], so its
                 // result is in range by a proof the emitted module may state
                 // (compiler/backend-facts). The `wrap` family is defined at

@@ -7,12 +7,12 @@ mod mentions;
 mod separation;
 mod subscript;
 pub(crate) use atomic::{
-    CheckedStateParts, CheckedStateWrite, CheckedTarget, CheckedTargetKind, first_rebinding,
+    CheckedStateParts, CheckedStateWrite, CheckedTarget, first_rebinding,
 };
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
     CheckedArgumentWindow, CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation,
-    CheckedCallStep, CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
+    CheckedCallStep, CheckedPreservation, CheckedReferenceEvent,
     CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
@@ -23,12 +23,6 @@ pub(crate) struct FunctionId(pub(crate) u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct BindingId(pub(crate) u32);
-
-/// Checked-program-private identity of one exact instantiated FN-4
-/// implication query. It names the retained query record, never a dense term,
-/// goal, or derivation identity inside that query's isolated proof arena.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct ContractQueryId(pub(crate) u32);
 
 /// The three checked value and reference kinds [GRAM-3].
 ///
@@ -64,275 +58,28 @@ impl CheckedMode {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct CheckedLoopId(pub(crate) u32);
 
-/// One proof-only mathematical integer expression. Each leaf retains
-/// its exact source integer type while denoting its value in the mathematical
-/// integers; this metadata does not request a runtime conversion.
-#[derive(Debug, Eq, PartialEq)]
-pub(crate) struct CheckedAffineExpression {
-    pub(crate) node_path: NodePath,
-    pub(crate) kind: CheckedAffineExpressionKind,
-}
-
-impl CheckedAffineExpression {
-    /// Children before their parent, with leaves in written left-to-right
-    /// order, independent of the expression's nesting depth.
-    pub(crate) fn postorder(&self) -> impl Iterator<Item = &Self> {
-        let mut pending = vec![(self, false)];
-        std::iter::from_fn(move || {
-            loop {
-                let (expression, visited) = pending.pop()?;
-                if !visited {
-                    match &expression.kind {
-                        CheckedAffineExpressionKind::Add(left, right)
-                        | CheckedAffineExpressionKind::Subtract(left, right) => {
-                            pending.push((expression, true));
-                            pending.push((right, false));
-                            pending.push((left, false));
-                            continue;
-                        }
-                        CheckedAffineExpressionKind::MultiplyByConstant { value, .. } => {
-                            pending.push((expression, true));
-                            pending.push((value, false));
-                            continue;
-                        }
-                        _ => {}
-                    }
-                }
-                return Some(expression);
-            }
-        })
-    }
-}
-
-impl Clone for CheckedAffineExpression {
-    fn clone(&self) -> Self {
-        let mut values = Vec::new();
-        for expression in self.postorder() {
-            let kind = match &expression.kind {
-                CheckedAffineExpressionKind::Add(_, _)
-                | CheckedAffineExpressionKind::Subtract(_, _) => {
-                    let right = Box::new(values.pop().expect("postorder retains the right child"));
-                    let left = Box::new(values.pop().expect("postorder retains the left child"));
-                    if matches!(expression.kind, CheckedAffineExpressionKind::Add(_, _)) {
-                        CheckedAffineExpressionKind::Add(left, right)
-                    } else {
-                        CheckedAffineExpressionKind::Subtract(left, right)
-                    }
-                }
-                CheckedAffineExpressionKind::MultiplyByConstant {
-                    constant,
-                    constant_ty,
-                    ..
-                } => CheckedAffineExpressionKind::MultiplyByConstant {
-                    constant: *constant,
-                    constant_ty: *constant_ty,
-                    value: Box::new(values.pop().expect("postorder retains the scaled child")),
-                },
-                leaf => leaf.clone(),
-            };
-            values.push(Self {
-                node_path: expression.node_path.clone(),
-                kind,
-            });
-        }
-        values.pop().expect("postorder visits the root")
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedAffineExpressionKind {
-    Constant {
-        value: i128,
-        ty: IntegerType,
-    },
-    Local {
-        binding: BindingId,
-        ty: IntegerType,
-    },
-    /// [INV-1, MSR-6] one in-scope const generic written as an affine atom,
-    /// at the one source-canonical symbolic instance.
-    ///
-    /// A concrete instance reads the mathematical constant [FN-2] fixed for
-    /// it and forms [`Self::Constant`]; the symbolic instance keeps the
-    /// declaration-anchored constant term [ENT-2] clause (c) already gives
-    /// it, which nothing kills, so the affine image is one immutable atom for
-    /// the whole walk.
-    ConstGeneric {
-        declaration: DeclarationId,
-        ty: IntegerType,
-        /// The writer's own spelling, so a residual renders `n` and never an
-        /// internal identity.
-        name: String,
-    },
-    /// [INV-1, MSR-1] one measure former written as an affine factor. The
-    /// inner expression is exactly the measure read the [OP-1] reader row
-    /// checks, so the affine domain reaches the same [ENT-2] term the
-    /// automatic derivation already carries an atom for; the invariant
-    /// evaluates nothing and reads no storage [INV-1].
-    Measure(Box<CheckedExpression>),
-    /// [INV-1, ENT-6] one tracked field place written as an affine factor:
-    /// a binding, its `^` exactly when it is a `&T` reference, and one or
-    /// more field selections ending at an integer field. The inner expression is exactly the read
-    /// the ordinary place checker forms for that spelling, so the affine
-    /// domain reaches the same [ENT-2] term whose current image the flow
-    /// carries; the invariant evaluates nothing and reads no storage.
-    Field(Box<CheckedExpression>),
-    Add(Box<CheckedAffineExpression>, Box<CheckedAffineExpression>),
-    Subtract(Box<CheckedAffineExpression>, Box<CheckedAffineExpression>),
-    MultiplyByConstant {
-        constant: i128,
-        constant_ty: IntegerType,
-        value: Box<CheckedAffineExpression>,
-    },
-}
-
-impl Drop for CheckedAffineExpression {
-    fn drop(&mut self) {
-        fn take_children(
-            expression: &mut CheckedAffineExpression,
-            pending: &mut Vec<CheckedAffineExpression>,
-        ) {
-            let kind = std::mem::replace(
-                &mut expression.kind,
-                CheckedAffineExpressionKind::Constant {
-                    value: 0,
-                    ty: IntegerType::U64,
-                },
-            );
-            match kind {
-                CheckedAffineExpressionKind::Add(left, right)
-                | CheckedAffineExpressionKind::Subtract(left, right) => {
-                    pending.push(*left);
-                    pending.push(*right);
-                }
-                CheckedAffineExpressionKind::MultiplyByConstant { value, .. } => {
-                    pending.push(*value)
-                }
-                _ => {}
-            }
-        }
-
-        // The source tree can exceed INV-1's formation capacity before it
-        // reaches normalization, including while unwinding a source error.
-        let mut pending = Vec::new();
-        take_children(self, &mut pending);
-        while let Some(mut expression) = pending.pop() {
-            take_children(&mut expression, &mut pending);
-        }
-    }
-}
-
-/// One normalized source-written affine ordered relation. `left - right <=
-/// bound` has `bound == 0` for non-strict order and `bound == -1` for strict
-/// integer order. The checker has already admitted the expression vocabulary,
-/// but this record alone grants no fact: INV-1 or PRF-1 must still prove its
-/// owning judgment.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedAffineRelation {
-    pub(crate) node_path: NodePath,
-    pub(crate) left: CheckedAffineExpression,
-    pub(crate) right: CheckedAffineExpression,
-    pub(crate) bound: i128,
-    /// [INV-1] the written relation was `a == b`, which normalizes to the
-    /// bound *pair* `a-b <= 0` and `b-a <= 0`, each proved as one batch
-    /// member. The record carries `a-b <= 0`; this flag says the second
-    /// member exists and is the same two sides reversed.
-    pub(crate) equality: bool,
-}
-
-impl CheckedAffineRelation {
-    /// Whether a side reads a measure whose place is no [ENT-2] term, for
-    /// which the flow has no value.
-    pub(crate) fn reads_a_computed_place(&self) -> bool {
-        [&self.left, &self.right].into_iter().flat_map(CheckedAffineExpression::postorder).any(|factor| {
-            matches!(&factor.kind, CheckedAffineExpressionKind::Measure(measure) if !measure.measures_a_term())
-        })
-    }
-}
-
+/// One loop header invariant whose reads have obligation records [REL-3]; the
+/// unit's contract table holds its relation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedLoopInvariant {
     pub(crate) loop_id: CheckedLoopId,
     pub(crate) declaration: DeclarationId,
     pub(crate) name: String,
-    pub(crate) relation: CheckedAffineRelation,
+    /// The invariant's node.
+    pub(crate) node: NodePath,
 }
 
-/// One source-written `use` in a local invariant certificate.
-///
-/// `multiplicity` is how many times the premise is added into the certificate
-/// sum. The omitted source spelling is represented as the literal one. This
-/// record deliberately contains no accumulating state: every use is checked
-/// against the invariant statement's same entering proof context.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedProofUse {
-    pub(crate) node_path: NodePath,
-    pub(crate) multiplicity: CheckedProofMultiplicity,
-    pub(crate) source: CheckedProofUseSource,
-}
-
-/// How many times one written `use` adds its premise into the certificate sum.
-///
-/// A bare decimal is a proof-domain integer known where the certificate is
-/// checked. A named value is read at the entering program point instead;
-/// [PRF-1] admits only an unsigned integer there, so the nonnegativity the
-/// scaling step needs is a property of the written type rather than an
-/// obligation the certificate must separately discharge.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedProofMultiplicity {
-    Literal(i128),
-    Value { binding: BindingId, ty: IntegerType },
-}
-
-/// The source selected by one written `use`.
-///
-/// A named source is the immutable theorem image published by the resolved
-/// invariant declaration. A relation source is independently proved by AUTO
-/// in the local invariant's entering context. A range instance belongs to
-/// that target's range problem and is ignored by ordinary entailment.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedProofUseSource {
-    Named(DeclarationId),
-    Relation(CheckedAffineRelation),
-    Range(super::range_facts::CheckedRangeUse),
-    /// A premise the active formation refuses, which the new checker alone
-    /// judges, from the certificate as written.
-    Moved,
-}
-
-/// One erased source-written local invariant. Every `use` and the target are
-/// written in the `.wf` source; later analysis proves each use independently,
-/// follows the written multipliers, and publishes only the checked target.
-///
-/// The historical type name remains internal while the parser surface moves
-/// from `prove` to `invariant`; it does not grant a separate proof language or
-/// runtime operation.
+/// One source-written local invariant, erased before lowering. The unit's
+/// contract table holds its relation and the certificate written after it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedSourceProof {
     pub(crate) node_path: NodePath,
     pub(crate) declaration: DeclarationId,
     pub(crate) name: String,
-    /// `None` where the active formation refuses the target, which the new
-    /// checker alone judges then.
-    pub(crate) target: Option<CheckedAffineRelation>,
-    pub(crate) uses: Vec<CheckedProofUse>,
-}
-
-impl CheckedSourceProof {
-    /// Whether the flow has no value for its target or for a relation one of
-    /// its steps writes, which the new checker alone judges then.
-    pub(crate) fn has_no_value(&self) -> bool {
-        self.target.as_ref().is_none_or(CheckedAffineRelation::reads_a_computed_place)
-            || self.uses.iter().any(|step| match &step.source {
-                CheckedProofUseSource::Relation(relation) => relation.reads_a_computed_place(),
-                CheckedProofUseSource::Moved => true,
-                CheckedProofUseSource::Named(_) | CheckedProofUseSource::Range(_) => false,
-            })
-    }
 }
 
 /// The checked source production that owns a value initializer. These forms
-/// share GIVE-1 typing and lowering and ENT-5 relation delivery.
+/// share GIVE-1 typing and lowering and STATE-3 relation delivery.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum ValueInitializerKind {
     ValueIf,
@@ -512,7 +259,7 @@ pub(crate) enum CheckedConversionMode {
 }
 
 impl CheckedConversionMode {
-    /// [OP-6] the endpoint domains: wrapping admits integer endpoints only,
+    /// [OP-17] the endpoint domains: wrapping admits integer endpoints only,
     /// and rounding admits any numeric source with a float destination.
     pub(crate) const fn takes(self, source: CheckedNumericType, destination: CheckedNumericType) -> bool {
         const fn integer(endpoint: CheckedNumericType) -> bool {
@@ -564,7 +311,7 @@ impl CheckedNumericType {
         }
     }
 
-    /// [OP-6] whole-type totality over the finite domains of numeric bounds.
+    /// [OP-17] whole-type totality over the finite domains of numeric bounds.
     /// Repeated parameters denote one type choice, so a symbolic identity is
     /// total before the independent endpoint domains are enumerated.
     pub(crate) fn converts_totally_to(self, destination: Self) -> bool {
@@ -630,7 +377,7 @@ impl CheckedNumericType {
     }
 }
 
-/// [STOR-1, STOR-3] which release action a compiler-owned cell performs.
+/// [TYPE-12, STOR-3] which release action a compiler-owned cell performs.
 ///
 /// An owned Box frees its cell after releasing its content; a frozen handle
 /// counts out one share and the last release releases its content and block.
@@ -828,8 +575,8 @@ impl CheckedType {
 
 /// One of [MSR-1]'s measures of a measured value.
 ///
-/// The spelling and the [ENT-2] term are the same quantity read two ways, so
-/// one enum keys both the [OP-1] reader row and the measure term.
+/// The spelling and the [STATE-1] term are the same quantity read two ways, so
+/// one enum keys both the [OP-17] reader row and the measure term.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CheckedMeasure {
     Length,
@@ -869,24 +616,8 @@ pub(crate) enum MeasureCell {
     Absent,
 }
 
-impl MeasureCell {
-    /// The [MSR-1] classification word this cell writes in the specification's
-    /// own table: *exact*, *bounded*, or *absent*, and nothing else.
-    #[cfg(test)]
-    pub(crate) const fn classification(self) -> &'static str {
-        match self {
-            Self::ExactExtent
-            | Self::ExactConstant(_)
-            | Self::ExactTypeConstant
-            | Self::ExactRuntime => "exact",
-            Self::Bounded => "bounded",
-            Self::Absent => "absent",
-        }
-    }
-}
-
 impl CheckedMeasure {
-    /// The descriptor word supporting this observation [MSR-2].
+    /// The descriptor word supporting this observation [STATE-1].
     pub(crate) const fn support_word(self) -> Self {
         match self {
             Self::Pages => Self::Length,
@@ -1043,11 +774,10 @@ pub(crate) enum CheckedValue {
         ty: FloatType,
         bits: u64,
     },
-    /// One in-scope const generic read as a value [MSR-6]. It is a
-    /// monomorphization-time constant, so a concrete [FN-2] instance folds
-    /// it to `Integer` at substitution and only the one source-canonical
-    /// symbolic instance retains this form, where [ENT-2] clause (c)
-    /// already makes it the symbolic constant term.
+    /// One in-scope const generic read as a value [MSR-6]. It is a monomorphization-time constant,
+    /// so a concrete [FN-2] instance folds it to `Integer` at substitution and only the one
+    /// source-canonical symbolic instance retains this form, where [REL-2] already makes it the
+    /// symbolic constant term.
     ConstGeneric {
         declaration: DeclarationId,
         ty: IntegerType,
@@ -1066,9 +796,8 @@ pub(crate) enum CheckedValue {
         ty: CheckedType,
         fields: Vec<CheckedValue>,
     },
-    /// One enum constant value under the draft's rules [CONST-2]: the variant
-    /// its declaration constructs, by its tag, and that variant's payload in
-    /// declared order. A `Bool` is a [`Self::Bool`].
+    /// One enum constant value [CONST-2]: the variant its declaration constructs, by its tag, and
+    /// that variant's payload in declared order. A `Bool` is a [`Self::Bool`].
     Enum {
         ty: CheckedType,
         variant: u32,
@@ -1186,11 +915,7 @@ pub(crate) struct CheckedNominal {
     /// capability alone: the written `nocopy` modifier and the cell nominals
     /// this compiler interns for declarations [PRE-1] writes `nocopy`.
     pub(crate) nocopy: bool,
-    /// [TYPE-11] whether this is a struct that declares affine type
-    /// invariants, which an enum payload of its type carries across a
-    /// function boundary.
-    pub(crate) type_invariant: bool,
-    /// [FN-1, CALL-4] whether this is the one value a function's ordered
+    /// [FN-1, REL-3] whether this is the one value a function's ordered
     /// result list is handed back in, a struct no source declares: each of
     /// its fields is a result, whose type is the written one.
     pub(crate) result_list: bool,
@@ -1349,18 +1074,6 @@ pub(crate) enum CheckedBooleanOperation {
     Not,
 }
 
-impl CheckedBooleanOperation {
-    /// The [OP-1] spelling of each Bool row, exhaustive by construction.
-    pub(crate) const fn spelling(self) -> &'static str {
-        match self {
-            Self::And => "band",
-            Self::Or => "bor",
-            Self::ExclusiveOr => "bxor",
-            Self::Not => "bnot",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum CheckedFloatOperation {
     AddStrict,
@@ -1390,7 +1103,7 @@ pub(crate) enum CheckedFloatOperation {
 }
 
 impl CheckedFloatOperation {
-    /// The [OP-1] spelling of each float operation the compiler models,
+    /// The [OP-7] spelling of each float operation the compiler models,
     /// exhaustive by construction and locked against the specification table
     /// by `semantic::tests::operation_table`.
     pub(crate) const fn spelling(self) -> &'static str {
@@ -1450,7 +1163,7 @@ impl CheckedFloatOperation {
     }
 }
 
-/// The [PRE-1] error type a checked [OP-1] integer row reports.
+/// The [PRE-1] error type a checked [OP-17] integer row reports.
 ///
 /// The row's `signature` cell names it, so the choice is table data rather
 /// than a property of the operation's semantics; this enum exists so that one
@@ -1477,7 +1190,7 @@ impl CheckedIntegerErrorClass {
 }
 
 impl CheckedIntegerOperation {
-    /// The [OP-1] spelling of each integer operation the compiler models.
+    /// The [OP-7] spelling of each integer operation the compiler models.
     ///
     /// Exhaustive by construction: a new variant is a compile error here,
     /// which is the point — the row it belongs to must be named before it can
@@ -1557,21 +1270,6 @@ impl CheckedIntegerOperation {
                 | Self::ShiftLeftExact
                 | Self::ShiftRightExact
         )
-    }
-
-    pub(crate) const fn defined_query(self) -> Option<Self> {
-        Some(match self {
-            Self::AddExact => Self::AddDefined,
-            Self::SubtractExact => Self::SubtractDefined,
-            Self::MultiplyExact => Self::MultiplyDefined,
-            Self::DivideExact => Self::DivideDefined,
-            Self::RemainderExact => Self::RemainderDefined,
-            Self::AbsoluteExact => Self::AbsoluteDefined,
-            Self::NegateExact => Self::NegateDefined,
-            Self::ShiftLeftExact => Self::ShiftLeftDefined,
-            Self::ShiftRightExact => Self::ShiftRightDefined,
-            _ => return None,
-        })
     }
 
     pub(crate) const fn is_defined_query(self) -> bool {
@@ -1735,11 +1433,11 @@ pub(crate) struct CheckedBufferRoot {
     /// The complete checked path from the binding to the run [REF-1]. A
     /// runtime-capacity `Array<T>` exists only as the content of a `Box`
     /// [TYPE-9], so the path of one reached from an owner carries that
-    /// content step and [OWN-7] and [ENT-5] compare it like any other.
+    /// content step and [OWN-7] and [STATE-3] compare it like any other.
     pub(crate) path: Vec<CheckedPlaceStep>,
     pub(crate) element: CheckedElement,
     pub(crate) element_type: CheckedType,
-    /// The [ENT-2] proof base where `binding` is a reference variable whose
+    /// The [STATE-1] proof base where `binding` is a reference variable whose
     /// description is exact at this occurrence; see
     /// [`CheckedContainerRoot::proof_base`].
     pub(crate) proof_base: Option<super::places::ResolvedPlace>,
@@ -1750,20 +1448,9 @@ impl CheckedBufferRoot {
     pub(crate) fn place_path(&self) -> Vec<super::places::PlaceStep> {
         self.path.iter().map(CheckedPlaceStep::place_step).collect()
     }
-
-    /// The [ENT-2] proof path of this run: the exact description its
-    /// reference variable has here followed by the written steps, or the
-    /// written place.
-    pub(crate) fn proof_place(&self) -> super::places::ResolvedPlace {
-        proof_place_below(
-            self.proof_base.as_ref(),
-            super::places::PlaceRoot::Binding(self.binding),
-            self.place_path(),
-        )
-    }
 }
 
-/// [ENT-2] a place written below `root` with `steps`, identified through the
+/// [STATE-1] a place written below `root` with `steps`, identified through the
 /// exact description `base` its reference variable has at that occurrence,
 /// or by its written root when there is none.
 fn proof_place_below(
@@ -1802,7 +1489,7 @@ pub(crate) struct CheckedRangeRoot {
     /// The same type carried directly for expression typing, which is
     /// context-free and cannot dereference the program-owned element table.
     pub(crate) element_type: CheckedType,
-    /// The [ENT-2] proof base where `binding` is a range alias: the
+    /// The [STATE-1] proof base where `binding` is a range alias: the
     /// source variable its places are identified through. `None` identifies
     /// them through `binding`.
     pub(crate) proof_base: Option<super::places::ResolvedPlace>,
@@ -1830,7 +1517,7 @@ impl CheckedRangeRoot {
                 };
                 place.path.push(match segment {
                     CheckedSegmentSelect::Page(index) => {
-                        // [ENT-2, MSR-1] a direct selection reads the current
+                        // [STATE-1, MSR-1] a direct selection reads the current
                         // extent, so its selector compares as an index. This
                         // is not the captured path of a source `&p.pages[k]`.
                         super::places::PlaceStep::Page(index.captured.goal_identity())
@@ -2018,7 +1705,7 @@ pub(crate) struct CheckedSegmentIndex {
 /// Reads, borrows, measures and `set` targets share the evaluated outer offset
 /// and the typed suffix below that element. Keeping that complete path here
 /// gives every storage judgment one place identity without choosing one of a
-/// joined reference's possible origins [REF-1, ENT-5].
+/// joined reference's possible origins [REF-1, STATE-3].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedRangeElementPlace {
     pub(crate) root: CheckedRangeRoot,
@@ -2088,41 +1775,8 @@ impl CheckedRangeElementPlace {
         place
     }
 
-    pub(crate) fn goal_projections(&self) -> Vec<super::goal::GoalProjection> {
-        std::iter::once(super::goal::GoalProjection::Subscript(
-            self.captured.goal_identity(),
-        ))
-        .chain(self.path.iter().map(CheckedPlaceStep::goal_projection))
-        .collect()
-    }
-
     pub(crate) const fn measured(&self) -> Option<MeasuredKind> {
         self.ty.measured()
-    }
-
-    /// [ENT-2] whether every offset of this element place is a term: the
-    /// range's own subscript and every nested one.
-    pub(crate) fn has_term_offsets(&self) -> bool {
-        all_offsets_are_terms(std::iter::once(self.captured).chain(subscript_offsets(&self.path)))
-    }
-
-    /// [ENT-2] clause (b): whether this element place is a term because its
-    /// final step selects a readonly field of one fragment type. The range's
-    /// own subscript selects the element every later step starts from.
-    pub(crate) fn readonly_field_term(&self, nominals: &[CheckedNominal]) -> bool {
-        self.selects_readonly_field(nominals) && self.has_term_offsets()
-    }
-
-    /// Whether this element place's final step selects a readonly field of
-    /// one fragment type.
-    pub(crate) fn selects_readonly_field(&self, nominals: &[CheckedNominal]) -> bool {
-        selects_readonly_fragment_field(nominals, self.root.element_type, &self.path)
-    }
-
-    /// [ENT-2] clause (b): whether every offset is one that clause admits
-    /// [`offset_is_admitted`], a term or not.
-    pub(crate) fn has_admitted_offsets(&self) -> bool {
-        offset_is_admitted(self.captured, &self.offset) && subscripts_are_admitted(&self.path)
     }
 
     pub(crate) const fn element(&self) -> Option<CheckedElement> {
@@ -2147,7 +1801,7 @@ impl CheckedRangeElementPlace {
 
 /// A typed storage place used by a borrow or a compiler-owned measure.
 ///
-/// [MSR-2] makes a measure's support the resolved place of the measured value
+/// [STATE-1] makes a measure's support the resolved place of the measured value
 /// itself, so the root retains every field and subscript that reaches it.
 /// The type selects the addressed referent and, when measured, the table's
 /// row. A `FixedVector` also carries its capacity constant here because that
@@ -2161,7 +1815,7 @@ pub(crate) struct CheckedContainerRoot {
     pub(crate) path: Vec<CheckedPlaceStep>,
     /// The type selected by the complete path.
     pub(crate) ty: CheckedType,
-    /// [ENT-2] where `root` is a reference variable whose description is
+    /// [STATE-1] where `root` is a reference variable whose description is
     /// exact at this occurrence [REF-1], that description: the place's proof
     /// path is it followed by `path`, so the term is the one every other
     /// spelling of that storage forms. `None` keeps the written root. Proof
@@ -2183,7 +1837,7 @@ pub(crate) enum CheckedPlaceStep {
         variant: u32,
         field: u32,
     },
-    /// A declared readonly descriptor field [TYPE-2, OP-15, MSR-2].
+    /// A declared readonly descriptor field [TYPE-2, OP-15, STATE-1].
     Measure(CheckedMeasure),
     /// One `Box.inner` selection [TYPE-9]. It is an ordinary path step
     /// whose position is preserved in the resolved place [REF-1].
@@ -2199,17 +1853,12 @@ impl CheckedContainerRoot {
         }
     }
 
-    /// The exact storage projection consumed by [OWN-7] and [ENT-5].
+    /// The exact storage projection consumed by [OWN-7] and [STATE-3].
     pub(crate) fn place_path(&self) -> Vec<super::places::PlaceStep> {
         self.path.iter().map(CheckedPlaceStep::place_step).collect()
     }
 
-    /// The [ENT-2] proof path before this place's written steps.
-    pub(crate) fn proof_prefix(&self) -> super::places::ResolvedPlace {
-        proof_place_below(self.proof_base.as_ref(), self.root, Vec::new())
-    }
-
-    /// The [ENT-2] proof path of this place [`Self::proof_base`].
+    /// The [STATE-1] proof path of this place [`Self::proof_base`].
     pub(crate) fn proof_place(&self) -> super::places::ResolvedPlace {
         proof_place_below(self.proof_base.as_ref(), self.root, self.place_path())
     }
@@ -2261,191 +1910,9 @@ impl CheckedContainerRoot {
             _ => None,
         }
     }
-
-    /// [ENT-2] whether every subscript offset of this place is a term.
-    pub(crate) fn has_term_offsets(&self) -> bool {
-        all_offsets_are_terms(subscript_offsets(&self.path))
-    }
-
-    /// [ENT-2] clause (b): whether this subscripted place is a term because
-    /// its final step selects a readonly field of one fragment type.
-    ///
-    /// Only the steps after the last subscript decide the final field; the
-    /// offsets of every subscript decide whether its identity is represented.
-    pub(crate) fn readonly_field_term(&self, nominals: &[CheckedNominal]) -> bool {
-        self.selects_readonly_field(nominals) && self.has_term_offsets()
-    }
-
-    /// Whether the final step below this place's last subscript selects a
-    /// readonly field of one fragment type.
-    pub(crate) fn selects_readonly_field(&self, nominals: &[CheckedNominal]) -> bool {
-        let Some((last, CheckedPlaceStep::Subscript(index))) = self
-            .path
-            .iter()
-            .enumerate()
-            .rfind(|(_, step)| matches!(step, CheckedPlaceStep::Subscript(_)))
-        else {
-            return false;
-        };
-        selects_readonly_fragment_field(nominals, index.element_type, &self.path[last + 1..])
-    }
-
-    /// [ENT-2] clause (b): whether every offset is one that clause admits
-    /// [`offset_is_admitted`], a term or not.
-    pub(crate) fn has_admitted_offsets(&self) -> bool {
-        subscripts_are_admitted(&self.path)
-    }
-}
-
-impl CheckedBufferRoot {
-    /// [ENT-2] whether every subscript offset of this run is a term.
-    pub(crate) fn has_term_offsets(&self) -> bool {
-        all_offsets_are_terms(subscript_offsets(&self.path))
-    }
-}
-
-/// The captured value of every subscript offset of a checked storage path, in
-/// written order.
-fn subscript_offsets(
-    path: &[CheckedPlaceStep],
-) -> impl Iterator<Item = super::places::CapturedValue> {
-    path.iter().filter_map(|step| match step {
-        CheckedPlaceStep::Subscript(index) => Some(index.captured),
-        CheckedPlaceStep::Field(_)
-        | CheckedPlaceStep::Payload { .. }
-        | CheckedPlaceStep::BoxReferent(_)
-        | CheckedPlaceStep::Measure(_) => None,
-    })
-}
-
-/// Whether every subscript offset of one place is itself a clause (a) or
-/// clause (c) term, as [ENT-2] asks of a place that is a term. The formation
-/// captures such an offset by the literal, const or tracked place it reads
-/// [REF-1], and any other as an opaque value.
-fn all_offsets_are_terms(captures: impl IntoIterator<Item = super::places::CapturedValue>) -> bool {
-    captures
-        .into_iter()
-        .all(|captured| captured.term != super::places::CapturedTerm::Opaque)
-}
-
-/// [ENT-2] clause (b): whether every subscript of a checked storage path has
-/// an offset that clause admits.
-fn subscripts_are_admitted(path: &[CheckedPlaceStep]) -> bool {
-    path.iter().all(|step| match step {
-        CheckedPlaceStep::Subscript(index) => offset_is_admitted(index.captured, &index.offset),
-        CheckedPlaceStep::Field(_)
-        | CheckedPlaceStep::Payload { .. }
-        | CheckedPlaceStep::BoxReferent(_)
-        | CheckedPlaceStep::Measure(_) => true,
-    })
-}
-
-/// [ENT-2] whether clause (b) admits a subscript whose offset is `offset`,
-/// captured as `captured`: a tracked place or a constant, which has a term,
-/// or a measure of a place with no subscript, which the flow captures none
-/// for.
-fn offset_is_admitted(captured: super::places::CapturedValue, offset: &CheckedExpression) -> bool {
-    captured.term != super::places::CapturedTerm::Opaque
-        || match offset {
-            CheckedExpression::RangeMeasure { root, .. } => root.formation.is_none(),
-            CheckedExpression::BufferMeasure { root, .. } => subscript_offsets(&root.path).next().is_none(),
-            CheckedExpression::ContainerMeasure { root, .. } => root.offsets().next().is_none(),
-            _ => false,
-        }
-}
-
-/// Whether `steps`, read from a value of type `start`, end by selecting a
-/// readonly field [TYPE-2] whose type is one fragment integer [ENT-2].
-fn selects_readonly_fragment_field(
-    nominals: &[CheckedNominal],
-    start: CheckedType,
-    steps: &[CheckedPlaceStep],
-) -> bool {
-    let struct_field = |ty: CheckedType, field: u32| {
-        let CheckedType::Nominal(nominal) = ty else {
-            return None;
-        };
-        let CheckedNominalKind::Struct { fields } = &nominals.get(nominal.0 as usize)?.kind else {
-            return None;
-        };
-        fields.get(field as usize)
-    };
-    let Some((last, prefix)) = steps.split_last() else {
-        return false;
-    };
-    let mut ty = start;
-    for step in prefix {
-        ty = match step {
-            CheckedPlaceStep::Subscript(index) => index.element_type,
-            CheckedPlaceStep::Measure(_) => return false,
-            CheckedPlaceStep::Field(field) => match struct_field(ty, *field) {
-                Some(field) => field.ty,
-                None => return false,
-            },
-            CheckedPlaceStep::Payload { variant, field, .. } => {
-                let CheckedType::Nominal(nominal) = ty else {
-                    return false;
-                };
-                let Some(CheckedNominalKind::Enum { variants }) = nominals
-                    .get(nominal.0 as usize)
-                    .map(|nominal| &nominal.kind)
-                else {
-                    return false;
-                };
-                let Some(field) = variants
-                    .get(*variant as usize)
-                    .and_then(|variant| variant.fields.get(*field as usize))
-                else {
-                    return false;
-                };
-                field.ty
-            }
-            CheckedPlaceStep::BoxReferent(nominal) => {
-                match nominals
-                    .get(nominal.0 as usize)
-                    .map(|nominal| &nominal.kind)
-                {
-                    Some(CheckedNominalKind::Box { content, .. }) => content.read(),
-                    _ => return false,
-                }
-            }
-        };
-    }
-    match last {
-        CheckedPlaceStep::Field(field) => struct_field(ty, *field)
-            .is_some_and(|field| field.readonly && matches!(field.ty, CheckedType::Integer(_))),
-        CheckedPlaceStep::Measure(measure) => ty
-            .measured()
-            .is_some_and(|measured| !matches!(measure.cell(measured), MeasureCell::Absent)),
-        _ => false,
-    }
 }
 
 impl CheckedPlaceStep {
-    /// The [REF-1] path step this selection is.
-    ///
-    /// The internal `Deref` step preserves `Box.inner` selection [TYPE-9]:
-    /// [REF-1] continues a path through the cell's content, and [OWN-7]
-    /// compares the complete resolved path, including that step.
-    /// The [FN-9] clause-side projection this step is, for a goal place.
-    pub(crate) fn goal_projection(&self) -> super::goal::GoalProjection {
-        match self {
-            Self::Field(field) => super::goal::GoalProjection::Field(*field),
-            Self::Payload { variant, field, .. } => super::goal::GoalProjection::Payload {
-                variant: *variant,
-                field: *field,
-            },
-            Self::Measure(measure) => super::goal::GoalProjection::Measure(*measure),
-            Self::BoxReferent(_) => super::goal::GoalProjection::Deref,
-            Self::Subscript(index) if index.selects_entries() => {
-                super::goal::GoalProjection::Entries(index.captured)
-            }
-            Self::Subscript(index) => {
-                super::goal::GoalProjection::Subscript(index.captured.goal_identity())
-            }
-        }
-    }
-
     pub(crate) fn place_step(&self) -> super::places::PlaceStep {
         match self {
             Self::Field(field) => super::places::PlaceStep::Field(*field),
@@ -2461,7 +1928,7 @@ impl CheckedPlaceStep {
 }
 
 /// Source category retained only for integer-operation operands whose exact
-/// written constant class affects an ENT-3 source. This is checked metadata,
+/// written constant class affects an STATE-2 source. This is checked metadata,
 /// not a second expression tree.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CheckedIntegerArgumentSource {
@@ -2478,7 +1945,7 @@ pub(crate) struct CheckedIntegerArgument {
 }
 
 /// The conservative caller storage claim of a bound borrow-mode result:
-/// the complete single provenance-candidate actual [OWN-6, ENT-5]. The
+/// the complete single provenance-candidate actual [OWN-6, STATE-3]. The
 /// delivered referent may be a narrower suffix or unrelated immutable
 /// constant. This record supports exclusion and kills, never value identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2534,18 +2001,12 @@ pub(crate) enum CheckedExpression {
         /// Immutable occurrence identities of the scalar actual values used
         /// to substitute indexed effect-row positions [EFF-5].
         actual_captures: Vec<super::places::CapturedValue>,
-        /// Pre-transfer caller images retained for exact GoalTemplate
-        /// substitution after the complete concrete function inventory exists.
-        goal_arguments: Vec<super::goal::GoalExpression>,
-        /// Concrete caller regions supplied for the callee's formal region
-        /// parameters, in declaration order.
-        goal_regions: Vec<DeclarationId>,
         /// Filled from the complete phase-A inventory before entailment runs,
         /// in callee `requires_clause` source order.
         requirements: Vec<super::goal::CheckedCallRequirement>,
-        /// [TYPE-11] the callee's requirements over its parameters' enum
+        /// [REL-3] the callee's requirements over its parameters' enum
         /// payloads, each owed in its argument's conditional context for its
-        /// route [ENT-5]; filled with `requirements`.
+        /// route [STATE-3]; filled with `requirements`.
         routed_requirements: Vec<super::postcondition::CheckedRoutedRequirement>,
         result: CheckedType,
         /// For a borrow-mode result admitted under the reborrow extension:
@@ -2553,7 +2014,7 @@ pub(crate) enum CheckedExpression {
         /// at — the resolved place of the callee signature's single
         /// provenance-candidate actual. Entailment reads it so a write
         /// through the bound result kills exactly the facts on that storage
-        /// [ENT-5]; it is `None` for every own-mode result and whenever the
+        /// [STATE-3]; it is `None` for every own-mode result and whenever the
         /// extension is off.
         result_borrow: Option<CheckedResultBorrow>,
     },
@@ -2596,11 +2057,6 @@ pub(crate) enum CheckedExpression {
         operand_type: CheckedType,
         arguments: Vec<CheckedExpression>,
     },
-    ArrayMeasure {
-        measure: CheckedMeasure,
-        root: CheckedArrayRoot,
-        length: CheckedConst,
-    },
     ArrayIndex {
         carrier: NodePath,
         root: CheckedArrayRoot,
@@ -2619,10 +2075,6 @@ pub(crate) enum CheckedExpression {
         binding: BindingId,
         path: Vec<CheckedPlaceStep>,
         cleanup: Vec<CheckedOwnedTakeCleanup>,
-    },
-    BufferMeasure {
-        measure: CheckedMeasure,
-        root: CheckedBufferRoot,
     },
     /// [REF-4] `&x[lo..hi]`: one range reference over an indexable place or
     /// over another range reference, under the obligations `lo <= hi` and
@@ -2656,7 +2108,7 @@ pub(crate) enum CheckedExpression {
     /// [MSR-1] one measure of a typed element place selected through a range
     /// reference. Lowering addresses the element and reads the ordinary
     /// descriptor cell; the range holder remains the proof-term root so a
-    /// joined reference never selects an arbitrary possible origin [ENT-5].
+    /// joined reference never selects an arbitrary possible origin [STATE-3].
     RangeElementMeasure {
         carrier: NodePath,
         measure: CheckedMeasure,
@@ -2677,7 +2129,7 @@ pub(crate) enum CheckedExpression {
         writable: bool,
         write_places: super::places::Places,
     },
-    /// One [MSR-1] measure of a storage shape [TYPE-9], read as its [OP-1]
+    /// One [MSR-1] measure of a storage shape [TYPE-9], read as its [OP-17]
     /// reader row. One quantity, one name, term and reader alike.
     ContainerMeasure {
         measure: CheckedMeasure,
@@ -2742,7 +2194,7 @@ pub(crate) enum CheckedExpression {
         carrier: NodePath,
         binding: BindingId,
         ty: CheckedType,
-        /// [ENT-2] the holder's exact description at this occurrence, which
+        /// [STATE-1] the holder's exact description at this occurrence, which
         /// is the referent's proof path; `None` keeps the spelling through
         /// `binding` [`CheckedContainerRoot::proof_base`].
         proof: Option<super::places::ResolvedPlace>,
@@ -2751,12 +2203,9 @@ pub(crate) enum CheckedExpression {
         carrier: NodePath,
         nominal: NominalId,
         fields: Vec<CheckedExpression>,
-        /// [TYPE-11] each type invariant of the struct over its field
+        /// [REL-3] each type invariant of the struct over its field
         /// operands, judged at the construction as a call's requirement is.
         invariants: Vec<super::goal::CheckedCallRequirement>,
-        /// [TYPE-11] the field operands' pre-construction images those goals
-        /// are instantiated over, in declared field order.
-        invariant_arguments: Vec<super::goal::GoalExpression>,
     },
     ConstructEnum {
         carrier: NodePath,
@@ -2782,38 +2231,11 @@ pub(crate) enum CheckedExpression {
 }
 
 impl CheckedExpression {
-    /// Whether a measure's place is an [ENT-2] term, as one with a computed
-    /// subscript offset is not; true for an expression that is no measure.
-    pub(crate) fn measures_a_term(&self) -> bool {
-        match self {
-            Self::BufferMeasure { root, .. } => root.has_term_offsets(),
-            Self::ContainerMeasure { root, .. } => root.has_term_offsets(),
-            Self::RangeElementMeasure { place, .. } => place.has_term_offsets(),
-            _ => true,
-        }
-    }
-
-    /// [ENT-2] clause (b): whether this is a measure or a readonly field that
-    /// clause admits, whose place may still have an offset the flow has no
-    /// term for.
-    pub(crate) fn reads_an_admitted_place(&self, nominals: &[CheckedNominal]) -> bool {
-        match self {
-            Self::BufferMeasure { root, .. } => subscripts_are_admitted(&root.path),
-            Self::ContainerMeasure { root, .. } => root.has_admitted_offsets(),
-            Self::RangeElementMeasure { place, .. } => place.has_admitted_offsets(),
-            Self::ReadStorage { root, .. } => root.selects_readonly_field(nominals) && root.has_admitted_offsets(),
-            Self::RangeIndex { place, .. } => place.selects_readonly_field(nominals) && place.has_admitted_offsets(),
-            _ => false,
-        }
-    }
-
     /// Exact PRV-1 carrier node for a positive explicit-dataflow edge.
     pub(crate) const fn carrier(&self) -> Option<&NodePath> {
         match self {
             Self::Constant(_)
             | Self::NamedConstant { .. }
-            | Self::ArrayMeasure { .. }
-            | Self::BufferMeasure { .. }
             | Self::ContainerMeasure { .. }
             | Self::RangeMeasure { .. } => None,
             Self::UserCall { call, .. } => Some(call),
@@ -2858,10 +2280,8 @@ impl CheckedExpression {
                 ..
             } => operation.result_type(*operand_type),
             Self::BooleanOperation { .. } | Self::ValueEquality { .. } => CheckedType::Bool,
-            Self::ArrayMeasure { .. } => CheckedType::Integer(IntegerType::U64),
             Self::ArrayIndex { element_type, .. } => *element_type,
-            Self::BufferMeasure { .. }
-            | Self::ContainerMeasure { .. }
+            Self::ContainerMeasure { .. }
             | Self::RangeMeasure { .. }
             | Self::RangeElementMeasure { .. } => CheckedType::Integer(IntegerType::U64),
             Self::BufferIndex { root, .. } => root.element_type,
@@ -2918,7 +2338,7 @@ pub(crate) struct CheckedMatchArm {
     pub(crate) label: String,
     pub(crate) selection: CheckedMatchSelection,
     pub(crate) binders: Vec<CheckedMatchBinder>,
-    /// [GRAM-10, WIN-3, STOR-3] in an own-place match, the release of each
+    /// [GRAM-8, WIN-3, STOR-3] in an own-place match, the release of each
     /// payload field a final `..` covers, taken on entry to the arm: one
     /// whole-field drop, its path the field's ordinal, for every covered
     /// field whose release is non-empty. A reference match releases nothing.
@@ -3021,7 +2441,7 @@ pub(crate) enum CheckedStatement {
         binding: BindingId,
         value: CheckedExpression,
     },
-    /// [GRAM-4, CALL-4] `let (a, b) = f(...);`. One evaluation of a call whose
+    /// [GRAM-4, REL-3] `let (a, b) = f(...);`. One evaluation of a call whose
     /// callee declares an ordered result list, or struct destructuring
     /// copies or consumes a struct [PROV-6]. Binders retain field ordinals.
     DestructuringLet {
@@ -3035,7 +2455,7 @@ pub(crate) enum CheckedStatement {
         /// final `..` covers, in declaration order, rooted at the consumed
         /// value. Copy destructuring and result lists carry no releases.
         covered: Vec<CheckedProjectedDrop>,
-        /// The destructured struct or result-list nominal [PROV-6, CALL-4].
+        /// The destructured struct or result-list nominal [PROV-6, REL-3].
         nominal: NominalId,
         value: CheckedExpression,
     },
@@ -3135,7 +2555,7 @@ pub(crate) enum CheckedStatement {
     },
     Loop {
         id: CheckedLoopId,
-        /// The `loop_stmt`, which the range judgment cites [RANGE-3].
+        /// The `loop_stmt`, which the range judgment cites [DER-1].
         node_path: NodePath,
         /// Formed source invariants awaiting the normal semantic proof
         /// checker. Their presence alone grants no authority.
@@ -3159,7 +2579,7 @@ pub(crate) enum CheckedStatement {
     },
     Break {
         /// The complete `break_stmt`, the site of the type invariants an
-        /// atomic block it leaves owes there [TYPE-11].
+        /// atomic block it leaves owes there [REL-3].
         node_path: NodePath,
         target: CheckedLoopId,
         drops: Vec<CheckedDrop>,
@@ -3307,33 +2727,6 @@ pub(crate) enum CheckedEffectStep {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedHeldCall {
-    pub(crate) site: NodePath,
-    pub(crate) requirement: NodePath,
-    /// None denotes the enclosing callable's symbolic caller statement.
-    pub(crate) atomic: Option<NodePath>,
-}
-
-/// A clause of a function's contract, or an invariant of its body, that the
-/// active formation refuses or stops at and the draft's formation forms, under
-/// the draft's rules. The active checker judges it nowhere, so only the new
-/// checker's answers may accept a program that depends on it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct MovedClause {
-    pub(crate) place: super::RelationPlace,
-    /// The node its contract is kept under: a requirement's expression, a
-    /// postcondition's block, or an invariant.
-    pub(crate) node: NodePath,
-    pub(crate) relation: super::kernel::relation::Formed<super::kernel::relation::Read>,
-    /// Each subscript the relation's reads form.
-    pub(crate) subscripts: Vec<super::kernel::relation::Subscript>,
-    /// What a function that keeps the active verdict reports: the active
-    /// formation's stop, or where it refused the clause that the new checker
-    /// does not judge the function.
-    pub(crate) stop: super::SemanticUnsupported,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedFunction {
     /// A function-kind hypothesis belongs to symbolic template checking.
     /// The ordinary view and lowering contain none.
@@ -3354,18 +2747,17 @@ pub(crate) struct CheckedFunction {
     pub(crate) symbol: String,
     /// The concrete function-kind actuals this instance was built with, in
     /// binding order; empty for a function without function-kind parameters.
-    /// [FN-9] forms a caller's component as though an instance of another
+    /// [REL-3] forms a caller's component as though an instance of another
     /// module's generic callable calls every one of them.
     pub(crate) function_actuals: Vec<FunctionId>,
-    /// Formal regions in the same declaration order `UserCall::goal_regions`
-    /// uses. Retained for post-acceptance physical release specialization;
+    /// Formal regions in declaration order. Retained for post-acceptance physical release specialization;
     /// semantic identity remains the canonical [`FunctionId`].
     pub(crate) region_parameters: Vec<DeclarationId>,
     pub(crate) parameters: Vec<CheckedParameter>,
     pub(crate) result_mode: CheckedMode,
     pub(crate) result: CheckedType,
     /// Each declared result's `rtype`, in written order: one, or one for
-    /// each field of the result list `result` holds [CALL-4].
+    /// each field of the result list `result` holds [REL-3].
     pub(crate) result_nodes: Vec<NodePath>,
     /// Formal state paths named by `writes(...)`.
     pub(crate) declared_state_writes: Vec<CheckedStatePath>,
@@ -3373,16 +2765,7 @@ pub(crate) struct CheckedFunction {
     pub(crate) declared_state_reads: Vec<CheckedStatePath>,
     /// Callable-boundary predicates in `requires_clause` source order.
     pub(crate) requirements: Vec<super::goal::CheckedRequirement>,
-    /// [HOLD-1] normalized callable requirement and accepted call judgments.
-    pub(crate) held_parameters: Vec<u32>,
-    pub(crate) held_calls: Vec<CheckedHeldCall>,
-    /// [ENT-2, FN-8] the clause (b) places each requirement forms, index-
-    /// aligned with `requirements`: its own, and those of every definition
-    /// whose expansion it is the first requirement to reach. Each is formed
-    /// at body entry in the state holding the requirements before it, where
-    /// its subscripts owe [OP-4]. A hypothetical premise set forms none.
-    pub(crate) requirement_places: Vec<Vec<CheckedExpression>>,
-    /// [TYPE-11] the type invariants of each struct a parameter's enum
+    /// [REL-3] the type invariants of each struct a parameter's enum
     /// carries in a variant field, each restricted to that variant, in
     /// parameter order and then variant, field and declaration order.
     pub(crate) routed_requirements: Vec<super::postcondition::CheckedRoutedRequirement>,
@@ -3390,17 +2773,9 @@ pub(crate) struct CheckedFunction {
     /// constructs this metadata; the shared entailment flow proves every
     /// clause at every selected exit.
     pub(crate) postconditions: Vec<super::postcondition::CheckedPostcondition>,
-    /// The clauses among neither list, `requires` before `ensures`, and then
-    /// the body's invariants only the new checker judges,
-    /// each in source order; none under the active rules.
-    pub(crate) moved_clauses: Vec<MovedClause>,
-    /// The active formation's stop at the first contract definition it does
-    /// not form and the draft's formation does, which a function that keeps
-    /// the active verdict reports; none under the active rules.
-    pub(crate) stopped_definition: Option<super::SemanticUnsupported>,
-    /// [RANGE-1] every range clause of the function: its range `requires`,
-    /// each loop's range invariants, each counted loop's cross-iteration
-    /// certificate, and the certificates the range judgment found to hold.
+    /// Each loop's header invariants whose reads have no obligation record,
+    /// each counted loop's separation certificate, and the certificates found
+    /// to hold.
     pub(crate) range_facts: super::range_facts::CheckedRangeFacts,
     pub(crate) body: Option<Vec<CheckedStatement>>,
     /// Function-wide union of the resolved paths each reference holder names
@@ -3412,11 +2787,9 @@ pub(crate) struct CheckedFunction {
     /// The graph the sets of places of this function lie in, for a reader that
     /// forms another set beside them.
     pub(crate) place_sets: std::sync::Arc<super::places::PlaceSets>,
-    /// Under the draft's rules, the statements that may begin while an
-    /// earlier named reference to an entry of a map, or below one, is still
-    /// valid [REF-2]: an entry a statement on this list left `None` is kept,
-    /// since that reference may name it. Empty under the active rules, whose
-    /// maps keep every entry a hold's statement wrote until the hold ends.
+    /// The statements that may begin while an earlier named reference to an entry of a map, or
+    /// below one, is still valid [REF-2]: an entry a statement on this list left `None` is kept,
+    /// since that reference may name it.
     pub(crate) entry_reference_statements: Vec<NodePath>,
     /// [SHARE-2] the key sets each reference holder depends on, gathered as
     /// `reference_origins` is and indexed alike.
@@ -3427,15 +2800,12 @@ pub(crate) struct CheckedFunction {
     /// [EFF-3] whether this function allocates, which is the fact the
     /// deduplication and reordering licence reads. See [`CheckedEffects`].
     pub(crate) allocates: bool,
-    /// [EFF-5] the pairs of substituted paths at this function's calls that
-    /// the pairwise comparison could not separate by syntax alone, each
-    /// submitted to the entailment fragment where the call is walked.
+    /// [EFF-5] the pairs of substituted paths at this function's calls that the pairwise comparison
+    /// could not separate by syntax alone, each submitted to the derivation where the call is
+    /// walked.
     pub(crate) call_separations: Vec<CheckedCallSeparation>,
     /// The judgments those questions list the pairs of paths of, each once.
     pub(crate) separations: Vec<CheckedSeparation>,
-    /// Finite optional [PAR-1] range questions planned from the complete
-    /// structural footprints before entailment walks their first statements.
-    pub(crate) permission_separation_queries: Vec<super::permission::PermissionSeparationQuery>,
     /// [WAIT-1, WAIT-3] whether this function waits, which of its calls
     /// wait, and which of its statements spawn.
     pub(crate) waiting: CheckedWaiting,
@@ -3443,10 +2813,6 @@ pub(crate) struct CheckedFunction {
     /// analysis answers one by one and acceptance requires discharged.
     /// Formed once the call requirements are installed; empty before.
     pub(crate) obligations: Vec<super::obligations::ObligationRecord>,
-    /// Retained [ENT] analysis summary [DIAG-2]. Semantic acceptance and
-    /// diagnostics read it; lowering deliberately does not.
-    #[allow(dead_code)]
-    pub(crate) entailment: super::entailment::FunctionEntailment,
 }
 
 impl CheckedFunction {
@@ -3477,13 +2843,8 @@ impl CheckedFunction {
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),
-            held_parameters: Vec::new(),
-            held_calls: Vec::new(),
-            requirement_places: Vec::new(),
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
-            moved_clauses: Vec::new(),
-            stopped_definition: None,
             range_facts: super::range_facts::CheckedRangeFacts::default(),
             body: None,
             reference_origins: Vec::new(),
@@ -3494,10 +2855,8 @@ impl CheckedFunction {
             allocates: false,
             call_separations: Vec::new(),
             separations: Vec::new(),
-            permission_separation_queries: Vec::new(),
             waiting: CheckedWaiting::default(),
             obligations: Vec::new(),
-            entailment: super::entailment::FunctionEntailment::default(),
         }
     }
 }
@@ -3556,7 +2915,7 @@ pub(crate) struct CheckedContextAwait {
 }
 
 impl CheckedContextAwait {
-    /// [WAIT-3, INV-1] An uninterrupted run of local proofs belongs to the
+    /// [WAIT-3, REL-3] An uninterrupted run of local proofs belongs to the
     /// following executable statement (or to the end of this block). Both
     /// proof walks deliver the result before the first such proof. Lowering
     /// keeps the executable position in `before`.
@@ -3594,30 +2953,8 @@ pub(crate) enum CheckedCallSeparationPositions {
 }
 
 impl CheckedCallSeparationPositions {
-    /// Whether the fixed [ENT-6] families can name every value this
-    /// candidate's proof reads.
-    ///
-    /// The unknown marker stands for an offset no captured value names, such
-    /// as an atomic binder's own key subscript. An opaque index, such as one
-    /// read from an element, keeps only the occurrence that evaluated it.
-    /// Neither has a term a fact could relate to another position. A range
-    /// files the images of its two endpoints where it is formed, whatever
-    /// they read, so an opaque endpoint is named and only the marker is not.
-    /// A candidate reading an unnamed value is never proved, and a pair with
-    /// no other candidate is one no named position separates [EFF-5, OWN-7].
-    pub(crate) fn names_its_values(self) -> bool {
-        use super::places::{CaptureId, CapturedTerm};
-        self.reads_only(|index| {
-            !matches!(
-                (index.capture, index.term),
-                (CaptureId::Source(_), CapturedTerm::Opaque)
-            )
-        })
-    }
-
-    /// Whether every value this candidate's proof reads was evaluated: the
-    /// new checker gives each such value one of its state, an opaque index
-    /// included, and none to the unknown marker.
+    /// Whether every value this candidate's proof reads was evaluated: the checker gives each such
+    /// value one of its state, an opaque index included, and none to the unknown marker.
     pub(crate) fn captures_its_values(self) -> bool {
         self.reads_only(|_| true)
     }
@@ -3644,21 +2981,7 @@ impl CheckedCallSeparationPositions {
 pub(crate) enum CheckedBodyDisposition {
     #[default]
     Inhabited,
-    Uninhabited {
-        contradiction: super::entailment::DerivationId,
-    },
-}
-
-/// The one source-canonical symbolic requirement retained for a generic
-/// function template.
-///
-/// This is acceptance metadata only. It deliberately has no [`FunctionId`]
-/// and ordinary lowering must not treat it as an executable instance.
-#[allow(dead_code)]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedGenericRequirement {
-    pub(crate) declaration: DeclarationId,
-    pub(crate) requirement: super::goal::CheckedRequirement,
+    Uninhabited,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3679,9 +3002,6 @@ pub(crate) struct CheckedEffects {
 
 #[derive(Debug)]
 pub(crate) struct CheckedProgramData {
-    /// The rules the program was judged under, which decide what a map is:
-    /// a shared object's whole state, or an ordinary value.
-    pub(crate) rule_set: crate::RuleSet,
     pub(crate) nominals: Vec<CheckedNominal>,
     /// [BLK-4, DIAG-2] retained confinement for each complete nominal,
     /// including phantom brands. Structural types carry their region and
@@ -3729,26 +3049,12 @@ pub(crate) struct CheckedProgramData {
     /// The ordinary view in source discovery order. Other retained function
     /// identities belong to symbolic judgments and are not executable roots.
     pub(crate) executable_functions: Vec<FunctionId>,
-    /// Each successful FN-4 implication, in its own declaration-only proof
-    /// namespace. Lowering reads no contract query; this is retained DIAG-2
-    /// evidence for the binding decision.
-    #[allow(dead_code)]
-    pub(crate) contract_queries: Vec<CheckedContractQuery>,
-    /// Concrete ordinary-call SCCs in deterministic callee-before-caller
-    /// order, with component-atomic verified FN-9 summary publication.
-    #[allow(dead_code)]
-    pub(crate) postcondition_schedule: super::entailment::PostconditionSchedule,
-    /// One symbolic requirement per source generic that declares one. These
-    /// entries survive symbolic validation without entering the concrete
-    /// function inventory or executable lowering path.
-    #[allow(dead_code)]
-    pub(crate) generic_requirements: Vec<CheckedGenericRequirement>,
     /// Read-only [PAR-1 candidate] permission table: which sibling call pairs
     /// may be overlapped, and which of those are actualizable. Acceptance
     /// never reads it, and it is identical facts-on and facts-off. The
     /// permission ledger below is rendered from it.
     #[cfg(test)]
-    pub(crate) permission: super::permission::PermissionMetadata,
+    pub(crate) permission: super::overlap::table::PermissionTable,
     /// Each function's callable boundary, which `overlap` was formed with.
     #[cfg(test)]
     pub(crate) boundaries: Vec<super::overlap::storage::CalleeBoundary>,
@@ -3760,7 +3066,7 @@ pub(crate) struct CheckedProgramData {
     /// whole report to `whitefootc --par-ledger` and the marked subset to every
     /// compile, and no mandatory record, no normative output, and no lowering
     /// decision reads it.
-    pub(crate) permission_ledger: Vec<super::permission_ledger::LedgerLine>,
+    pub(crate) permission_ledger: Vec<String>,
     /// Source nodes beneath executable atomic statements, including statement
     /// and expression carriers, rendered as one-based `path:line:column`.
     /// Lowering uses these only to present its non-normative lock ledger;
@@ -3771,11 +3077,10 @@ pub(crate) struct CheckedProgramData {
     /// Presentation-only descriptions of guard waits and planned context joins.
     /// Source coordinates are resolved while the canonical tree is retained.
     pub(crate) wait_report_sources: std::collections::HashMap<NodePath, crate::SourceDescription>,
-    /// Under the draft's rules, each goal the new checker proved only in a
-    /// contradictory state, described, by the function it decided, for a
-    /// test [STATE-1].
+    /// Each goal the checker proved only in a contradictory state, described, by the function it
+    /// decided, for a test [STATE-1].
     #[cfg(test)]
-    pub(crate) draft_contradictions: Vec<(FunctionId, String)>,
+    pub(crate) contradictions: Vec<(FunctionId, String)>,
 }
 
 impl CheckedProgramData {
@@ -3788,33 +3093,6 @@ impl CheckedProgramData {
     }
 }
 
-/// One accepted function-kind contract implication. Clause paths are source
-/// identities; the proof carries its own dense term, goal and DAG namespace.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedContractQuery {
-    /// Concrete containing function instance whose bound call uses this
-    /// implication. Declaration-only FN-4 validation carries `None`; only
-    /// `Some` identities are referenced by checked calls.
-    pub(crate) instance: Option<FunctionId>,
-    pub(crate) site: NodePath,
-    pub(crate) premises: Vec<NodePath>,
-    pub(crate) goal: NodePath,
-    /// [FN-4] authority for identifying this frame equality's entry and
-    /// exit datums in a zero-premise query. Other queries keep them distinct.
-    pub(crate) frame: Option<CheckedContractFrame>,
-    pub(crate) proof: super::entailment::FunctionEntailment,
-}
-
-/// The actual row leaves this place unwritten; each call's contract-read
-/// footprint separates it from other arguments' writes [EFF-5]. This is
-/// binding evidence, not an actual FN-9 summary or a runtime snapshot.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedContractFrame {
-    pub(crate) actual: FunctionId,
-    /// Root and index bindings are parameter ordinals of the actual.
-    pub(crate) unwritten: super::places::ResolvedPlace,
-}
-
 /// The authoritative contract surface of one bound call [FN-5].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedCallContract {
@@ -3822,23 +3100,4 @@ pub(crate) struct CheckedCallContract {
     /// where the unit keeps one.
     pub(crate) formal: Option<super::kernel::sources::contracts::FormalContractId>,
     pub(crate) requirements: Vec<super::goal::CheckedRequirement>,
-    pub(crate) held_parameters: Vec<u32>,
-    /// One accepted formal-requires => actual-requires implication for every
-    /// actual requirement, in that declaration's source order.
-    pub(crate) requirement_queries: Vec<ContractQueryId>,
-    /// Formal relations callers may observe, in formal source order.
-    pub(crate) postconditions: Vec<CheckedBoundPostcondition>,
-    /// The first clause of the formal the active checker has no form of, under
-    /// the draft's rules: a caller the new checker does not decide stops there.
-    pub(crate) unjudged: Option<super::SemanticUnsupported>,
-}
-
-/// One formal relation plus the exact accepted implication and actual premise
-/// ordinals that authorize publishing it at a bound call.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedBoundPostcondition {
-    pub(crate) selector: super::postcondition::CheckedPostconditionSelector,
-    pub(crate) relation: super::postcondition::RelationTemplate,
-    pub(crate) query: ContractQueryId,
-    pub(crate) actual_premises: Vec<u32>,
 }

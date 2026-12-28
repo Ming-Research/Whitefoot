@@ -123,7 +123,7 @@ theorem IdsBelow.window (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty
   exact fold_inv (IdsBelow n) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem IdsBelow.call (ha : IdsBelow n a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (d : Option String) : IdsBelow n (callStep c a args ws d).1 := by
+    (d : List String) : IdsBelow n (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : IdsBelow n z.1 := by
@@ -137,11 +137,9 @@ theorem IdsBelow.call (ha : IdsBelow n a) (c : Ctx Ty) (args : List (Arg Ty)) (w
   | mk s rs =>
     have hw : IdsBelow n (ws.foldl (writeEffect c) s) :=
       fold_inv (IdsBelow n) (show IdsBelow n s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply IdsBelow.bind
-      apply IdsBelow.write
-      exact fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (IdsBelow n) (fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem IdsBelow.pop (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     IdsBelow n (popStep c a p x).1 := by
@@ -176,13 +174,13 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer | join | decide => exact ha
+  | read | decide | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p
   | formEntries x p _ _ =>
@@ -215,7 +213,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     apply fold_inv (IdsBelow n) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | scopeExit => exact (ha.invalidate _ _ _).exit _
 
@@ -803,43 +801,5 @@ theorem edgeKeepsSharing : EdgeKeepsSharing := by
     exact hagree.1.2.2.2
   exact ⟨_, TargetIdentities.edge_shares hc hf hb hn he ho ha hcarry hwf layouts
     fun _ hy _ _ => Joins.shares_holder hs hy⟩
-
-theorem startShares : StartShares := by
-  intro C P Ty code dec R hr running s strand hst g hg
-  let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
-  let st : Strand P := { id := [], frames := [f] }
-  have hm : strand ∈ [st] := List.mem_of_find?_eq_some (show [st].find? (·.id == s) = _ from hst)
-  have heq := List.mem_singleton.mp hm
-  subst strand
-  have hfg : g = f := List.mem_singleton.mp hg
-  subst g
-  have agree := (startAgrees C P Ty R hr).2 running s st hst
-  have hat : R.FrameAgreesAt (Machine.start R.code) [f] f [] (pendingPlaces st.pending) := agree.1
-  obtain ⟨fn, j, b, a, hpoint, hb, ha, _⟩ := hat
-  have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.1
-  change R.nodeOf (Code.entry R.code) = _ at hpoint
-  rw [he] at hpoint
-  cases hpoint
-  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.1
-  have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
-  have hn := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb ha)).1
-  have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)
-  refine ⟨⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl, ?_, ?_⟩, ?_⟩
-  · intro _ member
-    cases member
-  · rintro q ⟨x, member, _⟩
-    rw [hem] at member
-    cases member
-  · intro fn j b' point body
-    have point : R.nodeOf (Code.entry R.code) = some (fn, j) := point
-    rw [he] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [hb] at body
-    obtain rfl := Option.some.inj body
-    refine ⟨fun i x t param => ?_, fun _ _ _ _ _ i u param => ?_⟩
-    · rw [hem] at param
-      cases param
-    · rw [hem] at param
-      cases param
 
 end Kernel

@@ -56,7 +56,7 @@ theorem keyOnce (reach : Reaches c E (Machine.start c) m) : ∀ y k k', (y, k) �
   refine reaches_invariant (fun m : Machine P => ∀ y k k', (y, k) ∈ m.members →
     (y, k') ∈ m.members → k.taken = true → k'.taken = true → k = k') ?_ ?_ reach
   · intro y k k' mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
   · intro a n src before ih step y k k' mem mem' taken taken'
     have clash : ∀ {k k' : MemberKey}, (y, k) ∈ a.members → k.taken = true → (y, k') ∈ n.members →
         (y, k') ∉ a.members → k'.taken = true → False := by

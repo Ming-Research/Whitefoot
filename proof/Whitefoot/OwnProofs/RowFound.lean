@@ -33,11 +33,12 @@ def Sound (d : RowRun C P Ty) (H : List (ObjId × ObjKind × Ty)) (u : Store) : 
 theorem strand_mem (d : RowRun C P Ty) : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
 
 omit [Code C P] [DecidableEq Ty] in
-/-- The type a stack gives a binding is its frame's function's declaration. -/
-theorem root_decl {R : Realized C P Ty} {gs : List (Frame P)} {a : ActId} {x : String} {T : Ty} {u : Store}
-    (h : R.rootTy gs u (.binding a x) = some T) :
-    ∃ g ∈ gs, g.act = a ∧ ∃ fn k b, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
-      b.decl? x = some (T, .own) := by
+/-- The type a stack gives a binding is its frame's function's declaration, or
+the one its caller gives a binding of the entry's caller. -/
+theorem root_decl {R : Realized C P Ty} {st : Strand P} {a : ActId} {x : String} {T : Ty} {u : Store}
+    (h : R.rootTy st.frames u (.binding a x) = some T) :
+    (∃ g ∈ st.frames, g.act = a ∧ ∃ fn k b, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
+      b.decl? x = some (T, .own)) ∨ R.nodeOf.callerTy (.binding a x) = some T := by
   simp only [Realized.rootTy, stackRootTy] at h
   split at h
   · rename_i g found
@@ -46,9 +47,9 @@ theorem root_decl {R : Realized C P Ty} {gs : List (Frame P)} {a : ActId} {x : S
       obtain ⟨b, some_, decl⟩ := Option.bind_eq_some_iff.mp decl
       obtain ⟨⟨fn, k⟩, point, body⟩ := Option.bind_eq_some_iff.mp some_
       rw [Option.some.inj h] at decl
-      exact ⟨g, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, fn, k, b, point, body, decl⟩
+      exact .inl ⟨g, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, fn, k, b, point, body, decl⟩
     · cases h
-  · cases h
+  · exact .inr h
 
 omit [Code C P] in
 /-- A root with a type on a strand's stack has that type in the machine, but a
@@ -58,8 +59,9 @@ theorem root_known {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem : 
     TypedRoot R H m.strands r T ∨ ∃ c, r = .constant c := by
   cases r with
   | binding a x =>
-    obtain ⟨g, hg, act, fn, k, b, point, body, decl⟩ := root_decl h
-    exact .inl ⟨st, mem, g, hg, act, fn, k, point, .inl ⟨b, body, decl⟩⟩
+    rcases root_decl h with ⟨g, hg, act, fn, k, b, point, body, decl⟩ | outer
+    · exact .inl (.inl ⟨st, mem, g, hg, act, fn, k, point, b, body, decl⟩)
+    · exact .inl (.inr outer)
   | state o =>
     have names := WaitingKept.named_binder (R := R) mem (fun _ inside => inside) h
     obtain ⟨t, eq, listed⟩ := typed.binders o _ names
@@ -103,12 +105,17 @@ theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H �
   · exact absurd eq (nc c)
   cases r with
   | binding a x =>
-    obtain ⟨g, hg, act, fn, k, b, point, body, decl⟩ := root_decl h
-    obtain ⟨y, hy, c, hc, act', fn', k', point', named⟩ := root
-    obtain ⟨_, rfl⟩ := ExitActs.frames_unique d.reached (strand_mem d) hy hg hc (act.trans act'.symm)
-    rw [point] at point'
-    obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj point')
-    exact (named.decl d.reached body decl).1
+    rcases root_decl h with ⟨g, hg, act, fn, k, b, point, body, decl⟩ | outer <;>
+      rcases root with ⟨y, hy, c, hc, act', fn', k', point', named⟩ | outer'
+    · obtain ⟨_, rfl⟩ := ExitActs.frames_unique d.reached (strand_mem d) hy hg hc (act.trans act'.symm)
+      rw [point] at point'
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj point')
+      exact (named.decl body decl).1
+    · rw [← act, StackOrder.callerTy_none d.reached (strand_mem d) hg x] at outer'
+      cases outer'
+    · rw [← act', StackOrder.callerTy_none d.reached hy hc x] at outer
+      cases outer
+    · exact Option.some.inj (outer'.symm.trans outer)
   | state o =>
     rcases known_of typed h with mem | ⟨_, eq⟩
     · exact (Prod.mk.inj (once o _ _ root mem)).2
@@ -117,11 +124,13 @@ theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H �
 
 /-- What a binding of the running activation is known at its function gives it. -/
 theorem known_bind {y : String} {T : Ty} (known : Known d H (.binding d.f.act y) T) : Named d.R d.fn y T := by
-  rcases known with ⟨z, hz, c, hc, act, fn, k, point, named⟩ | ⟨_, eq⟩
+  rcases known with (⟨z, hz, c, hc, act, fn, k, point, named⟩ | outer) | ⟨_, eq⟩
   · obtain ⟨_, rfl⟩ := ExitActs.frames_unique d.reached hz (strand_mem d) hc (RowShares.frame_mem d) act
     rw [d.point] at point
     obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj point)
     exact named
+  · rw [StackOrder.callerTy_none d.reached (strand_mem d) (RowShares.frame_mem d) y] at outer
+    cases outer
   · cases eq
 
 theorem run_lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by

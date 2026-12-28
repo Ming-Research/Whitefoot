@@ -124,17 +124,30 @@ theorem partsFrom_path {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedP
     | _ => rfl
 
 theorem partsFrom_word {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {m : String}
-    (hw : c.word = some m) :
+    (hw : c.word = some m) (hp : (projected && c.path.isEmpty) = false) :
     c.partsFrom σ projected o ty = (wildParts σ projected (some o) ty c.path).flatMap fun x =>
       (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList := by
   unfold ChangedPlace.partsFrom
   rw [hw]
+  exact ite_eq_right (by rw [hp]; decide)
+
+/-- A captured range has no measure's word. -/
+theorem partsFrom_run {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {m : String}
+    (hw : c.word = some m) (hp : (projected && c.path.isEmpty) = true) : c.partsFrom σ projected o ty = [] := by
+  unfold ChangedPlace.partsFrom
+  rw [hw]
+  exact ite_eq_left hp
 
 theorem partsFrom_names {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
     (h : p ∈ c.partsFrom σ projected o ty) : c.NamesFrom σ projected ty p := by
   cases hw : c.word with
   | some m =>
-    rw [partsFrom_word hw] at h
+    cases hr : (projected && c.path.isEmpty) with
+    | true =>
+      rw [partsFrom_run hw hr] at h
+      cases h
+    | false =>
+    rw [partsFrom_word hw hr] at h
     obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 h
     obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)
     obtain ⟨w, _, hm⟩ := Option.bind_eq_some_iff.1 hq
@@ -305,10 +318,36 @@ theorem part_kept {w z : Owned} {p q : Path} {x y : Option Owned} (hz : w.setAt 
       rw [(setAt_reads r j w z y hz).2 p' (fun h => hn (h.trans (List.prefix_append p' [i]))) hq]
       exact hc
 
+/-- No map is above a part once another is set that is not above it. -/
+theorem unmapped_set {w z : Owned} {p q : Path} {y : Option Owned} (hz : w.setAt q y = some z) (hn : ¬ q <+: p)
+    (hw : w.unmapped p = true) : z.unmapped p = true := by
+  refine unmapped_iff.2 fun x r e hr m hm => ?_
+  have h1 : ¬ q <+: x := fun h => hn (h.trans (e ▸ List.prefix_append x r))
+  have hx := unmapped_iff.1 hw x r e hr
+  cases q with
+  | nil => exact absurd List.nil_prefix h1
+  | cons i rest =>
+    by_cases h2 : x <+: i :: rest
+    · obtain ⟨t, ht⟩ := h2
+      cases t with
+      | nil =>
+        rw [List.append_nil] at ht
+        exact h1 (ht ▸ List.prefix_refl _)
+      | cons j t =>
+        rw [← ht] at hz
+        obtain ⟨a, b, ha, hb, hs⟩ := setAt_above x j t w z y hz
+        rw [hb] at hm
+        cases hm
+        rcases setAt_tag hs with ⟨_, _, ht⟩ | ⟨n, _, rfl, _⟩
+        · simp [Owned.tag?] at ht
+        · exact hx n ha
+    · rw [(setAt_reads rest i w z y hz).2 x h1 h2] at hm
+      exact hx m hm
+
 theorem takeFrom_cases (h w : Owned) (q : Path) : takeFrom h w q = w ∨ (q = [] ∧ takeFrom h w q = h) ∨
     ∃ i rest z, q = i :: rest ∧ w.setAt q (h.at? q) = some z ∧ takeFrom h w q = z := by
   cases q with
-  | nil => exact .inr (.inl ⟨rfl, by simp [takeFrom, Owned.takePart, Owned.at?]⟩)
+  | nil => exact .inr (.inl ⟨rfl, by simp [takeFrom, Owned.takePart, Owned.at?, unmapped_nil]⟩)
   | cons i rest =>
     unfold takeFrom
     split
@@ -353,8 +392,10 @@ theorem take_own {h w : Owned} {q p : Path} (hp : w.at? p = h.at? p) : (takeFrom
         rw [setAt_same rest i w z hz, hp]
       · rw [(setAt_reads rest i w z _ hz).2 p h1 h2, hp]
 
-theorem take_part {h w : Owned} {q p : Path} (hp : (w.setAt p (h.at? p)).isSome = true) :
-    ((takeFrom h w q).setAt p (h.at? p)).isSome = true ∨ (takeFrom h w q).at? p = h.at? p := by
+theorem take_part {h w : Owned} {q p : Path}
+    (hp : (w.setAt p (h.at? p)).isSome = true ∧ w.unmapped p = true) :
+    (((takeFrom h w q).setAt p (h.at? p)).isSome = true ∧ (takeFrom h w q).unmapped p = true) ∨
+      (takeFrom h w q).at? p = h.at? p := by
   rcases takeFrom_cases h w q with e | ⟨rfl, e⟩ | ⟨i, rest, z, rfl, hz, e⟩
   · rw [e]
     exact .inl hp
@@ -363,9 +404,18 @@ theorem take_part {h w : Owned} {q p : Path} (hp : (w.setAt p (h.at? p)).isSome 
   · rw [e]
     by_cases h1 : i :: rest <+: p
     · exact .inr (at_below (setAt_reads rest i w z _ hz).1 h1)
-    · exact .inl (part_kept hz h1 hp)
+    · exact .inl ⟨part_kept hz h1 hp.1, unmapped_set hz h1 hp.2⟩
 
-theorem take_taken {h w : Owned} {q : Path} (hh : (h.at? q.dropLast).isSome = true)
+theorem take_unmapped {h w : Owned} {q p : Path} (hn : ¬ q <+: p) (hw : w.unmapped p = true) :
+    (takeFrom h w q).unmapped p = true := by
+  rcases takeFrom_cases h w q with e | ⟨rfl, _⟩ | ⟨i, rest, z, rfl, hz, e⟩
+  · rw [e]
+    exact hw
+  · exact absurd List.nil_prefix hn
+  · rw [e]
+    exact unmapped_set hz hn hw
+
+theorem take_taken {h w : Owned} {q : Path} (hh : (h.at? q.dropLast).isSome = true) (hu : w.unmapped q = true)
     (hw : (w.setAt q (h.at? q)).isSome = true) : (takeFrom h w q).at? q = h.at? q := by
   cases q with
   | nil =>
@@ -375,7 +425,7 @@ theorem take_taken {h w : Owned} {q : Path} (hh : (h.at? q.dropLast).isSome = tr
     obtain ⟨z, hz⟩ := Option.isSome_iff_exists.1 hw
     have e : takeFrom h w (i :: rest) = z := by
       unfold takeFrom
-      rw [ite_eq_left hh]
+      rw [ite_eq_left (Bool.and_eq_true_iff.2 ⟨hh, hu⟩)]
       simp [Owned.takePart, hz]
     rw [e]
     exact (setAt_reads rest i w z _ hz).1
@@ -389,7 +439,7 @@ theorem roomFrom_cases (h w : Owned) (q : Path) : roomFrom h w q = w ∨
   · next hp t ps hp' t' qs hw hh =>
     split
     · next hc =>
-      obtain ⟨_, _, hl⟩ := hc
+      obtain ⟨_, _, hl, _⟩ := hc
       cases hs : w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact .inl rfl
       | some z =>
@@ -486,6 +536,31 @@ theorem room_part {h w : Owned} {q p : Path} {x : Option Owned} (hp : (w.setAt p
         exact ⟨b, hb, one_kept hs hi⟩
   · exact ⟨c, (room_beside h1).trans hc, hi⟩
 
+theorem room_unmapped {h w : Owned} {q p : Path} (hw : w.unmapped p = true) : (roomFrom h w q).unmapped p = true := by
+  refine unmapped_iff.2 fun x r e hr m hm => ?_
+  have hx := unmapped_iff.1 hw x r e hr
+  by_cases h1 : x <+: q
+  · rcases roomFrom_cases h w q with e' | ⟨hp, t, ps, n, i, rest, z, rfl, hq, _, hz, e'⟩
+    · rw [e'] at hm
+      exact hx m hm
+    · rw [e'] at hm
+      obtain ⟨u, hu⟩ := h1
+      cases u with
+      | nil =>
+        rw [List.append_nil] at hu
+        rw [hu, (setAt_reads rest i w z _ hz).1] at hm
+        cases hm
+      | cons j u =>
+        rw [← hu] at hz
+        obtain ⟨a, b, ha, hb, hs⟩ := setAt_above x j u w z _ hz
+        rw [hb] at hm
+        cases hm
+        rcases setAt_tag hs with ⟨_, _, ht⟩ | ⟨n', _, rfl, _⟩
+        · simp [Owned.tag?] at ht
+        · exact hx n' ha
+  · rw [room_beside h1] at hm
+    exact hx m hm
+
 /-! ## Any number of them -/
 
 /-- `w` is `o` with the parts at the paths `P` taken from `h`, and the slot
@@ -495,8 +570,8 @@ structure Laid (h o w : Owned) (P R : List Path) : Prop where
   header : ∀ q, (∀ p ∈ P, ¬ p <+: q) → (w.at? q).map Owned.header = (o.at? q).map Owned.header
   shape : ∀ q, (∀ p ∈ P, ¬ p <+: q) → q ∉ R → shapeAt (some w) q = shapeAt (some o) q
   own : ∀ p ∈ P, PartOfBoth o h p → w.at? p = h.at? p
-  part : ∀ p, (o.setAt p (h.at? p)).isSome = true →
-    (w.setAt p (h.at? p)).isSome = true ∨ w.at? p = h.at? p
+  part : ∀ p, (o.setAt p (h.at? p)).isSome = true ∧ o.unmapped p = true →
+    ((w.setAt p (h.at? p)).isSome = true ∧ w.unmapped p = true) ∨ w.at? p = h.at? p
 
 theorem Laid.start (h o : Owned) : Laid h o o [] [] :=
   ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl, fun _ hp => (nomatch hp), fun _ hp => .inl hp⟩
@@ -517,10 +592,10 @@ theorem Laid.take {h o w : Owned} {P R : List Path} (L : Laid h o w P R) (q : Pa
     rcases List.mem_append.1 hp with hp | hp
     · exact take_own (L.own p hp hb)
     · rw [List.mem_singleton.1 hp] at hb ⊢
-      rcases hb with rfl | ⟨h1, h2⟩
-      · simp [takeFrom, Owned.takePart, Owned.at?]
-      · rcases L.part q h1 with h1 | h1
-        · exact take_taken h2 h1
+      rcases hb with rfl | ⟨h1, h2, h3⟩
+      · simp [takeFrom, Owned.takePart, Owned.at?, unmapped_nil]
+      · rcases L.part q ⟨h1, h3⟩ with h1 | h1
+        · exact take_taken h2 h1.2 h1.1
         · exact take_own h1
   part p hp := by
     rcases L.part p hp with h1 | h1
@@ -537,7 +612,7 @@ theorem Laid.room {h o w : Owned} {P R : List Path} (L : Laid h o w P R) (q : Pa
     (room_shape fun he : x = q => hr (by rw [he]; exact List.mem_append_right _ List.mem_cons_self)).trans
       (L.shape x hx fun hs => hr (List.mem_append_left _ hs))
   own p hp hb := room_own (L.own p hp hb)
-  part p hp := (L.part p hp).imp room_part room_own
+  part p hp := (L.part p hp).imp (fun h1 => ⟨room_part h1.1, room_unmapped h1.2⟩) room_own
 
 theorem Laid.takes {h o : Owned} {R : List Path} : ∀ (l P : List Path) (w : Owned), Laid h o w P R →
     Laid h o (l.foldl (takeFrom h) w) (P ++ l) R
@@ -1190,7 +1265,7 @@ theorem row_covered (laws : StateLaws σ) {idx : String → Option Int} {ev : Te
           | some q =>
             rw [hm] at hp
             refine ⟨x.1 ++ q, ?_, ?_⟩
-            · rw [partsFrom_word rfl]
+            · rw [partsFrom_word (c := { path := base ++ path, word := some m }) rfl hf]
               refine List.mem_flatMap.2 ⟨x, hx, ?_⟩
               have hm : (w.at? x.1).bind (fun a => σ.measurePath x.2 a m) = some q := hm
               rw [hm]
@@ -1333,6 +1408,17 @@ def Enough (n : Nat) (o : Owned) : Prop := o.size ≤ n ∨ ∀ i, o.at? [i] = n
 theorem Enough.mono {m n : Nat} {o : Owned} (h : Enough m o) (hn : m ≤ n) : Enough n o :=
   h.imp (fun e => Nat.le_trans e hn) id
 
+/-- An absent entry of a component with a filled default is no larger than the
+component. -/
+theorem filled_size {w : EntryFill} : ∀ s : Sparse, s.numbers = .filled w → w.parts.size + 1 ≤ s.size
+  | .nil _, h => by
+    obtain rfl : _ = EntryDefault.filled w := h
+    cases w <;> simp [EntryFill.parts, Sparse.size, Parts.size, Owned.size]
+  | .cell _ _ tail, h => by
+    have := filled_size tail h
+    simp only [Sparse.size]
+    omega
+
 theorem Enough.step {n i : Nat} {o w : Owned} (h : o.at? [i] = some w) (he : Enough n o) :
     ∃ m, n = m + 1 ∧ Enough m w := by
   rcases he with he | he
@@ -1359,21 +1445,24 @@ theorem Enough.step {n i : Nat} {o w : Owned} (h : o.at? [i] = some w) (he : Eno
         rw [hf] at h
         have h : some (Sparse.absent s.numbers i) = some w := h
         cases h
-        refine ⟨n - 1, by omega, .inr fun j => ?_⟩
-        cases s.numbers <;> simp [Sparse.absent, Owned.at?, Parts.get?]
+        cases kind : s.numbers with
+        | map b =>
+          refine ⟨n - 1, by omega, .inr fun j => ?_⟩
+          cases b <;> simp [Sparse.absent, Owned.at?, Parts.get?]
+        | filled f =>
+          have := filled_size s kind
+          exact ⟨n - 1, by omega, .inl (by simp only [Sparse.absent, Owned.size]; omega)⟩
       | some ps =>
         rw [hf] at h
         have hs := RowHeldFit.find_size s i ps hf
-        cases ps with
-        | nil => cases h
-        | vacant r =>
-          have h : some (Owned.agg false 1 (.vacant r)) = some w := h
+        by_cases empty : ps = .nil
+        · subst empty
           cases h
-          exact ⟨n - 1, by omega, .inl (by simp only [Owned.size]; omega)⟩
-        | full v r =>
-          have h : some (Owned.agg false 1 (.full v r)) = some w := h
-          cases h
-          exact ⟨n - 1, by omega, .inl (by simp only [Owned.size]; omega)⟩
+        rw [Sparse.unpack_present empty] at h
+        obtain rfl := Option.some.inj h
+        rcases Sparse.present_cases s.numbers ps with eq | ⟨eq, _⟩
+        · exact ⟨n - 1, by omega, .inl (by rw [eq]; simp only [Owned.size]; omega)⟩
+        · exact ⟨n - 1, by omega, .inl (by rw [eq]; simp only [Owned.size, Parts.size]; omega)⟩
     | _ => simp [Owned.at?] at h
   · rw [he i] at h
     cases h

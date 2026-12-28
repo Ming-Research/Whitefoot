@@ -4,8 +4,8 @@ import Whitefoot.WalkTests
 /-!
 # Showing `EventReadsTyped` at one read of a run
 
-`EventReadsTyped` is open (#1925), so it needs evidence that its conditions
-are met where a program runs. `RowRead` and `GuardRead` say of one read of a
+`EventReadsTyped` is proved (`eventReadsTyped`). Its conditions are met where a
+program runs. `RowRead` and `GuardRead` say of one read of a
 row, and of one read of a guard, that every condition the statement takes
 holds there and that its conclusion does too. `row_read` and `guard_read`
 prove them, without the statement, at a machine a realized run reaches, from
@@ -30,7 +30,6 @@ before the read. -/
 structure RowRead (d : RowSite P T) (κ : Kind T) (taken : Bool) : Prop where
   entered : d.Entered
   judged : d.Judged
-  ordinary : d.node.transfers = false
   read : ∃ (pre post : List (Ev T)) (e : Ev T) (left right : List (SAccess T)) (sa : SAccess T) (r : StrandReach)
     (row row' : Row P) (s u : Store) (trace : History) (prior acc : List RowEvent) (a : Access)
     (holding : List ObjId) (h : Held),
@@ -77,36 +76,28 @@ theorem plainRefs_kinded {tc : TypeCells T} {b : Body T} {s : Store} {act : ActI
     RefsKinded tc b (fun _ => none) s act := by
   unfold plainRefs at ok
   obtain ⟨params, locals⟩ := Bool.and_eq_true_iff.mp ok
-  intro x κ h kind reference held
+  intro x κ h _ kind reference held _
   unfold bindingKind at kind
-  by_cases arg : isArgName x = true
-  · simp only [arg, ↓reduceIte, Option.bind_eq_some_iff, Option.map_eq_some_iff] at kind
-    obtain ⟨i, _, p, at_, rfl⟩ := kind
-    have own := List.all_eq_true.mp params p (List.mem_of_getElem? at_)
-    obtain ⟨y, t, mode⟩ := p
-    cases mode with
-    | own => rcases reference with r | ⟨_, r⟩ <;> simp at r
-    | ref => simp at own
-  · simp only [arg, Bool.false_eq_true, ↓reduceIte, Option.map_eq_some_iff] at kind
-    obtain ⟨⟨t, mode⟩, decl, rfl⟩ := kind
-    cases mode with
-    | own => rcases reference with r | ⟨_, r⟩ <;> simp at r
-    | ref =>
-      unfold Body.decl? at decl
-      obtain ⟨⟨y, u, mode⟩, found, eq⟩ := Option.map_eq_some_iff.mp decl
-      simp only [Prod.mk.injEq] at eq
-      obtain ⟨rfl, rfl⟩ := eq
-      have name : y = x := by simpa using List.find?_some found
-      subst name
-      rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with mem | mem
-      · have own := List.all_eq_true.mp params _ mem
-        simp at own
-      · have one := List.all_eq_true.mp locals _ mem
-        simp only [bne_self_eq_false, Bool.false_or, held] at one
-        cases h with
-        | ref _ _ => exact trivial
-        | owned _ => simp at one
-        | range _ _ _ => simp at one
+  simp only [Option.map_eq_some_iff] at kind
+  obtain ⟨⟨t, mode⟩, decl, rfl⟩ := kind
+  cases mode with
+  | own => rcases reference with r | ⟨_, r⟩ <;> simp at r
+  | ref =>
+    unfold Body.decl? at decl
+    obtain ⟨⟨y, u, mode⟩, found, eq⟩ := Option.map_eq_some_iff.mp decl
+    simp only [Prod.mk.injEq] at eq
+    obtain ⟨rfl, rfl⟩ := eq
+    have name : y = x := by simpa using List.find?_some found
+    subst name
+    rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with mem | mem
+    · have own := List.all_eq_true.mp params _ mem
+      simp at own
+    · have one := List.all_eq_true.mp locals _ mem
+      simp only [bne_self_eq_false, Bool.false_or, held] at one
+      cases h with
+      | ref _ _ => exact trivial
+      | owned _ => simp at one
+      | range _ _ _ => simp at one
 
 /-- A point of a row's execution: what is left of the row, the store and the
 records. -/
@@ -318,7 +309,7 @@ def rowReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n N : Nat)
       | some (c, a, node) =>
         let row := Code.rowAt R.code f.point f.act
         let kw := keyWidths (R.val m f)
-        decide (R.nodeOf f.point = some at_) && !node.transfers &&
+        decide (R.nodeOf f.point = some at_) &&
         (match execRow st.reach row m.store [] with
           | .ok _ evs _ => evs.all (fun | RowEvent.access x _ => !x.claim | _ => true)
           | .stuck _ => false) &&
@@ -338,7 +329,7 @@ def rowReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n N : Nat)
 
 /-- `RowRead` holds where the test does. -/
 theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : StrandId} {n N : Nat} {κ : Kind T}
-    {taken : Bool} (reached : R.Reached m) (transfers : transfersFollowTailCalls R.prog = true)
+    {taken : Bool} (reached : R.Reached m)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (ok : rowReadAt R at_ s n N κ taken m = true) :
     ∃ d : RowSite P T, d.entry = m.store ∧ (d.fn, d.j) = at_ ∧ RowRead d κ taken := by
   unfold rowReadAt at ok
@@ -367,7 +358,7 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   obtain ⟨c, a, node⟩ := cell
   rw [found] at ok
   simp only [Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨⟨point, ordinary⟩, ends⟩, plain⟩, took⟩, ok⟩ := ok
+  obtain ⟨⟨⟨⟨point, ends⟩, plain⟩, took⟩, ok⟩ := ok
   have point : R.nodeOf f.point = some at_ := of_decide_eq_true point
   have running : RunningFrame R.code R.env m s st f := ⟨reached.2.2.1, live, look, none_, run, fs, frames⟩
   obtain ⟨fn, j, b, node', input, point', body, atNode, state⟩ := RowPart.node_of reached running
@@ -414,7 +405,6 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
       state).1
     shared := Realized.shares_of_running (allAgree_of_agreeing returnAgrees R m reached).share running point body state
     history := allAgree_of_agreeing returnAgrees R m reached }
-  have ordinary : d.node.transfers = false := by simpa using ordinary
   have made : d.made = n := count
   cases starts : row'.attempt st.reach with
   | finish => rw [starts] at ok; cases ok
@@ -431,13 +421,11 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   obtain ⟨sa', claims, next, matched, held, _⟩ := d.next (a := x) (value := value) starts
   rw [index'] at next
   obtain rfl := Option.some.inj next
-  have refs : ∀ (row : Row P) (v : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row v acc →
-        RefsKinded d.R.tc d.b (fun _ => none) v d.f.act := fun _ _ _ path => plain_at plain path
+  have refs : RowKinded d fun _ => none := fun _ _ _ _ _ _ _ path _ => plain_at plain path
   obtain ⟨pre, e, post, left, right, row₀, s₀, acc₀, trace, split, size, facts, inside, moves⟩ :=
-    event_stands d partBoundariesHold transfers named refs ordinary index'
-  refine ⟨site d (fun _ => none), rfl, rfl, entered d _ transfers named, answered d _, ordinary, pre, post, e, left, right,
-    sa, st.reach, row₀, row', s₀, u, trace, acc₀, acc, x, st.reach.holding, h, split, facts, inside, reads, moves,
+    event_stands d partBoundariesHold named refs index'
+  refine ⟨site d (fun _ => none), rfl, rfl, entered d _ named, answered d _, pre, post, e, left, right, sa,
+    st.reach, row₀, row', s₀, u, trace, acc₀, acc, x, st.reach.holding, h, split, facts, inside, reads, moves,
     ⟨claims, matched, held⟩, defined, got, fun yes => ?_, kind, admitsB_sound ok⟩
   -- the event is the node's only one, so its accesses before the read are the node's
   subst yes
@@ -497,7 +485,7 @@ def guardReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n : Nat)
 
 /-- `GuardRead` holds where the test does. -/
 theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : StrandId} {n : Nat} {κ : Kind T}
-    (reached : R.Reached m) (transfers : transfersFollowTailCalls R.prog = true)
+    (reached : R.Reached m)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (ok : guardReadAt R at_ s n κ m = true) :
     ∃ d : RowSite P T, d.entry = m.store ∧ (d.fn, d.j) = at_ ∧ GuardRead d κ := by
   unfold guardReadAt at ok
@@ -557,7 +545,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
       input := a, val := R.val m f, entry := m.store, history := m.trace, runs := fun _ => none }
   rw [← frames] at held
   exact ⟨d, rfl, rfl,
-    { bodies := judged reached transfers named
+    { bodies := judged reached named
       top := ⟨fs, frames⟩
       point := point
       body := body

@@ -636,7 +636,7 @@ end Left
 
 /-! ## The places of the caller's roots -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- What `Reader.Arrives` says of the arrival, without that it begins no
 overlap site. -/
@@ -649,7 +649,7 @@ theorem arrives_any {ms : List (Machine SourcePt)} {s : StrandId} {f : Frame Sou
 place it had at the machine it left last, where the row there opens no atomic
 statement's state. -/
 theorem places_kept {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f g : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f g : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) {p : SourcePt} (point : R.lastPoint src prior s f = some p)
     (closed : (R.symbolic src).opens (PointReading.statement p) = []) :
     ∀ made earlier, LeftFrom prior s f.readAct made earlier g →
@@ -675,7 +675,7 @@ theorem places_kept {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 /-- An activation that executed a row next at a machine before the newest had
 arrived before it. -/
 theorem arrived_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {n : Machine SourcePt} {later : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {n : Machine SourcePt} {later : List (Machine SourcePt)}
     {s : StrandId} {f g : Frame SourcePt} (sub : (n :: later) <:+ prior) (ready : Ready n s g) (own : g.readAct = f.readAct) :
     R.lastPoint src prior s f ≠ none := by
   cases prior with
@@ -690,7 +690,7 @@ theorem arrived_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 /-- The point an activation arrived at last is that of the machine it left
 last. -/
 theorem last_left {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {p : SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {p : SourcePt}
     (point : R.lastPoint src prior s f = some p) :
     ∃ made earlier g, LeftFrom prior s f.readAct made earlier g ∧ g.point = p := by
   unfold Reader.lastPoint at point
@@ -708,9 +708,10 @@ theorem last_left {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 /-- The record of an activation's first arrival: no edge is taken and no state
 is opened. -/
 theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
-    ∃ r, (R.recordsOf src (m :: prior)).bind (·.get (s, f.readAct)) = some r ∧ r.opened = [] ∧ r.took = [] := by
+    ∃ r, (R.recordsOf src (m :: prior)).bind (·.get (s, f.readAct)) = some r ∧ r.opened = [] ∧ r.took = [] ∧
+      r.entry = m.store := by
   have nd := strandIds_nodup (newest_reached ex)
   obtain ⟨a, ha, rfl, rfl, _⟩ := arrives
   cases prior with
@@ -721,7 +722,7 @@ theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     have e : R.recordsOf src [m] = _ := recordsAt_one (joinOf := (R.symbolic src).joinOf)
       (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) m
     rw [e, Option.bind_some, into_get_self _ [] (startArrivals_strands nd) ha, step_get_self]
-    exact ⟨_, rfl, rfl, rfl⟩
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
   | cons m0 before =>
     obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
       (opens := (R.symbolic src).opens) before m0
@@ -740,11 +741,11 @@ theorem first_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
       exact ha
     have e : R.recordsOf src (m :: m0 :: before) = _ := recordsAt_cons (m := m) hw
     rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) ha, step_get_self, none_]
-    exact ⟨_, rfl, rfl, rfl⟩
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
 
 /-- The first arrival of an activation reads its entry. -/
 theorem first_reading {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
     R.AtMachine src (m :: prior) f.readAct (R.reading src m prior s f) := by
   obtain ⟨r, hr, none_, _⟩ := first_record ex arrives first
@@ -755,10 +756,10 @@ theorem first_reading {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 /-- The first arrival of an activation took no edge, and none was recorded
 before it. -/
 theorem first_took {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
     (R.reading src m prior s f).took = R.tookBefore src prior s f.readAct := by
-  obtain ⟨r, hr, _, none_⟩ := first_record ex arrives first
+  obtain ⟨r, hr, _, none_, _⟩ := first_record ex arrives first
   have before : (R.recordsOf src prior).bind (·.get (s, f.readAct)) = none := by
     cases prior with
     | nil => simp [Reader.recordsOf, arrivalRecords, fromStart]

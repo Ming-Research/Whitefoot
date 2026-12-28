@@ -1,10 +1,25 @@
 # Who gives each premise of the safety composition
 
+Each work writes only its own numbered note in `S5-PREMISES/`. To
+correct another note or this record, give its file, heading and the sentence
+or row to replace, then give the replacement in the correcting work's own
+note. The later correction takes precedence. Search the numbered notes for
+the premise or passage when reading its current account.
+
+For the premise and ownership tables, use the original columns under
+`New rows` or `Changed rows`. Start each row with the premise or item as
+this record spells it. To find an owner, read the `Owner` column, then the
+owner's note and any later correction. This record and its notes are
+deleted when item 516 merges.
+
 `chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
-SAFE-3 of one accepted program from `ChapterPremises`
-(`proof/Whitefoot/SafetyPremises.lean`) and four statements:
-`OwnershipStepsProgress`, which is proved, and `CallStepsProgress`,
-`StepStaysCovered` and `ChapterTwelveRaceFree`, which are open. This record says of each premise what gives it: a
+SAFE-3 of one accepted program from `ChapterPremises` and seven statements
+of the proof blocks. Those statements give ownership and call progress,
+state coverage, race freedom, typed event reads, and well-typed and formed
+row ends. [1879](S5-PREMISES/1879.md) records
+the premises of the composition, and [2066](S5-PREMISES/2066.md) records
+the proof of `CallStepsProgress`. The current statement inventory comes
+from `lake exe theorems`. This record says of each premise what gives it: a
 statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
@@ -14,29 +29,6 @@ An item "owes" a premise when its result is a proof of it for the code and
 the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
-
-## Where changes are written
-
-This file is not edited any more; it is deleted, with the directory
-`S5-PREMISES/`, when item 516 merges. An item writes the rows and the text it
-changes or adds in a file of its own, `S5-PREMISES/<item>.md`.
-
-- A row goes in a table with the columns of the table it belongs to (`Premise`,
-  `What it says or what gives it`, `Owner`; or `Item`, `Owns`, `Leaves to`),
-  under `New rows` or `Changed rows`. It begins with the premise or item as
-  this file spells it.
-- Text goes in a section of the same file that names the heading and the first
-  words of the paragraph it replaces, or says that it is new.
-- What an item's file gives overrides this file. The current row or paragraph
-  is the one that no other file supersedes.
-- After merging main, an item searches this file and `S5-PREMISES/` for each
-  premise, item and paragraph its own file names. Where another item's file,
-  or an edit of this file newer than its own file, changed one, its file gives
-  the whole current row or paragraph and links the other. Two files that give
-  one row, neither linking the other, are not reconciled; the next item that
-  changes the row reconciles them.
-- To find who owes a premise, read the `Owner` column here, then that item's
-  file, then search `S5-PREMISES/` for the premise's name.
 
 ## How the work is divided
 
@@ -116,7 +108,7 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `realizes`, that each value written has its type's shape (`fitsF`) | the construct table's rows: an enum's value carries no heap flag. A map's value has a shape only where its element type is an entry's (`TypeCells.entryType`), which `PropertyTable.lean` gives as `Option`; `LawfulCells` does not ask it | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below); that is of the executions that take no parallel group's permission, since the states need not cover an overlapped member's arrival | #1880; #2118: in an execution that takes a permission |
 | `constants` | L3's folded constants | #762 |
-| `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete and claim nothing but cells' words; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
+| `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
 | `transfers`, `named`, `states`, `results`, `owners` | `transfersFollowTailCalls`, `programPlacesNamed`, `readOnlyStatesKept`, `resultsReceived` and `programReleasesOwners`, each decided on the bodies the reader gives; `states` also needs SHARE-2's judgment (`AtomicStmt.readOnlyWrites`) read on these bodies. `results` is false of a program whose expression statement drops a result of a type that is not primitive: the `expr_stmt` row of `Rows.lean` gives the call's results bindings and releases them where the parameter `RowParams.discarded` gives the releases, and gives the call no destination where it does not | #762, which also gives `discarded`; #1872 for results whose release does work |
 | `handles`, `walks`, `starts`, `edges` | `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` and `EdgeInputs`: the rows | #1225 |

@@ -226,18 +226,12 @@ theorem event_answers {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev 
       ∀ sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e,
         (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
           ∀ l' ∈ sa.locs, RowEditEvents.AnswersIn d.context e sa l' evs := by
-  have ev : e ∈ d.node.evs := by rw [events]; simp
-  have notTransfer : ∀ f n, e ≠ .transfer f n := by
-    have no := List.any_eq_false.mp d.ordinary e ev
-    intro f n he
-    rw [he] at no
-    exact no (by simp [Ev.isTransfer])
   have clean : (evStep d.context (d.captures pre).input e).2 = [] := by
     have ok := event_not_rejected d.reached.1.1 d.nodeAtRow pre e _ (d.whole_split events)
     rw [← (d.capturePositions pre).2.2.1] at ok
     exact ok
   exact RowEditEvents.cert_event d.context (d.captures pre).input pre.length e
-    (RowEditEvents.ev_facts d events) clean notTransfer
+    (RowEditEvents.ev_facts d events) clean
 
 /-- The place an access that writes or consumes is at, where the judgment answers for it: a typed
 address, or a whole binding the event writes. -/

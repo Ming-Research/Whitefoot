@@ -32,9 +32,9 @@ theorem static_known (values : List String) :
       exact Nat.succ_le_succ ih
     · exact Nat.zero_le _
 
-variable [DecidableEq T] [ContractReads K]
+variable [DecidableEq T] [TypeSys T] [ContractReads K]
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem fold_first {ok : AState T → Ev T → Bool} {next : AState T → Ev T → AState T} :
     ∀ (evs : List (Ev T)) (start : Bool) (st : AState T),
     (evs.foldl (fun (acc : Bool × AState T) e => (acc.1 && ok acc.2 e, next acc.2 e)) (start, st)).1 = true →
@@ -125,6 +125,7 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
 
 variable {C P : Type} [Code C P]
 
+omit [TypeSys T] in
 /-- An access that is one a node contributes is one also where a storage's `len`
 reaches its `cap` whatever the storage. -/
 theorem sameAccess_total {o : OverlapAt T} {contributed : List PathAccess} {write total : Bool} {l : Loc T}
@@ -144,7 +145,7 @@ theorem sameAccess_total {o : OverlapAt T} {contributed : List PathAccess} {writ
   | constant c => rfl
   | binding x => rfl
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- What chapter 9's view gives of an event of a node: each location it is
 judged at is contributed, and each contributed path of a reference parameter
 resolves step by step. -/
@@ -246,7 +247,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
 
 /-! ## The row -/
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- The path a body exhibits of a contributed one is one of its cuts, and each
 cut of it is one too. -/
 theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {n : Nat} (bound : n < v.nodes.length)
@@ -279,7 +280,7 @@ theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {
   rw [path]
   exact covers n anchored
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- EFF-2: an access a body exhibits lies under an entry of its declared row: a
 write under a `writes` entry, whose path is a cut of the access's. -/
 theorem entry_states {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (eff2 : eff2Check prog self v = none)
@@ -313,7 +314,7 @@ theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizatio
 
 /-- EFF-2: what each cut of a path a body exhibits says, an entry of an accepted
 function's declared row says, a `writes` entry of a written path. -/
-theorem entry_of_cuts [TypeSys T] {prog : Prog T K} {states : String → Nat → OverlapAt T}
+theorem entry_of_cuts {prog : Prog T K} {states : String → Nat → OverlapAt T}
     (accepts : Accepted prog states) {fn : String} {f : Fn T K} {v : BodyView T} (hf : prog.fn? fn = some f)
     (hv : f.body = some v) {e : PathAccess} (member : e ∈ exhibited prog f.boundary v) {holds : CodePath → Prop}
     (cuts : ∀ n ≤ e.path.steps.length, holds { e.path with steps := e.path.steps.take n }) :
@@ -327,7 +328,7 @@ theorem entry_of_cuts [TypeSys T] {prog : Prog T K} {states : String → Nat →
 frame of an accepted program makes at a place its activation was passed lies, in
 the store it is made in, under a place an entry of the function's declared row
 reaches, a write under one of a `writes` entry. -/
-theorem access_declared [TypeSys T] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
+theorem access_declared {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
     (accepts : Accepted prog r.states) (cover : RowCoverHyp c env prog r)
     {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K}
     {v : BodyView T} {store : Store} {evs : List RowEvent} {ctl : Control P}

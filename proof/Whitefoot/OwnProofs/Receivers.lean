@@ -153,6 +153,11 @@ theorem control_step {env : Env} {f : Frame P} {callers : List (Frame P)} {ctl :
     refine replaced' (nothing.append ?_)
     intro _ _ mem
     simp at mem
+  case tail =>
+    rw [tail_strands h]
+    refine replaced' ?_
+    intro _ _ mem
+    simp [empty] at mem
   case call => rw [call_strands h]; exact replaced' nothing
   case ret =>
     rcases ret_strands h with same | ⟨_, _, _, same⟩ | ⟨_, _, _, same⟩ | ⟨_, _, _, same⟩
@@ -326,8 +331,7 @@ theorem close_ready {f : Frame P} {callers : List (Frame P)} {store : Store} {ev
     ∃ x y o, handle = Place.binding f.act y ∧ dest = Place.binding f.act x ∧
       store.root? (.binding f.act y) = some (.owned (.handle o)) := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
-  obtain ⟨_, ordinary⟩ := at'.close reach run res
-  let d : RowDone C P Ty := SharesKept.contextOf reach agreed run hfr res at' ordinary
+  let d : RowDone C P Ty := SharesKept.contextOf reach agreed run hfr res at'
   obtain ⟨x, y, last, from_, to, _⟩ :=
     RowControl.close_event d (handle := handle) (dest := dest) (n := k) rfl
   obtain ⟨o, held⟩ := handle_left d last
@@ -340,9 +344,8 @@ theorem close_store {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {s
     m'.store.root? dest.root = some (.owned (.agg false 0 .nil)) := by
   have run := SharesKept.running_of h hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of h.1 run res
-  obtain ⟨_, ordinary⟩ := at'.close h.1 run res
   obtain ⟨x, y, last, rfl, rfl, _, ne⟩ := RowControl.close_names h.1 h.2.2.2.2.2.1 run hfr res at'
-  let d : RowDone C P Ty := SharesKept.contextOf h.1 h.2.2.2.2.2.1 run hfr res at' ordinary
+  let d : RowDone C P Ty := SharesKept.contextOf h.1 h.2.2.2.2.2.1 run hfr res at'
   obtain ⟨_, _, _, _, _, put, _⟩ :=
     RowControl.close_step d (m' := m') h hfr (y := y) (dest := Place.binding d.f.act x) (n := k) rfl
   refine ((ConsumeKeeps.Released.of_put put).root _ fun eq => ne (Root.binding.inj eq).2).trans ?_
@@ -364,12 +367,11 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
   have reach := h.1
   have run := SharesKept.running_of h hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
-  obtain ⟨_, ordinary⟩ := at'.close reach run res
   obtain ⟨x, y, last, rfl, rfl, _, _⟩ := RowControl.close_names reach h.2.2.2.2.2.1 run hfr res at'
   have other : ∀ o hd n, Control.close (P := P) (Place.binding f.act y) (Place.binding f.act x) k ≠
       .atomicBegin o hd n := fun _ _ _ eq => by cases eq
-  have after := SharesKept.after_row reach h.2.2.2.2.2.1 run hfr res at' ordinary (at'.unbegun other)
-  let d : RowDone C P Ty := SharesKept.contextOf reach h.2.2.2.2.2.1 run hfr res at' ordinary
+  have after := SharesKept.after_row reach h.2.2.2.2.2.1 run hfr res at' (at'.unbegun other)
+  let d : RowDone C P Ty := SharesKept.contextOf reach h.2.2.2.2.2.1 run hfr res at'
   obtain ⟨_, _, _, _, _, put, _⟩ :=
     RowControl.close_step d (m' := m') h hfr (y := y) (dest := Place.binding d.f.act x) (n := k) rfl
   have release := ConsumeKeeps.Released.of_put put
@@ -528,7 +530,8 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
       refine two ?_
       rw [same]
       exact replaced' (by rw [empty]; exact Plain.nil)
-    · obtain ⟨X, same, _, empty, _⟩ := Hold.atomic_out live found going fuel hp mode hfr next
+    · obtain ⟨X, same, _, empty, _⟩ := Hold.atomic_out live found going fuel hp mode hfr
+        ((reached_inv1 reach.1 reach.2.2.1).1.held_alone found mode) next
       refine two ?_
       rw [same]
       exact replaced' (by rw [empty]; exact nothing)
@@ -546,7 +549,7 @@ theorem delivery_held (reach : R.Reached m) (run : R.AgreedRun m) :
   induction run with
   | start _ _ =>
     intro y hy _ _ due
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases due
   | @step m m' src run step _ _ _ old =>

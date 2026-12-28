@@ -179,7 +179,7 @@ pub(crate) const fn integer_row(operation: IrIntegerOperation) -> (Family, Mode)
     }
 }
 
-/// The row's spelling in the operation table [OP-1].
+/// The row's spelling in the operation table [OP-7].
 pub(crate) const fn spelling(operation: IrIntegerOperation) -> &'static str {
     use IrIntegerOperation as Op;
     match operation {
@@ -415,7 +415,7 @@ pub(crate) fn conversion_domain(source: CheckedType, destination: CheckedType, o
 /// What the operand `position` of an application of `row` is the value of:
 /// the integer it is for the product of two integers, and otherwise a value of
 /// its integer type, where it has one: a shift's and a rotation's amount is a
-/// `u32`, and every other operand is of the first type the row names [OP-1].
+/// `u32`, and every other operand is of the first type the row names [OP-7].
 pub(crate) fn operand_of(row: &SelectedRow, position: usize) -> SumOf {
     if row.is_product() { SumOf::Subscript } else { SumOf::Operand(operand_type(row, position)) }
 }
@@ -943,7 +943,7 @@ const fn bits_of(ty: IntegerType, z: i128) -> u64 {
 
 /// The value of `ty` congruent to `z` modulo 2^K.
 pub(crate) fn wrapped(ty: IntegerType, z: i128) -> i128 {
-    crate::semantic::entailment::integer_value(ty, bits_of(ty, z))
+    crate::semantic::constant_conversion::integer_value(ty, bits_of(ty, z))
 }
 
 /// The value at constant operands of a row whose own hull states none
@@ -1023,7 +1023,7 @@ pub(crate) fn constant_domain_value(row: &SelectedRow, values: &[CheckedValue]) 
             let values = values
                 .iter()
                 .map(|value| match value {
-                    CheckedValue::Integer { ty, bits } => Some(crate::semantic::entailment::integer_value(*ty, *bits)),
+                    CheckedValue::Integer { ty, bits } => Some(crate::semantic::constant_conversion::integer_value(*ty, *bits)),
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>()?;

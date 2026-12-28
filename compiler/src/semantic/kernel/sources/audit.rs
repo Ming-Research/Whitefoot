@@ -2,17 +2,16 @@
 //! this block's kinds answered, a postcondition's once per exit, a
 //! subscript's a postcondition reads at its own exit and a loop header
 //! invariant's at least at its base input, or, except for a postcondition's
-//! subscript, listed as an unsupported stop; no judgment of places and no
-//! goal with no record outside
-//! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
+//! subscript, listed as an unsupported stop; no judgment of places without a
+//! record; each of the checker's own records answered; one key per obligation; and every fact naming only
 //! values the state interned, comparing integers and the whole values that
 //! an equality does not list the parts of.
 
 use std::collections::{HashMap, HashSet};
 
-use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ExitRecords, ObligationKey, RecordKind};
-use super::separations;
+use super::obligations::{self, ObligationKey, OwnKind, RecordKind};
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
+use super::{own, separations};
 use crate::NodePath;
 use crate::semantic::kernel::invariant::boundary;
 use crate::semantic::kernel::number::Num;
@@ -21,7 +20,6 @@ use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedType};
-use crate::semantic::RelationPlace;
 use crate::semantic::obligations::ObligationSubject;
 
 /// What the audit of one function's sources found.
@@ -38,10 +36,10 @@ pub(crate) struct Audit {
     pub(crate) invariants: usize,
     /// How many of them were questions about places [EFF-5, REF-2, OP-11].
     pub(crate) separations: usize,
-    /// How many draft-only goals were carried invariants'.
+    /// How many of the checker's own records were carried invariants'.
     pub(crate) carried: usize,
-    /// How many draft-only goals the walk formed.
-    pub(crate) draft_only: usize,
+    /// How many of the checker's own records the walk judged.
+    pub(crate) own: usize,
     /// How many facts a source could not form, and goals owed with no
     /// record that the walk could not form or does not judge yet.
     pub(crate) unformed: usize,
@@ -51,7 +49,7 @@ pub(crate) struct Audit {
 pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: &Sources) -> Result<Audit, StateFailure> {
     let mut audit = Audit::default();
     let form = state.form();
-    let owed = ExitRecords::of(state, function)?.owed;
+    let owed = obligations::exits_owed(state)?;
     let listed = sources
         .unanswered
         .iter()
@@ -65,9 +63,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             // goal.
             (RecordKind::Condition, Some(Slot::Condition(_) | Slot::Unowed)) => continue,
             (
-                RecordKind::Postcondition
-                | RecordKind::CarriedPostcondition
-                | RecordKind::RelationBounds(RelationPlace::Postcondition),
+                RecordKind::Postcondition | RecordKind::CarriedPostcondition,
                 Some(Slot::Exits(exits)),
             ) => {
                 exits.len() == owed.get(&number).copied().unwrap_or(0)
@@ -75,15 +71,13 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             // [STATE-5] a header invariant is answered at its base input
             // first, and at each next-header input the walk reaches.
             (
-                RecordKind::HeaderInvariant | RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant),
+                RecordKind::HeaderInvariant,
                 Some(Slot::Inputs(inputs)),
             ) => !inputs.is_empty() && !listed.contains_key(&number),
-            // [PRF-1] a certificate's verdict answers its steps' bounds.
-            (RecordKind::CertificateBounds, Some(Slot::Certified)) => true,
-            // [REL-3, OP-11] the draft's rules do not owe it.
+            // [REL-3, OP-11] the specification's rules do not owe it.
             (RecordKind::CarriedRequirement, Some(Slot::Unowed)) => continue,
             (RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
-            | (_, Some(Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Certified | Slot::Unowed) | None) => {
+            | (_, Some(Slot::Condition(_) | Slot::Exits(_) | Slot::Inputs(_) | Slot::Unowed) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -106,9 +100,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                 audit.invariants += 1;
             }
             audit.separations += usize::from(kind.separation());
-        } else if let Some(why) = listed.get(&number)
-            && kind != RecordKind::RelationBounds(RelationPlace::Postcondition)
-        {
+        } else if let Some(why) = listed.get(&number) {
             audit.unsupported.push((*why).clone());
         } else {
             audit
@@ -122,20 +114,27 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             .defects
             .push(format!("the judgment {judgment} of places at {site:?} has no record"));
     }
-    for drafted in &sources.unrecorded {
-        audit.defects.push(format!(
-            "a {:?} goal in block {} has no record",
-            drafted.kind, drafted.point.block.0
-        ));
+    for (record, why) in sources.unanswered_own() {
+        match why {
+            Some(why) => audit.unsupported.push(why.clone()),
+            None => audit.defects.push(format!(
+                "the {:?} record in block {} is not answered",
+                record.kind, record.key.point.block.0
+            )),
+        }
     }
-    for drafted in &sources.draft_only {
-        if !DRAFT_ONLY_KINDS.contains(&drafted.kind) {
-            audit.defects.push(format!("a {:?} goal is listed as draft-only", drafted.kind));
+    for own_goal in sources.own_goals() {
+        // The shared list has a record of every obligation of the other kinds.
+        if own::stands_for(own_goal.kind, own_goal.carried.as_ref().map(|carried| carried.position)).is_none() {
+            audit.defects.push(format!(
+                "a {:?} goal in block {} has no record of the shared list",
+                own_goal.kind, own_goal.point.block.0
+            ));
         }
         // The goal of a requirement's ranges is the one clause that states
         // ranges alone [REL-4].
-        match (drafted.kind, &drafted.answer.goal.claim) {
-            (DraftKind::RangeEndpoints, Claim::Clause { clause, at, .. }) => {
+        match (own_goal.kind, &own_goal.answer.goal.claim) {
+            (OwnKind::RangeEndpoints, Claim::Clause { clause, at, .. }) => {
                 check_read(state, *at, &mut audit.defects);
                 if !clause.conclusions.is_empty() || clause.endpoints.is_empty() {
                     audit.defects.push("a goal of a requirement's ranges states other than their reads".to_owned());
@@ -144,30 +143,14 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             (_, claim) => check_claim(state, claim, &mut audit.defects),
         }
     }
-    audit.draft_only = sources.draft_only.len();
+    audit.own = sources.own_goals().count();
     audit.carried = sources
-        .draft_only
-        .iter()
-        .filter(|drafted| drafted.kind == DraftKind::CarriedInvariant)
+        .own_goals()
+        .filter(|own_goal| own_goal.kind == OwnKind::CarriedInvariant)
         .count();
     audit.unformed = sources.unformed.len();
-    for slot in &sources.answers {
-        match slot {
-            Slot::One(answer) => check_claim(state, &answer.goal.claim, &mut audit.defects),
-            Slot::Exits(exits) => {
-                for exit in exits {
-                    if let ExitAnswer::Judged { answer, .. } = exit {
-                        check_claim(state, &answer.goal.claim, &mut audit.defects);
-                    }
-                }
-            }
-            Slot::Inputs(inputs) => {
-                for (_, answer) in inputs {
-                    check_claim(state, &answer.goal.claim, &mut audit.defects);
-                }
-            }
-            Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => {}
-        }
+    for answer in sources.answers.iter().flat_map(Slot::answers) {
+        check_claim(state, &answer.goal.claim, &mut audit.defects);
     }
     if sources.keys.len() != function.obligations.len() {
         audit.defects.push(format!(
@@ -197,8 +180,7 @@ fn carried_records(function: &CheckedFunction, sources: &Sources) -> Vec<String>
         .map(|record| format!("the type invariant of record {record} is not owed at its site"))
         .collect::<Vec<_>>();
     let members = sources
-        .draft_only
-        .iter()
+        .own_goals()
         .filter_map(|goal| Some((&goal.carried.as_ref()?.key, goal.answer.order)))
         .collect::<HashSet<_>>();
     for ((record, key), slot) in function.obligations.iter().zip(&sources.keys).zip(&sources.answers) {
@@ -227,9 +209,9 @@ fn carried_records(function: &CheckedFunction, sources: &Sources) -> Vec<String>
 /// formed. A carried record and the goal that answers it are one obligation,
 /// so a goal shares a key with such a record alone. An obligation owed at several edges
 /// has one key and one answer for each edge, so there the key and the edge
-/// together are met once: the edges that leave an atomic block and the returns
-/// that select a postcondition's reads, each of which has its record, and the
-/// function's exits, at each of which a carried invariant has its goal.
+/// together are met once: the edges that leave an atomic block, each of which
+/// has its record, and the function's exits, at each of which a carried
+/// invariant has its goal.
 fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources) -> Vec<String> {
     let mut defects = Vec::new();
     let mut recorded: HashSet<(&ObligationKey, Option<NodePath>)> = HashSet::new();
@@ -237,7 +219,7 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
     for (key, record) in sources.keys.iter().zip(&function.obligations) {
         let edge = match record.subject {
             ObligationSubject::AtomicExit { .. } => Some(record.site.clone()),
-            _ => record.exit.clone(),
+            _ => None,
         };
         if !recorded.insert((key, edge)) {
             defects.push(format!("two records share the key {key:?}"));
@@ -256,15 +238,15 @@ fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources)
             }
         }
     }
-    let mut drafted = HashSet::new();
-    for goal in &sources.draft_only {
+    let mut seen = HashSet::new();
+    for goal in sources.own_goals() {
         match &goal.carried {
             Some(carried) => {
-                if keys.contains(&carried.key) || !drafted.insert((&carried.key, &carried.exit)) {
+                if keys.contains(&carried.key) || !seen.insert((&carried.key, &carried.exit)) {
                     defects.push(format!("two goals or a goal and another record share the key {carried:?}"));
                 }
             }
-            None if goal.kind == DraftKind::CarriedInvariant => {
+            None if goal.kind == OwnKind::CarriedInvariant => {
                 defects.push("a carried invariant's goal has no identity".to_owned());
             }
             None => {}

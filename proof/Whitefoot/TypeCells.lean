@@ -57,7 +57,7 @@ row gives both `len` and `cap` [WIN-1]. `handle` says whether a value of
 the type names an object whose state is a root of its own [OWN-15].
 `primitive` says whether a place of the type has no place under it [TYPE-1].
 `releaseAction` says whether the type's own release ends a handle or frees
-an allocation [STOR-3]. `word` is the type of a descriptor
+an allocation [STOR-3], or a parameter may owe a release [TYPE-12]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
@@ -85,11 +85,22 @@ structure TypeCells (Ty : Type) where
   scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
+  /-- The const argument that a type's `len` or `cap` equals in every state,
+  and none for a type whose storage has no constant measure [TYPE-12]. Like
+  `scalar`, it and `noValue` have no default. -/
+  size : Ty → Option Nat
+  /-- Whether a type has no value of its own: the run a reference to elements
+  names, whose elements are the storage's, and an enum without variants, whose
+  `fields` and `variants` are those of a struct without fields, which has one. -/
+  noValue : Ty → Bool
   object : Ty → Option (ObjKind × Ty) := fun _ => none
   canHoldElements : Ty → Bool := fun _ => true
   /-- A map owns its keyed slots. An Entries reference reaches the slots of
   the map it was formed from without owning them. -/
   keyed : Ty → Bool := fun _ => false
+  /-- A Box owns its content in a cell [TYPE-12]. An abstract type can owe
+  a release without being known to own a cell. -/
+  cell : Ty → Bool := fun _ => false
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
   /-- The order in which a release takes the values of a map's entries, an
@@ -180,6 +191,12 @@ part before reading lengths, so an edit below it cannot change the
 reader's input. A value without that part already exposes no slots. -/
 def segmentMetadata (v : Owned) : Owned :=
   (v.setAt [Layout.slots] none).getD v
+
+/-- The numbers parts of integer words hold. -/
+def wordsOf : Parts → Option (List Nat)
+  | .nil => some []
+  | .full (.int _ _ z) rest => (wordsOf rest).map (z.toNat :: ·)
+  | _ => none
 
 /-- Read the boundaries only when they account for the whole element run. -/
 def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :

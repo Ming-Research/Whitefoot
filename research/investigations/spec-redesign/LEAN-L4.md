@@ -1,9 +1,23 @@
 # Part L4 of the Lean model: the blocks of its proofs and the frame invariant
 
-This record is no longer appended to and its tables are not updated: new
-work writes `LEAN-L4/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
-which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
-say which statements are proved (#1802).
+Each work writes only its own numbered note in `LEAN-L4/`. To
+correct another note or this record, give its file, heading and the sentence
+or row to replace, then give the replacement in the correcting work's own
+note. The later correction takes precedence. Search the numbered notes for
+the premise or passage when reading its current account.
+
+The current statement inventory comes from `lake exe theorems` and
+`proof/Whitefoot/open/`.
+
+Since #1889 a self-tail call is one node that ends in the machine's own
+transfer. The sections "The frame invariant", "What the code of a program owes"
+and "Chapter 7's stuck reasons" state that form. The dated records of other
+items below were written when the model gave a self-tail call two nodes, and
+their event `.transfer`, their argument temporaries `$arg i`, and the names
+`tailCallsTransfer`, `transfersFollowTailCalls`, `transferLeaves`,
+`entryHeld`, `tailArgsHeld`, `preparedRefsMatch`, `transferBindMatches`,
+`noPreparedRefs` and `RowTailSelections` no longer exist.
+[LEAN-L4/1889.md](LEAN-L4/1889.md) says what took the place of each.
 
 Item 492 (L4) models chapter 7 of `spec/next/kernel-spec.md`, places,
 ownership, release and references, and states its 21 statements in
@@ -251,19 +265,10 @@ clause at the machine reached; what does not change when the running frame
 moves within its function; and the valuations across the step.
 
 In part 3b an ordinary successor or backedge uses the row's output and
-`EdgeKeepsAgreement`. A self transfer has no such edge. Its row consumes
-the arguments and rebinds the parameters. The temporary, parameter and
-entry copy of each reference agree by `transferLeaves` and `entryHeld`.
-Each temporary supplies the targets' shapes and typed positions, even for
-a parameter absent from the effect row. The targets and range bases lie
-outside the activation, so the transfer's accesses preserve them.
-`PlaceFrame.reached` gives that the populated roots of a reached machine
-exist, which turns a successful read into evidence of place existence.
-The corrected claim check below ensures the trace records the parameter's
-new binding. Together these facts establish agreement at `entryState`.
-`Joins.entry_transfer` carries it to the analysis's recorded input even
-when node 0 heads a loop. Both paths use the waiting-frame premise and
-transport the valuations to the machine reached. `gotoStepAgrees` and
+`EdgeKeepsAgreement`. A self-tail call has no such edge: it ends the
+activation, and its step is `TailStepAgrees` ([LEAN-L4/1889.md](LEAN-L4/1889.md)).
+A step to a next node uses the waiting-frame premise and
+transports the valuations to the machine reached. `gotoStepAgrees` and
 `createStepAgrees` in `OwnProofs/RowStepsAgree.lean` join these lemmas for
 every program (item 1514).
 
@@ -1274,7 +1279,8 @@ two such bindings that name one object are declared alike. The induction is
 over the run's steps (`reaches_invariant`), following the step cases of
 `hold_step`:
 
-* the start's store holds only constants;
+* a reference of the start's store is an argument of the entry, and none
+  selects an object's state (`StartState.no_state`);
 * a step leaves each frame's activation at a node of the same function, or
   pushes a frame whose activation no store root had (a call's next count, by
   `PlaceFrame.Bounds.number`; a start's child, by `Bounds.child`) and whose
@@ -1956,18 +1962,15 @@ the strand's frames, `stackRootTy`):
    location's known prefix below its base's `len` and each range's end at
    most it, by the values its captured symbols have (`locHolds`,
    `Loc.boundedAt`), to places that exist, valid by the trace (`refValid`);
-3. each argument temporary `$arg i` of a self-tail call holds an owned value
-   that fits parameter `i`'s type, or a reference to places holding values
-   that fit the parameter's referent or element type;
+3. none: this conjunct spoke of argument temporaries, which #1889 removed. The
+   records below cite the others by number, so the numbers stay;
 4. the target each reference parameter the body's row reaches (`Body.inRow`)
    was passed on entry is a place, or elements, holding values that fit its
    referent or element type;
 5. the places two different reference parameters' row entries select are
    apart where one entry writes (`rowsApartHeld`): each `writes` entry of one
    parameter, read below the target it was passed on entry, against each entry
-   of another, read below its own; and, between a self-tail call and its
-   transfer, the same of the targets the `$arg` temporaries hold, against the
-   function's own row;
+   of another, read below its own;
 6. each reference variable the state holds valid holds a reference whose
    place, or each of whose elements, holds a value that fits the variable's
    declared referent or element type (`heldFits`, through `selFitsExcept`,
@@ -1977,16 +1980,13 @@ the strand's frames, `stackRootTy`):
    pages or segments requires one storage place [TYPE-7, REF-4];
 7. a value whose release does work (`Held.releaseWork`) is held in the
    activation only where the frame owns it: by an own-mode binding the state
-   holds live, by an argument temporary of a self-tail call (`tempName "arg"
-   i`, a name the body does not declare), which its transfer consumes, or at
-   the root of a place of `releasing`; and no place of `holes` in the
+   holds live, or at the root of a place of `releasing`; and no place of `holes` in the
    activation holds one (`ownersLive`). Item 821 added it, the owner's answer
    to its question `own-liveness-invariant` (option 2), so that a binding the
    analysis holds dead owns nothing, which `ReleasedExactlyOnce`'s clauses on
    scope exits and returns read;
 8. each place a reference of the frame selects, the entry target of each
-   reached reference parameter, the target each argument temporary of a
-   reference parameter holds and the target of each reference variable the
+   reached reference parameter and the target of each reference variable the
    state holds valid (a range's elements at its element type), is the part of
    the reference's type in the root it lies under, read through the root's
    declared type (`typeUnder`, `typeAtPath`), or is rooted at a named
@@ -2002,21 +2002,18 @@ the strand's frames, `stackRootTy`):
    constant's place asks nothing, since no step writes a constant and the
    constants premise gives its fit;
 9. the targets each reference parameter of the activation was passed on
-   entry, which `$in x` holds, and those each argument temporary `$arg i`
-   passes the function's entry, lie outside the activation, and so does a
-   range's base where either holds a range (`passedRefsOutside`); and every
+   entry, which `$in x` holds, lie outside the activation, and so does a
+   range's base where one holds a range (`passedRefsOutside`); and every
    range reference the store holds holds distinct slots of its base
    (`rangesWellFormed`); together `heldWellFormed`
    (`proof/Whitefoot/OwnStatements.lean`), which `OverlapSound` and
    `SameOrDisjointSound` take. Item 815 added it, the owner's answer to its
    question `held-references-fact` (option 1); "Block B's corrections" below
-   gives what keeps it. Item 920 widened it to the argument temporaries and
-   the bases (`entryTargetsOutside` before), the owner's answer to its
-   question `handoff-corrections` (option 1): a transfer makes each temporary
-   an entry binding, so without it the entry's clause does not follow from the
-   frame's agreement at the transfer's node.
+   gives what keeps it. Item 920 widened it to the bases
+   (`entryTargetsOutside` before), the owner's answer to its
+   question `handoff-corrections` (option 1).
 
-Conjuncts 1, 3 and 4 are `fitsIn` (`proof/Whitefoot/Realizes.lean`), which a
+Conjuncts 1 and 4 are `fitsIn` (`proof/Whitefoot/Realizes.lean`), which a
 realized step's `fitsAfter` also reads. A check at a place `q` reads the holes
 at or under `q` as paths relative to it (`exemptUnder`) and judges the value
 by `fitsTyExcept`: the part at a hole may hold anything or nothing, and every
@@ -2045,9 +2042,9 @@ Its first clause rests on the program's form having scopes agree where edges
 meet (`scopesClosed` in `programFormed`): `joinLive` and `loopAgreement`
 (`proof/Whitefoot/Ownership.lean`) agree liveness only for the bindings in
 scope in every predecessor of a join and in the scope that enters a loop, and
-a self transfer rejects nothing, so a binding in scope on one path only, a
-body's binding live on a backedge, or a local live at a transfer would hold an
-owner the state holds dead. Its second clause rests, for every result
+a self-tail call rejects nothing, so a binding in scope on one path only, a
+body's binding live on a backedge, or a local live after a self-tail call would
+hold an owner no release ends. Its second clause rests, for every result
 but an update's, on `resultsLandDead` in `programFormed`: a `.share` binder or
 a non-tail call's destination is dead before the event or has primitive type.
 For an update it rests on `targetConsumed` and `pendingFit`: the update takes
@@ -2070,7 +2067,7 @@ type is not primitive (`Body.structural`):
 `g`'s function has a node whose last event calls `above`'s function, or
 updates through it, and whose step goes on at `g`'s resume node, and each
 place a `writes` entry of `above`'s row selects below the targets `above`'s
-entry bindings (`$in k`) and argument temporaries (`$arg k`) hold
+entry bindings (`$in k`) hold
 (`writeEntryPlaces`) is a place of `g`'s activation, is in the state of an
 object while `g` has a statement open, or lies under such a place of `g`'s own
 row (`coverHeld`); and, where it is a
@@ -2099,9 +2096,9 @@ variable [REF-1]. So each reference parameter `x` has a binding of its own,
 `$in x` (`entryName`), that keeps its entry target: a call binds the
 parameters and then, for each reference parameter, `$in x` with the same
 reference (`Body.boundNames`; `controlMatches` checks the names and
-`callArgsMatch` the values, `entryArgsMatch`), a self transfer writes `$in x`
-beside `x` (`evAccesses`'s `.transfer`), and a realized transfer leaves the
-two holding one reference (`entryHeld` in `stepLeaves`). `rootSel` reads
+`callArgsMatch` the values, `entryArgsMatch`), and a self-tail call's transfer
+binds the same names in the activation it begins, `$in x` to the reference `x`
+takes (`entriesPaired`). `rootSel` reads
 `.refParam x` from `$in x`. The machine binds whatever list a call gives, so
 it is unchanged.
 
@@ -2152,9 +2149,9 @@ Where members overlap, that statement speaks of the parameters the row names
 ([S5-PREMISES/2095.md](S5-PREMISES/2095.md)). Its premise
 `EntryCallMade` asks that the start be an ordinary call whose arguments EFF-5
 accepts, and `ArgumentsStillSelectAt` that its paths, as those of any other
-call, still select what was passed. The
-entry takes no parameter here (`entryTakesNothing`), so that call passes
-nothing and has no pair to compare. The fixtures' `pr` answers `.apart` from a
+call, still select what was passed. For the rows chapter 9 reads,
+`EntryRealized` asks the same of the entry's own arguments
+(`rowsApartHeld`). The fixtures' `pr` answers `.apart` from a
 finite list per function, and `apartOffRow` checks each listed pair names
 places under entries of two different parameters of the function's row, one
 of them a `writes` entry, the only pairs every caller compared. The same
@@ -2186,9 +2183,9 @@ argument of each part. A call gives the cover from `callArgsMatch`,
 every reference its written paths may be a proper prefix of (`callStep`), the
 liveness from the analysis refusing an argument rooted at a binding it holds
 dead, and conjunct 8 of the callee's references from `callsTyped` and the
-caller's own conjunct 8. A self transfer in `above` passes a reference on
-through a `$arg` temporary and its parameter; `tailArgsFromParams` roots every
-such argument at `above`'s own reference parameters, so the cover is kept by
+caller's own conjunct 8. A self-tail call of `above` puts a new activation in
+its place; `tailArgsFromParams` roots every reference argument at `above`'s own
+reference parameters, so the cover is kept by
 `rowsCover`, and conjunct 8 by `callsTyped` of the tail call in `above`'s own
 function. A callee's write through its parameter then writes a value of the
 parameter's type at a part of that type of the caller's binding (conjunct 8),
@@ -2198,9 +2195,9 @@ which keeps the binding's fit.
 `refArgsApart` at the caller's node judged each substituted pair disjoint;
 `OverlapSound` of the running caller, whose `.apart` case is `ProvesHolds`,
 makes the places the pair selects disjoint; and `callArgsMatch` binds `$in k`
-to what argument `k` selects. At a tail call's step the same gives the `$arg`
-form, and `entryHeld` carries it to `$in` at the transfer. No frame above
-writes a waiting frame's `$in` or `$arg` binding.
+to what argument `k` selects. A self-tail call's step establishes it the same
+way for the activation it begins. No frame above writes a waiting frame's
+`$in` binding.
 
 It is used to keep a waiting frame `g`'s reached parameters fitting. A write
 by a frame above lies under a place a `writes` entry of its row selects below
@@ -2309,8 +2306,7 @@ accepted case `updateThroughParam` runs an update through a reference
 parameter, consuming its target, so that three frames are on the stack while
 the target holds no value. `#guard`s there check a frame that agrees and the
 same frame with a state that breaks one conjunct, which does not: a reference
-rewritten to a place its location does not select (2); an owned `$arg`
-rewritten to a value its parameter's type does not take (3); a caller's
+rewritten to a place its location does not select (2); a caller's
 binding a reference parameter selects rewritten to another shape (4); a
 callee's range parameter rewritten to the whole of its caller's array, a
 place of no `Range<u8>` (8); `paramUnderParam`'s callee, its row removed so that no
@@ -2329,9 +2325,8 @@ selects, does not agree, and agrees with its row removed. For conjunct 7,
 agree and with it holding a `u64` does, and `loopRestores`'s waiting frame
 with its call's destination `taken` rewritten to hold a handle does not. The
 runs also check the invariant at each step a strand owes (finding kind
-`FrameAgrees owed`), and `RowEventsAgree`'s conclusion after each row that is
-not a transfer's (`frameChecks`, finding kind `RowEventsAgree`), which
-`selfTransfer`'s transfer row would break.
+`FrameAgrees owed`), and `RowEventsAgree`'s conclusion after each row, a
+self-tail call's included (`frameChecks`, finding kind `RowEventsAgree`).
 
 ## What the code of a program owes: the interface to part L2
 
@@ -2341,8 +2336,7 @@ statements read of code:
 
 - each step of a running frame makes its node's accesses. A claim [SHARE-3]
   cannot write a reference into any place. Even if it leaves the old value
-  untouched, it cannot bind a reference formed by this node or capture or
-  hand off a self-tail reference argument. Each access is at a place a
+  untouched, it cannot bind a reference formed by this node. Each access is at a place a
   location of the node's access selects with each subscript below its base's
   `len` and each range's end at most it (`accessesMatch`, `Loc.boundedAt`),
   and an update's marked consumption is at its destination [OP-12].
@@ -2362,20 +2356,9 @@ statements read of code:
     the length read must come from the selected base just after evaluation
     of the index (`runLenReads`, `runReadsMatch`)
     [REF-4]. Passing a previously captured page reads no new length.
-    The other records are self-tail argument temporaries selected by
-    resolved locations with bounds checked at the call, unchanged copies
-    at a transfer of references read or consumed in the step
-    (`transferBindMatches`), or an atomic begin's binding of the object's
+    The only other record is an atomic begin's binding of the object's
     state (`atomicBindMatches`).
-  - each preparation of self-tail arguments holds its own exact reference
-    selections, read after the operands and before the temporary writes
-    (`preparedRefsMatch`), and an exchange writes the places it read
-    (`eventSelectionsMatch`) [REF-1, REF-4, FN-10, OP-11].
-  - a self-tail call's argument temporary of a reference argument holds
-    exactly what the run-time resolution of the argument's place selects in
-    the store the step leaves (`tailArgsHeld`, `resolveFormation`) [REF-1,
-    REF-4, FN-10]: a location may be one a join gave for an edge the run did not
-    take, so it alone does not fix the reference, as for a formation;
+  - an exchange writes the places it read (`eventSelectionsMatch`) [OP-11].
   - each reference variable bound in the node still holds its last
     capture after the step (`boundRefsHeld`). A loop head's cover admits
     every place under its anchor and fixes no length, so the comparison
@@ -2393,21 +2376,24 @@ statements read of code:
     takes (`callArgsMatch`, `argsMatch`). Even when a cover includes
     both storage and its elements, `argsMatch` checks whether the
     parameter admits a range;
-  - a self transfer leaves each reference parameter and its entry target
-    holding one reference (`entryHeld`), each value parameter holding a value
-    of its declared type and each reference parameter the reference its
-    argument temporary held before the step (`transferLeaves`) [FN-10];
-  - after the step the activation's values fit their types as conjuncts 1, 3
+  - a self-tail call's node ends in the transfer to the function's own entry
+    (`Control.tail`), which binds the names a call of the function binds,
+    carries the releases of every scope the node leaves in order
+    (`controlMatches`), and passes the call's arguments under the same judgment
+    as an ordinary call's, each entry target bound to the reference its
+    parameter takes (`callArgsMatch`, `entriesPaired`) [FN-10];
+  - after the step the activation's values fit their types as conjuncts 1
     and 4 of the invariant say (`fitsAfter`, `fitsIn`), but at the place the
     step's control writes later (`Control.pendingDest`);
-  - a return carries a value exactly where its node's return has one
-    (`controlMatches`), and the value fits the function's declared result
-    type (`Body.result`, `retFits`);
+  - a return carries one value for each source its node's return has
+    (`controlMatches`), and each value fits the declared result of its place
+    in the list (`Body.results`, `retFits`);
 - every creation carries the derived walk of its type as a function
   (`CreationsWalkTheirType`), which the fixtures' lowering is proved to meet
   (`lowering_creationsWalkTheirType` in `proof/Fixtures/LoweringWalks.lean`,
   through `RowFinishes`: every control a row can finish with);
-- the entry takes no parameter (`entryTakesNothing`);
+- [The entry interface](LEAN-L4/EntryInterface.md) states the argument
+  obligations and the bound on the number of results;
 - each step carries the captured symbols of a frame's valid references
   (`CapturesKept`). A frame waiting throughout keeps every symbol. For a
   first frame or a caller newly waiting, `CapturesCarried` relates the
@@ -2434,8 +2420,8 @@ item names them:
   parameter's type (`tyAgrees`, TYPE-8). A call's destination
   has the callee's result type; an update's target has the callee's result
   type and first parameter's type, and its other arguments are the callee's
-  parameters from the second on; a self-tail call and its transfer name the
-  function itself, and the transfer moves every parameter; and a function that
+  parameters from the second on; a self-tail call names the
+  function itself and no destination; and a function that
   declares a result returns a value at every return [FN-1, FN-6, FN-10,
   OP-12]. A function that declares none may still return a value, which a call
   with no destination drops. A formation agrees with its reference
@@ -2449,11 +2435,11 @@ item names them:
   types, slot path types, the types of destinations, formations, selections and a
   creation's binding from TYPE-5 and TYPE-8 (part L3's `checkArgs`, `callTy`
   and its typing of a binding); an update's target from that typing with
-  OP-12 (part L5's `judgeOp12`); and a return's value and a self transfer from
+  OP-12 (part L5's `judgeOp12`); and a return's value and a self-tail call from
   FN-1 and FN-10 (part L6's `returnCheck` and `fn10Check`).
 - `tailArgsFromParams`: every reference argument of a self-tail call names, in
   the state before it, only places under the function's own reference
-  parameters, FN-10's second condition. The transfer that follows ends the
+  parameters, FN-10's second condition. The transfer ends the
   storage the activation owns. It follows from part L6's `fn10Check`.
 - `rowsCover` [EFF-1, EFF-2]: every access location of a node rooted at a
   reference parameter lies under an entry of that parameter, a `writes` entry
@@ -2503,17 +2489,11 @@ every binding an event writes whole with a value as an own-mode binding
 row even though it has no successor. A reference variable holds no storage
 [REF-1], and TYPE-7 refuses an assignment of a value to one. The construct
 table writes a reference variable's binding only by a
-formation, a selection through a reference and a transfer, so it meets this
-with `programNodesFormed`'s other clauses, part L2's. And a self transfer is
-its node's only event (`nodeFormed`, `Ev.isTransfer`) [FN-10], since item 920:
-the releases of the scopes a tail call leaves come before the handover, so a
-scope exit ends the node before it, and no event of the transfer's node leaves
-a value or an owner behind for the next activation's entry. The construct
-table gives the transfer a node of its own, part L2's to show.
-The node that captures the arguments may hold several self-tail calls,
-each checked at its own writes
-([one self-tail capture per node](#one-self-tail-capture-per-node)
-records the withdrawn limit).
+formation and a selection through a reference, so it meets this
+with `programNodesFormed`'s other clauses, part L2's. After a self-tail call
+only a scope exit comes in its node (`tailCallEnds`), and the node has no
+successor, no backedge and ends in that one scope exit (`Body.edgesFormed`)
+[FN-10], since the step ends in the transfer that begins another activation.
 
 Since item 821 the check of the nodes' form is
 `programNodesFormed`, and `programFormed` is it together with two facts of
@@ -2522,7 +2502,7 @@ gives and the analysis does not judge:
 
 - `scopesClosed`: the forward predecessors of a node have one scope, as sets;
   each backedge's state after its node has the scope of the loop head's state
-  on entry; and after a self transfer's events only primitive own-mode
+  on entry; and after a self-tail call's node only primitive own-mode
   bindings are live.
 - `resultsLandDead`: a `.share` event's binder and a non-tail call's
   destination are not live before the event, or are of a primitive type. An
@@ -2534,7 +2514,7 @@ Since item 920 it also holds a fact of the rows: every entry of a function's
 effect row names one of its reference parameters (`rowsOnRefParams`) [EFF-1],
 which the rows' check, part L6's, gives. An entry is read below the target
 its parameter was passed (`entryName`), and a parameter of another mode has
-none, so a transfer's entry agrees on every row entry only with it.
+none.
 
 The construct table owes `ReleasedExactlyOnce` five premises outside
 `RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
@@ -2542,9 +2522,9 @@ both option 1, `StartsWalkTheirType` since item 1798, and
 `ReturnedCopiesOwnNothing` since item 1918). A sixth,
 `HostValuesHoldNoHandle`, says that no value passed to or from the host holds a
 handle ([#1876](LEAN-L4/1876.md)); the declarations of the host functions a
-program calls owe it. The independent count `Realized.CountHandles` also takes
-the first three and this one, which must be supplied before race freedom is
-available.
+program calls owe it. The independent count `Realized.CountHandles` takes the
+first three and the sixth, and what it takes must be supplied before race
+freedom is available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
 row and in an exit walk respectively.
 
@@ -2560,7 +2540,7 @@ row and in an exit walk respectively.
   writes each omitted field once and that each write carries the value at
   its index. `releaseEventsFormed` separately checks for distinct indices
   in the release inputs.
-- `ExitsWalkTheirType`: a scope exit's `k`th release carries the derived walk
+- `ExitsWalkTheirType`: a scope exit's or a self-tail call's `k`th release carries the derived walk
   of its node's `k`th release's type, as a function, and that walk ends
   exactly the handles of the value it meets, the value its place holds after
   the exit's earlier releases (`Store.releasedBefore`).
@@ -2570,10 +2550,8 @@ row and in an exit walk respectively.
   there. With the walk that names no handle, the started strand ends without
   ending its result's handle (`Fixtures/SpawnResultRelease.lean`).
 - `programReleasesOwners`: after a return's events every own-mode binding that
-  is live is of a primitive type or of a type with copy; after a self-tail
-  call only scope exits
-  follow in its node, which goes on only to transfers
-  (`tailCallsTransfer`); and a scope exit lists only declared bindings
+  is live is of a primitive type or of a type with copy; and a scope exit
+  lists only declared bindings
   (`scopesNameDeclared`).
 - `ReturnedCopiesOwnNothing` (#1918): a binding of a type with copy that a
   return leaves live holds a value that owns nothing. `return old;` reads a
@@ -2620,13 +2598,11 @@ so. On that commit `misfitTailArg` did not realize every step: the old
 released `x`'s root still exists, holding no value, so the place `r` selects
 exists, and the read through `r` is not defined. Each is kept as a check of
 what the frame invariant needs and no statement as first written did: the
-clause on argument temporaries where the tail call writes them, and the
-premise `tailArgsFromParams`. Without the premise, every step of
-`ownArgThroughTail` before the transfer realizes its node, and after the
-release of `x` the frame at the transfer's node does not agree; only the
-transfer's step, which leaves `r` and its entry target selecting the released
-place, does not realize its node. The obligations prove the invariant one step at a time, so
-the one for the release of `x` needs a premise that excludes it.
+clause on the values a self-tail call passes, and the
+premise `tailArgsFromParams`. Without the premise, the self-tail call's step of
+`ownArgThroughTail` realizes its node, and the frame it begins does not agree:
+its `r` selects `x`, which the transfer releases. The obligation for that step
+needs a premise that excludes it.
 Each section now checks that the corrected relation or statement excludes its
 instance. No correction changes `spec/next/`; each makes the model say what a
 rule already says.
@@ -2641,7 +2617,7 @@ rule already says.
 | `missingField`: a struct of one part where its type has two, then a field move | `ReleaseFixedPerEdge` | as above; the scope exit released a place holding no value | `fitsAfter` |
 | `windowRead holeBelowLen`: a slot below `len` holding no value | `NoHoleObserved` | as above | `fitsAfter`; `NoHoleObserved` no longer waits for chapter 8 |
 | `windowRead lenPastCap`: `len` 5 of capacity 2, every slot full | `NoHoleObserved` | `windowShaped` did not bound `len` by the capacity | `windowShaped` requires `len <= cap`, as WIN-1's "exactly `len` of the `cap` slots" and appendix B's `injective` cell say |
-| `entryParam`: the entry takes a parameter | `ConsumedNotReused` | `Machine.start` binds no binding, only named constants' roots (item 1116), so the parameter the judgment holds live held no value | `RealizesProgram` takes an entry with no parameter (`entryTakesNothing`); an entry that takes arguments [PROG-3] is covered once the machine's start binds them |
+| `entryParam`: the entry takes a parameter | `ConsumedNotReused` | `Machine.start` binds no binding, only named constants' roots (item 1116), so the parameter the judgment holds live held no value | `Machine.start` binds what the code says its entry receives (`Code.entryStart`), and `RealizesProgram` asks that it be what a caller of the entry's function establishes (`EntryRealized`) [PROG-3]; this code gives no argument, so it does not meet that |
 | `returnsMoved`: the frame the ending return leaves behind | `ConsumedNotReused` | the return that ends the execution leaves its frame at the return's node, where the judgment holds the moved binding live | a running frame is one of an execution that has not ended (`RunningFrame`) |
 | `narrowWalk`: a creation's walk equal to the derived walk at the created value only | `ReleaseWalkOrder` | `controlMatches` compared the walk at one value | `CreationsWalkTheirType`, a conjunct of `RealizesProgram` [STOR-3] |
 | `ringFrame`: ring offsets `0` and `cap`, ranges `[0,1)` and `[cap,cap+1)`, and offsets below a `len` past the capacity | `OverlapSound` | the slot map `(head + i) mod cap` sends an offset past `len` to the slot of an offset below it, and the judgment separates on order facts alone | `OverlapSound` reads lawful subscript cells (`LawfulSubscripts`, the form of part L3's `SlotMapInjective`, now within `LawfulCells`, a conjunct of `RealizesProgram`) and speaks of places whose subscripts and ranges are within their bases' `len` in the store, under the run's values of their symbols (`boundsHold`, which item 815 put in place of the state's answers, `boundedIn`, at the owner's word), through storage of WIN-1's shape (`shapedAlong`) |
@@ -2650,9 +2626,9 @@ rule already says.
 | --- | --- | --- | --- |
 | `retNone`: a callee's row returns nothing where its node returns a `Token` | `ConsumedNotReused` | `controlMatches` accepted a return whatever it carried | a return carries a value exactly where its node's does (`controlMatches`), of the declared result type (`retFits`), and a call's destination has the callee's result type (`callsTyped`) |
 | `holeArg`: a call passes a window with a vacant slot below `len` | `NoHoleObserved` | `argsMatch` asked of an owned argument only that it is owned | an owned argument fits its parameter's type (`callArgsMatch`) |
-| `misfitTailArg`: a self-tail call writes a `u64` to the temporary of a `Box<u64>` parameter | none as first written, which refused the transfer after it; the invariant's clause on temporaries at the transfer's node | a temporary has no declaration, so no clause judged its value where the tail call writes it | `fitsAfter` reads the temporaries against the parameters (`fitsIn`) |
+| `misfitTailArg`: a self-tail call passes a `u64` for a `Box<u64>` parameter | none as first written; the invariant at the entry of the activation it begins | the values a transfer binds are not in the store the row leaves, so `fitsAfter` does not judge them | the transfer's arguments are judged as a call's (`callArgsMatch`, `argsMatch`) |
 | `wrongRefType`: `&x` with `x: Token` passed for `r: &u64` | `CallEntryAgrees`, as the invariant is now written | nothing typed a reference argument | `callsTyped` |
-| `ownArgThroughTail`: a self-tail call passes `&x` of its own local, which its scope exit releases | none as first written; the invariant at the transfer's node, after the release of `x`, every step before it realized | FN-10's second condition was in no premise, and a released root still exists, so the read through `r` is not defined while `ValidReferenceExists` holds | `tailArgsFromParams` |
+| `ownArgThroughTail`: a self-tail call passes `&x` of its own local, which its scope exit releases | none as first written; the invariant at the entry of the activation it begins, every step before it realized | FN-10's second condition was in no premise, and a released root still exists, so the read through `r` is not defined while `ValidReferenceExists` holds | `tailArgsFromParams` |
 | `headMovedInLoop`: `r = &w[0]` on a ring, then a loop that sets `w` to a ring of another `head` | `HeaderSummaryCovers` | the statement spoke of every holder, and one the loop's body ended still holds the slot it was formed with | the statement speaks of the holders valid at the header, as `ValidReferenceExists` does |
 
 `boundsHold` excludes a place with a segment step. `LawfulCells` bounds
@@ -2688,7 +2664,7 @@ its entry.
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
-| `rebindParam`: a callee forms `s = &r^.0`, then rebinds `r = &local` | `FramesAgree`: every step realized its node, and the frames that did not agree were the callee's after the rebinding and, by the argument clause, the caller's | `rootSel` read `.refParam r` from `r`'s current binding | each reference parameter keeps its entry target in `$in r` (`entryName`), which `rootSel` reads; a call binds it, a self transfer writes it, and `entryHeld` checks the transfer |
+| `rebindParam`: a callee forms `s = &r^.0`, then rebinds `r = &local` | `FramesAgree`: every step realized its node, and the frames that did not agree were the callee's after the rebinding and, by the argument clause, the caller's | `rootSel` read `.refParam r` from `r`'s current binding | each reference parameter keeps its entry target in `$in r` (`entryName`), which `rootSel` reads; a call and a self-tail call's transfer bind it, and `entriesPaired` checks the transfer |
 | `paramUnderParam`: `f(&w, &w[1])`, where `f` writes `p^` and never reaches `r` | `FramesAgree`, by `fitsAfter`: the assignment's step was not realized, since `r`'s target held no value | the parameter conjunct spoke of every valid reference parameter, while EFF-5 compares only the paths the row names | the conjunct speaks of the parameters the row reaches (`Body.row`, `Body.inRow`); `rowsCover`, `writesFromRows` and `refArgsApart` are premises |
 | `exchangeTransfer`: `step(more, src, dst)` transfers to `step(false, &dst^, &src^)` | `FramesAgree`, by `argsHeld`: `main`'s frame did not hold what it passed after the transfer | the clause asked for parameter `k`'s reference under argument `k` | the reference is under some reference argument of the call |
 | `paramUnderParam`, after the row's correction | `StaticValidityIsRefValid` and `FramesAgree`: after the assignment the analysis held `r` valid, which the trace had ended | `mayProperPrefix` compared the depths of `p^` and `r^` below their own roots, which say nothing of where a caller's two targets lie | below two different roots one of which is a reference parameter, a write may be a proper prefix of every place it is not judged disjoint from (`depthsUnknown`), unless the row shows otherwise (`reachedApart`); `ContentWriteKeepsValidity` takes one root |
@@ -2697,8 +2673,8 @@ its entry.
 Checks of the new clauses and premises, not instances: `crossedEntry`
 (`delegatePair`'s call binding `f`'s `$in r` to `x` beside `r` bound to `y`,
 whose step is the first not realized, `callArgsMatch`), `swappedEntry`
-(`exchangeTransfer`'s transfer writing `dst`'s reference into `$in src`, whose
-step is the first not realized, `entryHeld`), `writeThroughCall`
+(`exchangeTransfer`'s transfer binding `$in src` to another reference than
+`src`, whose step is the first not realized, `entriesPaired`), `writeThroughCall`
 (`!refArgsApart`, and `f`'s frame does not agree from its entry on; with
 `f`'s row reading `p^`, `!rowsCover`), `unlistedWrites` (a call recording no
 written path: `!writesFromRows`, and the run reads a reference the analysis
@@ -3057,21 +3033,16 @@ failing; on commit `7898802ff` the check (run 48132191352) ran them green.
 `misfitAtExit` meets `ExitsWalkTheirType`'s first clause, since its patch
 leaves the lowering's control, which carries the derived walks, unchanged; the
 premise check (`premiseFindings`) reports its exit for the clause item 821
-added. The last row is an accepted case against `RowEventsAgree` as item 821
-first wrote it with conjunct 7: on commit `34795eb4d` the check (run
-48130332887) failed with the transfer row's `RowEventsAgree` finding, and the
-guard `!afterRowAgreesAt selfTransfer (1, 5)` now shows it.
+added.
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
 | `droppedHandle`: a ring's initialization writes a ring of `len` 1 holding only the second handle | `ReleasedExactlyOnce`, the count at the end | realization judges a step's accesses and the shapes of the values it leaves, not which values it writes | `RowsKeepHandles` |
 | `returnLiveBox`, `returnLiveHandle`: the entry returns with a box or a handle live | `ReleasedExactlyOnce`, no owner at a return and the count at the end | the analysis rejects nothing about live bindings at a return; the construct table puts the scope exits before it | `programReleasesOwners`'s return clause |
 | `overwrittenHandle`, `overwrittenByCall`: a second sharing, or a callee's return, writes over the live binding holding the first handle | `ReleasedExactlyOnce`, the count at the end; `FramesAgree` with conjunct 7 | `AState.bind` keeps a live binder live, and a `.share` or a call's destination rejects nothing | `resultsLandDead` in `programFormed` (`scope-agreement`, option 1) |
-| `joinScope`, `backedgeScope`, `transferLocal`: a box in scope on one arm of a join, live on a backedge, or live at a self transfer | `ReleasedExactlyOnce`, no owner left by a scope exit or a return; `FramesAgree` with conjunct 7 | `joinLive` and `loopAgreement` agree only the bindings in scope in every predecessor or where the loop is entered, and a transfer rejects nothing | `scopesClosed` in `programFormed` (`scope-agreement`, option 1) |
-| `argAtReturn`: a self-tail call's node returns in place of its transfer | `ReleasedExactlyOnce`, no owner at a return | the argument temporary holds the box the call passes, and no field of the state marks the nodes between a tail call and its transfer | `tailCallsTransfer` in `programReleasesOwners` |
+| `joinScope`, `backedgeScope`, `transferLocal`: a box in scope on one arm of a join, live on a backedge, or live after a self-tail call | `ReleasedExactlyOnce`, no owner left by a scope exit, a return or a transfer; `FramesAgree` with conjunct 7 | `joinLive` and `loopAgreement` agree only the bindings in scope in every predecessor or where the loop is entered, and a transfer rejects nothing | `scopesClosed` in `programFormed` (`scope-agreement`, option 1) |
 | `misfitAtExit`: one node initializes a ring and ends its scope; its row writes `len` 1 with the first handle outside the window | `ReleasedExactlyOnce`, the count at the end | the binding has left scope after the node, so no fit clause judges what the row leaves, and the walk of `Ring<Shared>` visits the window's slots only | `ExitsWalkTheirType`: each release ends exactly the handles of the value it meets |
-| `tempInScopeExit`: a self-tail call's scope exit lists `$arg1` | `ReleasedExactlyOnce`, no owner left by a scope exit | a scope exit releases only declared bindings | `scopesNameDeclared` in `programReleasesOwners` |
-| `selfTransfer` (accepted): a self transfer writes the owned parameters | `RowEventsAgree` with conjunct 7 | `evStep`'s `.transfer` changes nothing, so the state after the transfer's node holds the parameters dead | `RowEventsAgree` leaves a transfer's node out; `GotoStepAgrees` judges that step against the state on entry to the body |
+| `tempInScopeExit`: a self-tail call's scope exit lists the temporary `$old1` | `ReleasedExactlyOnce`, no owner left by a scope exit | a scope exit releases only declared bindings | `scopesNameDeclared` in `programReleasesOwners` |
 
 A check of a premise, not an instance: `walkOnShell`, whose scope exit carries
 a walk equal to the derived walk at the value the row leaves only, so its step
@@ -10450,7 +10421,10 @@ event (firstUpdate's `entry` and `holder` premises). `ownerSlot` and
 waiting frame whose live binding holds E's root agrees with holes that do not
 cover E, since `waitsHeld` keeps each place the frame above writes apart from
 its protected destinations, and its `liveFit` counts the slot filled through
-`windowShapedExcept`; the root frame writes nothing (`entryTakesNothing`). The
+`windowShapedExcept`. The first frame of a strand reaches such a place only in
+the storage of the entry's caller, which no frame runs; there
+`ReturnPlaces.callerFit` (`CallerShaped.lean`) gives at every machine a value
+of the binding's type, filled but where a call's result is awaited. The
 holder machinery the plan first cited does not carry this over the row's
 accesses: `RowEdit.classified` classifies an access against a selection's
 storage steps, and `RowKept.fit_place` exempts every reached entry target. The
@@ -10624,8 +10598,8 @@ waiting frames. So `coverHeld` (`Interface.lean`) no longer admits a
 constant-rooted write of the frame above outright: a write of the waiting
 frame must cover it (064577512). `waitsAtCall` proves the arm through
 `Cover.constantSelected`. `writesNotConstant` inducts down `SuspendedAgree`
-to the root frame, which writes nothing (`StackBelow.bottomWrites`), so no
-frame writes a constant. `RowContext.updateNotConstant` gives it for the
+to the strand's first frame, which writes only in the storage of the entry's
+caller (`StackBelow.first`), so no frame writes a constant. `RowContext.updateNotConstant` gives it for the
 update's destination. This is `const-writes-carried`, option 1. The merged
 keepers of `waitsHeld` needed no change.
 
@@ -10896,10 +10870,11 @@ whole run before the other.
   reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
-  functions wait and the fit of the states' contents. Since #1952 it also takes that the rows
-  keep the types of the handles they hand on (`RowsKeepHandleTypes`) and that no
-  literal holds a handle (`literalsWithoutHandles`), which the count alone does
-  not ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
+  functions wait and the fit of the states' contents. Since #1952 it also takes
+  that the rows keep the types of the handles they hand on
+  (`RowsKeepHandleTypes`) and that no literal holds a handle
+  (`literalsWithoutHandles`), which the count alone does not
+  ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
   `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `PassedFacts` speaks of
@@ -11622,12 +11597,12 @@ the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
 of it: it follows from the realization, `ProvesHolds`, the constants, the three
 facts of the rows' handles, `HostValuesHoldNoHandle` and, since #1943, which
-functions wait
-(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`).
-Since #1952 ([its record](LEAN-L4/1952.md)) the provider also owes that its
-rows keep the types of the handles they hand on (`RowsKeepHandleTypes`), and the
-program that no literal holds a handle (`literalsWithoutHandles`). It
-only protects the objects of unfinished statements. The release and counting statements still need their own
+functions wait (`WaitsFormed`) and the fit of the states' contents
+(`StateContentsFit`). Since #1952 ([its record](LEAN-L4/1952.md)) the provider
+also owes that its rows keep the types of the handles they hand on
+(`RowsKeepHandleTypes`), and the program that no literal holds a handle
+(`literalsWithoutHandles`). It only protects the objects of unfinished
+statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements
@@ -11816,10 +11791,10 @@ reference's key sets lie outside the activation, as proved for each
 self-tail argument temporary by `TailSelectorsOutside` [FN-10].
 
 `startAgrees` uses `realizes_at` on the initial machine to obtain the entry
-body and its first node. By `entryTakesNothing` the body has no parameters.
-Even at a loop head, `enterHolders` maps an empty list there. The empty
-state agrees with the initial store and trace without any restriction on
-the body's effect row.
+body and its first node. The start's store is that of the entry's caller with
+the arguments bound as a call binds them (`StartStore.lean`), so the entry
+state agrees with it by the facts a call's entry uses, of which
+`EntryRealized` gives the premises.
 
 `edgeKeepsAgreement` uses the following facts in `OwnProofs/Joins.lean`.
 
@@ -12254,7 +12229,7 @@ step writes, consumes or ends the root of an open or awaited statement's
 binding (`Pr`), which holds a reference. The original plan expected this to be
 a lemma about rows. It needed new facts, which the invariant carries:
 
-1. *Names* (`ExitWholeNames`, `ExitBinderRows`, `ExitBinderSet`): a
+1. *Names* (`ExitWholeNames`, `ExitBinderSet`): a
    whole-binding access of a realized row names a binding of `valueWrites`,
    a bound reference, a parameter or a machine temporary, none a binder of
    an open node; an access at a path has a typed root, which a binding that
@@ -12483,10 +12458,8 @@ consumes the object's root: it is outside these statements, and
 * `ReleaseOfObjectKeepsFrames` for the state of a shared object reads that no
   strand holds the object. That follows from `pendingObjectsEnded` and the
   liveness `Reached` carries (a strand holding it keeps it alive).
-  For a frozen object's value and a one-word cell's word, no path of a frame
-  reaches them: neither root is `accessible`. A row reads or claims a cell's
-  word through a handle ([2120.md](LEAN-L4/2120.md)), and the release comes
-  after the last handle has ended.
+  For a frozen object's value and a one-word cell's word, no frame reads
+  them: neither root is `accessible`.
 * The third case of `PendingHeadOrigin` (the discarded result) is not covered
   by a corollary; `OwedDiscardAgrees` (#1630) proves it.
 
@@ -16091,12 +16064,13 @@ in a step of its own (`discardPhase`), where the parameters give the releases
   (REF-1), so after one the parameter's own binding no longer gives the target
   the first two rules speak of.
 - **Several results.** The rows give one value for each declared result, as
-  chapter 9 asks. Chapter 7's bodies name at most one result and
-  `controlMatches` compares a return's values with it, so a function with
-  several results realizes no body. #1891 owns this.
+  chapter 9 asks. Chapter 7's bodies list the results, and `controlMatches`
+  compares a return's values and a call's destinations with them in order
+  ([#1891](LEAN-L4/1891.md)). The entry has at most one (`entryReturnsOne`,
+  #2017).
 
 **What stays open.** Every other program (#1225), the constructs
-`controlMatches` does not admit (#1876, #1889, #1890), and bodies read off
+`controlMatches` does not admit (#1890, #1899), and bodies read off
 the source in place of hand-written ones (#762).
 
 ## The frame proofs for several strands (#1514)
@@ -16218,8 +16192,6 @@ an attempt is defined.
   a binding receives it. The code of `Rows.lean` gives an expression statement's
   call no destination whatever its result, so it is stuck at the return of one
   that owns something; it has to give such a result a binding and its release.
-- `transfersFollowTailCalls`: a transfer is reached only from a self-tail
-  call. `tailCallsTransfer` says the converse.
 - `programPlacesNamed`: a place an event names or its guard reads is rooted at
   a binding or a constant, and the binding a captured subscript is read from is
   live, or is the valid reference a map's key is read through, before the event
@@ -16238,15 +16210,14 @@ an attempt is defined.
 without the fault, which meet every premise and stop nowhere.
 
 **How far the first is checked.** It is not too strict: a completed row that
-claims nothing but cells' words and realizes its node meets it (`attempts_of_realized`,
-transfers included), in an execution whose derived facts and constants hold
+makes no claim and realizes its node meets it (`attempts_of_realized`), in an execution whose derived facts and constants hold
 (`Realized.Reached`), which chapter 7's premises give. It is
 strong enough for the first access of every row (`firstAccessesDefined`, from
 chapter 7's premises alone). For an ordinary node the frame invariant's
-store at the start of the row decides that access. For a transfer
-the argument temporaries have to be there: `TransferArguments.lean` proves it
-as an instance of the induction of `FrameSteps.lean`, whose keeping steps now
-also keep a frame's activation and its argument temporaries.
+store at the start of the row decides that access. A self-tail call's node is
+an ordinary node here: its row reads the call's arguments, and binding them in
+the activation it begins attempts no access and has no failing branch
+(`bindArgs`).
 
 **The variant a selection took (#1893).** An owned selection binds the fields of
 the variant its event names, and the branch that enters the arm tested that
@@ -16269,14 +16240,13 @@ of a row without a result either, for the reasons the table keeps:
 | comparison | why a stuck row needs no clause for it |
 |---|---|
 | `eventSelectionsMatch`, an exchange | each of its four accesses has a written place, which `accessHeld` resolves in the store then. Its targets are equal or disjoint (`programArgsApart`), so the first write does not change what the second place resolves to. `exchanges` moves the first write: refused |
-| `eventSelectionsMatch`, a self-tail call's preparation | only scope exits follow the call in its node (`tailCallsTransfer`), and they make no access, so no later access of the same row reads an argument temporary. The row that reads them is the transfer's, reached only once this row completed and was compared |
 | `runReadsMatch` | a page step's length read is an access of its own with a written place (`resolveAccesses`), so `accessHeld` asks for the descriptor of the window the step selects. `formsPage` reads another place: refused |
 | `matchRefRecords`, a source binding's record | the write that binds is of a reference (`Written.stores`) and of the whole binding, so it leaves a record (`RowEvent.ofWrite`), which `recordsFollow` compares before the next access. `storesOwned` with a reference to another place, read in the same node: refused |
 | `atomicSources`, `atomicSelectors` (`MachineFacts.outsideState`) | they read which state the activation's entry targets, references and key sets name, not what an access finds. A statement of the activation was begun by a row that completed and was compared, and each completed row is also judged on the statements open after it. What a stuck begin attempts is the read of its handle and the write of its binding, which these do not speak of |
 | `boundSelectorsCovered` | it follows from what a partial row is compared on. `recordsFollow` asks that a formed reference records exactly the key sets its formation captured, and `RowKeySets.bound_depends` shows that each of those is an argument's or selected by a dependency the analysis holds. `RowKeySets.boundaries_keyed` carries this over a row's boundaries from what the frame shares on entry (`keysShared`), without `boundSelectorsCovered`. That comparison is read in one place, `ExitHistory.run_tracks`, which follows the roots of references to the end of a completed row. `boundary_sound` reaches it only through the history of the rows before the one it speaks of, which completed for a stuck row too |
 | `boundRefsHeld` | it reads in the final store the references whose records `recordsFollow` compares as they are made |
 | `controlMatches`, `callArgsMatch`, `retFits`, `pendingFit`, the object `writesMatchSources` compares with a creation | they judge the row's control, which a stuck row has not given |
-| `openStateFit` (`ContentsFit.openFit`), `fitsAfter`, `entryHeld`, `transferLeaves`, `tailArgsHeld`, `noPreparedRefs` | they judge the store the row leaves to the next one. What a stuck row wrote before its stop was compared write by write (`nodeWriteAt`), and what it found on entry was left by completed rows |
+| `openStateFit` (`ContentsFit.openFit`), `fitsAfter` | they judge the store the row leaves to the next one. What a stuck row wrote before its stop was compared write by write (`nodeWriteAt`), and what it found on entry was left by completed rows |
 
 **What the comparison leaves out.** Two parts of a completed row's realization
 read what a stuck row has not given. A recorded reference that is no source
@@ -16292,11 +16262,8 @@ a reference. That it is of the whole binding is the static access's place.
 reference variable and is stuck at its use in the same row, so
 `RealizesProgram` accepts it; the comparison refuses it. A completed row gives
 the clause: a formed binding has its record at its own access
-(`RowRun.source_records`), an atomic statement's binding the record of the
-row's only write (`atomicBindingRecorded`), an argument temporary what `preparedRefsMatch` reads once the call has
-written its temporaries, and a transfer's bindings what `transferLeaves` and
-`entryHeld` read in the final store, which each write reaches because a
-transfer writes a binding once.
+(`RowRun.source_records`), and an atomic statement's binding the record of the
+row's only write (`atomicBindingRecorded`).
 
 **The groups.** A text can come from steps of two groups, so a stop is named by
 its site and its text. `stopSites` gives each with its rules, and
@@ -16304,16 +16271,16 @@ its site and its text. `stopSites` gives each with its rules, and
 
 | group | reasons and sites | state |
 |---|---|---|
-| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [four statements](#the-rows-stops-in-four-parts-1934) |
+| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [three statements](#the-rows-stops-in-four-parts-1934) |
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release, a close or an atomic statement's completion; a close of a place that holds no handle, or whose place does not admit the state's write; an end of life with a receiver whose place does not exist or names no part, or whose object's root holds no value | `HandleStopsExcluded`, proved (#1894; the close and its end of life, [#1899](LEAN-L4/1899.md)) |
-| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, [#1895](LEAN-L4/1895.md)) |
+| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's or a self-tail call's place that does not admit its consumption; release work left in an activation a self-tail call replaced; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, [#1895](LEAN-L4/1895.md)) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | hosts | an undefined write of a host call, at its step or at its resume, or of an input | `HostStopsExcluded`, proved (#1876) |
-| unadmitted | the release work of a tail control; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits neither of these controls |
+| unadmitted | an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits no reduction |
 
 An item that has `controlMatches` admit one of the last group's controls owes
-the exclusion of its reasons: #1889 for the
-tail control, #1890 for overlapped members.
+the exclusion of its reasons: #1890 for overlapped members. #1889 did so for
+the tail control, whose two reasons are now of the group of releases.
 
 **Set aside.**
 
@@ -16325,8 +16292,6 @@ tail control, #1890 for overlapped members.
 - The conditions on headers, states and results inside `controlMatches` and
   `evTyped`. Every theorem that takes the relation would take them too, and the
   parallel proofs would have to be checked again.
-- An induction of its own for the argument temporaries. It repeats the case
-  split over the machine's steps.
 
 **The handles (#1894).** `handleStopsExcluded`
 (`proof/Whitefoot/OwnProofs/HandleStops.lean`) takes the count of the machine
@@ -16394,21 +16359,18 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   the place's own root, its reference variable, its subscripts' bindings and the
   references its map keys are read through (`Ground`), so they serve an operand and the target of a write too, also where
   an earlier access of the event has emptied something else.
-- Every access of a transfer is defined (`transferAccessesDefined`,
-  `FirstAccess.lean`, #1937). It writes a whole binding, or takes an argument
-  temporary that held a value at the start of the row
-  (`TransferArguments.prepared`). Only a consumption of the temporary removes
-  the value, and the transfer consumes each once.
 - The facts of the frame hold at every event boundary a partial row reaches
   (`partBoundariesHold`, `PartBoundaries.lean`, #1935;
   [LEAN-L4/1935.md](LEAN-L4/1935.md)).
 - Within an event of an ordinary node, each access past its first is defined,
   given those facts (`laterAccessesDefined`, `LaterAccesses.lean`, #1936;
   [LEAN-L4/1936.md](LEAN-L4/1936.md)).
-- These four statements of `RowPart.lean`, on the boundaries, the later
-  accesses, the transfer and the guard, together give `RowStopsExcluded`
+- The three statements of `RowPart.lean`, on the boundaries, the later
+  accesses and the guard, together give `RowStopsExcluded`
   (`rowStopsExcluded_of`, `RowStops.lean`), with no other hypothesis. So it is
-  proved (`rowStopsExcluded`).
+  proved (`rowStopsExcluded`). The fourth part (#1937) was of the accesses of a
+  self-tail transfer, which makes none since #1889: the reads of its arguments
+  are accesses of the call's row.
 
 None of the statements assumes that the row completed, and none takes from a
 premise that an access is defined, a read of a byte of a map's key included

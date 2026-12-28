@@ -434,7 +434,8 @@ impl One {
 
     /// The relation that derives `atom`'s row defined [OP-17], where its
     /// Domain cell gives one. A multiplication of two values is derived where
-    /// the products of their intervals' endpoints lie in the type's range.
+    /// the products of their intervals' endpoints lie in the type's range, and
+    /// by the relation over the multiple where one interval is one value.
     fn cell_of<K: Ord + Clone>(
         &mut self,
         state: &mut State<'_>,
@@ -455,8 +456,19 @@ impl One {
                             .is_some_and(|product| (range.0..=range.1).contains(&product))
                     })
                 });
+                // An operand whose interval is one value is constant.
+                let one = |interval: Option<(i128, i128)>| interval.filter(|(low, high)| low == high).map(|(value, _)| Num::from(value));
+                let scaled = |term: &K, by: &Num| {
+                    let mut product = Sum::constant(Num::ZERO);
+                    product.add_term(term.clone(), by);
+                    within_range(&product, range)
+                };
                 if within {
                     Some(Relation::True)
+                } else if let Some(by) = one(ia) {
+                    Some(scaled(&b, &by))
+                } else if let Some(by) = one(ib) {
+                    Some(scaled(&a, &by))
                 } else if state.is_symbolic_constant(va) || state.is_symbolic_constant(vb) {
                     Some(within_range(&Sum::term(terms.product(state, a, b)?), range))
                 } else {
@@ -840,7 +852,7 @@ pub(crate) fn type_interval(state: &State<'_>, value: ValueId) -> Option<(i128, 
         return None;
     };
     if let Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) = state.row(value) {
-        let constant = crate::semantic::entailment::integer_value(ty, *bits);
+        let constant = crate::semantic::constant_conversion::integer_value(ty, *bits);
         return Some((constant, constant));
     }
     Some(super::super::state::integer_range(ty))

@@ -589,6 +589,21 @@ theorem goes_begin {x : ObjId} (ok : beginStatement m y x = .ok m') :
       exact ⟨g.1, g.2.1, by rw [g.2.2]⟩
     · rfl
 
+theorem goes_begins : ∀ (xs : List ObjId) {m m' : Machine P}, beginStatements m y xs = .ok m' →
+    Goes y o (xs.map EvKind.atomicBegin) m m' fun n n' => beginStatements n y xs = .ok n'
+  | [], m, m', ok => by
+    cases ok
+    refine (goes_stay m).imp ?_
+    rintro n n' rfl
+    rfl
+  | x :: xs, m, m', ok => by
+    simp only [beginStatements] at ok
+    split at ok <;> try contradiction
+    rename_i first
+    refine ((goes_begin first).comp (goes_begins xs ok)).imp ?_
+    rintro n n' ⟨n₁, e, e'⟩
+    simp only [beginStatements, e, e']
+
 /-! ## A creation -/
 
 /-- The machine that holds a new object, its value and its walk. -/
@@ -895,7 +910,7 @@ theorem taken_exit {ends : List String} {rel : List (Place × (Owned → List Ob
 theorem taken_begin {target : ObjId} {header : Atomic}
     (ok : applyControl env.unordered m st f callers (.atomicBegin target header next) accs eff = .next m₁ e) :
     Taken env st f callers (.atomicBegin target header next) accs eff m m₁ e := by
-  cases hb : beginStatement m st.id target with
+  cases hb : beginStatements m st.id (header.held target) with
   | error why =>
     simp only [applyControl, hb] at ok
     split at ok <;> cases ok
@@ -905,8 +920,9 @@ theorem taken_begin {target : ObjId} {header : Atomic}
     · cases ok
     · rename_i alone
       cases ok
-      refine taken_plain (plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ plain_nil)
-        (((goes_begin hb).set _ ?_).imp ?_)
+      refine taken_plain (fun k hk => ?_) (((goes_begins _ hb).set _ ?_).imp ?_)
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+        exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
       · rfl
       · rintro n n' ⟨n₂, right, rfl⟩
         simp only [applyControl, right]
@@ -1088,10 +1104,11 @@ theorem stepAtomic (going : m.ended = none) (hs : m.strand? st.id = some st) (ac
   unfold stepStrand
   simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
 
-/-- Whether another strand holds the statement's object. -/
-def held (m : Machine P) (s : StrandId) (x : ObjId) : Bool := m.strands.any fun z => z.id != s && z.holding.contains x
+/-- Whether another strand holds one of the statement's objects. -/
+def held (m : Machine P) (s : StrandId) (xs : List ObjId) : Bool :=
+  xs.any fun x => m.strands.any fun z => z.id != s && z.holding.contains x
 
-theorem held_iff : held m s x = true ↔ ∃ z ∈ m.strands, z.id ≠ s ∧ x ∈ z.holding := by
+theorem held_iff {xs : List ObjId} : held m s xs = true ↔ ∃ x ∈ xs, ∃ z ∈ m.strands, z.id ≠ s ∧ x ∈ z.holding := by
   simp [held, List.any_eq_true]
 
 /-- Whether a word the guard read has been claimed since. -/
@@ -1102,16 +1119,16 @@ def claimed (m : Machine P) (xs : List (Place × Held × Nat)) : Bool :=
     | _ => true
 
 /-- A statement whose guard has read every word: it waits while another holds
-the object, takes effect where the test is true, and otherwise reads the
+one of its objects, takes effect where the test is true, and otherwise reads the
 words again or waits. -/
 theorem atomic_point (read : h.words[seen.length]? = none) : atomicStep m st x h seen next =
-    if held m st.id x then .stop (.waits (.atomic x))
+    if held m st.id (h.held x) then .stop (.waits (.atomic x))
     else
-      match evalTest [x] (h.test (seen.map (·.1))) m.store [] with
+      match evalTest (h.held x) (h.test (seen.map (·.1))) m.store [] with
       | .error why => .stop (.stuck why)
       | .ok (true, reads) =>
-        .next ((m.emit st.id (.atomicEffect x :: reads.map EvKind.access)).setStrand
-          (Strand.goto { st with mode := .run, holding := [x], readOnly := h.readOnly } next)) [.shared]
+        .next ((m.emit st.id (h.effects x ++ reads.map EvKind.access)).setStrand
+          (Strand.goto { st with mode := .run, holding := h.held x, readOnly := h.readOnly } next)) [.shared]
       | .ok (false, _) =>
         if claimed m (h.words.zip seen) then .next (m.setStrand { st with mode := .atomic x h [] next }) []
         else .stop (.waits (.atomic x)) := by
@@ -1181,16 +1198,18 @@ theorem repeats_atomic (rm : Framed m)
       unfold Machine.guardReads
       simp only [hs, owes, mode, full, ↓reduceIte]
       rfl)
-    have free : held n st.id x = held m st.id x := Bool.eq_iff_iff.mpr (by rw [held_iff, held_iff]; exact holders)
+    have free : held n st.id (h.held x) = held m st.id (h.held x) := Bool.eq_iff_iff.mpr (by
+      rw [held_iff, held_iff]
+      exact ⟨fun ⟨i, hi, z⟩ => ⟨i, hi, (holders i hi).mp z⟩, fun ⟨i, hi, z⟩ => ⟨i, hi, (holders i hi).mpr z⟩⟩)
     rw [atomic_point word] at run there
     rw [free] at there
-    cases hh : held m st.id x with
+    cases hh : held m st.id (h.held x) with
     | true =>
       simp only [hh, ↓reduceIte] at run
       cases run
     | false =>
       simp only [hh, Bool.false_eq_true, ↓reduceIte] at run there
-      cases test : evalTest [x] (h.test (seen.map (·.1))) m.store [] with
+      cases test : evalTest (h.held x) (h.test (seen.map (·.1))) m.store [] with
       | error why =>
         simp only [test] at run
         cases run
@@ -1203,12 +1222,15 @@ theorem repeats_atomic (rm : Framed m)
           simp only [test] at run
           simp only [test'] at there
           cases run
-          have plain : ∀ k ∈ EvKind.atomicEffect x :: reads.map EvKind.access, Plain k := by
-            refine plain_cons ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩ fun k hk => ?_
-            obtain ⟨z, _, rfl⟩ := List.mem_map.mp hk
-            exact plain_access z
+          have plain : ∀ k ∈ h.effects x ++ reads.map EvKind.access, Plain k := by
+            intro k hk
+            rcases List.mem_append.mp hk with hk | hk
+            · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+              exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
+            · obtain ⟨z, _, rfl⟩ := List.mem_map.mp hk
+              exact plain_access z
           refine repeats_from rm rn here hn turn ag
-            ((goes_emit m (.atomicEffect x :: reads.map EvKind.access)).set _ ?_).begins
+            ((goes_emit m (h.effects x ++ reads.map EvKind.access)).set _ ?_).begins
             (fun k hk => (plain k hk).2) (fun z hz => absurd rfl ((plain _ hz).1 z)) ?_
           · exact StepWalk.goto_id _ _
           · rintro _ n₁ ⟨_, rfl, rfl⟩

@@ -75,11 +75,14 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
       (RootChanges.added_self fresh)
   · cases taken
 
-omit [DecidableEq Ty] in
 /-- Each object of the list is recorded with its kind. -/
-theorem listed_kind (trail : Trail R m H) : ∀ o t, (o, t) ∈ H → KindIs m o t.1 := by
+theorem listed_kind (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (trail : Trail R m H) : ∀ o t, (o, t) ∈ H → KindIs m o t.1 := by
   induction trail with
-  | start => exact fun _ _ mem => absurd mem List.not_mem_nil
+  | start =>
+    intro o t mem
+    obtain ⟨kind, i, x, rfl, get, _⟩ := mem_startCreations.mp mem
+    rw [kind]
+    exact ⟨_, Machine.start_obj?_of_get get, ((StartState.realized real).objects i x get).1⟩
   | made before made step ih =>
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
@@ -113,7 +116,7 @@ theorem words_there (bare : R.ReachedWith (fun _ => True) m) (trail : Trail R m 
     rcases root_known mem typed root with known | constant
     · exact (typed.roots _ T known).read walk get o _ held
     · exact (List.not_mem_nil ((constant_bare (H := []) count.registry constant).read walk get o _ held)).elim
-  obtain ⟨ob, found, kind⟩ := listed_kind trail o _ listed
+  obtain ⟨ob, found, kind⟩ := listed_kind bare.1 trail o _ listed
   have kind : ob.kind = .word := kind
   -- the object has a handle, so it lives, and its root is in the store
   obtain ⟨w, stored, has⟩ := Store.handleAtRoot get
@@ -141,14 +144,14 @@ theorem words_there (bare : R.ReachedWith (fun _ => True) m) (trail : Trail R m 
 
 /-- Whether the store has the word of each cell that a handle under a root
 names whose type a strand's stack gives. -/
-def wordsThereB (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (m : Machine P) : Bool :=
+def wordsThereB (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P) : Bool :=
   m.strands.all fun st => m.store.roots.all fun (r, h) =>
     (stackRootTy prog nodeOf st.frames m.store r).all fun T =>
       (h.typedHandles tc T).all fun (o, k, _) => k != .word || (m.store.root? (.word o)).isSome
 
 /-- The test gives that each such word is there, at a machine an execution
 reaches. -/
-theorem words_tested {c : C} {env : Env} {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem words_tested {c : C} {env : Env} {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     (reach : Reaches c env (Machine.start c) m) (test : wordsThereB tc prog nodeOf m = true) :
     WordsThere tc prog nodeOf m := by
   intro _ st mem q o t get address names

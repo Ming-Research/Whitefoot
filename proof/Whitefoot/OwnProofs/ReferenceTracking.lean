@@ -1,0 +1,494 @@
+import Whitefoot.OwnProofs.ReferenceKinds
+import Whitefoot.OwnProofs.ReferenceNames
+import Whitefoot.OwnProofs.WritableStates
+
+/-!
+# Which reference variables hold a run, through a run of the program (#1925)
+
+The table that `referencesFormed` checks says of each reference variable
+whether it holds a run of elements and whether the run's elements are a map's
+selected entries. A row keeps it (`row_ends`). Ordinary and self-tail calls
+pass it to the new frame's parameters (`call_recorded`). The program starts with
+it, and a started function is passed no reference. So it holds of every frame
+of a run, by the induction of `FrameSteps.lean` (`referenceTracking`), and
+`ReferencesKinded` follows (`referencesKinded`): a row that has not ended is
+read at the boundary before an event through the row that stands for the cut
+there (`CutRow.lean`).
+-/
+
+namespace Kernel
+namespace ReferenceKinds
+
+open ExitHistory
+open EventCut (EventJudged)
+
+section Slots
+variable {Ty : Type}
+
+/-- Each reference an activation holds selects a run exactly where the table
+says so of its variable. -/
+def HeldSo (b : Body Ty) (runs : String → Option Bool) (u : Store) (act : ActId) : Prop :=
+  ∀ x ty, b.decl? x = some (ty, .ref) → ∀ (h : Held) (sel : Sel), u.root? (.binding act x) = some h → h.sel? = some sel →
+    sel.run? = runs x
+
+/-- The same of the last record of each binding that holds a reference. -/
+def RecordedSo (b : Body Ty) (runs : String → Option Bool) (u : Store) (t : History) (act : ActId) : Prop :=
+  ∀ x ty, b.decl? x = some (ty, .ref) → (∃ r, RootPoints u act x r) →
+    ∀ k ts support, lastBind t (.binding act x) = some (k, ts, support) →
+      ∀ sel, recordSel ts support.base = some sel → sel.run? = runs x
+
+variable {b : Body Ty} {runs : String → Option Bool} {u v : Store} {t t' : History} {act : ActId}
+
+theorem RecordedSo.keep (k : FrameSteps.Holds u t v t' act) (h : RecordedSo b runs u t act) :
+    RecordedSo b runs v t' act :=
+  fun x ty decl ⟨r, p⟩ i ts support last =>
+    h x ty decl ⟨r, k.1 x r p⟩ i ts support ((k.2 x).symm.trans last)
+
+theorem RecordedSo.held (log : Logged u t) (h : RecordedSo b runs u t act) : HeldSo b runs u act := by
+  intro x ty decl held sel get hs
+  have ht := (RowFormedStep.held_parts hs).1
+  obtain ⟨k, _, last, _⟩ := log _ held _ get ht
+  exact h x ty decl (WritableStates.held_points get ht) k _ held.support last sel ((WritableStates.record_sel ht).trans hs)
+
+theorem HeldSo.recorded (log : Logged u t) (h : HeldSo b runs u act) : RecordedSo b runs u t act := by
+  intro x ty decl
+  rintro ⟨r, held, ts', get, ht, _⟩ k ts support last sel hs
+  obtain ⟨_, _, logged, _⟩ := log _ held ts' get ht
+  have same := last.symm.trans logged
+  simp only [Option.some.injEq, Prod.mk.injEq] at same
+  obtain ⟨_, rfl, rfl⟩ := same
+  exact h x ty decl held sel get ((WritableStates.record_sel ht).symm.trans hs)
+
+/-! ## The check -/
+
+variable {prog : OwnProgram Ty} {table : Nat → String → Option Bool} {start : List (String × Held)}
+
+theorem events_formed (formed : referencesFormed prog table start = true) {fn j : Nat} {node : Node Ty}
+    (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node) :
+    ∀ e ∈ node.evs, e.referencesFormed prog table fn = true := by
+  have all := List.all_eq_true.mp (Bool.and_eq_true_iff.mp formed).1 fn
+    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp body).1)
+  simp only [body, Option.all_some] at all
+  exact List.all_eq_true.mp (List.all_eq_true.mp all node (List.mem_of_getElem? atNode))
+
+theorem start_formed (formed : referencesFormed prog table start = true) (body : prog[0]? = some b) {x : String}
+    {ty : Ty} {h : Held} {sel : Sel} (decl : b.decl? x = some (ty, .ref)) (mem : (x, h) ∈ start)
+    (hs : h.sel? = some sel) : sel.run? = table 0 x := by
+  have all := (Bool.and_eq_true_iff.mp formed).2
+  simp only [body, Option.all_some] at all
+  have one := List.all_eq_true.mp all _ mem
+  simpa [Body.isRef, decl, hs] using one
+
+/-- An argument selects a run exactly where the table says so of the parameter
+it is passed to. -/
+theorem args_kinded {fn g off i : Nat} {args : List (Arg Ty)} {p : RPlace Ty} {cb : Body Ty}
+    {x : String × Ty × BindMode} (ok : argsKinded prog table fn g args off = true) (arg : args[i]? = some (.ref p))
+    (callee : prog[g]? = some cb) (param : cb.params[i + off]? = some x) : placeRun (table fn) p = table g x.1 := by
+  have one := List.all_eq_true.mp ok i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp arg).1)
+  simpa [arg, callee, param] using one
+
+/-! ## What a place selects -/
+
+/-- What an argument's place selects is a run exactly where the table says so
+of the place, where the reference variables hold one exactly where it says
+so. -/
+theorem resolved_kind {c : Ctx Ty} {val : Valuation} {p : RPlace Ty} {sel : Sel}
+    (formed : resolveFormation c val u act [] p = some sel) (direct : .deref ∉ (writtenSteps c p).2)
+    (held : ∀ r ty, c.body.decl? r = some (ty, .ref) → ∀ (h : Held) (x : Sel), u.root? (.binding act r) = some h →
+      h.sel? = some x → x.run? = runs r)
+    (root : (∃ w, p.root = .binding w) ∨ ∃ w, p.root = .constant w) : sel.run? = placeRun runs p := by
+  unfold resolveFormation at formed
+  rw [RowOperands.resolve_split] at formed
+  cases from_ : RowOperands.startSel c u act [] p with
+  | none =>
+    rw [from_, RowOperands.foldl_none] at formed
+    cases formed
+  | some x =>
+    rw [from_] at formed
+    refine place_run (f := formationStep c.tc val u) (fun _ _ _ h => RowOperands.formation_sel h) formed direct ?_ ?_
+    · intro r through
+      simp only [RowOperands.startSel, through, List.lookup] at from_
+      obtain ⟨h, get, hs⟩ := Option.bind_eq_some_iff.mp from_
+      obtain ⟨ty, decl⟩ := RowOperands.isRef_decl (RowOperands.holder_some through).1
+      exact held r ty decl h x get hs
+    · intro through
+      simp only [RowOperands.startSel, through] at from_
+      rcases root with ⟨w, eq⟩ | ⟨w, eq⟩
+      · rw [eq] at from_
+        obtain rfl := Option.some.inj from_
+        rfl
+      · rw [eq] at from_
+        obtain rfl := Option.some.inj from_
+        rfl
+
+end Slots
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-! ## One row -/
+
+/-- What the reference variables hold as a row starts, with the length of a
+run a word (#814). -/
+theorem kinds_of (d : RowContext C P Ty) (counted : RangesCounted d.R.code d.R.env) {runs : Nat → String → Option Bool}
+    (held : HeldSo d.b (runs d.fn) d.m.store d.f.act) : Kinds d runs d.m.store := by
+  intro x t decl h sel get hs
+  refine ⟨held x t decl h sel get hs, ?_⟩
+  have few := counted d.m d.reached.2.2.1 ⟨.binding d.f.act x, []⟩ h get
+  cases h with
+  | owned v => simp [Held.sel?] at hs
+  | ref q ks =>
+    obtain rfl := Option.some.inj hs
+    trivial
+  | range b es ks =>
+    obtain rfl := Option.some.inj hs
+    exact few
+
+/-- A completed row leaves each reference variable holding what the table says. -/
+theorem row_ends (d : RowDone C P Ty) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    {runs : Nat → String → Option Bool} (checked : Checked d.toRowContext runs)
+    (start : Kinds d.toRowContext runs d.m.store) : HeldSo d.b (runs d.fn) d.store d.f.act := by
+  intro x t decl h sel get hs
+  exact (final d.toRowContext (RowShape.endShaped d) named checked start x t decl h sel get hs).1
+
+section Step
+variable {R : Realized C P Ty} {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+  {u : Store} {es : List RowEvent} {ctl : Control P} {runs : Nat → String → Option Bool}
+  {start : List (String × Held)}
+
+/-- After a row each reference its activation holds is as the table says. -/
+theorem row_held (named : programPlacesNamed R.tc R.pr R.prog = true) (formed : referencesFormed R.prog runs start = true)
+    (counted : RangesCounted R.code R.env) (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl)
+    (before : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) m.store f.act)
+    {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) :
+    HeldSo b (runs fn) u f.act := by
+  obtain ⟨fn', j', b', node, a, out, at'⟩ := SharesKept.at_of reach run res
+  obtain ⟨same, _⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans point))
+  subst same
+  have same : b' = b := Option.some.inj (at'.body.symm.trans body)
+  subst same
+  have input := before fn' j' b' at'.point at'.body
+  let d := SharesKept.contextOf reach (allAgree_of_agreeing returnAgrees R m reach) run stack res at'
+  refine row_ends d named (runs := runs) ?_ (kinds_of d.toRowContext counted input)
+  intro e mem
+  have mem : e ∈ d.whole.evs := mem
+  rw [d.full] at mem
+  exact events_formed formed at'.body at'.atNode e mem
+
+/-! ## The frames a step begins -/
+
+/-- What the last records of a frame's activation say, at its point. -/
+def RecordedAt (R : Realized C P Ty) (runs : Nat → String → Option Bool) (u : Store) (t : History) (g : Frame P) : Prop :=
+  ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → RecordedSo b (runs fn) u t g.act
+
+/-- A reference argument selects the kind of run recorded for its parameter,
+whether the call returns here or replaces its frame. -/
+private theorem argument_kind (d : RowWhole C P Ty)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog runs start = true)
+    (after : HeldSo d.b (runs d.fn) d.store d.f.act)
+    {callee : Nat} {cb : Body Ty} (body : d.R.prog[callee]? = some cb)
+    {pre post : List (Ev Ty)} {e : Ev Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+    {off i : Nat} {p : RPlace Ty} {sel : Sel} {x : String} {t : Ty} {mode : BindMode}
+    (split : d.node.evs = pre ++ e :: post)
+    (call : (off = 0 ∧ ∃ dest tail, e = .call callee args ws dest tail) ∨
+      (off = 1 ∧ ∃ q, e = .update q callee args ws))
+    (arg : args[i]? = some (.ref p)) (param : cb.params[i + off]? = some (x, t, mode))
+    (selected : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel) :
+    sel.run? = runs callee x := by
+  have mem : e ∈ d.node.evs := by rw [split]; simp
+  have ok : argsKinded d.R.prog runs d.fn callee args off = true := by
+    have ok := events_formed formed d.body d.atNode e mem
+    rcases call with ⟨rfl, _, _, rfl⟩ | ⟨rfl, _, rfl⟩ <;> exact ok
+  have calls : WritableStates.Calls e := by
+    rcases call with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩
+    · exact .inl ⟨_, _, _, _, _, rfl⟩
+    · exact .inr ⟨_, _, _, _, rfl⟩
+  have passed : p ∈ e.refArgs := by
+    rcases call with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;>
+      exact List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? arg, rfl⟩
+  obtain ⟨direct, inside, _⟩ := WritableStates.argument_facts d split calls passed
+  have J := EventJudged.of_node d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.1 d.reached.1.2.2.2.1
+    d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
+  rw [resolved_kind selected direct after (J.named p inside).root]
+  exact args_kinded ok arg body param
+
+/-- Both forms of call install a fresh activation. Its declared references
+come from the checked arguments, excluding the copies under entry names. -/
+theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (formed : referencesFormed R.prog runs start = true)
+    {entry : P} {args : List (String × Held)} {dests : List Place} (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (how : (∃ n, ctl = .call entry args dests n) ∨ ∃ rel, ctl = .tail entry args rel)
+    (after : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) u f.act)
+    (reachN : R.Reached N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
+    RecordedAt R runs N.store N.trace
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } := by
+  intro fn' j' cb' pt hb
+  have entries : ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
+      args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup := by
+    rcases how with ⟨n, rfl⟩ | ⟨rel, rfl⟩
+    · obtain ⟨g, b, hb, he, names, nd, _⟩ := call_entries reach.1 run res
+      exact ⟨g, b, hb, he, names, nd⟩
+    · obtain ⟨g, b, hb, he, names, nd, _⟩ := tail_entries reach.1 run res
+      exact ⟨g, b, hb, he, names, nd⟩
+  obtain ⟨callee, cb, hcb, hentry, names, nodup⟩ := entries
+  change R.nodeOf entry = some (fn', j') at pt
+  obtain ⟨same, _⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
+  subst same
+  have same : cb = cb' := Option.some.inj (hcb.symm.trans hb)
+  subst same
+  refine HeldSo.recorded (recordedAt reachN) ?_
+  change HeldSo cb (runs callee) N.store (f.origin, (m.counts f.origin).acts)
+  rw [hN]
+  have top := StateRuns.top_frame reach run
+  have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
+    intro eq
+    have lt := top.2.2
+    rw [← eq] at lt
+    exact Nat.lt_irrefl _ lt
+  have bound : ∀ (x : String) (h : Held) (sel : Sel),
+      (bindArgs u (f.origin, (m.counts f.origin).acts) args).root? (.binding (f.origin, (m.counts f.origin).acts) x) = some h →
+      h.sel? = some sel → (x, h) ∈ args := by
+    intro x h sel get hs
+    by_cases hx : x ∈ args.map Prod.fst
+    · obtain ⟨⟨y, w⟩, hw, eq⟩ := List.mem_map.mp hx
+      change y = x at eq
+      subst eq
+      rw [Kernel.bindArgs_root nodup hw] at get
+      cases get
+      exact hw
+    · obtain ⟨r, points⟩ := WritableStates.held_points get (RowFormedStep.held_parts hs).1
+      exact (StateRuns.unbound reach run res ne (StateRuns.fresh_call reach f.origin) hx points).elim
+  intro x t decl h sel get hs
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp (bound x h sel get hs)
+  rcases ReferenceNames.bound_at names hk with ⟨lt, t', mode, param⟩ | ⟨z, eq⟩
+  · have ref : h.targets.isSome = true := by
+      rw [(RowFormedStep.held_parts hs).1]
+      rfl
+    rcases how with ⟨n, rfl⟩ | ⟨rel, rfl⟩
+    · obtain ⟨fn, j, b, node, e, eargs, ws, off, i, p, z, ⟨point, body, atNode, ends⟩, is, place, _, arg, selects, same⟩ :=
+        ReferenceNames.call_passes reach run res hcb hentry hk lt ref
+      obtain rfl := Option.some.inj (hs.symm.trans (RowOperands.selects_sel same))
+      obtain ⟨node', a, o, atNode', state, out⟩ := ExitOthers.row_node reach run res point body
+      have again : node = node' := Option.some.inj (atNode.symm.trans atNode')
+      subst again
+      let d : RowWhole C P Ty := StepRow.whole
+        { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o
+          store := u, events := es, ctl := .call entry args dests n, runs := reach.bare, running := run
+          point, body, atNode, state, out, result := res }
+      refine argument_kind d named formed (after fn j b point body) hcb (ws := ws) (off := off)
+        (StructuralRow.split_last ends) ?_ arg (place ▸ param) selects
+      rcases is with ⟨zero, dest, eq⟩ | update
+      · exact .inl ⟨zero, dest, false, eq⟩
+      · exact .inr update
+    · obtain ⟨fn, j, b, node, a, o, at'⟩ := SharesKept.at_of reach run res
+      let d : RowWhole C P Ty := StepRow.whole
+        { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o
+          store := u, events := es, ctl := .tail entry args rel, runs := reach.bare, running := run
+          point := at'.point, body := at'.body, atNode := at'.atNode, state := at'.state, out := at'.left, result := res }
+      obtain ⟨he, _, _, _, a', st', eargs, state, first, matched⟩ :=
+        tail_binds reach.1 run at'.point at'.body at'.atNode res
+      have eqfn : callee = fn := (Prod.mk.inj (Option.some.inj (hentry.symm.trans he))).1
+      subst callee
+      have eqb : cb = b := Option.some.inj (hcb.symm.trans at'.body)
+      subst cb
+      have eqa : a' = a := Option.some.inj (state.symm.trans at'.state)
+      subst a'
+      obtain ⟨pre, ws, dest, post, split, _⟩ := StateLanding.tail_split d first
+      have taken : (args.take b.params.length)[k]? = some (x, h) := by simp [lt, hk]
+      obtain ⟨p, z, arg, selects, same, _⟩ := argsMatch_ref (i := k) matched (by rw [List.getElem?_map, taken]; rfl) ref
+      obtain rfl := Option.some.inj (hs.symm.trans (RowOperands.selects_sel same))
+      exact argument_kind d named formed (after fn j b at'.point at'.body) at'.body (ws := ws) (off := 0)
+        split (.inl ⟨rfl, dest, true, rfl⟩) arg param selects
+  · have user : machineName x = false :=
+      RowOperands.declared_name reach.1.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? hcb) decl
+    rw [eq, Creation.entry_machine] at user
+    cases user
+
+/-- What the table says, of every frame of a run. -/
+def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bool)
+    (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true)
+    (counted : RangesCounted R.code R.env) : FrameSteps.Tracking R R.facts where
+  At u t _ g _ := RecordedAt R runs u t g
+  Wait u t _ g _ := RecordedAt R runs u t g
+  Closed _ := True
+  keep hk k := fun fn j b pt hb => (k fn j b pt hb).keep (hk _ List.mem_cons_self)
+  keepWait hk k := fun fn j b pt hb => (k fn j b pt hb).keep (hk _ List.mem_cons_self)
+  children _ k := k
+  childrenWait _ k := k
+  reheld _ _ _ k := k
+  closed _ _ _ _ _ _ := trivial
+  initial reach := by
+    intro fn j b pt hb
+    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
+    change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
+    obtain ⟨same, _⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
+    subst same
+    intro x t decl _ k ts support last sel hs
+    obtain ⟨y, v, root, arg, ht, rfl⟩ := StartState.last_argument last
+    have same := (Root.binding.inj root).2
+    subst same
+    exact start_formed formed hb decl arg ((WritableStates.record_sel ht).symm.trans hs)
+  landing {m s st f callers u es ctl} reach run stack res idle input := by
+    obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+    have kept : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+        RecordedSo b (runs fn) u (m.afterRow s u es).trace f.act := fun fn j b point body =>
+      (row_held named formed counted reach run stack res
+        (fun fn j b point body => (input fn j b point body).held (recordedAt reach)) point body).recorded
+        (recordedAfter reach run res)
+    have go : ∀ n, (∃ k, R.nodeOf n = some (fn, k)) →
+        RecordedAt R runs u (m.afterRow s u es).trace { f with point := n } := by
+      rintro n ⟨k, hk⟩ fn' j' b' pt hb
+      obtain ⟨same, _⟩ := Prod.mk.inj (Option.some.inj (hk.symm.trans pt))
+      subst same
+      exact kept fn j b' rf.point hb
+    have to : ∀ {n}, Strands.EdgeTo R.nodeOf fn node n →
+        RecordedAt R runs u (m.afterRow s u es).trace { f with point := n } :=
+      fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
+    have edge := rf.edge
+    cases ctl
+    case goto => exact to edge.2
+    case tail => exact True.intro
+    case scopeExit => exact to edge.2
+    case call => exact to edge.2.2
+    case ret => exact True.intro
+    case create => exact to edge.2
+    case close => exact to edge.2
+    case start => exact to edge.2.2
+    case join => exact ⟨to edge.2, kept⟩
+    case joinOne => exact ⟨to edge.2, kept⟩
+    case share => exact to edge.2
+    case input => exact to edge.2
+    case host => exact to edge.2
+    case endExecution => exact True.intro
+    case atomicBegin => exact ⟨to edge.1, kept⟩
+    case atomicEnd => exact to edge.1
+    all_goals exact edge.elim
+  call reach run stack res input reachN hN _ :=
+    call_recorded named formed reach run res (.inl ⟨_, rfl⟩)
+      (fun _ _ _ point body => row_held named formed counted reach run stack res
+        (fun fn j b point body => (input fn j b point body).held (recordedAt reach)) point body) reachN hN
+  tail reach run stack res input reachN hN _ _ :=
+    call_recorded named formed reach run res (.inr ⟨_, rfl⟩)
+      (fun _ _ _ point body => row_held named formed counted reach run stack res
+        (fun fn j b point body => (input fn j b point body).held (recordedAt reach)) point body) reachN hN
+  start {m s st f callers u es entry n args dest walk N} reach run stack res _ _ _ passed := by
+    have none_ : ∀ x k ts support, lastBind N.trace
+        (.binding (f.origin ++ [(m.counts f.origin).started], 0) x) ≠ some (k, ts, support) := by
+      intro x k ts support last
+      obtain ⟨v, mem, ht, _⟩ := passed _ k ts support last
+      have owned := (StateHeld.row_leaves atomicStackHolds reach run stack res).starts entry args dest n walk rfl _ mem
+      rw [show v.targets = none from owned] at ht
+      cases ht
+    exact fun fn j b _ _ x _ _ _ k ts support last => (none_ x k ts support last).elim
+
+end Step
+
+/-! ## The kinds -/
+
+section Kinds
+variable {T : Type} [DecidableEq T]
+
+omit [DecidableEq T] in
+/-- The table gives the kind of a declared reference. -/
+theorem kind_slot {b : Body T} {runs : String → Option Bool} {x : String} {κ : Kind T} (kind : bindingKind b runs x = some κ)
+    (ref : κ = .ref ∨ ∃ entries, κ = .run entries) :
+    κ = (match runs x with | some entries => .run entries | none => .ref) ∧
+      ∃ t, b.decl? x = some (t, .ref) := by
+  unfold bindingKind at kind
+  obtain ⟨⟨t, mode⟩, decl, eq⟩ := Option.map_eq_some_iff.mp kind
+  cases mode with
+  | own =>
+    have eq : Kind.value t = κ := eq
+    subst eq
+    rcases ref with no | ⟨_, no⟩ <;> cases no
+  | ref => exact ⟨eq.symm, t, decl⟩
+
+omit [DecidableEq T] in
+/-- A held reference is of the kind the table gives its variable. -/
+theorem kind_admits {tc : TypeCells T} (law : LawfulCells tc) {κ : Kind T} {o : Option Bool}
+    (is : κ = (match o with | some entries => .run entries | none => .ref)) {h : Held} {sel : Sel}
+    (hs : h.sel? = some sel) (run : sel.run? = o) (small : Small sel) : κ.admits tc h := by
+  subst is
+  subst run
+  cases h with
+  | owned v => simp [Held.sel?] at hs
+  | ref q ks =>
+    obtain rfl := Option.some.inj hs
+    trivial
+  | range q es ks =>
+    obtain rfl := Option.some.inj hs
+    exact ⟨rfl, number_fits law small []⟩
+
+end Kinds
+
+end ReferenceKinds
+
+open ReferenceKinds CutRow in
+/-- Each reference variable holds a run exactly where the table says so, at
+every machine a realized run reaches and before every event of its rows, where
+the table passes the check of the program's formations and arguments
+(`referencesFormed`, #762) and the length of each run is a word
+(`RangesCounted`, #814). -/
+theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {runs : Nat → String → Option Bool} (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.Reached m)
+    (attempts : RowsAttemptTheirNode R) (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (counted : RangesCounted R.code R.env)
+    (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true) : ReferencesKinded R runs := by
+  intro m s st f callers fn j b reach live found idle stack point body
+  have reach := reached m reach
+  have tracked : RecordedAt R runs m.store m.trace f := by
+    have ready := FrameSteps.ready (referenceTracking R runs named formed counted) reach live
+      (List.mem_of_find?_eq_some found)
+    unfold FrameSteps.Ready at ready
+    split at ready
+    · rw [stack] at ready
+      simp only [FrameSteps.Stack] at ready
+      exact ready.1.2.2
+    · have ready := ready.2.2
+      rw [stack] at ready
+      exact ready
+    · have ready := ready.2.2
+      rw [stack] at ready
+      exact ready
+    · have ready := ready.2
+      rw [stack] at ready
+      simp only [FrameSteps.Stack] at ready
+      exact ready.1.2.2
+  have held := (tracked fn j b point body).held (ExitHistory.recordedAt reach)
+  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  refine ⟨?_, ?_⟩
+  · intro x κ h sel kind ref get hs
+    obtain ⟨is, t, decl⟩ := kind_slot kind ref
+    have small : Small sel := by
+      have few := counted m reach.2.2.1 ⟨.binding f.act x, []⟩ h get
+      cases h with
+      | owned v => simp [Held.sel?] at hs
+      | ref q ks =>
+        obtain rfl := Option.some.inj hs
+        trivial
+      | range q es ks =>
+        obtain rfl := Option.some.inj hs
+        exact few
+    exact kind_admits law is hs (held x t decl h sel get hs) small
+  · intro mode input node pre post e row u acc at_ split path count
+    obtain ⟨b', body', ins, atNode, _⟩ := nodeAt?_some at_
+    have same : b = b' := Option.some.inj (body.symm.trans body')
+    subst same
+    have run : RunningFrame R.code R.env m s st f := ⟨reach.2.2.1, live, found, idle, mode, callers, stack⟩
+    let d : RowPart C P Ty := RowPart.ofPrefix reach attempts run point body atNode (Realized.stateAt_of body ins) path
+    obtain ⟨h⟩ := standing_at (d := d) (e := e) split ⟨⟨e :: post, split.symm⟩, count⟩
+    have last : EndShaped h.row := by
+      refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
+      change pre.length < node.evs.length
+      rw [split, List.length_append, List.length_cons]
+      omega
+    have ends := final h.row last named (runs := runs) (events_formed formed body atNode)
+      (kinds_of h.row counted held)
+    intro x κ held' sel kind ref get hs
+    obtain ⟨is, t, decl⟩ := kind_slot kind ref
+    obtain ⟨same, small⟩ := ends x t decl held' sel get hs
+    exact kind_admits law is hs same small
+
+end Kernel

@@ -31,14 +31,16 @@ a join; part L1's machine did each of these in a narrower form.
   accumulates goes to its copy (`Place.redirectBy`), a binding of the
   member's activation that starts at the row's identity, or holding nothing
   for a mark, as WAIT-2 line 4 says; the join combines the copies
-  (`reduceCell`).
+  (`reduceCell`). A listed cell is one place, or stands for the elements of an
+  array, of which a member has one sparse copy and the join combines those that
+  some member contributed to ([LEAN-L12/2139.md](LEAN-L12/2139.md)).
 - **A member reaches what its starter reaches.** Executed in order, a
   member's frames run on the starter's strand and reach what it reaches; a
   taken member starts with the same reach (`startMembers`): its own site's
   copies first, then its starter's, so a cell of an enclosing site that this
-  site does not accumulate reaches the starter's copy; and the object the
+  site does not accumulate reaches the starter's copy; and the objects the
   starter's atomic statement holds, which the member reaches without holding
-  it (`Strand.within`), being part of that statement's block. The join
+  them (`Strand.within`), being part of that statement's block. The join
   combines a site's copies into the cell as the joining strand reaches it,
   so a nested site's join, executed by a taken outer member, combines into
   that member's copy (`reduceCell`). Every place a control names and every
@@ -56,19 +58,23 @@ a join; part L1's machine did each of these in a narrower form.
   fixture keeps its outcome. Each event records its origin, and the machine
   records each member's site, place and whether the site was taken
   (`Machine.members`), which the statements read.
-- **Atomic statements.** The machine's statement holds one object; L1's
-  took a list. A statement that names cancellation states beside its object
-  [SHARE-2] is judged by `atomicStatement` and has no row yet. Its header (`Atomic`) gives whether its handle is read-only,
-  the one-word cells its guard reads (none in a source's statement [SHARE-2])
-  and the guard's test. Each word read is
-  a step of its own and a shared effect before the point; the point is a step
-  at which no other strand holds the object and the test, on the state then
-  and on the values read, is true (`atomicStep`). A test that is false reads
-  the words again when one of them was claimed since, and otherwise waits, so
-  the strand stops until another strand's write or claim changes what the
-  test reads (SHARE-3 lines 4 to 6). A read-only statement admits only reads
-  of the state (`StrandReach.writeHolding`), and a row's release of a place
-  is now admitted as a consumption is, so neither a read-only statement nor
+- **Atomic statements.** The machine's statement holds its target and each
+  object it names beside it once ([LEAN-L12/1980.md](LEAN-L12/1980.md)). A
+  statement that names cancellation states beside its object [SHARE-2] is
+  judged by `atomicStatement` and has a row, unless it names a state that
+  settles once through a handle that may write; chapter 7's relation does not
+  admit it yet (#2125). Its header (`Atomic`) gives whether the target's handle
+  is read-only, the objects beside the target, the one-word cells its guard
+  reads (none in a source's statement [SHARE-2]) and the guard's test. Each
+  word read is a step of its own and a shared effect before the point; the
+  point is a step at which no other strand holds any of these objects and the
+  test, on their states then and on the values read, is true (`atomicStep`). A
+  test that is false reads the words again when one of them was claimed since,
+  and otherwise waits, so the strand stops until another strand's write or
+  claim changes what the test reads (SHARE-3 lines 4 to 6). A statement may
+  write the state of its target alone, and not where the target's handle is
+  read-only (`StrandReach.writeHolding`); and a row's release of a place is
+  now admitted as a consumption is, so neither a read-only statement nor
   any row releases a part of a state it may not write or of a frozen value.
 - **Starts and joins.** A start may give the binding of a binding statement
   (`Control.start`'s `dest`); `Control.joinOne` joins the one strand whose
@@ -140,7 +146,7 @@ other parts give once they exist:
 | `TypeTable` | each type's linearity, placement, shared-access and changes-by-itself cells, and its owned parts | L3, L4 (OWN-15) | `TypeTable.Closed`: the owned parts of the state a handle part names are owned parts of the type that owns the handle; `StatesTyped`: each object's state has a type whose owned parts include a handle to the type of every state its value holds a handle of. The cases state the cells their documentation gives |
 | `StartingCall`, `AtomicStmt` | where a starting call stands, what its callee is; what a statement's guard and block reach | L2, L6 | `StartArgsAreValues` for the machine's starts |
 | `Views` | the view of each overlap site, by the origin that reaches it and its count | L2 | `PermittedChoice` admits only permitted sites. `SitesFaithfulIn` matches the statement list by index and length, with a partner for each taken statement. Iterations share one view. The listed cells agree with the view's cells, places and family kinds, and a waiting step has a view that may wait. |
-| the code of each listed cell | what a member does with a cell its site lists | L2, from the construct table's dataflow columns (PAR-4) | `CellsAccumulate`: in order, a member run alone from before its first event until it returns, once with the cell holding one value and once another, each a value its copy may start from, makes the same events, leaves every other place the same, and leaves the cell as its family says: an operation's row applied to each start and one contribution, or a mark's value in both, or each start unchanged |
+| the code of each listed cell | what a member does with a cell its site lists | L2, from the construct table's dataflow columns (PAR-4) | `CellsAccumulate`: in order, a member run alone from before its first event until it returns, once with the cell holding one value and once another, each a value its copy may start from, makes the same events, leaves every other place the same, and leaves the cell as its family says: an operation's row applied to each start and one contribution, or a mark's value in both, or each start unchanged. Of a cell that stands for elements it varies one element at a time |
 
 `CellsAccumulate` is the machine's form of PAR-4 lines 3 and 6: a write of
 the cell is the row applied to the value read and to a value that reads no
@@ -182,9 +188,9 @@ one exists.
 | `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |
 | `ObligationsSound` | every solo prefix from an actual `MemberStart`, including the next operation and the program accesses in every successful extension | L9 and L4 give the independent obligations of PAR-1 and PAR-2. L1 supplies per-origin outcomes and inputs with orders open (EXEC-7). L2 and L6 give the enclosing footprints (GRAM-13, EFF-5). | a failed step has no event. Object release uses the same distinction as `CoveredIn`. |
 | `SoloRow`, `SelectsHandle` | the isolated frame selects locations before executing the row. A share, frozen read or private word access requires concrete reads of its handle sources. | L2, L4 and L6 from GRAM-13, REF-1, REF-3, SHARE-1, SHARE-2, SHARE-3, EXEC-2 and PAR-1's nonwaiting and one-word restrictions | the current L4 realization alone does not supply this for concurrent code |
-| `MemberSite.Targets` | the post-row store and starter's reach at each taken launch, including the prospective reduction accesses and coverage in all enclosing taken views | L2 and L6 give cell identity, separate cells and footprints (GRAM-13, PAR-1, PAR-4). L3 gives types and `CellsLawfulIn`. L4 gives selection and existence (REF-1, EXEC-2, EXEC-5). L12 uses the starter's holdings (WAIT-2, SHARE-3). | no join event required |
+| `MemberSite.Targets` | the post-row store and starter's reach at each taken launch, including the prospective reduction accesses and coverage in all enclosing taken views | L2 and L6 give cell identity, separate cells and footprints (GRAM-13, PAR-1, PAR-4). L3 gives types and `CellsLawfulIn`. L4 gives selection and existence (REF-1, EXEC-2, EXEC-5). L12 uses the starter's holdings (WAIT-2, SHARE-3). | no join event required. Of a cell that stands for elements it speaks of those some member accumulates into (`MemberSite.Uses`) |
 | `CopyNamesApart` | program operands, reference targets and parameters avoid the machine's copy names before redirection on executed rows (`CopiesUnnamedIn`) and isolated paths, including varied starts | L2 gives the source names (GRAM-13), L4 reserves machine names (`machineName` in `Realizes.lean`), L1 redirects cell accesses under WAIT-2 | applies to successful rows only |
-| `MemberSite.Contributions` | Compare two legal copy starts, including the actual launch at identity or absence. Each access to a copy must reach the same destination when its suffix is restored on the starter. | L2 dataflow under PAR-4, L3 types and OP-17, L4 operand locations and L1 redirection under WAIT-2 | `Cell.copyAccess` checks the accessed path. `CellsAccumulate` remains the premise for whole executions. |
+| `MemberSite.Contributions` | Compare two legal copy starts, including the actual launch at identity or absence. Each access to a copy must reach the same destination when its suffix is restored on the starter. | L2 dataflow under PAR-4, L3 types and OP-17, L4 operand locations and L1 redirection under WAIT-2 | `CellPart.copyAccess` checks the accessed path. `CellsAccumulate` remains the premise for whole executions. |
 | `MemberResources` | stored handles and the type walk or end of life currently pending on a member | L2, L3 and L4 from EXEC-2, EXEC-6, STOR-3 and LIV-1, with L1's object records and L12's exclusion of waiting closes | the count at each prefix comes from `StepsFaithful.counted` |
 | `MemberFacts.soloHandles` (`StoredHandlesLive`, `HandlesCountedIn`) | every machine of a member's run alone from an actual `MemberStart`, through its cleanup and its return | L4 (EXEC-2: no step installs a handle of a dead object, and each live object's count is the handles held), as for the actual execution | an isolated run from a reinstalled copy owes neither; the live count alone misses a handle written after its object died (section 4 of `LEAN-L12-PROOF.md`) |
 
