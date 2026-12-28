@@ -441,13 +441,17 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     if newNodesB st v (.formRange name len root path ty sel e) &&
       rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
       ((sel.canonical st.canon).parent?.any (fun r => isRun (contentIn (evalAll σ v st) r)) ||
-        takesSlotsB (st.versionType root path) (some ty) (v.own name))
+        takesSlotsB (st.versionType root path) (some ty) (v.own name) &&
+          (leadsAlike σ st v a root path && runInVersion σ st v root (v.own name)))
     then some a else none
   | .slice name len ref mode lo hi ty e =>
     if newNodesB st v (.slice name len ref mode lo hi ty e) &&
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) &&
       (isRun (contentIn (evalAll σ v st) (st.canon ref)) ||
-        takesSlotsB ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
+        takesSlotsB ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name) &&
+          match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
+          | [t] => runInVersion σ st v t.root (v.own name)
+          | _ => true)
     then some a else none
   | .measureAt name root path m =>
     if newNodesB st v (.measureAt name root path m) && formalValid st a root &&
@@ -626,7 +630,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
         split at run
         · next b es ks held => exact absurd held (one r b es ks parent)
         · cases run
-      · exact takesSlotsB_sound slots
+      · rw [Bool.and_eq_true, Bool.and_eq_true] at slots
+        exact ⟨takesSlotsB_sound slots.1, slots.2⟩
     · cases h
   | slice name len ref mode lo hi ty e =>
     simp only [takeAct] at h
@@ -640,7 +645,10 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
         split at run
         · next b es ks held => exact absurd held (one b es ks)
         · cases run
-      · exact takesSlotsB_sound slots
+      · refine ⟨takesSlotsB_sound slots.1, fun t eq => ?_⟩
+        have within := slots.2
+        rw [eq] at within
+        exact within
     · cases h
   | measureAt name root path m =>
     simp only [takeAct] at h

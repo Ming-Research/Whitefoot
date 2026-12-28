@@ -1711,7 +1711,8 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
         !ts.isEmpty && st.placesKnown parent && (st.tyOf (st.canon parent)).any (σ.sameTy ty) && ts.all fun t =>
-          t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
+          t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode &&
+            t.cond.isEmpty && t.choice.isNone
       | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty))
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref

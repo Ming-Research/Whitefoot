@@ -8,8 +8,9 @@ import Fixtures.StateJudgments
 
 `f(x: &Array, r: &Array)` is entered with both at one array of two elements, and
 `set x^ = z;` replaces it by one of four, as in `StoreWays.lean`. The store has the
-elements 2 and 3 then, and the version of `r^` does not. Do the acts alone
-admit a run of those slots, directly or through a reference to `r^`?
+elements 2 and 3 then, and the version of `r^` does not. A run of those slots,
+formed directly or through a reference to `r^`, must not be taken: no location could
+name its elements in the version (`runInVersion`).
 
 This is a test of an implication about acts, not of an accepted source
 program. In particular it supplies no proof of the upper bound [REF-4].
@@ -62,6 +63,12 @@ def judged (ofReference : Bool) (lo hi : Nat) : Option (List Bool × List Bool) 
   let stored := (heldPlaces h).map fun p => l.names σ false now (T.arr u64) u64 p.path
   return (stored, (SavedPlaces.placesAt st st loop w b).map (·.placed))
 
+/-- The condition alone, in the state before the run is formed. -/
+def versionHas (lo hi : Nat) : Option Bool := do
+  let acts := (bound false lo hi).dropLast.dropLast
+  let (_, w) ← takeActsWith history (given lo hi) start acts entered (given lo hi)
+  return runInVersion σ (start.applyAll acts) w "r^" (some (elements lo hi))
+
 /-- Whether a location that is only a prefix names each of three slots of an
 array of two whose second slot is vacant, and the array itself as an element. -/
 def vacated : Option (List Bool × Bool) := do
@@ -74,9 +81,10 @@ def vacated : Option (List Bool × Bool) := do
 #guard vacated == some ([true, true, false], false)
 
 -- The first two slots are present in both contents. The last two are
--- present only in the store, though the very same location was inferred.
+-- present only in the store, so no run of them is taken.
 #guard [false, true].all fun parent => judged parent 0 2 == some ([true, true], [true, true])
-#guard [false, true].all fun parent => judged parent 2 4 == some ([true, true], [false, false])
+#guard [false, true].all fun parent => judged parent 2 4 == none
+#guard versionHas 0 2 == some true && versionHas 2 4 == some false && versionHas 1 3 == some false
 
 /-! ## The judgments the acts alone do not make -/
 
@@ -133,8 +141,8 @@ def allSegments (grow : Bool) : Option (List Bool) := do
   return (SavedPlaces.placesAt st st h w b).map (·.placed)
 
 #guard allSegments false == some [true, true]
--- The old version has just the first two slots even after judgeRange.
-#guard allSegments true == some [true, true, false, false]
+-- The old version has just the first two slots, which `judgeRange` does not see.
+#guard allSegments true == none
 
 open DeclaredPlaces Fixture
 
@@ -171,5 +179,34 @@ def admitted (other : String) (reads requiresLen : Bool) : Bool :=
 
 #guard admitted "v" false false && !admitted "v" true false && !admitted "v" false true
 #guard admitted "w" true false && admitted "w" false true
+
+/-! ## A run taken of a run that a join or a loop chose
+
+A run formed at a root's path from another run has the parent's place and no more, so
+none of the parent's targets may depend on the way taken (`Act.formedIn`). The code forms
+one only from a reference bound once. From one bound again it takes the run through the
+reference's value, `Act.slice`, though both bindings are at the same path. -/
+
+/-- Whether the code forms the second run at the root's path, whether it takes it of the
+reference's value, and whether every edge with a state is formed there. -/
+def reslicedAs (body : List String) : Option (Bool × Bool × Bool) := do
+  let tree ← treeOf (StateJudgmentsProbe.fnProgram "part_of(v: &Array<u64, 4>, i: u64) -> r: u64 reads(v)" []
+    (["let part = &v^[0_u64..2_u64];"] ++ body ++ ["return 0_u64;"]))
+  let edges := (symOf tree).transfers srcDerives
+  let has := fun which => edges.any fun (_, st, acts) => st.isSome && acts.any which
+  return (has fun | .formRange _ _ _ _ _ (.interval _ _ _ (some _)) _ => true | _ => false,
+    has fun | .slice .. => true | _ => false,
+    edges.all fun (_, st, acts) => st.all fun st => st.actsFormed acts)
+
+def again : List String := ["  set part = &v^[1_u64..3_u64];"]
+def sub (of : String) : String := s!"let sub = &{of}^[0_u64..1_u64];"
+def chosen (body : List String) : List String := ["if i == 0_u64 {"] ++ body ++ ["}"]
+def twice (body : List String) : List String := ["for (j in 0_u64..2_u64) {"] ++ body ++ ["}"]
+
+#guard reslicedAs [sub "part"] == some (true, false, true)
+#guard reslicedAs (chosen ["  let k = 1_u64;"] ++ [sub "part"]) == some (true, false, true)
+#guard reslicedAs (chosen again ++ [sub "part"]) == some (false, true, true)
+#guard reslicedAs (chosen again ++ ["let copy = part;", sub "copy"]) == some (false, true, true)
+#guard reslicedAs (twice (["  " ++ sub "part"] ++ again)) == some (false, true, true)
 
 end OlderVersionRuns

@@ -694,7 +694,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     obtain ⟨tg, mem, _, settled⟩ := tracked_target wS isRef known (made mode lo hi ref rfl) content typed0 refers
     have one := List.all_eq_true.1 each tg mem
     simp only [Bool.and_eq_true, beq_iff_eq] at one
-    obtain ⟨⟨sameRoot, samePath⟩, _⟩ := one
+    obtain ⟨⟨⟨⟨sameRoot, samePath⟩, _⟩, _⟩, _⟩ := one
     exact shorter_settled ks settled (by rw [some_]; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart
       sameRoot.symm samePath.symm rfl (by rw [sameRoot])
   · have noParent : (sel.canonical S.canon).parent? = none := by
@@ -729,7 +729,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     have chosen := base_selected stand hr hty at_ hs whole leads hb
     have settled := root_settled laws (tg := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩) ks
       stand hr (root_isVer wf hr) hty spots rfl rfl typed chosen
-    obtain ⟨ty1, el1, b2, es2, ks2, eq1, elem0, elem, own', below⟩ := slots fun r _ _ _ some_ => by
+    obtain ⟨⟨ty1, el1, b2, es2, ks2, eq1, elem0, elem, own', below⟩, _⟩ := slots fun r _ _ _ some_ => by
       rw [noParent] at some_
       cases some_
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))

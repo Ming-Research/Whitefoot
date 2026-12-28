@@ -868,6 +868,18 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- Whether the version a state has of a parameter's referent has each element of the run
+among its parts. The version can be older than the store, and a run formed in the store
+can have slots it lacks (`Fixtures/OlderVersionRuns.lean`). The version of an ordinary
+root is what the store has. -/
+def runInVersion (σ : StateSetting) (st : State σ) (v : SValuation) (root : String) (run : Option Held) : Bool :=
+  let memo := evalAll σ v st
+  let src : RangeSource := ⟨root, "", st.projectionOf root, []⟩
+  (st.formal? root).isNone || (run.toList.flatMap heldPlaces).all fun e =>
+    ((st.rootVer root).bind (contentValue memo)).any fun y =>
+      (src.versionPath (v.place root) (src.projection.bind (contentIn memo)) e).any fun q =>
+        y.unmapped q && (y.at? q.dropLast).any fun s => q.getLast?.any fun k => decide (k < s.partCount)
+
 /-- The state's joins record each join input that a target's conditions name, where they
 record the join at all. A read through a reference passes over an input that no record of
 its join has (`State.readTargets`). -/
@@ -924,7 +936,9 @@ counts as valid the references this change of the store leaves valid
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
 version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`), and those of a run taken of another run are elements of that one. A write through a reference no binding holds, such as one of the
+(`TakesSlots`), of the version of a parameter's referent too (`runInVersion`), which a path
+of it leads to the same place in (`leadsAlike`); those of a run taken of another run are
+elements of that one. A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still and that steps of types lead to
 it still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
 whatever was written since it was formed. A branch edge is taken where the
@@ -1029,13 +1043,16 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
       ((∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) ≠ some (.range b es ks)) →
-        TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
+        TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name) ∧
+          ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+            runInVersion σ st v t.root (v.own name) = true)
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
       ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
           contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
-        TakesSlots σ (st.versionType root path) (some ty) (v.own name))
+        TakesSlots σ (st.versionType root path) (some ty) (v.own name) ∧
+          leadsAlike σ st v a root path = true ∧ runInVersion σ st v root (v.own name) = true)
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
