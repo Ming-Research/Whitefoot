@@ -134,9 +134,9 @@ theorem result_arm (types : RowTypes prm sp src f pt.pos P rd B s)
     (found : (matched s).kids.find? (·.prod == "expr") = some c) {dc : DeclaredCall σ}
     (called : declaredCall? prm sp src c = some dc) {v : String} {t : State σ} (w : WF t)
     (val : valueTy t v = some dc.decl.resultTy) {steps : List (Act σ)}
-    (made : ArmStep s pt.pos v (some (.value (binderName "%scrutinee" pt.pos) v)) steps) {p : Prop} :
+    (made : ArmStep s pt.pos v [] (some (.value (binderName "%scrutinee" pt.pos) v)) steps) {p : Prop} :
     Good p (Clean prm sp src f) t steps := by
-  refine held_steps (acts := []) laws w rootless_nil (machine_clean reads hf (by decide) _) made
+  refine held_steps (acts := []) laws w rootless_nil rootless_nil (machine_clean reads hf (by decide) _) made
     fun _ k a hk b hb tk rest kids => ?_
   obtain ⟨ty, u, ev, path, root⟩ := types.arms kind c found k a hk b hb
   obtain ⟨ck, hk', _⟩ := declared_decl called
@@ -154,7 +154,7 @@ theorem result_arm (types : RowTypes prm sp src f pt.pos P rd B s)
   rw [none_] at root
   have root : Bound prm sp src f (binderName b.2 (pt.pos ++ [k])) u := root
   rw [kids] at path
-  exact ⟨ty, u, val.trans (congrArg some (ev.decl called)), path, root.clean reads hf, root.apart reads hf (by decide) _⟩
+  exact ⟨ty, u, val.trans (congrArg some (ev.decl called)), path, root.clean reads hf⟩
 
 /-- The arms of a match on what its row evaluates. -/
 theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
@@ -162,8 +162,8 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
     (found : (matched s).kids.find? (·.prod == "expr") = some c) {fuel : Nat} {name v : String} {acts after : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr c) = some (acts, v))
     (last : after = (acts.drop (acts.length - 1)).filter writesRoot) {steps : List (Act σ)}
-    (made : ArmStep s pt.pos v (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pt.pos) v c) steps) {p : Prop} :
-    Good p (Clean prm sp src f) st (acts.take (acts.length - after.length) ++ steps ++ after) := by
+    (made : ArmStep s pt.pos v after (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pt.pos) v c) steps) {p : Prop} :
+    Good p (Clean prm sp src f) st (acts.take (acts.length - after.length) ++ steps) := by
   have quiet := expr_rootless h
   have rooted := X.rooted now st X.wf X.typed
   have split_ : ∃ pre, acts.take (acts.length - after.length) = pre ∧ acts = pre ++ after := by
@@ -178,7 +178,7 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
   | none =>
     rw [from_] at made
     obtain ⟨a, k, pats, n, _, rfl | ⟨m', _, _, _, e, _⟩⟩ := made
-    · exact good_rootless (rootless_append (rootless_append quietPre (rootless_one rfl)) quietAfter)
+    · exact good_rootless (rootless_append quietPre (rootless_cons rfl quietAfter))
     · cases e
   | some m =>
     rw [from_] at made
@@ -191,8 +191,8 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
           rw [still] at is
           cases is
       rw [none_, List.append_nil] at whole
-      rw [none_, List.append_nil, ← whole]
-      refine held_steps laws X.wf quiet (machine_clean reads hf (by decide) _) made
+      rw [← whole]
+      refine held_steps laws X.wf quiet quietAfter (machine_clean reads hf (by decide) _) made
         fun formed k a hk b hb tk rest kids => ?_
       obtain ⟨ty, u, ev, path, root⟩ := X.types.arms kind c found k a hk b hb
       have none' : (scrutineeThrough? c).isSome = false := by
@@ -207,7 +207,7 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
       rw [none'] at root
       have root : Bound prm sp src f (binderName b.2 (pt.pos ++ [k])) u := root
       rw [kids] at path
-      exact ⟨ty, u, ev.value laws now h X.wf rooted formed, path, root.clean reads hf, root.apart reads hf (by decide) _⟩
+      exact ⟨ty, u, ev.value laws now h X.wf rooted formed, path, root.clean reads hf⟩
     · have is : (∃ w, (dispatchedExpr c).kids = [.node "atom" [.leaf w, pl]]) ∨
           (dispatchedExpr c).kids = [.node "atom" [pl]] ∧ pl.prod = "place" := kids
       obtain ⟨rfl, how⟩ := scrutinee_acts h is
@@ -300,7 +300,7 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
           refine arm_place laws X.wf (W := W) (place_rootless hp) quietMore quietAfter X.typed hold drop
             (fun name tag field take pay => Formed.reading_rootless _ _ _ (readOf _ _ _ _ pay)) made
             fun S wS tS kept formed k a hk tk rest kids' takes each fS => ?_
-          refine placed_wanted laws hp X.wf formed (X.rooted now) X.sub X.typed wS kept tS (fun l mem => ?_) fS
+          refine placed_wanted laws hp X.wf formed (X.rooted now) X.typed wS kept tS quietAfter (fun l mem => ?_) fS
           obtain ⟨b, hb, name', take, ver, pay, rfl⟩ := each l mem
           obtain ⟨ty, u, _, typed, path, root⟩ := placed k a hk tk rest kids' b hb
           rw [byRef] at root
@@ -312,7 +312,7 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
             (fun name tag field take pay => ?_) made
             fun S wS tS kept formed k a hk tk rest kids' takes each fS => ?_
           · obtain ⟨_, _, _, _, rfl | rfl⟩ := referOf _ _ _ _ pay <;> rfl
-          refine formed_wanted laws wS (fun l mem => ?_) fS
+          refine formed_wanted laws wS quietAfter (fun l mem => ?_) fS
           obtain ⟨b, hb, name', take, ver, pay, rfl⟩ := each l mem
           obtain ⟨ty, u, reads', _, path, root⟩ := placed k a hk tk rest kids' b hb
           rw [byRef] at root
@@ -325,7 +325,7 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
           exact ⟨name', take, b.2, _, ver, _, rfl, ⟨r', path', forms⟩, root.clean reads hf⟩
       · -- A measure binds no payload.
         obtain ⟨a, k, pats, n, hk, rfl | ⟨m', tk, rest, takes, e, kids', rfl, each⟩⟩ := made
-        · exact good_rootless (rootless_append (rootless_append quietPre (rootless_one rfl)) quietAfter)
+        · exact good_rootless (rootless_append quietPre (rootless_cons rfl quietAfter))
         · cases e
           have none_ : takes = [] := by
             cases takes with
@@ -339,7 +339,8 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
               rw [laws.int_no_payload] at hy
               cases hy
           rw [none_, hold, drop]
-          exact good_rootless (rootless_append (rootless_append quietPre (rootless_one rfl)) quietAfter)
+          exact good_rootless (rootless_append quietPre (rootless_cons rfl (rootless_append (rootless_append
+            (rootless_append (rootless_append rootless_nil rootless_nil) quietAfter) rootless_nil) rootless_nil)))
 
 end Arms
 
