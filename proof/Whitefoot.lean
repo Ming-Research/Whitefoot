@@ -1897,6 +1897,7 @@ import Whitefoot.DescribeProof.Expressions.ElementsKnown
 import Whitefoot.DescribeProof.Expressions.MeasureActs
 import Whitefoot.DescribeProof.Expressions.MeasureTypes
 import Whitefoot.DescribeProof.Expressions.PlaceMeasures
+import Whitefoot.DescribeProof.Expressions.PlacesNext
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.StateProof.ValueFrames
 import Whitefoot.StateProof.NamedClauses

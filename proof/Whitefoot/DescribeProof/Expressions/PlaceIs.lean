@@ -229,12 +229,16 @@ theorem RefBase.found {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams
     obtain ⟨found, value⟩ := steps_select laws (ks := ks) says here (typedHeld_owned typed) selects leads holds
     exact ⟨selected_element index low element at_e found, value⟩
 
+/-- A place exists in the store, or holds a value of its own there. A row that reads the
+place has the first, and the premise of a measure read of no place gives the second. -/
+def PlaceThere (s : Store) (p : Place) : Prop := s.placeExists p = true ∨ ∃ u, s.get? p = some (.owned u)
+
 /-- Where an ordinary root holds no value of its own, as where it holds a reference or has
 been moved from, a place that is there and starts from it is the root itself. -/
 theorem StepsSay.whole {σ : StateSetting} {prm : RowParams} {source : Source} {act : ActId} {r : String}
     {steps : List Tree} {path : SPath} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {kp : KeyedPlace}
     (says : StepsSay prm source { place := Place.binding act r } steps path st a v kp)
-    (there : a.store.placeExists kp.place = true) (empty : ownedAt a.store (Place.binding act r) = none) :
+    (there : PlaceThere a.store kp.place) (empty : ownedAt a.store (Place.binding act r) = none) :
     path = [] ∧ kp.place = Place.binding act r := by
   obtain ⟨_, more, place, whole, _⟩ := says
   rw [place] at there
@@ -242,8 +246,11 @@ theorem StepsSay.whole {σ : StateSetting} {prm : RowParams} {source : Source} {
     cases more with
     | nil => rfl
     | cons i rest =>
-      obtain ⟨w, here⟩ := RowLastBinding.owned_prefix (p := i :: rest) there 0 (Nat.zero_lt_succ _)
-      have here : a.store.get? (Place.binding act r) = some (.owned w) := here
+      obtain ⟨w, here⟩ : ∃ w, a.store.get? (Place.binding act r) = some (.owned w) := by
+        rcases there with there | ⟨u, got⟩
+        · exact RowLastBinding.owned_prefix (p := i :: rest) there 0 (Nat.zero_lt_succ _)
+        · obtain ⟨w, here, _⟩ := rel_get?_owned got
+          exact ⟨w, here⟩
       rw [owned_of_get here] at empty
       cases empty
   subst none_
@@ -254,7 +261,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.s
     {source : Source} {act : ActId}
     {at_ : PlaceAt} {steps : List Tree} {st : State (R.setting src)} (well : st.WellFormed = true)
     {a : ArrivalAt (R.setting src)} {v : SValuation} (covers : CoversUnder (R.setting src) st a v) {kp : KeyedPlace}
-    (says : Reached prm source act at_ steps st a v kp) (there : a.store.placeExists kp.place = true)
+    (says : Reached prm source act at_ steps st a v kp) (there : PlaceThere a.store kp.place)
     (root_ : at_.through = none → ∀ r, at_.root = some r → st.formal? r = none ∧ referentBinding r = none ∧
       (st.rootVer r).isSome = true ∧ v.place r = some (Place.binding act r))
     (direct : at_.through = none → ∀ r, at_.root = some r → ∀ w, ownedAt a.store (Place.binding act r) = some w →

@@ -185,7 +185,7 @@ theorem CutFacts.reads (facts : CutFacts R src m prior s f fn rd q written) (law
     (ordinary : at_.through = none → ∀ r, at_.root = some r → st.formal? r = none)
     {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) st c v) {kp : KeyedPlace}
     (says : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp)
-    (is_ : at_.Is st c v kp.place) (there : c.store.placeExists kp.place = true) {u : Owned}
+    (is_ : at_.Is st c v kp.place) {u : Owned}
     (got : c.store.get? kp.place = some (.owned u)) : ReadsAt st c v at_ kp.place u := by
   refine reads_at laws covers is_ got (fun r d root formal => ?_) fun _ ref h t ty through content type refers => ?_
   · cases through : at_.through with
@@ -193,7 +193,7 @@ theorem CutFacts.reads (facts : CutFacts R src m prior s f fn rd q written) (law
       rw [ordinary through r root] at formal
       cases formal
     | some ref => exact facts.formal cut ref r d through root formal (goes r root) use v holds covers kp says u got
-  · obtain ⟨refTy, ty', base⟩ := facts.through cut ref h through use v holds covers kp says there content
+  · obtain ⟨refTy, ty', base⟩ := facts.through cut ref h through use v holds covers kp says content
     have same := base.type
     rw [type] at same
     cases same
@@ -218,7 +218,7 @@ theorem CutFacts.whole (facts : CutFacts R src m prior s f fn rd q written) (law
         ∃ b es ks, h = .range b es ks ∧ ElementSays (R.params src) (R.source src) es ks
           (reachedSteps (p.kids.drop 1)) at_.path st c v kp) → False := by
     intro ref h goes content found
-    obtain ⟨_, _, base⟩ := facts.through cut ref h goes use v holds covers kp says there content
+    obtain ⟨_, _, base⟩ := facts.through cut ref h goes use v holds covers kp says content
     obtain ⟨_, w, got⟩ := base.found laws found
     rw [got] at empty
     cases empty
@@ -226,10 +226,10 @@ theorem CutFacts.whole (facts : CutFacts R src m prior s f fn rd q written) (law
   rcases all_ with ⟨r, none_, root, steps⟩ | ⟨ref, goes, ⟨p', ks, content, steps⟩ | ⟨b, es, ks, content, steps⟩⟩
   · cases whole : ownedAt c.store (Place.binding f.readAct r) with
     | none =>
-      obtain ⟨path, place⟩ := steps.whole there whole
+      obtain ⟨path, place⟩ := steps.whole (.inl there) whole
       exact ⟨none_, r, root, path, place⟩
     | some w =>
-      obtain ⟨ver, base, own⟩ := facts.own cut none_ r root use v holds covers kp says there w whole
+      obtain ⟨ver, base, own⟩ := facts.own cut none_ r root use v holds covers kp says w whole
       obtain ⟨_, u, got⟩ := steps_select laws (ks := []) steps own.here own.typed own.selects own.leads own.holds
       rw [got] at empty
       cases empty
@@ -308,8 +308,8 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
     have names : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
         at_.Names (st.applyAll as) c v y.place ∧ ReadsAt (st.applyAll as) c v at_ y.place u := fun v holds covers =>
       let says := value v holds covers
-      let is_ := says.2.1 there use
-      ⟨is_.names, facts.reads prem.laws cut use goes_ ordinary holds covers says.1 is_ there got⟩
+      let is_ := says.2.1 (.inl there) use
+      ⟨is_.names, facts.reads prem.laws cut use goes_ ordinary holds covers says.1 is_ got⟩
     obtain ⟨last, taken', content⟩ := place_read prem.laws well
       ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_) reading formed got names
     refine ⟨last, taken', fun w holds covers => stands_for typedAfter (content w holds) ?_⟩

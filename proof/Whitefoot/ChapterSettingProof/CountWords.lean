@@ -17,6 +17,7 @@ structure CountWords (σ : StateSetting) : Prop where
   counts : ∀ (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → 0 ≤ z
   sized : ∀ z : Int, inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true →
     σ.typed (.int 64 false z) (σ.int 64 false) = true
+  whole : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
   unmeasured : ∀ (b : Nat) (g : Bool) (z : Int) (ty : σ.Ty) (m : String), σ.typed (.int b g z) ty = true →
     σ.measure ty m (.int b g z) = none
   slotted : ∀ (ty : σ.Ty) (w : Owned) (z : Int) (k : Nat), σ.slot ty w z = some k → (σ.element ty).isSome = true
@@ -41,6 +42,14 @@ theorem ChapterInput.count_words (I : ChapterInput) : CountWords I.chapterSettin
     have scalar : I.cells.scalar (.int 64 false) (.int 64 false z) = true := by
       change Owned.isInt 64 false (.int 64 false z) = true
       simp [Owned.isInt, inRange] <;> omega
+    have prim : I.cells.primitive (.int 64 false) = true := rfl
+    change fitsTy I.cells (.int 64 false) (.int 64 false z) = true
+    simp [fitsTy, fitsF, prim, scalar]
+  whole := by
+    intro z h
+    have scalar : I.cells.scalar (.int 64 false) (.int 64 false z) = true := by
+      change Owned.isInt 64 false (.int 64 false z) = true
+      simp [Owned.isInt, h]
     have prim : I.cells.primitive (.int 64 false) = true := rfl
     change fitsTy I.cells (.int 64 false) (.int 64 false z) = true
     simp [fitsTy, fitsF, prim, scalar]

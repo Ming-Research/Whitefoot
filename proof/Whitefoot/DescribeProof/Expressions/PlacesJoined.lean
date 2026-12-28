@@ -67,7 +67,7 @@ structure CutFacts : Prop where
     at_.through = none → ∀ r, at_.root = some r → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp →
-      c.store.placeExists kp.place = true → ∀ w, ownedAt c.store (Place.binding f.readAct r) = some w →
+      ∀ w, ownedAt c.store (Place.binding f.readAct r) = some w →
       ∃ ver base, OwnBase (R.setting src) (R.params src) (R.source src) f.readAct r (reachedSteps (p.kids.drop 1))
         at_.path st c v ver base w
   /-- A reference the acts go through, where a later act uses the place. -/
@@ -75,7 +75,7 @@ structure CutFacts : Prop where
     ∀ ref h, at_.through = some ref → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp →
-      c.store.placeExists kp.place = true → contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       ∃ refTy ty, RefBase (R.setting src) (R.params src) (R.source src) at_ ref (reachedSteps (p.kids.drop 1)) st c v h
         refTy ty
   /-- A parameter's referent that the acts know the place to be below, where a later act
@@ -434,7 +434,7 @@ theorem places_found (given : OperandPremises env start received m prior s f K f
     (stands : K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc st b) :
     Evaluated K (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) k acts
       (fun st c v place => Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v place ∧
-        (c.store.placeExists place.place = true → at_.InUse st later → at_.Is st c v place.place) ∧
+        (PlaceThere c.store place.place → at_.InUse st later → at_.Is st c v place.place) ∧
           at_.Keys st v place.keys)
       Eq at_.paths acc st b held := by
   obtain ⟨w, permits, prem⟩ := given.premises
@@ -449,8 +449,8 @@ theorem places_found (given : OperandPremises env start received m prior s f K f
     (fun none_ r root =>
       let ⟨own, plain, at_place⟩ := root_ordinary given found edge placed taken none_ root
       ⟨own, plain, use.1 none_ r root, by rw [covers.2.1]; exact at_place v holds covers⟩)
-    (fun none_ r root => facts.own cut none_ r root use v holds covers kp says there)
-    (fun ref h goes content => facts.through cut ref h goes use v holds covers kp says there content)
+    (fun none_ r root => facts.own cut none_ r root use v holds covers kp says)
+    (fun ref h goes content => facts.through cut ref h goes use v holds covers kp says content)
 
 /-- A run has each type that is one of references. -/
 theorem range_typed {σ : StateSetting} (laws : StateLaws σ) {ty rty : σ.Ty} (refers : σ.referent ty = some rty)

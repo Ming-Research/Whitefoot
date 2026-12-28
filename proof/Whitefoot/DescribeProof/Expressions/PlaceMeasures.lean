@@ -4,7 +4,7 @@ import Whitefoot.DescribeProof.Expressions.MeasureTypes
 # The measures of a place, and the step for places (part L8, #2200)
 
 `stored_evaluated`, `count_evaluated` and `entries_evaluated` are the part `reads` of the
-induction's step (`PlacesTo`) for an atom that is a measure, and `places_next` puts the three
+induction's step (`PlacesTo`) for an atom that is a measure, and `places_of_facts` puts the three
 parts of the step together from what the cuts have (`CutFacts`, `MeasureFacts`).
 
 The setting has the measure the row reads (`measure_selects`), and the source types the
@@ -30,7 +30,7 @@ structure MeasureFacts (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (q, written (placeExpr p)) ∈ typedExprs fn → FoundCut R src m prior s f fn rd q written b at_ later st c out →
     at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (b.kids.drop 1)) st c v kp →
-      ∃ u, c.store.get? kp.place = some (.owned u) ∧ c.store.placeExists kp.place = true
+      ∃ u, c.store.get? kp.place = some (.owned u)
   based : ∀ {p at_ name k act later st c out}, FoundCut R src m prior s f fn rd q written p at_ (act :: later) st c out →
     at_.measuring name k = some act → at_.InUse st (act :: later) →
     ∀ v, out v → CoversUnder (R.setting src) st c v → at_.Based st v
@@ -67,12 +67,12 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
     (value : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps ((Tree.node "place" bs).kids.drop 1))
           (st.applyAll as) c v kp ∧
-        (c.store.placeExists kp.place = true → at_.InUse (st.applyAll as) (act :: later) →
+        (PlaceThere c.store kp.place → at_.InUse (st.applyAll as) (act :: later) →
           at_.Is (st.applyAll as) c v kp.place) ∧ at_.Keys (st.applyAll as) v kp.keys)
     (typed : TypedAfter rd (st.applyAll as) [act] (atomExpr (.node "atom" [.node "place" ps])) name) {h : Held}
     (has : FoundCut R src m prior s f fn rd q written (.node "place" bs) at_ (act :: later) (st.applyAll as) c out →
       at_.InUse (st.applyAll as) (act :: later) → ∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
-        ∃ u, c.store.get? kp.place = some (.owned u) ∧ c.store.placeExists kp.place = true ∧
+        ∃ u, c.store.get? kp.place = some (.owned u) ∧
           ∀ ty, (R.setting src).typed u ty = true → MeasureSelects (R.setting src) ty t.text how →
             (R.setting src).hasMeasure ty t.text = true ∧
               ∃ z, (R.setting src).measure ty t.text u = some z ∧ h = .owned (.int 64 false z)) :
@@ -96,10 +96,11 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
   obtain ⟨last', taken', named⟩ := measure_names (h := h) prem.laws sized well
     ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_) measuring formed
     (fun _ type => measure_selects given measure mem last cut measuring type) fun v holds covers => by
-      obtain ⟨u, got, there, says⟩ := has cut use v holds covers
+      obtain ⟨u, got, says⟩ := has cut use v holds covers
       obtain ⟨reached, is_, _⟩ := value v holds covers
-      exact ⟨is_ there use, fun u got => facts.reads prem.laws cut use goes ordinary holds covers reached (is_ there use)
-        there got, measures.based cut measuring use v holds covers, u, got, says⟩
+      have is_ := is_ (.inr ⟨u, got⟩) use
+      exact ⟨is_, fun u got => facts.reads prem.laws cut use goes ordinary holds covers reached is_ got,
+        measures.based cut measuring use v holds covers, u, got, says⟩
   exact ⟨measuring_roots prem.laws well measuring formed, last', taken',
     fun w holds _ => stands_for typed (named w holds).1 (named w holds).2⟩
 
@@ -148,8 +149,8 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
     intro events y y' c out taken left value alike beside
     obtain ⟨roots, last', taken', named⟩ := stored_named given facts measures sized mem measure last walked found measuring
       edge_ placed taken beside value (TypedAfter.after typed) (h := .owned (.int 64 false z)) fun cut use v holds covers => by
-        obtain ⟨u, got, there⟩ := measures.present measure mem cut use v holds covers y (value v holds covers).1
-        refine ⟨u, got, there, fun ty fits selects => ?_⟩
+        obtain ⟨u, got⟩ := measures.present measure mem cut use v holds covers y (value v holds covers).1
+        refine ⟨u, got, fun ty fits selects => ?_⟩
         obtain ⟨measured, each⟩ := selects
         exact ⟨measured, z, each u fits, rfl⟩
     exact .here (x := Held.owned (.int 64 false z)) (y := Held.owned (.int 64 false z)) beside (Alike.refl _) taken' roots named
@@ -174,8 +175,8 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
     obtain ⟨ty, type⟩ := measuring_typeAt measuring formed
     have below : path ≠ [] := (measure_selects given measure mem last
       (foundCut_of given rfl walked found edge_ placed taken beside) measuring type).1
-    obtain ⟨u, whole, front⟩ := exists_front (p := y.place) below there
-    refine (named h fun _ _ _ _ _ => ⟨u, whole, front, fun ty fits selects => ?_⟩).2
+    obtain ⟨u, whole, _⟩ := exists_front (p := y.place) below there
+    refine (named h fun _ _ _ _ _ => ⟨u, whole, fun ty fits selects => ?_⟩).2
     obtain ⟨_, measured, each⟩ := selects
     obtain ⟨z, at_z, value'⟩ := each u fits
     exact ⟨measured, z, value', Option.some.inj (got.symm.trans (get_part whole at_z))⟩
@@ -413,7 +414,7 @@ theorem reads_found (given : OperandPremises env start received m prior s f K fn
         exact length_evaluated given facts measures counts atoms (by omega) mem measure (.inr rfl) gives edge placed stands
 
 /-- The step for places, from what the cuts of the edge have. -/
-theorem places_next (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem places_of_facts (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
     (inside : PartsInside (R.setting src))
     (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
@@ -423,7 +424,7 @@ theorem places_next (given : OperandPremises env start received m prior s f K fn
   places := fun _ le _ is walked _ _ _ _ found _ _ _ _ _ _ edge placed stands =>
     Evaluated.map (g := fun h => h) (g' := fun h => h)
       (places_found given facts inside counts atoms le is (.of_walked is walked) found edge placed stands)
-      (fun _ _ _ _ h => h.2) fun _ _ same => same
+      (fun _ _ _ _ h => ⟨fun there => h.2.1 (.inl there), h.2.2⟩) fun _ _ same => same
   runs := fun _ le _ _ borrowed mem _ _ _ _ gives _ _ _ _ _ _ edge placed stands =>
     runs_found given facts counts atoms le borrowed mem gives edge placed stands
   reads := fun _ le _ is mem => reads_found given facts measures inside counts sized atoms le is mem

@@ -204,6 +204,53 @@ structure RunsHeld : Prop where
     at_.root = none → at_.referent = some rp → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → rp.run = true
 
+/-- The acts that form a run name what the run is taken of and the run made, after its base
+and its endpoints (#2272). -/
+def RunsNamed : Prop :=
+  ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
+    RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
+    (q, written e) ∈ typedExprs fn → e.prod = "expr" →
+    OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held →
+    NamesPlaced rd.names f.readAct st b held → ActsTaken (R.setting src) st bs b c0 held out0 →
+    (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →
+    (∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
+      BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h) →
+    ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out →
+    (∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out) →
+    EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out →
+    NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
+      ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
+        RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out
+
+/-- A reference whose length the row's next act reads may be used (#2161). -/
+def LengthsValid : Prop :=
+  ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → referenceValid st c v ref = true
+
+/-- The elements of a run whose length is read are no more than a length counts, as those of
+each run a store holds are at a machine reached (`RangesCounted`). -/
+def LengthsCounted : Prop :=
+  ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → (Held.range rb es ks).counted
+
+/-- Where the length of what a reference to selected entries of a map refers to is read, the
+map stores the number of those entries (#2229). -/
+def EntriesCounted : Prop :=
+  ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ p es ks,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range ⟨p, true⟩ es ks) →
+        ∀ u, c.store.get? (p.below [Layout.lengths, es.length]) = some u → u = .owned (.int 64 false (Int.ofNat es.length))
+
+/-- A binding of its own whose constant measure is read has not been moved from [OWN-17].
+The row reads no place for such a measure, so no access of the row says it. -/
+def MeasuredRootsHeld : Prop :=
+  ∀ {p b z at_ later st c out r}, measured? (R.params src) (R.source src) p = some (b, .constant z) →
+    (q, written (placeExpr p)) ∈ typedExprs fn → FoundCut R src m prior s f fn rd q written b at_ later st c out →
+    at_.through = none → at_.root = some r → at_.InUse st later →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
+
 /-- The premises about references that places in use go through, one for each owner. -/
 structure ThroughPremises : Prop where
   live : ReferencesLive R src m prior s f fn rd q written
@@ -213,6 +260,22 @@ structure ThroughPremises : Prop where
   parameters : ParametersHeld R src m prior s f rd
   within : TargetsWithin R src m prior s f fn rd q written
   places : TargetsPlaces R src m prior s f fn rd q written
+
+/-- The premises of the step for places. Each field is one owner's, or a law of the setting
+or of the source's cells. -/
+structure PlacesPremises : Prop where
+  measured : MeasuredSteps (R.params src) (R.source src)
+  inside : PartsInside (R.setting src)
+  counts : CountWords (R.setting src)
+  settles : PayloadsSettled R src f rd
+  through : ThroughPremises R src m prior s f fn rd q written
+  targets : TargetsTyped R src m prior s f fn rd q written
+  held : RunsHeld R src m prior s f fn rd q written
+  runs : RunsNamed R src m prior s f fn rd q written
+  valid : LengthsValid R src m prior s f
+  counted : LengthsCounted R src m prior s f
+  entries : EntriesCounted R src m prior s f
+  there : MeasuredRootsHeld R src m prior s f fn rd q written
 
 end Premises
 
