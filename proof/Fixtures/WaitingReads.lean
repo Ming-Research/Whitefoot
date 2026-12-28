@@ -14,22 +14,22 @@ open Kernel Kernel.DescribeProof
 example : ∀ (R : Reader) src, R.Reads src → GuardPositions (R.source src) :=
   guardPositions_of_reads
 
-example (places : PlacesStep) (forms : ReferencesForm)
+example (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
     EveryDescribed GuardsTake :=
-  guards_of_reads places forms covered formed typed ways selects refs led keys others
+  guards_of_reads places forms entries selections covered formed typed ways selects refs led keys others
 
 example : StepStaysCovered → EveryDescribed HandlesRead := handlesRead_of_waiting
 
 -- #2154 has the coverage in scope and passes no separate handle premise.
-example (places : PlacesStep) (forms : ReferencesForm)
+example (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
     EveryDescribed HandlesTake :=
-  handles_of_waiting places forms covered formed typed ways selects refs led keys others
+  handles_of_waiting places forms entries selections covered formed typed ways selects refs led keys others
 
 -- A strand that waits stands at the entry. A reading the guard has at that
 -- phase only (#2201) therefore still serves every wait.
