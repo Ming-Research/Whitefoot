@@ -95,4 +95,21 @@ def listedAt (agree : Bool) : Found :=
 -- The first value in both slots is refused.
 #guard found (releasing ["s"]) listed (fun _ => .owned (.int 64 false 8)) == [listedAt false]
 
+/-- The second call starts at phase 22. The result from the first
+call must still agree with its original name when both values return. -/
+def secondCall : String := program ("fn same(count: u64) -> made: u64 pure {\n  return count;\n}\n\n" ++
+  "fn pair(n: u64) -> (a: u64, b: u64) pure {\n  return same(count: n), same(count: 7_u64);\n}\n\n")
+  ["  let (x, y) = pair(n: 6_u64);"]
+
+def listStages (agree : Bool) : List Found :=
+  [{ pos := [0], phase := 22, slots := [("#list0", "[0].0 result", none)]
+     full := ["#list0"], covered := true, agree },
+   { pos := [0], phase := 17, slots := [("#list0", "[0].0 result", none), ("#list1", "[0].22 result", none)]
+     full := ["#list0", "#list1"], covered := true, agree }]
+
+#guard found DeclaredPlaces.params secondCall id == listStages true
+-- Change just the old value, leaving the second call's result alone.
+#guard found DeclaredPlaces.params secondCall (fun h =>
+  if sameHeld (some h) (some (.owned (.int 64 false 6))) then .owned (.int 64 false 9) else h) == listStages false
+
 end HiddenSlots

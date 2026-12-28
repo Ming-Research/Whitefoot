@@ -229,7 +229,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
         took_left own record same
       have described : R.Described src env entryStart (made :: earlier) := so.before _ sub
       have plain := Others.ready_plain h free (newest_reached (soFar_before so sub).execution) ready0
-      obtain ⟨inputs, traced, follow, _, started⟩ :=
+      obtain ⟨inputs, traced, follow, slots, started⟩ :=
         described.1 s g ready0 (SiteCode.has_of_ran h.contexts.sites plain row)
       have call' : PassesCall (R.symbolic src) (SPt.of g.point) := by rw [here]; exact call
       -- The arguments of a call that evaluates them are taken at the row.
@@ -259,7 +259,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
         obtain ⟨a2, params, result, atEnd, h, rs, kept⟩ :=
           store s f ready arrives made earlier g strand store_ events entry given_ dests resume callRow start before
             info after st inputs a1 args at_ given
-        have goes := goes st inputs a1 args at_ follow given a2 params result atEnd h rs kept
+        have goes := goes st inputs a1 args at_ follow slots given a2 params result atEnd h rs kept
         exact ⟨start, before, info, after, into,
           reached_after known reads callRow at_ (fun _ => given) kept.toStoreKept goes (placesOf closed) tookOf⟩
       · by_cases join : ∃ dest next, c = .joinOne dest next
@@ -300,10 +300,10 @@ theorem returnGives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     obtain ⟨start, before, info, after, into, goes⟩ :=
       on.body s f ready arrives made earlier g strand store events entry given dests resume row call
     refine ⟨start, before, info, after, into,
-      fun st inputs a1 args at_ follow taken a2 params result atEnd h rs kept => ?_⟩
+      fun st inputs a1 args at_ follow slots taken a2 params result atEnd h rs kept => ?_⟩
     exact ⟨callee.body s f ready arrives made earlier g strand store events entry given dests resume row start before
       info after st inputs a1 args at_ taken a2 params result atEnd h rs kept,
-      goes st inputs a1 args at_ follow taken a2 params result atEnd h rs kept⟩
+      goes st inputs a1 args at_ follow slots taken a2 params result atEnd h rs kept⟩
   · intro s f ready arrives made earlier g strand store events dest next row call
     obtain ⟨closed, start, before, info, after, st, inputs, a1, args, at_, a2, params, result, atEnd, t, under, n, later,
       h, rs, kept, goes⟩ := on.joined s f ready arrives made earlier g strand store events dest next row call

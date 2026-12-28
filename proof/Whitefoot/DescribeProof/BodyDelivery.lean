@@ -35,6 +35,7 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     Delivered (R.params src) (R.source src) fn g.point t g.act dests entry resume e c →
   ∀ st inputs a1 args,
     ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args →
+    R.SlotsHold src g (R.reading src made earlier s g) inputs →
     ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events
       (.call entry given dests resume) a1 args →
   ∀ a2 params result atEnd k rs,
@@ -66,7 +67,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   obtain ⟨closed, e, live, source, c, called, landed, into⟩ :=
     body_edge h.accepts h.reads here row.row passes
   refine ⟨e.callPoint, e.acts, c.info, (walkLeaves e c.after).2, into, ?_⟩
-  intro st inputs a1 args at_ initial argued a2 params result atEnd k rs kept
+  intro st inputs a1 args at_ initial slots argued a2 params result atEnd k rs kept
   have post := gives s f ready arrives made earlier g strand store events entry given dests resume row
     _ _ _ _ st inputs a1 args at_ argued a2 params result atEnd k rs kept
   have returned := (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2.2
@@ -79,7 +80,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
     · exact absurd empty (BlockBindings.atomic_leaves h.reads h.rows.formed here.mem here.stands init next leaves)
   obtain ⟨b, out, taken, same, landing⟩ := takes s f ready arrives made earlier g strand store events
     entry given dests resume row frame fn t here.mem here.named here.stands e live source c called landed
-    st inputs a1 args at_ argued a2 params result atEnd k rs kept post follow
+    st inputs a1 args at_ slots argued a2 params result atEnd k rs kept post follow
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   exact call_way h free known parts so.execution ready arrives row closed moment here.mem live source point
     called at_ kept.same taken same landing
