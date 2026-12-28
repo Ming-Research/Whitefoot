@@ -30,7 +30,7 @@ private def store (set : Prelude.KeySet) : Store :=
 private def outcome (s : Store) (row : Row Unit) (want : Held) : String :=
   match execRow {} row s [] with
   | .stuck why => why
-  | .ok t _ _ => if t.root? (at_ "result") == some want then "selected" else "another selection"
+  | .ok t _ _ => if t.root? (at_ "result").root == some want then "selected" else "another selection"
 
 private def keep (h : Held) : Row Unit := .write (at_ "result") h (.finish (.goto ()))
 
