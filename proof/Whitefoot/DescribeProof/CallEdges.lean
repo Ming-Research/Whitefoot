@@ -351,9 +351,14 @@ def NoUpdate (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (calle
     Prop :=
   Making prm sp src caller s dc ∧ (s.prod = "set_stmt" → updatedBy? prm src caller s = none)
 
+theorem NoUpdate.of {dc : DeclaredCall σ} (making : Making prm sp src caller s dc)
+    (other : s.prod = "set_stmt" → updatedBy? prm src caller s = none) : NoUpdate prm sp src caller s dc :=
+  ⟨making, other⟩
+
 /-- Close `NoUpdate` from the same facts. -/
 local macro "plain" : tactic => `(tactic|
-  exact ⟨by making, by first | exact fun _ => (by assumption) | exact not_assigned (by assumption) (by decide)⟩)
+  exact NoUpdate.of (by making)
+    (by first | exact fun _ => (by assumption) | exact not_assigned (by assumption) (by decide)))
 
 theorem NoUpdate.called {dc : DeclaredCall σ} {nm : String → String} {result site : String} {acts : List (Act σ)}
     {info : CallInfo σ} (h : NoUpdate prm sp src caller s dc)

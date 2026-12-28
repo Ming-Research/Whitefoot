@@ -475,7 +475,7 @@ theorem Way.no_measured {t b holder : Tree} {how : MeasureRead} (h : c.Way t)
         obtain ⟨_, eq⟩ := List.cons.inj eq
         obtain ⟨hs', r, eq', isRef⟩ := last_referent (l := hs) is
         subst eq'
-        refine late hs' r [s] (eq.trans (List.append_assoc hs' [r] [s])) isRef fun u mem => ?_
+        refine late hs' r [_] (eq.trans (List.append_assoc hs' [r] [_])) isRef fun u mem => ?_
         cases List.mem_singleton.1 mem
         exact ⟨o, f, two⟩
     · cases named
@@ -865,11 +865,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
                 exact Taking.moved_binding kids named (names ▸ scope) at_
           · exact gives_none
         · exact gives_none
-      · have kids : a.kids = [_] := by assumption
-        have leaf : ∀ x, a.kids ≠ [.leaf x] := by grind
-        have borrow : ∀ w u, a.kids ≠ [.node "borrow_expr" [w, u]] := by grind
-        have leaf := fun x same => leaf x (kids.trans (congrArg (fun p => [p]) same))
-        have borrow := fun w u same => borrow w u (kids.trans (congrArg (fun p => [p]) same))
+      · rename_i leaf borrow _ kids
         split
         · next b how found =>
           rw [measures] at found
