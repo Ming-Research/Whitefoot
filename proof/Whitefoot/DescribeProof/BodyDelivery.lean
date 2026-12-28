@@ -58,7 +58,8 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   intro s f ready arrives made earlier g strand store events entry given dests resume row passes
   obtain ⟨z, fn, t, _, _, here⟩ :=
     here_of h covered free (soFar_before so row.before) (so.before _ row.before) row.ready
-  obtain rfl : z = strand := Option.some.inj (here.at_.symm.trans row.running)
+  have eq : z = strand := Option.some.inj (here.at_.symm.trans row.running)
+  subst z
   obtain ⟨closed, e, live, source, c, called, body, landed, into⟩ :=
     body_edge h.accepts h.reads here row.row passes
   refine ⟨e.callPoint, e.acts, c.info, (walkLeaves e c.after).2, into, ?_⟩
