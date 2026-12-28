@@ -175,17 +175,19 @@ theorem Good.whole (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {r 
 /-! ## The acts -/
 
 /-- An act that gives no binding whose referent the source fixes a version, forms
-no reference to one, and lets neither a kept parameter nor a parameter's referent leave. -/
+no reference to one, and lets neither a kept parameter nor a parameter's referent leave.
+A run formed by the source translation has the endpoints of its interval. -/
 def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
-  | .formRange _ _ root _ _ sel _ => ¬ F.Whole root ∧ CaptureClear (fun r => ¬ F.Whole r) sel
+  | .formRange _ _ root _ _ sel _ => (¬ F.Whole root ∧ CaptureClear (fun r => ¬ F.Whole r) sel) ∧
+      ∃ mode lo hi parent, sel = .interval mode lo hi parent
   | .form _ root .. | .write root .. | .declare _ root .. => ¬ F.Whole root
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | .leave root => ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | _ => True
 
 theorem calm_forms {a : Act σ} (h : Calm F a) : FormsIn (fun r => ¬ F.Whole r) a := by
-  cases a <;> first | exact trivial | exact h
+  cases a <;> first | exact trivial | exact h | exact h.1
 
 theorem fold_keeps {α β : Type} {P : β → Prop} {g : β → α → β} : ∀ (l : List α) (s : β), P s →
     (∀ s, P s → ∀ a ∈ l, P (g s a)) → P (l.foldl g s)
