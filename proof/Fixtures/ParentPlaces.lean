@@ -1,5 +1,6 @@
 import Fixtures.RunSlots
 import Fixtures.CallPremises
+import Whitefoot.Interface.Relations
 
 /-!
 # The places of what a reference was taken of [REF-1, REF-2]
@@ -12,7 +13,10 @@ reference is valid and has a known place, whether the locations of what it was
 taken of name each place that one holds (`heldWithin`).
 
 `Slots` has the one fact of the store this rests on beside the kept tags: how
-many slots there are above the part.
+many slots there are above the part. `Split` and `Page` supply the acts, the
+arrival and the valuation, since `takeAct` follows no program with a window or a
+page: a window cut below the end of the run, which ends the reference to the run
+and keeps the element's, and an element of a page.
 -/
 
 namespace ParentPlaces
@@ -116,6 +120,16 @@ def belowParameter := program ("fn work(part: &[u64]) -> made: u64 writes(part) 
     "  return e;\n}\n\n")
   (lines ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads))
 
+/-- The run is the one the parameter was given, which the parameter still holds. -/
+def ofParameterRun := program ("fn work(part: &[u64]) -> made: u64 writes(part) contract {\n  requires 3_u64 <= part^.len;\n} {\n" ++
+    "".intercalate (lines ["let r = part;", "let x = &r^[0_u64];", "set r = &part^[1_u64..2_u64];", "set part^[2_u64] = 8_u64;",
+      "set x^ = 9_u64;", "let e = x^;", "return e;"] |>.map (· ++ "\n")) ++ "}\n\n")
+  (lines ([four, "work(part: &v[1_u64..4_u64]);"] ++ reads))
+/-- The field is taken once nothing holds the run. -/
+def fieldAfter := program pairDecl (lines (["let c = Pair(left: 1_u64, right: 2_u64);",
+  "let v = array_filled::<Pair, 4>(value: c);", "let s = &v[0_u64..4_u64];", "let y = &s^[0_u64];", away,
+  "let x = &y^.right;", "set x^ = 9_u64;"] ++ readX))
+
 /-- Each of a program's parts is within, at a moment where nothing holds what it
 was taken of among them, and none is with the locations changed. -/
 def expectWithin (what text : String) (seen : List (Part → Bool)) : IO Unit := do
@@ -134,6 +148,8 @@ def left (p : Part) : Bool := !p.parentHeld && p.parentRun
 #eval expectWithin "acrossLoop" acrossLoop [left]
 #eval expectWithin "acrossCall" acrossCall [left]
 #eval expectWithin "belowParameter" belowParameter [fun p => left p && p.ofParameter]
+#eval expectWithin "ofParameterRun" ofParameterRun [fun p => p.parentRun && p.ofParameter]
+#eval expectWithin "fieldAfter" fieldAfter [left]
 
 end ParentPlaces
 
@@ -161,3 +177,126 @@ def run (w : Owned) : Bool :=
 #guard !run (slots [7] 1)
 
 end ParentPlaces.Slots
+
+/-! ## A window cut below the end of the run [OP-10, REF-2] -/
+
+namespace ParentPlaces.Split
+
+open Kernel RelProbe StateProbe StateCounter
+open StateCounter.HeaderChanges (slotsTy)
+open StateCounter.CallValues (tables caller calling slots list)
+open PreludeCallsTesting (exec borrow value word here)
+open SelectedReferences (expectRun)
+
+def slot (k : Nat) : Place := (pl "x0").below [Layout.slots, k]
+def source := slots [7, 8] 4
+def destination := slots [4] 6
+
+/-- `s = &x0[0..2]` and `x = &s^[0]`. -/
+def taken : List (Act tables) :=
+  [.lit "zero" (u 0) u64, .lit "two" (u 2) u64,
+   .formRange "run" "size" "x0" [] (T.ref list) (.interval .contiguous "zero" "two" none) (lit 2),
+   .declare "s" "s" "run" "s start", .refPart "item" "s start" [.index "zero"] (T.ref u64),
+   .declare "x" "x" "item" "x start"]
+
+def held : List (String × Held) :=
+  [("s", .range (pl "x0").run [slot 0, slot 1]), ("x", .ref (slot 0))]
+
+/-- The two windows after the machine's split at an index, and the references
+no event of the call ends. -/
+def ran (at_ : Nat) : Option (Owned × Owned × List Root) := do
+  let (_, m) ← exec "split_off" [slotsTy, slotsTy] [("x0", source), ("x1", destination)]
+    [borrow "x0", value (word at_), borrow "x1"]
+  let some (.owned a) := m.store.get? (here "x0") | none
+  let some (.owned b) := m.store.get? (here "x1") | none
+  let events := (m.trace.toList.filter fun e =>
+    match e.kind with
+    | .access a => a.writes
+    | _ => false).drop 2
+  let ends := fun (p : Place) => events.any fun e => (invEvOf (fun _ => none) e).any fun ev => invalidates machineRel ev p
+  return (a, b, (held.filter fun (_, h) => !(h.targets.getD []).any ends).map fun (r, _) => rootOf r)
+
+/-- What is judged after a split: the parts, whether the references to the run
+and to the element are valid, and whether the slot past the index is vacant in
+the version and in the store. -/
+structure After where
+  parts : List Part
+  run : Bool
+  element : Bool
+  vacant : Bool
+  deriving BEq, Repr
+
+def judged (at_ : Nat) : Except String After := do
+  let some (a, b, kept) := ran at_ | .error "the split has no execution"
+  let base := caller list [source, destination] [Int.ofNat at_]
+  if !base.actsFormed taken then .error "the acts are not formed"
+  let st := base.applyAll taken
+  let arrival := fun (x y : Owned) (history : List Root) =>
+    let s := storeOf ([("x0", .owned x), ("x1", .owned y)] ++ held)
+    ({ store := s, entry := s, history, took := fun _ => none, place := fun r => some (pl r) } : ArrivalAt tables)
+  let own := [("run", Held.range (pl "x0").run [slot 0, slot 1]), ("size", o 2), ("called", .owned .unit)]
+  let v : SValuation :=
+    { base := fun _ => none, own := fun x => some ((own.lookup x).getD (.owned source)), took := fun _ => none,
+      place := fun r => some (pl r) }
+  let first := arrival source destination [rootOf "s", rootOf "x"]
+  let before := (checkCovers tables st first v (fun _ => "")).problems
+  if !before.isEmpty then .error s!"before: {before}"
+  let now := callContinuation tables st (calling "split_off" list)
+  let last := arrival a b kept
+  let after := (checkCovers tables now last v (fun _ => "")).problems
+  if !after.isEmpty then .error s!"after: {after}"
+  let some ver := now.rootVer "x0" | .error "no version"
+  let some w := contentValue (evalAll tables v now) ver | .error "no content"
+  return { parts := ← partsAt now last v, run := heldReferenceValid now last v "s start",
+           element := heldReferenceValid now last v "x start",
+           vacant := (w.at? [Layout.slots, 1]).isNone && (a.at? [Layout.slots, 1]).isNone && w == a }
+
+-- The reference to the run has ended, its second slot is vacant, and the
+-- element's place is within the run.
+#eval expectRun "a split past the element"
+  (fun r => !r.run && r.element && r.vacant && r.parts.length == 1 && r.parts.all fun p => p.within && !p.altered) (judged 1)
+-- A split at the element ends its reference too, so nothing is asked of it.
+#eval expectRun "a split at the element" (fun r => !r.element && r.parts.isEmpty) (judged 0)
+
+end ParentPlaces.Split
+
+/-! ## An element of a page [REF-4] -/
+
+namespace ParentPlaces.Page
+
+open Kernel RelProbe StateProbe StateCounter
+open StateCounter.EqualExtents (refTy)
+open SelectedReferences (expectRun)
+
+/-- `x` is the first element of the second page, and `s`, which had that page,
+holds the first one. -/
+def judged : Except String (List Part) := do
+  let σ := TerminalIndex.env true
+  let page := RangeChoice.cap "xs" [2, 3]
+  let other := RangeChoice.cap "xs" [0, 1]
+  let slot : Place := (pl "xs").below [Layout.slots, 2]
+  let v : SValuation :=
+    { base := fun _ => none, own := fun x => [("run", page), ("size", o 2), ("other", other), ("count", o 2)].lookup x,
+      took := fun _ => none, place := fun r => some (pl r) }
+  let arrival := fun (s : List (String × Held)) =>
+    let store := storeOf ([("xs", Held.owned TerminalIndex.full)] ++ s)
+    ({ store, entry := store, history := s.map fun (r, _) => rootOf r, took := fun _ => none,
+       place := fun r => some (pl r) } : ArrivalAt σ)
+  let base := ({} : State σ).applyAll
+    [.lit "data" TerminalIndex.full T.wordStorage, .declare "xs" "xs" "data" "xs0", .lit "zero" (u 0) u64, .lit "one" (u 1) u64]
+  let acts : List (Act σ) :=
+    [.formRange "run" "size" "xs" [] refTy (.page "one") (lit 2), .declare "s" "s" "run" "s start",
+     .refPart "item" "s start" [.index "zero"] (T.ref u64), .declare "x" "x" "item" "x start",
+     .formRange "other" "count" "xs" [] refTy (.page "zero") (lit 2), .write "s" [] (.value "other") "s next"]
+  if !base.actsFormed acts then .error "the acts are not formed"
+  let last := arrival [("s", other), ("x", .ref slot)]
+  if !rangeAt σ base v (arrival []) "run" "xs" [] refTy (.page "one") (lit 2) then .error "the page is another one"
+  let st := base.applyAll acts
+  let problems := (checkCovers σ st last v (fun _ => "")).problems
+  if !problems.isEmpty then .error s!"{problems}"
+  partsAt st last v
+
+#eval expectRun "an element of a page"
+  (fun ps => ps.length == 1 && ps.all fun p => left p && p.within && !p.altered) judged
+
+end ParentPlaces.Page
