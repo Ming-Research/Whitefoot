@@ -48,11 +48,9 @@ theorem SourceInterval.listed {R : Reader} {w : Witness R} {permits : HostPermit
     simp only [← callee, boundaryOf, node.fn, Option.map_some]
   obtain ⟨tyOf, reading⟩ := h.callsRead
   obtain ⟨sig', found, agree, _⟩ := stateCallsAgree h.reads reading mem ofFn
-  obtain rfl : sig' = sig := Option.some.inj (found.symm.trans entrySig)
-  rw [← callee] at agree
+  rw [Option.some.inj (found.symm.trans entrySig), ← callee] at agree
   obtain ⟨_, found, name, _⟩ := h.reads.entry fn mem
-  rw [entrySig] at found
-  cases found
+  rw [Option.some.inj (found.symm.trans entrySig)] at name
   have entered := EntryRows.entered_signature h.accepts h.reads mem entrySig declared callee
   have body : (R.setting src).rowOp info.callee = none := by rw [callee, h.reads.rows.source fn mem]
   have signature : R.SignatureOf src entry info.callee sig := .inl ⟨fn, mem, point, callee.symm, entrySig⟩
