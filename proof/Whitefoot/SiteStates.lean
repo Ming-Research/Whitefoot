@@ -121,7 +121,7 @@ def siteRunCells : TypeCells MT where
 source's structs, and the effect rows the source's functions declare. -/
 def siteStateSetting (src : Source) : StateSetting :=
   let d := SiteTypes.read src
-  let σ := siteRelSetting src
+  let σ := { d.base with Carried := Lifted MT, carries := d.byInstance }
   { secondCaseStateSetting with
     toRelSetting := σ
     theoryContra := ObligationProblem.contra σ
@@ -137,8 +137,14 @@ def siteStateSetting (src : Source) : StateSetting :=
       | "box_array_filled", [count, _] => [.cmp .eq (.measure (.field result "inner") "len") count]
       | _, _ => exactRowFacts r args result
     carriedClause := Lifted.clause
-    typed := if d.signatures.isEmpty then secondCaseTyped else d.cellsOf.typed
-    partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps
+    typed := fun v t =>
+      match t with
+      | .owned (.named (.prelude "Box") ..)
+      | .owned (.named (.prelude "Array") [_] [] _) => d.cellsOf.typed v t
+      | _ => if d.signatures.isEmpty then secondCaseTyped v t else d.cellsOf.typed v t
+    partSteps := fun t =>
+      if d.signatures.isEmpty && !(t matches .owned (.named (.prelude "Box") ..))
+      then [] else d.cellsOf.partSteps t
     partDepth := src.decls.foldl (fun n t => n + t.tokens.length) 0
     rangeCells := some siteRunCells
     rowPaths := declaredRegions src false

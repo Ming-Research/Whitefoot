@@ -67,15 +67,18 @@ private def modules : Modules.Params where
 private def typing : L3Params := { opNames := [] }
 
 /-- The small signature reader handles one array dimension. Use the
-declaration reader for nested arrays even in files without named types. -/
-private def nestedArrayParam (src : Source) : Bool :=
+declaration reader for nested arrays and boxes in signatures. Local
+box constructions need only the prelude inventory. -/
+private def needsArraySignature (src : Source) : Bool :=
+  let needs := fun (p : Tree) =>
+    let ts := p.tokens
+    (ts.filter (·.text == "Array")).length > 1 || ts.any (·.text == "Box")
   src.decls.any fun decl => decl.kids.any fun pl =>
-    pl.prod == "param_list" && pl.kids.any fun p =>
-      p.prod == "param" && (p.tokens.filter (·.text == "Array")).length > 1
+    if pl.prod == "result_binding" then needs pl
+    else pl.prod == "param_list" && pl.kids.any fun p => p.prod == "param" && needs p
 
 def read (src : Source) : SiteTypes :=
-  if src.structs.isEmpty && src.enums.isEmpty && !nestedArrayParam src &&
-      !src.decls.any (fun decl => decl.tokens.any fun t => t.text == "Box" || t.text == "box_array_filled") then
+  if src.structs.isEmpty && src.enums.isEmpty && !needsArraySignature src then
     { inv := Inventory.of [], table := some [], signatures := [] }
   else
     let items := src.decls.map fun d => Tree.node "item" [d]
