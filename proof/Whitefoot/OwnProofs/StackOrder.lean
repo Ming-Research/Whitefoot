@@ -2690,7 +2690,8 @@ theorem waitingPlaces {now : Prop} {m : Machine P} {st : Strand P} {K : Machine 
   have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
     mode
   cases same
-  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f) (h.passed made.running.1 step path) made.running made.row⟩
+  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f)
+    (h.passed (src := .strand s) made.running.1 step path) made.running made.row⟩
 
 /-- The place a strand waits for the host's outcome at is one its first
 frame's activation reaches. -/

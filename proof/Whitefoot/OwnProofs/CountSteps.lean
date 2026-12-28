@@ -1161,7 +1161,7 @@ theorem trailed {now : Prop} (rows : RowsKeepHandleTypes R) (plain : literalsWit
   | made before made taken ih =>
     intro earlier live
     have here := earlier _ _ before.reaches taken
-    exact goes here (before.grows_made here.1 made taken) taken
+    exact goes here (before.grows_made here.1 made) taken
       (ih (fun _ _ path next => here.before path next) (unended taken)) live
   | @kept m m' H src before none_ taken ih =>
     intro earlier live
