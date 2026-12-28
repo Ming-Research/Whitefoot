@@ -2,6 +2,7 @@ import Fixtures.CallForms
 import Fixtures.ChapterSetting
 import Fixtures.DeclaredPlaces
 import Fixtures.MapMeasures
+import Fixtures.StatePlacesTesting
 import Whitefoot.Safety
 
 /-!
@@ -92,6 +93,7 @@ private def keyOf (_ : Source) (s : Tree) : Option KeyOffset :=
 
 private def selecting (prm : RowParams) : RowParams :=
   { prm with
+    subscript := fun src s => if (keyOf src s).isSome then none else prm.subscript src s
     key := keyOf, measure := fun _ s => if textOf s == ".len" then some .entries else none
     step := fun src s => match textOf s with
       | ".users" => some 0
@@ -232,6 +234,60 @@ private def untyped (src : Source) (f : SourceFn) : List String :=
   let all := typeEquations rows reading src f (bindingTy f) fun _ => none
   exprs ++ binds ++ if exprs.isEmpty && binds.isEmpty && all.any wrong then ["another equation"] else []
 
+/-! ## What the premises ask of a key
+
+`PlacesRead` and `TypesRead` have clauses of a map's bracket alone. The theorems that
+take them speak of this program only if its reading meets those too. -/
+
+/-- `KeyOperand` of an offset `a` of the kind `k`. -/
+private def operandOk (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (a : Tree) (k : KeyOffset) : Bool :=
+  (operandTy sp f pos a).any fun t =>
+    match k with
+    | .set => σ.rangeCells.any fun tc => tc.keySet t
+    | .bytes => ((σ.referent t).bind σ.element).any fun u => σ.sameTy u (σ.int 8 false)
+
+/-- `EntriesTyped` of a borrow of the type `ty`. -/
+private def entriesOk (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (m set : Tree) (ty : σ.Ty) : Bool :=
+  let found : Option Bool := do
+    let tc ← σ.rangeCells
+    let map ← (sp.exprTy f pos (borrowOf m)).bind σ.referent
+    let keys ← (sp.exprTy f pos (borrowOf set)).bind σ.referent
+    let own ← sp.exprTy f pos (placeExpr set)
+    let el ← tc.elem map
+    let selected ← (σ.referent ty).bind tc.entryView
+    return σ.sameTy own keys && tc.keySet keys && tc.keyed map && σ.sameTy selected el
+  found.getD false
+
+/-- The keyed brackets of a function's places, and the borrows by a key set. -/
+private def keyedParts (prm : RowParams) (src : Source) (f : SourceFn) : List String × List String :=
+  (((typedExprs f).flatMap fun (_, e) => match e.kids with
+      | [.node "atom" [p]] => (p.kids.filter fun s => (prm.key src s).isSome).map textOf
+      | _ => []).eraseDups,
+    ((typedExprs f).filterMap fun (_, e) =>
+      ((borrowedOutright e).bind (entriesBorrow? (prm.key src))).map fun _ => textOf e).eraseDups)
+
+/-- What fails of these clauses in a function: of `PlacesRead`, `places` at each step
+(`StepSelects`, with `KeySelects`), `keys` and `sets`, and of `TypesRead`, `entries`. -/
+private def keyProblems (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) : List String :=
+  (typedExprs f).flatMap fun (pos, e) =>
+    let place := match e.kids with
+      | [.node "atom" [p]] =>
+        let selects := match placeBase? f pos p with
+          | some (b, held, steps) => match Kernel.baseTy σ (bindingTy f) b held with
+            | some t => StatePlacesTesting.stepsProblems prm src σ (fun _ => []) t steps
+            | none => [s!"no type of {b}"]
+          | none => []
+        selects ++ p.kids.zipIdx.flatMap fun (s, i) => match prm.key src s, s.kids with
+          | some k, .leaf _ :: a :: _ =>
+            (if operandOk sp f pos a k then [] else [s!"offset {textOf s}"]) ++
+              if k == .set && i + 1 != p.kids.length then [s!"a step after {textOf s}"] else []
+          | _, _ => []
+      | _ => []
+    let entries := match (borrowedOutright e).bind (entriesBorrow? (prm.key src)), sp.exprTy f pos e with
+      | some (m, set), some ty => if entriesOk sp f pos m set ty then [] else [s!"entries {textOf e}"]
+      | _, _ => []
+    place ++ entries
+
 /-! ## The case's `main` -/
 
 private def picks : List CallForms.Pick :=
@@ -256,12 +312,12 @@ private def mainRun (text : String) (store : SPos) : List String :=
         | .stuck text => s!"{place}: {text}"
         | other => s!"{place}: {reprStr other}"
 
-/-- Whether the state has acts for the place of each write under a byte key, and
-for the same place were its bracket an integer's. -/
-private def keyedActs (src : Source) : List (Bool × Bool) := Id.run do
+/-- Whether the state has acts that evaluate the place of each write under a byte key,
+and that read it, where the reader classifies brackets by `key`. -/
+private def keyedActs (key : Source → Tree → Option KeyOffset) (src : Source) : List (Bool × Bool) := Id.run do
   let some f := src.fn? "main" | return []
   let rd : ActReads σ := { names := [("t", "t"), ("names", "names")], litTy := reading.litTy
-                           exprTy := reading.exprTy f [], key := keyOf src }
+                           exprTy := reading.exprTy f [], key := key src }
   return (typedExprs f).filterMap fun (_, e) =>
     match e.kids with
     | [.node "atom" [p]] =>
@@ -283,6 +339,34 @@ private def loaded : IO (Source × Source × String) := do
   OwnFixture.expectEq "the types of the case" (src.fns.map fun f => (f.name, untyped src f)) [("walk", []), ("main", [])]
 
 #eval show IO Unit from do
+  let (src, _, _) ← loaded
+  OwnFixture.expectEq "the keyed brackets of the case and the borrows by a key set" (src.fns.map (keyedParts rows src))
+    [(["[first^]", "[chosen^]"], ["&m^[first^]", "&m^[chosen^]"]),
+      (["[&names[0_u64..1_u64]]", "[&names[1_u64..2_u64]]"], [])]
+  OwnFixture.expectEq "what the premises ask of a key" (src.fns.map (keyProblems rows reading src)) [[], []]
+
+/-- Whether a problem is found in a function of the case under another reading. -/
+private def finds (src : Source) (name problem : String) (prm : RowParams) (sp : SourceStateParams σ := reading) : Bool :=
+  (src.fn? name).any fun f => (keyProblems prm sp src f).contains problem
+
+/-- The reading with the type `t` for the expressions of this text. -/
+private def retyped (text : String) (t : MT) : SourceStateParams σ :=
+  { reading with exprTy := fun f pos e => if textOf e == text then some t else reading.exprTy f pos e }
+
+private def calls (k : KeyOffset) : RowParams := { rows with key := fun src s => (keyOf src s).map fun _ => k }
+
+#eval show IO Unit from do
+  let (src, _, _) ← loaded
+  OwnFixture.expectEq "readings that do not meet what the premises ask of a key"
+    [finds src "walk" "offset [chosen^]" (calls .bytes),
+     finds src "main" "offset [&names[0_u64..1_u64]]" (calls .set),
+     finds src "walk" "key [chosen^]" { rows with subscript := Fixture.params.subscript },
+     finds src "main" "key [&names[0_u64..1_u64]]" { rows with subscript := Fixture.params.subscript },
+     finds src "walk" "entries &m^[chosen^]" rows (retyped "&m^[chosen^]" (one Ty.u64)),
+     finds src "walk" "entries &m^[chosen^]" rows (retyped "&m^" (one keysT)),
+     finds src "walk" "entries &m^[chosen^]" rows (retyped "&chosen^" (one mapT))] (List.replicate 7 true)
+
+#eval show IO Unit from do
   let (_, walk, _) ← loaded
   let ms := runOf walk
   OwnFixture.expectEq "the two rounds and the end, and the result" (readings ms, shown (ending ms)) (expected, "2")
@@ -299,7 +383,9 @@ private def loaded : IO (Source × Source × String) := do
 
 #eval show IO Unit from do
   let (src, _, _) ← loaded
-  OwnFixture.expectEq "acts of a byte key" (keyedActs src) [(false, false), (false, false)]
+  OwnFixture.expectEq "acts of a byte key" (keyedActs keyOf src) [(false, false), (false, false)]
+  -- The same places with no key in their brackets have acts, so the key is what leaves them out.
+  OwnFixture.expectEq "acts of the same places without a key" (keyedActs (fun _ _ => none) src) [(true, true), (true, true)]
 
 #eval show IO Unit from do
   let (_, _, text) ← loaded
@@ -338,6 +424,11 @@ private def ends (change : List String) := outcome (opened ++ change ++ ["  retu
 #eval OwnFixture.expectEq "binding the set's name again" (ends ["  set chosen = second;"]) (some ((true, true), [], []))
 #eval OwnFixture.expectEq "writing another set" (ends ["  set second^ = move spare;"]) (some ((true, true), [], []))
 #eval OwnFixture.expectEq "writing the selecting set" (ends ["  set first^ = move spare;"]) (some ((false, false), [], []))
+
+#eval OwnFixture.expectEq "a step after a key set"
+  ((treeOf (program ["  let held = m^[first^][0_u64];", "  return 0_u64;"])).map fun tree =>
+    let src := readSource tree
+    src.fns.map fun f => (keyProblems rows reading src f).contains "a step after [first^]") (some [true])
 
 /-! ## One entry of a selection -/
 
