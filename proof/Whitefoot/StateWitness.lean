@@ -106,7 +106,8 @@ def witnessValuation {σ : StateSetting} (src : Source) (a : ArrivalAt σ) (act 
 /-- The reference to a run an edge forms, as the state the
 edge's acts make gives it under the valuation `v` [REF-4]: the elements
 its endpoints select of the place it is taken of, whose descriptor `store`
-holds, or of what the reference it is taken through names. Nothing where they
+holds, or of what the reference it is taken through names. A key set selects the
+entries of the keys it holds in `store` [PRE-1]. Nothing where the operands
 select none. -/
 def RunFormed.held {σ : StateSetting} (x : RunFormed σ) (state : SPt → Option (State σ)) (v : SValuation)
     (store : Store) : Option Held := do
@@ -117,6 +118,10 @@ def RunFormed.held {σ : StateSetting} (x : RunFormed σ) (state : SPt → Optio
   let t ← ts.find? (RefTarget.selected v memo)
   if let .interval mode lo hi (some parent) := t.capture then
     return ← runPartOf tc store ((st.tyOf parent).bind σ.referent) mode (contentIn memo) parent lo hi
+  if let .entries map set := t.capture then
+    let some (.ref p ms) := contentIn memo map | none
+    let some (.ref q ss) := contentIn memo set | none
+    return (Sel.entries p (← (ownedAt store q).bind Prelude.KeySet.ofOwned)).capture (ms ++ ss ++ [q])
   let here := st.setRoot t.root t.ver
   let base ← if t.path.isEmpty then v.place t.root else placeAtPath σ here v t.root t.path
   let ty ← here.versionType t.root t.path
