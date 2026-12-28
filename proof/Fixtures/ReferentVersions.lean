@@ -570,6 +570,44 @@ private def draining : SuppliedCallStates.Prog :=
   FirstCaseCorners.expectNone draining.what bad
   if let .error why := linkedCuts draining "drain" "remove_at" 2 then throw (IO.userError why)
 
+/-- Compare both sides of a source call that itself calls a supplied
+instance. Both callers observe the new length through their own parameter. -/
+private def growing : SuppliedCallStates.Prog :=
+  let elem := Kernel.Ty.int 64 false
+  let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
+  { what := "place through a source call"
+    text := FirstCaseCorners.textOf [
+      "fn push(p: &Slots<u64, 4>) -> made: u64 writes(p) contract {",
+      "  requires p^.len < p^.cap;", "} {",
+      "  place_back(window: p, value: 7_u64);",
+      "  let x = p^.len;", "  return x;", "}", "",
+      "fn grow(p: &Slots<u64, 4>) -> made: u64 writes(p) contract {",
+      "  requires p^.len < p^.cap;", "} {",
+      "  let n = push(p: p);",
+      "  let y = p^.len;",
+      "  if n == y {", "    return y;", "  }", "  return 0_u64;", "}", "",
+      "fn main() -> status: std::process::ExitStatus pure {",
+      "  let w = slots_new::<u64, 4>();",
+      "  let z = grow(p: &w);",
+      "  if z == 1_u64 {", "    if w.len == 1_u64 {",
+      "      return std::process::exit_status(code: 7_u8);", "    }", "  }",
+      "  return std::process::exit_status(code: 1_u8);", "}"]
+    picks := [("place_back", [win, elem], []), ("slots_new", [elem], [.lit 4])]
+    tys := [("w", .owned win), ("p", .ref (.one win)), ("x", .owned elem),
+            ("n", .owned elem), ("y", .owned elem), ("z", .owned elem)]
+    through := [("push", ["p"]), ("grow", ["p"])]
+    typed := takingStates.typed
+    env := SuppliedCallStates.ends 0 7 }
+
+#eval SuppliedCallStates.report "window growth" [growing]
+
+#eval show IO Unit from do
+  FirstCaseCorners.expectNone growing.what <|
+    CallForms.check (growing.linked.map (·.code)) growing.env 7
+      [("std::process::exit_status", [CallForms.codeV 7])]
+  for (fn, target) in [("push", "place_back"), ("grow", "push")] do
+    if let .error why := linkedCuts growing fn target then throw (IO.userError s!"{fn}: {why}")
+
 /-! ## Instances that fail
 
 Each is an arrival of `oneArm 1` where one thing is taken away. -/
