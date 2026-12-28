@@ -4,6 +4,8 @@ import Whitefoot.CallProof.MemberFull
 
 namespace Kernel.CallProof
 
+open Joins RowComparison StrandLocal
+
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
   {ms : Nat → Machine SourcePt} {p t n j q : Nat} {st z : Strand SourcePt} {g fr : Frame SourcePt}
@@ -96,5 +98,70 @@ theorem Reading.child_call (F : Reading prog c r env ms p t n s x a)
     mem root (w := a.writes) true (fun m lem => cov m lem) (untouched _ _ (Nat.lt_succ_self _) less)
   rw [show X.path.upTo X.path.steps.length = X.path by simp [CodePath.upTo]] at back
   exact .inr ⟨gn, h, gf, gb, at', FullNode.of_covers bound mem ⟨arg, root⟩ mode back⟩
+
+/-- A child can write a result after leaving its frame. Its caller's
+control already named the destination. The initial member has no
+inherited destinations, so a tail transfer cannot add one here. -/
+theorem Reading.child_node (F : Reading prog c r env ms p t n s x a)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (fresh : FreshIn ms j t n y a)
+    (first : fr.act = (y, 0))
+    (begins : BeginsAt c env (ms q) s' z fr (ms (q + 1)) child) (lt : q < p)
+    (below : BegunFrom c env ms p child x)
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
+    (at_ : AtNode prog r fr.point fn i f b) (node : (b.node i).callSite? = some site) :
+    ∃ gn h gf gb, AtNode prog r fr.point gn h gf gb ∧
+      FullNode prog r (ms q) fr (ms (j + 1)).store gn h gb a.writes a.place := by
+  rcases F.child_call L passed fresh first begins lt below at_ node with ⟨_, res, cov⟩ | done_
+  · have R := F.all
+    have qp := Nat.le_of_lt lt
+    have jq : j < q := begun_later R.run L.begins.begins L.begins.lt .self qp
+      (first ▸ running_allocated begins.running)
+    rcases result_named R.run lt begins res with ⟨ctl, row, d, mem, rfl⟩ | ⟨d, mem, rfl⟩
+    · obtain ⟨_, look, act⟩ := F.made.actor
+      have qt : q < t := begun_later R.run begins lt below (Nat.le_of_lt F.lt)
+        (actor_allocated (R.run.started (Nat.le_of_lt F.lt)) (List.mem_of_find?_eq_some look) act)
+      have above : BegunFrom c env ms p (y, 0) child := first ▸ BegunFrom.step .self begins lt
+      have clean := (F.member_clean L (above.trans below) passed fresh (Nat.lt_trans jq qt)).2
+      have live : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun
+      refine ⟨fn, i, f, b, at_, R.node_written_at lt (Nat.le_of_lt qt) row at_ mem cov
+        (first.symm ▸ passed) a.writes jq live ?_⟩
+      rintro ⟨u, m, v, w, D, ju, pre, rest⟩
+      exact clean ⟨u, m, v, w, D, ju, .inl (by unfold Precedes at pre; omega), rest⟩
+    · obtain ⟨hy, hh⟩ := running_mem begins.running
+      have start : BeginsAt c env (ms j) st.id st g (ms (j + 1)) fr.act :=
+        first.symm ▸ L.begins.begins
+      have dest := (kept R.run q qp z hy).dests fr hh d mem j st.id st g jq start
+      rw [first] at dest
+      exact (L.noResult R.run ⟨_, dest, cov⟩).elim
+  · exact done_
+
+variable {Q : Type} {J : Judges Q} {view : LaunchReading SourcePt Q T}
+
+/-- At entry the read comparison has already excluded outside writes.
+Only the reading of the resolved contribution is needed here, with no
+further premises about intermediate selections or length changes. -/
+theorem MemberInputs.listed_initial (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root)
+    (qp : q ≤ p) (run : RunningFrame c env (ms q) s' z fr) (first : fr.act = (y, 0))
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (at_ : AtNode prog r fr.point fn i f b)
+    (full : FullNode prog r (ms q) fr (ms (j + 1)).store fn i b a.writes a.place)
+    (readings : ∀ X ∈ nodeContributes prog b i, ∀ arg, X.path.root = .refParam arg →
+      ∀ whole, (r.states fn i).resolve X.path = some whole →
+        ContributionAt prog r view ms j q g fr k.index fn i b X arg whole) :
+    ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
+  obtain ⟨X, mem, ⟨arg, root⟩, mode, whole, l, res, route, sel, selected, hit⟩ := full.route
+  have C := readings X mem arg root whole res
+  obtain ⟨_, _, _, _, _, listed, ordinary, writes, together⟩ := C.reading
+  have before := R.initial_walk I.rows L qp run first at_ (C.named f) root res
+    (l := l) (route.imp_right And.right) C.held C.target selected
+  refine listed.of_hit together (I.external R L passed refers) ordinary ?_
+    (fun w => writes (mode w)) route ⟨sel, before, hit⟩
+  rcases passed.kind with ⟨_, _, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> rfl
 
 end Kernel.CallProof

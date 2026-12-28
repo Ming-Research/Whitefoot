@@ -10,17 +10,6 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
   {prog : Prog T K} {c : C} {env : Env} {r : Realization T P} {ms : Nat → Machine P}
   {p t : Nat} {d : Place}
 
-/-- The last selection as well as the cuts used to climb the row.
-A summary can have steps beyond its anchor. -/
-def FullNode (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame P)
-    (S : Store) (fn : String) (i : Nat) (b : BodyView T) (write : Bool) (d : Place) : Prop :=
-  i < b.nodes.length ∧ ∃ X ∈ nodeContributes prog b i, (∃ z, X.path.root = .refParam z) ∧
-    (write = true → X.write = true) ∧
-    (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) write
-      (X.path.upTo (anchorSteps X.path.steps).length) d ∧
-    ∃ l ∈ (r.states fn i).reached write X.path,
-      Hit (r.states fn i).tc (r.val m fr) S fr.act (r.targets m fr) write d l.duringCall
-
 section
 
 variable {m : Machine P} {fr : Frame P} {S : Store} {fn : String} {i : Nat}
