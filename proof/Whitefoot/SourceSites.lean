@@ -19,9 +19,10 @@ statements runs in the starting strand [WAIT-3]. The resulting code
 member running the source's own rows for its region (`MemberRows.lean`), and
 uses the construct table's row at other points. The step before a launch reads
 the reference variables declared outside the site that its members name, and the
-launch gives each member their values (`usedRefs`); a member that binds one that
-outlives it (`boundRefs`) hands it back in its last step (`MemberAt.handBack`),
-overlapped or in order alike. Only explicitly supplied sites can use this
+launch gives each member their values (`usedRefs`). Overlapped or in order,
+a member's last step writes back the bindings that outlive it (`boundRefs`).
+If a reference names a place in the member's ending activation, the starter
+keeps its previous binding (`MemberAt.handBack`). Only explicitly supplied sites can use this
 transfer while the history proof requires derived sites to preserve outer
 reference bindings. Whether the implementation
 takes a site's permission is a machine input (`Env.overlap`). The code without
@@ -550,8 +551,8 @@ def SiteCode.marking (c : SiteCode) : SiteCode :=
 
 /-- The row at a point of a code with sites: a site's launch, or the step
 before it that reads what its members are given, a step of a
-member, a member's last step, which hands back bindings that outlive it, or the
-row the source has there. -/
+member, its last step with the lifetime check in `MemberAt.handBackEach`,
+or the row the source has there. -/
 def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.siteAt pt with
   | some s => siteRow c.base.params c.base.source s pt act

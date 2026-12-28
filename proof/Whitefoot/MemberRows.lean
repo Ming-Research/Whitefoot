@@ -13,9 +13,9 @@ changes nothing else: the reads, their order, the values computed and the
 controls are the source row's. A reference variable declared outside is read in
 the member's own activation, where the launch put its value: what the member
 reaches through it is then a place of a reference its own frame holds. One the
-member declares for the statements after it, or assigns, is written there too,
-and the member's last step writes it back to the variable of the activation that
-launched it (`MemberAt.handBack`).
+member declares for the statements after it, or assigns, is written there too.
+The last step writes the reference back to the starter unless it names a place
+in the member's own activation (`MemberAt.handBack`).
 
 A transfer that leaves the member's region ends the member, whatever it goes
 to (`MemberAt.next`); where control goes after the site is the launching
@@ -146,8 +146,8 @@ def handBackEach : List String → Row SourcePt
       then handBackEach names
       else .write (Place.binding (w.owner own n) n) h (handBackEach names)
 
-/-- The member's last step: it hands back the reference variables it binds and
-returns. No source name is a copy's (`copyPrefix`). -/
+/-- The member returns after handing back the references that pass
+`handBackEach`'s lifetime check. No source name is a copy's (`copyPrefix`). -/
 def handBack : Row SourcePt := w.handBackEach own (w.bound.filter fun n => (Place.binding own n).outsideCopies)
 
 end MemberAt

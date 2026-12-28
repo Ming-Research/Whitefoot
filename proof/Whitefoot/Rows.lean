@@ -215,8 +215,8 @@ function, the statement it is or the loop body it is one iteration of, and the
 activation each binding declared outside it belongs to, those of them that are
 reference variables whose value the launch gave the member (`given`), and those
 whose binding the member may write (`bound`). It has both in its own
-activation, and its last step writes each of the second back
-(`MemberAt.handBack`). -/
+activation. Its last step writes back each binding in `bound` unless the
+reference names a place in that activation (`MemberAt.handBack`). -/
 structure MemberAt where
   fn : String
   region : SPos
