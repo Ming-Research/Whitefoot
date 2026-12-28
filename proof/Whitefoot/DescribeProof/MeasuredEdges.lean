@@ -36,7 +36,7 @@ theorem invariant (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R sr
   refine ⟨u,w,trace,mid,m,finish rules (.along _ _ _ _ _ _ _ h.trace
     (.invariant q p acts inv site s a b prior out edge h.lookup taken)
     (.invariant q p acts inv site s a b prior out edge h.lookup (traced_run h.trace) taken apart available held))
-    ?_ m,((EdgeKeeps.acts rules.laws trace h.measured.wf ok).trans
+    ?_ m,((EdgeKeeps.ofActs rules.laws trace h.measured.wf ok).trans
       ⟨(localInvariantExtends _ _ rules.laws _ inv site mid.wf.wellFormed).1.1.1,keep⟩
       h.measured.wf mid.wf).close rules.laws m.wf,
     values.invariant rules.laws mid.wf.wellFormed _ inv site keep⟩
@@ -81,8 +81,8 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
     · obtain ⟨adds,wf⟩ := callContinuation_wf rules.laws arg.wf ok
       have back : EdgeKeeps (s.applyAll before) (callContinuation (R.setting src) (s.applyAll before) info) u z :=
         ⟨adds.nodes,kept⟩
-      exact ((EdgeKeeps.acts rules.laws left h.measured.wf pre).trans
-        (back.trans (EdgeKeeps.acts rules.laws right wf post) arg.wf wf) h.measured.wf arg.wf).close rules.laws raw.wf
+      exact ((EdgeKeeps.ofActs rules.laws left h.measured.wf pre).trans
+        (back.trans (EdgeKeeps.ofActs rules.laws right wf post) arg.wf wf) h.measured.wf arg.wf).close rules.laws raw.wf
     intro row start preSupport cuts postSupport
     have values := supply.values arg rules.laws ok done passed (argsBefore start preSupport) cuts
     exact (argsAfter values postSupport).measures rules.laws raw.wf.wellFormed

@@ -106,7 +106,7 @@ theorem step (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
   refine ⟨w,trace,m,finish rules (.along _ _ _ _ _ _ _ h.trace
     (.step _ _ _ _ _ _ _ _ edge h.lookup taken)
     (.step _ _ _ _ _ _ _ _ edge h.lookup (traced_run h.trace) taken)) ?_ m,
-    (EdgeKeeps.acts rules.laws trace h.measured.wf (forms.step _ _ _ _ edge h.lookup)).close rules.laws m.wf,
+    (EdgeKeeps.ofActs rules.laws trace h.measured.wf (forms.step _ _ _ _ edge h.lookup)).close rules.laws m.wf,
     fun _ start support => (values start support).measures rules.laws m.wf.wellFormed⟩
   simp only [edge,transferRule,h.lookup,Option.map_some]
 
@@ -134,7 +134,7 @@ theorem joinEdge (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
   exact ⟨w,raw,trace,post,m,⟨.along _ _ _ _ _ _ _ h.trace
     (.join q j fork inputs i p acts s a b prior out edge selected h.lookup taken)
     (.join q j fork inputs i p acts s a b prior out edge selected h.lookup run taken),lookup,closed⟩,
-    ((EdgeKeeps.acts rules.laws trace h.measured.wf ok).trans edgeKeeps h.measured.wf post.wf).close rules.laws m.wf,
+    ((EdgeKeeps.ofActs rules.laws trace h.measured.wf ok).trans edgeKeeps h.measured.wf post.wf).close rules.laws m.wf,
     contents,versions,
     fun _ start support => (values start support).joined contents⟩
 

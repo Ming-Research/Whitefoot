@@ -37,7 +37,7 @@ theorem trans {m : State σ} {u : SValuation} (one : EdgeKeeps s m v u) (two : E
 theorem close (edge : EdgeKeeps s t v w) (laws : StateLaws σ) (wf : WF t) : EdgeKeeps s t.readMeasures v w :=
   ⟨fun n hn => (readMeasures_more laws wf).quiet.adds.nodes n (edge.nodes n hn), edge.keeps⟩
 
-theorem acts (laws : StateLaws σ) (trace : ActInputs σ s acts a b v w) :
+theorem ofActs (laws : StateLaws σ) (trace : ActInputs σ s acts a b v w) :
     WF s → s.actsFormed acts = true → EdgeKeeps s (s.applyAll acts) v w := by
   induction trace with
   | nil => exact fun _ _ => ⟨fun _ h => h, fun _ _ => rfl⟩
