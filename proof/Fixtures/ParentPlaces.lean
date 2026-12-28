@@ -99,7 +99,8 @@ def fieldBelow := program pairDecl (lines (["let c = Pair(left: 1_u64, right: 2_
   "let x = &y^.right;", "set y = &v[2_u64];", away, "set v[3_u64] = c;", "set x^ = 9_u64;"] ++ readX))
 /-- A loop's header saves `y`, so the field after it is taken of one place. -/
 def ofSaved := program pairDecl (lines (["let c = Pair(left: 1_u64, right: 2_u64);",
-  "let v = array_filled::<Pair, 4>(value: c);", "let y = &v[0_u64];"] ++ twice "i" ["set y = &v[i];"] ++
+  "let v = array_filled::<Pair, 4>(value: c);", "let s = &v[0_u64..4_u64];", "let y = &s^[0_u64];"] ++
+  twice "i" ["set y^.left = 9_u64;", "set y = &s^[i];"] ++
   ["let x = &y^.right;", "set y = &v[2_u64];", "set v[3_u64] = c;", "set x^ = 9_u64;"] ++ readX))
 def inBranch := reading (taken ++ ["if 0_u64 < v[0_u64] {", "  " ++ away, "}"] ++ readX)
 /-- The arms take the element of different runs, and both runs are left. -/
