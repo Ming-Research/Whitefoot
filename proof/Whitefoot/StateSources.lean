@@ -1673,7 +1673,8 @@ storage, still has the parameters its referents' observations read
 (`State.formalsRooted`); a write below a referent root, and a reference formed
 there, are where the parameter still has what it was passed
 (`State.passedKept`); and a run of a range formal's root itself is a part of
-the run its reference names. No transfer checks the
+the run its reference names. A write through a reference has no target that
+may be a length of selected entries (`RefTarget.writable`). No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
@@ -1739,7 +1740,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         (if t.capture == .plain then st.capturePath t.root (t.path ++ place)
          else st.capturePath t.root t.path && (t.capture.below ++ place).subscripts.all st.readsVal &&
           (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)).isSome) &&
-        (!t.capture.isRun || State.startsAtOffset place)) &&
+        ((!t.capture.isRun || State.startsAtOffset place) && t.writable)) &&
       ((List.range targets.length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
       st.formalsRooted && st.placesKnown ref
