@@ -369,6 +369,7 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
     {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
@@ -390,9 +391,20 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
   refine lasts_entry know.laws arrival cover (ways.enters s act p sig a into arrival begins) own ?_
   obtain ⟨n, earlier, f, _, _, suffix, ready, arrives, first, rfl, rfl, _⟩ := begins
   have there := execution_suffix (m :: prior) n earlier ex suffix
+  have sub : earlier <:+ prior := by
+    obtain ⟨pre, eq⟩ := suffix
+    cases pre with
+    | nil =>
+      cases eq
+      exact List.suffix_refl _
+    | cons head rest =>
+      have tail := (List.cons.inj eq).2
+      exact (List.suffix_cons n earlier).trans ⟨rest, tail⟩
+  have before : EntryRecords.NoTransfer R src start received earlier :=
+    fun node past within => noTail node past (within.trans sub)
   obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
   exact FormalsApart.entry_separate (act := f.readAct) arrival (by rw [entry]; exact place)
-    (EntryRecords.reading_outside h free there ready) own
+    (EntryRecords.reading_outside h free before there ready) own
 
 end HeldReferences
 end DescribeProof
