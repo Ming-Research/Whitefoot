@@ -95,10 +95,10 @@ theorem no_stage {src : Source} {caller : String} {pi : PosInfo} (h : simple pi 
   have single := (Bool.and_eq_true_iff.mp h).1
   unfold listStage?
   rcases Bool.or_eq_true_iff.mp single with other | one
-  · exact if_neg fun is => bne_iff_ne.mp other (eq_of_beq is)
+  · exact ite_eq_right fun is => bne_iff_ne.mp other (eq_of_beq is)
   · have few : ¬ 2 ≤ (pi.stmt.kids.filter (·.prod == "expr")).length := Nat.not_le.mpr (of_decide_eq_true one)
     split
-    · exact if_neg fun h => few (of_decide_eq_true (Bool.and_eq_true_iff.mp h).1)
+    · exact ite_eq_right fun h => few (of_decide_eq_true (Bool.and_eq_true_iff.mp h).1)
     · rfl
 
 theorem call_candidate {s e : Tree} (h : DescribeProof.RowCall s e) : e ∈ candidates s := by
