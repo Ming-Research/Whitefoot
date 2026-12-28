@@ -189,7 +189,6 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     simp only [listed] at made
     obtain ⟨c, found, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨results, _, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
     obtain ⟨_, made⟩ := RootTypes.guarded made
     cases made
     have back := row.right (by decide) (by decide) found
