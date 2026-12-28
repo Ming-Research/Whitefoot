@@ -1,4 +1,5 @@
 import Whitefoot.Rows
+import Whitefoot.CopyNames
 import Whitefoot.MemberRows
 import Whitefoot.Concurrency
 import Whitefoot.SiteJudges
@@ -281,13 +282,14 @@ def readRefs (home : String → ActId) :
   | [], read, k => k read
   | n :: names, read, k => .read (Place.binding (home n) n) fun h => readRefs home names (read ++ [(n, h)]) k
 
-/-- What a launching point gives each member: the references it holds. A
-reference to a member's copy of a cell is none, and no step names one
-(`siteCode_copiesUnnamed`). -/
+/-- A launch passes references under names distinct from the machine's
+copies. Each target, range base and key must lie outside the copies and
+temporaries. References read from a plain store already meet this condition
+(`SourceCopies.readRefs_agree`). -/
 def SourcePt.refs (pt : SourcePt) : List (String × Held) :=
   match pt.caller with
   | some (.launch _ refs _) => refs.filter fun x =>
-      x.2.targets.isSome && !x.1.startsWith copyPrefix && x.2.places.all Place.outsideCopies
+      x.2.targets.isSome && !x.1.startsWith copyPrefix && x.2.places.all Place.isOpen
   | _ => []
 
 /-- The first point of a member that is a call the site's own strand reaches:
@@ -559,9 +561,7 @@ def SiteCode.marks (c : SiteCode) (fn : String) (p : SPos) : Bool :=
     c.sites.any fun s => s.fn == fn && s.solo.any fun m =>
       m.region.isPrefixOf p &&
         let x := MemberCtx.of c.base.params c.base.source f s.outer m
-        ((x.stmt? p).bind (x.cellWriteAt p)).any fun
-          | (r, .mark _, _) => (s.cells c.base.params c.base.source).any (·.root == r)
-          | _ => false
+        ((x.stmt? p).bind (x.markAt p)).any fun (r, _) => (s.cells c.base.params c.base.source).any (·.root == r)
 
 /-- The code as a member runs it: an assignment that marks a cell displaces no
 value. A member's own copy of the cell holds none until the member marks it

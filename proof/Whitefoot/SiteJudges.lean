@@ -769,8 +769,8 @@ obligations are not proved listed (`unproved`), and its certified loops.
 Overlap comes from `siteSeparate`, whose questions the one derivation answers;
 a certificate's from the same with its relations, and its basis from the basis
 alone. A row accumulates where the operation table gives it an identity at the
-type its key names, whatever the cell's number. No callee's body is read, so a
-call that writes a cell through a reference accumulates nothing. A boundary
+type its key names, whatever the cell's number. What a callee does with the
+referent of a reference parameter is read from its body (`bodyUses`). A boundary
 node counts as reaching a one-word cell. A write of a place that is not
 resolved, or whose type is not known, may reach a shared handle [PAR-1]. -/
 def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePlace)) (loops : List CertifiedAt)
@@ -781,8 +781,8 @@ def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePla
   steps := fun l => ((loops.find? (·.location == l.location)).bind (·.judge prm src)).getD noSteps
   basis := siteBasis R
   identity := fun _ => rowHasIdentity
-  body := fun _ => []
-  callees := []
+  body := bodyUses prm src
+  callees := src.fns.flatMap fun f => f.refParams.map (f.name, ·)
   next := fun _ => []
   oneWord := fun _ => true
   nodes := []
@@ -813,22 +813,35 @@ def judgesOfTable (prm : RowParams) (src : Source) (ms : List (Member SitePlace 
   dsimp only
   rw [ReadTable.look_readTable]
 
+/-- How the members `ms` accumulate the binding `r` [PAR-4], read with it as
+their only cell: by the row or the constant `Judges.cellAcc` finds. Where it is
+a constant, no member touches the cell otherwise than by assigning it: a member's
+copy of such a cell holds nothing before the member marks it, so a read of it,
+even one whose value nothing uses, would find none. -/
+def cellHow (prm : RowParams) (src : Source) (serves : Serves) (ms : List MemberCtx) (r : String) : Option CellBy :=
+  let ms := ms.map (·.withCells [r])
+  let uses := ms.flatMap fun c => c.view.accesses.map (·.use)
+  match (siteJudges prm src [] []).cellAcc serves uses 0 with
+  | some (.op key) =>
+    (ms.head?.bind (·.cellType 0)).bind fun t => (Op.all.find? fun o => (CellBy.op o t).key == key).map (.op · t)
+  | some (.mark _) =>
+    let onlyMarks := uses.all fun
+      | .markWrite .. => true
+      | u => u.cell?.isNone
+    match ms.flatMap (·.marksOf r) with
+    | v :: vs => if onlyMarks && vs.all (· == v) then some (.mark v) else none
+    | [] => none
+  | none => none
+
 /-- The cells the members `ms` accumulate [PAR-4]: of the bindings declared
-outside them that some member writes by a form that accumulates one, those that
-`Judges.cellAcc` accepts, each member's accesses told with all of these as its
-cells (`MemberCtx.view`), and all written in one way. -/
+outside them that they assign whole or pass to a function, those they accumulate
+in one way (`cellHow`). Each is judged by itself, so what bars one leaves the
+others. -/
 def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) : List SiteCell :=
-  let writes := ms.flatMap fun m => (MemberCtx.of prm src f outer m).cellWrites
-  let roots := (writes.map (·.1)).eraseDups
-  if roots.isEmpty then []
-  else
-    let uses := ms.flatMap fun m => (MemberCtx.of prm src f outer m roots).view.accesses.map (·.use)
-    roots.zipIdx.filterMap fun (r, i) =>
-      (writes.lookup r).bind fun how =>
-        if ((siteJudges prm src [] []).cellAcc serves uses i).isSome && writes.all (fun w => w.1 != r || w.2 == how) then
-          how.family?.map fun family => { root := r, how, family }
-        else none
+  let members := ms.map fun m => MemberCtx.of prm src f outer m
+  (members.flatMap (·.candidates)).eraseDups.filterMap fun r =>
+    (cellHow prm src serves members r).bind fun how => how.family?.map fun family => { root := r, how, family }
 
 /-- The views of the members `ms` of one site, each with whether its obligations
 are proved, the cells they accumulate told as such; none when one of them has no
@@ -1003,7 +1016,7 @@ def mayAccumulate (w : SitePlace) : Bool :=
 /-- Whether something the draft judges a certificate by is left out where it
 could change the verdict: a step may name a type's invariant (`namesType`), or of
 two accesses that the reading leaves overlapping, without the steps where there
-are any, the pair may accumulate one cell in a form not yet read (#2150, #2151, #2152) or was compared in part
+are any, the pair may accumulate one cell in a form not yet read (#2150, #2152) or was compared in part
 (`pairPartial`). -/
 def leavesOut (v : CertifiedLoop SitePlace) (R : SoloReader src := memberReads prm src) : Bool :=
   let J := siteJudges prm src [] [l] R
@@ -1055,7 +1068,7 @@ gives is one the draft gives:
 - a part of the source it does not follow that may give the draft a fact
   (`CertifiedAt.unfollowed`);
 - a step that may name a type's invariant (#2207);
-- two accesses left overlapping that may accumulate one cell in a form not yet read (#2150, #2151, #2152), or whose
+- two accesses left overlapping that may accumulate one cell in a form not yet read (#2150, #2152), or whose
   comparison is not formed or lacks something the operation table says of a row's
   result (`pairPartial`, #2190);
 - two accesses left overlapping of which one is to a place whose target, or an
