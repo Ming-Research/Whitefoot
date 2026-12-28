@@ -170,12 +170,11 @@ theorem making_ran (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.started src entryStart received) env m s = some m1) :
-    ∃ a out, Along R src m prior s f st0 inputs acts a out ∧ a.store = t ∧
+    : ∃ a out, Along R src m prior s f st0 inputs acts a out ∧ a.store = t ∧
       ValidAs m s f.readAct events (st0.applyAll acts) a ∧
       RefsLast (st0.applyAll acts) f.readAct (m.emit s (events.map RowEvent.toEvKind)).trace a ∧
       (∀ r, a.place r = (R.reading src m prior s f).place r) ∧
-      ((∃ walk v, c = .create .shared walk v d { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }) ∨
+      ((∃ kind walk v, c = .create kind walk v d { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }) ∨
         ∃ o, c = .share o d { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }) := by
   have row := H.evaluates h.laws expressions making.reads
   have edge := (making.onEdge h H).before.before
@@ -189,13 +188,7 @@ theorem making_ran (free : RaceFreeRuns (R.started src entryStart received) env)
     exact all.1
   refine ⟨a, out, along, rfl, valid,
     refs_last logged (references_home H others h.laws along (atom_eats making.gives) before),
-    row.places along edge rootless, ?_⟩
-  rcases control with ⟨kind, walk, v, rfl⟩ | ⟨o, rfl⟩
-  · have hfrom := step_from h free reach H.at_ step
-    obtain ⟨run, _⟩ := ready_running reach H.ready H.at_
-    obtain rfl := WaitingCreate.created_shared (R := w.realized src env entryStart received) hfrom.1 run ran
-    exact .inl ⟨walk, v, rfl⟩
-  · exact .inr ⟨o, rfl⟩
+    row.places along edge rootless, control⟩
 
 omit making in
 /-- The edge of a row whose acts lead to the machine after the step was taken. -/
@@ -246,6 +239,7 @@ theorem bound_goes {y root ver : String}
       [.declare y root name ver] owns gone)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (own : referentBinding root = none)
@@ -257,7 +251,7 @@ theorem bound_goes {y root ver : String}
     (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨a, out, along, rfl, valid, refs, places, control⟩ :=
-    making_ran making h H free reach others expressions ran step
+    making_ran making h H free reach others expressions ran
   have rootless := atom_rootless making.gives
   have formed := making.formed h H
   have edge := making.onEdge h H
@@ -282,8 +276,8 @@ theorem bound_goes {y root ver : String}
       (fun r => by rw [same]; exact places r) last quiet (fun v _ => ?_) found on
     rw [slots]
     rfl
-  rcases control with ⟨walk, v, rfl⟩ | ⟨o, rfl⟩
-  · obtain ⟨a1, out1, taken, same, put, ends⟩ := created_taken h free reach others writes h.validity H.ready H.at_ along
+  rcases control with ⟨kind, walk, v, rfl⟩ | ⟨o, rfl⟩
+  · obtain ⟨a1, out1, taken, same, put, ends⟩ := created_taken h free reach within others writes h.validity H.ready H.at_ along
       edge rootless places formed making.typed valid refs own place ran step
     exact ⟨fun _ _ _ is => (nomatch is), goes a1 out1 taken same put ends fun _ _ _ _ _ is => nomatch is⟩
   · obtain ⟨a1, out1, taken, same, put, ends⟩ := shared_taken h free reach writes h.validity H.ready H.at_ along edge
@@ -297,6 +291,7 @@ theorem kept_goes {slot : String}
       (Place.binding f.readAct slot) q [] owns gone)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (plain : m.Plain) (reserved : ¬ OpenName slot) (unnamed : ∀ r ∈ st0.roots, r.1 ≠ slot)
@@ -308,7 +303,7 @@ theorem kept_goes {slot : String}
     (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨a, out, along, rfl, valid, refs, places, control⟩ :=
-    making_ran making h H free reach others expressions ran step
+    making_ran making h H free reach others expressions ran
   have rootless := atom_rootless making.gives
   have formed := making.formed h H
   have home_ : OwnPlaces f.act (st0.applyAll acts) a := by
@@ -350,9 +345,9 @@ theorem kept_goes {slot : String}
     exact own_known formed from_
   have mine : Place.binding f.readAct slot = Place.binding f.act slot := by
     rw [H.own]
-  rcases control with ⟨walk, v, rfl⟩ | ⟨o, rfl⟩
+  rcases control with ⟨kind, walk, v, rfl⟩ | ⟨o, rfl⟩
   · rw [mine] at ran
-    obtain ⟨o, taken, there, ends⟩ := created_kept h free reach others H.ready H.at_ along rootless places formed
+    obtain ⟨o, taken, there, ends⟩ := created_kept h free reach within others H.ready H.at_ along rootless places formed
       making.typed valid apart ran step
     exact ⟨fun _ _ _ is => (nomatch is), goes o _ taken (known o) there ends fun _ _ _ _ _ is => nomatch is⟩
   · rw [mine] at ran
@@ -589,6 +584,7 @@ theorem binding_goes (h : DescribePremises w permits src env entryStart received
         stmtContinuation posInfo fn f.point.pos q)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) :
     SharingRow R src env m prior s f strand := by
@@ -599,7 +595,7 @@ theorem binding_goes (h : DescribePremises w permits src env entryStart received
   obtain ⟨t, on', rfl⟩ := Option.map_eq_some_iff.1 there
   refine making.sharing h H expressions ?_
   intro t events c m1 st1 g ran step found on
-  refine bound_goes h H making free reach others expressions writes (binder_own _ _)
+  refine bound_goes h H making free reach within others expressions writes (binder_own _ _)
     (continuation_slots h.reads H (by rw [← open_.kind]; exact ret) (fun zero => ?_) (following_came on') unread)
     ran step found on
   obtain ⟨stmt, moved⟩ := open_.first zero
@@ -618,6 +614,7 @@ theorem keeping_goes (h : DescribePremises w permits src env entryStart received
     (quiet : leavingRootsBy posInfo fn f.point.pos 0 f.point.pos phase [] = []) (plain : m.Plain)
     (unnamed : SlotsApart st0) (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) :
     SharingRow R src env m prior s f strand := by
@@ -628,7 +625,7 @@ theorem keeping_goes (h : DescribePremises w permits src env entryStart received
   obtain rfl := Option.some.inj there
   refine making.sharing h H expressions ?_
   intro t events c m1 st1 g ran step found on
-  exact kept_goes h H making free reach others expressions writes plain (slot_reserved _)
+  exact kept_goes h H making free reach within others expressions writes plain (slot_reserved _)
     (fun r mem => (unnamed r mem).2 _) (slots_one late) ran step found on
 
 end Forms

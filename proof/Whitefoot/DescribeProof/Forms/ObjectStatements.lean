@@ -203,6 +203,7 @@ theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (delivers : DeliveriesStay fn f.point.pos) (plain : m.Plain)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) :
     SharingRow R src env m prior s f strand := by
@@ -221,14 +222,14 @@ theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
     have ret : pi.stmt.prod ≠ "return_stmt" := by
       rcases kind with ⟨kind, _⟩ | ⟨kind, _⟩ <;> rw [kind] <;> decide
     refine binding_goes h H source open_ makes kids mem object ret passed (second_row H open_ f.act fun pi' same =>
-      jumps f.act pi' same) (fun q next => ?_) free reach others expressions writes
+      jumps f.act pi' same) (fun q next => ?_) free reach within others expressions writes
     rcases kind with ⟨_, rfl⟩ | ⟨give, init⟩
     · exact SiteResume.continuation_stays H.stands next 0
     · exact delivers (by simp [prodAt, H.stands, ← open_.kind, give]) at0 x q init next
   | keeps phase late makes =>
     rw [← at_] at makes
     refine keeping_goes h H source open_ makes kids mem object (late.imp_right And.left) ?_ plain
-      (slots_apart H h.accepts h.reads h.laws) free reach others expressions writes
+      (slots_apart H h.accepts h.reads h.laws) free reach within others expressions writes
     rcases late with rfl | ⟨rfl, kind⟩
     · exact first_quiet
     · exact released_quiet H.stands (by rw [← open_.kind]; exact kind)

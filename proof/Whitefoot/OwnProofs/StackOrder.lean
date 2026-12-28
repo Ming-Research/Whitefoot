@@ -205,12 +205,14 @@ private theorem Limits.roots [Named] {a : ActId} {x : String} {ts : List Place} 
     · exact (h.2.1 q hk).accessible⟩
 
 /-- Where object `o` is not admitted, no root of the reference is its state. -/
-private theorem Limits.unnamed {o : ObjId} {a : ActId} {x : String} {ts : List Place} {support : RefSupport}
-    (h : @Limits ⟨(· ≠ o)⟩ old a x ts support) : ExitFacts.rootsOf ts support (· ≠ .state o) := by
+private theorem Limits.unnamed {k : ObjKind} {o : ObjId} {a : ActId} {x : String} {ts : List Place} {support : RefSupport}
+    (h : @Limits ⟨(· ≠ o)⟩ old a x ts support) : ExitFacts.rootsOf ts support (· ≠ k.root o) := by
   let _ : Named := ⟨(· ≠ o)⟩
-  have apart : ∀ r, Before a r → r ≠ .state o := by
+  have apart : ∀ r, Before a r → r ≠ k.root o := by
     rintro r before rfl
-    exact before rfl
+    cases k with
+    | shared => exact before rfl
+    | frozen | word => exact before.elim
   refine ⟨fun q hq => apart _ (h.1.1 q hq), fun q hq => ?_⟩
   rcases List.mem_append.mp hq with hb | hk
   · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
@@ -2724,16 +2726,16 @@ theorem unnamed {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m)
   have inv := kept h fun n hn o' some => show o' ≠ o from
     fun eq => some (by rw [eq]; exact absent n hn)
   obtain ⟨_, _, _, lim⟩ := inv.1 r v hv ts ht
-  exact lim.unnamed
+  exact lim.unnamed (k := .shared)
 
 /-- Nor does one of the store a row leaves that begins no atomic statement on
 the object. -/
-theorem unnamedAfterRow {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
+theorem unnamedAfterRow {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
     (absent : ∀ n, K n → n.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
     {evs : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs ctl) (other : ∀ hd n, ctl ≠ .atomicBegin o hd n) {r : Root}
     {v : Held} {ts : List Place} (hv : (r, v) ∈ t.roots) (ht : v.targets = some ts) :
-    ExitFacts.rootsOf ts v.support (· ≠ .state o) := by
+    ExitFacts.rootsOf ts v.support (· ≠ k.root o) := by
   let _ : Named := ⟨(· ≠ o)⟩
   have inv := kept h fun n hn o' some => show o' ≠ o from
     fun eq => some (by rw [eq]; exact absent n hn)
@@ -2743,12 +2745,12 @@ theorem unnamedAfterRow {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
 
 /-- Each record of a row binds a reference that does not name the object, or is
 of the root at which the row begins an atomic statement on another one. -/
-theorem unnamedRecords {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
+theorem unnamedRecords {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
     (absent : ∀ n, K n → n.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
     {evs : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs ctl) (other : ∀ hd n, ctl ≠ .atomicBegin o hd n) {r : Root}
     {ts : List Place} {base : RefSupport} (mem : RowEvent.refBind r ts base ∈ evs) :
-    ExitFacts.rootsOf ts base (· ≠ .state o) ∨
+    ExitFacts.rootsOf ts base (· ≠ k.root o) ∨
       ∃ o' hd n, ctl = .atomicBegin o' hd n ∧ t.root? r = some (.ref ⟨.state o', []⟩) := by
   let _ : Named := ⟨(· ≠ o)⟩
   have inv := kept h fun n hn o' some => show o' ≠ o from
@@ -2759,14 +2761,14 @@ theorem unnamedRecords {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWi
   · exact .inr begins
 
 /-- No argument a row passes to the activation it begins names it. -/
-theorem unnamedArgs {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
+theorem unnamedArgs {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
     (absent : ∀ n, K n → n.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
     {evs : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs ctl) {args : List (String × Held)}
     (passes : (∃ e ds n, ctl = .call e args ds n) ∨ (∃ e d n w, ctl = .start e args d n w) ∨
       ∃ e rel, ctl = .tail e args rel)
     {z : String × Held} (mem : z ∈ args) {ts : List Place} (ht : z.2.targets = some ts) :
-    ExitFacts.rootsOf ts z.2.support (· ≠ .state o) := by
+    ExitFacts.rootsOf ts z.2.support (· ≠ k.root o) := by
   let _ : Named := ⟨(· ≠ o)⟩
   have inv := kept h fun n hn o' some => show o' ≠ o from
     fun eq => some (by rw [eq]; exact absent n hn)

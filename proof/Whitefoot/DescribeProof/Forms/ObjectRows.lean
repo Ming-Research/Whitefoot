@@ -10,38 +10,12 @@ import Whitefoot.DescribeProof.Forms.SecondRow
 Such a row evaluates one atom and ends with the creation, or reads the handle the
 atom's reference selects and ends with the share (`does_object`). The acts of the
 atom lead to an arrival with the row's store and the validity of its records
-(`ObjectRow`). The row's kind of object is a shared one: no other has an event of
-the ownership program (`created_shared`). A handle that goes to the statement's
+(`ObjectRow`). A handle that goes to the statement's
 hidden slot is apart from what that arrival names (`slot_apart`), so the two ends
 of the row lead to one that agrees with the machine (`slot_taken`).
 -/
 
 namespace Kernel
-
-/-! ## The kind of a creation -/
-
-namespace WaitingCreate
-
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
-  {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {k : ObjKind} {w : Owned → List ObjId}
-  {v : Owned} {d : Place} {n : P}
-
-/-- A realized row makes a shared object. -/
-theorem created_shared (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (hres : R.result m st f = .ok store evs (.create k w v d n)) : k = .shared := by
-  obtain ⟨fn, j, _, rz⟩ := realizes_at reach.1 run
-  unfold Realized.result at hres
-  rw [hres] at rz
-  obtain ⟨c, input, node, _, acts, _⟩ := stepRealizes_ok rz
-  simp only [stepActs, Bool.and_eq_true] at acts
-  have control := acts.2
-  unfold controlMatches at control
-  cases k with
-  | shared => rfl
-  | frozen => simp at control
-  | word => simp at control
-
-end WaitingCreate
 
 namespace FormsProof
 
