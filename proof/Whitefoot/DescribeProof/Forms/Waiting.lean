@@ -35,7 +35,7 @@ theorem waits_before {m n : Machine P} {src : StepSource} {X : Strand P} {o : Ob
     {seen : List (Held × Nat)} {next : P} (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some n) (look : n.strand? s = some X) (mode : X.mode = .atomic o h seen next) :
     (∃ x f callers store evs, Ready m s f ∧ m.strand? s = some x ∧
-        StepUses.Ran c m x f callers store evs (.atomicBegin o h next) ∧ X.frames = f :: callers) ∨
+        StepUses.Ran c m x f callers store evs (.atomicBegin o h next) ∧ X.frames = f :: callers ∧ stepBy c env m s = some n) ∨
       ∃ x old, m.strand? s = some x ∧ x.mode = .atomic o h old next ∧ X.frames = x.frames := by
   by_cases same : s = src.concerns
   · cases src with
@@ -46,7 +46,7 @@ theorem waits_before {m n : Machine P} {src : StepSource} {X : Strand P} {o : Ob
       obtain ⟨frames, began | ⟨old, was, _⟩⟩ := StepHistory.modeAfter step found look mode
       · obtain ⟨_, f, callers, store, evs, ran⟩ := began
         exact .inl ⟨x, f, callers, store, evs, ⟨live, x, found, active, ran.owes, ran.mode, callers, ran.frames⟩,
-          found, ran, frames.trans ran.frames⟩
+          found, ran, frames.trans ran.frames, step⟩
       · exact .inr ⟨x, old, found, was, frames⟩
     | host s' =>
       exfalso
@@ -74,6 +74,7 @@ theorem waited {o : ObjId} {h : Atomic} {next : P} : ∀ (prior : List (Machine 
       ∃ made earlier x f callers store evs, (made :: earlier) <:+ prior ∧ Ready made s f ∧
         made.strand? s = some x ∧ StepUses.Ran c made x f callers store evs (.atomicBegin o h next) ∧
         X.frames = f :: callers ∧
+        (∃ after, (after :: made :: earlier) <:+ (m :: prior) ∧ stepBy c env made s = some after) ∧
         ∀ n later, (n :: later) <:+ (m :: prior) → earlier.length < later.length → ∀ g, ¬ Ready n s g
   | [], m, ex, X, seen, look, mode => by
     have start : m = Machine.start c := ex
@@ -89,19 +90,19 @@ theorem waited {o : ObjId} {h : Atomic} {next : P} : ∀ (prior : List (Machine 
       rw [mode] at run
       cases run
     rcases waits_before (newest_reached earlier) step look mode with
-      ⟨x, f, callers, store, evs, ready, found, ran, frames⟩ | ⟨x, old, found, was, frames⟩
+      ⟨x, f, callers, store, evs, ready, found, ran, frames, took⟩ | ⟨x, old, found, was, frames⟩
     · refine ⟨m0, before, x, f, callers, store, evs, List.suffix_refl _, ready, found, ran, frames,
-        fun n later sub longer => ?_⟩
+        ⟨m, List.suffix_refl _, took⟩, fun n later sub longer => ?_⟩
       rcases List.suffix_cons_iff.1 sub with eq | shorter
       · cases eq
         exact idle
       · have := shorter.length_le
         simp only [List.length_cons] at this
         omega
-    · obtain ⟨made, rest, y, f, callers, store, evs, sub, ready, found', ran, frames', none_⟩ :=
+    · obtain ⟨made, rest, y, f, callers, store, evs, sub, ready, found', ran, frames', ⟨after, tail, took⟩, none_⟩ :=
         waited before m0 earlier x old found was
       refine ⟨made, rest, y, f, callers, store, evs, sub.trans (List.suffix_cons _ _), ready, found', ran,
-        frames.trans frames', fun n later sub' longer => ?_⟩
+        frames.trans frames', ⟨after, tail.trans (List.suffix_cons _ _), took⟩, fun n later sub' longer => ?_⟩
       rcases List.suffix_cons_iff.1 sub' with eq | shorter
       · cases eq
         exact idle
@@ -153,13 +154,16 @@ theorem waiting_run (so : DescribedSoFar (R := R) src env entryStart received m 
     (mode : st.mode = .atomic o header seen next) (frames : st.frames = f :: callers) :
     ∃ made earlier x store evs inputs, (made :: earlier) <:+ prior ∧ Ready made s f ∧ made.strand? s = some x ∧
       StepUses.Ran (R.started src entryStart received) made x f callers store evs (.atomicBegin o header next) ∧
+      (∃ after, (after :: made :: earlier) <:+ (m :: prior) ∧
+        stepBy (R.started src entryStart received) env made s = some after) ∧
+      (∀ n later, (n :: later) <:+ prior → earlier.length < later.length → ∀ g, ¬ Ready n s g) ∧
       R.RunAtRow src prior s f inputs ∧
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src made earlier s f)
         (R.reading src m prior s f) ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       R.StartedHold src (m :: prior) s f inputs := by
-  obtain ⟨made, earlier, x, f', callers', store, evs, sub, ready, found, ran, eq, idle⟩ :=
+  obtain ⟨made, earlier, x, f', callers', store, evs, sub, ready, found, ran, eq, after, idle⟩ :=
     waited prior m so.execution st seen look mode
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
@@ -167,7 +171,8 @@ theorem waiting_run (so : DescribedSoFar (R := R) src env entryStart received m 
   obtain ⟨settles, valid, took, followed⟩ :=
     others.waits made earlier sub s f o header seen next st callers ready look owes mode frames idle inputs traced
   obtain ⟨more, longer⟩ := sub.trans (List.suffix_cons m prior)
-  refine ⟨made, earlier, x, store, evs, inputs, sub, ready, found, ran,
+  refine ⟨made, earlier, x, store, evs, inputs, sub, ready, found, ran, after,
+    (fun n later within => idle n later (within.trans (List.suffix_cons _ _))),
     ⟨made, earlier, sub, ready, fun n later within => idle n later (within.trans (List.suffix_cons _ _)), traced⟩,
     ⟨_, ?_, .inr ⟨f, rfl, rfl, rfl, took, settles, valid⟩⟩, settles, followed follows,
     started_waiting sub ready found ran idle started⟩
