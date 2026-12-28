@@ -103,15 +103,6 @@ theorem witness_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : 
 
 /-! ## The key sets a place inherits, and the selecting set itself -/
 
-/-- A typed place rooted at a binding names a declared one. -/
-theorem typed_user {p : RPlace Ty} {t : Ty} (typed : d.b.placeTy d.R.tc p = some t) {x : String}
-    (root : p.root = .binding x) : machineName x = false := by
-  unfold Body.placeTy at typed
-  simp only [root] at typed
-  cases hd : d.b.decl? x with
-  | none => simp [hd] at typed
-  | some m => exact RowTail.decl_not_machine d.toRowRun hd
-
 /-- Each key set a place inherits at an event boundary is an argument's or is
 selected by a dependency of the place. -/
 theorem inherited {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
@@ -203,13 +194,13 @@ theorem selecting_key {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty
   obtain ⟨t, placed, isSet, fresh, typed⟩ := d.toRowRun.keys_checked events boundary set
   obtain ⟨l, hl, selected, known, bases⟩ := RowBinding.selecting_location boundary he
     (shared_of_witnesses atBoundary) (show y ∈ (Ev.formEntries y m keys i).boundRefs by simp [Ev.boundRefs])
-    (fun x root => typed_user placed root) set fresh (FirstEvent.formation checked)
+    set fresh (FirstEvent.formation checked)
   have good := RowEdit.prefix_good (d := d.toRowRun) hp
   have paths := good.resolve (c := d.context) (p := keys)
     (by simpa using RowBinding.fresh_suffix fresh) trivial access l hl
   have named := node_named_place he hk
   have plain := SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun hp) named l hl
-  refine ⟨l, hl, resolved_state hp (RowTail.place_not_state d.toRowRun he hk) hl, d.R.val d.m d.f,
+  refine ⟨l, hl, resolved_state hp (RowOperands.place_not_state d.toRowRun he hk) hl, d.R.val d.m d.f,
     fun _ _ => rfl, reads_iff.mpr ⟨?_, ?_, selected.holds, known, ?_, ?_⟩⟩
   · exact placed_of (fun mem => paths.known _ mem rfl) paths.knownParts
   · rintro a id suf _ rfl
@@ -313,7 +304,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
         have unchanged := kept (.binding d.f.act (entryName z)) (by
           intro n hn eq
           obtain ⟨t, decl⟩ := RowBinding.binding_declared (d := d.toRowRun) he hn
-          have user := RowTail.decl_not_machine d.toRowRun decl
+          have user := RowOperands.decl_not_machine d.toRowRun decl
           rw [← (Root.binding.inj eq).2, Creation.entry_machine] at user
           cases user)
         simp only [rootSel, unchanged]
