@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.StateProof.CarriedMeasures
 
 /-! # Coverage and measure typing with the same input witness
@@ -68,15 +69,18 @@ theorem joined (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceC
     {j : String} {i : Nat} {fork : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (wfs : ∀ st ∈ inputs, st.WellFormed = true)
     (input : inputs[i]? = some s) (fresh : s.namesJoin j = false)
-    (facts : fork.facts ⊆ s.facts) (forms : fork.carried ⊆ s.carried) :
+    (facts : fork.facts ⊆ s.facts) (forms : fork.carried ⊆ s.carried)
+    (rooted : ∀ t ∈ inputs, t.knownRooted = true) :
     let u := v.atJoin s a j i
     Measured (join σ j fork inputs) (joinArrival a j i)
       (fun z => ∃ y, prior y ∧ CoversUnder σ s a y ∧ z = y.atJoin s a j i) u ∧
-      KeepsInputs s v u ∧ (VersionsTyped s v → VersionsTyped (join σ j fork inputs) u) := by
-  obtain ⟨keep,cov,holds,versions,typed,ct,_⟩ := join_input laws formed wfs input fresh facts forms
+      KeepsInputs s v u ∧ (VersionsTyped s v → VersionsTyped (join σ j fork inputs) u) ∧
+      FormsProof.JoinedContents s (join σ j fork inputs).readMeasures v u := by
+  obtain ⟨keep,cov,holds,versions,typed,ct,_,_,take⟩ := join_input laws formed wfs input fresh facts forms
     h.covered h.holds (constantsInStore_stores h.stores rfl rfl) cells theory h.typed h.carried
   exact ⟨⟨wellFormed_iff.mp (joinExtends σ laws j fork inputs formed wfs).1,
-    ⟨v,h.input,h.covered,rfl⟩,h.stores,cov,typed,holds,ct⟩,keep,versions⟩
+    ⟨v,h.input,h.covered,rfl⟩,h.stores,cov,typed,holds,ct⟩,keep,versions,
+    FormsProof.contents_of_take take rooted keep⟩
 
 theorem invariant (h : Measured s a prior v) (laws : StateLaws σ)
     {derive : State σ → Obligation → Bool} {inv : LocalInvariant} (site : String)

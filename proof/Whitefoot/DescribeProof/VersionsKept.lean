@@ -315,6 +315,46 @@ structure JoinedContents (st T : State σ) (v w : SValuation) : Prop where
   value : ∀ r ver, (r, ver) ∈ T.roots → ∃ e, st.rootVer r = some e ∧
     contentValue (evalAll σ w T) ver = contentValue (evalAll σ v st) e
 
+/-- Transport the actual choice without asking for destination coverage. -/
+theorem contents_of_take {j : String} {fork : State σ} {inputs : List (State σ)}
+    {i k : Nat} {st first : State σ} {v w : SValuation}
+    (take : JoinCovered.Take j fork inputs i k st first (joinWhole σ j fork inputs) w)
+    (rooted : ∀ s ∈ inputs, s.knownRooted = true) (keeps : KeepsInputs st v w) :
+    JoinedContents st (join σ j fork inputs).readMeasures v w := by
+  have laws := take.laws
+  have hJ := take.jwf
+  have quiet := Extend.join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (Extend.wellFormed_iff.1 hJ)
+  have hJoin := quiet.2.wellFormed
+  have more := StateProof.measuresCover laws hJoin
+  have kept := readMeasures_kept (join σ j fork inputs)
+  have sub : ∀ n ∈ (joinWhole σ j fork inputs).nodes, n ∈ (join σ j fork inputs).readMeasures.nodes :=
+    fun n mem => more.2.1.1.1 n (quiet.1.adds.nodes n mem)
+  have roots : (join σ j fork inputs).readMeasures.roots = (joinWhole σ j fork inputs).roots :=
+    kept.roots.trans quiet.1.roots
+  have known : (join σ j fork inputs).readMeasures.known = (joinWhole σ j fork inputs).known :=
+    kept.known.trans quiet.1.known
+  have hst := take.wf st take.mem
+  have old := take_carries take rooted
+  have under : ∀ {y : String}, st.has y = true → contentIn (evalAll σ w st) y = contentIn (evalAll σ v st) y :=
+    fun has => content_carried hst hst (fun _ h => h) keeps has
+  have carries : Carries st (join σ j fork inputs).readMeasures (evalAll σ v st)
+      (evalAll σ w (join σ j fork inputs).readMeasures) := by
+    refine ⟨JoinCovered.formal_same hst more.1 (known.trans take.known), fun r d formal => ?_, fun r e mem formal => ?_⟩
+    · have has := has_of_isVal (wf_known hst (r, d) (known_of_formal formal)).2
+      rw [content_cases w hst more.1 (fun n mem => sub n (take.sub n mem)) (.inl has)]
+      exact under has
+    · rw [roots]
+      exact old.rooted r e mem formal
+  refine ⟨carries, fun r d formal => ?_, fun r ver mem => ?_⟩
+  · have entry := (wf_known hst (r, d) (known_of_formal formal)).1
+    exact tyOf_cases hst more.1 (fun n h => sub n (take.sub n h)) (.inl (has_of_isVer entry))
+  · rw [roots] at mem
+    obtain ⟨e, root, content⟩ := take_rootVer take mem
+    refine ⟨e, root, ?_⟩
+    unfold contentValue
+    rw [content_cases w hJ more.1 sub (.inl (has_of_isVer (wf_rootVer hJ (r, ver) mem))), content,
+      under (has_of_isVer (wf_rootVer hst (r, e) (mem_of_lookup _ root)))]
+
 theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (rooted : ∀ s ∈ inputs, s.knownRooted = true)
     (wfs : ∀ s ∈ inputs, s.WellFormed = true) {i : Nat} {st : State σ} (input : inputs[i]? = some st)
@@ -348,35 +388,7 @@ theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
       taken := by rw [hlive]; exact hrem
       live := hm, jwf := hJ, sub := (extends_ i st input (.inl possible)).1
       firstSub := (extends_ k first hfirst.1 (.inl hfirst.2)).1, grows := hgv, named := hnn }
-  have more := StateProof.measuresCover laws hJoin
-  have kept := readMeasures_kept (join σ j fork inputs)
-  have sub : ∀ n ∈ (joinWhole σ j fork inputs).nodes, n ∈ (join σ j fork inputs).readMeasures.nodes :=
-    fun n mem => more.2.1.1.1 n (quiet.1.adds.nodes n mem)
-  have roots : (join σ j fork inputs).readMeasures.roots = (joinWhole σ j fork inputs).roots :=
-    kept.roots.trans quiet.1.roots
-  have known : (join σ j fork inputs).readMeasures.known = (joinWhole σ j fork inputs).known :=
-    kept.known.trans quiet.1.known
-  have hst := wfs st (List.mem_of_getElem? input)
-  have old := take_carries take rooted
-  have under : ∀ {y : String}, st.has y = true → contentIn (evalAll σ w st) y = contentIn (evalAll σ v st) y :=
-    fun has => content_carried hst hst (fun _ h => h) keeps has
-  have carries : Carries st (join σ j fork inputs).readMeasures (evalAll σ v st)
-      (evalAll σ w (join σ j fork inputs).readMeasures) := by
-    refine ⟨JoinCovered.formal_same hst more.1 (known.trans take.known), fun r d formal => ?_, fun r e mem formal => ?_⟩
-    · have has := has_of_isVal (wf_known hst (r, d) (known_of_formal formal)).2
-      rw [content_cases w hst more.1 (fun n mem => sub n (take.sub n mem)) (.inl has)]
-      exact under has
-    · rw [roots]
-      exact old.rooted r e mem formal
-  refine ⟨carries, fun r d formal => ?_, fun r ver mem => ?_⟩
-  · have entry := (wf_known hst (r, d) (known_of_formal formal)).1
-    exact tyOf_cases hst more.1 (fun n h => sub n (take.sub n h)) (.inl (has_of_isVer entry))
-  · rw [roots] at mem
-    obtain ⟨e, root, content⟩ := take_rootVer take mem
-    refine ⟨e, root, ?_⟩
-    unfold contentValue
-    rw [content_cases w hJ more.1 sub (.inl (has_of_isVer (wf_rootVer hJ (r, ver) mem))), content,
-      under (has_of_isVer (wf_rootVer hst (r, e) (mem_of_lookup _ root)))]
+  exact contents_of_take take rooted keeps
 
 /-- Over a join the versions follow the store as they did in the state of the
 input the arrival took. -/
