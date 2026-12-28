@@ -440,7 +440,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | with_reducible exact hReturningCall _ _ _
       | with_reducible exact hApart _ rfl
       | with_reducible exact hApart _ (by assumption)
-      | with_reducible exact hListed _ (by assumption)
+      | with_reducible exact hListed _ rfl
       | with_reducible exact hSucceeded _
       | with_reducible exact hFailed _
       | with_reducible exact closed_rootless (expr_rootless (by assumption))
