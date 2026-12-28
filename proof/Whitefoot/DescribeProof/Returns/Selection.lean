@@ -107,6 +107,8 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     {lastFrame : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
     (ends : CalleeEnds R src prior s g.act earlier lastFrame rs atEnd)
     (entries : EveryDescribed EntryComparedApart) :
+    ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store passed a1 args ∧
+    (∃ fn ∈ (R.source src).fns, fn.name = info.callee) ∧
     (passed.map Prod.fst).Nodup ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
   letI := R.bodyTypes src
@@ -162,7 +164,7 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := w.realized src env start received)
       owned row.row absent, begun.valid⟩
   obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
-  refine ⟨bound.distinct, ?_⟩
+  refine ⟨gives, ⟨fn, mem, callee.symm⟩, bound.distinct, ?_⟩
   rw [lastAct]
   exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
     (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound

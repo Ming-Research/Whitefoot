@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.ClauseReads.Return
@@ -105,12 +106,33 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true) :
     ∃ a2, BodyKept R src prior s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
-  obtain ⟨distinct, compared⟩ := source_row_compared h covered free so passes row at_ given ends entries
+  obtain ⟨gives, ⟨fn, mem, name⟩, distinct, compared⟩ :=
+    source_row_compared h covered free so passes row at_ given ends entries
+  obtain ⟨sig, entrySig, _⟩ := h.reads.entry fn mem
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
   obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
+  have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
+  have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, ∀ i < w.2.path.length,
+        ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩ := by
+    intro v hv cov
+    apply call_parents h.laws cov
+    intro x hx c hc p hp
+    obtain ⟨_, _, _, e, _, _, r, ty, ref, eq, refers, tp, held⟩ :=
+      write_argument formed (values v hv cov) hx
+    have canon := StateProof.Growing.canon_of_has well (StateProof.has_of_tyOf tp)
+    rw [canon, held] at hc
+    cases hc
+    rw [eq] at held tp
+    obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
+    obtain ⟨_, typedCapture⟩ := captured fn mem name sig entrySig
+    obtain ⟨_, found⟩ := EntryFrame.captured_present typedCapture p hp
+    unfold ownedAt
+    rw [same p hp, found]
+    rfl
   have separate : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
       ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1 := by
@@ -121,7 +143,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨away, a2, restored⟩ := arrival (made := made) (events := events) (g := g) (args := args)
     (st := st.applyAll before) (a1 := a1) (info := info) (entry := entry) (resume := resume) (passed := passed)
     (dests := dests) (store := store) ends running inside mutableRoot
-    ⟨u, hu, cu⟩ edits separate listed
+    ⟨u, hu, cu⟩ edits separate parents listed
   refine ⟨a2, ?_⟩
   have taken := restored.taken
   have kept := restored.kept
@@ -151,7 +173,6 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     unfold callCompared
     rw [accesses]
     exact (sameComparison _).trans compared
-  have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
   have one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
       ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
         rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs := by

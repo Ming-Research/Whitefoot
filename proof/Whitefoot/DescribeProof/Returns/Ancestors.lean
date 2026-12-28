@@ -133,7 +133,7 @@ private theorem projected_here {src : RangeSource} {base : Option Place}
     (path : src.versionPath base (some (.range b es ks)) p = some [i])
     (start : src.versionPath base (some (.range b es ks)) z = some q)
     (covers : z.covers p = true) : z = p := by
-  have sep : Apart (.range b es ks) := by
+  have sep : StateProof.CallWrites.Apart (.range b es ks) := by
     intro b' es' ks' eq
     cases eq
     exact apart

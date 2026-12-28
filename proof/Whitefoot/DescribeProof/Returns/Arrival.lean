@@ -27,8 +27,6 @@ def ListedAt {σ : StateSetting} (s : StrandId) (holding : List ObjId) (act : Ac
     (vacant : List Place) : Prop :=
   let ws := callPlaces σ st info v a1.store
   (∀ d, D d → ∃ w ∈ ws, w.2.covers d = true) ∧
-  (∀ w ∈ ws, ∀ i < w.2.path.length,
-    ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩) ∧
   ∀ w ∈ ws, KeptRoot s holding act w.2.root ∧
     ∀ d ∈ vacant, d.overlaps w.2 = false
 
@@ -63,6 +61,9 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     (separate : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
       ∀ x ∈ callPlaces (R.setting src) st info v a1.store, ∀ y ∈ callPlaces (R.setting src) st info v a1.store,
         y.2.covers x.2 = true → y.1 = x.1)
+    (parents : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
+      ∀ w ∈ callPlaces (R.setting src) st info v a1.store, ∀ i < w.2.path.length,
+        ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩)
     (listed : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
       ListedAt s under.holding h.act D st info a1 v ((Control.call entry passed dests resume).vacated store)) :
     (∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false) ∧
@@ -70,7 +71,7 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
       h.act D st info passed args a1 a2 atEnd := by
   have away : ∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false := by
     obtain ⟨v, hv, cov⟩ := value
-    obtain ⟨cover, _, targets⟩ := listed v hv cov
+    obtain ⟨cover, targets⟩ := listed v hv cov
     intro d hd x hx
     obtain ⟨w, hw, over⟩ := cover d hd
     exact ov_apart_of_covers ((targets w hw).2 x hx) (ov_covers_refl x) over
@@ -86,14 +87,14 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     obtain rfl := Option.some.inj (look.symm.trans strand)
     exact kept
   · intro v hv covers
-    obtain ⟨cover, shapes, targets⟩ := listed v hv covers
+    obtain ⟨cover, targets⟩ := listed v hv covers
     have changes := edits.widen (B := Listed (callPlaces (R.setting src) st info v a1.store)) (by
       intro d hd _
       obtain ⟨⟨r, q⟩, hq, over⟩ := cover d hd
       exact ⟨q, ⟨r, hq⟩, over⟩)
     refine takenAfter same (.body entry passed dests resume h rs ends
       (at_entry (info := info) (passed := passed) h.act).1)
-      (restore_cover away replayed kept inside ?_ changes) (separate v hv covers) shapes kept targets
+      (restore_cover away replayed kept inside ?_ changes) (separate v hv covers) (parents v hv covers) kept targets
     rintro d ⟨x, hx⟩
     exact (targets (x, d) hx).2
 
