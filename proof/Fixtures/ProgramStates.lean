@@ -40,7 +40,20 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
     (unformedSteps c derives states).map (fun p => ("unformed step", site p.fn p.pos)) ++
     c.owedCalls.filterMap (fun (p, before, info) =>
       (callRejection derives (stateAt c derives p) before info).map fun _ => ("requirement", site p.fn p.pos)) ++
-    (stateRejections sp b.source c derives).map fun r => ("state", site r.point.fn r.point.pos)
+    c.table.filterMap (fun (q, into) =>
+      match into with
+      | .header e before h => (stateAt c derives e).bind fun st =>
+          (headerRejection derives h (st.applyAll before)
+            ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts))).map
+              fun _ => ("header", site q.fn q.pos)
+      | _ => none) ++
+    (stateRejections sp b.source c derives).map fun r => ("state",
+      -- an edge passes an invariant statement, whose own position the entry names
+      match c.table.lookup r.point with
+      | some (.invariant _ _ _ name) =>
+        ((b.source.fn? r.point.fn).bind fun f => (fnPositions f).find? fun pos => s!"invariant {pos}" == name).bind
+          (site r.point.fn)
+      | _ => site r.point.fn r.point.pos)
 
 /-- The line of a record's text that a site starts at, from there on. -/
 def lineAt (src : SourceProgram) (s : Modules.Site) : String :=
@@ -66,7 +79,8 @@ def requiring (argument : String) : SourceProgram := bundle
   ("fn need(n: u64) -> result: u64 pure contract {\n  requires n < 5_u64;\n  ensures result == n;\n} {\n  return n;\n}\n\nfn unused() -> result: u64 pure {\n  let x = need(n: " ++ argument ++ ");\n  let y = need(n: x);\n  return y;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
 
 #eval judged "a requirement met" (requiring "3_u64") []
-#eval judged "a requirement not met" (requiring "9_u64") [("requirement", "let x = need(n: 9_u64);")]
+#eval judged "a requirement not met" (requiring "9_u64") 
+  [("requirement", "let x = need(n: 9_u64);"), ("requirement", "let y = need(n: x);")]
 
 /-! ## Invariants of a loop and of a point [REL-1, STATE-5] -/
 
@@ -74,7 +88,7 @@ def counting (header after : String) : SourceProgram := bundle
   ("fn main() -> result: u64 pure {\n  let i = 0_u64;\n  loop (\n    invariant small: i <= " ++ header ++ "\n  ) {\n    if i == 5_u64 {\n      break;\n    }\n    set i = i + 1_u64;\n  }\n  invariant done: i <= " ++ after ++ ";\n  return i;\n}\n")
 
 #eval judged "invariants that hold" (counting "5_u64" "5_u64") []
-#eval judged "a header invariant that fails" (counting "4_u64" "4_u64") [("state", "set i = i + 1_u64;")]
+#eval judged "a header invariant that fails" (counting "4_u64" "4_u64") [("header", "loop (")]
 #eval judged "a local invariant that fails" (counting "5_u64" "3_u64") [("state", "invariant done: i <= 3_u64;")]
 
 /-! ## An invariant of a type, over a constant [INV-1, INV-2] -/
@@ -83,7 +97,8 @@ def carrying (value : String) : SourceProgram := bundle
   ("const most: u64 = 9_u64;\n\nstruct Cell {\n  value: u64;\n  invariant small(c): c.value <= most;\n}\n\nfn get(c: &Cell) -> result: u64 reads(c) contract {\n  ensures result <= most;\n} {\n  let v = c^.value;\n  return v;\n}\n\nfn main() -> result: u64 pure {\n  let c = Cell(value: " ++ value ++ ");\n  let v = get(c: &c);\n  return v;\n}\n")
 
 #eval judged "a type's invariant that holds" (carrying "4_u64") []
-#eval judged "a type's invariant that fails" (carrying "10_u64") [("requirement", "let v = get(c: &c);")]
+#eval judged "a type's invariant that fails" (carrying "10_u64") 
+  [("requirement", "let v = get(c: &c);"), ("state", "let c = Cell(value: 10_u64);")]
 
 /-! ## The call graph [CALL-6] -/
 
