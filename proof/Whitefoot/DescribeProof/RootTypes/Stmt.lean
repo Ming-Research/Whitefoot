@@ -30,7 +30,7 @@ its result has when the call returns. -/
 structure Returned (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (pos : SPos)
     (st : State σ) : Prop where
   outcome : (testKind? s).getD s.prod = "let_stmt" → ∀ e, propagated? s = some e →
-    ∃ dc, declaredCall? prm sp src caller e = some dc ∧ dc.enters = true ∧ valueTy st (takenName pos) = some dc.decl.resultTy
+    ∃ dc, declaredCall? prm sp src caller e = some dc ∧ dc.endsRow = true ∧ valueTy st (takenName pos) = some dc.decl.resultTy
   scrutinee : (testKind? s).getD s.prod = "match_stmt" → ∃ c dc, (matched s).kids.find? (·.prod == "expr") = some c ∧
     declaredCall? prm sp src caller c = some dc ∧ valueTy st (takenName pos) = some dc.decl.resultTy
   listed : (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ dc,

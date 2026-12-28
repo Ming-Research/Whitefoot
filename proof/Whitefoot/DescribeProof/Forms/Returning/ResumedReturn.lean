@@ -14,7 +14,7 @@ open DescribeProof
 def ResumesReturn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (name : String) (s : Tree) : Prop :=
   ∃ e, s.kids.filter (·.prod == "expr") = [e] ∧
-    ((∃ dc, declaredCall? prm sp src name e = some dc ∧ dc.enters = true) ∨ (objectOf prm src e).isSome = true)
+    ((∃ dc, declaredCall? prm sp src name e = some dc ∧ dc.endsRow = true) ∨ (objectOf prm src e).isSome = true)
 
 open DescribeProof.RootTypes (AimsOff Off off_mk off_phase)
 open DescribeProof.Formed (To to_nil to_flat)

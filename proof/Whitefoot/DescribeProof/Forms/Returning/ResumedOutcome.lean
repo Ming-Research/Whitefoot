@@ -15,7 +15,7 @@ open DescribeProof
 
 theorem entered_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
     {source : Source} {name : String} {dc : DeclaredCall σ} {e : Tree}
-    (declared : declaredCall? prm sp source name e = some dc) (enters : dc.enters = true) :
+    (declared : declaredCall? prm sp source name e = some dc) (enters : dc.endsRow = true) :
     callsFunction prm source name e = true := by
   unfold callsFunction
   cases call : callOf prm source e with

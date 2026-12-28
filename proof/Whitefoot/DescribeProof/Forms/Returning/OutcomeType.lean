@@ -62,7 +62,7 @@ theorem Here.outcome_type (h : Here R src m prior s f strand fn s0 st0 inputs)
     (one : f.point.phase = 1) {t e : Tree} (statement : RootTypes.rowStmt fn f.point.pos s0 = t)
     (kind : t.prod = "let_stmt") (plain : valueForm? t = none) (passed : propagated? t = some e) :
     ∃ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc ∧
-      dc.enters = true ∧ st0.tyOf (st0.canon (takenName f.point.pos)) = some dc.decl.resultTy ∧
+      dc.endsRow = true ∧ st0.tyOf (st0.canon (takenName f.point.pos)) = some dc.decl.resultTy ∧
       ∀ w, (R.setting src).typed w dc.decl.resultTy = true →
         OutcomeRead (R.setting src) (R.params src) (R.source src) dc.decl.resultTy
           (((R.stateParams src).declared fn.name).map (·.resultTy)) w := by

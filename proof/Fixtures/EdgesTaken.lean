@@ -482,7 +482,7 @@ def slotTypes (prm : RowParams) (text fn : String) (pos : SPos) (phase : Nat) :
       | some (_, f, a, v) =>
         if f.point != { fn, pos, phase } then [] else
         (stateAt F.sym F.derives (SPt.of f.point)).toList.flatMap fun st =>
-          let slots := hiddenSlots prm F.src F.sym (Code.rowAt code f.point f.act) f.point f.act
+          let slots := hiddenSlots prm (declaredParams tree none) F.src F.sym (Code.rowAt code f.point f.act) f.point f.act
           slots.filterMap fun (slot, x, part) => do
             guard part.isNone
             let h ← a.store.get? (Place.binding f.act slot)

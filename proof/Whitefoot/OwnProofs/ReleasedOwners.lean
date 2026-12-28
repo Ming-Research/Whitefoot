@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ExitScopeOwn
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.WaitingAbove
 
@@ -7,7 +8,7 @@ import Whitefoot.OwnProofs.WaitingAbove
 `wholeBindingReleaseHoldsNoRef` says this of the machine in which the release
 is the next step. `scope_owned` says it of the store the row leaves, before any
 release is done: the bindings a scope exit queues are no reference variables of
-the function, no entry copies and no argument temporaries (`ExitHistory.Due`),
+the function and no entry copies (`ExitHistory.Due`),
 and only under such names does an activation hold a reference
 (`ReferenceNames.Names`).
 -/
@@ -33,8 +34,8 @@ theorem scope_owned {ends : List String} {rs : List (Place × (Owned → List Ob
     rw [← List.map_drop, List.drop_eq_getElem_cons lt, at_]
     rfl
   have due := scope_due reach run res callers i _ _ cut
-  obtain ⟨y, whose⟩ := scope_places reach run res x mem
-  rcases due with ⟨k, o, eq⟩ | ⟨g, cs, eq, z, root, entry, arg, _, ⟨fn, j, b, pt, hb, own⟩, _⟩ | ⟨_, none_, _⟩
+  obtain ⟨y, whose⟩ := ScopeOwn.exit_places reach run res rfl x mem
+  rcases due with ⟨k, o, eq⟩ | ⟨g, cs, eq, z, root, entry, _, ⟨fn, j, b, pt, hb, own⟩, _⟩ | ⟨_, none_, _⟩ | replacedDue
   · rw [eq] at whose
     cases k <;> cases whose
   · have same := (List.cons.inj eq).1
@@ -49,11 +50,13 @@ theorem scope_owned {ends : List String} {rs : List (Place × (Owned → List Ob
       exfalso
       rw [root] at held
       obtain ⟨r, sel⟩ := selects_some ht
-      rcases names z r ⟨h, ts, held, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩ | ⟨i, eq⟩
+      rcases names z r ⟨h, ts, held, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩
       · exact own t decl
       · exact entry y eq
-      · exact arg i eq
   · cases none_
+  · obtain ⟨a, _, replaced, _, root, _⟩ := replacedDue
+    have same : f.act = a := (Root.binding.inj (whose.symm.trans root)).1
+    exact (replaced.ne { f with point := n } List.mem_cons_self same).elim
 
 end ReferenceNames
 end Kernel
