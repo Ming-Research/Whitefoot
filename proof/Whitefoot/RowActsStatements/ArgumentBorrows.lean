@@ -13,41 +13,69 @@ namespace Kernel
 
 open DescribeProof FormsProof
 
-/-- Arguments of the source statement at the point. An update starts
-its argument walk after taking or reading the target. Other calls and
-starts begin in the entry store with no earlier records. -/
-inductive ArgumentSource (R : Reader) (src : SourceProgram) (tree : Tree)
-    (entry : Store) : List (String × Tree) → Store → List RowEvent → Prop
-  | call {e g args} (site : RowCall tree e)
-      (called : callOf (R.params src) (R.source src) e = some (g, args)) :
-      ArgumentSource R src tree entry args entry []
+/-- Both named and positional calls evaluate a list of atoms. A named
+call pairs the values with parameter names only in its continuation. -/
+inductive ArgumentCall (prm : RowParams) (src : Source) (caller : String) (e : Tree) : List Tree → Prop
+  | body {g args} (called : callOf prm src e = some (g, args)) :
+      ArgumentCall prm src caller e (args.map (·.2))
+  | target {t args} (ordinary : callOf prm src e = none)
+      (called : instanceOf? prm src caller none e = some (t, args)) :
+      ArgumentCall prm src caller e args
+
+/-- Arguments of the source statement at a non-list point. Updates
+begin after the target. The other walks start with no records. -/
+inductive ArgumentSource (R : Reader) (src : SourceProgram) (fn : SourceFn) (caller : String)
+    (tree : Tree) (entry : Store) : List Tree → Store → List RowEvent → Prop
+  | call {e args} (site : RowCall tree e)
+      (called : ArgumentCall (R.params src) (R.source src) caller e args) :
+      ArgumentSource R src fn caller tree entry args entry []
   | declared {e dc} (site : RowCall tree e)
-      (called : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc) :
-      ArgumentSource R src tree entry dc.args entry []
+      (called : declaredCall? (R.params src) (R.stateParams src) (R.source src) caller e = some dc) :
+      ArgumentSource R src fn caller tree entry (dc.args.map (·.2)) entry []
   | start {e g args} (site : RowStart tree e)
       (started : spawnOf (R.params src) (R.source src) e = some (g, args)) :
-      ArgumentSource R src tree entry args entry []
+      ArgumentSource R src fn caller tree entry (args.map (·.2)) entry []
+  | startTarget {e t args} (site : RowStart tree e)
+      (started : instanceOf? (R.params src) (R.source src) caller (some "spawn") e = some (t, args)) :
+      ArgumentSource R src fn caller tree entry args entry []
+  | tail {e args} (site : RowCall tree e) (kind : tree.prod = "return_stmt")
+      (called : tailArgs (R.params src) (R.source src) fn e = some args) :
+      ArgumentSource R src fn caller tree entry args entry []
   | update {u t acc} (kind : tree.prod = "set_stmt")
       (updated : updateOf (R.params src) (R.source src) tree = some u) :
-      ArgumentSource R src tree entry u.rest t acc
+      ArgumentSource R src fn caller tree entry (u.rest.map (·.2)) t acc
+  | targetUpdate {u t acc} (kind : tree.prod = "set_stmt")
+      (updated : targetUpdateOf? (R.params src) (R.source src) caller tree = some u) :
+      ArgumentSource R src fn caller tree entry u.rest t acc
+
+/-- A list stage evaluates only its selected expression. On a part move's
+first row `listedExpr` is absent, and on the second it reads the held names. -/
+def ArgumentPhase (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : SourcePt)
+    (tree : Tree) (entry : Store) (args : List Tree) (u : Store) (acc : List RowEvent) : Prop :=
+  ∃ pi, posInfo fn pt.pos = some pi ∧
+    match listStage? (R.params src) (R.source src) pt.fn pi.stmt pt.phase with
+    | none => (pt.phase = 0 ∨ pt.phase = afterPartMove) ∧
+        ArgumentSource R src fn pt.fn tree entry args u acc
+    | some (es, i, second) => u = entry ∧ acc = [] ∧ ∃ e,
+        listedExpr pi.scope es i second = some e ∧
+        ArgumentCall (R.params src) (R.source src) pt.fn e args
 
 /-- The row actually executing the source statement, at the cut where
 it begins the arguments. The continuation is the one in the row, and
 the stop belongs to an operation. -/
 structure ArgumentSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (s : StrandId) (f : Frame SourcePt) (strand : Strand SourcePt)
-    (names : List (String × String)) (fuel : Nat) (args : List (String × Tree))
-    (k : List (String × Held) → Row SourcePt) (u : Store) (acc : List RowEvent) : Prop where
+    (names : List (String × String)) (fuel : Nat) (args : List Tree)
+    (k : List Held → Row SourcePt) (u : Store) (acc : List RowEvent) : Prop where
   ready : Ready m s f
   found : m.strand? s = some strand
-  phase : f.point.phase = 0 ∨ f.point.phase = afterPartMove
   source : ∃ fn tree, (R.source src).fn? f.point.fn = some fn ∧
-    statementRead fn f.point = some (tree, names, fuel) ∧
-    ArgumentSource R src tree m.store args u acc
+    statementRead (R.params src) (R.source src) fn f.point = some (tree, names, fuel) ∧
+    ArgumentPhase R src fn f.point tree m.store args u acc
   path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-    (withArgs (R.params src) (R.source src) f.readAct names fuel args k) u acc
+    (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc
   stop : ∃ why, execRow strand.reach
-    (withArgs (R.params src) (R.source src) f.readAct names fuel args k) u acc = .stuck why ∧
+    (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc = .stuck why ∧
     stuckOwner why = some .operations
 
 /-- Each earlier direct borrow gives a place in the store of its own

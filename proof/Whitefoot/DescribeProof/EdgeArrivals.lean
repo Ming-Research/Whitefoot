@@ -521,7 +521,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     | close =>
       -- The supplied close can deliver a state later. A plain source row
       -- cannot issue that control (Control.Settled).
-      have run : RunningFrame (R.started src start received) env made s strand g := by
+      have run : RunningFrame (R.started src entryStart received) env made s strand g := by
         obtain ⟨live, st, found, _, pending, mode, rest⟩ := left.2.1
         obtain rfl := Option.some.inj (running.symm.trans found)
         exact ⟨reachMade, live, running, pending, mode, rest⟩

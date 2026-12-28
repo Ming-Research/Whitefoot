@@ -60,7 +60,7 @@ private theorem replay_operands (apart : ApartFrom r start initial q) :
       exact absurd owner (by decide +kernel)
 
 variable {prm : RowParams} {src : Source} {act : ActId} {names : List (String × String)} {fuel : Nat}
-  {args : List (String × Tree)} {k : List (String × Held) → Row P} {u s : Store} {acc : List RowEvent}
+  {args : List Tree} {k : List Held → Row P} {u s : Store} {acc : List RowEvent}
 
 private theorem cut_took {left cont t events}
     (cut : ArgumentCut r prm src act names fuel args k u acc left cont t events)
@@ -72,9 +72,9 @@ private theorem cut_took {left cont t events}
 /-- A completed direct borrow still names a place when the symbolic
 walk keeps the target that the actual update has taken. -/
 theorem PrefixBorrows.update (present : PrefixBorrows r prm src act names fuel args k u acc)
-    (path : RowPrefix r start initial (withArgs prm src act names fuel args k) u acc)
+    (path : RowPrefix r start initial (withAtoms prm src act names fuel args k) u acc)
     (apart : ApartFrom r start initial q) (took : DescribeProof.Took q acc) (same : SameOff q s u)
-    {why : String} (ran : execRow r (withArgs prm src act names fuel args k) u acc = .stuck why)
+    {why : String} (ran : execRow r (withAtoms prm src act names fuel args k) u acc = .stuck why)
     (owner : stuckOwner why = some .operations) :
     PrefixBorrows r prm src act names fuel args k s acc := by
   refine present.transfer (SameOff q) same (fun h => h.places) ?_
@@ -82,20 +82,20 @@ theorem PrefixBorrows.update (present : PrefixBorrows r prm src act names fuel a
   have actual := cut.prefix path
   have stop := (prefix_runs actual).symm.trans ((prefix_runs path).trans ran)
   have taken := cut_took cut took
-  let cont := fun x => withArgs prm src act names fuel rest (ArgumentTail fin a.1 x)
+  let cont := fun x => withAtoms prm src act names fuel rest (ArgumentTail fin x)
   let mark := fun x => Row.finish (heldMark (P := P) x)
   have rel : ∀ x, ReplayAt r start initial q (cont x) (mark x) := by
     intro x b c records reached moved same' reason result op pre last events ctl done
     change RowResult.ok b pre (heldMark x) = RowResult.ok last events ctl at done
     cases done
     exact ⟨c, rfl, same'⟩
-  have both : ReplayAt r start initial q (withAtom prm src act names fuel a.2 cont)
-      (withAtom prm src act names fuel a.2 mark) :=
-    ((replay_operands apart).operands prm src act names fuel).1 a.2 cont mark rel
-  have done : execRow r (withAtom prm src act names fuel a.2 mark) before [] =
+  have both : ReplayAt r start initial q (withAtom prm src act names fuel a cont)
+      (withAtom prm src act names fuel a mark) :=
+    ((replay_operands apart).operands prm src act names fuel).1 a cont mark rel
+  have done : execRow r (withAtom prm src act names fuel a mark) before [] =
       .ok after more (heldMark h) := walk mark []
   obtain ⟨last, read, same'⟩ := both actual taken off stop owner done
-  obtain ⟨result, step, _⟩ := ends_atom (P := P) (r := r) prm src act names fuel a.2 t
+  obtain ⟨result, step, _⟩ := ends_atom (P := P) (r := r) prm src act names fuel a t
   cases result with
   | stops reason =>
     have bad := (step mark []).symm.trans read
