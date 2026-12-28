@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.DescribeProof.ObjectPrefix
 import Whitefoot.DescribeProof.ObjectStates
@@ -78,7 +79,12 @@ structure ProgramFacts (R : Reader) (src : SourceProgram) : Prop where
   validity : ReadsTrace (R.setting src) (R.history src)
   types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
   sites : SitesFormed (R.code src)
-  parts : ∀ p q, FormsProof.PartsFollow (R.symbolic src) (R.derives src) p q
+
+/-- What a loop's header keeps of a referent follows the store over each back
+edge (#2128). -/
+theorem ProgramFacts.parts (facts : ProgramFacts R src) :
+    ∀ p q, FormsProof.PartsFollow (R.symbolic src) (R.derives src) p q :=
+  FormsProof.parts_follow facts.known.laws facts.known.formed facts.known.states
 
 /-- What the execution to `m` gives at the places its arrivals read.
 
