@@ -160,7 +160,7 @@ theorem does_takes (plain : strand.reach.redirect = []) {Site : Prop}
     {Post : Store → List RowEvent → Control SourcePt → Prop} :
     ∀ (l : List (String × Option Bool)) {aside : List String} {t : Store} {acc : List RowEvent} {k : List Held → Row SourcePt},
     (∀ x ∈ l, SlotFree R src m f strand x.1) →
-    (∀ x ∈ l, ∀ h, a.store.get? (Place.binding f.readAct x.1) = some h → h.targets = none) → (l.map (·.1)).Nodup → (∀ x ∈ l, x.1 ∉ aside) →
+    (l.map (·.1)).Nodup → (∀ x ∈ l, x.1 ∉ aside) →
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (takeHeld (l.map fun x => (Place.binding f.readAct x.1, x.2)) k) t acc →
     Beside f.readAct aside a.store t → ValidAs m s f.readAct acc (st0.applyAll done) a →
@@ -172,10 +172,10 @@ theorem does_takes (plain : strand.reach.redirect = []) {Site : Prop}
       Beside f.readAct (aside ++ l.map (·.1)) a.store t' → ValidAs m s f.readAct acc' (st0.applyAll done) a →
       EntriesValidAs m s f.readAct acc' (st0.applyAll done) a → Does strand.reach Post Site (k hs) t' acc') →
     Does strand.reach Post Site (takeHeld (l.map fun x => (Place.binding f.readAct x.1, x.2)) k) t acc
-  | [], aside, t, acc, k, _, _, _, _, path, beside, valid, entries, rest =>
+  | [], aside, t, acc, k, _, _, _, path, beside, valid, entries, rest =>
     rest [] t acc rfl (fun _ _ _ at_ _ => by simp at at_) path
       (sameOn_fewer beside fun _ off x mem => off x (List.mem_append_left _ mem)) valid entries
-  | (x, copy) :: l, aside, t, acc, k, free, owned, nodup, fresh, path, beside, valid, entries, rest => by
+  | (x, copy) :: l, aside, t, acc, k, free, nodup, fresh, path, beside, valid, entries, rest => by
     have stood : Stood R src m s f st0 strand (takeOne (Place.binding f.readAct x) copy fun h =>
         takeHeld (l.map fun x => (Place.binding f.readAct x.1, x.2)) fun hs => k (h :: hs)) acc done
           { a with store := t } := ⟨path, valid, entries⟩
@@ -186,8 +186,8 @@ theorem does_takes (plain : strand.reach.redirect = []) {Site : Prop}
         beside.root (.binding f.readAct x) fun y mem is => new (by rw [(Root.binding.inj is).2]; exact mem)
       have got : t.root? (.binding f.readAct x) = some h := got
       exact same.symm.trans got
-    refine does_take (a := { a with store := t }) plain (free _ List.mem_cons_self)
-      (fun h got => owned (x, copy) List.mem_cons_self h (holds h got)) stood fun h t1 acc1 got past => ?_
+    refine does_take_slot (a := { a with store := t }) plain (free _ List.mem_cons_self)
+      stood fun h t1 acc1 got past => ?_
     have nodup : (x :: l.map (·.1)).Nodup := nodup
     obtain ⟨here, nodup⟩ := List.nodup_cons.1 nodup
     have was : a.store.get? (Place.binding f.readAct x) = some h := holds h got
@@ -195,7 +195,7 @@ theorem does_takes (plain : strand.reach.redirect = []) {Site : Prop}
       (sameOn_fewer beside fun _ off y mem => off y (List.mem_append_left _ mem)).trans
         (sameOn_fewer past.aside fun _ off y mem => off y (List.mem_append_right _ mem))
     refine does_takes plain l (aside := aside ++ [x]) (fun y mem => free y (List.mem_cons_of_mem _ mem))
-      (fun y mem => owned y (List.mem_cons_of_mem _ mem)) nodup
+      nodup
       (fun y mem inside => ?_) past.path next past.valid past.entries
       fun hs t' acc' len each path' beside' valid' entries' => ?_
     · rcases List.mem_append.1 inside with inside | inside
@@ -219,8 +219,7 @@ theorem does_takes (plain : strand.reach.redirect = []) {Site : Prop}
 
 - `free`, `off`: no reference selects a place of a slot, and the state has none
   as a root.
-- `slot`, `owned`: each slot holds what the acts of its expression's edge named
-  [EXEC], which is no reference.
+- `slot`: each slot holds what the acts of its expression's edge named [EXEC].
 - `whole`: the slots hold values, and one value of them is of the type the
   function returns. -/
 theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 17 s0)
@@ -231,7 +230,6 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
     (slot : ∀ (i : Nat) (x : String), (listNames (R.params src) (R.source src) fn pos)[i]? = some x →
       ∀ h, a.store.get? (Place.binding f.readAct s!"#list{i}") = some h → ∀ v, held v →
         CoversUnder (R.setting src) st0 a v → contentIn (evalAll (R.setting src) v st0) (st0.canon x) = some h)
-    (owned : ∀ (i : Nat) (h : Held), a.store.get? (Place.binding f.readAct s!"#list{i}") = some h → h.targets = none)
     (whole : ∀ hs : List Held, hs.length = es.length → hs.length = fn.results.length →
       (∀ (i : Nat) (h : Held), hs[i]? = some h → a.store.get? (Place.binding f.readAct s!"#list{i}") = some h) →
       ∃ ws : List Owned, hs = ws.map Held.owned ∧
@@ -249,12 +247,10 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
   have stood := begun.stood
   rw [listed_row kind listed] at stood ⊢
   refine does_takes (a := a) (st0 := st0) (done := []) (aside := []) row.plain _ (fun x mem => ?_)
-    (fun x mem => ?_) (listSlots_nodup _ _ _) (fun _ _ mem => by cases mem) stood.path (.refl _) stood.valid stood.entries
+    (listSlots_nodup _ _ _) (fun _ _ mem => by cases mem) stood.path (.refl _) stood.valid stood.entries
     fun hs t acc len each path beside valid entries => ?_
   · obtain ⟨i, _, rfl⟩ := List.mem_map.1 mem
     exact free i
-  · obtain ⟨i, _, rfl⟩ := List.mem_map.1 mem
-    exact owned i
   rw [listSlots_length] at len
   by_cases results : hs.length = fn.results.length
   case neg =>

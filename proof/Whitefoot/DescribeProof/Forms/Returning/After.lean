@@ -134,8 +134,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 - `taken`, `free`: the row takes the value out of the slot `#result`, a place of
   which no reference selects.
-- `slot`, `owned`: the slot holds what the acts named `result` [EXEC], which is no
-  reference. -/
+- `slot`: the slot holds what the acts named `result` [EXEC]. -/
 theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 1 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
@@ -146,7 +145,6 @@ theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     (slot : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w →
         contentIn (evalAll (R.setting src) w st0) (st0.canon s!"{pos}.0 {"result"}") = some h)
-    (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, none⟩ pi acc a held) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
@@ -160,7 +158,7 @@ theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     (caller := none) (act := f.readAct) kind
   have stood := begun.stood
   rw [steps] at stood ⊢
-  refine does_take row.plain free owned stood fun h' t acc got past => ?_
+  refine does_take_slot row.plain free stood fun h' t acc got past => ?_
   refine h.does_beside row (.inr (.inl rfl)) edges (by
     simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, one, named]
     rfl) rootless_nil begun.along past.path
