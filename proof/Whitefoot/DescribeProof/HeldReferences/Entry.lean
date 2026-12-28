@@ -85,7 +85,7 @@ theorem entry_fixed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     simp [pastAt, paramTarget, RefTarget.past, RefTarget.start, base, entryRoots_rootVer_ref ha.1 hp,
       typed, over, afterPath]
   have slots := args.2 x tx p
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun _ inside => nomatch inside⟩
   · have proj : (entryRoots σ sig).projectionOf (referentName x) =
         ((formalReads σ sig x).mode.map fun _ => "&" ++ x) := by
       unfold State.projectionOf

@@ -238,13 +238,14 @@ theorem root_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {s :
     (hty : st.tyOf ver = some baseTy) (spots : ∀ y ∈ parent.typedPlaces baseTy,
       Placed σ s A y ∧ (Wordlike σ s A y.1 → ReadOnly st tg.root)) (plain : tg.capture = .plain)
     (own : tg.projection = st.projectionOf tg.root) (typed : pathTy σ baseTy tg.path = some ty)
-    (sel : selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path = some q) :
+    (sel : selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path = some q)
+    (counts : CountedPath σ st v tg.path) :
     Settled σ st v s (Reached σ s A) tg (.ref q ks) ty := by
   obtain ⟨y0, mem0, led⟩ := source_typed laws sel typed
   have placed := placed_led (spots y0 mem0).1 led
   have selfTy : (some ty : Option σ.Ty).any (σ.sameTy ty) = true := laws.same_ty_refl ty
   refine ⟨(targetAt_iff stand.place hr hv hty stand.from_).2 (.inl ⟨plain, by rw [typed]; exact selfTy, sel⟩), ?_, ?_, ?_, ?_,
-    ⟨.inr own, nofun, nofun, ?_, nofun, ?_⟩⟩
+    ⟨.inr own, nofun, nofun, ?_, nofun, ?_, counts⟩⟩
   · intro x mem
     rw [List.mem_singleton.1 mem]
     exact placed.1

@@ -318,13 +318,13 @@ theorem fixed_prefix (laws : StateLaws σ) {I H : State σ} {v w : SValuation} {
     (capture : ∀ par way, new.capture ≠ .element par way)
     (path : old.path = P ++ Q) (shape : SamePath (fun _ => none) (fun _ => none) new.path P)
     (input : WayTo σ I v s old p ty parent t g) (output : WayTo σ H w s new p ty parent t g)
-    (was : Fixed σ I v old g t) : Fixed σ H w new g t := by
+    (was : Fixed σ I v old g t) (counts : CountedPath σ H w new.path) : Fixed σ H w new g t := by
   obtain ⟨a, first, left⟩ := way_above si input
   obtain ⟨b, last, right⟩ := way_above sh output
   have prior : old.projection = I.projectionOf old.root ∨
       (old.path = [] ∧ (I.projectionOf old.root).isSome = true) :=
     was.proj.elim (fun h => .inr h.2) Or.inl
-  refine ⟨.inr proj, was.proper, was.apart, fun par way _ _ _ eq => (capture par way eq).elim, ?_, ?_⟩
+  refine ⟨.inr proj, was.proper, was.apart, fun par way _ _ _ eq => (capture par way eq).elim, ?_, ?_, counts⟩
   · intro base es ks eq e mem el r past
     subst g
     have over := (output.2.each e mem).1
@@ -347,7 +347,8 @@ theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
     (keeps : KeepsInputs E v w) (place : w.place = v.place)
     {l : HeaderLoc} {tg : RefTarget} (fits : l.describes tg = true)
     {P : Place → σ.Ty → Prop} {g : Held} {ty : σ.Ty} (old : Settled σ I v a.store P tg g ty)
-    {r : String} (good : targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r l) g ty = true) :
+    {r : String} (good : targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r l) g ty = true)
+    (counts : CountedPath σ (headerSummaries E h) w (h.target (headerBases E h) r l).path) :
     Fixed σ (headerSummaries E h) w (h.target (headerBases E h) r l) g ty := by
   have made := headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)
   have bases := headerBases_made (wellFormed_iff.1 A.wE) (headerOk_of formed)
@@ -388,7 +389,7 @@ theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
     rw [heq]
     exact si.kind
   have input := (targetAt_iff (tg := tg) (h := g) (ty := ty) (s := a.store) pi hi (wf_rootVer A.wI _ (mem_of_lookup _ hi)) it fromI).1 old.at_
-  refine fixed_prefix laws si sh proj ?_ path same input output old.fixed
+  refine fixed_prefix laws si sh proj ?_ path same input output old.fixed counts
   intro par way
   simp only [HeaderInfo.target]
   split <;> simp
@@ -422,10 +423,10 @@ theorem tracked_summaries (laws : StateLaws σ) (A : Arrived E I h) (formed : h.
     obtain rfl := Option.some.inj (at_.symm.trans hq)
     intro held t ty actual typed ref _
     obtain rfl := Option.some.inj (actual.symm.trans (content.trans value))
-    obtain ⟨l, _, tg, fits, old, selected, good⟩ :=
+    obtain ⟨l, _, tg, fits, old, selected, good, counts⟩ :=
       summary_pair laws A formed described from_ cover al hr mem at_ valid hg typed ref
     exact ⟨_, selected, settled_summary laws A formed keeps place fits old good
-      (fixed_summary laws A formed cover keeps place fits old good)⟩
+      (fixed_summary laws A formed cover keeps place fits old good counts)⟩
 
 /-- A root used by a summary keeps its type through the binder, the
 invariants and the measure reads. A counted binder can reuse the name
