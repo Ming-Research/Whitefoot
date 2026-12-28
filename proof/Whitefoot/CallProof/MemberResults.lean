@@ -116,6 +116,50 @@ theorem RowPremises.running_source (R : RowPremises prog c r env ms p)
     R.current_entry (Nat.le_refl t) run at_
       ⟨bound, X, mem, root, wr, covers_same (fun r => (recall_self r).symm) cov⟩⟩
 
+/-- Reuse the same five sources as the row proof. Reductions and
+atomic guards execute in callees, where their row entries suffice. -/
+theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (early : j < t) (ys : y <+: s) (fresh : FreshIn ms j t n y a)
+    (above : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (no : ¬ SuppliedRun r ms p x)
+    (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
+    (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
+    (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
+      AtNode prog r fr.point fn i f b → ∀ S, rowStoreBefore c (ms t) z fr n = some S →
+      (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
+        (a.writes = true → X.write = true) ∧ anchorSteps X.path.steps ≠ X.path.steps) →
+      ∃ X, OperandAt prog r (ms t) fr S fn i b a.writes a.place X) :
+    MemberSource prog c env r ms p t y x a := by
+  obtain ⟨h, _, _, _, begins, hp, result⟩ := R.result_start (a := a) L passed above
+  have tp := Nat.le_of_lt lt
+  have use : (ms t).hasFrame x → InUse c env ms t x := by
+    rintro ⟨z, hz, fr, hf, rfl⟩
+    exact ⟨z, hz, fr, hf, .self⟩
+  rcases R.base_cause lt made named begins hp no (passed.under above) with
+      ⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ | res | ⟨_, dest⟩ |
+      ⟨red, now, q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ |
+      ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩
+  · exact R.running_source L lt made early ys fresh run mine at_ above passed
+      (fun first => summary z fr fn i f b run first at_)
+  · obtain ⟨_, look, act⟩ := made.actor
+    exact result (Nat.le_of_lt (begun_later R.run begins hp .self tp
+      (actor_allocated (R.run.started tp) (List.mem_of_find?_eq_some look) act))) res
+  · exact R.named_source lt no above passed dest
+  · have other := join red
+    refine .inr ⟨other, t, fr.act, Nat.le_refl _, above, use now, other,
+      R.recalled_entry qt tp run at_ he ?_⟩
+    exact covers_same (fun w => (root_store_same (a := ⟨.refParam e.root, e.steps⟩) rfl
+      (R.same_entry (Nat.le_trans qt tp) tp (running_has run) now e.root) w).symm)
+      (covers_less (fun _ => rfl) (ov_covers_refl _) cov)
+  · have other := guarded w o h' seen next look mode
+    obtain ⟨e, he, cov⟩ := R.node_entry at_ (path.less (w := false) (fun h => nomatch h) (ov_covers_refl _))
+    refine .inr ⟨other, t, fr.act, Nat.le_refl _, above, use now, other,
+      R.recalled_entry qt tp run at_ he ?_⟩
+    exact covers_same (fun w => (root_store_same (a := ⟨.refParam e.root, e.steps⟩) rfl
+      (R.same_entry (Nat.le_trans qt tp) tp (running_has run) now e.root) w).symm) cov
+
 variable {Q : Type} {J : Judges Q} {view : LaunchReading SourcePt Q T}
 
 /-- Combine the read witness with the actual access mode. Only the
@@ -145,7 +189,7 @@ theorem MemberInputs.source_step (I : MemberInputs c env r J view ms p)
   · have jq : j < q := begun_later R.run L.begins.begins L.begins.lt .self
       (Nat.le_trans qt (Nat.le_of_lt lt)) (first ▸ running_allocated run)
     have local_ := readings q q s' z fr fn i f b jq (Nat.le_refl _) qt run first at_
-    rw [if_pos rfl] at local_
+    rw [ite_eq_left rfl] at local_
     have listed := I.listed_full R cut lt made named history L ys fresh outer from_ passed free
       (Nat.le_refl q) qt run (running_has run) first at_ (d := a) rfl full local_
     exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
@@ -154,10 +198,10 @@ theorem MemberInputs.source_step (I : MemberInputs c env r J view ms p)
       fun F => I.listed_child F L calls frames from_ other passed fresh jt⟩
     intro q s' z fr fn i f b jq qu run first at_
     have local_ := readings q u s' z fr fn i f b jq (Nat.le_of_lt qu) ut run first at_
-    rw [if_neg (Nat.ne_of_lt qu)] at local_
+    rw [ite_eq_right (Nat.ne_of_lt qu)] at local_
     exact local_
 
-#print axioms RowPremises.running_source
+#print axioms RowPremises.ordinary_source
 #print axioms MemberInputs.source_step
 
 end Kernel.CallProof

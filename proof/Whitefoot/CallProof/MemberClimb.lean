@@ -55,15 +55,16 @@ def CurrentEntry (prog : Prog T K) (c : C) (env : Env) (r : Realization T P)
       (r.states fn i).CoversDuring (r.val (ms q) fr) ((ms q).store.recall (ms t).store A) A
         (r.targets (ms q) fr) false ⟨.refParam en.root, en.steps⟩ d
 
-theorem RowPremises.current_entry (R : RowPremises prog c r env ms p) {q : Nat}
-    {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
-    (le : q ≤ t) (run : RunningFrame c env (ms q) s st fr) (at_ : AtNode prog r fr.point fn i f b)
-    (hit : NodePath prog r (ms q) fr ((ms q).store.recall (ms t).store fr.act) fn i b false d) :
-    CurrentEntry prog c env r ms t fr.act d := by
+theorem RowPremises.node_entry (R : RowPremises prog c r env ms p) {q : Nat}
+    {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {S : Store}
+    (at_ : AtNode prog r fr.point fn i f b)
+    (hit : NodePath prog r (ms q) fr S fn i b false d) :
+    ∃ en ∈ f.boundary.row, (r.states fn i).CoversDuring (r.val (ms q) fr) S fr.act
+      (r.targets (ms q) fr) false ⟨.refParam en.root, en.steps⟩ d := by
   obtain ⟨bound, X, mem, ⟨_, root⟩, _, cov⟩ := hit
   obtain ⟨en, he, _, cuts⟩ := entry_named R.laid.accepted (R.unnamed _ (ViewsProof.fn_name at_.fn).1)
     at_ bound mem root
-  refine ⟨q, s, st, fr, fn, i, f, b, le, run, rfl, at_, en, he, ?_⟩
+  refine ⟨en, he, ?_⟩
   intro m lem
   obtain ⟨leA, leX, eq⟩ := cuts m lem
   have here := cov m (by
@@ -72,6 +73,40 @@ theorem RowPremises.current_entry (R : RowPremises prog c r env ms p) {q : Nat}
     omega)
   rw [up_to_cut _ leA, ← eq] at here
   exact here
+
+theorem RowPremises.current_entry (R : RowPremises prog c r env ms p) {q : Nat}
+    {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (le : q ≤ t) (run : RunningFrame c env (ms q) s st fr) (at_ : AtNode prog r fr.point fn i f b)
+    (hit : NodePath prog r (ms q) fr ((ms q).store.recall (ms t).store fr.act) fn i b false d) :
+    CurrentEntry prog c env r ms t fr.act d := by
+  exact ⟨q, s, st, fr, fn, i, f, b, le, run, rfl, at_, R.node_entry at_ hit⟩
+
+/-- The single entry binding and the full recall give identical
+selections along this entry. No equality of the other bindings is needed. -/
+theorem RowPremises.recalled_entry (R : RowPremises prog c r env ms p) {q : Nat}
+    {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    (qt : q ≤ t) (tp : t ≤ p) (run : RunningFrame c env (ms q) s st fr)
+    (at_ : AtNode prog r fr.point fn i f b) {e : Entry} (he : e ∈ f.boundary.row)
+    (cov : (r.states fn i).CoversDuring (r.val (ms q) fr)
+      (rootStore (ms q).store (ms t).store fr.act ⟨.refParam e.root, e.steps⟩) fr.act
+      (r.targets (ms q) fr) false ⟨.refParam e.root, e.steps⟩ d) :
+    CurrentEntry prog c env r ms t fr.act d := by
+  have qp := Nat.le_trans qt tp
+  obtain ⟨ts, k₀, E⟩ := R.entry qp run at_ he
+  obtain ⟨u, hu, _⟩ := entry_root E cov
+  have initial : rootSel (ms q).store fr.act (.refParam e.root) = some u :=
+    (referent_congr root_store_entry.symm).trans hu
+  have there : rootSel ((ms q).store.recall (ms t).store fr.act) fr.act (.refParam e.root) = some u :=
+    (rootSel_recall _ _ _ _).trans initial
+  have roots : u.RootsIn fun w =>
+      (rootStore (ms q).store (ms t).store fr.act ⟨.refParam e.root, e.steps⟩).root? w =
+      ((ms q).store.recall (ms t).store fr.act).root? w := by
+    refine roots_imp (roots_and (R.refs.referents q q fr.act e.root u qp qp (running_has run) initial)
+      (R.refs.referents q t fr.act e.root u qp tp (running_has run) initial)) fun w no => ?_
+    rw [recall_other (recalls_none no.1 no.2)]
+    exact root_store_other (entry_holds initial no.1)
+  exact ⟨q, s, st, fr, fn, i, f, b, qt, run, rfl, at_, e, he,
+    covers_alike_at rfl hu there roots rfl rfl E.plain E.cuts E.cuts cov⟩
 
 /-- Follow a row to the member's own contributing node. Only the
 activations on this chain need to retain their arguments. A launch
