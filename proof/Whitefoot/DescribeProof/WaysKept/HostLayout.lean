@@ -269,7 +269,7 @@ theorem WalkStart.typed {σ : StateSetting} {idx : String → Option Int} {ty : 
 at the start of the walk. Both paths then belong to one aligned set. -/
 theorem settled_below {σ : StateSetting} (laws : StateLaws σ) {st : State σ} {v : SValuation}
     {s : Store} {A : Place → σ.Ty → Prop} (aligned : Aligned σ s A)
-    {tg : RefTarget} {held : Held} {ty : σ.Ty} (settled : Settled σ st v s A tg held ty)
+    {tg : RefTarget} {held : Held} {ty : σ.Ty} (settled : DescribeProof.HeldReferences.Settled σ st v s A tg held ty)
     {base : Place} {el : σ.Ty} {path : SPath} {a : Owned} {r : Path}
     (origin : WalkOrigin st v tg base el path) (ne : path ≠ []) (anchor : AboveAnchor held (base.below r))
     (here : ownedAt s base = some a) {u : Path} {t : σ.Ty} (leads : TypeLeads σ (tagsIn a) el u t)
@@ -279,7 +279,7 @@ theorem settled_below {σ : StateSetting} (laws : StateLaws σ) {st : State σ} 
   obtain ⟨nonempty, member⟩ := start.typed ne
   obtain ⟨x, hx, above⟩ := anchor
   have anchored := ov_covers_trans (ov_covers_below base r) above
-  have placed : Placed σ s A (base, el) := by
+  have placed : DescribeProof.HeldReferences.Placed σ s A (base, el) := by
     cases source with
     | root p ver ty parent hp hr _ ht hb =>
       exact settled.base nonempty p ver ty parent hp hr ht hb _ member ⟨x, hx, anchored⟩
@@ -311,7 +311,7 @@ theorem host_settled_target (h : DescribePremises w permits src env start receiv
     (host : HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v)
     (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
     {A : Place → (R.setting src).Ty → Prop} (aligned : Aligned (R.setting src) a1.store A)
-    (settled : Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty)
+    (settled : DescribeProof.HeldReferences.Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty)
     (written : ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       ∃ td, Reached (R.setting src) a1.store A x.2 td) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by

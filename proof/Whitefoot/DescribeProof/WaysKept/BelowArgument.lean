@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.Alive
 import Whitefoot.DescribeProof.WaysKept.Addresses
 import Whitefoot.DescribeProof.WaysKept.CallerContents
 
@@ -107,6 +108,28 @@ def UnderArguments (R : Reader) (src : SourceProgram) (s : Store) (held : Held) 
   ∀ name arg, (name, arg) ∈ passed → ∀ t rty, (name, t) ∈ info.ctx.params → σ.referent t = some rty →
     ∀ region, (name, region) ∈ σ.rowWrites info.callee → ∀ p tp, (p, tp) ∈ arg.typedPlaces rty →
     ∀ q el, (q, el) ∈ held.typedPlaces ty → p.covers q = true → ArgumentPath R src s p tp q el
+
+open DescribeProof.HeldReferences in
+/-- Both endpoints may be reached by steps from the aligned set.
+A descriptor word below a written argument is a separate case. Its
+being read-only does not by itself exclude a write above it. -/
+theorem UnderArguments.of_settled {R : Reader} {src : SourceProgram} {s : Store}
+    {held : Held} {ty : (R.setting src).Ty} {passed : List (String × Held)}
+    {info : CallInfo (R.setting src)} {A : Place → (R.setting src).Ty → Prop}
+    {st : State (R.setting src)} {v : SValuation} {tg : RefTarget}
+    (laws : StateLaws (R.setting src)) (aligned : Aligned (R.setting src) s A)
+    (settled : DescribeProof.HeldReferences.Settled (R.setting src) st v s A tg held ty)
+    (written : ∀ name arg, (name, arg) ∈ passed → ∀ t rty, (name, t) ∈ info.ctx.params →
+      (R.setting src).referent t = some rty → ∀ region, (name, region) ∈ (R.setting src).rowWrites info.callee →
+      ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → Reached (R.setting src) s A p tp)
+    (words : ReadOnly st tg.root → ∀ q el, (q, el) ∈ held.typedPlaces ty → Wordlike (R.setting src) s A q →
+      ∀ p tp, Reached (R.setting src) s A p tp → p.covers q = true → ArgumentPath R src s p tp q el) :
+    UnderArguments R src s held ty passed info := by
+  intro name arg mem t rty param ref region write p tp hp q el hq above
+  have reach := written name arg mem t rty param ref region write p tp hp
+  rcases settled.places (q, el) hq with member | word
+  · exact .inl (aligned_reached laws aligned p tp q el reach ⟨q, el, member, ledFrom_self s q el⟩ above)
+  · exact words (settled.word (q, el) hq word) q el hq word p tp reach above
 
 /-- For a write strictly below the target, the returned value can be
 assembled from several writes. Its head agrees with the old one. -/
