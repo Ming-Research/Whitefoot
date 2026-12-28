@@ -84,7 +84,7 @@ def compared (whole : String) (change : RowParams → RowParams := id) : List St
     | .ok r =>
       (if staticPremises inp.tc inRange r.prog then [] else
         ["the static premises: " ++ toString (unformed inp.tc r.prog ++
-          (checkOwnership inp.tc (inRange 0) r.prog).map (·.rule))]) ++
+          (checkOwnership inp.tc inRange r.prog).map (·.rule))]) ++
       runDifferences inp r change
 
 /-- A program from its other functions and `main`'s statements. -/
