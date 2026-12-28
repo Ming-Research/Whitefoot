@@ -183,6 +183,13 @@ theorem ref_plain_keys {q : Place} {ks : List Place} (h : q.Open)
 theorem ref_place {q : Place} {ks : List Place} (h : (Held.ref q ks).Plain) : q.Open :=
   h q (ref_places.mpr (.inl rfl))
 
+theorem keys_plain {h : Held} (plain : h.Plain) : ∀ p ∈ h.selectors, p.Open := by
+  intro p hp
+  cases h with
+  | owned v => cases hp
+  | ref q ks => exact plain p (ref_places.mpr (.inr hp))
+  | range b es ks => exact plain p (range_places.mpr (.inr (.inr hp)))
+
 theorem cut_plain {b : RunBase} {es ks : List Place} (h : (Held.range b es ks).Plain) (i j : Nat) :
     (Held.range b ((es.drop i).take j) ks).Plain := by
   intro p hp
@@ -190,14 +197,14 @@ theorem cut_plain {b : RunBase} {es ks : List Place} (h : (Held.range b es ks).P
   · exact h p (range_places.mpr (.inl (List.mem_of_mem_drop (List.mem_of_mem_take hp))))
   · exact h p (range_places.mpr (.inr hp))
 
-theorem slots_plain {q : Place} (h : q.Open) (sub : Subscript) (hd cap : Nat) (offs : List Nat) :
-    (Held.range q.run (slotPlaces sub q hd cap offs)).Plain := by
+theorem slots_plain {q : Place} {ks : List Place} (h : (Held.ref q ks).Plain) (sub : Subscript) (hd cap : Nat)
+    (offs : List Nat) : (Held.range q.run (slotPlaces sub q hd cap offs) ks).Plain := by
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
-    exact Place.open_of_root (p := q) rfl h
-  · exact h
-  · cases hp
+    exact Place.open_of_root (p := q) rfl (ref_place h)
+  · exact ref_place h
+  · exact keys_plain h p hp
 
 theorem deref_plain {h : Held} {sel : DerefSel} {q : Place}
     (e : derefStep h sel = some (.inl q)) (plain : h.Plain) : q.Open := by

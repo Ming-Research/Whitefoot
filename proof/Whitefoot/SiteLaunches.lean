@@ -590,7 +590,7 @@ theorem concretize_kept {v : Valuation} {st st' : Store} {act : ActId} {p : RPla
 the value it reads of the offset: the element an access reaches is the one the
 view names where the offset has that value (`OffsetsSeen`). -/
 theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
-    {fuel : Nat} {b : Place} {s a : Tree} {o e : Tok} {rest : List Tree} {k : Place → Row Q}
+    {fuel : Nat} {b : KeyedPlace} {s a : Tree} {o e : Tok} {rest : List Tree} {k : KeyedPlace → Row Q}
     (form : s.kids = [.leaf o, a, .leaf e]) (cell : prm.subscript src s = some directSubscript) :
     withSteps prm src act scope (fuel + 1) b (s :: rest) k =
       withAtom prm src act scope fuel a fun h =>
