@@ -482,7 +482,7 @@ theorem judgeSteps_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi low) :
         | overlaps =>
           rw [e] at h
           cases h
-    · have eq : bs' = b :: bs := one.resolve_left (by simp)
+    · have eq : bs' = b :: bs := one.resolve_left (by simp [Ne.symm (ha hi (by simp [StepR.syms]))])
       subst eq
       cases e : stepJudge tc pr base (.range t lo hi) b with
       | identical =>
