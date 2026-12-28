@@ -274,6 +274,7 @@ theorem guardAccesses_read {kw : ReadWidths} {c : Ctx T} {st : AState T} {e : Ev
     · exact valueRead_read h
   | _ => simp [Ev.guardAccesses] at h
 
+omit [TypeSys T] in
 /-- A guard accesses no cell's word [SHARE-2]. -/
 theorem guardAccesses_plain {kw : ReadWidths} {c : Ctx T} {st : AState T} {e : Ev T} {a : SAccess T}
     (h : a ∈ e.guardAccesses kw c st) : a.isWord = false := by

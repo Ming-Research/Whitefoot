@@ -2,7 +2,7 @@ import Fixtures.Examples
 import Fixtures.Lowering
 import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.ExitBinderSet
+import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -126,7 +126,12 @@ theorem contents_unnamed {Ty : Type} [DecidableEq Ty] {c : C} {m : Machine P} {s
     unfold stepActs at hacts
     simp only [Bool.and_eq_true] at hacts
     obtain ⟨a, ha, ho⟩ := List.any_eq_true.mp h
-    obtain ⟨s, hsa, now, hmatch⟩ := BinderSet.accessesMatch_mem hacts.1.2 a ha
+    obtain ⟨pre, post, split⟩ := List.append_of_mem ha
+    have matchesAt := hacts.1.2
+    rw [split] at matchesAt
+    obtain ⟨s, index, checked⟩ := accessesMatch_at pre a post _ _ matchesAt
+    have hsa := List.mem_of_getElem? index
+    obtain ⟨now, _, hmatch⟩ := any_witness checked
     have plain : s.isWord = false := matched_off hmatch (Access.off_word fun o eq => by
       rw [eq] at ho
       simp [frozenRoot] at ho)
