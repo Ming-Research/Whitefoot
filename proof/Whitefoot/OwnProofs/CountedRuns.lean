@@ -98,7 +98,7 @@ private theorem alike (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHan
   exact HandleTypes.names_alike rows bare count.registry (trail.once bare.1) (count.typed _ rfl) running point
 
 private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
@@ -142,7 +142,7 @@ Its other facts about the machines passed are proved, not assumed: that the
 objects atomic statements hold live, with the count, and that a statement
 begins where its strand holds nothing, on objects of its bindings' types. -/
 theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
@@ -159,7 +159,7 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
 of such a run. -/
 theorem statementObjectsLive_of_realizes
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
@@ -172,7 +172,7 @@ theorem statementObjectsLive_of_realizes
 /-- The premises of the statements about runs, at a machine of such a run
 whose trace has no race. -/
 theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)

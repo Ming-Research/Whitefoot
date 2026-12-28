@@ -400,38 +400,57 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
 
 /-! ## A counted loop's preheader -/
 
-/-- The loop's binder stays where the preheader enters the loop. -/
-theorem binder_stays (hs : stmtAt f.body pos = some s0) (bare : s0.stmt.stmt = s0.stmt) (is : s0.stmt.prod = "for_stmt")
-    {x : String} (one : bindsIn s0.stmt 0 = [x]) {established : List String} :
-    binderName x (pos ++ [0]) ∉ leavingRootsBy posInfo f pos phase pos 2 established := by
+/-- What is in scope at the loop's header stays where the preheader enters the
+loop. -/
+theorem header_stays (hs : stmtAt f.body pos = some s0) {r : String} (there : r ∈ scopeOfPoint f pos 2)
+    {established : List String} : r ∉ leavingRootsBy posInfo f pos phase pos 2 established := by
   intro h
-  have binds : bindsIn s0 0 = [x] := by
-    rw [← one]
-    unfold bindsIn
-    rw [bare]
-  have there : binderName x (pos ++ [0]) ∈ pointScopeBy posInfo f pos 2 := by
+  have there : r ∈ pointScopeBy posInfo f pos 2 := by
     have e : pointScopeBy posInfo f pos 2 = scopeOfPoint f pos 2 := by
       unfold pointScopeBy posInfo
       rw [hs]
       rfl
     rw [e]
-    unfold scopeOfPoint
-    rw [hs]
-    dsimp only
-    rw [is, ite_eq_left (by decide)]
-    refine List.mem_append_left _ (List.mem_append_left _ ?_)
-    unfold boundIn
-    rw [binds]
-    exact List.mem_cons_self
+    exact there
   unfold leavingRootsBy at h
-  have out : (!(pointScopeBy posInfo f pos 2).contains (binderName x (pos ++ [0]))) = true := (List.mem_filter.1 h).2
+  have out : (!(pointScopeBy posInfo f pos 2).contains r) = true := (List.mem_filter.1 h).2
   rw [List.contains_iff_mem.2 there] at out
   cases out
 
-/-- What an edge that binds a counted loop's binder does. -/
+/-- The loop's binder is in scope at its header. -/
+theorem binder_scope (hs : stmtAt f.body pos = some s0) (bare : s0.stmt.stmt = s0.stmt) (is : s0.stmt.prod = "for_stmt")
+    {x : String} (one : bindsIn s0.stmt 0 = [x]) : binderName x (pos ++ [0]) ∈ scopeOfPoint f pos 2 := by
+  have binds : bindsIn s0 0 = [x] := by
+    rw [← one]
+    unfold bindsIn
+    rw [bare]
+  unfold scopeOfPoint
+  rw [hs]
+  dsimp only
+  rw [is, ite_eq_left (by decide)]
+  refine List.mem_append_left _ (List.mem_append_left _ ?_)
+  unfold boundIn
+  rw [binds]
+  exact List.mem_cons_self
+
+/-- So is its capture of the lower endpoint. -/
+theorem lower_scope (hs : stmtAt f.body pos = some s0) (is : s0.stmt.prod = "for_stmt") :
+    hiddenName "lower" pos ∈ scopeOfPoint f pos 2 := by
+  unfold scopeOfPoint
+  rw [hs]
+  dsimp only
+  rw [is, ite_eq_left (by decide)]
+  refine List.mem_append_left _ (List.mem_append_right _ ?_)
+  unfold countedCaptures
+  exact List.mem_cons_of_mem _ List.mem_cons_self
+
+/-- What an edge that binds a counted loop's binder does: once the endpoints
+are evaluated it captures them, and gives the binder the lower one. -/
 def Binds (x root : String) (q : SPos) (e : SymEdge σ) : Prop :=
-  e.call = none ∧ e.passed = [.header q] ∧ ∃ pre l ver rest,
-    e.acts = pre ++ [Act.declare x root l ver] ++ leaving rest ∧ root ∉ rest
+  e.call = none ∧ e.passed = [.header q] ∧ ∃ pre l u v1 v2 ver rest,
+    e.acts = (pre ++ [Act.declare "#lower" (hiddenName "lower" q) l v1,
+      .declare "#upper" (hiddenName "upper" q) u v2, .declare x root l ver]) ++ leaving rest ∧
+    root ∉ rest ∧ hiddenName "lower" q ∉ rest
 
 set_option maxHeartbeats 1000000 in
 theorem stmtEdges_binds {rd : ActReads σ} {fuel : Nat} (hs : stmtAt f.body pt.pos = some s0) (bare : s0.stmt.stmt = s0.stmt)
@@ -441,26 +460,29 @@ theorem stmtEdges_binds {rd : ActReads σ} {fuel : Nat} (hs : stmtAt f.body pt.p
     have none_ : testKind? s0.stmt = none := by simp [testKind?, valueForm?, is]
     rw [none_]
     exact is
-  have enters : ∀ {pre : List (Act σ)} {l ver : String} {owns : List (String × String)},
+  have enters : ∀ {pre : List (Act σ)} {l u v1 v2 ver : String} {owns : List (String × String)},
       ∀ e ∈ mkEdge f pt [] 0 (some ((pt.pos, 2), [.header pt.pos]))
-        (pre ++ [Act.declare x (binderName x (pt.pos ++ [0])) l ver]) none owns,
+        (pre ++ [Act.declare "#lower" (hiddenName "lower" pt.pos) l v1,
+          .declare "#upper" (hiddenName "upper" pt.pos) u v2,
+          .declare x (binderName x (pt.pos ++ [0])) l ver]) none owns,
         Binds x (binderName x (pt.pos ++ [0])) pt.pos e := by
-    intro pre l ver owns e he
+    intro pre l u v1 v2 ver owns e he
     obtain ⟨_, _, passed, call, acts⟩ := mk_at hs he
-    exact ⟨call, passed, pre, l, ver, _, acts, binder_stays hs bare is one⟩
+    exact ⟨call, passed, pre, l, u, v1, v2, ver, _, acts, header_stays hs (binder_scope hs bare is one),
+      header_stays hs (lower_scope hs is)⟩
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
-  have hEdge : ∀ {a b : Act σ} {as bs : List (Act σ)} {l ver : String},
+  have hEdge : ∀ {as bs : List (Act σ)} {l u v1 v2 ver : String},
       ∀ e ∈ edge 0 (some ((pt.pos, 2), [.header pt.pos]))
-        (as ++ bs ++ [a, b, .declare x (binderName x (pt.pos ++ [0])) l ver]) none [],
+        (as ++ bs ++ [.declare "#lower" (hiddenName "lower" pt.pos) l v1,
+          .declare "#upper" (hiddenName "upper" pt.pos) u v2,
+          .declare x (binderName x (pt.pos ++ [0])) l ver]) none [],
         Binds x (binderName x (pt.pos ++ [0])) pt.pos e := by
-    intro a b as bs l ver e he
-    refine enters (pre := as ++ bs ++ [a, b]) (l := l) (ver := ver) (owns := []) e ?_
-    rw [List.append_assoc (as ++ bs)]
-    exact he
+    intro as bs l u v1 v2 ver e he
+    exact enters (pre := as ++ bs) (l := l) (u := u) (v1 := v1) (v2 := v2) (ver := ver) (owns := []) e he
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
     startEdge edge apart site listed discarding alone armSteps
   have early : ¬leavePhase 0 ≤ pt.phase := by
@@ -515,8 +537,8 @@ theorem binder_bound (reads : StateReading src prm sp bound) (hf : f ∈ src.fns
 /-- After such an edge's acts the binder's root has a type. -/
 theorem Binds.typed (laws : StateLaws σ) {x root : String} {q : SPos} {e : SymEdge σ} (h : Binds x root q e) (w : WF st)
     (formed : st.actsFormed e.acts = true) : ∃ ty, (st.applyAll e.acts).rootTyOf root = some ty := by
-  obtain ⟨_, _, pre, l, ver, rest, acts, stays⟩ := h
-  rw [acts] at formed ⊢
+  obtain ⟨_, _, pre, l, u, v1, v2, ver, rest, acts, stays, _⟩ := h
+  rw [acts, show ∀ a b c : Act σ, pre ++ [a, b, c] = (pre ++ [a, b]) ++ [c] by simp] at formed ⊢
   obtain ⟨w', act, after⟩ := last_formed laws w (formed_append formed).1
   simp only [Act.formedIn, Bool.and_eq_true] at act
   rw [applyAll_append, rootTyOf_leaving, ite_eq_right stays, after]

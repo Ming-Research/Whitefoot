@@ -1002,7 +1002,7 @@ this one, itself included. A lemma that reads no such fact is stated for any
 `K`, so it serves a proof of the facts themselves. -/
 def ReachedWith (R : Realized C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop :=
   RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
-    ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
+    FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
     constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧
     ∀ m₀ : Machine P, Reaches R.code R.env (Machine.start R.code) m₀ → Reaches R.code R.env m₀ m → K m₀
 
@@ -1995,7 +1995,7 @@ def SuffixComparison {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Quer
     (val : Valuation) (entry store : Store) : Prop :=
   ∀ (act : ActId) (sel x y : Sel) (a b : RPlace Ty) (t : Nat × String)
     (s s' : List (StepR Ty)) (crossed crossed' : Bool),
-    LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.holds tc val entry act = true) →
+    LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.answerHolds tc val entry act = true) →
     sel.wellFormed = true →
     shapedFrom tc val store sel s = true → shapedFrom tc val store sel s' = true →
     stepsFrom tc val store sel s = some x → stepsFrom tc val store sel s' = some y →
@@ -2152,7 +2152,7 @@ def RowComparisonSound : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId),
     LawfulCells c.tc → heldWellFormed entry act = true → heldWellFormed now act = true →
     (∀ name, rootSel now act (.refParam name) = rootSel entry act (.refParam name)) →
-    (∀ q, c.proves q = true → q.holds c.tc val entry act = true) →
+    (∀ q, c.proves q = true → q.answerHolds c.tc val entry act = true) →
     (∀ p q, c.proves (.apart p q) = true →
       apartGround c.tc c.proves c.body val entry act p q = true) →
     RowComparisons c val entry now act → CompareAt c val entry now act
@@ -2173,7 +2173,7 @@ def SharedTargetsApart : Prop :=
     (holes releasing : List Place) (G : TargetMap) (p : RPlace Ty) (sel : Sel) (h : Holder Ty)
     (held : Held) (ts : List Place),
     R.Reached m → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
-    (∀ q, R.pr fn j q = true → q.holds R.tc (R.val m f) store f.act = true) →
+    (∀ q, R.pr fn j q = true → q.answerHolds R.tc (R.val m f) store f.act = true) →
     (∀ u v, R.pr fn j (.apart u v) = true →
       apartGround R.tc (R.pr fn j) b (R.val m f) store f.act u v = true) →
     frameAgrees R.tc (R.val m f) store trace rootTy b f.act holes releasing a = true →
