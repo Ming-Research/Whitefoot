@@ -8,6 +8,8 @@ jobs:
   compared-reads:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      CARGO_PROFILE_GATE_LTO: 'off'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +35,7 @@ jobs:
           import re
           import subprocess
           import sys
+          from pathlib import Path
 
           name = (
               "semantic::tests::kernel_permission::compared_reads::"
@@ -61,6 +64,8 @@ jobs:
                       print("\n".join(line for line in result.stdout.splitlines() if "panicked" in line))
                   if not traced:
                       continue
+                  if attempt == 1:
+                      Path(os.environ["RUNNER_TEMP"], "read-independent.log").write_text(result.stdout)
                   for line in result.stdout.splitlines():
                       if line.startswith("read-report ") and line not in reports:
                           reports.add(line)
@@ -76,4 +81,46 @@ jobs:
                                   reported_differences.add(key)
                                   print(f"level {level}, first changed trace line {index}: {before!r} -> {after!r}")
                               break
+          PY
+      - name: Repeat the failing gate part
+        run: |
+          cat > "$RUNNER_TEMP/cargo-read-shard" <<'SH'
+          #!/bin/bash
+          for arg do
+            if [[ "$arg" == --list ]]; then
+              exec cargo "$@"
+            fi
+          done
+          exec cargo "$@" --show-output
+          SH
+          chmod +x "$RUNNER_TEMP/cargo-read-shard"
+          cd compiler
+          for attempt in 1 2; do
+            status=0
+            WF_TRACE_COMPARED_READS=1 perl ../.github/run-check.pl compiler/test-unit-shard \
+              perl ../.github/shard-tests.pl unit 4/5 "$RUNNER_TEMP/cargo-read-shard" \
+              > "$RUNNER_TEMP/read-shard-$attempt.log" 2>&1 || status=$?
+            echo "shard run $attempt status=$status"
+            grep -E '^([0-9]+ pairs compared|test result:|test shards:|== END)' "$RUNNER_TEMP/read-shard-$attempt.log"
+          done
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import itertools
+          import sys
+          from pathlib import Path
+
+          folder = Path(sys.argv[1])
+          def trace(name):
+              return [line for line in (folder / name).read_text().splitlines() if line.startswith("read-trace ")]
+
+          independent = trace("read-independent.log")
+          assert independent, "missing isolated trace"
+          for attempt in (1, 2):
+              shard = trace(f"read-shard-{attempt}.log")
+              assert shard, "missing trace from unit part 4"
+              for index, (before, after) in enumerate(itertools.zip_longest(independent, shard)):
+                  if before != after:
+                      print(f"shard run {attempt}, first changed trace line {index}: {before!r} -> {after!r}")
+                      break
+              else:
+                  print(f"shard run {attempt}: all {len(shard)} trace lines agree with the isolated process")
           PY

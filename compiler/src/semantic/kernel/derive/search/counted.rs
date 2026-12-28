@@ -12,6 +12,7 @@ use super::Problem;
 thread_local! {
     /// The pairs of reads whose subscripts this thread compared.
     pub(super) static PAIRS_COMPARED: Cell<usize> = const { Cell::new(0) };
+    static TRACE_READS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The pairs of reads whose subscripts this thread compared since it last
@@ -21,7 +22,11 @@ pub(crate) fn take_pairs_compared() -> usize {
 }
 
 pub(super) fn trace_reads() -> bool {
-    std::env::var_os("WF_TRACE_COMPARED_READS").is_some()
+    TRACE_READS.get()
+}
+
+pub(crate) fn set_read_trace(enabled: bool) {
+    TRACE_READS.set(enabled);
 }
 
 pub(super) fn fingerprint(value: &impl Debug) -> u64 {

@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use crate::semantic::kernel::derive::search::take_pairs_compared;
+use crate::semantic::kernel::derive::search::{set_read_trace, take_pairs_compared};
 
 use super::{concrete, report};
 
@@ -29,20 +29,23 @@ fn below_joined_references(levels: usize) -> String {
 /// the pairs compared grow with the reads.
 #[test]
 fn the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their_pairs() {
+    let trace = std::env::var_os("WF_TRACE_COMPARED_READS").is_some();
+    set_read_trace(trace);
     let [few, many] = [6, 8].map(|levels| {
         take_pairs_compared();
-        if std::env::var_os("WF_TRACE_COMPARED_READS").is_some() {
+        if trace {
             eprintln!("read-trace fixture {levels}");
         }
         let functions = concrete(&below_joined_references(levels));
         let compared = take_pairs_compared();
         let reported = report(&functions, "probe");
-        if std::env::var_os("WF_TRACE_COMPARED_READS").is_some() {
+        if trace {
             eprintln!("read-report {levels} {reported:?}");
         }
         assert!(reported.contains("cells"), "the writes are judged");
         compared
     });
+    set_read_trace(false);
     eprintln!("{few} pairs compared at 6 levels, {many} at 8");
     assert!(few > 0 && many <= 5 * few, "{few} pairs compared at 6 levels, {many} at 8");
 }

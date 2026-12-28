@@ -1227,4 +1227,4 @@ impl Separated {
 #[cfg(test)]
 mod counted;
 #[cfg(test)]
-pub(crate) use counted::take_pairs_compared;
+pub(crate) use counted::{set_read_trace, take_pairs_compared};
