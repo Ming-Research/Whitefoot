@@ -102,6 +102,81 @@ theorem transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     obtain rfl := List.mem_singleton.1 hx
     exact result_follows know.laws wf call v a.store A
 
+/-- Later operands either leave the arrival alone or consume a whole
+binding. The latter can clear madeNext even when the value survives. -/
+theorem saved_operands (laws : StateLaws σ) {S : State σ} {made : List String}
+    {saved : SValuation → String → Held → Prop} {x : String} {h : Held} {w : SValuation}
+    {acts : List (Act σ)} (wf : S.WellFormed = true) (ok : ActsKept S made acts)
+    (has : S.has x = true) (start : ∀ v : SValuation, v.place = w.place → saved v x h)
+    (operands : ∀ act ∈ acts, act.quiet = true ∨ ∃ r ver, act = .write r [] .consumed ver)
+    (spare : ∀ r ver p, Act.write r [] .consumed ver ∈ acts → w.place r = some p →
+      h.endedBy (.consume p) = false) : savedAfter S saved acts w x h := by
+  induction acts generalizing S made saved with
+  | nil => exact start w rfl
+  | cons act acts ih =>
+    obtain ⟨formed, _, _, rest⟩ := ok
+    obtain ⟨adds, well⟩ := perform_addsWF laws (wellFormed_iff.1 wf) act formed
+    refine ih (saved := savedNext S saved act) well.wellFormed rest (adds.kept.has has) ?_
+      (fun z hz => operands z (List.mem_cons_of_mem _ hz))
+      (fun r ver p mem => spare r ver p (List.mem_cons_of_mem _ mem))
+    intro u same
+    refine Or.inr ⟨has, ?_⟩
+    intro v a b from_ cover
+    obtain ⟨z, batch, eq, prior, _, taken, _⟩ := from_
+    change z = v at eq
+    subst z
+    rcases operands act List.mem_cons_self with quiet | ⟨r, ver, rfl⟩
+    · have places := quiet_same quiet taken
+      have none_ : act.mayEnd = false := by cases act <;> first | rfl | cases quiet
+      refine ⟨start v (by rw [prior.2.1, ← same, cover.2.1, places]), ?_⟩
+      intro ev ends
+      rw [ends_none none_] at ends
+      cases ends
+    obtain ⟨_, _, _, _, _, _, keeps, _⟩ := taken
+    have places : v.place = w.place := by rw [prior.2.1, ← same, cover.2.1, keeps.2.1]
+    refine ⟨start v places, ?_⟩
+    intro ev ends
+    obtain ⟨p, under, rfl⟩ := Option.map_eq_some_iff.1
+      (show (placeUnder σ S v r []).map (WriteKind.consumed.event ·) = some ev from ends)
+    apply spare r ver p List.mem_cons_self
+    have plain : S.projectionOf r = none := by
+      simp only [Act.formedIn, Bool.and_eq_true] at formed
+      have both : S.projectionOf r = none ∧ S.passedKept r = true := by simpa using formed.1.2
+      exact both.1
+    rw [← places]
+    change placeAtPath σ S v r [] = some p at under
+    unfold placeAtPath at under
+    split at under
+    · next q _ here _ =>
+      rw [plain] at under
+      have eq : q = p := by simpa using under
+      rw [here, eq]
+    · cases under
+
+theorem savedAfter_append (S : State σ) (saved : SValuation → String → Held → Prop)
+    (xs ys : List (Act σ)) :
+    savedAfter S saved (xs ++ ys) = savedAfter (S.applyAll xs) (savedAfter S saved xs) ys := by
+  induction xs generalizing S saved with
+  | nil => rfl
+  | cons act xs ih => exact ih (S.perform act) (savedNext S saved act)
+
+/-- A fresh reference argument can survive the moves of unrelated
+bindings while the rest of the arguments are evaluated. -/
+theorem saved_argument (laws : StateLaws σ) {S : State σ} {made : List String}
+    {x : String} {h : Held} {w : SValuation} {before since : List (Act σ)} {act : Act σ}
+    (wf : S.WellFormed = true) (ok : ActsKept S made (before ++ act :: since))
+    (gives : act.givesReference = true) (old : (S.applyAll before).has x = false)
+    (new : ((S.applyAll before).perform act).has x = true)
+    (operands : ∀ z ∈ since, z.quiet = true ∨ ∃ r ver, z = .write r [] .consumed ver)
+    (spare : ∀ r ver p, Act.write r [] .consumed ver ∈ since → w.place r = some p →
+      h.endedBy (.consume p) = false) :
+    savedAfter S (fun _ _ _ => False) (before ++ act :: since) w x h := by
+  obtain ⟨first, formed, _, _, rest⟩ := actsKept_append ok
+  have well := kept_wf laws wf first
+  rw [savedAfter_append, savedAfter]
+  exact saved_operands laws (perform_addsWF laws (wellFormed_iff.1 well) act formed).2.wellFormed
+    rest new (fun _ _ => Or.inl ⟨gives, old, new⟩) operands spare
+
 /-- Starting with more temporaries keeps all those formed on the prefix itself. -/
 theorem madeAfter_mono (acts : List (Act σ)) (S : State σ) {xs ys : List String} (sub : xs ⊆ ys) :
     madeAfter S xs acts ⊆ madeAfter S ys acts := by
