@@ -148,7 +148,6 @@ private theorem below {p : RPlace String} {v : Valuation} {z : Sel}
   rw [someSel] at enc
   exact ⟨u, ⟨held _, hu⟩, enc⟩
 
-
 /-- The current entry corresponding to one source cover. The correspondence
 says nothing about a second path or about separation. -/
 structure Named (atRow : Store) (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId) (b : Boundary T K)
@@ -159,9 +158,26 @@ structure Named (atRow : Store) (m : Machine SourcePt) (f : Frame SourcePt) (act
 
 def Names (src : Source) (atRow : Store) (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId)
     (b : Boundary T K) (o : OverlapAt T) (p : SitePlace) : Prop :=
-  ∀ d, src.fnDecl? p.fn = some d → ∀ e ∈ rowEntries d, ∀ x, p.place.root = .refParam x →
-    e.covers src x p.place.steps = true → ∀ write, (e.writes || !write) = true →
-      ∃ ns, Named atRow m f act b o x p.place write ns
+  ∀ d, src.fnDecl? p.fn = some d → ∀ e ∈ rowEntries d, p.place.root = .refParam e.param →
+    ∀ ss, e.fieldPath? src = some ss → ∃ ns path,
+      ss = ns.map StepR.field ∧ EntryAt atRow m f act e.param ∧
+      (e.writes, path) ∈ b.rowCovers ∧ o.resolve path = some (.path (fields T e.param ns))
+
+omit [DecidableEq T] in
+private theorem named {src : Source} {p : SitePlace} {d : Tree} {e : EffectEntry} {write : Bool}
+    {b : Boundary T K} {o : OverlapAt T} (names : Names src atRow m f act b o p)
+    (decl : src.fnDecl? p.fn = some d) (mem : e ∈ rowEntries d) (hr : p.place.root = .refParam x)
+    (ok : (e.writes || !write) && e.covers src x p.place.steps) :
+    ∃ ns, Named atRow m f act b o x p.place write ns := by
+  obtain ⟨hw, covers⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨eq, pre⟩ := Bool.and_eq_true_iff.mp covers
+  cases beq_iff_eq.mp eq
+  cases h : e.fieldPath? src with
+  | none => rw [h] at pre; contradiction
+  | some ss =>
+    obtain ⟨ns, path, rfl, entry, row, res⟩ := names d decl e mem hr ss h
+    rw [h] at pre
+    exact ⟨ns, entry, List.isPrefixOf_iff_prefix.mp pre, e.writes, path, row, hw, res⟩
 
 variable [TypeSys T] [ContractReads K] {b : Boundary T K} {o : OverlapAt T}
 
@@ -243,28 +259,24 @@ theorem selections {src : Source} {p q : SitePlace} {v w : Valuation} {u z : Sel
   have lp := plain p hp.2
   have lq := plain q hq.2
   unfold rowSeparates at says
-  have named := (Bool.and_eq_true_iff.mp says).2
-  split at named
+  have given := (Bool.and_eq_true_iff.mp says).2
+  split at given
   · rename_i x y d rootP rootQ decl
-    obtain ⟨roots, ways⟩ := Bool.and_eq_true_iff.mp named
+    obtain ⟨roots, ways⟩ := Bool.and_eq_true_iff.mp given
     obtain ⟨fn, diff⟩ := Bool.and_eq_true_iff.mp roots
     have decl' : src.fnDecl? q.fn = some d := by rw [← beq_iff_eq.mp fn, decl]
     rcases Bool.or_eq_true_iff.mp ways with lr | rl
     · obtain ⟨a, b'⟩ := Bool.and_eq_true_iff.mp lr
       obtain ⟨e, he, ok⟩ := List.any_eq_true.mp a
       obtain ⟨e', he', ok'⟩ := List.any_eq_true.mp b'
-      obtain ⟨we, ce⟩ := Bool.and_eq_true_iff.mp ok
-      obtain ⟨we', ce'⟩ := Bool.and_eq_true_iff.mp ok'
-      obtain ⟨_, a⟩ := names d decl e he x rootP ce true we
-      obtain ⟨_, d'⟩ := names' d decl' e' he' y rootQ ce' false we'
+      obtain ⟨_, a⟩ := named (write := true) names decl he rootP ok
+      obtain ⟨_, d'⟩ := named (write := false) names' decl' he' rootQ ok'
       exact descendants rows rootP rootQ (bne_iff_ne.mp diff) a d' lp lq left right
     · obtain ⟨a, b'⟩ := Bool.and_eq_true_iff.mp rl
       obtain ⟨e, he, ok⟩ := List.any_eq_true.mp a
       obtain ⟨e', he', ok'⟩ := List.any_eq_true.mp b'
-      obtain ⟨we, ce⟩ := Bool.and_eq_true_iff.mp ok
-      obtain ⟨we', ce'⟩ := Bool.and_eq_true_iff.mp ok'
-      obtain ⟨_, a⟩ := names d decl e he x rootP ce false we
-      obtain ⟨_, d'⟩ := names' d decl' e' he' y rootQ ce' true we'
+      obtain ⟨_, a⟩ := named (write := false) names decl he rootP ok
+      obtain ⟨_, d'⟩ := named (write := true) names' decl' he' rootQ ok'
       obtain ⟨sep, s, t⟩ := descendants rows rootQ rootP (Ne.symm (bne_iff_ne.mp diff)) d' a lq lp right left
       exact ⟨sep.swap, t, s⟩
   · contradiction

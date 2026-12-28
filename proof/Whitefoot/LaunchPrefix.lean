@@ -1,3 +1,5 @@
+import Whitefoot.CallStatements
+import Whitefoot.CallProof.Beginnings
 import Whitefoot.LaunchRows
 import Whitefoot.LaunchAnswers
 import Whitefoot.ConcurrencyProof.MemberRestrict
@@ -38,6 +40,7 @@ structure Reading (c : Started SiteCode) (env : Env) (prog : Prog T K) (r : Real
     (siteReading c env).Pair c.code.judges f.point k k' p q ask l l' →
     rowSeparates c.code.base.source p q = true → AtRow c env prog r ms n f p q
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem answers (launch : LaunchingAt c env (ms n) f)
     (laws : StateLaws (siteStateSetting c.code.base.source)) (read : Reading c env prog r ms n f) :
     SiteAnswersHoldAt c env (ms n) f := by
@@ -61,6 +64,12 @@ theorem parameters (launch : LaunchingAt c env (ms n) f)
   cases er
   exact joined (rows j le s t g fn i b active site found) left right says (shared first second nums)
 
+/-- Pull the boundary back along an actual prefix. A join does not erase a
+taken member record. -/
+theorem earlier {u : Machine SourcePt} (start : Reaches c env (Machine.start c) u)
+    (path : Reaches c env u m) (order : NoneTaken m) : NoneTaken u :=
+  fun x hx => order x (members_of_reaches start path hx)
+
 /-- Inputs available to the joint induction at a site. Each row judgment
 is for a machine already reached, including the current one. -/
 structure Inputs (c : Started SiteCode) (env : Env) (prog : Prog T K) (r : Realization T SourcePt)
@@ -68,12 +77,16 @@ structure Inputs (c : Started SiteCode) (env : Env) (prog : Prog T K) (r : Reali
   laws : StateLaws (siteStateSetting c.code.base.source)
   frames : FramesHoldReferencesAt (ms n)
   reading : Reading c env prog r ms n f
-  rows : ∀ j ≤ n, RowApartHoldsAt c env prog r (ms j)
+  run : RunTo c env ms n
+  rows : ∀ j ≤ n, NoneTaken (ms j) → KeptRowApartAt c env prog r (ms j)
 
-theorem facts (launch : LaunchingAt c env (ms n) f) (inputs : Inputs c env prog r ms n f) :
+theorem facts (order : NoneTaken (ms n)) (launch : LaunchingAt c env (ms n) f) (inputs : Inputs c env prog r ms n f) :
     LaunchFactsHoldAt c.code.judges (siteReading c env) (ms n) f :=
   siteCode_launchFactsAt (answers launch inputs.laws inputs.reading)
-    (parameters launch inputs.reading inputs.rows) (references launch inputs.frames inputs.reading.owners)
+    (parameters launch inputs.reading fun j le => by
+      have before := earlier (inputs.run.started le) (inputs.run.reaches le (Nat.le_refl n)) order
+      exact (inputs.rows j le before).all before)
+    (references launch inputs.frames inputs.reading.owners)
 
 /-- Even with no next step, the site still needs the reference invariant. -/
 theorem ended (launch : LaunchingAt c env m f) (done : m.ended ≠ none)
@@ -86,12 +99,6 @@ theorem ended (launch : LaunchingAt c env m f) (done : m.ended ≠ none)
     exact done run.2.1
   exact siteCode_launchFactsAt (fun _ _ _ _ _ _ _ h => (impossible _ _ _ _ _ _ _ h).elim)
     (fun _ _ _ _ _ _ _ h => (impossible _ _ _ _ _ _ _ h).elim) (references launch frames own)
-
-/-- Pull the boundary back along an actual prefix. A join does not erase a
-taken member record. -/
-theorem earlier {u : Machine SourcePt} (start : Reaches c env (Machine.start c) u)
-    (path : Reaches c env u m) (order : NoneTaken m) : NoneTaken u :=
-  fun x hx => order x (members_of_reaches start path hx)
 
 theorem combine (before : ∀ m f, LaunchingAt c env m f → NoneTaken m →
       LaunchFactsHoldAt c.code.judges (siteReading c env) m f)
