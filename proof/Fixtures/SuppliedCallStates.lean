@@ -60,6 +60,9 @@ structure Prog where
   declaredAs : List (String × String) := []
   /-- The parameters each source function writes through, as its row says. -/
   through : List (String × List String) := []
+  /-- The types whose spelling `Prog.tyOf` does not have, and those of constructions, each
+  by its constructor's name. -/
+  spelled : List (String × Ty) := []
 
 def Prog.linked (p : Prog) : Option Linked := link p.text p.picks p.handles p.env (own := p.own)
 
@@ -112,7 +115,8 @@ def Prog.setting (p : Prog) : StateSetting := p.input.chapterSetting
 def Prog.tyOf (p : Prog) (ts : List String) : Option Ty :=
   let known : List (String × Ty) :=
     [("u8", u8), ("u64", u64), ("unit", .unit), ("Bool", Ty.bool), ("Box<u8>", boxed u8), ("Slots<u8,1>", slots1),
-     ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.own.map fun (n, _) => (n, ownTy n)
+     ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.spelled ++
+      p.own.map fun (n, _) => (n, ownTy n)
   (known.lookup (String.join ts)).orElse fun _ =>
     if ts.contains "::" then some (.named (.host (String.join ts)) [] [] []) else none
 
@@ -176,6 +180,7 @@ def Prog.placeTy (p : Prog) (place : Tree) : Option MT :=
         else
           match s.kids with
           | [.leaf _, .leaf f] => (p.input.field t f.text).map (·.2)
+          | .leaf o :: _ :: rest => if o.text == "[" && !hasNode rest "range_tail" then p.input.element t else none
           | _ => none
   | _ => none
 
