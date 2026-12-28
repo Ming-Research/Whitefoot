@@ -1,0 +1,127 @@
+import Whitefoot.Chapter6
+import Whitefoot.ChapterSetting
+import Whitefoot.Ownership
+import Whitefoot.ReadRecords.Bodies
+import Whitefoot.Rows
+
+/-!
+# The types a reader of bodies asks for (TYPE-5, FN-2)
+
+A body is read at the rows' points: a statement is named by its position, and
+an expression or a place by its node of the parse tree. Chapter 6 types the
+record of the same declaration. `BodyTypes.ofRecords` answers for the tree
+from the record, whose statement for a node is the one with the node's span,
+and gives every type at the actuals of one instance.
+
+A question without an answer is `none`: no type is made up for it. The record
+keeps nothing of an `atomic` statement, so nothing inside one has a type here.
+-/
+
+namespace Kernel.ReadBodies
+
+open Modules (FileId DeclView StmtW Inst)
+
+/-- The types of one function's body, over the types of chapter 7's cells. -/
+structure BodyTypes (Ty : Type) where
+  /-- A binding by its source name and the position that declares it, as
+  `binderName` takes it: `[]` for a parameter, a statement's own position for
+  what it binds after it, and a block's position for what it binds inside. -/
+  binding : SPos → String → Option (Ty × BindMode)
+  /-- The place a `place` node of the statement at a position denotes after so
+  many of its steps. The page selector alone selects no place, and has none. -/
+  place : SPos → Tree → Nat → Option (Ty × BindMode)
+  /-- An `atom` node of the statement at a position. -/
+  atom : SPos → Tree → Option (Ty × BindMode)
+  /-- An `expr` node of the statement at a position. -/
+  expr : SPos → Tree → Option (Ty × BindMode)
+  /-- The place of a field among a type's declared ones. -/
+  field : Ty → String → Option Nat
+  /-- The tag of a variant and the names of its fields in declared order. -/
+  variant : Ty → String → Option (Nat × List String)
+  /-- How a measure of a type is read [TYPE-12]. -/
+  measure : Ty → String → Option MeasureRead
+
+/-- The tag and the index of a variant's field. -/
+def BodyTypes.payload {Ty : Type} (bt : BodyTypes Ty) (t : Ty) (v f : String) : Option (Nat × Nat) :=
+  (bt.variant t v).bind fun (k, fs) => (indexIn f fs).map (k, ·)
+
+/-- A mode and type of chapter 6 as chapter 7 holds a binding's. -/
+def held : MT → Option (Ty × BindMode)
+  | .owned t => some (t, .own)
+  | .ref (.one t) => some (t, .ref)
+  | .ref (.run paged elem) => some (.run paged elem, .ref)
+  | .unread _ => none
+
+/-- How a measure is read: the entries a selection reaches are counted by
+their map, a run's elements are its length, and a constant is the type's. The
+page count is no word of the value, and no row reads it. A name that is a
+field of the type is no measure here: its place is the field's [MSR-1]. -/
+def measureOf (I : ChapterInput) (t : Ty) (m : String) : Option MeasureRead :=
+  if (I.field (.owned t) m).isSome then none
+  else if (I.cells.entryView t).isSome then if m == "len" then some .entries else none
+  else (I.measureCell (.owned t) m).bind fun c =>
+    match c with
+    | .runLen => some .elements
+    | .lenConstant | .capConstant => (constCapacityOf t).map .constant
+    | .pageCount | .noMeasure => none
+    | _ => c.part.map fun i => .word [i]
+
+/-- The point and the statement of a declaration's record that a node of its
+body is. -/
+def recordOf (f : FileId) (d : DeclView) (n : Tree) : Option (Nat × StmtW) :=
+  let site := ReadRecords.nodeSpan f n
+  (Modules.indexed d.stmts).find? fun x => x.2.site == site
+
+/-- The node whose record evaluates a statement's expressions: a value
+initializer's conditional or match has a record of its own. -/
+def evaluatedNode (s : Tree) : Tree := (valueForm? s.stmt).getD s.stmt
+
+/-- The scope chapter 6 gives a name, with the point of its declaration. -/
+def localKey (f : FileId) (d : DeclView) (body : List Tree) (pos : SPos) (x : String) :
+    Option (String × Modules.Point × ScopeKey) :=
+  if pos.isEmpty then some (x, none, .header) else
+    match stmtAt body pos with
+    | some s => (recordOf f d s.stmt).map fun (i, r) => (x, some i, .block r.scope)
+    | none =>
+      -- what a statement binds inside one of its blocks
+      pos.getLast?.bind fun k => (stmtAt body pos.dropLast).bind fun s =>
+        (recordOf f d (evaluatedNode s)).bind fun (i, r) =>
+          match r.kind with
+          | .forLoop .. => some (x, some i, .loopHeader i)
+          | .matchS _ arms => (arms[k]?).map fun a => (x, some i, .block (r.scope ++ [a.inner]))
+          | _ => none
+
+/-- The types of the body `body` of an instance of a source function, whose
+declaration's record is `d` of the file `f`. -/
+def BodyTypes.of (I : ChapterInput) (cx : TCtx) (at_ : MT → MT) (f : FileId) (d : DeclView) (body : List Tree) :
+    BodyTypes Ty :=
+  let w : ReadRecords.Where := { file := f }
+  let point := fun (pos : SPos) => (stmtAt body pos).bind fun s => (recordOf f d (evaluatedNode s)).map (·.1)
+  let give := fun (t : MT) => held (at_ t)
+  { binding := fun pos x => ((localKey f d body pos x).bind cx.locals.lookup).bind fun t => give t.mt
+    place := fun pos p n => (point pos).bind fun i =>
+      let whole := (ReadRecords.readPlace w p).1
+      let use := useBefore (whole.steps.drop n) .borrowPlace
+      (Id.run ((placeTy cx (some i) { whole with steps := whole.steps.take n } { subscript := use }).run {})).1.bind
+        fun t => give t.mt
+    atom := fun pos a => (point pos).bind fun i => (ReadRecords.readAtom w a).1.bind fun a =>
+      (exprMT cx (some i) (.atom a)).bind give
+    expr := fun pos e => (point pos).bind fun i => (ReadRecords.readExpr w e).1.bind fun e =>
+      (exprMT cx (some i) e).bind give
+    field := fun t x => (I.field (.owned t) x).map (·.1)
+    variant := fun t v => (I.tagged (.owned t)).bind fun vs => (indexIn v (vs.map (·.name))).bind fun k =>
+      (vs[k]?).map fun v => (k, v.fields.map (·.name))
+    measure := measureOf I }
+
+/-- The types of an instance's body, or `none` where the program defines no
+such function or an actual does not read back. `I.inv` is the program's
+inventory. -/
+def BodyTypes.ofRecords (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (I : ChapterInput) (i : Inst)
+    (body : List Tree) : Option (BodyTypes Ty) :=
+  (Modules.definitionOf p i.fn).bind fun (m, f, d) =>
+    let sc := NameScope.of pr l3 p m f d
+    match instanceArgs I.inv (typeBinders d.header.generics).length i.tys, instanceFns I.inv i.fns with
+    | some (σ, ρ), some φ => some (.of I (typeDecl sc I.inv).2 (MT.subst σ ρ φ) f d body)
+    | _, _ => none
+
+end Kernel.ReadBodies
