@@ -719,6 +719,15 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once h.launchFree h.noLaunch (s := s) (st := st)
     ⟨h.reaches, live, found, pending, mode, rest⟩
 
+/-- No strand of `m` stands ready where a site would be launched. A machine whose
+row was executed is one of these (`plainReady`). Of a machine that only landed it
+is a condition of its own: preparing a launch moves the frame to the launch point,
+and no edge of the code arrives there (`SiteRows`). -/
+def PlainReady (m : Machine SourcePt) : Prop := ∀ s f, Ready m s f → f.point.caller = none
+
+theorem plainReady {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : RunsAt w permits src env start received m) : PlainReady m := fun _ _ ready => ready_plain h ready
+
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
@@ -783,28 +792,15 @@ theorem others_kept_at (wf : ∀ p state, R.stateAt src p = some state → state
     exact valid
   exact (valid_since new _ (fun e he q ts b kind => apart e he q ts b kind x.1) valid).1
 
-/-- A step of an accepted program's execution that leaves a ready strand's
-record as it was, so one of another strand or of the host, leaves what the
-state at its point reads as it was, the versions follow the store still, and the
-hidden slots hold what they held: the clause `others` of `OthersKeep`, where each
-root of that state is placed under a root the strand can read. -/
-theorem others_kept {w : Witness R} {permits : HostPermits}
+/-- What a step of another source leaves of a strand it did not move: each root
+the strand can read, and records of no binding of its activation. -/
+theorem others_since {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {m0 : Machine SourcePt} {before : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt}
     {st : Strand SourcePt}
-    (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st)
-    (placed : ∀ state, R.stateAt src (SPt.of f.point) = some state →
-      ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Readable s st.holding p.root)
-    (inputs : SValuation → Prop) :
-    Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
-        (R.reading src m (m0 :: before) s f) ∧
-      R.ValidFrom src f.readAct (SPt.of f.point) (R.reading src m0 before s f) (R.reading src m (m0 :: before) s f) ∧
-      (R.reading src m (m0 :: before) s f).took = (R.reading src m0 before s f).took ∧
-      (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
-        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m (m0 :: before) s f)
-          inputs) ∧
-      (R.SlotsHold src f (R.reading src m0 before s f) inputs →
-        R.SlotsHold src f (R.reading src m (m0 :: before) s f) inputs) := by
+    (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st) :
+    SameOn (Readable s st.holding) m0.store m.store ∧ (∀ x, Readable s st.holding (.binding f.readAct x)) ∧
+      ∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e := by
   have both : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
       Execution (R.started src start received) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := both
@@ -832,8 +828,7 @@ theorem others_kept {w : Witness R} {permits : HostPermits}
       exact absurd count (by omega)
   obtain ⟨new, trace, apart⟩ := source_elsewhere owned run next step other found busy
   have read : f.readAct.1 = s := by rw [read_ready h ready]; exact own
-  exact others_kept_at (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) h.validity ex ready same
-    kept (fun _ => read) ⟨new, trace, fun e he => apart e he f.readAct read⟩ placed inputs
+  exact ⟨kept, fun _ => read, new, trace, fun e he => apart e he f.readAct read⟩
 
 end Others
 end DescribeProof

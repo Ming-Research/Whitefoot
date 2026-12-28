@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.Others
+import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.Receivers
 import Whitefoot.OwnProofs.RowNext
 
@@ -575,6 +576,30 @@ theorem goto_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
     rfl, pending, Machine.afterRow_store n s store events, rfl⟩
   rw [ExitOthers.commit_strand?]
   exact FrameStep.strand?_setStrand_self _ (y := strand) sid kept
+
+/-- After a row that goes on at a point the strand is ready there. -/
+theorem goto_ready {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {next : P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events (.goto next))
+    (step : stepBy c env n s = some n1) : Ready n1 s { g with point := next } := by
+  obtain ⟨live, z, found, going, _⟩ := id ready
+  obtain rfl := Option.some.inj (running.symm.trans found)
+  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
+  simp only [applyControl] at raw
+  injection raw with raw _
+  subst raw
+  have kept : (n.afterRow s store events).strand? s = some strand := by
+    unfold Machine.strand?
+    rw [Machine.afterRow_strands]
+    exact running
+  refine ⟨?_, { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers }, ?_, going,
+    pending, mode, callers, rfl⟩
+  · change (n.afterRow s store events).ended = none
+    rw [Machine.afterRow, noteClaims_ended, emit_ended]
+    exact live
+  · rw [ExitOthers.commit_strand?]
+    exact FrameStep.strand?_setStrand_self _ (y := strand) sid kept
 
 /-- After a row that joins the contexts its activation started the strand waits
 for them, to go on at a point, and owes nothing; the machine has the row's store

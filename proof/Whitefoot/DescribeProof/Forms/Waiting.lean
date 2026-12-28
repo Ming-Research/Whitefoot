@@ -149,8 +149,7 @@ theorem started_waiting {made : Machine SourcePt} {earlier : List (Machine Sourc
 /-- The run described at the machine that executed the row of an atomic
 statement stands at the machine that tests its guard. The row began the wait for
 the object `o`, and leads to the point `next`. -/
-theorem waiting_run {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
+theorem waiting_run {w : Witness R} {permits : HostPermits} (h : LandsAt w permits src env entryStart received m)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (others : OthersKeep R src env m prior)
     {st : Strand SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {header : Atomic} {seen : List (Held × Nat)}
@@ -172,7 +171,7 @@ theorem waiting_run {w : Witness R} {permits : HostPermits} (h : DescribePremise
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
   have source := SiteCode.has_of_ran h.contexts.sites
-    (DescribeProof.Home.ready_home h free (newest_reached (soFar_before so sub).execution) ready |>.2) ran.row
+    (DescribeProof.Others.ready_plain (h.prior so.execution sub) ready) ran.row
   obtain ⟨inputs, traced, follows, _, started⟩ := (so.before _ sub).1 s f ready source
   obtain ⟨settles, valid, took, followed⟩ :=
     others.waits made earlier sub s f o header seen next st callers ready look owes mode frames idle inputs traced

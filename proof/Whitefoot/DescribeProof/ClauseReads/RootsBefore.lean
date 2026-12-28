@@ -60,15 +60,13 @@ theorem stands_at_point (reads : R.Reads src) {f : Frame SourcePt}
 
 /-- Where what is left of a way begins at a point that goes on to `d`, that
 point has a state and the frame stands at `d`. -/
-theorem stands_at {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {g : SourceFn}
+theorem stands_at {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    {s : StrandId} {f : Frame SourcePt} (caller : f.point.caller = none) {g : SourceFn}
     (hg : g ∈ (R.source src).fns) {q : SPt} {d : SourcePt} (named : q.fn = g.name)
     (toward : Formed.Toward (R.params src) (R.stateParams src) (R.source src) g q d)
     {passes : SPt → ArrivalAt (R.setting src) → Prop} {b last : ArrivalAt (R.setting src)}
     {after to_ : SValuation → Prop} (rest : R.RestOfWay src passes q b after (SPt.of f.point) last to_) :
     f.point = d ∧ ∃ S, R.stateAt src q = some S := by
-  have caller : f.point.caller = none := Others.ready_plain h free (newest_reached ex) ready
   have untagged : (SPt.of f.point).tag = "" := congrArg SPt.tag (SPt.of_plain caller)
   obtain ⟨ends, state⟩ := stands_at_point (f := f) h.reads untagged hg named toward rest
   exact ⟨of_inj caller (toward_plain toward).2 (congrArg SPt.fn ends) ends, state⟩
@@ -120,8 +118,7 @@ theorem before_stands_at {w : Witness R} (accepts : R.Accepts src)
 /-- What chapter 7 judged a read by before the node's events, at the moment the
 way to the arrival agrees with, the bindings of `ends` that the state `S` has no
 more ended: the binding is declared as the read takes it, and stands. -/
-theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem before_stands {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) (S : State (R.setting src)) {p : RPlace R.BodyTy} {mode : BindMode}
@@ -130,28 +127,31 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
         referentBinding x = none) ∧
       Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn S f.readAct ends), [], false⟩) b f.readAct x ∧
       ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
-  have reach := newest_reached ex
-  refine before_stands_at (w := w) (m := m) h.accepts ?_ (h.ownership.counted free m reach)
-    S (moment_back h free ex ready arrives moment S) listed root
+  refine before_stands_at (w := w) (m := m) h.accepts ?_ h.countedAt
+    S (moment_back h ex ready arrives moment S) listed root
   intro i j b node point body here
   obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.started src start received) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
-    exact ⟨st, reach, live, found, pend, mode, rest⟩
-  obtain ⟨_, run⟩ := Others.owned_reached h free reach
-  obtain ⟨fn, k, b', a, node', point', body', state, here'⟩ :=
-    stateAt_running (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free) running
+    exact ⟨st, h.reaches, live, found, pend, mode, rest⟩
+  -- The frame agrees with the state of the node it stands at, whose row is not executed yet.
+  obtain ⟨fn, k, b', a, point', body', state, _⟩ : ∃ fn j b a, w.nodeOf f.point = some (fn, j) ∧
+      (R.bodies src)[fn]? = some b ∧ (w.realized src env start received).stateAt fn j = some a ∧ True := by
+    obtain ⟨live, found, pend, mode, callers, frames⟩ := running.2
+    have all := h.run.agree.2 live s st found
+    rw [Strand.awaited_run mode, pend, frames] at all
+    obtain ⟨⟨fn, j, b, a, point, body, state, _⟩, _⟩ := all
+    exact ⟨fn, j, b, a, point, body, state, trivial⟩
   have same : some (i, j) = some (fn, k) := point.symm.trans point'
   cases same
   obtain rfl : b = b' := Option.some.inj (body.symm.trans body')
-  obtain rfl : node = node' := Option.some.inj (here.symm.trans here')
   have at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) i j =
       some (ctxAt (R.cells src) (R.answers src i) b j, a, node) := by
     have ins := Realized.ins_of_stateAt (R := w.realized src env start received) body' state
     change (analyzeBody (R.cells src) (R.answers src i) b).pass.ins[j]? = some (some a) at ins
     simp [nodeAt?, body, ins, here, ctxAt]
   refine ⟨a, at_, fun y usable => ?_⟩
-  rw [Others.read_ready h free reach ready]
-  exact stands_ready (R := w.realized src env start received) run running point' body' state usable
+  rw [Others.read_ready h ready]
+  exact stands_ready (R := w.realized src env start received) h.run running point' body' state usable
 
 /-! ## The arrival's root -/
 

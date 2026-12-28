@@ -64,9 +64,8 @@ body and joined no started call: it is at no join's phase, evaluated the call's
 arguments, and started no call. -/
 theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
-    (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -74,10 +73,8 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     (noJoin : ∀ dest next, c ≠ .joinOne dest next) (call : PassesCall (R.symbolic src) (SPt.of g.point)) :
     (SPt.of g.point).phase ≠ 5 ∧ c.evaluatesArguments = true ∧
       ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk := by
-  have ex : Execution (R.started src entryStart received) env (made :: earlier) :=
-    execution_suffix _ made earlier so.execution (row.before.trans (List.suffix_cons _ _))
-  have reach := newest_reached ex
-  have caller := Others.ready_plain h free reach row.ready
+  have ran := h.prior so.execution row.before
+  have caller := Others.ready_plain ran row.ready
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨inputs, traced, _⟩ := (so.before _ row.before).1 s g row.ready
     (SiteCode.has_of_ran h.contexts.sites caller row.row)
@@ -88,7 +85,7 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
     rintro ms cells next rfl
     obtain ⟨_, _, found, _, _, _, callers, frames⟩ := id row.ready
     cases found.symm.trans row.running
-    exact never_overlaps h free made reach ⟨row.ready, row.running, frames, row.row⟩
+    exact never_overlaps ran ⟨row.ready, row.running, frames, row.row⟩
   refine ⟨fun five => ?_, ?_, ?_⟩
   · rw [SPt.of_plain caller] at five
     have ran := row.row
@@ -112,9 +109,8 @@ continuation of the call and wherever its arguments are evaluated
 (`InPlaceCalls.kept`). -/
 theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
-    (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
@@ -134,7 +130,7 @@ theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
         StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
           (made.afterRow s a1.store own) ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
-  obtain ⟨five, _, noStart⟩ := row_in_place h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
+  obtain ⟨five, _, noStart⟩ := row_in_place h covered so row noJoin ⟨start, before, info, after, at_.into⟩
   obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noHost noEnd given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
   obtain ⟨params, result, all⟩ := kept h.static covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed

@@ -37,7 +37,7 @@ def HoldsWithin (t : Store) : Prop :=
     ∀ q ∈ v.places, ExitFacts.accessible act q.root
 
 theorem holds_within {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
-    (reach : R.Reached m) : HoldsWithin m.store := by
+    {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) : HoldsWithin m.store := by
   intro act x v hv q hq
   cases ht : v.targets with
   | none =>
@@ -159,13 +159,12 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- Every machine of an execution holds references only into what the activation
 of each may read. -/
-theorem stores_within {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
-    ∀ n ∈ ms, HoldsWithin n.store := by
+theorem stores_within {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) : ∀ n ∈ m :: prior, HoldsWithin n.store := by
   intro n hn
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem hn
-  exact holds_within (R := w.realized src env start received)
-    (owned_reached h free (newest_reached (execution_suffix ms n earlier ex ⟨later, eq.symm⟩))).1
+  exact holds_within (R := w.realized src env start received) (h.suffix ex ⟨later, eq.symm⟩).landed.arrived
 
 /-- Each root an arrival places is at one the activation it is read in may
 read. -/

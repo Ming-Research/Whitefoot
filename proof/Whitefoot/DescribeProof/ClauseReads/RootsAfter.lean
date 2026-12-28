@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.ClauseReads.CallsKeep
 import Whitefoot.DescribeProof.ClauseReads.RootsBefore
 import Whitefoot.DescribeProof.ClauseReads.RootsExit
 import Whitefoot.DescribeProof.ClauseReads.RootsLeft
@@ -20,8 +21,8 @@ what the judgment says (`after_stands`):
 - after a row that joins the contexts it started, at the machine right after it,
   since what the strand can read is the same when it runs again
   (`joined_since`);
-- after a row that makes a call, at the machine the call returned to, which is
-  the premise `CallsKeepReads`, which `callsKeepReads` proves.
+- after a row that makes a call, at the machine the call returned to
+  (`calls_keep`).
 -/
 
 namespace Kernel
@@ -244,9 +245,8 @@ theorem row_same {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId} 
 at the moment the way from that row agrees with, the bindings of `ends` that the
 state `S` has no more ended: the binding is declared as the read takes it, and
 stands. `S` keeps the roots where the relation is read (`here`). -/
-theorem after_stands (covered : StepStaysCovered) (calls : CallsKeepReads) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+theorem after_stands (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+    {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView}
     {ends : List Root} (moment : R.Moment src m prior s f t ends) {n : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
@@ -261,12 +261,11 @@ theorem after_stands (covered : StepStaysCovered) (calls : CallsKeepReads) {w : 
       ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
   have ex := so.execution
   obtain ⟨i, j, b, node, r, point, body, nodeAt, mem, rfl, declared, listed⟩ := listed
-  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => Others.owned_reached h free reach
   have sub0 : (n :: earlier) <:+ (m :: prior) := row.before.trans (List.suffix_cons _ _)
   have reach := newest_reached (execution_suffix (m :: prior) n earlier ex sub0)
-  obtain ⟨owned, run⟩ := good n reach
-  have own : g.act = f.readAct := (Others.read_ready h free reach row.ready).symm.trans row.own
+  have hn := h.prior ex row.before
+  obtain ⟨owned, run⟩ := hn.owned
+  have own : g.act = f.readAct := (Others.read_ready hn.toLandsAt row.ready).symm.trans row.own
   obtain ⟨live, strand', found, active, pend, runs, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (R.started src start received) env n s strand g := ⟨reach, live, found, pend, runs, callers, frames⟩
@@ -359,15 +358,14 @@ theorem after_stands (covered : StepStaysCovered) (calls : CallsKeepReads) {w : 
         exact misses z (by rw [← namesAre]; exact hz) none_
     rw [own] at key
     refine ⟨key, fun held there => ?_⟩
-    obtain ⟨n1, sub, mine, _, _⟩ := left_by h free ex ready arrives row
+    obtain ⟨n1, sub, mine, _, _⟩ := left_by h ex ready arrives row
     obtain ⟨_, _, _, _, _, _, stored, _⟩ := exit_step (ExitHistory.recording owned) row.ready row.running row.row mine
     refine emptied_counted (fun held' there' => ?_) there
     rw [← stored] at there'
-    exact h.ownership.counted free n1 (newest_reached (execution_suffix (m :: prior) n1 (n :: earlier) ex sub))
-      (Place.binding f.readAct x) held' there'
+    exact (h.suffix ex sub).countedAt (Place.binding f.readAct x) held' there'
   · -- The strand goes on in the activation at a later machine.
     have exits : ∀ gone rel next, c ≠ .scopeExit gone rel next := fun gone rel next eq => exits ⟨gone, rel, next, eq⟩
-    obtain ⟨n1, sub1, mine, live1, changed⟩ := left_by h free ex ready arrives row
+    obtain ⟨n1, sub1, mine, live1, changed⟩ := left_by h ex ready arrives row
     obtain ⟨rfl, y, later, sub, after, actsy, firsty, back⟩ : ends = [] ∧ ∃ y later, (y :: later) <:+ (m :: prior) ∧
         earlier.length < later.length ∧ Acts y s g.act ∧
         (∀ n' rest, (n' :: rest) <:+ later → earlier.length < rest.length → ¬ Acts n' s g.act) ∧
@@ -380,25 +378,24 @@ theorem after_stands (covered : StepStaysCovered) (calls : CallsKeepReads) {w : 
       · -- The strand waits for the contexts it started, from the machine after the row.
         obtain ⟨next, rfl⟩ := joins
         obtain ⟨rfl, n1', sub', rfl⟩ := what
-        have here : g.act.1 = s := ready_own h free reach row.ready
-        obtain ⟨_, _, _, _, _, at_, same, new, trace, apart⟩ := joined_since h free ex ready arrives row sub'
+        have here : g.act.1 = s := ready_own hn.toLandsAt row.ready
+        obtain ⟨_, _, _, _, _, at_, same, new, trace, apart⟩ := joined_since h ex ready arrives row sub'
         refine ⟨rfl, m, prior, List.suffix_refl _, ?_, ?_, ?_, fun stood => ?_, fun held there => ?_⟩
         · have := row.before.length_le
           simp only [List.length_cons] at this
           omega
         · obtain ⟨_, st, found', _, _, run', callers', frames'⟩ := id ready
           exact ⟨st, f, callers', found', run', frames',
-            ((Others.read_ready h free (newest_reached ex) ready).symm.trans own.symm)⟩
+            ((Others.read_ready h ready).symm.trans own.symm)⟩
         · rintro n' rest later size ⟨st', g'', callers'', found'', mode'', _, _⟩
           have within : (n' :: rest) <:+ (m :: prior) := later.trans (List.suffix_cons _ _)
           have past : (n1' :: n :: earlier) <:+ (n' :: rest) :=
             List.suffix_of_suffix_length_le sub' within (by simp only [List.length_cons]; omega)
-          obtain ⟨_, z, _, foundz, _, which, _⟩ := joined_between h free ex ready arrives row sub' within past
+          obtain ⟨_, z, _, foundz, _, which, _⟩ := joined_between h ex ready arrives row sub' within past
           obtain rfl := Option.some.inj (found''.symm.trans foundz)
           rcases which with no | there
           · exact no mode''
-          · exact row.last n' rest later size _ ((Others.read_ready h free
-              (newest_reached (execution_suffix (m :: prior) n' rest ex within)) there).trans own) there
+          · exact row.last n' rest later size _ ((Others.read_ready (h.suffix ex within) there).trans own) there
         · rcases stood with own_ | ⟨ref, held, ts, root, targets, valid⟩
           · refine .inl ?_
             obtain ⟨isOwn, w, there⟩ := own_
@@ -407,8 +404,7 @@ theorem after_stands (covered : StepStaysCovered) (calls : CallsKeepReads) {w : 
             rw [trace] at valid
             exact (valid_since new n1'.trace (fun e he q ts' base kind eq =>
               (apart e he).1 q ts' base kind (by rw [eq]; exact here)) valid).1
-        · exact h.ownership.counted free n1' (newest_reached (execution_suffix (m :: prior) n1' (n :: earlier) ex sub'))
-            (Place.binding f.readAct x) held there
+        · exact (h.suffix ex sub').countedAt (Place.binding f.readAct x) held there
       · obtain ⟨rfl, y, later, sub, after, ⟨st, g', callers', found', mode', frames', read⟩, first, rfl⟩ :
             ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧
               Reader.RunsIn n' s f.readAct ∧
@@ -418,34 +414,31 @@ theorem after_stands (covered : StepStaysCovered) (calls : CallsKeepReads) {w : 
           · exact absurd rfl (exits _ _ _)
           · exact absurd ⟨_, rfl⟩ joins
           · exact what
-        have reachy := newest_reached (execution_suffix (m :: prior) y later ex sub)
         refine ⟨rfl, y, later, sub, after, ⟨st, g', callers', found', mode', frames', ?_⟩, ?_, id, fun held there =>
-          h.ownership.counted free y reachy (Place.binding f.readAct x) held there⟩
-        · rw [← Others.read_own h free reachy found' (by rw [frames']; exact List.mem_cons_self), read, own]
+          (h.suffix ex sub).countedAt (Place.binding f.readAct x) held there⟩
+        · rw [← Others.read_own (h.suffix ex sub) found' (by rw [frames']; exact List.mem_cons_self), read, own]
         · rintro n' rest sub' size ⟨st', g'', callers'', found'', mode'', frames'', eq⟩
           have sub'' : (n' :: rest) <:+ (m :: prior) := sub'.trans ((List.suffix_cons _ _).trans sub)
-          have reach' := newest_reached (execution_suffix (m :: prior) n' rest ex sub'')
           refine first n' rest sub'' size (by have := sub'.length_le; simp only [List.length_cons] at this; omega)
             ⟨st', g'', callers'', found'', mode'', frames'', ?_⟩
-          rw [Others.read_own h free reach' found'' (by rw [frames'']; exact List.mem_cons_self), eq, own]
+          rw [Others.read_own (h.suffix ex sub'') found'' (by rw [frames'']; exact List.mem_cons_self), eq, own]
     obtain ⟨back, counted⟩ := back
     have exy := execution_suffix (m :: prior) y later ex sub
     have livey : y.ended = none := runs_before ex ready.1 sub
     have between : (n1 :: n :: earlier) <:+ (y :: later) :=
       List.suffix_of_suffix_length_le sub1 sub (by simp only [List.length_cons]; omega)
-    have reachy := newest_reached exy
+    have hy := h.suffix ex sub
     -- After a self-tail transfer the strand runs in the activation no more.
     have tails : ∀ entry args rel, c ≠ .tail entry args rel := by
       rintro entry args rel rfl
-      have from_ := step_from (R := w.realized src env start received) good reach found mine
+      have from_ := step_from (R := w.realized src env start received) (h.suffix ex sub1).landed reach found mine
       have numbered : FrameStep.Allocated n1 g.act := by
         refine allocated_step (R := w.realized src env start received) (from_ := .strand s) reach mine
           ((FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src start received))).acts _ ?_)
         exact frameActivationsExist _ _ (R.started src start received) env n s strand reach found g
           (by rw [frames]; exact List.mem_cons_self)
-      exact Retired.apart (R := w.realized src env start received) (good y reachy).1 reachy
-        (Retired.since (R := w.realized src env start received) good
-          (.inr ⟨numbered, .inr (LeftNode.row_tails from_ pend runs frames res)⟩) later y exy between livey) actsy
+      exact Retired.apart (R := w.realized src env start received) hy.landed.arrived hy.reaches
+        (Retired.since (R := w.realized src env start received) (.inr ⟨numbered, .inr (LeftNode.row_tails from_ pend runs frames res)⟩) later y exy hy.landed between livey) actsy
     have usable : Usable b out x := by
       rw [at'.output, Joins.passEvents_fst]
       refine usable_out judged ?_
@@ -461,10 +454,10 @@ theorem after_stands (covered : StepStaysCovered) (calls : CallsKeepReads) {w : 
           · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
             exact so
           · exact soFar_before so earlier'
-        exact calls covered R w permits src env start received h free n n1 y earlier later s strand g store events entry args dests resume atReturn
-          livey between mine row.ready row.running res actsy firsty i j b out x at'.point at'.body at'.left usable
+        exact calls_keep covered hy atReturn livey between mine row.ready row.running res actsy firsty at'.point at'.body
+          at'.left usable
       · obtain ⟨fn2, j2, b2, o2, val, rt, releasing, point2, body2, left2, agree⟩ :=
-          left_first (R := w.realized src env start received) good exy livey between mine changed row.ready row.running res
+          left_first (R := w.realized src env start received) exy hy.landed livey between mine changed row.ready row.running res
             exits (fun entry args dests resume eq => called ⟨entry, args, dests, resume, eq⟩) actsy firsty
         have same : some (i, j) = some (fn2, j2) := point.symm.trans point2
         cases same

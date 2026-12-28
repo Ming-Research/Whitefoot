@@ -294,7 +294,8 @@ theorem named_open (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
 
 /-- A binding of the frame that holds a reference is a reference variable or an
 entry copy. -/
-theorem reference_name (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem reference_name {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
+    (run : RunningFrame R.code R.env m s st f)
     (suf : (g :: rest) <:+ st.frames) {fn j : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, j))
     (body : R.prog[fn]? = some b) {x : String} {v : Held} {ts : List Place}
     (root : m.store.root? (.binding g.act x) = some v) (ht : v.targets = some ts) :

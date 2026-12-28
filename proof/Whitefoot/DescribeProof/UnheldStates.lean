@@ -69,14 +69,12 @@ theorem stateMeets_kept {m m' : Machine SourcePt}
 /-- A step made where no strand holds the object `o` keeps what its state
 meets. -/
 theorem stateMeets_step {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m m' : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {m : Machine SourcePt} (h : RunsAt w permits src env start received m) {m' : Machine SourcePt}
     {from_ : StepSource} (step : stepAt (R.started src start received) env m from_ = some m')
     {o : ObjId} (unheld : ∀ y ∈ m.strands, o ∉ y.holding) (here : m.obj? o ≠ none) {ty : (R.setting src).Ty}
     (met : R.StateMeets src m o ty) : R.StateMeets src m' o ty :=
-  stateMeets_kept reach step (Kernel.UnheldStates.step_left (R := w.realized src env start received)
-    (Others.owned_reached h free reach).1 step unheld here) unheld here met
+  stateMeets_kept h.reaches step (Kernel.UnheldStates.step_left (R := w.realized src env start received)
+    h.source step unheld here) unheld here met
 
 end UnheldStates
 end DescribeProof
