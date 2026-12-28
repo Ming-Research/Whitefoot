@@ -212,3 +212,38 @@ def armMoves : List (Nat × List String) :=
 #guard armMoves == [(0, [binderName "o" [0]]), (1, [binderName "o" [0]])]
 
 end CountedEndpoints
+
+namespace PlaceEdgeCheck
+open Kernel Fixture DeclaredPlaces
+
+def text (fields : String) : String := program pairDecl [
+  "  let a = make_pair(first: 1_u64);",
+  "  let v = array_filled::<Pair, 2>(value: a);",
+  "  let i = 1_u64;",
+  "  let p = &v[0_u64..1_u64];",
+  "  if i == 1_u64 {", "    set p = &v[1_u64..2_u64];", "  }",
+  s!"  let Pair({fields}) = p^[i];", "  let x = i;"]
+
+def readBack (fields : String) : Option (List Bool) := do
+  let tree ← treeOf (text fields)
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let pt : SourcePt := { fn := "main", pos := [5] }
+  let s ← stmtAt f.body pt.pos
+  guard ((formOf s.stmt).any (·.2 == "destructure"))
+  let [e] := symEdgesOf DeclaredPlaces.params (declaredParams tree none) src f pt | none
+  let .read r _ [] :: .read i _ [] :: rest := e.acts | none
+  return rest.filterMap fun
+    | .readThrough _ x (.index j :: tail) => if x == r && i == j then some tail.isEmpty else none
+    | _ => none
+
+#guard readBack ".." == some [true]
+#guard readBack "left: a1, .." == some [true, false]
+
+theorem known_on_read {σ : StateSetting} {st : State σ} {n ref i : String}
+    (ok : (Act.readThrough n ref [.index i] : Act σ).formedIn st = true) :
+    st.placesKnown ref = true := by
+  simp only [Act.formedIn, Bool.and_eq_true] at ok
+  exact ok.2
+
+end PlaceEdgeCheck
