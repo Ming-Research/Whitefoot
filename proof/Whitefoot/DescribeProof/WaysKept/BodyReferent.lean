@@ -39,7 +39,7 @@ theorem ArgumentPlace.below (h : DescribePremises w permits src env start receiv
     {tp : (R.setting src).Ty} {U : R.BodyTy} {a b : Owned}
     (at_ : ArgumentPlace R src rt placeTy store last s t passed A y tp U a b) (aligned : Aligned (R.setting src) s A)
     {held : Held} (heads : HeadsKept s t held) {z : Place} {el : (R.setting src).Ty} (mem : z ∈ heldPlaces held)
-    (placed : Placed (R.setting src) s A (z, el)) (over : y.covers z = true) {c d : Owned}
+    (placed : DescribeProof.HeldReferences.Placed (R.setting src) s A (z, el)) (over : y.covers z = true) {c d : Owned}
     (left : ownedAt s z = some c) (old : (R.setting src).typed c el = true) (right : ownedAt t z = some d) :
     (R.setting src).typed d el = true := by
   have atY : Reached (R.setting src) s A y tp := ⟨y, tp, at_.inA, ledFrom_self _ _ _⟩
