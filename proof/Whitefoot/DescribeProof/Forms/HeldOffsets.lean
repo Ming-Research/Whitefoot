@@ -431,7 +431,7 @@ variable {scope : List (String × String)} {s e : Tree} {move : PartMove}
 /-- The actual operand list used to rebuild the statement. An in-place
 update retains its target at the front of the list. -/
 theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExprs s = [e])
-    (W : Written e) :
+    (W : DescribeProof.RootTypes.Written e) :
     ∃ ops, move.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧
       ops.length = (operandsOf e).length ∧ (∀ a ∈ ops, a.prod = "atom") ∧
       ∀ z ∈ move.held, ∃ a ∈ ops, UsesSlot z.1 a := by
@@ -458,17 +458,18 @@ theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExpr
           (W.atoms a (List.mem_of_mem_drop ha))).1
         change done.length = pre.length at len
         dsimp only [I]
+        have uses := holdOperand_uses (scope := scope) (ended := owner :: owners) (held := held) a
+        revert prod uses
+        generalize holdOperand scope (owner :: owners) held a = next
+        obtain ⟨arg, saved⟩ := next
+        intro prod uses
         refine ⟨by simp only [List.length_append, len], ?_, ?_⟩
         · intro b mem
           rcases List.mem_append.1 mem with old | last
           · exact atoms b old
           · rw [List.mem_singleton.1 last]
             exact prod
-        have uses := holdOperand_uses (scope := scope) (ended := owner :: owners) (held := held) a
-        revert uses
-        generalize holdOperand scope (owner :: owners) held a = next
-        obtain ⟨arg, saved⟩ := next
-        intro uses z mem
+        intro z mem
         rcases uses z mem with old | new
         · obtain ⟨b, hb, used⟩ := prior z old
           exact ⟨b, List.mem_append_left _ hb, used⟩

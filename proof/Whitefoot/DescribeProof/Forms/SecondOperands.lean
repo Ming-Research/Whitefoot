@@ -12,7 +12,7 @@ namespace Kernel.FormsProof
 
 open DescribeProof.RootTypes
 
-theorem replaced_operands {e : Tree} (W : Written e) (nonempty : operandsOf e ≠ [])
+theorem replaced_operands {e : Tree} (W : DescribeProof.RootTypes.Written e) (nonempty : operandsOf e ≠ [])
     {ops : List Tree}
     (len : ops.length = (operandsOf e).length) (atoms : ∀ a ∈ ops, a.prod = "atom") :
     operandsOf (withOperands e ops) = ops := by
@@ -51,7 +51,7 @@ theorem replaced_operands {e : Tree} (W : Written e) (nonempty : operandsOf e �
 /-- The second row evaluates the replacement that contains every
 held binding, in the order in which the first row collected them. -/
 theorem second_operands {s e : Tree} {scope : List (String × String)} {move : PartMove}
-    (moves : partMove? scope s = some move) (kids : RowKids e s) (W : Written e) :
+    (moves : partMove? scope s = some move) (kids : RowKids e s) (W : DescribeProof.RootTypes.Written e) :
     ∀ z ∈ move.held, ∃ a ∈ operandsOf ((rowExprs move.stmt).headD e), UsesSlot z.1 a := by
   obtain ⟨ops, shape, len, atoms, slots⟩ := second_uses_slots moves kids.rows W
   have moved : RowKids (withOperands e ops) move.stmt := by
