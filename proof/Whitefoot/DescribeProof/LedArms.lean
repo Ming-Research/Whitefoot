@@ -136,9 +136,9 @@ theorem matched_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
       split at h
       · next root eq _ =>
         cases h
-        exact ⟨fun _ he => direct _ (eq.trans he), fun _ he => nomatch he, fun _ he => nomatch he⟩
+        exact ⟨fun _ he => direct _ (eq.trans he), (fun _ he => nomatch he), fun _ he => nomatch he⟩
       · cases h
-        exact ⟨direct, fun _ he => nomatch he, fun _ he => nomatch he⟩
+        exact ⟨direct, (fun _ he => nomatch he), fun _ he => nomatch he⟩
       · cases h
     · exact absurd measured (plain p one)
   split at selected
@@ -158,7 +158,7 @@ theorem evaluated_arm_sources {prm : RowParams} {sp : SourceStateParams σ} {src
     {P : Prop} {B : String → Option σ.Ty} (laws : StateLaws σ)
     (types : RootTypes.RowTypes prm sp src f pos P rd B s) (now : P)
     (kind : (testKind? s).getD s.prod = "match_stmt")
-    (found : (matched s).kids.find? (·.prod == "expr") = some c)
+    (found : (RootTypes.matched s).kids.find? (·.prod == "expr") = some c)
     (last : after = (as.drop (as.length - 1)).filter RootTypes.writesRoot)
     (arm : RootTypes.ArmStep s pos v after (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pos) v c) steps) :
     PathSources f (as.take (as.length - after.length) ++ steps) := by
@@ -166,7 +166,7 @@ theorem evaluated_arm_sources {prm : RowParams} {sp : SourceStateParams σ} {src
     rcases RootTypes.cut_last as after last with ⟨e, t⟩ | ⟨_, _, e, _, e', t⟩
     · rw [t, e, List.append_nil]
     · rw [t, e', ← e]
-  by_cases bound : ∃ (k : Nat) (a : Tree) b, (armsOf s)[k]? = some a ∧ b ∈ armBinders a
+  by_cases bound : ∃ (k : Nat) (a : Tree) (b : String × String), (armsOf s)[k]? = some a ∧ b ∈ armBinders a
   · obtain ⟨k, a, b, hk, hb⟩ := bound
     obtain ⟨ty, u, ev, path, _⟩ := types.arms kind c found k a hk b hb
     have plain : ∀ p, (dispatchedExpr c).kids = [.node "atom" [p]] → (rd.measure p).isSome ≠ true := by
@@ -193,7 +193,7 @@ theorem evaluated_arm_sources {prm : RowParams} {sp : SourceStateParams σ} {src
     | nil => rfl
     | cons x xs =>
       obtain ⟨b, hb, _⟩ := each x List.mem_cons_self
-      exact absurd ⟨k, a, b, hk, hb⟩ bound
+      exact (bound ⟨k, a, b, hk, hb⟩).elim
   rcases RootTypes.matched_from from_ with ⟨value, _⟩ | ⟨_, _, _, _, _, hold, drop, _⟩
   · subst m
     refine arm_sources (opt := some (.value (binderName "%scrutinee" pos) v)) old ?_
