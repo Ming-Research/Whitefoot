@@ -9,7 +9,7 @@ import Fixtures.SourcedReads
 have an element in one slot (`slots_aligned`, `support_beside_len`), that the
 length only bounds the offsets (`slot_within_both`), what the named parts of a window hold
 (`window_parts`) and what an operation table row leaves as it was
-(`row_keeps`). Each is evaluated here on windows of each kind and refuses a
+(`row_keeps`, `row_changes`). Each is evaluated here on windows of each kind and refuses a
 setting that breaks it. The last part is the condition that a range's elements
 hold values (`ElementsHeld`).
 -/
@@ -135,8 +135,7 @@ def rows (ring : Bool) : StateSetting :=
         | .arr _ => some (if ring || op == "place_front" || op == "take_front" then ringTy else slotsTy)
         | t => tableTy op t
       let r ← row.eval Layouts.machine (← operands.mapM fun o => ty o.1) (operands.map (·.2))
-      some (r.windows, r.result)
-    rowRefs := fun f => (paramsOf f).zipIdx.filterMap fun ((x, isRef), i) => if isRef then some (x, i) else none }
+      some (r.windows, r.result) }
 
 /-- `window_parts`, on the values `ws`. -/
 def partsApart (σ : StateSetting) (ty : σ.Ty) (ws : List Owned) : Bool :=
@@ -237,6 +236,30 @@ def loses : StateSetting :=
 -- The two windows of a row taken for each other.
 def crossed : StateSetting := { rows false with rowRefs := fun f => ((rows false).rowRefs f).reverse }
 #guard !keeps crossed "append" [(T.arr u64, win false [7, 8] 4), (T.arr u64, win false [5] 3)]
+
+/-! ## The places a row changes -/
+
+/-- Whether each window the row gives at the operands `os` is the one before
+with the places its record changes (`rowChanges`) taken from the new one. -/
+def changesListed (σ : StateSetting) (op : String) (os : List (σ.Ty × Owned)) : Bool :=
+  match σ.rowStored op os with
+  | none => false
+  | some (ws, _) => (σ.rowRefs op).zipIdx.all fun ((x, i), k) =>
+    match os[i]?, ws[k]? with
+    | some (ty, a), some b => headerOverlay σ false a b ty (σ.changesOf op x) == b
+    | _, _ => false
+
+#guard [false, true].all fun ring => (calls ring).all fun (op, os) => changesListed (rows ring) op os
+#guard changesListed (rows false) "grow" [(T.pair, cell [7, 8] 2), (u64, u 5)]
+
+-- A row that changes the capacity, which its record does not list.
+#guard !changesListed recaps "place_back" [(T.arr u64, win false [7, 8] 3), (u64, u 9)]
+-- A growth that changes an element.
+def regrows : StateSetting :=
+  { rows false with
+    rowStored := fun op os => ((rows false).rowStored op os).map fun (ws, r) =>
+      (ws.map fun w => (w.setAt [0, Layout.slots, 0] (some (u 99))).getD w, r) }
+#guard !changesListed regrows "grow" [(T.pair, cell [7, 8] 2), (u64, u 5)]
 
 /-! ## The elements of a range hold values -/
 

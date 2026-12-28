@@ -623,7 +623,7 @@ theorem Evaluation.direct (e : Evaluation r rt i j k s now u) (law : LawfulCells
   exact ⟨eq, path.steps, path.checked (p := ⟨p.root, []⟩) ⟨root s, rfl, rfl, rfl, fun _ _ _ _ no => by cases no⟩⟩
 
 omit [DecidableEq Ty] in
-private theorem held_start (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option Ty) (act : ActId)
+theorem held_start (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option Ty) (act : ActId)
     (held : (s.root? (.binding act name)).bind Held.sel? = some x) :
     Checked tc val s rt act ⟨.binding name, [.deref]⟩ x := by
   refine ⟨?_, rfl, rfl, rfl, fun n _ _ _ no => by

@@ -96,7 +96,7 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
 call start, so no reader gives one. -/
 theorem started_host (src : Source) : ¬ ReaderTexts
     { listedParams with
-      target := fun _ _ => some { params := [], waits := true, copy := true, kind := .host "f" [] false } }
+      target := fun _ _ => some { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false } }
     src := fun h => h.host "" 0 _ "f" [] false rfl rfl rfl rfl
 
 /-- The case's own parameters give a reason that is not listed. -/
@@ -183,9 +183,14 @@ theorem case_views : ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.judge
       (((SourceSite.members overlapCaseCode.base.params overlapCaseCode.base.source
         { fn := "main", first := [2], count := 2 }).getD []).map (·.1)) := by
     simp only [pointViews, here, SourceSite.view, Option.getD_some]
-  refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_⟩
-  rw [view]
-  exact run_acc_none _ (by decide +kernel) i
+  have none : SourceSite.cells overlapCaseCode.base.params overlapCaseCode.base.source
+      { fn := "main", first := [2], count := 2 } = [] :=
+    List.eq_nil_of_length_eq_zero (by decide +kernel)
+  dsimp only
+  rw [none]
+  refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_, fun i x h => by simp at h⟩
+  rw [view, run_acc_none _ (by decide +kernel) i]
+  simp
 
 /-- The same views, each without its first member. -/
 def shortViews (pt : SourcePt) : SiteView SitePlace :=

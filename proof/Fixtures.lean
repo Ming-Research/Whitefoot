@@ -25,6 +25,8 @@ import Fixtures.CallInvariantsTesting
 import Fixtures.RowLengthsTesting
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
+import Fixtures.LibraryValues
+import Fixtures.PassedValues
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
 import Fixtures.FirstCaseTyped
@@ -83,9 +85,13 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.CellControls
+import Fixtures.StatementCover
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
+import Fixtures.NestedSites
 import Fixtures.SiteCertificates
+import Fixtures.SiteComparisons
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.FormedReferences
@@ -208,6 +214,7 @@ import Fixtures.OwnershipTargets
 import Fixtures.ExchangeRuns
 import Fixtures.ExchangeTargets
 import Fixtures.OwnershipPayloadWrites
+import Fixtures.CallKeepsReads
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
@@ -315,6 +322,9 @@ import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ChangedParts
 import Fixtures.CallValues
+import Fixtures.HeaderPartsGrown
+import Fixtures.HeaderPartsSaved
+import Fixtures.HeaderPartsPlaced
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting
@@ -360,6 +370,10 @@ import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
+import Fixtures.SuppliedCallConditions
+import Fixtures.SuppliedCallEnds
+import Fixtures.SuppliedCallStates
+import Fixtures.SuppliedCallTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
@@ -370,6 +384,8 @@ import Fixtures.ChapterSetting
 import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
+import Fixtures.WaitingArrivals
+import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.JoinInputs
@@ -392,6 +408,8 @@ import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.CountedEndpoints
+import Fixtures.RowGroups
 import Fixtures.StartedArguments
 import Fixtures.StartedArgumentsTesting
 import Fixtures.ConstantBindingsTesting
@@ -434,6 +452,7 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.WordReferents

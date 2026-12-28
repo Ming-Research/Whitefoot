@@ -95,7 +95,7 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       have some_ : st.projectionOf root = some d.capture := projection
       rw [some_] at based ⊢
       obtain ⟨hasCapture, refers⟩ := formal_base laws well agrees some_ typed
-      have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+      have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
         unfold State.rangeSource
         rw [some_, canon_of_has well hasCapture]
       obtain ⟨V, r, x, there, address, part, fits, same⟩ := measure_version_slot (at0 := v.place root) laws well holds

@@ -158,12 +158,12 @@ def alias : Source := unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];
 /-- In the inner of two loops that rebind it, `r` leads to four elements of `a`,
 then to a part of `p` that starts at the round's number and one. -/
 def deeper : Source :=
-  nested [] (over "r" "set r^[i] = i;" ++ ["    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
+  nestedRebinding [] (over "r" "set r^[i] = i;" ++ ["    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
 
 /-- `q`, declared before both loops, keeps what `r` led to in the round before,
 in the last round of the inner loop too. -/
 def kept : Source :=
-  nested ["  let q = r;"]
+  nestedRebinding ["  let q = r;"]
     (over "q" "set q^[i] = i;" ++ ["    set q = r;", "    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
 
 /-- Each round makes `r` lead to a part of what it led to. -/
@@ -220,12 +220,17 @@ def program : Source :=
     ["  let k = 1_u64;", "  let e = &b[k];", "  set k = 2_u64;"] ++
     times 2 ["    let x = e^;", "    let y = k;", "    set q^[i] = x;"])
 
+/-- The loop also records the two independent declarations of `x` and `y`
+as a run inside its iteration. The write that follows reads `x`. -/
+def programLoop : SourceSite :=
+  (loop [7]).holding { run [7, 0, 0] 2 with outer := [.iteration [7]] }
+
 def partCase : Case :=
-  { what := "the part through r", source := program, site := loop [7], name := "q", array := ("a", [0]),
+  { what := "the part through r", source := program, site := programLoop, name := "q", array := ("a", [0]),
     slots := [3, 4], numbers := [[some 2, some 6, some 1, some 3]] }
 
 def element : Case :=
-  { what := "the element at the old value of k", source := program, site := loop [7], name := "e", array := ("b", [1]),
+  { what := "the element at the old value of k", source := program, site := programLoop, name := "e", array := ("b", [1]),
     slots := [1], numbers := [[some 1]] }
 
 def previous : Case :=
