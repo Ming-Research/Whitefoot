@@ -21,6 +21,12 @@ private def target (text : String) (indexedGuard : Bool := false) : Option (Sour
   let (_, p) ← (atomicTargets (← stmtAt f.body [0])).head?
   return (src, f, p)
 
+private def targetPositions : Option (Bool × Bool) := do
+  let (_, f, p) ← target "table[k] when mask[k]" true
+  return (TypedWalks.typed f [0] (placeExpr p), TypedWalks.typed f [0, 0, 0] (placeExpr p))
+
+#guard targetPositions == some (true, false)
+
 /-- Supply the type of the target so a failed edge cannot be due to
 the first case's limited lookup of array types. -/
 private def transfer (text : String) : Option (Bool × Bool × Bool × Bool) := do
