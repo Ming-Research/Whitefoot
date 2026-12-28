@@ -271,7 +271,7 @@ theorem launchWordsApart_of {c : C} {r : LaunchReading P Q T}
     have F := (facts _ _ launching).grounds (widened _ _ launching) (own7 _ _ launching)
     exact (F.positions (spared _ _ launching)).2 o n k p x w found
 
-private theorem own7_of {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
+theorem own7_at_launch {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (m₀ : Machine SourcePt) (f : Frame SourcePt) (launching : LaunchingAt c env m₀ f) :
     SeparatesAt J r f.point := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩ := launching
@@ -282,13 +282,13 @@ private theorem own7_of {c : Started SiteCode} {r : LaunchReading SourcePt Q T} 
 theorem launchesSeparate {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r) :
     LaunchesSeparate c env J r.views (launchDenotes r) :=
-  launchesSeparate_of (own7_of own7) facts widened
+  launchesSeparate_of (own7_at_launch own7) facts widened
 
 /-- `launchWordsApart_of` for a source's code with sites, of whichever form. -/
 theorem launchWordsApart {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r)
     (spared : WritesSpareWords c env r) : LaunchWordsApart c env J r.views (launchDenotes r) :=
-  launchWordsApart_of (own7_of own7) facts widened spared
+  launchWordsApart_of (own7_at_launch own7) facts widened spared
 
 -- The axioms the theorems depend on, printed where they are built.
 #print axioms launchesSeparate

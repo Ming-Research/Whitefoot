@@ -76,18 +76,21 @@ theorem MemberEndpoint.program (end_ : MemberEndpoint c env J view (ms p))
 /-- Pass from the physical layers of each program access to the view
 and place reading chosen for each event at the endpoint. -/
 theorem RedirectInputs.covered (D : RedirectInputs c env J view)
-    (indexed : ∀ ms p, RunTo c env ms p → MemberEndpoint c env J view (ms p) →
+    {H : Machine SourcePt → Prop} (extra : AfterRaceFree c env H)
+    (indexed : ∀ ms p, RunTo c env ms p → MemberEndpoint c env J view (ms p) → H (ms p) →
       ∀ before last, TraceCut (ms p) before last →
       (∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m) ∧
       ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
         Layers c env view ms p t n s x a) :
     MemberAccessesCovered c env view.views (launchDenotes view) := by
-  apply memberAccesses_of_indexed D.endpoint
+  have facts : AfterRaceFree c env (fun m => MemberEndpoint c env J view m ∧ H m) :=
+    fun m n src reach free step => ⟨D.endpoint m n src reach free step, extra m n src reach free step⟩
+  apply memberAccesses_of_indexed facts
   intro ms p run end_ before last cut t i e a lt event kind program j st g members cells next y k L free under
-  obtain ⟨counted, all⟩ := indexed ms p run end_ before last cut
+  obtain ⟨counted, all⟩ := indexed ms p run end_.1 end_.2 before last cut
   obtain ⟨n, x, _, made, _⟩ := event.made run lt kind
   obtain ⟨early, below⟩ := L.before_access run lt event kind under
-  have named := end_.program run counted L lt event kind under made program
+  have named := end_.1.program run counted L lt event kind under made program
   exact all t lt n _ x a made named _ _ _ _ _ _ _ _ L early free below
 
 end Kernel.CallProof

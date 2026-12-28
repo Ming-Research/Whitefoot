@@ -181,19 +181,39 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     MemberResult prog c env r view ms p :=
   I.induct R cut (I.callStep R cut end_ tails inputs)
 
+/-- Obligations on a path to the chosen endpoint. Only the non-call
+branch supplies physical coverage. -/
+structure MemberLocals (prog : Prog T K) (c : Started SiteCode) (env : Env)
+    (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)
+    (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
+  row : RowPremises prog c r env ms p
+  states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
+  other : OtherLayers c env view ms p
+  calls : CallLocal prog c env r view ms p
+
 /-- Pick the execution for the endpoint reading before applying the
 joint induction, so the place and its position words share a launch. -/
 theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
+    (places : RowsNameTheirPlaces (P := SourcePt) c env)
+    (counted : HandlesAreCounted (P := SourcePt) c env)
+    (tails : FirstFramesMakeNoTail c env view.views)
+    (values : StartArgsAreValues (P := SourcePt) c)
+    (grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g)
+    (spared : WritesSpareWords c env view)
     (localFacts : ∀ ms p, RunTo c env ms p → MemberEndpoint c env J view (ms p) →
-      ∀ before last, TraceCut (ms p) before last →
-      RowPremises prog c r env ms p ∧ MemberInputs c env r J view ms p ∧
-      FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p) ∧
-      CallLocal prog c env r view ms p) :
+      ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r view ms p) :
     MemberAccessesCovered c env view.views (launchDenotes view) := by
-  apply D.covered
-  intro ms p run end_ before last cut
-  obtain ⟨R, I, tails, inputs⟩ := localFacts ms p run end_ before last cut
-  have joint := I.result R cut end_ tails inputs
+  have extra : AfterRaceFree c env (fun m => RowsStayLocalIn c env m ∧
+      (∀ u, PassesThrough c env m u → HandlesCountedIn u) ∧
+      FirstFrameTailsIn c (viewsAt c view.views m) env m) :=
+    fun m n src reach free step => ⟨places m n src reach free step,
+      counted m n src reach free step, tails m n src reach free step⟩
+  apply D.covered extra
+  intro ms p run end_ facts before last cut
+  have L := localFacts ms p run end_ before last cut
+  have I : MemberInputs c env r J view ms p :=
+    ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared, L.other⟩
+  have joint := I.result L.row cut end_ facts.2.2 L.calls
   exact ⟨I.counted, fun t lt n s x a made named =>
     (joint.accesses t lt n s x a made named).2⟩
 
