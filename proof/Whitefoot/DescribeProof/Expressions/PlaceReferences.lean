@@ -173,7 +173,8 @@ theorem through_named (given : OperandPremises env start received m prior s f K 
   obtain ⟨_, _, prem⟩ := given.premises
   have K0 := through_known given P cut holds covers content type refers (selected_among selected got)
   have wf := (cut.stands.edge.formed prem.accepts prem.reads prem.laws).1
-  refine ⟨K0, fun r root => by cases root, fun ref' goes => ?_⟩
+  refine ⟨K0, ⟨fun r root => absurd (show none = some r from root) (by simp), fun ref' goes => ?_⟩⟩
+  have goes : some ref = some ref' := goes
   cases goes
   refine is_through prem.laws inside wf covers content type refers K0.valid K0.selected K0.kept selected got
     (fun t one plain d formal => ⟨?_, ?_⟩) fun t one other =>
@@ -262,12 +263,11 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
   have placed := F.placed_after
   obtain ⟨first, whole, makes, isS, taken1⟩ := cut.own ref rfl
   have cutIs := cut.is
-  have taken := cut.taken
   have covers := F.covers
   have content := F.content
   have type := F.type
   have use := F.use
-  rw [cutIs] at taken placed covers content type use selected
+  rw [cutIs] at placed covers content type use selected
   obtain ⟨wf, formedRest, formedLater, _, _, v1, holds1, covers1, folds, A⟩ := operands_after given cut.edge cut.taken
     cut.empties placed F.holds covers
   have found := F.found
@@ -462,9 +462,9 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
       dsimp only
       have none_ : S.projectionOf r = none := by
         unfold State.projectionOf
-        rw [formal1]
         have none_ : d.mode = none := Option.isNone_iff_eq_none.1 single
-        simp [none_]
+        simp only [formal1, Option.bind_eq_bind, Option.bind_some, none_]
+        rfl
       rw [none_]
       rfl
     · exact .inl (by simp)
