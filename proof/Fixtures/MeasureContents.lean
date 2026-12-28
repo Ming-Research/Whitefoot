@@ -1,4 +1,6 @@
 import Fixtures.ArgumentRuns
+import Whitefoot.ChapterSetting
+import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.SecondCaseState
 import Whitefoot.StateProof.Header.Backedge
 import Whitefoot.DescribeProof.MeasureTransfers
@@ -139,5 +141,34 @@ example {h : HeaderInfo} {nexts : List (State σ)} {s : State σ} {r old now : S
     DiffersAt (namedAt σ (h.placesOf r) (st.projectionOf r).isSome ty)
       (roomsAt σ (h.placesOf r) (st.projectionOf r).isSome ty) x y :=
   header_input_differs arrived kept part first last type start finish
+
+end MeasureContents
+
+namespace MeasureContents
+
+open Kernel Kernel.StateProof
+
+-- The integer named by a mapped length is the size of this capture.
+example {I : ChapterInput} {st : State I.chapterSetting} {v : SValuation} {m : ReadMap}
+    {u : ReadUse} {b : Bool} {y : String} {S : Bool → Store} {target : I.chapterSetting.Ty}
+    {P : Bool → Owned → Prop} {base : RunBase} {es ks : List Place} {t : Term}
+    (wf : st.WellFormed = true) (sel : u.selection = some b) (mapped : u.mapped m = some y)
+    (len : u.term = .measure (.deref t) "len")
+    (legs : Mapped st v S m u.root (.range base es ks) target P) :
+    Holds1 st v y (.int 64 false (Int.ofNat es.length)) (I.chapterSetting.int 64 false) ∧
+      typedHeld I.chapterSetting (.owned (.int 64 false (Int.ofNat es.length)))
+        (I.chapterSetting.int 64 false) = true :=
+  mapped_length_typed wf sel mapped len legs
+
+-- A suffix uses its own index i and the original version uses j.
+example {σ : StateSetting} {ty : σ.Ty} {src : RangeSource} {base : Option Place}
+    {b d : RunBase} {es ks ps qs : List Place} {c : String} {w : Option Owned} {z x : Owned}
+    {i j : Nat} {q : Place} (laws : StateLaws σ) (projected : src.projection = some c)
+    (apart : placesApart es = true) (parentSlot : es[j]? = some q) (slot : ps[i]? = some q)
+    (typed : ReadBase σ ty w true)
+    (contents : src.contents base (some (.range b es ks)) (some (.range d ps qs)) w = some z)
+    (present : z.at? [i] = some x) :
+    w.bind (·.at? [j]) = some x ∧ ∃ el, σ.element ty = some el ∧ typedHeld σ (.owned x) el = true :=
+  projected_element_typed laws projected apart parentSlot slot typed contents present
 
 end MeasureContents
