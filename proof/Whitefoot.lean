@@ -1633,6 +1633,7 @@ import Whitefoot.DescribeProof.SavedPlaces.Covered
 import Whitefoot.StateProof.Header.SummaryPlaces
 import Whitefoot.DescribeProof.SavedPlaces.Runs
 import Whitefoot.DescribeProof.SavedPlaces.Settle
+import Whitefoot.DescribeProof.SavedPlaces.Steps
 import Whitefoot.DescribeProof.SavedPlaces.Slice
 import Whitefoot.DescribeProof.SavedPlaces.Slots
 import Whitefoot.DescribeProof.SavedPlaces.Intervals
