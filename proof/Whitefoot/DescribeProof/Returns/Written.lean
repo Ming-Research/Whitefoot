@@ -318,20 +318,53 @@ private theorem takes_through {w a : Owned} {r tail : Path} (part : w.at? r = so
       exact setAt_of_at ne part
     exact setAt_below part (below.part empty)
 
+/-- A strict ancestor with a descendant is either an aggregate or a
+map. In version coordinates the location check excludes the latter. -/
+private theorem shapes_of_unmapped {w a : Owned} {r : Path}
+    (part : w.at? r = some a) (clear : w.unmapped r = true) :
+    ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true := by
+  rintro y ⟨tail, rfl⟩ ne
+  cases tail with
+  | nil => exact absurd (List.append_nil y).symm ne
+  | cons i rest =>
+    have notMap := unmapped_iff.mp clear y (i :: rest) rfl (List.cons_ne_nil _ _)
+    rw [rel_at?_append] at part
+    obtain ⟨b, found, step⟩ := Option.bind_eq_some_iff.mp part
+    rw [shapeAt_some, found]
+    cases b with
+    | agg => rfl
+    | keyed m => exact absurd found (notMap m)
+    | _ => cases step
+
+private theorem within_unmapped {src : RangeSource} {p : Place} {ks : List Place} {r : Path}
+    {base : Option Place} {parent : Option Held} {ty refTy : Option σ.Ty} {w : Owned}
+    (locs : src.locs ≠ []) (path : src.versionPath base parent p = some r)
+    (within : src.within σ base parent (some (.ref p ks)) refTy ty (some w) = true) :
+    w.unmapped r = true := by
+  have nonempty : src.locs.isEmpty = false := by
+    cases h : src.locs with
+    | nil => exact absurd h locs
+    | cons => rfl
+  rw [RangeSource.within, nonempty, Bool.false_or, Option.any_some] at within
+  have check := (Bool.and_eq_true.mp (List.all_eq_true.mp within p List.mem_cons_self)).2
+  rw [path] at check
+  exact check
+
 /-- For a plain capture from an ordinary root, the physical walk
 also selects the version's value. Only the physical row needs to be
 resolved, even if the argument points inside the root. -/
 theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
     {q : Place} {ks : List Place} {actual : Owned} {ps : List Place}
     (cover : CoversUnder σ st a v) (ordinary : st.formal? t.root = none)
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some (.ref q ks))
     (plain : t.capture = .plain) (target : targetAt σ st v a.store t (.ref q ks) ty = true)
     (here : ownedAt a.store q = some actual)
     (physical :
       let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
       x.2.places σ idx ty (.ref q ks) (some actual) = some ps)
     (within : (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true)
-    (above : t.path ≠ [] → ∀ p w r, v.place t.root = some p → ownedAt a.store p = some w → q = ⟨p.root, p.path ++ r⟩ →
-      ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true)
+    (above : (st.writeSource (st.locationsOf t) t.root x.1).locs = [] → t.path ≠ [] →
+      ∀ p w r, v.place t.root = some p → ownedAt a.store p = some w → q = ⟨p.root, p.path ++ r⟩ → w.unmapped r = true)
     (below : ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes actual actual tail) :
     WriteParts st v a.store x t (.ref q ks) ty actual := by
   obtain ⟨p, ver, baseTy, hp, root, _, _, src⟩ := sourceAt_of_targetAt
@@ -351,12 +384,6 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
     · rw [plain] at elem
       cases elem
   obtain ⟨w, r, _, stored, rfl, walk, part⟩ := selected_ref selected here
-  have shapes : ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true := by
-    by_cases empty : t.path = []
-    · rw [empty, walkPath] at walk
-      cases walk
-      exact fun _ sub ne => absurd (List.prefix_nil.mp sub) ne
-    exact above empty p w r hp stored rfl
   obtain ⟨b, hb, agree⟩ := cover.2.2.2.1 (t.root, ver) (mem_of_lookup _ root)
   change a.place t.root = some b at hb
   rw [← cover.2.1, hp] at hb
@@ -369,6 +396,23 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
     rw [← agree.1]
     exact stored
   have projection : (st.rangeSource t.root x.1).projection = none := proj
+  have clear : w.unmapped r = true := by
+    by_cases empty : t.path = []
+    · rw [empty, walkPath] at walk
+      cases walk
+      rfl
+    let src := st.writeSource (st.locationsOf t) t.root x.1
+    by_cases noLoc : src.locs = []
+    · exact above noLoc empty p w r hp stored rfl
+    have ok := within noLoc
+    change contentIn (evalAll σ v st) src.ref = _ at held
+    unfold heldWithin at ok
+    dsimp only at ok
+    rw [root, Option.any_some, hp, value] at ok
+    change src.within σ (some p) _ (contentIn (evalAll σ v st) src.ref) _ _ (some w) = true at ok
+    rw [held] at ok
+    exact within_unmapped noLoc (versionPath_plain (src := src) proj p _ r) ok
+  have shapes := shapes_of_unmapped part clear
   refine ⟨w, w, actual, ps, ?_, ?_, ?_, physical, physical, within, ?_⟩
   · rw [root]
     exact value
@@ -412,8 +456,8 @@ def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × Row
   match h, st.formal? t.root, t.capture with
   | .ref q ks, none, .plain =>
     let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
-    (t.path ≠ [] → ∀ p w r, v.place t.root = some p → ownedAt s p = some w → q = ⟨p.root, p.path ++ r⟩ →
-      ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true) ∧
+    ((st.writeSource (st.locationsOf t) t.root x.1).locs = [] → t.path ≠ [] →
+      ∀ p w r, v.place t.root = some p → ownedAt s p = some w → q = ⟨p.root, p.path ++ r⟩ → w.unmapped r = true) ∧
     ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
     (x.2 ≠ { path := [] } → ∃ ps, x.2.places σ idx ty (.ref q ks) (some actual) = some ps ∧
       ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes actual actual tail)
@@ -422,6 +466,7 @@ def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × Row
 theorem ResolveParts.written {a : ArrivalAt σ} {p : Place} {mode : Option RangeMode}
     {t : RefTarget} {ty : σ.Ty} {h : Held} {actual : Owned}
     (parts : ResolveParts st v a.store x t h ty actual)
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some h)
     (cover : CoversUnder σ st a v) (target : targetAt σ st v a.store t h ty = true)
     (typed : captureTyped σ ty mode a.store p h = true) (here : captureContents a.store h = some actual) :
     WriteParts st v a.store x t h ty actual := by
@@ -436,14 +481,14 @@ theorem ResolveParts.written {a : ArrivalAt σ} {p : Place} {mode : Option Range
       case plain =>
         obtain ⟨above, within, rest⟩ := parts
         by_cases whole : x.2 = { path := [] }
-        · refine WriteParts.plain (ps := [q]) cover ordinary plain target here ?_ within above ?_
+        · refine WriteParts.plain (ps := [q]) cover ordinary held plain target here ?_ within above ?_
           · rw [whole]
             exact whole_places _ typed here
           · intro z hz
             obtain rfl := List.mem_singleton.mp hz
             exact ⟨[], by simp, StateProof.CallWrites.Takes.whole _ _⟩
         obtain ⟨ps, physical, below⟩ := rest whole
-        exact WriteParts.plain cover ordinary plain target here physical within above below
+        exact WriteParts.plain cover ordinary held plain target here physical within above below
       all_goals exact parts
   | _ => exact parts
 
