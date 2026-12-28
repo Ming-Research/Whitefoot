@@ -33,7 +33,7 @@ inductive Selected where
   | other
 
 /-- A `psuffix` or an `epsuffix`. -/
-def selectedBy (n : Tree) : Selected :=
+def accessStep (n : Tree) : Selected :=
   if (child? n "range_tail").isSome || (child? n "erange").isSome then .range
   else if writes n "[" then .index
   else match leaf? n .ident with
@@ -66,7 +66,7 @@ name. -/
 def refusedStep (inv : Inventory) (sees : DeclId → Option String → String → Bool) : Option MT → List Tree → Option Tree
   | _, [] => none
   | t, n :: rest =>
-    let s := selectedBy n
+    let s := accessStep n
     let next := t.bind (stepType inv · s)
     match s with
     | .field v x =>
