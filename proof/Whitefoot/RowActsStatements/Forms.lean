@@ -328,8 +328,9 @@ def PlainFormsReachEdges : Prop := GroupReachesEdges .plain
 /-- The forms that take values out of what holds them (#2122). -/
 def TakingFormsReachEdges : Prop := GroupReachesEdges .taking
 
-/-- The forms of objects and contexts (#2123). -/
-def SharingFormsReachEdges : Prop := GroupReachesEdges .sharing
+/-- The forms of objects and contexts (#2123). The edge into an atomic block adds
+what the type of the object's state says of it, which `GuardedStatesTyped` gives. -/
+def SharingFormsReachEdges : Prop := GuardedStatesTyped → GroupReachesEdges .sharing
 
 /-- The returns and the propagations, a success of one among them (#2124). -/
 def ReturningFormsReachEdges : Prop := GroupReachesEdges .returning
@@ -345,7 +346,7 @@ does not change it (`FollowsAfter`). The four groups of forms give it
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
-      ExpressionsTakeActs → OthersAndAtomic →
+      ExpressionsTakeActs → OthersAndAtomic → GuardedStatesTyped →
       EveryDescribed StepsTakeEdges
 
 end Kernel

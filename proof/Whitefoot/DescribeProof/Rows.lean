@@ -21,7 +21,8 @@ namespace Kernel
 theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
     (alike : ReferentsLedAlike) (known : ReferentsKnown) (keys : RootKeysKept) (frames : FramesAgree)
     (reach : ParametersReachStorage) (led : WrittenPlacesLed)
-    (writes : WritesTakeActs) (expressions : ExpressionsTakeActs) (started : StartedCallsPrecede) (parts : HeaderPartsFollow)
+    (writes : WritesTakeActs) (expressions : ExpressionsTakeActs) (guarded : GuardedStatesTyped)
+    (started : StartedCallsPrecede) (parts : HeaderPartsFollow)
     (forms : FormsTakeActs) : RowTakesActs := by
   intro covered formed typed others R w permits src env start received h free m prior so
   have ways := ways covered formed typed
@@ -29,8 +30,8 @@ theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) 
   have keys := keys covered formed typed ways references known
   exact {
     toFormsTake :=
-      forms covered formed typed ways references referents alike keys writes expressions others started parts R w permits
-        src env start received h free m prior so
+      forms covered formed typed ways references referents alike keys writes expressions others guarded started parts R w
+        permits src env start received h free m prior so
     calls :=
       (expressions covered formed typed ways references referents alike keys writes others R w permits src env start
         received h free m prior so).calls }
@@ -65,14 +66,14 @@ theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : Other
 operation's domain is a row's or a guard's (`StepReasons.stop_operations`). -/
 theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : TakingFormsReachEdges)
     (sharing : SharingFormsReachEdges) (returning : ReturningFormsReachEdges) : FormsReachEdges := by
-  intro covered formed typed ways references referents alike keys writes expressions others R w permits
+  intro covered formed typed ways references referents alike keys writes expressions others guarded R w permits
     src env start received h free m prior so
   have each : ∀ group, GroupTakesEdges group R src env start m prior := fun group => by
     have of : GroupReachesEdges group := by
       cases group
       · exact plain
       · exact taking
-      · exact sharing
+      · exact sharing guarded
       · exact returning
     exact of covered formed typed ways references referents alike keys writes expressions others R w permits
       src env start received h free m prior so
@@ -89,14 +90,14 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
           at_ active owes mode unheld test owner }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
-  intro covered formed typed ways references referents alike keys writes expressions others started parts R w permits
+  intro covered formed typed ways references referents alike keys writes expressions others guarded started parts R w permits
     src env start received h free m prior so
   have step :=
-    steps covered formed typed ways references referents alike keys writes expressions others R w permits
+    steps covered formed typed ways references referents alike keys writes expressions others guarded R w permits
       src env start received h free m prior so
   exact {
-    arrives := arrivals covered formed typed ways references referents alike keys writes expressions others started parts steps R w permits
-      src env start received h free m prior so
+    arrives := arrivals covered formed typed ways references referents alike keys writes expressions others guarded started parts steps
+      R w permits src env start received h free m prior so
     ends := step.ends
     stops := step.stops }
 
