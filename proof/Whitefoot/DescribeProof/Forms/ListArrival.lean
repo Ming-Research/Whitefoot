@@ -29,7 +29,7 @@ private theorem small {pos : SPos} {phase : Nat} (lt : phase < 20) : DirectAt fn
 private theorem ordinary {pos : SPos} {phase : Nat} (land : RootTypes.Lands fn.body pt pos phase) :
     DirectAt fn pos phase := by
   intro s stands ret late
-  exact (land.2.1 late (by simp [prodAt, stands, ret])).elim
+  exact (land.2.2.1 late (by simp [prodAt, stands, ret])).elim
 
 private theorem listed {rd : ActReads σ} {fuel : Nat}
     (stands : stmtAt fn.body pt.pos = some s0)

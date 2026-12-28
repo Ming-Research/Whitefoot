@@ -39,8 +39,7 @@ theorem target (mk : SourcePt → List Passed → P) (t : CallTarget) (hs : List
       dsimp only
       split
       · exact does_finish trivial
-      · dsimp only
-        split
+      · split
         · split
           · exact does_finish trivial
           · exact does_outside (by decide +kernel)

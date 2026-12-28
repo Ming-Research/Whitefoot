@@ -35,7 +35,7 @@ theorem open_high (h : 14 < phase) : Open f pos phase := ⟨by omega, by omega, 
 row. -/
 theorem test_due (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     (stands : stmtAt f.body pos = some s0) (B : SameBinds s0 (RootTypes.rowStmt f pos s0))
-    (bare : s0.stmt.stmt = s0.stmt) (high : 20 ≤ phase) (h : Tested f z pos s0 (phase - 20)) : Due f z pos phase := by
+    (bare : s0.stmt.stmt = s0.stmt) (high : 20 ≤ phase) (h : Tested f z pos s0 (phase - 20)) : Due (deferredTuple prm sp src f) f z pos phase := by
   rcases h with ⟨lt, h⟩ | ⟨le, mine⟩
   · refine .inl ?_
     rw [ite_eq_right (by unfold afterPartMove; omega)]
@@ -73,9 +73,9 @@ theorem test_due (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
         cases h
   · exact .inr ⟨s0, stands, .inr (.inr (.inr ⟨high, mine, by rw [B.blocks]; exact le⟩))⟩
 
-theorem flows_or {est : List String} {q : Option Arrival} {r : Unit → Option Arrival} {b : Prop}
-    (h : Flows f z pos phase est q b) (h' : Flows f z pos phase est (r ()) b) :
-    Flows f z pos phase est (q.orElse r) b := by
+theorem flows_or {deferred : Tree → Prop} {est : List String} {q : Option Arrival} {r : Unit → Option Arrival} {b : Prop}
+    (h : Flows deferred f z pos phase est q b) (h' : Flows deferred f z pos phase est (r ()) b) :
+    Flows deferred f z pos phase est (q.orElse r) b := by
   cases q with
   | none => exact h'
   | some _ => exact h
@@ -128,7 +128,7 @@ local macro "scope_quiet" : tactic => `(tactic|
     | exact kept_nil
     | exact hStart _ _ qNext
     | exact hStart _ _ qResume
-    | exact hUpdate _ _ _ _ _ _ _ _ (by assumption) qResume
+    | exact hUpdate _ _ _ _ _ _ _ _ _ (by assumption) qResume
     | refine hQuiet _ _ _ _ ?_ ?_
     | refine hCallQuiet _ _ _ _ ?_ ?_
     | refine hObject _ _ _ _ _ False ?_ off_nil False.elim
@@ -136,6 +136,7 @@ local macro "scope_quiet" : tactic => `(tactic|
     | exact qAgain
     | exact qResume
     | exact qThird
+    | exact qAlone _ _
     | exact flows_or (qDiscard _) qResume
     | exact off_nil
     | exact off_rootless (expr_rootless (by assumption))
@@ -154,29 +155,30 @@ set_option maxHeartbeats 8000000 in
 /-- The edges of a statement's row carry the bindings that are due where they
 arrive. -/
 theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads σ) (fuel : Nat) :
-    Kept f z (stmtEdges prm sp src f pt (RootTypes.rowStmt f pt.pos s0) rd fuel) := by
+    Kept (deferredTuple prm sp src f) f z (stmtEdges prm sp src f pt (RootTypes.rowStmt f pt.pos s0) rd fuel) := by
+  let deferred := deferredTuple prm sp src f
   have B := row_binds reads hf stands
   have bare : s0.stmt.stmt = s0.stmt := RootTypes.stmt_same (RootTypes.stmt_bare_at reads hf stands)
-  have aAgain : pt.phase = 0 → Flows f z pt.pos pt.phase [] (some ((pt.pos, 1), []))
-      (Taken f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) 1 ∨ Given f z pt.pos (RootTypes.rowStmt f pt.pos s0) 1) :=
+  have aAgain : pt.phase = 0 → Flows deferred f z pt.pos pt.phase [] (some ((pt.pos, 1), []))
+      (Taken deferred f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) 1 ∨ Given f z pt.pos (RootTypes.rowStmt f pt.pos s0) 1) :=
     flow_again reads hf stands
-  have aResume : pt.phase = 0 → ∀ (q : Option Arrival) (b : Prop), Flows f z pt.pos pt.phase [] q b →
-      Flows f z pt.pos pt.phase [] (q.map (stmtContinuation posInfo f pt.pos))
-        (b ∨ Taken f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) 1 ∨
+  have aResume : pt.phase = 0 → ∀ (q : Option Arrival) (b : Prop), Flows deferred f z pt.pos pt.phase [] q b →
+      Flows deferred f z pt.pos pt.phase [] (q.map (stmtContinuation posInfo f pt.pos))
+        (b ∨ Taken deferred f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) 1 ∨
           Given f z pt.pos (RootTypes.rowStmt f pt.pos s0) 1) :=
     fun zero _ _ next => flow_resume reads hf stands zero next
-  have aTaken : Taken f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) pt.phase → Due f z pt.pos pt.phase :=
+  have aTaken : Taken deferred f z pt.pos s0 (RootTypes.rowStmt f pt.pos s0) pt.phase → Due deferred f z pt.pos pt.phase :=
     fun h => .inr ⟨s0, stands, .inl h⟩
-  have aGiven : Given f z pt.pos (RootTypes.rowStmt f pt.pos s0) pt.phase → Due f z pt.pos pt.phase :=
+  have aGiven : Given f z pt.pos (RootTypes.rowStmt f pt.pos s0) pt.phase → Due deferred f z pt.pos pt.phase :=
     fun h => .inr ⟨s0, stands, .inr (.inl h)⟩
-  have aPast : leavePhase 0 ≤ pt.phase → Flows f z pt.pos pt.phase [] (testEdge f.body pt.pos
-      (RootTypes.rowStmt f pt.pos s0) (followingWith f.body pt.pos) (pt.phase - leavePhase 0)) (Due f z pt.pos pt.phase) := by
+  have aPast : leavePhase 0 ≤ pt.phase → Flows deferred f z pt.pos pt.phase [] (testEdge f.body pt.pos
+      (RootTypes.rowStmt f pt.pos s0) (followingWith f.body pt.pos) (pt.phase - leavePhase 0)) (Due deferred f z pt.pos pt.phase) := by
     intro high
     have high : 20 ≤ pt.phase := high
     exact (flow_test reads hf stands (open_high (by omega)) B).more fun h => test_due reads hf stands B bare high h
   have aJump : ∀ d, (RootTypes.rowStmt f pt.pos s0).prod = d →
       d = "give_stmt" ∨ d = "break_stmt" ∨ d = "continue_stmt" → (pt.phase = 0 ∨ pt.phase = 1 ∨ pt.phase = 13) →
-      Flows f z pt.pos pt.phase [] (jump f pt.pos (RootTypes.rowStmt f pt.pos s0))
+      Flows deferred f z pt.pos pt.phase [] (jump f pt.pos (RootTypes.rowStmt f pt.pos s0))
         ((RootTypes.rowStmt f pt.pos s0).prod = "give_stmt" ∧
           ∃ q x, enclosingInit f.body pt.pos = some (q, x) ∧ z ∈ own f q) := by
     intro d is kind at_
@@ -218,30 +220,30 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   -- The edges, by where they go on and what their acts make.
-  have hEdge : ∀ (k : Nat) q acts owns (b : Prop), Flows f z pt.pos pt.phase [] q b → Off z acts →
-      (b → Due f z pt.pos pt.phase ∨ Binds z acts) → Kept f z (edge k q acts none owns) :=
+  have hEdge : ∀ (k : Nat) q acts owns (b : Prop), Flows deferred f z pt.pos pt.phase [] q b → Off z acts →
+      (b → Due deferred f z pt.pos pt.phase ∨ Binds z acts) → Kept deferred f z (edge k q acts none owns) :=
     fun _ _ _ _ _ h off hb => kept_mk h off (fun _ h => by cases h) fun x => (hb x).imp_right .inl
-  have hQuiet : ∀ (k : Nat) q acts owns, Flows f z pt.pos pt.phase [] q False → Off z acts →
-      Kept f z (edge k q acts none owns) := fun _ _ _ _ h off => hEdge _ _ _ _ False h off False.elim
-  have hUpdate : ∀ (k : Nat) q dc u acts info put owns,
-      updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
-      Flows f z pt.pos pt.phase [] q False → Kept f z (edge k q acts (some { info, after := [put] }) owns) := by
-    intro k q dc u acts info put owns made h
+  have hQuiet : ∀ (k : Nat) q acts owns, Flows deferred f z pt.pos pt.phase [] q False → Off z acts →
+      Kept deferred f z (edge k q acts none owns) := fun _ _ _ _ h off => hEdge _ _ _ _ False h off False.elim
+  have hUpdate : ∀ (k : Nat) q dc u place acts info put owns,
+      updateActs rd fuel dc u place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
+      Flows deferred f z pt.pos pt.phase [] q False → Kept deferred f z (edge k q acts (some { info, after := [put] }) owns) := by
+    intro k q dc u place acts info put owns made h
     obtain ⟨quiet, still⟩ := RootTypes.update_rootless made
     refine kept_mk h (off_rootless quiet) (fun c e => ?_) False.elim
     cases e
     exact off_rootless (rootless_one still)
-  have hJoin : ∀ (k : Nat) q info after owns (b : Prop), Flows f z pt.pos pt.phase [] q b → Off z after →
-      (b → Binds z after) → Kept f z (edge k q [] (some { info, after }) owns) := by
+  have hJoin : ∀ (k : Nat) q info after owns (b : Prop), Flows deferred f z pt.pos pt.phase [] q b → Off z after →
+      (b → Binds z after) → Kept deferred f z (edge k q [] (some { info, after }) owns) := by
     intro k q info after owns b h off hb
     refine kept_mk h off_nil (fun c e => ?_) fun x => .inr (.inr ⟨_, rfl, hb x⟩)
     cases e
     exact off
-  have hWith : ∀ est (k : Nat) q dc after (b : Prop), Flows f z pt.pos pt.phase est q b → Off z after →
-      (b → Binds z after) → Kept f z (callEdgeWith est k q dc after) := by
+  have hWith : ∀ est (k : Nat) q dc after (b : Prop), Flows deferred f z pt.pos pt.phase est q b → Off z after →
+      (b → Binds z after) → Kept deferred f z (callEdgeWith est k q dc after) := by
     intro est k q dc after b h off hb
     simp only [callEdgeWith]
     split
@@ -250,13 +252,13 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       cases e
       exact off
     · exact kept_nil
-  have hCall : ∀ (k : Nat) q dc after (b : Prop), Flows f z pt.pos pt.phase [] q b → Off z after →
-      (b → Binds z after) → Kept f z (callEdge k q dc after) :=
+  have hCall : ∀ (k : Nat) q dc after (b : Prop), Flows deferred f z pt.pos pt.phase [] q b → Off z after →
+      (b → Binds z after) → Kept deferred f z (callEdge k q dc after) :=
     fun k q dc after b h off hb => hWith [] k q dc after b h off hb
-  have hCallQuiet : ∀ (k : Nat) q dc after, Flows f z pt.pos pt.phase [] q False → Off z after →
-      Kept f z (callEdge k q dc after) := fun _ _ _ _ h off => hCall _ _ _ _ False h off False.elim
-  have hObject : ∀ q e name holder after (b : Prop), Flows f z pt.pos pt.phase [] q b → Off z after →
-      (b → Binds z after) → Kept f z (objectEdge q e name holder after) := by
+  have hCallQuiet : ∀ (k : Nat) q dc after, Flows deferred f z pt.pos pt.phase [] q False → Off z after →
+      Kept deferred f z (callEdge k q dc after) := fun _ _ _ _ h off => hCall _ _ _ _ False h off False.elim
+  have hObject : ∀ q e name holder after (b : Prop), Flows deferred f z pt.pos pt.phase [] q b → Off z after →
+      (b → Binds z after) → Kept deferred f z (objectEdge q e name holder after) := by
     intro q e name holder after b h off hb
     simp only [objectEdge]
     split
@@ -266,7 +268,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
         exact off_append (off_append (off_rootless (atom_rootless made)) (off_one nofun)) off
       · exact kept_nil
     · exact kept_nil
-  have hStart : ∀ q e, Flows f z pt.pos pt.phase [] q False → Kept f z (startEdge q e) := by
+  have hStart : ∀ q e, Flows deferred f z pt.pos pt.phase [] q False → Kept deferred f z (startEdge q e) := by
     intro q e h
     simp only [startEdge]
     split
@@ -276,13 +278,13 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     · exact kept_nil
   -- The edges of a test.
   have hOn : s0.stmt.prod ≠ "for_stmt" → s0.stmt.prod ≠ "atomic_stmt" → Open f pt.pos pt.phase → ∀ est (k : Nat),
-      (z ∈ own f pt.pos → k < (blocksOf s0).length) → Flows f z pt.pos pt.phase est (onEdge est k)
+      (z ∈ own f pt.pos → k < (blocksOf s0).length) → Flows deferred f z pt.pos pt.phase est (onEdge est k)
         (z ∈ (boundIn s0 k (pt.pos ++ [k])).map (·.2)) := by
     intro plain still o est k full
     simp only [onEdge]
     exact flow_target reads hf stands o B plain still full
   have hBranches : (testKind? s).getD s.prod = "if_stmt" → Open f pt.pos pt.phase → ∀ acts c, Off z acts →
-      Kept f z (branches acts c) := by
+      Kept deferred f z (branches acts c) := by
     intro kind o acts c off
     obtain ⟨plain, still, none_, full⟩ := aIf kind
     have on := fun (k : Nat) (lt : k < 2) => (hOn plain still o [] k fun mem => by
@@ -306,7 +308,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     obtain ⟨x, hx, rfl⟩ := inner_row B expr inside
     exact all x hx
   have hArms : (testKind? s).getD s.prod = "match_stmt" → Open f pt.pos pt.phase → ∀ acts after v m, Off z acts →
-      Off z after → HoldsOff z m → Kept f z (armEdges acts after v m) := by
+      Off z after → HoldsOff z m → Kept deferred f z (armEdges acts after v m) := by
     intro kind o acts after v m off off' holds
     obtain ⟨plain, still, _⟩ := aMatch kind
     simp only [armEdges]
@@ -326,14 +328,14 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     · exact off_pairs fun _ _ => nofun
     · exact off_nil
   have hEnding : ∀ (k : Nat) acts call, Off z acts → (∀ c, call = some c → Off z c.after) →
-      Kept f z (ending k acts call) := by
+      Kept deferred f z (ending k acts call) := by
     intro k acts call off offCall e he
     simp only [ending, List.mem_map] at he
     obtain ⟨x, _, rfl⟩ := he
     exact fun due => ⟨fun mem => off _ mem rfl, fun c h mem => offCall c h _ mem rfl, .inl due⟩
   have hReturning : (∀ p, leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) = some p →
-      Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False) → ∀ (k : Nat) acts, Off z acts →
-      Kept f z (returning k acts) := by
+      Flows deferred f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False) → ∀ (k : Nat) acts, Off z acts →
+      Kept deferred f z (returning k acts) := by
     intro out k acts off
     simp only [returning]
     split
@@ -344,8 +346,8 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       subst to
       exact hQuiet _ _ _ _ (out p via) (off_append off quiet)
   have hReturningCall : (∀ p, leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) = some p →
-      Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False) → ∀ (k : Nat) dc after, Off z after →
-      Kept f z (returningCall k dc after) := by
+      Flows deferred f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False) → ∀ (k : Nat) dc after, Off z after →
+      Kept deferred f z (returningCall k dc after) := by
     intro out k dc after off
     simp only [returningCall]
     split
@@ -362,14 +364,14 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       exact hCallQuiet _ _ _ _ (out p via) (off_append off quiet)
   have outKind : s.prod = "return_stmt" ∨ s.prod = "let_stmt" → Open f pt.pos pt.phase ∨ pt.phase = 13 → ∀ p,
       leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) = some p →
-      Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False := by
+      Flows deferred f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False := by
     intro kind o p via
     rw [B.prod] at kind
     refine flow_end reads hf stands kind ?_ (o.imp_right fun e => ⟨by rw [e]; decide, .inr (.inl e)⟩)
     rcases leavesVia_cases via with e | e | e | e | e <;> rw [e] <;> decide
   have outLate : pt.phase = 9 ∨ pt.phase = 14 → ∀ p,
       leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) = some p →
-      Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False :=
+      Flows deferred f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False :=
     fun at_ _ via => flow_late stands at_ (via_late at_ via)
   -- The acts of a propagation and of a result list.
   have hSucceeded : ∀ v, Off z (succeeded v) ∧ (z ∈ own f pt.pos → Binds z (succeeded v)) := by
@@ -393,14 +395,13 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     intro acts made
     simp only [listed] at made
     obtain ⟨c, _, made⟩ := Option.bind_eq_some_iff.1 made
-    obtain ⟨⟨g, as⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
+    obtain ⟨results, _, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨len, made⟩ := RootTypes.guarded made
     cases made
     refine ⟨off_append (off_cons nofun (off_flat fun ⟨r, x⟩ _ => off_cons nofun (off_one nofun)))
       (off_one (off_machine reads hf real (by decide) _)), fun mem => ?_⟩
     obtain ⟨x, hx, rfl⟩ := mine mem
-    obtain ⟨r, hr⟩ := zip_image (l := g.results) (eq_of_beq len) hx
+    obtain ⟨r, hr⟩ := zip_image (l := results) (eq_of_beq len) hx
     exact ⟨x, _, _, List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_flatMap.2
       ⟨(r, x), hr, List.mem_cons_of_mem _ List.mem_cons_self⟩))⟩
   have hSite : ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) → spawnBinding? s = some (x, ck) ∧
@@ -413,7 +414,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       cases found
       exact ⟨e, e', rfl, rfl⟩
     · cases found
-  have hApart : s.prod = "let_stmt" → pt.phase = 0 → ∀ es, apart = some es → Kept f z es := by
+  have hApart : s.prod = "let_stmt" → pt.phase = 0 → ∀ es, apart = some es → Kept deferred f z es := by
     intro is at_ es h
     simp only [apart] at h
     split at h
@@ -460,8 +461,8 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
         · exact kept_nil
       · exact kept_nil
     · cases h
-  have hDiscarding : Flows f z pt.pos pt.phase [] (some ((pt.pos, 3), [])) False → ∀ c,
-      Flows f z pt.pos pt.phase [] (discarding c) False := by
+  have hDiscarding : Flows deferred f z pt.pos pt.phase [] (some ((pt.pos, 3), [])) False → ∀ c,
+      Flows deferred f z pt.pos pt.phase [] (discarding c) False := by
     intro third c
     simp only [discarding]
     intro a h
@@ -470,18 +471,18 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.1 h
     exact third a (congrArg some h)
   -- Where a statement goes on that binds nothing after it.
-  have goNext : s.prod ≠ "let_stmt" → Open f pt.pos pt.phase → Flows f z pt.pos pt.phase [] next False :=
+  have goNext : s.prod ≠ "let_stmt" → Open f pt.pos pt.phase → Flows deferred f z pt.pos pt.phase [] next False :=
     fun no o => (flow_next reads hf stands o).more fun h => noLet no h.1
   have goPlain : s.prod = "return_stmt" ∨ s.prod = "expr_stmt" ∨ s.prod = "set_stmt" → Open f pt.pos pt.phase →
       ∀ p, (p != 5 && p != 6 && ![4, 9, 12, 13, 14].contains p) = true → p ≠ 11 →
-      Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False := by
+      Flows deferred f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False := by
     intro kind o p lit part
     rw [B.prod] at kind
     refine flow_plain reads hf stands o kind part (open_lit lit) ?_
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at lit
     exact lit.2
   have goResume : s.prod = "return_stmt" ∨ s.prod = "expr_stmt" ∨ s.prod = "set_stmt" → Open f pt.pos pt.phase →
-      Flows f z pt.pos pt.phase [] resume False := by
+      Flows deferred f z pt.pos pt.phase [] resume False := by
     intro kind o a h
     obtain ⟨t, eq, rfl⟩ := Option.map_eq_some_iff.1 h
     unfold stmtContinuation
@@ -489,12 +490,12 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     · exact goNext (by rcases kind with e | e | e <;> rw [e] <;> decide) o t eq
     · exact goPlain kind o 1 (by decide) (by decide) _ rfl
   have hCounted : pt.phase = 2 → s0.stmt.prod = "for_stmt" → ∀ k,
-      Flows f z pt.pos pt.phase [] (onEdge [] k) False := by
+      Flows deferred f z pt.pos pt.phase [] (onEdge [] k) False := by
     intro at_ is k
     simp only [onEdge]
     exact flow_counted reads hf stands at_ B is
   have hBreak : s.prod = "break_stmt" → (pt.phase = 0 ∨ pt.phase = 1 ∨ pt.phase = 13) →
-      Kept f z (match enclosingLoop f.body pt.pos (labelOf s.kids) with
+      Kept deferred f z (match enclosingLoop f.body pt.pos (labelOf s.kids) with
         | some q => edge 0 (followingWith f.body q) [] none []
         | none => []) := by
     intro is at_
@@ -507,7 +508,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
       exact hQuiet _ _ _ _ flows off_nil
     · exact kept_nil
   have hContinue : s.prod = "continue_stmt" → (pt.phase = 0 ∨ pt.phase = 1 ∨ pt.phase = 13) →
-      Kept f z (match enclosingLoop f.body pt.pos (labelOf s.kids) with
+      Kept deferred f z (match enclosingLoop f.body pt.pos (labelOf s.kids) with
         | some q =>
           if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then edge 0 (some ((q, 3), [])) [] none []
           else edge 0 (enterWith f.body q 0) [] none []
@@ -529,7 +530,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     · exact kept_nil
   -- Where a call's result comes to, no statement of another kind binds one.
   have waits : (testKind? s).getD s.prod ≠ "let_stmt" → (testKind? s).getD s.prod ≠ "give_stmt" →
-      Taken f z pt.pos s0 s 1 ∨ Given f z pt.pos s 1 → False := by
+      Taken deferred f z pt.pos s0 s 1 ∨ Given f z pt.pos s 1 → False := by
     rintro noLet_ noGive (⟨_, _, is, none_, _⟩ | ⟨_, is, _⟩)
     · exact noLet_ (let_kind is none_)
     · exact noGive (kind_of is (by decide))
@@ -589,14 +590,14 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   -- A binding.
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     have o := opened 0 at_ (by decide)
-    have onNext : Flows f z pt.pos pt.phase [] next (z ∈ own f pt.pos) :=
+    have onNext : Flows deferred f z pt.pos pt.phase [] next (z ∈ own f pt.pos) :=
       (flow_next reads hf stands o).more fun h => h.1
-    have onAgain : Flows f z pt.pos pt.phase [] again (z ∈ own f pt.pos ∧ propagated? s = none) :=
+    have onAgain : Flows deferred f z pt.pos pt.phase [] again (z ∈ own f pt.pos ∧ propagated? s = none) :=
       (aAgain at_).more fun h => by
         rcases h with h | h
         · exact ⟨h.2.1, h.2.2.2.2.1⟩
         · exact absurd (is.symm.trans h.2.1) (by decide)
-    have onResume : Flows f z pt.pos pt.phase [] resume (z ∈ own f pt.pos) :=
+    have onResume : Flows deferred f z pt.pos pt.phase [] resume (z ∈ own f pt.pos) :=
       (aResume at_ _ _ onNext).more fun h => by
         rcases h with h | h | h
         · exact h
@@ -611,6 +612,11 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
           · next made =>
             obtain ⟨off, binds⟩ := hListed _ (by first | rfl | assumption)
             exact hCall _ _ _ _ _ onResume off binds
+          · next t _ way _ =>
+            refine hCallQuiet _ _ _ _ ((aAgain at_).more ?_) off_nil
+            rintro (taken | given)
+            · exact taken.2.2.2.2.2.2 ⟨by assumption, _, by assumption, t, way⟩
+            · exact absurd (is.symm.trans given.2.1) (by decide)
           · exact kept_nil
         · exact kept_nil
       · split
@@ -660,20 +666,44 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   -- A binding once its call has returned.
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     have o := opened 1 at_ (by decide)
-    have onNext := flow_next (z := z) (est := []) reads hf stands o
+    have onNext := flow_next (deferred := deferred) (z := z) (est := []) reads hf stands o
     split
     · exact kept_append (hEdge _ _ _ _ _ onNext (hSucceeded _).1 fun h => .inr ((hSucceeded _).2 h.1))
         (hReturning (outKind (.inr is) (.inl o)) _ _ (hFailed _))
     · next none_ =>
-      refine hEdge _ _ _ _ _ onNext off_nil fun h => .inl (aTaken ⟨at_, h.1, is, let_plain dispatched, ?_, h.2⟩)
-      cases found : propagated? s with
-      | none => rfl
-      | some _ => exact absurd (by rw [found]; rfl) none_
+      have bound : ¬ deferredTuple prm sp src f s → Kept deferred f z (edge 0 next [] none []) := by
+        intro immediate
+        refine hEdge _ _ _ _ _ onNext off_nil fun h => .inl (aTaken ⟨at_, h.1, is, let_plain dispatched, ?_, h.2, immediate⟩)
+        cases found : propagated? s with
+        | none => rfl
+        | some _ => exact absurd (by rw [found]; rfl) none_
+      split
+      · split
+        · next dc found =>
+          cases way : dc.way with
+          | target t =>
+            cases made : listed with
+            | none => exact kept_nil
+            | some acts =>
+              obtain ⟨off, binds⟩ := hListed acts made
+              exact hEdge _ _ _ _ _ onNext off fun h => .inr (binds h.1)
+          | body | inPlace =>
+            apply bound
+            rintro ⟨_, dc', found', t, target⟩
+            cases found.symm.trans found'
+            rw [way] at target
+            cases target
+        · next missing =>
+          apply bound
+          rintro ⟨_, dc, found, _⟩
+          rw [missing] at found
+          cases found
+      · next single => exact bound fun tuple => single tuple.1
   -- A delivery.
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     split
     · next q x e init expr =>
-      have on : Flows f z pt.pos pt.phase [] (followingWith f.body q) (z = binderName x q) := by
+      have on : Flows deferred f z pt.pos pt.phase [] (followingWith f.body q) (z = binderName x q) := by
         have eq : jump f pt.pos s = followingWith f.body q := by
           unfold jump
           rw [ite_eq_left is, init]
@@ -722,7 +752,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     have o := opened 0 at_ (by decide)
     have qNext := goNext (by rw [is]; decide) o
-    have qAgain : Flows f z pt.pos pt.phase [] again False := goPlain (.inr (.inr is)) o 1 (by decide) (by decide)
+    have qAgain : Flows deferred f z pt.pos pt.phase [] again False := goPlain (.inr (.inr is)) o 1 (by decide) (by decide)
     have qResume := goResume (.inr (.inr is)) o
     scope_quiet
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
@@ -735,6 +765,13 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
     have qThird := goPlain (.inr (.inl is)) o 15 (by decide) (by decide)
     have qDiscard := hDiscarding (goPlain (.inr (.inl is)) o 3 (by decide) (by decide))
     have qResume := goResume (.inr (.inl is)) o
+    have qAlone : ∀ dc c, Flows deferred f z pt.pos pt.phase [] (alone dc c) False := by
+      intro dc c
+      simp only [alone]
+      split
+      · exact flows_or (qDiscard _) qResume
+      · exact qThird
+      · exact qNext
     scope_quiet
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     exact hQuiet _ _ _ _ (goNext (by rw [is]; decide) (opened 1 at_ (by decide))) off_nil
@@ -745,7 +782,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   -- A return.
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     have o := opened 0 at_ (by decide)
-    have qAgain : Flows f z pt.pos pt.phase [] again False := goPlain (.inl is) o 1 (by decide) (by decide)
+    have qAgain : Flows deferred f z pt.pos pt.phase [] again False := goPlain (.inl is) o 1 (by decide) (by decide)
     have out := outKind (.inl is) (.inl o)
     split
     · split
@@ -897,7 +934,7 @@ omit real accepts in
 arrive. -/
 theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.pos = some s0) {rd : ActReads σ}
     {fuel : Nat} {x : List Tree × Nat × Bool} (stage : listStage? prm src f.name s0.stmt pt.phase = some x)
-    (names : rd.names = scopeAt f pt.pos) : Kept f z (listEdges prm sp src f pt rd fuel x.1 x.2.1 x.2.2) := by
+    (names : rd.names = scopeAt f pt.pos) : Kept (deferredTuple prm sp src f) f z (listEdges prm sp src f pt rd fuel x.1 x.2.1 x.2.2) := by
   obtain ⟨kind, range, _⟩ := RootTypes.stage_return stage
   obtain ⟨es, i, second⟩ := x
   have o : Open f pt.pos pt.phase := by
@@ -905,17 +942,23 @@ theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.
     · rw [e]
       exact open_lit (by decide)
     · exact open_high (by omega)
-  have on : ∀ p, 14 < p → Flows f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False := fun p high =>
+  have on : ∀ p, 14 < p → Flows (deferredTuple prm sp src f) f z pt.pos pt.phase [] (some ((pt.pos, p), [])) False := fun p high =>
     flow_plain reads hf stands o (.inl kind) (by unfold afterPartMove; omega) (open_high high) (far high)
   have later : 14 < afterListed es.length i := by
     unfold afterListed
     split <;> omega
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Off z leaves → Kept f z (value rd e leaves) := by
+  have hValue : ∀ rd e leaves, Off z leaves → Kept (deferredTuple prm sp src f) f z (value rd e leaves) := by
     intro rd e leaves off
     simp only [value]
     split
+    · split
+      · next made =>
+        refine kept_mk (on _ later) (off_rootless (Opening.call_rootless made)) (fun c eq => ?_) False.elim
+        cases eq
+        exact off
+      · exact kept_nil
     · split
       · next made _ =>
         exact kept_map (fun _ => ⟨rfl, rfl, rfl, rfl⟩) (kept_mk (on _ later)
@@ -952,7 +995,7 @@ theorem listEdges_kept (real : z ∈ bindingRoots f) (stands : stmtAt f.body pt.
         · exact kept_nil
 
 /-- Each edge of a point carries the bindings due where it arrives. -/
-theorem symEdges_kept : Kept f z (symEdgesOf prm sp src f pt) := by
+theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp src f pt) := by
   unfold symEdgesOf
   split
   · exact kept_nil
@@ -978,7 +1021,7 @@ theorem symEdges_kept : Kept f z (symEdgesOf prm sp src f pt) := by
               .inl ?_⟩
             · have h : (none : Option (SymCall σ)) = some c := h
               cases h
-            · show Due f z pt.pos pt.phase
+            · show Due (deferredTuple prm sp src f) f z pt.pos pt.phase
               rw [eq_of_beq first]
               exact due_first due
           · exact kept_nil
@@ -1005,7 +1048,7 @@ theorem symEdges_kept : Kept f z (symEdgesOf prm sp src f pt) := by
             have carries := kept0 _ _ e0 he0
             unfold Carries at carries
             rw [at0] at carries
-            have back : Due f z pt.pos 0 → Due f z pt.pos pt.phase := fun h => by
+            have back : Due (deferredTuple prm sp src f) f z pt.pos 0 → Due (deferredTuple prm sp src f) f z pt.pos pt.phase := fun h => by
               rw [second]
               exact due_second h
             split
@@ -1028,7 +1071,7 @@ theorem symEdges_kept : Kept f z (symEdgesOf prm sp src f pt) := by
 
 /-- Each edge between the points of the function carries the bindings due where
 it arrives. -/
-theorem live_kept : ∀ e ∈ liveEdges prm sp src f, Carries (Due f z) z e := fun e mem =>
+theorem live_kept : ∀ e ∈ liveEdges prm sp src f, Carries (Due (deferredTuple prm sp src f) f z) z e := fun e mem =>
   symEdges_kept reads hf real accepts e (live_at _ _ _ _ mem).1
 
 end Function

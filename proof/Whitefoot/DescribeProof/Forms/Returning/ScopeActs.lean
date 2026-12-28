@@ -22,6 +22,8 @@ namespace Kernel.DescribeProof.Scope
 open _root_.Kernel.DescribeProof.Formed
 open _root_.Kernel.FormsProof (mapM_at)
 
+variable {deferred : Tree → Prop}
+
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {bound : List (String × Owned)} {f : SourceFn} {pos q : SPos} {s s0 : Tree} {z : String}
 
@@ -111,22 +113,22 @@ end Real
 /-! ## The edges that carry the root -/
 
 /-- Each edge of the list carries the root. -/
-def Kept (f : SourceFn) (z : String) (es : List (SymEdge σ)) : Prop := ∀ e ∈ es, Carries (Due f z) z e
+def Kept (deferred : Tree → Prop) (f : SourceFn) (z : String) (es : List (SymEdge σ)) : Prop := ∀ e ∈ es, Carries (Due deferred f z) z e
 
-theorem kept_nil : Kept f z ([] : List (SymEdge σ)) := fun _ h => by cases h
+theorem kept_nil : Kept deferred f z ([] : List (SymEdge σ)) := fun _ h => by cases h
 
-theorem kept_append {xs ys : List (SymEdge σ)} (h : Kept f z xs) (h' : Kept f z ys) : Kept f z (xs ++ ys) :=
+theorem kept_append {xs ys : List (SymEdge σ)} (h : Kept deferred f z xs) (h' : Kept deferred f z ys) : Kept deferred f z (xs ++ ys) :=
   fun e mem => (List.mem_append.1 mem).elim (h e) (h' e)
 
-theorem kept_flat {α : Type _} {l : List α} {g : α → List (SymEdge σ)} (h : ∀ x ∈ l, Kept f z (g x)) :
-    Kept f z (l.flatMap g) := by
+theorem kept_flat {α : Type _} {l : List α} {g : α → List (SymEdge σ)} (h : ∀ x ∈ l, Kept deferred f z (g x)) :
+    Kept deferred f z (l.flatMap g) := by
   intro e mem
   obtain ⟨x, there, mem⟩ := List.mem_flatMap.1 mem
   exact h x there e mem
 
 theorem kept_map {es : List (SymEdge σ)} {g : SymEdge σ → SymEdge σ}
     (same : ∀ e, (g e).src = e.src ∧ (g e).dst = e.dst ∧ (g e).acts = e.acts ∧ (g e).call = e.call)
-    (h : Kept f z es) : Kept f z (es.map g) := by
+    (h : Kept deferred f z es) : Kept deferred f z (es.map g) := by
   intro e mem
   obtain ⟨e', there, rfl⟩ := List.mem_map.1 mem
   obtain ⟨at_, to, acts, call⟩ := same e'
@@ -136,9 +138,9 @@ theorem kept_map {es : List (SymEdge σ)} {g : SymEdge σ → SymEdge σ}
 
 theorem kept_mk {pt : SourcePt} {est : List String} {k : Nat} {to : Option Arrival} {acts : List (Act σ)}
     {call : Option (SymCall σ)} {owns : List (String × String)} {b : Prop}
-    (flows : Flows f z pt.pos pt.phase est to b) (off : Off z acts) (offCall : ∀ c, call = some c → Off z c.after)
-    (binds : b → Due f z pt.pos pt.phase ∨ Binds z acts ∨ ∃ c, call = some c ∧ Binds z c.after) :
-    Kept f z (mkEdge f pt est k to acts call owns) := by
+    (flows : Flows deferred f z pt.pos pt.phase est to b) (off : Off z acts) (offCall : ∀ c, call = some c → Off z c.after)
+    (binds : b → Due deferred f z pt.pos pt.phase ∨ Binds z acts ∨ ∃ c, call = some c ∧ Binds z c.after) :
+    Kept deferred f z (mkEdge f pt est k to acts call owns) := by
   intro e he
   unfold mkEdge at he
   obtain ⟨⟨⟨p, phase⟩, passed⟩, there, he⟩ := List.mem_map.1 he

@@ -24,6 +24,8 @@ open _root_.Kernel.DescribeProof.Formed
 open _root_.Kernel.FormsProof (leavingScope)
 open _root_.Kernel.OwedJoins
 
+variable {deferred : Tree → Prop}
+
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {bound : List (String × Owned)} {f : SourceFn} {pos q : SPos} {s s0 : Tree} {z : String} {k phase : Nat}
 
@@ -40,10 +42,17 @@ def jump (f : SourceFn) (pos : SPos) (s : Tree) : Option Arrival :=
       else enterWith f.body q 0
   else none
 
+/-- A target delivers the tuple to a hidden slot. Its individual
+bindings are made by the resumed row, not by the call edge. -/
+def deferredTuple (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (s : Tree) : Prop :=
+  (formOf s).any (·.2 == "tuple") = true ∧ ∃ dc,
+    ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src f.name (.node "expr" [c])) = some dc ∧
+    ∃ t, dc.way = .target t
+
 /-- The result of a call that has returned, which the statement binds. -/
-def Taken (f : SourceFn) (z : String) (pos : SPos) (s0 s : Tree) (phase : Nat) : Prop :=
+def Taken (deferred : Tree → Prop) (f : SourceFn) (z : String) (pos : SPos) (s0 s : Tree) (phase : Nat) : Prop :=
   phase = 1 ∧ z ∈ own f pos ∧ s.prod = "let_stmt" ∧ valueForm? s = none ∧ propagated? s = none ∧
-    spawnBinding? s0 = none
+    spawnBinding? s0 = none ∧ ¬ deferred s
 
 /-- The value of a delivery, which the statement around it binds. -/
 def Given (f : SourceFn) (z : String) (pos : SPos) (s : Tree) (phase : Nat) : Prop :=
@@ -60,14 +69,14 @@ def Past (f : SourceFn) (z : String) (pos : SPos) (s : Tree) (phase : Nat) : Pro
 
 /-- The binding has to be in the state at the point. A statement's second row
 is read at the point of its first. -/
-def Due (f : SourceFn) (z : String) (pos : SPos) (phase : Nat) : Prop :=
+def Due (deferred : Tree → Prop) (f : SourceFn) (z : String) (pos : SPos) (phase : Nat) : Prop :=
   Settled f z pos (if phase = afterPartMove then 0 else phase) ∨
     ∃ s0, stmtAt f.body pos = some s0 ∧
-      (Taken f z pos s0 (RootTypes.rowStmt f pos s0) phase ∨ Given f z pos (RootTypes.rowStmt f pos s0) phase ∨
+      (Taken deferred f z pos s0 (RootTypes.rowStmt f pos s0) phase ∨ Given f z pos (RootTypes.rowStmt f pos s0) phase ∨
         Stuck f pos (RootTypes.rowStmt f pos s0) phase ∨ Past f z pos (RootTypes.rowStmt f pos s0) phase)
 
 /-- The first and the second row of a statement ask the same. -/
-theorem due_second (h : Due f z pos 0) : Due f z pos afterPartMove := by
+theorem due_second (h : Due deferred f z pos 0) : Due deferred f z pos afterPartMove := by
   rcases h with h | ⟨_, _, h | h | h | h⟩
   · exact .inl (by rw [ite_eq_left rfl]; rwa [ite_eq_right (by decide)] at h)
   · exact absurd h.1 (by decide)
@@ -75,7 +84,7 @@ theorem due_second (h : Due f z pos 0) : Due f z pos afterPartMove := by
   · exact absurd h.1 (by decide)
   · exact absurd h.1 (by decide)
 
-theorem due_first (h : Due f z pos afterPartMove) : Due f z pos 0 := by
+theorem due_first (h : Due deferred f z pos afterPartMove) : Due deferred f z pos 0 := by
   rcases h with h | ⟨_, _, h | h | h | h⟩
   · exact .inl (by rw [ite_eq_right (by decide)]; rwa [ite_eq_left rfl] at h)
   · exact absurd h.1 (by decide)
@@ -101,7 +110,7 @@ include reads hf
 
 /-- Where control comes to from another statement, a binding is due only if it
 is settled. -/
-theorem due_landed (between : RootTypes.Between f.body q phase) (h : Due f z q phase) : Settled f z q phase := by
+theorem due_landed (between : RootTypes.Between f.body q phase) (h : Due deferred f z q phase) : Settled f z q phase := by
   obtain ⟨low, one⟩ := between
   rcases h with h | ⟨s0, stands, h⟩
   · rwa [ite_eq_right (by unfold afterPartMove; omega)] at h
@@ -126,7 +135,7 @@ theorem due_landed (between : RootTypes.Between f.body q phase) (h : Due f z q p
 its scope is that of its start. -/
 theorem due_based (stands : stmtAt f.body pos = some s0) (five : phase ≠ 5) (six : phase ≠ 6)
     (stays : [4, 9, 12, 13, 14].contains phase = false ∨ atomicAround f.body pos = none) (h : Based f z pos) :
-    Due f z pos phase := by
+    Due deferred f z pos phase := by
   have bare : s0.stmt.stmt = s0.stmt := RootTypes.stmt_same (RootTypes.stmt_bare_at reads hf stands)
   have no : z ∉ own f pos := fun mem => own_apart reads hf mem stands ⟨[], (List.append_nil _).symm⟩ h.1
   refine .inl ?_
@@ -459,19 +468,19 @@ theorem settled_based (stands : stmtAt f.body pos = some s0) (five : phase ≠ 5
 
 /-- Where an edge from the point goes on to `q`, a binding due there does not
 leave on it, and is due at the point or `binds` holds. -/
-def Flows (f : SourceFn) (z : String) (pos : SPos) (phase : Nat) (est : List String) (q : Option Arrival)
+def Flows (deferred : Tree → Prop) (f : SourceFn) (z : String) (pos : SPos) (phase : Nat) (est : List String) (q : Option Arrival)
     (binds : Prop) : Prop :=
   ∀ a, q = some a →
-    Due f z (throughCompletion f.body pos phase a).1.1 (throughCompletion f.body pos phase a).1.2 →
+    Due deferred f z (throughCompletion f.body pos phase a).1.1 (throughCompletion f.body pos phase a).1.2 →
       z ∉ leavingRootsBy posInfo f pos phase (throughCompletion f.body pos phase a).1.1
           (throughCompletion f.body pos phase a).1.2 est ∧
-        (Due f z pos phase ∨ binds)
+        (Due deferred f z pos phase ∨ binds)
 
-theorem Flows.more {est : List String} {q : Option Arrival} {b c : Prop} (h : Flows f z pos phase est q b)
+theorem Flows.more {est : List String} {q : Option Arrival} {b c : Prop} (h : Flows deferred f z pos phase est q b)
     (to : b → c) :
-    Flows f z pos phase est q c := fun a eq due => (h a eq due).imp_right (Or.imp_right to)
+    Flows deferred f z pos phase est q c := fun a eq due => (h a eq due).imp_right (Or.imp_right to)
 
-theorem flows_none {est : List String} {b : Prop} : Flows f z pos phase est none b := fun _ h => by cases h
+theorem flows_none {est : List String} {b : Prop} : Flows deferred f z pos phase est none b := fun _ h => by cases h
 
 /-- A phase at which the scope of a statement is that of its start. -/
 def Open (f : SourceFn) (pos : SPos) (phase : Nat) : Prop :=
@@ -488,7 +497,7 @@ variable (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
 include reads hf
 
 theorem flow_next {est : List String} (stands : stmtAt f.body pos = some s0) (at_ : Open f pos phase) :
-    Flows f z pos phase est (followingWith f.body pos) (z ∈ own f pos ∧ spawnBinding? s0 = none) := by
+    Flows deferred f z pos phase est (followingWith f.body pos) (z ∈ own f pos ∧ spawnBinding? s0 = none) := by
   intro a h due
   rw [through_stays (following_stays stands h)] at due ⊢
   have settled := due_landed reads hf (RootTypes.resume_between _ _ _ _ _ _ h) due
@@ -496,7 +505,7 @@ theorem flow_next {est : List String} (stands : stmtAt f.body pos = some s0) (at
     .inl (due_based reads hf stands at_.1 at_.2.1 at_.2.2 b)⟩
 
 theorem flow_enter {est : List String} (stands : stmtAt f.body pos = some s0) (at_ : Open f pos phase) :
-    Flows f z pos phase est (enterWith f.body pos k) (k < (blocksOf s0).length ∧
+    Flows deferred f z pos phase est (enterWith f.body pos k) (k < (blocksOf s0).length ∧
       (z ∈ (boundIn s0 k (pos ++ [k])).map (·.2) ∨ z ∈ captured s0 pos)) := by
   intro a h due
   rw [through_stays (enter_stays stands h)] at due ⊢
@@ -515,7 +524,7 @@ def Tested (f : SourceFn) (z : String) (pos : SPos) (s0 : Tree) (k : Nat) : Prop
 
 theorem flow_test {est : List String} (stands : stmtAt f.body pos = some s0) (at_ : Open f pos phase)
     (B : SameBinds s0 s) :
-    Flows f z pos phase est (testEdge f.body pos s (followingWith f.body pos) k) (Tested f z pos s0 k) := by
+    Flows deferred f z pos phase est (testEdge f.body pos s (followingWith f.body pos) k) (Tested f z pos s0 k) := by
   unfold testEdge
   split
   · exact (flow_enter reads hf stands at_).more .inl
@@ -527,7 +536,7 @@ theorem flow_test {est : List String} (stands : stmtAt f.body pos = some s0) (at
 theorem flow_later {est : List String} {p : Nat} {passed : List Passed} (stands : stmtAt f.body pos = some s0)
     (at_ : Open f pos phase) (low : p < 11) (one : p ≠ 1) (zero : p ≠ 0) (to : Open f pos p)
     (end_ : [4, 9, 12, 13, 14].contains p = false) :
-    Flows f z pos phase est (some ((pos, p), passed)) ((s0.stmt.prod = "for_stmt" ∧
+    Flows deferred f z pos phase est (some ((pos, p), passed)) ((s0.stmt.prod = "for_stmt" ∧
         (z ∈ (boundIn s0 0 (pos ++ [0])).map (·.2) ∨ z ∈ captured s0 pos)) ∨
       (s0.stmt.prod = "atomic_stmt" ∧ z ∈ (boundIn s0 0 (pos ++ [0])).map (·.2))) := by
   intro a h due
@@ -555,7 +564,7 @@ theorem flow_plain {est : List String} {p : Nat} {passed : List Passed} (stands 
     (at_ : Open f pos phase)
     (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "expr_stmt" ∨ s0.stmt.prod = "set_stmt")
     (part : p ≠ afterPartMove) (to : Open f pos p) (end_ : [4, 9, 12, 13, 14].contains p = false) :
-    Flows f z pos phase est (some ((pos, p), passed)) False := by
+    Flows deferred f z pos phase est (some ((pos, p), passed)) False := by
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
@@ -610,8 +619,8 @@ theorem flow_plain {est : List String} {p : Nat} {passed : List Passed} (stands 
 /-- An edge to where the statement has a call's result: a call's result that the
 statement binds, or delivers, is one the edge binds. -/
 theorem flow_again {passed : List Passed} (stands : stmtAt f.body pos = some s0) (zero : phase = 0) :
-    Flows f z pos phase [] (some ((pos, 1), passed))
-      (Taken f z pos s0 (RootTypes.rowStmt f pos s0) 1 ∨ Given f z pos (RootTypes.rowStmt f pos s0) 1) := by
+    Flows deferred f z pos phase [] (some ((pos, 1), passed))
+      (Taken deferred f z pos s0 (RootTypes.rowStmt f pos s0) 1 ∨ Given f z pos (RootTypes.rowStmt f pos s0) 1) := by
   subst zero
   intro a h due
   cases h
@@ -637,9 +646,9 @@ theorem flow_again {passed : List Passed} (stands : stmtAt f.body pos = some s0)
 /-- An edge that goes to where the statement has a call's result, if what comes
 next lets a root leave, and else to what comes next. -/
 theorem flow_resume {q : Option Arrival} {b : Prop} (stands : stmtAt f.body pos = some s0) (zero : phase = 0)
-    (next : Flows f z pos phase [] q b) :
-    Flows f z pos phase [] (q.map (stmtContinuation posInfo f pos))
-      (b ∨ Taken f z pos s0 (RootTypes.rowStmt f pos s0) 1 ∨ Given f z pos (RootTypes.rowStmt f pos s0) 1) := by
+    (next : Flows deferred f z pos phase [] q b) :
+    Flows deferred f z pos phase [] (q.map (stmtContinuation posInfo f pos))
+      (b ∨ Taken deferred f z pos s0 (RootTypes.rowStmt f pos s0) 1 ∨ Given f z pos (RootTypes.rowStmt f pos s0) 1) := by
   intro a h
   obtain ⟨t, eq, rfl⟩ := Option.map_eq_some_iff.1 h
   unfold stmtContinuation
@@ -654,7 +663,7 @@ theorem flow_end {est : List String} {p : Nat} {passed : List Passed} (stands : 
     (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt") (to : [4, 9, 12, 13, 14].contains p = true)
     (at_ : Open f pos phase ∨ [4, 9, 12, 13, 14].contains phase = true ∧
       (phase = 12 ∨ phase = 13 ∨ p = 4 ∨ p = 9 ∨ p = 14)) :
-    Flows f z pos phase est (some ((pos, p), passed)) False := by
+    Flows deferred f z pos phase est (some ((pos, p), passed)) False := by
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
@@ -697,7 +706,7 @@ omit reads hf in
 /-- An edge of the points that join the activation's calls and end it. -/
 theorem flow_late {est : List String} {p : Nat} {passed : List Passed} (stands : stmtAt f.body pos = some s0)
     (from_ : phase = 9 ∨ phase = 14) (to : p = 4 ∨ p = 9) :
-    Flows f z pos phase est (some ((pos, p), passed)) False := by
+    Flows deferred f z pos phase est (some ((pos, p), passed)) False := by
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
@@ -726,7 +735,7 @@ omit reads hf in
 statement's block runs, is due at the statement's points past its start. -/
 theorem due_header (stands : stmtAt f.body pos = some s0) (from_ : phase = 2 ∨ phase = 3 ∨ phase = 7 ∨ phase = 8)
     (mem : z ∈ scopeOfPoint f pos 2) (no : z ∉ own f pos) (owes : ∀ x, Owed f.body pos 0 x → z ∉ own f x) :
-    Due f z pos phase := by
+    Due deferred f z pos phase := by
   refine .inl ?_
   have away : [4, 9, 12, 13, 14].contains phase = false := by rcases from_ with e | e | e | e <;> rw [e] <;> decide
   rw [ite_eq_right (by unfold afterPartMove; omega)]
@@ -738,7 +747,7 @@ omit reads hf in
 /-- An edge between two points past a statement's start. -/
 theorem flow_header {est : List String} {p : Nat} {passed : List Passed} (stands : stmtAt f.body pos = some s0)
     (from_ : phase = 2 ∨ phase = 3 ∨ phase = 7 ∨ phase = 8) (to : p = 2 ∨ p = 3 ∨ p = 7 ∨ p = 8) :
-    Flows f z pos phase est (some ((pos, p), passed)) False := by
+    Flows deferred f z pos phase est (some ((pos, p), passed)) False := by
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
@@ -767,7 +776,7 @@ goes where it binds a value. -/
 theorem flow_target {est est' : List String} (stands : stmtAt f.body pos = some s0) (at_ : Open f pos phase)
     (B : SameBinds s0 s) (plain : s0.stmt.prod ≠ "for_stmt") (still : s0.stmt.prod ≠ "atomic_stmt")
     (full : z ∈ own f pos → k < (blocksOf s0).length) :
-    Flows f z pos phase est
+    Flows deferred f z pos phase est
       (testTarget posInfo f pos phase est' s k (testEdge f.body pos s (followingWith f.body pos) k))
       (z ∈ (boundIn s0 k (pos ++ [k])).map (·.2)) := by
   have bare : s0.stmt.stmt = s0.stmt := RootTypes.stmt_same (RootTypes.stmt_bare_at reads hf stands)
@@ -782,7 +791,7 @@ theorem flow_target {est est' : List String} (stands : stmtAt f.body pos = some 
     split at eq
     · exact through_stays (enter_stays stands eq)
     · exact through_stays (following_stays stands eq)
-  have direct := flow_test (est := est) (k := k) reads hf stands at_ B (z := z) t eq
+  have direct := flow_test (deferred := deferred) (est := est) (k := k) reads hf stands at_ B (z := z) t eq
   rw [still_] at direct
   dsimp only
   rw [still_]
@@ -846,7 +855,7 @@ theorem flow_target {est est' : List String} (stands : stmtAt f.body pos = some 
 at the header. -/
 theorem flow_counted {est est' : List String} (stands : stmtAt f.body pos = some s0) (at_ : phase = 2)
     (B : SameBinds s0 s) (kind : s0.stmt.prod = "for_stmt") :
-    Flows f z pos phase est
+    Flows deferred f z pos phase est
       (testTarget posInfo f pos phase est' s k (testEdge f.body pos s (followingWith f.body pos) k))
       False := by
   have other : s0.stmt.prod ≠ "let_stmt" := by rw [kind]; decide
@@ -932,7 +941,7 @@ theorem flow_jump (stands : stmtAt f.body pos = some s0) (is : s = RootTypes.row
     (kind : s0.stmt.prod = "give_stmt" ∨ s0.stmt.prod = "break_stmt" ∨ s0.stmt.prod = "continue_stmt")
     (labels : s.prod = "break_stmt" ∨ s.prod = "continue_stmt" → labelOf s.kids = labelOf s0.stmt.kids)
     (at_ : phase = 0 ∨ phase = 1 ∨ phase = 13) :
-    Flows f z pos phase [] (jump f pos s)
+    Flows deferred f z pos phase [] (jump f pos s)
       (s.prod = "give_stmt" ∧ ∃ q x, enclosingInit f.body pos = some (q, x) ∧ z ∈ own f q) := by
   have B : SameBinds s0 s := is ▸ row_binds reads hf stands
   have away : s0.stmt.prod ≠ "let_stmt" ∧ s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" := by
@@ -1047,7 +1056,7 @@ theorem flow_jump (stands : stmtAt f.body pos = some s0) (is : s = RootTypes.row
 omit reads hf in
 /-- The edge past the end of an atomic block, at a jump or a return. -/
 theorem flow_ended {passed : List Passed} (stands : stmtAt f.body pos = some s0) :
-    Flows f z pos 12 [] (some ((pos, 13), passed)) False := by
+    Flows deferred f z pos 12 [] (some ((pos, 13), passed)) False := by
   intro a h due
   cases h
   rw [through_own stands] at due ⊢
@@ -1095,7 +1104,7 @@ theorem sibling_stays {j p : Nat} (stands : stmtAt f.body pos = some s0) :
 
 omit reads hf in
 /-- Where a point is of a join, a binding due there is settled. -/
-theorem due_join (is : phase = 5 ∨ phase = 6) (h : Due f z pos phase) : Settled f z pos phase := by
+theorem due_join (is : phase = 5 ∨ phase = 6) (h : Due deferred f z pos phase) : Settled f z pos phase := by
   rcases h with h | ⟨_, _, h | h | h | h⟩
   · rwa [ite_eq_right (by unfold afterPartMove; omega)] at h
   · have := h.1
@@ -1113,7 +1122,7 @@ last. It binds the call's result. -/
 theorem flow_join {est : List String} {x : String} {ck : List Tree} {ss : List Tree}
     (stands : stmtAt f.body pos = some s0) (start : spawnBinding? s0 = some (x, ck))
     (block : blockAt f.body pos.dropLast = some ss) :
-    Flows f z pos 5 est (some (match (joinsAt f.body pos.dropLast ss
+    Flows deferred f z pos 5 est (some (match (joinsAt f.body pos.dropLast ss
         (siteKey ss (joinSiteOf f.body pos.dropLast ss (pos.getLast?.getD 0) x))).dropWhile
           (· != pos.getLast?.getD 0) with
         | _ :: j :: _ => ((pos.dropLast ++ [j], 5), [])
@@ -1133,7 +1142,7 @@ theorem flow_join {est : List String} {x : String} {ck : List Tree} {ss : List T
   have back : ∀ {q : SPos} {p : Nat}, p = 5 ∨ p = 6 → Settled f z q p →
       (z ∈ leavingScope f q p → z ∈ leavingScope f pos 5) →
       (∀ y, Owed f.body q p y ↔ Owed f.body pos 5 y ∧ y ≠ pos) →
-      Due f z pos 5 ∨ z ∈ own f pos := by
+      Due deferred f z pos 5 ∨ z ∈ own f pos := by
     intro q p _ settled scope same
     by_cases mem : z ∈ own f pos
     · exact .inr mem
@@ -1168,7 +1177,7 @@ theorem flow_join {est : List String} {x : String} {ck : List Tree} {ss : List T
 theorem flow_joined {est : List String} {x : String} {ck : List Tree} {ss : List Tree}
     (stands : stmtAt f.body pos = some s0) (start : spawnBinding? s0 = some (x, ck))
     (block : blockAt f.body pos.dropLast = some ss) :
-    Flows f z pos 6 est (joinTarget f.body pos.dropLast ss
+    Flows deferred f z pos 6 est (joinTarget f.body pos.dropLast ss
       (siteKey ss (joinSiteOf f.body pos.dropLast ss (pos.getLast?.getD 0) x))) False := by
   obtain ⟨eq, even⟩ := snoc_of_statement stands
   have there := stmtAt_snoc pos.dropLast f.body (pos.getLast?.getD 0) even

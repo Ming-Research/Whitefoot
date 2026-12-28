@@ -55,7 +55,7 @@ theorem predecessor_after_cleanup
           ((R.stateParams src).exprTy fn pos e))) :
     ListPredecessor (R.stateParams src) fn pos es s f m prior := by
   have kept := slots_since h free ex sub found mode frames cleanup ready fun x rest before size =>
-    left.2.2.2 x rest before (by simpa only [List.length_cons] using size) f rfl
+    left.2.2.2 x rest before (by simp only [List.length_cons] at size; omega) f rfl
   refine ⟨n, earlier, g, left.1, left.2.1, name, place, plain, left.2.2.1, ?_⟩
   dsimp only
   rw [index]
@@ -127,6 +127,7 @@ theorem occupied_of_arrivals (h : DescribePremises w permits src env start recei
       g.point.fn = fn.name → g.point.pos = pos → g.point.caller = none →
       count es.length g.point.phase ≠ 0 → Reader.Arrives (n :: earlier) s g →
       ListPredecessor (R.stateParams src) fn pos es s g n earlier)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {f : Frame SourcePt}
     (so : DescribedSoFar (R := R) src env start received m prior)
     (now : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (name : f.point.fn = fn.name) (place : f.point.pos = pos) (plain : f.point.caller = none) :
@@ -136,15 +137,16 @@ theorem occupied_of_arrivals (h : DescribePremises w permits src env start recei
     exact Occupied.start
   rcases same_or_arrives so.execution ready with ⟨n, earlier, rfl, was, same⟩ | launch | arrives
   · have sub := List.suffix_refl (n :: earlier)
-    have old := occupied_of_arrivals h free arrivals (soFar_before so sub) (so.before _ sub) was name place plain
+    have old := occupied_of_arrivals h free arrivals (m := n) (prior := earlier)
+      (soFar_before so sub) (so.before _ sub) was name place plain
     exact old.keep fun j _ => other_step h free so.execution ready was same j
   · obtain ⟨_, _, _, _, _, launched⟩ := launch
     simp [SourcePt.callAct?, plain] at launched
   · obtain ⟨n, earlier, g, sub, was, called, atPos, caller, act, delivery⟩ :=
       arrivals m prior f so now ready name place plain zero arrives
-    have old := occupied_of_arrivals h free arrivals (soFar_before so sub) (so.before _ sub) was called atPos caller
+    have old := occupied_of_arrivals h free arrivals (m := n) (prior := earlier)
+      (soFar_before so sub) (so.before _ sub) was called atPos caller
     rw [act] at old
-    dsimp only at delivery
     rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, same, value, got, typed⟩
     · rw [phase, held_count]
       exact old.keep same

@@ -96,7 +96,7 @@ theorem entry_phase {a : Arrival} (h : resumeAtWith f.body 8 [] 0 = some a) : a.
     · cases h
 
 /-- A binding due at the first point is a parameter. -/
-theorem entry_params (due : Due f z (entryOf f).pos (entryOf f).phase) : z ∈ f.params := by
+theorem entry_params {deferred : Tree → Prop} (due : Due deferred f z (entryOf f).pos (entryOf f).phase) : z ∈ f.params := by
   have settled : Settled f z (entryOf f).pos 0 := by
     have zero : (entryOf f).phase = 0 := by
       unfold entryOf entryWith
@@ -138,7 +138,7 @@ theorem scope_due {σ : StateSetting} {src : Source} {prm : RowParams} {sp : Sou
     (stands : stmtAt f.body pos = some s0)
     (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt" ∧ hasNode s0.stmt.kids "propagate_let_rhs" = true)
     (low : phase < 20) (five : phase ≠ 5) (six : phase ≠ 6) (mem : z ∈ pointScopeBy posInfo f pos phase)
-    (no : z ∉ own f pos) : z ∈ rootsBefore f pos ∧ Due f z pos phase := by
+    (no : z ∉ own f pos) : z ∈ rootsBefore f pos ∧ Due (deferredTuple prm sp src f) f z pos phase := by
   have owes : ∀ x, ¬ Owed f.body pos 0 x := fun x => kind.elim (returns_owed stands) fun h => propagates_owed stands h.1 h.2
   have none_ : ∀ x, Owed f.body pos 0 x → z ∉ own f x := fun x h => absurd h (owes x)
   have plain : s0.stmt.prod ≠ "for_stmt" := by rcases kind with e | ⟨e, _⟩ <;> rw [e] <;> decide
@@ -208,12 +208,12 @@ variable (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.se
 include accepts reads laws hf
 
 /-- A binding of the function that is due at a point is a root of its state. -/
-theorem due_has (real : z ∈ bindingRoots f) (due : Due f z pos phase)
+theorem due_has (real : z ∈ bindingRoots f) (due : Due (deferredTuple (R.params src) (R.stateParams src) (R.source src) f) f z pos phase)
     (state : R.stateAt src (SPt.of ⟨f.name, pos, phase, none⟩) = some st) : HasRoot st z := by
   obtain ⟨settled, sig, entry, _, P, _⟩ := RootTypes.part_placed R src accepts reads laws hf
   obtain ⟨sig', entry', _, params, _⟩ := reads.entry f hf
   cases entry.symm.trans entry'
-  exact due_rooted laws P entry (due := Due f z)
+  exact due_rooted laws P entry (due := Due (deferredTuple (R.params src) (R.stateParams src) (R.source src) f) f z)
     (fun due formed => entry_has laws formed (by rw [params]; exact entry_params due))
     (live_kept reads hf real accepts.contexts) _ _ state rfl ⟨f.name, pos, phase, none⟩ (.inl ⟨rfl, rfl⟩) due
 
@@ -247,7 +247,7 @@ theorem scope_stays (stands : stmtAt f.body pos = some s0) (outside : (atomicAro
     | some a =>
       rw [around] at outside
       cases outside
-  have due : Due f x pos 4 := due_based reads hf stands (by decide) (by decide) (.inr none_)
+  have due : Due (deferredTuple (R.params src) (R.stateParams src) (R.source src) f) f x pos 4 := due_based reads hf stands (by decide) (by decide) (.inr none_)
     ⟨before_, fun y h => absurd h (owes y)⟩
   exact root_version (due_has accepts reads laws hf (before_root _ _ (Nat.le_refl _) stands before_) due state)
 
