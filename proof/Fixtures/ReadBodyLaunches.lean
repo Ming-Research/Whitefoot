@@ -97,11 +97,11 @@ def schedules : List (Env × (Nat → Nat → Nat)) :=
   [({}, fun _ _ => 0), (MemberProbe.taking, fun _ _ => 0), (MemberProbe.taking, fun _ k => k - 1)]
 
 /-- What reading, judging and running a program with the sites derived for it,
-or those `given`, shows, where its sites are the `listed` ones. `change` changes what a point is
-taken for. -/
+or those written `byHand`, shows, where its sites are the `listed` ones. `change`
+changes what a point is taken for. -/
 def launchDifferences (whole : String) (listed : List (String × DerivedSites.Listed))
     (change : SiteCode → ReadBodies Ty → Placed → Placed := fun _ _ p => p)
-    (given : Option (List SourceSite) := none) : List String :=
+    (byHand : Option (List SourceSite) := none) : List String :=
   match inputsFrom (headText ++ whole) with
   | none => ["no program"]
   | some inp =>
@@ -109,7 +109,7 @@ def launchDifferences (whole : String) (listed : List (String × DerivedSites.Li
     | .error us => [showUnread us]
     | .ok plain =>
       let base : SourceCodeK := { source := inp.src, params := plain.params inp.tc inp.prm }
-      let c : SiteCode := (given.map fun sites => ⟨base, sites⟩).getD (siteCodeOf base)
+      let c : SiteCode := (byHand.map fun sites => ⟨base, sites⟩).getD (siteCodeOf base)
       let got := c.sites.map fun s => (s.fn, s.first, s.count, s.form)
       (if got == listed then [] else [s!"the sites {reprStr got}"]) ++
       match readLaunched inp c.sites with
@@ -170,7 +170,7 @@ def takers : String := withMain "fn take(h: Shared<u64>) -> result: unit pure { 
 
 def takerSites : List SourceSite := [{ fn := "main", first := [2], count := 2 }]
 
-#eval expectNone "members that take owners" (launchDifferences takers [("main", [2], 2, .run)] (given := some takerSites))
+#eval expectNone "members that take owners" (launchDifferences takers [("main", [2], 2, .run)] (byHand := some takerSites))
 
 /-- The rules that reject the takers where the launch has an edge to the node
 after the last member as well. -/
