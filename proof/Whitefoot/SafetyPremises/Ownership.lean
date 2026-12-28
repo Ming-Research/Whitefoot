@@ -1,3 +1,4 @@
+import Whitefoot.OperandsFollow
 import Whitefoot.SafetyPremises.Common
 
 namespace Kernel
@@ -62,6 +63,13 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   node's next (`RowsAttemptTheirNode`). `RealizesProgram` says so of the rows
   that complete (`attempts_of_realized`) and nothing of a stuck one. The
   construct table's rows owe it as they owe `realizes` (part L2, #1225).
+- `borrows`: each direct borrow a row has evaluated among a call's or an
+  update's arguments, or holds in the first row of a part move, is the one its
+  node has at that position (`BorrowsFollowTheirNode`). A borrow may make no
+  access, so neither `realizes` nor `attempts` says which place it names. It
+  does not say that the place exists. The construct table's rows owe it, and
+  that a start and an operation carried out in the row have no such argument
+  (part L2, #1225).
 - `headers`: an atomic statement's header is read-only as its handle is, and
   each read its guard attempts is its statement's next
   (`HeadersMatchTheirStatements`; part L2, #1225).
@@ -121,6 +129,8 @@ structure OwnershipPremises : Prop where
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.started src start received) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
+  borrows : RaceFreeRuns (R.started src start received) env →
+    BorrowsFollowTheirNode src (w.realized src env start received)
   headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)

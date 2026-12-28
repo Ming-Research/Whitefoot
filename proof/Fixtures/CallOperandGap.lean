@@ -14,8 +14,8 @@ stops the row instead, `attemptRealizes` holds at every cut. A body that names
 the borrow the row makes is refused.
 
 So neither `RealizesProgram` nor `RowsAttemptTheirNode` says that an operand of
-a body is the one the source writes at that position. A proof that the target of
-a direct borrow exists has to be given it.
+a body is the one the source writes at that position. `BorrowsFollowTheirNode`
+says it, and `Fixtures/OperandsFollow.lean` compares bodies with rows by it.
 -/
 
 namespace CallOperandGap
