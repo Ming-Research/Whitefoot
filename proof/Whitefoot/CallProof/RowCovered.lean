@@ -64,18 +64,32 @@ theorem Reading.named_node (F : Reading prog c r env ms p t n s x a) {j : Nat} {
     obtain ⟨_, rfl⟩ := last _ _ _ ran
     cases mem
 
-/-- An access at a place the activation it is made for was passed: the two claims. -/
-theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P}
+/-- Sources available before the row induction excludes earlier writes.
+The last two sources are a reduction and a guard in a suspended frame. -/
+def BaseCause (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p t j : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  (∃ z fr fn i f b, RunningFrame c env (ms t) s z fr ∧ fr.act = x ∧
+    stepBy c env (ms t) s = some (ms (t + 1)) ∧ AtNode prog r fr.point fn i f b) ∨
+  InResult (ms (j + 1)) x a.place ∨
+  ((∀ z fr, ¬ RunningFrame c env (ms t) s z fr) ∧ NamedAt Control.callWrites c env ms t x a.place) ∨
+  (JoinReduces (ms t) s a.place ∧ (ms t).hasFrame x ∧
+    RowCovers c env prog r ms t x (ms t).store true a.place) ∨
+  ∃ q z fr fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s z fr ∧ fr.act = x ∧
+    AtNode prog r fr.point fn i f b ∧ Executing c env ms p x q s z fr t s x ∧
+    (∃ st o h seen next, (ms t).strand? s = some st ∧ st.mode = .atomic o h seen next) ∧
+    (ms t).hasFrame x ∧ NodePath prog r (ms q) fr (ms t).store fn i b a.writes a.place
+
+theorem RowPremises.base_cause (R : RowPremises prog c r env ms p)
+    (tp : t < p) (event : MadeAt ms t n s x a) (program : ¬ OwnRelease (ms t) s a)
+    {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P}
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) x) (lt : j < p) (no : ¬ SuppliedRun r ms p x)
     (passed : PassedTo c env r ms p x t a.place) :
-    Claim prog c r env ms t j x a.writes a.place ∧ NodeClaim prog c r env ms p t s x j x a.writes a.place := by
-  have R := F.all
-  have tp := F.lt
+    BaseCause prog c r env ms p t j s x a := by
   have le : t ≤ p := Nat.le_of_lt tp
   have reach := R.run.started le
   obtain ⟨src, step⟩ := R.run.2 t tp
-  obtain ⟨con, live, y, look, why⟩ := cause reach step F.made.listed
-  obtain ⟨y', look', act⟩ := F.made.actor
+  obtain ⟨con, live, y, look, why⟩ := cause reach step event.listed
+  obtain ⟨y', look', act⟩ := event.actor
   obtain rfl : y = y' := Option.some.inj (look.symm.trans look')
   have hy : y ∈ (ms t).strands := List.mem_of_find?_eq_some look
   have held := kept R.run t le y hy
@@ -90,12 +104,10 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
   -- The step of a frame at a node.
   have own : ∀ {f : Frame P} {fn : String} {i : Nat} {f' : Fn T K} {b : BodyView T}, f.act = x →
       RunningFrame c env (ms t) s y f → AtNode prog r f.point fn i f' b →
-      Claim prog c r env ms t j x a.writes a.place ∧ NodeClaim prog c r env ms p t s x j x a.writes a.place := by
-    rintro f fn i f' b rfl run at_
-    have mine := by_strand step con live look (by rw [run.2.2.2.2.1]; exact fun h => h)
-    rcases R.node_here tp run mine at_ begins lt n s f.act a F.made passed with res | h
-    · exact ⟨.inl res, .inl res⟩
-    · exact F.at_node begins lt .self passed (Nat.le_refl t) (Nat.le_refl t) run at_ (.inl rfl) (.inl rfl) (running_has run) h
+      BaseCause prog c r env ms p t j s x a := by
+    intro f fn i f' b same run at_
+    exact .inl ⟨y, f, fn, i, f', b, run, same,
+      by_strand step con live look (by rw [run.2.2.2.2.1]; exact fun h => h), at_⟩
   cases why with
   | @row f fs store evs ctl ran here =>
     have same := headed ran.owes ran.frames
@@ -117,43 +129,36 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
     | returned q mem vs ret adm =>
       have res : InResult (ms (j + 1)) f.act (y.reached q) :=
         ⟨_, held.dests f (by rw [ran.frames]; exact List.mem_cons_self) q mem j s₀ st₀ g after begins, ov_covers_refl _⟩
-      exact ⟨.inl res, .inl res⟩
+      exact .inr (.inl res)
     | discarded vs ret => exact (passed.not_own rfl .self).elim
     | created kind walk v dest next is => cases is
   | late made =>
     cases made with
     | release owes =>
       rcases held.owed _ (by rw [owes]; exact List.mem_cons_self) with whole | ⟨b, act', named | rfl⟩
-      · exact (F.named ⟨rfl, whole, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩).elim
+      · exact (program ⟨rfl, whole, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩).elim
       · obtain rfl : x = b := Option.some.inj (act.symm.trans act')
         exact (R.own_earlier tp no named passed).elim
       · obtain rfl : x = b := Option.some.inj (act.symm.trans act')
         exact (passed.not_own rfl .self).elim
     | emptied owes found =>
-      exact (F.named ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩).elim
+      exact (program ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩).elim
     | given owes =>
       obtain ⟨b, act', named⟩ := held.owed _ (by rw [owes]; exact List.mem_cons_self)
       obtain rfl : x = b := Option.some.inj (act.symm.trans act')
       exact (R.own_earlier tp no named passed).elim
     | copied b i _ owes mode => exact (passed.1 ⟨b, i, rfl⟩).elim
     | reduced owes mode mem here _ =>
-      -- The row covers what the join combines at this turn, and so where the activation first ran.
+      -- The reduction supplies a row entry in the store at the join.
       obtain ⟨f, rest, frames, is⟩ := actor_frame owes act
       have red : JoinReduces (ms t) s a.place := ⟨y, _, _, _, look, owes, mode, _, mem, here⟩
-      refine ⟨?_, .inr (.inl ⟨red, .self⟩)⟩
-      obtain ⟨q, s₁, st, fr, fn, i, _, b, leq, run, rfl, at_, e, he, wr, cov⟩ :=
-        R.joins t tp s y x a.place look act red no passed
-      have now : (ms t).hasFrame fr.act := ⟨y, hy, f, by rw [frames]; exact List.mem_cons_self, is⟩
-      have cov := covers_less (w := a.writes) (fun _ => rfl) (ov_covers_refl _) cov
-      have cov := covers_same (E := rootStore (ms q).store (ms t).store fr.act ⟨.refParam e.root, e.steps⟩) (fun R' => (root_store_same rfl
-        (R.same_entry (by omega) (by omega) (running_has run) now e.root) R').symm) cov
-      exact F.settled begins lt .self passed (t₁ := t) (n₁ := 0) (.inr ⟨rfl, Nat.zero_le _⟩) leq (.inl ⟨rfl, rfl⟩) run at_
-        he (fun _ => wr rfl) true cov
+      exact .inr (.inr (.inr (.inl ⟨red, ⟨y, hy, f, by rw [frames]; exact List.mem_cons_self, is⟩,
+        R.joins t tp s y x a.place look act red no passed⟩)))
     | joined owes mode mem there to _ =>
       obtain ⟨f, rest, frames, each⟩ := held.joins _ _ _ mode
       have named := each _ mem _ (List.mem_of_find?_eq_some there) (StepCongr.found_id there) _ to
       rw [headed owes frames] at named
-      exact F.named_node begins lt no passed (idle (by rw [mode]; exact fun h => nomatch h)) named rfl
+      exact .inr (.inr (.inl ⟨idle (by rw [mode]; exact fun h => nomatch h), named⟩))
     | word owes mode root =>
       rcases passed.kind with ⟨_, _, e⟩ | ⟨_, e⟩ <;> rw [root] at e <;> cases e
     | test owes mode all tested mem =>
@@ -169,9 +174,9 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
         rfl
       rw [← reads] at reaches
       have has : (ms t).hasFrame f.act := ⟨y, hy, f, hh, rfl⟩
-      refine F.at_node begins lt .self passed le' (Nat.le_refl t) run at_ ?_
-        (.inr ⟨rfl, rfl, y, _, _, _, _, look, mode⟩) has
-        (R.node_reached (Nat.le_refl t) (by omega) tp has (.inl ⟨rfl, rfl⟩) run at_ reaches ?_)
+      refine .inr (.inr (.inr (.inr ⟨q, st, f, fn, i, f', b, le', run, rfl, at_, ?_,
+        ⟨y, _, _, _, _, look, mode⟩, has,
+        R.node_reached (Nat.le_refl t) (by omega) tp has (.inl ⟨rfl, rfl⟩) run at_ reaches ?_⟩)))
       · rcases Nat.lt_or_ge q t with less | ge
         · exact .inr ⟨less, .inr ⟨rfl, idle (by rw [mode]; exact fun h => nomatch h)⟩⟩
         · exact .inl (Nat.le_antisymm le' ge)
@@ -182,13 +187,38 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
       obtain ⟨f, rest, frames, each⟩ := held.hosts _ _ _ _ _ mode
       have named := each _ List.mem_cons_self
       rw [headed owes frames] at named
-      exact F.named_node begins lt no passed (idle (by rw [mode]; exact fun h => nomatch h)) named rfl
+      exact .inr (.inr (.inl ⟨idle (by rw [mode]; exact fun h => nomatch h), named⟩))
     | produced mode mem _ =>
       have owes := wait (by rw [mode]; trivial)
       obtain ⟨f, rest, frames, each⟩ := held.hosts _ _ _ _ _ mode
       have named := each _ (List.mem_cons_of_mem _ mem)
       rw [headed owes frames] at named
-      exact F.named_node begins lt no passed (idle (by rw [mode]; exact fun h => nomatch h)) named rfl
+      exact .inr (.inr (.inl ⟨idle (by rw [mode]; exact fun h => nomatch h), named⟩))
+
+/-- An access at a place the activation it is made for was passed: the two claims. -/
+theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P}
+    (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) x) (lt : j < p) (no : ¬ SuppliedRun r ms p x)
+    (passed : PassedTo c env r ms p x t a.place) :
+    Claim prog c r env ms t j x a.writes a.place ∧ NodeClaim prog c r env ms p t s x j x a.writes a.place := by
+  have R := F.all
+  have tp := F.lt
+  rcases R.base_cause tp F.made F.named begins lt no passed with
+      ⟨_, f, _, _, _, _, run, rfl, mine, at_⟩ | res | ⟨idle, named⟩ |
+      ⟨red, now, q, s₁, st, fr, fn, i, _, b, leq, run, rfl, at_, e, he, wr, cov⟩ |
+      ⟨q, _, _, _, _, _, _, leq, run, rfl, at_, exec, mode, has, path⟩
+  · rcases R.node_here tp run mine at_ begins lt n s f.act a F.made passed with res | h
+    · exact ⟨.inl res, .inl res⟩
+    · exact F.at_node begins lt .self passed (Nat.le_refl t) (Nat.le_refl t) run at_ (.inl rfl) (.inl rfl) (running_has run) h
+  · exact ⟨.inl res, .inl res⟩
+  · exact F.named_node begins lt no passed idle named rfl
+  · refine ⟨?_, .inr (.inl ⟨red, .self⟩)⟩
+    have cov := covers_less (w := a.writes) (fun _ => rfl) (ov_covers_refl _) cov
+    have cov := covers_same (E := rootStore (ms q).store (ms t).store fr.act ⟨.refParam e.root, e.steps⟩) (fun R' => (root_store_same rfl
+      (R.same_entry (by omega) (by omega) (running_has run) now e.root) R').symm) cov
+    exact F.settled begins lt .self passed (t₁ := t) (n₁ := 0) (.inr ⟨rfl, Nat.zero_le _⟩) leq (.inl ⟨rfl, rfl⟩) run at_
+      he (fun _ => wr rfl) true cov
+  · exact F.at_node begins lt .self passed leq (Nat.le_refl t) run at_ exec
+      (.inr ⟨rfl, rfl, mode⟩) has path
 
 /-! ## The activations above it -/
 
@@ -338,30 +368,69 @@ theorem Reading.climb (F : Reading prog c r env ms p t n s x a) {A y : ActId} (a
     exact fun below passed h => ih ((BegunFrom.step .self begins lt).trans below) passed
       (F.rise begins lt below (passed.under above) h)
 
-/-- The two claims hold of an access where the first does of those before it. -/
-theorem RowPremises.both (R : RowPremises prog c r env ms p) (lt : t < p)
-    (before : ∀ t' n', Precedes t' n' t n → Done prog c r env ms p t' n') (made : MadeAt ms t n s x a)
-    (named : ¬ OwnRelease (ms t) s a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
+/-- Both claims follow from earlier writes and local exclusion. -/
+theorem Reading.both (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) (ltj : j < p) (no : ¬ SuppliedRun r ms p A)
     (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place) :
     Claim prog c r env ms t j A a.writes a.place ∧ NodeClaim prog c r env ms p t s x j A a.writes a.place := by
-  have F : Reading prog c r env ms p t n s x a := ⟨R, lt, made, named, before⟩
   rcases F.climb from_ .self passed (F.over_base (passed.under from_)) j s₀ st₀ g begins ltj with both | ⟨supplied, _⟩
   · exact both
   · exact absurd supplied no
 
-theorem RowPremises.done (R : RowPremises prog c r env ms p) : ∀ t, t < p → ∀ n, Done prog c r env ms p t n := by
+theorem Reading.row (F : Reading prog c r env ms p t n s x a) : RowAtAccess prog c r env ms p t x a :=
+  fun _ _ _ _ _ begins lt no from_ passed => (F.both begins lt no from_ passed).1
+
+/-- Only earlier program writes and consumptions contribute to the next
+comparison. `listed` records what each enclosing launch says of that access. -/
+def EarlierWrites (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
+    (p t n : Nat) (listed : Nat → Nat → StrandId → ActId → Access → Prop) : Prop :=
+  ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
+    a'.writes = true → ¬ OwnRelease (ms t') s' a' →
+    RowAtAccess prog c r env ms p t' x' a' ∧ listed t' n' s' x' a'
+
+/-- Establish exclusion first, then use the row and node proofs for the
+actual mode. The result applies to reads as well as writes. -/
+theorem RowPremises.induct (R : RowPremises prog c r env ms p)
+    (listed : Nat → Nat → StrandId → ActId → Access → Prop)
+    (step : ∀ t n s x a, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+      EarlierWrites prog c r env ms p t n listed →
+      OutsideAt c env r ms p t n x a ∧ (Reading prog c r env ms p t n s x a → listed t n s x a)) :
+    ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+      Reading prog c r env ms p t n s x a ∧ listed t n s x a := by
   intro t
   induction t using Nat.strongRecOn with
   | _ t earlier =>
     intro lt n
     induction n using Nat.strongRecOn with
     | _ n first =>
-      intro s x a made named j s₀ st₀ g A begins ltj no from_ passed
-      refine (R.both lt (fun t' n' pre => ?_) made named begins ltj no from_ passed).1
-      rcases pre with less | ⟨rfl, less⟩
-      · exact earlier t' less (Nat.lt_trans less lt) n'
-      · exact first n' less
+      intro s x a made named
+      have history : EarlierWrites prog c r env ms p t n listed := by
+        intro t' n' pre s' x' a' made' _ named'
+        rcases pre with less | ⟨rfl, less⟩
+        · obtain ⟨F, h⟩ := earlier t' less (Nat.lt_trans less lt) n' s' x' a' made' named'
+          exact ⟨F.row, h⟩
+        · obtain ⟨F, h⟩ := first n' less s' x' a' made' named'
+          exact ⟨F.row, h⟩
+      obtain ⟨outside, finish⟩ := step t n s x a lt made named history
+      have F : Reading prog c r env ms p t n s x a :=
+        ⟨R, lt, made, named, outside, fun i k pre y b u h w no => (history i k pre y b u h w no).1⟩
+      exact ⟨F, finish F⟩
+
+theorem RowPremises.reading (R : RowPremises prog c r env ms p)
+    (outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
+      RowUntouchedFromOutside c env r ms p j A)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a) :
+    Reading prog c r env ms p t n s x a := by
+  refine (R.induct (fun _ _ _ _ _ => True) ?_ t lt n s x a made named).1
+  intro i k y b u hi h no _
+  refine ⟨?_, fun _ => trivial⟩
+  intro j s₀ st g A begins hj ordinary e i' k' y' b' u' first from_ passed refers
+  exact outside j s₀ st g A begins hj ordinary e i k y b u i' k' y' b' u' first hi h from_ passed refers no
+
+theorem RowPremises.done (R : RowPremises prog c r env ms p)
+    (outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
+      RowUntouchedFromOutside c env r ms p j A) : ∀ t, t < p → ∀ n, Done prog c r env ms p t n :=
+  fun _ lt _ _ _ _ made named => (R.reading outside lt made named).row
 
 section
 variable (run : RunTo c env ms p) (accepted : Accepted prog r.states)
@@ -386,18 +455,17 @@ activation was passed, is in a destination of its results or lies under an entry
 of its function's row read in the store it first runs in [EFF-2, EFF-5]. -/
 theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized, structural, members, confined⟩, paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing, outside⟩
+    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
-  exact R.done t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
+  exact R.done outside t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
 
 /-- Each such access in no destination lies under a path of the node that the
 activation, or one that runs its function for it, executes [EFF-2]. -/
 theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized, structural, members, confined⟩, paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing, outside⟩
+    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named other
-  rcases (R.both lt (fun t' n' pre => R.done t' (by unfold Precedes at pre; omega) n') made named begins ltj no from_
-    told).2 with res | red | node
+  rcases ((R.reading outside lt made named).both begins ltj no from_ told).2 with res | red | node
   · exact .inl res
   · exact absurd red other
   · exact .inr node

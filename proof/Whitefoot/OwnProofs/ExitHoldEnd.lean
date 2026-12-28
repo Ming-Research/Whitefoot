@@ -68,7 +68,7 @@ theorem atomicEnd_inv {n : P} (hinv : HoldInv R m)
   obtain ⟨l, hl⟩ := label_of_sh sh0 S.rf.point S.rf.body ha
   have hel := end_labels S.rf.closed S.rf.edges ha S.rf.hn hl S.rf.steps hlast hedge
   rw [hel.1] at hl
-  obtain ⟨o, hho, hroot, hrest⟩ := (sh_cons_open S.rf.point S.rf.body ha hl).mp sh0
+  obtain ⟨_, hrest⟩ := (sh_cons_open S.rf.point S.rf.body ha hl).mp sh0
   have sh1 : stackHolding R m.store ({ f with point := n } :: callers) [] :=
     (sh_cons_closed (f := { f with point := n }) hk S.rf.body ha hel.2).mpr hrest
   have sh' : stackHolding R m₂.store st'.frames st'.holding := by
