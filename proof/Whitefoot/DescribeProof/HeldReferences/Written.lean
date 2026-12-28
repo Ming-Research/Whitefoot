@@ -71,6 +71,18 @@ structure Puts (σ : StateSetting) (S : State σ) (u : SValuation) (s : Store) (
   beside : ∀ t ∈ S.targetsOf S.nodes.length x, t.root ≠ root
   tracked : Tracked σ S u s A (S.canon x)
 
+theorem gone_of_gives {S : State σ} {memo : List (String × Option Held)} {c : Option Held}
+    {wk : WriteKind} (known_ : wk ≠ .effect) (gives : WriteGives S memo c wk) :
+    c = none → wk = .consumed := by
+  intro none_
+  cases wk with
+  | consumed => rfl
+  | effect => exact absurd rfl known_
+  | value x =>
+    have some_ : c.isSome = true := gives.2
+    rw [none_] at some_
+    cases some_
+
 theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {root ver : String} {place : SPath}
     {wk : WriteKind} (formed : (Act.write root place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
@@ -125,15 +137,7 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
   have formals : ∀ r, T.formal? r = S.formal? r := formal?_of_eq rooted.known rooted.names
   have places : w.place = u.place := by rw [coverT.2.1, cover.2.1, same.2.1]
   have took : w.took = u.took := by rw [coverT.1, cover.1, same.2.2.1]
-  have gone : c = none → wk = .consumed := by
-    intro none_
-    cases wk with
-    | consumed => rfl
-    | effect => exact absurd rfl known_
-    | value x =>
-      have some_ : c.isSome = true := gives.2
-      rw [none_] at some_
-      cases some_
+  have gone := gone_of_gives known_ gives
   have typeT : T.tyOf ver = some ty := Extend.tyOf_of_node? node
   have types : ∀ r k ty, S.rootVer r = some k → S.tyOf k = some ty → ∃ k', T.rootVer r = some k' ∧ T.tyOf k' = some ty := by
     intro r k' ty' hk hty
@@ -345,6 +349,16 @@ theorem past_fold {st : State σ} {ref : String} {targets : List RefTarget} {pla
     · exact h2 _ List.mem_cons_self
     · exact h1 x mem
 
+theorem past_through {S : State σ} {ref ver : String} {place : SPath} {wk : WriteKind}
+    (wf : WF S) (F : ThroughFormed S ref (S.targetsOf S.nodes.length ref)
+      (place.canonical S.canon) (S.canonWrite wk) ver none) :
+    ∃ all, (∀ t ∈ S.targetsOf S.nodes.length ref, t ∈ all) ∧
+      Past S (S.perform (.through ref place wk ver)) all := by
+  have start : Past S S [] := ⟨fun rv mem => .inl ⟨mem, fun _ h => nomatch h⟩, fun r n here => ⟨n, here, rfl, .inl rfl⟩⟩
+  obtain ⟨all, passed, _, P⟩ := past_fold F _ 0 S [] (fun _ h => h) (by omega) (Stage.start wf ver) start
+  rw [← writeThrough_eq] at P
+  exact ⟨all, passed, P⟩
+
 theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {ref ver : String} {place : SPath}
     {wk : WriteKind} (formed : (Act.through ref place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
@@ -359,10 +373,9 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, knownRef⟩ := formed
   obtain ⟨tp, led⟩ := through_led laws wS cover al (has_of_isVal h1) valid resolves knownRef one under attributed
-  have start : Past S S [] := ⟨fun rv mem => .inl ⟨mem, fun _ h => nomatch h⟩, fun r n here => ⟨n, here, rfl, .inl rfl⟩⟩
-  obtain ⟨all, passed, _, P⟩ := past_fold F _ 0 S [] (fun _ h => h) (by omega) (Stage.start wf ver) start
+  obtain ⟨all, passed, P⟩ := past_through (place := place) (wk := wk) wf F
   have I := (fold_stage F _ 0 S (fun _ h => h) (by omega) (Stage.start wf ver)).1
-  rw [← writeThrough_eq] at P I
+  rw [← writeThrough_eq] at I
   have ends : (Act.through ref place wk ver).ends S u a = some (wk.event p) := by
     show (match (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) with
       | [t] => (throughPlace σ S u a.store ref t place).map wk.event
@@ -380,15 +393,7 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   have formals : ∀ r, T.formal? r = S.formal? r := formal?_of_eq rooted.known rooted.names
   have places : w.place = u.place := by rw [coverT.2.1, cover.2.1, same.2.1]
   have took : w.took = u.took := by rw [coverT.1, cover.1, same.2.2.1]
-  have gone : c = none → wk = .consumed := by
-    intro none_
-    cases wk with
-    | consumed => rfl
-    | effect => exact absurd rfl known_
-    | value x =>
-      have some_ : c.isSome = true := gives.2
-      rw [none_] at some_
-      cases some_
+  have gone := gone_of_gives known_ gives
   have types : ∀ r k ty, S.rootVer r = some k → S.tyOf k = some ty → ∃ k', T.rootVer r = some k' ∧ T.tyOf k' = some ty := by
     intro r k ty hk hty
     obtain ⟨n, here⟩ := Option.isSome_iff_exists.1 (I.rooted r (by rw [hk]; rfl))

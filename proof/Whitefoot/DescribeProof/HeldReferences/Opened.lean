@@ -168,6 +168,16 @@ theorem agree_put {s t : Store} {p : Place} {h : Option Held} (put : s.put p h =
   rw [Place.overlaps, none_ ne, none_ ne.symm]
   rfl
 
+/-- What the old bindings and the new version share at a declaration
+or an atomic entry. Only the new root can have changed contents. -/
+structure Opening (S : State σ) (a : ArrivalAt σ) (T : State σ) (b : ArrivalAt σ)
+    (root ver : String) : Prop where
+  roots : T.roots = (root, ver) :: S.roots.filter (·.1 != root)
+  places : ∀ r, r ≠ root → b.place r = a.place r
+  off : ∃ r, Away S a r ∧ AgreeOff r a.store b.store
+  valid : ∀ rv ∈ S.roots, ∀ q h, a.place rv.1 = some q → a.store.get? q = some h → h.targets.isSome = true →
+    σ.refValid b.history q.root = true → σ.refValid a.history q.root = true
+
 /-- What an act asks of a reference that a binding that comes to exist is given. -/
 theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {x root y ver : String}
     (formed : (Act.declare x root y ver).formedIn S = true) {u w : SValuation} {a b : ArrivalAt σ}
@@ -176,7 +186,9 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     (coverT : CoversUnder σ (S.perform (.declare x root y ver)) b w)
     (gives : ∀ t, S.tyOf (S.canon y) = some t → (σ.referent t).isSome = true → Tracked σ S u a.store A (S.canon y))
     (plain : referentBinding root = none) :
-    ∃ B, After σ S u a A (.declare x root y ver) w b B := by
+    (∃ B, After σ S u a A (.declare x root y ver) w b B) ∧
+    let T := S.perform (.declare x root y ver)
+    Opening S a T b root ver ∧ (∃ t, S.tyOf (S.canon y) = some t ∧ T.node? ver = some ⟨ver, .ver (.value (S.canon y)), t⟩) := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2.wellFormed
   obtain ⟨p, at_, put, entry, took, places, _, beside, _, hist, empty⟩ := taken
@@ -245,14 +257,17 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     exact (lookup_filter_ne root r ne _).trans here
   have carried := carried_open wS wT sub formals output.1 took' place entry (A := A) cover away agree stay ty
   have typed : T.tyOf ver = some ty := Extend.tyOf_of_node? node
-  refine ⟨With p ty A, alive_open wS wT sub formals output.1 took' entry cover coverT al empty at_ places away agree newRoot
-    own rootsT typed (ValueActs.fresh_ne_entry h1 root) ?_ ⟨?_, ?_⟩, fun z has _ was =>
-      carried.tracked z has (fun _ _ => trivial) was⟩
-  · intro rv mem q h at' held refers valid
+  have still : ∀ rv ∈ S.roots, ∀ q h, a.place rv.1 = some q → a.store.get? q = some h → h.targets.isSome = true →
+      σ.refValid b.history q.root = true → σ.refValid a.history q.root = true := by
+    intro rv mem q h at' held refers valid
     unfold historyAfter at hist
     refine (valid_kept (Bool.and_eq_true_iff.1 hist).1 (r := rv.1) (ver := rv.2) mem at' ?_ held refers valid).1
     refine Bool.eq_false_iff.2 fun eq => ?_
     exact away rv mem q at' (by rw [eq_of_beq eq])
+  refine ⟨?_, ⟨rootsT, places, ⟨p.root, away, agree⟩, still⟩, ⟨ty, ht, node⟩⟩
+  refine ⟨With p ty A, alive_open wS wT sub formals output.1 took' entry cover coverT al empty at_ places away agree newRoot
+    own rootsT typed (ValueActs.fresh_ne_entry h1 root) still ⟨?_, ?_⟩, fun z has _ was =>
+      carried.tracked z has (fun _ _ => trivial) was⟩
   · intro n old z here kind
     rw [node] at here
     obtain rfl := Option.some.inj here
@@ -289,7 +304,9 @@ theorem alive_atomic (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = t
     (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
     (taken : ActTaken σ S u a b (.atomic root ver ty site)) (output : ActOutput S (.atomic root ver ty site) u w)
     (coverT : CoversUnder σ (S.perform (.atomic root ver ty site)) b w) :
-    ∃ B, After σ S u a A (.atomic root ver ty site) w b B := by
+    (∃ B, After σ S u a A (.atomic root ver ty site) w b B) ∧
+    let T := S.perform (.atomic root ver ty site)
+    Opening S a T b root ver ∧ (T.placesKnown ver = false) := by
   have wf := wellFormed_iff.1 wS
   have grownS := perform_addsWF laws wf _ formed
   have wT := grownS.2.wellFormed
@@ -357,10 +374,9 @@ theorem alive_atomic (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = t
     rw [rootsT, List.lookup_cons, show (r == root) = false from beq_eq_false_iff_ne.2 ne]
     exact (lookup_filter_ne root r ne _).trans here
   have carried := carried_open wS wT sub formals output.1 took' place entry (A := A) cover away agree stay ty
-  refine ⟨With p ty A, alive_open wS wT sub formals output.1 took' entry cover coverT al empty at_ places away agree newRoot
-    own rootsT typed (ValueActs.fresh_ne_entry h1 root) ?_ ⟨?_, .inl (unknown_of_kind wT mem trivial)⟩, fun z has _ was =>
-      carried.tracked z has (fun _ _ => trivial) was⟩
-  · intro rv here q h at' held refers valid
+  have still : ∀ rv ∈ S.roots, ∀ q h, a.place rv.1 = some q → a.store.get? q = some h → h.targets.isSome = true →
+      σ.refValid b.history q.root = true → σ.refValid a.history q.root = true := by
+    intro rv here q h at' held refers valid
     have one := List.all_eq_true.1 hist rv here
     dsimp only at one
     rw [at', Option.all_some, held, Option.all_some] at one
@@ -370,6 +386,10 @@ theorem alive_atomic (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = t
       | some _ => rfl
     rw [some_, Bool.false_or, valid, beq_iff_eq] at one
     exact one.symm
+  refine ⟨?_, ⟨rootsT, places, ⟨p.root, away, agree⟩, still⟩, unknown_of_kind wT mem trivial⟩
+  refine ⟨With p ty A, alive_open wS wT sub formals output.1 took' entry cover coverT al empty at_ places away agree newRoot
+    own rootsT typed (ValueActs.fresh_ne_entry h1 root) still ⟨?_, .inl (unknown_of_kind wT mem trivial)⟩, fun z has _ was =>
+      carried.tracked z has (fun _ _ => trivial) was⟩
   · intro n old z here kind
     have same : T.node? ver = some ⟨ver, .ver .base, ty⟩ := node?_of_mem (wellFormed_iff.1 wT).nodup mem
     rw [same] at here
