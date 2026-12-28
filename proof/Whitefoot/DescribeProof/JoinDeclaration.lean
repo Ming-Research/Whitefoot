@@ -59,7 +59,7 @@ structure JoinPlaces (R : Reader) (src : SourceProgram) (made : Machine SourcePt
 /-- The jump out of a join site and a further join both start without
 reading a hidden value. -/
 theorem join_slots (plain : f.point.caller = none) (phase : f.point.phase = 5 ∨ f.point.phase = 6) :
-    hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act)
+    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act)
       f.point f.readAct = [] := by
   refine SitePlaces.no_slots_early (by omega) ?_
   show FirstReads.Begins _ ((R.code src).rowAt f.point f.act)

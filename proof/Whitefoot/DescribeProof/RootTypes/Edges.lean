@@ -150,9 +150,10 @@ theorem named_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {fuel : N
   rw [r, ty] at val
   exact good _ w' val
 
-theorem update_arguments {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String}
+theorem update_arguments {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
+    {nm : String → String}
     {result site ver : String} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) :
     Formed.ArgumentActs acts ∧ Formed.rooting put = false := by
   unfold updateActs at h
   dsimp only at h
@@ -174,9 +175,10 @@ theorem update_arguments {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} 
     cases h
     exact ⟨info_each (P := fun a => Formed.argumentAct a = true) (given _ rfl) called, rfl⟩
 
-theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String}
+theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
+    {nm : String → String}
     {result site ver : String} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) :
     Rootless acts ∧ Formed.rooting put = false := by
   have args := update_arguments h
   exact ⟨args.1.rootless, args.2⟩

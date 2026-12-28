@@ -425,7 +425,7 @@ def Landing.Takes (rd : ActReads σ) (fuel : Nat) (pos : SPos) (s : Tree) (info 
           [Act.read (σ := σ) (val x) (binderName "%results" pos) [.field r],
            .declare x (binderName x pos) (val x) (new x)]) ++ [.leave (binderName "%results" pos)]
   | .updated u _, acts => ∃ dc nm result site ver before put,
-      updateActs rd fuel dc u nm result site ver = some (before, info, put) ∧ acts = [put]
+      updateActs rd fuel dc u.param u.place nm result site ver = some (before, info, put) ∧ acts = [put]
   | .held _ _, acts => acts = []
 
 /-- The second row after a part move also ends the bindings holding
@@ -453,8 +453,8 @@ structure EdgeLands (rd : ActReads σ) (fuel : Nat) (f : SourceFn) (pt : SourceP
 form has it where it enters a function of the source. -/
 def LandsAs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ) (fuel : Nat) (f : SourceFn)
     (pt : SourcePt) (s : Tree) (es : List (SymEdge σ)) : Prop :=
-  ∀ ed ∈ es, ∀ c, ed.call = some c → pt.phase = 5 ∨ ∃ dc, Making prm sp src s dc ∧
-    (dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ EdgeLands rd fuel f pt s l ed c)
+  ∀ ed ∈ es, ∀ c, ed.call = some c → pt.phase = 5 ∨ ∃ dc, Making prm sp src f.name s dc ∧
+    (dc.endsRow = true → ∃ l, Landed prm src f pt.pos s l ∧ EdgeLands rd fuel f pt s l ed c)
 
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat} {f : SourceFn}
   {pt : SourcePt} {s e : Tree} {dc : DeclaredCall σ}
@@ -486,7 +486,7 @@ theorem info_result {value : String → Tree → Option (List (Act σ) × String
 
 theorem update_result {rd : ActReads σ} {fuel : Nat} {u : UpdateCall} {nm : String → String}
     {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) : info.result = result := by
+    (h : updateActs rd fuel dc u.param u.place nm result site ver = some (acts, info, put)) : info.result = result := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -501,9 +501,9 @@ theorem update_result {rd : ActReads σ} {fuel : Nat} {u : UpdateCall} {nm : Str
     exact info_result called
 
 theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after : List (Act σ)} {info : CallInfo σ}
-    {applies : Option String} {owns : List (String × String)} (made : Making prm sp src s dc)
-    (result : info.result = s!"{pt.pos}.0 result") (args : ArgumentActs acts) (empty : dc.enters = true → est = [])
-    (lands : dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧ l.Takes rd fuel pt.pos s info after) :
+    {applies : Option String} {owns : List (String × String)} (made : Making prm sp src f.name s dc)
+    (result : info.result = s!"{pt.pos}.0 result") (args : ArgumentActs acts) (empty : dc.endsRow = true → est = [])
+    (lands : dc.endsRow = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧ l.Takes rd fuel pt.pos s info after) :
     LandsAs prm sp src rd fuel f pt s (mkEdge f pt est k q acts (some { info, after, applies }) owns) := by
   intro ed mem c is
   unfold mkEdge at mem
@@ -571,7 +571,7 @@ theorem land_bound {x : Tok} {k : Tree} {rest : List Tree} (kind : (testKind? s)
     (kind_of kind (by decide) (by decide)).1 right
 
 /-- The function a declared call enters is the one the row calls. -/
-theorem enters_called (h : declaredCall? prm sp src e = some dc) (enters : dc.enters = true) :
+theorem enters_called (h : declaredCall? prm sp src f.name e = some dc) (enters : dc.endsRow = true) :
     ∃ g as, callOf prm src e = some (g, as) := by
   unfold declaredCall? at h
   split at h
@@ -588,7 +588,7 @@ theorem enters_called (h : declaredCall? prm sp src e = some dc) (enters : dc.en
 /-- A call statement's result, released where a walk is given for it. -/
 theorem land_alone {c : Tree} {rest : List Tree} {next : Option Arrival} (named : pt.fn = f.name)
     (caller : pt.caller = none) (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod = "expr_stmt")
-    (kids : s.kids = c :: rest) (h : declaredCall? prm sp src (.node "expr" [c]) = some dc) (enters : dc.enters = true)
+    (kids : s.kids = c :: rest) (h : declaredCall? prm sp src f.name (.node "expr" [c]) = some dc) (enters : dc.endsRow = true)
     (goes : next = (((callOf prm src (.node "expr" [c])).bind fun (g, _) => (prm.discarded pt g).bind fun _ =>
       (followingWith f.body pt.pos).map fun _ => ((pt.pos, discardPhase), ([] : List Passed))).orElse
         fun _ => onward f pt.pos)) :
@@ -630,9 +630,9 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     rw [String.append_assoc, show ".0 " ++ "result" = ".0 result" by decide]
   have hEdge : ∀ (k : Nat) q acts owns, LandsAs prm sp src rd fuel f pt s (edge k q acts none owns) :=
     fun _ _ _ _ => as_quiet fun ed mem => (quiet_mk ed mem).1
-  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
-      (dc.enters = true → est = []) →
-      (dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧
+  have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src f.name s dc →
+      (dc.endsRow = true → est = []) →
+      (dc.endsRow = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧
         ∀ info : CallInfo σ, info.result = nm0 "result" → l.Takes rd fuel pt.pos s info after) →
       LandsAs prm sp src rd fuel f pt s (callEdgeWith est k q dc after) := by
     intro est k q dc after made empty lands
@@ -645,12 +645,12 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       obtain ⟨l, landed, next, takes⟩ := lands enters
       exact ⟨l, landed, next, takes _ (info_result given)⟩
     · exact as_nil
-  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
-      (dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧
+  have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src f.name s dc →
+      (dc.endsRow = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧
         ∀ info : CallInfo σ, info.result = nm0 "result" → l.Takes rd fuel pt.pos s info after) →
       LandsAs prm sp src rd fuel f pt s (callEdge k q dc after) :=
     fun k q dc after made => hWith [] k q dc after made (fun _ => rfl)
-  have hAgain : ∀ (k : Nat) (dc : DeclaredCall σ), Making prm sp src s dc →
+  have hAgain : ∀ (k : Nat) (dc : DeclaredCall σ), Making prm sp src f.name s dc →
       Landed prm src f pt.pos s (CallLanding.again pt.pos) →
       LandsAs prm sp src rd fuel f pt s (callEdge k again dc []) :=
     fun k dc made landed => hCall k _ dc _ made fun _ => ⟨_, landed, rfl, fun _ _ => rfl⟩
@@ -678,8 +678,8 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     · refine as_flat ?_
       rintro ⟨_, _⟩
       exact hEdge _ _ _ _
-  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after, Making prm sp src s dc →
-      ¬ dc.enters = true → LandsAs prm sp src rd fuel f pt s (returningCall k dc after) := by
+  have hReturningCall : ∀ (k : Nat) (dc : DeclaredCall σ) after, Making prm sp src f.name s dc →
+      ¬ dc.endsRow = true → LandsAs prm sp src rd fuel f pt s (returningCall k dc after) := by
     intro k dc after made none_
     simp only [returningCall]
     split
@@ -722,15 +722,15 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
   have hJoins : ∀ (k : Nat) q acts call owns, pt.phase = 5 →
       LandsAs prm sp src rd fuel f pt s (edge k q acts call owns) :=
     fun _ _ _ _ _ five _ _ _ _ => .inl five
-  have hUpdate : ∀ (k : Nat) (dc : DeclaredCall σ) (u : UpdateCall) acts info put owns, Making prm sp src s dc →
+  have hUpdate : ∀ (k : Nat) (dc : DeclaredCall σ) (u : UpdateCall) acts info put owns, Making prm sp src f.name s dc →
       (testKind? s).getD s.prod = "set_stmt" → updateOf prm src s = some u →
-      updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
+      updateActs rd fuel dc u.param u.place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       LandsAs prm sp src rd fuel f pt s (edge k resume acts (some { info, after := [put] }) owns) :=
     fun _ _ _ _ _ _ _ made kind update given =>
       as_made made ((update_result given).trans resultName)
         (RootTypes.update_arguments given).1 (fun _ => rfl) fun _ =>
       ⟨_, .updated (kind_of kind (by decide) (by decide)).1 update, rfl, _, _, _, _, _, _, _, given, rfl⟩
-  have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts, Making prm sp src s dc →
+  have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts, Making prm sp src f.name s dc →
       (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → listed = some acts →
       LandsAs prm sp src rd fuel f pt s (callEdge k resume dc acts) := by
     intro k dc acts made kind tuple is
@@ -750,8 +750,8 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
         exact congrArg some (eq_of_beq (show (x.2 == "tuple") = true from tuple))
     exact ⟨_, .tuple (kind_of kind (by decide) (by decide)).1 form call calls, rfl, fun info is =>
       ⟨nm "results", fun x => nm s!"result {x}", fun x => nm s!"version {x}", by rw [is]⟩⟩
-  have hBound : ∀ (k : Nat) (dc : DeclaredCall σ) q x root (ver : String), Making prm sp src s dc →
-      (dc.enters = true → Landed prm src f pt.pos s (.bound x root q)) →
+  have hBound : ∀ (k : Nat) (dc : DeclaredCall σ) q x root (ver : String), Making prm sp src f.name s dc →
+      (dc.endsRow = true → Landed prm src f pt.pos s (.bound x root q)) →
       LandsAs prm sp src rd fuel f pt s (callEdge k q dc [Act.declare x root (nm0 "result") ver]) :=
     fun _ _ _ _ _ ver made landed => hCall _ _ _ _ made fun enters =>
       ⟨_, landed enters, rfl, fun info is => ⟨ver, by rw [is]⟩⟩

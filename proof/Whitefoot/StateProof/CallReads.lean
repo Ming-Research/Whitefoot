@@ -329,7 +329,7 @@ theorem foldl_indexed {α β : Type} (P : Nat → β → Prop) (g : β → α ×
 
 theorem writeThrough_wrote {site : String} {i : Nat} {st t : State σ} (h : Wrote site i 0 st t)
     (hst : ∀ n ∈ st.nodes, ¬ Prefixed site n.name) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : Option (RowRegion × List (String × String))) :
+    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : State.ThroughSource) :
     Wrote site (i + 1) 0 st (t.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine Wrote.mono (foldl_indexed (fun j t => Wrote site i j st t) _ ?_ targets 0 t h)
@@ -1630,6 +1630,7 @@ theorem result_content {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ
       unfold rowAgrees at hrow
       rw [ho, Option.all_some] at hrow
       dsimp only at hrow
+      replace hrow := (Bool.and_eq_true_iff.1 hrow).2
       rw [hgv, Option.all_some] at hrow
       dsimp only at hrow
       unfold rowExecuted at hran

@@ -33,7 +33,7 @@ structure TakenResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
     versionsFollow (R.setting src) (S.applyAll gone) v b = true
   slots : ∀ v, out v → CoversUnder (R.setting src) S b v →
     slotsAgree (R.setting src) S v (R.reading src m prior s f) f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
         f.readAct) = true
 
 /-- Where a root holds a reference at its own binding, the machine
@@ -74,7 +74,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
       versionsFollow (R.setting src) (S.applyAll gone) v b = true)
     (slots : ∀ v, out v → CoversUnder (R.setting src) S b v →
       slotsAgree (R.setting src) S v (R.reading src m prior s f) f.readAct
-        (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+        (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
           f.readAct) = true) :
     TakenResult R src m prior s f S gone b out := by
   have refs : RefsLast S f.readAct m.trace b := placed_refs logged same placed whole

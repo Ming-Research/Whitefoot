@@ -506,7 +506,7 @@ theorem support_spared (laws : StateLaws σ) {rows : List RowRegion} {ty : σ.Ty
   · obtain ⟨m, hs⟩ := hs
     have h1 := rowPart_word hp hs
     rw [hm row hr m hs] at h1
-    exact laws.support_beside_len ty c z r ((laws.len_path ty c a).trans h1) d hd
+    exact laws.support_beside_len ty c z r ((laws.measure_path ty "len" c a).trans h1) d hd
   · obtain ⟨k, el, r', he, rfl⟩ := rowPart_slots hp (writesPart_spec (hrows row hr).1).2.2 fun m h => hs ⟨m, h⟩
     exact apart_extend r' (apart_extend [k] (laws.slots_beside ty el c none z he d (List.mem_append_right _ hd)))
 

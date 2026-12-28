@@ -390,7 +390,7 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
     have S := start_edge (live_at _ _ _ f he0).1 start
     obtain ⟨_, fn0, caller0⟩ := live_at _ _ _ f he0
     obtain ⟨s0, state0, args⟩ := start_formed accepts given
-    obtain ⟨rd, fuel, t, launch, result, site, made⟩ := S.read
+    obtain ⟨_, rd, fuel, t, launch, result, site, made⟩ := S.read
     have plain : Plain before := (DescribeProof.SiteEdges.start_rootless made).plain
     -- The header, and the edge that comes back to it.
     obtain ⟨ins, listed, taken⟩ := next_listed next
@@ -479,7 +479,8 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
           change (stateAt (R.symbolic src) (R.derives src) b).map (·.applyAll acts) = _
           rw [stateB]
           rfl⟩
-      have nodes := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 _ input)).2
+      have nodes := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+        (List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 _ input)).1).2
       rw [← StateProof.Bounds.nodes_same_eq laws _ _ nodes] at hn
       exact List.mem_of_mem_drop hn
     · obtain ⟨ty, param, plain'⟩ := start_values made mem

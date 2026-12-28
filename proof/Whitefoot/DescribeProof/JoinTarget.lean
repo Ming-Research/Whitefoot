@@ -102,9 +102,9 @@ def TakesOne (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (act :
     (pos : SPos) (x : String) (row : Row SourcePt) (e : SymEdge σ) : Prop :=
   row = .finish (.joinOne (.binding act (binderName x pos)) e.dst) ∧
   (e.dst.phase = 5 ∨ e.dst.phase = 6) ∧ e.exit = none ∧ e.acts = [] ∧ e.passed = [] ∧
-  ∃ info ver rd fuel expr launch r s acts,
+  ∃ info ver caller rd fuel expr launch r s acts,
     e.call = some { info, after := [.declare x (binderName x pos) info.result ver] } ∧
-    startCall prm sp src rd fuel expr launch r s = some (acts, info)
+    startCall prm sp src caller rd fuel expr launch r s = some (acts, info)
 
 private theorem stmt_takes {pi : PosInfo} {a y b c : Tok} {kids : List Tree} {rd : ActReads σ} {fuel : Nat}
     (at_ : stmtAt f.body pos = some t) (binds : spawnBinding? t = some (y.text, ck))
@@ -128,7 +128,7 @@ private theorem stmt_takes {pi : PosInfo} {a y b c : Tok} {kids : List Tree} {rd
   generalize chainAfter pos (dueFrom f pos ss y.text) = q at mem row leaves passed phases
   obtain ⟨⟨to, ph⟩, ps⟩ := q
   obtain ⟨_, rfl, rfl⟩ := mem
-  refine ⟨row, phases, rfl, rfl, passed, info, ver, rd, fuel, _, _, r, s, acts, ?_, started⟩
+  refine ⟨row, phases, rfl, rfl, passed, info, ver, f.name, rd, fuel, _, _, r, s, acts, ?_, started⟩
   simp only [leaves, List.map_nil, List.append_nil]
 
 /-- Moving part of an argument changes the expression that names the

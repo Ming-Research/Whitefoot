@@ -116,8 +116,8 @@ theorem info_same (h : callInfoOf rd fuel dc nm r s = some (acts, info)) :
   cases eq
   exact Option.map_eq_some_iff.2 ⟨parts, all, rfl⟩
 
-theorem start_same (h : startCall prm sp src rd fuel t nm r s = some (acts, info)) :
-    startCall prm sp src rd fuel t nm r' s' = some (acts, { info with result := r', site := s' }) := by
+theorem start_same {fn : String} (h : startCall prm sp src fn rd fuel t nm r s = some (acts, info)) :
+    startCall prm sp src fn rd fuel t nm r' s' = some (acts, { info with result := r', site := s' }) := by
   unfold startCall at h ⊢
   obtain ⟨⟨g, args⟩, spawn, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨decl, declared, h⟩ := Option.bind_eq_some_iff.1 h
@@ -168,7 +168,7 @@ def dueFrom (f : SourceFn) (pos : SPos) (ss : List Tree) (x : String) : List Nat
 theorem join_step (form : formOf (letCall a y b ck c) = none) (marked : hasLeaf ck "spawn" = true) {e : SymEdge σ}
     (he : e ∈ stmtEdges prm sp src f ⟨name, pos, 5, caller⟩ (letCall a y b ck c) rd fuel) :
     ∃ ss acts info r s ver, blockAt f.body pos.dropLast = some ss ∧
-      startCall prm sp src rd fuel (.node "expr" [.node "call" ck]) (fun tag : String => s!"{pos}.0 {tag}") r s =
+      startCall prm sp src f.name rd fuel (.node "expr" [.node "call" ck]) (fun tag : String => s!"{pos}.0 {tag}") r s =
         some (acts, info) ∧
       e ∈ mkEdge f ⟨name, pos, 5, caller⟩ [] 0 (some (chainAfter pos (dueFrom f pos ss y.text))) []
         (some { info, after := [.declare y.text (binderName y.text pos) info.result ver] })
@@ -192,7 +192,7 @@ theorem join_step (form : formOf (letCall a y b ck c) = none) (marked : hasLeaf 
 theorem joined_edge (form : formOf (letCall a y b ck c) = none) (marked : hasLeaf ck "spawn" = true) {e : SymEdge σ}
     (he : e ∈ stmtEdges prm sp src f ⟨name, pos, 5, caller⟩ (letCall a y b ck c) rd fuel) :
     e.exit = none ∧ ∃ call acts r s, e.call = some call ∧
-      startCall prm sp src rd fuel (.node "expr" [.node "call" ck]) (fun tag : String => s!"{pos}.0 {tag}") r s =
+      startCall prm sp src f.name rd fuel (.node "expr" [.node "call" ck]) (fun tag : String => s!"{pos}.0 {tag}") r s =
         some (acts, call.info) := by
   obtain ⟨ss, acts, info, r, s, ver, _, started, mem⟩ := join_step form marked he
   unfold mkEdge at mem
@@ -202,7 +202,7 @@ theorem joined_edge (form : formOf (letCall a y b ck c) = none) (marked : hasLea
 /-- The row that starts the call has an edge with its start. -/
 theorem started_edge (form : formOf (letCall a y b ck c) = none) (marked : hasLeaf ck "spawn" = true)
     (next : (followingWith f.body pos).isSome = true)
-    (given : startCall prm sp src rd fuel (.node "expr" [.node "call" ck]) (fun tag : String => s!"{pos}.0 {tag}") r s =
+    (given : startCall prm sp src f.name rd fuel (.node "expr" [.node "call" ck]) (fun tag : String => s!"{pos}.0 {tag}") r s =
       some (acts, info)) :
     ∃ e ∈ stmtEdges prm sp src f ⟨name, pos, 0, caller⟩ (letCall a y b ck c) rd fuel, e.exit = none ∧ e.call = none ∧
       ∃ info0, e.start = some (acts, info0) ∧ info0.callee = info.callee ∧ info0.values = info.values ∧
@@ -223,15 +223,15 @@ theorem started_edge (form : formOf (letCall a y b ck c) = none) (marked : hasLe
       some (.node "expr" [.node "call" ck]) := by
     simp [Tree.prod, Tree.kids]
   have call : spawnCall? (.node "expr" [.node "call" ck]) = some ck := spawnCall_of rfl marked
-  have declared : declaredCall? prm sp src (.node "expr" [.node "call" ck]) = none := by
-    simp [declaredCall?, callOf_none (prm := prm) (src := src) call, marked, Tree.kids]
+  have declared : declaredCall? prm sp src f.name (.node "expr" [.node "call" ck]) = none := by
+    simp [declaredCall?, instanceOf?, callOf_none (prm := prm) (src := src) call, marked, Tree.kids]
   have object : objectOf prm src (.node "expr" [.node "call" ck]) = none := objectOf_none call
-  obtain ⟨g, spawn⟩ : ∃ g, spawnOf prm src (.node "expr" [.node "call" ck]) = some g := by
+  obtain ⟨g, spawn⟩ : ∃ g, startedCall? prm src f.name (.node "expr" [.node "call" ck]) = some g := by
     unfold startCall at given
     obtain ⟨g, spawn, _⟩ := Option.bind_eq_some_iff.1 given
     exact ⟨g, spawn⟩
   have made := start_same (r' := s!"{pos}.{0} {"result"}") (s' := s!"{pos}.{0} {"call"}")
-    ((congrArg (fun n => startCall prm sp src rd fuel (.node "expr" [.node "call" ck]) n r s) (first_names pos)).trans
+    ((congrArg (fun n => startCall prm sp src f.name rd fuel (.node "expr" [.node "call" ck]) n r s) (first_names pos)).trans
       given)
   obtain ⟨info0, eq⟩ : ∃ info0, info0 = { info with
     result := s!"{pos}.{0} {"result"}", site := s!"{pos}.{0} {"call"}" } := ⟨_, rfl⟩

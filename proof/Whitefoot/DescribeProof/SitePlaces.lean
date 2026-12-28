@@ -275,9 +275,9 @@ end Reading
 
 /-- At these phases only the first read or move can ask for a slot,
 and that slot holds the whole result of the preceding call. -/
-theorem early_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+theorem early_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7) :
-    hiddenSlots prm source c row pt act =
+    hiddenSlots prm sp source c row pt act =
       (match row with
       | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
           [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
@@ -306,17 +306,17 @@ open FirstReads in
 /-- A row at a phase no value of the statement is kept to, but for a call's
 result, lists no slot of an earlier row where it does not begin by taking
 that result. -/
-theorem no_slots_early {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+theorem no_slots_early {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7)
     (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
-    hiddenSlots prm source c row pt act = [] := by
+    hiddenSlots prm sp source c row pt act = [] := by
   rw [early_slots early]
   cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
 
-theorem no_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+theorem no_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7)
     (begins : FirstReads.Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
-    hiddenSlots prm source c row pt act = [] :=
+    hiddenSlots prm sp source c row pt act = [] :=
   no_slots_early (by omega) begins
 
 end SitePlaces

@@ -375,10 +375,11 @@ def SoloReads.resultsOf {src : Source} (r : SoloReads src) (pt : SPt) : SitePair
 `R` gives what is read of a member (`memberReads`). -/
 
 /-- The value an offset has in the states of a member's points: a captured one
-where the reference was formed. -/
+where the reference was formed. Of one a loop's header gives a target nothing is
+known there. -/
 def SiteOffset.value? {σ : StateSetting} (fn : String) (states : List (SPt × State σ)) : SiteOffset → Option String
-  | .lit _ => none
-  | .value r p | .captured r p _ _ _ => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
+  | .lit _ | .header .. => none
+  | .value r p | .captured r p _ => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
 
 /-- The point where an access of a place is made: the beginning of its
 statement. -/
@@ -479,8 +480,8 @@ def SiteOffset.valueWith {A : Type} {σ : StateSetting} (states : Option ((Strin
     (p : SitePlace) (f : (String → Bool) → State σ → Nat → String → A) (o : SiteOffset) : Option A := do
   let (shared, states) ← states
   let at_ ← match o with
-    | .value _ q | .captured _ q _ _ _ => some q
-    | .lit _ => none
+    | .value _ q | .captured _ q _ => some q
+    | .lit _ | .header .. => none
   let here ← states.lookup { fn := p.fn, pos := at_ }
   return f shared here (here.nodes.length + 1) (← o.value? p.fn states)
 
@@ -491,12 +492,16 @@ def SitePlace.numbers {src : Source} (R : SoloReader src) (p : SitePlace) :
   let states := p.states R
   p.offsets.mapM fun
     | .lit n => numberOf ["literal", toString 64, toString false, toString (n : Int)]
+    | .header loop holder root i => numberOf ["header", toString loop, holder, reprStr root, toString i]
     | o => do
       modify fun s => { s with known := [] }
       (o.valueWith states p valueNumber).getD (pure none)
 
+/-- The steps a place has below its current target. -/
+def SitePlace.suffix (p : SitePlace) : List (StepR String) := (p.current.map (·.steps)).getD []
+
 /-- Whether a place goes through a range. -/
-def SitePlace.ranged (p : SitePlace) : Bool := p.place.steps.any selectsRun
+def SitePlace.ranged (p : SitePlace) : Bool := (p.place.steps ++ p.suffix).any selectsRun
 
 /-- Match each numbered offset of the second place to the same value in the
 first. Prefer the corresponding position. A transparent prefix consumes the
@@ -517,11 +522,15 @@ def sameOffsets {src : Source} (R : SoloReader src) (p q : SitePlace) : List (Op
 where one has no value, or where a captured one's is none the launch's state
 has. `names` gives the name in the state of a value that `states` have at the
 points of the place's member. A literal needs no name. -/
-def nameOffsets {σ : StateSetting} (launch : State σ) (names : String → Option String) (second : Bool)
+def nameOffsets {σ : StateSetting} (u64 : σ.Ty) (launch : State σ) (names : String → Option String) (second : Bool)
     (states : List (SPt × State σ)) (p : SitePlace) (st : State σ) : Option (State σ) :=
   p.offsets.zipIdx.foldlM (init := st) fun st (o, i) =>
     match o with
     | .lit _ => some st
+    | .header loop holder root n =>
+      let v := s!"%header {loop} {holder} {reprStr root} {n}"
+      let st := if st.isVal v then st else st.addValue v .own u64
+      some (boundTo st (SitePair.offsetName second i) v)
     | _ => ((o.value? p.fn states).bind names).bind fun v =>
       if (o.isRead || launch.has v) && st.isVal v then some (boundTo st (SitePair.offsetName second i) v) else none
 
@@ -566,8 +575,8 @@ def pairMerged {src : Source} (R : SoloReader src) (certified : Bool) (p q : Sit
   let launch ← first.launch.get
   let m := SitePair.merge launch (fun side => if side then second.resultsOf q.point else first.resultsOf p.point)
     (← first.states.get.lookup p.point) (← second.states.get.lookup q.point)
-  let st ← nameOffsets launch.1 (m.names false) false first.states.get p m.state
-  let st ← nameOffsets launch.1 (m.names true) true second.states.get q st
+  let st ← nameOffsets (MT.owned (.int 64 false)) launch.1 (m.names false) false first.states.get p m.state
+  let st ← nameOffsets (MT.owned (.int 64 false)) launch.1 (m.names true) true second.states.get q st
   match certified, m.binder, s.first.head? with
   | true, some v, some (.iteration loop) =>
     let l : CertifiedAt := { f := s.f, loop, outer := s.outer, withheld := s.withheld }
@@ -625,29 +634,35 @@ def siteNever {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (
 
 /-! ## Separation -/
 
-/-- The cells of the types of the places this file resolves: an `Array`, whose
-subscript selects slot `i` [TYPE-12] and whose ranges are runs of those slots
-[REF-4], and every other, of which nothing is said. -/
+/-- Arrays and runs select logical slot `i` [TYPE-12]. Their ranges keep
+the source's kind even when the same offsets select them [REF-4]. -/
 def siteCells : TypeCells String where
   copy := fun _ => false
   dropStatus := fun _ => .unavailable
   fields := fun _ => []
   variants := fun _ => []
-  elem := fun t => if t == arrayCell then some "element" else none
+  elem := fun t => (siteRangeKind t).map fun _ => "element"
   window := fun _ => false
   subscript := fun _ => directSubscript
-  rangeKind := fun t => if t == arrayCell then some .contiguous else none
+  rangeKind := siteRangeKind
   pageSize := fun _ => 0
   segmentExtent := fun _ _ _ => none
   segmented := fun _ => false
   handle := fun _ => false
-  primitive := fun t => t != arrayCell
+  primitive := fun t => (siteRangeKind t).isNone
   scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"
+  size _ := none
+  noValue _ := false
 
-/-- The location a view's place names. -/
-def SitePlace.loc (p : SitePlace) : Loc String := .path p.place
+/-- The location a view's place names: a path, or what a loop's header says of
+a current target. Which of its projections crossed a measure is not said, since
+no place of this reading selects one. -/
+def SitePlace.loc (p : SitePlace) : Loc String :=
+  match p.current with
+  | none => .path p.place
+  | some t => .cover p.place (0, targetName t.loop t.holder) t.steps false
 
 /-- OWN-7's judgment of two places of two members by answers to its questions,
 each side's symbols its own but for the offsets that are one value
@@ -850,7 +865,8 @@ overlapping is not all the draft has to compare them with: two parameters the
 row does not separate, a state or a value that is not formed, or a row's result
 of which something is left out (`resultsLeft`). -/
 def pairPartial {src : Source} (R : SoloReader src) (p q : SitePlace) : Bool :=
-  p.place.root != q.place.root || !(pairMerged R true p q).any (fun m => (m.ordered false).WellFormed) ||
+  ([p, q].any fun x => x.current.isSome || x.offsets.any (· matches .header ..)) ||
+    p.place.root != q.place.root || !(pairMerged R true p q).any (fun m => (m.ordered false).WellFormed) ||
     [p, q].any fun x => (R x.key).any fun r =>
       (r.states.get.lookup x.point).any fun here =>
         resultsLeft (r.resultsOf x.point) here (x.offsets.filterMap (·.value? x.fn r.states.get))
@@ -977,7 +993,7 @@ def mayAccumulate (w : SitePlace) : Bool :=
   let written := (c.member.positions l.f).filterMap fun p =>
     match c.stmt? p with
     | some (.node "set_stmt" (_ :: t :: _ :: e :: _)) =>
-      if ((c.placeAt p t).map fun q => (c.name p q).storage) == some w.storage then some (p, e) else none
+      if (c.placesAt p t).any fun q => (q.map fun x => (c.name p x).storage) == some w.storage then some (p, e) else none
     | _ => none
   !written.isEmpty && written.all fun (p, e) =>
     match e with
@@ -1041,7 +1057,10 @@ gives is one the draft gives:
 - a step that may name a type's invariant (#2207);
 - two accesses left overlapping that may accumulate one cell in a form not yet read (#2150, #2151, #2152), or whose
   comparison is not formed or lacks something the operation table says of a row's
-  result (`pairPartial`, #2190).
+  result (`pairPartial`, #2190);
+- two accesses left overlapping of which one is to a place whose target, or an
+  offset of it, a loop's header gave a variable: of either this reading knows only
+  that it is one for the round (`pairPartial`, #2209).
 
 An unread certificate must prevent acceptance without a [PAR-3] rejection.
 #2175 must list the source's sites and certificates and report unread forms.

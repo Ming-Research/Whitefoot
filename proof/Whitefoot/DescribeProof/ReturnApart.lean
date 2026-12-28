@@ -52,7 +52,7 @@ theorem write_back_apart {env : Env} {entry : EntryStart}
     (row : CallRow R src prior s f.readAct made earlier g strand store events c)
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
     (argued : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args)
-    (kept : StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params
+    (kept : StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params
       result atEnd)
     (given : ResultGiven R src info a1 a2 params result)
     {act : Act (R.setting src)} {rest : List (Act (R.setting src))} (first : after = act :: rest)

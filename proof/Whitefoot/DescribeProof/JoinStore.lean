@@ -19,12 +19,12 @@ open _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting} {sp : SourceStateParams σ} {prm : RowParams} {source : Source}
 
-/-- Both occurrences of the call are read from a source function's declaration.
+/-- Both occurrences of the call are read from the same declaration.
 The list of acts that computes its arguments is used only at the start. -/
-theorem declared {rd : ActReads σ} {fuel : Nat} {t : Tree} {launch : String → String} {result site : String}
+theorem declared {caller : String} {rd : ActReads σ} {fuel : Nat} {t : Tree} {launch : String → String} {result site : String}
     {acts : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp source rd fuel t launch result site = some (acts, info)) :
-    CallEdges.Given sp acts info ∧ info.refs = [] ∧ ∃ f ∈ source.fns, info.callee = f.name := by
+    (h : startCall prm sp source caller rd fuel t launch result site = some (acts, info)) :
+    CallEdges.Given sp acts info ∧ info.refs = [] ∧ ∃ args, startedCall? prm source caller t = some (info.callee, args) := by
   unfold startCall at h
   obtain ⟨⟨g, args⟩, spawn, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨d, found, h⟩ := Option.bind_eq_some_iff.1 h
@@ -35,12 +35,8 @@ theorem declared {rd : ActReads σ} {fuel : Nat} {t : Tree} {launch : String →
     | nil => rfl
     | cons x xs => simp [guard, eq] at guarded
   cases h
-  refine ⟨⟨_, CallEdges.given_of (dc := { callee := g.name, decl := d, args }) found made⟩, refs,
-    g, List.mem_of_find?_eq_some (OwedRows.spawnOf_fn spawn), ?_⟩
-  unfold callInfoOf callInfoBy at made
-  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 made
-  cases eq
-  rfl
+  have given := CallEdges.given_of (dc := { callee := g, decl := d, args, way := .body }) found made
+  exact ⟨⟨_, given⟩, refs, args, by rw [given.callee]; exact spawn⟩
 
 /-- The type at the join comes from formation there. A name can have a
 different canonical representative than it did at the start. -/
@@ -98,7 +94,7 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
     (post := []) (by rw [List.append_nil]; exact transfer) state0 (traced_run traced) taken.1
   obtain ⟨params, original, passed⟩ := taken.2.2.2.2.2 v0 hv0 cov0
   obtain ⟨fn, _, edge, mem, _, began⟩ := StartsPrecede.start_listed h.accepts h.reads h.laws start.given
-  obtain ⟨_, _, _, _, _, _, read⟩ := (start_edge (live_at _ _ _ fn mem).1 began).read
+  obtain ⟨_, _, _, _, _, _, _, read⟩ := (start_edge (live_at _ _ _ fn mem).1 began).read
   obtain ⟨given0, refs, _⟩ := declared read
   obtain ⟨d, decl, contract, ctx, _⟩ := given.contract
   obtain ⟨d0, decl0, contract0, ctx0, _⟩ := given0.contract
@@ -133,9 +129,10 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.joinOne dest next))
     {q : SPt} {after : List (Act (R.setting src))}
     (at_ : ArgumentsAt R src made earlier s g q [] info after st inputs (R.reading src made earlier s g) inputs)
-    {rd : ActReads (R.setting src)} {fuel : Nat} {expr : Tree} {launch : String → String}
+    {caller : String} {rd : ActReads (R.setting src)} {fuel : Nat} {expr : Tree} {launch : String → String}
     {name site : String} {acts : List (Act (R.setting src))}
-    (read : startCall (R.params src) (R.stateParams src) (R.source src) rd fuel expr launch name site = some (acts, info))
+    (body : (R.setting src).rowOp info.callee = none)
+    (read : startCall (R.params src) (R.stateParams src) (R.source src) caller rd fuel expr launch name site = some (acts, info))
     {t : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}
     {k : Frame SourcePt} {rs : List Owned} (child : t ∈ g.children)
     (ends : FrameReturns R src prior t under n later k rs atEnd)
@@ -143,7 +140,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     let a := R.reading src made earlier s g
     let result : RootEntry (R.setting src).toRelSetting :=
       ⟨info.contract.result, .binding g.readAct info.contract.result, .owned (packResults rs), info.resultTy⟩
-    ∃ params, JoinKept R src prior s made earlier g store events dest next st info a inputs a params result
+    ∃ params, JoinKept R src (m :: prior) s made earlier g store events dest next st info a inputs a params result
       atEnd t under n later k rs := by
   intro a result
   obtain ⟨n0, later0, g0, args0, acts0, info0, start, _, reach, callee, values, _⟩ :=
@@ -156,7 +153,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     List.mem_filterMap.2 ⟨q, reached, by rw [at_.into]⟩
   have formed : info.argumentsFormed st = true :=
     EntryRows.listed_formed h.accepts (List.mem_append_left _ listed) at_.state
-  obtain ⟨given, refs, fn, hf, named⟩ := declared read
+  obtain ⟨given, refs, _⟩ := declared read
   obtain ⟨params, owned, args⟩ := parameters h covered so calls row.before at_.state formed given at_.started
     start reach callee values
   have entry : ParametersAtEntry k.act params := by
@@ -166,7 +163,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
   obtain ⟨wf, folds, _⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
     (acts := []) rfl at_.state (traced_run at_.traced) at_.taken
   have executed : rowExecuted (R.setting src) info.callee params result a.store a.store = true := by
-    rw [rowExecuted, named, h.reads.rows.source fn hf]
+    rw [rowExecuted, body]
     rfl
   refine ⟨params, {
     same := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩

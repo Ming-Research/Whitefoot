@@ -38,7 +38,7 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events
       (.call entry given dests resume) a1 args →
   ∀ a2 params result atEnd k rs,
-    BodyKept R src prior s made earlier g store events (.call entry given dests resume) (st.applyAll e.acts)
+    BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll e.acts)
       c.info a1 args a2 params result atEnd k rs →
     ResultGiven R src c.info a1 a2 params result →
     let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info

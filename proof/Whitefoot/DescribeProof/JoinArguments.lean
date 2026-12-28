@@ -32,8 +32,8 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
         ArgumentsAt R src made earlier s g e.callPoint [] c.info c.after st inputs
           (R.reading src made earlier s g) inputs ∧
         VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs ∧
-        ∃ rd fuel expr launch r site acts,
-          startCall (R.params src) (R.stateParams src) (R.source src) rd fuel expr launch r site = some (acts, c.info) := by
+        ∃ caller rd fuel expr launch r site acts,
+          startCall (R.params src) (R.stateParams src) (R.source src) caller rd fuel expr launch r site = some (acts, c.info) := by
   have before := soFar_before so row.before
   obtain ⟨st, fn, t, state, inputs, here⟩ := here_of h covered free before (so.before _ row.before) row.ready
   have eqSt : st = strand := Option.some.inj (here.at_.symm.trans row.running)
@@ -56,7 +56,7 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
   subst fn'
   have from_ := (CallEdges.edge_from edge).1
   rw [source] at from_
-  obtain ⟨finish, phases, goes, acts, passed, info, ver, rd, fuel, expr, launch, r, site, args, call, read⟩ :=
+  obtain ⟨finish, phases, goes, acts, passed, info, ver, caller, rd, fuel, expr, launch, r, site, args, call, read⟩ :=
     takes_one (act := g.act) here.caller five here.fn_ here.stands binds from_
   have live := (edge_live h.accepts h.reads here.caller here.state here.fn_ from_ goes).2.2
   have into := (call_route h.accepts h.reads here.mem live call).1
@@ -68,7 +68,7 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
     obtain ⟨storeEq, eventsEq, destEq, nextEq⟩ := ran
     refine ⟨?_, storeEq.symm, eventsEq.symm, nextEq ▸ phases, fn, here.mem, e, live, source, nextEq, acts, passed, _, k.2, ver,
       state, inputs, call, ?_, rfl, ⟨into, here.state, here.traced, .nil _ _ _, rfl, rfl, rfl, here.started⟩,
-      here.follows, rd, fuel, expr, launch, r, site, args, read⟩
+      here.follows, caller, rd, fuel, expr, launch, r, site, args, read⟩
     · rw [(SourcePt.reading_plain here.caller).2.1]
       exact Opening.opens_away h.reads here.mem here.named fun _ => by rw [five]; decide
     · rw [here.own]

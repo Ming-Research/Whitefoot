@@ -16,13 +16,13 @@ namespace Kernel.DescribeProof
 open FormsProof StateProof _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting} {pt : SourcePt} {act : ActId} {prm : RowParams}
-  {source : Source} {c : SrcCode σ} {row : Row SourcePt} {a : ArrivalAt σ}
+  {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt} {a : ArrivalAt σ}
 
 private theorem early_result {st : State σ} {v : SValuation} {h : Held}
     (phase : pt.phase = 1)
     (slot : a.store.get? (.binding act (hiddenName "result" pt.pos)) = some h)
     (value : contentIn (evalAll σ v st) (st.canon s!"{pt.pos}.0 result") = some h) :
-    slotsAgree σ st v a act (hiddenSlots prm source c row pt act) = true := by
+    slotsAgree σ st v a act (hiddenSlots prm sp source c row pt act) = true := by
   rw [SitePlaces.early_slots (show pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7 by omega)]
   cases row <;> first | rfl | split
   all_goals simp [slotsAgree, slot, value, sameHeld_self]
@@ -40,7 +40,7 @@ theorem return_slots (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
     (taken : ActsTaken σ (callContinuation σ st info) after a2 b (FromCall st info a1 a2 result.held args) out)
     {v : SValuation} (admitted : out v) :
     slotsAgree σ ((callContinuation σ st info).applyAll after).readMeasures v a act
-      (hiddenSlots prm source c row pt act) = true := by
+      (hiddenSlots prm sp source c row pt act) = true := by
   apply early_result (h := result.held) phase
   · obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp size
     obtain ⟨u, _, put, rest⟩ := puts

@@ -87,19 +87,23 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
+    (starts : ∀ caller e callee args, startedCall? (R.params src) (R.source src) caller e = some (callee, args) →
+      (R.setting src).rowOp callee = none)
     (joins : JoinReachesStart R src env start m prior) (gives : JoinGives R src m prior)
     (keeps : ∀ n later, (n :: later) <:+ prior → OthersKeep R src env n later)
     (places : ∀ n later, (n :: later) <:+ prior → PlacedAtRow R src n later) :
     JoinGoesOn R src m prior := by
   intro s f ready arrives made earlier g strand store events dest next row _
   obtain ⟨closed, storedAtRow, noEvents, phases, fn, hf, e, live, source, dst, acts, _, c, x, ver, st, inputs,
-    called, target, after, at_, follows, rd, fuel, expr, launch, name, site, args, read⟩ :=
+    called, target, after, at_, follows, caller, rd, fuel, expr, launch, name, site, args, read⟩ :=
     JoinEdges.join_arguments (f := f) h covered free so row
   subst store events dest
   obtain ⟨moment, nextEq, t, under, n, later, k, rs, atEnd, child, ends, alone, to_, z, waiting, y, step,
     pend, mode, frames, holds, found, place, value, same, waited⟩ := joined_at h free so.execution ready arrives row
   subst nextEq
-  obtain ⟨params, kept⟩ := JoinStore.kept h covered so calls joins ready arrives row at_ read child ends alone to_
+  obtain ⟨_, refs, actuals, started⟩ := JoinStore.declared read
+  have body := starts caller expr c.info.callee actuals started
+  obtain ⟨params, kept⟩ := JoinStore.kept h covered so calls joins ready arrives row at_ body read child ends alone to_
   let a := R.reading src made earlier s g
   let result : RootEntry (R.setting src).toRelSetting :=
     ⟨c.info.contract.result, .binding g.readAct c.info.contract.result, .owned (packResults rs), c.info.resultTy⟩
@@ -115,8 +119,6 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
   obtain ⟨stored, write⟩ := join_writes step pend mode frames holds found place value same waited
   have decl := at_
   rw [after] at decl
-  obtain ⟨_, refs, callee, mem, named⟩ := JoinStore.declared read
-  have body : (R.setting src).rowOp c.info.callee = none := by rw [named, h.reads.rows.source callee mem]
   have reach := newest_reached so.execution
   have logged := ExitHistory.recordedAt (Others.owned_reached h free reach).1
   have mine : g.readAct.1 = s := by

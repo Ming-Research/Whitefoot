@@ -54,7 +54,7 @@ theorem return_selection {env : Env} {entry : EntryStart} {act : ActId}
     (row : CallRow R src prior s act made earlier g strand store events c)
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
     (argued : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args)
-    (kept : StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params
+    (kept : StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params
       result atEnd)
     (given : ResultGiven R src info a1 a2 params result)
     (wf : (st.applyAll before).WellFormed = true)
