@@ -570,7 +570,7 @@ theorem stmtEdges_made {s e a : Tree} {op : ObjectOp} {rd : ActReads σ} {fuel :
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hNil : ∀ ed ∈ ([] : List (SymEdge σ)), Made rd fuel a ed := fun _ h => by cases h
   have hObject : ∀ q e' name holder after, RowCall s e' → ∀ ed ∈ objectEdge q e' name holder after,
@@ -591,7 +591,7 @@ theorem stmtEdges_made {s e a : Tree} {op : ObjectOp} {rd : ActReads σ} {fuel :
       exact (whole kind _ place).elim
     · rfl
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   rw [ite_eq_right (show ¬ leavePhase 0 ≤ pt.phase from by rw [zero]; decide)]
   split
   all_goals
@@ -621,7 +621,7 @@ theorem listEdges_whole (whole : partMove? rd.names (.node "return_stmt" [e]) = 
     (object : objectOf prm src e = some (op, [a])) :
     ∀ ed ∈ listEdges prm sp src f pt rd fuel es i second, Made rd fuel a ed := by
   unfold listEdges
-  simp only [there, whole, object]
+  simp only [there, whole, (makes_of object).undeclared, object]
   split
   · next value _ => exact made_edge value
   · intro _ h
@@ -633,7 +633,7 @@ theorem listEdges_second {m : PartMove} (moved : partMove? rd.names (.node "retu
     ∀ ed ∈ listEdges prm sp src f pt rd fuel es i true,
       Made { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } fuel a ed := by
   unfold listEdges
-  simp only [there, moved, object, ↓reduceIte]
+  simp only [there, moved, (makes_of object).undeclared, object, ↓reduceIte]
   split
   · next value _ => exact made_edge value
   · intro _ h

@@ -99,7 +99,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
         simp only [pendingStep, hr] at hss
         cases hss
         cases recv with
-        | none => exact .inl (.of_eq (StoreSame.endOfLife_none_store hr))
+        | none => exact .inl (.of_eq (StoreSame.endOfLife_none_store (u := m₃) hr))
         | some d =>
           obtain ⟨f, callers, x, _, rfl⟩ := due.root
           obtain ⟨ob, _, _, _, _, _, put, _⟩ := life_put hr
@@ -108,7 +108,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
           · have same : o = o' := by
               cases kind : ob.kind <;> rw [kind] at eq <;> cases eq <;> rfl
             subst o'
-            refine .inr (.inr ⟨?_, ConsumeKeeps.endOfLife_dead hr⟩)
+            refine .inr (.inr ⟨?_, ConsumeKeeps.endOfLife_dead (u := m₃) hr⟩)
             change m₃.store.root? (.state o) = none
             unfold RootKept.Same at kept
             rw [kept, ← eq, Store.root?_setRoot_self]
