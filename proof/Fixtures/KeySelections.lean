@@ -1,5 +1,7 @@
 import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
+import Fixtures.DeclaredPlaces
+import Whitefoot.OpJudgments
 import Whitefoot.StateReadingProof
 
 /-!
@@ -71,5 +73,109 @@ private def written (src : Source) : List String := Id.run do
   let sets := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
   OwnFixture.expectEq "entries under a key set, then under a byte string"
     (sets.map (selection src), written src) (List.replicate 3 "selected", List.replicate 2 "selected")
+
+/-! ## Where the map and the set lie
+
+Each program is one borrow. `s` is a struct of a map and a set, `held` a reference
+to another map that already carries a key set, `kept` a reference to a set that
+carries another, and `twin` holds the keys of the set in `s`. The expected order
+of the key sets is the map's, those the set is reached with, and the set itself. -/
+
+private def pairStore (set : Prelude.KeySet) : Store :=
+  [("s", Held.owned (.agg false 0 (Parts.ofList [some (.emptyMap 0), some set.owned]))), ("table", .owned (.emptyMap 0)),
+    ("twin", .owned set.owned), ("a", .owned ({} : Prelude.KeySet).owned), ("b", .owned ({} : Prelude.KeySet).owned),
+    ("bad", .owned (.int 64 false 3)), ("p", .ref (at_ "s")), ("held", .ref (at_ "table") [at_ "a"]),
+    ("kept", .ref ((at_ "s").below [1]) [at_ "b"]), ("again", .ref ((at_ "s").below [1])),
+    ("far", .ref (at_ "nowhere"))].foldl
+    (fun s x => s.setRoot (at_ x.1).root (some x.2)) ({ acts := [act] } : Store)
+
+/-- The fields of `s`, whose type the fixture's reading does not have. -/
+private def paired : RowParams :=
+  { params with
+    step := fun _ s => match s.tokens.map (·.text) with
+      | [".", "users"] => some 0
+      | [".", "chosen"] => some 1
+      | _ => none }
+
+private def names_ : List (String × String) :=
+  ["s", "table", "twin", "a", "b", "bad", "p", "held", "kept", "again", "far"].map fun x => (x, x)
+
+/-- The atom a one-line program borrows or reads. -/
+private def atomOf (text : String) : Option (Source × Tree) := do
+  let src := readSource (← DeclaredPlaces.treeOf s!"fn main() -> result: u64 pure \{\n  let x = {text};\n  return 0_u64;\n}\n")
+  let f ← src.fn? "main"
+  let rhs ← (← stmtAt f.body [0]).stmt.kids.find? (·.prod == "ordinary_let_rhs")
+  let [atom] := (← rhs.kids.find? (·.prod == "expr")).kids | none
+  return (src, atom)
+
+private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
+  let (src, atom) ← atomOf text
+  let row := withAtom paired src act names_ 60 atom keep
+  return (row, execRow {} row (pairStore set) [])
+
+/-- What fails of a borrow that is to select the entries of the map at `map` in the
+order of the set's keys, with these key sets in this order, reading the set at
+`by_` once and last. -/
+private def selects (text : String) (map by_ : Place) (keys : List Place) : List String :=
+  [{}, MapMeasures.oneKey, MapMeasures.twoKeys].filterMap fun set =>
+    match ran set text with
+    | none => some "no program"
+    | some (_, .stuck why) => some why
+    | some (_, .ok t evs _) =>
+      let accesses := RowEvent.accesses evs
+      let sets := (accesses.filter (·.kind == .read)).map (·.place)
+      if t.root? (at_ "result").root != some (.range map.keyedBase (set.keys.map map.entry) keys) then some "another selection"
+      else if sets.getLast? != some by_ || (sets.filter (· == by_)).length != 1 then some "another reading of the set"
+      else none
+
+private def stops (text : String) : String :=
+  match ran MapMeasures.oneKey text with
+  | some (_, .stuck why) => why
+  | some _ => "no stop"
+  | none => "no program"
+
+private def users := (at_ "s").below [0]
+private def chosen := (at_ "s").below [1]
+
+#eval OwnFixture.expectEq "selections by the places of the map and the set"
+  [selects "&s.users[s.chosen]" users chosen [chosen], selects "&p^.users[p^.chosen]" users chosen [chosen],
+   selects "&held^[s.chosen]" (at_ "table") chosen [at_ "a", chosen],
+   selects "&s.users[kept^]" users chosen [at_ "b", chosen], selects "&s.users[again^]" users chosen [chosen],
+   selects "&held^[kept^]" (at_ "table") chosen [at_ "a", at_ "b", chosen],
+   selects "&held^[twin]" (at_ "table") (at_ "twin") [at_ "a", at_ "twin"]] (List.replicate 7 [])
+
+-- The check tells a missing part, another order and an equal set apart, also of no entries.
+#eval OwnFixture.expectEq "selections with other key sets"
+  ([[at_ "b", chosen], [at_ "a", chosen], [at_ "a", at_ "b"], [at_ "b", at_ "a", chosen], [at_ "a", at_ "b", at_ "twin"]].map
+    fun keys => selects "&held^[kept^]" (at_ "table") chosen keys)
+  (List.replicate 5 (List.replicate 3 "another selection"))
+
+/-! ## What stops a selection
+
+The map's place is evaluated before the set's, so where neither can be, the map's
+stops the row. -/
+
+#eval OwnFixture.expectEq "stops"
+  (["&table^[s.none]", "&s.none[table^]", "&s.users[s.none]", "&s.users[far^]", "&s.users[bad]", "s.users[s.chosen]"].map stops)
+  ["a referent step of a value that is no reference", "a field place waits for part L4",
+   "a field place waits for part L4", "a read of a place that does not exist, holds no value or does not admit it",
+   "the selecting key set is malformed", "entries selected outside a borrow"]
+
+/-! ## The types at a bracket [OP-4] -/
+
+private def judged (base offset : Ty) (use : SubscriptUse) : Verdict :=
+  judgeOp4 (Inventory.of []) (fun _ => .derived)
+    { base, offset, use, offsetTerm := .name "i", baseTerm := .name "m" }
+
+private def map := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def array := Ty.prelude "Array" [Ty.u8] [.lit 2]
+
+#guard (judged map keySetTy .borrowPlace).accepts && (judged map byteRunTy .other).accepts && (judged array Ty.u64 .other).accepts
+-- A key set outside the end of a borrow, an integer of a map, and a key set or a byte key of an array.
+#guard [judged map keySetTy .other, judged map Ty.u64 .other, judged map Ty.u64 .borrowPlace, judged array keySetTy .borrowPlace,
+    judged array byteRunTy .other].all fun v =>
+  match v with
+  | .reject "OP-4" _ "offset" _ _ => true
+  | _ => false
 
 end KeySelections
