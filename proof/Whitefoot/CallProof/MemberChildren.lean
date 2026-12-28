@@ -33,15 +33,16 @@ def CallNodes (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realizat
   ∀ q s z fr child fn i f b, q < p → BeginsAt c env (ms q) s z fr (ms (q + 1)) child →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b → (b.node i).callSite? ≠ none
 
-/-- A resolved contribution at the initial frame of this member. -/
+/-- Recover the mode only through the first child on the actor's
+ancestry. Direct operands have no such child. -/
 def FrameContributions (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
     (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p j : Nat)
-    (g : Frame SourcePt) (y : StrandId) (index : Nat) : Prop :=
-  ∀ q s z fr fn i f b, j < q → q < p → RunningFrame c env (ms q) s z fr →
+    (g : Frame SourcePt) (y : StrandId) (index t : Nat) (x : ActId) (a : Access) : Prop :=
+  x ≠ (y, 0) → ∀ q s z fr child fn i f b, j < q → q < t →
+    BeginsAt c env (ms q) s z fr (ms (q + 1)) child → BegunFrom c env ms p child x →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
-    ∀ X ∈ nodeContributes prog b i, ∀ arg, X.path.root = .refParam arg →
-      ∀ whole, (r.states fn i).resolve X.path = some whole →
-        ContributionAt prog r view ms j q g fr index fn i b X arg whole
+    FullNode prog r (ms q) fr (ms (j + 1)).store fn i b a.writes a.place →
+    InitialReadings prog r view ms j q g fr index fn i b a
 
 /-- Regardless of the depth of the actor or whether any callee is still
 live, the initial call gives the mode of this physical access. -/
@@ -49,7 +50,7 @@ theorem MemberInputs.listed_child (I : MemberInputs c env r J view ms p)
     (F : Reading prog c r env ms p t n s x a)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (calls : CallNodes prog c env r ms p y)
-    (readings : FrameContributions prog c env r view ms p j g y k.index)
+    (readings : FrameContributions prog c env r view ms p j g y k.index t x a)
     (from_ : BegunFrom c env ms p (y, 0) x) (other : x ≠ (y, 0))
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (fresh : FreshIn ms j t n y a) (jt : j < t) :
@@ -62,8 +63,11 @@ theorem MemberInputs.listed_child (I : MemberInputs c env r J view ms p)
   have qp := Nat.le_of_lt lt
   have jq : j < q := begun_later R.run L.begins.begins L.begins.lt .self qp
     (first ▸ running_allocated begins.running)
+  obtain ⟨_, look, act⟩ := F.made.actor
+  have qt : q < t := begun_later R.run begins lt below (Nat.le_of_lt F.lt)
+    (actor_allocated (R.run.started (Nat.le_of_lt F.lt)) (List.mem_of_find?_eq_some look) act)
   exact I.listed_initial R L passed (F.member_clean L from_ passed fresh jt).1 qp begins.running first
-    at' full (readings q s' z fr gn h gf gb jq lt begins.running first at')
+    at' full (readings other q s' z fr child gn h gf gb jq qt begins below first at' full)
 
 omit [TypeSys T] [ContractReads K] in
 theorem FullNode.recalled {m : Machine SourcePt} {fn : String} {i : Nat} {b : BodyView T}

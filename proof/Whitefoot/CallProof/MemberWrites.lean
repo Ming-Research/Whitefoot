@@ -139,6 +139,20 @@ theorem Reading.child_node (F : Reading prog c r env ms p t n s x a)
 
 variable {Q : Type} {J : Judges Q} {view : LaunchReading SourcePt Q T}
 
+/-- Only a route selected at member entry for the present access can
+request a contribution. A position read must belong to this path. -/
+def InitialReadings (prog : Prog T K) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (j q : Nat)
+    (g fr : Frame SourcePt) (index : Nat) (fn : String) (i : Nat) (b : BodyView T)
+    (a : Access) : Prop :=
+  ∀ X ∈ nodeContributes prog b i, ∀ arg, X.path.root = .refParam arg →
+    (a.writes = true → X.write = true) →
+    ∀ whole l, (r.states fn i).resolve X.path = some whole →
+      (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads (r.states fn i).tc) →
+      Hit (r.states fn i).tc (r.val (ms q) fr) (ms (j + 1)).store fr.act (r.targets (ms q) fr)
+        a.writes a.place l.duringCall →
+      ContributionAt prog r view ms j q g fr index fn i b X arg whole
+
 /-- At entry the read comparison has already excluded outside writes.
 Only the reading of the resolved contribution is needed here, with no
 further premises about intermediate selections or length changes. -/
@@ -151,12 +165,10 @@ theorem MemberInputs.listed_initial (I : MemberInputs c env r J view ms p)
     {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (at_ : AtNode prog r fr.point fn i f b)
     (full : FullNode prog r (ms q) fr (ms (j + 1)).store fn i b a.writes a.place)
-    (readings : ∀ X ∈ nodeContributes prog b i, ∀ arg, X.path.root = .refParam arg →
-      ∀ whole, (r.states fn i).resolve X.path = some whole →
-        ContributionAt prog r view ms j q g fr k.index fn i b X arg whole) :
+    (readings : InitialReadings prog r view ms j q g fr k.index fn i b a) :
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
   obtain ⟨X, mem, ⟨arg, root⟩, mode, whole, l, res, route, sel, selected, hit⟩ := full.route
-  have C := readings X mem arg root whole res
+  have C := readings X mem arg root mode whole l res route ⟨sel, selected, hit⟩
   obtain ⟨_, _, _, _, _, listed, ordinary, writes, together⟩ := C.reading
   have before := R.initial_walk I.rows L qp run first at_ (C.named f) root res
     (l := l) (route.imp_right And.right) C.held C.target selected

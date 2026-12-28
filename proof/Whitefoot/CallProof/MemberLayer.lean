@@ -98,7 +98,7 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (ms : Nat → Machine SourcePt) (p j t n : Nat) (g : Frame SourcePt) (y : StrandId)
     (index : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop where
   calls : CallNodes prog c env r ms p y
-  frames : FrameContributions prog c env r view ms p j g y index
+  frames : FrameContributions prog c env r view ms p j g y index t x a
   keeps : ∀ u, u ≤ t → ∀ act, BegunFrom c env ms p (y, 0) act → InUse c env ms u act →
     ActivationKeepsArguments c env prog r ms u act
   readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →

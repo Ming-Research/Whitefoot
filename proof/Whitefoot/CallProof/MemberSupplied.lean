@@ -90,7 +90,7 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     (fresh : FreshIn ms j t n y a) (outer : OuterReads c env view ms p t y a)
     (passed : PassedTo c env r ms p (y, 0) t a.place) (free : ¬ Race (ms j).trace)
     (calls : CallNodes prog c env r ms p y)
-    (frames : FrameContributions prog c env r view ms p j g y k.index)
+    (frames : FrameContributions prog c env r view ms p j g y k.index t x a)
     (keeps : ∀ u, u ≤ t → ∀ act, BegunFrom c env ms p (y, 0) act → InUse c env ms u act →
       ActivationKeepsArguments c env prog r ms u act)
     (readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
