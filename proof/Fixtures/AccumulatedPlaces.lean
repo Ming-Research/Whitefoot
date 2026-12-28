@@ -260,8 +260,7 @@ structure Refused where
   source : Source
   fn : String := "main"
   first : SPos := [5]
-  /-- The model cannot follow a write through a copy of a reference. -/
-  unresolvedWrite : Bool := false
+  checkResolvedWrite : Bool := false
 
 def refused : List Refused := [
   { name := "a kept sum of two accumulated fields",
@@ -301,8 +300,8 @@ def refused : List Refused := [
   { name := "a value kept elsewhere through a reference the member forms",
     source := histogramWith ["    let r = &h[k];", "    set a[i] = r^;", "    set r^ = r^ +wrap 1_u64;"], first := [6] },
   { name := "such a reference bound to another variable, a limit of the model",
-    source := histogram ["    let r = &h[k];", "    let q = r;", "    set q^ = q^ +wrap 1_u64;"],
-    unresolvedWrite := true },
+    checkResolvedWrite := true,
+    source := histogram ["    let r = &h[k];", "    let q = r;", "    set q^ = q^ +wrap 1_u64;"] },
   { name := "a subscript assigned after a reference was formed by it",
     source := histogram ["    let r = &h[k];", "    set k = 0_u64;", "    set h[k] = r^ +wrap 1_u64;"] },
   { name := "the same by way of a temporary",
@@ -389,9 +388,8 @@ def Refused.problem (r : Refused) : Option String :=
     match s.members DerivedSites.params r.source with
     | some [(m, true)] =>
       let j := siteJudges DerivedSites.params r.source [] []
-      if r.unresolvedWrite then
-        if m.accesses.any fun a => a.use.writes && a.place.isNone then none
-        else some s!"{r.name}: no unresolved write"
+      if r.checkResolvedWrite && !(m.accesses.any fun a => a.use.writes && a.place.isSome) then
+        some s!"{r.name}: no resolved write through the copied reference"
       else if m.barred j then some s!"{r.name}: the member is barred before comparing accesses"
       else none
     | _ => some s!"{r.name}: the member or the proof of its obligations is missing"

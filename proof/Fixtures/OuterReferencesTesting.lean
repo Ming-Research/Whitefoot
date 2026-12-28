@@ -93,6 +93,10 @@ def formedAgain (offset : String) : Source :=
     "    let q = &a[n..6_u64];", offset, "    let v = r^[k];", "    set q^[i] = v;"])
 
 def questions : List (String × Source × Asked × Bool) := [
+  ("a row of an array of arrays", grid ("  let r = &m^[k];" :: times 3 ["    set r^[i] = i;"]), .loop [1], true),
+  ("two columns of rows not known apart",
+    grid ["  let r = &m^[0_u64];", "  let q = &m^[k];", "  set r^[1_u64] = 1_u64;", "  set q^[2_u64] = 2_u64;"], .pair [2], true),
+  ("the row by the parameter's name", grid (times 3 ["    set m^[k][i] = i;"]), .loop [0], true),
   -- [STATE-3]: which starts are one value.
   ("products in the two orders", starts ["  let x = lo * hi;", "  let y = hi * lo;"] 0 1, .pair [10], true),
   ("the same, one element", starts ["  let x = lo * hi;", "  let y = hi * lo;"] 0 0, .pair [10], false),
@@ -206,24 +210,21 @@ def lengthOfRun : Source :=
 
 /-- Programs whose statements or loop [PAR-1] and [PAR-2] permit to overlap, and
 which have no site because the types this model reads of a source are part
-L3's to complete (#762): it reads no type of an array of arrays and none of a
+L3's to complete (#762): it reads no type of a
 measure's value, and takes a call with a run among its parameters to reach a
 one-word cell [TYPE-12]. -/
 def withoutTypes : List (String × Source × Asked) := [
-  ("a row of an array of arrays", grid ("  let r = &m^[k];" :: times 3 ["    set r^[i] = i;"]), .loop [1]),
-  ("two columns of rows not known apart",
-    grid ["  let r = &m^[0_u64];", "  let q = &m^[k];", "  set r^[1_u64] = 1_u64;", "  set q^[2_u64] = 2_u64;"], .pair [2]),
   ("two calls, each given a run",
     helped ["  let r = &a[0_u64..2_u64];", "  let q = &a[2_u64..4_u64];", "  pad(s: r);", "  pad(s: q);"], .pair [3]),
   ("a loop up to the run's length",
     lengthOfRun, .loop [6]),
   -- No reference is named: what is missing is the types and not the place a
   -- reference leads to.
-  ("the row by the parameter's name", grid (times 3 ["    set m^[k][i] = i;"]), .loop [0]),
   ("a loop up to the array's length",
     sixth ["  let n = a.len;", "  for (i in 0_u64..n) {", "    set a[i] = i;", "  }"], .loop [2])]
 
--- What it does not read of them: the parameter `m`, the binding `n`, and that
+-- The site reader supplies the nested array type missing from secondCaseParamTys.
+-- Still missing are the type of the binding `n` and the fact that
 -- a call of `pad` reaches no such cell, as it reads of one of `put`.
 #guard (secondCaseParamTys (grid []) "pour").map (·.1) == ["k"]
 #guard ((lengthOfRun.fn? "part").map fun f =>
