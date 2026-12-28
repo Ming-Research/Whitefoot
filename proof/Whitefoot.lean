@@ -1504,6 +1504,7 @@ import Whitefoot.DescribeProof.LedRuns
 import Whitefoot.DescribeProof.LedCaptures
 import Whitefoot.DescribeProof.LedParameters
 import Whitefoot.DescribeProof.LedTransfers
+import Whitefoot.DescribeProof.LedStarts
 import Whitefoot.DescribeProof.LedPaths
 import Whitefoot.DescribeProof.LedObservations
 import Whitefoot.DescribeProof.LedMatches
