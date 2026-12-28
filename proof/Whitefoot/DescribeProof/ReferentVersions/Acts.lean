@@ -96,7 +96,7 @@ theorem values_change (laws : StateLaws σ) (well : st.WellFormed = true)
       intro eq
       subst wk
       exact ctx.typed
-    obtain ⟨_, _, _, _, edit⟩ := edit_through well cover formed known taken output.1 after
+    obtain ⟨_, _, _, _, _, edit⟩ := edit_through well cover formed known taken output.1 after
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact edit.values laws well formed.1.2 cover output.1 separate ctx.rows apart before (ctx.fits _ _ _ _ edit)
   | _ => cases change

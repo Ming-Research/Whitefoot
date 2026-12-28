@@ -202,7 +202,8 @@ theorem edit_through (well : st.WellFormed = true) (cover : CoversUnder σ st a 
     (taken : ActTaken σ st v a b (.through ref path wk ver)) (keeps : KeepsInputs st v u)
     (after : CoversUnder σ (st.perform (.through ref path wk ver)) b u) :
     ∃ t : RefTarget, ∃ p c,
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected u (evalAll σ u st)) = [t] ∧
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+      throughPlace σ st v a.store ref t path = some p ∧
       Edit st (st.perform (.through ref path wk ver)) a b u wk t.root p c := by
   obtain ⟨t, p, c, _, sel, one, _, dest, gave, put, same, attr, apart, _, hist, _⟩ := taken
   have memo := evalAll_kept (wellFormed_iff.1 well) keeps
@@ -220,8 +221,9 @@ theorem edit_through (well : st.WellFormed = true) (cover : CoversUnder σ st a 
     funext target
     unfold RefTarget.selected
     rw [memo, holds]
-  rw [← selected] at one
-  exact ⟨t, p, c, one, memo.symm ▸ gave, put, same, attr, apart, hist, ⟨o, ty, base, q, W⟩,
-    through_others W well formed one⟩
+  have after_ := one
+  rw [← selected] at after_
+  exact ⟨t, p, c, one, dest, memo.symm ▸ gave, put, same, attr, apart, hist, ⟨o, ty, base, q, W⟩,
+    through_others W well formed after_⟩
 
 end Kernel.ReferentVersions

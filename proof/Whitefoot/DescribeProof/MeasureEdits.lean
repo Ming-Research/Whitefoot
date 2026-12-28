@@ -36,7 +36,7 @@ write's path, including the active tags of the physical subvalue. -/
 theorem single_edit_at (value : ValueAt σ row s r d ty (.ref z keys) (some old))
     (single : d.mode.isSome = false)
     (member : e ∈ row) (writes : e.cat = .writes) (param : e.path.param = d.parameter)
-    (atCut : cut = e.path.below) (walk : walkPath σ idx old ty path = some (cut, el))
+    (atCut : cut = e.path.below) (route : TypeLeads σ (tagsIn old) ty cut el)
     (way : TypeLeads σ (tagsAt s (z.below cut)) el tail target)
     (present : (ownedAt s ((z.below cut).below tail)).isSome = true)
     (typed : typedHeld σ (.owned y) target = true) :
@@ -48,8 +48,8 @@ theorem single_edit_at (value : ValueAt σ row s r d ty (.ref z keys) (some old)
     exact congrArg (fun x : Option Owned => x.bind Owned.tag?) (same q)
   rw [← tags] at way
   rw [← same tail] at present
-  have route := leads_append (leads_of_walk _ _ _ _ _ walk) way
-  exact ⟨fun _ => fits_some (fits_path route present (Bool.and_eq_true_iff.mp typed).2), by simp [single]⟩
+  have full := leads_append route way
+  exact ⟨fun _ => fits_some (fits_path full present (Bool.and_eq_true_iff.mp typed).2), by simp [single]⟩
 
 /-- A subrange's ordinal has already been translated to the original
 capture index. Only the selected element supplies the base of the walk. -/

@@ -126,3 +126,33 @@ end MeasureCuts
 #print axioms Kernel.StateProof.direct_write_at
 #print axioms Kernel.StateProof.physical_through_at
 #print axioms Kernel.DescribeProof.traced_return_inputs
+#print axioms Kernel.DescribeProof.frame_write_at
+#print axioms Kernel.DescribeProof.origin_measure_inputs
+#print axioms Kernel.StateProof.untouched_bases
+#print axioms Kernel.StateProof.projected_slot_typed
+
+namespace MeasureCuts
+
+open Kernel Kernel.StateProof Kernel.ReferentVersions
+
+-- The state a point's facts are measured in is the raw state after all the
+-- acts of the edge. Its own measure closure is not needed to read it.
+example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {id : ActId} {row : List RowEntry} {p : SPt} {st : State (R.setting src)}
+    {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop} {acts : List (Act (R.setting src))}
+    {v : SValuation} (know : RunsKnown R src) (accepts : R.Accepts src)
+    (cases_ : OriginCases R src m prior s id row) (origin : Origin R src m prior s id p st a inputs)
+    (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (taken : ActsTaken (R.setting src) st acts a b inputs out) (given : out v)
+    (cover : CoversUnder (R.setting src) (st.applyAll acts) b v) {x : String × String}
+    (plain : Extend.PlainlyRead (st.applyAll acts) x) {r ver : String} {ty target : (R.setting src).Ty}
+    {path : SPath} (root : (st.applyAll acts).rootVer r = some ver) (type : (st.applyAll acts).tyOf ver = some ty)
+    (single : (st.applyAll acts).projectionOf r = none)
+    (node : (⟨x.1, .val (.read ver path), target⟩ : SNode (R.setting src)) ∈ (st.applyAll acts).nodes)
+    {w : Owned} (content : contentIn (evalAll (R.setting src) v (st.applyAll acts)) x.1 = some (.owned w)) :
+    (R.setting src).typed w target = true :=
+  (DescribeProof.origin_measure_inputs (post := []) know accepts cases_ origin
+    (by rw [List.append_nil]; exact listed) taken given cover).2.2 x plain _ node rfl r ver ty path root type single
+    (.inr ⟨target, node⟩) w content
+
+end MeasureCuts

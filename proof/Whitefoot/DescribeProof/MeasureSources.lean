@@ -1,6 +1,8 @@
 import Whitefoot.DescribeProof.MeasureActs
 import Whitefoot.DescribeProof.MeasureCallInputs
 import Whitefoot.DescribeProof.OwnWriteTyped
+import Whitefoot.DescribeProof.ReferentVersions.FrameRows
+import Whitefoot.DescribeProof.ReferentVersions.Origins
 
 /-! # Source evidence for the versions used by a measure -/
 
@@ -65,7 +67,7 @@ theorem physical_through_at {t : RefTarget} {p : Place} {y old : Owned} {ty : σ
       ∀ x ∈ c.typedPlaces rty, ∃ u ∈ rootPlaces st a t.root, ∃ q, x.1 = u.1.below q ∧
         TypeLeads σ (tagsAt a.store u.1) u.2 q x.2)
     (boundary : ∀ z ks, h = .ref z ks →
-      ∃ idx steps el, walkPath σ idx old ty steps = some (e.path.below, el) ∧
+      ∃ el, TypeLeads σ (tagsIn old) ty e.path.below el ∧
         TypeLeads σ (tagsAt a.store z) ty e.path.below el) :
     PhysicalEdit σ a.store e ty h old p (some (.owned y)) := by
   obtain ⟨c, rty, content, refTy, selected⟩ := through_parts goes
@@ -90,7 +92,7 @@ theorem physical_through_at {t : RefTarget} {p : Place} {y old : Owned} {ty : σ
   simp only [rootPlaces, type, formal, cap, Option.map_some, Option.getD_some] at member
   refine ⟨present, y, target, rfl, fit, ?_, ?_⟩
   · intro z ks eq rest atCut
-    obtain ⟨idx, steps, el, walk, step⟩ := boundary z ks eq
+    obtain ⟨el, route, step⟩ := boundary z ks eq
     rw [eq] at member
     obtain rfl := List.mem_singleton.mp member
     change p = z.below (q ++ tail) at location
@@ -101,7 +103,7 @@ theorem physical_through_at {t : RefTarget} {p : Place} {y old : Owned} {ty : σ
     have same := List.append_cancel_left (split.symm.trans pathEq)
     subst suffix
     rw [tagsAt_below] at suffixWay
-    exact ⟨idx, steps, el, walk, suffixWay⟩
+    exact ⟨el, route, suffixWay⟩
   · intro run es ks eq i z slot rest atSlot el elem
     rw [eq] at held member
     simp only [captureTyped, Bool.and_eq_true] at held
@@ -119,11 +121,155 @@ theorem physical_through_at {t : RefTarget} {p : Place} {y old : Owned} {ty : σ
     rw [← paths]
     exact way
 
+/-- The version and the store take the same typed steps down to each row
+entry containing the write. Agreement at the entry does not give the
+variants above it. An entry elsewhere, perhaps below another variant,
+needs no route. -/
+def CutRoutes (st : State σ) (a : ArrivalAt σ) (v : SValuation) (saved : Store)
+    (row : List RowEntry) (id : ActId) (p : Place) : Prop :=
+  ∀ r d ver ty z ks old, st.formal? r = some d → st.rootVer r = some ver → st.tyOf ver = some ty →
+    a.capture d = some (.ref z ks) → contentValue (evalAll σ v st) ver = some old →
+    ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → UnderEntry saved id e p →
+      ∃ el, TypeLeads σ (tagsIn old) ty e.path.below el ∧ TypeLeads σ (tagsAt a.store z) ty e.path.below el
+
+/-- A write through a reference, at the one target selected before it.
+The replacement and its place come from the act taken. -/
+theorem through_write_at {α : Type} {body : Body α} {saved : Store} {id : ActId}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) (cover : CoversUnder σ st a v)
+    (before : AtFormals st v (ValueAt σ body.row a.store)) (sep : Separate st a)
+    (rows : CutRows st a saved body id) (apart : ParameterWritesApart saved body id)
+    (formed : (Act.through ref path wk ver).formedIn st = true)
+    (stands : WriteStands st v a (.through ref path wk ver))
+    (typed : Act.WritesTyped st (.through ref path wk ver))
+    (taken : ActTaken σ st v a b (.through ref path wk ver))
+    (owned : ∀ p h, WrittenAt st v a p (some h) (.through ref path wk ver) → ∃ y, h = .owned y)
+    (led : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+      ∀ c rty, contentIn (evalAll σ v st) (st.canon ref) = some c →
+      (st.tyOf (st.canon ref)).bind σ.referent = some rty →
+      ReferentThere σ a.store rty c ∧
+      ∀ x ∈ c.typedPlaces rty, ∃ u ∈ rootPlaces st a t.root, ∃ q, x.1 = u.1.below q ∧
+        TypeLeads σ (tagsAt a.store u.1) u.2 q x.2)
+    (routes : ∀ t p, throughPlace σ st v a.store ref t path = some p →
+      CutRoutes st a v saved body.row id p) :
+    let T := st.perform (.through ref path wk ver)
+    ∃ u, ActOutput st (.through ref path wk ver) v u ∧ CoversUnder σ T b u ∧
+      AtFormals T u (ValueAt σ body.row b.store) ∧ VersionsTyped T u := by
+  have ordinary : wk ≠ .effect := by intro eq; subst wk; exact typed
+  obtain ⟨u, raw, output⟩ := FormsProof.act_covered laws wf formed cover taken
+  obtain ⟨t, p, c, one, goes, edit⟩ := edit_through wf cover formed ordinary taken output.1 raw
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  have rooted := formed.1.2
+  have gave := edit.gave
+  rw [FollowsProof.evalAll_kept (Extend.wellFormed_iff.mp wf) output.1] at gave
+  have replaced : ∃ y, c = some (.owned y) := by
+    cases wk with
+    | effect => exact absurd rfl ordinary
+    | consumed => exact absurd rfl stands.1
+    | value name =>
+      obtain ⟨g, eq⟩ := Option.isSome_iff_exists.mp gave.2
+      subst c
+      obtain ⟨y, eq⟩ := owned p g ⟨⟨t, one, goes⟩, gave⟩
+      exact ⟨y, congrArg some eq⟩
+  obtain ⟨y, eq⟩ := replaced
+  subst c
+  have kept := edit.values laws wf rooted cover output.1 sep rows apart before (by
+    intro d formal
+    refine edit_fits_at laws wf rooted cover before output.1 rows edit formal ?_
+    intro version ty h old root type cap found e mem cat param under
+    obtain ⟨base, _, agree⟩ := cover.2.2.2.1 (t.root, version) (mem_of_lookup _ root)
+    dsimp only at agree
+    unfold RootAgreement at agree
+    rw [formal] at agree
+    obtain ⟨h', ty', parts⟩ := Iterations.formalParts_of laws agree
+    have same := Option.some.inj
+      ((captured laws cover formal root (parameter_root rooted formal root) parts.capture).symm.trans cap)
+    subst h'
+    have same := Option.some.inj (parts.verTy.symm.trans type)
+    subst ty'
+    refine physical_through_at laws stands typed goes gave formal cap (by rw [root, Option.bind_some, type])
+      parts.held (led t one) ?_
+    intro z ks eq
+    exact routes t p goes _ _ _ _ z ks old formal root type (by rw [cap, eq]) found e mem cat param under)
+  exact ⟨u, output, raw, kept, (raw_bases laws raw kept).2⟩
+
 end StateProof
 
 namespace DescribeProof
 
-open StateProof
+open StateProof DescribeProof.OwnWriteApart
+
+/-- A write of a running row. The source node and the machine give the
+row entries, their separation, the owned replacement and the place the
+reference leads to. Coverage is asked before the write only. -/
+theorem frame_write_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {i j : Nat}
+    {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {bv : BodyView R.BodyTy} {n : Nat}
+    {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy} {st : State (R.setting src)}
+    {a b : ArrivalAt (R.setting src)} {held : SValuation → Prop} {v : SValuation} {act : Act (R.setting src)}
+    (K : RowFacts R w permits src env start received m prior s f i j body fn bv n o rt)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
+    (led : WritesLed R src env start m prior) (on : OnEdge R src m prior s f [act] st a held)
+    (own : act.writes = true) (given : held v) (cover : CoversUnder (R.setting src) st a v)
+    (before : AtFormals st v (ValueAt (R.setting src) body.row a.store))
+    (stands : WriteStands st v a act) (typed : act.WritesTyped st)
+    (taken : ActTaken (R.setting src) st v a b act)
+    (routes : ∀ ref path wk ver, act = .through ref path wk ver → ∀ t p,
+      throughPlace (R.setting src) st v a.store ref t path = some p →
+      CutRoutes st a v m.store body.row f.act p) :
+    ∃ u, ActOutput st act v u ∧ CoversUnder (R.setting src) (st.perform act) b u ∧
+      AtFormals (st.perform act) u (ValueAt (R.setting src) body.row b.store) ∧
+      VersionsTyped (st.perform act) u := by
+  have laws := K.premises.laws
+  obtain ⟨wf, formed, sep, _⟩ := trail_on K outside on ⟨v, given⟩
+  simp only [State.actsFormed, Bool.and_true] at formed
+  have rooted := formed_rooted formed own
+  obtain ⟨rows, _, apart⟩ := frame_cut K free reach ready on cover rooted (fun r d formal => by
+    obtain ⟨ver, _, _, root, _⟩ := before r d formal
+    exact ⟨ver, root⟩)
+  cases act with
+  | write root path wk ver => exact direct_write_at laws wf cover before sep rows apart formed stands typed taken
+  | through ref path wk ver =>
+    refine through_write_at laws wf cover before sep rows apart formed stands typed taken ?_ ?_
+      (routes ref path wk ver rfl)
+    · exact fun p g at_ => K.reach.owned ref path wk ver st a held on v given cover p g at_
+    · intro t one c rty content type
+      obtain ⟨there, leads, _⟩ :=
+        led s f ready ref path wk ver st a held on v given cover stands.2.1 stands.2.2.1 t one c rty content type
+      exact ⟨there, leads⟩
+  | _ => cases own
+
+/-- Read the state before measure closure at any prefix of a transfer.
+The two origins are the activation's own point and a call within its row.
+The valuation is any one the prefix admits and that covers this state. -/
+theorem origin_measure_inputs {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {id : ActId} {row : List RowEntry} {p : SPt}
+    {st : State (R.setting src)} {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
+    {pre post : List (Act (R.setting src))} {v : SValuation}
+    (know : RunsKnown R src) (accepts : R.Accepts src) (cases_ : OriginCases R src m prior s id row)
+    (origin : Origin R src m prior s id p st a inputs)
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (taken : ActsTaken (R.setting src) st pre a b inputs out) (given : out v)
+    (cover : CoversUnder (R.setting src) (st.applyAll pre) b v) :
+    let σ := R.setting src
+    let raw := st.applyAll pre
+    PointValues.SingleBases raw v ∧ VersionsTyped raw v ∧
+      ∀ name, Extend.PlainlyRead raw name → ∀ node ∈ raw.nodes, node.name = name.1 →
+      ∀ r ver ty path, raw.rootVer r = some ver → raw.tyOf ver = some ty → raw.projectionOf r = none →
+      Bounds.ReadsAt raw ver path name.1 → ∀ x, contentIn (evalAll σ v raw) node.name = some (.owned x) →
+        σ.typed x node.ty = true := by
+  obtain ⟨well, _⟩ := cases_.start know accepts origin
+  have formed := transfers_formed R src accepts know.reads _ _ _ listed
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  have wf := FormsProof.acts_wellFormed know.laws well formed.1
+  have values := cases_.values know accepts origin listed taken v given cover
+  obtain ⟨single, bases⟩ := raw_bases know.laws cover values
+  refine ⟨single, bases, ?_⟩
+  intro name _ node member eq r ver ty path root type plain read x content
+  rw [← eq] at read
+  exact raw_measure_read know.laws wf bases root type plain member read content
 
 /-- Follow the argument and continuation acts of this return. The entry
 and the return belong to the same activation in the given prefix. The

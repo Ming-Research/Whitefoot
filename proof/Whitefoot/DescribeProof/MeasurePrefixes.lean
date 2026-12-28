@@ -51,6 +51,18 @@ theorem acts_version_inputs {acts : List (Act σ)} {prior out : SValuation → P
   have values := support.apply laws wf formed taken start w done raw
   exact ⟨w, done, kept, steps, well, raw, values, raw_bases laws raw values⟩
 
+/-- A step of another strand keeps the values at the same valuation,
+the parameters' complete versions included. -/
+theorem untouched_bases (laws : StateLaws σ) (wf : st.WellFormed = true) (cover : CoversUnder σ st a v)
+    (before : AtFormals st v (ValueAt σ row a.store)) (carried : CarriedHold σ st v a.entry a.store a.history)
+    (entry : b.entry = a.entry) (place : b.place = a.place) (took : b.took = a.took)
+    (away : Untouched σ st v a b) :
+    CoversUnder σ st b v ∧ AtFormals st v (ValueAt σ row b.store) ∧
+      PointValues.SingleBases st v ∧ VersionsTyped st v := by
+  obtain ⟨after, _⟩ := untouched_inputs laws wf cover carried entry place took away
+  have values := values_untouched before away
+  exact ⟨after, values, raw_bases laws after values⟩
+
 end StateProof
 
 namespace DescribeProof
