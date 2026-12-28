@@ -59,8 +59,11 @@ theorem sharing_row (h : DescribePremises w permits src env start received) (cov
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (others : OthersKeep R src env m prior)
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
-    (H : Here R src m prior s f strand fn s0 st0 inputs) (group : R.rowGroup src f.point = .sharing) :
+    (ready : Ready m s f) (source : R.InSource src f.point) (group : R.rowGroup src f.point = .sharing)
+    (at_ : m.strand? s = some strand) :
     SharingRow R src env m prior s f strand := by
+  obtain ⟨strand', fn, s0, st0, inputs, H⟩ := here_of h covered free so described ready source
+  obtain rfl := Option.some.inj (at_.symm.trans H.at_)
   by_cases early : f.point.phase = 0 ∨ f.point.phase = afterPartMove
   · cases sharing_head (pt := f.point) (sp := R.stateParams src) (prm := R.params src)
         H.caller H.fn_ H.stands early group with

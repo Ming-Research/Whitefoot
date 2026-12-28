@@ -60,6 +60,19 @@ def instanceFinish (t : CallTarget) (dest : Option Place) (n : SourcePt) (hs : L
       | .supplied entry => .finish (.start entry args dest n (if dest.isNone then some t.release else none))
       | .host .. => .outside "a start of a host function"
 
+/-- With a successor present, only the target kind determines whether
+the row starts the supplied function or rejects a host start. -/
+theorem start_target_row (prm : RowParams) (src : Source) (act : ActId)
+    (scope : List (String × String)) (fuel : Nat) (t : CallTarget) (args : List Tree)
+    (dest : Option Place) (n : SourcePt) :
+    startTargetRow (fun q _ => q) prm src act scope fuel t args dest (some n) =
+      withAtoms prm src act scope fuel args (instanceFinish t dest n) := by
+  unfold startTargetRow
+  apply congrArg (withAtoms prm src act scope fuel args)
+  funext hs
+  unfold instanceFinish
+  cases kind : t.kind <;> rfl
+
 theorem instance_finish (t : CallTarget) (dest : Option Place) (n : SourcePt) :
     LaunchFinish (t.params.map (·.1)) dest n (instanceFinish t dest n) := by
   intro hs

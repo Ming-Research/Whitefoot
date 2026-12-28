@@ -144,7 +144,8 @@ theorem expr_launches (kind : pi.stmt.prod = "expr_stmt") (next : pi.next = foll
       obtain ⟨vals, names⟩ := count t args inst
       rw [names, vals]
       refine ⟨_, instance_finish t _ _, ?_⟩
-      simp only [stmtRow, early0, kind, kids, call, body, next, on, Option.map_some, ↓reduceIte, object, plain, inst] <;> rfl
+      simp only [stmtRow, early0, kind, kids, call, body, next, on, Option.map_some, ↓reduceIte, object, plain, inst]
+      exact start_target_row ..
 
 /-- One whose result a binding takes. -/
 theorem let_launches (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none)
@@ -181,7 +182,8 @@ theorem let_launches (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt =
       rw [names, vals]
       refine ⟨_, instance_finish t _ _, ?_⟩
       simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, body, next, on, Option.map_some,
-        Nat.zero_ne_one, beq_iff_eq, ↓reduceIte, object, plain, inst] <;> rfl
+        Nat.zero_ne_one, beq_iff_eq, ↓reduceIte, object, plain, inst]
+      exact start_target_row ..
 
 end Forms
 
