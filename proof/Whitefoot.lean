@@ -184,6 +184,7 @@ import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.JoinParts
 import Whitefoot.StateProof.JoinMeasures
 import Whitefoot.StateProof.BoundReads
+import Whitefoot.StateProof.WholeMeasures
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants

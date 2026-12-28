@@ -15,7 +15,7 @@ open Bounds Extend ObligationProblem
 
 variable {τ : RelSetting} {t u : Term} {r : Rel}
 
-private theorem linear : ∀ (t : Term) (l : Lin), Term.lin τ t = some l →
+theorem linear : ∀ (t : Term) (l : Lin), Term.lin τ t = some l →
     ∀ p ∈ l.terms, p.1.reads ⊆ t.reads := by
   intro t l h p hp
   cases t with
@@ -253,5 +253,51 @@ theorem part_typed {T : State σ} {v : SValuation} {ends : List (String × Strin
   apply typed (e,m) read n hn en c
   rw [en, value, ← ek]
   exact hc
+
+open Parts in
+theorem parts_typed {v : SValuation} (laws : StateLaws σ) (theory : σ.theorySup = sup σ.toRelSetting)
+    {j : String} {i : Nat} {rem : List (Nat × State σ)} {fork : State σ}
+    (wf : WF s) (typed : MeasuresTyped σ s v) (took : v.took j = some i) (mem : (i,s) ∈ rem) :
+    ∀ (vs : List (JoinedVer σ)) (T : State σ), WF T → (∀ n ∈ s.nodes, n ∈ T.nodes) →
+      (∀ ver ∈ vs, (⟨ver.1, .ver (.joined j ver.2.1), ver.2.2⟩ : SNode σ) ∈ T.nodes) →
+      MeasuresTyped σ T v → MeasuresTyped σ (vs.foldl (verParts σ fork rem) T) v
+  | [], _, _, _, _, h => h
+  | ver :: vs, T, w, sub, joined, old => by
+    rw [List.foldl_cons]
+    have q := verParts_wf laws w fork rem ver
+    refine parts_typed laws theory wf typed took mem vs _ q.2 (fun n hn => q.1.adds.nodes n (sub n hn))
+      (fun r hr => q.1.adds.nodes _ (joined r (List.mem_cons_of_mem _ hr))) ?_
+    refine old.of_facts w q.2 q.1.adds.nodes (fun _ _ => rfl) ?_
+    unfold verParts
+    split
+    · exact fun _ h no => False.elim (no h)
+    intro f hf new plain r eq p hp
+    let placed := verPlaced rem T ver
+    have wp : QuietWF T placed.1 := foldl_placePart_wf laws ver.1 _ (T, []) w
+    have node := wp.1.adds.nodes _ (joined ver List.mem_cons_self)
+    have data : ∀ p ∈ placed.2, PartNode placed.1 ver.1 p.1 p.2 :=
+      foldl_placed laws _ (T, []) w node fun p h => by cases h
+    have inc : ∀ n ∈ s.nodes, n ∈ placed.1.nodes := fun n hn => wp.1.adds.nodes n (sub n hn)
+    have same := partEnds_same laws wf.wellFormed wp.2.wellFormed inc node took data
+    rcases foldl_addPart_facts ver.1 _ _ hf with prior | ⟨b,hb,_,_,route,body⟩
+    · rw [(foldl_placed_facts ver.1 _ (T, [])).1] at prior
+      exact False.elim (new prior)
+    have none : b.1.1.route = none := by
+      rw [← route]
+      exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true.mp plain).2
+    have bound : b.1 ∈ verBounds σ fork rem ver placed := mem_of_mem_zipIdx (x := b.1) (k := b.2) hb
+    obtain ⟨_,ok,_⟩ := selectedPartSup bound mem (by simp [partInput,none])
+    rw [body] at eq
+    cases eq
+    have src := part_source theory none ok hp
+    have out := factsWF_foldl (g := addPart ver.1) wp.2
+      (verBounds σ fork rem ver placed).zipIdx fun _ _ w b _ => addPart_wf w ver.1 b
+    have ht := part_typed wf wp.2 inc typed same src
+    unfold TypedName
+    rw [out.1.nodes]
+    intro n hn name c hc
+    rw [Growing.content_cases v wp.2.wellFormed out.2.wellFormed out.1.quiet.adds.nodes
+      (.inl (has_of_mem hn))] at hc
+    exact ht n hn name c hc
 
 end Kernel.StateProof.BoundReads

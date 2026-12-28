@@ -1,0 +1,104 @@
+import Whitefoot.StateProof.BoundReads
+
+/-! # Sources of whole-value join bounds and carried forms -/
+
+namespace Kernel.StateProof.BoundReads
+open Extend Bounds ObligationProblem
+
+variable {τ : RelSetting} {σ : StateSetting} {st fork : State σ}
+  {bs : List Bounded} {rem : List (Nat × State σ)} {f : Form} {barred : List String}
+  {x m : String}
+
+private theorem cmp_reads {op : Cmp} {a b : Term} {l : Lin} (h : l ∈ op.asBounds τ a b) :
+    ∀ p ∈ l.terms, p.1.reads ⊆ a.reads ++ b.reads := by
+  unfold Cmp.asBounds at h
+  split at h
+  · rename_i u v hu hv
+    have base : ∀ p ∈ (u.plus (Lin.scale (-1) v)).terms, p.1.reads ⊆ a.reads ++ b.reads := by
+      intro p hp
+      rcases plus_atoms (lin_shape a u hu).1 hp with hm | hm
+      · obtain ⟨q,hq,e⟩ := List.mem_map.mp hm
+        rw [← e]
+        exact fun _ r => List.mem_append_left _ (linear _ _ hu q hq r)
+      · obtain ⟨q,hq,e⟩ := List.mem_map.mp hm
+        obtain ⟨s,hs,d⟩ := List.mem_map.mp (scale_atoms hq)
+        rw [← e, ← d]
+        exact fun _ r => List.mem_append_right _ (linear _ _ hv s hs r)
+    have neg : ∀ p ∈ (Lin.scale (-1) (u.plus (Lin.scale (-1) v))).terms,
+        p.1.reads ⊆ a.reads ++ b.reads := by
+      intro p hp
+      obtain ⟨q,hq,e⟩ := List.mem_map.mp (scale_atoms hp)
+      rw [← e]
+      exact base q hq
+    cases op <;> simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+    all_goals first | contradiction | (rcases h with rfl | rfl <;> assumption) | (subst l; first | exact base | exact neg)
+  · cases h
+
+private theorem rel_reads {r : Rel} {l : Lin} {b : Bool} (h : l ∈ r.boundsWhere τ b) :
+    ∀ p ∈ l.terms, p.1.reads ⊆ r.reads := by
+  induction r generalizing b with
+  | cmp op a c => cases b <;> simp only [Rel.boundsWhere] at h <;> exact cmp_reads h
+  | truth1 op a ih =>
+    cases op <;> cases b <;> simp only [Rel.boundsWhere] at h
+    all_goals first | cases h | exact ih h
+  | truth2 op a c ha hc =>
+    cases op <;> cases b <;> simp only [Rel.boundsWhere] at h
+    all_goals first | (exact False.elim (List.not_mem_nil h)) |
+      (rcases List.mem_append.mp h with h | h
+       · exact fun p hp _ m => List.mem_append_left _ (ha h p hp m)
+       · exact fun p hp _ m => List.mem_append_right _ (hc h p hp m))
+  | _ => cases b <;> cases h
+
+/-- A carried inequality can supply a later state form even though it is
+not itself a fact. Keep its measured names alongside the plain ones. -/
+def Demand (st : State σ) (p : String × String) : Prop :=
+  PlainlyRead st p ∨ ∃ c ∈ st.carried, p ∈ c.rel.valueMeasures
+
+def Supported (st : State σ) (l : Lin) : Prop :=
+  ∀ x m, Term.measure (.name x) m ∈ l.toTerm.reads → Demand st (x,m)
+
+private theorem state_supported (facts : fork.facts ⊆ st.facts) (forms : fork.carried ⊆ st.carried)
+    (hf : f ∈ stateForms σ fork bs barred) : Supported st f.F := by
+  unfold stateForms at hf
+  dsimp only at hf
+  rcases List.mem_append.mp hf with hf | hf
+  · obtain ⟨g,hg,hf⟩ := List.mem_flatMap.mp hf
+    obtain ⟨mem,plain⟩ := List.mem_filter.mp hg
+    cases eq : g.stated with
+    | range _ => rw [eq] at hf; cases hf
+    | rel r =>
+      rw [eq] at hf
+      obtain ⟨l,hl,hf⟩ := List.mem_flatMap.mp hf
+      dsimp only at hf
+      split at hf
+      · cases hf
+      obtain ⟨hs,hhs,rfl⟩ := List.mem_map.mp hf
+      intro x m h
+      obtain ⟨p,hp,read⟩ := term_reads.mp h
+      obtain ⟨q,hq,rfl⟩ := List.mem_map.mp hp
+      have ha := ren_atom (bs := bs) (l := l) (choice_mem hhs).2 q.1
+      change Term.measure (.name x) m ∈ (Lin.renameAtom (renOf hs) q.1).reads at read
+      rcases ha with ⟨_,_,_,_,_,e,_⟩ | e
+      · rw [e] at read
+        simp [Term.reads,Term.norm,Term.normAt,Term.formedReads] at read
+      rw [e] at read
+      exact .inl ⟨g,facts mem,(Bool.and_eq_true.mp plain).2,r,eq,
+        measure_mem (rel_reads (r := r) (b := true) hl q hq read)⟩
+  · obtain ⟨c,hc,hf⟩ := List.mem_flatMap.mp hf
+    obtain ⟨l,hl,hf⟩ := List.mem_flatMap.mp hf
+    dsimp only at hf
+    split at hf
+    · cases hf
+    obtain ⟨hs,hhs,rfl⟩ := List.mem_map.mp hf
+    intro x m h
+    obtain ⟨p,hp,read⟩ := term_reads.mp h
+    obtain ⟨q,hq,rfl⟩ := List.mem_map.mp hp
+    have ha := ren_atom (bs := bs) (l := l) (choice_mem hhs).2 q.1
+    change Term.measure (.name x) m ∈ (Lin.renameAtom (renOf hs) q.1).reads at read
+    rcases ha with ⟨_,_,_,_,_,e,_⟩ | e
+    · rw [e] at read
+      simp [Term.reads,Term.norm,Term.normAt,Term.formedReads] at read
+    rw [e] at read
+    exact .inr ⟨c,forms hc,measure_mem (rel_reads (r := c.rel) (b := true) hl q hq read)⟩
+
+end Kernel.StateProof.BoundReads
