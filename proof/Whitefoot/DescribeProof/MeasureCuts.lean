@@ -54,13 +54,18 @@ theorem call_fold_at (wf : st.WellFormed = true)
     rw [supply]
     exact evalAll_supply v st _ newInputs_fresh
   have place : u.place = v.place := by subst u; rfl
-  have sel : RefTarget.selected u = RefTarget.selected v := by
+  have sel : ∀ memo, RefTarget.selected u memo = RefTarget.selected v memo := by
+    intro memo
     subst u
     rfl
+  have held : ∀ root ref, heldWithin σ st u root ref = heldWithin σ st v root ref := by
+    intro root ref
+    unfold heldWithin
+    rw [same, place]
   have rows : ∀ ref t row, rowPlaces σ st u a.store ref t row = rowPlaces σ st v a.store ref t row := by
     intro ref t row
     unfold rowPlaces
-    simp only [heldWithin, same, place, sel]
+    simp only [sel, same, place, held]
   have paths : PathAt st info u a.store r = PathAt st info v a.store r := by
     funext q
     simp only [PathAt, PathsOf, pathOf, chosenTargets, rows, same, place, sel]
