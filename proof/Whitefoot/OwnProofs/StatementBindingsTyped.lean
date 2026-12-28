@@ -827,7 +827,7 @@ theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
   exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
 
 /-- A step from a reached machine whose statement bindings are typed by the objects they name
-leads to such a machine. -/
+leads to such a machine. The source's begin types suffice: nothing is asked of the next row. -/
 theorem typed_step {m₁ m₂ : Machine P} {src : StepSource} (hr : R.Reached m₁) (inv : BindersTyped R m₁)
     (step : stepAt R.code R.env m₁ src = some m₂) : BindersTyped R m₂ := by
   have carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m₁ o t →

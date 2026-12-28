@@ -585,7 +585,7 @@ theorem delivery_held (reach : R.Reached m) (run : R.AgreedRun m) :
       obtain ⟨u, e, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨live, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
       have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
-      have h : R.StepFrom m s st m' := ⟨here, run.agree, found, taken, run.share, run, reach.2.2.2.2⟩
+      have h : R.StepFrom m s st m' := ⟨here, run.agree, found, taken, run.share, run, reach.edge here.2.2.1 taken⟩
       rcases step_left h (fun o d owes => (old here st mem o d owes).1) y hy with ⟨before, ne⟩ | plain | ⟨o', d', owes, value, clears⟩
       · obtain ⟨owes, value, clears⟩ := old here y before o d due
         obtain ⟨f, callers, x, frames, _⟩ := kept live before owes
