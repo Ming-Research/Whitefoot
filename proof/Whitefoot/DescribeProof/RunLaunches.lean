@@ -448,8 +448,8 @@ theorem described_on (formed : ∀ p st, R.stateAt src p = some st → st.WellFo
     (apart : (R.symbolic src).joinOf f.point = none)
     (constants : ConstantsKept (R.setting src).toRelSetting m0.store m.store)
     (kept : R.NamesKept src m m0 before s g)
-    (empty : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act)
-      f.point f.readAct = [])
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
     (startless : ∀ (r : StrandReach) (s0 s1 : Store) (es : List RowEvent) (entry : SourcePt)
       (args : List (String × Held)) (dest : Option Place) (next : SourcePt) (rel : Option (Owned → List ObjId)),
       execRow r (Code.rowAt (R.code src) g.point g.act) s0 [] ≠ .ok s1 es (.start entry args dest next rel))
@@ -611,7 +611,7 @@ theorem runLaunchesTaken : RunLaunchesTaken := by
     ?_ (fun r s0 s1 es entry args dest next rel ran => ?_)
     ((so.before _ (List.suffix_refl _)).1 s _ viewed0 (by
       have name := (site_point ((siteAt_viewed (c := R.code src) (viewNames m0.running) g.point).trans at_) form).1
-      show ((R.source src).fn? (g.point.asStatement (viewNames m0.running)).fn).isSome = true
+      show ((R.code src).base.source.fn? (g.point.asStatement (viewNames m0.running)).fn).isSome = true
       rw [name, fn_]
       rfl))
   · rw [frame_reads, frame_reads]
