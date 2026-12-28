@@ -2944,7 +2944,8 @@ theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWi
 theorem parameterRootsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
     {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
     (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (act : ActId) (b : Body Ty) :
-    ExitFacts.parameterRoots t act b := (rowRefs h run (idle h run) (reached h).1 res).parameterRoots act b
+    ExitFacts.parameterRoots t act b :=
+  (rowRefs h run (idle h run) (reached h).1 (fun _ _ _ _ => trivial) res).parameterRoots act b
 
 /-- What a row's control passes and saves, after the row. -/
 private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
