@@ -1704,10 +1704,10 @@ import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.DescribeProof.Returns.Interval
 import Whitefoot.DescribeProof.Returns.Listed
 import Whitefoot.DescribeProof.Returns.Parameters
+import Whitefoot.DescribeProof.Returns.PartsReplaced
 import Whitefoot.DescribeProof.Returns.Positions
 import Whitefoot.DescribeProof.Returns.Reads
 import Whitefoot.DescribeProof.Returns.Restore
-import Whitefoot.DescribeProof.Returns.RootFits
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Signature

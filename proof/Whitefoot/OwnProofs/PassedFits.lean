@@ -276,6 +276,41 @@ theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String 
   obtain ⟨_, rfl⟩ := (front_order shape order).2.2.2 (ours.trans act.symm)
   exact here
 
+/-- What the activation does to a root there before it: from the store it begins
+over to the one its last row leaves, writes under the places the call's
+written paths select. A place none of them lies strictly above keeps a value. -/
+theorem Begun.edits {w : Ongoing R} {before store : Store} {args : List (String × Held)}
+    {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root) (there : before.holds q = true) :
+    FrameStep.Edits (WritesUnder.Under w.chosen) q.root before store ∧
+      (Spared w.chosen q → store.holds q = true) := by
+  obtain ⟨atEnd, _⟩ := h.under.through h.reached path reach run res
+  have same : m₁.store.root? q.root = before.root? q.root := by
+    rw [h.stored]
+    refine bindArgs_other _ _ _ _ fun z eq => ?_
+    rw [eq] at older
+    exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) older
+  have present : m₁.store.holds q = true := by
+    unfold Store.holds at there ⊢
+    rw [FrameStep.get?_of_root same]
+    exact there
+  have stands : Standing q.root m₁.store := by
+    intro act name eq
+    refine (FrameStep.inv_reaches h.reached.2.2.1 (FrameStep.inv_start R.code)).bound act name ?_
+    rw [← eq]
+    cases held : m₁.store.root? q.root with
+    | some _ => rfl
+    | none =>
+      unfold Store.holds at present
+      rw [FrameStep.get?_of_root?_none held] at present
+      cases present
+  obtain ⟨_, edits, stay⟩ := h.under.moves h.reached.2.2.1 path reach (fun _ => run.2.1) older stands
+  obtain ⟨edits', stay'⟩ := atEnd.last reach (allAgree_of_agreeing returnAgrees R n reach) run res ours older
+  exact ⟨((FrameStep.Edits.same .refl same).trans edits).trans edits',
+    fun spared => stay' q rfl spared (stay q rfl spared (.inl present))⟩
+
 /-- **What a reference an activation was passed selects is of its parameter's
 type**, as the activation begins and once its last row has run. -/
 theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
@@ -334,32 +369,15 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
       exact FitEdit.fit_of_same (FrameStep.get?_of_root (by rw [eq]; exact consts c)) fit
     have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
     have older := old q hq
-    obtain ⟨value, there⟩ := EntriesTyped.occupied fit
-    have same : m₁.store.root? q.root = before.root? q.root := by
-      rw [h.stored]
-      refine bindArgs_other _ _ _ _ fun z eq => ?_
-      rw [eq] at older
-      exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) older
-    have present : m₁.store.holds q = true := by
+    have present : before.holds q = true := by
+      obtain ⟨value, there⟩ := EntriesTyped.occupied fit
       unfold Store.holds
-      rw [FrameStep.get?_of_root same, there]
+      rw [there]
       rfl
-    have stands : Standing q.root m₁.store := by
-      intro act name eq
-      refine (FrameStep.inv_reaches h.reached.2.2.1 (FrameStep.inv_start R.code)).bound act name ?_
-      rw [← eq]
-      cases held : m₁.store.root? q.root with
-      | some _ => rfl
-      | none =>
-        unfold Store.holds at present
-        rw [FrameStep.get?_of_root?_none held] at present
-        cases present
     have spared : Spared w.chosen q :=
       fun c hc => protected_of_proper (targets c hc q hq)
-    obtain ⟨_, edits, stay⟩ := h.under.moves h.reached.2.2.1 path reach (fun _ => run.2.1) older stands
-    obtain ⟨edits', stay'⟩ := atEnd.last reach (allAgree_of_agreeing returnAgrees R n reach) run res ours older
-    have whole' := ((FrameStep.Edits.same .refl same).trans edits).trans edits'
-    have holds := stay' q rfl spared (stay q rfl spared (.inl present))
+    obtain ⟨whole', stays⟩ := h.edits path reach run res ours older present
+    have holds := stays spared
     have holes : Holes R.tc rt w.chosen q.root
         (written m₁.store w.body w.call.act q.root) before store := by
       -- A hole is a target of the reference a written parameter was passed.

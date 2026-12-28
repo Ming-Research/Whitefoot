@@ -1,12 +1,13 @@
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.DescribeProof.Returns.RootFits
+import Whitefoot.OwnProofs.WrittenFits
 
 /-!
 # The arguments a call writes through, at its end
 
 Chapter 8 lists what a call writes by the callee's row (`rowWrites`). The same
 row in chapter 7 names the parameter (`writesParam`), so what the call passed
-for it holds values of its type at the callee's end (`written_held`).
+for it holds values of its type at the callee's end (`written_fits`), and the
+values above it keep their shape (`written_above`).
 -/
 
 namespace Kernel.DescribeProof.Returns
@@ -16,9 +17,10 @@ open ClauseReads
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-/-- Each place an argument names holds a value of its type at the call and at the
-callee's end, where the callee's row writes through the parameter, and lies
-apart from the destinations the call left empty. -/
+/-- What an argument selects is of its parameter's referent type at the call and at
+the callee's end, where the callee's row writes through the parameter, and lies
+apart from the destinations the call left empty. The values above it have the same
+shape at both. -/
 theorem written_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -30,17 +32,16 @@ theorem written_passed (h : DescribePremises w permits src env start received)
     {dests : List Place}
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    {st : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
-    (state : R.stateAt src (SPt.of g.point) = some st) {k : Frame SourcePt} {rs : List Owned}
+    {k : Frame SourcePt} {rs : List Owned}
     {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {x : String}
     {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites info.callee) {ty : (R.setting src).Ty}
     (param : (x, ty) ∈ info.ctx.params) {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty)
-    {v : Held} (given : (x, v) ∈ passed) {p : Place} (hp : p ∈ heldPlaces v) :
-    letI := R.bodyTypes src
-    (∃ A, typedAt (R.cells src) store ((w.realized src env start received).rootTy strand.frames store) A p = true ∧
-      holdsFitExcept (R.cells src) store A p [] = true ∧ holdsFitExcept (R.cells src) atEnd.store A p [] = true) ∧
-      ∀ d ∈ dests, store.get? d = none → d.overlaps p = false := by
+    {v : Held} (given : (x, v) ∈ passed) :
+    v.counted ∧ ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
+      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+      ∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
+        (atEnd.store.get? z).map Held.shape = (store.get? z).map Held.shape := by
   letI := R.bodyTypes src
   have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
   obtain ⟨under, n, later, below, callers, returns, afterRow, frames, waits⟩ := ends.returns
@@ -82,6 +83,16 @@ theorem written_passed (h : DescribePremises w permits src env start received)
     rw [name]
     exact of_name
   obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_f
+  -- The type both views give the parameter's referent.
+  obtain ⟨sig', entered', _, _, params', _⟩ := h.reads.declared f hf decl declared
+  obtain rfl := Option.some.inj (entered.symm.trans entered')
+  obtain ⟨rootTy, _, _, equations, decls⟩ := h.bindings f hf entry fa 0 cb point enter callee
+  have rooted : rootTy x = some ty := by
+    have mem := param
+    rw [ctx, params'] at mem
+    obtain ⟨⟨y, t, r⟩, listed, eq⟩ := List.mem_map.1 mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    exact equations.parameter entered listed
   have agree := agreed decl declared (entry_formed h.reads code hf entered)
   have inSig : (x, ty, ((R.setting src).referent ty).isSome) ∈ (decl.sig f.name).params := by
     rw [ctx] at param
@@ -125,15 +136,16 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨v', one, two, refers'⟩ := entry_pair bound.names bound.copies inBody
   obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
-  have mem : p ∈ ts := by
-    cases v with
-    | owned => cases targets
-    | ref => cases targets; exact hp
-    | range => cases targets; exact hp
+  have own := decls e₉.root ty a.type .ref rooted (StructuralRow.param_decl bound.distinct inBody)
+  rw [referent] at own
+  obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ pending mode stack row.row at_ caller atNode
+    last called callee
+  have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨_, []⟩ v
+    ((Store.get?_root _ _).trans (begun.root given))
   rw [Machine.afterRow_store]
-  have fits := CallWrites.written_fits from_ pending mode stack row.row at_ caller atNode last called callee path ownedₙ
-    runₙ resₙ began inBody two targets written
-  exact ⟨CallWrites.written_held from_ pending mode stack row.row at_ caller atNode last called callee path ownedₙ runₙ
-    resₙ began inBody two targets written mem, fun d hd gone => fits.taken d hd gone p mem⟩
+  exact ⟨counted, a.type, ts, own, targets, CallWrites.written_fits from_ pending mode stack row.row at_ caller atNode
+    last called callee path ownedₙ runₙ resₙ began inBody two targets written, fun p hp z above strict =>
+      CallWrites.written_above from_ pending mode stack row.row at_ caller atNode last called callee path ownedₙ runₙ
+        resₙ began inBody two targets written hp above strict⟩
 
 end Kernel.DescribeProof.Returns
