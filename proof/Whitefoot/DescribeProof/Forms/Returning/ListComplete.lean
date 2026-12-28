@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Returning.ArgumentSlots
 import Whitefoot.DescribeProof.Forms.Returning.CalleeEnded
 import Whitefoot.DescribeProof.Forms.Returning.ListArrived
 import Whitefoot.DescribeProof.Forms.Returning.ListCalls
@@ -34,29 +35,10 @@ structure AtItem (R : Reader) (src : SourceProgram) (env : Env) (start : EntrySt
 /-- What the rows of a list's stages leave in the slots, where another part
 of the proof gives it.
 
-- `held`, `spent`: a row that holds operands keeps the older slots, and the
-  held bindings are unselected once an ordinary item has read them.
-- `arguments`: the evaluation of a call's arguments keeps the older slots.
 - `inPlace`: an operation carried out where it stands writes its result.
 - `host`: the host's result is written before the activation arrives again. -/
 structure ItemsKeep (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (fn : SourceFn) (es : List Tree) (s : StrandId) : Prop where
-  held : ∀ {n earlier g strand s0 st0 inputs i e move},
-    AtItem R src env start received fn es s n earlier g strand s0 st0 inputs i false e →
-    partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [e]) = some move →
-    KeepsSlots R src env n s g strand i
-  spent : ∀ {n earlier g strand s0 st0 inputs i e stmt rd written value gone},
-    AtItem R src env start received fn es s n earlier g strand s0 st0 inputs i true e →
-    ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
-      g.point.pos s0.stmt e true stmt rd written value gone →
-    declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = none →
-    objectOf (R.params src) (R.source src) value = none →
-    LeavesSpent R src n earlier s g strand rd.names value gone i es.length
-  arguments : ∀ {n earlier g strand s0 st0 inputs i second e store events entry args dests resume},
-    AtItem R src env start received fn es s n earlier g strand s0 st0 inputs i second e →
-    execRow strand.reach (Code.rowAt (R.code src) g.point g.act) n.store [] =
-      .ok store events (.call entry args dests resume) →
-    Earlier g.act i n.store store
   inPlace : ∀ {n earlier g strand s0 st0 inputs i second e stmt rd written value gone dc},
     AtItem R src env start received fn es s n earlier g strand s0 st0 inputs i second e →
     ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
@@ -114,7 +96,8 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
   rcases ends with ⟨eq, move, rest, moves, rfl, rfl⟩ | ⟨eq, value, chosen, delivers⟩
   · have phase := congrArg SourcePt.phase eq
     exact predecessor_held h free so.execution ready arrives row True.intro here.named here.caller index phase
-      (keep.held atItem moves)
+      fun _ _ _ ran _ _ step found =>
+        (hold_keeps h free (newest_reached soThen.execution) here stageAt item moves ran step found).2
   · have phase := congrArg SourcePt.phase eq
     obtain ⟨stmt, rd, written, gone, form⟩ : ∃ stmt rd written gone,
         ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
@@ -126,6 +109,10 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
     cases delivers with
     | body calls =>
       obtain ⟨dc, declared⟩ := called_declared here h.accepts h.reads stageAt item form calls
+      have jumps : PlainJump R src n g strand := fun _ _ _ jump => by
+        rw [row.row] at jump
+        cases jump
+      have older := call_keeps h free (newest_reached soThen.execution) here jumps stageAt item form calls row.row
       obtain ⟨k, rs, atEnd, returned⟩ := callee_ended h free so.execution ready arrives row
       have source : R.InSource src f.point := by
         show ((R.source src).fn? f.point.fn).isSome = true
@@ -138,7 +125,7 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
         rw [place] at standsF
         exact Option.some.inj (standsF.symm.trans stands)
       exact predecessor_after_call h free covered so ready arrives here.named rfl here.caller index item phase row
-        returned (keep.arguments atItem row.row) now_ placed ret exprs (by simp [← same, declared]) form declared
+        returned older now_ placed ret exprs (by simp [← same, declared]) form declared
     | host _ => exact keep.host so ready arrives atItem row
     | ends _ stops =>
       rw [stops] at goes
@@ -162,13 +149,7 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
             | some _ =>
               rw [declared, is] at same
               exact absurd same (by simp)
-          refine predecessor_ordinary h free so ready arrives row once here others expressions writes stageAt item form
-            original declared object ?_
-          cases second with
-          | true => exact keep.spent atItem form declared object
-          | false =>
-            cases form with
-            | direct => exact fun _ _ _ _ _ _ mem => absurd mem List.not_mem_nil
-            | held _ _ late => cases late
+          exact predecessor_ordinary h free so ready arrives row once here others expressions writes stageAt item form
+            original declared object
 
 end Kernel.FormsProof.ListStage

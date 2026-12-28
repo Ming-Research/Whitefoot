@@ -184,18 +184,6 @@ theorem predecessor_object
         stageAt item form object t evs control ran m1 st1 step found
       exact ⟨on, filled.value⟩)
 
-/-- The bindings that leave on an ordinary item's edge are unselected
-once its row has read them. -/
-def LeavesSpent (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
-    (s : StrandId) (f : Frame SourcePt) (strand : Strand SourcePt) (names : List (String × String))
-    (value : Tree) (gone : List String) (i n : Nat) : Prop :=
-  ∀ fuel t evs ctl, execRow strand.reach
-    (withExpr (Q := SourcePt) (R.params src) (R.source src) f.readAct names fuel value fun h =>
-      .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed n i })))
-    m.store [] = .ok t evs ctl →
-    ∀ z ∈ gone, (R.reading src m prior s f).place z = some (.binding f.readAct z) ∧
-      referentBinding z = none ∧ Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z)
-
 /-- An ordinary expression writes a Held, over the operands as written or
 as the row before held them. The later read of the slot supplies ownership
 when the return packs its components. -/
@@ -220,8 +208,7 @@ theorem predecessor_ordinary
       g.point.pos s0.stmt e second stmt rd written value gone)
     (original : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (undeclared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = none)
-    (object : objectOf (R.params src) (R.source src) value = none)
-    (spent : LeavesSpent R src n earlier s g strand rd.names value gone i es.length) :
+    (object : objectOf (R.params src) (R.source src) value = none) :
     ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior :=
   predecessor_filled h free so.execution ready arrives row once here.named here.caller
     (stage (pt := g.point) (s0 := s0) stageAt).2.2.1 item (by
@@ -231,7 +218,7 @@ theorem predecessor_ordinary
         ((stepBy_started (R.started src start received) env n s).trans step) jump
       obtain ⟨type, inside, name⟩ := ordinary_source here h.accepts h.reads h.laws stageAt item form original object
       have filled := (ordinary_row h free reach others here expressions writes jumps stageAt item form undeclared
-        object inside name spent).2 t evs control ran m1 st1 step found
+        object inside name).2 t evs control ran m1 st1 step found
       rw [type] at filled
       exact filled)
 
