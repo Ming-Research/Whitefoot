@@ -38,6 +38,40 @@ private theorem exchange_part {A B : Owned} {p q : Path} {x : Option Owned}
       cases w <;> first | rfl | cases shape
   · cases parent
 
+/-- A write whose address is computed by a plain path edits a part
+reached by steps of the version's type. -/
+theorem exchange_way {st T : State σ} {a : ArrivalAt σ} {z : SValuation}
+    {root old : String} {ty : σ.Ty} {base p : Place} {path : Path} {y : Held}
+    (change : Wrote st T a z root old ty base p path (some y))
+    (plain : st.projectionOf root = none) (loc : z.place root = some base)
+    {steps : SPath} (found : placeAtPath σ st z root steps = some p)
+    (A : Owned) (content : contentIn (evalAll σ z st) old = some (.owned A)) :
+    ∃ el, TypeLeads σ (tagsIn A) ty path el := by
+  have lands := change.lands
+  unfold Lands at lands
+  rw [plain] at lands
+  have atPath : p = base.below path := lands
+  unfold placeAtPath at found
+  rw [loc, change.rootVer, plain] at found
+  cases steps with
+  | nil =>
+    have eq : base = p := Option.some.inj found
+    have same : base.path ++ path = base.path ++ [] := by
+      rw [List.append_nil]
+      exact congrArg Place.path (eq.trans atPath).symm
+    rw [List.append_cancel_left same]
+    exact ⟨ty, .nil _ _⟩
+  | cons step rest =>
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, content, change.oldTy] at found
+    obtain ⟨⟨r, el⟩, walk, last⟩ := Option.bind_eq_some_iff.1 found
+    dsimp only at last
+    split at last
+    · have eq : base.below r = base.below path := (Option.some.inj last).trans atPath
+      have same : r = path := List.append_cancel_left (congrArg Place.path eq)
+      rw [← same]
+      exact ⟨el, leads_of_walk _ _ _ _ _ walk⟩
+    · cases last
+
 /-- The address at the end of a path is computed with the new version.
 The type of the first path protects the layout words used by the second,
 and the OP-11 comparison protects every strict ancestor. -/
@@ -82,7 +116,7 @@ theorem exchange_path_same (laws : StateLaws σ) {st T : State σ} {a : ArrivalA
             rw [atPath] at eq
             exact List.append_cancel_left (congrArg Place.path eq)
           rcases written with ⟨empty, _⟩ | ⟨V, B, _, oldValue, value, edit⟩
-          · exact ne ((off (by rw [empty]; exact List.nil_prefix)).symm.trans empty)
+          · exact False.elim (ne ((off (by rw [empty]; exact List.nil_prefix)).symm.trans empty))
           cases content.symm.trans oldValue
           obtain ⟨el, leads⟩ := way A content
           have kept := walk_led laws leads walk edit off (by intro e; cases e)
