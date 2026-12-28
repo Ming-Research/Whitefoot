@@ -7,7 +7,8 @@ open Extend ReadMapProof
 
 variable {σ : StateSetting}
 
-theorem call_measures {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
+/-- Keep the actual write and clause supplies with the typed continuation. -/
+theorem call_measure_inputs {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
     {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
@@ -16,12 +17,21 @@ theorem call_measures {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
     (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (typed : MeasuresTyped σ st v) :
-    ∃ w, FromCall st info a a' result.held prior w ∧ KeepsInputs st v w ∧
+    ∃ w,
+      (∃ before, KeepsInputs st v before ∧ CallInputs st info a' before ∧
+        CoversUnder σ (callValued σ st info) a' before ∧ KeepsInputs (callValued σ st info) before w ∧
+        w = before.supply ((info.result, some result.held) :: (callReadMap σ st info).2.batch σ
+          (returnFrame σ params result a.store a'.store a'.history)) ∧
+        before = v.supply (CallWrites.newInputs st (callWritten σ st info) (rootContent st a')) ∧
+        CallWrites.Reached st before (rootContent st a') (CallWrites.PathAt st info before a.store)
+          (CallWrites.PathAt st info before a.store) (callWritten σ st info) ∧
+        CallWrites.Storing st (callWritten σ st info) info a a' before (callValued σ st info)) ∧
+      FromCall st info a a' result.held prior w ∧ KeepsInputs st v w ∧
       CoversUnder σ (callContinuation σ st info) a' w ∧ MeasuresTyped σ (callContinuation σ st info) w :=
 by
-  obtain ⟨w, ⟨nodes, keep, sub, facts, agrees⟩, fromCall, raw, _, selected⟩ :=
+  obtain ⟨w, ⟨nodes, keep, sub, facts, agrees⟩, fromCall, raw, writes, selected⟩ :=
     call_batches laws wf formed input covered returned args res posts invs
-  refine ⟨w, fromCall, keep, raw, ?_⟩
+  refine ⟨w, writes, fromCall, keep, raw, ?_⟩
   let s := (callReadMap σ st info).1
   let m := (callReadMap σ st info).2
   have ws : WF s := wellFormed_iff.mp (CallReads.reads_wf transfersExtend laws wf formed)
@@ -98,5 +108,20 @@ by
     exact step t _ c none prev (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s,none)) hc))
       (mapSource_of_mem_carriedPosts clauses hc)
   exact allDone.2
+
+theorem call_measures {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a a' params result)
+    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (typed : MeasuresTyped σ st v) :
+    ∃ w, FromCall st info a a' result.held prior w ∧ KeepsInputs st v w ∧
+      CoversUnder σ (callContinuation σ st info) a' w ∧ MeasuresTyped σ (callContinuation σ st info) w :=
+by
+  obtain ⟨w, _, rest⟩ := call_measure_inputs laws wf formed input covered returned args res posts invs typed
+  exact ⟨w, rest⟩
 
 end Kernel.StateProof

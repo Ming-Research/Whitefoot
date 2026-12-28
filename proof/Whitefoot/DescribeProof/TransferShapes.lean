@@ -1,3 +1,6 @@
+import Whitefoot.ArgumentPaths
+import Whitefoot.DescribeProof.Runs
+import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.DescribeProof.SourceEdgeShapes
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Formed.Order
@@ -171,5 +174,47 @@ theorem source_call_and_next (R : Reader) (src : SourceProgram) (reads : R.Reads
     have good := source_transfer_shape R src reads q
     rw [edge] at good
     exact good
+
+private theorem recorded_turns {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {ms : Nat → Machine SourcePt} {n : Nat}
+    (run : RunTo (R.started src start received) env ms n) :
+    Execution (R.started src start received) env (ms n :: (List.range n).reverse.map ms) ∧
+      (NoneTaken (ms n) → ∀ i ≤ n, NoneTaken (ms i)) := by
+  induction n with
+  | zero =>
+    refine ⟨run.1, ?_⟩
+    intro none_ i hi
+    rw [Nat.eq_zero_of_le_zero hi]
+    exact none_
+  | succ n ih =>
+    rw [List.range_succ, List.reverse_append, List.reverse_singleton, List.singleton_append, List.map_cons]
+    have earlier : RunTo (R.started src start received) env ms n :=
+      ⟨run.1, fun i lt => run.2 i (Nat.lt_succ_of_lt lt)⟩
+    obtain ⟨past, keep⟩ := ih earlier
+    have ex : Execution (R.started src start received) env
+        (ms (n+1) :: ms n :: (List.range n).reverse.map ms) :=
+      ⟨run.2 n (Nat.lt_succ_self n), past⟩
+    refine ⟨ex, ?_⟩
+    intro none_ i hi
+    rcases Nat.eq_or_lt_of_le hi with rfl | lt
+    · exact none_
+    · exact keep (DescribeProof.noneTaken_before ex none_) i (Nat.le_of_lt_succ lt)
+
+/-- Keep the actual activation and all turns through the cut. No later step is needed. -/
+theorem measure_prefix {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {n : Nat} {strand : StrandId} {act : ActId}
+    {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (run : RunTo (R.started src start received) env ms n) (none_ : NoneTaken (ms n))
+    (trace : R.Traced src strand act (ms n :: (List.range n).reverse.map ms) p a inputs) :
+    Execution (R.started src start received) env (ms n :: (List.range n).reverse.map ms) ∧
+      (∀ i ≤ n, NoneTaken (ms i)) ∧
+      TransferShape (SymCode.into (R.symbolic src) p) ∧
+      ∃ st, stateAt (R.symbolic src) (R.derives src) p = some st ∧ st.WellFormed = true :=
+by
+  obtain ⟨ex, past⟩ := recorded_turns run
+  exact ⟨ex, past none_, source_transfer_shape R src reads p,
+    (DescribeProof.acceptedTransfersFormed R src accepts reads laws).state p a inputs
+      (DescribeProof.traced_run trace)⟩
 
 end Kernel.StateProof
