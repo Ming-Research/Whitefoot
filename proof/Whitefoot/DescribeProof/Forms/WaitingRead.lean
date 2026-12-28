@@ -52,7 +52,7 @@ theorem waiting_read (h : DescribePremises w permits src env start received)
   have one := formed.2
   simp only [State.actsFormed, Bool.and_true] at one
   have known := states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
-    (accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state
+    (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state
   have inside := single_handle_walked h.reads H.mem H.stands kind single
   obtain ⟨a, out, reached, store, valid⟩ := handle_taken expressions h.laws h.validity
     live found idle mode frames H.fn_ (tree := tree.stmt) (rd := actReads (R.params src) (R.stateParams src)
