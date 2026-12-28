@@ -327,8 +327,9 @@ theorem return_heads (h : DescribePremises w permits src env start received)
   | host fn inputs waits dest writes next running result values found host wrote =>
     obtain rfl := Option.some.inj (row.running.symm.trans found)
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
+    have history : a2.history = R.history src atEnd.trace := leaves.1
     have still : refValid atEnd.trace (.binding act root) = true := by
-      rw [← (h.validity atEnd.trace _).1, ← leaves.1]
+      rw [← (h.validity atEnd.trace _).1, ← history]
       exact valid2
     intro z d above hz
     by_cases over : ∃ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, x.2.covers d = true
