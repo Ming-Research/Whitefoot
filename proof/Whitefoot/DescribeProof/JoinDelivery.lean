@@ -87,7 +87,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
-    (table : JoinStore.JoinedRows R src prior)
+    (entries : JoinStore.JoinedEntries R src env start prior)
     (joins : JoinReachesStart R src env start m prior) (gives : JoinGives R src m prior)
     (keeps : ∀ n later, (n :: later) <:+ prior → OthersKeep R src env n later)
     (places : ∀ n later, (n :: later) <:+ prior → PlacedAtRow R src n later) :
@@ -101,7 +101,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     pend, mode, frames, holds, found, place, value, same, waited⟩ := joined_at h free so.execution ready arrives row
   subst nextEq
   obtain ⟨_, refs, _⟩ := JoinStore.declared read
-  obtain ⟨params, kept⟩ := JoinStore.kept h covered free so calls joins ready arrives row at_ table read child ends alone to_
+  obtain ⟨params, kept⟩ := JoinStore.kept h covered free so calls joins ready arrives row at_ entries read child ends alone to_
   let a := R.reading src made earlier s g
   let result : RootEntry (R.setting src).toRelSetting :=
     ⟨c.info.contract.result, .binding g.readAct c.info.contract.result, .owned (packResults rs), c.info.resultTy⟩

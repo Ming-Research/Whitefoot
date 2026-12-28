@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.ConcurrencyProof.OwedRows
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.Others
@@ -159,20 +160,94 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
   exact ⟨x, val, look, held, kept, value_type h.laws formed (by rw [← names]; exact List.mem_map.2 ⟨e, he, rfl⟩)
     plain look⟩
 
-/-- Local obligation at the child's return. The parameters come from
-the start that created this child. Only the values and types of those
-parameters, in declaration order, enter the comparison. -/
-def JoinedRows (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) : Prop :=
+/-- Compare the parameters in declaration order. The roots in the
+entry frame are the child's bindings, not those used by the caller. -/
+theorem entry_values {sig : EntrySig σ} {a : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)}
+    (names : params.map (fun e => (e.name, e.ty)) = sig.params.map fun (x, ty, _) => (x, ty))
+    (placed : ∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.store.get? p = some e.held) :
+    params.map (fun e => (e.ty, e.held)) =
+      (_root_.Kernel.entryFrame σ sig a).roots.map (fun e => (e.ty, e.held)) := by
+  simp only [_root_.Kernel.entryFrame]
+  generalize sig.params = ps at names ⊢
+  induction params generalizing ps with
+  | nil =>
+    cases ps with
+    | nil => rfl
+    | cons => cases names
+  | cons e es ih =>
+    cases ps with
+    | nil => cases names
+    | cons p ps =>
+      obtain ⟨x, ty, mode⟩ := p
+      simp only [List.map_cons, List.cons.injEq, Prod.mk.injEq] at names
+      obtain ⟨⟨rfl, rfl⟩, tail⟩ := names
+      obtain ⟨q, place, held⟩ := placed e List.mem_cons_self
+      have rest := ih tail (fun b hb => placed b (List.mem_cons_of_mem _ hb))
+      simp only [List.filterMap_cons, place, held, Option.map_some, List.map_cons, rest]
+
+/-- The supplied entry used for the last row must have the arguments
+of this start. A source function needs no such comparison. -/
+def JoinedEntries (R : Reader) (src : SourceProgram) (env : Env) (entryStart : EntryStart)
+    (prior : List (Machine SourcePt)) : Prop :=
   ∀ made earlier s (g : Frame SourcePt) t under n later k rs atEnd, (made :: earlier) <:+ prior →
     t ∈ g.children → FrameReturns R src prior t under n later k rs atEnd → under.frames = [k] →
     ∀ n0 later0 g0 args0 acts0 info0,
       R.StartRow src (made :: earlier) s g.readAct n0 later0 g0 args0 acts0 info0 →
       (∃ n', (n' :: n0 :: later0) <:+ (made :: earlier) ∧ n0.strand? t = none ∧ (n'.strand? t).isSome = true) →
-      ∀ params : List (RootEntry (R.setting src).toRelSetting),
-        params.map (fun e => (e.name, e.ty)) = info0.ctx.params →
-        (∀ e ∈ params, (e.name, e.held) ∈ args0) →
-        ∀ result : RootEntry (R.setting src).toRelSetting, result.held = Held.owned (packResults rs) →
-          ∃ before after, rowExecuted (R.setting src) info0.callee params result before after = true
+      (R.setting src).rowOp info0.callee ≠ none →
+      ∃ m₀ s₀ st₀ f₀ sig ty written,
+        SuppliedRuns (R := R) src env entryStart m₀ s₀ st₀ f₀ n t under k info0.callee sig ty written ∧
+        ∀ x v, (x, v) ∈ args0 → ∃ p,
+          (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀).place x = some p ∧
+            m₀.store.get? p = some v
+
+theorem joined_row (h : DescribePremises w permits src env entryStart received)
+    {t : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}
+    {k : Frame SourcePt} {rs : List Owned} {n0 : Machine SourcePt} {later0 : List (Machine SourcePt)}
+    {g0 : Frame SourcePt} {args0 : List (String × Held)} {acts0 : List (Act (R.setting src))}
+    {info0 : CallInfo (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {result : RootEntry (R.setting src).toRelSetting} {store : Store}
+    (entries : JoinedEntries R src env entryStart prior) (before : (made :: earlier) <:+ prior)
+    (child : t ∈ g.children) (ends : FrameReturns R src prior t under n later k rs atEnd)
+    (alone : under.frames = [k])
+    (start : R.StartRow src (made :: earlier) s g.readAct n0 later0 g0 args0 acts0 info0)
+    (created : ∃ n', (n' :: n0 :: later0) <:+ (made :: earlier) ∧ n0.strand? t = none ∧ (n'.strand? t).isSome = true)
+    (owned : ∀ e ∈ params, ∃ w, e.held = .owned w)
+    (names : params.map (fun e => (e.name, e.ty)) = info0.ctx.params)
+    (passed : ∀ e ∈ params, (e.name, e.held) ∈ args0)
+    (held : result.held = Held.owned (packResults rs)) :
+    rowExecuted (R.setting src) info0.callee params result store store = true := by
+  by_cases noRow : (R.setting src).rowOp info0.callee = none
+  · simp only [rowExecuted, noRow, Option.all_none]
+  obtain ⟨fn, _, edge, mem, _, began⟩ := StartsPrecede.start_listed h.accepts h.reads h.laws start.given
+  obtain ⟨_, _, _, _, _, _, _, read⟩ := (start_edge (live_at _ _ _ fn mem).1 began).read
+  obtain ⟨given, _, _, spawn⟩ := declared read
+  rcases started_cases spawn with ⟨f, source, callee⟩ | ⟨target, _, _, inst, callee, _⟩
+  · unfold spawnOf at source
+    split at source <;> try contradiction
+    split at source <;> try contradiction
+    obtain ⟨f', found, eq⟩ := Option.map_eq_some_iff.1 source
+    cases eq
+    exact (noRow (by rw [callee]; exact h.reads.rows.source _ (List.mem_of_find?_eq_some found))).elim
+  obtain ⟨_, _, _, _, _, at_⟩ := startInstance_shape inst
+  unfold instanceAt at at_
+  obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.1 at_
+  obtain ⟨sig, ty, written, d, decl, declaredFn, agree⟩ := h.declarations _ tok.start target found
+  obtain ⟨d', lookup, _, ctx, _⟩ := given.contract
+  rw [callee, declaredFn] at lookup
+  cases lookup
+  obtain ⟨m₀, s₀, st₀, f₀, sig₀, _, _, runs, placed⟩ :=
+    entries made earlier s g t under n later k rs atEnd before child ends alone
+      n0 later0 g0 args0 acts0 info0 start created noRow
+  have same := runs.declared
+  rw [callee, decl] at same
+  cases same
+  rw [ctx, agree.types] at names
+  obtain ⟨out, evs, ret, _⟩ := ends.row
+  have ran := h.tableRows _ _ _ _ _ _ _ _ _ _ _ _ runs out evs rs ret
+  refine executed_at_join (result := result) owned ?_ (by exact held) ran
+  exact entry_values (sig := sig) (a := arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀)
+    names (fun e he => placed _ _ (passed e he))
 
 /-- What the child gave the caller, before the caller binds the result.
 There is no store comparison with the child's exit through a reference, and
@@ -189,7 +264,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     (at_ : ArgumentsAt R src made earlier s g q [] info after st inputs (R.reading src made earlier s g) inputs)
     {caller : String} {rd : ActReads (R.setting src)} {fuel : Nat} {expr : Tree} {launch : String → String}
     {name site : String} {acts : List (Act (R.setting src))}
-    (table : JoinedRows R src prior)
+    (entries : JoinedEntries R src env entryStart prior)
     (read : startCall (R.params src) (R.stateParams src) (R.source src) caller rd fuel expr launch name site = some (acts, info))
     {t : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}
     {k : Frame SourcePt} {rs : List Owned} (child : t ∈ g.children)
@@ -221,10 +296,8 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
   obtain ⟨wf, folds, _⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound
     (acts := []) rfl at_.state (traced_run at_.traced) at_.taken
   have executed : rowExecuted (R.setting src) info.callee params result a.store a.store = true := by
-    obtain ⟨_, _, ran⟩ := table made earlier s g t under n later k rs atEnd row.before child ends alone
-      n0 later0 g0 args0 acts0 info0 start created params names passed result rfl
-    rw [callee] at ran
-    exact executed_at_join owned rfl rfl ran
+    rw [← callee]
+    exact joined_row h entries row.before child ends alone start created owned names passed rfl
   refine ⟨params, {
     same := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
     given := fun v hv _ => args v hv
