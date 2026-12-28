@@ -321,13 +321,55 @@ def elementLimit (copy : Bool) (write : List String := []) : Source :=
 
 /-- A call returning a fresh value with the same invariant. Only a
 delivery before launch can supply a step, and only for that value. -/
-def freshLimit (before : Bool) : Source :=
+def freshLimit (before : Bool) (branch : Bool := false) : Source :=
   let make := ["fn fresh() -> result: Bounds pure {", "  return Bounds(limit: 4_u64);", "}"]
   let call := "let other = fresh();"
-  if before then
+  if branch then
+    typedLimit [byType] make (first := ["  if mark < 8_u64 {", "    " ++ call, "  }"])
+  else if before then
     typedLimit ["use small(other, q);"] make (first := ["  " ++ call])
   else
     typedLimit [byType] make (first := ["  set b.limit = 0_u64;"]) (inside := ["    " ++ call])
+
+/-- Follow the same result from the call to the launch or an iteration
+point. Bind that result itself when testing the fact, even after a join
+where the branch's local name has gone out of scope. -/
+def freshDelivery (src : Source) (inside : Bool) : Option (Bool × Bool × Bool × Bool) := do
+  let l ← (certifiedOf src).head?
+  let l := l.alone secondCaseParams src
+  let r := (l.pair.key false).of secondCaseParams src l.f
+  let (launch, _) ← r.launch.get
+  let code := soloCode secondCaseParams src l.f l.path
+  let (pt, _, call) ← code.continuations.find? (·.2.2.callee == "fresh")
+  let id := s!"{call.site} invariant 0"
+  let origin ← (LaunchRange.origins src l.f code).find? (·.id == id)
+  let delivered := fun (g : Fact) => g.source == .call && g.id == id
+  let member := SoloMember.iteration l.loop
+  guard (member.holds l.f.name pt == inside)
+  let st ← if inside then
+      (r.states.get.find? fun (p, st) => member.holds l.f.name p && st.facts.any delivered).map Prod.snd
+    else some launch
+  let fact ← st.facts.find? delivered
+  let h ← LaunchRange.capture (SiteTypes.read src) origin fact
+  let .range binder c := origin.lifted.inv | none
+  guard (h.receiver == call.result && c.name == "small" && fact.route.isNone)
+  let name := heldName h.receiver
+  let named := boundTo st name h.receiver
+  guard ((h.indices named (.name name)).isSome && (h.savedRange (siteStateSetting src)).isSome)
+  let held := h.instanceOf named origin.lifted.owner binder c (.name name) [.lit 64 false 1]
+  let captured ← r.captured.get
+  return (!fact.cond.isEmpty, launch.facts.any delivered,
+    captured.any (fun x => x.fact.id == id), held.isSome)
+
+#eval show IO Unit from do
+  let checks := [
+    ("before", freshLimit true, false, (false, true, true, true)),
+    ("one branch", freshLimit true true, false, (true, true, false, false)),
+    ("in the iteration", freshLimit false, true, (false, false, false, true))]
+  let errors := checks.filterMap fun (label, src, inside, expected) =>
+    let got := freshDelivery src inside
+    if got == some expected then none else some s!"{label}: expected {reprStr expected}, got {reprStr got}"
+  unless errors.isEmpty do throw <| IO.userError ("\n".intercalate errors)
 
 def byPart : String := "use small(b.inner, q);"
 
@@ -403,7 +445,7 @@ def savedRoot (src : Source) : Option Bool := do
     ("other element", elementLimit false ["  set b[1_u64].limit = 0_u64;"], [true], "1"),
     ("same element", elementLimit false ["  set b[0_u64].limit = 0_u64;"], [false], "not derived"),
     ("sibling", boxLimit [byPart] ["  set b.other = 0_u64;"], [true], "1"),
-    ("conditional", typedLimit [byType] (first := ["  if mark < 8_u64 {", "    set b.limit = 0_u64;", "  }"]),
+    ("joined receiver after a conditional write", typedLimit [byType] (first := ["  if mark < 8_u64 {", "    set b.limit = 0_u64;", "  }"]),
       [false], "not derived"),
     ("inactive", orderedLimit [byType, byOrder], [true], "1"),
     ("active", orderedLimit [byType, byOrder] "u64", [true, false], "2")]
