@@ -679,7 +679,7 @@ theorem close {handle dest : Place} {n : P}
     (fun H listed o' d due => ?_)
   · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
-  · show StrandCount.Ready (Edged R m₂) st.id m₂.store pend
+  · show StrandCount.Ready (Edged R m₂) R.order.home st.id m₂.store pend
     rw [← List.append_nil pend]
     exact ready_ends ends.lifes trivial
   · have hp : p ∈ pend := hp

@@ -217,7 +217,7 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
       rw [eq] at reaches foreign
       rw [frames] at hg
       rcases List.mem_cons.mp hg with rfl | hg
-      · exact foreign y rfl
+      · exact Nat.lt_irrefl _ (foreign d.f.act y rfl)
       · have le := ExitFacts.accessible.le reaches
         exact Nat.not_le_of_lt (older g hg) le
     · exact fun g hg => by rw [frames]; exact List.mem_cons_of_mem _ hg

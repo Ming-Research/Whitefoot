@@ -1255,7 +1255,7 @@ end Waits
 /-- A step of a strand keeps the key sets of every frame's arguments. -/
 theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
     {s : StrandId} {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e)
-    (later : m₂.statementsLive) : KeysHeld R m₂ := by
+    (later : m₂.statementsLive)
     (homes : ∀ x ∈ m₂.strands, R.order.home x.id = x.id) : KeysHeld R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
