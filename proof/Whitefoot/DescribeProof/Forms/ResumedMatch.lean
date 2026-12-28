@@ -314,7 +314,7 @@ theorem Here.resumed_match (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact does_outside fun owner => absurd owner (by decide +kernel)
   | some copy =>
     have mem := h.slot_listed (copy := copy) (by rw [actual, ← h.own]; exact same.trans steps)
-    have free := slot_free (s := s) (f := f) (strand := strand) premises plain (x := hiddenName "result" f.point.pos)
+    have free := slot_free (f := f) (strand := strand) premises plain (x := hiddenName "result" f.point.pos)
       (hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) f.point.pos)
     have unnamed : ∀ r ∈ st0.roots, r.1 ≠ hiddenName "result" f.point.pos := fun r there =>
       (slots_apart h premises.accepts premises.reads premises.laws r there).2 f.point.pos

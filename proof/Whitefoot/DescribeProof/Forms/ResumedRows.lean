@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.Forms.Resumed
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.DescribeProof.Forms.SlotReads
 import Whitefoot.DescribeProof.Forms.Slots
 
 /-!
@@ -157,7 +158,7 @@ theorem Here.resumed_test (h : Here R src m prior s f strand fn s0 st0 inputs)
     · simp [testKind?, form, prod]
   have type := h.condition_type premises.accepts premises.reads premises.laws one test
   have value := h.condition_value premises.accepts premises.reads premises.laws one test
-  have free := slot_free (s := s) (f := f) (strand := strand) premises plain (x := hiddenName "result" f.point.pos)
+  have free := slot_free (f := f) (strand := strand) premises plain (x := hiddenName "result" f.point.pos)
     (hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) f.point.pos)
   have unnamed : ∀ r ∈ st0.roots, r.1 ≠ hiddenName "result" f.point.pos := fun r there =>
     (slots_apart h premises.accepts premises.reads premises.laws r there).2 f.point.pos
