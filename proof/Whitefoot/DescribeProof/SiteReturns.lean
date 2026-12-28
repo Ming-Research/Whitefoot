@@ -84,12 +84,12 @@ theorem reading_holds {σ : StateSetting} (st : State σ) {o : StrandId} {a : Ar
 
 /-- `SiteStepsTake.returns`: a member's return leads on by its statement's
 edge, which makes no act. -/
-theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
-    (known : MemberStacks.SourceRows (R.started src start received) env)
-    (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last) (laws : StateLaws (R.setting src))
+theorem returns {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accepts : R.Accepts src) (reads : R.Reads src)
+    (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
+    (rows : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n) (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
-    (validity : ReadsTrace (R.setting src) (R.history src)) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (validity : ReadsTrace (R.setting src) (R.history src))
     (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {p : SourcePt} (point : R.lastPoint src prior s f = some p)
     (member : p.returnsMember = true) : R.ReachedFrom src m prior s f (SPt.of p) := by
@@ -121,7 +121,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
       exact reading_placed T
     have holds : Reader.holdsAt T m.store (R.reading src made earlier s g) = true := by
       refine reading_holds T stored (stores_local rows ex m List.mem_cons_self) fun _ q found => ?_
-      have near := placed_local (R := R) (src := src) (stores_local rows (execution_tail ex).2) s g found
+      have near := placed_local (R := R) (src := src) (stores_local (fun n hn => rows n (List.mem_cons_of_mem _ hn)) (execution_tail ex).2) s g found
       rw [own] at near
       exact near
     refine ⟨placed, List.all_eq_true.2 fun x _ => beq_iff_eq.2 ?_, holds⟩
@@ -151,7 +151,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
     (a' := R.reading src m (made :: earlier) s f) (inputs := to_) (fun state found => wf _ state found) entry place
     tookOne stored (constants_kept (newest_reached earlierRun) (newest_reached ex))
     fun _ _ _ _ q found => by
-      have near := placed_local (R := R) (src := src) (stores_local rows earlierRun) s g found
+      have near := placed_local (R := R) (src := src) (stores_local (fun n hn => rows n (List.mem_cons_of_mem _ hn)) earlierRun) s g found
       rw [own] at near
       exact near
   -- The row the activation left by.
@@ -189,14 +189,16 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
     rw [resumed.slots]
     rfl
 
-/-- Each row of a race-free execution names only places its frame may name: a
-machine no step leads to took none. -/
-theorem rows_local {C P : Type} [Code C P] {c : C} {env : Env} (places : RowsNameTheirPlaces (P := P) c env)
-    (free : RaceFreeRuns c env) (last : Machine P) : RowsStayLocalIn c env last := by
+/-- Each row that leads to `last` names only places its frame may name, where
+the machines one step before it have no race. A machine no step leads to took
+no row. -/
+theorem rows_local_at {C P : Type} [Code C P] {c : C} {env : Env} (places : RowsNameTheirPlaces (P := P) c env)
+    (last : Machine P) (quiet : ∀ (u : Machine P) (from_ : StepSource), Reaches c env (Machine.start c) u →
+      stepAt c env u from_ = some last → ¬ Race u.trace) : RowsStayLocalIn c env last := by
   by_cases stepped : ∃ (u : Machine P) (from_ : StepSource), Reaches c env (Machine.start c) u ∧
       stepAt c env u from_ = some last
   · obtain ⟨u, from_, reach, step⟩ := stepped
-    exact places u last from_ reach (free u reach) step
+    exact places u last from_ reach (quiet u from_ reach step) step
   · have never : ∀ {m0 m1 : Machine P} {from_ : StepSource}, Reaches c env (Machine.start c) m0 →
         stepAt c env m0 from_ = some m1 → Reaches c env m1 last → False := by
       intro m0 m1 from_ reach step rest
@@ -218,21 +220,34 @@ theorem rows_local {C P : Type} [Code C P] {c : C} {env : Env} (places : RowsNam
         · exact stepped ⟨u, from', reach', step'⟩
       · exact stepped ⟨u, from', reaches_append reach reach', step'⟩
 
+theorem rows_local {C P : Type} [Code C P] {c : C} {env : Env} (places : RowsNameTheirPlaces (P := P) c env)
+    (free : RaceFreeRuns c env) (last : Machine P) : RowsStayLocalIn c env last :=
+  rows_local_at places last fun u _ reach _ => free u reach
+
+/-- The site's own steps at one history. The rows are those whose steps it
+took, the places are those of its machines, and no answer, realization or
+absence of a race is read of any other machine. -/
+theorem site_steps {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (validity : ReadsTrace (R.setting src) (R.history src))
+    (sites : SitesFormed (R.code src)) (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
+    (rows : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n)
+    (so : DescribedSoFar (R := R) src env start received m prior) : SiteStepsTake R src env start m prior where
+  launches := fun _ _ ready launch =>
+    launches reads known sites rows (accepted_wellFormed R src accepts reads laws) validity so.execution so.inOrder ready launch
+  returns := fun _ _ ready arrives _ point member =>
+    returns accepts reads known rows laws formed parts validity so ready arrives point member
+
 /-- Where an overlap site's members run in order, the site's own steps are
 those of the activation that reached it. -/
 theorem _root_.Kernel.siteStepsTaken : SiteStepsTaken := by
   intro formed parts R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
   have rows := rows_local (P := SourcePt) h.contexts.places free
-  have known := sourceRows h free
-  have wf := accepted_wellFormed R src h.accepts h.reads h.laws
-  exact {
-    launches := fun s f ready launch =>
-      launches h.reads known h.contexts.sites rows wf h.validity so.execution so.inOrder ready launch
-    returns := fun s f ready arrives p point member =>
-      returns h.accepts h.reads known rows h.laws code
-        (fun p q e eacts acts info est st T => parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T)
-        h.validity so ready arrives point member }
+  exact site_steps h.accepts h.reads h.laws h.validity h.contexts.sites code
+    (fun p q e eacts acts info est st T => parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T)
+    ((sourceRows h free).to m) (fun n _ => rows n) so
 
 end SiteSteps
 end DescribeProof

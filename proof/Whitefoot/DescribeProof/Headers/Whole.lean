@@ -12,7 +12,7 @@ import Whitefoot.HeaderStatements
 namespace Kernel
 
 /-- Combine the arrival and iteration evidence at the same history. -/
-theorem joinsAt {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem joinsTake_of {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (entry : JoinsEnter R src m prior) (further : IterationKeeps R src m prior) : JoinsTake R src m prior := by
   refine ⟨entry.took, entry.enters, ?_, entry.apart⟩
   intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
@@ -29,6 +29,6 @@ theorem joinsAndHeaders_of_parts (ways : WaysKept) (references : ReferencesSelec
   have entry := joins covered formed typed others rows (ways covered formed typed) references referents led named R w
     permits src env start received h free m prior so
   have further := loops covered formed typed others rows parts R w permits src env start received h free m prior so
-  exact joinsAt entry further
+  exact joinsTake_of entry further
 
 end Kernel

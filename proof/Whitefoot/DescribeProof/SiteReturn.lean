@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.SiteLaunch
 import Whitefoot.DescribeProof.SiteHistory
+import Whitefoot.DescribeProof.ObjectsMade
 
 /-!
 # The step by which a member's frame returns (part L8, #2024)
@@ -58,17 +59,17 @@ private theorem ends_valid {act : ActId} (name : String) : ∀ (new : List Event
 
 /-- The step from a machine at which a member's frame returns next, where it
 does not keep the strand's record. -/
-theorem return_step {b : Started SiteCode} (known : SourceRows b env) (reach : Reaches b env (Machine.start b) a)
+theorem return_step {b : Started SiteCode} {last : Machine SourcePt} (known : SourceRowsTo b env last) (reach : Reaches b env (Machine.start b) a)
     (none_ : NoneTaken a) {g : Frame SourcePt} (ready : Ready a s g) {act : ActId}
     (called : g.point.callAct? = some act) (returns : g.point.returnsMember = true) {from_ : StepSource}
-    (step : stepAt b env a from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = a.strand? s)
+    (step : stepAt b env a from_ = some n) (onward : Reaches b env n last) (live : n.ended = none) (changed : ¬ n.strand? s = a.strand? s)
     (bound : ∀ e ∈ a.trace.toList, BoundAbove e) :
     ∃ f : Frame SourcePt, Below b.code act g.point f ∧ MemberFrame b.code act g ∧ Ready n s f ∧
       SameOn (AboveOrigin act.1) a.store n.store ∧
       ∀ name, refValid n.trace (.binding act name) = refValid a.trace (.binding act name) := by
   obtain ⟨going, x, hs, active, owes, mode, callers, fr⟩ := ready
   have id : x.id = s := by simpa using List.find?_some hs
-  have stack := ((good known reach none_).stands x (List.mem_of_find?_eq_some hs)).stack
+  have stack := ((good known reach (.step a n last from_ step onward) none_).stands x (List.mem_of_find?_eq_some hs)).stack
   rw [fr] at stack
   obtain ⟨f, rest, eq, below⟩ := (parts stack).1 act called
   have member := member_frame stack called
@@ -190,9 +191,9 @@ variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : sta
 
 /-- Where an activation arrives again and stood last at a member's return, the
 newest step is that return, from the machine before. -/
-theorem returned (known : MemberStacks.SourceRows (R.started src start received) env)
-    (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
+theorem returned {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
+    (rows : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n) (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {p : SourcePt}
     (point : R.lastPoint src prior s f = some p) (returns : p.returnsMember = true) :
     ∃ made earlier g, prior = made :: earlier ∧ LeftFrom prior s f.readAct made earlier g ∧ g.point = p ∧
@@ -217,8 +218,8 @@ theorem returned (known : MemberStacks.SourceRows (R.started src start received)
   obtain ⟨n, from_, sub, step, live, changed⟩ := left_changed ex left (arrives_any arrives) ready.1
   obtain ⟨f', below, member, ready', store, valid⟩ := return_step known reach
     (noneTaken_suffix prior m made earlier ex none_ (left.1.trans (List.suffix_cons _ _))) left.2.1
-    (by rw [gp]; exact called) (by rw [gp]; exact returns) step live changed
-    (bound_along (rows made) reach (.refl _))
+    (by rw [gp]; exact called) (by rw [gp]; exact returns) step (ObjectsMade.reaches_between prior m ex sub) live changed
+    (bound_along (rows made (List.mem_cons_of_mem _ (left.1.subset List.mem_cons_self))) reach (.refl _))
   rcases List.suffix_cons_iff.mp sub with eq | shorter
   · injection eq with en ep
     subst en

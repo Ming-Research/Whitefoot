@@ -788,9 +788,9 @@ private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} 
     exact inOrder_leaves _ rfl members (Machine.emit_strands _ _ _) (emitted _ _ _) hm
       hs held id here hst fr gives
 
-private theorem own {b : Started SiteCode} {env : Env} (known : SourceRows b env) {a : Machine SourcePt}
-    (reach : Reaches b env (Machine.start b) a)
-    {s : StrandId} {e : List Effect} (h : stepStrand b env a s = .next n e) (none_ : NoneTaken n)
+private theorem own {b : Started SiteCode} {env : Env} {last : Machine SourcePt} (known : SourceRowsTo b env last)
+    {a : Machine SourcePt} (reach : Reaches b env (Machine.start b) a)
+    {s : StrandId} (taken : StepTaken b env last a s) {e : List Effect} (h : stepStrand b env a s = .next n e) (none_ : NoneTaken n)
     (ha : AllStand b.code a.originsRun a) : Leaves b.code s a n := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : Stands b.code a.originsRun st := ha st (List.mem_of_find?_eq_some hs)
@@ -838,7 +838,7 @@ private theorem own {b : Started SiteCode} {env : Env} (known : SourceRows b env
           have running : RunningFrame b env a s st f := ⟨reach, live, hs, owes, mode, callers, fr⟩
           cases caller : f.point.callAct? with
           | none =>
-            rcases known.plain running caller row with
+            rcases known.plain taken running caller row with
               ⟨hk, straight⟩ | ⟨ms, cells, next, site, fn, last, target, rfl, _, gives⟩
             · refine .same (quiet ?_ h) (control h (keep ha strands) (runs_self a) hst' fr caller hk straight)
               rintro ⟨_, _, _, rfl⟩
@@ -846,7 +846,7 @@ private theorem own {b : Started SiteCode} {env : Env} (known : SourceRows b env
             · exact launched h members (keep ha strands) hs rfl (foundId hs : st.id = s) ⟨st, (strand?_same strands s).trans hs⟩
                 hst' fr gives none_
           | some act =>
-            rcases known.member running caller row with rfl | ⟨entry, args, g, rfl, plain, callee⟩
+            rcases known.member taken running caller row with rfl | ⟨entry, args, g, rfl, plain, callee⟩
             · refine .same (quiet ?_ h) (returned h (keep ha strands) hst' fr)
               rintro ⟨_, _, _, eq⟩
               cases eq
@@ -1049,14 +1049,15 @@ theorem host_produces {b : Started SiteCode} {env : Env} {a : Machine SourcePt} 
   · exact step
   · cases step
 
-/-- Every machine an execution reaches without a site's permission taken is
-`Good`. -/
-theorem good {b : Started SiteCode} {env : Env} (known : SourceRows b env)
-    (reach : Reaches b env (Machine.start b) m) : NoneTaken m → Good b.code m := by
-  refine reaches_invariant (c := b) (env := env) (fun m : Machine SourcePt => NoneTaken m → Good b.code m)
-    (fun _ => start_good b) ?_ reach
-  intro a n src before_ ih step none_
-  have was := ih fun x hx => none_ x (members_of_reaches before_ ((Reaches.refl a).tail step) hx)
+/-- Every machine an execution passes on its way to `last` without a site's
+permission taken is `Good`. Only the rows whose steps lead there are read. -/
+theorem good {b : Started SiteCode} {env : Env} {last : Machine SourcePt} (known : SourceRowsTo b env last)
+    (reach : Reaches b env (Machine.start b) m) (rest : Reaches b env m last) : NoneTaken m → Good b.code m := by
+  refine reaches_invariant (c := b) (env := env)
+    (fun m : Machine SourcePt => Reaches b env m last → NoneTaken m → Good b.code m)
+    (fun _ _ => start_good b) ?_ reach rest
+  intro a n src before_ ih step rest none_
+  have was := ih (.step a n last src step rest) fun x hx => none_ x (members_of_reaches before_ ((Reaches.refl a).tail step) hx)
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -1079,11 +1080,12 @@ theorem good {b : Started SiteCode} {env : Env} (known : SourceRows b env)
     exact keep (set (keep was.stands strands) waits) same
   | strand s =>
     have by_ : stepBy b env a s = some n := step
+    have taken : StepTaken b env last a s := ⟨before_, n, by_, rest⟩
     obtain ⟨n', e, next⟩ := stepBy_next by_
     simp only [stepBy, next] at by_
     split at by_
     · cases by_
-      have leaves : Leaves b.code s a n' := own known before_ next none_ was.stands
+      have leaves : Leaves b.code s a n' := own known before_ taken next none_ was.stands
       exact Leaves.good before_ step rfl (by intro no; cases no) was leaves
     · cases by_
 
@@ -1111,16 +1113,16 @@ end MemberStacks
 
 /-- A machine of an execution that takes no site's permission is one
 `SiteFrames` describes. Of the premises it takes only what the execution's rows
-are (`SourceRows`). -/
+are (`SourceRowsTo`). -/
 theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (known : MemberStacks.SourceRows (R.started src start received) env)
+    (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
     (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m) : SiteFrames m :=
-  (MemberStacks.good known (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) none_).siteFrames
+  (MemberStacks.good known (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) (.refl _) none_).siteFrames
 
 theorem siteFramesStand : SiteFramesStand := by
   intro R _ _ src env _ _ premises free m prior sofar
-  exact siteFrames_reached (sourceRows premises free) sofar.execution sofar.inOrder
+  exact siteFrames_reached ((sourceRows premises free).to _) sofar.execution sofar.inOrder
 
 end DescribeProof
 

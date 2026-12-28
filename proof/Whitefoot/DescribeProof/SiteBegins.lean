@@ -96,7 +96,7 @@ theorem step_arrival {m m0 : Machine SourcePt} {before : List (Machine SourcePt)
   exact mem
 
 /-- A start's arrival is at no member's point. -/
-theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.started src start received) env)
+theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
     (ex : Execution (R.started src start received) env [m]) (none_ : NoneTaken m) {a : StepArrival SourcePt}
     (mem : a ∈ arrivalsAt (fromStart [m]) ([m].length - 1)) : a.frame.point.callAct? = none := by
   have reach := newest_reached ex
@@ -104,7 +104,7 @@ theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.s
     rw [← arrivalsAt_zero (fromStart_last m [])]
     exact mem
   obtain ⟨st, hst, _, rest, frames⟩ := mem_startArrivals mem
-  have stack := ((MemberStacks.good known reach none_).stands st hst).stack
+  have stack := ((MemberStacks.good known reach (.refl _) none_).stands st hst).stack
   rw [frames] at stack
   cases called : a.frame.point.callAct? with
   | none => rfl
@@ -119,11 +119,11 @@ theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.s
 
 /-- `SiteStepsTake.launches`: a site's launch leaves the activation that
 reached it where it was. -/
-theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.started src start received) env)
-    (sites : SitesFormed (R.code src)) (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last)
+theorem launches {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : R.Reads src)
+    (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
+    (sites : SitesFormed (R.code src)) (rows : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n)
     (formed : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
-    (validity : ReadsTrace (R.setting src) (R.history src)) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
+    (validity : ReadsTrace (R.setting src) (R.history src)) (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (launch : Reader.Launches (m :: prior) s f) :
     ∃ m0 before f0, prior = m0 :: before ∧ Ready m0 s f0 ∧ f0.readAct = f.readAct ∧
       SPt.of f0.point = SPt.of f.point ∧
@@ -148,7 +148,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
   have reach0 := newest_reached earlier
   have reach := newest_reached ex
   obtain ⟨x, f0, callers, site, fn, ms, cells, next, at_⟩ :=
-    MemberStacks.launched_at known reach0 step none_ mem enter member
+    MemberStacks.launched_at known reach0 step (.refl _) none_ mem enter member
   obtain ⟨_, _, _, sound⟩ := sites site (List.mem_of_find?_eq_some at_.at_)
   simp only [at_.form] at sound
   obtain ⟨two, placed, _⟩ := sound
@@ -224,7 +224,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
     (a' := R.reading src m (m0 :: before) arr.strand arr.frame) (inputs := inputs)
     (fun state found => formed _ state found) entry place took at_.store (constants_kept reach0 reach)
     fun _ _ _ _ p found => by
-      have near := placed_local (R := R) (src := src) (stores_local rows earlier) arr.strand f0 found
+      have near := placed_local (R := R) (src := src) (stores_local (fun n hn => rows n (List.mem_cons_of_mem _ hn)) earlier) arr.strand f0 found
       rw [own, at_.home] at near
       exact near
   -- The step puts references into bindings of the members alone.

@@ -75,7 +75,7 @@ theorem prefix_description (known : CodeKnown R src) (reads : R.Reads src)
     exact ⟨st, state⟩) calls entries store guarantees inPlace host
   intro ms sub
   rcases List.suffix_cons_iff.mp sub with rfl | shorter
-  · exact describe_incoming known so others incoming objects available enters (joinsAt entry further)
+  · exact describe_incoming known so others incoming objects available enters (joinsTake_of entry further)
       (fun s f ready arrives t ends moment _ valid =>
         moment_from_at validity (back s f ready arrives t ends moment) valid) sites
   · exact so.before ms shorter

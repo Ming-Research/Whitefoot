@@ -120,6 +120,30 @@ structure SourceRows (b : Started SiteCode) (env : Env) : Prop where
         ctl = .call entry args [] (memberReturn b.code.base.params g f.point.fn f.point.pos caller) ∧
         entry.callAct? = none ∧ b.code.MemberCallee f.point g
 
+/-- `SourceRows` of the rows whose steps an execution took on its way to
+`last`. The row a strand of `last` would execute next is none of them, so
+nothing is asked of an outgoing row. A launch is one of the two forms
+`plain` admits: it need not realize a node. -/
+structure SourceRowsTo (b : Started SiteCode) (env : Env) (last : Machine SourcePt) : Prop where
+  plain : ∀ {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
+      {events : List RowEvent} {ctl : Control SourcePt}, StepTaken b env last m s → RunningFrame b env m s st f →
+    f.point.callAct? = none →
+    execRow st.reach (Code.rowAt b f.point f.act) m.store [] = .ok store events ctl →
+      (ctl.Settled (fun q => q.callAct? = none) ∧ ctl.Straight) ∨
+        ∃ ms cells next s g last target, ctl = .overlap ms cells next ∧ b.code.siteAt f.point = some s ∧
+          Launch b.code f.act ms next s g last target
+  member : ∀ {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
+      {events : List RowEvent} {ctl : Control SourcePt} {caller : ActId}, StepTaken b env last m s →
+    RunningFrame b env m s st f → f.point.callAct? = some caller →
+    execRow st.reach (Code.rowAt b f.point f.act) m.store [] = .ok store events ctl →
+      ctl = .ret [] ∨ ∃ entry args g,
+        ctl = .call entry args [] (memberReturn b.code.base.params g f.point.fn f.point.pos caller) ∧
+        entry.callAct? = none ∧ b.code.MemberCallee f.point g
+
+/-- Rows known of every execution are known of the steps taken. -/
+theorem SourceRows.to {b : Started SiteCode} (h : SourceRows b env) (last : Machine SourcePt) : SourceRowsTo b env last :=
+  ⟨fun _ => h.plain, fun _ => h.member⟩
+
 /-! ## A code whose sites are of calls -/
 
 /-- Each site of a code is a run of calls. -/
