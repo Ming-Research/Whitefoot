@@ -1034,10 +1034,12 @@ omit [DecidableEq Ty] in
 theorem Struck.reads {xs : List (SAccess Ty)} (h : ∀ s ∈ xs, s.kind = .read) : Struck gone xs :=
   fun s hs nonread => absurd (h s hs) nonread
 
-/-- Each access an event that writes whole bindings only makes, but its writes,
-is of a judged place. -/
-theorem EventJudged.handles (J : EventJudged c a e) (nonwrite : sa.kind ≠ .write) :
-    Handles kw c a e left sa (OfJudged kw c a left sa) where
+/-- Each non-writing access to storage, apart from a cell’s word, is of a judged place. -/
+theorem EventJudged.handles (J : EventJudged c a e) (nonwrite : sa.kind ≠ .write)
+    (plain : sa.isWord = false) : Handles kw c a e left sa (OfJudged kw c a left sa) where
+  words := by
+    rintro _ _ _ _ rfl _
+    cases plain
   writes := fun w => absurd w.1 nonwrite
   operands := by
     intro xs rest right made clean places inside
@@ -1050,12 +1052,12 @@ theorem EventJudged.handles (J : EventJudged c a e) (nonwrite : sa.kind ≠ .wri
   takes := fun p kind mark nw ready _ named reads eq =>
     ⟨a, [], p, J.bare ready named, .took (Struck.reads reads), .itself kind mark nw eq⟩
 
-/-- Each read and each consumption an event makes is of a place the judgment
+/-- Each read or consumption outside a decision word is of a place the judgment
 judges, and before it the event has done no more than take operands and, in an
 update, its target. -/
 theorem judged_place (J : EventJudged c a e) (eq : evAccesses kw c a n e = left ++ sa :: right)
-    (nonwrite : sa.kind ≠ .write) : OfJudged kw c a left sa := by
-  have H : Handles kw c a e left sa (OfJudged kw c a left sa) := J.handles nonwrite
+    (nonwrite : sa.kind ≠ .write) (plain : sa.isWord = false) : OfJudged kw c a left sa := by
+  have H : Handles kw c a e left sa (OfJudged kw c a left sa) := J.handles nonwrite plain
   have quiet : ∀ {q : RPlace Ty} {xs : List (SAccess Ty)}, (∀ s ∈ xs, s.kind = .read) →
       ∀ s ∈ resolveAccesses kw c a q ++ xs, s.kind = .read := fun all s hs =>
     (List.mem_append.mp hs).elim resolveAccesses_read (all s)

@@ -189,7 +189,7 @@ theorem realizedTest_live (L : Lowered) (m : Machine Pt) (h : realizedTest L m =
 
 /-- The test at each machine of the walk gives that the words are there. -/
 theorem realizedTest_words (L : Lowered) (env : Env) (m : Machine Pt) (h : realizedTest L m = true)
-    (reach : Reaches L env (Machine.start L) m) : WordsThere cells L.prog (fun p => some p) m := by
+    (reach : Reaches L env (Machine.start L) m) : WordsThere cells L.prog { node := fun p => some p } m := by
   simp only [realizedTest, Bool.and_eq_true] at h
   exact HandleTypes.words_tested reach h.2
 
