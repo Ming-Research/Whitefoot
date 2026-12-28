@@ -317,7 +317,7 @@ theorem openings_taken (laws : StateLaws σ) {hist : Array Event → σ.History}
         σ.refValid b.history (.binding act r.1) = Kernel.refValid t (.binding act r.1) := by
   induction ops generalizing S a prior with
   | nil =>
-    exact ⟨a, prior, .nil _ _ _, alike, rfl, rfl, fun _ => .inr ⟨fun _ mem => by cases mem, rfl⟩, valid⟩
+    exact ⟨a, prior, .nil _ _ _, alike, rfl, rfl, fun _ => .inr ⟨fun _ mem => absurd mem List.not_mem_nil, rfl⟩, valid⟩
   | cons op ops ih =>
     have formed : S.actsFormed (op.acts ++ ops.flatMap ObjectOpening.acts) = true := formed
     rw [actsFormed_append, Bool.and_eq_true] at formed
@@ -343,7 +343,7 @@ theorem openings_taken (laws : StateLaws σ) {hist : Array Event → σ.History}
         · rw [ite_eq_left opened] at at_
           cases at_
           obtain ⟨w, content, _⟩ := one.state
-          refine .inr ⟨fun _ no => nomatch no, fun v got => ?_⟩
+          refine .inr ⟨fun _ no => absurd no (by simp), fun v got => ?_⟩
           obtain rfl := Option.some.inj (content.symm.trans got)
           rfl
         · rw [ite_eq_right opened] at at_

@@ -30,7 +30,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- A write of a binding of the activation ends no reference to a whole state. -/
 private theorem state_spared (r : Root) (i : ObjId) :
     (Held.ref ⟨.state i, []⟩).endedBy (.write ⟨r, []⟩) = false := by
-  simp [Held.endedBy, Held.targets, Held.support, Held.base, RefSupport.endedBy, RefSupport.places, invalidates,
+  simp [Held.endedBy, Held.targets, Held.support, Held.base, Held.selectors, RefSupport.endedBy, RefSupport.places, invalidates,
     machineRel]
 
 theorem waiting_binder (h : DescribePremises w permits src env start received)

@@ -1,5 +1,6 @@
 import Fixtures.SourceStatementsOnSeveral
 import Fixtures.StatementInstances
+import Whitefoot.RowActsStatements.Storage
 import Whitefoot.StateTypesProof
 
 /-!
@@ -15,6 +16,11 @@ ask that every other root is elsewhere.
 An entry at an object that another root is at must leave the store there as it is
 (`AtomicPlacement`): the same entry with another value of the object is refused. At
 an object no root is at, another strand may have written before the entry.
+
+The block writes the object of `work`, which has one name (`OpenedOnce`), as
+`ParametersReach.writtenOnce` asks of what an act writes in and `calledOnce` of what
+a call does. The object of `state` and `again` has two, so an act or a call that
+wrote in it would refute the field.
 -/
 
 namespace ObjectNamedTwice
@@ -22,7 +28,7 @@ namespace ObjectNamedTwice
 open Kernel FirstCaseCorners LeavingAtomic SourceStatementsOnSeveral
 
 private def text : String :=
-  program "work = &ready, state = &stop, again = &stop" "work^ != again^" ["    set seen = again^;"]
+  program "work = &ready, state = &stop, again = &stop" "work^ != again^" ["    set seen = again^;", "    set work^ = 5_u8;"]
 
 private def said : List Said := [ordinary, settled, settled]
 
@@ -58,11 +64,14 @@ private def entries (s : Store) : State σ1 → List (Act σ1) → ArrivalAt σ1
     return { st, before := a, root, at_ := p, taken } :: rest
   | st, act :: acts, a => entries s (st.perform act) acts a
 
-/-- The entries of the statement at the first machine whose root context waits. -/
-private def found : Option (List Entry) := do
+private def source : Option (Source × RowParams × SrcCode σ1) := do
   let src ← sourceOf text
   let prm := saying said
-  let sym : SrcCode σ1 := srcCode prm (stateParamsOf prm src) src
+  return (src, prm, srcCode prm (stateParamsOf prm src) src)
+
+/-- The entries of the statement at the first machine whose root context waits. -/
+private def found : Option (List Entry) := do
+  let (src, prm, sym) ← source
   let code : SourceCodeK := { source := src, params := prm }
   let m ← (picked code {} 4000 (Machine.start code)).find? fun m =>
     (m.strand? []).any fun st => match st.mode with
@@ -80,6 +89,83 @@ private def found : Option (List Entry) := do
 private def changedStands (e : Entry) : Bool :=
   let after := placing { e.before with store := e.before.store.setRoot e.at_.root (some (.owned .unit)) } e.root e.at_
   decide (AtomicPlacement e.st e.before after e.root e.at_)
+
+/-! ## The names of an object that is written -/
+
+/-- `OpenedOnce`, decided. -/
+private def once (st : State σ1) (a : ArrivalAt σ1) (r : Root) : Bool :=
+  st.roots.all fun x => st.roots.all fun y =>
+    (st.formal? x.1).isSome || (st.formal? y.1).isSome || (referentBinding x.1).isNone ||
+      (referentBinding y.1).isNone || ((a.place x.1).all fun p => (a.place y.1).all fun q =>
+        p.root != r || q.root != r || x.1 == y.1)
+
+private theorem once_iff {st : State σ1} {a : ArrivalAt σ1} {r : Root} : once st a r = true ↔ OpenedOnce st a r := by
+  constructor
+  · intro all x hx y hy fx fy bx by_ p q hp hq ep eq
+    have one := List.all_eq_true.1 (List.all_eq_true.1 all x hx) y hy
+    simpa [fx, fy, bx, by_, hp, hq, ep, eq] using one
+  · intro opened
+    refine List.all_eq_true.2 fun x hx => List.all_eq_true.2 fun y hy => ?_
+    have one := opened x hx y hy
+    cases fx : st.formal? x.1 with
+    | some _ => simp
+    | none =>
+    cases fy : st.formal? y.1 with
+    | some _ => simp
+    | none =>
+    cases bx : referentBinding x.1 with
+    | none => simp
+    | some _ =>
+    cases by_ : referentBinding y.1 with
+    | none => simp
+    | some _ =>
+    cases hp : a.place x.1 with
+    | none => simp
+    | some p =>
+    cases hq : a.place y.1 with
+    | none => simp
+    | some q =>
+    by_cases ep : p.root = r
+    · by_cases eq : q.root = r
+      · have same := one fx fy (by simp [bx]) (by simp [by_]) p q hp hq ep eq
+        simp [same]
+      · simp [eq]
+    · simp [ep]
+
+private instance {st : State σ1} {a : ArrivalAt σ1} {r : Root} : Decidable (OpenedOnce st a r) :=
+  decidable_of_iff _ once_iff
+
+/-- The writes through a reference among the acts: the state before each and the
+roots it can write in. -/
+private def writes : State σ1 → List (Act σ1) → List (State σ1 × List String)
+  | _, [] => []
+  | st, act :: acts =>
+    (match act with
+      | .through ref .. => [(st, (st.targetsOf st.nodes.length ref).map (·.root))]
+      | _ => []) ++ writes (st.perform act) acts
+
+/-- Those of the block's statements. -/
+private def blockWrites : Option (List (State σ1 × List String)) := do
+  let (_, _, sym) ← source
+  return sym.table.flatMap fun
+    | (_, .step q acts) =>
+      if q.fn == "main" && [5, 0].isPrefixOf q.pos then
+        ((stateAt sym firstCaseDerives q).map (writes · acts)).getD []
+      else []
+    | _ => []
+
+#eval expectNone "the names of the objects a block may write" <|
+  match blockWrites, found.bind List.getLast? with
+  | some [(st, roots)], some e =>
+    let a := placing e.before e.root e.at_
+    problem (roots == [referentName (binderName "work" [5, 0])]) s!"the block writes in {roots}" ++
+      problem (roots.map a.place == [some { root := .state ready, path := [] }]) "the block writes another object" ++
+      problem (decide (OpenedOnce st a (.state ready))) "the object the block writes has two names" ++
+      problem (!decide (OpenedOnce st a (.state stop))) "the object named twice has one name"
+  | some ws, some _ => [s!"the block has {ws.length} writes"]
+  | _, _ => ["no block, or no machine that waits"]
+
+/-! ## The entries -/
 
 #eval expectNone "a statement with two names of one object" <|
   match found with
