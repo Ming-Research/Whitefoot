@@ -69,11 +69,28 @@ theorem written_at_end (h : DescribePremises w permits src env start received)
     {x : String} {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites info.callee)
     {ty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params)
     {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
-    (given : (x, v) ∈ passed) {p : Place} {el : (R.setting src).Ty} (mem : (p, el) ∈ v.typedPlaces rty) :
-    ∃ u b, R.ownType src el = some u ∧ ownedAt atEnd.store p = some b ∧ (R.setting src).typed b el = true := by
+    (given : (x, v) ∈ passed) {p : Place} (mem : p ∈ heldPlaces v) :
+    ∃ el u b, (p, el) ∈ v.typedPlaces rty ∧ R.ownType src el = some u ∧
+      ownedAt atEnd.store p = some b ∧ (R.setting src).typed b el = true := by
   obtain ⟨_, _, t, _, own, _, fits⟩ :=
     ClauseReads.compared_passed h code free ex direct row into state ends (.inl ⟨region, writes⟩) param referent given
-  exact selection_typed h own fits.atEnd mem
+  have located : ∃ el, (p, el) ∈ v.typedPlaces rty := by
+    have atEnd := fits.atEnd
+    cases v with
+    | owned => cases mem
+    | ref q ks =>
+      obtain rfl := List.mem_singleton.mp mem
+      exact ⟨rty, List.mem_cons_self⟩
+    | range base es ks =>
+      simp only [Held.sel?, selFitsExcept] at atEnd
+      split at atEnd
+      · rename_i e found
+        obtain ⟨el, elem⟩ := Option.isSome_iff_exists.mp (h.types.ranges rty t e own found)
+        exact ⟨el, List.mem_flatMap.mpr ⟨el, Option.mem_toList.mpr elem, List.mem_map.mpr ⟨p, mem, rfl⟩⟩⟩
+      · cases atEnd
+  obtain ⟨el, here⟩ := located
+  obtain ⟨u, b, typed⟩ := selection_typed h own fits.atEnd here
+  exact ⟨el, u, b, here, typed⟩
 
 end Parameters
 
@@ -93,6 +110,7 @@ theorem returned_referent (laws : StateLaws σ) (wf : WF st) (formed : info.form
       ∀ p ∈ heldPlaces e.held, p.covers q = true → σ.typed d el = true)
     (part : ∀ q el, (q, el) ∈ held.typedPlaces ty → ∀ c d, ownedAt a.store q = some c →
       σ.typed c el = true → c ≠ d → ownedAt a'.store q = some d →
+      (∀ x ∈ callPlaces σ st info v a.store, x.2.covers q = false) →
       RowKept.SameHead (a.store.get? q) (a'.store.get? q) →
       ∀ x ∈ callPlaces σ st info v a.store, q.covers x.2 = true → q ≠ x.2 →
       ∀ e ∈ sent, ∀ row, (e.name, row) ∈ σ.rowWrites info.callee →
@@ -120,7 +138,7 @@ theorem returned_referent (laws : StateLaws σ) (wf : WF st) (formed : info.form
   by_cases below : ∃ x ∈ callPlaces σ st info v a.store, q.covers x.2 = true
   · obtain ⟨⟨name, z⟩, hz, over⟩ := below
     obtain ⟨e, he, row, write, p, hp, above⟩ := written_argument wf formed args hz
-    exact part q el mem c d left old eq right (head_unwritten returned off) _ hz over
+    exact part q el mem c d left old eq right off (head_unwritten returned off) _ hz over
       (fun same => hit ⟨_, hz, by rw [← same]; exact ov_covers_refl _⟩) e he row write p hp above
   have unchanged := held_unwritten (p := q) returned fun x hx => by
     have no := Bool.eq_false_iff.mpr (show ¬ q.covers x.2 = true from fun over => below ⟨x, hx, over⟩)
