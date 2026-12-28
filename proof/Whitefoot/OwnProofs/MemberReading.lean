@@ -117,7 +117,8 @@ theorem callArgsMatch_shape (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation
     callArgsMatch c prog val store act st0 evs rows ctl.shape =
       callArgsMatch c prog val store act st0 evs rows ctl := by
   unfold callArgsMatch
-  cases ctl <;> rcases evs.getLast? with _ | e <;> first | rfl | (cases e <;> rfl)
+  cases ctl <;> rcases evs.getLast? with _ | e <;>
+    first | rfl | (cases e <;> first | rfl | (rename_i tail; cases tail <;> rfl))
 
 theorem tailValuesMatch_shape (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access)
     (st0 : AState Ty) (evs : List (Ev Ty)) :
@@ -145,13 +146,20 @@ theorem stepLeaves_shape (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (
 theorem openStateFit_shape (c : Ctx Ty) (entry after : Store) (act : ActId) (node : Node Ty) :
     openStateFit c entry after act node ctl.shape = openStateFit c entry after act node ctl := by
   unfold openStateFit
-  cases ctl <;> rcases node.evs.getLast? with _ | e <;> first | rfl | (cases e <;> rfl)
+  cases ctl with
+  | call _ _ ds _ =>
+    rcases ds with _ | ⟨d, _ | ⟨d', ds⟩⟩ <;> rcases node.evs.getLast? with _ | e <;>
+      first | rfl | (cases e <;> rfl)
+  | _ => rcases node.evs.getLast? with _ | e <;> first | rfl | (cases e <;> rfl)
 
 theorem handlesHandedOn_shape (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (k n : Nat) (e : Ev Ty) :
     handlesHandedOn kw c prog st before accs ctl.shape k n e = handlesHandedOn kw c prog st before accs ctl k n e := by
   unfold handlesHandedOn
-  cases ctl <;> cases e <;> rfl
+  cases e with
+  | init _ s | assign _ s | share _ s _ => cases s <;> cases ctl <;> rfl
+  | call _ _ _ _ tail => cases tail <;> cases ctl <;> rfl
+  | _ => cases ctl <;> rfl
 
 theorem handleTypesKept_shape (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (before : Nat → Option Store)
     (accs : List Access) (k n : Nat) (st : AState Ty) (evs : List (Ev Ty)) :
@@ -244,7 +252,7 @@ theorem standing_keys {fs : List (Frame P)} (h : Standing n prog s fs) :
     obtain ⟨k, ks, shape, _, act, at_, _⟩ := speaking_head code (rest.speaks code goes)
     have reads := same.trans act.symm
     rw [shape] at ih
-    change readFrames n (below :: tail) |>.map (key n) = _ at ih
+    change (readFrames n (below :: tail)).map (key n) = _ at ih
     cases read : readFrames n (below :: tail) with
     | nil => rw [read] at ih; cases ih
     | cons h hs =>
@@ -384,6 +392,7 @@ theorem stackRootTy_keys (prog : OwnProgram Ty) (store : Store) (caller : n.call
     (same : fs.map (key n) = gs.map (key n')) : stackRootTy prog n fs store = stackRootTy prog n' gs store := by
   rw [typed_eq, typed_eq, caller, same]
 
+omit [DecidableEq Ty] in
 theorem callersOutside_keys (nodesAt : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)) (store : Store)
     (same : fs.map (key n) = gs.map (key n')) :
     callersOutsideState nodesAt n fs store = callersOutsideState nodesAt n' gs store := by

@@ -142,6 +142,11 @@ theorem begin_ended (m : Machine Q) (i : Nat) (args : List (String × Held)) :
   unfold beginNext Machine.emit
   split <;> rfl
 
+theorem begin_objects (m : Machine Q) (i : Nat) (args : List (String × Held)) :
+    (beginNext s o site m i args).objects = m.objects := by
+  unfold beginNext Machine.emit
+  split <;> rfl
+
 theorem begin_started (m : Machine Q) (i : Nat) (args : List (String × Held)) :
     ((beginNext s o site m i args).counts o).started = (m.counts o).started + 1 := by
   unfold beginNext

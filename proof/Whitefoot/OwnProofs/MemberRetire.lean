@@ -20,6 +20,11 @@ variable {C P Ty : Type} [Code C P] [PointReading P]
 def retireBase {Q : Type} (u : Machine Q) (s : StrandId) (a : ActId) : Machine Q :=
   (u.emit s (activationEnd u a)).dropActivation a
 
+theorem retire_objects {Q : Type} (u : Machine Q) (s : StrandId) (a : ActId) :
+    (retireBase u s a).objects = u.objects := by
+  unfold retireBase Machine.dropActivation Machine.emit
+  split <;> rfl
+
 omit [PointReading P] in
 theorem empty_return
     (running : Launch.Running c env m t f (below :: tail) m.store [] (.ret []))
