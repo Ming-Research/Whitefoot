@@ -611,7 +611,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     · exact .inr (by rw [started]; exact Option.some_ne_none _)
   have stands' : stmtAt f'.body e'.src.pos = some s0 := by rw [posEq]; exact stands
   obtain ⟨s, rowed, at_⟩ := placed
-  rcases symEdges_sited stands' here has with ⟨five, noStart⟩ | ⟨stage, s', rowed', x, sited, startEq, callEq, actsEq⟩ |
+  rcases symEdges_sited stands' here has with ⟨five, noStart, _⟩ | ⟨stage, s', rowed', x, sited, startEq, callEq, actsEq⟩ |
       ⟨es, i, second, stage⟩
   · rcases kind with ⟨_, phase, _⟩ | ⟨_, started⟩
     · exact absurd (by rw [lies]; exact five) phase

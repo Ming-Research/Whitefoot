@@ -201,7 +201,7 @@ theorem continuation_kept {R : Reader} {src : SourceProgram} (accepts : R.Accept
     have into' : SymCode.into (R.symbolic src) q = _ := into
     dsimp only at kept
     rw [into', Bool.and_eq_true] at kept
-    have one := List.all_eq_true.1 kept.1 _ (List.mem_append_left _ (List.mem_singleton_self _))
+    have one := List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept.1).1 _ (List.mem_append_left _ (List.mem_singleton_self _))
     have state' : stateAt (R.symbolic src) (R.derives src) _ = some st := state
     simpa only [state', Option.all_some] using one
   · cases made

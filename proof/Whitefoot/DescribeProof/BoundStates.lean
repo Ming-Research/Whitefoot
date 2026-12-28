@@ -180,7 +180,7 @@ variable {R : Realized C P Ty} {m : Machine P} {act : ActId} {name : String}
 /-- A new record must select a state of a statement the strand has
 begun. While the strand waits at the guard it has yet to take effect. -/
 def BoundHere (R : Realized C P Ty) (act : ActId) (name : String) : Prop :=
-  ∀ m n src, R.Reached m → R.Reached n → stepAt R.code R.env m src = some n → n.ended = none →
+  ∀ m n src, R.Reached m → stepAt R.code R.env m src = some n → n.ended = none →
     ∀ i ts b, lastBind n.trace (.binding act name) = some (i, ts, b) → m.trace.size ≤ i →
       ∀ o, UsesState ts b o → n.heldAt o (.statement act.1) = true
 
@@ -194,7 +194,7 @@ theorem held_through (reach : R.Reached m) (bound : BoundHere R act name) :
   · rintro _ ⟨_, _, _, _, last, uses⟩
     obtain ⟨_, v, _, arg, ht, rfl⟩ := StartState.last_argument last
     exact absurd uses (StateRuns.start_uses_none (Machine.start_arg (record := true) arg) ht o)
-  · rintro u n src here there ih step live ⟨valid, i, ts, b, last, used⟩
+  · rintro u n src here _ ih step live ⟨valid, i, ts, b, last, used⟩
     have path := here.2.2.1
     obtain ⟨events, ext⟩ := LateSteps.prefixStep path step
     have trace : n.trace = u.trace ++ events.toArray := by
@@ -203,7 +203,7 @@ theorem held_through (reach : R.Reached m) (bound : BoundHere R act name) :
     have record := last
     rw [trace] at valid record
     rcases UsesAt.before events u.trace valid record used with le | ⟨old, _, kept⟩
-    · exact bound u n src here there step live i ts b last le o used
+    · exact bound u n src here step live i ts b last le o used
     rcases HandleSteps.statements_lose path step (ih (LateSteps.goingBefore step) old) with
       still | ⟨who, e, mem, kind⟩
     · exact still

@@ -96,7 +96,7 @@ theorem bound_of_rows (rows : ∀ {m n s st f u es ctl}, R.Reached m →
       RowEvent.refBind (.binding act name) ts b ∈ es →
       ∀ o, UsesState ts b o → n.heldAt o (.statement act.1) = true) :
     BoundHere R act name := by
-  intro m n src reach _ step live i ts b last le o uses
+  intro m n src reach step live i ts b last le o uses
   have new : lastBind m.trace (.binding act name) ≠ some (i, ts, b) :=
     fun old => Nat.not_lt_of_le le (OtherSteps.last_below old)
   cases src with
