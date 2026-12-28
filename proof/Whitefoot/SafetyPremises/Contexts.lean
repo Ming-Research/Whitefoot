@@ -28,7 +28,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 - `launchCells`: the binding denoted at the actual launch on each path
   (#762). The endpoint reading in `cells` alone cannot identify its store.
 - `members`: local row, state and call inputs on paths to the endpoint.
-  Only a non-call layer supplies its own coverage (#2144). The call layer
+  The non-call step (#2144) uses the shared induction. The call layer
   still needs the inherited target separation and opened-state conditions of
   `CallProof.CallLocal` and the frame facts recorded in #2204.
 - `places`: rows name places of their frames (#1921).

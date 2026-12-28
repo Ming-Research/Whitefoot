@@ -118,7 +118,7 @@ def HolderReads (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realiz
   ∀ u m s x a, u < p → MadeAt ms u m s x a → ¬ OwnRelease (ms u) s a →
     a.place.root.immutableB = false → a.writes = false →
     EarlierWrites prog c r env ms p u m (Layers c env view ms p) →
-    CallStepAt prog c env r view ms p u m s x a
+    CallStepAt prog c env r view ms p u m s x a ∧ LayerStepAt false prog c env r view ms p u m s x a
 
 theorem MemberInputs.sibling_holders (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)

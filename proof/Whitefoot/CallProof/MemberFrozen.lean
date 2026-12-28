@@ -150,11 +150,13 @@ theorem MemberInputs.callStep (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) :
     CallStep prog c env r view ms p := by
   have reads : HolderReads prog c env r view ms p := by
     intro u m w d b lt made named mutable _ history
-    exact I.mutable_step R cut end_ tails lt made named history mutable inputs
+    exact ⟨I.mutable_step R cut end_ tails lt made named history mutable inputs,
+      other u m w d b lt made named history⟩
   intro t n s x a lt made named history
   cases mode : a.place.root.immutableB with
   | false => exact I.mutable_step R cut end_ tails lt made named history mode inputs
@@ -177,18 +179,19 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) :
     MemberResult prog c env r view ms p :=
-  I.induct R cut (I.callStep R cut end_ tails inputs)
+  I.induct R cut (I.callStep R cut end_ tails other inputs) other
 
-/-- Obligations on a path to the chosen endpoint. Only the non-call
-branch supplies physical coverage. -/
+/-- Obligations on a path to the chosen endpoint. The non-call
+branch can use the same induction hypotheses as the call branch. -/
 structure MemberLocals (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)
     (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
   row : RowPremises prog c r env ms p
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
-  other : OtherLayers c env view ms p
+  other : LayerStep false prog c env r view ms p
   calls : CallLocal prog c env r view ms p
 
 /-- Pick the execution for the endpoint reading before applying the
@@ -212,8 +215,8 @@ theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
   intro ms p run end_ facts before last cut
   have L := localFacts ms p run end_ before last cut
   have I : MemberInputs c env r J view ms p :=
-    ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared, L.other⟩
-  have joint := I.result L.row cut end_ facts.2.2 L.calls
+    ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared⟩
+  have joint := I.result L.row cut end_ facts.2.2 L.other L.calls
   exact ⟨I.counted, fun t lt n s x a made named =>
     (joint.accesses t lt n s x a made named).2⟩
 
