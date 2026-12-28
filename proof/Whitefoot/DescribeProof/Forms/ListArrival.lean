@@ -57,6 +57,9 @@ private theorem listed {rd : ActReads σ} {fuel : Nat}
     simp only [value]
     split
     · split
+      · exact to_mk after
+      · exact to_nil
+    · split
       · intro edge mem live
         obtain ⟨edge', mem', rfl⟩ := List.mem_map.1 mem
         exact to_mk after edge' mem' live
@@ -175,7 +178,8 @@ theorem value_name (h : Here R program m prior s f strand fn s0 st0 inputs)
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
       f.point.pos s0.stmt e second stmt rd written value gone) :
     (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
-      some (stageName f.point (if (objectOf (R.params program) (R.source program) e).isSome then "object" else "value")) := by
+      some (stageName f.point (if (declaredCall? (R.params program) (R.stateParams program)
+        (R.source program) fn.name e).isSome then "result" else if (objectOf (R.params program) (R.source program) e).isSome then "object" else "value")) := by
   rw [listed_name _ _ _ _ _ _ item]
   unfold stageName
   cases form with

@@ -55,6 +55,39 @@ theorem ValueRow.source_call
       obtain ⟨z, inside, rfl⟩ := List.mem_map.1 there
       exact ⟨z.1, rfl, held_lookup pt.pos inside, part, held z inside⟩
 
+private theorem object_only {as : List Tree} (object : objectOf prm src e = some (op, as)) (caller : String) :
+    callOf prm src e = none ∧ instanceOf? prm src caller none e = none := by
+  unfold objectOf at object
+  split at object
+  · next ck kids =>
+    split at object
+    · cases object
+    · next plain =>
+      split at object
+      · next resolved =>
+        unfold callOf instanceOf?
+        rw [kids]
+        simp only [ite_eq_right plain, resolved]
+        split <;> exact ⟨True.intro, rfl⟩
+      · cases object
+  · cases object
+
+theorem object_undeclared {as : List Tree} (object : objectOf prm src e = some (op, as))
+    (sp : SourceStateParams σ) (caller : String) : declaredCall? prm sp src caller e = none := by
+  obtain ⟨call, instance_⟩ := object_only object caller
+  unfold declaredCall?
+  rw [call, instance_]
+  unfold objectOf at object
+  split at object
+  · next ck kids =>
+    split at object
+    · cases object
+    · next plain =>
+      split at object
+      · next resolved => simp only [kids, ite_eq_right plain, resolved]
+      · cases object
+  · cases object
+
 private theorem object_call {as : List Tree} (object : objectOf prm src e = some (op, as)) :
     ∃ ck, e.kids = [.node "call" ck] ∧ as = argumentsOf ck := by
   unfold objectOf at object
@@ -142,7 +175,7 @@ theorem object_types (h : Here R program m prior s f strand fn s0 st0 inputs)
     rw [← args] at made
     exact handle_typed laws (reads.types.objects fn h.mem _ typed op _ ty made is).1
   · have name := value_name h accepts reads laws at_ item form
-    rw [made] at name
+    rw [object_undeclared made _ _, made] at name
     exact name
   · intro y gone_
     obtain ⟨x, eq, found, ⟨p, part, moved⟩, what⟩ := left y gone_
@@ -155,23 +188,6 @@ theorem object_types (h : Here R program m prior s f strand fn s0 st0 inputs)
       rw [List.mem_singleton.1 borrows] at borrow
       obtain ⟨amp, q, kids⟩ := borrow
       simp [movedPart?, kids] at moved
-
-private theorem object_only {as : List Tree} (object : objectOf prm src e = some (op, as)) (caller : String) :
-    callOf prm src e = none ∧ instanceOf? prm src caller none e = none := by
-  unfold objectOf at object
-  split at object
-  · next ck kids =>
-    split at object
-    · cases object
-    · next plain =>
-      split at object
-      · next resolved =>
-        unfold callOf instanceOf?
-        rw [kids]
-        simp only [ite_eq_right plain, resolved]
-        split <;> exact ⟨True.intro, rfl⟩
-      · cases object
-  · cases object
 
 private theorem quiet_object {r : StrandReach} (op : ObjectOp) (slot : Place) (dst : SourcePt) (v : Held) :
     Quiet r (op.apply v slot dst) := by
@@ -201,6 +217,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
     (premises : DescribePremises w permits program env start received)
     (free : RaceFreeRuns (R.started program start received) env)
     (reach : Reaches (R.started program start received) env (Machine.start (R.started program start received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R program env m prior) (here : Here R program m prior s f strand fn s0 st0 inputs)
     (expressions : ExpressionsTake R program env start m prior) (writes : WritesTake R program env start m prior)
     (jumps : PlainJump R program m f strand)
@@ -213,6 +230,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
   obtain ⟨⟨ak, rfl⟩, inside, typed, name, held⟩ := object_types here premises.accepts premises.reads premises.laws
     stageAt item form object
   obtain ⟨call, instance_⟩ := object_only object f.point.fn
+  have undeclared := object_undeclared object (R.stateParams program) fn.name
   obtain ⟨is, from_⟩ := stage_phase stageAt
   have phase := from_
   unfold leavePhase at phase
@@ -260,7 +278,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
     dsimp only [base] at mem
     cases form with
     | direct none_ =>
-      simp only [item, none_, object] at mem
+      simp only [item, none_, undeclared, object] at mem
       split at mem
       · next gives ty =>
         rw [edgeAt] at mem
@@ -269,7 +287,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
         exact ⟨_, _, _, gives, ty, rfl, rfl, rfl, rfl⟩
       · cases mem
     | held move moves later =>
-      simp only [item, moves, later, ↓reduceIte, object] at mem
+      simp only [item, moves, later, ↓reduceIte, undeclared, object] at mem
       split at mem
       · next gives ty =>
         rw [edgeAt] at mem
@@ -280,7 +298,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
         rfl
       · cases mem
   obtain ⟨acts, y, ty, gives, typeEq, eq, dst, noCall, noExit⟩ := made
-  refine object_takes premises free reach others here atReads stageAt item name inside gives steps
+  refine object_takes premises free reach within others here atReads stageAt item name inside gives steps
     (typed ty typeEq) ?_ ?_ member eq dst noCall noExit closed
   · intro z mem
     obtain ⟨x, rfl, _⟩ := held z mem

@@ -21,14 +21,16 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
   {K : Machine P → Prop} {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
 
 /-- No last binding of this trace names the object. -/
-private def Unbound (o : ObjId) (t : History) : Prop :=
-  ∀ r i ts b, lastBind t r = some (i, ts, b) → ExitFacts.rootsOf ts b (· ≠ .state o)
+private def Unbound (k : ObjKind) (o : ObjId) (t : History) : Prop :=
+  ∀ r i ts b, lastBind t r = some (i, ts, b) → ExitFacts.rootsOf ts b (· ≠ k.root o)
+
+variable {k : ObjKind}
 
 /-- A row that begins no atomic statement on it leaves the object unbound. -/
 private theorem row_unbound (reach : R.ReachedWith K m) (absent : ∀ n, K n → n.obj? o = none)
-    (before : Unbound o m.trace) {s : StrandId} (run : RunningFrame R.code R.env m s st f)
+    (before : Unbound k o m.trace) {s : StrandId} (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok t evs ctl) (other : ∀ hd n, ctl ≠ .atomicBegin o hd n) :
-    Unbound o (m.afterRow s t evs).trace := by
+    Unbound k o (m.afterRow s t evs).trace := by
   intro r i ts b last
   have recorded := last
   rw [RowKept.trace_after _ (recording reach)] at recorded
@@ -39,30 +41,40 @@ private theorem row_unbound (reach : R.ReachedWith K m) (absent : ∀ n, K n →
     | refBind r' ts' b' =>
       simp only [RowEvent.toEvKind, EvKind.refBind.injEq] at eq
       obtain ⟨rfl, rfl, rfl⟩ := eq
-      rcases unnamedRecords reach absent run res other mem with apart | ⟨o', hd, n, begins, state⟩
+      rcases unnamedRecords (k := k) reach absent run res other mem with apart | ⟨o', hd, n, begins, state⟩
       · exact apart
       · obtain ⟨j, _, logged, _⟩ := recordedAfter reach run res _ _ _ state rfl
         have same := Option.some.inj (last.symm.trans logged)
         obtain ⟨targets, support⟩ := Prod.mk.inj (Prod.mk.inj same).2
         rw [targets, support]
         have apart : o' ≠ o := fun same => other hd n (by rw [begins, same])
-        exact ⟨fun q hq => by rw [List.mem_singleton.mp hq]; exact fun wrong => apart (Root.state.inj wrong),
-          fun q hq => by simp [RefSupport.places, Held.support, Held.base, Held.selectors] at hq⟩
+        refine ⟨?_, fun q hq => by simp [RefSupport.places, Held.support, Held.base, Held.selectors] at hq⟩
+        intro q hq
+        rw [List.mem_singleton.mp hq]
+        intro wrong
+        cases k with
+        | shared => exact apart (Root.state.inj wrong)
+        | frozen | word => cases wrong
   · exact before r i ts b old
 
 /-- No last binding of the trace names an object without a record. -/
 theorem unmade_last (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {i : Nat} {ts : List Place}
     {b : RefSupport} (last : lastBind m.trace r = some (i, ts, b)) :
-    ExitFacts.rootsOf ts b (· ≠ .state o) := by
+    ExitFacts.rootsOf ts b (· ≠ k.root o) := by
   have none_ : ∀ n : Machine P, n.obj? o = none → n.obj? o = none := fun _ eq => eq
-  refine (passed_absent h absent).invariant (fun x => Unbound o x.trace) ?_ ?_ r i ts b last
+  refine (passed_absent h absent).invariant (fun x => Unbound k o x.trace) ?_ ?_ r i ts b last
   · intro r i ts b last
     obtain ⟨x, v, rfl, arg, targets, rfl⟩ := StartState.last_argument last
-    have apart : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places → q.root ≠ .state o := fun q named eq => by
+    have apart : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places → q.root ≠ k.root o := fun q named eq => by
       have admits := (Code.entryStart_formed (P := P) R.code).refs _ arg q
         (named.imp_left fun mem => by rw [targets]; exact mem)
       rw [eq] at admits
-      exact admits
+      cases k with
+      | shared | word => exact admits.elim
+      | frozen =>
+        obtain ⟨i, y, _, get, kind⟩ := admits
+        rw [((StartState.realized h.1).objects i y get).1] at kind
+        cases kind
     exact ⟨fun q mem => apart q (.inl mem), fun q mem => apart q (.inr mem)⟩
   intro x y src reach _ before step r i ts b last
   by_cases strand : ∃ id, src = .strand id
@@ -88,7 +100,7 @@ theorem unmade_last_after (h : R.Reached m) (absent : m.obj? o = none) {s : Stra
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok t evs ctl)
     (other : ∀ hd n, ctl ≠ .atomicBegin o hd n) {r : Root} {i : Nat} {ts : List Place} {b : RefSupport}
     (last : lastBind (m.afterRow s t evs).trace r = some (i, ts, b)) :
-    ExitFacts.rootsOf ts b (· ≠ .state o) :=
+    ExitFacts.rootsOf ts b (· ≠ k.root o) :=
   row_unbound (passed_absent h absent) (fun _ eq => eq)
     (fun _ _ _ _ old => unmade_last h absent old) run res other r i ts b last
 

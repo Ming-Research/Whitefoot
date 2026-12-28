@@ -113,22 +113,23 @@ private theorem read_operand {prm : RowParams} {src : Source} {f : SourceFn} {pt
   unfold statementRead at read
   simp only [Option.bind_eq_bind] at read
   obtain ⟨pi, found, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨raw, picked, read⟩ := Option.bind_eq_some_iff.mp read
-  refine ⟨pi, found, raw, ?_, ?_⟩
-  · split at picked
-    · rename_i es i second stage
-      obtain ⟨e, at_, rfl⟩ := Option.map_eq_some_iff.mp picked
-      refine List.mem_cons_of_mem _ (List.mem_map.mpr ⟨e, ?_, rfl⟩)
-      have eq : es = pi.stmt.kids.filter (·.prod == "expr") := by
+  refine ⟨pi, found, ?_⟩
+  split at read
+  · rename_i es i second stage
+    obtain ⟨raw, picked, read⟩ := Option.bind_eq_some_iff.mp read
+    obtain ⟨e, at_, rfl⟩ := Option.map_eq_some_iff.mp picked
+    refine ⟨.node "return_stmt" [e], List.mem_cons_of_mem _ (List.mem_map.mpr ⟨e, ?_, rfl⟩), ?_⟩
+    · have eq : es = pi.stmt.kids.filter (·.prod == "expr") := by
         unfold listStage? at stage
         dsimp only at stage
         repeat' split at stage
         all_goals cases stage <;> rfl
       rw [← eq]
       exact List.mem_of_getElem? at_
-    · cases picked
-      exact List.mem_cons_self
-  · split at read <;> rename_i h <;> cases read <;> simp [h]
+    · split at read <;> rename_i h <;> cases read <;> simp [h]
+  · simp only [Option.bind_some] at read
+    refine ⟨pi.stmt, List.mem_cons_self, ?_⟩
+    split at read <;> rename_i h <;> cases read <;> simp [h]
 
 /-- What the kernel decides of a program's rows: `names` are the parameters
 the rows read below, and `order` the functions, each after those it calls. -/
@@ -300,8 +301,8 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
     simp only [operandsAt, found, Option.all_some] at ok
     have checked := List.all_eq_true.mp ok raw mem
     have localCall := operation_caller declared kids resolved f.name
-    simpa only [eq, first, Option.all_some, localCall, runs, Bool.false_or, kids,
-      List.head?_cons, Option.map_some, Option.getD_some, Tree.kids] using checked
+    simp only [eq, first, Option.all_some, localCall, runs, Bool.false_or, kids] at checked
+    exact checked
 
 end Facts
 

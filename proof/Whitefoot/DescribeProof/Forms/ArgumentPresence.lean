@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InstanceArguments
 import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.DescribeProof.Forms.ArgumentUpdate
 import Whitefoot.RowActsStatements.ArgumentBorrows
@@ -41,6 +42,42 @@ theorem listed_argument_site {fn : SourceFn} {pi : PosInfo} {es : List Tree}
   refine ⟨ready, found, ⟨fn, tree, function, source, pi, position, ?_⟩, path, why, ran, owner⟩
   rw [stage]
   exact ⟨rfl, rfl, e, item, called⟩
+
+/-- A supplied instance runs the operands in source order, including
+the held operands of a rewritten stage. Keep the actual continuation. -/
+theorem listed_instance_operands {fn : SourceFn} {pi : PosInfo} {es : List Tree}
+    {i : Nat} {second : Bool} {e tree : Tree} {target : CallTarget} {dc : DeclaredCall (R.setting src)}
+    (reads : R.Reads src)
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    (function : (R.source src).fn? f.point.fn = some fn)
+    (position : posInfo fn f.point.pos = some pi)
+    (stage : listStage? (R.params src) (R.source src) f.point.fn pi.stmt f.point.phase = some (es, i, second))
+    (item : listedExpr pi.scope es i second = some e)
+    (inst : instanceOf? (R.params src) (R.source src) f.point.fn none e = some (target, args))
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
+    (source : statementRead (R.params src) (R.source src) fn f.point = some (tree, names, fuel))
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) m.store [])
+    {why : String} (ran : execRow strand.reach
+      (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) m.store [] = .stuck why)
+    (owner : stuckOwner why = some .operations) :
+    dc.args.map (·.2) = args ∧ dc.args.map (·.1) = target.params.map (·.1) ∧
+    Kernel.ArgumentSite R src m s f strand names fuel (dc.args.map (·.2)) k m.store [] := by
+  have selected : InstanceExpression (R.params src) (R.source src) f.point pi none e := by
+    unfold InstanceExpression
+    rw [stage]
+    exact ⟨rfl, item⟩
+  obtain ⟨operands, order⟩ := CallTaken.instance_operands_of_reading reads.instanceArguments
+    function position selected inst declared
+  have ordinary : callOf (R.params src) (R.source src) e = none := by
+    cases call : callOf (R.params src) (R.source src) e with
+    | none => rfl
+    | some pair =>
+      rw [callOf_instance (caller := f.point.fn) call] at inst
+      cases inst
+  refine ⟨operands, order, ?_⟩
+  rw [operands]
+  exact listed_argument_site ready found function position stage item (.target ordinary inst) source path ran owner
 
 /-- The operation evaluates all written arguments, before any comparison
 with the declaration's parameter count. Keep its result continuation. -/

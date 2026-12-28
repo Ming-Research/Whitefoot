@@ -158,24 +158,6 @@ The control cases follow #2123's ObjectRows at f0d7910657.
 The list row starts at the point itself and has no declaration.
 -/
 
-/-- A realized row makes a shared object. -/
-private theorem created_shared {C P Ty : Type} [Code C P] [DecidableEq Ty] {real : Realized C P Ty}
-    {machine : Machine P} {st : Strand P} {frame : Frame P} {store : Store} {k : ObjKind}
-    {walk : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
-    (reach : real.Reached machine) (run : RunningFrame real.code real.env machine s st frame)
-    (hres : real.result machine st frame = .ok store events (.create k walk v d n)) : k = .shared := by
-  obtain ⟨fn, j, _, rz⟩ := realizes_at reach.1 run
-  unfold Realized.result at hres
-  rw [hres] at rz
-  obtain ⟨c, input, node, _, acts, _⟩ := stepRealizes_ok rz
-  simp only [stepActs, Bool.and_eq_true] at acts
-  have control := acts.2
-  unfold controlMatches at control
-  cases k with
-  | shared => rfl
-  | frozen => simp at control
-  | word => simp at control
-
 private theorem object_apart {why : String} (mem : why ∈ ["an object's value that is a reference",
       "a share of a place that holds no handle", "a share of a value that is no reference to a handle"]) :
     stuckOwner why ≠ some .operations := by
@@ -265,6 +247,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
     (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R src env m prior) (here : Here R src m prior s f strand fn s0 st0 inputs)
     (row : AtReads R src env start m prior s f st0 strand fn stmt rd fuel written)
     (stageAt : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, second))
@@ -300,10 +283,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
   have step' := (stepBy_started (R.started src start received) env m s).trans step
   have handle : ∃ o, HandleRow R src m f strand b.store evs i { f.point with phase := afterListed es.length i } o := by
     rcases control with ⟨kind, walk, v, rfl⟩ | ⟨o, rfl⟩
-    · have from_ := step_from premises free reach here.at_ step'
-      obtain ⟨run, _⟩ := ready_running reach here.ready here.at_
-      obtain rfl := created_shared (real := w.realized src env start received) from_.1 run ran
-      exact ⟨_, .inl ⟨walk, v, ran, rfl⟩⟩
+    · exact ⟨_, .inl ⟨kind, walk, v, ran, rfl⟩⟩
     · exact ⟨o, .inr ran⟩
   obtain ⟨o, handle⟩ := handle
   obtain ⟨after, transfer⟩ := onEdge
@@ -312,7 +292,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
   rw [actsFormed_append, Bool.and_eq_true] at before
   have stay := (acts_keep premises.laws along.taken here.wellFormed before.1 along.admits).2.2
   have places := fun r => stay r (unplaced eatsArg.rootless r)
-  refine object_finished premises free reach row.writes here stageAt item name step' handle ?_
+  refine object_finished premises free reach within row.writes here stageAt item name step' handle ?_
     ⟨after, transfer⟩ eatsArg.rootless others along places typed valid
     (fun _ => argument_refs premises free reach others here ran along before.1 eatsArg)
     ?_ member made dst noCall noExit noState found on

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.RootTypes.Rows
 import Whitefoot.DescribeProof.Forms.ListArguments
 import Whitefoot.DescribeProof.Forms.PartMoves
 import Whitefoot.DescribeProof.Forms.Opening
@@ -51,5 +52,41 @@ theorem ValueRow.reads
     apply List.mem_cons_of_mem
     apply List.mem_map.2
     exact ⟨move, by rw [SPt.of_plain caller, held]; exact List.mem_cons_self, rfl⟩
+
+/-- A call returns to the next stage. Held names leave when it returns,
+after the argument acts. The declaration fixes the result type. -/
+theorem ValueRow.call_edge {pi : PosInfo} {dc : DeclaredCall σ} {fuel : Nat} {edge : SymEdge σ}
+    (form : ValueRow (actReads prm sp src fn pt) pt.pos s0.stmt e second stmt rd written value gone)
+    (stands : stmtAt fn.body pt.pos = some s0) (caller : pt.caller = none)
+    (info : posInfo fn pt.pos = some pi) (is : pi.stmt.prod = "return_stmt") (grown : Grown pi.stmt)
+    (stage : listStage? prm src pt.fn s0.stmt pt.phase = some (es, i, second)) (item : es[i]? = some e)
+    (decl : declaredCall? prm sp src fn.name value = some dc)
+    (mem : edge ∈ listEdges prm sp src fn pt (actReads prm sp src fn pt) fuel es i second) :
+    ∃ acts ci, callInfoOf rd fuel dc (stageName pt) (stageName pt "result") (stageName pt "call") =
+        some (acts, ci) ∧ ci.result = stageName pt "result" ∧ ci.resultTy = dc.decl.resultTy ∧
+      edge.acts = acts ∧ edge.dst = { pt with phase := afterListed es.length i } ∧
+      edge.call = some { info := ci, after := gone.map .leave, applies := dc.applies } ∧ edge.exit = none := by
+  have atEdge (acts : List (Act σ)) := stage_edge_with (acts := acts) (ph := afterListed es.length i)
+    caller stands info is grown (stage_phase stage).2 (by unfold afterListed leavePhase; split <;> omega)
+  unfold listEdges at mem
+  cases form with
+  | direct none_ =>
+    simp only [item, none_, decl] at mem
+    split at mem
+    · next made =>
+      rw [atEdge] at mem
+      obtain rfl := List.mem_singleton.1 mem
+      exact ⟨_, _, made, (RootTypes.info_result made).1, (RootTypes.info_result made).2, rfl, rfl, rfl, rfl⟩
+    · cases mem
+  | held move moves later =>
+    simp only [item, moves, later, ↓reduceIte, decl] at mem
+    split at mem
+    · next made =>
+      rw [atEdge] at mem
+      obtain rfl := List.mem_singleton.1 mem
+      refine ⟨_, _, made, (RootTypes.info_result made).1, (RootTypes.info_result made).2, rfl, rfl, ?_, rfl⟩
+      rw [List.map_map]
+      rfl
+    · cases mem
 
 end Kernel.FormsProof.ListStage

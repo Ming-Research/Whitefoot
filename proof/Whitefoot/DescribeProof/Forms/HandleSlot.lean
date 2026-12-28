@@ -54,19 +54,19 @@ theorem valid_write_apart {p : Place} (far : ∀ i ts b, lastBind t r = some (i,
 
 /-- The events of a creation leave as valid as it was a reference whose last
 binding names neither the object nor the root of the handle's place. -/
-theorem valid_created_apart {o : ObjId} {d : Place} (far : ∀ i ts b, lastBind t r = some (i, ts, b) →
-      ∀ q, q ∈ ts ∨ q ∈ b.places → q.root ≠ .state o ∧ q.root ≠ d.root) :
-    refValid (Creation.createdTrace t s g .shared o d) r = refValid t r := by
+theorem valid_created_apart {k : ObjKind} {o : ObjId} {d : Place} (far : ∀ i ts b, lastBind t r = some (i, ts, b) →
+      ∀ q, q ∈ ts ∨ q ∈ b.places → q.root ≠ k.root o ∧ q.root ≠ d.root) :
+    refValid (Creation.createdTrace t s g k o d) r = refValid t r := by
   have quiet : Unbinding (⟨s, .create o, g, false⟩ : Event) := fun _ _ _ h => nomatch h
   have made : refValid (t.push ⟨s, .create o, g, false⟩) r = refValid t r :=
     valid_after_quiet quiet (by simp [invEvOf]) fun _ h => nomatch h
   have last1 : lastBind (t.push ⟨s, .create o, g, false⟩) r = lastBind t r := last_unbinding quiet
-  have wrote : Unbinding (⟨s, Creation.written ⟨.state o, []⟩, g, false⟩ : Event) := fun _ _ _ h => nomatch h
-  have last2 : lastBind ((t.push ⟨s, .create o, g, false⟩).push ⟨s, Creation.written ⟨.state o, []⟩, g, false⟩) r =
+  have wrote : Unbinding (⟨s, Creation.written ⟨k.root o, []⟩, g, false⟩ : Event) := fun _ _ _ h => nomatch h
+  have last2 : lastBind ((t.push ⟨s, .create o, g, false⟩).push ⟨s, Creation.written ⟨k.root o, []⟩, g, false⟩) r =
       lastBind t r := (last_unbinding wrote).trans last1
-  simp only [Creation.createdTrace, ObjKind.root, Creation.append_cons, Creation.append_nil]
+  simp only [Creation.createdTrace, Creation.append_cons, Creation.append_nil]
   rw [valid_write_apart (p := d) fun i ts b last q mem => (far i ts b (last2.symm.trans last) q mem).2,
-    valid_write_apart (p := ⟨.state o, []⟩) fun i ts b last q mem => (far i ts b (last1.symm.trans last) q mem).1, made]
+    valid_write_apart (p := ⟨k.root o, []⟩) fun i ts b last q mem => (far i ts b (last1.symm.trans last) q mem).1, made]
 
 /-- So do those of a share, of a reference whose last binding does not name the
 root of the handle's place. -/
@@ -119,10 +119,11 @@ structure SlotApart (st : State (R.setting src)) (t : History) (a : ArrivalAt (R
   placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ d
 
 /-- The end of a creation's row whose handle goes to a hidden slot. -/
-theorem created_kept {w : Witness R} {permits : HostPermits}
+theorem created_kept {k : ObjKind} {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (along : Along R src m prior s f st0 inputs done a held) (rootless : DescribeProof.Formed.Rootless done)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
@@ -132,7 +133,7 @@ theorem created_kept {w : Witness R} {permits : HostPermits}
     (apart : SlotApart (st0.applyAll done) (m.emit s (evs.map RowEvent.toEvKind)).trace a (.binding f.act x))
     {walk : Owned → List ObjId} {v : Owned}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
-      .ok a.store evs (.create .shared walk v (Place.binding f.act x) n))
+      .ok a.store evs (.create k walk v (Place.binding f.act x) n))
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
     ∃ o, ObjectTaken R src m prior s f st0 inputs m1 n (done ++ [.own name ty]) a
         (FromKnown (st0.applyAll done) (.own name ty) a a held name (.owned (.handle o))) ∧
@@ -142,33 +143,33 @@ theorem created_kept {w : Witness R} {permits : HostPermits}
   obtain ⟨_, after, _, put, kept, trace, found⟩ := create_leaves hfrom run frames row
   have absent := made_absent (f := f) hfrom
   refine ⟨(f.origin, (m.counts f.origin).creations), ?_, ?_, ends_created (afterRow_events ..).symm trace⟩
-  · have before := apart_placed (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
+  · have before := object_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
       along.state)
     have placed : ∀ r ∈ (st0.applyAll done).roots, ∀ p, a.place r.1 = some p →
-        p.root ≠ .state (f.origin, (m.counts f.origin).creations) := by
+        p.root ≠ k.root (f.origin, (m.counts f.origin).creations) := by
       intro r mem p there
       obtain ⟨r', mem', eq⟩ := rootless_roots rootless st0 r mem
       exact before r' mem' p ((places r'.1).symm.trans (by rw [eq]; exact there))
     refine object_taken
-      (Z := fun r => r ≠ .state (f.origin, (m.counts f.origin).creations) ∧ r ≠ .binding f.act x)
+      (Z := fun r => r ≠ k.root (f.origin, (m.counts f.origin).creations) ∧ r ≠ .binding f.act x)
       (fun r mem => ?_) (along.step (taken_own formed (typed _) a held) fun _ => rfl) places
       ((sameOn_fewer (sameOn_put put) fun _ z => z.2).trans (sameOn_fewer kept fun _ z => z.1))
-      (fun _ => ⟨(fun wrong => nomatch wrong), (fun wrong => nomatch wrong)⟩)
+      (fun _ => ⟨(fun wrong => by cases k <;> cases wrong), (fun wrong => nomatch wrong)⟩)
       (fun r mem p there => ?_) (fun r v ts there targets => ?_)
       ⟨_, callers, f.children, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩
     · rw [slot_roots] at mem
       rw [valid r mem, trace, afterRow_events]
       refine (valid_created_apart fun i ts b last q names => ⟨?_, last_apart apart.traced last q names⟩).symm
-      have unmade := StackOrder.unmade_last_after hfrom.1 absent run row (fun _ _ e => nomatch e)
+      have unmade := StackOrder.unmade_last_after (k := k) hfrom.1 absent run row (fun _ _ e => nomatch e)
         (by rw [afterRow_events]; exact last)
       exact names.elim (unmade.1 q) (unmade.2 q)
     · rw [slot_roots] at mem
       exact ⟨placed r mem p there, apart.placed r mem p there⟩
-    · have unmade := StackOrder.unmade_after hfrom.1 absent run row (fun _ _ e => nomatch e) there targets
+    · have unmade := StackOrder.unmade_after (k := k) hfrom.1 absent run row (fun _ _ e => nomatch e) there targets
       have slot := apart.held r v ts there targets
       exact ⟨fun q mem => ⟨unmade.1 q mem, slot.1 q mem⟩, fun q mem => ⟨unmade.2 q mem, slot.2 q mem⟩⟩
   · rw [show m1.store.root? (.binding f.act x) = after.root? (.binding f.act x) from
-      kept.root _ fun wrong => nomatch wrong]
+      kept.root _ fun wrong => by cases k <;> cases wrong]
     rw [Place.binding, Store.put_root] at put
     rw [← Option.some.inj put]
     exact Store.root?_setRoot_self _ _ _

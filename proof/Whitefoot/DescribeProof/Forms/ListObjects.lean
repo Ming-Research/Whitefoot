@@ -72,7 +72,7 @@ changes an object state, which is disjoint from every list slot. -/
 def HandleRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
     (strand : Strand SourcePt) (u : Store) (events : List RowEvent) (i : Nat) (next : SourcePt) (o : ObjId) : Prop :=
   let ran := execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store []
-  (∃ walk v, ran = .ok u events (.create .shared walk v (listSlot f.readAct i) next) ∧
+  (∃ kind walk v, ran = .ok u events (.create kind walk v (listSlot f.readAct i) next) ∧
     o = (f.origin, (m.counts f.origin).creations)) ∨
   ran = .ok u events (.share o (listSlot f.readAct i) next)
 
@@ -90,9 +90,9 @@ theorem handle_written {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨run, callers, frames⟩ := ready_running reach here.ready here.at_
   unfold HandleRow at row
   dsimp only at row
-  rcases row with ⟨walk, v, created, rfl⟩ | shared
+  rcases row with ⟨kind, walk, v, created, rfl⟩ | shared
   · obtain ⟨_, written, _, put, kept, _⟩ := create_leaves from_ run frames created
-    exact ⟨written, put, fun j => kept.get? (r := (listSlot f.readAct j).root) [] (by intro eq; cases eq)⟩
+    exact ⟨written, put, fun j => kept.get? (r := (listSlot f.readAct j).root) [] (by intro eq; cases kind <;> cases eq)⟩
   · obtain ⟨put, _⟩ := share_leaves from_ run frames shared
     exact ⟨_, put, fun _ => rfl⟩
 
@@ -181,6 +181,7 @@ handle. In particular a creation cannot choose a different fresh object. -/
 theorem handle_taken (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R src env m prior)
     (here : Here R src m prior s f strand fn s0 st0 inputs)
     (step : stepBy (R.started src start received) env m s = some m1)
@@ -198,9 +199,9 @@ theorem handle_taken (premises : DescribePremises w permits src env start receiv
   dsimp only at row
   rw [here.own] at row content
   change m1.store.root? (.binding f.act s!"#list{i}") = _ at content
-  rcases row with ⟨walk, v, created, _⟩ | shared
+  rcases row with ⟨kind, walk, v, created, _⟩ | shared
   · have apart := slot_separate premises plain others here i rootless places created
-    obtain ⟨obj, taken, stored, quiet⟩ := created_kept premises free reach others here.ready here.at_ along
+    obtain ⟨obj, taken, stored, quiet⟩ := created_kept premises free reach within others here.ready here.at_ along
       rootless places formed typed valid apart created step
     have same : obj = o := Owned.handle.inj (Held.owned.inj (Option.some.inj (stored.symm.trans content)))
     exact ⟨same ▸ taken, quiet⟩
@@ -220,6 +221,7 @@ theorem object_finished {w : Witness R} {permits : HostPermits} {env : Env}
     (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (writes : WritesTake R src env start m prior)
     (here : Here R src m prior s f strand fn s0 st0 inputs)
     (stageAt : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, second))
@@ -255,7 +257,7 @@ theorem object_finished {w : Witness R} {permits : HostPermits} {env : Env}
     rw [State.actsFormed, Bool.and_eq_true] at one
     exact one.1
   have content := (kept i).trans (StateProof.get?_put_self put)
-  obtain ⟨taken, quiet⟩ := handle_taken premises free reach others here step row content along rootless places own
+  obtain ⟨taken, quiet⟩ := handle_taken premises free reach within others here step row content along rootless places own
     typed valid
   have last : gone ≠ [] → RefsLast (st0.applyAll (acts ++ [.own x ty])) f.readAct m1.trace a := by
     intro nonempty
@@ -270,7 +272,7 @@ theorem object_finished {w : Witness R} {permits : HostPermits} {env : Env}
     (fun _ mem => (all.within.leaves mem).elim) ?_ dst rfl ?_ found on
   · intro z store evs entry args dest next rel at_ ran
     obtain rfl := Option.some.inj (here.at_.symm.trans at_)
-    rcases row with ⟨_, _, created, _⟩ | shared
+    rcases row with ⟨_, _, _, created, _⟩ | shared
     · rw [created] at ran
       cases ran
     · rw [shared] at ran

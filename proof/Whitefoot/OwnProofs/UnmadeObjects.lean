@@ -66,11 +66,11 @@ theorem unmade_refs (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {v :
   unnamed (passed_absent h absent) (fun _ none_ => none_) (ov_root?_mem hv) ht
 
 /-- Nor does one of the store a row leaves that begins no atomic statement. -/
-theorem unmade_after (h : R.Reached m) (absent : m.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P}
+theorem unmade_after {k : ObjKind} (h : R.Reached m) (absent : m.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P}
     {t : Store} {evs : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs ctl) (other : ∀ hd n, ctl ≠ .atomicBegin o hd n) {r : Root} {v : Held}
     {ts : List Place} (hv : t.root? r = some v) (ht : v.targets = some ts) :
-    ExitFacts.rootsOf ts v.support (· ≠ .state o) :=
+    ExitFacts.rootsOf ts v.support (· ≠ k.root o) :=
   unnamedAfterRow (passed_absent h absent) (fun _ none_ => none_) run res other (ov_root?_mem hv) ht
 
 end StackOrder

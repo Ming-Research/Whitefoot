@@ -35,13 +35,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {m m'
 
 /-- The step of a creation leaves the store of its row with the handle of the new
 object at the event's binding, but for the object's own state, and its trace. -/
-theorem create_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
+theorem create_leaves {k : ObjKind} (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
     (hfr : st.frames = f :: callers) {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
-    (hres : Q.result m st f = .ok store evs (.create .shared w v d n)) :
+    (hres : Q.result m st f = .ok store evs (.create k w v d n)) :
     ∃ name after, d = Place.binding f.act name ∧
       store.put d (some (.owned (.handle (f.origin, (m.counts f.origin).creations)))) = some after ∧
-      SameOn (· ≠ .state (f.origin, (m.counts f.origin).creations)) after m'.store ∧
-      m'.trace = Creation.createdTrace (m.afterRow s store evs).trace s ((m.afterRow s store evs).originOf s) .shared
+      SameOn (· ≠ k.root (f.origin, (m.counts f.origin).creations)) after m'.store ∧
+      m'.trace = Creation.createdTrace (m.afterRow s store evs).trace s ((m.afterRow s store evs).originOf s) k
         (f.origin, (m.counts f.origin).creations) d ∧
       m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } := by
   have step := WaitingCreate.step_of hfrom run hfr hres
@@ -161,7 +161,7 @@ theorem valid_same (reads : ReadsTrace (R.setting src) (R.history src)) {st : St
 
 /-- The arrival after the two acts of a creation's edge. It has the machine's
 history, and the store of the arrival before with the handle. -/
-theorem arrives_created (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+theorem arrives_created {k : ObjKind} (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
     {strand : Strand SourcePt}
     (at_ : m.strand? s = some strand) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.own name ty, .declare y root name ver]))
@@ -171,10 +171,10 @@ theorem arrives_created (writes : WritesTake R src env entryStart m prior) (read
     (valid : ValidAs m s f.readAct evs (st0.applyAll done) a)
     (refs : RefsLast (st0.applyAll done) f.readAct (m.emit s (evs.map RowEvent.toEvKind)).trace a)
     (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
-      ExitFacts.rootsOf ts v.support (· ≠ .state o))
+      ExitFacts.rootsOf ts v.support (· ≠ k.root o))
     (binding : referentBinding root = none) {d : Place} (place : a.place root = some d) {after : Store}
     (put : a.store.put d (some (.owned (.handle o))) = some after) {g : StrandId}
-    (trace : m'.trace = Creation.createdTrace (m.emit s (evs.map RowEvent.toEvKind)).trace s g .shared o d) :
+    (trace : m'.trace = Creation.createdTrace (m.emit s (evs.map RowEvent.toEvKind)).trace s g k o d) :
     ∃ a1 out, Along R src m prior s f st0 inputs (done ++ [.own name ty, .declare y root name ver]) a1 out ∧
       a1.place = a.place ∧ a1.history = R.history src m'.trace ∧ a1.store = after := by
   have tied : BoundLast (st0.applyAll done)
@@ -237,18 +237,18 @@ theorem apart_placed (apart : storeRootApart st a (.state o) = true) :
 
 /-- So is none of the state after the acts of a creation's or a share's edge,
 where the new root is placed at a binding. -/
-theorem made_placed {done : List (Act σ)} (rootless : DescribeProof.Formed.Rootless done)
-    (before : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ .state o)
+theorem made_placed {k : ObjKind} {done : List (Act σ)} (rootless : DescribeProof.Formed.Rootless done)
+    (before : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ k.root o)
     {name y root ver : String} {ty : σ.Ty} {act : ActId} {x : String}
     (place : a.place root = some (Place.binding act x)) :
     ∀ r ∈ (st.applyAll (done ++ [.own name ty, .declare y root name ver])).roots, ∀ p, a.place r.1 = some p →
-      p.root ≠ .state o := by
+      p.root ≠ k.root o := by
   intro r mem p at_
   rw [State.applyAll_append] at mem
   rcases declare_roots ((st.applyAll done).perform (.own name ty)) y root name ver r mem with eq | mem
   · rw [eq, place] at at_
     cases at_
-    exact fun wrong => nomatch wrong
+    exact fun wrong => by cases k <;> cases wrong
   · rw [own_roots] at mem
     obtain ⟨r', mem', eq⟩ := rootless_roots rootless st r mem
     exact before r' mem' p (by rw [eq]; exact at_)
