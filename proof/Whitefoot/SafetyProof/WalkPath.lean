@@ -58,7 +58,7 @@ private theorem LoopsListed.stay (rules : MeasureRules R src) (h : LoopsListed R
   obtain ⟨old, within⟩ := mem_staying.1 mem
   obtain ⟨_, _, _, into, entered, eq⟩ := h.entered V old
   rw [eq]
-  exact ⟨old, (body_grows rules.accepts rules.reads rules.laws into entered state (.inr within)).nodes⟩
+  exact ⟨old, (Headers.body_grows rules.accepts rules.reads rules.laws into entered state (.inr within)).nodes⟩
 
 /-- So has the state an inner loop is entered with. -/
 private theorem LoopsListed.stayOuter (rules : MeasureRules R src)
@@ -132,7 +132,6 @@ private theorem MeasureSteps.path_at (steps : MeasureSteps x row) (rules : Measu
       obtain ⟨inside, path, loops⟩ := ih eq
       obtain ⟨t, atQ, _⟩ := forms.state q b after run
       have trace := earlier.traced
-      rw [← eq] at trace
       have around := Headers.visits_edge rules.accepts rules.reads rules.laws trace loops.around loops.here step run
         (keeps_any (R := R) (src := src))
       obtain ⟨rfl, rfl⟩ := List.cons.inj eq
@@ -210,7 +209,6 @@ private theorem MeasureSteps.path_at (steps : MeasureSteps x row) (rules : Measu
         refine ⟨inside, path, ?_, loops.here, loops.entered⟩
         have around := loops.around
         rw [tail] at around
-        rw [eq]
         exact Headers.visits_later around _
     | settles m prior f a inputs earlier ready same settled valid took ih =>
       obtain ⟨inside, path, loops⟩ := ih eq
