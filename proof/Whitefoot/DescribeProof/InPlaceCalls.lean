@@ -505,12 +505,12 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
     (five : p.phase ≠ 5) :
     CallEdges.Given (R.stateParams src) before info ∧ (p, before, info) ∈ (R.symbolic src).owedCalls := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
-  obtain ⟨here, _, caller⟩ := CallEdges.edge_from he
+  obtain ⟨here, _, caller⟩ := edge_from he
   rw [SPt.of_plain caller] at at_
   obtain ⟨s0, stands⟩ := edge_stands here
   constructor
   · rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-      ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩
+      ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
     · exact absurd (by rw [at_]; exact joins) five
     · rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -519,6 +519,9 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
         rw [acts, given]
         exact ⟨dc, one⟩
+    · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+      rw [acts, given]
+      exact ⟨dc, one⟩
   · have mem := into_mem into fun _ _ is => nomatch is
     have reached : q ∈ topo (R.symbolic src).table :=
       (topo_spec _ (table_nodup R src reads)).2.2.2 _ mem fun d hd => table_fed R src accepts reads _ mem d hd
@@ -583,7 +586,7 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
     let a2 : ArrivalAt (R.setting src) :=
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
     ∃ params result,
-      StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
+      StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
         (made.afterRow s a1.store own) ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   intro a2

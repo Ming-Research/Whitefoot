@@ -493,6 +493,7 @@ theorem control_entries (reach : R.Reached m) (S : Hold.RowStep R m st f callers
     exact CallScope.EntriesFrom.bind (by rw [S.hM1c]; exact act_ne_started reach hy hg _) args
   | ret r => exact plain (StackOrder.ret_store .refl hss)
   | share o dest n => exact plain (StatementBindings.share_plain hss)
+  | close handle dest n => exact plain (close_ctl_plain hss)
   | create kind w v dest n => exact plain (StatementBindings.create_plain hss)
   | input dest n => exact plain (StackOrder.Plain.input .refl vals hss)
   | host name args waits dest writes n => exact plain (StackOrder.Plain.host .refl vals hss)
@@ -528,15 +529,20 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | ret r => exact (noRet r rfl).elim
   | share o dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
+  | close handle dest n =>
+    obtain ⟨x, place, _⟩ := S.rf.closes _ _ _ rfl
+    refine close_ctl_same hss S.hred (.other fun root => ?_)
+    rw [place] at root
+    exact key_off_top reach run live S.hmem S.hfr hy hg key x root.symm
   | create kind w v dest n =>
+    refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
+    intro same
+    have read := key_readable reach run live hy hg key
+    rw [same, S.hM1c] at read
     cases kind with
-    | shared =>
-      refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
-      intro same
-      have read := key_readable reach run live hy hg key
-      rw [same, S.hM1c] at read
-      exact Hold.unheld reach (strand_of reach hy) f.origin read
-    | _ => exact False.elim S.rf.edge
+    | frozen => exact read
+    | word => exact read
+    | shared => exact Hold.unheld reach (strand_of reach hy) f.origin read
   | input dest n => exact input_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | host name args waits d ws n => exact (noHost name args waits d ws n rfl).elim
   | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
@@ -603,7 +609,7 @@ theorem ret_backed {r : List Owned} {q : Place} (reach : R.Reached m) (run : R.A
 
 omit [Code C P] [DecidableEq Ty] in
 /-- What a new activation's binding holds is what it was passed. -/
-private theorem bound_value {A : ActId} {args : List (String × Held)} {n : String} {v : Held}
+theorem bound_value {A : ActId} {args : List (String × Held)} {n : String} {v : Held}
     (fresh : u.root? (.binding A n) = none) (h : (bindArgs u A args).root? (.binding A n) = some v) :
     (n, v) ∈ args := by
   rcases bindArgs_roots u A args _ (ov_root?_mem h) with old | ⟨x, w, mem, eq⟩
@@ -813,15 +819,17 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     obtain ⟨_, k, hk, _⟩ := S.rf.edge
     exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      have h2 := ctlCreate_strands hss
-      rw [S.hM1s] at h2
-      obtain ⟨_, k, hk, _⟩ := S.rf.edge
-      exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
-    | _ => exact False.elim S.rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, k, hk, _⟩ := S.rf.edge
+    exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
   | share o dest n =>
     have h2 := ctlShare_strands hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, k, hk, _⟩ := S.rf.edge
+    exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
     rw [S.hM1s] at h2
     obtain ⟨_, k, hk, _⟩ := S.rf.edge
     exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
@@ -1000,7 +1008,8 @@ releases an object whose end of life is past, a binding of the strand's top
 activation or of one it replaced, or the result of a context with no frame left. -/
 theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m) (live : m.ended = none)
     {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
-    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) : KeysHeld R m₂ := by
+    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
+    (later : m₂.statementsLive) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have id : st.id = s := ExitOthers.strand_id hs
   have origin := pendingHeadOrigin C P Ty R m s st p rest reach live hs hp
@@ -1057,8 +1066,8 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       · exact gone a (.inr ⟨left, by rw [hp]; exact List.mem_cons_of_mem _ (List.mem_of_getLast? last)⟩) y hy g hg k key
           own x (root.symm.trans bound)
   | endOfLife o recv =>
-    obtain rfl : recv = none := origin
-    cases hr : endOfLife m st.id o none with
+    have due : ExitFacts.lifeReceiver R st.frames recv rest := origin
+    cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res
@@ -1069,9 +1078,23 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       refine still_keys (st := st) old mem h2 rfl (by
         rw [setStrand_store]
         exact StackOrder.life_plain reach hr) ?_ fun h => h
-      intro _ _ _ _ k _
+      intro y hy g hg k key
       show RootKept.Same k.root m.store m₃.store
-      exact .of_eq (StoreSame.endOfLife_none_store hr)
+      have read := key_readable reach run live hy hg key
+      refine StoreSame.endOfLife_same hr fun d to => ?_
+      subst to
+      obtain ⟨f, callers, x, stack, rfl⟩ := due.root
+      refine ⟨fun root => ?_, fun root => ?_, fun root => ?_, ?_⟩
+      · -- the object has no handle left, and a frame reads only the states its strand holds
+        rw [root] at read
+        refine ConsumeKeeps.life_unheld later hr rfl h2 (fun same => ?_) hy read
+        obtain rfl := strand_eq_of_id reach hy mem same
+        exact ⟨rfl, rfl⟩
+      · rw [root] at read
+        exact read
+      · rw [root] at read
+        exact read
+      · exact key_off_top reach run live mem stack hy hg key x
   | drop act =>
     obtain ⟨left, own, _⟩ := origin
     simp only [pendingStep] at hss
@@ -1202,15 +1225,15 @@ end Waits
 
 /-- A step of a strand keeps the key sets of every frame's arguments. -/
 theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
-    {s : StrandId} {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) :
-    KeysHeld R m₂ := by
+    {s : StrandId} {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive) : KeysHeld R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    exact pending_keys reach run old hend hs hp hss
+    exact pending_keys reach run old hend hs hp hss later
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
         ⟨g, rest, o, hd, seen, next, hfr, hmode, _, hwait⟩ | ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
@@ -1294,8 +1317,8 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
         split at next
         · exact (Option.some.inj next).symm
         · cases next
-      rw [eq]
-      exact carry (x := u) rfl rfl (step_keys here run (old here) hu)
+      rw [eq] at reach ⊢
+      exact carry (x := u) rfl rfl (step_keys here run (old here) hu reach.statementsLive)
     | host s => exact production_keys here run (old here) step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step

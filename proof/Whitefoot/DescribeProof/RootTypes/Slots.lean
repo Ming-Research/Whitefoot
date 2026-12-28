@@ -203,6 +203,23 @@ theorem made_row {established : List String} {k : Nat} {q : Option Arrival} {own
   exact ⟨fun _ => ⟨core, rest, e, fun ne => absurd ⟨a, found, through_passes goes ne⟩ no, all, off⟩,
     fun _ e => (nomatch e), fun _ e => (nomatch e), fun e => (nomatch e), fun _ e => (nomatch e)⟩
 
+/-- An edge that makes a call leaves them after it. -/
+theorem called_row {established : List String} {k : Nat} {q : Option Arrival} {owns : List (String × String)}
+    {info : CallInfo σ} {after : List (Act σ)} {applies : Option String}
+    (quiet : Rootless acts) (h : ∀ t, Leaving False C gone t after) (no : ¬Passes q) :
+    ∀ e ∈ mkEdge f pt established k q acts (some { info, after, applies }) owns, RowGood C gone st e := by
+  intro e he
+  unfold mkEdge at he
+  obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
+  obtain ⟨a, found, goes⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 at_)
+  refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ => ?_,
+    fun e => (nomatch e), fun _ e => (nomatch e)⟩
+  have e : some _ = some c := e
+  cases e
+  obtain ⟨core, rest, e, _, all, off⟩ := (h (callContinuation σ (st.applyAll acts) info)).more
+    (leavingRootsBy posInfo f pt.pos pt.phase pos phase established)
+  exact ⟨core, rest, e, fun ne => absurd ⟨a, found, through_passes goes ne⟩ no, all, off⟩
+
 /-! ## A stage of a result list -/
 
 variable {s0 : Tree} {es : List Tree} {i : Nat} {second : Bool}
@@ -269,6 +286,13 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
       made_row ((good_rootless (C := Want prm sp src f pt.pos pt.phase) h).leaving (fun _ _ h => h) gone) no_passes
     simp only [value]
     split
+    · split
+      · next made =>
+        exact called_row (info_rootless (fun _ _ ⟨_, _⟩ e => atom_rootless e) made)
+          (fun _ => (good_rootless (C := Want prm sp src f pt.pos pt.phase) rootless_nil).leaving (fun _ _ h => h) gone)
+          no_passes
+      · intro x hx
+        cases hx
     · split
       · next made _ =>
         intro x hx
