@@ -97,7 +97,7 @@ theorem ranges_from (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     rw [eq] at taken
     obtain ⟨b, there, taken1, taken2⟩ := FormsProof.taken_split _ taken
     obtain ⟨c, mid, _, taken3⟩ := FormsProof.taken_split one taken1
-    obtain ⟨d, after, step, rest'⟩ := FormsProof.taken_split [_] (ys := two) taken3
+    obtain ⟨d, after, step, rest'⟩ := FormsProof.taken_split [.slice ref len' parent mode' lo' hi' ty' e'] (ys := two) taken3
     have some1 := taken_from rest' (taken_from taken2 some_)
     cases step with
     | cons _ _ _ _ _ _ _ _ _ nil_ =>
