@@ -150,7 +150,11 @@ private theorem quiet_delivery {s0 : Tree} (stands : stmtAt fn.body pos = some s
   apply List.contains_iff_mem.1
   cases has : (leavingScope fn q.1.1 q.1.2).contains r with
   | true => rfl
-  | false => exact False.elim (kept (Bool.not_eq_true'.2 has))
+  | false =>
+    apply False.elim
+    apply kept
+    rw [Bool.not_eq_true']
+    exact has
 
 /-- When the delivery leaves a block its state binding leaves too, so
 the statement's continuation first visits its own phase one. -/
