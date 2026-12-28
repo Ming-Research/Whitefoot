@@ -174,6 +174,51 @@ theorem list_slot_names {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {s
     rw [made]
     cases next <;> first | rfl | (dsimp only; rw [ite_eq_right (fun e => begins (congrArg Place.root e))]; rfl)
 
+open FirstReads in
+private theorem after_list_begins {R : Reader} {src : SourceProgram} {fn : SourceFn}
+    {t : Tree} {xs : List Tree} {i : Nat} {second : Bool}
+    (reads : R.Reads src) (plain : pt.caller = none) (found : (R.source src).fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some t)
+    (stage : listStage? (R.params src) (R.source src) fn.name t.stmt pt.phase = some (xs, i, second)) (a : ActId) :
+    let q := { pt with phase := afterListed xs.length i }
+    Begins (fun r => r ≠ .binding a (hiddenName "result" pt.pos)) (Code.rowAt (R.code src) q a) := by
+  intro q
+  have names : ∀ g ∈ (R.source src).fns, FnNamesOf Unhashed g := fun g hg => reads_unhashed reads hg
+  have late : q.phase = 17 ∨ (20 ≤ q.phase ∧ q.phase % 2 = 0) := by
+    simp only [q, afterListed]
+    split <;> omega
+  have same : q.caller = none := plain
+  have source : Begins (fun r => r ≠ .binding a (hiddenName "result" pt.pos))
+      (sourceRowOf (R.params src) (R.source src) posInfo q a) := by
+    obtain ⟨pi, info, stmt⟩ : ∃ pi, posInfo fn q.pos = some pi ∧ pi.stmt = t.stmt := by
+      unfold posInfo
+      rw [show q.pos = pt.pos from rfl, stands]
+      exact ⟨_, rfl, rfl⟩
+    have mem := List.mem_of_find?_eq_some found
+    have named : q.fn = fn.name := (show fn.name = pt.fn by simpa using List.find?_some found).symm
+    refine listed_begins (names fn mem) same found info (stmt.trans (EntryCalls.stage_facts stage).1) ?_ a
+    rcases late with final | ⟨large, even⟩
+    · exact .inl final
+    · right
+      have mod : ((q.phase - 20) % 2 == 1) = false := beq_eq_false_iff_ne.2 (by omega)
+      rw [named, stmt]
+      have next := (RootTypes.stage_next stage).2 q.phase large
+      rw [mod] at next
+      exact ⟨_, _, next⟩
+  show Begins _ ((R.code src).rowAt q a)
+  unfold SiteCode.rowAt
+  split
+  · exact launch_begins names _ _ _
+  · rw [same]
+    show Begins _ ((R.code src).plainRow q a)
+    have header : (q.phase == 2) = false := beq_eq_false_iff_ne.2 (by omega)
+    have leave : (q.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
+    unfold SiteCode.plainRow
+    split
+    · exact source
+    · simp only [header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      exact source
+
 /-- Read the old slots under the same inputs as the argument acts.
 The interval through the callee ends at `atEnd`. The one remaining
 step writes the new slot and resumes the caller. -/
@@ -189,8 +234,6 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     (stands : stmtAt fn.body g.point.pos = some t)
     (stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = some (xs, i, second))
     (point : f.point = { g.point with phase := afterListed xs.length i })
-    (begins : FirstReads.Begins (fun r => r ≠ .binding f.readAct (hiddenName "result" g.point.pos))
-      (Code.rowAt (R.code src) f.point f.act))
     {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
     {given : List (String × Held)}
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given [listSlot g.act i] resume))
@@ -217,6 +260,11 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   obtain ⟨written, same⟩ := returned_list_slot h free ex ready arrives plain row kept.ends
   have bound := (List.getElem?_eq_some_iff.1 name).1
   simp only [listedValues, List.length_map, List.length_zipIdx] at bound
+  have begins : FirstReads.Begins (fun r => r ≠ .binding f.readAct (hiddenName "result" g.point.pos))
+      (Code.rowAt (R.code src) f.point f.act) := by
+    rw [point]
+    rw [show f.readAct = f.act from (SourcePt.reading_plain (show f.point.caller = none by rw [point]; exact plain)).1 _]
+    exact after_list_begins h.reads plain found stands stage _
   obtain ⟨mem, next⟩ := list_slot_names (sp := R.stateParams src) (c := R.symbolic src)
     (row := Code.rowAt (R.code src) g.point g.act) found stands stage bound begins
   rw [← point] at next
