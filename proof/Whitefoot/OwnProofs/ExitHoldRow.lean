@@ -351,8 +351,8 @@ theorem row_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
       exact Ev.not_begun (rf.quiet t label e he).1 y
     · rw [hmode] at hm'
       cases hm'
-  refine ⟨row_keeps reach run res rf.point rf.body rf.hn hnone hbin nb, ?_⟩
-  exact Dests.dest_avoids reach run res rf.point rf.body rf.hn hnone hbin nb ho
+  refine ⟨row_keeps reach run res rf.point rf.body rf.hn hnone (fun _ eq => nomatch eq) hbin nb, ?_⟩
+  exact Dests.dest_avoids reach run res rf.point rf.body rf.hn hnone (fun _ eq => nomatch eq) hbin nb ho
 
 /-- No place a row's call to the host names is the root of an open or awaited
 statement's binding: the outcome goes where a pending destination does, and

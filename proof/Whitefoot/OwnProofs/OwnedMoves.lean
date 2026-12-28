@@ -32,12 +32,12 @@ theorem named_read {sa : SAccess Ty} (h : sa.kind = .read) : Named sa := fun tak
   cases take
 
 omit [DecidableEq Ty] in
-theorem named_write {ls : List (Loc Ty)} {u : Bool} {pl : Option (RPlace Ty)} {key : Option KeyRead} :
-    Named (⟨.write, ls, u, pl, key⟩ : SAccess Ty) := fun take => by cases take
+theorem named_write {ls : List (Loc Ty)} {u : Bool} {pl : Option (RPlace Ty)} {subject : Option (Subject Ty)} :
+    Named (⟨.write, ls, u, pl, subject⟩ : SAccess Ty) := fun take => by cases take
 
 omit [DecidableEq Ty] in
-theorem named_placed {k : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} {key : Option KeyRead} :
-    Named (⟨k, ls, u, some p, key⟩ : SAccess Ty) := fun _ none_ => by cases none_
+theorem named_placed {k : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} {subject : Option (Subject Ty)} :
+    Named (⟨k, ls, u, some p, subject⟩ : SAccess Ty) := fun _ none_ => by cases none_
 
 omit [DecidableEq Ty] in
 theorem named_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : AllOf Named (resolveAccesses kw c a p) :=
@@ -89,6 +89,7 @@ theorem named_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) : AllOf N
       | exact named_placed
       | exact named_write
       | exact named_read rfl
+      | exact fun _ _ => rfl
       | exact (AllOf.flatMap fun l _ => named_leaf _ _ l)
       | refine AllOf.append ?_ ?_
       | refine AllOf.cons ?_ ?_
@@ -110,10 +111,9 @@ theorem consumed_typed {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (take : 
     exfalso
     have mem : sa ∈ left ++ sa :: right := by simp
     rw [← hacc] at mem
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hmatch
-    obtain ⟨⟨⟨hk, _⟩, _⟩, l, hl, _⟩ := hmatch
-    rw [named_event _ _ _ e sa mem (hk.symm.trans take) hp] at hl
-    cases hl
+    have found := matched_storage hmatch (matched_consume hmatch take)
+    rw [named_event _ _ _ e sa mem ((matched_kind hmatch).1.symm.trans take) hp] at found
+    simp at found
 
 /-- A binding of the running activation that a row consumes whole is one the
 body declares as an owner. -/

@@ -83,7 +83,8 @@ def placeTyAt (b : Body T) (tc : TypeCells T) (p : RPlace T) : Option T :=
 /-- What an access that reads or consumes gives, as chapter 7's view names
 it: a binding read whole, or a place below one by its type. No kind is given
 of a key's bytes, nor of the boundaries of a run of segments, which are no
-word. -/
+word, nor of what a one-word cell's word holds, which no row of a source
+reads: only a body the implementation supplies does [SHARE-3]. -/
 def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Option (Kind T) :=
   match sa.place with
   | some p =>
@@ -93,7 +94,7 @@ def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Op
       if p.steps.getLast? = some (.measure Layout.bounds) then none
       else (placeTyAt c.body c.tc p).map .value
   | none =>
-    match sa.key, sa.locs with
+    match sa.subject, sa.locs with
     | none, [.path ⟨.binding x, []⟩] => bindingKind c.body runs x
     | _, _ => none
 
