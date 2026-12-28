@@ -1597,6 +1597,7 @@ import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.Paths
 import Whitefoot.DescribeProof.WaysKept.Slots
 import Whitefoot.DescribeProof.WaysKept.Walks
+import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Arrival
 import Whitefoot.DescribeProof.Returns.Body
 import Whitefoot.DescribeProof.Returns.CallerRoots
