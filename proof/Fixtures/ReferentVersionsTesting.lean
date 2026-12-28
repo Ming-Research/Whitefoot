@@ -7,6 +7,7 @@ import Whitefoot.ViewsAgree
 import Whitefoot.DescribeProof.ReferentVersions.Apart
 import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
 import Whitefoot.DescribeProof.ReferentVersions.Headers
+import Whitefoot.DescribeProof.ReferentVersions.Outer
 import Whitefoot.DescribeProof.ReferentVersions.Stored
 
 /-!
@@ -320,3 +321,4 @@ end ReferentVersionsTesting.Through
 #print axioms Kernel.ReferentVersions.ValueAt.called
 #print axioms Kernel.ReferentVersions.ValueAt.stored
 #print axioms Kernel.ReferentVersions.ValueAt.header
+#print axioms Kernel.ReferentVersions.CallCuts.of_paths
