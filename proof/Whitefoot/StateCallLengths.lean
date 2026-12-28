@@ -62,6 +62,24 @@ theorem eff1Check_entry {params : List (BoundaryParam T)} {row : EffRow} (h : ef
               | false => rfl
               | true => exact absurd hw fixed
 
+/-- A part or page has a companion on the same parameter. Keep the
+written path so that callers can substitute their own argument. -/
+theorem eff1Check_length {params : List (BoundaryParam T)} {row : EffRow}
+    (form : eff1Check params row = none) {e : Entry} (he : e ∈ row)
+    {k : Nat} {step : RStep} (here : e.steps[k]? = some step) (uses : step.byLength = true) :
+    ∃ o ∈ row, (o.root == e.root) = true ∧
+      (o.steps == e.steps.take k ++ [.measure "len"] || o.steps.isPrefixOf (e.steps.take k)) = true := by
+  have covered := (eff1Check_entry form he).2.2
+  unfold missingLength at covered
+  have at_ := List.find?_eq_none.mp covered k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp here).1)
+  change ¬ ((e.steps[k]?).any RStep.byLength && !row.any (·.namesLength e.root (e.steps.take k))) = true at at_
+  have found : row.any (·.namesLength e.root (e.steps.take k)) = true := by
+    cases hf : row.any (·.namesLength e.root (e.steps.take k)) with
+    | true => rfl
+    | false => exact absurd (by rw [here, hf]; simp [uses]) at_
+  obtain ⟨o, ho, named⟩ := List.any_eq_true.mp found
+  exact ⟨o, ho, Bool.and_eq_true_iff.mp named⟩
+
 /-- EFF-1 accepts the row of every function of an accepted program, whether or
 not it has a body. -/
 theorem fnCheck_row [DecidableEq T] [ContractReads K] {prog : Prog T K} {states : Nat → OverlapAt T} {f : Fn T K}
@@ -297,20 +315,9 @@ private theorem length_beside (agrees : CallViewsAgree name sig tyOf b) (form : 
       cases hs
     · exact h
   obtain ⟨before, step, after, hp, hb, hstep, _⟩ := step_of hw shown
-  have covered := (eff1Check_entry form he).2.2
-  unfold missingLength at covered
-  have at_ := List.find?_eq_none.mp covered before.length (List.mem_range.mpr (by rw [hp]; simp))
   have here : e.steps[before.length]? = some step := by rw [hp]; simp
-  have taken : e.steps.take before.length = before := by rw [hp]; simp
-  simp only [here, taken] at at_
-  have at_ : ¬ (step.byLength && !b.row.any (·.namesLength e.root before)) = true := at_
-  have found : b.row.any (·.namesLength e.root before) = true := by
-    cases hf : b.row.any (·.namesLength e.root before) with
-    | true => rfl
-    | false => exact absurd (by rw [step_byLength hstep hs, hf]; rfl) at_
-  obtain ⟨o, ho, covers⟩ := List.any_eq_true.mp found
-  unfold Entry.namesLength at covers
-  obtain ⟨sameRoot, covers⟩ := Bool.and_eq_true_iff.mp covers
+  obtain ⟨o, ho, sameRoot, covers⟩ := eff1Check_length form he here (step_byLength hstep hs)
+  rw [show e.steps.take before.length = before by rw [hp]; simp] at covers
   obtain ⟨r', hr', hw'⟩ := entry_region agrees form ho
   rw [(eq_of_beq sameRoot).trans root] at hr'
   have written : o.steps.map declaredStep = r'.declared.map some := of_decide_eq_true hw'
