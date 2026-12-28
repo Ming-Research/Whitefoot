@@ -619,8 +619,8 @@ private theorem scope_short {keeps : Tree → SPos → List (String × String)}
       · next inner block =>
         rcases scope_short kept rest inner (b ++ [i, k]) _ e mem with hit | ⟨y, h, t, eq, short⟩
         · exact outer hit
-        · refine .inr ⟨y, h, t, eq, short.trans ?_⟩
-          simp only [List.length_append, List.length_cons, List.length_nil]
+        · refine .inr ⟨y, h, t, eq, ?_⟩
+          simp only [List.length_append, List.length_cons, List.length_nil] at short ⊢
           omega
       · exact outer mem
     · exact before mem
