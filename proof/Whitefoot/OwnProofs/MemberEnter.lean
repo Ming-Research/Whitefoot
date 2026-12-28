@@ -402,9 +402,11 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
   let B₁ := noted (view u) f.origin (.own f.point)
   have mid₂ : Mid R sizes u t (B₁.setStrand (entering R sizes t f fs (installing R u f entry) (k₁ + 1))) :=
     enter_mid live found running.active frames here rfl known (by omega) (by rw [count]; omega)
+  have note : (S₀).Shifts ((view u).setStrand (entering R sizes t f fs q₁ k₁)) t.id { own f with point := q₁ }
+      (stack R.nodeOf fs) f.origin (B₁.setStrand (entering R sizes t f fs q₁ k₁)) := .note (Point.own f.point)
   have two : (S₀).Steps ((view u).setStrand (entering R sizes t f fs q₁ k₁)) (.strand t.id)
       (B₁.setStrand (entering R sizes t f fs (installing R u f entry) (k₁ + 1))) :=
-    enter_shift live rfl found running.active running.mode known rfl (.note (.own f.point))
+    enter_shift live rfl found running.active running.mode known rfl note
   -- the members begin
   have homes : ∀ g ∈ made.2, (order last).home g.origin = t.id := fun g mem =>
     home_frame reachV finish lookV (List.mem_append_left _ mem)
