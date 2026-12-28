@@ -1610,6 +1610,8 @@ import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.SavedPlaces.Acts
 import Whitefoot.DescribeProof.SavedPlaces.Captures
 import Whitefoot.DescribeProof.SavedPlaces.Part
+import Whitefoot.DescribeProof.SavedPlaces.Paths
+import Whitefoot.DescribeProof.SavedPlaces.TakenPart
 import Whitefoot.DescribeProof.SavedPlaces.Prefix
 import Whitefoot.DescribeProof.SavedPlaces.Backedge
 import Whitefoot.DescribeProof.SavedPlaces.Further

@@ -181,6 +181,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   lookup_reads := ChapterInput.lookup_reads
   slots_beside := ChapterInput.slots_beside
   part_slots := ChapterInput.part_slots
+  parts_unmapped := ChapterInput.parts_unmapped
   part_no_referent := ChapterInput.part_no_referent
   projection_row_slots := projectionRowSlots I L
   projection_slots := ChapterInput.projection_slots

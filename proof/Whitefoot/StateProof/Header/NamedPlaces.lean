@@ -296,7 +296,7 @@ theorem parts_listed (laws : StateLaws σ) {R T : SPath} {projected : Bool} {w :
   rcases List.eq_nil_or_concat T with rfl | ⟨T0, s, rfl⟩
   · rw [List.append_nil] at hy
     exact List.mem_append_left _ hy
-  · rw [← List.append_assoc] at hy
+  · rw [List.concat_eq_append, ← List.append_assoc] at hy
     obtain ⟨u, hu, z, hz, rfl⟩ := wildParts_append (R ++ T0) hy
     have flag := stepsTo_isEmpty (wildParts_steps [s] _ _ _ z hz)
     have present : ∃ v, w.at? u.1 = some v := by

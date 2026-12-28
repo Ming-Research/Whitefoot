@@ -2048,7 +2048,7 @@ measure of its type, a type with elements has neither fields nor payload
 fields, two values of an equality type that hold the same variants and
 integers are equal, a lookup reads only the words the setting says it may, the words of a
 layout lie beside the slots, a type a run is formed of has an element's slot at
-its offset, an element keeps its slot while the words its slot is found from
+its offset, no step of a type leads through a map, an element keeps its slot while the words its slot is found from
 hold what they did, a window's parts hold no element but their own, and a named
 const's bounds hold its folded value (L3); an operation table row changes in a
 window only what its record's effect row writes there (L5, L6);
@@ -2170,6 +2170,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   part_slots : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
     (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) →
     (σ.element el).isSome = true → σ.slotsPath el ≠ []
+  /-- A value of a type is no map, and where its type has elements no step to a slot
+  goes through one: a map keeps its pairs behind the table's own operations, and no
+  type with elements has a map's parts [TYPE-12] (L3). So a path of a type's steps
+  passes sequences only, whose lengths bound its indices. -/
+  parts_unmapped : ∀ (ty : σ.Ty) (w : Owned), σ.typed w ty = true → (∀ m, w ≠ .keyed m) ∧
+    ∀ (el : σ.Ty) (k : Nat), σ.element ty = some el → w.unmapped (σ.toRelSetting.slotPath ty k) = true
   /-- No part of a value is a reference: a field, a payload field and an element are of
   value types [TYPE-8] (L3). -/
   part_no_referent : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨

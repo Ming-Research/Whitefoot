@@ -29,7 +29,7 @@ private theorem clear_below {w u : Owned} {p q : Path} (clear : w.unmapped (p ++
   exact hm
 
 /-- A numbered part of a sequence, whether or not it holds a value. -/
-private theorem stands_part {w : Owned} {k : Nat} (inside : k < w.partCount) : Stands (some w) [k] := by
+theorem stands_part {w : Owned} {k : Nat} (inside : k < w.partCount) : Stands (some w) [k] := by
   intro r i s eq
   cases r with
   | nil =>
@@ -39,7 +39,7 @@ private theorem stands_part {w : Owned} {k : Nat} (inside : k < w.partCount) : S
     | _ => exact absurd inside (Nat.not_lt_zero _)
   | cons _ _ => simp at eq
 
-private theorem stands_at {w u : Owned} {p q : Path} (clear : w.unmapped (p ++ q) = true)
+theorem stands_at {w u : Owned} {p q : Path} (clear : w.unmapped (p ++ q) = true)
     (at_ : w.at? p = some u) (rest : u.unmapped q = true → Stands (some u) q) : Stands (some w) (p ++ q) := by
   refine Stands.join (stands_of_present (fun _ eq => by cases eq; exact clear_above clear) ?_) ?_
   · rw [Option.bind_some, at_]
