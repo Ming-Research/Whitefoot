@@ -495,10 +495,6 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       case inr =>
         exfalso
         unfold barePlace at bare
-        have bare : (match (p.kids ++ more : List Tree) with
-          | [.node "pbase" [.leaf _]] => true
-          | [.node "pbase" [.leaf _], s] => isReferentStep s
-          | _ => false) = true := bare
         rw [kids] at bare
         cases above with
         | nil =>

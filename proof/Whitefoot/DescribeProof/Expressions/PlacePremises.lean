@@ -59,8 +59,14 @@ structure GivenCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List
 
 /-- A reference a place in use goes through may be used and refers to values of its type,
 and where it is given it selects one target, whose input at a join is kept. So does what a
-parameter captured where a later act goes to its referent (#2161). -/
+parameter captured where a later act goes to its referent (#2161). A place that is all its
+reference refers to, as the target of an assignment is, can be one the source types
+nowhere, so that such a reference's type is one of references is asked here (`refers`). -/
 structure ReferencesLive : Prop where
+  refers : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    at_.path = [] → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
+        ∃ ty, (R.setting src).referent refTy = some ty
   valid : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v → referenceValid st c v ref = true
   typed : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →

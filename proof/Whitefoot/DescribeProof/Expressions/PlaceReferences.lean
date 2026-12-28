@@ -159,6 +159,30 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     simp [Capture.operands, Capture.parent?]
   | _ => exact has_
 
+/-- The version of the root a plain target lies below, and what a parameter captured, lead
+alike to a place the walk went by. -/
+theorem through_alike (P : ThroughPremises R src m prior s f fn rd q written)
+    (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) {front more : SPath}
+    (split_ : at_.path = front ++ more) (holds : out v) (covers : CoversUnder (R.setting src) st c v)
+    (content : contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h)
+    (type : st.tyOf (st.canon ref) = some refTy) (refers : (R.setting src).referent refTy = some ty)
+    (K0 : RefKnown (R.setting src) st c v ref h ty) {e : Place} {U : Owned}
+    (selected : selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v st)) ty h
+      (front.canonical st.canon) = some e) (got : ownedAt c.store e = some U) {t : RefTarget}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t]) :
+    PlainAlike (R.setting src) st v c t front := by
+  intro plain d formal
+  refine ⟨P.captures cut.stands v holds covers t.root d ?_ formal,
+    P.alike.through cut split_ v holds covers h refTy ty t e U content type refers one plain
+      (by rw [formal]; rfl) selected got⟩
+  obtain ⟨t', one', leads⟩ := K0.selected
+  rw [one] at one'
+  cases one'
+  obtain ⟨_, ver, _, _, at_ver, _⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll (R.setting src) v st)
+    (tyOf := st.tyOf) leads (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  rw [at_ver]
+  rfl
+
 /-- The reference leads to a place the walk went by, at the steps up to it. -/
 theorem through_named (given : OperandPremises env start received m prior s f K fn rd q written)
     (inside : PartsInside (R.setting src)) (P : ThroughPremises R src m prior s f fn rd q written)
@@ -177,19 +201,9 @@ theorem through_named (given : OperandPremises env start received m prior s f K 
   have goes : some ref = some ref' := goes
   cases goes
   refine is_through prem.laws inside wf covers content type refers K0.valid K0.selected K0.kept selected got
-    (fun t one plain d formal => ⟨?_, ?_⟩) fun t one other =>
+    (fun t one => through_alike P cut split_ holds covers content type refers K0 selected got one) fun t one other =>
       ⟨P.alike.address cut split_ v holds covers h refTy ty t e U content type refers one other selected got,
         K0.within t one other⟩
-  · refine P.captures cut.stands v holds covers t.root d ?_ formal
-    obtain ⟨t', one', leads⟩ := K0.selected
-    rw [one] at one'
-    cases one'
-    obtain ⟨_, ver, _, _, at_ver, _⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll (R.setting src) v st)
-      (tyOf := st.tyOf) leads (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
-    rw [at_ver]
-    rfl
-  · exact P.alike.through cut split_ v holds covers h refTy ty t e U content type refers one plain
-      (by rw [formal]; rfl) selected got
 
 end Known
 
