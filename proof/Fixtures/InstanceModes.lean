@@ -50,4 +50,24 @@ private def compareMode (kind : TargetKind) (mode : PassMode) (ty : RelProbe.T)
 #guard compareMode library .ref RelProbe.u64 false == some (true, false)
 #guard compareMode host .ref RelProbe.u64 false == some (true, false)
 
+private def reference : RelProbe.T := .ref RelProbe.u64
+private def rangeType : RelProbe.T := .ref (.projection RelProbe.u64)
+
+#guard compareMode library .owned RelProbe.u64 false == some (false, false)
+#guard compareMode host .owned RelProbe.u64 false == some (false, false)
+#guard compareMode library .ref reference false == some (true, true)
+#guard compareMode host .ref reference false == some (true, true)
+#guard compareMode library .rangeRef rangeType true == some (true, true)
+#guard compareMode host .rangeRef rangeType true == some (true, true)
+#guard compareMode library .rangeRef rangeType false == none
+#guard compareMode host .ref reference true == none
+
+/-- The instance declaration itself now supplies the mode used for a
+parameter of the caller's context, including range references. -/
+example {R : Reader} {src : SourceProgram} {t : CallTarget} {sig : EntrySig (R.setting src)}
+    {ty written d} (agree : DeclarationAgrees R src t sig ty written d) :
+    d.ctx.params.map (fun p => ((R.setting src).referent p.2).isSome) = t.params.map (·.2 != .owned) := by
+  rw [agree.types, List.map_map, ← agree.modes]
+  exact List.map_congr_left fun p hp => agree.referents p hp
+
 end InstanceModes
