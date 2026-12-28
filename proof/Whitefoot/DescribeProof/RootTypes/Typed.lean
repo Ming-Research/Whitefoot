@@ -93,7 +93,8 @@ theorem fixed_exchange (q : SPos) {ck : List Tree} (h : resolveCall prm src (.no
     | simp [fixedType, Tree.kids, h]
 
 /-- A call of a declared function has the declared result's type. -/
-theorem fixed_call (q : SPos) {ck : List Tree} {d : DeclaredFn σ} (h : calledDecl prm sp src (.node "call" ck) = some d) :
+theorem fixed_call (q : SPos) {ck : List Tree} {d : DeclaredFn σ}
+    (h : calledDecl prm sp src f.name (.node "call" ck) = some d) :
     fixedType prm sp src rootTy pageTy f q (.node "expr" [.node "call" ck]) = some (some d.resultTy) := by
   have known : resolveCall prm src (.node "call" ck) ≠ .exchange := fun e => by
     unfold calledDecl at h
@@ -102,7 +103,7 @@ theorem fixed_call (q : SPos) {ck : List Tree} {d : DeclaredFn σ} (h : calledDe
   have shape : fixedType prm sp src rootTy pageTy f q (.node "expr" [.node "call" ck]) =
       match resolveCall prm src (.node "call" ck) with
       | .exchange => some (sp.litTy .unit)
-      | _ => (calledDecl prm sp src (.node "call" ck)).map fun d => some d.resultTy := by
+      | _ => (calledDecl prm sp src f.name (.node "call" ck)).map fun d => some d.resultTy := by
     first
       | rfl
       | simp [fixedType, Tree.kids]
@@ -809,10 +810,56 @@ theorem resolve_written (atoms : HeldAtoms m.held) (ck : List Tree) :
   rw [found]
 
 omit reads laws hf map w in
-theorem called_written (atoms : HeldAtoms m.held) (ck : List Tree) :
-    calledDecl prm sp src (.node "call" (ck.map m.written)) = calledDecl prm sp src (.node "call" ck) := by
+theorem instance_written (atoms : HeldAtoms m.held) (caller : String) (ck : List Tree) :
+    instanceAt prm caller (.node "call" (ck.map m.written)) = instanceAt prm caller (.node "call" ck) := by
+  have found : (Tree.node "call" (ck.map m.written)).kids.find? (·.prod == "callee") =
+      (Tree.node "call" ck).kids.find? (·.prod == "callee") := callee_written atoms ck
+  unfold instanceAt
+  rw [found]
+
+omit reads laws hf map w in
+theorem called_written (atoms : HeldAtoms m.held) {caller : String} (ck : List Tree) :
+    calledDecl prm sp src caller (.node "call" (ck.map m.written)) = calledDecl prm sp src caller (.node "call" ck) := by
   unfold calledDecl
-  rw [resolve_written atoms]
+  rw [resolve_written atoms, instance_written atoms]
+
+omit reads laws hf map w in
+/-- The names of the results of a call, by what its callee resolves to. -/
+theorem results_shape (caller : String) (ck : List Tree) :
+    listResults prm sp src caller (.node "expr" [.node "call" ck]) =
+      if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
+      else match resolveCall prm src (.node "call" ck) with
+        | .function name => (src.fn? name).map (·.results)
+        | .external _ => (instanceAt prm caller (.node "call" ck)).bind fun t =>
+            (sp.declared t.name).map fun d => d.ctx.results.map (·.1)
+        | _ => none := by
+  have own : callOf prm src (.node "expr" [.node "call" ck]) =
+      if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
+      else match resolveCall prm src (.node "call" ck) with
+        | .function name => (src.fn? name).map fun g =>
+            (g, ((callArgs ck).zip g.params).map fun ((n, a), p) => (n.getD p, a))
+        | _ => none := rfl
+  have other : instanceOf? prm src caller none (.node "expr" [.node "call" ck]) =
+      if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
+      else match resolveCall prm src (.node "call" ck) with
+        | .external _ => (instanceAt prm caller (.node "call" ck)).map fun t => (t, (callArgs ck).map (·.2))
+        | _ => none := by
+    have marks : (["musttail", "spawn"].any fun m => hasLeaf ck m != ((none : Option String) == some m)) =
+        (hasLeaf ck "musttail" || hasLeaf ck "spawn") := by simp
+    rw [← marks]
+    rfl
+  unfold listResults
+  rw [own, other]
+  by_cases marks : (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true
+  · rw [ite_eq_left marks, ite_eq_left marks, ite_eq_left marks]
+    rfl
+  · rw [ite_eq_right marks, ite_eq_right marks, ite_eq_right marks]
+    cases resolveCall prm src (.node "call" ck) with
+    | function name =>
+      dsimp only
+      cases src.fn? name <;> rfl
+    | external name => cases instanceAt prm caller (.node "call" ck) <;> rfl
+    | _ => rfl
 
 /-- The equations of an expression whose written tree the reading types. -/
 theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :

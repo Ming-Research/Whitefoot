@@ -115,7 +115,7 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (noCall : e.call = none)
     (noExit : e.exit = none) (away : prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0)
-    (slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+    (slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
       f.act = [])
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
     Closes R src m s f st0 out e t events made own extra roots aside a m1

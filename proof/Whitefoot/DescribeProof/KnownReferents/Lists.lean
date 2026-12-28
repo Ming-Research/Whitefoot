@@ -69,7 +69,14 @@ theorem list_walks (hs : stmtAt f.body pt.pos = some s)
         (literal_site _ (by unfold afterListed; split <;> omega)) (w.append done)
     simp only [value]
     split
-    · next op a obj =>
+    · next dc called =>
+      split
+      · next made =>
+        exact call_edge_walk reads hf formal (fun _ h => by cases h)
+          (.inl (literal_site _ (by unfold afterListed; split <;> omega)))
+          (call_walks I (declared_args args called) made) done
+      · exact edges_nil
+    · next obj =>
       split
       · next made _ =>
         have walk := (evaluations I fuel).atom _ _ (object_arg args obj) _ made

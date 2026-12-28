@@ -34,7 +34,7 @@ structure ReadAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
   next : pi.next = followingWith fn.body pt.pos
   reads : (pi.stmt, rd, fuel, pt.pos, written) ∈ rowReads prm sp src fn pt
   kind : pi.stmt.prod = s0.stmt.prod
-  group : stmtGroup prm sp src pi.stmt pt.phase = pointGroup prm sp src pt
+  group : stmtGroup prm sp src pt.fn pi.stmt pt.phase = pointGroup prm sp src pt
   whole : pt.phase = 0 → pi.stmt = s0.stmt ∧ written = id
 
 /-- What the acts of a point read, as `symEdgesOf` gives it. -/
@@ -116,7 +116,7 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
       · rw [ite_eq_right first] at group
         by_cases second : pt.phase = afterPartMove
         · rw [ite_eq_left second] at group
-          cases opening : openingGroup prm sp src m.stmt <;> simp [opening] at group
+          cases opening : openingGroup prm sp src pt.fn m.stmt <;> simp [opening] at group
         · rw [ite_eq_right second] at group
           have zero : (pt.phase == 0) = false := beq_eq_false_iff_ne.2 first
           have after : (pt.phase == afterPartMove) = false := beq_eq_false_iff_ne.2 second
@@ -212,9 +212,9 @@ theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
 end Begins
 
 /-- The phases of the plain group. -/
-theorem plain_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s phase = .plain) :
+theorem plain_phase {caller : String} {s : Tree} {phase : Nat} (group : stmtGroup prm sp src caller s phase = .plain) :
     leavePhase 0 ≤ phase ∨ phase = 8 ∨ (phase = 1 ∧ s.prod = "loop_stmt") ∨
-      (phase = 0 ∧ openingGroup prm sp src s = .plain) := by
+      (phase = 0 ∧ openingGroup prm sp src caller s = .plain) := by
   unfold stmtGroup at group
   split at group
   · next le => exact .inl le
@@ -232,9 +232,10 @@ theorem plain_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s pha
 
 /-- What phase 0 of the plain group evaluates enters no function, starts none
 and makes no object, and the statement is one of these. -/
-theorem plain_opening {s : Tree} (group : openingGroup prm sp src s = .plain) :
-    (∀ e ∈ rowExprs s, callOf prm src e = none ∧ declaredCall? prm sp src e = none ∧ spawnOf prm src e = none ∧
-      objectOf prm src e = none) ∧ propagated? s = none ∧
+theorem plain_opening {caller : String} {s : Tree} (group : openingGroup prm sp src caller s = .plain) :
+    (∀ e ∈ rowExprs s, callOf prm src e = none ∧ declaredCall? prm sp src caller e = none ∧
+      spawnOf prm src e = none ∧ objectOf prm src e = none ∧ instanceOf? prm src caller none e = none ∧
+      instanceOf? prm src caller (some "spawn") e = none) ∧ propagated? s = none ∧
       (s.prod ∈ ["loop_stmt", "invariant_stmt", "break_stmt", "continue_stmt", "expr_stmt", "give_stmt", "if_stmt",
           "set_stmt"] ∨
         (s.prod = "let_stmt" ∧ formOf s = none ∧ ∀ v, valueForm? s = some v → v.prod = "value_if")) := by
@@ -252,9 +253,15 @@ theorem plain_opening {s : Tree} (group : openingGroup prm sp src s = .plain) :
         refine ⟨fun e mem => ?_, ?_, ?_⟩
         · have one := List.any_eq_false.1 (Bool.eq_false_iff.2 made) e mem
           have two := List.any_eq_false.1 (Bool.eq_false_iff.2 calls) e mem
-          simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none]
+          simp only [callsFunction, Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none]
             at one two
-          exact ⟨two.1, two.2, one.2, one.1⟩
+          have start := one.2
+          unfold startedCall? at start
+          cases spawn : spawnOf prm src e with
+          | some pair => obtain ⟨_, _⟩ := pair; simp [spawn] at start
+          | none =>
+            simp only [spawn, Option.map_eq_none_iff] at start
+            exact ⟨two.1.1, two.2, rfl, one.1, two.1.2, start⟩
         · have := (Bool.or_eq_false_iff.1 (Bool.eq_false_iff.2 returns)).2
           simpa using this
         · split at group

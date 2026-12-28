@@ -75,7 +75,7 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts call owns, Continues (edge k q acts call owns) :=
     fun _ _ _ _ _ => continues_mk
@@ -139,7 +139,7 @@ theorem stmtEdges_continue (prm : RowParams) (sp : SourceStateParams σ) (src : 
         | (dsimp only)
     · cases h
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed alone discarding
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _ _
@@ -344,7 +344,7 @@ theorem branch_lands (stands : stmtAt fn.body pt.pos = some s0) (first : pt.phas
 
 /-- Phase 0 of a plain statement. -/
 theorem opening_lands (stands : stmtAt fn.body pt.pos = some s0) (grown : Grown s) (first : pt.phase = 0)
-    (group : openingGroup prm sp src s = .plain) : ∀ e ∈ stmtEdges prm sp src fn pt s rd fuel, Landed fn pt e := by
+    (group : openingGroup prm sp src fn.name s = .plain) : ∀ e ∈ stmtEdges prm sp src fn pt s rd fuel, Landed fn pt e := by
   obtain ⟨name, pos, phase, caller⟩ := pt
   obtain rfl : phase = 0 := first
   obtain ⟨calls, passed, kinds⟩ := plain_opening group
@@ -387,8 +387,8 @@ theorem opening_lands (stands : stmtAt fn.body pt.pos = some s0) (grown : Grown 
         simp only [stmtEdges, early0, test, kind, kids, Option.getD_none, ↓reduceIte] at he
         cases he
       | cons c rest =>
-        obtain ⟨_, declared, spawn, object⟩ := calls (.node "expr" [c]) (by simp [rowExprs, kind, kids])
-        simp only [stmtEdges, early0, test, kind, kids, declared, spawn, object, Option.getD_none, Option.isSome_none,
+        obtain ⟨_, declared, spawn, object, _, noStart⟩ := calls (.node "expr" [c]) (by simp [rowExprs, kind, kids])
+        simp only [stmtEdges, early0, test, kind, kids, declared, startedCall?, spawn, noStart, Option.map_none, object, Option.getD_none, Option.isSome_none,
           Bool.false_eq_true, ↓reduceIte] at he
         split at he
         · exact mk_first rfl next e he
@@ -404,7 +404,7 @@ theorem opening_lands (stands : stmtAt fn.body pt.pos = some s0) (grown : Grown 
           simp only [stmtEdges, early0, test, kind, init, expr, Option.getD_none, ↓reduceIte] at he
           cases he
         | some c =>
-          obtain ⟨_, declared, _, object⟩ := calls c (by simp [rowExprs, kind, expr])
+          obtain ⟨_, declared, _, object, _, _⟩ := calls c (by simp [rowExprs, kind, expr])
           simp only [stmtEdges, early0, test, kind, init, expr, declared, object, Option.getD_none, ↓reduceIte] at he
           split at he
           · exact mk_first rfl next e he
@@ -433,7 +433,7 @@ theorem opening_lands (stands : stmtAt fn.body pt.pos = some s0) (grown : Grown 
           simp only [stmtEdges, early0, test, kind, target, expr, Option.getD_none, ↓reduceIte] at he
           cases he
         | some c =>
-          obtain ⟨_, declared, _, object⟩ := calls c (by simp [rowExprs, kind, expr])
+          obtain ⟨_, declared, _, object, _, _⟩ := calls c (by simp [rowExprs, kind, expr])
           simp only [stmtEdges, early0, test, kind, target, expr, declared, object, Option.getD_none,
             Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at he
           split at he
@@ -452,14 +452,14 @@ theorem opening_lands (stands : stmtAt fn.body pt.pos = some s0) (grown : Grown 
     · obtain ⟨c, u, rfl⟩ := right_kids shapes
       have noValue : valueForm? s = none := by simp [valueForm?, kids, Tree.prod]
       have test : testKind? s = none := by simp [testKind?, noValue, kind]
-      obtain ⟨_, declared, spawn, object⟩ := calls (.node "expr" c)
+      obtain ⟨_, declared, spawn, object, _, noStart⟩ := calls (.node "expr" c)
         (by simp [rowExprs, kind, kids, letRights, node_prod, node_kids, leaf_prod])
       have found : ([.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" [.node "expr" c, .leaf u]] : List Tree).find?
           (·.prod == "ordinary_let_rhs") = some (.node "ordinary_let_rhs" [.node "expr" c, .leaf u]) := by
         simp [Tree.prod]
       have expr : (Tree.node "ordinary_let_rhs" [.node "expr" c, .leaf u]).kids.find? (·.prod == "expr") =
           some (.node "expr" c) := by simp [Tree.prod, Tree.kids]
-      simp only [stmtEdges, early0, test, kind, form, passed, kids, found, expr, declared, spawn, object,
+      simp only [stmtEdges, early0, test, kind, form, passed, kids, found, expr, declared, startedCall?, spawn, noStart, Option.map_none, object,
         Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte] at he
       split at he
       · exact mk_first rfl next e he
@@ -484,7 +484,7 @@ theorem opening_lands (stands : stmtAt fn.body pt.pos = some s0) (grown : Grown 
 /-- An edge of a plain statement goes where control comes to from another
 statement, or out by a point of the statement's own. -/
 theorem plain_lands (stands : stmtAt fn.body pt.pos = some s0) (grown : pt.phase = 0 → Grown s)
-    (group : stmtGroup prm sp src s pt.phase = .plain) :
+    (group : stmtGroup prm sp src fn.name s pt.phase = .plain) :
     ∀ e ∈ stmtEdges prm sp src fn pt s rd fuel, Landed fn pt e := by
   rcases plain_phase group with late | eight | ⟨one, kind⟩ | ⟨first, opening⟩
   · intro e he
@@ -561,7 +561,7 @@ theorem plain_slots (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (fn_ 
     (first : pt.phase = 0 → s0.stmt.prod ≠ "return_stmt" ∧ propagated? s0.stmt = none ∧
       partMove? (scopeAt fn pt.pos) s0.stmt = none)
     {e : SymEdge (R.setting src)} (landed : Landed fn pt e) (act : ActId) :
-    hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst act) e.dst act = [] := by
+    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst act) e.dst act = [] := by
   obtain ⟨sameFn, plain, lands⟩ := landed
   have fn' : (R.source src).fn? e.dst.fn = some fn := by rw [sameFn]; exact fn_
   rcases lands with came | ⟨here, zero, late⟩
