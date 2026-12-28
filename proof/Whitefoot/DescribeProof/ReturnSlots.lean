@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.BodyEdges
+import Whitefoot.DescribeProof.ReturnLeaves
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Forms.ListSlots
@@ -334,5 +336,75 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   rw [row.own] at earlierSlots
   exact listed_slots (now := R.reading src m prior s f) h.laws (known.states _ _ at_.state) pre formed afterOk at_.taken post.typed taken
     earlierSlots mem name old (written.trans (congrArg some kept.returned.symm)) admitted
+
+/-- On a list edge the result needs no declaration. The only acts after
+the call end the operands held for this expression. In particular the
+same output valuations give the versions and all of the slot values. -/
+theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
+    (free : RaceFreeRuns (R.started src start received) env) {m made atEnd : Machine SourcePt}
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {second : Bool}
+    (stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = some (xs, i, second))
+    (point : f.point = { g.point with phase := afterListed xs.length i })
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
+    {given : List (String × Held)}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given [listSlot g.act i] resume))
+    {c : SymCall (R.setting src)}
+    {ed : SymEdge (R.setting src)}
+    (live : ed ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn) (source : ed.src = g.point)
+    (listed : CallLanding.ListName (R.params src) (R.stateParams src) (R.source src) fn g.point xs i ed c)
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g ed.callPoint ed.acts c.info (walkLeaves ed c.after).2 st inputs a1 args)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {rs : List Owned}
+    (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given [listSlot g.act i] resume)
+      (st.applyAll ed.acts) c.info a1 args a2 params result atEnd k rs)
+    (post : ResultGiven R src c.info a1 a2 params result)
+    (argued : ArgumentsGiven R src made s g st ed.acts c.info (R.reading src made earlier s g) inputs store events
+      (.call entry given [listSlot g.act i] resume) a1 args)
+    (others : OthersKeep R src env made earlier)
+    (here : Here R src made earlier s g strand fn t st inputs)
+    (land : CallLanding.ListLanding fn g.point xs i ed c)
+    (reads : ReadsThere R src m prior)
+    (left : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
+      partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
+      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
+      historyLeft (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) a2 a2 name.2 = true)
+    (follow : ∀ v, FromCall (st.applyAll ed.acts) c.info a1 a2 result.held args v →
+      let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
+      CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) :
+    let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
+    let T := (S.applyAll (walkLeaves ed c.after).2).readMeasures
+    (walkLeaves ed c.after).1 = [] ∧
+    ∃ out, ActsTaken (R.setting src) S (walkLeaves ed c.after).2 a2 a2
+        (FromCall (st.applyAll ed.acts) c.info a1 a2 result.held args) out ∧
+      ∀ v, out v → CoversUnder (R.setting src) T a2 v →
+        versionsFollow (R.setting src) T v a2 = true ∧
+        slotsAgree (R.setting src) T v (R.reading src m prior s f) f.readAct
+          (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+            (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
+  obtain ⟨none, all, leaves⟩ := land.after here.stands
+    (RootTypes.stmt_derived h.reads here.mem here.stands).self stage
+  obtain ⟨_, pre, formed, _⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
+  have startWF := Extend.wellFormed_iff.1 here.wellFormed
+  have before := RootTypes.applyAll_wf h.laws startWF pre
+  have quiet := Extend.callContinuation_quiet h.laws before formed
+  have initial := states_referents h.laws known.formed known.states _ _ here.state
+  have named := (FormalsNamed.acts h.laws startWF pre initial).same (quiet.1.known.trans
+    (CallReads.callValued_versions before.wellFormed c.info (Extend.callFormed_of formed).formed.nodes).known)
+  obtain ⟨out, taken, versions⟩ := held_operands_leave (gone := (walkLeaves ed c.after).2)
+    h.laws quiet.2.wellFormed named (fun a mem => by
+      rw [all] at mem
+      obtain ⟨x, move, name, found, moved, held, rfl⟩ := leaves a mem
+      have valid := left x move name found moved held mem
+      obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
+      exact ⟨y, g.point.pos, rfl, valid⟩) follow
+  refine ⟨none, out, taken, fun v hv cover => ⟨versions v hv cover, ?_⟩⟩
+  exact body_list_slots h known free ex ready arrives stage point row live source listed at_ kept post
+    argued others here land.arguments.rootless reads taken hv
 
 end Kernel.DescribeProof
