@@ -6,11 +6,13 @@ import Whitefoot.OwnProofs.StateHeld
 # The activations a step begins
 
 A step of a realized run leaves each strand with the frames of activations
-that were running, but for one that a call or a start begins (`step_frames`).
-Its strand executes the row at its entry next. No binding of it holds a
-reference into itself (`begun_outside`): it holds the arguments the row
-passed, and a row passes a call places outside the activation it begins, and
-a start only values (`StackOrder.arguments`).
+that were running, but for one that a call, a start or a self-tail transfer
+begins. Where no row transfers, its strand executes the row at its entry next
+(`step_frames`); after a transfer it first makes the releases and the end of
+the activation replaced. No binding of the activation begun holds a reference
+into itself (`begun_outside`): it holds the arguments the row passed, and a row
+passes a call and a transfer places outside the activation it begins, and a
+start only values (`StackOrder.arguments`).
 -/
 
 namespace Kernel.BegunFrames
@@ -76,8 +78,10 @@ theorem move_within [Code C P] {c : C} {new : ActId → Prop} {gs : List (Frame 
   | ret => exact fun g mem => ⟨g, List.mem_cons_of_mem _ mem, rfl⟩
   | tail _ begun => exact (none_ _ begun).elim
 
-/-- What a control of a realized run does to the frames of the strands. -/
+/-- What a control of a realized run other than a self-tail transfer does to
+the frames of the strands. -/
 theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e : List Effect}
+    (noTail : ∀ entry args rel, ctl ≠ .tail entry args rel)
     (ok : (ctl.realizable || ctl.concurrent) = true) (stack : st.frames = f :: fs) (owes : st.pending = [])
     (mode : st.mode = .run) (goes : st.completed = false) (origin : f.origin = st.id)
     (hc : applyControl env m st f fs ctl accs eff = .next n e) :
@@ -110,6 +114,7 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
       rw [stack, below]
       exact List.mem_cons_of_mem _ mem
   case call => exact one (call_strands hc) (.inr ⟨_, _, rfl, origin.symm, mode, owes, goes, call_unnumbered _, head rfl⟩)
+  case tail => exact (noTail _ _ _ rfl).elim
   case start entry args dest p walk =>
     simp only [applyControl] at hc
     cases hc
@@ -149,9 +154,15 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
 
 variable {Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {K : Machine P → Prop} {src : StepSource}
 
-/-- After a step, each frame of a strand is of an activation that had a frame,
-but for one the strand has just entered, which the machine had not numbered. -/
-theorem step_frames (reach : R.ReachedWith K m) (step : stepAt R.code R.env m src = some n) :
+/-- After a step that runs no self-tail transfer, each frame of a strand is of
+an activation that had a frame, but for one the strand has just entered, which
+the machine had not numbered. -/
+theorem step_frames (reach : R.ReachedWith K m)
+    (noTail : ∀ {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent} {entry : P}
+        {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))},
+      RunningFrame R.code R.env m s st f → st.completed = false →
+        R.result m st f ≠ .ok u es (.tail entry args rel))
+    (step : stepAt R.code R.env m src = some n) :
     ∀ y ∈ n.strands, (∀ g ∈ y.frames, Had m g.act) ∨
       ∃ g rest, y.frames = g :: rest ∧ y.id = g.act.1 ∧ y.mode = .run ∧ y.pending = [] ∧ y.completed = false ∧
         ¬ FrameStep.Allocated m g.act ∧ ∀ g' ∈ rest, Had m g'.act := by
@@ -186,7 +197,8 @@ theorem step_frames (reach : R.ReachedWith K m) (step : stepAt R.code R.env m sr
         have within : ∀ {gs : List (Frame P)}, Within gs (f :: callers) → ∀ g ∈ gs, Had m g.act :=
           fun inside => Within.had (st := x) (by rw [stack]; exact inside) hx
         rcases control_frames (m := m.afterRow x.id store es)
-            (st := { x with steps := x.steps + 1, frames := f :: callers }) (controlMatches_realizable acts.2) rfl owes
+            (st := { x with steps := x.steps + 1, frames := f :: callers })
+            (fun _ _ _ is => noTail run goes (by rw [← is]; exact res)) (controlMatches_realizable acts.2) rfl owes
             mode goes origin raw y mem with old | inside | ⟨g, rest, eq, id, run', none_, goes', new, inside⟩
         · rw [Machine.afterRow_strands] at old
           exact .inl fun g hg => ⟨y, old, g, hg, rfl⟩
@@ -199,8 +211,8 @@ theorem step_frames (reach : R.ReachedWith K m) (step : stepAt R.code R.env m sr
     · exact (move_within move none_).had hx
     · exact (none_ _ begun).elim
 
-/-- The row's control passes a call places outside the activation it begins,
-and a start values. -/
+/-- The row's control passes a call and a self-tail transfer places outside the
+activation it begins, and a start values. -/
 theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) :
     StackOrder.Passed m.counts f.origin ctl := by
@@ -209,25 +221,14 @@ theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Con
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨_, a, node, hat, acts, _⟩ := stepRealizes_ok hz
-  have formed := nodeFormed_of_programFormed reach.1.2.1 hat
   obtain ⟨b, body, hi, hn, rfl⟩ := nodeAt?_some hat
-  cases tr : node.transfers with
-  | false =>
-    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-    have lt := (List.getElem?_eq_some_iff.mp hn).1
-    exact StackOrder.arguments (StepRow.whole
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
-        atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res })
-  | true =>
-    have single := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr
-    simp only [stepActs, Bool.and_eq_true] at acts
-    have control := acts.2
-    unfold controlMatches at control
-    generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at control
-    obtain ⟨_, _⟩ := pair
-    cases ctl <;> first | exact True.intro | simp [single] at control
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  have lt := (List.getElem?_eq_some_iff.mp hn).1
+  exact StackOrder.arguments (StepRow.whole
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := u, events := es, ctl, runs := reach.bare, running := run, point, body
+      atNode := hn, state := Realized.stateAt_of body hi
+      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res })
 
 /-- No binding of an activation a step begins holds a reference into it. -/
 theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
@@ -258,12 +259,14 @@ theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
       cases none_
     · obtain ⟨w, mem, targets, support⟩ := passed before x _ ts v.support last
       have outside := row_arguments reach run res
-      rcases passes with ⟨_, _, _, rfl, rfl⟩ | ⟨_, _, _, _, rfl, rfl⟩
+      rcases passes with ⟨_, _, _, rfl, rfl⟩ | ⟨_, _, _, _, rfl, rfl⟩ | ⟨_, _, rfl, rfl⟩
       · rw [← support]
         exact outside _ mem ts targets
       · have none_ : w.targets = none := outside _ mem
         rw [none_] at targets
         cases targets
+      · rw [← support]
+        exact outside _ mem ts targets
     · exact absurd old new
 
 end Kernel.BegunFrames

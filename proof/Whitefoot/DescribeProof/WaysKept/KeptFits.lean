@@ -77,7 +77,7 @@ The edits and their covering row places come from the same execution. -/
 theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {evs : List RowEvent} {out : List Owned}
     (h : Begun w m₁ before args)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root)
     (present : m₁.store.holds q = true)
@@ -89,7 +89,7 @@ theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : F
   have stands := h.standing present
   have inv₁ := inv_reaches h.reached.2.2.1 (inv_start R.code)
   have invₙ := inv_reaches reach.2.2.1 (inv_start R.code)
-  have way : StepHeads.Path m₁ n := StepHeads.reaches_path (CallScope.reaches_of_above path) inv₁
+  have way : StepHeads.Path m₁ n := StepHeads.reaches_path (CallScope.reaches_of_above path.above) inv₁
   have last : StepHeads.Path n (n.afterRow w.call.strand store evs) := (StepHeads.Path.refl n).row invₙ invₙ res w.call.strand
   have all := way.trans inv₁ last
   have parts := way.events last
@@ -132,8 +132,7 @@ did when the call was made. -/
 theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
     (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root) {T : Ty}
     (fit : holdsFitExcept R.tc before T q [] = true)
@@ -147,7 +146,7 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
     fun e he => passes_of_kept (spared_since valid bound old mem e he)
   by_cases constant : ∃ c, q.root = .constant c
   · obtain ⟨c, eq⟩ := constant
-    exact FitEdit.fit_of_same (get?_of_root (by rw [eq]; exact h.consts path res c)) fit
+    exact FitEdit.fit_of_same (get?_of_root (by rw [eq]; exact h.consts path.above res c)) fit
   have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
   obtain ⟨value, there⟩ := EntriesTyped.occupied fit
   have same := h.unmoved older
@@ -157,7 +156,7 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
     rfl
   obtain ⟨holds, wrote, under⟩ := kept_present h path reach run res ours older present passes
   have whole := (Edits.same .refl same).trans wrote
-  have holes := h.holes checked plain path reach run res ours q.root
+  have holes := h.holes checked path reach run res ours q.root
   have holes' : Holes R.tc rt (Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs))) q.root
       (CallWrites.written m₁.store w.body w.call.act q.root) before store := by
     refine ⟨holes.root, fun p wrote root => ?_, fun a ha p wrote x above lt over => ?_, holes.typed⟩
@@ -203,8 +202,7 @@ this, even when the target is a whole root. -/
 theorem occupied_under {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
     (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {name : String} {v : Held} {us : List Place}
     (given : (name, v) ∈ args) (ht : v.targets = some us) {p q : Place} (target : p ∈ us)
@@ -241,7 +239,7 @@ theorem occupied_under {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f :
   have each : ∀ u, holdsFitExcept R.tc before u q [] = true →
       (typedAt R.tc before rt u q = true ∨ wordTyped R.tc before rt u q = true) →
       ∃ a, store.get? q = some (.owned a) := fun _ fit kind =>
-    EntriesTyped.occupied (kept_fits h checked plain path reach run res ours older fit kind valid bound old mem)
+    EntriesTyped.occupied (kept_fits h checked path reach run res ours older fit kind valid bound old mem)
   have value := (checked.values.reference x t param v direct).1
   cases v with
   | owned => cases ht

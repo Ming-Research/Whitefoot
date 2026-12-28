@@ -30,6 +30,10 @@ def loneReturn (row : Row Pt) : Lowered :=
 def readsMissing : Lowered :=
   loneReturn (.read (Place.binding ([], 0) "missing") fun _ => .finish (.goto (0, 0)))
 
+/-- The row consumes a binding no node declares. -/
+def consumesMissing : Lowered :=
+  loneReturn (.consume (Place.binding ([], 0) "missing") fun _ => .finish (.goto (0, 0)))
+
 /-- The row gives the reason of a returned reference. -/
 def returnsReference : Lowered := loneReturn (.outside whyReturnRef)
 
@@ -270,21 +274,6 @@ def readsDead (written : Bool) : Lowered :=
         nd ((if written then [.init "x" (.leaf (lit (u 1)))] else []) ++ [.read (B "y")]) [1],
         nd [retStatus 0] []] }] }
 
-/-- A function whose branch goes on at a transfer, with no self-tail call
-before it. -/
-def jumpsToTransfer : Lowered :=
-  { prog := [
-      { nodes := [
-          nd [.call 1 [.own (lit (bool true))] [] [] false] [1],
-          nd [retStatus 0] []] },
-      { params := [("more", "bool", .own)],
-        nodes := [
-          nd [.branch (B "more")] [1, 3],
-          nd [.scopeExit [["more"]]] [2],
-          nd [.transfer 1 1] [],
-          nd [.scopeExit [["more"]]] [4],
-          nd [retUnit] []] }] }
-
 /-- An atomic statement whose guard reads its state through its binding,
 lowered with a guard that reads binding `x` first, then what it selects. -/
 def guardReading (x : String) : Lowered :=
@@ -333,11 +322,11 @@ def guardSubscript (live : Bool) : Lowered :=
 
 -- Each code but the two that read a dead binding meets the premises on the
 -- program alone, and its completed steps realize their nodes.
-#eval expectEq "accepted codes" ([storesReference, claimsField, claimsFresh, jumpsToTransfer, guardReading "missing",
+#eval expectEq "accepted codes" ([storesReference, claimsField, claimsFresh, guardReading "missing",
       storesOwned ownedForReference, guardSubscript false].map
     fun L => (accepted cells L.pr L.prog, programFormed cells L.pr L.prog, programArgsApart cells L.pr L.prog,
       premisesMissed L, OwnCounter.firstUnrealized L))
-  (List.replicate 7 (true, true, true, [], none))
+  (List.replicate 6 (true, true, true, [], none))
 
 -- `RowsAttemptTheirNode` refuses a read of a binding the node does not name,
 -- a reason the row gives itself, a write of a reference where the node
@@ -355,13 +344,6 @@ def guardSubscript (live : Bool) : Lowered :=
 -- access and after a write.
 #eval expectEq "stuck rows accepted" ([false, true].map fun w => verdict (readsDead w))
   (List.replicate 2 (some noRead, true, true))
-
--- `transfersFollowTailCalls` refuses a transfer reached from a branch, whose
--- code is stuck at the argument no call left.
-#eval expectEq "transfer after a branch" (transfersFollowTailCalls jumpsToTransfer.prog,
-    (stopOf jumpsToTransfer).map fun (m, why) => ((rootFrame m).map fun (_, f) => f.point, why))
-  (false, some (some (1, 2), noConsumption))
-#eval expectEq "transfer after a tail call" (transfersFollowTailCalls selfTransfer.low.prog) true
 
 -- `HeadersMatchTheirStatements` refuses a guard that reads another place than its
 -- statement's and accepts one that reads its statement's.

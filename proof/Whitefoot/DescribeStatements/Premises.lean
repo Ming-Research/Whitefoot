@@ -43,10 +43,6 @@ gives (#2170, #762): place resolution takes a path step by step
 (`PathsResolveByStep`), and no path of a row or a contract names an unknown
 descendant. With them EFF-5's judgment of a
 contract's read says what no write of the call lies above (`ReturnsReadThere`).
-`tails` is a limit, as `RowPremises.modeled` is: the construct table has no row
-for `return musttail f(..)`, so the bodies hand over to no activation in place.
-#1848 writes the row; #1889 makes chapter 7 accept the calls and removes the
-limit.
 
 `callees` says that the views name one callee at each call (`CalleesNamed`), so
 what the callee's clauses read is what EFF-5 compared; the reading of a program
@@ -88,7 +84,6 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     ComparedCallsApart w src env start received m
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
-  tails : ∀ b ∈ R.bodies src, ∀ node ∈ b.nodes, node.transfers = false
   callees : CalleesNamed w src
   typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
     ∀ u, (R.setting src).typed u t = (fitsTy (R.cells src) s u && w.proper src t u)

@@ -64,7 +64,9 @@ analysis has stopped tracking. The range base suffices for an empty run. -/
 theorem body_target (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
+    {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
     {dests : List Place}
@@ -90,7 +92,7 @@ theorem body_target (h : DescribePremises w permits src env start received)
       ∀ p el path r a b, LayoutChanges (st.applyAll before) v tg a1.store a2.store held passed info.callee atEnd.trace i p el path r a b)
     (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
-  refine heads.target_from (body_present h know free ex row ends leaves actual into state taken admits covers
+  refine heads.target_from (body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2) ?_ selected
   intro p a b el tp path r origin here there along walk
   have refers : held.targets = some (heldPlaces held) := by
