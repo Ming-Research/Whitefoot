@@ -561,7 +561,7 @@ private theorem selStep_kept {v : Valuation} {st st' : Store} {s : StepR String}
     | _ => exact absurd kept (by simp [isKept, isPlain])
   | elems b es =>
     cases s with
-    | field i | measure i => simp [selStep] at one
+    | field i | measure i => exact Option.some.inj (one.symm.trans two)
     | index t i => exact Option.some.inj (one.symm.trans two)
     | range t lo hi => exact Option.some.inj (one.symm.trans two)
     | _ => exact absurd kept (by simp [isKept, isPlain])

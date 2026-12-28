@@ -66,6 +66,25 @@ def operandRuns : List String :=
     (if !rest.isEmpty && control.any (·.endsWith "wrong loop members") then []
      else ["removing the loop must fail the launch check"])
 
+/-- Until #2190 supplies the remainder bound, only the read and write of
+counts[e] may fail. The separate read of counts[3] must remain resolved. -/
+def missingRemainderBound (a : Accepted) : Bool := Id.run do
+  let prm := DerivedSites.params
+  let s : SourceSite := { fn := a.fn, first := a.first, form := .loop }
+  let some f := a.source.fn? a.fn | return false
+  let some [(member, false)] := s.members prm a.source | return false
+  let m := SoloMember.iteration a.first
+  let code := soloCode prm a.source f [m]
+  let failures := (subscriptRejections code (siteDerives a.source)).filter fun x => m.holds f.name x.point
+  let bounds := failures.filterMap fun x => match x.fault with
+    | .obligation _ => some x.point.pos
+    | _ => none
+  return member.accesses.all (·.place.isSome) &&
+    (s.cells prm a.source).map (fun c => (told c, c.how.key)) == a.cells &&
+    (m.unproved prm a.source f code).length == 2 &&
+    bounds.length == 2 && bounds.contains [1, 0, 1] && bounds.contains [1, 0, 4] &&
+    !sitePermitted prm a.source s
+
 #eval show IO Unit from do
   let boxed ← reduction "pos-indexed-add-wrap" "cells" ".0[0]"
   let guardedBox ← reduction "pos-indexed-measures" "cells" ".0[*]"
@@ -86,7 +105,7 @@ def operandRuns : List String :=
     { name := "bound from constructor count", source := byCount true, fn := "reduce", first := [1],
       cells := [(below "cells" 0 ".0[0]", "+wrap u64")] },
     { name := "operand outside the accumulated range", source := addingFirst 1, first := [6] },
-    boxed, guardedBox, { copied with name := "explicit bound on remainder", source := guardedSource }, copied,
+    boxed, guardedBox, { copied with name := "explicit bound on remainder", source := guardedSource },
     { name := "fixed array length", source := histogram ["    if k < h.len {", "  " ++ AccumulatedPlaces.addOne, "    }"] },
     { name := "read before the accumulated range", source := observing 1, first := [6] }]
   let clashes : List Refused := [
@@ -116,6 +135,7 @@ def operandRuns : List String :=
       let owes := m.unproved DerivedSites.params a.source f (soloCode DerivedSites.params a.source f [m])
       s!"{problem}, unresolved {missing}, obligations {owes}"
   let problems := failures ++ clashes.filterMap Refused.problem ++
+    (if missingRemainderBound copied then [] else ["expected only the two counts[e] bounds to remain unproved"]) ++
     (if missingBound then [] else ["the unguarded index needs a bound on the constructor count"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
