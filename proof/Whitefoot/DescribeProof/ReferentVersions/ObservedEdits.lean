@@ -305,10 +305,8 @@ theorem range_shown (laws : StateLaws σ) (i : String → Option Int) {ty e : σ
     have S := slots_of_setAt set
     unfold PartTyped
     rw [bind_at_nil]
-    refine all { path := [] ++ [n], value := a'.at? [n],
-      typed := (a'.at? [n]).all fun x => typedHeld σ (.owned x) e } ?_
-    rw [observe_elements i [] ty e a' he, S.count]
-    exact List.mem_map.2 ⟨n, hnl, rfl⟩
+    rw [observe_elements i [] ty e a' he, S.count] at all
+    exact all _ (List.mem_map_of_mem hnl)
   | cons s' o =>
     have ho : ∀ m, ObservationStep.measure m ∉ o := fun m h => hm m (List.mem_cons_of_mem _ h)
     have hoff : ∀ (off : Option (List Nat)) (whole : Owned → List ObservedPart), x ∈ offsetsPart σ i o [] ty a true off →
@@ -605,7 +603,7 @@ theorem edit_typed (laws : StateLaws σ) (well : st.WellFormed = true) (rooted :
           cases off
       subst one
       cases hen.symm.trans hej
-      have pre : r <+: tail := (List.prefix_append_right_inj en.path).1 (covers_iff.1 hcov).2
+      have pre : r <+: tail := (List.prefix_append_right_inj _).1 (covers_iff.1 hcov).2
       obtain ⟨s, rfl⟩ := pre
       rcases put with ⟨e, _⟩ | ⟨x0, x', e, now, _, set⟩
       · cases e
