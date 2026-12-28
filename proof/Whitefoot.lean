@@ -1722,6 +1722,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Carry
 import Whitefoot.DescribeProof.ReferentVersions.InPlace
 import Whitefoot.DescribeProof.ReferentVersions.Slots
 import Whitefoot.DescribeProof.ReferentVersions.Writes
+import Whitefoot.DescribeProof.ReferentVersions.Replacements
 import Whitefoot.DescribeProof.ReferentVersions.Cuts
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
 import Whitefoot.DescribeProof.ReferentVersions.Values
