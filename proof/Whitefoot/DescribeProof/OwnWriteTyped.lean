@@ -682,12 +682,12 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   have noTail := EntryRows.noTransfer_before h covered free so
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
     fun s f ready act changes =>
-      writes_follow covered formed h (EntryRecords.reading_outside h free noTail ex ready) changes⟩
+      writes_follow covered formed h.static (EntryRecords.reading_outside h free noTail ex ready) changes⟩
   have outside := EntryRecords.reading_outside h free noTail ex ready
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free ex so.inOrder ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free m prior so s f ready i j node.node body fn b n o
     node.code node.view
-  have K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt := ⟨h, runsKnown covered formed h, node, reaches⟩
+  have K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt := ⟨h, runsKnown covered formed h.static, node, reaches⟩
   refine change_taken K free (newest_reached ex) ready found outside row known written makes put
     fun v hv cover a1 stored entry place => ?_
   obtain ⟨at_, stands⟩ := written v hv cover

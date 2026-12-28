@@ -69,8 +69,8 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
     obtain rfl := Option.some.inj (at_.symm.trans h.at_)
     refine ⟨fn, s0, st0, inputs, h, ?_⟩
     rcases h.shape with source | ⟨_, prep⟩ | ⟨header, _⟩
-    · exact .inr (plain_takes h premises
-        (binding_rows premises free reach ready at_ h.reach_plain) expressions writes source group (fun _ => spare_of premises plain)
+    · exact .inr (plain_takes h.static premises
+        (binding_rows premises free reach ready at_ h.reach_plain) expressions writes source group (fun _ => spare_of premises.static plain)
         (slots_apart h premises.accepts premises.reads premises.laws))
     · exact .inl prep
     · obtain ⟨_, _, _, _, read⟩ := plain_row (sp := R.stateParams src) h.caller h.fn_ h.stands group

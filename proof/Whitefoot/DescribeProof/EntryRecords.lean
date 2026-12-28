@@ -119,16 +119,15 @@ theorem numbered_later {C P : Type} [Code C P] {c : C} {act : ActId} :
         step).grow
       exact ⟨Nat.lt_of_lt_of_le old.1 (grow act.1).1, FrameStep.reservedGrow old.2 fun y => (grow y).2⟩
 
-theorem recorded_numbered {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {before : List (Machine SourcePt)} {s : StrandId}
+theorem recorded_numbered {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {before : List (Machine SourcePt)} {s : StrandId}
     {act : ActId} {r : ArrivalRecord SourcePt} (ex : Execution (R.started src start received) env (m :: before))
     (record : recordOf R src (m :: before) s act = some r) : FrameStep.Allocated m act := by
   have record' : (recordsAt (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
       (m :: before)).bind (·.get (s, act)) = some r := record
   obtain ⟨made, earlier, f, ⟨sub, ready, same, _⟩, _, _⟩ := left_from before m ex s act r record'
   have reach := newest_reached (execution_suffix _ made earlier ex sub)
-  have owned := (owned_reached h free reach).1
-  have read := read_ready h free reach ready
+  have owned := (h.suffix ex sub).landed.arrived
+  have read := read_ready (h.suffix ex sub) ready
   obtain ⟨_, st, found, _, _, _, rest, frames⟩ := ready
   have mem : st ∈ made.strands := List.mem_of_find?_eq_some found
   have here : f ∈ st.frames := by
@@ -155,12 +154,11 @@ theorem admitted_outside {start : EntryStart} {q : Place} (admits : start.admits
 
 /-- Each activation that has a frame in a running machine has a record, whose
 entry store holds no reference of its bindings into itself. -/
-theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) :
-    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), NoTransfer R src start received prior →
+theorem frames_recorded {w : Witness R} {permits : HostPermits} :
+    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), LandsAt w permits src env start received m → NoTransfer R src start received prior →
       Execution (R.started src start received) env (m :: prior) → m.ended = none → ∀ y ∈ m.strands, ∀ g ∈ y.frames,
         ∃ r, recordOf R src (m :: prior) g.act.1 g.act = some r ∧ OutsideRefs r.entry g.act
-  | [], m, _, ex, _, y, hy, g, hg => by
+  | [], m, h, _, ex, _, y, hy, g, hg => by
     have begun : m = Machine.start (R.started src start received) := ex
     have reach := newest_reached ex
     have shape : y.id = [] ∧ y.frames = [g] ∧ y.completed = false ∧ y.pending = [] ∧ y.mode = .run ∧ g.act = start.act ∧
@@ -173,22 +171,22 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePre
     have ready : Ready m y.id g := ready_of_mem (strandIds_nodup reach) hy live goes owes mode frames
     obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) ex ready)
     have entry := entry_start ex record
-    rw [read_ready h free reach ready, id] at record
+    rw [read_ready h ready, id] at record
     refine ⟨r, by rw [act] at record ⊢; exact record, fun x v ts get refs => ?_⟩
     rw [entry, begun] at get
     rw [act]
     have outside : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places → outsideAct start.act q = true := fun q mem =>
       admitted_outside (Machine.start_admits (EntryStart.mem_of_lookup get) refs mem)
     exact ⟨List.all_eq_true.mpr fun q mem => outside q (.inl mem), List.all_eq_true.mpr fun q mem => outside q (.inr mem)⟩
-  | m0 :: before, m, noTail, ex, live, y, hy, g, hg => by
+  | m0 :: before, m, h, noTail, ex, live, y, hy, g, hg => by
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have reach := newest_reached ex
-    have owned0 := (owned_reached h free (newest_reached earlier)).1
-    have owned := (owned_reached h free reach).1
+    have runs0 := h.prior ex (List.suffix_refl _)
+    have owned0 := runs0.source.bare
     have old : ∀ a : ActId, BegunFrames.Had m0 a →
         ∃ r, recordOf R src (m :: m0 :: before) a.1 a = some r ∧ OutsideRefs r.entry a := by
       rintro _ ⟨x, hx, g0, hg0, rfl⟩
-      obtain ⟨r, record, outside⟩ := frames_recorded h free before m0
+      obtain ⟨r, record, outside⟩ := frames_recorded before m0 runs0.toLandsAt
         (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _))) earlier (running_of_stepAt step)
         x hx g0 hg0
       obtain ⟨r', record', entry⟩ := entry_kept ex record
@@ -209,37 +207,35 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePre
       rcases List.mem_cons.mp hg with here | later
       · rw [here]
         have ready : Ready m y.id g' := ready_of_mem (strandIds_nodup reach) hy live goes owes mode eq
-        have read := read_ready h free reach ready
+        have read := read_ready h ready
         have none_ : recordOf R src (m0 :: before) y.id g'.readAct = none := by
           cases record : recordOf R src (m0 :: before) y.id g'.readAct with
           | none => rfl
           | some r =>
-            have numbered := recorded_numbered h free earlier record
+            have numbered := recorded_numbered runs0.toLandsAt earlier record
             rw [read] at numbered
             exact absurd numbered new
         obtain ⟨r, record, entry⟩ := entry_first ex none_ ready
         rw [read, id] at record
         refine ⟨r, record, fun x v ts get refs => ?_⟩
         rw [entry] at get
-        exact BegunFrames.begun_outside owned0 owned step live new get refs
+        exact BegunFrames.begun_outside owned0 h.landed.arrived step live new get refs
       · exact old _ (inside g later)
 
 /-- The reading of a frame that executes a row next has an entry store that
 holds no reference of the activation's bindings into itself. -/
-theorem reading_outside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem reading_outside {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (noTail : NoTransfer R src start received prior) (ex : Execution (R.started src start received) env (m :: prior))
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     OutsideRefs (R.reading src m prior s f).entry f.readAct := by
-  have reach := newest_reached ex
-  have read := read_ready h free reach ready
-  have owned := (owned_reached h free reach).1
+  have read := read_ready h ready
+  have owned := h.landed.arrived
   obtain ⟨live, st, found, _, _, _, rest, frames⟩ := ready
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have here : f ∈ st.frames := by
     rw [frames]
     exact List.mem_cons_self
-  obtain ⟨r, record, outside⟩ := frames_recorded h free prior m noTail ex live st mem f here
+  obtain ⟨r, record, outside⟩ := frames_recorded prior m h noTail ex live st mem f here
   have own : f.act.1 = s := (ExitHistory.frame_ids owned live mem f here).trans (ExitOthers.strand_id found)
   rw [own, ← read] at record
   unfold recordOf at record

@@ -182,7 +182,7 @@ def Valued (R : Reader) (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.settin
 /-- Where a run admits a valuation after a transfer it admits one before it,
 and the transfer takes the joins as they are, but for its own where it is into
 one. -/
-theorem step_back {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {p q : SPt}
+theorem step_back {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a before q b after) (valued : Valued R src q b after) :
     Valued R src p a before ∧
@@ -230,7 +230,7 @@ theorem step_back {w : Witness R} {permits : HostPermits} (h : DescribePremises 
 /-- The way of a step to a machine point: its last arrival has the joins of its
 first, but for the point's own where a join is there, whose input the way came
 by past points at which no machine stands. -/
-theorem way_last {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {start z : SPt}
+theorem way_last {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received) {start z : SPt}
     {a0 last : ArrivalAt (R.setting src)} {from0 to_ : SValuation → Prop}
     (way : R.StepWay src (fun _ _ => True) start a0 from0 z last to_) : z.tag = "" → Valued R src z last to_ →
       Valued R src start a0 from0 ∧ ∃ p b mid,
@@ -242,12 +242,12 @@ theorem way_last {w : Witness R} {permits : HostPermits} (h : DescribePremises w
   | here _ _ _ tag _ => exact fun plain => absurd plain tag
   | last p q a b before after step _ =>
     intro _ valued
-    obtain ⟨valued, took⟩ := step_back h step valued
+    obtain ⟨valued, took⟩ := step_back h.static step valued
     exact ⟨valued, p, a, before, .nil p a before, took⟩
   | more p q r a b d before here after step _ tag _ ih =>
     intro plain valued
     obtain ⟨valued, p', b', mid, chain, took⟩ := ih plain valued
-    obtain ⟨valued, first⟩ := step_back h step valued
+    obtain ⟨valued, first⟩ := step_back h.static step valued
     have same : b.took = a.took := by
       rcases first with ⟨same, _⟩ | ⟨j, fk, ins, i, acts, into, input, _⟩
       · exact same
@@ -321,7 +321,7 @@ theorem took_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremi
     h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) run
   have plain := Others.ready_plain h free (newest_reached ex) ready
   have untagged : (SPt.of f.point).tag = "" := congrArg SPt.tag (SPt.of_plain plain)
-  obtain ⟨_, p, b, mid, chain, took⟩ := way_last h way untagged ⟨T, v, state, holds, covers⟩
+  obtain ⟨_, p, b, mid, chain, took⟩ := way_last h.static way untagged ⟨T, v, state, holds, covers⟩
   obtain ⟨none_, some_⟩ := joins_at h.reads plain state
   -- The source of the edge whose walk the join's input ends.
   have source : ∀ g ∈ (R.source src).fns, ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g,

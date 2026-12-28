@@ -137,7 +137,7 @@ theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
   obtain ⟨five, _, noStart⟩ := row_in_place h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
   obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noHost noEnd given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
-  obtain ⟨params, result, all⟩ := kept h covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed
+  obtain ⟨params, result, all⟩ := kept h.static covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed
     here ran each
   exact ⟨own, r, targs, here, valid, _, params, result, rfl, all⟩
 

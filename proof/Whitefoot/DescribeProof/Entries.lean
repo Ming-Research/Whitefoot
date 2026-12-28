@@ -309,7 +309,7 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
     EntriesAndReturns := by
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
-  have known := codeKnown covered formed started h
+  have known := codeKnown covered formed started h.static
   have ways := ways covered formed typed
   exact entersAndReturns (fun _ _ _ _ _ _ _ _ _ row =>
     SiteCode.has_of_ran h.contexts.sites

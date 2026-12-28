@@ -225,6 +225,11 @@ theorem before (h : R.Landed m) (before : StrictlyBefore R.code R.env m u) : R.L
     obtain ⟨start, v, src, step, rest⟩ := before
     exact upTo_earlier (.step _ _ _ src step rest) at_ start)
 
+theorem upTo (h : R.Landed m) (at_ : UpTo R.code R.env m u) : R.Landed u := by
+  rcases at_ with before | ⟨_, rfl⟩
+  · exact h.before before
+  · exact h
+
 /-- The step to the machine, from a source on a way there. -/
 theorem edge (h : R.Landed m) (reach : Reaches R.code R.env (Machine.start R.code) u)
     (step : stepAt R.code R.env u src = some m) : R.Edge u src m :=
@@ -278,6 +283,14 @@ theorem arrived_no_launch {Ty : Type} [DecidableEq Ty] {Q : Realized (Started Si
     {m u : Machine SourcePt} (before : StrictlyBefore Q.code Q.env m u) (launch : ¬ PlainPoints.LaunchFreeAt Q.code Q.env u) :
     ¬ Q.Arrived m :=
   fun h => launch (launchFree_of_arrived h u before)
+
+/-- What the code and its reader give of the accesses a row or a guard attempts,
+whether or not it goes on (part L2, #1225). It is a premise beside the evidence of
+a prefix, and only what a machine's own row does next asks it: no arrival does. -/
+structure AttemptsMatch (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop where
+  attempts : RowsAttemptTheirNode (w.realized src env start received)
+  headers : HeadersMatchTheirStatements (w.realized src env start received)
 
 /-! ## The premises at one machine -/
 
@@ -365,6 +378,14 @@ theorem owned (h : RunsAt w permits src env start received m) :
     (w.realized src env start received).Reached m ∧ (w.realized src env start received).AgreedRun m :=
   ⟨h.source, h.landed.run⟩
 
+theorem suffix (h : RunsAt w permits src env start received m)
+    (ex : Execution (R.started src start received) env (m :: prior)) (sub : (n :: later) <:+ (m :: prior)) :
+    RunsAt w permits src env start received n := by
+  rcases List.suffix_cons_iff.mp sub with eq | shorter
+  · cases eq
+    exact h
+  · exact h.toLandsAt.prior ex shorter
+
 /-- The row itself begins no overlap site. -/
 theorem noLaunch (h : RunsAt w permits src env start received m) :
     PlainPoints.LaunchFreeAt (R.started src start received) env m := by
@@ -396,6 +417,10 @@ theorem DescribePremises.runs (h : DescribePremises w permits src env start rece
   have ended := ended.1
   rw [live] at ended
   cases ended
+
+theorem DescribePremises.tries (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) : AttemptsMatch w src env start received :=
+  ⟨h.ownership.attempts free, h.ownership.headers free⟩
 
 theorem DescribePremises.lands (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)

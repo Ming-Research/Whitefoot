@@ -176,7 +176,7 @@ theorem way_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : Witn
 /-! ## An invariant statement -/
 
 /-- What formation says of the names an invariant statement reads. -/
-theorem invariant_formed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) {q p : SPt}
+theorem invariant_formed {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received) {q p : SPt}
     {acts : List (Act (R.setting src))} {inv : LocalInvariant} {site : String} {st : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .invariant p acts inv site) (state : R.stateAt src p = some st) :
     (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).readNames = true := by
@@ -212,13 +212,13 @@ theorem invariant_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w 
     have one := listed_transfer (R.symbolic src) (R.derives src) (p := p) (acts := acts)
       (.inl ⟨_, inTable, List.mem_singleton.2 rfl⟩)
     rwa [show (statesOf (R.symbolic src) (R.derives src)).lookup p = some st from state] at one
-  obtain ⟨wfT, v, covers, refers⟩ := acts_cover h covered selects way.1 state transfer taken
+  obtain ⟨wfT, v, covers, refers⟩ := acts_cover h.static covered selects way.1 state transfer taken
   have quiet : ∀ S, R.stateAt src q = some S → StateProof.Extend.Quiet (st.applyAll acts) S := by
     intro S stateS
-    obtain ⟨st', state', rfl⟩ := invariant_made h into stateS
+    obtain ⟨st', state', rfl⟩ := invariant_made h.static into stateS
     obtain rfl := Option.some.inj (state.symm.trans state')
     exact invariant_quiet h.laws (R.derives src) inv site wfT
-  have formed := invariant_formed h into state
+  have formed := invariant_formed h.static into state
   intro s' hs u hu unbound _ x name
   obtain rfl := List.mem_singleton.1 hs
   obtain ⟨ver, ty, root, typed, places⟩ := named_known formed (read_named hu unbound) name
@@ -232,10 +232,10 @@ theorem invariant_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w 
     · obtain ⟨rfl, e, eacts, into', behind⟩ := counter_behind h.reads hg entry table hq found there
       rw [is] at own
       obtain ⟨cb, hcb, same⟩ := Option.map_eq_some_iff.1 own
-      obtain ⟨name', _⟩ := behind_names h into' hcb behind st state
+      obtain ⟨name', _⟩ := behind_names h.static into' hcb behind st state
       rw [same] at name'
       obtain rfl := Option.some.inj (name'.symm.trans name)
-      obtain ⟨q0, val, place, held⟩ := counter_runs h covered into' hcb (traced_run way.1) behind
+      obtain ⟨q0, val, place, held⟩ := counter_runs h.static covered into' hcb (traced_run way.1) behind
       cases taken
       refine ⟨q0, _, place, held, fun _ _ _ _ _ => ⟨val, rfl⟩, fun yes => ?_⟩
       rw [none_] at yes
@@ -337,8 +337,8 @@ theorem header_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : W
       · obtain ⟨ins, listed, input⟩ := next_listed next
         exact .inr ⟨_, listed, input⟩)
     rwa [show (statesOf (R.symbolic src) (R.derives src)).lookup p = some st from state] at one
-  obtain ⟨wfT, v, covers, refers⟩ := acts_cover h covered selects way.1 state transfer taken
-  obtain ⟨nexts, further, wfE, formed, reads, again⟩ := header_formed h into stateE
+  obtain ⟨wfT, v, covers, refers⟩ := acts_cover h.static covered selects way.1 state transfer taken
+  obtain ⟨nexts, further, wfE, formed, reads, again⟩ := header_formed h.static into stateE
   have among : st.applyAll acts = est.applyAll eacts ∨ st.applyAll acts ∈ nexts := by
     refine which.imp (fun same => ?_) fun next => further p acts st next state
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
@@ -362,7 +362,7 @@ theorem header_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : W
   have keeps : ∀ S, R.stateAt src q = some S → RootsKept (est.applyAll eacts) S ∧
       ∀ b, i.counted = some b → (S.rootVer b.root).isSome = true := by
     intro S stateS
-    obtain ⟨est', stateE', rfl⟩ := header_made h into stateS
+    obtain ⟨est', stateE', rfl⟩ := header_made h.static into stateS
     obtain rfl := Option.some.inj (stateE.symm.trans stateE')
     obtain ⟨kept, binder⟩ := header_keeps h.laws (R.derives src) wfE formed
     exact ⟨kept, fun b hb => (binder b hb).2⟩

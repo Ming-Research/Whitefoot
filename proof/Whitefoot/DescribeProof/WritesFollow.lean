@@ -23,12 +23,12 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
 theorem writes_follow (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed) {w : Witness R}
-    {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    {permits : HostPermits} (h : StaticPremises w permits src env start received)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct) {act : Act (R.setting src)}
     (changes : act.changesStore = true) : FollowsAfter R src m prior s f act := by
   intro st a held on a1 out taken before v hv covers
-  have know := runsKnown covered codeFormed h
+  have know := runsKnown covered codeFormed h.static
   obtain ⟨st0, a0, pre, post, inputs, listed, rfl, from_, came⟩ := on
   have formed := transfers_formed R src h.accepts h.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed

@@ -112,7 +112,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
   | via _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
 
 /-- Only a row beginning an atomic statement can open roots. -/
-theorem closed_row {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {fn : SourceFn} {s0 : Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
     (here : Here R src m prior s g strand fn s0 st0 inputs) {store : Store} {events : List RowEvent}
@@ -378,7 +378,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
   have ex := so.execution
   obtain ⟨made, earlier, g, left, here⟩ := last_left ex last
   subst here
-  have known := codeKnown covered formed started h
+  have known := codeKnown covered formed started h.static
   have parts' : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q := fun p q e eacts acts info est st T =>
     parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
@@ -415,7 +415,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     have eq : f.point = q := List.mem_singleton.mp goes
     rw [← eq]
     exact ready_plain h free (newest_reached ex) ready
-  have closed := closed_row h here row ordinary
+  have closed := closed_row h.static here row ordinary
   obtain ⟨live, stm, foundM, goingM, pendM, modeM, callersM, framesM⟩ := id ready
   have owesNone : ∀ st : Strand SourcePt, st.pending = [] → st.owedPlaces = [] := by
     intro st none_

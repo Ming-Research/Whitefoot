@@ -185,38 +185,37 @@ theorem goes_row (reach : R.Reached m) (found : m.strand? s = some st) (due : st
   · exact born_on born known
 
 /-- Until it comes to a row again an activation goes on where it did. -/
-theorem goes_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {Q : P → Prop} {x : Machine P} {later : List (Machine P)} (known : FrameStep.Allocated x act)
+theorem goes_since {Q : P → Prop} {x : Machine P} {later : List (Machine P)} (known : FrameStep.Allocated x act)
     (found0 : x.strand? s = some st) (on0 : GoesOnAt act Q st.mode st.frames) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → R.Landed y →
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ h, h.act = act → ¬ Ready n s h) →
       FrameStep.Allocated y act ∧ ∃ st', y.strand? s = some st' ∧ GoesOnAt act Q st'.mode st'.frames := by
   intro before
   induction before with
   | nil =>
-    intro y _ sub _ _
+    intro y _ _ sub _ _
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact ⟨known, st, found0, on0⟩
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
-    intro y ex sub live none_
+    intro y ex lands sub live none_
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact ⟨known, st, found0, on0⟩
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    obtain ⟨lands0, reach, agreed, _⟩ := lands.back (newest_reached earlier) step
     have live0 := running_of_stepAt step
     obtain ⟨old, st1, found, on⟩ :=
-      ih y0 earlier shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
+      ih y0 earlier lands0 shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
     have waits : ∀ g, g.act = act → ¬ Ready y0 s g := by
       refine none_ y0 before (List.suffix_refl _) ?_
       have := shorter.length_le
       simp only [List.length_cons] at this
       omega
-    have reach := (good y0 (newest_reached earlier)).1
     have reached := newest_reached ex
     refine ⟨FrameReach.allocated_grows (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start _)) step old, ?_⟩
     by_cases host : from_ = .host s
@@ -231,7 +230,7 @@ theorem goes_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
     · subst mine
       by_cases head : st1.mode = .run ∧ ∃ g rest, st1.frames = g :: rest ∧ g.act = act
       · obtain ⟨mode, g, rest, frames, own⟩ := head
-        obtain ⟨st2, found', mode', frames', _⟩ := own_step reach (good y0 (newest_reached earlier)).2 found mode frames (waits g own) step
+        obtain ⟨st2, found', mode', frames', _⟩ := own_step reach agreed found mode frames (waits g own) step
         refine ⟨st2, found', ?_⟩
         rw [mode, frames] at on
         rw [mode', frames']
@@ -262,8 +261,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- An activation comes to its next row at a point where the control of its last
 row goes on. `n1` is the machine after the step of that row. -/
-theorem next_point {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem next_point {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g) :
@@ -271,16 +269,14 @@ theorem next_point {w : Witness R} {permits : HostPermits} (h : DescribePremises
       stepBy (R.started src start received) env made s = some n1 ∧ n1.ended = none ∧ made.strand? s = some strand ∧
       execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl ∧
       f.point ∈ ctl.continuations := by
-  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => owned_reached h free reach
   have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ (m :: prior) →
       ∀ k : Frame SourcePt, Ready n s k → k.readAct = k.act := fun n rest sub k there =>
-    read_ready h free (newest_reached (execution_suffix (m :: prior) n rest ex sub)) there
+    read_ready (h.suffix ex sub) there
   have sub0 := left.1.trans (List.suffix_cons m prior)
   have own : g.act = f.act := ((coming made earlier sub0 g left.2.1).symm.trans left.2.2.1).trans
     (coming m prior (List.suffix_refl _) f ready)
   obtain ⟨n1, from_, sub, step, live1, changed⟩ := left_changed ex left (arrives_any arrives) ready.1
-  have owned := (good made (newest_reached (execution_suffix (m :: prior) made earlier ex sub0))).1
+  have owned := (h.prior ex left.1).source
   obtain ⟨_, strand, running, _, due, mode, callers, frames⟩ := id left.2.1
   have mine : stepBy (R.started src start received) env made s = some n1 := by
     by_cases same : from_ = .strand s
@@ -300,7 +296,7 @@ theorem next_point {w : Witness R} {permits : HostPermits} (h : DescribePremises
     rw [frames]
     exact List.mem_cons_self
   obtain ⟨_, st2, found2, on2⟩ :=
-    goes_since (R := w.realized src env start received) good known found1 on1 prior m ex sub ready.1
+    goes_since (R := w.realized src env start received) known found1 on1 prior m ex h.landed sub ready.1
       fun n rest sub' size k same there => left.2.2.2 n rest sub' (by simp only [List.length_cons] at size; omega) k
         (((coming n rest (sub'.trans (List.suffix_cons _ _)) k there).trans (same.trans own)).trans
           (coming m prior (List.suffix_refl _) f ready).symm) there

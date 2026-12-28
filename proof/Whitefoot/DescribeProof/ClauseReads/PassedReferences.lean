@@ -45,9 +45,9 @@ theorem ready_of_running {C P : Type} [Code C P] {c : C} {env : Env} {m : Machin
 /-- A live stack owes no activation end along a described execution. A
 discard leaves no frame. A replacement would put a fresh activation on the
 stack, whereas each frame kept by this step already had its activation. -/
-private theorem live_drops (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+private theorem live_drops {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (covered : StepStaysCovered)
+    {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :
     ∀ k l, (k :: l) <:+ prior → ∀ y ∈ k.strands, ∀ f ∈ y.frames, FrameReach.drops y.pending = [] := by
   intro k l
@@ -67,8 +67,8 @@ private theorem live_drops (h : DescribePremises w permits src env start receive
     obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
     have reach := newest_reached older
     have prior' := (List.suffix_cons k (old :: l)).trans sub
-    rcases step_frames (EntryRows.never_tails h covered free older (so.before _ prior'))
-        (never_overlaps h free old reach) step y hy with ⟨x, hx, sameId, kept⟩ | ⟨_, _, _, _, empty, _⟩
+    rcases step_frames (EntryRows.never_tails (h.prior so.execution prior') covered (so.before _ prior'))
+        (never_overlaps (h.prior so.execution prior')) step y hy with ⟨x, hx, sameId, kept⟩ | ⟨_, _, _, _, empty, _⟩
     · obtain ⟨g, hg, _⟩ := kept f hf
       have quiet := ih old prior' x hx g hg
       have look := strand?_of_nodup (strandIds_nodup reach) hx
@@ -105,24 +105,23 @@ private theorem live_drops (h : DescribePremises w permits src env start receive
 /-- The symbolic code rules out a self-tail row at each described machine.
 This restricts the execution used by the return proofs, leaving chapter 7's
 ownership relation free to realize self-tail calls. -/
-theorem direct_before (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem direct_before {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (covered : StepStaysCovered)
+    {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :
     ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k := by
   intro k l sub
   constructor
   · intro s st f store evs entry args rel run res
     obtain ⟨callers, frames⟩ := run.2.2.2.2.2
-    have ex := execution_suffix _ k l so.execution (sub.trans (List.suffix_cons _ _))
-    exact EntryRows.never_tails h covered free ex (so.before _ sub) (s := s) (st0 := st) (f := f)
+    exact EntryRows.never_tails (h.prior so.execution sub) covered (so.before _ sub) (s := s) (st0 := st) (f := f)
       (callers := callers) (store := store) (events := evs) (entry := entry) (args := args) (rel := rel)
       ⟨ready_of_running run, run.2.2.1, frames, res⟩
   · intro st hs a owed
     cases frames : st.frames with
     | nil => rfl
     | cons f fs =>
-      have quiet := live_drops h covered free so k l sub st hs f (by rw [frames]; exact List.mem_cons_self)
+      have quiet := live_drops h covered so k l sub st hs f (by rw [frames]; exact List.mem_cons_self)
       have mem : a ∈ FrameReach.drops st.pending := List.mem_filterMap.mpr ⟨.drop a, owed, rfl⟩
       rw [quiet] at mem
       cases mem
@@ -134,8 +133,7 @@ binding of the activation the call began, and selects values of its parameter's
 type there and in the store the calling row left, where EFF-5 held what the callee's
 other arguments write apart from the place a contract reads through it
 (`CallWrites.ReadApart`). -/
-theorem passed_to_end (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
@@ -159,19 +157,22 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
       refValid atEnd.trace (.binding k.act (entryName x)) = true ∧ v.counted ∧
       CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
-  have reach₀ := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
+  have runs₀ := h.prior ex row.before
+  have reach₀ := runs₀.reaches
   have reachₙ := newest_reached (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior)))
   have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro k l there g' now eq
-    rw [Others.read_ready h free (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
-      Others.read_ready h free reach₀ row.ready, eq]
+    rw [Others.read_ready (h.prior ex there).toLandsAt now,
+      Others.read_ready runs₀.toLandsAt row.ready, eq]
   obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames waits same
-  obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
-  have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
-  have ownedₙ := (Others.owned_reached h free reachₙ).1
+  obtain ⟨owned₀, run₀⟩ := runs₀.owned
+  have ownedₙ := (h.prior ex returns.before).source
+  have at₁ : UpTo (R.started src start received) env m n₁ := .of_path (reach₀.tail (s := .strand s) step)
+    ((CallScope.reaches_of_above path.above).trans
+      (reaches_newest ex (returns.before.trans (List.suffix_cons m prior))))
   have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 step⟩
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, (h.landed.upTo at₁).edge reach₀ (src := .strand s) step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
@@ -185,7 +186,7 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   obtain ⟨⟨r, bound⟩, fits⟩ := CallWrites.passed_fits from_ pending mode stack row.row point caller atNode last called
     body path ownedₙ
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began param given ht read
-  have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨r, []⟩ v
+  have counted := h.counted n₁ at₁ ⟨r, []⟩ v
     ((Store.get?_root _ _).trans bound)
   rw [began, Machine.afterRow_store]
   exact ⟨kept.1, kept.2, counted, fits⟩

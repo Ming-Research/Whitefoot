@@ -118,7 +118,7 @@ theorem machine_plain (h : DescribePremises w permits src env entryStart receive
 
 /-- Neither the trace before a row nor the row's own records refer into a
 reserved name's binding. -/
-theorem row_unreferred (h : DescribePremises w permits src env entryStart received) (plain : m.Plain)
+theorem row_unreferred (h : StaticPremises w permits src env entryStart received) (plain : m.Plain)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (hidden : ¬ OpenName x) : Unreferred (m.afterRow s t events).trace (.binding act x) := by
   have records := (SiteCode.rowAt_plain h.contexts.names f.point f.act).checked _ _ _ _ _ plain.store
@@ -127,7 +127,7 @@ theorem row_unreferred (h : DescribePremises w permits src env entryStart receiv
   exact unreferred_emit (reserved_unreferred plain hidden) (open_apart records.2.2.1 hidden)
 
 /-- The temporary of an assignment's displaced value is no other's. -/
-theorem spare_of (h : DescribePremises w permits src env entryStart received) (plain : m.Plain) : Spare R src m f
+theorem spare_of (h : StaticPremises w permits src env entryStart received) (plain : m.Plain) : Spare R src m f
     strand := by
   have row := SiteCode.rowAt_plain h.contexts.names f.point f.act
   refine ⟨fun p v next t acc path => ?_, reserved_unreferred plain displaced_reserved, fun next t acc path =>

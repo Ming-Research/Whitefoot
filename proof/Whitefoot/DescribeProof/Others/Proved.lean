@@ -216,7 +216,7 @@ theorem keeps_arrivals (h : DescribePremises w permits src env entryStart receiv
     refine (at_.sits (fun _ st_ => FormsProof.states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
       (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ st_) fun st1 st_ => ?_).apart state_ none_
     rw [point] at st_
-    exact RootPlaces.binding_plain h (pt := { f.point with caller := none }) rfl st_
+    exact RootPlaces.binding_plain h.static (pt := { f.point with caller := none }) rfl st_
   placed := by
     intro s f ready state state_
     obtain ⟨live, st, found, _, owes, run, rest, frames⟩ := id ready

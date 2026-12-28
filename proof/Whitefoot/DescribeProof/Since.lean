@@ -368,10 +368,9 @@ theorem record_kept (reach : R.Reached m) (found : m.strand? s = some st) {from_
 
 /-- From the machine `x`, at which the strand runs in an activation, to a later
 one before which it came to no row of it. -/
-theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine P} {later : List (Machine P)} {act : ActId} (found0 : x.strand? s = some st) (mode0 : st.mode = .run)
+theorem runs_since {x : Machine P} {later : List (Machine P)} {act : ActId} (found0 : x.strand? s = some st) (mode0 : st.mode = .run)
     {g : Frame P} {callers : List (Frame P)} (frames0 : st.frames = g :: callers) (own : g.act = act) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → R.Landed y →
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ h, h.act = act → ¬ Ready n s h) →
       ∃ st', y.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
@@ -386,29 +385,28 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
   intro before
   induction before with
   | nil =>
-    intro y _ sub _ _
+    intro y _ _ sub _ _
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
-    intro y ex sub live none_
+    intro y ex lands sub live none_
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    obtain ⟨lands0, reach, run, next⟩ := lands.back (newest_reached earlier) step
     have live0 := running_of_stepAt step
     obtain ⟨st1, found, mode, frames, since, new, trace, quiet, owed⟩ :=
-      ih y0 earlier shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
+      ih y0 earlier lands0 shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
     have waits : ¬ Ready y0 s g := by
       refine none_ y0 before (List.suffix_refl _) ?_ g own
       have := shorter.length_le
       simp only [List.length_cons] at this
       omega
-    obtain ⟨reach, run⟩ := good y0 (newest_reached earlier)
-    have next := (good y (newest_reached ex)).1
     have strand : act.1 = s := by
       rw [← own]
       refine (ExitHistory.frame_ids reach live0 (List.mem_of_find?_eq_some found) g ?_).trans

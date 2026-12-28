@@ -381,16 +381,15 @@ theorem step_frames (noTail : ∀ {s st f callers store events entry args rel},
 /-- Each frame of each strand is of an activation that executed a row in an
 earlier machine, or does so next. -/
 theorem frames_arrived
-    (noSite : ∀ n, Reaches c env (Machine.start c) n →
-      ∀ {s st f callers store events ms cells next},
-        ¬ RanRow c n s st f callers store events (.overlap ms cells next)) :
-    ∀ (prior : List (Machine P)) (m : Machine P),
+    : ∀ (prior : List (Machine P)) (m : Machine P),
       (∀ n later, (n :: later) <:+ prior → ∀ {s st f callers store events entry args rel},
         ¬ RanRow c n s st f callers store events (.tail entry args rel)) →
+      (∀ n later, (n :: later) <:+ prior → ∀ {s st f callers store events ms cells next},
+        ¬ RanRow c n s st f callers store events (.overlap ms cells next)) →
       Execution c env (m :: prior) → m.ended = none →
       ∀ y ∈ m.strands, ∀ g ∈ y.frames,
         ∃ n later h, (n :: later) <:+ (m :: prior) ∧ Ready n y.id h ∧ h.act = g.act
-  | [], m, _, ex, live, y, hy, g, hg => by
+  | [], m, _, _, ex, live, y, hy, g, hg => by
     have start : m = Machine.start c := ex
     have nd := strandIds_nodup (newest_reached ex)
     have eq := hy
@@ -399,17 +398,17 @@ theorem frames_arrived
     subst eq
     obtain rfl := List.mem_singleton.1 hg
     exact ⟨m, [], _, List.suffix_refl _, ReadyArrivalsProof.ready_of_mem nd hy live rfl rfl rfl rfl, rfl⟩
-  | m0 :: before, m, noTail, ex, live, y, hy, g, hg => by
+  | m0 :: before, m, noTail, noSite, ex, live, y, hy, g, hg => by
     obtain ⟨⟨from_, step⟩, ex0⟩ := execution_tail ex
-    have reach0 := newest_reached ex0
-    have ih := frames_arrived noSite before m0
-      (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _))) ex0 (ReadyArrivalsProof.running_of_stepAt step)
+    have ih := frames_arrived before m0
+      (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _)))
+      (fun n later sub => noSite n later (sub.trans (List.suffix_cons _ _))) ex0 (ReadyArrivalsProof.running_of_stepAt step)
     have old : ∀ x ∈ m0.strands, x.id = y.id → ∀ k ∈ x.frames, k.act = g.act →
         ∃ n later h, (n :: later) <:+ (m :: m0 :: before) ∧ Ready n y.id h ∧ h.act = g.act := by
       intro x hx id_ k hk act_
       obtain ⟨n, later, h, sub, ready, eq⟩ := ih x hx k hk
       exact ⟨n, later, h, sub.trans (List.suffix_cons _ _), id_ ▸ ready, eq.trans act_⟩
-    rcases step_frames (noTail m0 before (List.suffix_refl _)) (noSite m0 reach0) step y hy with
+    rcases step_frames (noTail m0 before (List.suffix_refl _)) (noSite m0 before (List.suffix_refl _)) step y hy with
       ⟨x, hx, id_, kept⟩ | ⟨h, below, frames, done, owes, mode, _, rest⟩
     · obtain ⟨k, hk, act_⟩ := kept g hg
       exact old x hx id_.symm k hk act_
@@ -428,9 +427,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {received : entryStart.Formed}
 
 theorem RanRow.realized {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {m : Machine SourcePt} (h : RunsAt w permits src env entryStart received m)
     {s : StrandId} {st : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
     {ctl : Control SourcePt} (row : RanRow (R.started src entryStart received) m s st f callers store events ctl) :
@@ -439,47 +436,44 @@ theorem RanRow.realized {w : Witness R} {permits : HostPermits}
         (rowStoreBefore (R.started src entryStart received) m st f) st.frames (.ok store events ctl) = true := by
   obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
   obtain rfl := Option.some.inj (found'.symm.trans row.found)
-  obtain ⟨fn, j, node, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
+  obtain ⟨fn, j, node, real⟩ := realizes_at h.source.1
     (show RunningFrame (R.started src entryStart received) env m s st' f from
-      ⟨reach, live, row.found, owes, mode, callers, row.frames⟩)
+      ⟨h.reaches, live, row.found, owes, mode, callers, row.frames⟩)
   rw [row.ran] at real
   exact ⟨fn, j, node, real⟩
 
 theorem never_overlaps {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) (m : Machine SourcePt)
-    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {m : Machine SourcePt} (h : RunsAt w permits src env entryStart received m)
     {s : StrandId} {st : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
     {ms : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt} :
     ¬ RanRow (R.started src entryStart received) m s st f callers store events (.overlap ms cells next) := fun row => by
-  obtain ⟨_, _, _, real⟩ := row.realized h free reach
+  obtain ⟨_, _, _, real⟩ := row.realized h
   exact PlainPoints.overlap_unrealized real
 
 /-- An activation that executes its first row in a machine after the start was
 started by the step to that machine, where no row before transferred. -/
-theorem first_began {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {m made : Machine SourcePt}
-    {earlier : List (Machine SourcePt)}
+theorem first_began {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {made : Machine SourcePt}     {earlier : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env (m :: made :: earlier)) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f)
     (noTail : ∀ n later, (n :: later) <:+ (made :: earlier) → ∀ {s st f callers store events entry args rel},
       ¬ RanRow (R.started src entryStart received) n s st f callers store events (.tail entry args rel))
     (first : R.lastPoint src (made :: earlier) s f = none) : Began (R.started src entryStart received) made m s f := by
   obtain ⟨⟨from_, step⟩, ex0⟩ := execution_tail ex
-  have reach0 := newest_reached ex0
-  have own := Others.read_ready h free (newest_reached ex) ready
+  have runs := h.prior ex (List.suffix_refl _)
+  have own := Others.read_ready h ready
   obtain ⟨live, st, found, _, _, _, rest, frames⟩ := ready
   have id_ : st.id = s := ReplaySteps.foundId found
-  rcases step_frames (noTail made earlier (List.suffix_refl _)) (never_overlaps h free made reach0) step st
+  rcases step_frames (noTail made earlier (List.suffix_refl _)) (never_overlaps runs) step st
     (List.mem_of_find?_eq_some found) with ⟨x, hx, same, kept⟩ | ⟨g, below, frames', _, _, _, began, _⟩
   · obtain ⟨k, hk, act_⟩ := kept f (by rw [frames]; exact List.mem_cons_self)
-    obtain ⟨n, later, g, sub, there, eq⟩ := frames_arrived (never_overlaps h free) earlier made
-      (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _))) ex0
+    obtain ⟨n, later, g, sub, there, eq⟩ := frames_arrived earlier made
+      (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _)))
+      (fun n later sub => never_overlaps (h.prior ex (sub.trans (List.suffix_cons _ _)))) ex0
       (ReadyArrivalsProof.running_of_stepAt step) x hx k hk
     rw [← same, id_] at there
     refine absurd first (arrived_before ex sub there ?_)
-    rw [own, Others.read_ready h free (newest_reached (execution_suffix _ n later ex0 sub)) there, eq, act_]
+    rw [own, Others.read_ready (h.prior ex sub).toLandsAt there, eq, act_]
   · rw [frames] at frames'
     injection frames' with top _
     rw [top, ← id_]

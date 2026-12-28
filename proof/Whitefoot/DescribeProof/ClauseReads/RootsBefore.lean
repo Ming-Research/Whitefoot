@@ -159,7 +159,7 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
 the state they give is well formed and covers the arrival, and each reference
 root whose places are known there refers to values of its type where its binding
 is valid. -/
-theorem acts_cover {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+theorem acts_cover {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)
     (covered : StepStaysCovered) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (typed : TypesReferents R src env start m prior) {s : StrandId} {act : ActId} {p : SPt}
     {st : State (R.setting src)} {acts : List (Act (R.setting src))} {a a' : ArrivalAt (R.setting src)}

@@ -72,7 +72,7 @@ body its event enters and how the arguments are bound there, that body's
 boundary in chapter 9, and that EFF-5 compared each reference parameter a clause
 of the boundary reads through with what the call writes through the others
 (`CallWrites.ReadApart`). -/
-theorem call_sides (h : DescribePremises w permits src env start received) {made : Machine SourcePt} {s : StrandId}
+theorem call_sides (h : StaticPremises w permits src env start received) {made : Machine SourcePt} {s : StrandId}
     {strand : Strand SourcePt} {g : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
     {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
     (owned : (w.realized src env start received).Reached made)
@@ -138,9 +138,8 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
 call passed, and is valid where the callee ended.** What it selects is of the
 type chapter 7 gives the referent's type, there and where the calling row
 ended. -/
-theorem read_passed (h : DescribePremises w permits src env start received)
-    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
@@ -166,14 +165,14 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     fun x ty k h' => (h.reads.constants x ty k h').1
   have shape := returnShape_of (continuation_formed code into state)
   -- The node of the call, and the callee chapter 7 enters.
-  have reach₀ := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
-  obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
+  have runs₀ := h.prior ex row.before
+  obtain ⟨owned₀, run₀⟩ := runs₀.owned
   obtain ⟨live, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env made s
-      strand g := ⟨reach₀, live, row.running, pending, mode, rest, stack⟩
+      strand g := ⟨runs₀.reaches, live, row.running, pending, mode, rest, stack⟩
   obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, at_, caller, atNode, last, called, enter, callee, ⟨_, bound⟩,
-    of_name, params, compared⟩ := call_sides h owned₀ run₀ running stack row.row
+    of_name, params, compared⟩ := call_sides h.static owned₀ run₀ running stack row.row
   -- The function the symbolic code declares, and its boundary.
   obtain ⟨f, hf, name, point⟩ := h.callees.functions entry fa 0 enter
   have callee_name : info.callee = f.name :=
@@ -223,7 +222,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
   obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   subst position
-  have done := passed_to_end h free ex direct row ends at_ caller atNode last called callee inBody two targets read
+  have done := passed_to_end h ex direct row ends at_ caller atNode last called callee inBody two targets read
   have own : ((R.setting src).referent ty).bind (R.ownType src) = some p.type :=
     decls u.root ty p.type .ref rooted (StructuralRow.param_decl bound.distinct (List.mem_of_getElem? inBody))
   rw [referent] at own

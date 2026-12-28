@@ -388,7 +388,7 @@ end Facts
 
 /-- A root's binding is a source name or a binder's key, so no root is its referent's
 referent. -/
-theorem binding_plain (h : DescribePremises w permits src env entryStart received) {pt : SourcePt} (plain : pt.caller = none)
+theorem binding_plain (h : StaticPremises w permits src env entryStart received) {pt : SourcePt} (plain : pt.caller = none)
     {state : State (R.setting src)} (state_ : R.stateAt src (SPt.of pt) = some state) :
     ∀ x ∈ state.roots, ∀ y, referentBinding x.1 = some y → referentBinding y = none := by
   intro x mem y ref

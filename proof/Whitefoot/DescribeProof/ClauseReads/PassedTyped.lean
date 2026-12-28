@@ -40,7 +40,7 @@ private theorem fits_value {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : Ty} 
 
 /-- What a reference names is of its referent's type in the store `s'`, where
 it fits the type in a store `s` that holds the same at its places. -/
-theorem named_there (h : DescribePremises w permits src env start received) {s s' : Store}
+theorem named_there (h : StaticPremises w permits src env start received) {s s' : Store}
     {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} (own : R.ownType src rty = some t)
     (same : ∀ p ∈ heldPlaces v, s'.get? p = s.get? p) (fit : selFitsExcept (R.cells src) s [] t v.sel? = true)
     (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) :
@@ -115,11 +115,11 @@ theorem passed_at_return (h : DescribePremises w permits src env start received)
     exact (h.validity _ _).1.trans valid
   · cases early with
     | true =>
-      refine named_there h own (fun p hp => given.2.2.2.2.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
+      refine named_there h.static own (fun p hp => given.2.2.2.2.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
       exact fits.taken dest mem gone p (places ▸ hp)
     | false =>
       exact
-        named_there h own (same e he ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩) fits.atEnd fits.whole counted
+        named_there h.static own (same e he ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩) fits.atEnd fits.whole counted
 
 end ClauseReads
 

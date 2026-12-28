@@ -267,7 +267,7 @@ theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free made earlier soMade s g row.ready
     i j node.node body fn b n o node.code node.view
   have K : RowFacts R w permits src env start received made earlier s g i j body fn b n o rt :=
-    ⟨h, runsKnown covered formed h, node, reaches⟩
+    ⟨h, runsKnown covered formed h.static, node, reaches⟩
   have on : OnEdge R src made earlier s g [] (st.applyAll before) a1 args :=
     ⟨st, R.reading src made earlier s g, before, [], inputs,
       by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,

@@ -137,7 +137,7 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
   have quiet := owed_unbound strand.reach (st0.applyAll e.acts) f.readAct c
   have plain := machine_plain premises free reach
   have hidden : ∀ {x}, ¬ OpenName x → Unreferred (m.afterRow s t events).trace (.binding f.readAct x) :=
-    fun no => row_unreferred premises plain row no
+    fun no => row_unreferred premises.static plain row no
   refine {
     places := end_places h kept laws shut formed going.places
     rooted := fun x mem none_ => ?_

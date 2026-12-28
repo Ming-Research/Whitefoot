@@ -516,7 +516,7 @@ theorem codeKnown_of_static (covered : StepStaysCovered) (formed : AcceptedCodeF
 
 theorem codeKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
     {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received) : CodeKnown R src :=
+    (h : StaticPremises w permits src env start received) : CodeKnown R src :=
   codeKnown_of_static covered formed started h.accepts h.reads h.laws h.sound
 
 /-- A transfer goes over an edge. -/

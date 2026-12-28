@@ -410,7 +410,7 @@ group's permission. -/
 theorem piecesDescribe : PiecesDescribe := by
   intro covered formed typed rows objects reads defined enters joins others started parts sites R w permits src env start received h
   have formed_ := formed R src h.accepts h.reads
-  have known := codeKnown covered formed started h
+  have known := codeKnown covered formed started h.static
   have pieces : RaceFreeRuns (R.started src start received) env → ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
       PiecesAt R src env start m prior := fun free m prior so =>
     { others := others covered formed R w permits src env start received h free m prior so

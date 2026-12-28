@@ -230,7 +230,7 @@ theorem edge_listed (reads : R.Reads src) {p q : SPt} {sig : EntrySig (R.setting
 
 /-- No entry of the row of a function that has a point goes on after a selection of many
 elements, since none of a state's does (`AllSelectionsEnd`). -/
-theorem entry_ends (h : DescribePremises w permits src env entryStart received) {g : SourceFn}
+theorem entry_ends (h : StaticPremises w permits src env entryStart received) {g : SourceFn}
     (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
     (formed : sig.formed = true) {passes : SPt → ArrivalAt (R.setting src) → Prop} {pt : SourcePt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -323,7 +323,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
     have inFrame := entryFrame_lookup signature mem place there
     obtain ⟨t, param, listed⟩ := h.entries f.point sig
       (List.mem_filterMap.2 ⟨fn', hg, by simp only [entry, Option.map_some, point]⟩) i j K.node body fn b n o K.code
-      K.view x ty rty mem referent (entry_ends h hg entry signature way mem)
+      K.view x ty rty mem referent (entry_ends h.static hg entry signature way mem)
     obtain ⟨v, one, two⟩ := entering_copies (i := i) (k := j) passed.enters real
       (by rw [← point]; exact K.node) K.code param
     have copy : m.store.root? (.binding f.act (entryName x)) = some v := by
