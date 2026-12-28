@@ -17,7 +17,7 @@ answers it in that state (`prOfStates`), as it answers every other
 obligation at the point [OWN-7, OP-4, DER-1].
 
 `ProvesHoldsOfCover` says that these answers are true where part L4 needs
-them (`ProvesHolds`): where the derivation is sound, and each running frame
+them (`FrameAnswersThroughout`): where the derivation is sound, and each running frame
 is an arrival the state at its node covers, in whose frame each question's
 obligation holds only where the question does (`QueryAgrees`). A state that
 covers an arrival describes the arrival's frame (`ArrivalAt.models_of_covers`),

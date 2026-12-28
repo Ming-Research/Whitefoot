@@ -12,7 +12,7 @@ itself and not only for a place above it, so an access of an event the
 reference survives covers no key set the location selects, and the location
 selects the same key set after it. The comparison is the one the targets use
 (`rowComparisonSound`), read under the key set's valuation: the answers hold
-under it (`ProvesHolds`), the entries that ground an answer name no symbol,
+under it (`FrameAnswersThroughout`), the entries that ground an answer name no symbol,
 and the access's own location names no identity of a key set
 (`SelectorIdentities`).
 -/

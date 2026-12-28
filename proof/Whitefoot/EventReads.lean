@@ -92,7 +92,7 @@ structure Entered : Prop where
   shared : ∃ G, frameShared d.tc d.val d.entry (d.types d.entry) d.b d.f.act G d.input
 
 /-- What the judgment's answers at the node mean in the store the row starts
-from: each question answered yes holds (`ProvesHolds`), and each answer that
+from: each question answered yes holds (`FrameAnswersThroughout`), and each answer that
 two places are apart has its ground (`apartGround`). -/
 structure Judged : Prop where
   answers : ∀ v, KeyVals d.val v → ∀ q, d.pr d.fn d.j q = true → q.answerHolds d.tc v d.entry d.f.act = true

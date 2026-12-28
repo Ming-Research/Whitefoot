@@ -374,6 +374,7 @@ omit [DecidableEq Ty] in
 theorem Facts.ranges (f : Facts tc pr val entry now act) : rangesWellFormed now = true :=
   (Bool.and_eq_true_iff.mp f.held).2
 
+omit [DecidableEq Ty] in
 theorem Cut.bounded (h : Cut tc val now act p x) : Loc.boundedAt tc val now act (.path p) = true := by
   obtain ⟨l, _, hl, hr, hp⟩ := h
   obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hl).2

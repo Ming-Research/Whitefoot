@@ -4766,7 +4766,7 @@ joins every strand its frame started, joins none a binding statement started
 (`joinsTakeUnboundStarts`). Each positive separation answer has a
 covering comparison in that frame, or pairs a reference parameter with a
 state the function opens (`apartGround`), in addition to the
-answer itself holding by `ProvesHolds`. Every creation carries its type's walk
+answer itself holding by `FrameAnswersThroughout`. Every creation carries its type's walk
 (`CreationsWalkTheirType`), every value the environment gives a step is of its
 declared type's shape (`HostValuesFit`), each step carries the frames' captured symbols
 as `CapturesKept` requires, and the type cells it is judged under are lawful

@@ -9,7 +9,7 @@ The proofs of `OverlapSound`, `SameOrDisjointSound`, `CoverSound`,
 namespace `Kernel` whose type is the statement. They are facts of the judgment and
 of concretization at one machine, and read no other block's statement.
 `OverlapSound` reads lawful subscript cells from `RealizesProgram`
-(`LawfulCells`), the state's answers from `ProvesHolds`, the references the
+(`LawfulCells`), the state's answers from `FrameAnswersThroughout`, the references the
 frame holds from `heldWellFormed`, and places whose subscripts and ranges are
 within `len` through storage of window shape (`boundsHold`, `shapedAlong`).
 The two judgment statements are proved by walking the two step lists as

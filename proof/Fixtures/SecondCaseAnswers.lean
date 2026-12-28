@@ -173,4 +173,10 @@ theorem answers (env : Env) :
     secondCase_fromState (covered env) (sound env) (agrees env)
     (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
 
+/-- In particular, the same program meets the premise for executions
+up to their first overlap. -/
+theorem answersInOrder (env : Env) :
+    ProvesHolds secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation :=
+  fun m _ => answers env m
+
 end SecondCaseRuns.LoweredWalk

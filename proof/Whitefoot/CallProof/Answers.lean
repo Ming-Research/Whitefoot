@@ -120,7 +120,7 @@ theorem rowAnswer [DecidableEq T] [TypeSys T] [ContractReads K] {self : Boundary
             (Bool.and_eq_true_iff.mp b).2⟩
         exact query_of_apart hp hq ((rows p q _ _ y (fun _ _ _ _ => ⟨trivial, trivial⟩)
           (.inl yes) (.inl rfl) (.inl rfl) ⟨held q nq bq, hq⟩).1 x ⟨held p np bp, hp⟩)
-  · exact .inl (by simpa using both)
+  · exact .inl (Bool.not_eq_true'.mpr (Bool.eq_false_iff.mpr both))
 
 /-- Where every answer of the states is true, those that separate a call's
 arguments are. -/
