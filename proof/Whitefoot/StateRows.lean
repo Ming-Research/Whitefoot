@@ -160,12 +160,12 @@ def writtenEffects (decl : Tree) (category : String) : List (String × List Stri
   | none => []
 
 /-- The parameters a declaration writes as references to runs, each with its
-kind: `&[T]` a contiguous one, `&Run<T>` one that may cross pages [REF-4]. -/
+kind: `&[T]` a contiguous one, `&Run<T>` one that may cross pages, and keyed selections [REF-4, PRE-1]. -/
 def writtenRanges (decl : Tree) : List (String × RangeMode) :=
   (writtenParams decl).filterMap fun (x, n, kids) =>
     if hasLeaf kids "&" then
       if hasLeaf kids "[" then some (x, .contiguous)
-      else if (n.tokens.head?.map (·.text)) == some "Run" then some (x, .run)
+      else if n.tokens.head?.any (fun t => t.text == "Run" || t.text == "Entries") then some (x, .run)
       else none
     else none
 

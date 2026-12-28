@@ -95,11 +95,11 @@ def leafTexts (kids : List Tree) : List String :=
     | .node _ _ => none
 
 /-- Whether a `param` node writes a range-reference kind [TYPE-8]: a run of
-elements in brackets, or the prelude's `Run`, the one form whose reference is
-a run that may cross page boundaries. -/
+elements in brackets, or the prelude's `Run`, which may cross pages, or the keyed
+selection whose elements need not be contiguous. -/
 def writesRange (p : Tree) : Bool :=
   hasLeaf p.kids "&" &&
-    (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (·.text == "Run"))
+    (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (fun t => t.text == "Run" || t.text == "Entries"))
 
 /-- The function a `fn_decl` node declares. -/
 def readFn (n : Tree) : SourceFn :=

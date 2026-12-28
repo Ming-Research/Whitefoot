@@ -440,7 +440,7 @@ theorem captured_outside {s : Store} {act : ActId} {y : String} {h : Held} {ty :
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at typed
     have all := (outside y _ es get rfl).2
-    rw [typed.1.1.2]
+    rw [typed.1.1.1.2]
     exact List.all_eq_true.1 all b.toPlace (by simp [Held.support, RefSupport.places, Held.base])
 
 theorem listed_known {β : Type} {k : String} {b : β} : ∀ l : List (String × β), (k, b) ∈ l →
@@ -619,7 +619,7 @@ theorem held_covered {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Pla
       have each := h.2
       rw [elem] at each
       have each' : (es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)) = true := each
-      rw [h.1.1.2]
+      rw [h.1.1.1.2]
       exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each' q mem)).1
 
 theorem Separate.beside (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation} (h : Separate st a)

@@ -480,7 +480,7 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
       contentIn (evalAll σ v (st.readThrough name ref path)) m.name = some (.owned u) by
     obtain ⟨m, mem, called, rfl, value, holds⟩ := found
     obtain ⟨nodes, content', isVal⟩ := reading_done laws next named mem called value holds fits
-    exact ⟨⟨rfl, nodes, valid, t, q, _, ⟨full, c, route, one⟩, place, got, content'⟩, content', isVal⟩
+    exact ⟨⟨rfl, nodes, valid, t, q, _, ⟨full, c, route, one⟩, throughReadPlace_of place, got, content'⟩, content', isVal⟩
   have many : ∀ T : State σ, st.readThrough name ref path = T → T = st.addValue name (.refRead reads selection) ty →
       ∃ m ∈ T.nodes, m.name = T.canon name ∧ m.ty = ty ∧ (∃ sv, m.kind = .val sv) ∧
         contentIn (evalAll σ v T) m.name = some (.owned u) := by
@@ -542,7 +542,7 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
       σ.sameTy ty older.ty = true →
       State.listSame (fun (r s : RefRead) =>
         r.origin == s.origin && r.version == s.version && r.path == s.path && r.source == s.source &&
-          r.target.cond == s.target.cond && r.target.choice == s.target.choice) reads rs = true →
+          r.target.cond == s.target.cond && r.target.choice == s.target.choice && r.target.path == s.target.path) reads rs = true →
       ∀ T : State σ, st.readThrough name ref path = T → T = (st.alias name older.name).addTypeFacts name older.name ty →
       ∃ m ∈ T.nodes, m.name = T.canon name ∧ m.ty = ty ∧ (∃ sv, m.kind = .val sv) ∧
         contentIn (evalAll σ v T) m.name = some (.owned u) := by
@@ -557,12 +557,12 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
       rw [← reads_same (fun r s alike => ?_) reads rs same]
       · exact chosen
       · simp only [Bool.and_eq_true, beq_iff_eq] at alike
-        obtain ⟨⟨⟨⟨⟨origin, version⟩, path⟩, source⟩, cond⟩, choice⟩ := alike
+        obtain ⟨⟨⟨⟨⟨⟨origin, version⟩, path⟩, source⟩, cond⟩, choice⟩, basePath⟩ := alike
         constructor
         · unfold RefRead.selected RefTarget.selected
           rw [origin, cond, choice]
         · unfold RefRead.content
-          rw [version, path, source]
+          rw [version, path, source, basePath]
   generalize is_ : st.readThrough name ref path = T
   have eq := is_
   unfold State.readThrough at eq
