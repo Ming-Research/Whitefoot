@@ -265,10 +265,10 @@ theorem edge_origin (env : Env) (start : EntryStart)
         a.took = (R.reading src m prior s f).took ∧ (∃ A, Alive (R.setting src) T u a A) ∧
           (TypesReferents R src env start m prior → TypedAt T u a) := by
   cases origin with
-  | point S inputs state stands =>
-    refine ⟨know.states _ _ state, S, inputs, state, stands, rfl, fun u hu cov =>
-      ⟨rfl, point s f inputs stands S state u hu cov, fun types => ?_⟩⟩
-    exact types _ _ _ _ _ stands S acts [] acts listed state rfl _ _ (.nil _ _ _) u hu cov
+  | point _ _ state stands =>
+    refine ⟨know.states _ _ state, T, held, state, stands, rfl, fun u hu cov =>
+      ⟨rfl, point s f held stands T state u hu cov, fun types => ?_⟩⟩
+    exact types _ _ _ _ _ stands T acts [] acts listed state rfl _ _ (.nil _ _ _) u hu cov
   | called q before after info S inputs args a1 targs own r into state stands first _ same refs =>
     obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
     have wf := know.states _ _ state
