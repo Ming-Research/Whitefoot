@@ -37,6 +37,9 @@ theorem list_target {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     simp only [value]
     split
     · split
+      · exact to_mk after
+      · exact to_nil
+    · split
       · exact to_map _ (fun _ => ⟨rfl, rfl⟩) (to_mk after)
       · exact to_nil
     · exact to_nil

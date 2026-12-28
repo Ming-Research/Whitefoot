@@ -33,8 +33,8 @@ theorem return_origin {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
-    form i moved fields apart values
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
+    form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts call owns, AimsOff pt q → To (Off pt) (edge k q acts call owns) :=
     fun _ _ _ _ _ h => off_mk h
   have hWith : ∀ est (k : Nat) q dc after, AimsOff pt q → To (Off pt) (callEdgeWith est k q dc after) := by

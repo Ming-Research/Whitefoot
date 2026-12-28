@@ -133,12 +133,10 @@ theorem predecessor_object
 result and the slot comparison at the same covered valuation. -/
 theorem resumed_typed (h : DescribePremises w permits src env start received)
     {strand : Strand SourcePt} {s0 e : Tree} {st0 : State (R.setting src)}
-    {inputs : SValuation → Prop} {i : Nat} {x : String}
+    {inputs : SValuation → Prop} {i : Nat}
     (here : Here R src m prior s f strand fn s0 st0 inputs)
     (ret : s0.stmt.prod = "return_stmt") (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
     (item : es[i]? = some e) (phase : f.point.phase = afterListed es.length i)
-    (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name
-      f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
     (original : (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e).isSome = true)
     (held : ∀ move, partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move →
       (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name
@@ -146,6 +144,9 @@ theorem resumed_typed (h : DescribePremises w permits src env start received)
     ∀ value, m.store.get? (listSlot f.readAct i) = some (.owned value) →
       ∀ t, (R.stateParams src).exprTy fn f.point.pos e = some t → typedHeld (R.setting src) (.owned value) t = true := by
   have later : f.point.phase ≠ 0 := by rw [phase]; unfold afterListed; split <;> omega
+  obtain ⟨x, name⟩ : ∃ x, (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name
+      f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x :=
+    ⟨_, listed_name _ _ _ _ _ _ item⟩
   have inside := here.return_typed h.accepts h.reads ret (e := e) (by rw [exprs]; exact List.mem_of_getElem? item)
   obtain ⟨producer, back⟩ := call_origin (pt := f.point) h.reads h.laws here.mem inside
     here.stands ret exprs item phase name original held
@@ -189,21 +190,31 @@ theorem predecessor_after_call
     (arguments : Earlier g.act i made.store store)
     (body : Earlier g.act i store atEnd.store)
     {current : Strand SourcePt} {s0 : Tree} {st0 : State (R.setting src)}
-    {inputs : SValuation → Prop} {x : String}
+    {inputs : SValuation → Prop}
     (here : Here R src m prior s f current fn s0 st0 inputs)
     (atPos : f.point.pos = pos) (ret : s0.stmt.prod = "return_stmt")
     (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
-    (listed : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name
-      f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
     (original : (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e).isSome = true)
-    (held : ∀ move, partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move →
-      (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name
-        ((rowExprs move.stmt).headD e)).isSome = true) :
+    {second : Bool} {stmt value : Tree} {rd : ActReads (R.setting src)}
+    {written : Tree → Tree} {gone : List String} {dc : DeclaredCall (R.setting src)}
+    (form : ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
+      g.point.pos s0.stmt e second stmt rd written value gone)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = some dc) :
     ListPredecessor (R.stateParams src) fn pos es s f m prior := by
   obtain ⟨got, kept⟩ := returned_list_slot h free ex ready arrives plain row ends
   have resumed := (returned_writes h free ex ready arrives row ends).1
   have phase : f.point.phase = afterListed es.length i := by rw [resumed]; exact next
-  have typed := resumed_typed h here ret exprs item phase listed original held
+  have held : ∀ move, partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move →
+      (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name
+        ((rowExprs move.stmt).headD e)).isSome = true := by
+    intro move moved
+    rw [atPos, ← place] at moved
+    cases form with
+    | direct none_ => exact absurd (none_.symm.trans moved) (by simp)
+    | held pm moves _ =>
+      obtain rfl := Option.some.inj (moves.symm.trans moved)
+      exact Option.isSome_iff_exists.2 ⟨dc, declared⟩
+  have typed := resumed_typed h here ret exprs item phase original held
   rw [atPos] at typed
   have own : g.act = f.readAct := ((SourcePt.reading_plain plain).1 _).symm.trans row.own
   rw [own] at arguments body

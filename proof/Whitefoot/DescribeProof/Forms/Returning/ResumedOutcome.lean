@@ -77,7 +77,7 @@ theorem Here.resumed_outcome (h : Here R src m prior s f strand fn s0 st0 inputs
     simp [takenNames, exprs, entered_call declared enters]
   have taking : RootTypes.Taking (RootTypes.rowStmt fn f.point.pos s0) := by
     rw [statement]
-    exact .inl ⟨by simp [testKind?, noValue, kind], e, passed⟩
+    exact .inl ⟨by simp [testKind?, noValue, kind], .inl ⟨e, passed⟩⟩
   have kids : pi.stmt.kids = [.leaf k, .leaf x, .leaf o, rhs] := by rw [shape]; rfl
   have ordinary : [Tree.leaf k, .leaf x, .leaf o, rhs].find? (·.prod == "ordinary_let_rhs") = none := by
     obtain ⟨_, eq⟩ := RootTypes.node_of right (by decide)
