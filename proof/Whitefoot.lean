@@ -1636,6 +1636,8 @@ import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.EdgeArrivals
+import Whitefoot.DescribeProof.Forms.Binding
+import Whitefoot.DescribeProof.Forms.BorrowTarget
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.EdgeEnd
@@ -1728,6 +1730,7 @@ import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.DescribeProof.SiteOnward
+import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.AlikeOverlay
@@ -1744,6 +1747,7 @@ import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.Expressions.Listed
+import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.HoldersKept
 import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 import Whitefoot.DescribeProof.Expressions.TakenApart
@@ -1772,6 +1776,21 @@ import Whitefoot.DescribeProof.Expressions.PartReads
 import Whitefoot.DescribeProof.Expressions.LedPlaces
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
+import Whitefoot.DescribeProof.Expressions.OwnNames
+import Whitefoot.DescribeProof.Expressions.AtomForms
+import Whitefoot.DescribeProof.Expressions.OperationRow
+import Whitefoot.DescribeProof.Expressions.OperandTrees
+import Whitefoot.DescribeProof.Expressions.Operations
+import Whitefoot.DescribeProof.Expressions.AtomShapes
+import Whitefoot.DescribeProof.Expressions.BindingKeys
+import Whitefoot.DescribeProof.Expressions.Borrows
+import Whitefoot.DescribeProof.Expressions.Constructions
+import Whitefoot.DescribeProof.Expressions.Values
+import Whitefoot.DescribeProof.Expressions.BorrowStores
+import Whitefoot.DescribeProof.Expressions.Taken
+import Whitefoot.DescribeProof.Expressions.GuardSite
+import Whitefoot.DescribeProof.Expressions.Guards
+import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
@@ -1850,6 +1869,7 @@ import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.MeasureSources
 import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit

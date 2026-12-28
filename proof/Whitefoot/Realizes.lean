@@ -4843,7 +4843,7 @@ joins every strand its frame started, joins none a binding statement started
 (`joinsTakeUnboundStarts`). Each positive separation answer has a
 covering comparison in that frame, or pairs a reference parameter with a
 state the function opens (`apartGround`), in addition to the
-answer itself holding by `ProvesHolds`. Every creation carries its type's walk
+answer itself holding by `FrameAnswersThroughout`. Every creation carries its type's walk
 (`CreationsWalkTheirType`), every value the environment gives a step is of its
 declared type's shape (`HostValuesFit`), each step carries the frames' captured symbols
 as `CapturesKept` requires, and the type cells it is judged under are lawful
@@ -4878,21 +4878,31 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
   (CreationsWalkTheirType c env tc prog nodeOf ∧ HostValuesFit c env tc pr prog nodeOf val) ∧
     CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
 
-/-- The state's facts are true where they are proved: every question the
-derivation answers yes at a frame's node holds in the machine's store, under
-the run's valuation. No fact of the state names an identity a loop head gives
-a value inside a key set (`Sym.keyed`), so an answer about one holds of every
-value it may have (`KeyVals`). Parts L8 and L9 discharge it. Its `apart` case is
-answered by the node's function's effect row and requirements (part L6's
-`rowApart`). Part L6's statement `RowApartSound` gives it where no parallel
-group's permission was taken (`NoneTaken`). Where members overlap, that
-statement speaks only of parameters the row names, and this case asks more. -/
+/-- At one machine the answers at each running node hold. Symbols for a
+value inside a key set may have any of the values `KeyVals` gives them. A
+positive row answer compares paths that stand, as in `RowApartOn`. -/
+def ProvesHoldsAt {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (nodeOf : NodeMap P Ty)
+    (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
+    RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
+    ∀ v, KeyVals (val m f) v → ∀ q, pr fn j q = true → q.answerHolds tc v m.store f.act = true
+
+/-- The answers promised by the states [SAFE-2, STATE-1] and the row
+(`KeptRowApartAt.all`) up to a machine where no permission has been taken.
+This includes the machine about to take the first permission. -/
 def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
-    RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
-    ∀ v, KeyVals (val m f) v → ∀ q, pr fn j q = true → q.holds tc v m.store f.act = true
+  ∀ m, NoneTaken m → ProvesHoldsAt c env tc pr nodeOf val m
+
+/-- The premise of the ownership results about unrestricted runs. Supplying
+`ProvesHolds` leaves the machines after a permission was taken to #2118.
+A member there need not be covered by its state. -/
+def FrameAnswersThroughout {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (nodeOf : NodeMap P Ty)
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  ∀ m, ProvesHoldsAt c env tc pr nodeOf val m
 
 /-- Whether a store holds each named constant a body of the program declares,
 with a value of its declared type's shape: a reference may name a path rooted
@@ -4956,7 +4966,7 @@ proves. -/
 def RunPremises {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
-  RealizesProgram c env tc pr prog nodeOf val ∧ ProvesHolds c env tc pr nodeOf val ∧
+  RealizesProgram c env tc pr prog nodeOf val ∧ FrameAnswersThroughout c env tc pr nodeOf val ∧
     Reaches c env (Machine.start c) m ∧ m.record = true ∧ ¬ Race m.trace ∧
     constantsHeld tc prog (Machine.start c).store = true ∧ PassedFacts c env tc pr prog nodeOf m
 
