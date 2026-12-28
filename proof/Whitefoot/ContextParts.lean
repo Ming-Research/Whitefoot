@@ -60,17 +60,21 @@ taken, and the cells its view accumulates. -/
 def LaunchesFitTheirViews : Prop :=
   AfterRaceFree c env fun m => LaunchesFitIn c J (viewsAt c views m) (denotesAt c env den m) env m
 
-/-- Each access a view tells as one of cell `i` of a launch names a place that
-stands for the cell the launch lists under that number [PAR-4]. The reader
-owes this correspondence (#762). -/
-def CellsStandForThemselves : Prop :=
-  AfterRaceFree c env fun m : Machine P => ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P)
+/-- At `m`, each access a view tells as one of cell `i` of a launch names a
+place that stands for the cell the launch lists under that number [PAR-4]. -/
+def CellsStandIn (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P)
       (members : List (P × List (String × Held))) (cells : List Cell) (next : P),
     PassesThrough c env m m₀ → AtSite c m₀ st f members cells next →
     ∀ (i : Nat) (cl : Cell), cells[i]? = some cl →
       ∀ (k : Nat) (u : FootAccess Q), u ∈ ((views f.point).member k).accesses → u.use.cell? = some i →
         ∃ q, u.place = some q ∧
           ∀ x, denotesAt c env den m f.origin (m₀.counts f.origin).sites k q x → x = cl.cell
+
+/-- The cells of each launch stand for the places listed, after each step from
+a trace without a race. The reader owes this correspondence (#762). -/
+def CellsStandForThemselves : Prop :=
+  AfterRaceFree c env fun m => CellsStandIn c env views den m
 
 /-- A member waits, and reads or claims a one-word cell of others, only where
 its view says that it may. -/

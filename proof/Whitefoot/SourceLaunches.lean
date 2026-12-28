@@ -387,14 +387,14 @@ theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite
       · cases h
   · cases h
 
-/-- Each launch of a source's code fits the view of the place it is made
-from, where the reader's sites are formed, its views have their members and
-their accesses of a cell are of the place the launch lists. -/
+/-- Each launch of a source's code on the way to `m` fits the view of the place
+it is made from, where the reader's sites are formed, its views have their
+members and their accesses of a cell are of the place the launch lists. It reads
+cells and position words at `m` alone. -/
 theorem siteCode_launchesFitAt {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
     {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
-    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den)
-    {w m : Machine SourcePt} {src : StepSource}
-    (reach : Reaches c env (Machine.start c) w) (free : ¬ Race w.trace) (step : stepAt c env w src = some m)
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q)
+    {m : Machine SourcePt} (denoted : CellsStandIn c env views den m)
     (positions : PositionReadsApart J (viewsAt c views m) (denotesAt c env den m)) :
     LaunchesFitIn c J (viewsAt c views m) (denotesAt c env den m) env m := by
   intro m₀ st f callers s' accs members cells next passed there mode pending frames row
@@ -446,16 +446,18 @@ theorem siteCode_launchesFitAt {Q : Type} {c : Started SiteCode} {env : Env} {J 
       have same : how.Agrees a := same
       cases how <;> cases a <;> cases fam <;> first | exact True.intro | exact kind | exact same
     · obtain ⟨q, place, same⟩ :=
-        denoted w m src reach free step m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
+        denoted m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
       refine ⟨q, place, ?_⟩
       exact (Cell.namedBy_one positions one).mpr same
 
+/-- `siteCode_launchesFitAt` after each step from a trace without a race. -/
 theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
     {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
     (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den)
     (positions : LaunchWordsApart c env J views den) :
     LaunchesFitTheirViews c env J views den :=
   fun w m src reach free step =>
-    siteCode_launchesFitAt formed read den denoted reach free step (positions w m src reach free step)
+    siteCode_launchesFitAt formed read den (denoted w m src reach free step)
+      (positions w m src reach free step)
 
 end Kernel

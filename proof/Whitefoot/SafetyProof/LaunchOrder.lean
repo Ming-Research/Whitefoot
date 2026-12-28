@@ -64,7 +64,8 @@ theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
     (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2.1)
   have positions := launchWordsApartAt (m := m) (r := r) own
     (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2.1) (fun l => (past.atLaunch l).2.2)
-  have fits := siteCode_launchesFitAt h.formed h.views (launchDenotes r) h.cells reach previous.1 edge positions
+  have fits := siteCode_launchesFitAt h.formed h.views (launchDenotes r)
+    (h.cells u m src reach previous.1 edge) positions
   have waits := h.waits u m src reach previous.1 edge
   have rows := h.places u m src reach previous.1 edge
   have tails := firstFramesMakeNoTail c env r.views u m src reach previous.1 edge
