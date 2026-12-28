@@ -99,7 +99,7 @@ theorem named_with_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Acc
     (start : ∀ v, inputs v → CoversUnder (R.setting src) st a v →
       (∃ A, Alive (R.setting src) st v a A) ∧ PlacesNamed st v a)
     (w : SValuation) (hw : out w) (cover : CoversUnder (R.setting src) (st.applyAll pre) b w) :
-    ∃ made, ActsKept st made (pre ++ post) ∧
+    ∃ made, HeldReferences.ActsKept st made (pre ++ post) ∧
       Lasts (R.setting src) (st.applyAll pre) w b (madeAfter st made pre) ∧
       NamedWith (st.applyAll pre) w b (madeAfter st made pre) := by
   obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts transfer

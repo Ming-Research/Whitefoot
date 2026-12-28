@@ -88,7 +88,7 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
     (origin : EdgeFrom R src m prior s f T a held)
     (taken : ActsTaken (R.setting src) T pre a b held out)
     {w : SValuation} (given : out w) (cover : CoversUnder (R.setting src) (T.applyAll pre) b w) :
-    ∃ made, ActsKept T made (pre ++ post) ∧
+    ∃ made, HeldReferences.ActsKept T made (pre ++ post) ∧
       Lasts (R.setting src) (T.applyAll pre) w b (madeAfter T made pre) ∧
       NamedWith (T.applyAll pre) w b (madeAfter T made pre) := by
   have init : T.WellFormed = true ∧ ∀ u, held u → CoversUnder (R.setting src) T a u →
