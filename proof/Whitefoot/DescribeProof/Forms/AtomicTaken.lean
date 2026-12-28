@@ -45,9 +45,9 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (cover : CoversUnder σ st a v)
     (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) (apart : StoreRootApart st a p.root) {w : Owned}
     (read : a.store.get? p = some (.owned w)) (typed : typedHeld σ (.owned w) ty = true)
-    (constants : ConstantsKept σ.toRelSetting a.entry a.store)
+    (constants : ConstantsKept σ.toRelSetting a.entry a.store) {old : σ.History}
     (meets : ∀ k ∈ σ.carries ty, Holds σ.toRelSetting
-      (binderFrame σ a.store a.history (σ.carriedClause k).1 p.root w ty) (σ.carriedClause k).2) :
+      (binderFrame σ a.store old (σ.carriedClause k).1 p.root w ty) (σ.carriedClause k).2) :
     ActTaken σ st (v.supply [(ver, some (.owned w))]) a (placeState a root p) (.atomic root ver ty site) := by
   have after := (Extend.perform_wf laws well formed).wellFormed
   have shape := atomic_shape well.wellFormed formed

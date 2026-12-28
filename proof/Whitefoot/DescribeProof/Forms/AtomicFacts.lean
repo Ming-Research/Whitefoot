@@ -48,10 +48,10 @@ content. No other read of the clause is mapped, so each is a named constant. -/
 private theorem binder_agrees {t : State σ} (after : t.WellFormed = true) {memo : List (String × Option Held)}
     {value binder : String} {s body : Stated} {w : Owned} {r : Root} {sv : SVal}
     (node : (⟨value, .val sv, ty⟩ : SNode σ) ∈ t.nodes) (content : contentIn memo value = some (.owned w))
-    (typed : typedHeld σ (.owned w) ty = true) {entry now : Store} {history : σ.History}
+    (typed : typedHeld σ (.owned w) ty = true) {entry now : Store} {history old : σ.History}
     (constants : ConstantsKept σ.toRelSetting entry now)
     (checked : s.checkedValues σ (binderMap binder value) = some body) :
-    ReadMapAgrees σ (binderMap binder value) s (binderFrame σ now history binder r w ty)
+    ReadMapAgrees σ (binderMap binder value) s (binderFrame σ now old binder r w ty)
       (frameOf σ t memo entry now history) := by
   have names := (wf_parts after).1
   refine ⟨rfl, rfl, fun u mem => ?_⟩
@@ -107,14 +107,15 @@ private theorem binder_agrees {t : State σ} (after : t.WellFormed = true) {memo
         exact stands.symm
 
 /-- Each fact the entry adds holds of the content the object has, where that
-is of its type and meets the invariants the type carries. -/
+is of its type and meets the invariants the type carries. An invariant reads no
+reference, so the history it held under (`old`) can be another. -/
 theorem atomic_facts (laws : StateLaws σ) (well : st.WellFormed = true)
     (after : (st.perform (.atomic root ver ty site)).WellFormed = true)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (v : SValuation) {w : Owned}
-    (typed : typedHeld σ (.owned w) ty = true) {r : Root} {entry now : Store} {history : σ.History}
+    (typed : typedHeld σ (.owned w) ty = true) {r : Root} {entry now : Store} {history old : σ.History}
     (constants : ConstantsKept σ.toRelSetting entry now)
     (meets : ∀ k ∈ σ.carries ty, Holds σ.toRelSetting
-      (binderFrame σ now history (σ.carriedClause k).1 r w ty) (σ.carriedClause k).2) :
+      (binderFrame σ now old (σ.carriedClause k).1 r w ty) (σ.carriedClause k).2) :
     let t := st.perform (.atomic root ver ty site)
     ∀ fact ∈ t.facts, st.facts.all (·.id != fact.id) = true →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ (v.supply [(ver, some (.owned w))]) t) entry now history)
