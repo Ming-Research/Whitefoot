@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.StateProof.PlacesSeen
 import Whitefoot.StateProof.WholeTyped
+import Whitefoot.WriteBackStatements
 
 /-!
 # What a state observes after a row's own write is typed (part L8, #2010)
@@ -589,24 +590,6 @@ theorem direct_typed {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
       exact pathed
     exact own_written laws none_ hp0 hty (held_typed cover mem none_ hp0 hty) put place way present
       (value x rfl c tq content.symm (known tq typed))
-
-/-- The information about a reference and its enclosing storage used
-to type a write. It can come from a row or from a returned call. -/
-def TargetStorage {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
-    (ref root : String) : Prop :=
-  ∀ h rty, contentIn (evalAll σ v st) (st.canon ref) = some h →
-    (st.tyOf (st.canon ref)).bind σ.referent = some rty →
-    ReferentThere σ a.store rty h ∧
-    (∀ x ∈ h.typedPlaces rty, ∃ u ∈ rootPlaces st a root, ∃ q, x.1 = u.1.below q ∧
-      TypeLeads σ (tagsAt a.store u.1) u.2 q x.2) ∧
-    ∀ d c ty, st.formal? root = some d → a.capture d = some c → (st.rootVer root).bind st.tyOf = some ty →
-      ReferentThere σ a.store ty c
-
-/-- The parameter's observations use its entry positions. -/
-def TargetRegions {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : Prop :=
-  ∀ old, (root, old) ∈ st.roots → ∀ d, st.formal? root = some d → ∀ ty, st.tyOf old = some ty →
-    ∀ o ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false,
-      Selecting σ (fun x => frozenIndex st a.entry (a.inputs d) d (.name x)) o ty
 
 theorem through_typed {σ : StateSetting} {st : State σ} {a a1 : ArrivalAt σ}
     (laws : StateLaws σ) (wf : st.WellFormed = true) {v : SValuation} (cover : CoversUnder σ st a v)

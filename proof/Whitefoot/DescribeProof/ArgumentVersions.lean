@@ -26,6 +26,24 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {a1 a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
   {result : RootEntry (R.setting src).toRelSetting}
 
+/-- Where a call's arguments are evaluated, no root of the caller but a
+referent's is under a place its reference parameters refer to. -/
+theorem arguments_separate (h : DescribePremises w permits src env entry received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src entry received) env)
+    (so : DescribedSoFar (R := R) src env entry received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events c)
+    (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
+    {v : SValuation} (hv : args v) : Separate (st.applyAll before) a1 := by
+  have known := runsKnown covered formed h
+  have then_ := soFar_before so row.before
+  have out := EntryRecords.reading_outside h free (EntryRows.noTransfer_before h covered free then_)
+    then_.execution row.ready
+  obtain ⟨_, listed⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
+  exact (acts_apart h.laws at_.taken (known.states _ _ at_.state)
+    (transfers_formed R src h.accepts h.reads (SPt.of g.point) st before listed) ⟨v, hv⟩).2
+    (traced_apart known at_.traced out st at_.state)
+
 theorem arguments_follow (h : DescribePremises w permits src env entry received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src entry received) env)
@@ -54,8 +72,7 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
   have ok := all before listed
   have well := acts_wellFormed h.laws wf ok
   obtain ⟨v, hv, cov, _⟩ := input.1
-  have separate := (acts_apart h.laws at_.taken wf ok ⟨v, hv⟩).2
-    (traced_apart known at_.traced out st at_.state)
+  have separate := arguments_separate h covered formed free so row at_ hv
   refine body_follows h.laws well call
     (separate.beside h.laws well cov (CallWrites.arguments_rooted call)) given windows returned ?_ input cover
   have within := acts.rootless.within

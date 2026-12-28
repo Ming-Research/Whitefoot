@@ -1,6 +1,7 @@
 import Whitefoot.DescribeStatements
 import Whitefoot.OwnProofs.StrandLocal
 import Whitefoot.RowActsStatements
+import Whitefoot.WriteBackStatements
 
 /-!
 # The parts of `EntriesAndReturns` (part L8)
@@ -698,6 +699,39 @@ def CallHoldsWindows (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
 versions before the call and the parts of each referent the row reads. -/
 def CallsHoldWindows : Prop := OfCalls CallHoldsWindows
 
+/-! ## Where an update writes its call's result back (#2187) -/
+
+/-- Where a call that ran a body has returned to an in-place update, the act
+after the call that writes the result writes it at the place `q` the row saved
+when it located the target (`WritesBackAt`), at each valuation that covers the
+arrival after the call, and the result has the type of that place
+(`Act.WritesTyped`). The row saves a place and the state names a path, so
+without it nothing says that a path read again after the call leads to the
+place the machine wrote. A call whose result goes elsewhere has another act
+there, or none, and this asks nothing of it. -/
+def CallWritesBack (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+    ∀ made earlier g strand store events entry given q resume,
+      CallRow R src prior s f.readAct made earlier g strand store events (.call entry given [q] resume) →
+    ∀ start before info act rest st inputs a1 args,
+      ArgumentsAt R src made earlier s g start before info (act :: rest) st inputs a1 args →
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+        (.call entry given [q] resume) a1 args →
+    ∀ a2 params result atEnd h rs,
+      BodyKept R src (m :: prior) s made earlier g store events (.call entry given [q] resume) (st.applyAll before) info
+        a1 args a2 params result atEnd h rs →
+      ResultGiven R src info a1 a2 params result →
+      act.WritesTyped (callContinuation (R.setting src) (st.applyAll before) info) ∧
+        ∀ v, FromCall (st.applyAll before) info a1 a2 result.held args v →
+          CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 v →
+            WritesBackAt (callContinuation (R.setting src) (st.applyAll before) info) a2 v q act
+
+/-- What the row located before the call and what the callee's row lets it
+write give it of one call, with chapter 7's typing of the storage a reference
+leads to. It speaks of the store at the return and of nothing after it. -/
+def CallsWriteBack : Prop := OfCalls CallWritesBack
+
 /-! ## The two halves of what a callee guarantees -/
 
 /-- A returned call guarantees what `ReturnGivesGuarantees` says. A callee's
@@ -706,10 +740,11 @@ row can return what a call it makes in place gives, and then
 a loop's body, and then the versions over the back edge take
 `HeaderPartsFollow` (#2128). The versions after a library call that is an
 operation table row take what its windows held before it
-(`CallsHoldWindows`). -/
+(`CallsHoldWindows`), and an in-place update writes its result where the row
+located the target (`CallsWriteBack`). -/
 def ReturnsGiveGuarantees : Prop :=
   ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold → InPlaceCallsDescribed → HeaderPartsFollow →
-    CallsHoldWindows → OfCalls ReturnGivesGuarantees
+    CallsHoldWindows → CallsWriteBack → OfCalls ReturnGivesGuarantees
 
 /-- A row that joins a started call by its destination is in the reach of the
 start (`Reader.InReach`). The start is a row the activation executed before: it
@@ -829,11 +864,12 @@ there because the callee's guarantees hold (`CallContinuationCovered`), and the
 acts after the call are taken where it does. A library call can also
 implement an operation table row. Its entry witness supplies the operands
 for checking the result and the writes at that row, and `CallsHoldWindows`
-what the row read of the windows it was passed. -/
+what the row read of the windows it was passed. `CallsWriteBack` says where an
+in-place update writes its result. -/
 def ReturnsGoOn : Prop :=
   CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
     (BeforeReads fun R src env start _ prior => DescribeProof.JoinStore.JoinedEntries R src env start prior) →
-    InPlaceCallsDescribed → HeaderPartsFollow → CallsHoldWindows → OfCalls ReturnGoesOn
+    InPlaceCallsDescribed → HeaderPartsFollow → CallsHoldWindows → CallsWriteBack → OfCalls ReturnGoesOn
 
 end Kernel

@@ -1600,6 +1600,7 @@ import Whitefoot.HeaderStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
+import Whitefoot.WriteBackStatements
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.StartedCalls
@@ -1814,6 +1815,7 @@ import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.BodyDelivery
 import Whitefoot.DescribeProof.HeldCalls
 import Whitefoot.DescribeProof.ReturnSlots
+import Whitefoot.DescribeProof.UpdateResult
 import Whitefoot.DescribeProof.BodyResult
 import Whitefoot.DescribeProof.ResultTaken
 import Whitefoot.DescribeProof.ResumedSlots

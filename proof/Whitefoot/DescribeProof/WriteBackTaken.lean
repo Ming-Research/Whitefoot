@@ -24,15 +24,15 @@ theorem direct (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.
     let S := callContinuation σ st info
     let d : Act σ := .write root path (.value info.result) ver
     let prior := FromCall st info a1 a result.held args
-    d.formedIn S = true → d.WritesTyped S → S.formal? root = none →
+    d.formedIn S = true → d.WritesTyped S →
     historyAfter S a b p (some result.held) (.write p) = true →
     (∀ v, prior v → CoversUnder σ S a v →
-      placeUnder σ S v root path = some p ∧ WriteBackApart S v a d) →
+      S.formal? root = none ∧ placeUnder σ S v root path = some p ∧ WriteBackApart S v a d) →
     ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
-  intro S d prior ok known own history resolves
+  intro S d prior ok known history resolves
   apply taken_here
   intro v hv cov
-  obtain ⟨goes, check⟩ := resolves v hv cov
+  obtain ⟨own, goes, check⟩ := resolves v hv cov
   obtain ⟨attributed, apart⟩ := check p goes
   obtain ⟨content, value⟩ := result_value laws wf formed typed hv
   have gives : WriteGives S (evalAll σ v S) (some result.held) (.value info.result) := ⟨content.symm, rfl⟩
@@ -57,7 +57,7 @@ theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info
     d.formedIn S = true → d.WritesTyped S →
     historyAfter S a b p (some result.held) (.write p) = true →
     (∀ v, prior v → CoversUnder σ S a v →
-      WriteBackApart S v a d ∧ referenceValid S a v ref = true ∧ TemporaryResolves σ S v a.store ref ∧
+      WriteBackApart S v a d ∧ referenceValid S a v ref = true ∧ TemporaryResolves σ S v a ref ∧
       ∃ t, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧
         throughPlace σ S v a.store ref t path = some p ∧
         TargetStorage S a v ref t.root ∧ TargetRegions S a t.root) →

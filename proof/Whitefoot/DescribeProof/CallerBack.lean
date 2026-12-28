@@ -97,6 +97,7 @@ structure CallerBack (R : Reader) (src : SourceProgram) (m atEnd : Machine Sourc
     ∀ q ∈ h.places, KeptRoot s holding k.act q.root
   withinEnd : ∀ x h, atEnd.store.get? (Place.binding g.act x) = some h →
     refValid atEnd.trace (.binding g.act x) = true → ∀ q ∈ h.places, KeptRoot s holding k.act q.root
+  saved : ∀ d ∈ dests, KeptRoot s holding k.act d.root
 
 /-- A place the caller may name, at an object its strand holds, is one the
 callee's end leaves. -/
@@ -134,7 +135,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   have ex := so.execution
   have reach := newest_reached ex
   have beforeCall := soFar_before so row.before
-  obtain ⟨under, n, later, callers, u, es, eqPrior, runningN, stackN, dueN, modeN, _, _, _, higher, held, stack,
+  obtain ⟨under, n, later, callers, u, es, eqPrior, runningN, stackN, dueN, modeN, _, savedN, _, higher, held, stack,
     ⟨now, found, resumed⟩, ran, endEq, _, _⟩ := returned_at h free ex ready arrives row kept.ends
   obtain ⟨_, _, _, puts, size, under', now', endFound, nowFound, holding, M, o, o', _, trace⟩ :=
     returned_writes h free ex ready arrives row kept.ends
@@ -175,7 +176,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     kept.kept under running, size, puts, ⟨M, o, o', trace⟩,
     ExitHistory.recordedAt (Others.owned_reached h free reach).1, loggedEnd,
     arguments_trace h free ex ready arrives row kept.ends, BoundRoots.return_quiet h free ex ready arrives row kept.ends,
-    ?_, ?_, ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro x plain
     rw [locate, ← here.own]
     exact reading_place plain
@@ -231,5 +232,14 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
         exact BoundStates.held_running (R := Q) ownedN BoundStates.bound liveN (by rw [mine]; exact runningN) modeN
           ⟨old, i, ts, v.support, bound, BoundStates.uses_iff.mpr ⟨q, List.mem_append.mpr mem, root⟩⟩
       | _ => trivial
+  · intro d hd
+    have mem : under ∈ n.strands := List.mem_of_find?_eq_some runningN
+    have top : k ∈ under.frames := by
+      rw [stackN]
+      exact List.mem_cons_self
+    rw [← savedN] at hd
+    have near := OtherRoots.dest_readable (R := Q) ownedN liveN mem top hd
+    rw [ExitOthers.strand_id runningN] at near
+    exact ⟨near, (StackOrder.destsBelow (R := Q) ownedN mem k top d hd).2⟩
 
 end Kernel.DescribeProof

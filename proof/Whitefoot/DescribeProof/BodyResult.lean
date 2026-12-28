@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.HeldCalls
 import Whitefoot.DescribeProof.Others.Proved
-import Whitefoot.DescribeProof.ResultTaken
 import Whitefoot.DescribeProof.ResumedSlots
+import Whitefoot.DescribeProof.UpdateResult
 
 /-!
 # Which form takes a body's result (part L8, #2187)
@@ -205,9 +205,12 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
   cases eq
   exact ⟨_, _, rfl, off⟩
 
-/-- A result a statement declares, or leaves in its own slots. -/
+/-- A result a statement declares, writes back at the place it updates, or leaves
+in its own slots. -/
 theorem simple_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (accepted : AcceptedCodeFormed) (apart : CallWriteApart R src env start m prior)
+    (writes : CallWritesBack R src env start m prior) (returnReads : ReadsThere R src m prior)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {given : List (String × Held)}
@@ -217,6 +220,8 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
     {c : SymCall (R.setting src)}
     (here : Here R src made earlier s g strand fn t st inputs) {a1 a2 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args)
+    (argued : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events
+      (.call entry given dests resume) a1 args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     {rs : List Owned}
     (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume)
@@ -230,7 +235,8 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
     (landed : CallLanding.Landed (R.params src) (R.source src) fn g.point.pos stmt l)
     (places : l.Dests g.act g.point.pos stmt dests) (next : l.next.map (pointOf fn.name) = some resume)
     (lands : CallLanding.EdgeLands rd fuel fn { g.point with phase := 0 } stmt l e c)
-    (simple : (∃ x root q, l = .bound x root q) ∨ ∃ names q, l = .held names q) :
+    (simple : (∃ x root q, l = .bound x root q) ∨ (∃ names q, l = .held names q) ∨
+      ∃ param place q, l = .updated param place q) :
     let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
     ∃ b out, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b
         (FromCall (st.applyAll e.acts) c.info a1 a2 result.held args) out ∧
@@ -268,13 +274,16 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
     exact ⟨_, eq⟩
   have none_ : ∀ x ∈ first, ∀ root, x ≠ .leave root := by
     intro x mem root
-    rcases simple with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩
+    rcases simple with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
     · obtain ⟨_, rfl⟩ := takes
       rw [List.mem_singleton.1 mem]
       exact fun eq => by cases eq
     · have takes : first = [] := takes
       rw [takes] at mem
       cases mem
+    · obtain ⟨_, _, _, _, _, _, put, made, rfl⟩ := takes
+      rw [List.mem_singleton.1 mem]
+      rcases update_put made with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> exact fun eq => by cases eq
   obtain ⟨taken, late, eq, whole⟩ := walkLeaves_split (e := e) none_ all
   rw [← split] at eq
   have each : ∀ x ∈ taken ++ late, ∃ y pos, x = .leave (binderName y pos) ∧
@@ -288,7 +297,7 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
     here.stands rowed side landed next
   intro S
   rw [eq] at acted ⊢
-  rcases simple with ⟨x, root, q, is⟩ | ⟨names, q, is⟩
+  rcases simple with ⟨x, root, q, is⟩ | ⟨names, q, is⟩ | ⟨param, place, q, is⟩
   · subst is
     obtain ⟨ver, rfl⟩ := takes
     have places : dests = [Place.binding g.act root] := places
@@ -350,6 +359,28 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
         · rw [none_]
           rfl)
     exact ⟨a2, out, took, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, taken_⟩
+  · subst is
+    obtain ⟨_, _, _, _, ver, _, put, made_, rfl⟩ := takes
+    obtain ⟨p, rfl⟩ : ∃ p, dests = [p] := places
+    rw [eq] at at_
+    have back_ := writes s f ready arrives made earlier g strand store events entry given p resume row
+      _ _ _ put taken st inputs a1 args at_ argued a2 params result atEnd k rs kept post
+    have decl := acted
+    simp only [List.cons_append, State.actsFormed, Bool.and_eq_true] at decl
+    exact back.updates (prior := prior) (original := store) (ver := ver) h.validity h.laws before.wellFormed formed
+      (by rw [CallLanding.update_result made_]; exact update_put made_) decl.1 back_.1 named post.typed kept.returned
+      (fun v hv cov => by
+        obtain ⟨u, hu, _⟩ := hv.1
+        have separate := ReturnVersions.arguments_separate h covered accepted free so row at_ hu
+        exact ⟨back_.2 v hv cov,
+          write_back_apart apart returnReads ready arrives row at_ argued kept.toStoreKept post rfl hv cov,
+          (separate.along (RootsMade.call_from h.laws before.wellFormed formed) kept.same.2.1).beside h.laws
+            quiet.2.wellFormed cov (ResultDeclaration.call_rooted h.laws before.wellFormed formed)⟩)
+      each follow (by
+        rw [back.own, act, point]
+        rcases resumed with again | none_
+        · cases again
+        · exact none_)
 
 /-- A result of a list of return expressions. -/
 theorem listed_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
