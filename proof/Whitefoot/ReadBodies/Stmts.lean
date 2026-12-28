@@ -91,7 +91,7 @@ def argOf : Operand Ty → Arg Ty
 places for its parameters (`Ev.calledRow`); an update's target is no argument
 of its event. -/
 def writesOf (cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : List (RPlace Ty) :=
-  ((substRow cb args off).filterMap fun (_, k, p) => if k == .writes then some p else none).eraseDups
+  (substRow cb args off).filterMap fun (_, k, p) => if k == .writes then some p else none
 
 /-- The callee of a name, by its number, with its signature. -/
 def calleeOf (at_ : At Ty) (name : String) : Rd Ty (Nat × Body Ty) := do
@@ -129,13 +129,13 @@ def makeObject (at_ : At Ty) (op : ObjectOp) (as : List Tree) (x : String) : Rd 
   let [a] := as | throw (.form "an object's creation or share with other than one argument")
   match op, ← atomOf at_ (fuelOf a) a with
   | .create .., .val l =>
-    let t ← match l with
-      | .use p _ => if p.steps.isEmpty && a.tokens.head?.any (·.text.startsWith "#") then
-          (match p.root with
-           | .binding y => declared y
-           | _ => throw (.untyped "an object's content"))
-        else (·.1) <$> need (at_.types.atom at_.pos (at_.source a)) (.untyped "an object's content")
-      | .lit _ => (·.1) <$> need (at_.types.atom at_.pos (at_.source a)) (.untyped "an object's content")
+    -- A held operand is no atom of the source; its binding has the type.
+    let hidden := match l with
+      | .use ⟨.binding y, []⟩ _ => if a.tokens.any (·.text.startsWith "#") then some y else none
+      | _ => none
+    let t ← match hidden with
+      | some y => declared y
+      | none => (·.1) <$> need (at_.types.atom at_.pos (at_.source a)) (.untyped "an object's content")
     emit (.share x (.leaf l) t)
   | .share, .ref p => emit (.handle x (referentOf p))
   | _, _ => throw (.form "an object operation of another argument")
@@ -519,13 +519,7 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
          | .binding y => declared y
          | _ => throw (.untyped "a destructured value"))
       else (·.1) <$> at_.placeTy p (p.kids.length - 1)
-    let binds := match s.kids.find? (·.prod == "fieldbind_list") with
-      | some fl => (fl.kids.filter (·.prod == "fieldbind")).filterMap fun fb =>
-          match fb.kids with
-          | [.leaf fld, _, .leaf b] => some (fld.text, b.text)
-          | _ => none
-      | none => []
-    let bs ← binds.mapM fun (fld, b) => do
+    let bs ← (armBinders s).mapM fun (fld, b) => do
       let _ ← declareSource at_ at_.pos b
       return (name b, ← need (at_.types.field t fld) (.untyped s!"the field {fld}"))
     let cov := (List.range (at_.inp.tc.fields t).length).filter fun i => !bs.any (·.2 == i)
