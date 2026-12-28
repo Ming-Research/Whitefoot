@@ -215,10 +215,10 @@ def targetsAt (n : FlowNode) (r : String) : List (Option TargetPlace) :=
 reference variable, one for each target the variable may have there
 (`MemberCtx.targetsAt`), none standing for one this reading does not resolve. What
 a `match` or an atomic statement binds has none (#2208). -/
-def placesAt (p : SPos) (t : Tree) : List (Option ResolvedPlace) :=
+def placesAt (p : SPos) (t : Tree) (entry : Bool := c.toFnReads.entryOffsets p) : List (Option ResolvedPlace) :=
   match through? c.f p t with
-  | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t (q.bind c.fromOutside)
-  | none => [c.readFrom p t none]
+  | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t (q.bind c.fromOutside) entry
+  | none => [c.readFrom p t none entry]
 
 /-- Reduction needs one definite path, with each index known literally or
 read by the member. Ordinary accesses keep every alternative, including
@@ -404,8 +404,8 @@ def formsFollowed (p : SPos) : Bool :=
 /-- An access of use `u` of the place a `place` node names. A place this
 file does not resolve has no place, and the evaluation of its steps, which
 may read, adds a read with no place. -/
-def placeAccess (p : SPos) (u : Use) (t : Tree) : List (FootAccess SitePlace) :=
-  (c.placesAt p t).flatMap fun
+def placeAccess (p : SPos) (entry : Bool) (u : Use) (t : Tree) : List (FootAccess SitePlace) :=
+  (c.placesAt p t entry).flatMap fun
     | some q => [c.access p u q]
     | none => [{ use := u, place := none }, { use := .read, place := none }]
 
@@ -426,28 +426,28 @@ variable it goes through [GRAM-13], and a read with no place for one this file
 does not resolve. A borrow of a cell counts as a read of it where what the
 reference reaches is not followed; one that a call passes on directly is not
 asked for here (`evaluatedKids`). -/
-def borrowAccess (p : SPos) (t : Tree) : List (FootAccess SitePlace) :=
-  (c.placesAt p t).flatMap fun
+def borrowAccess (p : SPos) (entry : Bool) (t : Tree) : List (FootAccess SitePlace) :=
+  (c.placesAt p t entry).flatMap fun
     | some q => if (c.cellOf q).isSome && !c.formsFollowed p then [c.access p .read q] else []
     | none => [{ use := .read, place := none }]
 
 /-- The places an argument atom may refer to: the one it borrows, or those the
 reference it names may. -/
-def referredPlaces (p : SPos) (a : Tree) : List (Option ResolvedPlace) :=
+def referredPlaces (p : SPos) (entry : Bool) (a : Tree) : List (Option ResolvedPlace) :=
   match a.kids with
-  | [.node "borrow_expr" [_, t]] => c.placesAt p t
-  | [.node "place" [.node "pbase" [.leaf x]]] => c.placesAt p (referentPlaceOf x)
+  | [.node "borrow_expr" [_, t]] => c.placesAt p t entry
+  | [.node "place" [.node "pbase" [.leaf x]]] => c.placesAt p (referentPlaceOf x) entry
   | _ => [none]
 
-def referredPlace (p : SPos) (a : Tree) : Option ResolvedPlace :=
-  uniquePlace (c.referredPlaces p a)
+def referredPlace (p : SPos) (entry : Bool) (a : Tree) : Option ResolvedPlace :=
+  uniquePlace (c.referredPlaces p entry a)
 
 /-- Whether an argument passes a cell on: it borrows a place of one or a whole
 that holds each of them, or it is a reference parameter that leads to such a
 place or a reference the member formed of one, whose uses are all told
 (`followed`). -/
-def passes (p : SPos) (a : Tree) : Bool :=
-  ((c.referredPlace p a).bind c.holdsCell).isSome &&
+def passes (p : SPos) (entry : Bool) (a : Tree) : Bool :=
+  ((c.referredPlace p entry a).bind c.holdsCell).isSome &&
     match a.kids with
     | [.node "borrow_expr" _] => true
     | [.node "place" [b]] => (c.baseAt p b).any fun r => c.f.refParams.contains r || c.followed r
@@ -467,19 +467,19 @@ def passedSteps (a : Tree) : Tree :=
 value: all but the arguments that pass a cell on, of which the callee's row
 tells what is reached [EFF-5], since a function returns no reference
 [REF-3]; of those, the offsets. -/
-def evaluatedKids (p : SPos) (kids : List Tree) : List Tree :=
+def evaluatedKids (p : SPos) (entry : Bool) (kids : List Tree) : List Tree :=
   kids.map fun
     | .node "fieldinit_list" fs => .node "fieldinit_list" (fs.map fun
-      | .node f [x, y, a] => .node f [x, y, if c.passes p a then passedSteps a else a]
+      | .node f [x, y, a] => .node f [x, y, if c.passes p entry a then passedSteps a else a]
       | k => k)
     | k => k
 
 /-- The variables through which a call's arguments that pass a cell on name
 it. -/
-def passedThrough (p : SPos) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
+def passedThrough (p : SPos) (entry : Bool) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
   args.flatMap fun (_, a) =>
     match a.kids with
-    | [.node "borrow_expr" [_, t]] => if c.passes p a then c.throughRead p t else []
+    | [.node "borrow_expr" [_, t]] => if c.passes p entry a then c.throughRead p t else []
     | _ => []
 
 /-- The places a call accumulates below the argument it receives. An
@@ -514,18 +514,18 @@ resolved place, or whose path selects below the parameter, has no place. A
 write of a cell the call passes on is one the callee's body makes, which says
 whether it accumulates what lies below the parameter by the same steps
 (`bodyUses`). -/
-def calleeRow (p : SPos) (name : String) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
+def calleeRow (p : SPos) (entry : Bool) (name : String) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
   match c.src.fnDecl? name with
   | none => [unresolvedWrite]
   | some d =>
     (rowEntries d).flatMap fun e =>
       let u : Use := if e.writes then .write else .read
-      let places := if e.below then [none] else ((args.lookup e.param).map (c.referredPlaces p)).getD [none]
+      let places := if e.below then [none] else ((args.lookup e.param).map (c.referredPlaces p entry)).getD [none]
       places.map fun
         | some q =>
           match c.cellOf q with
           | some i =>
-            if e.writes && (args.lookup e.param).any (c.passes p) then
+            if e.writes && (args.lookup e.param).any (c.passes p entry) then
               c.callAccess p u q i name ⟨e.param, ((c.holdsCell q).map (·.2)).getD []⟩
             else c.access p u q
           | none => c.access p u q
@@ -536,8 +536,8 @@ def calleeRow (p : SPos) (name : String) (args : List (String × Tree)) : List (
 reference parameters depend [PRE-1]: none for a reference to a resolved place,
 which selects no entry of a map, and for any other argument a read with
 no place. -/
-def dependencyReads (p : SPos) (g : SourceFn) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
-  (args.filter fun (x, a) => g.refParams.contains x && (c.referredPlaces p a).any (·.isNone)).map
+def dependencyReads (p : SPos) (entry : Bool) (g : SourceFn) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
+  (args.filter fun (x, a) => g.refParams.contains x && (c.referredPlaces p entry a).any (·.isNone)).map
     fun _ => { use := .read, place := none }
 
 /-- The write of each binding the statement at a position declares. -/
@@ -562,28 +562,34 @@ actuals [EFF-5] and the reads of the key sets its reference arguments depend on
 (`dependencyReads`). A call of a function with no source body gives a write with
 no place, though its declared row names what it writes (#2166). Any other node
 takes its own row's accesses, which have no place (`unplaced`), and its
-children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth. -/
-def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)
-  | 0, _ => [unresolvedWrite]
-  | _ + 1, .leaf _ => []
-  | fuel + 1, .node prod kids =>
+children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth.
+
+`entry` says no call can have changed a binding since statement entry.
+Arguments are atoms, evaluated before the callee runs [GRAM-5, GRAM-13].
+An assignment selects its target after its right side [SET-1], and a return
+list evaluates its expressions in order (`listRow`), so only through the first
+possibly effectful call can those expressions use entry offsets. -/
+def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePlace)
+  | 0, _, _ => [unresolvedWrite]
+  | _ + 1, _, .leaf _ => []
+  | fuel + 1, entry, .node prod kids =>
     let n := Tree.node prod kids
-    let visit := fun (ks : List Tree) =>
-      ks.flatMap fun k => if isNested prod k then [] else treeAccesses p fuel k
-    let evaluated := fun (t : Tree) => c.throughRead p t ++ visit t.kids
+    let visit := fun (before : Bool) (ks : List Tree) =>
+      ks.flatMap fun k => if isNested prod k then [] else treeAccesses p fuel before k
+    let evaluated := fun (before : Bool) (t : Tree) => c.throughRead p t ++ visit before t.kids
     if isProofNode prod then []
     else if prod == "atom" then
       match kids with
       | [.leaf _] => kindsAt (ownKinds .function n) unplaced
       | [.leaf _, t] =>
         kindsAt (ownKinds .function n) (fun k =>
-            if t.kids.length == 1 then c.placeAccess p (footUse k) t else unplaced k) ++
-          evaluated t
+            if t.kids.length == 1 then c.placeAccess p entry (footUse k) t else unplaced k) ++
+          evaluated entry t
       | [.node "borrow_expr" [b, t]] =>
-        kindsAt (ownKinds .function (.node "borrow_expr" [b, t])) unplaced ++ c.borrowAccess p t ++ evaluated t
+        kindsAt (ownKinds .function (.node "borrow_expr" [b, t])) unplaced ++ c.borrowAccess p entry t ++ evaluated entry t
       | [t] =>
         if t.prod == "place" then
-          kindsAt (ownKinds .function t) (fun k => c.placeAccess p (footUse k) t) ++ evaluated t
+          kindsAt (ownKinds .function t) (fun k => c.placeAccess p entry (footUse k) t) ++ evaluated entry t
         else [unresolvedWrite]
       | _ => [unresolvedWrite]
     else if prod == "call" then
@@ -594,33 +600,39 @@ def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)
       let row := match callee with
         | .function name =>
           match c.src.fn? name with
-          | some g => c.calleeRow p name (namedArgs g kids) ++ c.dependencyReads p g (namedArgs g kids) ++
-              c.passedThrough p (namedArgs g kids)
+          | some g => c.calleeRow p entry name (namedArgs g kids) ++ c.dependencyReads p entry g (namedArgs g kids) ++
+              c.passedThrough p entry (namedArgs g kids)
           | none => [unresolvedWrite]
         | _ => []
       let evaluated := match callee with
-        | .function _ => c.evaluatedKids p kids
+        | .function _ => c.evaluatedKids p entry kids
         | _ => kids
-      own ++ row ++ visit evaluated
+      own ++ row ++ visit entry evaluated
     else if prod == "set_stmt" then
       match kids with
       | s :: t :: rest =>
-        kindsAt (ownKinds .function (.node prod (s :: t :: rest))) (fun k => c.placeAccess p (footUse k) t) ++
-          evaluated t ++ visit rest
+        let target := entry && !callsOut c.prm c.src n
+        kindsAt (ownKinds .function (.node prod (s :: t :: rest))) (fun k => c.placeAccess p target (footUse k) t) ++
+          evaluated target t ++ visit entry rest
       | _ => [unresolvedWrite]
-    else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit kids
-    else if prod == "value_if" then c.declares p .write ++ visit kids
-    else if prod == "if_stmt" || prod == "for_stmt" then visit kids
+    else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit entry kids
+    else if prod == "value_if" then c.declares p .write ++ visit entry kids
+    else if prod == "if_stmt" || prod == "for_stmt" then visit entry kids
     else
+      let children :=
+        if prod == "return_stmt" then
+          let cut := kids.findIdx (callsOut c.prm c.src) + 1
+          visit entry (kids.take cut) ++ visit false (kids.drop cut)
+        else visit entry kids
       match formOf n with
-      | none => visit kids
-      | some _ => kindsAt (ownKinds .function n) unplaced ++ visit kids
+      | none => children
+      | some _ => kindsAt (ownKinds .function n) unplaced ++ children
 
 /-- The accesses of the statement at a position, those of the statements it
 nests apart, each access of a cell told as one that does not accumulate it but a
 write a callee's body makes. -/
 def plainAccesses (p : SPos) (s : Tree) : List (FootAccess SitePlace) :=
-  c.treeAccesses p ((s.tokens.length + 1) * 128) s
+  c.treeAccesses p ((s.tokens.length + 1) * 128) true s
 
 /-! ## What a member's temporaries hold of a cell
 
@@ -643,7 +655,7 @@ def evaluated (p : SPos) (e : Tree) : List Tree :=
   match e with
   | .node "expr" [.node "call" ck] =>
     match resolveCall c.prm c.src (.node "call" ck) with
-    | .function _ => c.evaluatedKids p ck
+    | .function _ => c.evaluatedKids p true ck
     | _ => [e]
   | .node "expr" [.node "atom" [.node "borrow_expr" [_, t]]] => if c.formsFollowed p then [stepsOf t] else [e]
   | _ => [e]
@@ -683,7 +695,7 @@ may. -/
 def touched (i : Nat) (σ : HeldState) (p : SPos) (ts : List Tree) : Bool :=
   ts.any fun t => (c.namedIn p t).any (fun x => σ.held x != .clean) ||
     (ownNodes true ((t.tokens.length + 1) * 128) t).any fun n =>
-      n.prod == "place" && !c.independent i σ (c.placesAt p n)
+      n.prod == "place" && !c.independent i σ (c.placesAt p n true)
 
 /-- An expression that is a row with an accumulation identity over the present
 value of a cell's place and an operand that names nothing of the cell: the atom
@@ -1142,7 +1154,7 @@ def mayCell (below : String → String → List CellShape) (p : SPos) (n : Tree)
     | .function name =>
       match c.src.fn? name with
       | none => []
-      | some g => (namedArgs g ck).flatMap fun (x, a) => (c.referredPlace p a).toList.flatMap fun q =>
+      | some g => (namedArgs g ck).flatMap fun (x, a) => (c.referredPlace p true a).toList.flatMap fun q =>
           if q.shape.ty.isSome then [q.shape]
           else (below name x).map fun s => { q.shape with steps := q.shape.steps ++ s.steps, ty := s.ty }
     | _ => []

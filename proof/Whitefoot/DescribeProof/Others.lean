@@ -740,12 +740,10 @@ private theorem targets_of_walk {T : Type} [DecidableEq T] {x : SourceTypes T} {
   cases impossible
 
 /-- The frame a strand executes a row of next stands at a point without a caller. -/
-theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+theorem running_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {f : Frame SourcePt}
-    (ready : Ready m s f) : f.point.caller = none := by
-  obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
-  have run : RunningFrame (R.started src start received) env m s st f := ⟨reach, live, found, pending, mode, rest⟩
+    {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunningFrame (R.started src start received) env m s st f) : f.point.caller = none := by
   have real := codeRealizes h.accepts h.ownership free
   refine plainPoints_running (c := R.started src start received) (ty := R.typing src)
     (s := s) (st := st) (f := f) (sourceJudged h.accepts) h.contexts.sites
@@ -754,6 +752,15 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨ctx, state, node, atNode⟩ := realized_node step
   have typed := h.rows.typed.rows f.point f.act fn j ctx state node (fun _ => 0) named atNode
   exact targets_of_walk (c := R.code src) (pt := f.point) (act := f.act) typed
+
+/-- The frame a strand executes a row of next stands at a point without a caller. -/
+theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) : f.point.caller = none := by
+  obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
+  exact running_plain h free (s := s) (st := st) (f := f) (m := m)
+    ⟨reach, live, found, pending, mode, rest⟩
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}

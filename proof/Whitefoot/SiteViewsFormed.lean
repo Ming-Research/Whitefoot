@@ -83,8 +83,8 @@ theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKi
   · exact flatMap fun k _ => each k
   · exact unresolved h
 
-theorem placeAccess (h : Holds c K) (k : AccessKind) (t : Tree) :
-    EachAccess K (c.placeAccess p (Kernel.footUse k) t) := by
+theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) :
+    EachAccess K (c.placeAccess p entry (Kernel.footUse k) t) := by
   unfold MemberCtx.placeAccess
   refine flatMap fun q _ => ?_
   split
@@ -101,7 +101,7 @@ theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t
     · exact nil
   · exact nil
 
-theorem borrowAccess (h : Holds c K) (t : Tree) : EachAccess K (c.borrowAccess p t) := by
+theorem borrowAccess (h : Holds c K) (entry : Bool) (t : Tree) : EachAccess K (c.borrowAccess p entry t) := by
   unfold MemberCtx.borrowAccess
   refine flatMap fun q _ => ?_
   split
@@ -110,8 +110,8 @@ theorem borrowAccess (h : Holds c K) (t : Tree) : EachAccess K (c.borrowAccess p
     · exact nil
   · exact one (h.plain _ rfl)
 
-theorem calleeRow (h : Holds c K) (name : String) (args : List (String × Tree)) :
-    EachAccess K (c.calleeRow p name args) := by
+theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (String × Tree)) :
+    EachAccess K (c.calleeRow p entry name args) := by
   unfold MemberCtx.calleeRow
   split
   · exact unresolved h
@@ -128,11 +128,11 @@ theorem calleeRow (h : Holds c K) (name : String) (args : List (String × Tree))
         · exact h.access p _ q false use
       · exact h.access p _ q false use
 
-theorem dependencyReads (h : Holds c K) (g : SourceFn) (args : List (String × Tree)) :
-    EachAccess K (c.dependencyReads p g args) :=
+theorem dependencyReads (h : Holds c K) (entry : Bool) (g : SourceFn) (args : List (String × Tree)) :
+    EachAccess K (c.dependencyReads p entry g args) :=
   map fun _ => h.plain _ rfl
 
-theorem passedThrough (h : Holds c K) (args : List (String × Tree)) : EachAccess K (c.passedThrough p args) :=
+theorem passedThrough (h : Holds c K) (entry : Bool) (args : List (String × Tree)) : EachAccess K (c.passedThrough p entry args) :=
   flatMap fun x _ => by
     dsimp only
     split
@@ -148,33 +148,33 @@ theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k
   · refine map fun r => ?_
     exact h.access p (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ (footUse k)
 
-theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (t : Tree), EachAccess K (c.treeAccesses p fuel t)
-  | 0, t => by
+theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree), EachAccess K (c.treeAccesses p fuel entry t)
+  | 0, _, t => by
     unfold MemberCtx.treeAccesses
     exact unresolved h
-  | _ + 1, .leaf _ => by
+  | _ + 1, _, .leaf _ => by
     unfold MemberCtx.treeAccesses
     exact nil
-  | fuel + 1, .node prod kids => by
-    have visit : ∀ ks : List Tree,
-        EachAccess K (ks.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel k) := fun ks =>
+  | fuel + 1, _, .node prod kids => by
+    have visit : ∀ (before : Bool) (ks : List Tree),
+        EachAccess K (ks.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel before k) := fun before ks =>
       flatMap fun k _ => by
         split
         · exact nil
-        · exact treeAccesses h fuel k
+        · exact treeAccesses h fuel before k
     unfold MemberCtx.treeAccesses
     dsimp only
     repeat' first
       | with_reducible exact nil
       | with_reducible exact unresolved h
-      | with_reducible exact visit _
+      | with_reducible exact visit _ _
       | with_reducible exact unplaced h _
-      | with_reducible exact placeAccess p h _ _
+      | with_reducible exact placeAccess p h _ _ _
       | with_reducible exact throughRead p h _
-      | with_reducible exact borrowAccess p h _
-      | with_reducible exact calleeRow p h _ _
-      | with_reducible exact dependencyReads p h _ _
-      | with_reducible exact passedThrough p h _
+      | with_reducible exact borrowAccess p h _ _
+      | with_reducible exact calleeRow p h _ _ _
+      | with_reducible exact dependencyReads p h _ _ _
+      | with_reducible exact passedThrough p h _ _
       | with_reducible exact declares p h _
       | with_reducible refine append ?_ ?_
       | with_reducible refine kindsAt h fun k => ?_
@@ -330,7 +330,7 @@ theorem told_all {l : List (FootAccess SitePlace)} (h : CellsTold cells l) :
 theorem statementAccesses : CellsTold c.cells (c.statementAccesses p) := by
   unfold MemberCtx.statementAccesses
   split
-  · exact EachAccess.append (told_all (EachAccess.treeAccesses p (holds c) _ _) _)
+  · exact EachAccess.append (told_all (EachAccess.treeAccesses p (holds c) _ true _) _)
       (otherReads c fun _ hx => (List.mem_filter.mp hx).1)
   · exact EachAccess.unresolved (holds c)
 
