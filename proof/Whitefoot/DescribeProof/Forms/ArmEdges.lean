@@ -390,7 +390,7 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
 theorem matched_edges {fn : SourceFn} {name : String} {pos : SPos} {caller : Option SiteCaller} {s : Tree} {rd : ActReads σ}
     {fuel : Nat} (test : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some c)
-    (declared : declaredCall? prm sp src c = none) :
+    (declared : declaredCall? prm sp src fn.name c = none) :
     stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel = [] ∨
       ∃ acts v, exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {"scrutinee"}" (dispatchedExpr c) = some (acts, v) ∧
         ∀ after, after = (acts.drop (acts.length - 1)).filter RootTypes.writesRoot →

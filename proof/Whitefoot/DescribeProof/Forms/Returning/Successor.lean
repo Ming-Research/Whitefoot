@@ -32,7 +32,7 @@ def WentWithSlots (r : StrandReach) (es : List (SymEdge (R.setting src))) (t : S
       Going R src m prior s f st0 inputs r e t events c made own extra roots aside a out ∧
       ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
         slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := storeAfterReleases t c } f.readAct
-          (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+          (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
             f.readAct) = true
 
 theorem Leads.store {own roots : List String} {dst : SourcePt} (leads : Leads own roots dst c)

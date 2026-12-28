@@ -424,7 +424,7 @@ theorem value_match_takes
     (self : pi.stmt.stmt = pi.stmt) (loops : pi.stmt.prod ≠ "for_stmt") (holds : pi.stmt.prod ≠ "atomic_stmt")
     (test : (testKind? pi.stmt).getD pi.stmt.prod = "match_stmt") {c : Tree}
     (expr : ((valueForm? pi.stmt).getD pi.stmt).kids.find? (·.prod == "expr") = some c)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name c = none)
     (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 0, caller⟩ f.readAct fn pi =
       withExpr (R.params src) (R.source src) f.readAct pi.scope pi.fuel (dispatchedExpr c)
         (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next none))

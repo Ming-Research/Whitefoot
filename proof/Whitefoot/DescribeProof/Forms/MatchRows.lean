@@ -416,7 +416,7 @@ theorem match_takes
     (forms : PlaceForms R src m prior s f st0 inputs strand fn rd fuel written)
     {c : Tree} (is : Matches pi.stmt c) (grown : Grown pi.stmt)
     (call : callOf (R.params src) (R.source src) c = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
     (measure : rd.measure = measured? (R.params src) (R.source src))
     (inside : (f.point.pos, written (dispatchedExpr c)) ∈ typedExprs fn) {ty : (R.setting src).Ty}

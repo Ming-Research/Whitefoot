@@ -187,7 +187,7 @@ theorem slot_kept {σ : StateSetting} (laws : StateLaws σ) {st : State σ} {a b
       StateProof.content_sub w wf wf' more.1.1 n mem, ← kept n mem, eq]
     exact content
 
-variable {σ : StateSetting} {prm : RowParams} {src : Source} {c : SrcCode σ} {fn : SourceFn}
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {c : SrcCode σ} {fn : SourceFn}
   {pt : SourcePt} {row : Row SourcePt} {act : ActId} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
 
 /-- At a later return point the return slots are the entire comparison.
@@ -197,7 +197,7 @@ theorem returned_agree (found : src.fn? pt.fn = some fn)
     (begins : FirstReads.Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row)
     (values : ∀ y ∈ c.exits, y.point.fn = pt.fn → y.point.pos = pt.pos →
       ReturnedSlots (evalAll σ v st) (st.canon y.value) act pt.pos fn.results.length a.store) :
-    slotsAgree σ st v a act (hiddenSlots prm src c row pt act) = true := by
+    slotsAgree σ st v a act (hiddenSlots prm sp src c row pt act) = true := by
   have low : pt.phase < 17 := by
     simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false] at late
     omega

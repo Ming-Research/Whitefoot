@@ -163,9 +163,9 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       · intro p mem _
         rw [List.mem_singleton.1 mem]
       · exact .inl List.mem_cons_self
-    have name : (listedValues (R.params src) (R.source src) f.point.pos (scopeAt fn f.point.pos) es)[0]? =
+    have name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name f.point.pos (scopeAt fn f.point.pos) es)[0]? =
         some x := by
-      rw [ListStage.listed_name _ _ _ _ at_, expr_named gives, first]
+      rw [ListStage.listed_name _ _ _ _ _ _ at_, expr_named gives, first]
       simp [whole, object]
     refine ListStage.after (b := { b with store := t }) (next := st0.applyAll acts)
       (v := u) (ph := afterListed es.length 0) h premises.reads stage after ?_

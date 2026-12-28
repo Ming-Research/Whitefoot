@@ -40,7 +40,7 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
     (noCall : edge.call = none) (noExit : edge.exit = none) (noState : edge.opens = [])
     (slots : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll acts) a v →
       slotsAgree (R.setting src) (st0.applyAll acts) v { a with store := t } f.readAct
-        (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n f.readAct) = true)
+        (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n f.readAct) = true)
     (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨st, callers, at_, mode, frames, pending, store, trace⟩ := goto_step here.ready here.at_ row step
@@ -169,7 +169,7 @@ theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x ta
     (row : AtReads R src env start m prior s f st0 strand fn stmt rd fuel written)
     (stageAt : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
-    (name : (listedValues (R.params src) (R.source src) f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
+    (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
     (inside : (f.point.pos, written value) ∈ typedExprs fn)
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel tag value =
       some (acts, x))

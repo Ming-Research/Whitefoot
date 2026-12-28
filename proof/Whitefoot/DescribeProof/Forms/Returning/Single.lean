@@ -73,7 +73,7 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {name : String} {pos : SPos} {caller : Option SiteCaller} {s e : Tree} {rd : ActReads σ} {fuel : Nat}
 
 theorem one_edges (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
-    (declared : declaredCall? prm sp src e = none) (object : objectOf prm src e = none)
+    (declared : declaredCall? prm sp src fn.name e = none) (object : objectOf prm src e = none)
     {acts : List (Act σ)} {x : String}
     (gives : exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {"value"}" e = some (acts, x)) :
     ∃ info, stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel =
@@ -341,7 +341,7 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
     (inside : (f.point.pos, written e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
     Does strand.reach

@@ -151,7 +151,7 @@ def step {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceS
   let after := st0.applyAll (acts e.acts)
   let held := store f.act m1.store
   let b1 := { b with store := held.emptied st1.owedPlaces }
-  let slots := hiddenSlots prm F.src F.sym (Code.rowAt code g.point g.act) g.point g.act
+  let slots := hiddenSlots prm sp F.src F.sym (Code.rowAt code g.point g.act) g.point g.act
   return {
     from_ := (f.point.pos, f.point.phase), to_ := (g.point.pos, g.point.phase)
     full := (slots.map (·.1)).filter fun x => (held.get? (Place.binding g.act x)).isSome

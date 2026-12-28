@@ -61,7 +61,7 @@ private theorem return_from_edge {σ : StateSetting} {prm : RowParams} {sp : Sou
     {fn : SourceFn} {pt : SourcePt} {e : SymEdge σ} {s0 : Tree}
     (he : e ∈ symEdgesOf prm sp src fn pt) (live : e.exit = none)
     (one : e.dst.phase = 1) (hs : stmtAt fn.body e.dst.pos = some s0) (kind : s0.stmt.prod = "return_stmt") :
-    ResumesReturn prm sp src (RootTypes.rowStmt fn e.dst.pos s0) := by
+    ResumesReturn prm sp src fn.name (RootTypes.rowStmt fn e.dst.pos s0) := by
   rcases (RootTypes.symEdges_land prm sp src e he live).result one with bad | bad | ⟨same, first⟩
   · simp [Formed.prodAt, hs, kind] at bad
   · simp [Formed.prodAt, hs, kind] at bad

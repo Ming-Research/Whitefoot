@@ -69,10 +69,10 @@ theorem Here.single_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (phase : f.point.phase = 0)
-    (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt = .returning)
+    (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name pi.stmt = .returning)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
     (call : callOf (R.params src) (R.source src) e = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
   refine h.ordinary_step premises free ex expressions writes read statement phase (.inl rfl)

@@ -12,9 +12,9 @@ namespace Kernel.FormsProof
 open DescribeProof
 
 def ResumesReturn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
-    (s : Tree) : Prop :=
+    (name : String) (s : Tree) : Prop :=
   ∃ e, s.kids.filter (·.prod == "expr") = [e] ∧
-    ((∃ dc, declaredCall? prm sp src e = some dc ∧ dc.enters = true) ∨ (objectOf prm src e).isSome = true)
+    ((∃ dc, declaredCall? prm sp src name e = some dc ∧ dc.enters = true) ∨ (objectOf prm src e).isSome = true)
 
 open DescribeProof.RootTypes (AimsOff Off off_mk off_phase)
 open DescribeProof.Formed (To to_nil to_flat)
@@ -25,7 +25,7 @@ theorem return_origin {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
     (zero : pt.phase = 0) (kind : s.prod = "return_stmt")
     {e : SymEdge σ} (mem : e ∈ stmtEdges prm sp src f pt s rd fuel)
     (live : e.exit = none) (same : e.dst.pos = pt.pos) (one : e.dst.phase = 1) :
-    ResumesReturn prm sp src s := by
+    ResumesReturn prm sp src f.name s := by
   apply Classical.byContradiction
   intro bad
   suffices To (Off pt) (stmtEdges prm sp src f pt s rd fuel) from this e mem live ⟨same, one⟩
@@ -78,7 +78,7 @@ theorem return_origin {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
   simp only [zero, Formed.early0, test, Option.getD_none, kind, ↓reduceIte]
   split
   · next expr single =>
-    cases declared : declaredCall? prm sp src expr with
+    cases declared : declaredCall? prm sp src f.name expr with
     | some dc =>
       dsimp only
       split
@@ -110,10 +110,10 @@ theorem Here.resumed_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (one : f.point.phase = 1) (kind : pi.stmt.prod = "return_stmt")
-    (origin : ResumesReturn (R.params src) (R.stateParams src) (R.source src) pi.stmt)
+    (origin : ResumesReturn (R.params src) (R.stateParams src) (R.source src) fn.name pi.stmt)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   obtain ⟨e, single, made⟩ := origin
-  have named : ((declaredCall? (R.params src) (R.stateParams src) (R.source src) e).isSome ||
+  have named : ((declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e).isSome ||
       (objectOf (R.params src) (R.source src) e).isSome) = true := by
     rcases made with ⟨dc, declared, _⟩ | object
     · simp [declared]
@@ -121,7 +121,7 @@ theorem Here.resumed_return (h : Here R src m prior s f strand fn s0 st0 inputs)
   have taken : takenNames (R.params src) (R.source src) fn.name pi.stmt f.point.pos =
       [hiddenName "result" f.point.pos] := by
     rcases made with ⟨dc, declared, enters⟩ | object
-    · simp [takenNames, rowExprs, kind, single, callsFunction, entered_call declared enters]
+    · simp [takenNames, rowExprs, kind, single, entered_call declared enters]
     · simp [takenNames, rowExprs, kind, single, object]
   refine h.ordinary_step premises free ex expressions writes read statement one (.inr (.inl rfl))
     (.inl (read.kind.symm.trans kind)) jumps fun source ret row begun => ?_
@@ -138,7 +138,7 @@ theorem Here.resumed_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     have same : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo f.point f.act fn pi =
         stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
           ⟨fn.name, f.point.pos, 1, none⟩ f.readAct fn pi := by rw [← h.own, point]
-    have slot := result_slot_listed (pt := f.point) (prm := R.params src) (source := R.source src)
+    have slot := result_slot_listed (sp := R.stateParams src) (pt := f.point) (prm := R.params src) (source := R.source src)
       (c := R.symbolic src) (act := f.readAct) (row := Code.rowAt (R.code src) f.point f.act)
       (copy := copy) ((actual.trans same).trans steps)
     rw [result_slot_name] at slot

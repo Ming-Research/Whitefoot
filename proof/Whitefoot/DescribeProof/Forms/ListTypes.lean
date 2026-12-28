@@ -116,7 +116,7 @@ theorem object_types (h : Here R program m prior s f strand fn s0 st0 inputs)
     (object : objectOf (R.params program) (R.source program) value = some (op, [a])) :
     (∃ ak, a = .node "atom" ak) ∧ (f.point.pos, written (atomExpr a)) ∈ typedExprs fn ∧
     (∀ ty, rd.exprTy value = some ty → ∀ o, typedHeld (R.setting program) (.owned (.handle o)) ty = true) ∧
-    (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)[i]? =
+    (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point "object") ∧
     ∀ y ∈ gone, ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧ a = moveOf x := by
   obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) at_

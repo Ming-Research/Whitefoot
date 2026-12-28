@@ -16,10 +16,10 @@ open DescribeProof
 
 /-- The first read or consumption of a call's result identifies its whole
 value by the name assigned on the first row. -/
-theorem result_slot_listed {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ}
+theorem result_slot_listed {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ}
     {row : Row SourcePt} {pt : SourcePt} {act : ActId} {copy : Bool} {k : Held → Row SourcePt}
     (take : row = takeOne (Place.binding act (hiddenName "result" pt.pos)) (some copy) k) :
-    (hiddenName "result" pt.pos, s!"{pt.pos}.0 result", none) ∈ hiddenSlots prm source c row pt act := by
+    (hiddenName "result" pt.pos, s!"{pt.pos}.0 result", none) ∈ hiddenSlots prm sp source c row pt act := by
   unfold hiddenSlots
   dsimp only
   refine List.mem_append_left _ (List.mem_append_left _ ?_)
@@ -33,7 +33,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 valuation of the run. A slot can hold the whole value or one part of it. -/
 theorem Here.slot_content (h : Here R src m prior s f strand fn s0 st0 inputs)
     {slot x : String} {part : Option (Nat × Nat)}
-    (mem : (slot, x, part) ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    (mem : (slot, x, part) ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
     {value : Held} (got : (R.reading src m prior s f).store.get? (Place.binding f.readAct slot) = some value)
     (v : SValuation) (hold : inputs v) (covers : CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
@@ -49,7 +49,7 @@ theorem Here.slot_content (h : Here R src m prior s f strand fn s0 st0 inputs)
 the slot. One valuation admitted at this point witnesses the comparison. -/
 theorem Here.slot_typed (h : Here R src m prior s f strand fn s0 st0 inputs)
     {slot x : String}
-    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
     (typed : ∀ v, inputs v → CoversUnder (R.setting src) st0 (R.reading src m prior s f) v → ValueTyped st0 v x)
     {ty : (R.setting src).Ty} (type : st0.tyOf (st0.canon x) = some ty)
@@ -61,9 +61,9 @@ theorem Here.slot_typed (h : Here R src m prior s f strand fn s0 st0 inputs)
 /-- Phase 1 has neither a pending return nor any earlier element of
 a result list. The read or consumption that starts the row therefore
 determines the only possible slot. -/
-private theorem result_names {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ}
+private theorem result_names {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ}
     {row : Row SourcePt} {pt : SourcePt} {act : ActId} {slot x : String}
-    (one : pt.phase = 1) (mem : (slot, x, none) ∈ hiddenSlots prm source c row pt act) :
+    (one : pt.phase = 1) (mem : (slot, x, none) ∈ hiddenSlots prm sp source c row pt act) :
     slot = hiddenName "result" pt.pos ∧ x = RootTypes.takenName pt.pos := by
   unfold hiddenSlots at mem
   dsimp only at mem
@@ -98,7 +98,7 @@ theorem Here.slot_value_typed (h : Here R src m prior s f strand fn s0 st0 input
       (s0.stmt.prod = "set_stmt" ∧
         updateOf (R.params src) (R.source src) (RootTypes.rowStmt fn f.point.pos s0) = none))
     {slot x : String}
-    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
     {value : Held} (got : (R.reading src m prior s f).store.get? (Place.binding f.readAct slot) = some value)
     (v : SValuation) (hold : inputs v) (covers : CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
@@ -123,7 +123,7 @@ theorem Here.taken_owned (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (one : f.point.phase = 1) (taking : RootTypes.Taking (RootTypes.rowStmt fn f.point.pos s0))
     {slot x : String}
-    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
     {value : Held} (got : (R.reading src m prior s f).store.get? (Place.binding f.readAct slot) = some value) :
     value.targets = none := by

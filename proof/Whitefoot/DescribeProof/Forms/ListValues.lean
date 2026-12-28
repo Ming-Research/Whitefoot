@@ -129,7 +129,7 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       f.point.pos s0.stmt e second stmt rd written value gone)
     (object : objectOf (R.params program) (R.source program) value = none)
     (inside : (f.point.pos, written value) ∈ typedExprs fn)
-    (name : (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)[i]? =
+    (name : (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point "value"))
     (spent : ∀ fuel t evs ctl, execRow strand.reach
       (withExpr (Q := SourcePt) (R.params program) (R.source program) f.readAct rd.names fuel value fun h =>
@@ -246,7 +246,7 @@ theorem ordinary_source {rd : ActReads (R.setting program)}
       f.point.pos s0.stmt e second stmt rd written value gone)
     (object : objectOf (R.params program) (R.source program) value = none) :
     (f.point.pos, written value) ∈ typedExprs fn ∧
-    (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)[i]? =
+    (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point "value") := by
   obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) stageAt
   have mem := List.mem_of_getElem? item

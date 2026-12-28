@@ -65,7 +65,7 @@ def EdgeSlots (R : Reader) (src : SourceProgram) (s : StrandId) (f : Frame Sourc
     (made : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (m1 : Machine SourcePt) : Prop :=
   ∀ st1, m1.strand? s = some st1 → ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
     slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
         f.readAct) = true
 
 variable (R src m s f st0 t events e made own extra roots aside a out) in

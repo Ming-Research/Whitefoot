@@ -14,23 +14,27 @@ namespace Kernel.FormsProof
 open DescribeProof
 
 theorem entered_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
-    {source : Source} {dc : DeclaredCall σ} {e : Tree}
-    (declared : declaredCall? prm sp source e = some dc) (enters : dc.enters = true) :
-    (callOf prm source e).isSome = true := by
+    {source : Source} {name : String} {dc : DeclaredCall σ} {e : Tree}
+    (declared : declaredCall? prm sp source name e = some dc) (enters : dc.enters = true) :
+    callsFunction prm source name e = true := by
+  unfold callsFunction
   cases call : callOf prm source e with
   | some c => rfl
   | none =>
-    unfold declaredCall? at declared
-    rw [call] at declared
-    dsimp only at declared
-    split at declared
-    · split at declared
-      · cases declared
+    cases instance_ : instanceOf? prm source name none e with
+    | some _ => rfl
+    | none =>
+      unfold declaredCall? at declared
+      rw [call, instance_] at declared
+      dsimp only at declared
+      split at declared
       · split at declared
-        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 declared
-          cases enters
         · cases declared
-    · cases declared
+        · split at declared
+          · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 declared
+            cases enters
+          · cases declared
+      · cases declared
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -70,7 +74,7 @@ theorem Here.resumed_outcome (h : Here R src m prior s f strand fn s0 st0 inputs
     h.outcome_type premises.accepts premises.reads premises.laws one statement kind noValue passed
   have taken : takenNames (R.params src) (R.source src) fn.name pi.stmt f.point.pos =
       [hiddenName "result" f.point.pos] := by
-    simp [takenNames, exprs, callsFunction, entered_call declared enters]
+    simp [takenNames, exprs, entered_call declared enters]
   have taking : RootTypes.Taking (RootTypes.rowStmt fn f.point.pos s0) := by
     rw [statement]
     exact .inl ⟨by simp [testKind?, noValue, kind], e, passed⟩
@@ -98,7 +102,7 @@ theorem Here.resumed_outcome (h : Here R src m prior s f strand fn s0 st0 inputs
     have same : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo f.point f.act fn pi =
         stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
           ⟨fn.name, f.point.pos, 1, none⟩ f.readAct fn pi := by rw [← h.own, point]
-    have slot := result_slot_listed (pt := f.point) (prm := R.params src) (source := R.source src)
+    have slot := result_slot_listed (sp := R.stateParams src) (pt := f.point) (prm := R.params src) (source := R.source src)
       (c := R.symbolic src) (act := f.readAct) (row := Code.rowAt (R.code src) f.point f.act)
       (copy := copy) ((actual.trans same).trans steps)
     rw [result_slot_name] at slot

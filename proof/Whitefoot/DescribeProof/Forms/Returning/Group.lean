@@ -125,20 +125,20 @@ theorem returning_group (premises : DescribePremises w permits src env start rec
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (others : OthersKeep R src env m prior) (writes : WritesTake R src env start m prior)
-    (takes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = .returning →
+    (takes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.InSource src f.point → R.rowGroup src f.point = .returning →
       ∀ strand, m.strand? s = some strand → PlainJump R src m f strand → ∃ fn s0 st0 inputs,
         Here R src m prior s f strand fn s0 st0 inputs ∧ ReturningStep R src m prior s f strand fn st0 inputs) :
     GroupTakesEdges .returning R src env start m prior := by
   exact {
-    goes := fun described s f ready group noCall n next g step live _ found on same strand t events c look row => by
-      obtain ⟨_, _, _, _, h, away, does⟩ := takes described s f ready group strand look
+    goes := fun described s f ready inSource group noCall n next g step live _ found on same strand t events c look row => by
+      obtain ⟨_, _, _, _, h, away, does⟩ := takes described s f ready inSource group strand look
         (plainJump_step premises free reach ready look step live)
       rcases does.1 _ _ _ row noCall with went | ⟨rs, rfl, _⟩
       · have taken := went.taken h premises free reach others writes away row step found on
         cases c <;> exact taken
       · exact absurd same (h.return_left premises free reach row step live found on)
-    ends := fun described s f strand ready group look _ noCall t events rs row => by
-      obtain ⟨_, _, _, _, _, _, does⟩ := takes described s f ready group strand look (by
+    ends := fun described s f strand ready inSource group look _ noCall t events rs row => by
+      obtain ⟨_, _, _, _, _, _, does⟩ := takes described s f ready inSource group strand look (by
         intro _ _ _ ran
         rw [row] at ran
         cases ran)
@@ -146,8 +146,8 @@ theorem returning_group (premises : DescribePremises w permits src env start rec
       · rcases going.leads with ⟨eq | eq, _⟩ | ⟨_, eq⟩ <;> cases eq
       · cases eq
         exact ends
-    stops := fun described s f strand why ready group look row owner => by
-      obtain ⟨_, _, _, _, _, _, does⟩ := takes described s f ready group strand look (by
+    stops := fun described s f strand why ready inSource group look row owner => by
+      obtain ⟨_, _, _, _, _, _, does⟩ := takes described s f ready inSource group strand look (by
         intro _ _ _ ran
         rw [row] at ran
         cases ran)

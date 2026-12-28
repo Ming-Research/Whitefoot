@@ -261,12 +261,12 @@ theorem back_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams
 
 /-- At a point where a return holds its values, each slot is one of the hidden
 slots, with the name an end there gives the value. -/
-theorem slot_listed {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+theorem slot_listed {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} {fn : SourceFn} (fn_ : source.fn? pt.fn = some fn)
     (holds : [4, 9, 12, 13, 14].contains pt.phase = true) {y : ExitPoint σ} (there : y ∈ c.exits)
     (name : y.point.fn = pt.fn) (pos : y.point.pos = pt.pos) {i : Nat} (lt : i < fn.results.length) :
     (hiddenName s!"ret{i}" pt.pos, y.value, if fn.results.length = 1 then none else some (i, fn.results.length)) ∈
-      hiddenSlots prm source c row pt act := by
+      hiddenSlots prm sp source c row pt act := by
   unfold hiddenSlots
   dsimp only
   refine List.mem_append_left _ (List.mem_append_right _ ?_)

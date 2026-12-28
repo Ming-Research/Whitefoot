@@ -36,6 +36,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
     (supplied : SuppliedConfined (R.started src start received) (R.functions src) (R.layout src))
+    (definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
+      (R.startOf src start))
     (h : ChapterPremises w src env start received) (plain : start.CallerPlain)
     (free : RaceFreeRuns (R.started src start received) env) :
     ∀ m : Machine SourcePt, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
@@ -64,7 +66,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     | ownership => exact own m s why reach stuck owner
     | contexts => exact ctx m s why reach stuck owner
     | operations =>
-      exact operationsExcluded covered accepts h.states free m s why reach stuck owner
+      exact operationsExcluded covered accepts definitions h.states free m s why reach stuck owner
     | calls =>
       have noRelease : ReturnsLeaveNoReleaseWork (R.started src start received) env := fun m s reach =>
         ⟨fun e => own m s _ reach e ownership_owns.1, fun e => own m s _ reach e ownership_owns.2.1,
@@ -91,15 +93,15 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
       (Machine.start (R.started src start base.entry.2.formed)) := permittedLaunches_started base.choice
   have free := racesExcluded races choice h.contexts plain
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
-  · have moves := stuckExcluded owned progress covered typedRows formedRows accepts choice base.supplied h plain free m
+  · have moves := stuckExcluded owned progress covered typedRows formedRows accepts choice base.supplied base.definitions h plain free m
       (reaches_started.mpr reach) s why
     rwa [stepStrand_started] at moves
-  intro ms ex none_ x hx
+  intro ms ex none_ x hx source
   have ex := (executionFrom_started (c := R.started src start base.entry.2.formed) ms).mp ex
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
-      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx
+    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
+      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx source
 
 end Kernel

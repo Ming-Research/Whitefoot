@@ -25,9 +25,9 @@ def listSlots (prm : RowParams) (fn : SourceFn) (n : Nat) : List (String × Opti
   (List.range n).map fun i => (s!"#list{i}", prm.copyResult fn i)
 
 /-- The names the edges of the rows before gave the values. -/
-def listNames (prm : RowParams) (src : Source) (fn : SourceFn) (pos : SPos) : List String :=
+def listNames {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pos : SPos) : List String :=
   ((stmtAt fn.body pos).map fun s =>
-    listedValues prm src pos (scopeAt fn pos) (s.stmt.kids.filter (·.prod == "expr"))).getD []
+    listedValues prm sp src fn.name pos (scopeAt fn pos) (s.stmt.kids.filter (·.prod == "expr"))).getD []
 
 theorem list_tag {i j : Nat} (h : s!"#list{i}" = s!"#list{j}") : i = j := Nat.repr_inj.mp (append_cancel "#list" h)
 
@@ -61,8 +61,8 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {name : String} {pos : SPos} {caller : Option SiteCaller} {s : Tree} {es : List Tree} {rd : ActReads σ} {fuel : Nat}
 
 /-- The act that makes one value of those the slots hold. -/
-def listing (prm : RowParams) (src : Source) (fn : SourceFn) (pos : SPos) (ty : σ.Ty) : Act σ :=
-  .construct s!"{pos}.0 {"values"}" 0 ((fn.results.zip (listNames prm src fn pos)).map fun (r, v) => (.field r, v)) ty
+def listing (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pos : SPos) (ty : σ.Ty) : Act σ :=
+  .construct s!"{pos}.0 {"values"}" 0 ((fn.results.zip (listNames prm sp src fn pos)).map fun (r, v) => (.field r, v)) ty
 
 theorem listed_edges (kind : s.prod = "return_stmt") (listed : s.kids.filter (·.prod == "expr") = es)
     (several : ∀ e, es ≠ [e]) :
@@ -70,7 +70,7 @@ theorem listed_edges (kind : s.prod = "return_stmt") (listed : s.kids.filter (·
       returningEdges prm src fn ⟨name, pos, 17, caller⟩ s
         (((sp.declared fn.name).map (·.resultTy)).map fun _ =>
           { value := s!"{pos}.0 {"values"}", info := { mayHold := none } })
-        (((sp.declared fn.name).map (·.resultTy)).toList.map (listing prm src fn pos)) := by
+        (((sp.declared fn.name).map (·.resultTy)).toList.map (listing prm sp src fn pos)) := by
   have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
   have early17 : (leavePhase 0 ≤ 17) = False := eq_false (by decide)
   have twelve : (12 == 4) = false := rfl
@@ -225,9 +225,9 @@ theorem does_takes (plain : strand.reach.redirect = []) {Site : Prop}
 theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 17 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 17, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
-    (several : ∀ e, es ≠ [e]) (count : (listNames (R.params src) (R.source src) fn pos).length = es.length)
+    (several : ∀ e, es ≠ [e]) (count : (listNames (R.params src) (R.stateParams src) (R.source src) fn pos).length = es.length)
     (free : ∀ i : Nat, SlotFree R src m f strand s!"#list{i}") (off : ∀ i : Nat, ¬ HasRoot st0 s!"#list{i}")
-    (slot : ∀ (i : Nat) (x : String), (listNames (R.params src) (R.source src) fn pos)[i]? = some x →
+    (slot : ∀ (i : Nat) (x : String), (listNames (R.params src) (R.stateParams src) (R.source src) fn pos)[i]? = some x →
       ∀ h, a.store.get? (Place.binding f.readAct s!"#list{i}") = some h → ∀ v, held v →
         CoversUnder (R.setting src) st0 a v → contentIn (evalAll (R.setting src) v st0) (st0.canon x) = some h)
     (owned : StoredResults R src m f strand fn pos)
@@ -293,9 +293,9 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       valid entries fun _ is => by cases is
   | some ty =>
     rw [declared] at edges
-    change _ = returningEdges _ _ _ _ _ _ [listing (R.params src) (R.source src) fn pos ty] at edges
-    have rootless : Rootless [listing (R.params src) (R.source src) fn pos ty] := rootless_one rfl
-    have edge : OnEdge R src f st0 [listing (R.params src) (R.source src) fn pos ty] :=
+    change _ = returningEdges _ _ _ _ _ _ [listing (R.params src) (R.stateParams src) (R.source src) fn pos ty] at edges
+    have rootless : Rootless [listing (R.params src) (R.stateParams src) (R.source src) fn pos ty] := rootless_one rfl
+    have edge : OnEdge R src f st0 [listing (R.params src) (R.stateParams src) (R.source src) fn pos ty] :=
       returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_) rootless
     obtain ⟨after, there⟩ := edge
     have one := row.formed _ after there
@@ -314,9 +314,9 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
     obtain ⟨taken, content⟩ := construct_taken (a := a) (prior := held) row.laws row.wellFormed one (typed ty declared)
       fun v holds covers => listed_values _ _ fn.results _ ws (by omega) (by omega) fun i x w atx atw =>
         slot i x atx _ (inside i (.owned w) (by rw [values, List.getElem?_map, atw]; rfl)) v holds covers
-    have roots : (st0.applyAll [listing (R.params src) (R.source src) fn pos ty]).roots = st0.roots :=
+    have roots : (st0.applyAll [listing (R.params src) (R.stateParams src) (R.source src) fn pos ty]).roots = st0.roots :=
       StateProof.addValue_roots _ _ _ _
-    have along : Along R src m prior s f st0 inputs [listing (R.params src) (R.source src) fn pos ty] a _ :=
+    have along : Along R src m prior s f st0 inputs [listing (R.params src) (R.stateParams src) (R.source src) fn pos ty] a _ :=
       begun.along.step taken fun _ => rfl
     refine h.does_wide row (.inr (.inr rfl)) edges (by rw [several_exit kind listed several, declared]) rootless along path wide kept (absent rootless) beside
       (fun r mem => valid r (by rw [roots] at mem; exact mem)) (fun r mem => entries r (by rw [roots] at mem; exact mem))

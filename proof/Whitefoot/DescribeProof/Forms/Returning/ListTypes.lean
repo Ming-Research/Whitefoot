@@ -45,7 +45,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 /-- All earlier elements are available by ordinal at the packing row. -/
 theorem Here.list_content (h : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : f.point.phase = 17) (kind : s0.stmt.prod = "return_stmt")
-    {i : Nat} {x : String} (name : (listNames (R.params src) (R.source src) fn f.point.pos)[i]? = some x)
+    {i : Nat} {x : String} (name : (listNames (R.params src) (R.stateParams src) (R.source src) fn f.point.pos)[i]? = some x)
     {value : Held} (got : (R.reading src m prior s f).store.get? (listSlot f.readAct i) = some value)
     (v : SValuation) (hold : inputs v) (covers : CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
     contentIn (evalAll (R.setting src) v st0) (st0.canon x) = some value := by
@@ -65,7 +65,7 @@ theorem Here.list_packed (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src)
     (phase : f.point.phase = 17) (kind : s0.stmt.prod = "return_stmt") {es : List Tree}
     (exprs : s0.stmt.kids.filter (·.prod == "expr") = es) (many : es.length ≠ 1)
-    (nodes : ∀ (i : Nat) e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.source src) fn f.point.pos)[i]? = some x ∧
+    (nodes : ∀ (i : Nat) e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.stateParams src) (R.source src) fn f.point.pos)[i]? = some x ∧
       SlotValue st0 inputs x ∧ st0.tyOf (st0.canon x) = (R.stateParams src).exprTy fn f.point.pos e)
     {ws : List Owned} (len : ws.length = es.length) (results : ws.length = fn.results.length)
     (got : ∀ (i : Nat) w, ws[i]? = some w →

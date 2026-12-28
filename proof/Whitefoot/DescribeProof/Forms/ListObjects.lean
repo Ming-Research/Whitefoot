@@ -42,7 +42,7 @@ theorem filled_slots (here : Here R src m prior s f strand fn s0 st0 inputs)
     (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (stageAt : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
-    (name : (listedValues (R.params src) (R.source src) f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
+    (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
     (along : Along R src m prior s f st0 inputs acts a out) (edge : OnEdge R src f st0 acts)
     (named : ∀ op ∈ acts, naming op = true)
     (same : ∀ j, j < i → u.get? (listSlot f.readAct j) = (R.reading src m prior s f).store.get? (listSlot f.readAct j))
@@ -53,7 +53,7 @@ theorem filled_slots (here : Here R src m prior s f strand fn s0 st0 inputs)
     let dst := { f.point with phase := afterListed es.length i }
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll acts) a v →
       slotsAgree (R.setting src) (st0.applyAll acts) v { a with store := m1.store } f.readAct
-        (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) dst f.act) dst
+        (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) dst f.act) dst
           f.readAct) = true := by
   intro dst v holds covers
   obtain ⟨tail, mem⟩ := edge
@@ -224,7 +224,7 @@ theorem object_finished {w : Witness R} {permits : HostPermits} {env : Env}
     (here : Here R src m prior s f strand fn s0 st0 inputs)
     (stageAt : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
-    (name : (listedValues (R.params src) (R.source src) f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
+    (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
     (step : stepBy (R.started src start received) env m s = some m1)
     (row : HandleRow R src m f strand a.store events i { f.point with phase := afterListed es.length i } o)
     (same : ∀ j, j < i → a.store.get? (listSlot f.readAct j) =

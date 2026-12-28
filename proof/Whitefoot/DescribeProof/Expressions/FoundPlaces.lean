@@ -136,7 +136,7 @@ theorem formal_holds (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     obtain ⟨V, r, value, address, part⟩ := version_slot (t := st) (ref := d.capture) (base := v.place root) well holds
       typed formal (by rw [mode]; rfl) rfl (.inr reads) (fun y inside => ⟨fixed y inside, rfl⟩) content refers selected
       owned
-    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
       unfold State.rangeSource
       rw [some_, canon_of_has well has_]
     refine .inr ⟨some_, ?_⟩
@@ -265,7 +265,7 @@ theorem root_read_given (laws : StateLaws σ) {st : State σ} (well : st.WellFor
                     intro y inside
                     unfold SNode.reads at inside
                     rw [kind] at inside
-                    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+                    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
                       unfold State.rangeSource
                       rw [projected, canon_of_has well hasCapture]
                     rw [source] at inside
@@ -425,10 +425,13 @@ target is read in holds it too. -/
 theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} {name ref : String} {path : SPath}
     (formed : (Act.readThrough name ref path : Act σ).formedIn st = true) {q : Place} {u : Owned} {t : RefTarget}
-    (valid : referenceValid st a v ref = true) (one : st.selectedReadTargets ref v (evalAll σ v st) = [t])
+    (valid : referenceValid st a v ref = true)
+    (full : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    {c : Cond} (route : v.holds c = true)
+    (one : st.selectedReadTargets ref v (evalAll σ v st) = [{ t with cond := c }])
     (place : throughPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
     (fits : ∀ ty selection reads, st.refReads ref path = some (ty, selection, reads) → σ.typed u ty = true)
-    (content : ∀ ty selection reads, st.refReads ref path = some (ty, selection, reads) → ∀ r ∈ reads, r.target = t →
+    (content : ∀ ty selection reads, st.refReads ref path = some (ty, selection, reads) → ∀ r ∈ reads, r.target = { t with cond := c } →
       r.content σ v (evalAll σ v st) st.tyOf = some (.owned u)) :
     ActTaken σ st v a a (.readThrough name ref path) ∧
       contentIn (evalAll σ v (st.perform (.readThrough name ref path)))
@@ -450,7 +453,7 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
   have chosen : (reads.filter (RefRead.selected (selection.origin v.took) v (evalAll σ v st))).map
       (fun r => r.content σ v (evalAll σ v st) st.tyOf) = [some (.owned u)] := by
     have targets : (reads.filter (RefRead.selected (selection.origin v.took) v (evalAll σ v st))).map RefRead.target =
-        [t] := by
+        [{ t with cond := c }] := by
       unfold State.selectedReadTargets at one
       unfold State.refReads at all_
       obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.1 all_
@@ -477,7 +480,7 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
       contentIn (evalAll σ v (st.readThrough name ref path)) m.name = some (.owned u) by
     obtain ⟨m, mem, called, rfl, value, holds⟩ := found
     obtain ⟨nodes, content', isVal⟩ := reading_done laws next named mem called value holds fits
-    exact ⟨⟨rfl, nodes, valid, t, q, _, one, place, got, content'⟩, content', isVal⟩
+    exact ⟨⟨rfl, nodes, valid, t, q, _, ⟨full, c, route, one⟩, place, got, content'⟩, content', isVal⟩
   have many : ∀ T : State σ, st.readThrough name ref path = T → T = st.addValue name (.refRead reads selection) ty →
       ∃ m ∈ T.nodes, m.name = T.canon name ∧ m.ty = ty ∧ (∃ sv, m.kind = .val sv) ∧
         contentIn (evalAll σ v T) m.name = some (.owned u) := by

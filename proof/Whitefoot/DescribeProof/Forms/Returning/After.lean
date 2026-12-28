@@ -25,7 +25,7 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {name : String} {pos : SPos} {caller : Option SiteCaller} {s e : Tree} {rd : ActReads σ} {fuel : Nat}
 
 theorem after_edges (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
-    (named : ((declaredCall? prm sp src e).isSome || (objectOf prm src e).isSome) = true) :
+    (named : ((declaredCall? prm sp src fn.name e).isSome || (objectOf prm src e).isSome) = true) :
     ∃ info, stmtEdges prm sp src fn ⟨name, pos, 1, caller⟩ s rd fuel =
       returningEdges prm src fn ⟨name, pos, 1, caller⟩ s (some { value := s!"{pos}.0 {"result"}", info }) [] := by
   have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
@@ -138,7 +138,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 1 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
-    (named : ((declaredCall? (R.params src) (R.stateParams src) (R.source src) e).isSome ||
+    (named : ((declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e).isSome ||
       (objectOf (R.params src) (R.source src) e).isSome) = true)
     (taken : takenNames (R.params src) (R.source src) name pi.stmt pos = [hiddenName "result" pos])
     (free : SlotFree R src m f strand (hiddenName "result" pos))

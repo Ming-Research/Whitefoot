@@ -95,28 +95,32 @@ theorem let_kids {scope : List (String × String)} {t : Tree} {m : PartMove} (R 
 
 /-! ## The edges of its first row -/
 
-/-- The statement goes on at phase 1 with a call's result. -/
+/-- The statement goes on at phase 1 with a call's result, or may. -/
 def Taking (s : Tree) : Prop :=
-  (testKind? s).getD s.prod = "let_stmt" ∧ (∃ e, propagated? s = some e) ∨ (testKind? s).getD s.prod = "match_stmt"
+  (testKind? s).getD s.prod = "let_stmt" ∧
+      ((∃ e, propagated? s = some e) ∨ (formOf s).any (·.2 == "tuple") = true) ∨
+    (testKind? s).getD s.prod = "match_stmt"
 
 /-- An edge that enters a call whose result the statement takes at phase 1. -/
-def Takes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (pos : SPos) (e : SymEdge σ) : Prop :=
+def Takes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (pos : SPos)
+    (e : SymEdge σ) : Prop :=
   e.passed = [] ∧ ∃ c, e.call = some c ∧ c.info.result = takenName pos ∧
-    ∀ t : State σ, valueTy t (takenName pos) = some c.info.resultTy → Returned prm sp src s pos t
+    ∀ t : State σ, valueTy t (takenName pos) = some c.info.resultTy → Returned prm sp src caller s pos t
 
 /-- Each edge that goes to phase 1 of its own statement takes a call's
 result. -/
-def Backs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (pt : SourcePt) (es : List (SymEdge σ)) :
-    Prop := ∀ e ∈ es, e.exit = none → e.dst.pos = pt.pos → e.dst.phase = 1 → Takes prm sp src s pt.pos e
+def Backs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (pt : SourcePt)
+    (es : List (SymEdge σ)) : Prop :=
+  ∀ e ∈ es, e.exit = none → e.dst.pos = pt.pos → e.dst.phase = 1 → Takes prm sp src caller s pt.pos e
 
 /-- An edge that goes elsewhere. -/
 def Off (pt : SourcePt) (pos : SPos) (phase : Nat) : Prop := ¬(pos = pt.pos ∧ phase = 1)
 
-theorem off_back {es : List (SymEdge σ)} (h : To (Off pt) es) : Backs prm sp src s pt es :=
+theorem off_back {caller : String} {es : List (SymEdge σ)} (h : To (Off pt) es) : Backs prm sp src caller s pt es :=
   fun e he none_ here one => absurd ⟨here, one⟩ (h e he none_)
 
-theorem backs_append {xs ys : List (SymEdge σ)} (h : Backs prm sp src s pt xs) (h' : Backs prm sp src s pt ys) :
-    Backs prm sp src s pt (xs ++ ys) := fun e he => (List.mem_append.1 he).elim (h e) (h' e)
+theorem backs_append {caller : String} {xs ys : List (SymEdge σ)} (h : Backs prm sp src caller s pt xs)
+    (h' : Backs prm sp src caller s pt ys) : Backs prm sp src caller s pt (xs ++ ys) := fun e he => (List.mem_append.1 he).elim (h e) (h' e)
 
 /-- An arrival that is elsewhere. -/
 def AimsOff (pt : SourcePt) (q : Option Arrival) : Prop := ∀ a, q = some a → Off pt a.1.1 a.1.2
@@ -149,12 +153,12 @@ set_option maxHeartbeats 1000000 in
 has of edges that go there. -/
 theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ) (fuel : Nat)
     (still : prodAt f.body pt.pos ≠ some "loop_stmt") (zero : pt.phase = 0) (taking : Taking s)
-    (alone : ∀ c, s.kids.find? (·.prod == "call") = some c → (testKind? s).getD s.prod = "let_stmt" →
-      propagated? s = none) : Backs prm sp src s pt (stmtEdges prm sp src f pt s rd fuel) := by
+    (single : ∀ c, s.kids.find? (·.prod == "call") = some c → (testKind? s).getD s.prod = "let_stmt" →
+      propagated? s = none) : Backs prm sp src f.name s pt (stmtEdges prm sp src f pt s rd fuel) := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hNext : AimsOff pt next := off_between still fun a h => resume_between _ _ _ _ _ a h
   have hEdge : ∀ (k : Nat) q acts call owns, AimsOff pt q → To (Off pt) (edge k q acts call owns) :=
@@ -228,7 +232,7 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
         | (dsimp only)
     · cases h
   have hAgain : ∀ dc, (∀ t : State σ, valueTy t (takenName pt.pos) = some dc.decl.resultTy →
-      Returned prm sp src s pt.pos t) → Backs prm sp src s pt (callEdge 0 again dc []) := by
+      Returned prm sp src f.name s pt.pos t) → Backs prm sp src f.name s pt (callEdge 0 again dc []) := by
     intro dc gives
     simp only [callEdge, callEdgeWith]
     split
@@ -245,14 +249,43 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       split at goes <;> (cases goes; rfl)
     · intro e he
       cases he
+  -- A call of a function of the source comes back at phase 1 only where bindings
+  -- leave scope as the statement goes on.
+  have hResumed : ∀ dc after, (∀ t : State σ, valueTy t (takenName pt.pos) = some dc.decl.resultTy →
+      Returned prm sp src f.name s pt.pos t) → Backs prm sp src f.name s pt (callEdge 0 resume dc after) := by
+    intro dc after gives
+    simp only [callEdge, callEdgeWith]
+    split
+    · next made =>
+      intro e he _ here one
+      unfold mkEdge at he
+      obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
+      obtain ⟨a, found, goes⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 at_)
+      have found : next.map (stmtContinuation posInfo f pt.pos) = some a := found
+      obtain ⟨b, goesOn, rfl⟩ := Option.map_eq_some_iff.1 found
+      obtain ⟨result, ty⟩ := info_result made
+      refine ⟨?_, _, rfl, result, fun t v => gives t (v.trans (congrArg some ty))⟩
+      unfold throughCompletion at goes
+      split at goes
+      · cases goes
+        rfl
+      · unfold stmtContinuation at goes
+        split at goes
+        · have off := hNext b goesOn
+          rw [goes] at off
+          exact absurd (show pos = pt.pos ∧ phase = 1 from ⟨here, one⟩) off
+        · cases goes
+          rfl
+    · intro e he
+      cases he
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding armSteps
+    startEdge edge apart site listed discarding alone armSteps
   have early : ¬leavePhase 0 ≤ pt.phase := by
     rw [zero]
     decide
   rw [ite_eq_right early]
   clear early
-  rcases taking with ⟨kind, e0, taken_⟩ | kind
+  rcases taking with ⟨kind, taking⟩ | kind
   · generalize dispatched : (testKind? s).getD s.prod = d
     generalize at_ : pt.phase = phase
     split
@@ -267,15 +300,27 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
         · split
           · next dc called =>
             obtain ⟨c, found, _⟩ := Option.bind_eq_some_iff.1 called
-            cases (alone c found kind).symm.trans taken_
+            split
+            · refine hResumed dc _ fun t _ => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ _ dc' called' t way => ?_⟩
+              · cases (single c found kind).symm.trans he'
+              · exact absurd (kind.symm.trans other) (by decide)
+              · cases called.symm.trans called'
+                exact absurd (‹dc.way = CallWay.body›.symm.trans way) (by simp)
+            · refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ _ dc' called' _ _ => ?_⟩
+              · cases (single c found kind).symm.trans he'
+              · exact absurd (kind.symm.trans other) (by decide)
+              · cases called.symm.trans called'
+                exact val
+            · exact off_back to_nil
           · exact off_back to_nil
-        · split
+        · next plain =>
+          split
           · next e he =>
             split
             · next dc called =>
               split
               · rename_i enters
-                refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_⟩
+                refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ tuple => absurd tuple plain⟩
                 · cases he.symm.trans he'
                   exact ⟨dc, called, enters, val⟩
                 · exact absurd (kind.symm.trans other) (by decide)
@@ -283,7 +328,10 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
             · split
               · exact backs_append (off_back (hEdge _ _ _ _ _ hNext)) (off_back (hReturning _ _))
               · exact off_back to_nil
-          · next no => exact (no _ taken_).elim
+          · next no =>
+            rcases taking with ⟨_, taken_⟩ | tuple
+            · exact (no _ taken_).elim
+            · exact absurd tuple plain
   · generalize dispatched : (testKind? s).getD s.prod = d
     generalize at_ : pt.phase = phase
     split
@@ -297,8 +345,9 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
         split
         · next dc called =>
           split
-          · refine hAgain dc fun t val => ⟨fun other => ?_, fun _ => ⟨c, dc, found, called, val⟩⟩
-            exact absurd (kind.symm.trans other) (by decide)
+          · refine hAgain dc fun t val =>
+              ⟨fun other => ?_, fun _ => ⟨c, dc, found, called, val⟩, fun other => ?_⟩
+            all_goals exact absurd (kind.symm.trans other) (by decide)
           · exact off_back (to_flat fun _ _ => hWith _ _ _ _ _ (hOnEdge _ _))
         · split
           · exact off_back (hArms _ _ _ _)

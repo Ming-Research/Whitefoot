@@ -25,10 +25,10 @@ theorem Here.direct_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (phase : f.point.phase = 0) (first : rd = actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt = .returning)
+    (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name pi.stmt = .returning)
     {e : Tree} (passed : propagated? pi.stmt = some e)
     (call : callOf (R.params src) (R.source src) e = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (others : OthersKeep R src env m prior)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := row_propagation premises.reads h.mem h.stands

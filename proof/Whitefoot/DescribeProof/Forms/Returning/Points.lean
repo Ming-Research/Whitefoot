@@ -26,7 +26,7 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
       (∃ x, listStage? prm src pt.fn s0.stmt pt.phase = some x ∧ pt.phase = 0 ∧ ∀ e, x.1.head? = some e →
         partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = none ∧ objectOf prm src e = none) ∨
       ∃ m, listStage? prm src pt.fn s0.stmt pt.phase = none ∧ partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧
-        pt.phase = afterPartMove ∧ openingGroup prm sp src m.stmt = .returning := by
+        pt.phase = afterPartMove ∧ openingGroup prm sp src pt.fn m.stmt = .returning := by
   obtain ⟨pi, info, stmt, scope, _⟩ := position_info stands
   unfold pointGroup at group
   simp only [fn_, Option.bind_some, info, stmt, scope] at group
@@ -58,7 +58,7 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
         decide
       simp only [moved] at group
       rw [ite_eq_right first, ite_eq_left second] at group
-      cases opening : openingGroup prm sp src m.stmt <;> simp [opening] at group ⊢
+      cases opening : openingGroup prm sp src pt.fn m.stmt <;> simp [opening] at group ⊢
     · left
       cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
       | none =>
@@ -76,8 +76,8 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
           fun zero => absurd zero first⟩
 
 /-- The phases of the returning group. -/
-theorem returning_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s phase = .returning) :
-    (phase = 0 ∧ openingGroup prm sp src s = .returning) ∨ (phase = 4 ∨ phase = 9 ∨ phase = 14 ∨ phase = 17) ∨
+theorem returning_phase {name : String} {s : Tree} {phase : Nat} (group : stmtGroup prm sp src name s phase = .returning) :
+    (phase = 0 ∧ openingGroup prm sp src name s = .returning) ∨ (phase = 4 ∨ phase = 9 ∨ phase = 14 ∨ phase = 17) ∨
       (phase = 13 ∧ (s.prod = "return_stmt" ∨ s.prod = "let_stmt")) ∨
       (phase = 1 ∧ (s.prod = "return_stmt" ∨ (propagated? s).isSome = true)) := by
   unfold stmtGroup at group
@@ -102,7 +102,7 @@ theorem returning_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s
 
 /-- Phase 0 of the returning group makes no object and starts no context, and
 the statement is a return or a propagation. -/
-theorem returning_opening {s : Tree} (group : openingGroup prm sp src s = .returning) :
+theorem returning_opening {name : String} {s : Tree} (group : openingGroup prm sp src name s = .returning) :
     (∀ e ∈ rowExprs s, objectOf prm src e = none ∧ spawnOf prm src e = none) ∧
       (s.prod = "return_stmt" ∨ (propagated? s).isSome = true) := by
   unfold openingGroup at group

@@ -73,7 +73,7 @@ theorem failureOf_some {ty : σ.Ty} {k : Nat} (result : (sp.declared fn.name).ma
 
 theorem propagating_edges (kind : s.prod = "let_stmt") (form : formOf s = none) (noValue : valueForm? s = none)
     (passed : propagated? s = some e) {x : String} (binds : bindsAfter s = [x])
-    (declared : declaredCall? prm sp src e = none) {acts : List (Act σ)} {v : String}
+    (declared : declaredCall? prm sp src fn.name e = none) {acts : List (Act σ)} {v : String}
     (gives : exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {"value"}" e = some (acts, v)) :
     stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel =
       mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) (acts ++ succeeding pos 0 x v) none [] ++
@@ -750,7 +750,7 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     (right : (k :: .leaf x :: rest).find? (·.prod == "propagate_let_rhs") = some rhs)
     (expr : rhs.kids.find? (·.prod == "expr") = some e) (binds : bindsAfter pi.stmt = [x.text])
     (inside : (f.point.pos, written e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     {ty : (R.setting src).Ty} (type : rd.exprTy e = some ty)
     (read : ∀ w, (R.setting src).typed w ty = true → OutcomeRead (R.setting src) (R.params src) (R.source src) ty

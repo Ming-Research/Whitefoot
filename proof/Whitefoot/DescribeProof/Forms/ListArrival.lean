@@ -174,9 +174,9 @@ theorem value_name (h : Here R program m prior s f strand fn s0 st0 inputs)
     {written : Tree → Tree} {gone : List String}
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
       f.point.pos s0.stmt e second stmt rd written value gone) :
-    (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)[i]? =
+    (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point (if (objectOf (R.params program) (R.source program) e).isSome then "object" else "value")) := by
-  rw [listed_name _ _ _ _ item]
+  rw [listed_name _ _ _ _ _ _ item]
   unfold stageName
   cases form with
   | direct none_ =>
