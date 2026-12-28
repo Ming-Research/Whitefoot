@@ -229,7 +229,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 /-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
 structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
-  laid : Laid prog c r env
+  laid : Laid prog c r
   consts : ConstArgsUnwritten prog
   paths : PathsResolveByStep prog r
   cells : ∀ fn i, LawfulCells (r.states fn i).tc
@@ -471,7 +471,7 @@ theorem Given.named_context (G : Given prog c r J R env e ms p) {t : Nat} (le : 
     · cases hv
 
 /-- A point of a supplied definition is of a function with no body. -/
-theorem supplied_bodiless (laid : Laid prog c r env) {pt : P} {fn fn' : String} (at_ : At prog r pt fn)
+theorem supplied_bodiless (laid : Laid prog c r) {pt : P} {fn fn' : String} (at_ : At prog r pt fn)
     (supplied : r.supplied pt = some fn') : ∃ f, prog.fn? fn = some f ∧ f.body = none := by
   cases at_ with
   | node _ _ site _ =>

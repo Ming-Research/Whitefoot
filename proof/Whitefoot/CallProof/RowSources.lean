@@ -294,7 +294,7 @@ theorem Began.same (run : RunTo c env ms p) {j n n' : Nat} {s : StrandId} {st : 
   · exact Began.launched run h' begins₁ (Nat.lt_of_lt_of_le lt₁ le) at₁ node le'
 
 /-- A supplied definition's activation is of a function with no body. -/
-theorem supplied_of (run : RunTo c env ms p) (laid : Laid prog c r env) (paths : PathsResolveByStep prog r)
+theorem supplied_of (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsResolveByStep prog r)
     {act : ActId} (h : SuppliedRun r ms p act) :
     ∃ t ≤ p, ∃ fn f, Began prog r c env ms t act fn ∧ prog.fn? fn = some f ∧ f.body = none := by
   obtain ⟨t, le, y, hy, h, hh, rfl, fn', supplied⟩ := h
@@ -309,7 +309,7 @@ theorem supplied_of (run : RunTo c env ms p) (laid : Laid prog c r env) (paths :
   | supplied hf none_ _ _ => exact ⟨t, le, fn, _, began, hf, none_⟩
 
 /-- An activation with a frame at a node runs no supplied definition. -/
-theorem not_supplied (run : RunTo c env ms p) (laid : Laid prog c r env) (paths : PathsResolveByStep prog r) {j : Nat}
+theorem not_supplied (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsResolveByStep prog r) {j : Nat}
     {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act)
     (lt : j < p) {t : Nat} (le : t ≤ p) {s' : StrandId} {st' : Strand P} {fr : Frame P}
     (running : RunningFrame c env (ms t) s' st' fr) (is : fr.act = act) {fn : String} {i : Nat} {f : Fn T K}
@@ -324,7 +324,7 @@ theorem not_supplied (run : RunTo c env ms p) (laid : Laid prog c r env) (paths 
   cases none_
 
 /-- The frame that began an activation is at a node its function's body reaches. -/
-theorem beginner (run : RunTo c env ms p) (laid : Laid prog c r env) (paths : PathsResolveByStep prog r) {j : Nat}
+theorem beginner (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsResolveByStep prog r) {j : Nat}
     {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act)
     (lt : j < p) : ∃ gn k gf gb, AtNode prog r g.point gn k gf gb ∧ k ∈ reachableVertices gb := by
   obtain ⟨y, hy, h, hh, rfl⟩ := begins.begun
@@ -338,7 +338,7 @@ theorem beginner (run : RunTo c env ms p) (laid : Laid prog c r env) (paths : Pa
     exact ⟨_, _, _, _, at₁, reached⟩
 
 /-- A supplied definition's activation was begun at a call. -/
-theorem supplied_call (run : RunTo c env ms p) (laid : Laid prog c r env) (paths : PathsResolveByStep prog r) {j : Nat}
+theorem supplied_call (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsResolveByStep prog r) {j : Nat}
     {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act)
     (lt : j < p) (h : SuppliedRun r ms p act) {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T}
     (at_ : AtNode prog r g.point gn k gf gb) : ∃ site, (gb.node k).callSite? = some site := by
@@ -353,7 +353,7 @@ theorem supplied_call (run : RunTo c env ms p) (laid : Laid prog c r env) (paths
 
 /-- A running frame that runs no supplied definition is at a node, or its row
 does nothing and returns. -/
-theorem at_row (run : RunTo c env ms p) (laid : Laid prog c r env) (paths : PathsResolveByStep prog r) {t : Nat}
+theorem at_row (run : RunTo c env ms p) (laid : Laid prog c r) (paths : PathsResolveByStep prog r) {t : Nat}
     (le : t ≤ p) {s : StrandId} {st : Strand P} {fr : Frame P} (running : RunningFrame c env (ms t) s st fr)
     (no : ¬ SuppliedRun r ms p fr.act) :
     (∃ fn i f b, AtNode prog r fr.point fn i f b ∧ i ∈ reachableVertices b) ∨

@@ -460,6 +460,7 @@ import Fixtures.MemberReads
 import Fixtures.MemberBounds
 import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
+import Fixtures.CallPrefix
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
 import Fixtures.WrittenBack

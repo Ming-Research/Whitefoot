@@ -21,7 +21,7 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
 
 /-- The row of a frame whose strand runs its row next gives no reason of
 chapter 9. -/
-theorem Laid.row_defined (h : Laid prog c r env) (values : ValuesWellTyped tc c prog r env)
+theorem Laid.row_defined (h : Laid prog c r) (values : ValuesWellTyped tc c prog r env)
     (exact_ : TypeValuesExact tc r) {m : Machine P} (reach : Reaches c env (Machine.start c) m) {s : StrandId}
     {st : Strand P} (here : m.strand? s = some st)
     (next : m.ended = none ∧ st.completed = false ∧ st.pending = []) (mode : st.mode = .run) {f : Frame P}
@@ -58,7 +58,7 @@ theorem Laid.row_defined (h : Laid prog c r env) (values : ValuesWellTyped tc c 
 
 /-- No strand is stuck for a reason of chapter 9, where each start with a
 destination enters a function that returns one value. -/
-theorem Laid.progress (h : Laid prog c r env) (starts : StartsPaid c prog r) (values : ValuesWellTyped tc c prog r env)
+theorem Laid.progress (h : Laid prog c r) (starts : StartsPaid c prog r) (values : ValuesWellTyped tc c prog r env)
     (exact_ : TypeValuesExact tc r) {m : Machine P} {s : StrandId} {why : String}
     (reach : Reaches c env (Machine.start c) m) (stop : stepStrand c env m s = .stop (.stuck why)) :
     ¬ L6Stuck why := by
@@ -87,7 +87,7 @@ theorem Laid.progress (h : Laid prog c r env) (starts : StartsPaid c prog r) (va
 
 /-- A start with a destination enters a function that returns one value: the
 clause of `sourceCallEnds` for a start. -/
-theorem Laid.starts_paid (h : Laid prog c r env) : StartsPaid c prog r := by
+theorem Laid.starts_paid (h : Laid prog c r) : StartsPaid c prog r := by
   intro f fn e args dest next walk at_ ends
   cases dest with
   | none => exact fun due => (due rfl).elim
@@ -120,7 +120,7 @@ theorem Laid.starts_paid (h : Laid prog c r env) : StartsPaid c prog r := by
 theorem callStepsProgress : CallStepsProgress := by
   intro T K C P _ _ _ _ tc prog c r env m s why accepted realized structural members supplied values exact_ _ _ _ reach
     stop
-  have h : Laid prog c r env := ⟨accepted, realized.1, structural, members, supplied⟩
+  have h : Laid prog c r := ⟨accepted, realized.1, structural, members, supplied⟩
   exact h.progress h.starts_paid values exact_ reach stop
 
 end CallProof

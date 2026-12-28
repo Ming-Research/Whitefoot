@@ -114,7 +114,7 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
 
 /-- At a node that calls and transfers to nothing, a row ends with no transfer and
 no run of members. -/
-theorem call_control (laid : Laid prog c r env) {m : Machine P} {s : StrandId} {st : Strand P}
+theorem call_control (laid : Laid prog c r) {m : Machine P} {s : StrandId} {st : Strand P}
     {fr : Frame P} {ctl : Control P} (row : RowAt c env m s st fr ctl) {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (at_ : AtNode prog r fr.point fn i f b) (reached : i ∈ reachableVertices b) {site : CallSite}
     (node : (b.node i).callSite? = some site) (stays : ∀ site facts, b.node i ≠ .tail site facts) :

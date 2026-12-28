@@ -455,6 +455,18 @@ def Realization.StillSelects [DecidableEq T] (r : Realization T P) (m₀ : Machi
     l.select (r.states gn k).tc (r.val m₀ g) (m₀.store.recall now g.act) g.act (r.targets m₀ g) = some u' ∧
     u.IsPrefix u'
 
+/-- What a call at node `k` of frame `g` at machine `m₀` passed the activation
+`act` that it leaves in `m₁`: each reference argument was formed from a path of
+its set that selects it in `m₁`, for each parameter whose argument is kept, and
+only a reference argument gives a parameter a referent. -/
+abbrev PassedPathsStand [DecidableEq T] (r : Realization T P) (m₀ : Machine P) (g : Frame P) (gn : String) (k : Nat)
+    (callee : Boundary T K) (args : List CallArg) (m₁ : Machine P) (act : ActId) : Prop :=
+  (∃ ch, PassedPaths r m₀ g gn k callee args m₁ act ch ∧
+    ∀ x paths, callee.argument args x = some (.ref paths) →
+      ∃ u, rootSel m₁.store act (.refParam x) = some u ∧
+        (ParamKept m₁ callee x → r.StillSelects m₀ g gn k m₁.store (ch x) u)) ∧
+  ∀ x u, rootSel m₁.store act (.refParam x) = some u → ∃ paths, callee.argument args x = some (.ref paths)
+
 /-- Owed by part L4 [REF-1, OP-4]: where a step before machine `m` began an
 activation at a call node, each reference passed was formed from a path of its
 argument's set (`PassedPaths`) that selects it in the store the step leaves,
@@ -470,11 +482,16 @@ def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Pr
     (k : Nat) (gf : Fn T K) (gb : BodyView T) (site : CallSite) (callee : Boundary T K),
     BeginsAt c env m₀ s st g m₁ act → Reaches c env m₁ m → AtNode prog r g.point gn k gf gb →
     (gb.node k).callSite? = some site → boundaryOf prog site.callee = some callee →
-    (∃ ch, PassedPaths r m₀ g gn k callee site.args m₁ act ch ∧
-      ∀ x paths, callee.argument site.args x = some (.ref paths) →
-        ∃ u, rootSel m₁.store act (.refParam x) = some u ∧
-          (ParamKept m₁ callee x → r.StillSelects m₀ g gn k m₁.store (ch x) u)) ∧
-    ∀ x u, rootSel m₁.store act (.refParam x) = some u → ∃ paths, callee.argument site.args x = some (.ref paths)
+    PassedPathsStand r m₀ g gn k callee site.args m₁ act
+
+/-- The part of `PassedPathsStandAt` about the steps that arrive at `m`: each
+call that begins an activation there passed it paths that stand. -/
+def PassedPathsArriveAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (s : StrandId) (st : Strand P) (g : Frame P) (act : ActId) (gn : String) (k : Nat)
+    (gf : Fn T K) (gb : BodyView T) (site : CallSite) (callee : Boundary T K),
+    BeginsAt c env m₀ s st g m act → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+    boundaryOf prog site.callee = some callee → PassedPathsStand r m₀ g gn k callee site.args m act
 
 /-- Owed by part L4's frame invariant (#814): at each frame of machine `m`, one
 that waits or owes releases included, the references the store holds are well

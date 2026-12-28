@@ -133,7 +133,7 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
 structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
     Prop where
   run : RunTo c env ms p
-  laid : Laid prog c r env
+  laid : Laid prog c r
   destinations : ∀ q, q < p → DestinationsRealizedAt c env prog r (ms q)
   paths : PathsResolveByStep prog r
   unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
