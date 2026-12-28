@@ -92,7 +92,7 @@ variable {st : State σ} {a : ArrivalAt σ} {prior : SValuation → Prop} {name 
   {mode : RangeMode} {tc : TypeCells σ.Ty} {z u : Int} {run : Held}
 
 /-- What the act's name stands for. -/
-abbrev Named (st : State σ) (act : Act σ) (name : String) (run : Held) (a : ArrivalAt σ) (prior : SValuation → Prop) :
+abbrev RunNamed (st : State σ) (act : Act σ) (name : String) (run : Held) (a : ArrivalAt σ) (prior : SValuation → Prop) :
     Prop :=
   ∃ last, ActsTaken σ st [act] a a prior last ∧
     ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some run
@@ -138,7 +138,7 @@ theorem root_run (laws : StateLaws σ) (words : RangeWords σ) (well : st.WellFo
     (counted : ∀ r es ks, run = .range r es ks → σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (each : ∀ v, prior v → CoversUnder σ st a v → EndsHold st v lo hi z u ∧
       ∀ ver, st.rootVer root = some ver → runBase σ st v a ver p source (path.canonical st.canon) = some b) :
-    Named st (.formRange name len root path ty (.interval mode lo hi none) (.sub (.name hi) (.name lo))) name run a prior := by
+    RunNamed st (.formRange name len root path ty (.interval mode lo hi none) (.sub (.name hi) (.name lo))) name run a prior := by
   cases made_slots laws cells storage.ranges made
   exact run_named laws well formed cells refers elements type storage.element (fun _ => ⟨w, storage.typed⟩) at_ from_
     (storage.captures laws words cells elements least order mode _) (counted _ _ _ rfl) fun v holds covers =>
@@ -161,7 +161,7 @@ theorem root_part (laws : StateLaws σ) (well : st.WellFormed = true) (cells : �
       validReferenceSource st a (evalAll σ v st) (st.canon x) true = true ∧
       ∀ ver, st.rootVer root = some ver →
         runBase σ st v a ver p source (path.canonical st.canon) = some r.toPlace) :
-    Named st (.formRange name len root path ty (.interval mode lo hi (some x)) (.sub (.name hi) (.name lo))) name run a
+    RunNamed st (.formRange name len root path ty (.interval mode lo hi (some x)) (.sub (.name hi) (.name lo))) name run a
       prior := by
   obtain ⟨most, rfl⟩ := made_part made
   exact run_named laws well formed cells refers elements type element (fun none_ => by cases none_) at_ from_
@@ -181,7 +181,7 @@ theorem slice_part (laws : StateLaws σ) (well : st.WellFormed = true) (cells : 
     (each : ∀ v, prior v → CoversUnder σ st a v → EndsHold st v lo hi z u ∧
       contentIn (evalAll σ v st) (st.canon ref) = some (.range r es ks) ∧ referenceValid st a v ref = true ∧
       ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
-    Named st (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) name run a prior := by
+    RunNamed st (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) name run a prior := by
   obtain ⟨most, rfl⟩ := made_part made
   exact slice_named laws well formed cells refers (captured_part captured of_ elements _ _) (counted _ _ _ rfl)
     fun v holds covers => by
@@ -202,7 +202,7 @@ theorem slice_run (laws : StateLaws σ) (words : RangeWords σ) (well : st.WellF
     (each : ∀ v, prior v → CoversUnder σ st a v → EndsHold st v lo hi z u ∧
       contentIn (evalAll σ v st) (st.canon ref) = some (.ref b ks) ∧ referenceValid st a v ref = true ∧
       ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
-    Named st (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) name run a prior := by
+    RunNamed st (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) name run a prior := by
   cases made_slots laws cells storage.ranges made
   exact slice_named laws well formed cells refers (storage.captures laws words cells elements least order mode _)
     (counted _ _ _ rfl) fun v holds covers => by
@@ -225,7 +225,7 @@ variable {Q : Type} {act : ActId} {E : Prop} {K : Walking σ Q act E} {st : Stat
 
 /-- A row that has made a run goes on with it, where the act that forms it names it. -/
 theorem run_given {form : Act σ} {name : String} {run : Held} {k : Held → Row Q} {target : List ActPath}
-    (named : Named st form name run a held) (kept : (st.perform form).roots = st.roots)
+    (named : RunNamed st form name run a held) (kept : (st.perform form).roots = st.roots)
     (stands : K.Stands (k run) acc st a) :
     Evaluated K (fun k => k run) k [form]
       (fun st1 _ v h => contentIn (evalAll σ v st1) (st1.canon name) = some h) Eq target acc st a held := by
