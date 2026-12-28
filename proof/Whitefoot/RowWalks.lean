@@ -1,6 +1,5 @@
 import Whitefoot.SafetyPremises
-import Whitefoot.RowPrefix
-import Whitefoot.StateRows
+import Whitefoot.ArgumentCuts
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -17,18 +16,6 @@ that moment (`ArgumentsGiven`, `CallEnds`, `EdgeFrom`).
 -/
 
 namespace Kernel
-
-/-- How a walk ends: it gives a value, with the store and the events by then,
-or the row stops in it. -/
-inductive WalkEnd (α : Type) where
-  | gives (store : Store) (events : List RowEvent) (x : α)
-  | stops (why : String)
-
-/-- A part `W` of a row, which goes on with the value it finds, ends as `e`
-says from the store `s`, whatever the row does after it. -/
-def Walks {α Q : Type} (r : StrandReach) (s : Store) (W : (α → Row Q) → Row Q) : WalkEnd α → Prop
-  | .gives s' events x => ∀ k acc, execRow r (W k) s acc = execRow r (k x) s' (acc ++ events)
-  | .stops why => ∀ k acc, execRow r (W k) s acc = .stuck why
 
 /-- The references of the state's roots that are valid at the arrival are
 exactly those valid after the records `acc` of the strand's row. -/

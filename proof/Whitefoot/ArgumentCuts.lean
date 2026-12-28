@@ -1,17 +1,55 @@
-import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.DescribeProof.RowCalls
+import Whitefoot.RowPrefix
+import Whitefoot.RowExpressions
+import Whitefoot.StateRows
+import Whitefoot.Safety
 
 /-!
-# The arguments a source statement evaluates (#2122)
+# Where a row stands among a call's arguments
 
-The operands a row evaluates before a call, a start or an update enters its
-callee, read from the source at the row's point. They identify the argument
-walk even where a borrow adds no access to the prefix.
+A row evaluates its arguments one after another. `ArgumentPhase` says which
+source arguments the row of a point evaluates and where they begin.
+`ArgumentCut` is a cut between two of them, with exactly the store and the
+records the completed ones gave. A borrow makes no access, so the records
+alone do not tell such cuts apart.
 -/
 
 namespace Kernel
 
-open DescribeProof FormsProof
+/-- How a walk ends: it gives a value, with the store and the events by then,
+or the row stops in it. -/
+inductive WalkEnd (α : Type) where
+  | gives (store : Store) (events : List RowEvent) (x : α)
+  | stops (why : String)
+
+/-- A part `W` of a row, which goes on with the value it finds, ends as `e`
+says from the store `s`, whatever the row does after it. -/
+def Walks {α Q : Type} (r : StrandReach) (s : Store) (W : (α → Row Q) → Row Q) : WalkEnd α → Prop
+  | .gives s' events x => ∀ k acc, execRow r (W k) s acc = execRow r (k x) s' (acc ++ events)
+  | .stops why => ∀ k acc, execRow r (W k) s acc = .stuck why
+
+namespace FormsProof
+
+variable {P : Type}
+
+abbrev ArgumentTail (k : List Held → Row P) (h : Held) :=
+  fun rest => k (h :: rest)
+
+/-- A cut after some initial arguments, retaining their values in the
+continuation. The initial list and continuation stay fixed: they are the
+walk the cut is of, which `ArgumentCut.prefix` places in the actual row. -/
+inductive ArgumentCut (r : StrandReach) (prm : RowParams) (src : Source) (act : ActId)
+    (names : List (String × String)) (fuel : Nat) (args : List Tree)
+    (k : List Held → Row P) (u : Store) (acc : List RowEvent) :
+    List Tree → (List Held → Row P) → Store → List RowEvent → Prop where
+  | first : ArgumentCut r prm src act names fuel args k u acc args k u acc
+  | next {a rest fin t evs t' more h} :
+      ArgumentCut r prm src act names fuel args k u acc (a :: rest) fin t evs →
+      Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives t' more h) →
+      ArgumentCut r prm src act names fuel args k u acc rest (ArgumentTail fin h) t' (evs ++ more)
+
+end FormsProof
+
+open DescribeProof
 
 /-- Both named and positional calls evaluate a list of atoms. A named
 call pairs the values with parameter names only in its continuation. -/

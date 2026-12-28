@@ -318,6 +318,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateTypes
 import Whitefoot.StatePlaces
 import Whitefoot.StateRows
+import Whitefoot.ArgumentCuts
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
 import Whitefoot.StatePlacesProof
@@ -1587,7 +1588,6 @@ import Whitefoot.RowActsStatements.Storage
 import Whitefoot.RowActsStatements.WriteComposition
 import Whitefoot.RowActsStatements.Forms
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.RowActsStatements.ArgumentBorrows
 import Whitefoot.RowActsStatements.HostArgumentBorrows
 import Whitefoot.RowActsStatements.Arrivals
 import Whitefoot.RowActsStatements.Composition
