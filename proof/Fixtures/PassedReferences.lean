@@ -112,7 +112,7 @@ private def consumedPath (m : Machine SourcePt) (f : Frame SourcePt) (events : L
 the executed row. All effects in this fragment are whole reads. No pair
 depends on comparing the endpoints of two runs. -/
 private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt) (fn : String)
-    (args : List (String × Held)) (events : List RowEvent) : Except String (Bool × Bool) := do
+    (args : List (String × Held)) (events : List RowEvent) (arrayProbe : Bool) : Except String (Bool × Bool) := do
   let some decl := src.decls.find? (fun d => d.prod == "fn_decl" && (readFn d).name == fn)
     | throw s!"missing declaration {fn}"
   let g := readFn decl
@@ -127,7 +127,8 @@ private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt)
     match mode, v with
     | .owned, .owned _ => return CallArg.byValue true (some (← consumedPath m f events)) [] x
     | .ref, .ref p _ => return .ref [← pathOf p]
-    | .rangeRef, .range b es _ =>
+    | .ref, .range b es _ | .rangeRef, .range b es _ =>
+      unless mode == .rangeRef || arrayProbe do throw s!"wrong mode of {fn}.{x}"
       let base ← pathOf b.toPlace
       return .ref [{ base with steps := base.steps ++ [.range "lo" (if es.isEmpty then "lo" else "hi")] }]
     | _, _ => throw s!"wrong mode of {fn}.{x}"
@@ -151,8 +152,8 @@ structure Change where
 
 /-- What is found of the references each call of a program's run passes, by the
 function called. -/
-def passed (prm : RowParams) (text : String) (change : Change := {}) : Except String (List (String × List Found)) := do
-  let r ← followRun prm text
+private def passedIn (prm : RowParams) (r : Followed) (change : Change) (arrayProbe : Bool) :
+    Except String (List (String × List Found)) := do
   let code : SourceCode := { source := r.src, params := prm }
   let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
       show Except String (List (String × List Found)) from do
@@ -161,7 +162,7 @@ def passed (prm : RowParams) (text : String) (change : Change := {}) : Except St
     let some strand := k.prev.strand? [] | return []
     let .ok store events (.call _ args _ _) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | return []
     if !info.refs.isEmpty then
-      let found ← effectsAt r.src k.prev f info.callee args events
+      let found ← effectsAt r.src k.prev f info.callee args events arrayProbe
       unless found == change.judgments do
         throw s!"{info.callee}: callCheck and coarseCallsOk gave {repr found}"
     let st ← r.stateOf f
@@ -195,6 +196,9 @@ def passed (prm : RowParams) (text : String) (change : Change := {}) : Except St
         passed := args.any fun (y, u) => y == x && sameHeld (some u) (some h) }
     return if each.isEmpty then [] else [(info.callee, each)]
   return found.flatten
+
+def passed (prm : RowParams) (text : String) (change : Change := {}) : Except String (List (String × List Found)) := do
+  passedIn prm (← followRun prm text) change false
 
 /-- A reference a variable holds, and one the statement forms, of which every
 other clause holds. -/
@@ -273,10 +277,11 @@ A successful run alone does not show that the symbolic code is formed.
 Check all points and all calls, and require the call under test to have a
 state and the expected reference argument. -/
 
-def formation (prm : RowParams) (text callee param : String) : Except String (List String) := do
+def formation (prm : RowParams) (text callee param : String)
+    (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)) := tracedParams) : Except String (List String) := do
   let some tree := treeOf text | throw "no tree"
   let σ := tracedOf (typeDeclsOf tree)
-  let c : SrcCode σ := Kernel.srcCode prm (tracedParams tree) (readSource tree)
+  let c : SrcCode σ := Kernel.srcCode prm (readParams tree) (readSource tree)
   let derives : State σ → Obligation → Bool := ObligationProblem.derives
   let states := Kernel.statesOf c derives
   let calls := c.owedCalls.filter fun (_, _, info) => info.callee == callee
@@ -351,6 +356,30 @@ def wrongType := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s);"
   (passed DeclaredPlaces.params temporary { mode := fun _ => some .contiguous })
 #eval expectPassed "other contents" [("see", [{ made "slot" with same := false }])]
   (passed DeclaredPlaces.params temporary { store := fun _ => none })
+
+/-! ## Probe of the shape of a reference at a source call
+
+The source is deliberately ill-typed. Try a reading of the range expression
+as a reference to a two-element array. Its base still has four elements.
+TypesRead.runs asks only for the two element types to agree. The source
+signature, including its absence of a range marker, is unchanged. -/
+
+def arrayFormal := program
+  "fn first(run: &Array<u64, 2>) -> made: u64 pure {\n  return 4_u64;\n}\n\n"
+  [cells, "  let a = first(run: &v[1_u64..3_u64]);", "  let e = a;"]
+
+def arrayReading (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree)) :=
+  let sp := tracedParams tree
+  { sp with exprTy := fun f pos e =>
+      if (borrowedRun e).isSome then refTy (.array .u64 2) else sp.exprTy f pos e }
+
+#eval expectRun "ordinary reading rejects a range for an array" (fun errors => !errors.isEmpty)
+  (formation DeclaredPlaces.params arrayFormal "first" "run")
+#eval expectRun "array reading: formation" List.isEmpty
+  (formation DeclaredPlaces.params arrayFormal "first" "run" arrayReading)
+#eval expectPassed "array reading: a run at an ordinary parameter" [("first", [made "run"])] (do
+  let r ← followRunWith arrayReading DeclaredPlaces.params arrayFormal
+  passedIn DeclaredPlaces.params r {} true)
 
 /-! ## Programs that are refused
 
