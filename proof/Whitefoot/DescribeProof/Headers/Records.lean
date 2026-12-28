@@ -118,7 +118,7 @@ theorem body_records (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
     (fun x st => x = q ∨ InLoop q x → Records (est.applyAll eacts) st ∧ st.WellFormed = true) ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · intro x st has at_
     obtain ⟨records, ok⟩ := has at_
-    have more := readMeasures_more laws (Extend.wellFormed_iff.1 ok)
+    have more := Extend.readMeasures_more laws (Extend.wellFormed_iff.1 ok)
     exact ⟨records.adds more.quiet.adds, more.wf.wellFormed⟩
   · intro x _ sig enters _ at_
     rcases at_ with rfl | within
@@ -224,7 +224,7 @@ theorem since_took (covered : StepStaysCovered) (h : DescribePremises w permits 
     · rw [same]
     · have other := body_join h.accepts h.reads h.laws into stateE joined (List.mem_of_getElem? input) within state
       rw [same]
-      refine if_neg fun eq => ?_
+      refine ite_eq_right fun eq => ?_
       rw [beq_iff_eq.1 eq, other] at named
       cases named
   | returned ms p r a b before after a1 args a2 past back ended holds ih =>

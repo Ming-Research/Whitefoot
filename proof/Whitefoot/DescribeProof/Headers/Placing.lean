@@ -27,7 +27,7 @@ variable {σ : StateSetting} {f : SourceFn}
 
 /-- The roots the acts open are of the atomic statement at the position. -/
 def OpensAt (f : SourceFn) (pos : SPos) (acts : List (Act σ)) : Prop :=
-  ∀ act ∈ acts, ∀ r ver ty site, act = .atomic r ver ty site → RootAt f pos r
+  ∀ act ∈ acts, ∀ r ver ty site, act = .atomic r ver ty site → AtomicPoints.RootAt f pos r
 
 theorem opensAt_nil {pos : SPos} : OpensAt (σ := σ) f pos [] := fun _ h => by cases h
 
@@ -277,7 +277,7 @@ theorem header_open (accepts : R.Accepts src) (reads : R.Reads src) (laws : Stat
     (hf : f ∈ (R.source src).fns) {pos : SPos} {st : State (R.setting src)}
     (state : R.stateAt src (headerPt f pos) = some st) {r ver : String} (has : st.rootVer r = some ver)
     (ref : referentBinding r ≠ none) :
-    (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, RootAt f b r ∧ Around f.body b pos := by
+    (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, AtomicPoints.RootAt f b r ∧ AtomicPoints.Around f.body b pos := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := RootTypes.part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
   have O := RootTypes.walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry
@@ -326,7 +326,7 @@ theorem body_shuts (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
     exact around.2.2 (around.2.1.eq_of_length_le (by rw [← same]; exact under.length_le))
 
 /-- An edge of the code by its acts. -/
-theorem acts_edge {r : SPt} {acts : List (Act (R.setting src))}
+theorem acts_edge {p r : SPt} {acts : List (Act (R.setting src))}
     (edge : EdgeActs R src p acts r ∨ CallActs R src p acts r) : R.EdgeTo src p r := by
   rcases edge with (into | ⟨_, _, _, into, mem⟩ | ⟨_, into⟩ | ⟨_, _, into⟩ | next) | ⟨_, _, _, into, _⟩
   · exact .inl (by rw [into]; exact List.mem_singleton.2 rfl)
