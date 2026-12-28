@@ -424,6 +424,7 @@ theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x 
       · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         dsimp only at h
+        unfold PlaceAt.forming at h
         split at h
         · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
           cases made

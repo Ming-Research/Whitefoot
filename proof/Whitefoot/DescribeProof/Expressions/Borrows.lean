@@ -31,7 +31,7 @@ theorem forming_refers (forming : at_.forming name ty = some act) (formed : act.
     ∃ rty, σ.referent ty = some rty := by
   cases root : at_.root with
   | some r =>
-    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    simp only [PlaceAt.forming, PlaceAt.formationRoot, root, Option.some.injEq] at forming
     subst forming
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     obtain ⟨⟨_, leads⟩, _⟩ := formed
@@ -42,9 +42,9 @@ theorem forming_refers (forming : at_.forming name ty = some act) (formed : act.
     exact ⟨rty, refers⟩
   | none =>
     cases through : at_.through with
-    | none => simp [PlaceAt.forming, root, through] at forming
+    | none => simp [PlaceAt.forming, PlaceAt.formationRoot, root, through] at forming
     | some ref =>
-      simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+      simp only [PlaceAt.forming, PlaceAt.formationRoot, root, through, Option.map_some, Option.some.injEq] at forming
       subst forming
       simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
       obtain ⟨⟨⟨⟨_, _⟩, some_⟩, _⟩, parts⟩ := formed
@@ -71,14 +71,14 @@ theorem forming_goes (forming : at_.forming name ty = some act) :
     ∃ p, act.place? = some p ∧ p ∈ at_.paths := by
   cases root : at_.root with
   | some r =>
-    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    simp only [PlaceAt.forming, PlaceAt.formationRoot, root, Option.some.injEq] at forming
     subst forming
     exact ⟨⟨.root r, at_.path⟩, rfl, by simp [PlaceAt.paths, root]⟩
   | none =>
     cases through : at_.through with
-    | none => simp [PlaceAt.forming, root, through] at forming
+    | none => simp [PlaceAt.forming, PlaceAt.formationRoot, root, through] at forming
     | some ref =>
-      simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+      simp only [PlaceAt.forming, PlaceAt.formationRoot, root, through, Option.map_some, Option.some.injEq] at forming
       subst forming
       exact ⟨⟨.through ref, at_.path⟩, rfl, by simp [PlaceAt.paths, through]⟩
 
@@ -88,7 +88,7 @@ theorem forming_inUse (forming : at_.forming name ty = some act) (formed : act.f
   obtain ⟨p, goes, mem⟩ := forming_goes forming
   refine ⟨fun _ r root => ?_, .inr ⟨act, List.mem_cons_self, p, mem, [], by rw [goes, List.append_nil]⟩,
     fun root ref through => ?_⟩
-  · simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+  · simp only [PlaceAt.forming, PlaceAt.formationRoot, root, Option.some.injEq] at forming
     subst forming
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     obtain ⟨⟨_, leads⟩, _⟩ := formed
@@ -98,7 +98,7 @@ theorem forming_inUse (forming : at_.forming name ty = some act) (formed : act.f
     cases now : st.rootVer r with
     | some _ => rfl
     | none => simp [State.versionType, now] at type
-  · simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+  · simp only [PlaceAt.forming, PlaceAt.formationRoot, root, through, Option.map_some, Option.some.injEq] at forming
     subst forming
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact formed.1.2
@@ -107,7 +107,7 @@ theorem forming_inUse (forming : at_.forming name ty = some act) (formed : act.f
 theorem forming_roots (forming : at_.forming name ty = some act) : (st.perform act).roots = st.roots := by
   cases root : at_.root with
   | some r =>
-    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    simp only [PlaceAt.forming, PlaceAt.formationRoot, root, Option.some.injEq] at forming
     subst forming
     show (st.formRef name r at_.path ty none).roots = _
     unfold State.formRef
@@ -116,9 +116,9 @@ theorem forming_roots (forming : at_.forming name ty = some act) : (st.perform a
     · rfl
   | none =>
     cases through : at_.through with
-    | none => simp [PlaceAt.forming, root, through] at forming
+    | none => simp [PlaceAt.forming, PlaceAt.formationRoot, root, through] at forming
     | some ref =>
-      simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+      simp only [PlaceAt.forming, PlaceAt.formationRoot, root, through, Option.map_some, Option.some.injEq] at forming
       subst forming
       exact StateProof.addValue_roots _ _ _ _
 
@@ -217,6 +217,26 @@ theorem withAtom_borrow (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : 
   · grind
   · grind
 
+/-- Borrowing the declared length walks the holder and reads its capture.
+There is no read of an entry, even for a nonempty selection. -/
+theorem withAtom_entries (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : runBorrow? p = none)
+    {base holder : Tree} (measure : measured? prm source p = some (base, .entries))
+    (held : referentHolder? base = some holder) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k =
+      withPlace prm source act names fuel holder fun q =>
+        .read q.place (withEntriesLength fun word keys => k (.ref word keys)) := by
+  rw [withAtom, kids]
+  split
+  · grind
+  · grind
+  · rename_i same
+    simp only [List.cons.injEq, Tree.node.injEq, and_true, true_and] at same
+    obtain ⟨_, rfl⟩ := same
+    rw [none_]
+    simp only [measure, held]
+  · grind
+  · grind
+
 variable {rd : ActReads σ} {name x : String} {acts : List (Act σ)}
 
 theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
@@ -229,9 +249,7 @@ theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
       | none => do
         let (as, q) ← placeActs rd name fuel p
         let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
-        let form ← match q.root with
-          | some root => some (Act.form (σ := σ) name root q.path ty none)
-          | none => q.through.map fun ref => Act.refPart name ref q.path ty
+        let form ← q.forming name ty (rd.measure p)
         return (as ++ [form], name)) = some (acts, x) := by
     unfold atomActs at gives
     exact gives
@@ -243,7 +261,7 @@ theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
 theorem atomActs_borrow (none_ : runBorrow? p = none)
     (gives : atomActs rd name (fuel + 1) (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x)) :
     x = name ∧ ∃ as at_ ty form, placeActs rd name fuel p = some (as, at_) ∧
-      rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧ at_.forming name ty = some form ∧
+      rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧ at_.forming name ty (rd.measure p) = some form ∧
         acts = as ++ [form] := by
   have h : (match runBorrow? p with
       | some run => (runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map
@@ -251,27 +269,14 @@ theorem atomActs_borrow (none_ : runBorrow? p = none)
       | none => do
         let (as, q) ← placeActs rd name fuel p
         let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
-        let form ← match q.root with
-          | some root => some (Act.form (σ := σ) name root q.path ty none)
-          | none => q.through.map fun ref => Act.refPart name ref q.path ty
+        let form ← q.forming name ty (rd.measure p)
         return (as ++ [form], name)) = some (acts, x) := by
     unfold atomActs at gives
     exact gives
   rw [none_] at h
   obtain ⟨⟨as, at_⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨ty, given, h⟩ := Option.bind_eq_some_iff.1 h
-  have h : ∃ form, at_.forming name ty = some form ∧ some (as ++ [form], name) = some (acts, x) := by
-    cases root : at_.root with
-    | some r =>
-      rw [root] at h
-      exact ⟨.form name r at_.path ty none, by simp only [PlaceAt.forming, root], h⟩
-    | none =>
-      rw [root] at h
-      have h : ((at_.through.map fun ref => Act.refPart (σ := σ) name ref at_.path ty).bind fun form =>
-        some (as ++ [form], name)) = some (acts, x) := h
-      obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
-      exact ⟨form, by simp only [PlaceAt.forming, root]; exact made, h⟩
-  obtain ⟨form, made, h⟩ := h
+  obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
   cases h
   exact ⟨rfl, as, at_, ty, form, found, given, made, rfl⟩
 
@@ -379,6 +384,31 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
       rw [written_expr, written_single, inner]
       show (if (runBorrow? (mv.written p)).isSome = true then none else some (mv.written p)) = _
       rw [plain] <;> rfl
+    have how : rd.measure = measured? (R.params src) (R.source src) := by
+      unfold rowReads at listed
+      split at listed
+      · cases listed
+      · dsimp only at listed
+        rcases List.mem_cons.1 listed with is | listed
+        · cases is; rfl
+        · rcases List.mem_append.1 listed with listed | listed
+          · obtain ⟨_, _, is⟩ := List.mem_map.1 listed
+            cases is; rfl
+          · split at listed
+            · cases List.mem_singleton.1 listed; rfl
+            · cases listed
+    have ordinary : at_.forming name ty = some form := by
+      rw [how] at forming
+      have same : at_.formationRoot (measured? (R.params src) (R.source src) p) = at_.root := by
+        unfold PlaceAt.formationRoot
+        split
+        · next b is => exact absurd is (measure b)
+        · rfl
+      unfold PlaceAt.forming at forming
+      rw [same] at forming
+      exact forming
+    clear forming
+    have forming := ordinary
     have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
         (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row Q) → Row Q) =
         fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun y => k y.borrowed :=

@@ -169,12 +169,6 @@ theorem place_measured (laws : StateLaws σ)
 
 /-! ## A reference to the place -/
 
-/-- The act that forms a reference to the place, of the type `ty`. -/
-def _root_.Kernel.PlaceAt.forming (q : PlaceAt) (name : String) (ty : σ.Ty) : Option (Act σ) :=
-  match q.root with
-  | some root => some (.form name root q.path ty none)
-  | none => q.through.map fun ref => .refPart name ref q.path ty
-
 /-- What forming a reference to the place takes of the state, beside that `q` is the
 place there. The reference carries the key sets `keys` [REF-2].
 
@@ -209,7 +203,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.ref p keys) := by
   cases root : q.root with
   | some r =>
-    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    simp only [PlaceAt.forming, PlaceAt.formationRoot, root, Option.some.injEq] at forming
     subst forming
     have new : st.fresh name = true := by
       have formed := formed
@@ -235,9 +229,9 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       exact ⟨content.trans (congrArg (fun ks => some (Held.ref p ks)) ((iff_.1 taken).trans rooted)), isVal⟩
   | none =>
     cases through : q.through with
-    | none => simp [PlaceAt.forming, root, through] at forming
+    | none => simp [PlaceAt.forming, PlaceAt.formationRoot, root, through] at forming
     | some ref =>
-      simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+      simp only [PlaceAt.forming, PlaceAt.formationRoot, root, through, Option.map_some, Option.some.injEq] at forming
       subst forming
       have new : st.fresh name = true := by
         have formed := formed

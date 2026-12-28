@@ -767,6 +767,7 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
         obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_, hty⟩
         dsimp only at h
+        unfold PlaceAt.forming at h
         split at h
         · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
           cases hform

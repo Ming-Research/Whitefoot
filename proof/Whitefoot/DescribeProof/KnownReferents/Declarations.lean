@@ -108,7 +108,12 @@ theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
     obtain ⟨walk, root, path⟩ := takes_place h got
     obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made
     dsimp only at made
-    rw [root, path] at made
+    have direct : ∀ how, at_.formationRoot how = some R := by
+      intro how
+      unfold PlaceAt.formationRoot
+      split <;> simp [root, path]
+    unfold PlaceAt.forming at made
+    rw [direct, path] at made
     cases made
     rw [List.append_assoc]
     exact walk.append (.pair clear ⟨x, r, _, ver, rfl, fun _ _ => version,

@@ -61,9 +61,10 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
     · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       dsimp only
+      unfold PlaceAt.forming
       split
       · next r hr =>
-        exact gives_bind (Q := Calm F) (gives_some (h.2.root rfl r hr)) fun _ c =>
+        exact gives_bind (Q := Calm F) (gives_some (h.2.root rfl r (PlaceAt.formationRoot_known hr))) fun _ c =>
           gives_some (h.1.append (walks_one c))
       · exact gives_bind (Q := Calm F) (gives_map (gives_any _) fun _ _ => trivial) fun _ c =>
           gives_some (h.1.append (walks_one c))
