@@ -122,22 +122,6 @@ private def path (written atJoin : Nat) : List Seen :=
   [⟨"entry", u64V 0, u64V 0⟩, ⟨"header", u64V 0, u64V 0⟩] ++
     List.replicate 4 ⟨"header", u64V written, u64V 0⟩ ++ [⟨"join", u64V atJoin, u64V 0⟩]
 
-private def visited (base : Nat) (kept : Bool) : Option (List (String × List Nat × Nat × Bool × Bool)) := do
-  let src ← source base kept
-  let code : SourceCodeK := { source := src, params := secondCaseParams }
-  let sym := srcCode secondCaseParams
-    { secondCaseStateParams src with localInvariant := localRead secondCaseParams src } src
-  let ms := FirstCaseProbe.picked code {} 100 (Machine.start code)
-  return (ms.zip (ms.drop 1)).flatMap fun (m, m') => (stepArrivals m m').map fun a =>
-    (a.frame.point.fn, a.frame.point.pos, a.frame.point.phase, (sym.joinOf a.frame.point).isSome,
-      (stateAt sym secondCaseDerives (SPt.of a.frame.point)).isSome)
-private def shown (x : Option (List Seen)) : Option (List (String × List Nat × List Nat)) :=
-  let digits := fun (o : Owned) => (List.range 12).filter fun n => o == u64V n
-  x.map (·.map fun y => (y.place, digits y.now, digits y.measured))
-#eval visited 3 true
-#eval shown (composed 3 true)
-#eval shown (composed 4 true)
-#eval shown (composed 3 false)
 #guard composed 3 true == some (path 3 9 ++ [⟨"return", u64V 9, u64V 9⟩])
 #guard composed 4 true == some (path 4 4 ++ [⟨"return", u64V 4, u64V 4⟩])
 -- Without the clause nothing measures main's array.
