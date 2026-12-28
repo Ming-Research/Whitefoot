@@ -201,7 +201,7 @@ def OwnOk (st s : State σ) (v : SValuation) (now : Store) (R : List ReadUse) (x
     t.versionRead tg.root tg.path = false → t.knownSelection m x ref tg false true tv = true → ∃ W', P W' ∧
       (tg.capture.isRun = false → readContent σ (evalAll σ v s) s.tyOf tv tg.path = some (.owned W') ∧
         inTypeRange σ (.owned W') target = true) ∧
-      (tg.capture.isRun = true → (⟨tg.root, t.canon ref, s.projectionOf tg.root⟩ : RangeSource).contents (v.place tg.root)
+      (tg.capture.isRun = true → (⟨tg.root, t.canon ref, s.projectionOf tg.root, []⟩ : RangeSource).contents (v.place tg.root)
         ((s.projectionOf tg.root).bind (contentIn (evalAll σ v s))) (some h)
         (contentValue (evalAll σ v s) tv) = some W')
 

@@ -86,6 +86,7 @@ theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKi
 theorem placeAccess (h : Holds c K) (k : AccessKind) (t : Tree) :
     EachAccess K (c.placeAccess p (Kernel.footUse k) t) := by
   unfold MemberCtx.placeAccess
+  refine flatMap fun q _ => ?_
   split
   · exact one (h.access p (Kernel.footUse k) _ false (footUse k))
   · exact append (one (h.plain _ (footUse k))) (one (h.plain _ rfl))
@@ -102,6 +103,7 @@ theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t
 
 theorem borrowAccess (h : Holds c K) (t : Tree) : EachAccess K (c.borrowAccess p t) := by
   unfold MemberCtx.borrowAccess
+  refine flatMap fun q _ => ?_
   split
   · split
     · exact one (h.access p .read _ false rfl)
@@ -113,20 +115,18 @@ theorem calleeRow (h : Holds c K) (name : String) (args : List (String × Tree))
   unfold MemberCtx.calleeRow
   split
   · exact unresolved h
-  · refine map fun e => ?_
+  · refine flatMap fun e _ => map fun q => ?_
     have use : (if e.writes = true then Use.write else Use.read).cell? = none := by split <;> rfl
-    dsimp only
-    split
-    · exact h.plain _ use
-    · split
-      · rename_i q _
+    cases q with
+    | none => exact h.plain _ use
+    | some q =>
+      dsimp only
+      split
+      · rename_i i of
         split
-        · rename_i i of
-          split
-          · exact h.call p _ q i _ _ use of
-          · exact h.access p _ q false use
+        · exact h.call p _ q i _ _ use of
         · exact h.access p _ q false use
-      · exact h.plain _ use
+      · exact h.access p _ q false use
 
 theorem dependencyReads (h : Holds c K) (g : SourceFn) (args : List (String × Tree)) :
     EachAccess K (c.dependencyReads p g args) :=
@@ -228,7 +228,7 @@ theorem access_place {q : ResolvedPlace} {i : Nat} (of : c.cellOf q = some i) (u
       exact root
   · rw [whole, none_]
     refine ⟨?_, rfl⟩
-    show (c.name p { q with place := ⟨q.place.root, []⟩, offsets := [] }).place = _
+    show (c.name p { q with place := ⟨q.place.root, []⟩, offsets := [], current := none }).place = _
     rw [name_place, root]
 
 /-- An access of a place the reading resolves. -/
