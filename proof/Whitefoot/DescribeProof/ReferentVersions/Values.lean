@@ -117,7 +117,7 @@ theorem values_written {wk : WriteKind} {c : Option Held} (laws : StateLaws σ) 
     obtain ⟨new, found⟩ := Option.isSome_iff_exists.mp (W.keeps root (by rw [W.rootVer]; rfl))
     have member := mem_of_lookup _ found
     have same := written_unique write (W.mine (root, new) member rfl).2
-    have kept := edit_typed laws well rooted now after formal W member edit.same edit.attributed present
+    have kept := edit_typed laws rooted now after formal W member edit.same edit.attributed present
       (by rw [contentValue_eq]; exact prop.base)
     rw [contentValue_eq] at kept
     refine prop.own edit.put whereAt write (by rw [same]; exact kept) ?_

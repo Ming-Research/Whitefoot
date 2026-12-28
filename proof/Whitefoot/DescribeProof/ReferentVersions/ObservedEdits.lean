@@ -480,7 +480,7 @@ variable {st T : State σ} {a b : ArrivalAt σ} {u : SValuation} {root old new :
 /-- The place written holds a value before the write, which puts an owned one
 there. Then the parameter's new version has a content of its type where the
 old one had. -/
-theorem edit_typed (laws : StateLaws σ) (well : st.WellFormed = true) (rooted : st.formalsRooted = true)
+theorem edit_typed (laws : StateLaws σ) (rooted : st.formalsRooted = true)
     (cover : CoversUnder σ st a u) (after : CoversUnder σ T b u) (formal : st.formal? root = some d)
     (W : Wrote st T a u root old ty p0 p q (some (.owned y))) (root' : (root, new) ∈ T.roots)
     (same : a.sameBut b) (attr : attributedWrite st a root p true = true)
