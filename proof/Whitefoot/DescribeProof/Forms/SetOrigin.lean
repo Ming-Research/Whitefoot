@@ -70,7 +70,7 @@ private theorem set_sends (rd : ActReads σ) (fuel : Nat) {s : Tree}
         intro e he _ _ _
         obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
         obtain ⟨_, _, passed, none_, made'⟩ := RootTypes.mk_at stands mem
-        refine ⟨passed, .inr ⟨none_, ty, ?_⟩⟩
+        refine ⟨passed, .inr ⟨fun _ => trivial, none_, ty, ?_⟩⟩
         change Act.own (takenName pt.pos) ty ∈ e0.acts
         rw [made']
         exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
@@ -106,11 +106,11 @@ private theorem with_leaves {e : SymEdge σ} {x : String} (h : Supplies x e) (le
     Supplies x (match e.call with
       | some c => { e with src := p, call := some { c with after := c.after ++ leaves } }
       | none => { e with src := p, acts := e.acts ++ leaves }) := by
-  rcases h with ⟨passed, ⟨c, called, name⟩ | ⟨none_, ty, mem⟩⟩
+  rcases h with ⟨passed, ⟨c, called, name⟩ | ⟨all, none_, ty, mem⟩⟩
   · rw [called]
     exact ⟨passed, .inl ⟨_, rfl, name⟩⟩
   · rw [none_]
-    exact ⟨passed, .inr ⟨rfl, ty, List.mem_append_left _ mem⟩⟩
+    exact ⟨passed, .inr ⟨all, rfl, ty, List.mem_append_left _ mem⟩⟩
 
 theorem set_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) (live : e.exit = none)
     (one : e.dst.phase = 1) (hs : stmtAt fn.body e.dst.pos = some s0)
@@ -159,7 +159,7 @@ theorem Here.set_value {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (kind : s0.stmt.prod = "set_stmt")
     (update : updatedBy? (R.params src) (R.source src) fn.name (RootTypes.rowStmt fn f.point.pos s0) = none) :
     SlotValue st0 inputs (takenName f.point.pos) := by
-  refine h.result_value accepts reads laws one ?_
+  refine h.result_value (B := fun _ => True) accepts reads laws one (fun _ => trivial) ?_
   intro e he dst
   obtain ⟨mem, none_⟩ := live_edge he
   have stands := h.stands

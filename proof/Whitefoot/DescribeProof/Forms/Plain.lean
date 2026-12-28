@@ -8,7 +8,7 @@ import Whitefoot.DescribeProof.Forms.Writing
 
 At a point of the plain group (`pointGroup`) the row is `stmtRow`'s and the
 edges are `stmtEdges`' of one statement, read by one of `rowReads`
-(`plain_row`). That statement is at a leaving phase, at the phase after an
+(`statement_row`, `moved_row`, `plain_row`). That statement is at a leaving phase, at the phase after an
 atomic statement, a loop that repeats, or at phase 0 with expressions that
 enter no function and make no object (`plain_phase`, `plain_opening`).
 -/
@@ -43,6 +43,7 @@ def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : 
   { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := referentPlaceAt fn pt.pos,
     litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src }
 
+/-- What a position's data are of the statement there. -/
 theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
     ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
       pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
@@ -60,13 +61,14 @@ theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
 
 /-- A point whose row is its own statement's: no stage of a returned list, and
 no part moved. -/
-theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+theorem statement_row_exact (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none) :
-    ∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
+    ∃ pi : PosInfo, pi.stmt = s0.stmt ∧
+      ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
-  refine ⟨pi, {
+  refine ⟨pi, stmt, {
     row := fun act => ?_
     edges := ?_
     scope := scope
@@ -87,12 +89,72 @@ theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
   · unfold pointGroup
     simp only [fn_, Option.bind_some, info, stmt, scope, listed, moved]
 
+theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none) :
+    ∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
+  obtain ⟨pi, _, read⟩ := statement_row_exact (sp := sp) caller fn_ stands listed moved
+  exact ⟨pi, read⟩
+
+/-- A point past the rows by which its statement moves a part: the row and the
+edges are the statement's with the part's name in place of the part. -/
+theorem moved_row_exact {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some pm) (first : pt.phase ≠ 0)
+    (second : pt.phase ≠ afterPartMove) :
+    ∃ pi : PosInfo, ∃ rd fuel written, pi.stmt = pm.stmt ∧
+      ReadAt prm sp src fn pt s0 pi rd fuel written := by
+  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
+  have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
+  have zero : (pt.phase == 0) = false := beq_eq_false_iff_ne.2 first
+  have after : (pt.phase == afterPartMove) = false := beq_eq_false_iff_ne.2 second
+  refine ⟨{ pi with stmt := pm.stmt, scope := pm.names pt.pos ++ pi.scope },
+    { actReads prm sp src fn pt with
+      names := pm.names pt.pos ++ scopeAt fn pt.pos
+      exprTy := fun e => sp.exprTy fn pt.pos (pm.written e) },
+    s0.stmt.tokens.length * 4 + 8,
+    pm.written, rfl, {
+    row := fun act => ?_
+    edges := ?_
+    scope := by rw [scope]
+    fuels := fuels
+    next := next
+    reads := ?_
+    kind := Formed.partMove_prod moved
+    group := ?_
+    whole := fun e => absurd e first }⟩
+  · unfold sourceRowOf sourceRowWith
+    simp only [caller, fn_, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
+    have plain : ({ fn := pt.fn, pos := pt.pos, phase := pt.phase } : SourcePt) = pt := by
+      cases pt with
+      | mk name pos phase from_ =>
+        obtain rfl : from_ = none := caller
+        rfl
+    rw [plain]
+  · unfold symEdgesOf
+    simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  · unfold rowReads
+    rw [stands]
+    refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨pm, ?_, rfl⟩))
+    unfold heldMoves
+    rw [stands]
+    simp [SPt.of_plain caller, ← named, listed, moved]
+  · unfold pointGroup
+    simp only [fn_, Option.bind_some, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
+
+theorem moved_row {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some pm) (first : pt.phase ≠ 0)
+    (second : pt.phase ≠ afterPartMove) :
+    ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
+  obtain ⟨pi, rd, fuel, written, _, read⟩ := moved_row_exact (sp := sp) caller fn_ stands listed moved first second
+  exact ⟨pi, rd, fuel, written, read⟩
+
 theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
     (group : pointGroup prm sp src pt = .plain) :
     ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
-  have same := group
-  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
-  have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
+  obtain ⟨pi, info, stmt, scope, _⟩ := position_info stands
   unfold pointGroup at group
   simp only [fn_, Option.bind_some, info, stmt, scope] at group
   cases listed : listStage? prm src pt.fn s0.stmt pt.phase with
@@ -108,7 +170,7 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
     | none =>
       obtain ⟨pi, read⟩ := statement_row (sp := sp) caller fn_ stands listed moved
       exact ⟨pi, _, _, _, read⟩
-    | some m =>
+    | some pm =>
       simp only [moved] at group
       by_cases first : pt.phase = 0
       · rw [ite_eq_left first] at group
@@ -116,42 +178,8 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
       · rw [ite_eq_right first] at group
         by_cases second : pt.phase = afterPartMove
         · rw [ite_eq_left second] at group
-          cases opening : openingGroup prm sp src pt.fn m.stmt <;> simp [opening] at group
-        · rw [ite_eq_right second] at group
-          have zero : (pt.phase == 0) = false := beq_eq_false_iff_ne.2 first
-          have after : (pt.phase == afterPartMove) = false := beq_eq_false_iff_ne.2 second
-          refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
-            { actReads prm sp src fn pt with
-              names := m.names pt.pos ++ scopeAt fn pt.pos
-              exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
-            s0.stmt.tokens.length * 4 + 8,
-            m.written, {
-            row := fun act => ?_
-            edges := ?_
-            scope := by rw [scope]
-            fuels := fuels
-            next := next
-            reads := ?_
-            kind := Formed.partMove_prod moved
-            group := group.trans same.symm
-            whole := fun e => absurd e first }⟩
-          · unfold sourceRowOf sourceRowWith
-            simp only [caller, fn_, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
-            have plain : ({ fn := pt.fn, pos := pt.pos, phase := pt.phase } : SourcePt) = pt := by
-              cases pt with
-              | mk name pos phase from_ =>
-                obtain rfl : from_ = none := caller
-                rfl
-            rw [plain]
-          · unfold symEdgesOf
-            simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
-            rfl
-          · unfold rowReads
-            rw [stands]
-            refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
-            unfold heldMoves
-            rw [stands]
-            simp [SPt.of_plain caller, ← named, listed, moved]
+          cases opening : openingGroup prm sp src pt.fn pm.stmt <;> simp [opening] at group
+        · exact moved_row caller fn_ stands listed moved first second
 
 section Begins
 

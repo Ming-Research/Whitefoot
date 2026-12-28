@@ -244,7 +244,8 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env entryStart m prior s f 
 
 /-- A conditional whose condition a call returned. -/
 theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
-    (kind : pi.stmt.prod = "if_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
+    (kind : pi.stmt.prod = "if_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
+    (is : s0.stmt.prod = "if_stmt")
     (typed : st0.tyOf (st0.canon s!"{pos}.0 {"result"}") = some (R.setting src).truth)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
     (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
@@ -270,7 +271,7 @@ theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand 
     · simp only [stmtRow, early1, kind, next, Nat.reduceBEq, BEq.rfl, Bool.false_eq_true, List.nil_append, ↓reduceIte]
       rfl
   refine taken_test (P := ⟨name, pos, 1, caller⟩) row (fun k => own_stays stands (leavePhase k))
-    (resumed_quiet stands (.inl (by rw [is]; exact kind))) (yes := s!"{pos}.{1} {"true"}")
+    (resumed_quiet stands (.inl is)) (yes := s!"{pos}.{1} {"true"}")
     (no := s!"{pos}.{1} {"false"}") ?_ steps typed free owned unnamed slot begun
   simp only [stmtEdges, early1, test, named, Option.getD_some, BEq.rfl, List.nil_append, ↓reduceIte]
 
@@ -279,7 +280,7 @@ theorem value_if_after_takes
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "let_stmt") (bound : formOf pi.stmt = none) {w : Tree}
     (form : valueForm? pi.stmt = some w) (cond : w.prod = "value_if") {s0 : Tree}
-    (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
+    (stands : stmtAt fn.body pos = some s0) (is : (valueForm? s0.stmt).isSome = true)
     (typed : st0.tyOf (st0.canon s!"{pos}.0 {"result"}") = some (R.setting src).truth)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
     (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
@@ -305,7 +306,7 @@ theorem value_if_after_takes
         List.nil_append, ↓reduceIte]
       rfl
   refine taken_test (P := ⟨name, pos, 1, caller⟩) row (fun k => own_stays stands (leavePhase k))
-    (resumed_quiet stands (.inr (by rw [is, form]; rfl))) (yes := s!"{pos}.{1} {"true"}")
+    (resumed_quiet stands (.inr is)) (yes := s!"{pos}.{1} {"true"}")
     (no := s!"{pos}.{1} {"false"}") ?_ steps typed free owned unnamed slot begun
   simp only [stmtEdges, early1, test, named, Option.getD_some, BEq.rfl, List.nil_append, ↓reduceIte]
 
