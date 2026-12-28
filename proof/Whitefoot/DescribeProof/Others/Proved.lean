@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.EdgeArrivals
+import Whitefoot.DescribeProof.EdgeLeaves
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Others.Begun
 import Whitefoot.DescribeProof.Others.Places
@@ -200,12 +201,13 @@ theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entry
     OthersLocal R src m prior where
   kept := by
     rintro m0 before rfl s f ready same
-    obtain ⟨_, st, found, _, _, _, rest, frames⟩ := id ready
-    have found0 : m0.strand? s = some st := same.symm.trans found
     have ran := h.earlier so.execution (List.suffix_refl _)
-    obtain ⟨q, at_⟩ := placed_at ran.toLandsAt (plainReady ran) covered (soFar_before so (List.suffix_refl _)) found0 frames
-    obtain ⟨kept, slots, quiet⟩ := others_since h so.execution ready same found0
-    exact ⟨_, kept, slots, quiet, fun state state_ => at_.readable state_⟩
+    obtain ⟨⟨_, step⟩, _⟩ := execution_tail so.execution
+    refine (edge_leaves h so.execution).kept (fun s f st ready same found state state_ x mem p place => .inl ?_) ready same
+    obtain ⟨_, st', found', _, _, _, rest, frames⟩ := ready_of_same (running_of_stepAt step) ready same
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    obtain ⟨q, at_⟩ := placed_at ran.toLandsAt (plainReady ran) covered (soFar_before so (List.suffix_refl _)) found frames
+    exact at_.readable state_ x mem p place
   waited := fun _ _ sub _ _ _ _ _ _ _ _ ready look _ mode frames idle =>
     waited_since h covered so sub ready look mode frames idle
   sits := by

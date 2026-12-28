@@ -1699,6 +1699,7 @@ import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.EdgeArrivals
+import Whitefoot.DescribeProof.EdgeLeaves
 import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.BorrowTarget
 import Whitefoot.DescribeProof.Forms.Simple

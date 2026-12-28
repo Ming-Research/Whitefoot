@@ -372,6 +372,31 @@ theorem SourceRows.of_calls (calls : CallRuns b.code) (accepts : sourceRejection
     · exact .inr ⟨entry, args, g, eq, uncalled_of_plain plain, callee⟩
     · exact .inl ret
 
+/-- Up to the first machine where a site would be launched, the rows whose steps
+were taken are such rows: none of them began a site, whatever its members. What
+the row of `last` does is not asked. -/
+theorem SourceRowsTo.of_launchFree (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
+    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source) {last : Machine SourcePt}
+    (past : PlainPoints.LaunchFree b env last) : SourceRowsTo b env last := by
+  have follow := sitesFollow_of_formed formed
+  have now : ∀ {m s}, StepTaken b env last m s → PlainPoints.LaunchFreeAt b env m := by
+    rintro m s ⟨reach, m1, step, rest⟩
+    exact past m ⟨reach, m1, .strand s, step, rest⟩
+  have back : ∀ {m s}, StepTaken b env last m s → PlainPoints.LaunchFree b env m := by
+    rintro m s ⟨_, m1, step, rest⟩ u ⟨reach, v, from_, first, path⟩
+    exact past u ⟨reach, v, from_, first, path.trans (.step _ _ _ (.strand s) step rest)⟩
+  refine ⟨fun {m s st f store events ctl} took run _ row => .inl ⟨?_, ?_⟩, fun took run called _ => ?_⟩
+  · exact settled_mono (fun _ => uncalled_of_bare) (PlainPoints.rows_plain accepts formed follow texts once
+      (now took) s st f store events ctl run
+      (.inl (plainPoints_running accepts formed follow texts once (back took) (now took) run)) row)
+  · cases ctl with
+    | overlap _ _ _ => exact (now took s st f _ _ _ _ _ run row).elim
+    | _ => exact True.intro
+  · have role := called_role called
+    rw [plainPoints_running accepts formed follow texts once (back took) (now took) run] at role
+    cases role
+
 /-! ## A code whose bodies have no node for a site -/
 
 section Realized

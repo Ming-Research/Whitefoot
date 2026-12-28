@@ -102,6 +102,27 @@ example (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {p : S
       R.ReachedFrom src m prior s f q :=
   (enters_field facts so calls here).returns s f ready arrives p last passes
 
+/-- **The local facts come from the executed prefix.** `LandsAt` speaks of the
+rows already executed and of the last edge; the rows of `m` are asked for their
+own field alone. -/
+example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m) (so : DescribedSoFar (R := R) src env start received m prior)
+    (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
+    (parts : PartsAt R src env start received m prior) :
+    PlainPoints.LaunchFree (R.started src start received) env m ∧ Others.OthersLocal R src m prior ∧
+      ArrivalsReached R src env start m prior ∧ R.DescribedBefore src env start (m :: prior) :=
+  have here := local_of_prefix facts covered h so parts
+  ⟨h.launchFree, here.others, here.incoming, prefix_description facts so calls here⟩
+
+/-- One step more: the source's row, the whole edge with the bodies it enters and
+the other sources of a step there give the evidence at the next machine. -/
+example {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {a b : Machine P} {from_ : StepSource}
+    (reached : Q.Reached a) (runs : ∀ u, UpTo Q.code Q.env a u → Q.AgreedRun u) (edge : Q.Edge a from_ b)
+    (step : stepAt Q.code Q.env a from_ = some b)
+    (others : ∀ u from', Reaches Q.code Q.env (Machine.start Q.code) u → stepAt Q.code Q.env u from' = some b →
+      Q.Landed u ∧ Q.Reached u) : Q.Landed b ∧ Q.EntryNodes b :=
+  ⟨Realized.Landed.step reached runs edge step others, edge.entries⟩
+
 end Arrivals
 
 /-! ## Objects -/
@@ -361,6 +382,123 @@ theorem member_returns (last : Bool) : ∃ a n s g act f, Reaches subject {} (Ma
   exact ⟨a, n, _, g, act, _, reach, step, ready, called, fun eq => (bne_iff_ne.mp apart) eq.symm, readAct_of called,
     below, runs, below.reads, beq_iff_eq.mp which, store⟩
 
+/-! ### After a launch -/
+
+/-- The machine after `k` more steps of the entry's strand. -/
+def onward (env : Env) (a : Machine SourcePt) : Nat → Option (Machine SourcePt)
+  | 0 => some a
+  | k + 1 => (onward env a k).bind fun m => stepAt subject env m (.strand [])
+
+private theorem onward_reaches {env : Env} {a : Machine SourcePt} : ∀ {k : Nat} {m : Machine SourcePt},
+    onward env a k = some m → Reaches subject env a m
+  | 0, m, h => by
+    have h : some a = some m := h
+    rw [Option.some.inj h]
+    exact .refl _
+  | k + 1, m, h => by
+    have h : ((onward env a k).bind fun m => stepAt subject env m (.strand [])) = some m := h
+    obtain ⟨b, before, step⟩ := Option.bind_eq_some_iff.mp h
+    exact (onward_reaches before).tail step
+
+/-- The row a strand runs next launches the site. -/
+private def launchRow (a : Machine SourcePt) : Bool :=
+  (readyOf a).any fun x => (rowOf a x.1 x.2).any fun | .overlap .. => true | _ => false
+
+private theorem launchRow_launches {env : Env} {a : Machine SourcePt} (reach : Reaches subject env (Machine.start subject) a)
+    (h : launchRow a = true) : ¬ PlainPoints.LaunchFreeAt subject env a := by
+  intro free
+  obtain ⟨⟨s, f⟩, mem, ok⟩ := List.any_eq_true.mp h
+  obtain ⟨ctl, row, launch⟩ := any_some ok
+  obtain ⟨st, store, events, look, ran⟩ := row_of row
+  cases ctl with
+  | overlap ms cells next =>
+    exact free s st f store events ms cells next (running_of reach ((readyOf_iff (strandIds_nodup reach)).mp mem) look) ran
+  | _ => cases launch
+
+/-- Each strand's record changed and there was no object, so the step left every
+strand and object there was in the sense of `EdgeLeaves`. -/
+private def allMoved (a n : Machine SourcePt) : Bool :=
+  a.objects.isEmpty && n.strands.all fun y => (n.strand? y.id).map (·.steps) != (a.strand? y.id).map (·.steps)
+
+private theorem moved_leaves {a n : Machine SourcePt} (h : allMoved a n = true) : EdgeLeaves a n := by
+  obtain ⟨none_, all⟩ := Bool.and_eq_true_iff.mp h
+  constructor
+  · intro s f st ready same _
+    obtain ⟨_, y, found, _⟩ := ready
+    obtain rfl : y.id = s := by simpa using List.find?_some (show n.strands.find? (·.id == s) = some y from found)
+    exact absurd (congrArg (Option.map (·.steps)) same)
+      (bne_iff_ne.mp (List.all_eq_true.mp all y (List.mem_of_find?_eq_some found)))
+  · intro o there _
+    refine absurd ?_ there
+    show (a.objects.find? (·.1 == o)).map (·.2) = none
+    rw [List.isEmpty_iff.mp none_]
+    rfl
+
+/-- A test of a step some steps past the machine where the site is launched in order. -/
+private def pastLaunch (test : Machine SourcePt → Machine SourcePt → Bool) : Bool :=
+  (List.range 20).any fun k => (after {} k).any fun a => launchRow a && (List.range 20).any fun i =>
+    (onward {} a i).any fun b => (stepAt subject {} b (.strand [])).any fun n => test b n
+
+private theorem past_of {test : Machine SourcePt → Machine SourcePt → Bool} (h : pastLaunch test = true) :
+    ∃ a b n, Reaches subject {} (Machine.start subject) a ∧ launchRow a = true ∧ Reaches subject {} a b ∧
+      stepAt subject {} b (.strand []) = some n ∧ test b n = true := by
+  obtain ⟨_, _, found⟩ := List.any_eq_true.mp h
+  obtain ⟨a, at_, found⟩ := any_some found
+  obtain ⟨launch, found⟩ := Bool.and_eq_true_iff.mp found
+  obtain ⟨_, _, found⟩ := List.any_eq_true.mp found
+  obtain ⟨b, path, found⟩ := any_some found
+  obtain ⟨n, step, ok⟩ := any_some found
+  exact ⟨a, b, n, after_reaches at_, launch, onward_reaches path, step, ok⟩
+
+/-- Past the launch step, and past a member's return to the next member or to the
+starter, no history is `LaunchFree`: the ownership theorems before a launch say
+nothing there, though no permission was taken. -/
+theorem not_launchFree (test : Machine SourcePt → Machine SourcePt → Bool)
+    (found : pastLaunch (fun b n => test b n && (inOrder n && allMoved b n)) = true) :
+    ∃ b n, Reaches subject {} (Machine.start subject) b ∧ stepAt subject {} b (.strand []) = some n ∧ test b n = true ∧
+      NoneTaken n ∧ ¬ PlainPoints.LaunchFree subject {} n ∧ EdgeLeaves b n := by
+  obtain ⟨a, b, n, reach, launch, path, step, ok⟩ := past_of found
+  obtain ⟨tested, ok⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨none_, moved⟩ := Bool.and_eq_true_iff.mp ok
+  refine ⟨b, n, reaches_append reach path, step, tested, inOrder_iff.mp none_, fun free => ?_, moved_leaves moved⟩
+  refine launchRow_launches reach launch (free a ⟨reach, ?_⟩)
+  cases path with
+  | refl => exact ⟨n, _, step, .refl n⟩
+  | step _ v _ from_ first rest => exact ⟨v, from_, first, rest.tail step⟩
+
+/-- The launch in order. -/
+theorem launch_edge : ∃ b n, Reaches subject {} (Machine.start subject) b ∧
+    stepAt subject {} b (.strand []) = some n ∧ launches b n = true ∧ NoneTaken n ∧
+    ¬ PlainPoints.LaunchFree subject {} n ∧ EdgeLeaves b n :=
+  not_launchFree launches (by decide +kernel)
+
+/-- A member's return, to the next member and to the starter. -/
+theorem return_edge (last : Bool) : ∃ b n, Reaches subject {} (Machine.start subject) b ∧
+    stepAt subject {} b (.strand []) = some n ∧ returns last b n = true ∧ NoneTaken n ∧
+    ¬ PlainPoints.LaunchFree subject {} n ∧ EdgeLeaves b n :=
+  not_launchFree (returns last) (by cases last <;> decide +kernel)
+
+/-- So no arrival of chapter 7's holds at such a machine. -/
+example {Ty : Type} [DecidableEq Ty] {Q : Realized (Started SiteCode) SourcePt Ty} (code_ : Q.code = subject)
+    (env_ : Q.env = {}) {b n : Machine SourcePt} (h : ¬ PlainPoints.LaunchFree subject {} n) : ¬ Q.Arrived n := by
+  intro arrived
+  have free := launchFree_of_arrived arrived
+  rw [code_, env_] at free
+  exact h free
+
+/-- The object states and the kept roots read an edge's structure alone, whichever
+row it is of. -/
+example {R : Reader} {src : SourceProgram} {b n : Machine SourcePt} {before : List (Machine SourcePt)}
+    (edge : EdgeLeaves b n)
+    (placed : ∀ s f st, Ready n s f → n.strand? s = b.strand? s → b.strand? s = some st →
+      ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
+        (R.reading src b before s f).place x.1 = some p →
+          StrandLocal.Readable s st.holding p.root ∨ StrandLocal.Readable f.readAct.1 st.holding p.root) :
+    (∀ s f, Ready n s f → n.strand? s = b.strand? s → ∃ Z : Root → Prop, SameOn Z b.store n.store ∧
+      ∀ x, Z (.binding f.readAct x)) ∧
+    ∀ o, b.obj? o ≠ none → (∀ y ∈ b.strands, o ∉ y.holding) → Kernel.UnheldStates.Left o b n :=
+  ⟨fun _ _ ready same => (edge.kept placed ready same).imp fun _ all => ⟨all.1, all.2.1⟩, edge.objects⟩
+
 /-! ### The first permission -/
 
 private def takes (a n : Machine SourcePt) : Bool :=
@@ -416,6 +554,9 @@ example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {prog
 #print axioms Kernel.DescribeProof.prefix_pieces
 #print axioms Kernel.DescribeProof.prefixes_described
 #print axioms Kernel.DescribeProof.ObjectPrefix.guarded_at
+#print axioms Kernel.DescribeProof.local_of_prefix
+#print axioms launch_edge
+#print axioms return_edge
 #print axioms member_returns
 #print axioms first_permission
 

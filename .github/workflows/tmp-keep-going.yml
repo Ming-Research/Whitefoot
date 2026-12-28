@@ -69,7 +69,7 @@ jobs:
           from concurrent.futures import ThreadPoolExecutor
           one = sys.argv[1]
           files = {}
-          for top in ('Whitefoot',):
+          for top in ('Whitefoot', 'Fixtures'):
               for d, _, fs in os.walk(top):
                   for f in fs:
                       if f.endswith('.lean'):
@@ -94,6 +94,14 @@ jobs:
               for m in files:
                   if m not in stale and any(d in stale for d in deps[m]):
                       stale.add(m); grew = True
+          # Of the fixtures only those that apply the changed theorems.
+          wanted = ['Fixtures.PrefixDescription', 'Fixtures.UnreachedReads', 'Fixtures.CountedRuns']
+          keep, todo = set(), [m for m in wanted if m in files]
+          while todo:
+              m = todo.pop()
+              if m not in keep:
+                  keep.add(m); todo += deps[m]
+          stale = {m for m in stale if m.startswith('Whitefoot') or m in keep}
           print('to elaborate', len(stale), flush=True)
           left = {m: {d for d in deps[m] if d in stale} for m in stale}
           lock = threading.Lock()

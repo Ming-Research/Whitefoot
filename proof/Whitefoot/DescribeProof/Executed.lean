@@ -26,7 +26,7 @@ launched and of no machine after it (`arrived_no_launch`). The ownership of the
 machines after a launch is #1890's.
 
 The old premises give the new ones at every reachable machine
-(`DescribePremises.runs`).
+(`DescribePremises.runsAt`).
 -/
 
 namespace Kernel
@@ -396,7 +396,7 @@ end RunsAt
 
 /-- The old premises: every reachable machine executes its next row as its node
 has it. -/
-theorem DescribePremises.runs (h : DescribePremises w permits src env start received)
+theorem DescribePremises.runsAt (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     RunsAt w permits src env start received m := by

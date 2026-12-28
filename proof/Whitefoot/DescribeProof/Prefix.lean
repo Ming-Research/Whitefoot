@@ -1,6 +1,8 @@
+import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.DescribeProof.ObjectPrefix
+import Whitefoot.DescribeProof.ObjectStates
 import Whitefoot.DescribeProof.Others.Proved
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.SiteReturns
@@ -18,7 +20,11 @@ of the strict predecessors come the eight fields of `PiecesAt` (`others_field`
 to `sites_field`), the description of the machine (`prefix_description`) and,
 along one history, of every machine of it (`prefixes_described`). What an
 outgoing row does is asked separately, once its machine is described
-(`prefix_pieces`). -/
+(`prefix_pieces`).
+
+`local_of_prefix` proves the ownership part of `LocalAt` from what the executed
+rows give (`LandsAt`), where no row launched a site and none is about to. Past a
+launch those fields are inputs, since a launch realizes no node (#1890). -/
 
 namespace Kernel.DescribeProof
 
@@ -234,5 +240,82 @@ theorem prefixes_described (facts : ProgramFacts R src) : ∀ (prior : List (Mac
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
       exact outgoing _ _ (List.suffix_refl _) so
     · exact calls n later shorter
+
+/-! ## The ownership part of the local facts, before any launch -/
+
+/-- The fields of `LocalAt` that other parts' proofs give, and what
+`local_of_prefix` takes of earlier rows.
+
+- `plain`: no strand of `m` stands ready to launch a site. At such a machine no
+  row's edge arrived at the site, and `SiteStepsTake` speaks of it;
+- `steps`: the edges the rows already executed took;
+- `expressions`: what the last row evaluated. -/
+structure PartsAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  plain : Others.PlainReady m
+  steps : ∀ n later, (n :: later) <:+ prior → StepsTakeEdges R src env start n later
+  expressions : ∀ n later, prior = n :: later → ExpressionsTake R src env start n later
+  localReturns : ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior
+  externalReturns : ReturnReadsOf R src (fun callee => (R.declaration src callee).isSome = true) m prior
+  invariants : InvariantReads R src m prior
+  entries : EntryDescribed R src env start m prior
+  store : ReturnKeepsStore R src env start m prior
+  guarantees : ReturnGivesGuarantees R src env start m prior
+  inPlace : InPlaceCallDescribed R src env start m prior
+  host : HostCallDescribed R src env start m prior
+  entry : JoinsEnter R src m prior
+  further : IterationKeeps R src m prior
+  local_ : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n
+
+/-- **What the executed rows give of a machine's local facts.** The kept roots,
+the bindings valid at an arrival's moment, the arrivals of the last row and what
+the last step did to the shared objects are proved; `parts` has the rest. Of the
+row of `m` nothing is taken but that it launches no site. -/
+theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m)
+    (so : DescribedSoFar (R := R) src env start received m prior) (parts : PartsAt R src env start received m prior) :
+    LocalAt R src env start received m prior where
+  source := fun _ _ _ _ _ _ _ _ _ row => SiteCode.has_of_ran h.contexts.sites
+    (Others.ready_plain (h.earlier so.execution row.before) row.ready) row.row
+  counted := fun _ mem => by
+    obtain ⟨_, _, eq⟩ := List.append_of_mem mem
+    exact (h.suffix so.execution ⟨_, eq.symm⟩).countedAt
+  localReturns := parts.localReturns
+  externalReturns := parts.externalReturns
+  invariants := parts.invariants
+  entries := parts.entries
+  store := parts.store
+  guarantees := parts.guarantees
+  inPlace := parts.inPlace
+  host := parts.host
+  entry := parts.entry
+  further := parts.further
+  back := fun _ _ ready arrives _ _ moment state x => moment_back h so.execution ready arrives moment state x
+  others := Others.others_local h parts.plain covered so
+  incoming := Arrivals.arrivals_reached covered facts.known facts.parts h parts.plain so
+    (Others.keeps_arrivals h parts.plain covered so) parts.steps
+  objects := by
+    rintro n rest rfl
+    exact ObjectStates.objectStep h covered (parts.expressions n rest rfl) so
+  rows := .of_launchFree (sourceJudged h.accepts) h.contexts.sites h.rows.texts h.rows.once h.launchFree
+  local_ := parts.local_
+
+/-- The description of a machine from its executed prefix, before any launch. -/
+theorem landed_description {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
+    (parts : PartsAt R src env start received m prior) : R.DescribedBefore src env start (m :: prior) :=
+  prefix_description facts so calls (local_of_prefix facts covered h so parts)
+
+/-- The eight fields there, with the outgoing rows apart. -/
+theorem landed_pieces {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
+    (parts : PartsAt R src env start received m prior)
+    (outgoing : R.Described src env start (m :: prior) → ArrivalsReached R src env start m prior →
+      RowsTake R src env start m prior) : PiecesAt R src env start m prior :=
+  prefix_pieces facts so calls (local_of_prefix facts covered h so parts) outgoing
 
 end Kernel.DescribeProof
