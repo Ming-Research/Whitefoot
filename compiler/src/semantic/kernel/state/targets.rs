@@ -680,6 +680,7 @@ impl State<'_> {
     }
 
     /// Every distinct place `naming` may name, `None` where one is not known.
+    #[cfg(test)]
     pub(super) fn targets(&mut self, naming: &Naming) -> Result<Option<Vec<Target>>, StateFailure> {
         let mut found = Vec::new();
         let mut visited = std::collections::HashSet::new();
@@ -703,6 +704,7 @@ impl State<'_> {
 
     /// The one place `naming` names; `None` where it names several, or none
     /// known.
+    #[cfg(test)]
     pub(super) fn single_target(&mut self, naming: &Naming) -> Result<Option<Target>, StateFailure> {
         let Some(targets) = self.targets(naming)? else {
             return Ok(None);

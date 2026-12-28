@@ -5,6 +5,7 @@ termination contract for ordinary loops and recursive functions, the
 propagation of a may-not-return declaration, and finite execution of each
 atomic guard evaluation and block execution.
 
+[Step 3](CENSUS.md) counts the edits and open obligations on three corpora.
 [Corpus and script probes](corpus-probes.md) separate what the switched
 checker can see from observations on the original Firn program.
 
