@@ -111,7 +111,7 @@ theorem host_referent (h : DescribePremises w permits src env start received)
   rw [DescribeProof.ReferencesSelect.tagsAt_owned left] at steps
   rcases how with same | ⟨_, b, got, good⟩
   · obtain ⟨u, found⟩ := Option.isSome_iff_exists.mp present
-    refine ⟨td, u, steps, ?_, path_typed h.laws steps rfl old found⟩
+    refine ⟨td, u, steps, ?_, leads_typed h.laws steps rfl old found⟩
     rw [← at2, ← found, ← at1]
     unfold ownedAt
     rw [same]

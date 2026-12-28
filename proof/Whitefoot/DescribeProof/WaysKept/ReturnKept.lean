@@ -15,6 +15,7 @@ its type. How the call ended tells which proof gives it: a host's writes
 namespace Kernel.WaysKept
 
 open DescribeProof DescribeProof.Formed StateProof.Extend
+open DescribeProof.HeldReferences (Aligned)
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
