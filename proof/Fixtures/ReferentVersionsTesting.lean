@@ -297,14 +297,14 @@ example : ProjectedElementsHeld stSetting via (valuation vacant) atRead [edit [.
   obtain rfl := List.mem_singleton.mp mem
   cases place
 
-example : ¬ ThroughElementsHeld stSetting via (valuation vacant) [edit [.field "lo"]] := by
+example : ¬ ThroughElementsHeld stSetting via (valuation vacant) atRead [edit [.field "lo"]] := by
   intro holds
   have bad := holds _ List.mem_cons_self "holder" [.index "i", .field "lo"] rfl
     target List.mem_cons_self rfl "i" [.field "lo"] rfl (by simp)
-    formal rfl rfl (pl "xs").run [slot] [] rfl 0 slot rfl "now" vacant rfl rfl
+    formal rfl rfl rfl (pl "xs").run [slot] [] rfl 0 slot rfl "now" vacant rfl rfl
   cases bad
 
-example : ThroughElementsHeld stSetting via (valuation vacant) [edit []] := by
+example : ThroughElementsHeld stSetting via (valuation vacant) atRead [edit []] := by
   intro act mem ref path place t member _ i rest eq more
   obtain rfl := List.mem_singleton.mp mem
   cases place
@@ -313,8 +313,8 @@ example : ThroughElementsHeld stSetting via (valuation vacant) [edit []] := by
   cases eq
   exact absurd rfl more
 
-example : ThroughElementsHeld stSetting via (valuation filled) [edit [.field "lo"]] := by
-  intro act mem ref path place t member _ i rest eq more d found _ b es ks cap j p slotAt ver w root value
+example : ThroughElementsHeld stSetting via (valuation filled) atRead [edit [.field "lo"]] := by
+  intro act mem ref path place t member _ i rest eq more d found _ _ b es ks cap j p slotAt ver w root value
   obtain rfl := List.mem_singleton.mp mem
   cases place
   change t ∈ [target] at member

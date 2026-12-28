@@ -388,7 +388,8 @@ def endedParameter (after : String) : String :=
 
 #eval show IO Unit from do
   let bad := report "ended parameter" "f" (endedParameter "Missing()") fun ss =>
-    ss.any (·.2.any fun s => s.unheld == ["q^"]) && ss.all (·.2.all fun s => s.ended.isEmpty && s.unlike.isEmpty)
+    ss.any (·.2.any fun s => s.unheld == ["q^"]) &&
+      ss.all (·.2.all fun s => s.ended.isEmpty && s.unlike.all (· == "q^"))
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## What the source machine admits as an in-place operation

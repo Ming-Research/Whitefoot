@@ -66,20 +66,21 @@ theorem FilledSlots.mixed (before : FilledSlots h (some w))
   · rw [full]
     rfl
 
-variable {σ : StateSetting} {row : List RowEntry} {root : String} {d : FormalReads}
+variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {root : String} {d : FormalReads}
   {ty : σ.Ty} {s t : Store} {cuts : List Path}
 
 theorem ValueAt.assembled (laws : StateLaws σ)
-    (before : ValueAt σ row s root d ty h (some w))
+    (before : ValueAt σ row alive s root d ty h (some w))
     (actual : captureContents t h = some x) (there : ReferentThere σ t ty h)
     (closed : ∀ r s, N r → N (r ++ s))
     (laid : DiffersAt N R w m) (mix : Mix w x m)
     (plan : CallCuts σ row d ty h (HeaderChange N R w m) w t cuts)
     (agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      AgreesAt t e h (some m)) : ValueAt σ row t root d ty h (some m) := by
+      AgreesAt t e h (some m)) : ValueAt σ row alive t root d ty h (some m) := by
   have full := filled_there there
   rw [actual] at full
-  refine ⟨plan.rebuild laws before.base ?_ ?_ there agree, rfl, before.filled.mixed full mix, agree⟩
+  refine ⟨plan.rebuild laws before.base ?_ ?_ there agree, fun _ => rfl,
+    fun tracked => (before.filled tracked).mixed full mix, agree⟩
   · intro p off
     rcases unchanged_node laid closed p (fun h => off p h (List.prefix_refl _)) with eq | shape
     · rw [shapeAt_some, shapeAt_some, eq]
@@ -93,8 +94,8 @@ theorem ValueAt.assembled (laws : StateLaws σ)
 /-- The selected symbolic input y agrees with the physical input x
 at row cuts. Elsewhere the overlay can retain the entering version w. -/
 theorem ValueAt.header (laws : StateLaws σ)
-    (before : ValueAt σ row s root d ty h (some w))
-    (incoming : ValueAt σ row t root d ty h (some y))
+    (before : ValueAt σ row alive s root d ty h (some w))
+    (incoming : ValueAt σ row alive t root d ty h (some y))
     (actual : captureContents t h = some x) (there : ReferentThere σ t ty h)
     (closed : ∀ r s, N r → N (r ++ s))
     (change : DiffersAt N R w y) (laid : DiffersAt N R w m)
@@ -102,7 +103,7 @@ theorem ValueAt.header (laws : StateLaws σ)
     (reach : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       ∀ cut z, CutPath e h cut z → StateProof.Reaches m cut ∧ StateProof.Reaches x cut)
     (plan : CallCuts σ row d ty h (HeaderChange N R w m) w t cuts) :
-    ValueAt σ row t root d ty h (some m) := by
+    ValueAt σ row alive t root d ty h (some m) := by
   have agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       AgreesAt t e h (some m) := by
     intro e mem cat param cut z path

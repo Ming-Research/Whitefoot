@@ -14,7 +14,7 @@ open StateProof StateProof.CallWrites
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v u : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-  {root : String} {row : List RowEntry} {d : FormalReads} {ty : σ.Ty} {h : Held}
+  {root : String} {row : List RowEntry} {alive : String → Prop} {d : FormalReads} {ty : σ.Ty} {h : Held}
 
 /-- Both paths continue from the same cut by the same suffix. This
 requires a cut at or above the window, even for an operation on length. -/
@@ -23,10 +23,10 @@ def BelowCut (row : List RowEntry) (d : FormalReads) (h : Held) (p : Place) (q :
     ∃ cut z tail, CutPath e h cut z ∧ q = cut ++ tail ∧ p = z.below tail
 
 theorem ValueAt.window {s : Store} {w : Option Owned} {p : Place} {q : Path}
-    (value : ValueAt σ row s root d ty h w) (below : BelowCut row d h p q) :
+    (value : ValueAt σ row alive s root d ty h w) (below : BelowCut row d h p q) :
     w.bind (·.at? q) = ownedAt s p := by
   obtain ⟨e, mem, cat, param, cut, z, tail, path, rfl, rfl⟩ := below
-  obtain ⟨x, eq⟩ := Option.isSome_iff_exists.mp value.present
+  obtain ⟨x, eq⟩ := Option.isSome_iff_exists.mp (value.present (tracked_row mem cat param))
   subst w
   exact (value.agrees e mem cat param).suffix path tail
 
@@ -64,13 +64,31 @@ theorem ValueAt.stored {op name before : String} {k : Nat} {target : TableTarget
     (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
     (node : (callValued σ st info).node? name =
       some ⟨name, .ver (.stored before (tableCall st info op) k target), ty⟩)
-    (value : ValueAt σ row b.store root d ty h (contentValue (evalAll σ u (callValued σ st info)) before))
+    (value : ValueAt σ row alive b.store root d ty h (contentValue (evalAll σ u (callValued σ st info)) before))
     (under : ∀ p q, target.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q) :
     contentIn (evalAll σ u (callValued σ st info)) name =
       contentIn (evalAll σ u (callValued σ st info)) before := by
   have read := stored_content_at laws wf formed returned table member supply node
   let memo := evalAll σ u (callValued σ st info)
-  obtain ⟨x, old⟩ := Option.isSome_iff_exists.mp value.present
+  -- A target that selects no place is given nothing, whatever the version holds.
+  rcases place : target.place v (evalAll σ v st) with _ | at_
+  · have none_ : ∀ y, (tableCall st info op).puts σ v (evalAll σ v st) st.tyOf k target y = none := by
+      intro y
+      unfold TableCall.puts
+      rw [place]
+      cases (tableCall st info op).gives σ v (evalAll σ v st) st.tyOf with
+      | none => rfl
+      | some pair =>
+        obtain ⟨_, _⟩ := pair
+        rfl
+    dsimp only at read
+    cases old : contentValue (evalAll σ u (callValued σ st info)) before with
+    | none => rw [old] at read; exact read
+    | some y => rw [old, Option.bind_some, none_] at read; exact read
+  have tracked : Tracked row alive root d := by
+    obtain ⟨e, mem, cat, param, _⟩ := under at_.1 at_.2 place
+    exact tracked_row mem cat param
+  obtain ⟨x, old⟩ := Option.isSome_iff_exists.mp (value.present tracked)
   have held : contentIn memo before = some (.owned x) := by
     change ownedOf (contentIn memo before) = some x at old
     cases prev : contentIn memo before with
@@ -84,10 +102,10 @@ theorem ValueAt.stored {op name before : String} {k : Nat} {target : TableTarget
   cases put : (tableCall st info op).puts σ v (evalAll σ v st) st.tyOf k target x with
   | none => rw [put] at read; exact read
   | some y =>
-    obtain ⟨p, q, place, _, after, _⟩ := stored_window_at wf formed args returned table windows member put
-    have prior := value.window (under p q place)
+    obtain ⟨p, q, chosen, _, after, _⟩ := stored_window_at wf formed args returned table windows member put
+    have prior := value.window (under p q chosen)
     rw [old, Option.bind_some] at prior
-    have eq := puts_same put place (prior.trans after.symm)
+    have eq := puts_same put chosen (prior.trans after.symm)
     rw [put] at read
     subst y
     exact read.trans held.symm

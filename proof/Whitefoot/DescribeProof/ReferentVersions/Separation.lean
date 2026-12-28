@@ -38,7 +38,7 @@ theorem CutPath.held {e : RowEntry} {q : Path} (cut : CutPath e h q p) :
     obtain ⟨_, _, _, found⟩ := cut
     exact ⟨p, List.mem_of_getElem? found, ov_covers_refl p⟩
 
-variable {α : Type} {body : Body α} {saved : Store} {act : ActId}
+variable {α : Type} {body : Body α} {saved : Store} {act : ActId} {alive : String → Prop}
 
 /-- Match the symbolic row to the ownership frame. This comparison
 uses the saved argument, even after an assignment to the parameter.
@@ -108,9 +108,9 @@ theorem Edit.values {wk : WriteKind} {c : Option Held} (edit : Edit st T a b u w
     (cover : CoversUnder σ st a v) (after : CoversUnder σ T b u) (keeps : KeepsInputs st v u)
     (separate : Separate st a) (rows : CutRows st a saved body act)
     (apart : ParameterWritesApart saved body act)
-    (before : AtFormals st v (ValueAt σ body.row a.store))
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
     (filled : (st.formal? root).isSome = true → (∃ y, c = some (.owned y)) ∧ (ownedAt a.store p).isSome = true) :
-    AtFormals T u (ValueAt σ body.row b.store) := by
+    AtFormals T u (ValueAt σ body.row alive b.store) := by
   refine values_written laws well rooted cover after before keeps edit filled ?_
   intro r d ne formal h cap e mem _ name path z cut
   obtain ⟨ver, _, _, found, _⟩ := before r d formal

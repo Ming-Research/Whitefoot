@@ -14,10 +14,10 @@ namespace Kernel.ReferentVersions
 open StateProof
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v u : SValuation}
-  {row : List RowEntry}
+  {row : List RowEntry} {alive : String → Prop}
 
-theorem values_untouched (before : AtFormals st v (ValueAt σ row a.store))
-    (kept : Untouched σ st v a b) : AtFormals st v (ValueAt σ row b.store) := by
+theorem values_untouched (before : AtFormals st v (ValueAt σ row alive a.store))
+    (kept : Untouched σ st v a b) : AtFormals st v (ValueAt σ row alive b.store) := by
   intro r d formal
   obtain ⟨ver, ty, h, root, entry, cap, value⟩ := before r d formal
   refine ⟨ver, ty, h, root, entry, cap, value.kept ?_⟩
@@ -83,9 +83,9 @@ theorem values_settled {C P : Type} [BEq P] [SymCode C P σ] {c : C}
     (params : ∀ r d, st.formal? r = some d → ParameterRoot st d)
     (settled : Settles c derives p inputs a b) (took : b.took = a.took)
     (witness : ∃ u, inputs u ∧ CoversUnder σ st a u)
-    (before : ∀ u, inputs u → CoversUnder σ st a u → AtFormals st u (ValueAt σ row a.store))
+    (before : ∀ u, inputs u → CoversUnder σ st a u → AtFormals st u (ValueAt σ row alive a.store))
     (given : inputs v) (last : CoversUnder σ st b v) :
-    AtFormals st v (ValueAt σ row b.store) := by
+    AtFormals st v (ValueAt σ row alive b.store) := by
   obtain ⟨u, hu, first⟩ := witness
   have old := covered_before laws well first last settled.1 settled.2.1 took params
     (settled.2.2 st state u hu first)

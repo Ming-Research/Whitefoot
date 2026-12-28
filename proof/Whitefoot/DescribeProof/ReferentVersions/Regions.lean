@@ -16,7 +16,7 @@ open StateProof StateProof.CallWrites StateProof.CallReads StateProof.Writes
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v u : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-  {row : List RowEntry}
+  {row : List RowEntry} {alive : String → Prop}
 
 theorem call_rooted (formed : info.formedIn st = true) : st.formalsRooted = true := by
   unfold CallInfo.formedIn at formed
@@ -76,13 +76,13 @@ structure RegionCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
     ReferentThere σ b.store ty c ∧ ∀ x, contentValue (evalAll σ v st) old = some x →
       ∀ p, PathAt st info v a.store r p → ∃ q, TypedCut σ row d ty c x b.store q ∧ q <+: p
 
-theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row a.store))
+theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store))
     (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
     (kept : KeepsInputs st v u) (place : u.place = v.place) (took : u.took = v.took)
     (inputs : CallInputs st info b u) (cuts : RegionCuts row st info a b v u) :
-    AtFormals (callWritten σ st info) u (ValueAt σ row b.store) := by
+    AtFormals (callWritten σ st info) u (ValueAt σ row alive b.store) := by
   have fold := regions_reached laws wf formed cover returned kept place took inputs
   have after := fold.inv.wf.wellFormed
   have sub := fold.inv.rooted.adds.nodes

@@ -20,17 +20,17 @@ variable {s t : Store} {e : RowEntry} {h : Held} {cut : Path} {z : Place}
 
 /-- For a window field the caller supplies the prefix ending at the
 field. An entry for its length alone has a longer prefix. -/
-theorem ValueAt.reference_cut {σ : StateSetting} {row : List RowEntry} {root : String}
+theorem ValueAt.reference_cut {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {root : String}
     {d : FormalReads} {ty : σ.Ty} {base : Place} {keys : List Place}
-    (value : ValueAt σ row s root d ty (.ref base keys) (some old))
+    (value : ValueAt σ row alive s root d ty (.ref base keys) (some old))
     (member : e ∈ row) (writes : e.cat = .writes) (param : e.path.param = d.parameter)
     (prefix_ : cut = e.path.below) : old.at? cut = ownedAt s (base.below cut) :=
   value.agrees e member writes param cut _ ⟨prefix_, rfl⟩
 
 /-- The index refers to the saved list, even for a noncontiguous run. -/
-theorem ValueAt.range_cut {σ : StateSetting} {row : List RowEntry} {root : String}
+theorem ValueAt.range_cut {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {root : String}
     {d : FormalReads} {ty : σ.Ty} {base : RunBase} {es keys : List Place} {i : Nat}
-    (value : ValueAt σ row s root d ty (.range base es keys) (some old))
+    (value : ValueAt σ row alive s root d ty (.range base es keys) (some old))
     (member : e ∈ row) (writes : e.cat = .writes) (param : e.path.param = d.parameter)
     (whole : e.path.steps = []) (slot : es[i]? = some z) : old.at? [i] = ownedAt s z :=
   value.agrees e member writes param [i] z ⟨whole, i, rfl, slot⟩

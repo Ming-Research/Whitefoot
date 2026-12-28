@@ -34,13 +34,14 @@ def VersionStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
 
 /-- A selected target may be the only use of the range. The position
 in the original capture, not an offset relative to a subrange, indexes
-the version. Selecting just a slot requires no value there. -/
-def ThroughElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation)
+the version. Selecting just a slot requires no value there. The target's
+parameter must still be valid: one that ended can lack the element. -/
+def ThroughElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (later : List (Act σ)) : Prop :=
   ∀ act ∈ later, ∀ ref path, act.place? = some ⟨.through ref, path⟩ →
     ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
     ∀ i rest, t.capture.below ++ path = .index i :: rest → rest ≠ [] →
-    ∀ d, st.formal? t.root = some d → d.mode.isSome = true →
+    ∀ d, st.formal? t.root = some d → d.mode.isSome = true → formalValid st a t.root = true →
     ∀ b es ks, contentIn (evalAll σ v st) d.capture = some (.range b es ks) →
     ∀ (j : Nat) p, es[j]? = some p →
     ∀ ver w, st.rootVer t.root = some ver → contentValue (evalAll σ v st) ver = some w →
@@ -56,7 +57,7 @@ structure ReferentVersionsAt (st : State σ) (v : SValuation) (a : ArrivalAt σ)
   direct : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
     (st.formal? r).isSome = true → formalValid st a r = true → ReferentContent st v r
   projected : ProjectedElementsHeld σ st v a later
-  through : ThroughElementsHeld σ st v later
+  through : ThroughElementsHeld σ st v a later
 
 /-- The content required to walk below a valid parameter at any cut of
 a transfer. -/
@@ -69,9 +70,16 @@ def ReferentVersionsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
       ReferentVersionsAt (st.applyAll pre) v b post
 
-/-- Each parameter's referent has its content at any cut of a transfer,
-whether or not a later act walks below it. Borrowing the referent itself walks
-no step, so `ReferentVersionsAt.direct` leaves that use out. -/
+/-- The referent of each parameter that is valid at a cut of a transfer has its
+content there, whether or not a later act walks below it. Borrowing the referent
+itself walks no step, so `ReferentVersionsAt.direct` leaves that use out.
+
+A parameter that ended can have none. A callee's row need not name a parameter
+it does not use, and its write through another one may then replace what the
+first refers to. A loop that writes through a reference it does not know the
+place of lists every referent in scope, and its header takes the content of
+such a version from the store, which holds nothing there
+(`endedParameter` in `Fixtures/ReferentVersions.lean`). -/
 def ReferentContentsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ p st a inputs, VersionStart R src m prior p st a inputs →
@@ -79,7 +87,8 @@ def ReferentContentsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
       acts = pre ++ post →
     ∀ b out, ActsTaken (R.setting src) st pre a b inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
-      ∀ r, ((st.applyAll pre).formal? r).isSome = true → ReferentContent (st.applyAll pre) v r
+      ∀ r, ((st.applyAll pre).formal? r).isSome = true → formalValid (st.applyAll pre) b r = true →
+        ReferentContent (st.applyAll pre) v r
 
 /-! ## Writes through a reference
 
@@ -251,7 +260,7 @@ theorem OnEdge.versionsAt {R : Reader} {src : SourceProgram} {env : Env} {start 
     (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers
   exact all.restrict fun _ mem => List.mem_append_left _ mem
 
-/-- The content of each parameter's referent along a row's edge. -/
+/-- The content of each valid parameter's referent along a row's edge. -/
 theorem OnEdge.contentAt {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {acts : List (Act (R.setting src))} {state : State (R.setting src)}
@@ -259,11 +268,12 @@ theorem OnEdge.contentAt {R : Reader} {src : SourceProgram} {env : Env} {start :
     (edge : OnEdge R src m prior s f acts state b held)
     (contents : ReferentContentsHeld R src env start m prior)
     (given : held v) (covers : CoversUnder (R.setting src) state b v)
-    {r : String} (known : (state.formal? r).isSome = true) : ReferentContent state v r := by
+    {r : String} (known : (state.formal? r).isSome = true) (valid : formalValid state b r = true) :
+    ReferentContent state v r := by
   obtain ⟨initial, first, before, after, inputs, transfer, eq, from_, taken⟩ := edge
   subst state
   exact contents (SPt.of f.point) initial first inputs (.inr ⟨s, f, rfl, from_⟩) _ before
-    (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers r known
+    (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers r known valid
 
 /-- The part of `LeadsAlike` needed by a row. Its remaining acts may
 be just a prefix of the transfer's remaining acts. -/

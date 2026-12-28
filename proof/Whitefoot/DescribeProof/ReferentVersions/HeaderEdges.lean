@@ -16,15 +16,21 @@ namespace Kernel.ReferentVersions
 
 open StateProof StateProof.Growing StateProof.Iterations StateProof.HeaderPlaces FormsProof
 
-variable {σ : StateSetting} {row : List RowEntry} {a : ArrivalAt σ} {v w : SValuation}
+variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {a : ArrivalAt σ} {v w : SValuation}
   {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : ArrivalAt σ} {initial : SValuation}
 
-/-- The physical facts still needed for one selected input. -/
-structure HeaderCuts (row : List RowEntry) (entering input : State σ) (h : HeaderInfo)
+/-- The physical facts still needed for one selected input. What the store
+holds at a place a header lists has its type there also where the parameter
+ended. A list of parts of a referent comes of the parameter's own writes, which
+its row names. -/
+structure HeaderCuts (row : List RowEntry) (alive : String → Prop) (entering input : State σ) (h : HeaderInfo)
     (nexts : List (State σ)) (a : ArrivalAt σ) (v : SValuation) : Prop where
   stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
-      ReferentThere σ a.store ty c
+      ReadBase σ ty (captureContents a.store c) d.mode.isSome ∧
+        (Tracked row alive r d → ReferentThere σ a.store ty c)
+  partly : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
+      (h.placesOf r).any ChangedPlace.whole = false → ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
   cuts : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (h.placesOf r).any ChangedPlace.whole = false → ∀ ev ty c o x,
       entering.rootVer r = some ev → entering.tyOf ev = some ty →
@@ -44,10 +50,10 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     (edge : input = entering ∨ input ∈ nexts) (kept : h.keptByNexts entering nexts = true)
     (keeps : KeepsInputs entering v w) (own : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2)
     (cover : CoversUnder σ input a v)
-    (entry : HeaderStart row entering v prior initial)
-    (incoming : AtFormals input v (ValueAt σ row a.store))
-    (facts : HeaderCuts row entering input h nexts a v) :
-    AtFormals (header σ derives entering h).readMeasures w (ValueAt σ row a.store) := by
+    (entry : HeaderStart row alive entering v prior initial)
+    (incoming : AtFormals input v (ValueAt σ row alive a.store))
+    (facts : HeaderCuts row alive entering input h nexts a v) :
+    AtFormals (header σ derives entering h).readMeasures w (ValueAt σ row alive a.store) := by
   have start := entry.carried wf
   have parts := headerParts_of laws formed
   have shares : SharesRoots entering input := by
@@ -62,12 +68,8 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
       exact fun _ h => h
     exact backedge_nodes laws kept next
   have rooted := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp kept).1).1
-  refine AtFormals.atHeader laws derives wf formed shares rooted values kept edge ?_ cover incoming
-    keeps own facts.stored ?_
-  · intro r d ver formal root
-    obtain ⟨_, _, _, old, _, _, val⟩ := start r d formal
-    cases old.symm.trans root
-    exact val.present
+  refine AtFormals.atHeader laws derives wf formed shares rooted values kept edge start cover incoming
+    keeps own facts.stored (fun r d formal written part => .inr (facts.partly r d formal written part)) ?_
   intro r d formal written partial_ ev ty c prev first type last entryTy cap now there range x actual
   obtain ⟨old, t, saved, oldRoot, oldType, oldCap, before⟩ := start r d formal
   have same := Option.some.inj (oldRoot.symm.trans first)
@@ -79,7 +81,8 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   have inputTy := (tyOf_cases wf shares.wf values (.inl hasTy)).trans oldType
   have typeEq := Option.some.inj (inputTy.symm.trans entryTy)
   subst t
-  obtain ⟨o, oldVal⟩ := Option.isSome_iff_exists.mp before.present
+  have tracked : Tracked row alive r d := .inr (facts.partly r d formal written partial_)
+  obtain ⟨o, oldVal⟩ := Option.isSome_iff_exists.mp (before.present tracked)
   rw [oldVal] at before
   refine ⟨o, oldVal, ?_⟩
   have evidence := facts.cuts r d formal written partial_ ev ty c o x first type oldCap oldVal actual
@@ -107,7 +110,7 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     intro b hb eq
     exact Bool.eq_false_iff.mpr (List.any_eq_false.mp partial_ b.2
       (List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨hb, beq_iff_eq.mpr eq⟩, rfl⟩)))).1
-  obtain ⟨y, finish⟩ := Option.isSome_iff_exists.mp now.present
+  obtain ⟨y, finish⟩ := Option.isSome_iff_exists.mp (now.present tracked)
   rw [finish] at now
   have change := backedge_differs laws wf shares.wf formed kept next cover part first last type oldVal finish
   rw [projection_mode formal] at change
@@ -130,14 +133,14 @@ theorem values_header (derives : State σ → Obligation → Bool)
     (laws : StateLaws σ) (wf : entering.WellFormed = true)
     (all : ∀ st ∈ nexts, st.WellFormed = true) (formed : h.formedIn entering nexts = true)
     (edge : input = entering ∨ input ∈ nexts) (kept : h.keptByNexts entering nexts = true)
-    {out : SValuation → Prop} (incoming : ValuesUnder row input a out)
+    {out : SValuation → Prop} (incoming : ValuesUnder row alive input a out)
     (base : input ∈ nexts → ∀ u, out u → CoversUnder σ input a u →
-      ∃ b initial, HeaderStart row entering u b initial)
-    (facts : ∀ u, out u → CoversUnder σ input a u → HeaderCuts row entering input h nexts a u) :
-    ValuesUnder row (header σ derives entering h).readMeasures a (FromHeader entering input h a out) := by
+      ∃ b initial, HeaderStart row alive entering u b initial)
+    (facts : ∀ u, out u → CoversUnder σ input a u → HeaderCuts row alive entering input h nexts a u) :
+    ValuesUnder row alive (header σ derives entering h).readMeasures a (FromHeader entering input h a out) := by
   rintro u ⟨v, prior_, raw, keeps, _, own⟩ _
   have current := incoming v prior_ raw
-  have entry : ∃ b initial, HeaderStart row entering v b initial := by
+  have entry : ∃ b initial, HeaderStart row alive entering v b initial := by
     rcases edge with eq | next
     · subst input
       exact ⟨a, v, raw, fun _ _ => rfl, current⟩
@@ -148,11 +151,11 @@ theorem values_header (derives : State σ → Obligation → Bool)
 def nextStates (code : SrcCode σ) (derives : State σ → Obligation → Bool) (q : SPt) :=
   (SymCode.nextInputs code q).filterMap fun (p, acts) => (stateAt code derives p).map (·.applyAll acts)
 
-structure HeaderSupport (row : List RowEntry) (entering input : State σ) (h : HeaderInfo)
+structure HeaderSupport (row : List RowEntry) (alive : String → Prop) (entering input : State σ) (h : HeaderInfo)
     (nexts : List (State σ)) (a : ArrivalAt σ) (out : SValuation → Prop) : Prop where
   base : input ∈ nexts → ∀ u, out u → CoversUnder σ input a u →
-    ∃ b initial, HeaderStart row entering u b initial
-  facts : ∀ u, out u → CoversUnder σ input a u → HeaderCuts row entering input h nexts a u
+    ∃ b initial, HeaderStart row alive entering u b initial
+  facts : ∀ u, out u → CoversUnder σ input a u → HeaderCuts row alive entering input h nexts a u
 
 theorem header_at_transfer {code : SrcCode σ} {derives : State σ → Obligation → Bool}
     (laws : StateLaws σ) (formed : CodeFormed σ code derives)
@@ -161,9 +164,9 @@ theorem header_at_transfer {code : SrcCode σ} {derives : State σ → Obligatio
     (state : stateAt code derives q = some T) (into : SymCode.into code q = .header e eacts h)
     (at_ : stateAt code derives p = some st) (enter : stateAt code derives e = some est)
     (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs code q)
-    (incoming : ValuesUnder row (st.applyAll acts) a out)
-    (support : HeaderSupport row (est.applyAll eacts) (st.applyAll acts) h (nextStates code derives q) a out) :
-    ValuesUnder row (header σ derives (est.applyAll eacts) h).readMeasures a
+    (incoming : ValuesUnder row alive (st.applyAll acts) a out)
+    (support : HeaderSupport row alive (est.applyAll eacts) (st.applyAll acts) h (nextStates code derives q) a out) :
+    ValuesUnder row alive (header σ derives (est.applyAll eacts) h).readMeasures a
       (FromHeader (est.applyAll eacts) (st.applyAll acts) h a out) := by
   obtain ⟨back, _⟩ := formed_into formed state
   have here := formed.2 q (DescribeProof.Formed.states_fed code derives q T state).1

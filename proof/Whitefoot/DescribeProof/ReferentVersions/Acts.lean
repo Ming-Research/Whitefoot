@@ -14,13 +14,13 @@ namespace Kernel.ReferentVersions
 open StateProof StateProof.Growing StateProof.Writes DescribeProof.FormalsApart
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v u : SValuation}
-  {row : List RowEntry} {α : Type} {body : Body α} {saved : Store} {id : ActId}
+  {row : List RowEntry} {alive : String → Prop} {α : Type} {body : Body α} {saved : Store} {id : ActId}
 
 theorem values_off (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    (before : AtFormals st v (ValueAt σ row a.store)) {s : Store}
+    (before : AtFormals st v (ValueAt σ row alive a.store)) {s : Store}
     (kept : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p →
       ∀ z, p.covers z = true → s.get? z = a.store.get? z) :
-    AtFormals st v (ValueAt σ row s) := by
+    AtFormals st v (ValueAt σ row alive s) := by
   intro r d formal
   obtain ⟨ver, ty, h, root, entry, cap, value⟩ := before r d formal
   refine ⟨ver, ty, h, root, entry, cap, value.kept ?_⟩
@@ -48,12 +48,12 @@ structure EditContext (st : State σ) (a : ArrivalAt σ) (saved : Store) (body :
 theorem values_change (laws : StateLaws σ) (well : st.WellFormed = true)
     (separate : Separate st a) (apart : ParameterWritesApart saved body id)
     {act : Act σ} (formed : act.formedIn st = true) (change : act.quiet = false)
-    (cover : CoversUnder σ st a v) (before : AtFormals st v (ValueAt σ body.row a.store))
+    (cover : CoversUnder σ st a v) (before : AtFormals st v (ValueAt σ body.row alive a.store))
     (taken : ActTaken σ st v a b act) (output : ActOutput st act v u)
     (after : CoversUnder σ (st.perform act) b u)
     (context : act.writes = true →
       EditContext st a saved body id act v) :
-    AtFormals (st.perform act) u (ValueAt σ body.row b.store) := by
+    AtFormals (st.perform act) u (ValueAt σ body.row alive b.store) := by
   cases act with
   | constant =>
     rw [show b.store = a.store from congrArg (fun t : ArrivalAt σ => t.store) taken.1]
@@ -107,7 +107,6 @@ def EditsAt (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (prior : S
       ∀ c d inputs, ActsTaken σ st pre a c prior inputs →
       ∀ x (batch : List (String × Option Held)), inputs x → (∀ n ∈ (st.applyAll pre).nodes, batch.lookup n.name = none) →
         CoversUnder σ (st.applyAll pre) c (x.supply batch) →
-        AtFormals (st.applyAll pre) (x.supply batch) (ValueAt σ body.row c.store) →
       ∀ v, ActTaken σ (st.applyAll pre) (x.supply batch) c d act →
         ActOutput (st.applyAll pre) act (x.supply batch) v →
         CoversUnder σ ((st.applyAll pre).perform act) d v →
@@ -118,11 +117,11 @@ theorem values_acts (laws : StateLaws σ) (separate : Separate st a)
     {acts : List (Act σ)} {prior out : SValuation → Prop}
     (taken : ActsTaken σ st acts a b prior out)
     (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
-    (start : ∀ u, prior u → CoversUnder σ st a u → AtFormals st u (ValueAt σ body.row a.store))
+    (start : ∀ u, prior u → CoversUnder σ st a u → AtFormals st u (ValueAt σ body.row alive a.store))
     (edits : EditsAt st acts a prior saved body id) :
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
-      AtFormals (st.applyAll acts) w (ValueAt σ body.row b.store) := by
-  refine along_acts laws (fun t => ValueAt σ body.row t.store) taken well formed start ?_
+      AtFormals (st.applyAll acts) w (ValueAt σ body.row alive b.store) := by
+  refine along_acts laws (fun t => ValueAt σ body.row alive t.store) taken well formed start ?_
   rintro pre act post eq change c d inputs earlier _ ⟨x, batch, given, rfl, fresh⟩ cover before v one output after
   rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have wf := FormsProof.acts_wellFormed laws well formed.1
@@ -130,6 +129,6 @@ theorem values_acts (laws : StateLaws σ) (separate : Separate st a)
     ((st.applyAll pre).perform act).actsFormed post) = true from formed.2)).1
   have sep := (acts_apart laws earlier well formed.1 ⟨x, given⟩).2 separate
   exact values_change laws wf sep apart ready change cover before one output after fun edit =>
-    edits pre act post eq edit c d inputs earlier x batch given fresh cover before v one output after
+    edits pre act post eq edit c d inputs earlier x batch given fresh cover v one output after
 
 end Kernel.ReferentVersions

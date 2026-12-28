@@ -17,7 +17,7 @@ open StateProof StateProof.CallWrites
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-  {root : String} {row : List RowEntry} {d : FormalReads} {ty : σ.Ty} {h : Held}
+  {root : String} {row : List RowEntry} {alive : String → Prop} {d : FormalReads} {ty : σ.Ty} {h : Held}
   {old new : Option Held}
 
 theorem CutPath.place {e : RowEntry} {cut : Path} {z : Place} (path : CutPath e h cut z) :
@@ -148,7 +148,7 @@ theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLa
 /-- The complete region fold, before the table-specific stored nodes.
 A root with unchanged content uses only its previous type and the frame. -/
 theorem ValueAt.called (laws : StateLaws σ)
-    (before : ValueAt σ row a.store root d ty h (ownedOf old))
+    (before : ValueAt σ row alive a.store root d ty h (ownedOf old))
     (returned : CallReturned σ st info v a b params result)
     (capture : Captured st v a b root h)
     (apart : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
@@ -158,7 +158,7 @@ theorem ValueAt.called (laws : StateLaws σ)
     (changed : new ≠ old → ReferentThere σ b.store ty h ∧
       ∀ w, ownedOf old = some w → ∃ cuts,
         CallCuts σ row d ty h (PathAt st info v a.store root) w b.store cuts) :
-    ValueAt σ row b.store root d ty h (ownedOf new) := by
+    ValueAt σ row alive b.store root d ty h (ownedOf new) := by
   have agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       AgreesAt b.store e h (ownedOf new) := fun e mem cat param =>
     (before.agrees e mem cat param).returned returned capture (apart e mem cat param) writes
@@ -169,13 +169,13 @@ theorem ValueAt.called (laws : StateLaws σ)
   have full : FilledSlots h (ownedOf (rootContent st b root)) := by
     rw [capture.after]
     exact filled_there there
-  have slots := before.filled.called full writes
+  have slots := fun tracked => (before.filled tracked).called full writes
   rcases writes with ⟨_, same⟩ | ⟨empty, _⟩ | ⟨u, p, z, rfl, _, rfl, mix, _⟩
   · exact absurd same eq
   · obtain ⟨_, present, _⟩ := there
     rw [capture.after, present] at empty
     cases empty
   · obtain ⟨_, plan⟩ := plans u rfl
-    exact ⟨plan.base laws before.base mix there agree, rfl, slots, agree⟩
+    exact ⟨plan.base laws before.base mix there agree, fun _ => rfl, slots, agree⟩
 
 end Kernel.ReferentVersions

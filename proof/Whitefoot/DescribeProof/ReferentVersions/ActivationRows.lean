@@ -162,7 +162,7 @@ theorem RowStart.support (S : RowStart known body act st a) (laws : StateLaws σ
       (st.applyAll pre).known = known ∧ RowsSelected σ (st.applyAll pre) body.row)
     (fills : FillsAt st acts a prior) : ActsSupport body.row act st acts a prior := by
   refine ⟨S.separate, α, body, a.entry, rfl, S.apart, ?_⟩
-  intro pre action post eq writes c d inputs taken x batch given fresh cover _ _ one _ _
+  intro pre action post eq writes c d inputs taken x batch given fresh cover _ one _ _
   have filled := fills pre action post eq writes c d inputs taken x batch given fresh cover one
   obtain ⟨stays, selected⟩ := along pre (action :: post) eq
   rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed

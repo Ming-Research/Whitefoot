@@ -13,20 +13,20 @@ namespace Kernel.ReferentVersions
 
 open StateProof StateProof.Growing StateProof.Iterations FormsProof
 
-variable {σ : StateSetting} {row : List RowEntry} {st : State σ}
+variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {st : State σ}
   {a : ArrivalAt σ} {v u : SValuation}
 
-structure HeaderStart (row : List RowEntry) (st : State σ) (v : SValuation)
+structure HeaderStart (row : List RowEntry) (alive : String → Prop) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) (u : SValuation) : Prop where
   cover : CoversUnder σ st a u
   keeps : KeepsInputs st u v
-  values : AtFormals st u (ValueAt σ row a.store)
+  values : AtFormals st u (ValueAt σ row alive a.store)
 
-theorem HeaderStart.carried (start : HeaderStart row st v a u) (wf : st.WellFormed = true) :
-    AtFormals st v (ValueAt σ row a.store) :=
+theorem HeaderStart.carried (start : HeaderStart row alive st v a u) (wf : st.WellFormed = true) :
+    AtFormals st v (ValueAt σ row alive a.store) :=
   start.values.kept wf wf (fun _ h => h) rfl rfl start.keeps
 
-theorem HeaderStart.projected (start : HeaderStart row st v a u)
+theorem HeaderStart.projected (start : HeaderStart row alive st v a u)
     (laws : StateLaws σ) (wf : st.WellFormed = true)
     {r ev : String} {d : FormalReads} {c : Held} {o : Owned}
     (formal : st.formal? r = some d) (first : st.rootVer r = some ev)
@@ -55,8 +55,8 @@ theorem HeaderStart.projected (start : HeaderStart row st v a u)
 
 theorem header_start_of_arrival {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
     (arrived : ArrivesAtHeader σ st h nexts input a v)
-    (base : ∀ b w, FromFirst st h b w a v → AtFormals st w (ValueAt σ row b.store)) :
-    ∃ b w, HeaderStart row st v b w := by
+    (base : ∀ b w, FromFirst st h b w a v → AtFormals st w (ValueAt σ row alive b.store)) :
+    ∃ b w, HeaderStart row alive st v b w := by
   obtain ⟨laws, _, _, formed, arrival⟩ := arrived
   have parts := headerParts_of laws formed
   obtain ⟨b, w, first⟩ := fromFirst (fun e he x hx => (parts.params e he x hx).1) arrival

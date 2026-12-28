@@ -94,19 +94,24 @@ theorem perform_some (laws : StateLaws σ) (w : WF st) {a : Act σ} (formed : a.
       exact (congrArg Option.isSome (StateProof.lookup_filter_ne root x (stays root rfl) st.roots)).trans h
     | _ => simp [Act.quiet] at quiet
 
-/-- The state has a root for each parameter whose referent it observes. -/
-def HasParams (F : KnownReferents.Fixes) (st : State σ) : Prop := ∀ e ∈ F.known, (st.rootVer e.2.parameter).isSome = true
+/-- The state has a root for each referent it observes and for the referent's
+parameter. -/
+def HasParams (F : KnownReferents.Fixes) (st : State σ) : Prop :=
+  ∀ e ∈ F.known, ∀ x, x = e.1 ∨ x = e.2.parameter → (st.rootVer x).isSome = true
 
-theorem HasParams.quiet {T : State σ} (h : HasParams F st) (q : Quiet st T) : HasParams F T := fun e he => by
+theorem HasParams.quiet {T : State σ} (h : HasParams F st) (q : Quiet st T) : HasParams F T := fun e he x hx => by
   rw [q.rootVer]
-  exact h e he
+  exact h e he x hx
 
 theorem calm_params (laws : StateLaws σ) (w : WF st) {a : Act σ} (calm : Calm F a) (formed : a.formedIn st = true)
     (h : HasParams F st) : HasParams F (st.perform a) := by
-  intro e he
-  refine perform_some laws w formed (fun r eq => ?_) (fun n k eq => ?_) (h e he)
+  intro e he x hx
+  refine perform_some laws w formed (fun r eq => ?_) (fun n k eq => ?_) (h e he x hx)
   · subst eq
-    exact (show ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧ ∀ e ∈ F.known, e.2.parameter ≠ r from calm).2.2 e he
+    have off := show ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧ ∀ e ∈ F.known, e.2.parameter ≠ r from calm
+    rcases hx with rfl | rfl
+    · exact off.2.1 e he
+    · exact off.2.2 e he
   · subst eq
     exact calm
 
@@ -126,8 +131,8 @@ theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : KnownRe
       Bool.and_eq_true_iff.1
         (show (d.formedIn (st.perform b) && ((st.perform b).perform d).actsFormed as) = true from rest)
     have first := RootTypes.perform_wf laws w one
-    refine ih (RootTypes.perform_wf laws first two) rest fun e he => ?_
-    refine perform_some laws first two (fun r eq => ?_) (fun n k eq => ?_) (calm_params laws w c one h e he)
+    refine ih (RootTypes.perform_wf laws first two) rest fun e he x hx => ?_
+    refine perform_some laws first two (fun r eq => ?_) (fun n k eq => ?_) (calm_params laws w c one h e he x hx)
     · obtain ⟨_, _, _, _, rfl, _⟩ := p
       cases eq
     · obtain ⟨_, _, _, _, rfl, _⟩ := p
@@ -213,12 +218,20 @@ theorem states_params (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     have E : Enters (sourceFixes (R.stateParams src) f) sig := I
     have q := entry_nodes laws formed
     refine done q.2 (HasParams.quiet ?_ q.1) m
-    rintro ⟨r, d⟩ known
-    rw [E.known] at known
-    obtain ⟨x, ty, _, param, _, rfl⟩ := EntryArguments.known_param formed known
-    show ((entryRoots (R.setting src) sig).rootVer x).isSome = true
-    rw [entryRoots_rootVer_param formed param]
-    rfl
+    rintro ⟨r, d⟩ known y hy
+    rw [E.known, (entryRoots_shape formed).known] at known
+    obtain ⟨⟨x, ty, isRef⟩, listed, eq⟩ := List.mem_map.1 known
+    obtain ⟨param, isTrue⟩ := List.mem_filter.1 listed
+    obtain rfl : isRef = true := isTrue
+    cases eq
+    have param := List.mem_reverse.1 param
+    rcases hy with rfl | rfl
+    · show ((entryRoots (R.setting src) sig).rootVer (referentName x)).isSome = true
+      rw [entryRoots_rootVer_ref formed param]
+      rfl
+    · show ((entryRoots (R.setting src) sig).rootVer x).isSome = true
+      rw [entryRoots_rootVer_param formed param]
+      rfl
   | step q acts =>
     obtain ⟨s, hs, g, formed, m⟩ := came
     exact done (RootTypes.applyAll_wf laws (wfs q s hs) formed) (walks_params laws I.2 (wfs q s hs) formed (g f hf I.1)) m
@@ -230,20 +243,20 @@ theorem states_params (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
       exact ⟨RootTypes.applyAll_wf laws (wfs _ t ht) formed,
         walks_params laws (I y hy).2 (wfs _ t ht) formed (g f hf (I y hy).1)⟩
     exact done (join_nodes laws joined fun s hs => (all s hs).1).1
-      (fun e he => join_some laws joined fun s hs => (all s hs).2 e he) m
+      (fun e he x hx => join_some laws joined fun s hs => (all s hs).2 e he x hx) m
   | header q acts hd =>
     obtain ⟨n, s, hs, g, formed, hh, m⟩ := came
     have w := RootTypes.applyAll_wf laws (wfs q s hs) formed
     have g := walks_params laws I.1.2 (wfs q s hs) formed (g f hf I.1.1)
     exact done (header_nodes laws (R.derives src) w hh).1
-      (fun e he => header_some laws (R.derives src) w hh (g e he)) m
+      (fun e he x hx => header_some laws (R.derives src) w hh (g e he x hx)) m
   | continuation q before info after =>
     obtain ⟨s, hs, g, h1, h2, h3, m⟩ := came
     have w := RootTypes.applyAll_wf laws (wfs q s hs) h1
     have g := walks_params laws I.2.1 (wfs q s hs) h1 (g f hf I.1)
     have call := (callContinuation_wf laws w h2).2
     have called : HasParams (sourceFixes (R.stateParams src) f) (callContinuation (R.setting src) (s.applyAll before) info) :=
-      fun e he => call_some laws w h2 (g e he)
+      fun e he x hx => call_some laws w h2 (g e he x hx)
     exact done (RootTypes.applyAll_wf laws call h3) (walks_params laws I.2.2 call h3 called) m
   | invariant q acts inv site =>
     obtain ⟨s, hs, g, formed, m⟩ := came
@@ -262,7 +275,7 @@ theorem params_there (accepts : R.Accepts src) (reads : R.Reads src) {f : Source
   have names := KnownReferents.known_param reads hf entry (EntryRows.entry_formed accepts reads hf entry)
   rw [KnownReferents.formal_known wf, known] at formal
   have mem := StateProof.mem_of_lookup _ formal
-  obtain ⟨ver, root⟩ := Option.isSome_iff_exists.1 (has (r, d) mem)
+  obtain ⟨ver, root⟩ := Option.isSome_iff_exists.1 (has (r, d) mem _ (.inr rfl))
   refine ⟨⟨ver, StateProof.mem_of_lookup _ root⟩, ?_⟩
   rw [KnownReferents.formal_known wf, known]
   cases other : (knownOf R src f).lookup d.parameter with
@@ -327,15 +340,16 @@ theorem start_params (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
       have params := walks_params laws I.2.1 (wfs q s hs) hb (states_params accepts reads laws hs g hg I.1)
       rw [Option.some.inj es]
       exact ⟨g, hg, (congrArg SPt.fn ep).trans I.1, (callContinuation_wf laws w hi).2,
-        fun e he => call_some laws w hi (params e he)⟩
+        fun e he x hx => call_some laws w hi (params e he x hx)⟩
   · exact plain (inNexts n hn y hy).1 e
   · exact plain (inStarts s hs).1 e
 
 /-- The same on the way through a list of acts. -/
-theorem transfer_params (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+theorem transfer_has (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) :
-    ∀ r d, (st.applyAll pre).formal? r = some d → ParameterRoot (st.applyAll pre) d := by
+    ∃ f ∈ (R.source src).fns, WF (st.applyAll pre) ∧ (st.applyAll pre).known = knownOf R src f ∧
+      HasParams (sourceFixes (R.stateParams src) f) (st.applyAll pre) := by
   obtain ⟨f, hf, name, wf, has⟩ := start_params accepts reads laws listed
   have walks := (transfer_walks (G := sourceFixes (R.stateParams src)) reads (source_walks R src accepts reads laws) hf
     listed name).take pre.length
@@ -344,6 +358,22 @@ theorem transfer_params (accepts : R.Accepts src) (reads : R.Reads src) (laws : 
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨w, good⟩ := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p st (pre ++ post) pre post listed name rfl
-  exact params_there accepts reads hf w good.known (walks_params laws walks wf formed.1 has)
+  exact ⟨f, hf, w, good.known, walks_params laws walks wf formed.1 has⟩
+
+theorem transfer_params (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) :
+    ∀ r d, (st.applyAll pre).formal? r = some d → ParameterRoot (st.applyAll pre) d := by
+  obtain ⟨f, hf, w, known, has⟩ := transfer_has accepts reads laws listed
+  exact params_there accepts reads hf w known has
+
+/-- Each referent observed at a cut has a version there. -/
+theorem transfer_versions (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) {r : String} {d : FormalReads}
+    (formal : (st.applyAll pre).formal? r = some d) : ((st.applyAll pre).rootVer r).isSome = true := by
+  obtain ⟨_, _, w, known, has⟩ := transfer_has accepts reads laws listed
+  rw [KnownReferents.formal_known w, known] at formal
+  exact has (r, d) (StateProof.mem_of_lookup _ formal) _ (.inl rfl)
 
 end Kernel.ReferentVersions

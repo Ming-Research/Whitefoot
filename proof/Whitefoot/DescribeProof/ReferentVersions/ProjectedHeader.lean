@@ -12,7 +12,7 @@ namespace Kernel.ReferentVersions
 
 open StateProof
 
-variable {σ : StateSetting} {row : List RowEntry} {root : String} {d : FormalReads}
+variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {root : String} {d : FormalReads}
   {ty : σ.Ty} {h : Held} {s t : Store} {o x m : Owned}
 
 structure ProjectedHeader (row : List RowEntry) (d : FormalReads) (h : Held) (o : Owned) : Prop where
@@ -42,14 +42,14 @@ theorem ProjectedHeader.reaches (run : ProjectedHeader row d h o)
   exact ⟨reaches_slot (final.symm ▸ lt), reaches_slot (input.symm ▸ lt)⟩
 
 theorem ProjectedHeader.assembled (run : ProjectedHeader row d h o)
-    (before : ValueAt σ row s root d ty h (some o))
+    (before : ValueAt σ row alive s root d ty h (some o))
     (actual : captureContents t h = some x) (there : ReferentThere σ t ty h)
     (mix : Mix o x m)
     (agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      AgreesAt t e h (some m)) : ValueAt σ row t root d ty h (some m) := by
+      AgreesAt t e h (some m)) : ValueAt σ row alive t root d ty h (some m) := by
   have full := filled_there there
   rw [actual] at full
-  refine ⟨?_, rfl, before.filled.mixed full mix, agree⟩
+  refine ⟨?_, fun _ => rfl, fun tracked => (before.filled tracked).mixed full mix, agree⟩
   obtain ⟨b, es, ks, rfl, _⟩ := run.count
   change some (projectRange t es) = some x at actual
   cases actual

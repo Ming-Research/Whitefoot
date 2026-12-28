@@ -15,7 +15,7 @@ namespace Kernel.ReferentVersions
 
 open StateProof StateProof.Growing StateProof.Iterations StateProof.HeaderSummary FormsProof
 
-variable {σ : StateSetting} {row : List RowEntry} {r : String} {d : FormalReads}
+variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {r : String} {d : FormalReads}
   {a : ArrivalAt σ} {c : Held} {ty : σ.Ty} {v w : SValuation}
 
 theorem range_of_capture {entry : Store} {p : Place}
@@ -28,12 +28,9 @@ theorem range_of_capture {entry : Store} {p : Place}
     obtain ⟨m, eq⟩ := Option.isSome_iff_exists.mp mode
     simp [captureTyped, eq] at held
 
-theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c = true)
-    (there : ReferentThere σ a.store ty c) :
-    ValueAt σ row a.store r d ty c (captureContents a.store c) := by
-  have exists_ : ∃ x, captureContents a.store c = some x := there.imp fun _ h => h.1
-  refine ⟨?_, Option.isSome_iff_exists.mpr exists_, filled_there there,
-    fun e _ _ _ => agrees_entry _ e _⟩
+/-- What a captured place holds has the type of the parameter's referent. -/
+theorem there_typed {p : Place} (held : captureTyped σ ty d.mode a.entry p c = true)
+    (there : ReferentThere σ a.store ty c) : ReadBase σ ty (captureContents a.store c) d.mode.isSome := by
   cases c with
   | owned => cases held
   | ref =>
@@ -56,6 +53,13 @@ theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c 
     obtain ⟨_, same, typed⟩ := each q (List.mem_of_getElem? slot)
     cases same.symm.trans actual
     exact typed_of_typedHeld typed
+
+/-- A version a header takes whole from the store. -/
+theorem ValueAt.whole (typed : ReadBase σ ty (captureContents a.store c) d.mode.isSome)
+    (there : Tracked row alive r d → ReferentThere σ a.store ty c) :
+    ValueAt σ row alive a.store r d ty c (captureContents a.store c) :=
+  ⟨typed, fun tracked => Option.isSome_iff_exists.mpr ((there tracked).imp fun _ h => h.1),
+    fun tracked => filled_there (there tracked), fun e _ _ _ => agrees_entry _ e _⟩
 
 variable {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
 
@@ -118,31 +122,33 @@ private theorem no_write_value (laws : StateLaws σ)
   rw [show h.placesOf r = [] from empty] at diff
   rw [old, current, unchanged_header diff]
 
-theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     (hE : entering.WellFormed = true) (formed : h.formedIn entering nexts = true)
     (shares : SharesRoots entering input) (rooted : entering.knownRooted = true)
     (values : ∀ n ∈ entering.nodes, n ∈ input.nodes)
     (kept : h.keptByNexts entering nexts = true) (edge : input = entering ∨ input ∈ nexts)
-    (present : ∀ r d ver, entering.formal? r = some d → entering.rootVer r = some ver →
-      (contentValue (evalAll σ v entering) ver).isSome = true)
-    (cover : CoversUnder σ input a v) (incoming : AtFormals input v (ValueAt σ row a.store))
+    (start : AtFormals entering v (ValueAt σ row alive before_))
+    (cover : CoversUnder σ input a v) (incoming : AtFormals input v (ValueAt σ row alive a.store))
     (keeps : KeepsInputs entering v w)
     (own : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2)
     (stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
-      ReferentThere σ a.store ty c)
+      ReadBase σ ty (captureContents a.store c) d.mode.isSome ∧
+        (Tracked row alive r d → ReferentThere σ a.store ty c))
+    (partly : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
+      (patterns h r).any (·.whole) = false → Tracked row alive r d)
     (overlay : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (patterns h r).any (·.whole) = false → ∀ ev ty c prev,
       entering.rootVer r = some ev → entering.tyOf ev = some ty →
       input.rootVer r = some prev → input.tyOf (entryVerName r) = some ty →
       contentIn (evalAll σ v input) d.capture = some c →
-      ValueAt σ row a.store r d ty c (contentValue (evalAll σ v input) prev) →
+      ValueAt σ row alive a.store r d ty c (contentValue (evalAll σ v input) prev) →
       ReferentThere σ a.store ty c →
       (d.mode.isSome = true → ∃ base es ks, c = .range base es ks) →
       ∀ x, captureContents a.store c = some x →
       ∃ o, contentValue (evalAll σ v entering) ev = some o ∧
-        ValueAt σ row a.store r d ty c (some (headerOverlay σ d.mode.isSome o x ty (patterns h r)))) :
-    AtFormals (header σ derives entering h).readMeasures w (ValueAt σ row a.store) := by
+        ValueAt σ row alive a.store r d ty c (some (headerOverlay σ d.mode.isSome o x ty (patterns h r)))) :
+    AtFormals (header σ derives entering h).readMeasures w (ValueAt σ row alive a.store) := by
   have made := header_made laws derives hE formed
   have parts := headerParts_of laws formed
   generalize dest : (header σ derives entering h).readMeasures = T at made ⊢
@@ -188,13 +194,22 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
     have oldRoot := no_write_lookup laws derives hE formed formalE unsummarized unchanged
     rw [dest] at oldRoot
     have first := oldRoot.symm.trans found
-    have eq := no_write_value laws hE formed formalE unsummarized unchanged kept edge shares.wf cover
-      first prevRoot (present r d ver formalE first) before.present
     have content : contentValue (evalAll σ w T) ver = contentValue (evalAll σ v entering) ver := by
       unfold contentValue
       rw [content_carried hE made.wf made.enters keeps (has_of_isVer (wf_rootVer hE (r, ver) root))]
-    rw [content, eq]
-    exact before
+    obtain ⟨old, oldTy, _, oldRoot', oldEntry, _, old_⟩ := start r d formalE
+    have same := Option.some.inj (oldRoot'.symm.trans first)
+    subst old
+    have same := Option.some.inj (oldEntry.symm.trans
+      ((tyOf_cases hE shares.wf values (.inl ent)).symm.trans entryTy))
+    subst oldTy
+    rw [content]
+    by_cases tracked : Tracked row alive r d
+    · rw [no_write_value laws hE formed formalE unsummarized unchanged kept edge shares.wf cover
+        first prevRoot (old_.present tracked) (before.present tracked)]
+      exact before
+    · exact ⟨old_.base, fun lasts => absurd lasts tracked, fun lasts => absurd lasts tracked,
+        fun e mem cat param => absurd (tracked_row mem cat param) tracked⟩
   · have named : ver = versionName h r := named
     have value : w.own (versionName h r) = rootContent entering a r := by
       refine own (versionName h r, _) (List.mem_filterMap.2 ⟨r, written, ?_⟩)
@@ -213,7 +228,7 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
     subst ty
     have types : partTy = t := Option.some.inj (typed.symm.trans (typeEq.symm.trans F.verTy))
     subst partTy
-    have there := stored r d formalE written t c' entryTy cap
+    obtain ⟨typedThere, thereIf⟩ := stored r d formalE written t c' entryTy cap
     have read := value.trans (root_content laws parts hE shares cover formalE member cap)
     have node' := made.sub _ node
     rw [named]
@@ -221,8 +236,9 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
     | true =>
       have actual := contentValue_map ((header_own made.wf w node' whole).trans read)
       rw [actual]
-      exact ValueAt.whole (a := a) F.held there
+      exact ValueAt.whole (a := a) typedThere thereIf
     | false =>
+      have there := thereIf (partly r d formalE written whole)
       have applyOverlay := overlay r d formalE written whole ev t c' prev root typed prevRoot entryTy cap before
         there (range_of_capture (d := d) F.held)
       obtain ⟨x, now, _⟩ := there

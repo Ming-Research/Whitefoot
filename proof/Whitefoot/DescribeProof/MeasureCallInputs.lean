@@ -13,7 +13,7 @@ namespace Kernel.StateProof
 open ReferentVersions Extend Growing Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting} {st S : State σ} {info : CallInfo σ} {a b : ArrivalAt σ}
-  {v w : SValuation} {row : List RowEntry}
+  {v w : SValuation} {row : List RowEntry} {alive : String → Prop}
 
 private def NewKinds (st S : State σ) (P : NodeKind → Prop) : Prop :=
   ∀ n ∈ S.nodes, st.has n.name = false → P n.kind
@@ -153,10 +153,10 @@ private theorem call_keeps (laws : StateLaws σ) (wf : st.WellFormed = true)
 Only the argument state and this unextended state need coverage. -/
 theorem call_from_inputs {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
-    (formed : info.formedIn st = true) (before : ValuesUnder row st a prior)
+    (formed : info.formedIn st = true) (before : ValuesUnder row alive st a prior)
     (actual : ∀ v, prior v → CoversUnder σ st a v →
       CallReturned σ st info v a b params result ∧ ReturnArgs σ st info v params ∧ ReturnCuts row st info v a b) :
-    ValuesUnder row (callContinuation σ st info) b (FromCall st info a b result.held prior) := by
+    ValuesUnder row alive (callContinuation σ st info) b (FromCall st info a b result.held prior) := by
   rintro w ⟨⟨v, input, cover, keeps⟩, _, inputs⟩ raw
   obtain ⟨returned, args, cuts⟩ := actual v input cover
   obtain ⟨u, _, _, _, supply, folded, _⟩ :=

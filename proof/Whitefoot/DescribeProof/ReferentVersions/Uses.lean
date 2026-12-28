@@ -55,7 +55,8 @@ def EventsSpare (st : State (R.setting src)) (a : ArrivalAt (R.setting src))
 
 theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
     (accepts : R.Accepts src) (know : RunsKnown R src)
-    {row : List RowEntry} (cases_ : OriginCases R src m prior s f.readAct f.point.fn row)
+    {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
+    (cases_ : OriginCases R src m prior s f.readAct f.point.fn row known used)
     (edge : EdgeFrom R src m prior s f st a inputs)
     {post : List (Act (R.setting src))}
     (listed : (SPt.of f.point, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -80,7 +81,8 @@ theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
   obtain ⟨at_, kept, plain⟩ := use.roots before (act :: after) eq
   have origin : Origin R src m prior s f.readAct (SPt.of f.point) st a inputs := .inr ⟨f, rfl, rfl, edge⟩
   rw [eq, List.append_assoc] at listed
-  have values := cases_.values know accepts origin listed earlier u given cover
+  have values := cases_.values (alive := fun _ => False) know accepts origin listed earlier
+    (fun _ _ no => no.elim) u given cover
   obtain ⟨ver, _, _, root, _⟩ := values r d at_
   obtain ⟨q, h, binding, cap⟩ := binding_at know.laws cover at_ root kept plain
   obtain ⟨_, entry, _, loc⟩ := acts_back earlier ⟨u, given, cover⟩
@@ -127,7 +129,8 @@ def UseChecks (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 
 theorem UseChecks.frame (checks : UseChecks R src m prior s f)
     (accepts : R.Accepts src) (know : RunsKnown R src)
-    {row : List RowEntry} (cases_ : OriginCases R src m prior s f.readAct f.point.fn row)
+    {row : List RowEntry} {known : List (String × FormalReads)} {used : String → Prop}
+    (cases_ : OriginCases R src m prior s f.readAct f.point.fn row known used)
     (history : ReadsTrace (R.setting src) (R.history src)) :
     FrameParametersValid R src m prior s f := by
   intro acc later state last held row w given cover act mem root path place
@@ -149,14 +152,14 @@ An evaluating frame with no cut needs no assumption about its activation. -/
 theorem parameters_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (history : ReadsTrace (R.setting src) (R.history src))
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row, OriginCases R src m prior s id p.fn row)
+      ∃ row known used, OriginCases R src m prior s id p.fn row known used)
     (checks : ∀ s f, EvaluatingFrame m s f → UseChecks R src m prior s f)
     (env : Env) (start : EntryStart) : EvaluatingParametersValid R src env start m prior := by
   intro strand frame active acc later state last held row
   obtain ⟨initial, first, _, _, admitted, _, _, edge, _⟩ := row.1
   have source : Origin R src m prior strand frame.readAct (SPt.of frame.point) initial first admitted :=
     .inr ⟨frame, rfl, rfl, edge⟩
-  obtain ⟨_, cases_⟩ := localCases _ _ _ _ _ _ source
+  obtain ⟨_, _, _, cases_⟩ := localCases _ _ _ _ _ _ source
   exact (checks strand frame active).frame accepts know cases_ history acc later state last held row
 
 end Kernel.ReferentVersions

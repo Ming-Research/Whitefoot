@@ -1,0 +1,129 @@
+import Whitefoot.DescribeProof.ReferentVersions.RunCases
+import Whitefoot.DescribeProof.ReferentVersions.Uses
+
+/-!
+# What the parameters' versions still need (#2199)
+
+The inductions over a run are proved: each version of a parameter's referent has
+its type, and its content while the parameter lasts, and a parameter used later
+is valid. They rest on facts of one edge, one call, one loop or one use, which
+are stated here for every program a piece takes. None of them says that a version
+has content at a cut, or that a parameter is valid at one.
+-/
+
+namespace Kernel.ReferentVersions
+
+/-- A fact of the runs of one activation, for the function it runs and the row
+checked at that function's entry. -/
+abbrev RunFact : Type _ :=
+  ∀ (_ : Reader) (_ : SourceProgram) (_ : StrandId) (_ : ActId) (_ : String) (_ : List RowEntry)
+    (_ : List (String × FormalReads)) (_ : String → Prop) (_ : List (Machine SourcePt)), Prop
+
+/-- `S` of every activation, with what earlier proofs give. -/
+def EveryRun (S : RunFact) : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    ReferentsTyped →
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed),
+    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
+      ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+        DescribedSoFar (R := R) src env start received m prior →
+        ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
+          S R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)
+
+/-- A loop's back edge comes from a run the loop's entry is on. -/
+def LoopsPassTheirEntry : Prop :=
+  EveryRun fun R src s id fn _ known used history => LoopEntryPassed R src s id fn known used history
+
+/-- What a loop header lists of a referent is under the cuts of the row. -/
+def LoopHeadersUnderCuts : Prop := EveryRun HeadersUnderCuts
+
+/-- What a call writes under a parameter is under the cuts of the row. -/
+def CallWritesUnderCuts : Prop := EveryRun CallsUnderCuts
+
+/-- A parameter that ended before a call is not valid after it. -/
+def EndedStayEnded : Prop :=
+  EveryRun fun R src s id fn _ known used history => CallsBringNoneBack R src s id fn known used history
+
+/-- Each use of a parameter's referent on an edge is one the source check admits:
+the reference was valid where the edge starts, and no act before the use ends it. -/
+def UsesChecked (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, EvaluatingFrame m s f → UseChecks R src m prior s f
+
+def ParameterUsesChecked : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    ReferentsTyped → EveryDescribed UsesChecked
+
+section Held
+
+variable (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
+  (selects : ReferencesSelect) (refs : ReferentsTyped) (entries : LoopsPassTheirEntry)
+  (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts) (ended : EndedStayEnded)
+
+include covered roots ways selects refs entries headers calls ended
+
+/-- The cases of every activation, for both inductions. -/
+theorem run_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior) (s : StrandId) (id : ActId) (g : SourceFn)
+    (hg : g ∈ (R.source src).fns) (body : Body R.BodyTy) (row : FnRow R w src g body) :
+    RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) where
+  entered := entries covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start
+    received h free m prior so s id g hg body row
+  header := headers covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start
+    received h free m prior so s id g hg body row
+  kept := ended covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start
+    received h free m prior so s id g hg body row
+  returned := calls covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start
+    received h free m prior so s id g hg body row
+
+variable (written : WrittenReferentsThere)
+include written
+
+/-- Every version of a parameter's referent has its type at every cut of a
+transfer, and its content where the parameter is valid. -/
+theorem versionsAndContents :
+    EveryDescribed ReferentVersionsHeld ∧ EveryDescribed ReferentContentsHeld := by
+  have filled := written covered DescribeProof.acceptedCodeFormed roots ways selects refs
+  have both : ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+      (start : EntryStart) (received : start.Formed), DescribePremises w permits src env start received →
+      RaceFreeRuns (R.started src start received) env → ∀ m prior,
+      DescribedSoFar (R := R) src env start received m prior →
+      ReferentVersionsHeld R src env start m prior ∧ ReferentContentsHeld R src env start m prior :=
+    fun _ _ _ _ _ _ _ h free _ _ so => versions_from_cuts h covered free so filled
+      (run_cuts covered roots ways selects refs entries headers calls ended h free so)
+  exact ⟨fun R w permits src env start received h free m prior so =>
+      (both R w permits src env start received h free m prior so).1,
+    fun R w permits src env start received h free m prior so =>
+      (both R w permits src env start received h free m prior so).2⟩
+
+theorem referentVersionsHeld : EveryDescribed ReferentVersionsHeld :=
+  (versionsAndContents covered roots ways selects refs entries headers calls ended written).1
+
+theorem referentContentsHeld : EveryDescribed ReferentContentsHeld :=
+  (versionsAndContents covered roots ways selects refs entries headers calls ended written).2
+
+variable (uses : ParameterUsesChecked)
+include uses
+
+/-- Each parameter a remaining act uses is valid, in a row about to run and in one
+that waits at an atomic statement. -/
+theorem evaluatingParametersValid : EveryDescribed EvaluatingParametersValid := by
+  intro R w permits src env start received h free m prior so
+  have filled := written covered DescribeProof.acceptedCodeFormed roots ways selects refs
+  exact parameters_from_origins (runsKnown covered DescribeProof.acceptedCodeFormed h) h.accepts h.validity
+    (origin_cases h covered free so filled
+      (run_cuts covered roots ways selects refs entries headers calls ended h free so))
+    (uses covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start received h free
+      m prior so) env start
+
+theorem parametersValid : EveryDescribed ParametersValid :=
+  fun R w permits src env start received h free m prior so =>
+    (evaluatingParametersValid covered roots ways selects refs entries headers calls ended written uses R w permits
+      src env start received h free m prior so).ready
+
+end Held
+
+end Kernel.ReferentVersions

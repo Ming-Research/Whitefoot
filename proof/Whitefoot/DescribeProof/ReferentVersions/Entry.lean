@@ -34,7 +34,7 @@ theorem ReferentVersionsAt.through_element {later : List (Act σ)}
     (more : rest ≠ []) {t : RefTarget} (target : t ∈ st.targetsOf st.nodes.length ref)
     (selected : t.selected v (evalAll σ v st) = true)
     {d : FormalReads} {m : RangeMode} (formal : st.formal? t.root = some d)
-    (mode : d.mode = some m) (run : t.capture = .formal m)
+    (valid : formalValid st a t.root = true) (mode : d.mode = some m) (run : t.capture = .formal m)
     {b : RunBase} {es ks : List Place} (cap : contentIn (evalAll σ v st) d.capture = some (.range b es ks))
     {j : Nat} {p : Place} (picked : es[j]? = some p)
     {ver : String} {ty : σ.Ty} (root : st.rootVer t.root = some ver) (type : st.tyOf ver = some ty) :
@@ -44,7 +44,7 @@ theorem ReferentVersionsAt.through_element {later : List (Act σ)}
   rw [Iterations.projection_mode formal, mode] at base
   obtain ⟨el, w, element, value, typed⟩ := base
   have full := cut.through act mem ref _ place t target selected i rest (by rw [run]; rfl) more
-    d formal (by rw [mode]; rfl) b es ks cap j p picked ver w root value
+    d formal (by rw [mode]; rfl) valid b es ks cap j p picked ver w root value
   obtain ⟨x, child⟩ := Option.isSome_iff_exists.mp full
   exact ⟨w, x, el, value, child, element, typed _ _ child⟩
 
@@ -220,7 +220,7 @@ theorem entry_versions (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryA
     exact (at_entry laws entry like cover formal).1
   · intro _ _ r i rest _ _ d formal _ _ b es ks cap z q _ _ slot ver w root value
     exact entry_filled laws entry like cover formal root cap b es ks rfl z.toNat q slot w value
-  · intro _ _ _ _ _ _ _ _ _ _ _ _ d formal _ b es ks cap j p slot ver w root value
+  · intro _ _ _ _ _ _ _ _ _ _ _ _ d formal _ _ b es ks cap j p slot ver w root value
     have saved := captured laws cover formal root (at_entry laws entry like cover formal).2.2 cap
     exact entry_filled laws entry like cover formal root saved b es ks rfl j p slot w value
   · intro use mem r path place

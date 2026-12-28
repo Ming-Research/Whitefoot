@@ -14,27 +14,27 @@ namespace Kernel.ReferentVersions
 
 open StateProof StateProof.Growing FormsProof
 
-variable {σ : StateSetting} {row : List RowEntry} {c : SrcCode σ}
+variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {c : SrcCode σ}
   {derives : State σ → Obligation → Bool} {p q : SPt}
 
 /-- The comparison at a state uses the store at this very arrival. -/
-def ValuesUnder (row : List RowEntry) (st : State σ) (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
-  ∀ v, inputs v → CoversUnder σ st a v → AtFormals st v (ValueAt σ row a.store)
+def ValuesUnder (row : List RowEntry) (alive : String → Prop) (st : State σ) (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
+  ∀ v, inputs v → CoversUnder σ st a v → AtFormals st v (ValueAt σ row alive a.store)
 
-def ValuesAt (row : List RowEntry) (c : SrcCode σ) (derives : State σ → Obligation → Bool)
+def ValuesAt (row : List RowEntry) (alive : String → Prop) (c : SrcCode σ) (derives : State σ → Obligation → Bool)
     (p : SPt) (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
-  ∀ st, stateAt c derives p = some st → ValuesUnder row st a inputs
+  ∀ st, stateAt c derives p = some st → ValuesUnder row alive st a inputs
 
 theorem values_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true)
     {acts : List (Act σ)} {st : State σ} {a' b : ArrivalAt σ} {out after : SValuation → Prop}
     (at_ : stateAt c derives p = some st) (goes : Arriving c derives p acts st a' out q b after)
-    (acted : ValuesUnder row (st.applyAll acts) a' out)
+    (acted : ValuesUnder row alive (st.applyAll acts) a' out)
     (headers : ∀ e eacts h est, SymCode.into c q = .header e eacts h → stateAt c derives e = some est →
       ((e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs c q) →
-      ValuesUnder row (header σ derives (est.applyAll eacts) h).readMeasures a'
+      ValuesUnder row alive (header σ derives (est.applyAll eacts) h).readMeasures a'
         (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)) :
-    ValuesAt row c derives q b after := by
+    ValuesAt row alive c derives q b after := by
   intro T state w from_ cover
   obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made formed.1 state)
   obtain ⟨_, _, formedIn⟩ := formed_nexts formed state
