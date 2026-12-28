@@ -15,7 +15,7 @@ agreement up to the call. The callee then writes its declared regions.
 namespace Kernel.DescribeProof.ReturnVersions
 
 open FormsProof StateProof FormalsApart
-open _root_.Kernel.DescribeProof.Formed (ArgumentActs argumentAct rooting)
+open _root_.Kernel.DescribeProof.Formed (ArgumentActs)
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {entry : EntryStart} {received : entry.Formed} {m made atEnd : Machine SourcePt}
@@ -25,14 +25,6 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
   {a1 a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
   {result : RootEntry (R.setting src).toRelSetting}
-
-private theorem argument_change {σ : StateSetting} {x : Act σ} (ok : argumentAct x = true) :
-    x.changesStore = true ∨ leavesStore x = true ∧ rooting x = false := by
-  cases x with
-  | write r path kind ver =>
-    cases path <;> cases kind <;> first | exact .inl rfl | cases ok
-  | through => cases ok
-  | _ => first | exact .inr ⟨rfl, rfl⟩ | cases ok
 
 theorem arguments_follow (h : DescribePremises w permits src env entry received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -63,8 +55,19 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
     (traced_apart known at_.traced out st at_.state)
   refine body_follows h.laws well call windows
     (separate.beside h.laws well cov (CallWrites.arguments_rooted call)) returned ?_ input cover
-  exact more_follow h.laws (fun _ changes => writes_follow covered formed h out changes)
+  have within := acts.rootless.within
+  refine more_follow h.laws (fun _ changes => writes_follow covered formed h out changes)
     at_.state wf all ⟨_, at_.traced, .inl rfl⟩ before [] (.nil _ _ _) (initial st at_.state) at_.taken
-    ⟨[], by simpa using listed⟩ fun x hx => argument_change (acts x hx)
+    ⟨[], by simpa using listed⟩ ?_ ?_ ?_
+  · intro x hx
+    have no := acts.rootless x hx
+    cases x <;> first | rfl | exact no
+  · intro x hx cross
+    rw [within x hx] at cross
+    cases cross
+  · intro pre root post eq
+    have mem : Act.leave root ∈ before := by rw [eq]; simp
+    have no := within _ mem
+    cases no
 
 end Kernel.DescribeProof.ReturnVersions

@@ -356,40 +356,47 @@ theorem next_past {body : List Tree} {pos : SPos} {a : Arrival} {s : Tree} (at' 
   exact ⟨by omega, fun e => own (by rw [e]; omega)⟩
 
 /-- A move between positions in one block cannot leave an atomic statement. -/
+theorem same_block_stays {body : List Tree} {pos q : SPos} {s : Tree}
+    (at' : stmtAt body pos = some s) (block : q.dropLast = pos.dropLast) (len : q.length = pos.length) (p : Nat) :
+    leavesAtomic body pos q p = false := by
+  unfold leavesAtomic
+  cases around : atomicAround body pos with
+  | none => rfl
+  | some c =>
+    obtain ⟨prod, under⟩ := around_under at' around
+    have odd := stmtAt_length pos body s at'
+    have oddc : c.length % 2 = 1 := by
+      unfold prodAt at prod
+      cases eq : stmtAt body c with
+      | none => simp [eq] at prod
+      | some t => exact stmtAt_length c body t eq
+    have le := under.length_le
+    rw [List.length_append, List.length_singleton] at le
+    have lt : (c ++ [0]).length < pos.length := by
+      rw [List.length_append, List.length_singleton]
+      omega
+    have pre : (c ++ [0]) <+: q := by
+      have small := List.prefix_of_prefix_length_le under (List.dropLast_prefix pos) (by
+        rw [List.length_dropLast]; omega)
+      rw [← block] at small
+      exact small.trans (List.dropLast_prefix q)
+    have inside : inBlock (c ++ [0]) q = true := by
+      unfold inBlock
+      rw [Bool.and_eq_true]
+      exact ⟨decide_eq_true (len.symm ▸ lt), beq_iff_eq.2 (List.prefix_iff_eq_take.1 pre).symm⟩
+    show (!inBlock (c ++ [0]) q && !(q == c && p == 7)) = false
+    rw [inside]
+    rfl
+
+theorem own_stays {body : List Tree} {pos : SPos} {s : Tree} (at' : stmtAt body pos = some s) (p : Nat) :
+    leavesAtomic body pos pos p = false :=
+  same_block_stays at' rfl rfl p
+
 theorem stays_in_block {body : List Tree} {pos q : SPos} {phase p : Nat} {passed : List Passed} {s : Tree}
     (at' : stmtAt body pos = some s) (block : q.dropLast = pos.dropLast) (len : q.length = pos.length) :
     throughCompletion body pos phase ((q, p), passed) = ((q, p), passed) := by
-  have no : leavesAtomic body pos q p = false := by
-    unfold leavesAtomic
-    cases around : atomicAround body pos with
-    | none => rfl
-    | some c =>
-      obtain ⟨prod, under⟩ := around_under at' around
-      have odd := stmtAt_length pos body s at'
-      have oddc : c.length % 2 = 1 := by
-        unfold prodAt at prod
-        cases eq : stmtAt body c with
-        | none => simp [eq] at prod
-        | some t => exact stmtAt_length c body t eq
-      have le := under.length_le
-      rw [List.length_append, List.length_singleton] at le
-      have lt : (c ++ [0]).length < pos.length := by
-        rw [List.length_append, List.length_singleton]
-        omega
-      have pre : (c ++ [0]) <+: q := by
-        have small := List.prefix_of_prefix_length_le under (List.dropLast_prefix pos) (by
-          rw [List.length_dropLast]; omega)
-        rw [← block] at small
-        exact small.trans (List.dropLast_prefix q)
-      have inside : inBlock (c ++ [0]) q = true := by
-        unfold inBlock
-        rw [Bool.and_eq_true]
-        exact ⟨decide_eq_true (len.symm ▸ lt), beq_iff_eq.2 (List.prefix_iff_eq_take.1 pre).symm⟩
-      show (!inBlock (c ++ [0]) q && !(q == c && p == 7)) = false
-      rw [inside]
-      rfl
   unfold throughCompletion
-  simp [no]
+  simp [same_block_stays at' block len p]
 
 /-- A statement's own position leaves no atomic statement's block. -/
 theorem stays_here {body : List Tree} {pos : SPos} {phase p : Nat} {passed : List Passed} {s : Tree}
