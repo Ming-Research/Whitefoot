@@ -1131,9 +1131,9 @@ per driver.
 
 | Wait, or shape | Before | Shown by |
 |---|---|---|
-| The only ordinary object of a statement | on time at 1 and 2 drivers: it parked | `a_sleeper_wakes_beside_statements_waiting_for_one_held_object` |
+| The only ordinary object of a statement | on time at 1 and 2 drivers: it parked | `a_sleeper_wakes_beside_statements_waiting_for_one_held_count` |
 | One map entry | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry` |
-| A second object of one statement | 250 ms or more late at 1 driver, on time at 2 | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object` |
+| A second object of one statement | 250 ms or more late at 1 driver, on time at 2 | `a_sleeper_wakes_beside_statements_waiting_for_a_second_held_part` |
 | A key set | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_key_set` |
 | A whole map | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_waiting_for_a_whole_map` |
 | Adding other keys to a small map with one held entry, whose table must move | 250 ms or more late at 1 and 2 drivers | `a_sleeper_wakes_beside_statements_that_grow_a_map_with_a_held_entry` |

@@ -131,7 +131,7 @@ theorem in_place_no_reference {R : Reader} {src : SourceProgram} {prior earlier 
   cases ends with
   | body entry passed dests resume => exact absurd rfl (noCall entry passed dests resume)
   | joined dest next => exact absurd rfl (noJoin dest next)
-  | inPlace _ _ _ _ values =>
+  | inPlace _ _ _ _ _ _ _ _ _ _ _ values =>
     obtain ⟨w, eq⟩ := values e he
     rw [eq]
     rfl
@@ -586,7 +586,7 @@ theorem fails_before_both :
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
     obtain rfl := List.mem_singleton.1 mem
-    rcases judged with ⟨-, none_, -⟩ | ⟨scopes, hs, still, -⟩
+    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, still, -⟩
     · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
     · have same : scopes = [["t"], ["k"]] := by
         have e := Option.some.inj hs
@@ -631,7 +631,7 @@ theorem fails_inside_loop :
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
     obtain rfl := List.mem_singleton.1 mem
-    rcases judged with ⟨-, none_, -⟩ | ⟨scopes, hs, still, -⟩
+    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, still, -⟩
     · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
     · have same : scopes = [["t"], ["k"]] := by
         have e := Option.some.inj hs

@@ -129,14 +129,7 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     exact old y hy
   have edge := S.rf.edge
   cases ctl with
-  | goto n =>
-    obtain ⟨plain, next⟩ := edge
-    rcases next with ⟨_, _, _, zero⟩ | next
-    · have h2 := goto_strands hss
-      rw [S.hM1s] at h2
-      exact closed_set h2 old (closed_head own stack rfl rfl
-        fun write => (not_writable_zero (f := { f with point := n }) zero write).elim)
-    · exact goes (goto_strands hss) rfl rfl rfl plain next
+  | goto n => exact goes (goto_strands hss) rfl rfl rfl edge.1 edge.2
   | scopeExit es rs n => exact goes (scopeExit_out hss) rfl rfl rfl edge.1 edge.2
   | create kind w v dest n =>
     cases kind with
@@ -189,6 +182,13 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     · refine rests h2 (fun x hx => ?_) rfl
       rw [stack, eq]
       exact List.mem_cons_of_mem _ hx
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    refine closed_set h2 old fun read g hg => ?_
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact not_writable_zero edge.2
+    · exact own read g (by rw [stack]; exact List.mem_cons_of_mem _ hg)
   | _ => exact False.elim edge
 
 end Controls
@@ -264,8 +264,8 @@ theorem atomic_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
     have only := StepShares.single_of (StepShares.out_of reach hb hnode state).2 last rfl
     have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
-    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words free hfr hn1
-      lookup).1
+    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words
+      (by rw [(reached_strands reach.1 reach.2.2.1).held_alone hs hm]; simpa using free) hfr hn1 lookup).1
     rw [read] at same
     simp only [readOnlyStatement, only] at same
     have reads : b'.readsOnly R.tc x' = true := by
@@ -327,7 +327,8 @@ theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
       obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, _⟩ := hjoin
       exact closed_set hstr old (closed_head own hfr frames only (writable_back hn1 hn2 hb
         ((hinv.wl st mem).1 ids next g rest hmode hfr fn j k b hn1 hn2 hb)))
-    · obtain ⟨st', hstr, _, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', hstr, _, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr
+        ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
       rcases hcase with ⟨_, frames, _, _, only⟩ | ⟨_, _, frames, words, free, only⟩
       · exact closed_set hstr old (closed_sub own (fun g hg => by rw [← frames]; exact hg) only)
       · refine closed_set hstr old fun read => ?_

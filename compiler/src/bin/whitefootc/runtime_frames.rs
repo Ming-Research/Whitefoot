@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::{
     HOST_OPTIMIZATION_ARGUMENTS, TARGET_COMPILE_ARGUMENTS, resolved_toolchain,
-    restricted_child_arguments, runtime_units, unit_arguments,
+    runtime_units, unit_arguments,
 };
 
 /// The guard page's size, the largest fixed frame that needs no probe.
@@ -119,7 +119,6 @@ fn compile(directory: &Path, relative_path: &str, probe: &[&str]) -> (String, St
             .args(["-x", "ir"]);
     } else {
         unit_arguments(&mut command, directory, None, probe);
-        command.args(restricted_child_arguments(relative_path));
     }
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
     let output = command

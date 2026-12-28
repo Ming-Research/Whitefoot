@@ -1,4 +1,4 @@
-//! [OWN-7, REF-2, EFF-5, HOLD-1, OP-10] what the structural checker asks of
+//! [OWN-7, REF-2, EFF-5, OP-10] what the structural checker asks of
 //! two sets of places, answered on the graph that holds them, against
 //! comparing each place of one with each place of the other.
 
@@ -236,30 +236,6 @@ impl SeparationOracle for Entries<'_> {
     }
 }
 
-/// The oracle of two places of a block, by the listed places.
-struct InBlock;
-
-impl SeparationOracle for InBlock {
-    fn indices_distinct(&self, _: CapturedValue, _: CapturedValue) -> bool {
-        false
-    }
-    fn ranges_disjoint(&self, _: CapturedRange, _: CapturedRange) -> bool {
-        false
-    }
-    fn index_is_live(&self, _: &ResolvedPlace, _: CapturedValue) -> bool {
-        false
-    }
-    fn index_outside_range(&self, _: CapturedValue, _: CapturedRange) -> bool {
-        false
-    }
-    fn range_within_length(&self, _: &ResolvedPlace, _: CapturedRange) -> bool {
-        false
-    }
-    fn window_length_is_shared(&self, _: &ResolvedPlace) -> bool {
-        false
-    }
-}
-
 /// What a caller does with one pair of places.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Decision {
@@ -357,32 +333,6 @@ fn read_again(value: CapturedValue) -> CapturedValue {
     }
 }
 
-fn stable(value: CapturedValue) -> CapturedValue {
-    match value.term {
-        CapturedTerm::Literal(_) => value,
-        CapturedTerm::Binding(BindingId(8)) => value,
-        _ => CapturedValue::unknown(),
-    }
-}
-
-/// [HOLD-1] a step as the block reads it, `None` where the path ends.
-fn in_block(step: PlaceStep) -> Option<PlaceStep> {
-    Some(match step {
-        PlaceStep::Descendant(_) => return None,
-        PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
-        PlaceStep::Entries(value) if value != selection(true) => {
-            PlaceStep::Entries(CapturedValue::unknown())
-        }
-        PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
-        PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
-            start: stable(range.start),
-            end: stable(range.end),
-            all: range.all,
-        }),
-        other => other,
-    })
-}
-
 /// The oracle of two entries whose last steps, as many as `supplied` gives
 /// for each, a callee's row supplied.
 fn pair_entries<'p>(
@@ -394,57 +344,6 @@ fn pair_entries<'p>(
         (one, one.path.len() - supplied.0),
         (other, other.path.len() - supplied.1),
     ])
-}
-
-fn block_place(place: &ResolvedPlace) -> ResolvedPlace {
-    ResolvedPlace {
-        path: place
-            .path
-            .iter()
-            .map_while(|step| in_block(*step))
-            .collect(),
-        ..place.clone()
-    }
-}
-
-fn held(region: &ResolvedPlace, write: &ResolvedPlace) -> Decision {
-    let (region, write) = (block_place(region), block_place(write));
-    let support = region.path.iter().enumerate().any(|(depth, step)| {
-        matches!(
-            step,
-            PlaceStep::Index(_)
-                | PlaceStep::Entries(_)
-                | PlaceStep::Page(_)
-                | PlaceStep::Range(_)
-                | PlaceStep::Part(_)
-        ) && [
-            CheckedMeasure::Length,
-            CheckedMeasure::Capacity,
-            CheckedMeasure::Head,
-        ]
-        .into_iter()
-        .any(|measure| {
-            let mut support = region.clone();
-            support.path.truncate(depth);
-            support.path.push(PlaceStep::Measure(measure));
-            places_overlap(&InBlock, &support, &write)
-        })
-    });
-    decided(
-        support || places_overlap(&InBlock, &region, &write),
-        !support && matches!(separable_by_position(&region, &write), Some((_, None))),
-    )
-}
-
-fn atomic_position(position: Position) -> bool {
-    let Position::Indices(left, right) = position else {
-        return true;
-    };
-    !(left.provably_same(right)
-        || matches!(
-            (left.term, right.term),
-            (CapturedTerm::Binding(first), CapturedTerm::Binding(second)) if first == second
-        ))
 }
 
 /// Where `path` takes its step one below `window`, stated on whole paths: at
@@ -526,9 +425,6 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         let prefix = |meeting: Meeting| meeting.may_be_prefix(false);
         let or_equal = |meeting: Meeting| meeting.may_be_prefix(true);
         let unsafe_exchange = |meeting: Meeting| !meeting.exchange_safe();
-        let held_open = |meeting: Meeting| {
-            !meeting.reaches_support() && meeting.admitted() && !meeting.beside_part()
-        };
         let bound_met = |meeting: Meeting| {
             meeting.may_be_prefix(false) && meeting.below() != BelowWindow::Measure
         };
@@ -541,7 +437,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
         };
         let named = |one: &ResolvedPlace, other: &ResolvedPlace| {
             separable_by_position(one, other).is_some_and(|(positions, _)| {
-                positions.iter().any(|position| position.names_its_values())
+                positions.iter().any(|position| position.captures_its_values())
             })
         };
         let positions = |one: &ResolvedPlace, other: &ResolvedPlace| {
@@ -557,7 +453,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
             Rule {
                 name: "call",
                 comparison: Comparison {
-                    admits: &Position::names_its_values,
+                    admits: &Position::captures_its_values,
                     ..Comparison::of(Known::CallEntry)
                 },
                 outer: Side::Left,
@@ -568,7 +464,7 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
             Rule {
                 name: "exchange",
                 comparison: Comparison {
-                    admits: &Position::names_its_values,
+                    admits: &Position::captures_its_values,
                     ..Comparison::of(Known::CallEntry)
                 },
                 outer: Side::Left,
@@ -597,36 +493,6 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
                 met: &or_equal,
                 open: &admitted,
                 listed: &|one, other| preserved(one, other, true),
-            },
-            Rule {
-                name: "held",
-                comparison: Comparison {
-                    reading: Some(&in_block),
-                    support: true,
-                    ..Comparison::of(Known::Block)
-                },
-                outer: Side::Right,
-                met: &any,
-                open: &held_open,
-                listed: &held,
-            },
-            Rule {
-                name: "atomic",
-                comparison: Comparison {
-                    admits: &atomic_position,
-                    ..Comparison::of(Known::OneState)
-                },
-                outer: Side::Left,
-                met: &any,
-                open: &admitted,
-                listed: &|one, other| {
-                    decided(
-                        places_overlap(&UnprovedSeparations, one, other),
-                        separable_by_position(one, other).is_some_and(|(positions, _)| {
-                            positions.iter().any(|position| atomic_position(*position))
-                        }),
-                    )
-                },
             },
             Rule {
                 name: "window bound",

@@ -126,10 +126,12 @@ def truthOfRow : String → Option TruthRow
   | _ => none
 
 /-- A row's result facts: the exact `+` and `-` give that the result is the
-sum or the difference of the operands [OP-17]. -/
+sum or the difference of the operands, and the exact `*` with a constant
+operand that it is that multiple of the other [OP-17]. -/
 def exactRowFacts : String → List Term → Term → List Rel
   | "+", [a, b], r => [.cmp .eq r (.add a b)]
   | "-", [a, b], r => [.cmp .eq r (.sub a b)]
+  | "*", [.lit b s c, x], r | "*", [x, .lit b s c], r => [.cmp .eq r (.mul (.lit b s c) x)]
   | _, _, _ => []
 
 /-- The row whose two operands may stand in either order for its results to be
@@ -540,13 +542,17 @@ def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : Str
 /-! ## Calls -/
 
 /-- A call of a declared function: the name its callee resolves to, what the
-function declares, its named arguments, and whether the rows enter its body,
-a function of the source, or carry it out where the call stands. -/
+function declares, its named arguments, and, where the rows carry it out where
+the call stands, the row's name with the type arguments the call writes
+(`rowKeyOf`). -/
 structure DeclaredCall (σ : StateSetting) where
   callee : String
   decl : DeclaredFn σ
   args : List (String × Tree)
-  enters : Bool
+  applies : Option String := none
+
+/-- Whether the rows enter the callee's body, a function of the source. -/
+def DeclaredCall.enters {σ : StateSetting} (dc : DeclaredCall σ) : Bool := dc.applies.isNone
 
 /-- The declared function an expression calls without a marker, with its
 named arguments: a function of the source, or a function a declaration names
@@ -555,14 +561,14 @@ def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
     (e : Tree) : Option (DeclaredCall σ) :=
   match callOf prm src e with
   | some (g, as) =>
-    (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, enters := true } : DeclaredCall σ)
+    (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as } : DeclaredCall σ)
   | none =>
     match e.kids with
     | [.node "call" ck] =>
       if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
       else
         let inPlace := fun (name : String) (d : DeclaredFn σ) =>
-          ({ callee := name, decl := d, enters := false,
+          ({ callee := name, decl := d, applies := some (rowKeyOf name (callTargs ck)),
              args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
         match resolveCall prm src (.node "call" ck) with
         | .operation row => (sp.declared row).map (inPlace row)
@@ -709,6 +715,18 @@ refers to the whole of one: a path below the reference is then the same path
 below the root. -/
 def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
   (referentPlaceAt f pos r).bind fun p => if p.path.isEmpty && !p.run then some p.root else none
+
+/-- Whether the source fixes, wherever in the body the binding `r` is read,
+what it refers to: it is an atomic statement's binding that is assigned no other
+reference, or one `referentPlaceAt` gives a place at the body's own level, where
+the atomic statements' bindings alone have none. No statement changes which
+reference such a binding holds: a write through it changes only what it refers
+to [REF-1]. -/
+def knownReference (f : SourceFn) (r : String) : Bool :=
+  let positions := fnPositions f
+  let atomic := positions.any fun q => (stmtAt f.body q).any fun s =>
+    s.stmt.prod == "atomic_stmt" && (atomicTargets s).any fun (x, _) => binderName x (q ++ [0]) == r
+  (atomic && !rebindsRoot f positions r) || (referentPlaceAt f [] r).isSome
 
 /-- The binding a root reached through a reference is the referent of: the
 binding `x` of a root `x^` (`referentName`), a reference parameter or an

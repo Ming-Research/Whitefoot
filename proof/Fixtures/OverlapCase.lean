@@ -39,7 +39,7 @@ def callViews (src : Source) : Option (List (Member SitePlace × Bool)) :=
   SourceSite.members overlapCaseParams src { fn := "main", first := [2], count := 2 }
 
 /-- A binding of `main` by its source name and the index of its `let`. -/
-def boundAt (x : String) (i : Nat) : Option SitePlace := some ⟨.binding (binderName x [i]), []⟩
+def boundAt (x : String) (i : Nat) : Option SitePlace := some (.binding (binderName x [i]))
 
 /-- The views of the case's two calls, each with whether the stand-in
 proves its obligations: a write of `left`, and a write of `right`. -/
@@ -53,20 +53,26 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
   [([{ use := .write, place := boundAt "right" 1 }], true),
    ([{ use := .write, place := boundAt "left" 0 }, { use := .read, place := boundAt "right" 1 }], true)]
 
+/-- The accesses of members' views, each by the place it names alone. -/
+def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePlace) × Bool) :=
+  ms.map fun (x, ok) =>
+    (x.accesses.map fun a => { a with place := a.place.map fun p => { place := p.place, mayHold := p.mayHold } }, ok)
+
 -- The views are what each statement reads and writes, with the stand-in
 -- proving their obligations: the case's calls write `left` and `right`
 -- through their callee's row, each with no other access, and the second
 -- control's later call writes `left` and reads `right` as its value
 -- argument.
-#guard (callViews overlapCaseSource).map (·.map fun (x, ok) => (x.accesses, ok)) == some caseViews
-#guard (callViews operandReadSource).map (·.map fun (x, ok) => (x.accesses, ok)) == some operandReadViews
+#guard (callViews overlapCaseSource).map named == some caseViews
+#guard (callViews operandReadSource).map named == some operandReadViews
 
 -- A node outside the atom's and the call's forms keeps the use its own row
 -- gives and loses only its place: a `place` row's read stays a read, an
 -- `ordinary_let_rhs` row's write a write.
-#guard [Tree.node "place" [], .node "ordinary_let_rhs" []].map
-    (treeAccesses overlapCaseParams overlapCaseSource [] 1) ==
-  [[{ use := .read, place := none }], [{ use := .write, place := none }]]
+#guard (overlapCaseSource.fn? "main").map (fun f =>
+    let c := MemberCtx.of overlapCaseParams overlapCaseSource f [] (.statement [2] [2])
+    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1)) ==
+  some [[{ use := .read, place := none }], [{ use := .write, place := none }]]
 
 -- No member may wait, leaves its statement or reaches a type other than a
 -- scalar.
@@ -76,9 +82,10 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
 /-! ## A reference passed on may depend on key sets -/
 
 /-- A call that passes the reference `argument` to a function whose effect
-row is `row`, beside a call that writes `left`. -/
-def passedReference (argument row : String) : Source :=
-  readSource (.node "program" (judgedItems (linesBytes [
+row is `row`, beside a call that writes `left`. The lines `after` follow the
+one that forms `named`. -/
+def passedReference (argument row : String) (after : List String := []) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes ([
     "fn peek(slot: &u64) -> result: unit " ++ row ++ " {",
     "  return unit;",
     "}",
@@ -91,18 +98,21 @@ def passedReference (argument row : String) : Source :=
     "fn main() -> status: std::process::ExitStatus pure {",
     "  let left = 0_u64;",
     "  let right = 0_u64;",
-    "  let named = &right;",
+    "  let named = &right;"] ++ after ++ [
     "  peek(slot: " ++ argument ++ ");",
     "  store(slot: &left, value: 5_u64);",
     "  return std::process::exit_status(code: 0_u8);",
-    "}"])))
+    "}"]))))
 
 -- The callee declares no access, so only the read of what the reference may
--- depend on refuses the overlap [PAR-1]; a borrow of a binding with no step
--- depends on no key set, and its pair is a site.
-#guard sitesOf overlapCaseParams (passedReference "named" "pure") == []
-#guard sitesOf overlapCaseParams (passedReference "&right" "pure") ==
-  [{ fn := "main", first := [3], count := 2 }]
+-- depend on can refuse the overlap [PAR-1]; a borrow of a binding with no step
+-- depends on no key set, by itself or as the reference a variable was formed
+-- with, and its pair is a site. A variable that a statement rebinds has no
+-- place here, so such a read refuses it. The two `let` statements of words are
+-- a site too, and the statement that binds a reference is no member.
+#guard ["named", "&right"].all fun argument => sitesOf overlapCaseParams (passedReference argument "pure") ==
+  [overlapCaseLets, { fn := "main", first := [3], count := 2 }]
+#guard sitesOf overlapCaseParams (passedReference "named" "pure" ["  set named = &right;"]) == [overlapCaseLets]
 
 /-! ## A call that writes a shared handle is no member -/
 
@@ -124,10 +134,10 @@ def writesThrough (held : String) : Source :=
 
 -- The writes are of two bindings, so only the type of what they write
 -- refuses the second source's calls [PAR-1].
-#guard sitesOf overlapCaseParams (writesThrough "u64") == [{ fn := "main", first := [2], count := 2 }]
-#guard sitesOf overlapCaseParams (writesThrough "Shared<u64>") == []
+#guard sitesOf overlapCaseParams (writesThrough "u64") == overlapCaseLets :: overlapCaseSites
+#guard sitesOf overlapCaseParams (writesThrough "Shared<u64>") == [overlapCaseLets]
 
-/-! ## A call whose callee has a requirement is no member -/
+/-! ## A requirement of the callee is an obligation of the call's member -/
 
 /-- The case with a contract of these clauses on `store`. -/
 def contracted (clauses : List String) : Source :=
@@ -137,14 +147,23 @@ def contracted (clauses : List String) : Source :=
     else [l]))))
 
 -- Every source below makes the case's accesses, so only the requirement of
--- the callee, which the stand-in does not prove, refuses the overlap; a
--- postcondition is no obligation of the call [PAR-1, CALL-6].
-#guard [(["  ensures slot^ == value;"], true),
-    (["  requires value <= 9_u64;"], false),
-    (["  requires value <= 9_u64;", "  ensures slot^ == value;"], false)].all fun (clauses, free) =>
-  (callViews (contracted clauses)).map (·.map fun (x, ok) => (x.accesses, ok)) ==
-      some (caseViews.map fun (accesses, _) => (accesses, free)) &&
-    sitesOf overlapCaseParams (contracted clauses) == if free then overlapCaseSites else []
+-- the callee can refuse the overlap. The calls pass 3 and 5, so one bound holds
+-- of both and the other of the first alone; a postcondition is no obligation of
+-- the call [PAR-1, CALL-6].
+#eval show IO Unit from do
+  let cases : List (List String × List Bool) := [
+    (["  ensures slot^ == value;"], [true, true]),
+    (["  requires value <= 9_u64;"], [true, true]),
+    (["  requires value <= 4_u64;"], [true, false]),
+    (["  requires value <= 4_u64;", "  ensures slot^ == value;"], [true, false])]
+  let problems := cases.filterMap fun (clauses, proved) =>
+    let src := contracted clauses
+    let views := (callViews src).map named
+    let sites := sitesOf overlapCaseParams src
+    if views == some ((caseViews.map (·.1)).zip proved) &&
+        sites == overlapCaseLets :: (if proved.all id then overlapCaseSites else []) then none
+    else some s!"{clauses}: {views.map (·.map (·.2))}, {reprStr sites}"
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-! ## A site forced onto a control gives another result -/
 
@@ -265,10 +284,10 @@ def stopped (c : SiteCode) : Option (List (StrandId × Stop) × List (List Sourc
   | .stopped stops m => some (stops, m.strands.map fun st => st.frames.map (·.point))
   | _ => none
 
--- The judgment derives no such site, and the source runs to its end. The
+-- The judgment derives no such site of the two calls, and the source runs to its end. The
 -- supplied one does not launch: the machine would go from the first member to
 -- the second and never join the started call between them.
-#guard sitesOf overlapCaseParams joinedBetween == []
+#guard (sitesOf overlapCaseParams joinedBetween).all fun s => !s.positions.contains [3]
 #guard (controlEndWithin 2000 joinedBetween).isSome
 #guard match Code.rowAt joinedSite { fn := "main", pos := [3] } ([], 0) with
   | .outside why => why == "a member that the next does not directly follow"

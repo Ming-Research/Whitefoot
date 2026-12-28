@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.ClosedStates
 import Whitefoot.CallProof.Members
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.MemberStands
@@ -213,10 +214,10 @@ end
 
 section
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
-  {env : Env} {e : EntryCall T} {ms : Nat → Machine P} {p : Nat} {J : Judges Q} {R : LaunchReading P Q T}
+  {env : Env} {e : EntryCall T} {ms : Nat → Machine P} {p : Nat} {J : Judges Q} {R : RunReading P Q T}
 
 /-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
-structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : LaunchReading P Q T) (env : Env)
+structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
   laid : Laid prog c r env
   consts : ConstArgsUnwritten prog
@@ -274,9 +275,17 @@ theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : 
   calls j t s₀ s st₀ st g fr y key act fn i f b begins lt :=
     h.calls j t s₀ s st₀ st g fr y key act fn i f b { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
       (Nat.lt_of_lt_of_le lt le)
-  opened j t s₀ s st₀ st g fr y key fn i a begins upto run from_ :=
-    h.opened j t s₀ s st₀ st g fr y key fn i a { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
-      (Nat.le_trans upto le) run (from_.mono le)
+  waits j t s₀ s st₀ st g fr y key act fn i f callee b site begins lt :=
+    h.waits j t s₀ s st₀ st g fr y key act fn i f callee b site
+      { begins with lt := Nat.lt_of_lt_of_le begins.lt le } (Nat.lt_of_lt_of_le lt le)
+  opens := h.opens
+  passes j t s₀ s st₀ st g fr y key fn i f b x a begins upto :=
+    h.passes j t s₀ s st₀ st g fr y key fn i f b x a { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
+      (Nat.le_trans upto le)
+
+/-- What a member calls has no state open. -/
+theorem Given.shut (G : Given prog c r J R env e ms p) : CalleesOpenNoStateAt c env r ms p :=
+  calleesOpenNoState G.laid G.paths.selfTail G.run G.launched G.runs
 
 theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p) : Given prog c r J R env e ms q := by
   have path := G.run.reaches le (Nat.le_refl _)
@@ -606,7 +615,7 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
     have wrote : ∀ {q : Nat} {st₀ : Strand P} {g : Frame P}, q ≤ n → RunningFrame c env (ms q) y st₀ g →
         BegunFrom c env ms n (v, 0) g.act → InUse c env ms n g.act → r.WriteNames prog (ms q) g (ms n).store w →
         MemberTouches true prog r c env ms n v w := fun le run from_ used names =>
-      H.wrote G.runs.opened G.runs.calls P'.const launch.begins from_ used le run names
+      H.wrote G.shut G.runs.passes G.runs.calls P'.const launch.begins from_ used le run names
     rcases how with ⟨i, root⟩ | ⟨q, st₀, g', le, run, same, _, names⟩ |
         ⟨i, st₀, g', next₀, lt, begins', which, names⟩
     · exact .inl ⟨fr.act, i, root, all _ top⟩
@@ -650,11 +659,11 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
     have usedg := InUse.before used begins lt
     obtain ⟨a, ha, start, touches⟩ := lent_touches G.paths (G.written f (List.mem_of_find?_eq_some hf)) at₀ reached node
       hf hb chosen arg named res held target sel plain inside
-    refine H.enter (k := false) G.runs.opened P'.const launch'.begins before (Nat.le_of_lt lt) begins.running at₀
+    refine H.enter (k := false) G.shut G.runs.passes P'.const launch'.begins before (Nat.le_of_lt lt) begins.running at₀
       (call_bound node) ha (fun no => by cases no) (fun o root => ?_) (fun no cover => ?_) touches
     · exact H.paths.opened gn gf gb k site paths (ch x) o at₀.fn at₀.body reached node (argument_mem arg)
         (chosen x paths arg) (start.symm.trans root)
-    · exact H.climb G.runs.opened G.runs.calls P'.const launch'.begins before usedg no j s st g gn k gf gb
+    · exact H.climb G.shut G.runs.passes G.runs.calls P'.const launch'.begins before usedg no j s st g gn k gf gb
         (Nat.le_of_lt lt) begins.running rfl at₀ cover
 
 /-- A step of a frame that a started context parts from the callee's strand

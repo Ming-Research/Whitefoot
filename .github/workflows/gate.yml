@@ -310,7 +310,10 @@ jobs:
     # one executable and job; phase logs distinguish construction from runs.
     # A macOS group runs whole on a slower host: the unit group builds in 9 to
     # 12 minutes and then tests for about 11 (research/investigations/macos-gate).
-    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 40 || 15 }}
+    # On Linux the first unit part builds in 2 to 3 minutes and then runs the four
+    # corpus tests of driver::tests::kernel_corpus for 9 or more: on 2026-12-27 two
+    # merge checks reached 15 minutes in them (runs 52100980513 and 52102851383).
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 40 || 25 }}
     strategy:
       fail-fast: false
       matrix:
@@ -453,7 +456,7 @@ jobs:
           CHECK_GROUP: ${{ matrix.group }}
           CHECK_SHARD: ${{ matrix.shard }}
           TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
-          WHITEFOOT_CHECK_TIMEOUT: ${{ startsWith(matrix.os, 'macos') && 2100 || 900 }}
+          WHITEFOOT_CHECK_TIMEOUT: ${{ startsWith(matrix.os, 'macos') && 2100 || 1320 }}
         run: |
           set -o pipefail
           make check-group GROUP="$CHECK_GROUP" SHARD="$CHECK_SHARD" 2>&1 | perl -MTime::HiRes=time -e '

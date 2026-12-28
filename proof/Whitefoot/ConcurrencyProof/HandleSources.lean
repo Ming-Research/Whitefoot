@@ -133,6 +133,10 @@ theorem Only.begun {y : StrandId} {o : ObjId} (h : Only K m.store) (ok : beginSt
   rw [StackOrder.begin_store ok]
   exact h
 
+theorem Only.begins {y : StrandId} {os : List ObjId} (h : Only K m.store) (ok : beginStatements m y os = .ok n) :
+    Only K n.store :=
+  beginStatements_keeps (R := fun u => Only K u.store) (fun _ kept one => kept.begun one) h ok
+
 theorem write_obj {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : ObjId) : n.obj? o = m.obj? o := by
   simp only [lifecycleWrite] at ok
@@ -779,7 +783,7 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
     · split at ok
       · rename_i begun
         cases ok
-        have next := h.begun begun
+        have next := h.begins begun
         exact next
       · cases ok
   | atomicEnd next =>
@@ -878,7 +882,7 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
       obtain ⟨g', hg, has⟩ := named
       exact ⟨g', List.mem_cons_of_mem _ (eq ▸ hg), has⟩
   | tail entry args rel =>
-    refine plain (ReplaySteps.tail_strands ok) (.row frames mode rfl rfl rfl fun i named => ?_)
+    refine plain (Strands.tail_strands ok) (.row frames mode rfl rfl rfl fun i named => ?_)
     obtain ⟨g, hg, has⟩ := named
     rcases List.mem_cons.mp hg with rfl | old
     · cases has

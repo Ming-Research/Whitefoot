@@ -3,17 +3,17 @@ import Whitefoot.StateSetting
 import Whitefoot.RelRead
 import Whitefoot.State
 import Fixtures.Provisional
-import WhitefootProof.Interpreter
+import Fixtures.Fragment.Syntax
 
 /-!
 # The fragment's relations, read by parts L2 and L7
 
-The conformance cases of the older model's fragment write relations as
+The conformance cases of the fragment write relations as
 contract clauses, loop header invariants and invariant statements. Part L2's
 derivation tree holds each one's node, `RelRead` reads it as part L7's tree,
 and `fragmentSetting` gives the relation language what the fragment's types
 give it: integer types, `Bool` with its two variants, and `Array<T, N>` with
-its slots `0` to `N - 1` and its `len` measure, in the older model's types,
+its slots `0` to `N - 1` and its `len` measure, in the fragment reader's types,
 which stand in for part L3's as the provisional parameters do. The fragment
 has no named consts and no operation rows in its relations, so
 those parts of the setting are empty, and every reference is valid. Its cases
@@ -30,12 +30,12 @@ namespace Fixture
 
 open Kernel
 
-/-- The older model's integer types by name. -/
+/-- The fragment reader's integer types by name. -/
 def intTyNames : List (String × Whitefoot.IntTy) :=
   [("i8", .i8), ("i16", .i16), ("i32", .i32), ("i64", .i64),
    ("u8", .u8), ("u16", .u16), ("u32", .u32), ("u64", .u64)]
 
-/-- The older model's integer type of a width and signedness. -/
+/-- The fragment reader's integer type of a width and signedness. -/
 def oldIntTy? (bits : Nat) (signed : Bool) : Option Whitefoot.IntTy :=
   (intTyNames.find? fun (_, t) => t.bits == bits && t.signed == signed).map (·.2)
 
@@ -45,7 +45,7 @@ def oldInt (bits : Nat) (signed : Bool) : Whitefoot.Ty :=
   | some t => .int t
   | none => .named ["int", toString bits, toString signed]
 
-/-- An integer type, `Bool` or `unit` of the older model as part L3's type,
+/-- An integer type, `Bool` or `unit` of the fragment reader as part L3's type,
 for the operation table's rows. -/
 def kernelTy? : Whitefoot.Ty → Option Ty
   | .int t => some (.int t.bits t.signed)
@@ -53,7 +53,7 @@ def kernelTy? : Whitefoot.Ty → Option Ty
   | .unit => some .unit
   | _ => none
 
-/-- Part L3's integer type, `Bool` or `unit` as the older model's type. -/
+/-- Part L3's integer type, `Bool` or `unit` as the fragment reader's type. -/
 def oldTy? (t : Ty) : Option Whitefoot.Ty :=
   match t with
   | .int bits signed => (oldIntTy? bits signed).map Whitefoot.Ty.int
@@ -502,13 +502,10 @@ def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
         else if s.prod == "for_stmt" then
           (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), Whitefoot.Ty.int .u64)) ++ acc
         else if s.prod == "atomic_stmt" then
-          -- An atomic statement's binding refers to its handle's state [SHARE-2].
-          match atomicTargets s with
-          | [(x, target)] =>
-            match ((atomTy env (.node "atom" [target]) d).bind sharedState).bind refTy with
-            | some ty => (binderName x (pos ++ [0]), ty) :: acc
-            | none => acc
-          | _ => acc
+          -- Each binding of an atomic statement refers to its handle's state [SHARE-2].
+          (atomicTargets s).filterMap (fun (x, target) =>
+            (((atomTy env (.node "atom" [target]) d).bind sharedState).bind refTy).map
+              (binderName x (pos ++ [0]), ·)) ++ acc
         else acc
       | none => acc
     { fn := f, decl, params, results := resultTys decl, tys }

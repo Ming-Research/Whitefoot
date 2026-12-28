@@ -62,7 +62,7 @@ fn bs_append_range(s: &Box<Slots<u8>>, capacity: u64, text: &[u8], total: u64) -
   ensures s^.inner.cap == capacity;
   ensures s^.inner.len == total;
 } {
-  doc "Appends every byte of one static message. The caller names the final total explicitly: the three-datum addition is an FN-8 requirement, while the published FN-9 relation remains one output datum against that scalar total. The body writes the four-premise room proof explicitly because that composition is deliberately outside AUTO [FN-8, FN-9, PRF-1, REF-4].";
+  doc "Appends every byte of one static message. The caller names the final total explicitly: the three-datum addition is an FN-8 requirement, while the published FN-9 relation remains one output datum against that scalar total. Each append's room follows from the loop's three facts and its bound [FN-8, FN-9, REF-4].";
   let count = text^.len;
   let start = s^.inner.len;
   for @append (
@@ -72,12 +72,6 @@ fn bs_append_range(s: &Box<Slots<u8>>, capacity: u64, text: &[u8], total: u64) -
     invariant fits: start + count <= capacity
   ) {
     let byte = text^[at];
-    invariant room: s^.inner.len < s^.inner.cap {
-      use (s^.inner.len <= start + at);
-      use (at < count);
-      use (start + count <= capacity);
-      use (capacity <= s^.inner.cap);
-    }
     place_back(window: &s^.inner, value: byte);
   }
   return unit;
@@ -103,7 +97,7 @@ fn bs_concat(destination: &Box<Slots<u8>>, capacity: u64, source: &Box<Slots<u8>
   ensures destination^.inner.cap == capacity;
   ensures destination^.inner.len == total;
 } {
-  doc "Appends every byte of one byte string to another; the two reference parameters name two different roots, so the call site proves their substituted paths disjoint. The local room certificate composes the counted guard with the three affine bounds [EFF-5, PRF-1].";
+  doc "Appends every byte of one byte string to another; the two reference parameters name two different roots, so the call site proves their substituted paths disjoint. Each append's room follows from the loop's bound and its three facts [EFF-5].";
   let count = source^.inner.len;
   let start = destination^.inner.len;
   for @concat (
@@ -113,12 +107,6 @@ fn bs_concat(destination: &Box<Slots<u8>>, capacity: u64, source: &Box<Slots<u8>
     invariant fits: start + count <= capacity
   ) {
     let byte = source^.inner[at];
-    invariant room: destination^.inner.len < destination^.inner.cap {
-      use (destination^.inner.len <= start + at);
-      use (at < count);
-      use (start + count <= capacity);
-      use (capacity <= destination^.inner.cap);
-    }
     place_back(window: &destination^.inner, value: byte);
   }
   return unit;
@@ -186,7 +174,7 @@ fn bs_push_decimal(s: &Box<Slots<u8>>, capacity: u64, value: u64, digits: u64, t
   ensures s^.inner.cap == capacity;
   ensures s^.inner.len == total;
 } {
-  doc "Appends exactly digits decimal glyphs of value, least significant digit extracted first into a fixed scratch window and drained from its back, which is the most significant digit. The runtime window's room proof is the explicit four-premise PRF-1 composition used by every append loop here.";
+  doc "Appends exactly digits decimal glyphs of value, least significant digit extracted first into a fixed scratch window and drained from its back, which is the most significant digit.";
   let scratch = slots_new::<u8, 20>();
   let rest = value;
   for @extract (
@@ -207,12 +195,6 @@ fn bs_push_decimal(s: &Box<Slots<u8>>, capacity: u64, value: u64, digits: u64, t
     invariant fits: start + digits <= capacity
   ) {
     let emitted = take_back(window: &scratch);
-    invariant room: s^.inner.len < s^.inner.cap {
-      use (s^.inner.len <= start + at);
-      use (at < digits);
-      use (start + digits <= capacity);
-      use (capacity <= s^.inner.cap);
-    }
     place_back(window: &s^.inner, value: emitted);
   }
   return unit;

@@ -88,6 +88,9 @@ theorem even_begin {y : StrandId} {x : ObjId} (ok : beginStatement m y x = .ok n
     | (cases ok; done)
     | (cases ok; exact ReplaySteps.emitOrigins _ _ _)
 
+theorem even_begins {y : StrandId} {xs : List ObjId} (ok : beginStatements m y xs = .ok n) : Even m n :=
+  beginStatements_keeps (R := fun u => Even m u) (fun _ kept one => kept.trans (even_begin one)) (.refl _) ok
+
 theorem even_complete {y : StrandId} : ∀ {is : List ObjId} {m n : Machine P} {ps : List Pending},
     completeStatement m y is = .ok (n, ps) → Even m n
   | [], m, n, ps, ok => by

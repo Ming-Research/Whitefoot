@@ -137,6 +137,10 @@ theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m
     | (cases h; done)
     | (cases h; rw [emit_walks]; rfl)
 
+theorem begins_walks {s : StrandId} {os : List ObjId} (h : beginStatements m s os = .ok m') :
+    m'.walks = m.walks :=
+  beginStatements_keeps (R := fun x => x.walks = m.walks) (fun _ kept one => (begin_walks one).trans kept) rfl h
+
 /-- An atomic statement's completion adds no record. -/
 theorem complete_walks {s : StrandId} :
     ∀ (os : List ObjId) {m₁ m₂ : Machine P} {ps : List Pending},
@@ -211,6 +215,14 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     simp only [applyControl] at h
     cases h
     simp [Machine.setStrand, Machine.setCounts, emit_walks]
+  case tail =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    cases h
+    simp [Machine.setStrand, Machine.setCounts, emit_walks]
   case ret =>
     cases callers <;> simp only [applyControl] at h
     all_goals repeat' split at h
@@ -265,7 +277,7 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     · split at h
       · rename_i m₂ hs
         cases h
-        simp [Machine.setStrand, begin_walks hs]
+        simp [Machine.setStrand, begins_walks hs]
       · cases h
   case atomicEnd =>
     simp only [applyControl] at h
@@ -491,7 +503,7 @@ theorem releaseWalkOrder : ReleaseWalkOrder := by
   · intro o w hw
     obtain ⟨t, _, eq⟩ := WalkOrder.objects (R := R) hp.1 hp.2.2.1 o w hw
     exact ⟨t, eq⟩
-  intro st f fn j hr store evs ends rel n hres b node a hb hn ha
-  exact releaseWalkOrder_edges hr hres hb hn ha
+  intro st f fn j hr store evs ctl rel hres hc b node a hb hn ha
+  exact releaseWalkOrder_edges hr hres hc hb hn ha
 
 end Kernel

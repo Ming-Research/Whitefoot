@@ -1,4 +1,5 @@
 import Whitefoot.StateCall
+import Whitefoot.TypeSteps
 import Whitefoot.Interpreter
 import Whitefoot.Realizes
 import Whitefoot.Interface.Relations
@@ -413,7 +414,7 @@ def intervalSource {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (t
     pure (Sel.one base, n)
   | some x =>
     match get x with
-    | some (.range b es _) => if b = base then some (Sel.elems b es, es.length) else none
+    | some (.range b es _) => if b.toPlace = base then some (Sel.elems b es, es.length) else none
     | _ => none
 
 /-- What a selector selects at a place, by the slot map and the stored
@@ -532,7 +533,7 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
 A run's parent still held as a temporary (`rangeAt`) can instead have its
 capture in the valuation alone. The live binding in the history must have captured
 that base and those elements in order. -/
-private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
   let x := st.canon ref
   let held := contentIn memo x
@@ -775,11 +776,28 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- The state's joins record each join input that a target's conditions name, where they
+record the join at all. A read through a reference passes over an input that no record of
+its join has (`State.readTargets`). -/
+def InputsKept {σ : StateSetting} (st : State σ) (c : Cond) : Prop :=
+  ∀ w ∈ c, (∀ e ∈ st.joins, e.2.1 ≠ w.join) ∨ ∃ e ∈ st.joins, e.2.1 = w.join ∧ w.input ∈ e.2.2
+
+instance {σ : StateSetting} (st : State σ) (c : Cond) : Decidable (InputsKept st c) := by
+  unfold InputsKept
+  infer_instance
+
+/-- A read through the reference finds the one target its paths select: the state
+records the inputs under which it is selected. -/
+def TargetKept (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
+  ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → InputsKept st t.cond
+
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`). -/
+a binding does (`SelectedSource`), and a read through it finds its target
+(`TargetKept`). -/
 def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
-    st.tyOf (st.canon ref) = some t → σ.referent t = some ty → SelectedSource σ st v s ref h ty
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
+      SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -791,8 +809,9 @@ counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
-version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`). A write through a reference no binding holds, such as one of the
+version gives. A run formed from storage selects slots of that storage
+(`TakesSlots`). One formed from a run selects elements of that run.
+A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still (`TemporaryResolves`):
 `referenceValid` asks of it only that it has a content, whatever was written since
 it was formed. A branch edge is taken where the
@@ -893,9 +912,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
-      (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
-      TakesSlots σ (st.versionType root path) (some ty) (v.own name)
+      ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
+          contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
+        TakesSlots σ (st.versionType root path) (some ty) (v.own name))
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
@@ -1945,11 +1965,13 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
   /-- A value's type says of each part only that it is of the part's type, so a
   value with a part replaced by another of that type is of its type still
-  [TYPE-12] (L3). Without it a write through one reference to a part of what
-  another refers to could leave no value of the type there
-  (`Fixtures/ReferentTypes.lean`). -/
-  part_replaced : ∀ (idx : String → Option Int) (w w' w'' : Owned) (ty ty' : σ.Ty) (path : SPath) (q : Path),
-    σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → σ.typed w' ty' = true →
+  [TYPE-12] (L3). The part is any that steps of the type lead to, a slot no offset
+  selects included, for a reference may refer to an element that a later length
+  leaves out. Without it a write through one reference to a part of what another
+  refers to could leave no value of the type there (`Fixtures/ReferentTypes.lean`,
+  `Fixtures/ReplacedSlots.lean`). -/
+  part_replaced : ∀ (w w' w'' : Owned) (ty ty' : σ.Ty) (q : Path),
+    σ.typed w ty = true → TypeLeads σ (tagsIn w) ty q ty' → (w.at? q).isSome = true → σ.typed w' ty' = true →
     w.setAt q (some w') = some w'' → σ.typed w'' ty = true
   measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
@@ -2063,6 +2085,11 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
+  /-- What a value of a type holds in a slot is one of the type's elements, whether
+  or not an offset selects the slot: a row's selector may name one that none does,
+  as `next` of a window [TYPE-12, WIN-2] (L3). -/
+  slots_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
   /-- In a value of a type whose subscript selects one element, each offset
   below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
   segments counts segments, each of which may be empty. -/

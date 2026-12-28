@@ -632,7 +632,7 @@ theorem formed_holder (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
   obtain ⟨ready, _⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d) split) bound place
   obtain ⟨g, found, valid⟩ := ready.1 r ref
   refine ⟨g, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, valid, ?_⟩
-  obtain ⟨isRef, _⟩ := RowTail.holder_some ref
+  obtain ⟨isRef, _⟩ := RowOperands.holder_some ref
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   apply RowOccupied.declared_user names (List.mem_of_getElem? d.body)
   change d.b.isRef r = true at isRef
@@ -642,7 +642,7 @@ theorem formed_holder (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
 
 /-- The states a formed selection uses are named, where those of the records
 before the event are: they are those of the selection the formation starts
-with (`RowTail.resolved_with`). -/
+with (`RowOperands.resolved_with`). -/
 theorem formed_named (d : RowContext C P Ty) {acc : List RowEvent} (ih : RecordsTraced d acc)
     {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
@@ -665,14 +665,14 @@ theorem formed_named (d : RowContext C P Ty) {acc : List RowEvent} (ih : Records
       · cases h
     · cases h
   unfold RowEdit.fresh at fresh
-  rcases RowTail.resolved_with steps nd fresh uses with
+  rcases RowOperands.resolved_with steps nd fresh uses with
     ⟨r, x, ref, lk, used⟩ | ⟨r, ref, lk, held, ts, root, targets, used⟩ |
     ⟨x, _, param, held, ts, root, targets, used⟩ | ⟨x, _, state, _⟩
   · obtain ⟨_, _, _, _, user⟩ := formed_holder d split bound place ref
     obtain ⟨ts, base, rec, pick⟩ := lookup_record lk
     exact (ih r ts base (sub _ rec) user).2 o ((recordSel_uses pick).mp used)
   · obtain ⟨g, gm, rfl, valid, _⟩ := formed_holder d split bound place ref
-    obtain ⟨_, start, _⟩ := RowTail.holder_some ref
+    obtain ⟨_, start, _⟩ := RowOperands.holder_some ref
     rw [start] at root
     have root : s.root? (.binding d.f.act g.name) = some held := root
     have free : ¬ BindsRoot (.binding d.f.act g.name) prior := by
@@ -860,8 +860,7 @@ theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
   rcases List.mem_append.mp mem with old | new
   · exact ih r ts base old user
   rcases (rowPrefixBindings C P Ty d).1.2 ⟨row, u0, acc, a, added, next, t, path, step, rest⟩ _ ts base new with
-    transfer | atomic | ⟨pre, e, post, i, name, split, slot, _, source⟩
-  · simp [d.source_not_transfer user ts base] at transfer
+    atomic | ⟨pre, e, post, i, name, split, slot, _, source⟩
   · obtain ⟨y, q0, g0, last, _⟩ := atomicBindMatches_root atomic
     obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape atomic
     have begins : d.node.beginsAtomic = true := List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩

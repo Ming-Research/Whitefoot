@@ -32,7 +32,7 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
     (top : Keeps R (R.val m f) m'.store st.frames f)
     (keeps : ∀ g ∈ callers, Keeps R (R.val m g) m'.store st.frames g) :
     ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
-  obtain ⟨fn, j, _, _, _, atPoint, _⟩ := top.1
+  obtain ⟨fn, j, _, _, _, atPoint, _⟩ := id top
   have types : R.rootTy X.frames = R.rootTy st.frames := by
     rw [stack, hfr]
     exact rootTy_top act atPoint (by rw [point]; exact atPoint)
@@ -131,10 +131,7 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
     intro e0 last join
     have alone : e0.standsAlone = true := by rcases join with rfl | ⟨_, rfl⟩ <;> rfl
     have single := single_of at'.formed last alone
-    have kind := ordinary_of hfrom.1 at' fun callee n eq => by
-      rw [last] at eq
-      rcases join with rfl | ⟨_, rfl⟩ <;> cases eq
-    refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2.1 run hfr hres at' kind) ?_
+    refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2.1 run hfr hres at') ?_
     show nodeAccesses _ _ a node.evs = []
     rw [single]
     rcases join with rfl | ⟨_, rfl⟩ <;> rfl
@@ -203,7 +200,7 @@ theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
     exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? atNode,
       List.mem_filterMap.mpr ⟨.atomicBegin n p guard, by rw [only]; simp, rfl⟩⟩
   have tracked : ExitFacts.trackedFrame R m.store m.trace st.holding f := ready.1.2.2
-  obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.2.1 n binder h mem named valid
+  obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.1 n binder h mem named valid
   obtain ⟨o, after⟩ := StateLanding.closed_out (StateLanding.closed_of_formed reach.1.2.1 body) atNode label
   unfold Node.openAfter at after
   rw [only] at after
@@ -291,16 +288,15 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     · exact ⟨_, _, _, by assumption⟩
     · cases control
   have only := single_of at'.formed last rfl
-  have kind := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' kind fun _ => holding
-  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' kind
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' fun _ => holding
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have only : d.node.evs = [.atomicBegin x p guard] := only
   have wf : rangesWellFormed (commit m1 e).store = true := by rw [show (commit m1 e).store = store from stored]; exact after.ranges
   have own := own_strand hfrom strands id
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have roots : ∀ r, r ≠ .binding f.act x → store.root? r = m.store.root? r := begin_roots d only
   have old := hfrom.2.2.2.2.1 (live_of hfrom) s st hfrom.2.2.1 f top
-  obtain ⟨fn', j', b', a', G, point, body, state, shared⟩ := old.1
+  obtain ⟨fn', j', b', a', G, point, body, state, shared⟩ := old
   rw [at'.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   rw [at'.body] at body
@@ -312,7 +308,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   have user := binder_user (d := d.toRowRun) only
   have binders := binder_mem (d := d.toRowRun) only
   refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_)
-    (stayed_lands hfrom hfr own rfl rfl rfl wf ⟨⟨fn, j, b, a, G, at'.point, at'.body, at'.state, ?_⟩, ?_⟩ fun g hg => ?_)
+    (stayed_lands hfrom hfr own rfl rfl rfl wf ⟨fn, j, b, a, G, at'.point, at'.body, at'.state, ?_⟩ fun g hg => ?_)
   · rw [show (commit m1 e).store = store from stored]
     exact (row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads
   · rw [show (commit m1 e).store = store from stored]
@@ -332,8 +328,6 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
       have hm := Creation.entry_machine y
       rw [eq, user] at hm
       cases hm
-  · rw [show (commit m1 e).store = store from stored]
-    exact after.prepared
   · rw [show (commit m1 e).store = store from stored]
     exact after.keeps g hg
 
@@ -521,7 +515,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   let u : Store := dropped (ids.map fun i => (i, 0)) m.store
   have below := same_keeps reach live hfrom.2.1 shares hs (u := u) fun r reads => lower m.store s st.holding notMine r reads
   have ranges : rangesWellFormed u = true := dropped_ranges (ranges_at live hfrom.2.1 hs top)
-  obtain ⟨fn', j', b', a, G, point', body', state, shared⟩ := (below g top).1
+  obtain ⟨fn', j', b', a, G, point', body', state, shared⟩ := below g top
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   rw [body] at body'
@@ -545,14 +539,12 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
     refine allShare_step hfrom strands (xid.trans sid) wf (fun t o ne ho frames r reads => ?_) ?_
     · rw [stored]
       exact lower m.store t o.holding (apart ho frames) r reads
-    · refine moved_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge wf ?_ ?_ ?_ ?_
+    · refine moved_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge wf ?_ ?_ ?_
       · intro z hz valid _
         rw [stored]
         exact holder_of_frame shared hz valid
       · rw [stored]
         exact shared.2.2
-      · rw [stored]
-        exact (below g top).2
       · intro x hx
         rw [stored]
         exact below x (stay x hx)
@@ -606,7 +598,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
       fun z hz valid => paths z (kept z hz valid)
     obtain ⟨wf, lands⟩ := bound_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge decl
       output outPaths ranges (fun z hz valid _ => holder_of_frame shared (kept z hz valid) valid) shared.2.2
-      (below g top).2 (fun x hx => below x (stay x hx)) named (dropped_outside (StackOrder.passedOutsideAt reach g.act))
+      (fun x hx => below x (stay x hx)) named (dropped_outside (StackOrder.passedOutsideAt reach g.act))
       (by
         rintro z r ⟨held, ts, root, targets, sel⟩
         have before : m.store.root? (.binding g.act z) = some held :=
@@ -718,7 +710,8 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
   have stored : (commit n e).store = m.store := StackOrder.atomic_store (u := n) live hs running unspent hp hm hss
   obtain ⟨X, strands, xid, _, _, _, _, _, kind⟩ :=
-    Strands.atomic_strands live hs running unspent hp hm hfr hss
+    Strands.atomic_strands live hs running unspent hp hm hfr
+      ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := own_strand hfrom strands (xid.trans sid)
   rcases kind with ⟨_, stack, _⟩ | ⟨holding, _, stack⟩
@@ -727,7 +720,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
     have edge : k ∈ node.succ ∨ node.back = some k := by simpa using edge
     have top : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
     have below := same_keeps reach live hfrom.2.1 shares hs (u := m.store) fun _ _ => rfl
-    obtain ⟨fn', j', b', a, G, point', body', state, shared⟩ := (below g top).1
+    obtain ⟨fn', j', b', a, G, point', body', state, shared⟩ := below g top
     rw [point] at point'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
     rw [body] at body'
@@ -747,7 +740,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
       rw [stored]
       exact ranges_at live hfrom.2.1 hs top
     refine allShare_step hfrom strands (xid.trans sid) wf (fun _ _ _ _ _ _ _ => by rw [stored]) ?_
-    refine moved_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge wf ?_ ?_ ?_ ?_
+    refine moved_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge wf ?_ ?_ ?_
     · intro z hz valid _
       rw [stored]
       have hz : z ∈ (evStep (ctxAt R.tc (R.pr fn) b j) a (.atomicBegin x p guard)).1.holders := by
@@ -776,8 +769,6 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
         · exact (named rfl).elim
     · rw [stored]
       exact shared.2.2
-    · rw [stored]
-      exact (below g top).2
     · intro y hy
       rw [stored]
       exact below y (by rw [hfr]; exact List.mem_cons_of_mem _ hy)

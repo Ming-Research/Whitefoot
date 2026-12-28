@@ -7,7 +7,7 @@ import Whitefoot.DescribeProof.Forms.Simple
 An assignment evaluates its right side, finds its target and writes there, and
 a delivery writes the binding of the initializer it is in. The act that writes
 names the value the first walk gave, which the target's acts keep
-(`rootless_kept`). An assignment over a value first moves that into a temporary
+(`valued_kept`). An assignment over a value first moves that into a temporary
 (`does_displaced`), and a conditional goes on by the edge of its value.
 -/
 
@@ -37,21 +37,30 @@ theorem writing_place {q : PlaceAt} {v ver : String} {act : Act σ} (h : q.writi
       subst h
       exact ⟨⟨.root r, q.path⟩, by simp [PlaceAt.paths, root], rfl⟩
 
+/-- What the walk of a place says gives the write there its place, and what else
+it has. -/
 theorem writing_written {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.writing x ver = some act)
     {st : State σ} {a : ArrivalAt σ} {v : SValuation} {p : Place} (is : q.Is st a v p) {h : Held}
-    (value : contentIn (evalAll σ v st) (st.canon x) = some h) : WrittenAt st v a p (some h) act := by
+    (value : contentIn (evalAll σ v st) (st.canon x) = some h ∧ ValueTyped st v x) :
+    WrittenAt st v a p (some h) act ∧ WriteStands st v a act := by
+  obtain ⟨value, typed⟩ := value
+  have typed : ∀ y, WriteKind.value x = .value y → ValueTyped st v y := by
+    rintro y ⟨⟩
+    exact typed
   cases through : q.through with
   | some ref =>
     simp only [PlaceAt.writing, through, Option.some.injEq] at writes
     subst writes
-    exact ⟨is.2 ref through, by simp [WriteGives, value]⟩
+    obtain ⟨goes, valid, resolves⟩ := is.2 ref through
+    exact ⟨⟨goes, by simp [WriteGives, value]⟩, by simp, valid, resolves, typed⟩
   | none =>
     cases root : q.root with
     | none => simp [PlaceAt.writing, through, root] at writes
     | some r =>
       simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at writes
       subst writes
-      exact ⟨is.1 r root, by simp [WriteGives, value]⟩
+      obtain ⟨goes, own⟩ := is.1 r root
+      exact ⟨⟨goes, by simp [WriteGives, value]⟩, own through, by simp, typed⟩
 
 /-- The act that writes at a place the value of an evaluated expression writes a
 value of the place's type, where the reading gives the expression that type
@@ -84,16 +93,21 @@ theorem writing_typed (laws : StateLaws σ) {rd : ActReads σ} {st : State σ} {
       exact fun ty there => (root r ty by_ at_ there).symm ▸ typed
 
 /-- A place that the next act writes is in use: forming the act asks that its
-root is in the state. -/
+root is in the state, or that the reference it goes through has a known place. -/
 theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.writing x ver = some act) {st : State σ}
     (formed : act.formedIn st = true) : q.InUse st [act] := by
   cases through : q.through with
   | some ref =>
     simp only [PlaceAt.writing, through, Option.some.injEq] at writes
     subst writes
-    exact ⟨fun own => absurd (through.symm.trans own) (by simp),
+    refine ⟨fun own => absurd (through.symm.trans own) (by simp),
       .inr ⟨_, List.mem_singleton.2 rfl, ⟨.through ref, q.path⟩, by simp [PlaceAt.paths, through], [],
-        by simp [Act.place?]⟩⟩
+        by simp [Act.place?]⟩, fun _ ref' same => ?_⟩
+    rw [through] at same
+    cases same
+    cases known : st.placesKnown ref with
+    | true => rfl
+    | false => simp [Act.formedIn, known] at formed
   | none =>
     cases root : q.root with
     | none => simp [PlaceAt.writing, through, root] at writes
@@ -101,7 +115,8 @@ theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.
       simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at writes
       subst writes
       refine ⟨fun _ r' same => ?_, .inr ⟨_, List.mem_singleton.2 rfl, ⟨.root r, q.path⟩,
-        by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩⟩
+        by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩,
+        fun none_ => absurd (root.symm.trans none_) (by simp)⟩
       rw [root] at same
       cases same
       have typed : st.capturePath r q.path = true := by
@@ -120,7 +135,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pt : SourcePt} {pi : PosInfo}
-  {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {pos : SPos} {caller : Option ActId}
+  {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {pos : SPos} {caller : Option SiteCaller}
   {acc : List RowEvent}
 
 theorem read_owned :
@@ -135,13 +150,14 @@ theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
     (gives : targetActs rd fuel tag v p = some ws) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ ws)) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h)
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
+        ValueTyped (st0.applyAll done) w v)
     {Post : Store → List RowEvent → Control SourcePt → Prop} {k : Place → Row SourcePt}
     (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc done a)
     (rest : ∀ q act before b out acc, Along R src m prior s f st0 inputs before b out →
       Stood R src m s f st0 strand (k q) acc before b → before ++ [act] = done ++ ws →
       (b.store.placeExists q = true → ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll before) b w →
-        WrittenAt (st0.applyAll before) w b q (some h) act) →
+        WrittenAt (st0.applyAll before) w b q (some h) act ∧ WriteStands (st0.applyAll before) w b act) →
       Does strand.reach Post (R.SiteReached src) (k q) b.store acc) :
     Does strand.reach Post (R.SiteReached src)
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) a.store acc := by
@@ -173,7 +189,7 @@ theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
           simpa only [State.actsFormed, Bool.and_true] using all.2
         refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
         rw [State.applyAll_append] at covers ⊢
-        exact rootless_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+        exact valued_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (place_rootless found) value w holds covers
 
 variable (m s f) in
@@ -195,7 +211,7 @@ theorem does_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
-      WrittenAt (st0.applyAll done) v a p (some h) act)
+      WrittenAt (st0.applyAll done) v a p (some h) act ∧ WriteStands (st0.applyAll done) v a act)
     (spare : Spare m s f (st0.applyAll done) acc a)
     (unnamed : ∀ r ∈ ((st0.applyAll done).perform act).roots, r.1 ≠ displacedName)
     (stood : Stood R src m s f st0 strand
@@ -269,21 +285,21 @@ theorem does_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
                 (RowEvent.ofWrite { kind := .write, place := p } p h) next t2 :=
               .write (by rw [same]) hd2 hp2
             have kept := spare.apart p o
-            obtain ⟨b, out, taken, eqs, _, left⟩ := row.writes.takes s f strand row.ready row.at_ act
+            obtain ⟨b, out, taken, eqs, places, left⟩ := row.writes.takes s f strand row.ready row.at_ act
               (st0.applyAll done) a held _ (along.inRow kept.validWith edge) typed p (some h) u1 (written exists_)
-              (fun _ => .inl ⟨_, _, _, _, _, _, path, move, by simp, rfl⟩) one
+              (fun _ => ⟨_, .inl ⟨_, _, _, _, path, move⟩⟩) one
             have two : some (u1.setRoot (.binding f.readAct displacedName) (some o)) = some u2 := two
             cases two
             have beside : Beside f.readAct b.store t2 := by
               rw [eqs]
               exact ⟨fun r ne => (alike.root r trivial).symm.trans (Store.root?_setRoot_other _ _ ne),
                 fun c n _ => (alike.act c n trivial).symm⟩
-            have valid := left _ t2 (Or.inl ⟨_, _, _, _, path, move, by simp, rfl⟩) (by
+            have valid := left t2 (Or.inl ⟨_, _, _, _, path, move⟩) (by
               intro r mem h' there _
               have e := beside.root (.binding f.readAct r.1) fun same => unnamed r mem (Root.binding.inj same).2
               rw [eqs] at e
-              exact e.symm.trans there)
-            have rest := rest b out t2 _ (along.step taken)
+              exact e.trans there)
+            have rest := rest b out t2 _ (along.step taken fun _ => places)
               (by rw [State.applyAll_append]; exact valid.2 kept) beside
             refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
               simp only [execRow, same, hd, hg, hd1, hp1, hd2, hp2] at eq
@@ -295,7 +311,8 @@ theorem does_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
 theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "set_stmt") {p e : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)
     (within : Walked fn f.point.pos id p) (place : p.prod = "place") (expr : pi.stmt.kids.find? (·.prod == "expr") = some e)
-    (inside : (f.point.pos, e) ∈ typedExprs fn) (update : updateOf (R.params src) (R.source src) pi.stmt = none)
+    (inside : (f.point.pos, e) ∈ typedExprs fn) (given : (rd.exprTy e).isSome = true)
+    (update : updateOf (R.params src) (R.source src) pi.stmt = none)
     (updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none)
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
@@ -340,8 +357,8 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
         edge_.before stood ?_
       intro h b out acc along _ stood value
-      refine does_target row within place writes along edge_ value stood
-        fun q act before c last acc along' stood eq written => ?_
+      refine does_target row within place writes along edge_
+        (fun v holds covers => ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun q act before c last acc along' stood eq written => ?_
       have edge' : OnEdge R src f st0 (before ++ [act]) := by
         rw [eq]
         exact edge_
@@ -379,7 +396,8 @@ theorem give_after_takes {phase : Nat}
 theorem give_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "give_stmt") {q : SPos} {x : String} {e : Tree}
     (init : enclosingInit fn.body pos = some (q, x)) (expr : pi.stmt.kids.find? (·.prod == "expr") = some e)
-    (inside : (f.point.pos, e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
+    (inside : (f.point.pos, e) ∈ typedExprs fn) (given : (rd.exprTy e).isSome = true)
+    (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (library : instanceOf? (R.params src) (R.source src) name none e = none)
@@ -411,7 +429,8 @@ theorem give_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       edge_.before stood ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ => ?_
+      (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>
+        ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun c last acc along' stood _ => ?_
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' stood.valid (.refl _) fun _ mem => mem
 
 /-! ## A branch on a condition's value -/
@@ -438,6 +457,13 @@ theorem valid_branch {acts : List (Act (R.setting src))} {v site : String} {trut
   rw [same] at mem
   exact valid r mem
 
+/-- A branch gives no root a place. -/
+theorem branch_along {acts : List (Act (R.setting src))} {v site : String} {truth : Bool}
+    {b : ArrivalAt (R.setting src)} {out : SValuation → Prop} (along : Along R src m prior s f st0 inputs acts a held)
+    (taken : ActsTaken (R.setting src) (st0.applyAll acts) [.branch v truth site] a b held out) :
+    Along R src m prior s f st0 inputs (acts ++ [.branch v truth site]) b out :=
+  along.step taken (places_stay taken (rootless_one rfl))
+
 /-- The two edges of a conditional, on the value `v` of its condition. -/
 theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting src))} {v yes no : String}
     {first other : Option Arrival} {es : List (SymEdge (R.setting src))}
@@ -457,9 +483,11 @@ theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting sr
   revert value
   unfold branchRow
   split <;> intro value
-  · exact does_goOn (valid_branch valid) (stays 0) (along.step (taken_branch (truth := true) typed value)) fun e mem =>
+  · exact does_goOn (valid_branch valid) (stays 0) (branch_along along (taken_branch (truth := true) typed value))
+      fun e mem =>
       made e (List.mem_append_left _ mem)
-  · exact does_goOn (valid_branch valid) (stays 1) (along.step (taken_branch (truth := false) typed value)) fun e mem =>
+  · exact does_goOn (valid_branch valid) (stays 1) (branch_along along (taken_branch (truth := false) typed value))
+      fun e mem =>
       made e (List.mem_append_right _ mem)
   · exact does_outside fun owner => absurd owner (by decide +kernel)
 
@@ -504,7 +532,7 @@ theorem condition_takes {P : SourcePt} (row : AtRow R src env entryStart m prior
   rw [edges, steps]
   refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
   intro h b out acc along _ stood value
-  exact does_branch stays (fun _ mem => mem) typed along stood.valid value
+  exact does_branch stays (fun _ mem => mem) typed along stood.valid fun v holds covers => (value v holds covers).1
 
 theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "if_stmt") {c : Tree} (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
