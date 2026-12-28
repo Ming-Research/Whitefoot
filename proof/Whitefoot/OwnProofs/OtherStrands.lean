@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.Suspended
+import Whitefoot.OwnProofs.TailArguments
 import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.WriteSource
 
@@ -521,6 +522,7 @@ structure Unread (Z : Root → Prop) (m : Machine P) (f : Frame P) (callers : Li
     ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
   given : ∀ entry args dest n walk, ctl = .start entry args dest n walk →
     ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
+  handed : ∀ entry args rel, ctl = .tail entry args rel → ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
   read : ∀ d n, ctl = .input d n → ¬ Z d.root
   hosts : ∀ name args waits d ws n, ctl = .host name args waits d ws n →
     ∀ q ∈ d :: ws, (∀ c, q.root ≠ .constant c) → ¬ Z q.root
@@ -624,6 +626,16 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     simp only [applyControl] at ok
     cases ok
     have bound := (h.bound (f.origin, (m.counts f.origin).acts) args un.called (un.passed _ _ _ _ rfl)).emit
+      st.id _ (bind_kind (args := args) un.called)
+    exact bound.same rfl rfl rfl
+  case tail entry args rel =>
+    simp only [applyControl] at ok
+    split at ok
+    · cases ok
+    split at ok
+    · cases ok
+    cases ok
+    have bound := (h.bound (f.origin, (m.counts f.origin).acts) args un.called (un.handed _ _ _ rfl)).emit
       st.id _ (bind_kind (args := args) un.called)
     exact bound.same rfl rfl rfl
   case ret => exact h.returned straight un ok
@@ -911,7 +923,7 @@ variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' :
   {s t : StrandId} {st other : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
-/-- A row keeps every range reference well formed, a self transfer's too, and
+/-- A row keeps every range reference well formed, those a self-tail transfer passes too, and
 moves no object's state away whole: it takes values from bindings of its
 activation and from slots of a window. -/
 theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
@@ -921,6 +933,7 @@ theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.en
         ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
       (∀ entry args dest n walk, ctl = .start entry args dest n walk →
         ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
+      (∀ entry args rel, ctl = .tail entry args rel → ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
       ∀ a ∈ RowEvent.accesses evs, a.kind = .consume → a.updateTarget = false →
         ∀ o, a.place ≠ ⟨.state o, []⟩ := by
   obtain ⟨reach, agree, found, _, share, history, _⟩ := hfrom
@@ -940,56 +953,37 @@ theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.en
     obtain rfl := Option.some.inj (body'.symm.trans body)
     exact ⟨node, atNode⟩
   obtain ⟨node, atNode⟩ := inside
-  cases kind : node.transfers with
-  | true =>
-    have plain : ¬ ∀ n, ctl ≠ .goto n := by
-      intro plain
-      obtain ⟨_, _, _, atNode', ordinary, _⟩ := ExitOthers.row_node reach run res plain point body
-      rw [atNode] at atNode'
-      rw [Option.some.inj atNode', ordinary] at kind
-      cases kind
-    refine ⟨(Suspended.transfer_ranges reach run res point body atNode kind old).1, ?_, ?_, ?_⟩
-    · rintro entry args dests n rfl
-      exact (plain fun _ h => by cases h).elim
-    · rintro entry args dest n walk rfl
-      exact (plain fun _ h => by cases h).elim
-    · intro a mem takes _ o whole
-      obtain ⟨y, place, _⟩ := (BinderSet.transfer_whole reach run res point body atNode kind).1 a mem
-        (by rw [takes]; simp)
-      rw [place] at whole
-      cases congrArg Place.root whole
-  | false =>
-    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-    obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
-        reached := reach, running := run, point, body, atNode, ordinary := kind, state
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
-        agrees, shared := Realized.shares_of_running share run point body state, history }
-    have ranges : rangesWellFormed store = true :=
-      ExitOthers.rangesWellFormed_of_frameAgrees
-        (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode kind
-          state d.out agrees d.shared history res)
-    refine ⟨ranges, fun entry args dests n eq => ?_, ?_, ?_⟩
-    · obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
-      exact whole
-    · rintro entry args dest n walk eq ⟨x, v⟩ mem r
-      have plain := StackOrder.arguments d.toRowWhole
-      rw [show d.toRowRun.ctl = _ from eq] at plain
-      have none : v.targets = none := plain (x, v) mem
-      cases v with
-      | range _ _ => cases none
-      | owned _ => rfl
-      | ref _ => rfl
-    · intro a mem takes mark o whole
-      obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
-      rcases WriteSource.consume_origin d.toRowContext x takes mark with
-        ⟨y, root⟩ | ⟨_, _, _, _, _, _, _, _, k, i, place⟩
-      · rw [whole] at root
-        cases root
-      · rw [place] at whole
-        have path := congrArg Place.path whole
-        simp [Place.below] at path
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
+      reached := reach, running := run, point, body, atNode, state
+      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
+      agrees, shared := Realized.shares_of_running share run point body state, history }
+  have ranges : rangesWellFormed store = true :=
+    ExitOthers.rangesWellFormed_of_frameAgrees
+      (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode
+        state d.out agrees d.shared history res)
+  refine ⟨ranges, fun entry args dests n eq => ?_, ?_, fun entry args rel eq => d.tailRanges eq, ?_⟩
+  · obtain ⟨_, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
+    exact whole
+  · rintro entry args dest n walk eq ⟨x, v⟩ mem r
+    have plain := StackOrder.arguments d.toRowWhole
+    rw [show d.toRowRun.ctl = _ from eq] at plain
+    have none : v.targets = none := plain (x, v) mem
+    cases v with
+    | range _ _ => cases none
+    | owned _ => rfl
+    | ref _ => rfl
+  · intro a mem takes mark o whole
+    obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
+    rcases WriteSource.consume_origin d.toRowContext x takes mark with
+      ⟨y, root⟩ | ⟨_, _, _, _, _, _, _, _, k, i, place⟩
+    · rw [whole] at root
+      cases root
+    · rw [place] at whole
+      have path := congrArg Place.path whole
+      simp [Place.below] at path
 
 /-- A share writes the further handle to a binding of its frame. -/
 theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
@@ -1025,7 +1019,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     (hother : m.strand? t = some other) :
     Quiet.Unread (Readable t other.holding) (m.afterRow st.id store evs) f callers ctl ∧
       (ctl.realizable || ctl.concurrent) = true := by
-  obtain ⟨_, passed, given, _⟩ := row_keeps hfrom run frames res
+  obtain ⟨_, passed, given, handed, _⟩ := row_keeps hfrom run frames res
   obtain ⟨reach, agree, found, _⟩ := hfrom
   have live := run.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
@@ -1098,6 +1092,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
         exact OwedRetire.own_unread (near.1.trans (ids f head)) ne
   · exact passed
   · exact given
+  · exact handed
   · rintro d n rfl
     obtain ⟨x, _, _, rfl, _⟩ := controlMatches_input matched
     exact own f head x
@@ -1110,7 +1105,7 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) (ne : t ≠ s)
     (hother : m.strand? t = some other) :
     Quiet (Readable t other.holding) m (m.afterRow st.id store evs) := by
-  obtain ⟨ranges, _, _, spares⟩ := row_keeps hfrom run frames res
+  obtain ⟨ranges, _, _, _, spares⟩ := row_keeps hfrom run frames res
   obtain ⟨reach, agree, found, _⟩ := hfrom
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have stack := agree.2 run.2.1 s st found
@@ -1347,7 +1342,7 @@ theorem release_unread (reach : R.Reached m) (live : m.ended = none) (found : m.
     (due : st.pending = .release p walk :: tail) : ¬ Readable t other.holding p.root := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have origin := pendingHeadOrigin C P Ty R m s st _ tail reach live found due
-  rcases origin with ⟨k, o, rfl⟩ | ⟨f, callers, frames, x, root, _⟩ | ⟨a, _, own, rfl, _⟩
+  rcases origin with ⟨k, o, rfl⟩ | ⟨f, callers, frames, x, root, _⟩ | ⟨a, _, own, rfl, _⟩ | ⟨a, x, _, own, root, _⟩
   · cases k with
     | frozen => exact id
     | word => exact id
@@ -1365,6 +1360,8 @@ theorem release_unread (reach : R.Reached m) (live : m.ended = none) (found : m.
       ((ExitHistory.frame_ids reach live mem f (by rw [frames]; exact List.mem_cons_self)).trans
         (ExitOthers.strand_id found)) ne
   · exact OwedRetire.own_unread own ne
+  · rw [root]
+    exact OwedRetire.own_unread own ne
 
 /-- A step of a strand, one it owes included, leaves every root another strand
 with a frame can read as it was. What a step owes writes no store, or consumes
@@ -1406,7 +1403,7 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       exact unread hr
     | drop a =>
       obtain ⟨_, own, _⟩ := origin
-      obtain ⟨X, e, _, _, after⟩ := OwedRetire.drop_step_shape step found due
+      obtain ⟨X, e, _, _, _, after⟩ := OwedRetire.drop_step_shape step found due
       have eq : m'.store = m.store.dropActivation a := by
         rw [after]
         show ((m.emit s (activationEnd m a)).dropActivation a).store = _
@@ -1453,7 +1450,7 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
         OwedRetire.evApart_of_harmless (d := p.root) (kinds e he) (release_unread reach live found ne hother due)⟩
     | drop a =>
       obtain ⟨_, own, _⟩ := origin
-      obtain ⟨X, e, _, _, after⟩ := OwedRetire.drop_step_shape step found due
+      obtain ⟨X, e, _, _, _, after⟩ := OwedRetire.drop_step_shape step found due
       obtain ⟨new, trace, kinds⟩ := ExitSeparate.emit_new m s (activationEnd m a) record
       refine ⟨new, by rw [after]; exact trace, fun x hx => ?_⟩
       obtain ⟨roots, eq, mine⟩ := OwedRetire.activationEnd_own (kinds x hx)

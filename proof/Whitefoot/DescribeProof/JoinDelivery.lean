@@ -43,7 +43,6 @@ theorem ready_held (h : DescribePremises w permits src env start received)
   obtain ⟨live, st, found, _, pending, mode, stack⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans running)
   exact BoundStates.running (R := w.realized src env start received) (f := g) (name := x)
-    (fun _ h' => (Others.owned_reached h free h'.2.2.1).2)
     (Others.owned_reached h free reach).1 ⟨reach, live, found, pending, mode, stack⟩ own there valid
 
 /-- The roots placed at this row are readable by the caller by

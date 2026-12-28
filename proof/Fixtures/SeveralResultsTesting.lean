@@ -70,10 +70,9 @@ def transferred : Lowered where
     caller "u64" boxT [.own (lit (bool true)), .own (lit (u 3)), .own (lit (boxed (u 9)))],
     { params := [("more", "bool", .own), ("count", "u64", .own), ("owner", boxT, .own)], results := ["u64", boxT],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .own (lit (u 4)), .own (mv (B "owner"))] [] [] true,
-          .scopeExit [["more", "count", "owner"]]] [2],
-        nd [.transfer 1 3] [],
+          .scopeExit [["more", "count", "owner"]]] [],
         nd [.ret [.leaf (bare (B "count")), .leaf (mv (B "owner"))] none] []] }]
 
 #guard gives transferred [u 4, boxed (u 9)]

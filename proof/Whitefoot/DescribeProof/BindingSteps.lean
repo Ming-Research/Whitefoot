@@ -60,13 +60,14 @@ theorem passed_held (reach : R.Reached m) (step : stepAt R.code R.env m (.strand
     (last : lastBind n.trace (.binding act name) = some (i, ts, b)) (uses : UsesState ts b o) :
     n.heldAt o (.statement act.1) = true := by
   have fresh : ¬ FrameStep.Allocated m act := by
-    rcases passes with ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩
+    rcases passes with ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
     · exact BegunFrames.call_unnumbered _
     · exact BegunFrames.start_unnumbered _
+    · exact BegunFrames.call_unnumbered _
   obtain ⟨v, arg, target, rfl⟩ := passed (FrameSteps.unrecorded reach act fresh) name i ts b last
   obtain ⟨rest, stack⟩ := run.2.2.2.2.2
   have leaves := StateHeld.row_leaves atomicStackHolds reach run stack res
-  rcases passes with ⟨entry, dests, next, rfl, rfl⟩ | ⟨entry, dest, next, walk, rfl, _⟩
+  rcases passes with ⟨entry, dests, next, rfl, rfl⟩ | ⟨entry, dest, next, walk, rfl, _⟩ | ⟨entry, rel, rfl, rfl⟩
   · have frame : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
     have origin := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
     change n.heldAt o (.statement f.origin) = true
@@ -78,6 +79,13 @@ theorem passed_held (reach : R.Reached m) (step : stepAt R.code R.env m (.strand
   · have none_ : v.targets = none := leaves.starts entry args dest next walk rfl _ arg
     rw [none_] at target
     cases target
+  · have frame : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
+    have origin := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f frame
+    change n.heldAt o (.statement f.origin) = true
+    rw [origin]
+    exact row_still reach step run res (fun _ eq => by cases eq)
+      (StateHeld.named_held atomicStackHolds reach run.2.1 run.2.2.1 f frame o
+        (leaves.tails entry args rel rfl o ⟨name, v, ts, arg, target, uses⟩))
 
 /-- The remaining case is a binding made by the row itself. Its entry
 in the row's event list is the one still recorded after the control. -/

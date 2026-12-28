@@ -64,9 +64,9 @@ theorem source_held {x : RowAccess d} {pre post : List (Ev Ty)} {e : Ev Ty}
   · exact absurd bound absent
 
 /-- Ordinary binding records use only states already held. The beginning
-of an atomic statement and argument temporaries have their own records. -/
+of an atomic statement has its own record. -/
 theorem row_held {name : String}
-    (user : ∀ i, name ≠ tempName "arg" i) {ts : List Place} {support : RefSupport}
+    {ts : List Place} {support : RefSupport}
     (mem : RowEvent.refBind (.binding d.f.act name) ts support ∈ d.events)
     {o : ObjId} (uses : UsesState ts support o) :
     o ∈ d.st.holding ∨ ∃ h g, d.node.evs.getLast? = some (.atomicBegin name h g) := by
@@ -79,9 +79,7 @@ theorem row_held {name : String}
   rcases List.mem_append.mp record with old | new
   · exact ih old
   rcases d.source_records.2 ⟨row, u, acc, a, added, next, t, path, step, rest⟩ _ ts support new with
-    transfer | atomic | ⟨pre, e, post, i, y, split, slot, _, source⟩
-  · rw [d.nonargument_not_transfer user] at transfer
-    cases transfer
+    atomic | ⟨pre, e, post, i, y, split, slot, _, source⟩
   · obtain ⟨x, h, g, last, eq⟩ := atomicBindMatches_root atomic
     obtain rfl := (Root.binding.inj eq).2
     exact .inr ⟨h, g, last⟩

@@ -275,7 +275,7 @@ theorem control_ran {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : C
       rw [run]
       exact .ret rfl
   | tail entry args rel =>
-    refine one (ReplaySteps.tail_strands ok) (.inl ⟨?_, rfl⟩)
+    refine one (Strands.tail_strands ok) (.inl ⟨?_, rfl⟩)
     show RowMove new _ f fs _ st.mode
     rw [run]
     exact .tail rfl next

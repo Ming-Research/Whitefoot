@@ -424,17 +424,19 @@ theorem arm_steps {t : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)}
       | none, _ :: _ => none
       | none, [] => some (fact :: after, [])
       | some m, _ => (bindPayloads m (N k) blk a after).map fun binds => (fact :: binds, (boundIn t k blk).map (·.2))).getD []) :
-    ArmStep t pos v after m x.1 := by
+    ArmStep t pos v after m x.1 ∧ (x.2 = [] ∨ ∃ k, x.2 = (boundIn t k (pos ++ [k])).map (·.2)) := by
   obtain ⟨pats, l, _, made, mem⟩ := getD_made h
-  refine Formed.gives_mapM (P := fun x => ArmStep t pos v after m x.1) _ (fun ⟨a, k⟩ hy => ?_) l made x mem
+  refine Formed.gives_mapM (P := fun x => ArmStep t pos v after m x.1 ∧
+    (x.2 = [] ∨ ∃ k, x.2 = (boundIn t k (pos ++ [k])).map (·.2))) _ (fun ⟨a, k⟩ hy => ?_) l made x mem
   have hk : (armsOf t)[k]? = some a := List.mem_zipIdx_iff_getElem?.1 hy
   intro y e
   dsimp only at e
   split at e
   · cases e
   · cases e
-    exact ⟨a, k, pats, _, hk, .inl rfl⟩
+    exact ⟨⟨a, k, pats, _, hk, .inl rfl⟩, .inl rfl⟩
   · obtain ⟨binds, hb, rfl⟩ := Option.map_eq_some_iff.1 e
+    refine ⟨?_, .inr ⟨k, rfl⟩⟩
     unfold bindPayloads at hb
     split at hb
     · next tok rest b bs kids bound =>

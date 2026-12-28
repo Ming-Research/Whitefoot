@@ -11,7 +11,9 @@ an edge's of the statement's point (`CallEdges.owed_edge`). An edge says so of
 the one expression the row evaluates (`rowCall_same`), so the edge and the row
 have one point and one callee, a function of the source, and the symbolic code
 gives what the callee is given there (`row_begins`): at a continuation for a
-call, and among its starts for a start.
+call, and among its starts for a start. No edge makes the marked call of a
+self-tail transfer, so acceptance leaves no row that ends in one
+(`no_transfer`).
 -/
 
 namespace Kernel.DescribeProof.EntryCalls
@@ -191,12 +193,13 @@ def Placed (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 e 
     ∃ es i second, listStage? prm src f.name s0.stmt p.phase = some (es, i, second) ∧
       listedExpr (scopeAt f p.pos) es i second = some e
 
-/-- What a control that begins an activation, calls the host or joins a started
+/-- What a control that begins an activation, calls the host, transfers or joins a started
 call says of the row at `p`. -/
 def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : Tree) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, Enters prm src false e entry ∧ Placed prm src f p s0 e
   | .start entry _ _ _ _ => ∃ e, Enters prm src true e entry ∧ Placed prm src f p s0 e
   | .host .. => ∃ e, (∀ entry, Enters prm src false e entry) ∧ Placed prm src f p s0 e
+  | .tail .. => ∃ s e, Rowed f p s0 s ∧ s.prod = "return_stmt" ∧ RowCall s e ∧ Transfers prm src e
   | .joinOne .. => p.phase = 5
   | _ => True
 
@@ -212,6 +215,9 @@ theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (same : ph =
   | host fn args waits dest writes next =>
     obtain ⟨e, at_, enters⟩ := h
     exact ⟨e, enters, .inl ⟨s, rowed, at_⟩⟩
+  | tail entry args rel =>
+    obtain ⟨kind, e, at_, transfers⟩ := h
+    exact ⟨s, e, rowed, kind, at_, transfers⟩
   | joinOne dest next => exact same h
   | _ => exact True.intro
 
@@ -221,6 +227,7 @@ theorem fired_quiet {ph : Nat} (same : ph = 5 → p.phase = 5) (c : Control Sour
   | call entry args dests resume => exact h.elim
   | start entry args dest next walk => exact h.elim
   | host fn args waits dest writes next => exact h.elim
+  | tail entry args rel => exact h.elim
   | joinOne dest next => exact same h
   | _ => exact True.intro
 
@@ -265,6 +272,7 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
       rw [st, named] at stage
       exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩
     | joinOne dest next => exact h.elim
+    | tail entry args rel => exact h.elim
     | _ => exact True.intro
   | none =>
     dsimp only
@@ -422,6 +430,34 @@ theorem enters_declared (enters : Enters prm src marked e entry) {dc : DeclaredC
     marked = false ∧ ∃ g ∈ src.fns, entry = entryOf g ∧ dc.callee = g.name := by
   exact (enters_body enters h).2
 
+/-- A call an edge makes has no mark of a self-tail transfer. -/
+theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {dc : DeclaredCall σ}
+    (h : declaredCall? prm sp src e = some dc) : hasLeaf ck "musttail" = false := by
+  unfold declaredCall? at h
+  split at h
+  · rename_i g as call
+    unfold callOf at call
+    split at call
+    · rename_i ck' kids'
+      obtain rfl : ck = ck' := by
+        rw [kids] at kids'
+        simpa using kids'
+      split at call
+      · cases call
+      · rename_i marks
+        exact (by simpa using marks : hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false).1
+    · cases call
+  · split at h
+    · rename_i ck' kids'
+      obtain rfl : ck = ck' := by
+        rw [kids] at kids'
+        simpa using kids'
+      split at h
+      · cases h
+      · rename_i marks
+        exact (by simpa using marks : hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false).1
+    · cases h
+
 /-- An expression that starts a function of the source enters that function. -/
 theorem enters_spawned (enters : Enters prm src marked e entry) {g : SourceFn} {as : List (String × Tree)}
     (h : spawnOf prm src e = some (g, as)) : marked = true ∧ g ∈ src.fns ∧ entry = entryOf g := by
@@ -472,18 +508,28 @@ def Gives (R : Reader) (src : SourceProgram) (p : SourcePt) (marked : Bool) (ent
     (marked = false ∧ (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∨
       marked = true ∧ (SPt.of p, before, info) ∈ (R.symbolic src).starts)
 
-theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+/-- The call a row at the point `p` evaluates is one the symbolic code owes
+there: the edge's call, which has no mark, or its start. -/
+theorem placed_makes (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree}
-    (stands : stmtAt f.body p.pos = some s0) {marked : Bool} {e : Tree} {entry : SourcePt}
-    (enters : Enters (R.params src) (R.source src) marked e entry)
-    (placed : Placed (R.params src) (R.source src) f p s0 e) : Gives R src p marked entry := by
-  obtain ⟨ck, n, kids, _, resolved⟩ := id enters
+    (stands : stmtAt f.body p.pos = some s0) {e : Tree} {ck : List Tree} {n : String}
+    (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall (R.params src) (R.source src) (.node "call" ck) = .function n ∨
+      resolveCall (R.params src) (R.source src) (.node "call" ck) = .external n)
+    (placed : Placed (R.params src) (R.source src) f p s0 e) :
+    ∃ s, Rowed f p s0 s ∧ ∃ before info, (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls ∧
+      ((∃ dc q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after ∧
+          declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc ∧
+          GivenBy (R.stateParams src) dc before info) ∨
+        ∃ g as, (SPt.of p, before, info) ∈ (R.symbolic src).starts ∧
+          CallEdges.Given (R.stateParams src) before info ∧ RowStart s e ∧
+          spawnOf (R.params src) (R.source src) e = some (g, as) ∧ info.callee = g.name) := by
   obtain ⟨ck0, own, same⟩ := placed.own kids
   have alike : resolveCall (R.params src) (R.source src) (.node "call" ck0) =
       resolveCall (R.params src) (R.source src) (.node "call" ck) := by
     simp only [resolveCall, Tree.kids, same.2]
   obtain ⟨p', before, info, listed, fn', pos', phase'⟩ := owed_of_written (n := n) accepts.complete.2.1 hf stands own
-    (by rw [alike]; exact resolved.imp (·.1) id)
+    (by rw [alike]; exact resolved)
   obtain ⟨f', hf', e', he', lies, kind⟩ := owed_edge reads listed
   obtain ⟨here, edgeFn, edgeCaller⟩ := edge_from he'
   rw [SPt.of_plain edgeCaller] at lies
@@ -519,14 +565,12 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     rcases kind with ⟨into, _, acts, c, called, given⟩ | ⟨starts, started⟩
     · obtain ⟨dc, ⟨y, aty, made⟩, givenBy⟩ := edgeCall c called
       obtain rfl := rowCall_same one aty at_
-      obtain ⟨unmarked, g, hg, entered, callee⟩ := enters_declared enters made
       rw [← acts, ← given] at givenBy
-      exact ⟨g, hg, entered, before, info, ⟨dc, givenBy⟩, givenBy.callee.trans callee, listed,
-        .inl ⟨unmarked, into⟩⟩
+      obtain ⟨q, after, into⟩ := into
+      exact ⟨_, rowed, before, info, listed, .inl ⟨dc, q, after, into, made, givenBy⟩⟩
     · obtain ⟨_, given, _, y, g, as, aty, spawned, callee⟩ := sited.2 before info (startEq.trans started)
       obtain rfl := rowCall_same one aty.call at_
-      obtain ⟨marked_, hg, entered⟩ := enters_spawned enters spawned
-      exact ⟨g, hg, entered, before, info, given, callee, listed, .inr ⟨marked_, starts⟩⟩
+      exact ⟨_, rowed, before, info, listed, .inr ⟨g, as, starts, given, aty, spawned, callee⟩⟩
   · obtain ⟨returns, rfl, many, zero⟩ := stage_facts stageP
     exfalso
     rcases rowed' with ⟨ph, _, _⟩ | ⟨_, m, moved, rfl⟩
@@ -555,6 +599,37 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
       · obtain ⟨_, _, _, y, _, _, aty, _⟩ := sited.2 before info (startEq.trans started)
         exact single y aty.call
 
+theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree}
+    (stands : stmtAt f.body p.pos = some s0) {marked : Bool} {e : Tree} {entry : SourcePt}
+    (enters : Enters (R.params src) (R.source src) marked e entry)
+    (placed : Placed (R.params src) (R.source src) f p s0 e) : Gives R src p marked entry := by
+  obtain ⟨ck, n, kids, _, resolved⟩ := id enters
+  obtain ⟨_, _, before, info, listed,
+      ⟨dc, q, after, into, made, givenBy⟩ | ⟨g, _, starts, given, _, spawned, callee⟩⟩ :=
+    placed_makes accepts reads caller hf named stands kids (resolved.imp (·.1) id) placed
+  · obtain ⟨unmarked, g, hg, entered, callee⟩ := enters_declared enters made
+    exact ⟨g, hg, entered, before, info, ⟨dc, givenBy⟩, givenBy.callee.trans callee, listed,
+      .inl ⟨unmarked, q, after, into⟩⟩
+  · obtain ⟨marked_, hg, entered⟩ := enters_spawned enters spawned
+    exact ⟨g, hg, entered, before, info, given, callee, listed, .inr ⟨marked_, starts⟩⟩
+
+/-- No row of an accepted source transfers: acceptance lists an owed call for
+each call a statement holds, and no edge makes a call that has the mark. -/
+theorem no_transfer (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 s : Tree}
+    (stands : stmtAt f.body p.pos = some s0) (rowed : Rowed f p s0 s) (kind : s.prod = "return_stmt") {e : Tree}
+    (at_ : RowCall s e) (transfers : Transfers (R.params src) (R.source src) e) : False := by
+  obtain ⟨ck, n, kids, mark, callee⟩ := transfers
+  obtain ⟨s', rowed', _, _, _, ⟨_, _, _, _, made, _⟩ | ⟨_, _, _, _, start, _⟩⟩ :=
+    placed_makes accepts reads caller hf named stands kids (.inl callee) (.inl ⟨s, rowed, at_⟩)
+  · rw [declared_unmarked kids made] at mark
+    cases mark
+  · obtain rfl := (rowed_same rfl rowed rowed').1
+    cases start with
+    | bound is => simp [kind] at is
+    | alone is => simp [kind] at is
+
 /-- The row at a point the program reaches ends as an expression of the point's
 statement says, or as the point's phase does. -/
 theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
@@ -572,7 +647,7 @@ theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
 /-- A row of an accepted source at a point the program reaches that begins an
 activation enters a function of the source, and the symbolic code gives what
 the function is given: at a continuation of the point for a call, and among
-the starts there for a start. -/
+the starts there for a start. None ends in a self-tail transfer. -/
 theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {act : ActId} {reach : StrandReach}
     {store store' : Store} {events : List RowEvent} {ctl : Control SourcePt}
@@ -580,6 +655,7 @@ theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     match ctl with
     | .call entry _ _ _ => Gives R src p false entry
     | .start entry _ _ _ _ => Gives R src p true entry
+    | .tail .. => False
     | _ => True := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
   cases ctl with
@@ -589,6 +665,9 @@ theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
   | start entry args dest next walk =>
     obtain ⟨e, enters, placed⟩ := fired
     exact placed_given accepts reads caller hf named stands enters placed
+  | tail entry args rel =>
+    obtain ⟨s, e, rowed, kind, at_, transfers⟩ := fired
+    exact no_transfer accepts reads caller hf named stands rowed kind at_ transfers
   | _ => exact True.intro
 
 end Source
