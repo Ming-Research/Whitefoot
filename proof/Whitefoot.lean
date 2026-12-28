@@ -1619,6 +1619,7 @@ import Whitefoot.DescribeProof.Forms.AtomicParameters
 import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.AtomicStops
 import Whitefoot.DescribeProof.Forms.AtomicStore
+import Whitefoot.DescribeProof.Forms.AtomicTaken
 import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Forms.Came

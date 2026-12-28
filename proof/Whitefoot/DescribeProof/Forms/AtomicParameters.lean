@@ -65,6 +65,17 @@ private theorem operand_rooted (laws : StateLaws σ) (well : WF st) {act : Act �
     rw [formals, hv']
     exact ⟨⟨rfl, facts.1.2⟩, adds.kept.has facts.2⟩
 
+/-- The walk makes no formal and ends none. -/
+theorem operands_known (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {s : State σ},
+    WF s → s.actsFormed acts = true → Eating acts → (s.applyAll acts).known = s.known
+  | [], _, _, _, _ => rfl
+  | act :: acts, s, well, formed, eatsAll => by
+    have both : (act.formedIn s && (s.perform act).actsFormed acts) = true := formed
+    obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 both
+    exact (operands_known laws (acts := acts) (perform_wf laws well one) rest
+      (fun a mem => eatsAll a (List.mem_cons_of_mem _ mem))).trans
+        (operand_keeps laws well one (eatsAll act List.mem_cons_self)).1
+
 /-- Apply this to the walk of the handle and its final read. -/
 theorem operands_rooted (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {s : State σ},
     WF s → s.actsFormed acts = true → Eating acts → s.formalsRooted = true →
