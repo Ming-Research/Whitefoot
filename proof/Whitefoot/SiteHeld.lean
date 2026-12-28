@@ -119,14 +119,15 @@ def indices {σ : StateSetting} (st : State σ) (h : LaunchRange) (v : Term) : O
   let p := path.canonical (fun _ => i)
   let source := fun root path => st.readSource st.nodes.length (st.canon root) path
   let (a, pa) := source x p
-  let (index, terms) ← match h.origin.lifted.subscripts, vs with
-    | 0, _ => some (i, [])
-    | 1, [_] => some (i, arguments v)
-    | 1, [] => do
-      let j ← pa.subscripts.getLast?
-      let t ← recovered st j
-      some (j, [t])
-    | _, _ => none
+  let (index, terms) ← match h.origin.lifted.subscripts with
+    | 0 => some (i, [])
+    | 1 => do
+      -- A whole-element write can replace the written subscript by the
+      -- source's, even when both are literals of the same value.
+      let j ← pa.subscripts.getLast? <|> vs.head?.map (fun _ => i)
+      if j == i && !vs.isEmpty then some (i, arguments v)
+      else (recovered st j).map fun t => (j, [t])
+    | _ => none
   let (_, q, _) ← selection index (h.origin.lifted.partTerm (.name h.receiver))
   let (b, pb) := source h.receiver q
   guard ((a == b && pa == pb) || (p.isEmpty && q.isEmpty && st.oneValue st.nodes.length x h.receiver))
