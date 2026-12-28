@@ -1,0 +1,172 @@
+import Whitefoot.DescribeProof.MeasureCalls
+import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
+import Whitefoot.DescribeProof.ClauseReads.Shape
+
+/-!
+# Parameter versions at the end of the call's region writes (#2199)
+
+Use the physical frame at the same captured place as the caller's row.
+The incoming version can differ from the store outside that row. A
+projected root takes an element at its original index. The storage of a
+table result is a separate step after these writes.
+-/
+
+namespace Kernel.ReferentVersions
+
+open StateProof StateProof.CallWrites
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+  {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+  {root : String} {row : List RowEntry} {d : FormalReads} {ty : σ.Ty} {h : Held}
+  {old new : Option Held}
+
+theorem CutPath.place {e : RowEntry} {cut : Path} {z : Place} (path : CutPath e h cut z) :
+    placeOf h cut = some z := by
+  cases h with
+  | owned => exact False.elim path
+  | ref =>
+    obtain ⟨_, rfl⟩ := path
+    rfl
+  | range =>
+    obtain ⟨_, i, rfl, slot⟩ := path
+    simp [placeOf, slot]
+
+theorem AgreesAt.returned {e : RowEntry} (before : AgreesAt a.store e h (ownedOf old))
+    (returned : CallReturned σ st info v a b params result)
+    (capture : Captured st v a b root h)
+    (apart : ∀ cut z, CutPath e h cut z → ∀ p, OtherAt st info v a.store root p → p.overlaps z = false)
+    (writes : Became (PathAt st info v a.store root) (PathAt st info v a.store root)
+      (rootContent st b root) new old) : AgreesAt b.store e h (ownedOf new) := by
+  intro cut z path
+  have frame := call_cut_frame returned capture path.place (apart cut z path)
+  rcases writes with ⟨none_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, x, m, rfl, input, rfl, mixed, layout⟩
+  · rw [before cut z path]
+    simpa [Place.below] using frame [] (fun q mem => absurd mem (none_ q))
+  · rw [capture.after]
+    exact agrees_entry _ _ _ _ _ path
+  · have actual := agrees_entry b.store e h cut z path
+    rw [← capture.after, input] at actual
+    exact AgreesAt.call_cut (old := w) (input := x) before path actual mixed layout frame
+
+/-- A static cut contains each physical write. For a window, use its
+outer field path and supply the type of the actual window there. -/
+structure CallCuts (σ : StateSetting) (row : List RowEntry) (d : FormalReads) (ty : σ.Ty)
+    (h : Held) (Q : Path → Prop) (w : Owned) (s : Store) (cuts : List Path) : Prop where
+  apart : cuts.Pairwise (fun p q => ¬ p <+: q ∧ ¬ q <+: p)
+  covers : ∀ p, Q p → ∃ q ∈ cuts, q <+: p
+  named : ∀ q ∈ cuts, ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+    ∃ z, CutPath e h q z
+  plain : d.mode.isSome = false → ∀ q ∈ cuts, ∃ y, (captureContents s h).bind (·.at? q) = some y ∧
+    FitsPart σ ty w q y ∧ (q ≠ [] → (w.setAt q none).isSome = true) ∧
+    ∀ p, p <+: q → p ≠ q → (shapeAt (some w) p).join.isSome = true
+  range : d.mode.isSome = true → ∃ base es ks, h = .range base es ks
+
+variable {w x m : Owned} {Q : Path → Prop} {cuts : List Path} {s : Store}
+
+private theorem cuts_not_above {u q : Path}
+    (sep : cuts.Pairwise (fun p q => ¬ p <+: q ∧ ¬ q <+: p))
+    (hu : u ∈ cuts) (hq : q ∈ cuts) (ne : u ≠ q) : ¬ u <+: q := by
+  induction cuts with
+  | nil => cases hu
+  | cons a rest ih =>
+    obtain ⟨head, tail⟩ := List.pairwise_cons.1 sep
+    rcases List.mem_cons.1 hu with rfl | inTail
+    · exact (head q ((List.mem_cons.1 hq).resolve_left (Ne.symm ne))).1
+    rcases List.mem_cons.1 hq with rfl | hq
+    · exact (head u inTail).2
+    exact ih tail inTail hq
+
+theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLaws σ)
+    (before : ReadBase σ ty (some w) d.mode.isSome) (mix : Mixed Q w x m)
+    (there : ReferentThere σ s ty h)
+    (after : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h (some m)) :
+    ReadBase σ ty (some m) d.mode.isSome := by
+  have agrees : ∀ q ∈ cuts, m.at? q = (captureContents s h).bind (·.at? q) := by
+    intro q mem
+    obtain ⟨e, he, cat, param, z, path⟩ := plan.named q mem
+    exact (after e he cat param q z path).trans (agrees_entry s e h q z path).symm
+  have beside : ∀ p, (∀ q ∈ cuts, ¬ q <+: p ∧ ¬ p <+: q) → w.at? p = m.at? p := by
+    intro p off
+    refine (mix.beside p ?_).symm
+    intro r written
+    obtain ⟨q, mem, le⟩ := plan.covers r written
+    exact ⟨fun h => (off q mem).1 (le.trans h), fun h =>
+      (List.prefix_or_prefix_of_prefix le h).elim (off q mem).1 (off q mem).2⟩
+  cases mode : d.mode.isSome with
+  | false =>
+    rw [mode] at before
+    intro y eq
+    cases eq
+    refine replacements_typed laws (before w rfl) cuts plan.apart ?_ ?_ beside
+    · intro q mem
+      obtain ⟨_, _, _, part, shape⟩ := plan.plain mode q mem
+      refine ⟨fun p le ne => ⟨?_, shape p le ne⟩, part⟩
+      refine (mix.above p ?_).symm
+      intro r written below
+      obtain ⟨u, hu, first⟩ := plan.covers r written
+      have up := first.trans below
+      by_cases same : u = q
+      · subst u
+        exact ne (prefix_antisymm le up)
+      exact cuts_not_above plan.apart hu mem same (up.trans le)
+    · intro q mem
+      obtain ⟨y, found, fits, _⟩ := plan.plain mode q mem
+      exact ⟨y, (agrees q mem).trans found, fits⟩
+  | true =>
+    rw [mode] at before
+    obtain ⟨base, es, ks, rfl⟩ := plan.range mode
+    obtain ⟨_, _, _, _, el, elem, each⟩ := there
+    obtain ⟨_, _, same, eq, typed⟩ := before
+    cases eq
+    rw [elem] at same
+    cases same
+    refine ⟨_, m, elem, rfl, ?_⟩
+    intro i y found
+    by_cases mem : [i] ∈ cuts
+    · have atSlot : m.at? [i] = (projectRange s es).at? [i] := agrees _ mem
+      rw [found, projectRange_get] at atSlot
+      obtain ⟨p, slot, held⟩ := Option.bind_eq_some_iff.1 atSlot.symm
+      obtain ⟨_, value, fit⟩ := each p (List.mem_of_getElem? slot)
+      cases held.symm.trans value
+      exact typed_of_typedHeld fit
+    · refine typed i y ((beside [i] ?_).trans found)
+      intro q hq
+      obtain ⟨e, _, _, _, z, path⟩ := plan.named q hq
+      obtain ⟨_, j, rfl, _⟩ := path
+      exact ⟨fun le => mem ((List.cons_prefix_cons.mp le).1 ▸ hq),
+        fun le => mem ((List.cons_prefix_cons.mp le).1.symm ▸ hq)⟩
+
+/-- The complete region fold, before the table-specific stored nodes.
+A root with unchanged content uses only its previous type and the frame. -/
+theorem ValueAt.called (laws : StateLaws σ)
+    (before : ValueAt σ row a.store root d ty h (ownedOf old))
+    (returned : CallReturned σ st info v a b params result)
+    (capture : Captured st v a b root h)
+    (apart : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
+      ∀ cut z, CutPath e h cut z → ∀ p, OtherAt st info v a.store root p → p.overlaps z = false)
+    (writes : Became (PathAt st info v a.store root) (PathAt st info v a.store root)
+      (rootContent st b root) new old)
+    (changed : new ≠ old → ReferentThere σ b.store ty h ∧
+      ∀ w, ownedOf old = some w → ∃ cuts,
+        CallCuts σ row d ty h (PathAt st info v a.store root) w b.store cuts) :
+    ValueAt σ row b.store root d ty h (ownedOf new) := by
+  have agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
+      AgreesAt b.store e h (ownedOf new) := fun e mem cat param =>
+    (before.agrees e mem cat param).returned returned capture (apart e mem cat param) writes
+  by_cases eq : new = old
+  · subst new
+    exact ⟨before.base, before.present, before.filled, agree⟩
+  obtain ⟨there, plans⟩ := changed eq
+  have full : FilledSlots h (ownedOf (rootContent st b root)) := by
+    rw [capture.after]
+    exact filled_there there
+  have slots := before.filled.called full writes
+  rcases writes with ⟨_, same⟩ | ⟨empty, _⟩ | ⟨u, p, z, rfl, _, rfl, mix, _⟩
+  · exact absurd same eq
+  · obtain ⟨_, present, _⟩ := there
+    rw [capture.after, present] at empty
+    cases empty
+  · obtain ⟨_, plan⟩ := plans u rfl
+    exact ⟨plan.base laws before.base mix there agree, rfl, slots, agree⟩
+
+end Kernel.ReferentVersions
