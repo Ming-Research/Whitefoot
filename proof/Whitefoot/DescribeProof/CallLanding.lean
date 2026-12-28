@@ -625,6 +625,10 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
     form i moved fields apart values
+  have resultName : nm0 "result" = s!"{pt.pos}.0 result" := by
+    change (toString pt.pos ++ ".0 ") ++ "result" = toString pt.pos ++ ".0 result"
+    exact (String.append_assoc _ _ _).trans
+      (congrArg (fun suffix => toString pt.pos ++ suffix) (show ".0 " ++ "result" = ".0 result" by decide))
   have hEdge : ∀ (k : Nat) q acts owns, LandsAs prm sp src rd fuel f pt s (edge k q acts none owns) :=
     fun _ _ _ _ => as_quiet fun ed mem => (quiet_mk ed mem).1
   have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
@@ -636,7 +640,8 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     simp only [callEdgeWith]
     split
     · rename_i given
-      refine as_made made (info_result given) (RootTypes.info_each (P := fun a => argumentAct a = true)
+      refine as_made made ((info_result given).trans resultName)
+        (RootTypes.info_each (P := fun a => argumentAct a = true)
         (walks_arguments rd fuel).atom given) empty fun enters => ?_
       obtain ⟨l, landed, next, takes⟩ := lands enters
       exact ⟨l, landed, next, takes _ (info_result given)⟩
@@ -723,7 +728,8 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       LandsAs prm sp src rd fuel f pt s (edge k resume acts (some { info, after := [put] }) owns) :=
     fun _ _ _ _ _ _ _ made kind update given =>
-      as_made made (update_result given) (RootTypes.update_arguments given).1 (fun _ => rfl) fun _ =>
+      as_made made ((update_result given).trans resultName)
+        (RootTypes.update_arguments given).1 (fun _ => rfl) fun _ =>
       ⟨_, .updated (kind_of kind (by decide) (by decide)).1 update, rfl, _, _, _, _, _, _, _, given, rfl⟩
   have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts, Making prm sp src s dc →
       (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → listed = some acts →
