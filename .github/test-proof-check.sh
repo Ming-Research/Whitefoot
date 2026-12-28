@@ -1659,7 +1659,6 @@ fast_room() {
     if [ -n "$7" ]; then want="asked $7 30 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-GITHUB_ACTOR='ming-research-app[bot]' REQUEST_WORK=480 fast_room 'temporary: the former switch request' 0 6 '' room=true '[0,1,2,3]' 81
 fast_room 'a large build with room for six' 0 6 '' room=true '[0,1,2,3]' 81
 fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 81
 fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 81
