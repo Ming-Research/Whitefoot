@@ -2845,7 +2845,7 @@ private theorem rowRefs {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fr
     {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
     (run : RunningFrame R.code R.env m sid st f) (free : ∀ c, ¬ old f.act c) (refs : Refs old m.store)
     (res : R.result m st f = .ok t evs ctl) : Refs old t :=
-  (rowRecords h run free refs (fun _ _ _ _ => trivial) res).1
+  (rowRecords h run free refs (fun _ _ _ _ _ _ => trivial) res).1
 
 /-- An access matched in the entry store can reach only roots accessible
 to the activation. A reference parameter takes its entry copy from that
