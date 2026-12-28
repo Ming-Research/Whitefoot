@@ -219,10 +219,11 @@ def Callable.unreadContract (c : Callable) : List Unread :=
 written, and a constant is no place, as a value parameter is none [EFF-5]. -/
 def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants : List String) (c : Callable) :
     Option (Boundary Ty RelClause) := do
-  let params ← c.params.mapM fun
-    | (name, .owned type) => some ({ name, mode := .owned, type } : BoundaryParam Ty)
-    | (name, .ref (.one type)) => some { name, mode := .ref, type }
-    | (name, .ref (.run p e)) => some { name, mode := .rangeRef, type := .run p e }
+  let params ← c.params.mapM fun (x : String × MT) =>
+    match x.2 with
+    | .owned type => some ({ name := x.1, mode := .owned, type } : BoundaryParam Ty)
+    | .ref (.one type) => some { name := x.1, mode := .ref, type }
+    | .ref (.run p e) => some { name := x.1, mode := .rangeRef, type := .run p e }
     | _ => none
   let results ← c.results.mapM fun x => MT.ownedTy? x.2
   let block ← c.tree.bind writtenBlock
@@ -244,9 +245,11 @@ def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants 
 /-! ## The program's -/
 
 /-- The program as the readers below take it: its parts, its declarations each
-with the tree the source holds, that source, its constants and its functions. -/
+with the tree the source holds, that source, its constants and its functions.
+`stride` is the distance between the offsets of two declarations. -/
 structure Built where
   parts : Parts
+  stride : Nat
   units : List (Piece × Option Tree)
   source : Source
   constants : List ConstEntry
@@ -254,12 +257,13 @@ structure Built where
 
 def builtOf (g : Given) (src : SourceProgram) : Built :=
   let parts := partsOf g src
-  let units := builtUnits (strideOf src) (unitsOf parts)
+  let stride := strideOf src
+  let units := builtUnits stride (unitsOf parts)
   let callables := parts.instances.filterMap fun i => (declarationOf parts.raw i.fn).bind fun (m, f, d) =>
     let bodied := (Modules.definitionOf parts.raw i.fn).isSome
     let tree := if bodied then (units.find? fun x => x.1.inst == some i).bind (·.2) else (pieceOf parts i m f d).tree 0 0
     callableAt parts i m f d bodied tree
-  { parts, units, source := assemble (units.filterMap (·.2)), constants := constantsOf parts, callables }
+  { parts, stride, units, source := assemble (units.filterMap (·.2)), constants := constantsOf parts, callables }
 
 theorem builtOf_source (g : Given) (src : SourceProgram) : (builtOf g src).source = sourceOf g src := rfl
 

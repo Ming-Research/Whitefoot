@@ -1,5 +1,5 @@
 import Fixtures.ProgramSource
-import Whitefoot.ReadProgram.Callables
+import Whitefoot.ReadProgram.Applications
 
 /-!
 # The boundaries of a program's functions
@@ -47,16 +47,9 @@ def entriesOf (src : SourceProgram) (fn : String) : Option (List Entry × List R
 def contracts : SourceProgram := bundle
   "fn one<const n: u64>(x: u64) -> result: u64 pure contract {\n  requires x < n;\n  ensures result == x;\n} {\n  return x;\n}\n\nfn two(xs: &Slots<u8, 4>) -> (a: u64, b: u64) reads(xs) contract {\n  requires xs.len < 3_u64;\n  ensures a < b;\n} {\n  return 0_u64, 1_u64;\n}\n\nfn main() -> result: unit pure {\n  let k = one::<9>(1_u64);\n  return unit;\n}\n"
 
-/-- The setting's part that a contract's measures are read in. -/
-def measuring (b : Built) : RelSetting :=
-  ({ inv := b.inv, order := {}, consts := constantTable b.constants, rowPaths := fun _ _ => [], rowWrites := fun _ => [],
-     rowOp := fun _ => none, rowStored := fun _ _ => none, rowRefs := fun _ => [], component := fun _ => [],
-     Carried := Empty, carries := fun _ => [], carriedClause := fun e => e.elim, accessible := fun _ _ => true,
-     partDepth := 0 } : ChapterInput).relSetting
-
 def contractOf (src : SourceProgram) (fn : String) : Option Contract :=
   let b := builtOf given src
-  (b.callables.find? (·.inst.fn.name == fn)).bind fun c => c.contract b.parts (measuring b) some
+  (b.callables.find? (·.inst.fn.name == fn)).bind fun c => c.contract b.parts (b.relationInput.relSetting) some
 
 def oneAt : Modules.Inst := ⟨.decl (bundleModuleOf contracts) "one", [[.const 9]], []⟩
 
@@ -79,7 +72,7 @@ def oneAt : Modules.Inst := ⟨.decl (bundleModuleOf contracts) "one", [[.const 
 def boundaryOf_ (src : SourceProgram) (fn : String) : Option (Boundary Ty RelClause) :=
   let b := builtOf given src
   (b.callables.find? (·.inst.fn.name == fn)).bind fun c =>
-    c.boundary (measuring b) some (b.constants.map (constantName ·.id))
+    c.boundary (b.relationInput.relSetting) some (b.constants.map (constantName ·.id))
 
 -- chapter 9 has each result as an own ordinal, and the names the clauses bind
 #guard (boundaryOf_ contracts "two").map (fun d => (d.params.map (·.mode), d.results.length, d.requires.length, d.supplied)) ==
