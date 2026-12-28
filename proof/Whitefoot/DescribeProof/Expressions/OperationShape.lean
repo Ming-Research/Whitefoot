@@ -99,9 +99,19 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
     {r : StrandReach} {t store : Store} {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow r (stmtRow (fun q _ => q) prm src info pt act f pi) t [] = .ok store events c) :
     (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
-    (∀ entry args dest next walk, c ≠ .start entry args dest next walk) := by
+    (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
+    (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
+    (∀ fn args status dest, c ≠ .endExecution fn args status dest) := by
   have ends := own_execRow_finishes r stmtRow_called ran
-  constructor
+  have noHost : ∀ fn, (∃ y, RowCall pi.stmt y ∧ CallsHost prm src pt.fn y fn) → False := by
+    rintro fn ⟨y, here, host⟩
+    obtain rfl := rowCall_same one here at_
+    obtain ⟨cs, _, _, _, _, kids', _, external, _⟩ := host
+    have eq : ck = cs := by simpa using kids.symm.trans kids'
+    subst cs
+    rw [resolved] at external
+    cases external
+  refine ⟨?_, ?_, ?_, ?_⟩
   · rintro entry args dest resume rfl
     obtain ⟨y, here, entered⟩ := ends
     obtain rfl := rowCall_same one here at_
@@ -110,6 +120,10 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
     obtain ⟨y, here, entered⟩ := ends
     obtain rfl := rowCall_same one here.call at_
     exact not_entered kids resolved entered
+  · rintro fn args waits dest writes next rfl
+    exact noHost fn ends
+  · rintro fn args status dest rfl
+    exact noHost fn ends
 
 local macro "stops" : tactic => `(tactic| exact .inr ⟨_, rfl, by decide +kernel⟩)
 

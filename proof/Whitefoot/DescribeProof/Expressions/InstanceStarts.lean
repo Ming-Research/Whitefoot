@@ -37,12 +37,16 @@ theorem passed_pairs (ps : List (String × PassMode)) (hs : List Held) :
     match passArgs ps hs with
     | .ok args => args = (ps.map (·.1)).zip hs
     | .error why => stuckOwner why ≠ some .operations := by
+  have arity : stuckOwner "a call whose arguments are not one for each parameter" ≠ some .operations := by
+    decide +kernel
+  have modeError : stuckOwner "an argument whose value is not of its parameter's mode" ≠ some .operations := by
+    decide +kernel
   induction ps generalizing hs with
-  | nil => cases hs <;> first | rfl | decide +kernel
+  | nil => cases hs <;> first | rfl | exact arity
   | cons p ps ih =>
     obtain ⟨x, mode⟩ := p
     cases hs with
-    | nil => decide +kernel
+    | nil => exact arity
     | cons h hs =>
       have rest := ih hs
       rw [passArgs]
@@ -52,7 +56,7 @@ theorem passed_pairs (ps : List (String × PassMode)) (hs : List Held) :
         rw [eq] at rest
         change args = _ at rest
         subst args
-        cases mode <;> cases h <;> first | rfl | decide +kernel
+        cases mode <;> cases h <;> first | rfl | exact modeError
 
 /-- Use the written pairs for the operand walk. The continuation still
 checks every mode and binds the entry copies of reference parameters. -/

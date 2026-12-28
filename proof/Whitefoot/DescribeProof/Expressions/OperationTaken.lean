@@ -134,7 +134,9 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     refine ⟨b, out, done.along.taken, done.entry, done.place, done.took, ?_⟩
     cases c <;> first
       | exact absurd rfl (ends.1 _ _ _ _)
-      | exact absurd rfl (ends.2 _ _ _ _ _)
+      | exact absurd rfl (ends.2.1 _ _ _ _ _)
+      | exact absurd rfl (ends.2.2.1 _ _ _ _ _ _)
+      | exact absurd rfl (ends.2.2.2 _ _ _ _)
       | exact ⟨same, own, r, callTargs ck, ws, here, done.valid, result, each⟩
 
 end Kernel.DescribeProof.CallTaken
