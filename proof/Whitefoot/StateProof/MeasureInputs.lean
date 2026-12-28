@@ -171,7 +171,7 @@ end Read
 /-- A call's clause batch is installed only after its writes and its
 table result. Keep the intermediate valuation to connect the completed
 versions to the same witness as the result and selected clause values. -/
-theorem call_inputs {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
+theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
     {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
@@ -179,7 +179,14 @@ theorem call_inputs {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
     (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
     (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history)) :
-    ∃ w, FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
+    ∃ w, (let s := (callReadMap σ st info).1
+          (callContinuation σ st info).nodes = s.nodes ∧ KeepsInputs st v w ∧
+          (∀ n ∈ st.nodes, n ∈ s.nodes) ∧
+          (∀ f ∈ s.facts, f ∈ st.facts ∨ TypeFactHolds s w f) ∧
+          ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ (callReadMap σ st info).2
+            (returnFrame σ params result a.store a'.store a'.history)
+            (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract.result c) ∧
+      FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
       (∃ before, KeepsInputs st v before ∧ CallInputs st info a' before ∧
         CoversUnder σ (callValued σ st info) a' before ∧ KeepsInputs (callValued σ st info) before w ∧
         w = before.supply ((info.result, some result.held) :: (callReadMap σ st info).2.batch σ
@@ -192,11 +199,12 @@ theorem call_inputs {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
         ∃ x ty, Holds1 (callContinuation σ st info) w y x ty ∧ typedHeld σ (.owned x) ty = true := by
   obtain ⟨before, raw, kept, inputs, reached, stored, names⟩ :=
     callWritesReached σ st info a a' v params result laws wf formed covered returned
-  obtain ⟨w, batch, versions, selected, reads, old, value, own, lookup, agrees⟩ :=
+  obtain ⟨w, batch, versions, selected, sub, facts, reads, old, value, own, lookup, agrees⟩ :=
     CallReads.returned_reads transfersExtend tableReads σ st info a a' v before params result
       laws wf formed covered returned args res raw kept names
   obtain ⟨nodes, after⟩ := continuation_at (a := a) readMapMeans laws formed res posts invs reads lookup agrees
-  refine ⟨w, ⟨⟨v, input, covered, fun n hn => (kept n hn).trans (old n hn)⟩, ?_, ?_⟩,
+  have keep : KeepsInputs st v w := fun n hn => (kept n hn).trans (old n hn)
+  refine ⟨w, ⟨nodes, keep, sub, facts, agrees⟩, ⟨⟨v, input, covered, keep⟩, ?_, ?_⟩,
     after, ⟨before, kept, inputs, raw, versions, batch, reached, stored⟩, ?_⟩
   · rw [evalAll_of_nodes w nodes]
     exact value
@@ -222,5 +230,27 @@ theorem call_inputs {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
       exact held.node
     · rw [evalAll_of_nodes w nodes]
       exact held.content
+
+theorem call_inputs {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
+    {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a a' params result)
+    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history)) :
+    ∃ w, FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
+      (∃ before, KeepsInputs st v before ∧ CallInputs st info a' before ∧
+        CoversUnder σ (callValued σ st info) a' before ∧ KeepsInputs (callValued σ st info) before w ∧
+        w = before.supply ((info.result, some result.held) :: (callReadMap σ st info).2.batch σ
+          (returnFrame σ params result a.store a'.store a'.history)) ∧
+        CallWrites.Reached st before (rootContent st a') (CallWrites.PathAt st info before a.store)
+          (CallWrites.PathAt st info before a.store) (callWritten σ st info) ∧
+        CallWrites.Storing st (callWritten σ st info) info a a' before (callValued σ st info)) ∧
+      ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
+        u.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length u.root = none →
+        ∃ x ty, Holds1 (callContinuation σ st info) w y x ty ∧ typedHeld σ (.owned x) ty = true := by
+  obtain ⟨w, _, h⟩ := call_batches laws wf formed input covered returned args res posts invs
+  exact ⟨w, h⟩
 
 end Kernel.StateProof

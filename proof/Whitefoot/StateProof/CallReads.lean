@@ -1670,6 +1670,8 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
         ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
         (∀ x, e.held ≠ .owned x) →
         Mapped s w' (fun b => if b then a.store else a'.store) m u.root e.held ty (fun _ _ => False)) ∧
+      (∀ n ∈ st.nodes, n ∈ s.nodes) ∧
+      (∀ f ∈ s.facts, f ∈ st.facts ∨ TypeFactHolds s w' f) ∧
       CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
       contentIn (evalAll σ w' s) info.result = some result.held ∧
       (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
@@ -1851,17 +1853,16 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
       (fun t _ => by unfold SValuation.holds; rw [htk]) (fun t _ => by rw [hpl])
   obtain ⟨hnew, hmapped⟩ := hvalue (w.supply batch) _ C f
     (info.returnClauses.flatMap fun p => p.1.readUses) rfl hfacts hown
+  have facts : ∀ f ∈ s.facts, f ∈ (callValued σ st info).facts ∨ TypeFactHolds s (w.supply batch) f := by
+    intro f hf
+    exact (hnew f hf).elim (addValue_facts_typed hresult f) Or.inr
   -- The state of the reads covers the arrival.
   have hcover : CoversUnder σ s a' (w.supply batch) := by
     refine kept_covers hwb hs hg.mem hg.kept (fun fact hfact => ?_) hcb'
     have htrue : TypeFactHolds s (w.supply batch) fact → FactTrue s a' (w.supply batch) fact := by
       rintro ⟨n, hn, ⟨sv, hk⟩, hcn, hsn⟩
       exact typeFact_true hl hs a' hn hk hcn hsn
-    rcases hnew fact hfact with h | h
-    · rcases addValue_facts_typed hresult fact h with h | h
-      · exact Or.inl h
-      · exact Or.inr (htrue h)
-    · exact Or.inr (htrue h)
+    exact (facts fact hfact).imp_right htrue
   have selected : ∀ u ∈ info.returnClauses.flatMap (fun c => c.1.readUses), ∀ b, u.selection = some b →
       ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
       (∀ x, e.held ≠ .owned x) →
@@ -1893,7 +1894,8 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
         subst hty0
         subst h2
         exact M
-  refine ⟨w.supply batch, rfl, ?_, selected, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
+  rw [hW.facts] at facts
+  refine ⟨w.supply batch, rfl, ?_, selected, hsubS, facts, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
   · intro n _
     rw [evalAll_supply w _ _ hfresh]
   · rw [hevalSt]
@@ -1942,7 +1944,7 @@ theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
 (`CallReadMapAgrees`), where the transfers keep states well formed. -/
 theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by
   intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep names
-  obtain ⟨w', _, _, _, agrees⟩ :=
+  obtain ⟨w', _, _, _, _, _, agrees⟩ :=
     returned_reads htr hrow σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep names
   exact ⟨w', agrees⟩
 
