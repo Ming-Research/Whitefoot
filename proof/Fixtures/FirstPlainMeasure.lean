@@ -1,4 +1,5 @@
 import Fixtures.Lowering
+import Fixtures.States
 import Whitefoot.SecondCaseWalk
 import Whitefoot.SiteStates
 
@@ -80,4 +81,34 @@ private def probe (measure : Bool) : Option Bool := do
 #guard probe false == some false
 #guard probe true == some true
 
+section
+open StateProbe RelProbe
+
+-- Both inputs pass the entry version of a. Only the second has read it.
+private def afterJoin (otherReads : Bool) : Option String := do
+  let fork := stateAtEntry stSetting (sig [("a", T.arr u64, false)])
+  let acts : List (Act stSetting) := if otherReads then [.read "other" "a" []] else []
+  let other := fork.applyAll acts
+  let inputs := [fork, other]
+  let joined := Kernel.join stSetting "J" fork inputs
+  guard (fork.actsFormed acts && joinFormed "J" fork inputs)
+  guard (fork.WellFormed && other.WellFormed && joined.WellFormed)
+  let a := arrive [("a", .owned (arrV [7, 9]))]
+  let v := witness a [("entry a", arrV [7, 9])]
+  let w := v.atJoin fork a "J" 0
+  let taken := { a with took := w.took }
+  guard (covered fork a v && covered joined taken w && !fork.has "other")
+  guard (joined.has "other" == otherReads && (plainMeasures joined.facts).isEmpty)
+  let t := len (n "a")
+  let raw := joined.localInvariant StateProbe.derives ⟨"same", .cmp .eq t t, none⟩ "same"
+  let [fact] := raw.facts.filter (·.id == "same") | none
+  let [(y, m)] := (plainMeasures [fact]).eraseDups | none
+  guard (m == "len" && raw.isVal y && raw.WellFormed && covered raw taken w)
+  guard (sameHeld (contentIn (evalAll stSetting w raw) y) (some (.owned (arrV [7, 9]))))
+  return y
+
+#guard afterJoin false == some "v entry a"
+#guard afterJoin true == some "other"
+
+end
 end FirstPlainMeasure
