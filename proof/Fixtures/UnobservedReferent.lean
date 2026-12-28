@@ -35,7 +35,7 @@ def h : HeaderInfo := { name := "L", writes := [("q^", { path := [] })] }
 def next (both : Bool) : Cx :=
   (entering both).applyAll [.lit "left" vacated ty, .write "q^" [] (.value "left") "q1"]
 
-def element : Place := (pl "obj").below [1]
+def element : Place := (pl "obj").below [3, 1]
 def at_ (w : Owned) : ArrivalAt cx :=
   let refs := [("q", Held.ref (pl "obj")), ("p", .ref element)]
   { store := storeOf (("obj", .owned w) :: refs), entry := storeOf (("obj", .owned full) :: refs),
