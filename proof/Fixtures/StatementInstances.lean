@@ -143,7 +143,7 @@ def leadsB (σ : StateSetting) [DecidableEq σ.Ty] : Nat → (Path → Option Na
           (σ.variants ty).any (fun vs => (tags []).isSome && decide (indexIn vn vs = tags [])) &&
             (σ.payloadField ty vn f).any fun x => x.1 == i && leadsB σ n (fun r => tags ([i] ++ r)) x.2 rest el
         | _, _ => false) ||
-    (σ.element ty).any fun mid =>
+    ((σ.element ty).toList ++ (σ.entry ty).toList).any fun mid =>
       decide (q.take ((σ.slotsPath ty).length + 1) =
         σ.toRelSetting.slotPath ty ((q.take ((σ.slotsPath ty).length + 1)).getLast?.getD 0)) &&
       leadsB σ n (fun r => tags (q.take ((σ.slotsPath ty).length + 1) ++ r)) mid
@@ -189,12 +189,14 @@ theorem leadsB_sound : ∀ (n : Nat) (tags : Path → Option Nat) (ty : σ.Ty) (
           obtain ⟨rfl, h⟩ := h
           exact .cons [j] rest mid el (.payload vn f vs j mid names at_ variant.1 variant.2) (ih _ _ _ _ h)
         | _ => exact absurd h Bool.false_ne_true
-    · obtain ⟨mid, elem, h⟩ := any_some h
+    · obtain ⟨mid, member, h⟩ := List.any_eq_true.1 h
       rw [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨slot, h⟩ := h
       have step : TypeStep σ (tags []) ty (q.take ((σ.slotsPath ty).length + 1)) mid := by
         rw [slot]
-        exact .slot _ mid elem
+        rcases List.mem_append.1 member with elem | entry
+        · exact .slot _ mid (Option.mem_toList.1 elem)
+        · exact .entry _ mid (Option.mem_toList.1 entry)
       have way := TypeLeads.cons _ _ mid el step (ih _ _ _ _ h)
       rwa [List.take_append_drop] at way
 
@@ -216,7 +218,7 @@ theorem leadsB_complete
       cases step with
       | field => simp at bound
       | payload => simp at bound
-      | slot => simp [RelSetting.slotPath] at bound
+      | slot | entry => simp [RelSetting.slotPath] at bound
     | succ n =>
       rw [leadsB, Bool.or_eq_true, Bool.or_eq_true]
       cases step with
@@ -236,11 +238,13 @@ theorem leadsB_complete
           (i == i && leadsB σ n (fun r => tags ([i] ++ r)) _ q el)) = true
         rw [ih n (by simpa using bound), beq_self_eq_true, some_, decide_eq_true variant]
         rfl
-      | slot k _ elem =>
+      | slot k mid elem | entry k mid elem =>
         have size : (σ.toRelSetting.slotPath ty k).length = (σ.slotsPath ty).length + 1 := by
           simp [RelSetting.slotPath]
-        refine .inr ?_
-        rw [elem, List.take_left' size, List.drop_left' size]
+        refine .inr (List.any_eq_true.2 ⟨mid, ?_, ?_⟩)
+        · apply List.mem_append.2
+          first | exact .inl (Option.mem_toList.2 elem) | exact .inr (Option.mem_toList.2 elem)
+        rw [List.take_left' size, List.drop_left' size]
         show (decide _ && _) = true
         rw [Bool.and_eq_true, decide_eq_true_eq]
         refine ⟨by simp [RelSetting.slotPath], ih n ?_⟩
