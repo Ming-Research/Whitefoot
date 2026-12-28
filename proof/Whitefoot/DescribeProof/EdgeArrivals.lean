@@ -139,11 +139,8 @@ theorem opens_row {w : Witness R} {permits : HostPermits} (h : DescribePremises 
         rw [same f found t atT]
         exact ⟨x', target', targets'⟩
       intro u opens
-      obtain ⟨x, target, targets, eq⟩ :=
-        Opening.opens_at h.accepts h.reads here.caller here.state here.mem here.named here.stands phase kind
-          ⟨x', target', targets'⟩
+      have eq := Opening.opens_at h.accepts h.reads here.caller here.state here.mem here.named here.stands phase kind targets'
       obtain rfl := (List.cons.inj (opens.symm.trans eq)).1
-      obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
       subst place value
       exact ⟨o, hd, next, control, StateProof.get?_put_self put⟩
     · omega
@@ -420,7 +417,7 @@ point. A row that calls, calls the host or joins a started call stands where the
 code goes on by a call's return (`EntryCalls.row_passes`), of which this is not
 to speak. -/
 theorem edgesReachArrivals : EdgesReachArrivals := by
-  intro covered formed typed ways references referents alike writes expressions others started parts steps R w permits
+  intro covered formed typed ways references referents alike keys writes expressions others started parts steps R w permits
     src env start received h free m prior so s f ready _ arrives p last _ nocall
   have ex := so.execution
   obtain ⟨made, earlier, g, left, here⟩ := last_left ex last
@@ -446,7 +443,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     left
   have soMade := soFar_before so left.1
   have describedMade := so.before _ left.1
-  have stepsMade := steps covered formed typed ways references referents alike writes expressions others R w permits
+  have stepsMade := steps covered formed typed ways references referents alike keys writes expressions others R w permits
     src env start received h free made earlier soMade
   have stepC : stepBy (R.code src) env made s = some n1 :=
     (stepAt_started (R.started src start received) env made (.strand s)).symm.trans step
@@ -588,7 +585,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
         unfold Strand.goesOn
         rw [modeM, framesM]
         rfl
-      have stepsZ := steps covered formed typed ways references referents alike writes expressions others R w permits
+      have stepsZ := steps covered formed typed ways references referents alike keys writes expressions others R w permits
         src env start received h free z rest (soFar_before so (List.suffix_refl _))
       obtain ⟨inputs, _, edge⟩ := stepsZ.enters (so.before _ (List.suffix_refl _)) s g stz callers o hd seen next foundZ
         pendZ modeZ framesZ m stm f

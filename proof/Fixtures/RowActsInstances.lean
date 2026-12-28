@@ -133,7 +133,7 @@ def walked (i k : Nat) : Option Walked := do
     | [t] => throughPlace nested (st.applyAll acts) v a.store ref t q.path
     | _ => none
   let row : Row SourcePt := withPlace Fixture.params src act rd.names 60 p fun place =>
-    .outside (if named == some place && through == some place then "found" else "elsewhere")
+    .outside (if named == some place.place && through == some place.place then "found" else "elsewhere")
   return {
     covered := StatementInstances.coversB st a v
     row := (match execRow {} row a.store [] with | .stuck why => why | _ => "goes on")
@@ -240,7 +240,7 @@ def tests : List Tested := carried.filterMap tested
 -- so the store has the same contents in another order.
 #guard tests.any fun t => t.value && !t.sameList
 
-/-- What `OthersKeep.guarded` says at one machine of the object the started
+/-- What `GuardedStates` says at one machine of the object the started
 context waits for: none where the context does not wait or another strand holds
 the object; else the integer its state is there, and whether the state, with
 `content` read in its place, is a value of the type the statement's act names

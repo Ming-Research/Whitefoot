@@ -64,6 +64,7 @@ import Fixtures.FirstCase
 import Fixtures.FirstCaseExecution
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
+import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
 import Fixtures.StatementInstances
@@ -142,6 +143,7 @@ import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
 import Fixtures.LaunchPlaces
+import Fixtures.LaunchReferences
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
@@ -262,6 +264,8 @@ import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
+import Fixtures.OwnPlaces
+import Fixtures.OpenObjects
 import Fixtures.ReturnReads
 import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
@@ -312,6 +316,7 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
+import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
 import Fixtures.InPlaceResults
 import Fixtures.InPlaceResultsTesting
@@ -384,6 +389,12 @@ import Fixtures.ChapterSetting
 import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
+import Fixtures.HeaderPlaces
+import Fixtures.SummaryCover
+import Fixtures.SummaryCoverTesting
+import Fixtures.SelectedReferencesTesting
+import Fixtures.SelectedReferences
+import Fixtures.RunSlots
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
@@ -392,6 +403,7 @@ import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
+import Fixtures.ReferenceKeys
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
@@ -403,6 +415,7 @@ import Fixtures.UnreachedReads
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.GuardEntry
 import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements

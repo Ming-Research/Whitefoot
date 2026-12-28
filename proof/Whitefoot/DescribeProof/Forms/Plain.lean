@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.Forms.Grown
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Writing
 
@@ -150,11 +151,12 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
             refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
             unfold heldMoves
             rw [stands]
-            simp [← named, listed, moved]
+            simp [SPt.of_plain caller, ← named, listed, moved]
 
 section Begins
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop} {pi : PosInfo} {rd : ActReads (R.setting src)}
   {fuel : Nat} {written : Tree → Tree}
@@ -200,7 +202,8 @@ theorem Here.begun (h : Here R src m prior s f strand fn s0 st0 inputs)
 
 /-- What a form of the plain group is read by. -/
 theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtRow R src env entryStart m prior s f st0 strand fn f.point pi rd fuel written :=
