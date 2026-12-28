@@ -325,9 +325,9 @@ def Chosen (moves : Option PartMove) (second : Bool) (e v : Tree) : Prop :=
 or the host gives the value to the item's slot later; any other row wrote it. -/
 inductive Delivers (prm : RowParams) (src : Source) (p : SourcePt) (act : ActId) (v : Tree) (i : Nat)
     (next : SourcePt) : Control SourcePt → Prop
-  | body {entry : SourcePt} {given : List (String × Held)}
+  | body {entry : SourcePt} {args : List (String × Held)}
       (calls : (callOf prm src v).isSome = true ∨ (instanceOf? prm src p.fn none v).isSome = true) :
-      Delivers prm src p act v i next (.call entry given [listSlot act i] next)
+      Delivers prm src p act v i next (.call entry args [listSlot act i] next)
   | host {fn : HostFn} {vs : List Owned} {waits : Bool} {ws : List Place}
       (calls : (instanceOf? prm src p.fn none v).isSome = true) :
       Delivers prm src p act v i next (.host fn vs waits (listSlot act i) ws next)
