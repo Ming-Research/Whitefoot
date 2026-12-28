@@ -49,6 +49,7 @@ private theorem site_row {f : Frame Q} {rest : List (Frame Q)} (found : u.strand
       | .stuck _ => some .row
       | .ok _ _ ctl => controlSite ctl := by
   simp only [siteAt, found, empty, md, frames]
+  cases execRow t.reach (Code.rowAt code f.point f.act) u.store [] <;> rfl
 
 private theorem row_bare (frames : t.frames = []) :
     rowStep code env u t = .stop (.stuck "a strand with no activation") := by
@@ -142,18 +143,21 @@ theorem Ordered.stops (h : Ordered R sizes last)
   have live' : (view last).ended = none := live
   have active' : (mapped st).completed = false := active
   have room' : (view last).exhausted envV = false := (exhausted_project _ _ _ _).trans room
+  have next_ : Numbering.boundary sizes st.id st.steps + 1 = Numbering.boundary sizes st.id (st.steps + 1) := by
+    show _ = Numbering.boundary sizes st.id st.steps + 1 + sizes st.id st.steps
+    rw [size]
   cases work : st.pending with
   | cons q rest =>
     have work' : (mapped st).pending = q :: rest := work
     have tick : { mapped st with steps := (mapped st).steps + 1, pending := rest } =
         strand Point.own (stack R.nodeOf) (ofExtra sizes).number
-          { st with steps := st.steps + 1, pending := rest } := by
-      simp only [strand, ofExtra, boundary, size, Nat.add_zero]
+          { st with steps := st.steps + 1, pending := rest } :=
+      congrArg (fun k => { mapped st with steps := k, pending := rest }) next_
     have here := (stepStrand_pending live found active room work).symm.trans stop
     refine ⟨?_, ?_⟩
     · exact (stepStrand_pending (c := codeV) (env := envV) live' look active' room' work').trans
         ((congrArg (fun t => pendingStep (view last) t q) tick).trans
-          ((project_pending (ofExtra sizes) R.nodeOf last _ q).trans
+          ((project_pending (ofExtra sizes) R.nodeOf last { st with steps := st.steps + 1, pending := rest } q).trans
             (congrArg (projectStep (ofExtra sizes) R.nodeOf) here)))
     · refine (site_pending (code := codeV) look work').trans (Eq.trans ?_ (site_pending found work).symm)
       cases q with
@@ -164,8 +168,8 @@ theorem Ordered.stops (h : Ordered R sizes last)
   | nil =>
     have work' : (mapped st).pending = [] := work
     have tick : { mapped st with steps := (mapped st).steps + 1 } =
-        strand Point.own (stack R.nodeOf) (ofExtra sizes).number { st with steps := st.steps + 1 } := by
-      simp only [strand, ofExtra, boundary, size, Nat.add_zero]
+        strand Point.own (stack R.nodeOf) (ofExtra sizes).number { st with steps := st.steps + 1 } :=
+      congrArg (fun k => { mapped st with steps := k }) next_
     have waits : WaitsInFrame st :=
       (h.stood p).waits mem (joins_plain h.rows p.reach h.limit st mem)
     unfold WaitsInFrame at waits
@@ -242,7 +246,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
       have here := (join_at live found active room work md).symm.trans stop
       exact ⟨(join_at (code := codeV) (env := envV) live' look active' room' work' md').trans
           ((congrArg (fun t => joinAt (view last) st.id t ids (.own next)) tick).trans
-            ((project_join (ofExtra sizes) R.nodeOf last _ ids next plain).trans
+            ((project_join (ofExtra sizes) R.nodeOf last { st with steps := st.steps + 1 } ids next plain).trans
               (congrArg (projectStep (ofExtra sizes) R.nodeOf) here))),
         (site_joining (code := codeV) look work' md').trans (site_joining found work md).symm⟩
     | host k dest writes next produced =>
@@ -254,7 +258,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
       have here := (host_at live found active room work md).symm.trans stop
       exact ⟨(host_at (code := codeV) (env := envV) live' look active' room' work' md').trans
           ((congrArg (fun t => resumeAt (view last) st.id t k dest (.own next) produced) tick).trans
-            ((project_resume (ofExtra sizes) R.nodeOf last _ k dest next produced waits).trans
+            ((project_resume (ofExtra sizes) R.nodeOf last { st with steps := st.steps + 1 } k dest next produced waits).trans
               (congrArg (projectStep (ofExtra sizes) R.nodeOf) here))),
         (site_host (code := codeV) look work' md').trans (site_host found work md).symm⟩
     | atomic o a seen next =>
@@ -266,7 +270,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
       have here := (atomic_at live found active room work md).symm.trans stop
       exact ⟨(atomic_at (code := codeV) (env := envV) live' look active' room' work' md').trans
           ((congrArg (fun t => atomicStep (view last) t o a seen (.own next)) tick).trans
-            ((project_atomic (ofExtra sizes) R.nodeOf last _ o a seen next waits).trans
+            ((project_atomic (ofExtra sizes) R.nodeOf last { st with steps := st.steps + 1 } o a seen next waits).trans
               (congrArg (projectStep (ofExtra sizes) R.nodeOf) here))),
         (site_atomic (code := codeV) look work' md').trans (site_atomic found work md).symm⟩
 

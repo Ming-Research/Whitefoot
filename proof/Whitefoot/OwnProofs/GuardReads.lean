@@ -124,7 +124,7 @@ open GuardReads in
 when another strand holds the object and the guard cannot be tested. -/
 theorem GuardReads.waiting_frame {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
-    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (calm : R.Calm m) (hs : m.strand? s = some st)
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (hf : st.frames = f :: callers) :
     ∃ fn j b node a G x p guard, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧

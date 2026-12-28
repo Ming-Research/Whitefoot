@@ -265,7 +265,7 @@ theorem atomic_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reach
     have only := StepShares.single_of (StepShares.out_of reach hb hnode state).2 last rfl
     have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
-    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 (reach.2.2.1.calm hx) hend hs hp hm words
+    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 calm hend hs hp hm words
       free hfr hn1 lookup).1
     rw [read] at same
     simp only [readOnlyStatement, only] at same
