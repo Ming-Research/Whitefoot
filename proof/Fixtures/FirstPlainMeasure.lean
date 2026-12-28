@@ -1,3 +1,6 @@
+import Whitefoot.ArgumentPaths
+import Whitefoot.DescribeProof.MeasureRanges
+import Whitefoot.DescribeProof.Runs
 import Fixtures.Lowering
 import Fixtures.States
 import Whitefoot.SecondCaseWalk
@@ -287,5 +290,24 @@ example (R : Reader) (src : SourceProgram) (reads : R.Reads src) (q : SPt) :
       ∀ p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after →
         ∀ act ∈ before ++ after, EdgeShape act :=
   StateProof.source_call_and_next R src reads q
+
+-- The history is exactly the recorded turns in newest-first order.
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {n : Nat} {strand : StrandId} {act : ActId}
+    {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (run : RunTo (R.started src start received) env ms n) (none_ : NoneTaken (ms n))
+    (trace : R.Traced src strand act (ms n :: (List.range n).reverse.map ms) p a inputs) :
+    Execution (R.started src start received) env (ms n :: (List.range n).reverse.map ms) ∧
+      (∀ i ≤ n, NoneTaken (ms i)) ∧
+      TransferShape (SymCode.into (R.symbolic src) p) ∧
+      ∃ st, stateAt (R.symbolic src) (R.derives src) p = some st ∧ st.WellFormed = true :=
+  StateProof.measure_prefix accepts reads laws run none_ trace
+
+#print axioms Kernel.StateProof.call_measure_inputs
+#print axioms Kernel.StateProof.header_measure_inputs
+#print axioms Kernel.StateProof.continuation_measures
+#print axioms Kernel.StateProof.source_transfer_shape
+#print axioms Kernel.StateProof.measure_prefix
 
 end FirstPlainMeasure
