@@ -132,7 +132,7 @@ def dense := cellParent (.agg false 0 (Parts.ofList [none, none, none, some (.ag
 #guard
   let w := ("q^", target false)
   let s := (start false).store
-  let t := s.setRoot (rootOf "obj") (some (.owned (.agg false 1 (.full (u 7) (.full (u 2) .nil)))))
+  let t := s.setRoot (rootOf "obj") (some (.owned (.agg false 1 (Parts.ofList [some (u 7), some (u 2), some (u 0)]))))
   !ancestorsKept [w] s t w
 
 end Payload
