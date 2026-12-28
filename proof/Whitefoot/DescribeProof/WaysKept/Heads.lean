@@ -20,12 +20,6 @@ namespace Kernel
 
 open RowKept (Edit SameHead)
 
-theorem RowKept.SameHead.symm {x y : Option Held} (h : SameHead x y) : SameHead y x := by
-  cases h with
-  | same => exact .same _
-  | agg len => exact .agg len.symm
-  | keyed eq => exact .keyed eq.symm
-
 theorem RowKept.SameHead.trans {x y z : Option Held} (h : SameHead x y) (k : SameHead y z) : SameHead x z := by
   cases h with
   | same => exact k
