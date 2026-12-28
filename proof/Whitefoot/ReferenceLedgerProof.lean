@@ -74,8 +74,8 @@ def SourceSite.KeepsReferences (prm : RowParams) (src : Source) (s : SourceSite)
     | _ => ∃ t, stmtAt f.body s.first = some t ∧ t.stmt.prod = "for_stmt"
 
 private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {first p : SPos}
-    {v : Member SitePlace × Bool} {cells : List String}
-    (h : memberOf prm src f outer (.statement first p) cells = some v)
+    {v : Member SitePlace × Bool} {cells : List String} {within : List (List SoloMember)}
+    (h : memberOf prm src f outer (.statement first p) cells within = some v)
     (normal : v.1.leaves = false) :
     (FnReads.of prm src f).keepsReferences p = true ∧
       ∃ t, stmtAt f.body p = some t ∧ t.stmt.prod ≠ "invariant_stmt" := by
@@ -112,7 +112,7 @@ private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {ou
       | none => rfl
       | some r =>
         obtain ⟨x, e⟩ := r
-        have here : (MemberCtx.of prm src f outer (.statement first p) cells).formsAt q = some (x, e) := forms
+        have here : (MemberCtx.of prm src f outer (.statement first p) cells within).formsAt q = some (x, e) := forms
         rw [here] at one
         simp only [Option.any_some, Bool.or_eq_true, not_or, Bool.not_eq_true, Bool.not_eq_false'] at one
         simp only [Option.all_some, Bool.and_eq_true]
@@ -131,7 +131,7 @@ theorem sitesKeepReferences (base : SourceCodeK) :
     dsimp only at ok
     refine ⟨by omega, placed, fun p hp => ?_⟩
     cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
-        ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root))) with
+        ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root)) s.inner) with
     | none =>
       rw [views] at ok
       cases ok
@@ -1329,11 +1329,12 @@ theorem memberBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.param
     (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none)
     {y : Strand SourcePt} (hy : y ∈ m.strands) {g : Frame SourcePt} (hg : g ∈ y.facing) (begins : g.point.phase = 0)
     (calls : ∀ a, g.point.caller ≠ some (.call a)) {f : SourceFn} (fn : base.source.fn? g.point.fn = some f)
-    (outer : List SoloMember) (member : SoloMember) (cells : List String) (r : String) (outside : (declaredInside member f).contains r = false) :
-    let ctx := MemberCtx.of base.params base.source f outer member cells
+    (outer : List SoloMember) (member : SoloMember) (cells : List String)
+    (within : List (List SoloMember)) (withheld : Withheld) (r : String) (outside : (declaredInside member f).contains r = false) :
+    let ctx := MemberCtx.of base.params base.source f outer member cells within withheld
     let targets := ctx.targetsAt (g.point.pos, 0) r
     targets = [none] ∨ ((L.leave ctx.flow g).now ctx.flow.reads g.act r).target.place ∈ targets := by
-  let ctx := MemberCtx.of base.params base.source f outer member cells
+  let ctx := MemberCtx.of base.params base.source f outer member cells within withheld
   have same : ctx.targetsAt (g.point.pos, 0) r = ctx.flow.targets g.point.pos r := by
     have out : ctx.inner.contains r = false := outside
     unfold MemberCtx.targetsAt

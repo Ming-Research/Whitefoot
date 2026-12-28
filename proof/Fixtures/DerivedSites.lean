@@ -6,7 +6,7 @@ Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests; a binding that
 several members write is accumulated by one row or one mark [PAR-4]. A line marked
-#2148, #2166, #2167, #2190 or #2209 shows a limit of the model.
+#2166, #2167, #2190 or #2209 shows a limit of the model.
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -48,13 +48,13 @@ def words : List String := ["  let x = 0_u64;", "  let y = 0_u64;"]
 /-- Two array writes at written offsets, after the array. -/
 def two (i j : Nat) : Source := mainOf [array "a" 3, s!"  set a[{i}_u64] = 1_u64;", s!"  set a[{j}_u64] = 2_u64;"]
 
-/-- `ask` returns only where its argument is below three, and `write` writes the
-element at its own after the statements `before`. -/
-def bounded (before : List String) : Source :=
+/-- `ask` returns only where its argument is below three. `write` calls it after
+the statements `before`, and the statements `after` follow. -/
+def bounded (before : List String) (after : List String := ["  set a^[k] = 1_u64;"]) : Source :=
   programOf (["fn ask(k: u64) -> result: unit pure contract {", "  ensures k < 3_u64;", "} {", "  if k < 3_u64 {",
     "    return unit;", "  }", "  loop {", "  }", "}",
     "fn write(a: &Array<u64, 3>, k: u64) -> result: unit writes(a) {"] ++ before ++
-    ["  ask(k: k);", "  set a^[k] = 1_u64;", "  return unit;", "}"])
+    ["  ask(k: k);"] ++ after ++ ["  return unit;", "}"])
 
 /-- Each iteration writes its own element after an inner loop with the header
 `header`, which reads the element at `x`. -/
@@ -62,9 +62,25 @@ def held (header : List String) (x : String) : Source :=
   mainOf ([array "a" 3, array "c" 3] ++ times 3 (["    let j = 0_u64;"] ++ header ++
     [s!"      let v = c[{x}];", "      set j = q;", "    }", "    set a[i] = j;"]))
 
-/-- An inner loop over `q` whose invariant nothing in the program needs. -/
-def noted : List String :=
-  ["    for (", "      q in 0_u64..3_u64,", "      invariant below: j <= q", "    ) {"]
+/-- An inner loop over `q` with an invariant. -/
+def noted (invariant_ : String) : List String :=
+  ["    for (", "      q in 0_u64..3_u64,", "      invariant below: " ++ invariant_, "    ) {"]
+
+/-- A loop whose invariant says that `k` is below `n`. -/
+def low (n : String) : List String :=
+  ["  for (", "    q in 0_u64..3_u64,", "    invariant low: k < " ++ n, "  ) {", "    let v = q;", "  }"]
+
+def unlessBelow : List String := ["  if 3_u64 <= k {", "    return unit;", "  }"]
+
+/-- A call after which `words` is at least one, then a loop whose certificate
+needs that, with the requirement `clause`. -/
+def rowed (clause : String) : Source :=
+  programOf (["fn need(w: u64) -> result: unit pure contract {", "  ensures 1_u64 <= w;", "} {", "  if 1_u64 <= w {",
+    "    return unit;", "  }", "  loop {", "  }", "}",
+    "fn fill(a: &Array<u64, 64>, words: u64) -> result: unit writes(a) contract {", "  requires words <= 8_u64;"] ++
+    (if clause.isEmpty then [] else [clause]) ++ ["} {", "  need(w: words);", "  for (", "    i in 0_u64..8_u64,",
+      "    apart(p, q) {", "      use words times (p + 1_u64 <= q);", "    }", "  ) {", "    let o = words * i;",
+      "    if o < 64_u64 {", "      set a^[o] = i;", "    }", "  }", "  return unit;", "}"])
 
 /-- `r` leads to `a`, and each iteration writes the element `x`. -/
 def through (x : String) : Source :=
@@ -145,6 +161,13 @@ def reaching (n : Nat) (x : String) (body : List String) : List String :=
 
 /-- A loop over three elements through `x`, where it leads to so many. -/
 def over (x : String) (line : String) : List String := reaching 3 x (times 3 ["    " ++ line])
+
+/-- Two statements that write one element, the first where `test` holds and the
+second where `x` is four at the least. -/
+def split (test : String) : Source :=
+  programOf (["fn split(a: &Array<u64, 3>, x: u64) -> result: unit writes(a) {", s!"  if {test} \{",
+    "    set a^[0_u64] = 1_u64;", "  }", "  if 4_u64 <= x {", "    set a^[0_u64] = 2_u64;", "  }", "  return unit;", "}"])
+
 /-- The lines `body` over a parameter that is a run of at least two arrays. -/
 def rows (body : List String) : Source :=
   programOf (["fn pour(r: &[Array<u64, 4>]) -> result: unit writes(r) contract {", "  requires 2_u64 <= r^.len;", "} {"] ++
@@ -226,6 +249,22 @@ def addOne : String := "    set s = s +wrap 1_u64;"
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
+/-- Programs whose sites and executions are both checked (see `MemberProbe`). -/
+def afterWrap : Source :=
+  mainOf (array "a" 2 :: times 2 ["    if i == 0_u64 {", "      let t = i +wrap 1_u64;",
+    "      let u = t;", "    }", "    set a[0_u64] = i;"])
+
+def oneWrite : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a[0_u64] = i;", "    }"])
+
+def wholeWrite : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];",
+    "      set a = array_filled::<u64, 3>(value: x);", "    }"])
+
+def laterRead : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
+    "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
+
 def expected : List (String × Source × List Listed) := [
   ("each iteration writes its own element", mainOf (array "a" 3 :: times 3 ["    set a[i] = i;"]), [([1], 1, .loop)]),
   ("each iteration writes one element", mainOf (array "a" 3 :: times 3 ["    set a[0_u64] = i;"]), []),
@@ -239,13 +278,36 @@ def expected : List (String × Source × List Listed) := [
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("an offset each iteration computes alike",
     mainOf (array "a" 3 :: times 3 ["    let k = i - i;", "    set a[k] = i;"]), []),
+  -- The branch and the write can run together within one iteration.
+  -- The writes of different iterations still conflict.
+  ("a wrapping sum in one arm cannot make the writes after it mutually exclusive",
+    afterWrap, [([1, 0, 0], 2, .run)]),
   ("a bound only an earlier member establishes", bounded [], []),
   ("a construction relying on an earlier member's postcondition", constructsIndex, []),
   ("the same conditional without the construction", afterSettled "x", [lets]),
-  ("the same bound before the run", bounded ["  if 3_u64 <= k {", "    return unit;", "  }"], [([1], 2, .run)]),
-  ("a member whose obligation needs its inner loop's invariant (#2148)", held noted "j", [([0], 2, .run)]),
-  ("a member whose inner loop states an invariant nothing needs (#2148)", held noted "q",
+  ("the same bound before the run", bounded unlessBelow, [([1], 2, .run)]),
+  ("a member whose obligation needs its inner loop's invariant", held (noted "j <= q") "j",
+    [([0], 2, .run), ([2], 1, .loop)]),
+  ("a member whose inner loop states an invariant nothing needs", held (noted "j <= q") "q",
+    [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
+  ("one whose inner loop states what does not hold", held (noted "j < q") "q",
     [([0], 2, .run), ([2, 0, 1, 0, 0], 2, .run)]),
+  ("an inner invariant that only an earlier member gives", bounded [] (low "3_u64"), [([1], 1, .loop)]),
+  ("the same given before the run", bounded unlessBelow (low "3_u64"), [([1], 2, .run), ([2], 1, .loop)]),
+  ("a local invariant that only an earlier member gives, which nothing needs",
+    bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "  }"], [([0], 2, .run)]),
+  ("one that a subscript needs",
+    bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "    set a^[k] = 1_u64;", "  }"], []),
+  ("an inner certificate that only an earlier member's fact gives", rowed "", [([1], 1, .certified)]),
+  ("an unrelated local invariant after the inner certificate needs the preceding member",
+    bounded [] ["  if k != 7_u64 {", "    for (", "      i in 0_u64..2_u64,", "      apart(p, q) {",
+      "      }", "    ) {", "      set a^[i] = i;", "    }", "    invariant low: k < 3_u64;", "  }"],
+    [([0], 2, .run), ([1, 0, 0], 1, .certified)]),
+  ("the same local invariant before the inner certificate, which does not need it",
+    bounded [] ["  if k != 7_u64 {", "    invariant low: k < 3_u64;", "    for (", "      i in 0_u64..2_u64,",
+      "      apart(p, q) {", "      }", "    ) {", "      set a^[i] = i;", "    }", "  }"],
+    [([0], 2, .run), ([1, 0, 1], 1, .certified)]),
+  ("the same given by a requirement", rowed "  requires 1_u64 <= words;", [([0], 2, .run), ([1], 1, .certified)]),
   ("a bound the inner binder's range gives", held ["    for (q in 0_u64..3_u64) {"] "q",
     [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
   ("an offset no fact bounds", mainOf (array "a" 3 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]), []),
@@ -263,6 +325,16 @@ def expected : List (String × Source × List Listed) := [
     mainOf (array "a" 3 :: ["  for (i in 1_u64..3_u64) {", "    let x = a[0_u64];", "    set a[i] = x;", "  }"]),
     [([1], 1, .loop)]),
   ("a fixed element of the range", mainOf (array "a" 3 :: times 3 ["    let x = a[0_u64];", "    set a[i] = x;"]), []),
+  ("one element written where one iteration goes",
+    oneWrite, [([1], 1, .loop)]),
+  ("the same where two do",
+    mainOf (array "a" 3 :: times 3 ["    if i < 2_u64 {", "      set a[0_u64] = i;", "    }"]), []),
+  ("a whole array written where one iteration goes, beside a read of one element there",
+    wholeWrite, [([1], 1, .loop)]),
+  ("the read where another iteration goes",
+    laterRead, [([1, 0, 0], 2, .run)]),
+  ("two statements apart by the conditions of their branches", split "x < 4_u64", [([0], 2, .run)]),
+  ("two whose conditions one value meets", split "x < 5_u64", []),
   ("two elements", two 0 1, [([1], 2, .run)]),
   ("one element twice", two 1 1, []),
   ("two elements after an invariant, which is no member",
@@ -596,14 +668,14 @@ def doubled (first : NodeKind) : State (siteStateSetting (mainOf [])) :=
       { name := toString n, ty := MT.owned (.int 64 false)
         kind := if n == 0 then first else .val (.row "+wrap" [toString (n - 1), toString (n - 1)]) } }
 
-def lastOf (first : NodeKind) (shared : Bool) : ValueKind :=
-  Id.run (StateT.run' (valueKind (fun x => shared && x == "0") (doubled first) 66 "64") {})
+def lastOf (first : NodeKind) (shared : Bool) : Option Nat :=
+  Id.run (StateT.run' (valueNumber (fun x => shared && x == "0") (doubled first) 66 "64") {})
 
 -- Each value is gone through once, whatever the first of them is.
-#guard lastOf (.val .own) true == .one 64
-#guard lastOf (.val (.lit (.int 64 false 1))) false == .one 64
-#guard lastOf (.val .own) false == .own
-#guard lastOf (.ver .base) false == .unfollowed
+#guard lastOf (.val .own) true == some 64
+#guard lastOf (.val (.lit (.int 64 false 1))) false == some 64
+#guard lastOf (.val .own) false == none
+#guard lastOf (.ver .base) false == none
 
 /-- Both branches copy the same captured element back to `r`. The last
 binding can be any of three statements, but there is only one target. -/

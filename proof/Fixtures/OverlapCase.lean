@@ -53,13 +53,18 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
   [([{ use := .write, place := boundAt "right" 1 }], true),
    ([{ use := .write, place := boundAt "left" 0 }, { use := .read, place := boundAt "right" 1 }], true)]
 
+/-- The accesses of members' views, each by the place it names alone. -/
+def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePlace) × Bool) :=
+  ms.map fun (x, ok) =>
+    (x.accesses.map fun a => { a with place := a.place.map fun p => { place := p.place, mayHold := p.mayHold } }, ok)
+
 -- The views are what each statement reads and writes, with the stand-in
 -- proving their obligations: the case's calls write `left` and `right`
 -- through their callee's row, each with no other access, and the second
 -- control's later call writes `left` and reads `right` as its value
 -- argument.
-#guard (callViews overlapCaseSource).map (·.map fun (x, ok) => (x.accesses, ok)) == some caseViews
-#guard (callViews operandReadSource).map (·.map fun (x, ok) => (x.accesses, ok)) == some operandReadViews
+#guard (callViews overlapCaseSource).map named == some caseViews
+#guard (callViews operandReadSource).map named == some operandReadViews
 
 -- A node outside the atom's and the call's forms keeps the use its own row
 -- gives and loses only its place: a `place` row's read stays a read, an
@@ -153,7 +158,7 @@ def contracted (clauses : List String) : Source :=
     (["  requires value <= 4_u64;", "  ensures slot^ == value;"], [true, false])]
   let problems := cases.filterMap fun (clauses, proved) =>
     let src := contracted clauses
-    let views := (callViews src).map (·.map fun (x, ok) => (x.accesses, ok))
+    let views := (callViews src).map named
     let sites := sitesOf overlapCaseParams src
     if views == some ((caseViews.map (·.1)).zip proved) &&
         sites == overlapCaseLets :: (if proved.all id then overlapCaseSites else []) then none
