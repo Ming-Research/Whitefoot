@@ -70,6 +70,8 @@ import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
 import Fixtures.FirstPlainMeasure
 import Fixtures.SecondCaseWalk
+import Fixtures.ActChecks
+import Fixtures.EntryReturnChecks
 import Fixtures.StatementInstances
 import Fixtures.EntryReturnInstances
 import Fixtures.SecondCasePrefixes

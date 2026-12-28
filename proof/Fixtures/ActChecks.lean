@@ -1,0 +1,657 @@
+import Whitefoot.CoverCheck
+import Whitefoot.StateProof.Basics
+
+/-!
+# Checks that decide an act and an edge of symbolic code under one valuation
+
+`takeAct` computes the arrival after an act where `ActTaken` holds of it, and
+`reach` follows the edges of a symbolic code from one point to the next. Each
+comes with what a passing check proves. They are of any setting without named
+constants, and none reads an execution.
+-/
+
+namespace StatementInstances
+
+open Kernel
+
+/-! ## Acts taken under one valuation -/
+
+section Acts
+
+variable {σ : StateSetting}
+
+/-- A valuation whose places and join choices are an arrival's. -/
+def placed (v : SValuation) (a : ArrivalAt σ) : SValuation := { v with took := a.took, place := a.place }
+
+/-- The acts of an edge are taken from an arrival, under a valuation that is
+given a value for each name an act makes before that act. -/
+inductive TakenUnder : State σ → List (Act σ) → ArrivalAt σ → SValuation → ArrivalAt σ → SValuation → Prop
+  | nil (st : State σ) (a : ArrivalAt σ) (v : SValuation) : TakenUnder st [] a v a v
+  | cons (st : State σ) (act : Act σ) (acts : List (Act σ)) (a b c : ArrivalAt σ) (v w : SValuation)
+      (batch : List (String × Option Held)) :
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) → ActTaken σ st (v.supply batch) a b act →
+      TakenUnder (st.perform act) acts b (placed (v.supply batch) b) c w → TakenUnder st (act :: acts) a v c w
+
+def newNodesB (st : State σ) (v : SValuation) (act : Act σ) : Bool :=
+  let memo := evalAll σ v (st.perform act)
+  (st.perform act).nodes.all fun n => st.has n.name || (contentIn memo n.name).any fun h => typedHeld σ h n.ty
+
+theorem newNodesB_sound {st : State σ} {v : SValuation} {act : Act σ} (h : newNodesB st v act = true) :
+    NewNodesTaken σ st v act := by
+  intro n hn hnew
+  have e := List.all_eq_true.mp h n hn
+  simp only [hnew, Bool.false_or] at e
+  cases hc : contentIn (evalAll σ v (st.perform act)) n.name with
+  | none => simp [hc] at e
+  | some x =>
+    refine ⟨rfl, fun y hy => ?_⟩
+    cases hy
+    simpa [hc] using e
+
+def freshB (st : State σ) (a : ArrivalAt σ) (p : Place) : Bool :=
+  st.roots.all fun r => (a.place r.1).all fun q => !q.overlaps p
+
+theorem freshB_sound {st : State σ} {a : ArrivalAt σ} {p : Place} (h : freshB st a p = true) :
+    FreshPlacement st a p := by
+  intro r hr q hq
+  have e := List.all_eq_true.mp h r hr
+  simpa [hq] using e
+
+/-- `TemporaryResolves`, decided. -/
+def resolvesB (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool :=
+  !(st.holdersOf ref).isEmpty ||
+    match contentIn (evalAll σ v st) (st.canon ref), (st.tyOf (st.canon ref)).bind σ.referent,
+        (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
+    | some h, some ty, [t] => targetAt σ st v s t h ty && decide (InputsKept st t.cond)
+    | _, _, _ => false
+
+theorem resolvesB_sound {st : State σ} {v : SValuation} {s : Store} {ref : String} (h : resolvesB st v s ref = true) :
+    TemporaryResolves σ st v s ref := by
+  intro none_ x t ty content type referent
+  unfold resolvesB at h
+  rw [none_, content, type, Option.bind_some, referent] at h
+  generalize one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = l at h
+  match l, one, h with
+  | [t], one, h =>
+    have h : (targetAt σ st v s t x ty && decide (InputsKept st t.cond)) = true := h
+    rw [Bool.and_eq_true, decide_eq_true_eq] at h
+    refine ⟨⟨t, one, h.1⟩, fun u other => ?_⟩
+    rw [one] at other
+    cases other
+    exact h.2
+  | [], _, h => exact absurd h Bool.false_ne_true
+  | _ :: _ :: _, _, h => exact absurd h Bool.false_ne_true
+
+/-- What a write puts at its place. -/
+def written (st : State σ) (v : SValuation) : WriteKind → Option Held
+  | .value x => contentIn (evalAll σ v st) (st.canon x)
+  | _ => none
+
+/-- Whether the value a write names exists. -/
+def writtenHeld (st : State σ) (v : SValuation) : WriteKind → Bool
+  | .value x => (written st v (.value x)).isSome
+  | _ => true
+
+theorem written_gives {st : State σ} {v : SValuation} {w : WriteKind} (h : writtenHeld st v w = true) :
+    WriteGives st (evalAll σ v st) (written st v w) w := by
+  cases w with
+  | value x => exact ⟨rfl, h⟩
+  | effect => exact True.intro
+  | consumed => rfl
+
+theorem historyKept_same {st : State σ} {a a' : ArrivalAt σ} (h : a'.history = a.history) :
+    historyKept st a a' = true := by
+  refine List.all_eq_true.mpr fun ⟨r, _⟩ _ => ?_
+  show (a.place r).all _ = true
+  cases a.place r with
+  | none => rfl
+  | some q =>
+    show (a.store.get? q).all _ = true
+    cases a.store.get? q with
+    | none => rfl
+    | some held => simp [h]
+
+variable [DecidableEq σ.Ty]
+
+/-- The history after an act, by the place it changes or that of the root it
+takes out of scope, and what it puts there. -/
+abbrev HistoryOf (σ : StateSetting) := Act σ → Option Place → Option Held → σ.History → σ.History
+
+/-- An arrival whose store an act changed at `p`, to `h` there. -/
+abbrev changed (history : HistoryOf σ) (a : ArrivalAt σ) (act : Act σ) (p : Place) (h : Option Held) (s : Store) :
+    ArrivalAt σ :=
+  { a with store := s, history := history act (some p) h a.history }
+
+/-- The arrival after an act, where `ActTaken` holds of it. An atomic entry
+places its state where `later` does and leaves the store as it is, so the
+arrival before it is one of the machine that enters. `history` gives the
+history after an act that changes the store or takes a root out of scope.
+There is no case for the acts no program here makes. -/
+def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : SValuation)
+    (a : ArrivalAt σ) : Act σ → Option (ArrivalAt σ)
+  | .write root place w ver =>
+    (placeUnder σ st v root place).bind fun p =>
+      (a.store.put p (written st v w)).bind fun s =>
+        if writtenHeld st v w && formalValid st a root && attributedWrite st a root p true &&
+          placeApart st a root p &&
+          storeTyped σ (st.perform (.write root place w ver))
+            (changed history a (.write root place w ver) p (written st v w) s) &&
+          historyAfter st a (changed history a (.write root place w ver) p (written st v w) s) p
+            (written st v w) (w.event p) &&
+          leadsAlike σ st v a root place
+        then some (changed history a (.write root place w ver) p (written st v w) s) else none
+  | .through ref place w ver =>
+    match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
+    | [t] =>
+      (throughPlace σ st v a.store ref t place).bind fun p =>
+        (a.store.put p (written st v w)).bind fun s =>
+          if writtenHeld st v w && referenceValid st a v ref && attributedWrite st a t.root p true &&
+            placeApart st a t.root p &&
+            storeTyped σ (st.perform (.through ref place w ver))
+            (changed history a (.through ref place w ver) p (written st v w) s) &&
+            historyAfter st a (changed history a (.through ref place w ver) p (written st v w) s) p
+              (written st v w) (w.event p) &&
+            resolvesB st v a.store ref
+          then some (changed history a (.through ref place w ver) p (written st v w) s) else none
+    | _ => none
+  | .declare y root x ver =>
+    (a.place root).bind fun p =>
+      (a.store.put p (contentIn (evalAll σ v st) (st.canon x))).bind fun s =>
+        if freshB st a p && storeTyped σ (st.perform (.declare y root x ver))
+            (changed history a (.declare y root x ver) p (contentIn (evalAll σ v st) (st.canon x)) s) &&
+          historyAfter st a (changed history a (.declare y root x ver) p (contentIn (evalAll σ v st) (st.canon x)) s) p
+            (contentIn (evalAll σ v st) (st.canon x)) (.write p) && p.path.isEmpty
+        then some (changed history a (.declare y root x ver) p (contentIn (evalAll σ v st) (st.canon x)) s) else none
+  | .branch c truth _ =>
+    if sameHeld (contentIn (evalAll σ v st) (st.canon c)) (some (.owned (Owned.bool truth))) &&
+      decide (st.tyOf (st.canon c) = some σ.truth) then some a else none
+  | .binder x upper inside site =>
+    if heldAt σ st a [x, upper] &&
+      (st.perform (.binder x upper inside site)).facts.all fun fact =>
+        !(st.facts.all (·.id != fact.id)) ||
+          decideStated σ.toRelSetting
+            (frameOf σ (st.perform (.binder x upper inside site))
+              (evalAll σ v (st.perform (.binder x upper inside site))) a.entry a.store a.history) fact.stated
+    then some a else none
+  | .read name root path =>
+    if newNodesB st v (.read name root path) && formalValid st a root && holderValid a root &&
+      (st.versionRead root path || independentRead σ st v a name root path) &&
+      (contentIn (evalAll σ v (st.perform (.read name root path)))
+        ((st.perform (.read name root path)).canon name)).isSome
+    then some a else none
+  | .readThrough name ref path =>
+    match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
+        st.selectedReadTargets ref v (evalAll σ v st) with
+    | [t], [read] =>
+      (throughPlace σ st v a.store ref t path).bind fun p =>
+        (a.store.get? p).bind fun h =>
+          if v.holds read.cond && decide (read = { t with cond := read.cond }) &&
+            newNodesB st v (.readThrough name ref path) && referenceValid st a v ref &&
+            sameHeld (contentIn (evalAll σ v (st.readThrough name ref path))
+              ((st.readThrough name ref path).canon name)) (some h)
+          then some a else none
+    | _, _ => none
+  | .form name root path ty extent =>
+    if newNodesB st v (.form name root path ty extent) && formalValid st a root &&
+      extentAt σ st v a root path ty extent &&
+      (extent.isNone || st.versionRead root path ||
+        independentRead σ st v a (st.formationTarget name) root path) &&
+      decide ((contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
+        some (rootKeys st a root))
+    then some a else none
+  | .refPart name ref path ty =>
+    match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
+    | [t] =>
+      if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
+        (throughPlace σ st v a.store ref t path).isSome &&
+        decide ((contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
+          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) then some a else none
+    | _ => none
+  | .atomic root ver ty site =>
+    (later.place root).bind fun p =>
+      if storeRootApart st a p.root &&
+        sameHeld (a.store.get? p) (contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver) &&
+        newNodesB st v (.atomic root ver ty site) &&
+        storeTyped σ (st.perform (.atomic root ver ty site))
+          { a with place := fun r => if r = root then some p else a.place r } &&
+        ((st.perform (.atomic root ver ty site)).facts.all fun fact =>
+          !(st.facts.all (·.id != fact.id)) ||
+            decideStated σ.toRelSetting
+              (frameOf σ (st.perform (.atomic root ver ty site))
+                (evalAll σ v (st.perform (.atomic root ver ty site))) a.entry a.store a.history) fact.stated) &&
+        p.path.isEmpty
+      then some { a with place := fun r => if r = root then some p else a.place r } else none
+  | .arm s arms k site =>
+    if (st.perform (.arm s arms k site)).facts.all fun fact =>
+        !(st.facts.all (·.id != fact.id)) ||
+          decideStated σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated
+    then some a else none
+  | .measureAt name root path m =>
+    let next := st.perform (.measureAt name root path m)
+    if newNodesB st v (.measureAt name root path m) && formalValid st a root &&
+      (st.versionRead root path || st.measureKnown root path m ||
+        independentRead σ st v a (st.measuredName name) root path) &&
+      (contentIn (evalAll σ v next) (next.canon name)).isSome
+    then some a else none
+  | .constant .. | .formRange .. | .slice .. | .measureThrough .. | .lengthOf .. => none
+  | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
+  | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
+  | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
+  | .own n t => if newNodesB st v (.own n t) then some a else none
+  | .leave r =>
+    if newNodesB st v (.leave r) && historyLeft st a { a with history := history (.leave r) (a.place r) none a.history } r
+    then some { a with history := history (.leave r) (a.place r) none a.history } else none
+
+theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : HistoryOf σ}
+    {later : SValuation} {st : State σ} {v : SValuation}
+    {a b : ArrivalAt σ} {act : Act σ} (h : takeAct history later st v a act = some b) : ActTaken σ st v a b act := by
+  have kept : ∀ s t : Store, ConstantsKept σ.toRelSetting s t := by
+    intro s t x ty k hx
+    rw [constants x] at hx
+    cases hx
+  cases act with
+  | write root place w ver =>
+    simp only [takeAct, Option.bind_eq_some_iff] at h
+    obtain ⟨p, hp, s, hs, h⟩ := h
+    split at h
+    · rename_i c
+      cases h
+      simp only [Bool.and_eq_true] at c
+      obtain ⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
+      exact ⟨p, written st v w, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5, c6⟩
+    · cases h
+  | through ref place w ver =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i t ht
+      simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨p, hp, s, hs, h⟩ := h
+      split at h
+      · rename_i c
+        cases h
+        simp only [Bool.and_eq_true] at c
+        obtain ⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
+        have hm : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
+          rw [ht]
+          exact List.mem_singleton.mpr rfl
+        obtain ⟨hm, sel⟩ := List.mem_filter.mp hm
+        exact ⟨t, p, written st v w, hm, sel, ht, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3,
+          c4, c5, resolvesB_sound c6⟩
+      · cases h
+    · cases h
+  | declare y root x ver =>
+    simp only [takeAct, Option.bind_eq_some_iff] at h
+    obtain ⟨p, hp, s, hs, h⟩ := h
+    split at h
+    · rename_i c
+      cases h
+      simp only [Bool.and_eq_true] at c
+      exact ⟨p, hp, hs, rfl, rfl, fun _ _ => rfl, kept _ _, freshB_sound c.1.1.1, c.1.1.2, c.1.2,
+        List.isEmpty_iff.1 c.2⟩
+    · cases h
+  | branch c truth site =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at e
+      exact ⟨sameHeld_eq e.1, e.2, rfl⟩
+    · cases h
+  | binder x upper inside site =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      refine ⟨rfl, e.1, fun fact hf new => ?_⟩
+      have d := List.all_eq_true.mp e.2 fact hf
+      simp only [new, Bool.not_true, Bool.false_or] at d
+      exact decideStated_holds d
+    · cases h
+  | read name root path =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, e.1.1.2, e.1.2, e.2⟩
+    · cases h
+  | readThrough name ref path =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i t read ht hr
+      simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨p, hp, x, hx, h⟩ := h
+      split at h
+      · rename_i e
+        cases h
+        simp only [Bool.and_eq_true] at e
+        obtain ⟨⟨⟨⟨holds, same⟩, nodes⟩, valid⟩, content⟩ := e
+        refine ⟨rfl, newNodesB_sound nodes, valid, t, p, x, ⟨ht, read.cond, holds, ?_⟩, hp, hx, sameHeld_eq content⟩
+        exact hr.trans (congrArg (fun r => [r]) (of_decide_eq_true same))
+      · cases h
+    · cases h
+  | form name root path ty extent =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, e.1.1.2, e.1.2, of_decide_eq_true e.2⟩
+    · cases h
+  | refPart name ref path ty =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i t ht
+      split at h
+      · rename_i e
+        cases h
+        simp only [Bool.and_eq_true, Option.isSome_iff_exists] at e
+        obtain ⟨p, hp⟩ := e.1.2
+        exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, t, p, ht, hp, of_decide_eq_true e.2⟩
+      · cases h
+    · cases h
+  | atomic root ver ty site =>
+    simp only [takeAct, Option.bind_eq_some_iff] at h
+    obtain ⟨p, _, h⟩ := h
+    split at h
+    · rename_i c
+      cases h
+      simp only [Bool.and_eq_true] at c
+      obtain ⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
+      refine ⟨p, ⟨ite_eq_left rfl, c1⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, kept _ _,
+        newNodesB_sound c3, c4, fun fact hf new => ?_, ?_, List.isEmpty_iff.1 c6⟩
+      · have d := List.all_eq_true.mp c5 fact hf
+        simp only [new, Bool.not_true, Bool.false_or] at d
+        exact decideStated_holds d
+      · exact historyKept_same rfl
+    · cases h
+  | arm s arms k site =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      refine ⟨rfl, fun fact hf new => ?_⟩
+      have d := List.all_eq_true.mp e fact hf
+      simp only [new, Bool.not_true, Bool.false_or] at d
+      exact decideStated_holds d
+    · cases h
+  | measureAt name root path m =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, e.1.2, e.2⟩
+    · cases h
+  | constant | formRange | slice | measureThrough | lengthOf => simp [takeAct] at h
+  | leave root =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1, e.2⟩
+    · cases h
+  | lit | row | construct | own =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      exact ⟨rfl, newNodesB_sound e⟩
+    · cases h
+
+/-- What a valuation gives a name. -/
+def valueIn (w : SValuation) (x : String) : Option Held :=
+  match w.own x with
+  | some h => some h
+  | none => (w.base x).map Held.owned
+
+/-- The value `w` gives each name an act makes. -/
+def supplied (st : State σ) (act : Act σ) (w : SValuation) : List (String × Option Held) :=
+  ((st.perform act).nodes.filter fun n => !st.has n.name).map fun n => (n.name, valueIn w n.name)
+
+/-- The arrival and the valuation after a list of acts, the names they make
+given the values they have in `later`, and the histories `history` gives. -/
+def takeActsWith (history : HistoryOf σ) (later : SValuation) :
+    State σ → List (Act σ) → ArrivalAt σ → SValuation → Option (ArrivalAt σ × SValuation)
+  | _, [], a, v => some (a, v)
+  | st, act :: acts, a, v =>
+    if st.nodes.all fun n => ((supplied st act later).lookup n.name).isNone then
+      (takeAct history later st (v.supply (supplied st act later)) a act).bind fun b =>
+        takeActsWith history later (st.perform act) acts b (placed (v.supply (supplied st act later)) b)
+    else none
+
+/-- The same in one history, for a setting that reads none. -/
+abbrev takeActs (later : SValuation) :
+    State σ → List (Act σ) → ArrivalAt σ → SValuation → Option (ArrivalAt σ × SValuation) :=
+  takeActsWith (fun _ _ _ h => h) later
+
+theorem takeActs_sound (constants : ∀ x, σ.constant x = none) {history : HistoryOf σ}
+    {later : SValuation} :
+    ∀ {acts : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {x : ArrivalAt σ × SValuation},
+      takeActsWith history later st acts a v = some x → TakenUnder st acts a v x.1 x.2
+  | [], st, a, v, x, h => by
+    simp only [takeActsWith, Option.some.injEq] at h
+    subst h
+    exact .nil st a v
+  | act :: acts, st, a, v, x, h => by
+    simp only [takeActsWith] at h
+    split at h
+    · rename_i fresh
+      simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨b, hb, h⟩ := h
+      exact .cons st act acts a b x.1 v x.2 _
+        (fun n hn => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp fresh n hn))
+        (takeAct_sound constants hb) (takeActs_sound constants h)
+    · cases h
+
+end Acts
+
+/-! ## The edges from one machine point to the next -/
+
+section Edges
+
+variable {σ : StateSetting}
+
+/-- The values a call's `out` parameters are given. -/
+def argsOf (st : State σ) (v : SValuation) (info : CallInfo σ) : Option (List Owned) :=
+  info.values.mapM fun x =>
+    match contentIn (evalAll σ v st) (st.canon x.2) with
+    | some (.owned o) => some o
+    | _ => none
+
+/-- The edges of a symbolic code from the arrival `a0` at the point `p`, each
+with its acts taken and the state of the point it reaches covering what they
+leave. Across a loop's header the values of the state before the loop stay as
+they were, and each root the loop writes has what the store holds. Across a
+call the values before it stay, its result is what `returned` says of the
+callee and the arguments, and the arrival after it differs from the one before
+in the store alone. -/
+inductive Way (c : SrcCode σ) (derives : State σ → Obligation → Bool)
+    (returned : String → List Owned → Option Owned) (p : SPt) (a0 : ArrivalAt σ) (v0 : SValuation) :
+    SPt → ArrivalAt σ → SValuation → Prop
+  | start : Way c derives returned p a0 v0 p a0 v0
+  | step (r q : SPt) (acts : List (Act σ)) (st to_ : State σ) (a b : ArrivalAt σ) (v w : SValuation) :
+      Way c derives returned p a0 v0 r a v → SymCode.into c q = .step r acts → stateAt c derives r = some st →
+      TakenUnder st acts a v b w → stateAt c derives q = some to_ → CoversUnder σ to_ b (placed w b) →
+      Way c derives returned p a0 v0 q b (placed w b)
+  | header (input : SPt × List (Act σ)) (next : Bool) (q e : SPt) (eacts : List (Act σ)) (h : HeaderInfo)
+      (entering st to_ : State σ) (a b : ArrivalAt σ) (v w w' : SValuation) :
+      Way c derives returned p a0 v0 input.1 a v → SymCode.into c q = .header e eacts h →
+      (next = false ∧ input = (e, eacts) ∨ next = true ∧ input ∈ SymCode.nextInputs c q) →
+      stateAt c derives e = some entering → stateAt c derives input.1 = some st →
+      TakenUnder st input.2 a v b w → KeepsInputs (entering.applyAll eacts) w w' →
+      (∀ x ∈ h.rootValues (entering.applyAll eacts) b, w'.own x.1 = x.2) →
+      BinderHolds σ h (entering.applyAll eacts) b next → stateAt c derives q = some to_ →
+      CoversUnder σ to_ b w' → Way c derives returned p a0 v0 q b w'
+  | call (r q : SPt) (before after : List (Act σ)) (info : CallInfo σ) (st to_ : State σ)
+      (a a1 a2 b : ArrivalAt σ) (v v1 v2 w : SValuation) (args : List Owned) (result : Owned) :
+      Way c derives returned p a0 v0 r a v → SymCode.into c q = .continuation r before info after →
+      stateAt c derives r = some st → TakenUnder st before a v a1 v1 →
+      a2.entry = a1.entry → a2.place = a1.place → a2.took = a1.took →
+      KeepsInputs (st.applyAll before) v1 v2 → argsOf (st.applyAll before) v1 info = some args →
+      returned info.callee args = some result →
+      contentIn (evalAll σ v2 (callContinuation σ (st.applyAll before) info)) info.result = some (.owned result) →
+      CoversUnder σ (callContinuation σ (st.applyAll before) info) a2 v2 →
+      TakenUnder (callContinuation σ (st.applyAll before) info) after a2 v2 b w →
+      stateAt c derives q = some to_ → CoversUnder σ to_ b (placed w b) →
+      Way c derives returned p a0 v0 q b (placed w b)
+
+def coversB (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Bool :=
+  (checkCovers σ st a (placed v a) fun _ => "").problems.isEmpty
+
+theorem coversB_sound {st : State σ} {a : ArrivalAt σ} {v : SValuation} (h : coversB st a v = true) :
+    CoversUnder σ st a (placed v a) :=
+  checkCovers_sound (List.isEmpty_iff.mp h) rfl rfl
+
+def keepsB (st : State σ) (v w : SValuation) : Bool :=
+  let m := evalAll σ v st
+  let m' := evalAll σ w st
+  st.nodes.all fun n => sameHeld (contentIn m n.name) (contentIn m' n.name)
+
+theorem keepsB_sound {st : State σ} {v w : SValuation} (h : keepsB st v w = true) : KeepsInputs st v w :=
+  fun n hn => sameHeld_eq (List.all_eq_true.mp h n hn)
+
+def binderB (h : HeaderInfo) (st : State σ) (a : ArrivalAt σ) (next : Bool) : Bool :=
+  h.counted.all fun b =>
+    match a.place b.root, (if next then a.place b.next else (st.names.lookup b.lower).bind a.place) with
+    | some p, some q => sameHeld (a.store.get? p) (a.store.get? q)
+    | _, _ => false
+
+theorem binderB_sound {h : HeaderInfo} {st : State σ} {a : ArrivalAt σ} {next : Bool}
+    (e : binderB h st a next = true) : BinderHolds σ h st a next := by
+  intro b hb
+  unfold binderB at e
+  rw [Option.mem_def.mp hb, Option.all_some] at e
+  split at e
+  · rename_i p q hp hq
+    exact ⟨p, q, hp, hq, sameHeld_eq e⟩
+  · cases e
+
+/-- The valuation that keeps the names of `st` and takes the others from
+`later`. -/
+def renewed (st : State σ) (v later : SValuation) : SValuation :=
+  { v with
+    base := fun x => if st.has x then v.base x else later.base x
+    own := fun x => if st.has x then v.own x else later.own x }
+
+/-- The input of a header on the way from `p`: `p` itself where the loop's
+body goes on from it, or else the one that enters the loop. -/
+def headerInput (c : SrcCode σ) (p q e : SPt) (eacts : List (Act σ)) : (SPt × List (Act σ)) × Bool :=
+  match (SymCode.nextInputs c q).find? (·.1 == p) with
+  | some x => (x, true)
+  | none => ((e, eacts), false)
+
+theorem headerInput_spec (c : SrcCode σ) (p q e : SPt) (eacts : List (Act σ)) :
+    (headerInput c p q e eacts).2 = false ∧ (headerInput c p q e eacts).1 = (e, eacts) ∨
+      (headerInput c p q e eacts).2 = true ∧ (headerInput c p q e eacts).1 ∈ SymCode.nextInputs c q := by
+  unfold headerInput
+  split
+  · rename_i x hx
+    exact .inr ⟨rfl, List.mem_of_find?_eq_some hx⟩
+  · exact .inl ⟨rfl, rfl⟩
+
+variable [DecidableEq σ.Ty]
+
+/-- The arrival and the valuation at `q` after the edges from `p`, found from
+`q` backwards. `store` is what the machine's store is when a callee's row
+returns, where the call runs one. -/
+def reach (c : SrcCode σ) (derives : State σ → Obligation → Bool) (returned : String → List Owned → Option Owned)
+    (store : Option Store) (later : SValuation) (p : SPt) (a0 : ArrivalAt σ) (v0 : SValuation) :
+    Nat → SPt → Option (ArrivalAt σ × SValuation)
+  | 0, _ => none
+  | n + 1, q =>
+    if q = p then some (a0, v0) else
+    match SymCode.into c q with
+    | .step r acts =>
+      (reach c derives returned store later p a0 v0 n r).bind fun x => (stateAt c derives r).bind fun st =>
+        (takeActs later st acts x.1 x.2).bind fun y => (stateAt c derives q).bind fun to_ =>
+          if coversB to_ y.1 y.2 then some (y.1, placed y.2 y.1) else none
+    | .header e eacts h =>
+      (reach c derives returned store later p a0 v0 n (headerInput c p q e eacts).1.1).bind fun x =>
+        (stateAt c derives e).bind fun entering =>
+        (stateAt c derives (headerInput c p q e eacts).1.1).bind fun st =>
+        (takeActs later st (headerInput c p q e eacts).1.2 x.1 x.2).bind fun y =>
+        (stateAt c derives q).bind fun to_ =>
+          if keepsB (entering.applyAll eacts) y.2 (placed (renewed (entering.applyAll eacts) y.2 later) y.1) &&
+            ((h.rootValues (entering.applyAll eacts) y.1).all fun z =>
+              sameHeld ((placed (renewed (entering.applyAll eacts) y.2 later) y.1).own z.1) z.2) &&
+            binderB h (entering.applyAll eacts) y.1 (headerInput c p q e eacts).2 &&
+            coversB to_ y.1 (renewed (entering.applyAll eacts) y.2 later)
+          then some (y.1, placed (renewed (entering.applyAll eacts) y.2 later) y.1) else none
+    | .continuation r before info after =>
+      (reach c derives returned store later p a0 v0 n r).bind fun x => (stateAt c derives r).bind fun st =>
+        (takeActs later st before x.1 x.2).bind fun y =>
+        (argsOf (st.applyAll before) y.2 info).bind fun args =>
+        (returned info.callee args).bind fun result =>
+          let a2 : ArrivalAt σ := { y.1 with store := store.getD y.1.store }
+          let u := (renewed (st.applyAll before) y.2 later).supply [(info.result, some (.owned result))]
+          let after_ := callContinuation σ (st.applyAll before) info
+          if keepsB (st.applyAll before) y.2 (placed u a2) &&
+            sameHeld (contentIn (evalAll σ (placed u a2) after_) info.result) (some (.owned result)) &&
+            coversB after_ a2 u
+          then (takeActs later after_ after a2 (placed u a2)).bind fun z => (stateAt c derives q).bind fun to_ =>
+            if coversB to_ z.1 z.2 then some (z.1, placed z.2 z.1) else none
+          else none
+    | _ => none
+
+theorem reach_sound (constants : ∀ x, σ.constant x = none) {c : SrcCode σ}
+    {derives : State σ → Obligation → Bool} {returned : String → List Owned → Option Owned} {store : Option Store}
+    {later : SValuation} {p : SPt} {a0 : ArrivalAt σ} {v0 : SValuation} :
+    ∀ {n : Nat} {q : SPt} {x : ArrivalAt σ × SValuation},
+      reach c derives returned store later p a0 v0 n q = some x → Way c derives returned p a0 v0 q x.1 x.2
+  | 0, _, _, h => by simp [reach] at h
+  | n + 1, q, x, h => by
+    rw [reach] at h
+    split at h
+    · rename_i e
+      cases h
+      subst e
+      exact .start
+    · split at h
+      · rename_i r acts into
+        simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨y, hy, st, hst, z, hz, to_, hto, h⟩ := h
+        split at h
+        · rename_i cov
+          cases h
+          exact .step r q acts st to_ y.1 z.1 y.2 z.2 (reach_sound constants hy) into hst (takeActs_sound constants hz)
+            hto (coversB_sound cov)
+        · cases h
+      · rename_i e eacts info into
+        simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨y, hy, entering, hen, st, hst, z, hz, to_, hto, h⟩ := h
+        split at h
+        · rename_i ok
+          cases h
+          simp only [Bool.and_eq_true] at ok
+          obtain ⟨⟨⟨keeps, roots⟩, binder⟩, cov⟩ := ok
+          exact .header (headerInput c p q e eacts).1 (headerInput c p q e eacts).2 q e eacts info entering st to_ y.1
+            z.1 y.2 z.2 _ (reach_sound constants hy) into (headerInput_spec c p q e eacts) hen hst
+            (takeActs_sound constants hz) (keepsB_sound keeps)
+            (fun w hw => sameHeld_eq (List.all_eq_true.mp roots w hw)) (binderB_sound binder) hto (coversB_sound cov)
+        · cases h
+      · rename_i r before info after into
+        simp only [Option.bind_eq_some_iff] at h
+        obtain ⟨y, hy, st, hst, z, hz, args, hargs, result, hres, h⟩ := h
+        split at h
+        · rename_i ok
+          simp only [Bool.and_eq_true] at ok
+          obtain ⟨⟨keeps, res⟩, cov⟩ := ok
+          simp only [Option.bind_eq_some_iff] at h
+          obtain ⟨w, hw, to_, hto, h⟩ := h
+          split at h
+          · rename_i cov'
+            cases h
+            exact .call r q before after info st to_ y.1 z.1 { z.1 with store := store.getD z.1.store } w.1 y.2 z.2 _
+              w.2 args result (reach_sound constants hy) into hst (takeActs_sound constants hz) rfl rfl rfl
+              (keepsB_sound keeps) hargs hres (sameHeld_eq res) (coversB_sound cov) (takeActs_sound constants hw) hto
+              (coversB_sound cov')
+          · cases h
+        · cases h
+      · cases h
+
+end Edges
+
+end StatementInstances
