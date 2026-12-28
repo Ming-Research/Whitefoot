@@ -175,12 +175,12 @@ theorem Good.whole (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {r 
 /-! ## The acts -/
 
 /-- An act that gives no binding whose referent the source fixes a version, forms
-no reference to one, and lets neither a kept parameter nor a parameter's referent leave. -/
+no reference to one, and lets neither a parameter nor a parameter's referent leave. -/
 def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
   | .form _ root .. | .formRange _ _ root .. | .write root .. | .declare _ root .. => ¬ F.Whole root
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
-  | .leave root => ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root
+  | .leave root => ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧ ∀ e ∈ F.known, e.2.parameter ≠ root
   | _ => True
 
 theorem calm_forms {a : Act σ} (h : Calm F a) : FormsIn (fun r => ¬ F.Whole r) a := by
@@ -301,7 +301,8 @@ theorem calm_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
   | true =>
     obtain ⟨root, rfl⟩ : ∃ root, a = .leave root := by
       cases a <;> simp [Formed.lets] at plain ⊢
-    obtain ⟨off, away⟩ : ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root := calm
+    obtain ⟨off, away, _⟩ : ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧
+      ∀ e ∈ F.known, e.2.parameter ≠ root := calm
     refine ⟨(known_stays g away).trans g.known, clear, fun r R ver hr hv => ?_, fun y hy => ?_⟩
     · have mem : (r, ver) ∈ st.roots.filter (·.1 != root) := mem_of_lookup _ hv
       have ne : r ≠ root := bne_iff_ne.1 (List.mem_filter.1 mem).2

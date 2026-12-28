@@ -29,7 +29,7 @@ theorem join_nodes (laws : StateLaws σ) {j : String} {fork : State σ} {inputs 
     Extend.WF (join σ j fork inputs) ∧ ∃ first ∈ inputs, Extend.NodesKept first (join σ j fork inputs) := by
   have B := Bounds.formed_of laws formed
   have I := Extend.inputs_of laws formed wf
-  have wJ := Extend.wellFormed_iff.1 (Extend.joinExtends σ laws j fork inputs formed
+  have wJ := Extend.wellFormed_iff.1 (joinExtends σ laws j fork inputs formed
     fun s hs => (wf s hs).wellFormed).1
   obtain ⟨k, first, live, _, G, _, _⟩ := JoinStages.join_grows (j := j) (fork := fork) B.nonempty
   have G := G.trans (JoinStages.join_whole_grows j fork inputs)
@@ -411,8 +411,9 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
       have bound := StartState.bindings reach.1 code
       obtain ⟨v, one, two, _⟩ := entry_pair bound.names bound.copies param
       have stored := StartState.store_eq (P := SourcePt) (R.started src start received)
-      exact ⟨v, (congrArg (·.root? _) stored).trans (bound.lookup one),
-        (congrArg (·.root? _) stored).trans (bound.lookup two)⟩
+      refine ⟨v, ?_, ?_⟩ <;> rw [stored]
+      · exact bound.lookup one
+      · exact bound.lookup two
   | cons made earlier =>
     have ex := (execution_tail so.execution).2
     have reach := newest_reached ex
@@ -473,7 +474,7 @@ theorem began_row (h : DescribePremises w permits src env start received) (cover
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :
     f.point = entryOf g ∧ f.act = act ∧ Reaches (R.started src start received) env
         (Machine.start (R.started src start received)) m0 ∧
-      ∃ i j body fn b n o, NodeRow R w src m0 f i j body fn b n o ∧
+      ∃ i j body fn b n o, OwnWriteApart.NodeRow R w src m0 f i j body fn b n o ∧
         ∀ r d, (knownOf R src g).lookup r = some d → m0.store.root? (.binding act (entryName d.parameter)) =
           m0.store.root? (.binding act d.parameter) := by
   have so0 : DescribedSoFar (R := R) src env start received m0 prior0 := by
