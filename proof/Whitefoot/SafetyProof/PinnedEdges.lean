@@ -189,28 +189,40 @@ theorem Pinned.entry (laws : StateLaws σ) {T : State σ} {a : ArrivalAt σ} {c 
     (fun _ _ cover => ⟨cover.2.1.trans place.symm, cover.1.trans took.symm, rfl⟩)
     (fun _ _ _ no => absurd no Bool.false_ne_true) (fun _ _ _ no => absurd no List.not_mem_nil) all
 
+/-- The value a counted loop's binder has at an arrival, read off the store. -/
+def HeaderInfo.counterValue (h : HeaderInfo) (a : ArrivalAt σ) : List (String × Option Held) :=
+  h.counted.toList.map fun k => (k.value, (a.place k.root).bind a.store.get?)
+
 /-- The valuation at a loop's header: the one on the edge there, with what the
 store holds of each root the loop overlays. -/
 def HeaderInfo.pinnedAt (h : HeaderInfo) (enter : State σ) (a : ArrivalAt σ) (c : SValuation) : SValuation :=
-  c.supply (h.rootValues enter a)
+  (c.supply (HeaderInfo.counterValue h a)).supply (h.rootValues enter a)
+
+/-- Whether a header names a node of the entering state anew. -/
+def HeaderInfo.renames (h : HeaderInfo) (enter : State σ) (a : ArrivalAt σ) (x : String) : Bool :=
+  ((h.rootValues enter a).lookup x).isSome || ((HeaderInfo.counterValue h a).lookup x).isSome
 
 /-- A loop's header is pinned at the first arrival and at a later one alike. -/
 theorem Pinned.header (laws : StateLaws σ) {enter input T : State σ} {h : HeaderInfo} {a : ArrivalAt σ}
     {out : SValuation → Prop} {c : SValuation} (wf : enter.WellFormed = true) (wfIn : input.WellFormed = true)
     (within : ∀ n ∈ enter.nodes, n ∈ input.nodes) (pinned : Pinned input a out c) (wfT : T.WellFormed = true)
     (sub : ∀ n ∈ enter.nodes, n ∈ T.nodes)
-    (fresh : (enter.nodes.all fun n => ((h.rootValues enter a).lookup n.name).isNone) = true)
+    (fresh : (enter.nodes.all fun n => !HeaderInfo.renames h enter a n.name) = true)
     (all : State.settled T enter a (HeaderInfo.pinnedAt h enter a c)
       (fun x => ((h.rootValues enter a).lookup x).isSome) [] = true) :
     Pinned T a (FromHeader enter input h a out) (HeaderInfo.pinnedAt h enter a c) := by
-  have free : ∀ n ∈ enter.nodes, (h.rootValues enter a).lookup n.name = none :=
-    fun n mem => Option.isNone_iff_eq_none.1 (List.all_eq_true.1 fresh n mem)
+  have free : ∀ n ∈ enter.nodes, (h.rootValues enter a).lookup n.name = none ∧
+      (HeaderInfo.counterValue h a).lookup n.name = none := fun n mem => by
+    have one := List.all_eq_true.1 fresh n mem
+    simpa only [HeaderInfo.renames, Bool.not_or, Bool.and_eq_true, Bool.not_eq_true', Option.isSome_eq_false_iff,
+      Option.isNone_iff_eq_none] using one
   refine .settle laws wf wfT sub pinned.place pinned.took (fun w from_ cover => ?_) (fun w from_ x some_ => ?_)
     (fun _ _ _ no => absurd no List.not_mem_nil) all
   · obtain ⟨v, given, before, keep, _⟩ := from_
     have one := (pinned.alike wfIn given before).down wf wfIn within
     refine Alike.trans ⟨cover.2.1.trans before.2.1.symm, cover.1.trans before.1.symm,
-      evalAll_kept (wellFormed_iff.mp wf) keep⟩ (one.trans (Alike.supply c free).symm)
+      evalAll_kept (wellFormed_iff.mp wf) keep⟩ (one.trans ((Alike.supply _ fun n mem => (free n mem).1).trans
+        (Alike.supply c fun n mem => (free n mem).2)).symm)
   · obtain ⟨_, _, _, _, _, own⟩ := from_
     obtain ⟨y, found⟩ := Option.isSome_iff_exists.1 some_
     refine (own (x, y) (mem_of_lookup _ found)).trans ?_

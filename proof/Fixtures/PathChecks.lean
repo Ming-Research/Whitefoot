@@ -183,7 +183,7 @@ def stepTo (z : Stand σ) (q : SPt) : Option (Stand σ) :=
 
 /-- Whether the valuation at a header pins the state there. -/
 def headerPinned (t enter : State σ) (h : HeaderInfo) (a : ArrivalAt σ) (v : SValuation) : Bool :=
-  (enter.nodes.all fun n => ((h.rootValues enter a).lookup n.name).isNone) &&
+  (enter.nodes.all fun n => !HeaderInfo.renames h enter a n.name) &&
     State.settled t enter a (HeaderInfo.pinnedAt h enter a v) (fun x => ((h.rootValues enter a).lookup x).isSome) []
 
 /-- The edge that enters a loop. -/
