@@ -58,6 +58,11 @@ theorem acts_constants {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt �
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨_, _, one⟩ := here v holds covers
     exact constantsKept_trans (act_constants one) (ih some_)
+  | known st act acts a a' a'' prior y h out _ here rest ih =>
+    obtain ⟨⟨w, from_, _⟩, _⟩ := acts_back rest some_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
+    obtain ⟨_, _, one, _⟩ := here v holds covers
+    exact constantsKept_trans (act_constants one) (ih some_)
 
 /-- No act opens the root as an atomic statement's state. -/
 def Shuts (acts : List (Act σ)) (x : String) : Prop :=
@@ -87,6 +92,11 @@ theorem acts_place {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {
     obtain ⟨⟨w, from_, _⟩, _⟩ := acts_back rest some_
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨_, _, one⟩ := here v holds covers
+    exact ih some_ (fun z mem => off z (List.mem_cons_of_mem _ mem)) (act_place one (off _ List.mem_cons_self) at_)
+  | known st act acts a a' a'' prior y h out _ here rest ih =>
+    obtain ⟨⟨w, from_, _⟩, _⟩ := acts_back rest some_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
+    obtain ⟨_, _, one, _⟩ := here v holds covers
     exact ih some_ (fun z mem => off z (List.mem_cons_of_mem _ mem)) (act_place one (off _ List.mem_cons_self) at_)
 
 end Acts
