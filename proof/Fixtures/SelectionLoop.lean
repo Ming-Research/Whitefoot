@@ -238,13 +238,15 @@ private def picks : List CallForms.Pick :=
   [("map_new", [Ty.u8], []), ("shared_new", [mapT], []), ("key_set_new", [], []), ("key_set_insert", [], []),
    ("key_set_insert", [], []), ("key_set_new", [], []), ("key_set_insert", [], [])]
 
-/-- How the run of the whole program ends, or where and why it first stops. -/
-private def mainRun (text : String) : List String :=
-  match CallForms.link text picks [("main", binderName "store" [1])] (typed := selecting) with
+/-- How the run of the whole program ends, or where and why it first stops. `store` is the
+position of the statement that binds the shared object's handle. -/
+private def mainRun (text : String) (store : SPos) : List String :=
+  match CallForms.link text picks [("main", binderName "store" store)] (typed := selecting) with
   | none => ["the program does not link"]
   | some l =>
     match Kernel.run l.code (CallForms.answering [(([], 0), statusV 7)]) 4000 with
-    | .ended h _ => [s!"ended with {reprStr (statusOf h)}"]
+    | .ended h m => [if CallForms.wrongStatus m.trace.toList then "the host is passed another status"
+        else s!"ended with {reprStr (statusOf h)}"]
     | .outOfFuel _ => ["out of fuel"]
     | .stopped stops m => stops.map fun (s, why) =>
         let place := match ((m.strand? s).bind (·.frames.head?)).map (·.point) with
@@ -301,7 +303,12 @@ private def loaded : IO (Source × Source × String) := do
 
 #eval show IO Unit from do
   let (_, _, text) ← loaded
-  OwnFixture.expectEq "the run of main" (mainRun text) ["main at [3]: the name names is not in scope"]
+  OwnFixture.expectEq "the run of main" (mainRun text [1]) ["main at [3]: the name names is not in scope"]
+  -- The rows do not read a named constant yet. With its bytes in a binding of `main` the rest is run.
+  let head := "fn main() -> status: std::process::ExitStatus pure waits {\n"
+  let bound := (text.replace "const names: Array<u8, 2> =[97_u8, 98_u8];\n" "").replace head
+    (head ++ "  let names = [97_u8, 98_u8];\n")
+  OwnFixture.expectEq "the run of main with the bytes in a binding" (mainRun bound [2]) ["ended with some 7"]
 
 /-! ## What ends a selection -/
 
