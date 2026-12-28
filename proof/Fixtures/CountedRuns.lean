@@ -1,4 +1,5 @@
 import Whitefoot.FirstCaseRealizes
+import Whitefoot.FirstCaseProbe
 import Whitefoot.OwnProofs.CountedRuns
 
 /-!
@@ -18,11 +19,13 @@ namespace OwnFixture
 
 open Kernel
 
-/-- Keep the entry node of the generated program and omit every later node.
-The machine still takes its first step. -/
-private def entryOnly : Realized SourceCodeK SourcePt String :=
+/-- Restrict the proof's map without changing the code the machine runs. -/
+private def throughNode (last : Nat) : Realized SourceCodeK SourcePt String :=
   { firstCaseRun firstCaseEnv with
-    nodeOf := { node := fun p => if firstCaseNodeOf p == some (0, 0) then some (0, 0) else none } }
+    nodeOf := { node := fun p => (firstCaseNodeOf p).filter fun n => n.1 == 0 && n.2 <= last } }
+
+private abbrev entryOnly := throughNode 0
+private abbrev creation := throughNode 1
 
 private def nextFrame (m : Machine SourcePt) : Bool :=
   match m.strand? [] with
@@ -61,6 +64,36 @@ example : entryOnly.AgreedRun (Machine.start entryOnly.code) := by
   apply Realized.AgreedRun.start
   · apply startAgrees
   · apply startShares
+
+private def afterCreation : Machine SourcePt :=
+  (stepBy firstCaseCode firstCaseEnv (Machine.start firstCaseCode) []).getD (Machine.start firstCaseCode)
+
+private def rowAtRoot (nodes : NodeMap SourcePt String) (m : Machine SourcePt) : Bool :=
+  match m.strand? [] with
+  | none => false
+  | some st =>
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ =>
+      frameRealizedB firstCaseCode firstCaseCells firstCaseBodies firstCaseNoFacts nodes firstCaseValues
+        firstCaseIns m st f
+    | _, _, _ => false
+
+-- The preheader itself is mapped. Restoring its successor makes its row realize again.
+example : rowAtRoot creation.nodeOf (Machine.start firstCaseCode) = true ∧
+    rowAtRoot creation.nodeOf afterCreation = false ∧
+    rowAtRoot (throughNode 2).nodeOf afterCreation = true := by
+  decide +kernel
+
+example : creation.AgreedRun afterCreation := by
+  apply allAgree_of_agreeing returnAgrees
+
+private def beforeBegin := firstCaseAfter 5 (Machine.start firstCaseCode)
+
+example : ((beforeBegin.strand? []).bind (beginCapture firstCaseCode beforeBegin)).isSome = true := by
+  decide +kernel
+
+example : (firstCaseRun firstCaseEnv).AgreedRun beforeBegin := by
+  apply allAgree_of_agreeing returnAgrees
 
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
