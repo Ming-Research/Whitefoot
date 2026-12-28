@@ -3,7 +3,7 @@ import Fixtures.States
 import Whitefoot.SecondCaseWalk
 import Whitefoot.SiteStates
 import Whitefoot.StateProof.PlainMeasures
-import Whitefoot.StateProof.ReadMap.Clause
+import Whitefoot.StateProof.ReadMap.Measured
 
 /-! A local invariant first measures the value of an earlier binding [STATE-2, STATE-3].
 The control changes only what the invariant reads. -/

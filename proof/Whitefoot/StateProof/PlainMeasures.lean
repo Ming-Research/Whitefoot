@@ -26,7 +26,8 @@ theorem MeasuresTyped.inherited (typed : MeasuresTyped σ s v) (hs : WF s) (ht :
     rw [hr] at reads
     have mem : p.1 ∈ r.names := mem_rel_names.mpr ⟨_, valueMeasures_mem hm, rfl⟩
     have valid := List.all_eq_true.mp reads p.1 mem
-    rcases Bool.or_eq_true.mp valid with hv | hk
+    rw [Bool.or_eq_true] at valid
+    rcases valid with hv | hk
     · obtain ⟨m, _, lookup, _⟩ := isVal_iff.mp hv
       have found := node?_of_mem ht.nodup hn
       rw [name, node?_cases hs.wellFormed ht.wellFormed nodes (.inl (has_of_node? lookup)), lookup] at found
@@ -34,9 +35,8 @@ theorem MeasuresTyped.inherited (typed : MeasuresTyped σ s v) (hs : WF s) (ht :
       exact (node_of_node? lookup).1
     · have none := Option.isNone_iff_eq_none.mp (ht.noConst n hn)
       rw [name] at none
-      have some := (Bool.and_eq_true.mp hk).1
-      rw [none] at some
-      cases some
+      rw [Bool.and_eq_true, none] at hk
+      cases hk.1
   rw [content_sub w hs.wellFormed ht.wellFormed nodes n old, ← kept n old] at hc
   exact typed p hp n old name c hc
 
@@ -67,7 +67,9 @@ theorem MeasuresTyped.addRead (typed : MeasuresTyped σ s v) (id : String) (cond
       rcases List.mem_append.mp hf with old | new
       · exact typed p ⟨f, old, plain, r, hr, hm⟩
       · obtain rfl := List.mem_singleton.mp new
-        obtain ⟨hc, hroute⟩ := Bool.and_eq_true.mp plain
+        unfold Fact.plain at plain
+        rw [Bool.and_eq_true] at plain
+        obtain ⟨hc, hroute⟩ := plain
         exact fresh (List.isEmpty_iff.mp hc) (Option.isNone_iff_eq_none.mp hroute) r hr p hm
   · exact typed
 

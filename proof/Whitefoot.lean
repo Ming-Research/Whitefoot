@@ -161,6 +161,7 @@ import Whitefoot.StateProof.ReadMap.Source
 import Whitefoot.StateProof.ReadMap.Norm
 import Whitefoot.StateProof.ReadMap.Read
 import Whitefoot.StateProof.ReadMap.Clause
+import Whitefoot.StateProof.ReadMap.Measured
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Frozen
 import Whitefoot.StateProof.FrozenValue
