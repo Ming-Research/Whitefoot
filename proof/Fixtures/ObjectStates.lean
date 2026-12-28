@@ -150,6 +150,18 @@ example : ¬ mapsAt 1 1 "u64" ∧ ¬ mapsAt 0 0 "u64" := by
   constructor <;> intro agree <;>
     exact absurd (agree _ _ _ _ (List.mem_cons_of_mem _ List.mem_cons_self) rfl) (by decide +kernel)
 
+-- [EXEC-2, SHARE-2] A whole-state reference in another activation
+-- cannot stand in for the current binding, even at the same object.
+private def shadowed (path : Path) : Store :=
+  { roots := [(.binding ([], 0) "w", .ref ⟨.state ([], 1), []⟩),
+              (.binding ([], 1) "w", .ref ⟨.state ([], 1), path⟩)] }
+
+example : Reader.BoundObject (shadowed []) ([], 1) ([], 1) (referentName "w") ∧
+    Reader.BoundObject (shadowed [0]) ([], 0) ([], 1) (referentName "w") ∧
+    ¬ Reader.BoundObject (shadowed [0]) ([], 1) ([], 1) (referentName "w") := by
+  unfold Reader.BoundObject
+  decide +kernel
+
 private def several : Atomic := { beside := [([], 1), ([], 0), ([], 1)] }
 
 example : several.held ([], 0) = [([], 0), ([], 1)] := by decide +kernel
