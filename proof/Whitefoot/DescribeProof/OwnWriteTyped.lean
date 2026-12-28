@@ -139,6 +139,7 @@ theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String
     all_goals
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       exact Option.some.inj h
   subst same
   exact ⟨c, rty, hc, hty, hp⟩

@@ -288,7 +288,7 @@ structure Past (st s : State σ) (done : List RefTarget) : Prop where
   ver : ∀ r n, s.rootVer r = some n → ∃ o, st.rootVer r = some o ∧ s.tyOf n = st.tyOf o ∧ (n = o ∨ st.has n = false)
 
 theorem past_step {st s : State σ} {ref : String} {targets : List RefTarget} {place : SPath} {wk : WriteKind}
-    {ver : String} {region : Option (RowRegion × List (String × String))}
+    {ver : String} {region : State.ThroughSource}
     (F : ThroughFormed st ref targets place wk ver region) {k : Nat} (hk : k < targets.length) {t : RefTarget}
     (ht : t ∈ targets) (I : Stage st s ver k) {done : List RefTarget} (P : Past st s done) :
     Past st (throughStep ref place wk ver region s (t, k)) (t :: done) := by
@@ -331,7 +331,7 @@ theorem past_step {st s : State σ} {ref : String} {targets : List RefTarget} {p
         rw [← typeO', typed, Extend.tyOf_of_node? (kept _ _ hn), eqn]
 
 theorem past_fold {st : State σ} {ref : String} {targets : List RefTarget} {place : SPath} {wk : WriteKind}
-    {ver : String} {region : Option (RowRegion × List (String × String))}
+    {ver : String} {region : State.ThroughSource}
     (F : ThroughFormed st ref targets place wk ver region) :
     ∀ (l : List RefTarget) (k : Nat) (s : State σ) (done : List RefTarget), (∀ t ∈ l, t ∈ targets) →
       k + l.length ≤ targets.length → Stage st s ver k → Past st s done →
@@ -351,7 +351,7 @@ theorem past_fold {st : State σ} {ref : String} {targets : List RefTarget} {pla
 
 theorem past_through {S : State σ} {ref ver : String} {place : SPath} {wk : WriteKind}
     (wf : WF S) (F : ThroughFormed S ref (S.targetsOf S.nodes.length ref)
-      (place.canonical S.canon) (S.canonWrite wk) ver none) :
+      (place.canonical S.canon) (S.canonWrite wk) ver { locs := S.locationsOf }) :
     ∃ all, (∀ t ∈ S.targetsOf S.nodes.length ref, t ∈ all) ∧
       Past S (S.perform (.through ref place wk ver)) all := by
   have start : Past S S [] := ⟨fun rv mem => .inl ⟨mem, fun _ h => nomatch h⟩, fun r n here => ⟨n, here, rfl, .inl rfl⟩⟩

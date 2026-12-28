@@ -535,7 +535,11 @@ structure Case (σ : StateSetting) where
   premises : Unit → List String × Nat
   /-- The loop headers of the symbolic code whose formation the premises judge,
   and those of them with a summary of a rebound reference. -/
-  headers : Nat × Nat
+  allHeaders : Nat × Nat
+  /-- The headers whose lists of writes the premises judged, each with one of
+  its next-header inputs. -/
+  headers : Nat
+  listings : Nat
   /-- Each invariant's relation that acceptance refuses as not formed in the
   state it is read in (`formationRejections`), and how many it judged. -/
   formation : Unit → List String × Nat
@@ -575,8 +579,10 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
       (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
-        Fixture.writeGaps sym (fun q => states[q]?), points)
-    headers :=
+        (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)), points)
+    headers := (sym.nexts.filter fun e => !e.2.isEmpty).length
+    listings := (sym.nexts.map (·.2.length)).sum
+    allHeaders :=
       let each := sym.table.filterMap fun (q, i) => match i with
         | .header e _ h => if sym.order.contains q && states.contains e then some h else none
         | _ => none
@@ -1598,12 +1604,34 @@ def headerPartPrograms : List (String × List String) :=
    ("a part and then the whole", ["  let other = q^;", "  for (i in 0_u64..3_u64) {", "    set g^.pair.left = i;",
       "    set g^.pair = other;", "  }"])]
 
-/-- Every version follows the store in each program, and in each not every one
-does where the loops' headers list no write: the run then sees the write. -/
-def headerPartProblems : List String :=
-  headerPartPrograms.flatMap fun (what, body) =>
+/-- Change only the list at `q`, keeping the other headers and the original
+edges. Recompute every input before looking for a witness, so a missing
+predecessor cannot silently remove a back edge from the test. -/
+def omissionProblems {σ : StateSetting} (sym : SrcCode σ) (derives : State σ → Obligation → Bool)
+    (q e : SPt) (acts : List (Act σ)) (less : HeaderInfo) (root : String) : List String :=
+  let changed := { sym with table := sym.table.map fun (p, i) =>
+    (p, if p == q then .header e acts less else i) }
+  let states := statesOf changed derives
+  let inputs := (sym.nexts.lookup q).bind fun edges => edges.mapM fun (p, back) =>
+    (states.lookup p).map (·.applyAll back)
+  match states.lookup e, states.lookup q, inputs with
+  | some st, some head, some nexts =>
+    let entering := st.applyAll acts
+    let before := less.unlisted entering head
+    let after := nexts.map (less.unlisted entering)
+    if nexts.isEmpty then ["no back edge"]
+    else if !before.isEmpty then [s!"already missing at the header: {before}"]
+    else if after.any (·.contains root) then []
+    else [s!"no back edge reports {root}, got {after}"]
+  | _, _, _ => ["missing entry, header or back-edge input"]
+
+/-- Every original program passes. Removing all writes makes a version
+disagree with the store and fails formation. For each single omission, a
+rebuilt input must expose a write the rebuilt header alone does not. -/
+def headerPartChecks : List (List String × Nat × Nat × Nat) :=
+  headerPartPrograms.map fun (what, body) =>
     let text := headerPartProgram body
-    monitoredRunProblems s!"header parts, {what}" text ++
+    let problems := monitoredRunProblems s!"header parts, {what}" text
     match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
     | .derived tree _ =>
       let src := readSource tree
@@ -1611,13 +1639,22 @@ def headerPartProblems : List String :=
       let sym := Fixture.srcCode src (Fixture.fnInfos tree src d) d
       let silent := { sym with table := sym.table.map fun (q, i) =>
         (q, match i with | .header e acts h => .header e acts { h with writes := [] } | i => i) }
+      let omissions := sym.table.flatMap fun (q, i) => match i with
+        | .header e acts h => (Fixture.withoutPlace h).map fun (r, place, less) =>
+          (omissionProblems sym Fixture.srcDerives q e acts less r).map fun problem =>
+            s!"the header parts, {what} probe at {q.pos} without {r} {repr place}: {problem}"
+        | _ => []
       let case_ := Case.ofSym (Fixture.codeOf src) silent Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
-      (if (watchRun case_).2.cover.drifted.isEmpty then
+      let drift := if (watchRun case_).2.cover.drifted.isEmpty then
         [s!"the header parts, {what} probe: headers that list no write have every version follow the store"]
-      else []) ++
-      (if (case_.premises ()).1.any fun p => (p.splitOn "the header does not list").length > 1 then []
-      else [s!"the header parts, {what} probe: headers that list no write are taken to list what the inputs write"])
-    | _ => []
+        else []
+      let gaps := if (case_.premises ()).1.any fun p => (p.splitOn "the header does not list").length > 1 then []
+        else [s!"the header parts, {what} probe: headers that list no write are taken to list what the inputs write"]
+      let missing := if omissions.isEmpty then
+        [s!"the header parts, {what} probe: no place to remove"]
+        else omissions.flatten
+      (problems ++ drift ++ gaps ++ missing, case_.headers, case_.listings, omissions.length)
+    | _ => (problems, 0, 0, 0)
 
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
 value, whose arm binds both payload fields, then one that binds one of them in
@@ -2083,7 +2120,7 @@ def main : IO UInt32 := do
     ++ armScopeEndProbeProblems
     ++ callAtLoopEndProblems
     ++ declaredTypeProbeProblems
-    ++ headerPartProblems
+    ++ headerPartChecks.flatMap (·.1)
     ++ headerWritesProbeProblems breakFree
     ++ joinProbeProblems
     ++ OwnFixture.EntryArguments.labelRepeatedProblems labelRepeated
@@ -2119,8 +2156,10 @@ def main : IO UInt32 := do
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
-  let mut premiseMs := 0
   let mut headers := 0
+  let mut listings := 0
+  let mut premiseMs := 0
+  let mut allHeaders := 0
   let mut summarized := 0
   let mut formationJudged := 0
   let mut formationMs := 0
@@ -2139,8 +2178,10 @@ def main : IO UInt32 := do
       let premisesStarted ← IO.monoMsNow
       let (premiseFails, points) := c.premises ()
       premisePoints := premisePoints + points
-      headers := headers + c.headers.1
-      summarized := summarized + c.headers.2
+      allHeaders := allHeaders + c.allHeaders.1
+      summarized := summarized + c.allHeaders.2
+      headers := headers + c.headers
+      listings := listings + c.listings
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
@@ -2247,10 +2288,13 @@ def main : IO UInt32 := do
       s!"reference: {sources}")
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
-    "transfer formed in the states before it, and each point's state well formed")
-  IO.println (s!"states: of those, {headers} are loop headers, {summarized} of them with a summary of a rebound " ++
+    "transfer formed in the states before it, and each point's state well formed; " ++
+    s!"{listings} inputs of {headers} loop headers judged against their lists of writes")
+  IO.println (s!"states: {headerPartChecks.length} header probes, {(headerPartChecks.map (·.2.1)).sum} loop headers, " ++
+    s!"{(headerPartChecks.map (·.2.2.1)).sum} inputs, {(headerPartChecks.map (·.2.2.2)).sum} single omissions checked with rebuilt inputs")
+  IO.println (s!"states: of those, {allHeaders} are loop headers, {summarized} of them with a summary of a rebound " ++
     "reference, which describes what each input brings")
-  if headers == 0 then
+  if allHeaders == 0 then
     problems := problems.push "no loop header's formation was judged"
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")

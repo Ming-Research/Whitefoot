@@ -311,12 +311,14 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       · rw [ite_eq_left own] at place ⊢
         obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
         obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
+        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
         have same : p1 = q := of_guard_some same
         rw [leads, ← same]
         exact place
       · rw [ite_eq_right own] at place ⊢
         obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
         obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
+        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
         have same : p1 = q := of_guard_some same
         rw [leads, ← same]
         exact place

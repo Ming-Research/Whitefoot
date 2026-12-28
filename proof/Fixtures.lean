@@ -25,6 +25,8 @@ import Fixtures.CallInvariantsTesting
 import Fixtures.RowLengthsTesting
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
+import Fixtures.LibraryValues
+import Fixtures.PassedValues
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
 import Fixtures.FirstCaseTyped
@@ -87,7 +89,9 @@ import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
+import Fixtures.NestedSites
 import Fixtures.SiteCertificates
+import Fixtures.SiteComparisons
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.FormedReferences
@@ -366,6 +370,10 @@ import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
+import Fixtures.SuppliedCallConditions
+import Fixtures.SuppliedCallEnds
+import Fixtures.SuppliedCallStates
+import Fixtures.SuppliedCallTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
@@ -378,6 +386,8 @@ import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
 import Fixtures.SummaryCover
+import Fixtures.WaitingArrivals
+import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.RunSlots
@@ -401,6 +411,8 @@ import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.CountedEndpoints
+import Fixtures.RowGroups
 import Fixtures.StartedArguments
 import Fixtures.StartedArgumentsTesting
 import Fixtures.ConstantBindingsTesting

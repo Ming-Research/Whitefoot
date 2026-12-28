@@ -139,9 +139,10 @@ selects its places in the versions before the call, whatever the entries
 before it wrote [EFF-5]. -/
 def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let roots := st.roots
+  let locs := st.locationsOf
   (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
     st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
-      (info.writeName i) (some (row, roots))) st
+      (info.writeName i) { locs, entry := some (row, roots) }) st
 
 /-- The call as one of the operation table row `op`: its operands in the
 order of its parameters, each a value or a reference by its paths in the state
@@ -152,7 +153,7 @@ def tableCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : Str
       | some r =>
         let r := st.canon r
         some (.ref ((st.targetsOf st.nodes.length r).filterMap fun t =>
-          (st.rootVer t.root).map fun before => { target := t, src := st.rangeSource t.root r, before }))
+          (st.rootVer t.root).map fun before => { target := t, src := st.writeSource (st.locationsOf t) t.root r, before }))
       | none => (info.values.lookup x).map fun y => .value (st.canon y) }
 
 /-- Each path of each reference operand, with the operand's position among

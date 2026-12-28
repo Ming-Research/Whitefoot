@@ -530,7 +530,7 @@ theorem stores_write (st : State σ) (root : String) (place : SPath) (w : WriteK
   · exact .refl st
 
 theorem stores_writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (w : WriteKind)
-    (ver : String) (region : Option (RowRegion × List (String × String))) :
+    (ver : String) (region : State.ThroughSource) :
     Stores A st (st.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine stores_foldl _ _ fun s a _ => ?_

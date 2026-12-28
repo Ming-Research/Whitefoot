@@ -18,7 +18,8 @@ open Kernel RelProbe StateProbe
 
 namespace HeaderPartsSaved
 
-/-- A node: a number and an array of nodes. -/
+/-- A node: a number and an array of nodes. The function `f` writes what `w`
+refers to. -/
 def nodes : StateSetting :=
   { cx with
     toRelSetting := { setting with
@@ -32,7 +33,8 @@ def nodes : StateSetting :=
         match w with
         | .agg false 0 (.full _ (.full _ .nil)) => true
         | _ => false
-      else if setting.sameTy t (T.arr T.pair) then w.arraySlots.isSome else cxTyped w t }
+      else if setting.sameTy t (T.arr T.pair) then w.arraySlots.isSome else cxTyped w t
+    rowWrites := fun f => if f == "f" then [("w", { path := [] })] else cx.rowWrites f }
 
 def node (f : Int) (kids : List Owned) : Owned := .agg false 0 (.full (u f) (.full (.fullArray kids) .nil))
 
@@ -94,8 +96,9 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
     versionsFollow nodes atHeader w (arrival at_ now))
 
 #guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed &&
-  entering.locations "e" == [element] &&
-  loop.writes.contains ("w^", { path := [.field "kids", .index "*", .field "f"] })
+  entering.locations (fun _ => none) "e" == [element] &&
+  loop.writes.contains ("w^", { path := [.field "kids", .index "*", .field "f"] }) &&
+  Fixture.listsExactly loop entering (·.applyAll body)
 -- The saved reference is an element of the run's storage: the header's
 -- version follows the store.
 #guard follows (kid root) (content 1 9 3) == (true, true)
@@ -150,7 +153,8 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
       sameHeld (w.own "H w^") (rootContent entering (arrival at_ now) "w^"),
     versionsFollow nodes atHeader w (arrival at_ now))
 
-#guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed
+#guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed &&
+  Fixture.listsExactly loop entering (·.applyAll body)
 #guard follows (kid root) (content 1 9 3) == (true, true)
 #guard follows (kid (kid root)) (content 1 2 9) == (true, true)
 -- The run's one element is the prefix's own place.

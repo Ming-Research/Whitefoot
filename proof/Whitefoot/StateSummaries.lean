@@ -31,13 +31,13 @@ def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
       else { d with steps := commonShape d.steps l.steps, cover := true }
   else ls ++ [{ l with suffix := [] }]
 
-/-- What a change of `row` below a reference at the location changes: the
-row's place below the location's (`ReferentPlace.changed`), and below a known
-prefix that place under any value at or below the prefix [STATE-5]. -/
-def HeaderLoc.changed (l : HeaderLoc) (row : RowRegion) : Option (String × ChangedPlace) :=
-  let base := if l.cover then shapeStorage l.suffix else l.storage
-  (({ root := l.root, path := base, elements := l.mode.isSome } : ReferentPlace).changed row).map fun c =>
-    let c := { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step }
-    (l.root, if l.cover then c.belowAny l.storage else c)
+/-- The locations of a reference value of the state. -/
+def State.locations {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) (x : String) :
+    List HeaderLoc :=
+  (st.locationsIn (fun _ => true) (fun t _ => t.choice.bind known) (st.nodes.length + 1) x []).1
+
+/-- The location a header gives one of its choices. -/
+def HeaderInfo.locOf (h : HeaderInfo) (choice : String) : Option HeaderLoc :=
+  h.summaries.findSome? fun (r, ls) => ls.find? fun l => h.choiceName r l.root == choice
 
 end Kernel

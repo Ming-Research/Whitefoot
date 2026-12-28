@@ -38,7 +38,7 @@ theorem given_run {t : RefTarget} {v : SValuation} {memo : List (String × Optio
 theorem range_address {st : State σ} {v : SValuation} {root c ver : String} {path : SPath} {q : Place} {r : Path}
     (canon : st.canon c = c) (hr : st.rootVer root = some ver)
     (at_ : rangeAddress σ st v (st.rangeSource root c) path = some (q, r)) :
-    RangeSource.address ⟨root, c, st.projectionOf root⟩ σ (contentIndex (evalAll σ v st)) (v.place root)
+    RangeSource.address ⟨root, c, st.projectionOf root, []⟩ σ (contentIndex (evalAll σ v st)) (v.place root)
       ((st.projectionOf root).bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) c) (st.tyOf c)
       (contentValue (evalAll σ v st) ver) path = some (q, r) := by
   unfold rangeAddress State.rangeSource at at_

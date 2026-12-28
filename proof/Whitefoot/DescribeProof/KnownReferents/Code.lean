@@ -362,7 +362,7 @@ def LocsIn (A : String → Prop) (r : List HeaderLoc × List (String × List Hea
 theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) :
     ∀ (n : Nat) (x : String)
       (seen : List (String × List HeaderLoc)), (∀ e ∈ seen, ∀ l ∈ e.2, A l.root) →
-      LocsIn A (st.locationsIn n x seen) := by
+      LocsIn A (st.locationsIn (fun _ => true) (fun _ l => some l) n x seen) := by
   intro n
   induction n with
   | zero => exact fun _ _ h => ⟨fun _ h => (by cases h), h⟩
@@ -378,7 +378,7 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) :
         refine fold_keeps (P := LocsIn A) _ _ ⟨fun _ h => (by cases h), old⟩ fun acc held t ht => ?_
         obtain ⟨ls, seen'⟩ := acc
         obtain ⟨h1, h2⟩ := held
-        have here : A t.root := targetsOf_clear c _ ht
+        have here : A t.root := targetsOf_clear c _ (List.mem_filter.1 ht).1
         have more : ∀ (ms : List HeaderLoc), (∀ l ∈ ms, A l.root) → ∀ l ∈ ls ++ ms, A l.root :=
           fun ms hm l hl => (List.mem_append.1 hl).elim (h1 l) (hm l)
         have mapped : ∀ (g : HeaderLoc → HeaderLoc) (ps : List HeaderLoc), (∀ l, (g l).root = l.root) →
@@ -393,7 +393,7 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) :
           rw [List.mem_singleton.1 hl]
           have saved : ∀ d, t.capture = .saved d → A d.root := by
             intro d eq
-            have cap := (targetsVia_clear c (fun _ => true) st.nodes.length x t ht).2
+            have cap := (targetsVia_clear c (fun _ => true) st.nodes.length x t (List.mem_filter.1 ht).1).2
             rw [eq] at cap
             exact cap
           exact saved _ (by assumption)
@@ -490,7 +490,7 @@ theorem round_avoids {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone 
   have each : ∀ y ∈ (((((c.headers.lookup H).map (·.holders)).getD []).filter fun r => !gone.contains (H, r)).filterMap
       fun r =>
         let ls := (c.headerInputs (c.statesWith hs) H).foldl (fun ls st =>
-          ((st.rootVer r).toList.flatMap st.locations).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
+          ((st.rootVer r).toList.flatMap st.savedLocations).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
         if ls.isEmpty then none else some (r, ls)), ¬ F.Whole y.1 ∧ ∀ l ∈ y.2, ¬ F.Whole l.root := by
     intro y hy
     obtain ⟨r, hr, made⟩ := List.mem_filterMap.1 hy

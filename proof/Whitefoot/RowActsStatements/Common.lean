@@ -226,9 +226,10 @@ valid, where a walk's reads through one could not be taken. Where the row left
 releases of owners the next state still has, which the last acts make, the
 records before each of these acts have those before it too (`RowReleases`).
 
-The other direction does not hold part of the way: a row that consumes first
-has ended a reference that the acts, which consume last, have not. The acts
-that read then read what the row read before it. Where the run
+The other direction is not asked. Between the parts of a row it holds as well:
+each leaves exactly the references valid that its records do (`ValidOn`), and
+an operand is consumed where the edge's acts consume it. Inside one evaluation
+the row may have ended a reference that the acts so far have not. Where the run
 admits a valuation there, the roots are where the row has them (`RootsPlaced`). -/
 def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (acc : List RowEvent) (acts : List (Act (R.setting src))) (st : State (R.setting src))

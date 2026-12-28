@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Since
+import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.StartedCalls
 
 /-!
@@ -186,7 +186,7 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   have ends_ := way_traced reads joins ready arrives moment way rfl traced begun settles
   have took := joins.took s f ready arrives start from_ a0 from0 last to_ traced before
     (stepWay_mono (fun _ _ _ => trivial) way) (traced_run ends_) settles
-  refine ⟨to_, .settles m prior f last to_ ends_ ready rfl settles (since t ends moment last (stepWay_last way)) took,
+  refine ⟨to_, .settles m prior f last to_ ends_ (.inl ready) rfl settles (since t ends moment last (stepWay_last way)) took,
     follow, slots, ?_⟩
   intro n later g args acts info row reach
   obtain ⟨first, near, came⟩ := way_begins ex from_ row reach
@@ -273,29 +273,34 @@ theorem same_or_arrives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
     (so : DescribedSoFar (R := R) src env start received m prior) (pieces : PiecesAt R src env start m prior) :
     R.Described src env start (m :: prior) := by
-  refine ⟨fun s f ready => ?_, pieces.objects⟩
+  refine ⟨fun s f ready source => ?_, pieces.objects⟩
   rcases same_or_arrives so.execution ready with ⟨m0, before, eq, ready0, same⟩ | launch | arrives
   · have described : R.Described src env start (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
-    obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f ready0
+    obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f ready0 source
     obtain ⟨settles, valid, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
     subst eq
-    exact ⟨inputs, .settles m _ f _ inputs (.later m (m0 :: before) _ _ inputs traced) ready rfl settles
+    exact ⟨inputs, .settles m _ f _ inputs (.later m (m0 :: before) _ _ inputs traced) (.inl ready) rfl settles
       valid took, keeps follow, held slots, started_same same started⟩
   · obtain ⟨m0, before, f0, eq, ready0, act, point, keeps⟩ := pieces.sites.launches s f ready launch
     have described : R.Described src env start (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
-    obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f0 ready0
+    have source0 : R.InSource src f0.point := by
+      have fn : f0.point.fn = f.point.fn := congrArg SPt.fn point
+      show ((R.source src).fn? f0.point.fn).isSome = true
+      rw [fn]
+      exact source
+    obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f0 ready0 source0
     obtain ⟨settles, valid, took, follows, held, starts⟩ := keeps inputs traced
     rw [act, point] at traced valid
     rw [point] at settles
     have followed := follows follow
     rw [point] at followed
-    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles valid took, followed, held slots,
+    refine ⟨inputs, .settles m prior f _ inputs ?_ (.inl ready) rfl settles valid took, followed, held slots,
       starts started⟩
     rw [eq]
     exact .later m (m0 :: before) _ _ inputs traced
   · cases point : R.lastPoint src prior s f with
     | none =>
-      obtain ⟨start, sig, into, reached⟩ := pieces.enters.enters s f ready arrives point
+      obtain ⟨start, sig, into, reached⟩ := pieces.enters.enters s f ready source arrives point
       have from_ : R.StartsFrom src prior s f start := by
         unfold Reader.StartsFrom
         rw [point]
@@ -323,7 +328,7 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
         | false =>
           exact reached_traced so.execution known pieces.reads pieces.joins ready arrives
             (pieces.since s f ready arrives) from_
-            (pieces.rows.arrives s f ready arrives p point site call)
+            (pieces.rows.arrives s f ready source arrives p point site call)
 
 /-! ## Every machine -/
 
@@ -357,17 +362,18 @@ theorem all_described (known : CodeKnown R src)
 /-! ## Every ready strand is described -/
 
 /-- Where every machine of an execution is described, each of its ready
-strands is reached by a symbolic run. -/
+strands at a point of the source is reached by a symbolic run. -/
 theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     (all : R.DescribedBefore src env start ms) :
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of ms := by
-  intro x hx
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+      ms := by
+  intro x hx source
   obtain ⟨i, m, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
   have ready : Ready m s f := (readyOf_iff (strandIds_nodup (execution_reaches ex _ _ at_))).mp ready
   obtain ⟨more, before, eq, size⟩ := machine_at ms i m at_
   have described : R.Described src env start (m :: before) := all _ ⟨more, eq.symm⟩
-  obtain ⟨inputs, traced, _⟩ := described.1 s f ready
+  obtain ⟨inputs, traced, _⟩ := described.1 s f ready source
   have whole : fromStart ms = fromStart (m :: before) ++ fromStart more := by simp [fromStart, eq]
   have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens (fromStart ms))[i]? =
       R.recordsOf src (m :: before) := by
@@ -403,12 +409,12 @@ theorem piecesDescribe : PiecesDescribe := by
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described known (pieces free) prior m ex none_)
-  · intro free m prior ex none_ _ s why stuck owner
+  · intro free m prior ex none_ _ s why source stuck owner
     have all := all_described known (pieces free) prior m ex none_
     have so : DescribedSoFar (R := R) src env start received m prior :=
       ⟨ex, none_, fun ms suffix_ => all ms (suffix_.trans (List.suffix_cons m prior))⟩
     exact defined covered formed R src h.accepts h.reads h.laws h.sound
-      ((pieces free m prior so).rows.stops (all _ (List.suffix_refl _)) s why
+      ((pieces free m prior so).rows.stops (all _ (List.suffix_refl _)) s why source
         ((stepStrand_started (R.started src start received) env m s).symm.trans stuck) owner)
 
 end Kernel
