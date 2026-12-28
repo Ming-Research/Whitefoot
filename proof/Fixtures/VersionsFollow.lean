@@ -72,6 +72,42 @@ def entryFollows (fn : String) (x : Int) (version now : Sparse) : Bool :=
 -- As wholes the two maps differ.
 #guard Owned.keyed (holding 1) != .keyed (holding 5)
 
+/-! ## A call through the parameter holding the payload
+
+Compare a field and a field below a map cell. The same nested call writes
+the whole target of q. The map lies above the symbolic root q^, so the
+version path is empty in both cases. This tests the state and the store
+conditions, without assuming a source program passed acceptance. -/
+namespace Payload
+open StateCounter.OverlappingActuals (before nested capture versionOf)
+
+def target (map : Bool) : Place :=
+  (pl "obj").below (if map then [0, 3, 0] else [0])
+
+def start (map : Bool) : ArrivalAt stSetting :=
+  let obj := if map then table (holding 7) else pairV 7 2 0
+  { arrive [("xs", .owned (versionOf false [3, 7])), ("p", capture false),
+      ("q", .ref (target map)), ("obj", .owned obj)] with
+    place := fun r => if r == "q^" then some (target map) else if r == "p^" then some (pl "xs") else some (pl r)
+    history := [rootOf "p", rootOf "q"] }
+
+def check (map : Bool) : Bool :=
+  let a := start map
+  let v := witness a [("entry p^", versionOf false [3, 7]), ("entry q^", u 7)] [("&p", capture false)]
+  let st := before false
+  let q := target map
+  let ws := callPlaces stSetting st nested v a.store
+  nested.formedIn st && covered st a v && sameHeld (a.store.get? q) (some (o 7)) &&
+    ws == [("q^", q)] && (a.store.put q (some (o 9))).any fun t =>
+      sameHeld (t.get? q) (some (o 9)) &&
+      ancestorsKept ws a.store a.store ("q^", q) == !map &&
+      ancestorsKept ws a.store t ("q^", q) == !map
+
+#guard check false
+#guard check true
+
+end Payload
+
 /-! ## The acts of an exchange, one at a time -/
 
 open CallPremises (exchange exchanging taken)
