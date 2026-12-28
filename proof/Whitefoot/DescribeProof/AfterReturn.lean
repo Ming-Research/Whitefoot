@@ -256,7 +256,7 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
     have live0 := running_of_stepAt step
     obtain ⟨st1, found, on⟩ :=
       ih y0 earlier shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
-    have reach := (good y0 (newest_reached earlier)).1
+    obtain ⟨reach, history⟩ := good y0 (newest_reached earlier)
     have reached := newest_reached ex
     by_cases host : from_ = .host s
     · subst host
@@ -315,7 +315,7 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
                 omega
             · obtain ⟨_, _, _, _, _, _, ⟨_, _, zero⟩, _⟩ := born
               omega
-          · obtain ⟨st2, found', _, frames', _⟩ := own_step reach found mode frames (fun ready => by
+          · obtain ⟨st2, found', _, frames', _⟩ := own_step reach history found mode frames (fun ready => by
               obtain ⟨_, z, hz, _, owes, _⟩ := ready
               obtain rfl := Option.some.inj (found.symm.trans hz)
               exact due owes) step
