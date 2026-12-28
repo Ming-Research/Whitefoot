@@ -396,6 +396,7 @@ import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.GuardEntry
 import Fixtures.WaitingReads
+import Fixtures.HandleTransfers
 import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
