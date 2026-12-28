@@ -105,7 +105,7 @@ theorem inPlace_operation {R : Reader} {src : SourceProgram} {m : Machine Source
     {g : Frame SourcePt} {callee : String} {targs : List String} {store : Store} {events : List RowEvent}
     {r : Owned} (here : CalledInPlace R src m s g callee targs store events r) :
     ∃ fn stmt scope fuel e ck, (R.source src).fn? g.point.fn = some fn ∧
-      statementRead fn g.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
+      statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
       e.kids = [.node "call" ck] ∧ resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation callee := by
   obtain ⟨_, fn, stmt, scope, fuel, e, _, _, found, read, first, ⟨dc, declared, runs, rfl, _⟩, _⟩ := here
   obtain ⟨ck, kids, resolves, _⟩ := declaredCall_operation declared runs
@@ -204,10 +204,22 @@ theorem body_heads (h : DescribePremises w permits src env start received)
       mem place holds valid1 valid2 z d above at_
   · exact head_unwritten returned fun x hx => Bool.eq_false_iff.2 fun cover => over ⟨x, hx, cover⟩
 
-/-- Either the call keeps every target and typed referent, or a body ran
-between the two arrivals. In both cases all heads above the targets and at or above
-the support of the caller's still valid reference are unchanged. The body case retains
-the row and the return in the same execution prefix. -/
+/-- The same parameters account for both the symbolic arguments and
+the host writes. Keep the newest machine for immediate completion and
+the waiting prefix for a delayed result. -/
+def HostReturn (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
+    (s : StrandId) (act : ActId) (p q : SPt) (a a1 a2 : ArrivalAt (R.setting src))
+    (args : SValuation → Prop) (st : State (R.setting src)) (info : CallInfo (R.setting src)) (v : SValuation) : Prop :=
+  ∃ now prior made earlier g strand store events fn inputs waits dest writes next params result values atEnd,
+    (now :: prior) <:+ ms ∧ CallRow R src prior s act made earlier g strand store events
+      (.host fn inputs waits dest writes next) ∧ SPt.of g.point = p ∧ a = R.reading src made earlier s g ∧
+    HostGives R src made g strand store fn inputs writes params result values ∧
+    HostWrote (now :: prior) s made earlier g strand store events fn inputs waits dest writes next result values atEnd ∧
+    ReturnArgs (R.setting src) st info v params ∧ R.CallLeaves src atEnd atEnd p q a1 args a2
+
+/-- Separate host writes from body returns and the cases with no
+reference argument. The body case retains the row and the return in
+the same execution prefix. -/
 theorem return_cases (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -224,6 +236,7 @@ theorem return_cases (h : DescribePremises w permits src env start received)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true) :
+    HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v ∨
     HeadsKept a1.store a2.store held ∧
     (((∀ t ty, targetAt (R.setting src) (st.applyAll before) v a1.store t held ty = true →
           targetAt (R.setting src) (st.applyAll before) v a2.store t held ty = true) ∧
@@ -239,6 +252,8 @@ theorem return_cases (h : DescribePremises w permits src env start received)
   have know := FormalsApart.runsKnown covered formed h
   cases ends with
   | body entry passed dests resume top rs ends _ =>
+    right
+    change CalleeEnds R src prior s g.act earlier top rs atEnd at ends
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
     rw [← Others.read_ready h free reach row.ready, row.own] at ends
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
@@ -248,10 +263,16 @@ theorem return_cases (h : DescribePremises w permits src env start received)
       (wellFormed_iff.1 (know.states _ _ state)) acts
       (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
       mem place holds valid1 valid2 above hz
+  | host fn inputs waits dest writes next running result values found host wrote =>
+    obtain rfl := Option.some.inj (row.running.symm.trans found)
+    exact .inl ⟨now, prior, made, earlier, g, strand, store, events, fn, inputs, waits, dest, writes, next,
+      passedArgs, result, values, atEnd, within, row, rfl, rfl, host, wrote, given _ _ _ _ into state v admits covers, leaves⟩
   | joined =>
+    right
     obtain ⟨targets, typed, heads⟩ := joined_keeps (held := held) h.reads into row returned
     exact ⟨fun _ d _ _ => heads d, .inl ⟨targets, typed⟩⟩
   | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
+    right
     have call := ClauseReads.continuation_formed know.formed into state
     have argsAt := given _ _ _ _ into state v admits covers
     obtain ⟨targets, typed, heads⟩ :=

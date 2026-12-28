@@ -490,9 +490,9 @@ theorem layout_stable (ty : MT) (a b : Owned) (q : LayoutQuery) (tag : a.tag? = 
     show (I.measureNat ty m a).map Int.ofNat = (I.measureNat ty m b).map Int.ofNat
     rw [measureNat_eq (fun p hp => words' p (List.mem_append_left _ (Option.mem_toList.2 hp))) count]
 
-/-- The type says where the length lies. -/
-theorem len_path (ty : MT) (a b : Owned) :
-    I.chapterSetting.measurePath ty a "len" = I.chapterSetting.measurePath ty b "len" := rfl
+/-- The type says where each measure lies. -/
+theorem measure_path (ty : MT) (m : String) (a b : Owned) :
+    I.chapterSetting.measurePath ty a m = I.chapterSetting.measurePath ty b m := rfl
 
 /-- The length bears on a slot only by the offsets it admits. -/
 theorem slot_below (t : Ty) (w : Owned) (z : Int) : I.slot (.owned t) w z =

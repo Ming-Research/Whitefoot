@@ -72,9 +72,9 @@ Where the loop writes a part of the referent of `r` and never all of it, the
 header's version is the entering one with what the store holds at the listed
 places (`headerOverlay`). At an arrival over a back edge whose input's versions
 follow the store, the header's version of such a referent follows it too. At
-the other places the entering version holds what the input's does, since the
-transfers of the loop's body write only at listed places
-(`HeaderInfo.writes`), and that is a fact of the code `srcCode` builds alone.
+the other places the entering version holds what the input's does, by
+`backedge_differs` and the check of listed writes in `HeaderInfo.keptByNexts`
+on the accepted symbolic code.
 
 `T` is the header's state, `v` a valuation of the input and `w` one of the
 header, as `FromHeader` relates them. -/
