@@ -276,7 +276,7 @@ theorem answered (d : RowDone C P Ty) (h : d.R.StepFrom d.m d.strand d.st m') (s
 references into them leaves its frame in agreement with the state its node
 left. -/
 theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (reach : R.Reached m)
-    (run : R.AgreedRun m) (after : R.Reached m') (run' : R.AgreedRun m') (live : m.ended = none)
+    (run : R.AgreedRun m) (after : Reaches R.code R.env (Machine.start R.code) m') (run' : R.AgreedRun m') (live : m.ended = none)
     (live' : m'.ended = none) (kept : m'.strand? s = m.strand? s)
     (same : ∀ x, m.strand? s = some x → x.frames ≠ [] → SameOn (Readable s x.holding) m.store m'.store)
     (events : ∀ x, m.strand? s = some x → x.frames ≠ [] →
@@ -340,7 +340,7 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   obtain rfl := Option.some.inj (prog.symm.trans prog')
   have nd := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have nd' := (reachableWellFormed C P R.code R.env m' after.2.2.1).2.1
+  have nd' := (reachableWellFormed C P R.code R.env m' after).2.1
   have refs : RefsKept m.store m'.store g.act := .of_same (own g List.mem_cons_self)
   obtain ⟨G, shared⟩ := holds.shares
   refine ⟨x, g, callers, k, dest, writes, resume, produced, b, o, v, found', mode, frames, act, ⟨fn, r, point, prog⟩,
