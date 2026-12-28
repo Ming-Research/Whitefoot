@@ -60,10 +60,12 @@ theorem footUse (k : AccessKind) : (Kernel.footUse k).cell? = none := by cases k
 variable (c : MemberCtx) (p : SPos)
 
 /-- `K` holds of each access that names no cell, and of each one the reading
-gives of a resolved place. -/
+gives of a resolved place, a write of a cell that a call makes among them. -/
 structure Holds (K : FootAccess SitePlace → Prop) : Prop where
   plain : ∀ a, a.use.cell? = none → K a
   access : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (d : Bool), u.cell? = none → K { c.access p u q with defines := d }
+  call : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (i : Nat) (g x : String), u.cell? = none → c.cellOf q = some i →
+    K { c.access p u q with use := .callWrite i g x }
 
 variable {c}
 
@@ -112,9 +114,16 @@ theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (S
   · exact unresolved h
   · refine flatMap fun e _ => map fun q => ?_
     have use : (if e.writes = true then Use.write else Use.read).cell? = none := by split <;> rfl
-    split
-    · exact h.access p _ _ false use
-    · exact h.plain _ use
+    cases q with
+    | none => exact h.plain _ use
+    | some q =>
+      dsimp only
+      split
+      · rename_i i of
+        split
+        · exact h.call p _ q i _ _ use of
+        · exact h.access p _ q false use
+      · exact h.access p _ q false use
 
 theorem dependencyReads (h : Holds c K) (entry : Bool) (g : SourceFn) (args : List (String × Tree)) :
     EachAccess K (c.dependencyReads p entry g args) :=
@@ -171,43 +180,61 @@ theorem of_none {a : FootAccess SitePlace} (h : a.use.cell? = none) : CellTold c
 
 variable (c : MemberCtx) (p : SPos)
 
-theorem cellOf_listed {q : ResolvedPlace} {i : Nat} (h : c.cellOf q = some i) :
+theorem cellOf_listed (bindings : c.through = false) {q : ResolvedPlace} {i : Nat} (h : c.cellOf q = some i) :
     ∃ r, c.cells[i]? = some r ∧ q.place.root = .binding r := by
   unfold MemberCtx.cellOf at h
+  rw [bindings] at h
   split at h
   · rename_i r root
+    replace h : c.cells.findIdx? (· == r) = some i := h
     obtain ⟨lt, at', _⟩ := List.findIdx?_eq_some_iff_getElem.mp h
     refine ⟨r, ?_, root⟩
     rw [List.getElem?_eq_getElem lt, beq_iff_eq.mp at']
+  · cases h
   · cases h
 
 theorem otherUse_cell (i : Nat) (u : Use) : (MemberCtx.otherUse i u).cell? = some i := by
   unfold MemberCtx.otherUse
   split <;> rfl
 
+/-- An access of a cell is of it whole. -/
+theorem access_place (bindings : c.through = false) {q : ResolvedPlace} {i : Nat} (of : c.cellOf q = some i) (u : Use) :
+    ∃ r w, c.cells[i]? = some r ∧ (c.access p u q).place = some w ∧ w.place = ⟨.binding r, []⟩ ∧ w.offsets = [] ∧
+      w.current = none := by
+  obtain ⟨r, listed, root⟩ := cellOf_listed c bindings of
+  unfold MemberCtx.access
+  rw [of]
+  refine ⟨r, _, listed, rfl, ?_, rfl, rfl⟩
+  · show (c.name p { q with place := ⟨q.place.root, []⟩, offsets := [], current := none }).place = _
+    rw [root]
+    rfl
+
 /-- An access of a place the reading resolves. -/
-theorem access (p : SPos) {u : Use} (plain : u.cell? = none) (q : ResolvedPlace) : CellTold c.cells (c.access p u q) := by
+theorem access (bindings : c.through = false) {u : Use} (plain : u.cell? = none) (q : ResolvedPlace) :
+    CellTold c.cells (c.access p u q) := by
   intro i hi
-  unfold MemberCtx.access at hi ⊢
   cases of : c.cellOf q with
   | none =>
+    unfold MemberCtx.access at hi
     rw [of] at hi
     have hi : u.cell? = some i := hi
     rw [plain] at hi
     cases hi
   | some j =>
-    rw [of] at hi
-    have hi : (MemberCtx.otherUse j u).cell? = some i := hi
-    rw [otherUse_cell] at hi
-    cases hi
-    obtain ⟨r, listed, root⟩ := cellOf_listed c of
-    refine ⟨r, _, listed, rfl, ?_, rfl, rfl⟩
-    · show (c.name p { q with place := ⟨q.place.root, []⟩, offsets := [], current := none }).place = _
-      rw [root]
-      rfl
+    have hi' := hi
+    unfold MemberCtx.access at hi'
+    rw [of] at hi'
+    have hi' : (MemberCtx.otherUse j u).cell? = some i := hi'
+    rw [otherUse_cell] at hi'
+    cases hi'
+    exact access_place c p bindings of u
 
-theorem holds : EachAccess.Holds c (CellTold c.cells) :=
-  ⟨fun _ h => of_none h, fun p _ q _ plain => access c p plain q⟩
+theorem holds (bindings : c.through = false) : EachAccess.Holds c (CellTold c.cells) where
+  plain := fun _ h => of_none h
+  access := fun p _ q _ plain => access c p bindings plain q
+  call := fun p u q i _ _ _ of j hj => by
+    cases hj
+    exact access_place c p bindings of u
 
 /-- Telling an access as an accumulation keeps its cell and its place. -/
 theorem tell_kept (x : MemberCtx.Accumulation) (a : FootAccess SitePlace) :
@@ -216,12 +243,13 @@ theorem tell_kept (x : MemberCtx.Accumulation) (a : FootAccess SitePlace) :
   split
   · rename_i use
     split
-    · rename_i same
-      rw [use]
-      refine ⟨?_, rfl⟩
-      dsimp only
-      split <;> rfl
     · exact ⟨rfl, rfl⟩
+    · split
+      · rw [use]
+        refine ⟨?_, rfl⟩
+        dsimp only
+        split <;> rfl
+      · exact ⟨rfl, rfl⟩
   · rename_i use
     split
     · rw [use]
@@ -242,26 +270,29 @@ theorem told (x : MemberCtx.Accumulation) {l : List (FootAccess SitePlace)} (h :
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
   exact tell x (h b hb)
 
-theorem statementAccesses : CellsTold c.cells (c.statementAccesses p) := by
+theorem told_all {l : List (FootAccess SitePlace)} (h : CellsTold cells l) :
+    ∀ xs : List MemberCtx.Accumulation, CellsTold cells (xs.foldl (fun l x => l.map x.tell) l)
+  | [] => h
+  | x :: xs => told_all (told x h) xs
+
+theorem statementAccesses (bindings : c.through = false) : CellsTold c.cells (c.statementAccesses p) := by
   unfold MemberCtx.statementAccesses
   split
-  · dsimp only
-    split
-    · exact told _ (EachAccess.treeAccesses p (holds c) _ true _)
-    · exact EachAccess.treeAccesses p (holds c) _ true _
-  · exact EachAccess.unresolved (holds c)
+  · exact EachAccess.append (told_all (EachAccess.treeAccesses p (holds c bindings) _ true _) _)
+      (EachAccess.map fun _ => access c c.member.region bindings rfl _)
+  · exact EachAccess.unresolved (holds c bindings)
 
-theorem accesses : CellsTold c.cells c.accesses :=
+theorem accesses (bindings : c.through = false) : CellsTold c.cells c.accesses :=
   EachAccess.flatMap (K := CellTold c.cells) (l := c.member.positions c.f) (f := c.statementAccesses)
-    fun p _ => statementAccesses c p
+    fun p _ => statementAccesses c p bindings
 
-theorem unseen : CellsTold c.cells c.unseen := by
+theorem unseen (bindings : c.through = false) : CellsTold c.cells c.unseen := by
   unfold MemberCtx.unseen
   split
   · exact EachAccess.nil
   · split
-    · exact EachAccess.map fun _ => access c c.member.region rfl _
-    · exact EachAccess.nil
+    · exact EachAccess.map fun _ => access c c.member.region bindings rfl _
+    · exact EachAccess.map fun _ => access c c.member.region bindings rfl _
 
 end CellsTold
 
@@ -271,8 +302,8 @@ theorem memberOf_cellsTold {prm : RowParams} {src : Source} {f : SourceFn} {oute
     {cells : List String} {within : List (List SoloMember)} {x : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some x) :
     CellsTold cells x.1.accesses := by
   have view : CellsTold cells (MemberCtx.of prm src f outer m cells within).view.accesses :=
-    EachAccess.append (CellsTold.accesses (MemberCtx.of prm src f outer m cells within))
-      (CellsTold.unseen (MemberCtx.of prm src f outer m cells within))
+    EachAccess.append (CellsTold.accesses (MemberCtx.of prm src f outer m cells within) rfl)
+      (CellsTold.unseen (MemberCtx.of prm src f outer m cells within) rfl)
   unfold memberOf at h
   dsimp only at h
   repeat' split at h
@@ -282,26 +313,23 @@ theorem memberOf_cellsTold {prm : RowParams} {src : Source} {f : SourceFn} {oute
 
 /-! ## The judges of a source's sites -/
 
-theorem bodyAcc_congr {Q : Type} {J J' : Judges Q} (body : J.body = J'.body) :
-    ∀ (fuel : Nat) (seen : List String) (f : String), J.bodyAcc fuel seen f = J'.bodyAcc fuel seen f
-  | 0, _, _ => rfl
-  | fuel + 1, seen, f => by
-    unfold Judges.bodyAcc
-    rw [body]
-    simp only [bodyAcc_congr body fuel]
-
 theorem cellAcc_congr {Q : Type} {J J' : Judges Q} (identity : J.identity = J'.identity) (body : J.body = J'.body)
     (callees : J.callees = J'.callees) (serves : Serves) (uses : List Use) (i : Nat) :
     J.cellAcc serves uses i = J'.cellAcc serves uses i := by
+  have same : J.bodyAcc = J'.bodyAcc := by
+    funext roots
+    unfold Judges.bodyAcc
+    rw [body, callees]
   unfold Judges.cellAcc
-  simp only [identity, callees, bodyAcc_congr body]
+  simp only [identity, same]
 
 /-- The judges of a source's sites accumulate alike, whichever members and
 certificates they are given. -/
 theorem SiteView.acc_siteJudges {prm : RowParams} {src : Source} {u u' : List (Member SitePlace)}
     {l l' : List CertifiedAt} (v : SiteView SitePlace) (i : Nat) :
     v.acc (siteJudges prm src u l) i = v.acc (siteJudges prm src u' l') i := by
-  cases v <;> exact cellAcc_congr rfl rfl rfl _ _ _
+  cases v <;>
+    exact cellAcc_congr (J := siteJudges prm src u l) (J' := siteJudges prm src u' l') rfl rfl rfl _ _ _
 
 /-- How a cell is accumulated is told as it is. -/
 theorem CellBy.agrees_told (h : CellBy) : h.Agrees h.told := by cases h <;> exact True.intro
