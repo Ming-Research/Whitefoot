@@ -200,7 +200,7 @@ theorem arguments_of_reading {σ : StateSetting} {src : Source} {prm : RowParams
   · rename_i ck kids
     split
     · rename_i name target
-      refine Option.all_eq_true.mpr fun g found => ?_
+      refine (Option.all_eq_true _ _).mpr fun g found => ?_
       exact beq_iff_eq.mpr (reading.arguments f hf x hx ck name g kids target found)
     · rfl
   · rfl

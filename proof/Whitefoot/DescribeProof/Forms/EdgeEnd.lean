@@ -49,7 +49,7 @@ theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : Lis
     ∃ b, LeavesIn act t ends st gone a b :=
   leaves_chain_own reads gone valid refs fun x mem =>
     let ⟨root, eq, place, known⟩ := each x mem
-    ⟨root, eq, place, known.imp_right Unselected.own⟩
+    ⟨root, eq, place, known.imp_right fun un => un.own⟩
 
 /-! ## The edge -/
 

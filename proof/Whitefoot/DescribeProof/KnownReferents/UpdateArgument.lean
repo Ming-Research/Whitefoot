@@ -143,10 +143,7 @@ theorem update_reads {target : Tree}
   have first := first_in_args atoms kids args
   unfold isInPlaceUpdate
   rw [left, found]
-  change (match ck.findSome? firstIn with
-    | some (.node "atom" [t]) | some (.node "atom" [.leaf _, t]) =>
-      t.tokens.map (·.text) == target.tokens.map (·.text)
-    | _ => false) = _
+  change aimsAt target (ck.findSome? firstIn) = _
   rw [first] <;> rfl
 
 theorem update_tokens {target : Tree}
@@ -159,6 +156,7 @@ theorem update_tokens {target : Tree}
   obtain ⟨ks, rfl⟩ := node_of atom (by decide)
   have read : ks = [p] := read
   subst ks
-  exact eq_of_beq update
+  simp only [aimsAt, beq_iff_eq] at update
+  exact update
 
 end Kernel.DescribeProof.KnownReferents

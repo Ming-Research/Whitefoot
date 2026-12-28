@@ -500,7 +500,7 @@ theorem second_uses_rest (moves : partMove? scope s = some move) (one : rowExprs
         revert prod uses first
         generalize holdOperand scope (owner :: owners) held a = next
         obtain ⟨arg, saved⟩ := next
-        intro prod uses first
+        intro prod first uses
         refine ⟨by simp [len], ?_, by rw [List.length_append]; omega, ?_, fun none_ => .inr (first none_)⟩
         · intro b mem
           rcases List.mem_append.1 mem with old | last

@@ -184,7 +184,7 @@ theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hi
     ∃ h, historyLeft st a { a with history := h } root = true ∧
       Reader.validAt (st.leave root) act t ends { a with history := h } = true ∧
       RefsLast (st.leave root) act t { a with history := h } :=
-  leave_step_own reads valid refs place (known.imp_right Unselected.own)
+  leave_step_own reads valid refs place (known.imp_right fun un => un.own)
 
 end Leaves
 
