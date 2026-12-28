@@ -313,9 +313,8 @@ private theorem word_slot {t : Ty} {z : Path} (word : wordPath I.cells t z = tru
 
 /-- A private run has no descriptor. In stored values a descriptor
 or measure is disjoint from every field, payload, slot and map entry. -/
-theorem word_separate {ty : MT} {a : Owned} {z : Path}
-    (word : (∃ m, I.chapterSetting.measurePath ty a m = some z) ∨ I.chapterSetting.word ty z = true) :
-    z ≠ [] ∧ ∀ tag p el, TypeStep I.chapterSetting tag ty p el → pathsApart p z = true := by
+theorem words_apart (I : ChapterInput) : WordsApart I.chapterSetting := by
+  intro ty a z word
   rcases word with ⟨m, measure⟩ | word
   · have path : I.measurePath ty m = some z := measure
     obtain ⟨i, rfl, _⟩ := measurePath_word path

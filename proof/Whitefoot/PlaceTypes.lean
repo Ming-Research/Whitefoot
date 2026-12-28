@@ -50,10 +50,17 @@ structure WindowSteps (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty �
       (tc.subscript u).slot h c z.toNat = k) ∧
     (tc.window u = true → ∀ l, a.wordAt Layout.len = some l → z.toNat < l)
 
+/-- A word a reference may name lies inside its value and apart from every
+part a step of the value's type leads to: a measure, or another descriptor word. -/
+def WordsApart (σ : StateSetting) : Prop :=
+  ∀ (ty : σ.Ty) (a : Owned) (z : Path), ((∃ m, σ.measurePath ty a m = some z) ∨ σ.word ty z = true) →
+    z ≠ [] ∧ ∀ tag p el, TypeStep σ tag ty p el → pathsApart p z = true
+
 /-- The setting has a type for each type chapter 7 gives a root of a store
 (`stackRootTy`), and its steps are the cells'.
 
 - `windows`: the physical descriptor words and slots of a stored window.
+- `apart`: no step of a type reaches one of its words or passes through one.
 - `one`: the type that steps lead to is the one a parameter's reference names,
   where chapter 7 has one type for the two.
 - `bindings`, `atomics`: the bindings that hold values, and the states atomic
@@ -63,6 +70,7 @@ structure PlaceTypes (σ : StateSetting) (tc : TypeCells Ty) (ownType placeTy : 
     (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) : Prop where
   steps : StepsCover σ tc placeTy
   windows : WindowSteps σ tc placeTy
+  apart : WordsApart σ
   one : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → placeTy u = some s → t = u
   bindings : ∀ b ∈ prog, ∀ x t, b.decl? x = some (t, .own) → ∃ u, placeTy u = some t
   atomics : ∀ b ∈ prog, ∀ x ∈ b.atomicBinders, ∀ t, b.decl? x = some (t, .ref) → ∃ u, placeTy u = some t

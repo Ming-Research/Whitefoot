@@ -32,10 +32,11 @@ theorem aligned_led (laws : StateLaws σ) (T : Root → Option σ.Ty) (s : Store
   refine ledFrom_split (u := ⟨u.root, []⟩) (tu := t) laws ⟨u.path, rfl, way⟩ ⟨x.path, ?_, way'⟩ over
   exact congrArg (fun r => Place.mk r x.path) root
 
-theorem word_above_none (laws : StateLaws σ) {s : Store} {T : Root → Option σ.Ty}
+theorem word_above_none (laws : StateLaws σ) (beside : WordsApart σ) {s : Store} {T : Root → Option σ.Ty}
     {A : Place → σ.Ty → Prop} (led : ∀ x t, A x t → PlaceLed σ T s x t)
     {p : Place} (word : PlaceWord σ T s p) : Wordlike σ s A p := by
-  obtain ⟨d, ty, w, m, z, base, at_, measure, rfl⟩ := word
+  obtain ⟨d, ty, w, z, base, _, named, rfl⟩ := word
+  obtain ⟨ne, apart⟩ := beside ty w z named
   rintro y ty' ⟨x, tx, inA, way⟩
   refine Bool.eq_false_iff.2 fun over => ?_
   have above : d.covers (d.below z) = true := covers_iff.2 ⟨rfl, List.prefix_append d.path z⟩
@@ -44,19 +45,8 @@ theorem word_above_none (laws : StateLaws σ) {s : Store} {T : Root → Option �
   obtain ⟨q, rfl, steps⟩ := down
   have pre : z <+: q := (List.prefix_append_right_inj d.path).1 (covers_iff.1 over).2
   rcases leads_first steps with ⟨rfl, _⟩ | ⟨t, rest, el, rfl, step, _⟩
-  · rw [List.prefix_nil.1 pre] at measure
-    exact laws.measure_inside ty w m measure
-  have mem : z ∈ layoutPaths σ ty w (.measure m) := List.mem_append_left _ (Option.mem_toList.2 measure)
-  have apart : pathsApart t z = true := by
-    cases he : σ.element ty with
-    | none =>
-      obtain ⟨o, part⟩ := part_of_step step he
-      have tag : w.tag? = tagsAt s d [] := by rw [tagsAt_owned at_]; simp [tagsIn, at_nil]
-      exact (step_apart laws (part w tag)).2.1 (.measure m) z mem
-    | some elem =>
-      obtain ⟨k, rfl, _⟩ := typeStep_slot laws step (by rw [he]; rfl)
-      exact apart_below [k] (laws.slots_beside ty elem w (some m) 0 he z mem)
-  exact (pathsApart_iff.1 (apart_below rest apart)).2 pre
+  · exact ne (List.prefix_nil.1 pre)
+  · exact (pathsApart_iff.1 (apart_below rest (apart _ t el step))).2 pre
 
 variable {sig : EntrySig σ} {a : ArrivalAt σ} {v : SValuation}
 
@@ -126,7 +116,7 @@ theorem entry_fixed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
 
 /-- A parameter may be passed a measure only if the row has no write
 through it. Each other place it receives is among those the state reads. -/
-theorem entry_placed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) {T : Root → Option σ.Ty}
     {x : String} {tx ty : σ.Ty} {p : Place} {h : Held} (hp : (x, tx, true) ∈ sig.params)
     (at_ : a.place x = some p) (held : a.store.get? p = some h) (ref : σ.referent tx = some ty)
@@ -144,7 +134,7 @@ theorem entry_placed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
       ⟨cover_mem.2 ⟨_, _, entryRoots_root_mem_ref ha.1 hp,
         .inr ⟨_, h, (entry_formal ha.1 hp).2, content, places_held mem⟩⟩, led⟩
     exact ⟨.inl here, fun isWord => absurd isWord (not_wordlike here)⟩
-  · refine ⟨.inr (word_above_none laws (fun _ _ h => h.2) word), fun _ => ?_⟩
+  · refine ⟨.inr (word_above_none laws beside (fun _ _ h => h.2) word), fun _ => ?_⟩
     change ((σ.rowWrites sig.fn).filterMap fun (y, p) => if y == x then some p else none) = []
     refine List.filterMap_eq_nil_iff.2 ?_
     rintro ⟨y, row⟩ belongs
@@ -153,7 +143,7 @@ theorem entry_placed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
 
 /-- At the entry the reference parameter has exactly one target, regardless
 of which of the parameter's parts the signature observes. -/
-theorem entry_tracked (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+theorem entry_tracked (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) (args : ArgumentsLed σ sig a)
     {T : Root → Option σ.Ty} {x : String} {tx : σ.Ty} (hp : (x, tx, true) ∈ sig.params)
     (given : ∀ p h ty, a.place x = some p → a.store.get? p = some h → σ.referent tx = some ty →
@@ -169,7 +159,7 @@ theorem entry_tracked (laws : StateLaws σ) (ha : EntryArrival σ sig a)
   have eq : (entryRoots σ sig).tyOf (entryVerName x) = some tx := entry_tyOf laws ha.1 node
   obtain rfl := Option.some.inj (typed.symm.trans eq)
   obtain rfl := Option.some.inj (refers.symm.trans ref)
-  have placed := entry_placed laws ha cover hp at_ held ref (given _ _ _ at_ held ref)
+  have placed := entry_placed laws beside ha cover hp at_ held ref (given _ _ _ at_ held ref)
   refine ⟨paramTarget σ sig x, ?_, entry_targetAt laws ha cover hp ref at_ held place captured _,
     fun u mem => (placed u mem).1, fun u mem word => ⟨_, (entry_formal ha.1 hp).2, (placed u mem).2 word⟩,
     fun ne => (ne rfl).elim, ?_, entry_fixed laws ha cover args hp at_ held ref place captured⟩
@@ -255,7 +245,7 @@ theorem entry_present (ha : EntryArrival σ sig a) (cover : CoversUnder σ (entr
   rintro w rfl
   cases captured
 
-theorem entry_lasts (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+theorem entry_lasts (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) (args : ArgumentsLed σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
     Lasts σ (entryRoots σ sig) v a [] := by
@@ -280,10 +270,10 @@ theorem entry_lasts (laws : StateLaws σ) (ha : EntryArrival σ sig a)
       entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
     rw [(entryRoots_root_mem ha.1 mem).1] at typed
     obtain rfl := Option.some.inj (typed.symm.trans (entry_tyOf laws ha.1 node))
-    exact entry_placed laws ha cover hp place held ref (given _ _ _ _ _ hp place held ref)
+    exact entry_placed laws beside ha cover hp place held ref (given _ _ _ _ _ hp place held ref)
   · intro r ver _ mem _ _ h t ty content typed ref known
     obtain ⟨tx, hp⟩ := entry_known ha.1 mem known
-    have tracks := entry_tracked (T := T) laws ha cover args hp (fun p g el => given r tx p g el hp)
+    have tracks := entry_tracked (T := T) laws beside ha cover args hp (fun p g el => given r tx p g el hp)
     rw [← (entryRoots_root_mem ha.1 mem).1] at tracks
     exact tracks h t ty content typed ref known
   · intro r ver _ mem _ _ known w content
@@ -358,14 +348,14 @@ theorem entry_cover (laws : StateLaws σ) (hf : sig.formed = true) {st : State �
       have found := has_of_isVer (entryRoots_root_mem hf (entryRoots_root_param hf hp)).2
       exact content_cases v w w' sub (.inl found)
 
-theorem lasts_entry (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+theorem lasts_entry (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) (args : ArgumentsLed σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
     Lasts σ (stateAtEntry σ sig).readMeasures v a [] := by
   have like := entry_state laws ha.1
   have initial := entry_cover laws ha.1 like cover
   exact lasts_quiet (entryRoots_wellFormed laws ha.1) like.2.wellFormed like.1
-    (fun _ _ => rfl) initial cover (entry_lasts laws ha initial args own separate)
+    (fun _ _ => rfl) initial cover (entry_lasts laws beside ha initial args own separate)
 
 /-- The first machine of this activation supplies its placement and
 the separation of its incoming references, also at a later machine. -/
@@ -419,7 +409,8 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
   cases found'
   have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
     (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
-  refine lasts_entry know.laws arrival cover (ways.enters s act p sig a into arrival begins) own ?_
+  obtain ⟨_, types⟩ := h.places
+  refine lasts_entry know.laws types.apart arrival cover (ways.enters s act p sig a into arrival begins) own ?_
   obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
   exact FormalsApart.entry_separate arrival place outside own
 
