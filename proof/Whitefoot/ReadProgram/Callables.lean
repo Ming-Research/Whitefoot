@@ -201,10 +201,11 @@ def Callable.contract (b : Parts) (σ : RelSetting) (toTy : MT → Option σ.Ty)
   let (result, ty) := c.result b
   let params ← c.params.mapM fun (x, t) => (toTy t).map fun u => (x, u)
   let bare := block.contract (c.params.map (·.1)) result
-  let fields := match c.results with
+  let fields : List (String × Term) := match c.results with
     | [_] => []
-    | rs => rs.map fun (r, _) => (r, Term.field (.name result) r)
-  let whole := { bare with ensures := bare.ensures.map fun e => { e with body := e.body.substMany fields } }
+    | rs => rs.map fun (x : String × MT) => (x.1, Term.field (.name result) x.1)
+  let whole : Contract := { bare with
+    ensures := bare.ensures.map fun (e : Ensures) => { e with body := e.body.substMany fields } }
   return whole.measures σ params (toTy ty)
 
 /-- What the contract leaves unread. -/
