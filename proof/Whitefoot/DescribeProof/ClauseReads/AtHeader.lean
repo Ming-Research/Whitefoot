@@ -273,7 +273,8 @@ theorem Arrived.next (laws : StateLaws σ) {entering input : State σ} {h : Head
   refine ⟨wE, wI, fun n hn => ?_, (Iterations.headerParts_of laws formed).known input mem,
     ((formed_names formed).2 input mem).2, fun r ev ty h1 h2 => ?_, fun r ev ty h1 h2 href hs ho => ?_⟩
   · unfold HeaderInfo.keptByNexts at stay
-    have nodes := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 ((Bool.and_eq_true _ _).mp stay).2 input mem)).2
+    have nodes := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+      (List.all_eq_true.1 (Bool.and_eq_true_iff.1 stay).2 input mem)).1).2
     rw [← StateProof.Bounds.nodes_same_eq laws _ _ nodes] at hn
     exact List.mem_of_mem_drop hn
   · obtain ⟨ver, t1, t2, h3, h4, h5, h6⟩ :=
