@@ -1,5 +1,6 @@
 import Whitefoot.ObligationProblem.TheoryProof
-import Whitefoot.StateProof.Measures
+import Whitefoot.StateProof.PlainMeasures
+import Whitefoot.StateProof.JoinParts
 
 /-! # Where a successful bound gets the measures it reads
 
@@ -87,22 +88,22 @@ private theorem integerReads {p : Bool × Rel} {c : Cmp × Term × Term}
     · cases ht
   · cases ht
 
-private theorem leaf (h : u ∈ t.reads) : ∃ x ∈ leaves t, u ∈ x.reads := by
+private theorem leafRead {t : Term} (h : u ∈ t.reads) : ∃ x ∈ leaves t, u ∈ x.reads := by
   cases t with
   | lit _ _ _ => cases h
   | add a b | sub a b | mul a b =>
     change u ∈ a.reads ++ b.reads at h
     rcases List.mem_append.mp h with h | h
-    · obtain ⟨x,hx,hu⟩ := leaf h
+    · obtain ⟨x,hx,hu⟩ := leafRead h
       exact ⟨x,List.mem_append_left _ hx,hu⟩
-    · obtain ⟨x,hx,hu⟩ := leaf h
+    · obtain ⟨x,hx,hu⟩ := leafRead h
       exact ⟨x,List.mem_append_right _ hx,hu⟩
   | _ => exact ⟨_, List.mem_cons_self, h⟩
 termination_by sizeOf t
 
 theorem sup_read {fs : List Rel} {c : Int} (bound : sup τ fs t = some c) (read : u ∈ t.reads) :
     ∃ r ∈ fs, u ∈ r.reads := by
-  obtain ⟨x,hx,hu⟩ := leaf read
+  obtain ⟨x,hx,hu⟩ := leafRead read
   obtain ⟨y,hy,eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp (sup_parts bound).1 x hx)
   obtain ⟨cmp,hm,hi⟩ := List.mem_flatMap.mp hy
   obtain ⟨p,hp,hc⟩ := List.mem_filterMap.mp hm
@@ -153,7 +154,7 @@ theorem bound_atom {l : Lin} {z : Int}
   · exact term_reads.mp h
   · cases h
 
-theorem reroot_measure {e uName : String} (root : t.partOf = some x)
+theorem reroot_measure {t : Term} {e uName : String} (root : t.partOf = some x)
     (h : Term.measure (.name uName) m ∈ t.reads) :
     uName = x ∧ Term.measure (.name e) m ∈ (t.reroot e).reads := by
   cases t with
@@ -186,12 +187,71 @@ theorem passed_measure (s : State σ) (ends : List (String × String))
   split
   · rename_i e y found
     obtain ⟨z,root,look⟩ := Option.bind_eq_some_iff.mp found
-    have yz : y = z := beq_iff_eq.mp (List.find?_some look)
+    have hit := List.find?_some look
+    have yz : y = z := beq_iff_eq.mp hit
     obtain ⟨eq,mem⟩ := reroot_measure (e := e) root h
     refine ⟨e, ?_, .inr (by rw [eq, ← yz]; exact List.mem_of_find?_eq_some look)⟩
     split
     · simp [Term.reads, Term.norm, Term.normAt, Term.formedReads] at h
     · exact mem
   · exact ⟨x,h,.inl rfl⟩
+
+private theorem plainPart {keep : Fact → Bool} {q : Rel}
+    (h : q ∈ (s.facts.filter fun g => g.cond.isEmpty && (g.route.isNone || g.route == none) &&
+      keep g).filterMap fun g => match g.stated with | .rel r => some r | _ => none)
+    (hm : Term.measure (.name x) m ∈ q.reads) : PlainlyRead s (x,m) := by
+  obtain ⟨g,hg,e⟩ := List.mem_filterMap.mp h
+  obtain ⟨mem,good⟩ := List.mem_filter.mp hg
+  have plain : g.plain = true := by
+    cases route : g.route <;> simp_all [Fact.plain]
+  refine ⟨g,mem,plain,q,?_,measure_mem hm⟩
+  cases eq : g.stated <;> rw [eq] at e
+  · cases e
+    rfl
+  · cases e
+
+/-- A plain part bound gets its measure from a plain comparison on the
+selected input. Renaming a placed part changes only its base name. -/
+theorem part_source (theory : σ.theorySup = sup σ.toRelSetting)
+    {ends : List (String × String)} {f : PartForm} {d z : Int}
+    (plain : f.route = none) (ok : partSup σ s ends f = some d)
+    (read : (x,m) ∈ (Rel.cmp .le f.F.toTerm (.lit 128 true z)).valueMeasures) :
+    ∃ e, PlainlyRead s (e,m) ∧ (e = x ∨ (e,x) ∈ ends) := by
+  obtain ⟨p,hp,hm⟩ := bound_atom read
+  obtain ⟨e,hm',same⟩ := passed_measure s ends hm
+  have used : Term.measure (.name e) m ∈ (Lin.mapAtoms (partPassed s ends) f.F).toTerm.reads :=
+    term_reads.mpr ⟨_, List.mem_map.mpr ⟨p,hp,rfl⟩,hm'⟩
+  unfold partSup at ok
+  split at ok
+  · dsimp only at ok
+    rw [theory, plain] at ok
+    obtain ⟨r,hr,h⟩ := sup_read ok used
+    refine ⟨e,?_,same⟩
+    rcases List.mem_append.mp hr with hr | hr
+    · rcases (connected_spec (P := fun _ => True) (fun _ _ => trivial)
+        (fun _ _ _ _ => trivial)).2 r hr with hr | hr
+      · exact plainPart hr h
+      · exact plainPart hr h
+    · exact False.elim (not_range hr (measure_mem h))
+  · cases ok
+
+theorem part_typed {T : State σ} {v : SValuation} {ends : List (String × String)}
+    (wf : WF s) (next : WF T) (sub : ∀ n ∈ s.nodes, n ∈ T.nodes)
+    (typed : MeasuresTyped σ s v) (same : ∀ p ∈ ends, Same v s T p.1 p.2)
+    (source : ∃ e, PlainlyRead s (e,m) ∧ (e = x ∨ (e,x) ∈ ends)) : TypedName T v x := by
+  obtain ⟨e,read,eq | mem⟩ := source
+  · subst e
+    exact typed.inherited wf next sub (fun _ _ => rfl) (p := (x,m)) read
+  obtain ⟨n,hn,k,hk,en,ek,_,_,ty,value⟩ := same (e,x) mem
+  change n.name = e at en
+  change k.name = x at ek
+  intro node hn' name c hc
+  have eq := node?_of_mem next.nodup hn'
+  rw [name, ← ek, node?_of_mem next.nodup hk] at eq
+  cases eq
+  rw [← ty]
+  apply typed (e,m) read n hn en c
+  rw [en, value, ← ek]
+  exact hc
 
 end Kernel.StateProof.BoundReads
