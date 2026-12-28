@@ -7,6 +7,7 @@ import Whitefoot.ViewsProof.Targets
 import Whitefoot.LedPlaces
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
+import Whitefoot.PartReadsListed
 
 /-!
 # The shared readings of symbolic execution (part L8)
