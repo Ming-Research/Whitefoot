@@ -1501,6 +1501,7 @@ import Whitefoot.DescribeProof.LedBounds
 import Whitefoot.DescribeProof.LedParts
 import Whitefoot.DescribeProof.LedReads
 import Whitefoot.DescribeProof.LedRuns
+import Whitefoot.DescribeProof.LedThrough
 import Whitefoot.DescribeProof.LedCaptures
 import Whitefoot.DescribeProof.LedParameters
 import Whitefoot.DescribeProof.LedTransfers
