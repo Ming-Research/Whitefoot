@@ -870,6 +870,68 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
         simp only [sourceRowWith, plain, hf, hi, none_, moves, ite_eq_right zero, ite_eq_right other]
         exact stmt { fn := pt.fn, pos := pt.pos, phase := pt.phase } rfl _ _
 
+private theorem list_taken {act : ActId} {pos : SPos} {is : List Nat} {copy : Nat → Option Bool}
+    {k : List Held → Row P} (empty : Begins (fun r => r ≠ .binding act (hiddenName "result" pos)) (k [])) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" pos))
+      (takeHeld (is.map fun i => (listSlot act i, copy i)) k) := by
+  cases is with
+  | nil => exact empty
+  | cons i is =>
+    have apart : (listSlot act i).root ≠ .binding act (hiddenName "result" pos) := by
+      intro eq
+      have names : "#list" ++ toString i = hiddenName "result" pos := (Root.binding.inj eq).2
+      have chars := congrArg String.toList names
+      rw [hiddenName, binderName, String.toList_append, String.toList_append, String.toList_append] at chars
+      exact absurd (congrArg (fun l => l[1]?) chars) (by change ¬ some 'l' = some 'r'; decide)
+    simp only [List.map_cons, takeHeld, takeOne]
+    split
+    · exact apart
+    · exact apart
+    · exact True.intro
+
+set_option maxHeartbeats 2000000 in
+private theorem list_end {prm : RowParams} {src : Source} {pt : SourcePt} {act : ActId} {f : SourceFn}
+    {pi : PosInfo} (kind : pi.stmt.prod = "return_stmt") (phase : pt.phase = 17) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos))
+      (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
+  simp only [stmtRow, phase, kind]
+  refine begins_ite begins_edge ?_
+  refine list_taken (copy := prm.copyResult f) (is := List.range (pi.stmt.kids.filter (·.prod == "expr")).length) ?_
+  repeat' first
+    | with_reducible exact begins_outside _
+    | with_reducible exact begins_finish _
+    | with_reducible exact begins_edge
+    | with_reducible refine begins_writes ?_
+    | dsimp only
+    | split
+
+/-- After writing a list slot the row starts another expression in
+the source scope, or takes the list slots themselves. -/
+theorem listed_begins {prm : RowParams} {src : Source} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    (names : FnNamesOf Unhashed f) (plain : pt.caller = none) (found : src.fn? pt.fn = some f)
+    (info : posInfo f pt.pos = some pi) (kind : pi.stmt.prod = "return_stmt")
+    (phase : pt.phase = 17 ∨ ∃ xs i, listStage? prm src pt.fn pi.stmt pt.phase = some (xs, i, false)) (act : ActId) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (sourceRowOf prm src posInfo pt act) := by
+  unfold sourceRowOf
+  rcases phase with final | ⟨xs, i, stage⟩
+  · have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := stage_none (by omega) (by omega)
+    cases moves : partMove? pi.scope pi.stmt with
+    | none =>
+      simp only [sourceRowWith, plain, found, info, stage, moves]
+      exact list_end kind final
+    | some m =>
+      have carried : SourceStarts.Carries pi.scope pi.stmt m.stmt := .inr ⟨m, moves, rfl⟩
+      simp only [sourceRowWith, plain, found, info, stage, moves, ite_eq_right (show pt.phase ≠ 0 by omega),
+        ite_eq_right (show pt.phase ≠ afterPartMove by unfold afterPartMove; omega)]
+      exact list_end (carried.prod.trans kind) final
+  · simp only [sourceRowWith, plain, found, info, stage]
+    apply begins_list
+    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp info
+    intro y r lookup same
+    cases same
+    rw [← eq] at lookup
+    exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt names pt.pos).lookup lookup)
+
 end FirstReads
 end DescribeProof
 end Kernel
