@@ -1431,7 +1431,7 @@ private theorem cellWriteAt_plain {c : MemberCtx} (hf : FnNames c.f) {p : SPos} 
   obtain ⟨t, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨⟨how', operand'⟩, _, eq⟩ := Option.map_eq_some_iff.mp h
   cases eq
-  exact (SourceNames.scopeAt hf _).lookup named
+  exact ((SourceNames.scopeAt hf _).lookup named).plain
 
 /-- The cells a site's launch lists are bindings of the source. -/
 private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
