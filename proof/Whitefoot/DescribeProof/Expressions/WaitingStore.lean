@@ -49,7 +49,7 @@ private theorem next_whole {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
       exact .inr path
     · exact .inl (other r eq)
   | declare x root val ver =>
-    obtain ⟨q, placed, _, _, _, other, _, _, _, _, path⟩ := took
+    obtain ⟨q, placed, _, _, _, other, _, _, _, _, path, _⟩ := took
     by_cases eq : r = root
     · subst r
       cases Option.some.inj (placed.symm.trans at_)
