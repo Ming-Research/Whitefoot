@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.WaysKept.HostEvents
 import Whitefoot.DescribeProof.HeldReferences.ReturnTags
 import Whitefoot.DescribeProof.HeldReferences.CallVersions
 import Whitefoot.DescribeProof.HeldReferences.Standing
@@ -386,10 +387,53 @@ def ReturningEmptyTags (R : Reader) (src : SourceProgram) (ms : List (Machine So
     CoversUnder (R.setting src) (callContinuation (R.setting src) T info) a2 w →
     EmptyTags T v a1 a2
 
-theorem return_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+theorem call_binding (reads : R.Reads src) {ms : List (Machine SourcePt)} {s : StrandId} {act : ActId}
+    {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
+    (ended : R.CallEnded src s act ms p q a a1 args a2)
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
+    (taken : ActsTaken (R.setting src) S pre a a1 inputs args)
+    (possible : ∃ v, args v ∧ CoversUnder (R.setting src) (S.applyAll pre) a1 v)
+    {r : String} (own : referentBinding r = none) : a1.place r = some (Place.binding act r) := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, row, rfl, rfl, _⟩ := ended
+  rw [← row.own]
+  exact before_place reads into taken possible own
+
+/-- The support of a range retains its base even when there are no
+elements. Use the caller's binding to compare the two machine stores. -/
+theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
+    ReturningEmptyTags R src ms := by
+  intro s act p q a a1 args a2 ended pre info post S into state inputs _ taken
+  dsimp only
+  intro _ _ params result v u A hv back _ _ cover al _ _ _
+  intro r ver x base ks t ty mem own at_ valid still content typed ref known d above _
+  have binding := call_binding h.reads ended into taken ⟨v, hv, cover⟩ own
+  obtain rfl := Option.some.inj (at_.symm.trans binding)
+  cases formal : (S.applyAll pre).formal? r with
+  | some f =>
+    rw [al.clean r ver t mem (.inl (by rw [formal]; rfl)) typed (by rw [ref]; rfl)] at known
+    cases known
+  | none =>
+    have holds := (ordinary_held cover mem formal binding).1.trans content
+    have heads := WaysKept.return_heads h covered formed free ex ended into state taken hv cover back
+      mem binding holds valid still
+    exact heads.support_tags base.toPlace List.mem_cons_self d above
+
+theorem return_points {w : Witness R} {permits : HostPermits} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
     (ways : KeepsWays R src env start m prior) (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior))
-    (resume : ReturningEmptyTags R src (m :: prior)) : ReturnPoints R src (m :: prior) P := by
+    : ReturnPoints R src (m :: prior) P := by
+  have know := FormalsApart.runsKnown covered formed h
+  have accepts := h.accepts
+  have resume := returning_empty_tags h covered formed free ex
   intro s act p q a b a1 a2 inputs args out trace back ended ih T state w hw cw
   have laws := know.laws
   have actual := back
