@@ -161,6 +161,7 @@ import Whitefoot.StateProof.ReadMap.Source
 import Whitefoot.StateProof.ReadMap.Norm
 import Whitefoot.StateProof.ReadMap.Read
 import Whitefoot.StateProof.ReadMap.Clause
+import Whitefoot.StateProof.ReadMap.Measured
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Frozen
 import Whitefoot.StateProof.FrozenValue
@@ -168,6 +169,9 @@ import Whitefoot.StateProof.ReadKey
 import Whitefoot.StateProof.PointReads
 import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.MeasureInputs
+import Whitefoot.DescribeProof.MeasureRanges
+import Whitefoot.DescribeProof.MeasureTransfers
 import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
@@ -1117,6 +1121,13 @@ import Whitefoot.HeaderIdentities
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.HeaderAnswers
 import Whitefoot.StateProof.Measures
+import Whitefoot.StateProof.PlainMeasures
+import Whitefoot.StateProof.MappedMeasures
+import Whitefoot.StateProof.HeaderMeasures
+import Whitefoot.StateProof.ActMeasures
+import Whitefoot.StateProof.AtomicMeasures
+import Whitefoot.DescribeProof.MeasureCells
+import Whitefoot.StateProof.ReturnMeasures
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Written
 import Whitefoot.Modules.Graph
