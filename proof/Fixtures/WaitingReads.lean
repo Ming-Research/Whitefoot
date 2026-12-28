@@ -31,6 +31,20 @@ example (places : PlacesStep) (forms : ReferencesForm)
     EveryDescribed HandlesTake :=
   handles_of_waiting places forms covered formed typed ways selects refs led keys others
 
+-- A strand that waits stands at the entry. A reading the guard has at that
+-- phase only (#2201) therefore still serves every wait.
+example {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {f : Frame SourcePt} {fn : SourceFn} {st : Strand SourcePt} {o : ObjId} {hd : Atomic}
+    {seen : List (Held × Nat)} {next : SourcePt} {callers : List (Frame SourcePt)}
+    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (look : m.strand? s = some st) (mode : st.mode = .atomic o hd seen next)
+    (frames : st.frames = f :: callers) (found : (R.source src).fn? f.point.fn = some fn) :
+    f.point.phase = 0 :=
+  (WaitingCuts.waiting_origin h covered free so look mode frames found).2.1
+
 -- The two occurrences spell the same expression. Only their positions
 -- differ. This probes the parsed tree, independently of type acceptance.
 private def sameSpelling : Option (Bool × Bool × Bool × Bool) := do
