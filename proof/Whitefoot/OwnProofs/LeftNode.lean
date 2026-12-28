@@ -103,7 +103,7 @@ theorem row_leaves (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mo
   case close =>
     obtain ⟨_, _, _, _, strands⟩ := ctlClose_strands control
     exact leaves (found strands sid) hm rfl
-      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres
         fun d h frames below ctl =>
           (RowControl.close_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
   case start =>

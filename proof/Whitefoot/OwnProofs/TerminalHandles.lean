@@ -413,7 +413,7 @@ private theorem Safe.life (h : Safe m fs) {o : ObjId} {more : List Pending} {r :
     all_goals repeat' split at he
     all_goals first
       | (cases he; done)
-      | (cases he; rw [emit_counts]; rfl)
+      | (cases he; rw [emit_counts]; first | rfl | (unfold Machine.emit; split <;> rfl))
   cases r with
   | none => exact h.same (endOfLife_strands he) (StoreSame.endOfLife_none_store he) counts
   | some d =>
