@@ -42,7 +42,7 @@ def SiteCode.memberCtx? (c : SiteCode) (fn : String) (region : SPos) : Option Me
     c.sites.findSome? fun s =>
       if s.fn == fn then
         (s.solo.find? (·.region == region)).map fun m =>
-          MemberCtx.of c.base.params c.base.source f s.outer m ((s.cells c.base.params c.base.source).map (·.root))
+          MemberCtx.of c.base.params c.base.source f s.outer m ((s.cells c.base.params c.base.source).map (·.root)) s.inner
       else none
 
 /-- The site whose members a point launches, or whose range its row reads

@@ -101,10 +101,10 @@ write a call makes. -/
 theorem treeAccesses_other (p : SPos) (fuel : Nat) (t : Tree) :
     EachAccess (fun a => a.use.cell? ≠ none → a.use.accumulates = false ∨ ∃ i g y, a.use = .callWrite i g y)
       (x.treeAccesses p fuel t) := by
-  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun u q d plain some_ => .inl ?_,
-    fun _ _ i g y _ _ _ => .inr ⟨i, g, y, rfl⟩⟩ fuel t
-  show (x.access u q).use.accumulates = false
-  have some_ : (x.access u q).use.cell? ≠ none := some_
+  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun at_ u q d plain some_ => .inl ?_,
+    fun _ _ _ i g y _ _ _ => .inr ⟨i, g, y, rfl⟩⟩ fuel t
+  show (x.access at_ u q).use.accumulates = false
+  have some_ : (x.access at_ u q).use.cell? ≠ none := some_
   unfold MemberCtx.access at some_ ⊢
   cases of : x.cellOf q with
   | none =>
@@ -272,8 +272,8 @@ theorem SourceSite.view_footMembers {src : Source} {s : SourceSite} {ms : List (
   · cases h
 
 theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {m : SoloMember}
-    {cells : List String} {y : Member SitePlace × Bool} (h : memberOf prm src f outer m cells = some y) :
-    y.1 = (MemberCtx.of prm src f outer m cells).view := by
+    {cells : List String} {within : List (List SoloMember)} {y : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some y) :
+    y.1 = (MemberCtx.of prm src f outer m cells within).view := by
   unfold memberOf at h
   dsimp only at h
   repeat' split at h
@@ -283,7 +283,7 @@ theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : L
 
 /-- The reading of member `m` of a site, with the cells the site lists. -/
 def SourceSite.ctx (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) (m : SoloMember) : MemberCtx :=
-  MemberCtx.of prm src f s.outer m ((s.cells prm src).map (·.root))
+  MemberCtx.of prm src f s.outer m ((s.cells prm src).map (·.root)) s.inner
 
 /-- In a derived site, each access a member's view tells of a listed cell
 accumulates it. -/
@@ -300,7 +300,7 @@ theorem sitesOf_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (s
   | some ms =>
     rw [made] at ok
     obtain ⟨v, view, judged⟩ := (Option.any_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ok).2
-    have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp judged).2 ((s.cells prm src)[i], i)
+    have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp judged).2).1 ((s.cells prm src)[i], i)
       (List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed))
     have accepted := SiteView.acc_accumulates (beq_iff_eq.mp each)
     obtain ⟨g, fn', all⟩ := SourceSite.members_some made
