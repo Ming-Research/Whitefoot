@@ -124,4 +124,20 @@ def BodyTypes.ofRecords (pr : Modules.Params) (l3 : L3Params) (p : Modules.Progr
     | some (σ, ρ), some φ => some (.of I (typeDecl sc I.inv).2 (MT.subst σ ρ φ) f d body)
     | _, _ => none
 
+/-- The same answers for the nodes of a source whose trees were moved and
+renamed: `origin` gives the span a node's text was written at, and the
+question goes to the node of `body`, the body as its record was read. A node
+with no origin there has no type. Statements keep their positions and bindings
+their names. -/
+def BodyTypes.through {Ty : Type} (bt : BodyTypes Ty) (f : FileId) (body : List Tree)
+    (origin : Nat → Nat → Option Modules.Site) : BodyTypes Ty :=
+  let nodes := body.flatMap Tree.subtrees
+  let written := fun (n : Tree) =>
+    let s := ReadRecords.nodeSpan f n
+    (origin s.start s.stop).bind fun at_ => nodes.find? fun m => m.prod == n.prod && ReadRecords.nodeSpan f m == at_
+  { bt with
+    place := fun pos p n => (written p).bind fun p => bt.place pos p n
+    atom := fun pos a => (written a).bind (bt.atom pos)
+    expr := fun pos e => (written e).bind (bt.expr pos) }
+
 end Kernel.ReadBodies

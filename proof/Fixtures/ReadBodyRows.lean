@@ -1,4 +1,3 @@
-import Fixtures.FragmentRelations
 import Fixtures.ReadBodies
 import Whitefoot.ReadBodies.Releases
 
@@ -19,15 +18,6 @@ open Kernel.Modules.Fixtures.Forms (headText)
 open OwnFixture (expectEq expectNone rowDifferences RowNodes)
 
 local instance : DecidableEq Ty := Ty.decEq
-
-/-- The rows' parameters for a program: the three its bodies give, and those
-that ask only for a type. -/
-def running (inp : Inputs Ty) (r : ReadBodies Ty) : RowParams :=
-  let results := fun (g : SourceFn) => ((inp.sigs.find? (·.1 == g.name)).map (·.2.results)).getD []
-  r.params inp.tc { inp.prm with
-    copyResult := fun g i => ((results g)[i]?).map inp.tc.copy
-    discarded := fun _ g => some ((results g).map (releaseWalk inp.tc))
-    resultRelease := fun _ g => some (resultListWalk inp.tc (results g)) }
 
 /-- The answers to the bodies' questions: the runs stay in bounds, and no two
 places are asked to be apart. -/
@@ -54,7 +44,7 @@ def captured (inp : Inputs Ty) (r : ReadBodies Ty) (prm : RowParams) (m : Machin
 /-- Where the run of a program under `change`d parameters differs from its
 bodies, with the points no step of the run was at. -/
 def runDifferences (inp : Inputs Ty) (r : ReadBodies Ty) (change : RowParams → RowParams := id) : List String :=
-  let prm := change (running inp r)
+  let prm := change (r.params inp.tc inp.prm)
   let code : SourceCodeK := { source := inp.src, params := prm }
   let ms := FirstCaseProbe.picked code {} 600 (Machine.start code)
   let step := fun (acc : List ((ActId × Sym) × Nat) × List SourcePt × List String) (m : Machine SourcePt) =>
@@ -76,8 +66,8 @@ def runDifferences (inp : Inputs Ty) (r : ReadBodies Ty) (change : RowParams →
 
 /-- Reads a whole program and runs it. -/
 def compared (whole : String) (change : RowParams → RowParams := id) : List String :=
-  match inputsFrom Fixture.measuring (headText ++ whole) with
-  | none => ["no signatures"]
+  match inputsFrom (headText ++ whole) with
+  | none => ["no program"]
   | some inp =>
     match readBodies inp with
     | .error us => [showUnread us]
@@ -102,7 +92,7 @@ def programs : List (String × String) := [
       "else if a < 2_u64 { let b = a; } else { let c = 2_u64; } if a < 2_u64 { } return a; }")
     "let x = f(a: 0_u64); let y = f(a: 1_u64); let z = f(a: 2_u64);"),
   ("a value conditional", withMain ("fn f(a: u64) -> result: u64 pure " ++
-      "{ let c = if a < 1_u64 { give 1_u64; } else { let d = a; give d; }; return c; }")
+      "{ let c = if a < 1_u64 { give 1_u64; } else { let d = a; give d; } return c; }")
     "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
   ("assignments", withMain "fn f(a: u64) -> result: u64 pure { let c = a; set c = 3_u64; set c = c +wrap a; return c; }"
     "let x = f(a: 1_u64);"),
@@ -111,9 +101,9 @@ def programs : List (String × String) := [
     "let x = f(a: 1_u64);"),
   ("a match that binds nothing", withMain ("enum Shape { Dot(); Dash(); } fn f(s: &Shape) -> result: u64 reads(s) " ++
       "{ match s^ { Dot() => { return 1_u64; } Dash() => { } } return 2_u64; }")
-    "let d = Dot(); let e = Dash(); let x = f(s: &d); let y = f(s: &e);"),
+    "let d = Shape::Dot(); let e = Shape::Dash(); let x = f(s: &d); let y = f(s: &e);"),
   ("a match on an integer", withMain
-      "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } _ => { } } return a; }"
+      "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } else => { } } return a; }"
     "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
   ("a counted loop", withMain
       "fn f(n: u64) -> result: u64 pure { let s = 0_u64; for (i in 0_u64 .. n) { set s = s +wrap i; } return s; }"

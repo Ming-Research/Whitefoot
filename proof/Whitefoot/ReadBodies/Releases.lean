@@ -69,11 +69,16 @@ def ReadBodies.remaining (r : ReadBodies Ty) (tc : TypeCells Ty) (pt : SourcePt)
     | _ => none
 
 /-- What the target of the assignment at a point holds [WIN-4]: nothing where
-it is a complete dead binding [SET-1], else a value of the place's type. -/
+it is a complete dead binding [SET-1] or a reference variable, which the
+assignment rebinds [REF-1], else a value of the place's type. -/
 def ReadBodies.displaced (r : ReadBodies Ty) (tc : TypeCells Ty) (pt : SourcePt) : Option TargetValue := do
-  let (b, _, s, p, v) ← r.eventAt pt fun
-    | .assign p v => some (p, v)
-    | _ => none
+  let rebinds := (r.eventAt pt fun
+    | .formRef .. | .formRange .. | .formEntries .. => some ()
+    | _ => none).isSome
+  let some (b, _, s, p, v) := r.eventAt pt fun
+      | .assign p v => some (p, v)
+      | _ => none
+    | if rebinds then some .vacant else none
   let s := v.leaves.foldl (Life.use b.body) s
   if p.steps.isEmpty && (rootOf b.body p).any (!s.live.contains ·) then return .vacant
   return .held (releaseWalk tc (← b.body.placeTy tc p))

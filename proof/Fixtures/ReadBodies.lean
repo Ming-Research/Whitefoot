@@ -1,3 +1,4 @@
+import Fixtures.FragmentRelations
 import Fixtures.ReadBodyTypes
 import Fixtures.RowsAgainstRealization
 import Whitefoot.ReadBodies.Body
@@ -108,46 +109,51 @@ def unformed {T : Type} [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T)
 
 /-! ## Programs with their records -/
 
-/-- Resolution for the small programs: their own functions and constructions,
-the exchange and the operation table. -/
+/-- The rows' parameters for the small programs: the fragment's, with the
+prelude's object operations, whose states here hold no handle, and an exit
+status with no parts, as its declaration has it. -/
 def params : RowParams :=
-  { secondCaseParams with
+  { Fixture.measuring with
     callee := fun src path =>
-      match src.expand path with
-      | [n] =>
-        if (src.fn? n).isSome then .function n
-        else if n == "swap" then .exchange
-        else if let some fs := src.structs.lookup n then .construction 0 fs
-        else if n == "Ok" || n == "Err" then .construction (if n == "Ok" then 0 else 1) [if n == "Ok" then "value" else "error"]
-        else
-          match src.enums.findSome? fun (_, vs) => ((List.range vs.length).zip vs).find? (·.2.1 == n) with
-          | some (k, _, fs) => .construction k fs
-          | none => .operation n
-      | p => .operation ("::".intercalate p)
-    discarded := fun _ g => some (g.results.map fun _ => secondCaseWalk) }
+      match path, Fixture.callee src path with
+      | [n], .unresolved why => ((Prelude.objectOp n fun _ => []).map Callee.object).getD (.unresolved why)
+      | _, c => c
+    operation := fun row targs xs =>
+      match row, targs, xs with
+      | "std::process::exit_status", [], [.int 8 false _] => .ok (.agg false 0 .nil)
+      | _, _, _ => Fixture.operation row targs xs }
 
-/-- What the bodies of a whole source text are read from, `main` first. -/
-def inputsFrom (prm : RowParams) (whole : String) : Option (Inputs Ty) := do
+/-- The parameters with the answers that a callee's result types give. -/
+def withResults (tc : TypeCells Ty) (sigs : List (String × Body Ty)) (prm : RowParams) : RowParams :=
+  let results := fun (g : SourceFn) => ((sigs.find? (·.1 == g.name)).map (·.2.results)).getD []
+  { prm.withResultTypes tc fun _ g => some (results g) with
+    copyResult := fun g i => ((results g)[i]?).map tc.copy
+    discarded := fun _ g => some ((results g).map (releaseWalk tc)) }
+
+/-- What the bodies of a whole source text are read from, `main` first. A text
+that does not parse has no `main`. -/
+def inputsFrom (whole : String) : Option (Inputs Ty) := do
   let p := Modules.Fixtures.bundleProgram file (Modules.Fixtures.Forms.recordOf whole)
   let I := cellsOf p
   let src := readSource (.node "program" (itemsOf whole))
+  guard (src.fns.any (·.name == "main"))
   let inst := fun (n : String) => (⟨.decl rootMod n, [], []⟩ : Modules.Inst)
   let fns := src.fns.filter (·.name == "main") ++ src.fns.filter (·.name != "main")
   let sigs ← fns.mapM fun f => do
     let d ← src.fnDecl? f.name
     let b ← signatureOf fixtureParams l3Fixture p I (inst f.name) d
     return (f.name, b)
-  return { prm, src, tc := I.cells, sigs
+  return { prm := withResults I.cells sigs params, src, tc := I.cells, sigs
            types := fun n => (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body }
 
 /-- What the bodies of a text beside the plain `main` are read from. -/
-def inputsOf (text : String) : Option (Inputs Ty) := inputsFrom params (headText ++ text ++ mainText)
+def inputsOf (text : String) : Option (Inputs Ty) := inputsFrom (headText ++ text ++ mainText)
 
 /-- What reading a program gives: the rules of its rejections, or what keeps
 it from a verdict. -/
 def verdictOf (text : String) : List String :=
   match inputsOf text with
-  | none => ["no signatures"]
+  | none => ["no program"]
   | some inp =>
     match readBodies inp with
     | .error us => [showUnread us]
@@ -164,7 +170,7 @@ def forms : List Program := [
   ("a conditional", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { let b = a; } else { let c = 2_u64; } return a; }", []),
   ("a chained conditional", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return 1_u64; } else if a < 2_u64 { return 2_u64; } return a; }", []),
   ("an empty branch", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { } return a; }", []),
-  ("a value conditional", "fn f(a: u64) -> result: u64 pure { let c = if a < 1_u64 { give 1_u64; } else { let d = a; give d; }; return c; }", []),
+  ("a value conditional", "fn f(a: u64) -> result: u64 pure { let c = if a < 1_u64 { give 1_u64; } else { let d = a; give d; } return c; }", []),
   ("assignments", "fn f(a: u64) -> result: u64 pure { let c = a; set c = 3_u64; set c = c +wrap a; return c; }", []),
   ("a construction and its fields", "struct Pair { left: u64; right: u64; } fn f(a: u64) -> result: u64 pure { let p = Pair(left: a, right: 2_u64); set p.left = p.right; return p.left; }", []),
   ("a destructuring", "struct Pair { left: u64; right: u64; } fn f(p: Pair) -> result: u64 pure { let Pair(left: l, ..) = p; return l; }", []),
@@ -178,7 +184,7 @@ def forms : List Program := [
   ("a propagation", "fn f(r: Result<u64, u64>) -> result: Result<u64, u64> pure { let v = propagate r; return Ok<u64, u64>(value: v); }", []),
   ("a propagation of a call", "fn g(a: u64) -> result: Result<u64, u64> pure { return Err<u64, u64>(error: a); } fn f(a: u64) -> result: Result<u64, u64> pure { let v = propagate g(a: a); return Ok<u64, u64>(value: v); }", []),
   ("a match through a reference", "enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: &Shape) -> result: u64 reads(s) { match s^ { Dot() => { } Rect(w: k, h: m) => { let z = k^; } } return 1_u64; }", []),
-  ("a match on an integer", "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } _ => { } } return a; }", []),
+  ("a match on an integer", "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } else => { } } return a; }", []),
   ("a counted loop", "fn f(n: u64) -> result: u64 pure { let s = 0_u64; for (i in 0_u64 .. n) { set s = s +wrap i; } return s; }", []),
   ("an empty counted loop", "fn f(n: u64) -> result: u64 pure { for (i in 0_u64 .. n) { } return n; }", []),
   ("a loop with a break and a continue", "fn f(n: u64) -> result: u64 pure { let s = 0_u64; loop { if s < n { let t = s; set s = s +wrap 1_u64; continue; } break; } return s; }", []),

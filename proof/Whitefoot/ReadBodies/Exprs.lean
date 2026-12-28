@@ -46,7 +46,9 @@ inductive Unread where
 
 /-- What the bodies of a program are read from. `sigs` holds, in the program's
 order, each function by its name: a function of the source with its signature
-alone, and one with no source body as chapter 7 takes it. The rows' parameters
+alone, and one with no source body as chapter 7 takes it. A program with
+generic functions has one entry for each instance, whose types answer for the
+trees of `src` (`BodyTypes.through`). The rows' parameters
 that depend on the bodies, `release`, `remaining` and `displaced`, are asked
 nothing here. -/
 structure Inputs (Ty : Type) where
