@@ -1621,6 +1621,7 @@ import Whitefoot.DescribeProof.SavedPlaces.Read
 import Whitefoot.DescribeProof.SavedPlaces.Returns
 import Whitefoot.DescribeProof.SavedPlaces.Rows
 import Whitefoot.DescribeProof.SavedPlaces.Continuation
+import Whitefoot.StateProof.Header.SummaryPlaces
 import Whitefoot.DescribeProof.SavedPlaces.Runs
 import Whitefoot.DescribeProof.SavedPlaces.Settle
 import Whitefoot.DescribeProof.SavedPlaces.Slice

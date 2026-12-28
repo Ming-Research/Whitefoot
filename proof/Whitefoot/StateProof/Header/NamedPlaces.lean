@@ -339,15 +339,12 @@ theorem Named.names_self (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool
 
 /-- A header discards the suffix of a covered location when joining it.
 The discarded steps become part of the witness below the common prefix. -/
-theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {w : Owned} {ty el : σ.Ty}
-    {T : SPath} {q : Path} (takes : l.takesIn d = true) (empty : l.suffix = [])
-    (n : Named σ d projected w ty T el q) : l.names σ projected w ty el q = true := by
+theorem trail_of_takes {l d : HeaderLoc} (takes : l.takesIn d = true) (empty : l.suffix = []) (T : SPath) :
+    l.mode = d.mode ∧ ∃ U, trail l U = trail d T := by
   unfold HeaderLoc.takesIn at takes
   rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at takes
   obtain ⟨⟨_, mode⟩, takes⟩ := takes
-  suffices path : ∃ U, trail l U = trail d T by
-    obtain ⟨U, he⟩ := path
-    exact Named.names_self laws (T := U) ⟨by rw [he]; exact n.along, n.stands, fun m => n.value (mode ▸ m)⟩
+  refine ⟨mode, ?_⟩
   by_cases cover : l.cover = true
   · rw [ite_eq_left cover] at takes
     obtain ⟨X, steps⟩ := List.isPrefixOf_iff_prefix.1 takes
@@ -358,6 +355,12 @@ theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {
     simp [trail, cover, storage, mode, empty, shapeStorage, List.append_assoc]
   · rw [ite_eq_right cover, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at takes
     exact ⟨[], by simp [trail, HeaderLoc.storage, cover, takes.1, takes.2, mode]⟩
+
+theorem Named.names (laws : StateLaws σ) {l d : HeaderLoc} {projected : Bool} {w : Owned} {ty el : σ.Ty}
+    {T : SPath} {q : Path} (takes : l.takesIn d = true) (empty : l.suffix = [])
+    (n : Named σ d projected w ty T el q) : l.names σ projected w ty el q = true := by
+  obtain ⟨mode, U, he⟩ := trail_of_takes takes empty T
+  exact Named.names_self laws (T := U) ⟨by rw [he]; exact n.along, n.stands, fun m => n.value (mode ▸ m)⟩
 
 /-! ## Parts of what a location names -/
 
