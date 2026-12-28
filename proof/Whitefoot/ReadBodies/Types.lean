@@ -78,7 +78,7 @@ def evaluatedNode (s : Tree) : Tree := (valueForm? s.stmt).getD s.stmt
 
 /-- The scope chapter 6 gives a name, with the point of its declaration. -/
 def localKey (f : FileId) (d : DeclView) (body : List Tree) (pos : SPos) (x : String) :
-    Option (String × Modules.Point × ScopeKey) :=
+    Option (String × Point × ScopeKey) :=
   if pos.isEmpty then some (x, none, .header) else
     match stmtAt body pos with
     | some s => (recordOf f d s.stmt).map fun (i, r) => (x, some i, .block r.scope)
@@ -98,7 +98,7 @@ def BodyTypes.of (I : ChapterInput) (cx : TCtx) (at_ : MT → MT) (f : FileId) (
   let w : ReadRecords.Where := { file := f }
   let point := fun (pos : SPos) => (stmtAt body pos).bind fun s => (recordOf f d (evaluatedNode s)).map (·.1)
   let give := fun (t : MT) => held (at_ t)
-  { binding := fun pos x => ((localKey f d body pos x).bind cx.locals.lookup).bind fun t => give t.mt
+  { binding := fun pos x => ((localKey f d body pos x).bind fun k => cx.locals.lookup k).bind fun t => give t.mt
     place := fun pos p n => (point pos).bind fun i =>
       let whole := (ReadRecords.readPlace w p).1
       let use := useBefore (whole.steps.drop n) .borrowPlace
