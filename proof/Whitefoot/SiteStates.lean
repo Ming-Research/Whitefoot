@@ -421,7 +421,10 @@ def resultRels {src : Source} (states : List (SPt × State (siteStateSetting src
     (n : SNode (siteStateSetting src)) : List Rel × Bool :=
   match n.kind, states.reverse.find? (·.2.has n.name) with
   | .val (.row r args), some (_, st) =>
-    if ["+", "-"].contains (rowKeyParts r).1 then ([], true)
+    -- The domain is read, but the quantified postcondition relating each
+    -- element to the seed [PRE-1] is absent from the comparison.
+    if (rowKeyParts r).1 == "array_filled" then ([], false)
+    else if ["+", "-"].contains (rowKeyParts r).1 then ([], true)
     else
       match (readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args).map (allIntervals st args) with
       | none => ([], ((siteStateSetting src).range n.ty).isNone)

@@ -42,8 +42,7 @@ theorem siteSeparate_binding {src : Source} (R : SoloReader src) (ask : Option (
     rfl
   unfold siteSeparate
   dsimp only
-  rw [same, never]
-  rfl
+  simp only [same, never, Bool.false_and, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
 
 /-- The judgment's separations of a code with sites hold of the bindings its
 views' places stand for. -/

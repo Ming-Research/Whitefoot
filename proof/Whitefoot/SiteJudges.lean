@@ -895,6 +895,10 @@ def resultsLeft {σ : StateSetting} (results : SitePair.Results) (here : State �
   let step := fun (xs : List String) => here.nodes.flatMap fun n =>
     match n.kind with
     | .val (.row _ args) => if xs.contains n.name then args.map here.canon else []
+    -- A subscript in a branch condition can depend on a fill through
+    -- the version of the array binding, even with a literal offset.
+    | .val (.read ver _) => if xs.contains n.name then [ver] else []
+    | .ver (.value v) => if xs.contains n.name then [here.canon v] else []
     | _ => []
   let rec closure : Nat → List String → List String
     | 0, xs => xs
