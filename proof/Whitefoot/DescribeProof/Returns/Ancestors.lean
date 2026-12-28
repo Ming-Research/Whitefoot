@@ -147,7 +147,7 @@ private theorem projected_here {src : RangeSource} {base : Option Place}
     simp only [List.length_cons, List.length_nil, List.length_append] at len
     have nil : tail = [] := List.length_eq_zero_iff.mp (by omega)
     rw [nil, List.append_nil] at eq
-    rw [eq] at hp
+    rw [eq] at hz
     exact Option.some.inj (hz.symm.trans hp)
 
 variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {info : CallInfo σ}
