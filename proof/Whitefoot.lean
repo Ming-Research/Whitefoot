@@ -1526,6 +1526,7 @@ import Whitefoot.OwnProofs.MemberFacts
 import Whitefoot.OwnProofs.UnnamedRoots
 import Whitefoot.OwnProofs.MemberQuiet
 import Whitefoot.OwnProofs.MemberStops
+import Whitefoot.OwnProofs.MemberConclusions
 import Whitefoot.OwnProofs.MemberRelation
 import Whitefoot.OwnProofs.ReadRelation
 import Whitefoot.OwnProofs.MemberSource
