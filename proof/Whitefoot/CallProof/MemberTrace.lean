@@ -226,7 +226,8 @@ theorem chosen_cover {views : P → SiteView Q} {den : Machine P → Frame P →
 /-- Reduce the trace statement to a single indexed access on a path through
 the chosen launch. The original trace cut need not be a turn on that path. -/
 theorem memberAccesses_of_indexed {views : P → SiteView Q} {den : Machine P → Frame P → PlaceReading Q}
-    (indexed : ∀ (ms : Nat → Machine P) p, RunTo c env ms p →
+    {K : Machine P → Prop} (endpoints : AfterRaceFree c env K)
+    (indexed : ∀ (ms : Nat → Machine P) p, RunTo c env ms p → K (ms p) →
       ∀ before s, TraceCut (ms p) before s →
       ∀ t i e a, t < p → AtTurn ms t i e → e.kind = .access a → (ms p).objectReleaseAt i = false →
       ∀ j st g members cells next y k, MemberLaunch c env ms p j st g members cells next y k →
@@ -245,7 +246,7 @@ theorem memberAccesses_of_indexed {views : P → SiteView Q} {den : Machine P �
   have first' : stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) := by rw [start, after]; exact first
   obtain ⟨rfl, rfl⟩ := launch_index run lt site' first' L selected.origin (by rw [start]; exact selected.count)
   rw [← start]
-  exact indexed ms p run _ _ (traceCut reach free step) t i e a tp event kind program _ _ _ _ _ _ y k L
+  exact indexed ms p run (endpoints _ _ src reach free step) _ _ (traceCut reach free step) t i e a tp event kind program _ _ _ _ _ _ y k L
     (by rw [start]; exact selected.raceFree) under
 
 end Kernel.CallProof

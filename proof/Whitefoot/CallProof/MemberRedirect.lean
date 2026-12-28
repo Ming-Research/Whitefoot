@@ -51,6 +51,27 @@ private theorem binding_cell (L : MemberLaunch c env ms p j st g members cells n
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
   exact ⟨⟨_, _, rfl⟩, rfl⟩
 
+omit [DecidableEq T] in
+theorem MemberLaunch.occurs (L : MemberLaunch c env ms p j st g members cells next z l)
+    (run : RunTo c env ms p) {n : Nat} (earlier : j < n) (lt : n ≤ p) :
+    ∃ b : MemberSite SourcePt, b.Occurs c env (ms n) ∧ b.Starts z l ∧
+      b.start = ms (j + 1) ∧ b.before = ms j ∧ b.entries = members ∧ b.cells = cells := by
+  have start := L.begins.begins.running.1
+  obtain ⟨look, pending, mode, frames, store, evs, row⟩ := L.site
+  let b : MemberSite SourcePt := ⟨ms j, st, g, members, cells, next, store, ms (j + 1)⟩
+  have occurs : b.Occurs c env (ms n) :=
+    ⟨start, look, mode, pending, frames, ⟨evs, row⟩, L.choice, L.begins.begins.step,
+      run.reaches earlier lt⟩
+  have starts : b.Starts z l := by
+    refine ⟨L.origin, ?_, L.begins.taken, L.index, ?_, ?_, L.begins.listed⟩
+    · rw [L.origin]; exact L.count
+    · rw [L.origin]; exact L.id
+    · intro old
+      obtain ⟨_, _, _, _, _, _, was⟩ := member_launched (run.before (Nat.le_of_lt L.begins.lt)) old L.begins.taken
+      have eq := (L.same run (was.within (Nat.lt_trans was.begins.lt L.begins.lt))).1
+      exact Nat.ne_of_lt was.begins.lt eq
+  exact ⟨b, occurs, starts, rfl, rfl, rfl, rfl⟩
+
 theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g members cells next z l)
     {u i : Nat} {e : Event} (earlier : j < u) (lt : u < p) (free : ¬ Race (ms u).trace)
@@ -67,22 +88,13 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
   have start := L.begins.begins.running.1
   have clear : ¬ Race (ms j).trace :=
     fun h => free (race_of_prefix h (prefix_of_reaches start (run.reaches (Nat.le_of_lt earlier) (Nat.le_of_lt lt))))
-  obtain ⟨look, pending, mode, frames, store, evs, row⟩ := L.site
-  let b : MemberSite SourcePt := ⟨ms j, st, g, members, cells, next, store, ms (j + 1)⟩
-  have occurs : b.Occurs c env (ms (u + 1)) :=
-    ⟨start, look, mode, pending, frames, ⟨evs, row⟩, L.choice, L.begins.begins.step,
-      run.reaches (Nat.succ_le_succ (Nat.le_of_lt earlier)) lt⟩
-  have starts : b.Starts z l := by
-    refine ⟨L.origin, ?_, L.begins.taken, L.index, ?_, ?_, L.begins.listed⟩
-    · rw [L.origin]; exact L.count
-    · rw [L.origin]; exact L.id
-    · intro old
-      obtain ⟨_, _, _, _, _, _, was⟩ := member_launched (run.before (Nat.le_of_lt L.begins.lt)) old L.begins.taken
-      have eq := (L.same run (was.within (Nat.lt_trans was.begins.lt L.begins.lt))).1
-      exact Nat.ne_of_lt was.begins.lt eq
+  obtain ⟨b, occurs, starts, _, _, entries, targets⟩ :=
+    L.occurs run (n := u + 1) (Nat.lt_succ_of_lt earlier) lt
   obtain ⟨fits, ok, active, named⟩ := JoinSiblingsApart.siteFacts sites permitted occurs starts
   have atView := launch_view (views := r.views) path L.site L.begins.begins.step (Nat.lt_succ_of_lt earlier)
   rw [L.origin, L.count, atView] at fits ok active named
+  rw [entries] at fits
+  rw [targets] at active named
   refine ⟨fits, ok, active, ?_, ?_⟩
   · intro index cl found v mem use
     obtain ⟨q, place, _⟩ := named index cl found l.index v mem use
@@ -103,7 +115,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
       (fun _ h => by rw [kind] at h; cases h)
     have far := LaunchAccesses.accessFar sites permitted names occurs starts event.seen kind
       (ov_prefix_trans below owner.under) program
-    exact (far.resolve_left own) cl mem covered
+    exact (far.resolve_left own) cl (targets.symm ▸ mem) covered
 
 theorem WriterFacts.ordinary {m : Machine SourcePt} {count : Nat}
     (W : WriterFacts J r m g count cells z l d) (outside : ¬ OwnRoot z d.place.root)
