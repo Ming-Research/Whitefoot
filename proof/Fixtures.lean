@@ -78,6 +78,7 @@ import Fixtures.SecondCaseDump
 import Fixtures.SecondCaseStarts
 import Fixtures.SecondCaseQuiet
 import Fixtures.SecondCaseJoint
+import Fixtures.SecondCaseControls
 import Fixtures.SecondCaseWalk
 import Fixtures.ActChecks
 import Fixtures.PinnedActs
