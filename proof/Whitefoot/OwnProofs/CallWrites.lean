@@ -1400,7 +1400,7 @@ theorem Ongoing.At.shift (at' : w.At m) (reach : R.Reached m) (sh : R.Shift m s 
     w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
   obtain ⟨new, grows, apart⟩ :=
     (OtherStrands.shift_quiet_of reach.2.2.1 sh (at'.unchanged reach sh)).events
-  refine ⟨⟨at'.body, CallScope.shiftStep reach.2.2.1 at'.live sh (fun y hy => .inl (deep y hy)),
+  refine ⟨⟨at'.body, CallScope.shiftFixed reach.2.2.1 at'.live sh (fun y hy => .inl (deep y hy)),
     at'.depth, ?_⟩, new, grows, fun e he => .of_apart (apart e he).1⟩
   obtain ⟨y, above, g, found, frames, act, saved, held, hosts⟩ := at'.stack
   by_cases same : w.call.strand = s
@@ -1458,7 +1458,7 @@ theorem Ongoing.At.steps (at' : w.At m) (start : R.At m)
           obtain ⟨status, _, _, strands, _, _, store, trace⟩ := stepAt_terminate step
           refine ⟨⟨at'.body, ?_, at'.depth, ?_⟩, [_], trace (ExitHistory.recording here), fun e he => ?_⟩
           · have live := at'.live
-            unfold CallScope.Live at live ⊢
+            unfold CallScope.Fixed at live ⊢
             rw [strands, store]
             exact live
           · obtain ⟨y, above, g, there, rest⟩ := at'.stack

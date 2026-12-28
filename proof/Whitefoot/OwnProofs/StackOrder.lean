@@ -1019,7 +1019,7 @@ private theorem below_level (ord : ActOrder) (act : ActId) :
   have first : ([], 0) ≠ a := by simp [a]
   let cut : ActOrder := ⟨ord.home, fun b => if b = a then ord.rank act else ord.rank b, by
     intro b
-    rw [if_neg first]
+    rw [ite_eq_right first]
     split <;> exact ord.first _⟩
   refine ⟨cut, a, ?_, ?_⟩
   · intro r h

@@ -638,7 +638,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
         (fun r old there => ?_) ?_ ?_ ?_
       · exact (t.during.moves start (.step _ _ _ _ goesStep deep (.refl _)) next
           (fun empty => goes_before next.2.2.1 rest (goes empty)) old there).imp_right And.left
-      · exact (CallScope.shiftStep start ⟨t.within, t.during.live.2⟩ sh (fun y hy => .inl (deep y hy))).1
+      · exact (CallScope.shiftFixed start ⟨t.within, t.during.live.2⟩ sh (fun y hy => .inl (deep y hy))).1
       · intro y hy up shape k hk d hd
         by_cases same : w.call.strand = sid
         · rw [same] at hy
