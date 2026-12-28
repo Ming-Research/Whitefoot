@@ -163,7 +163,7 @@ theorem through_child (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     have addr := child_address laws (ref := st.canon ref) projection at_ value saved
       (by rw [fixedRef]; exact held) (by rw [fixedRef]; exact refers) element apart offset low picked
       first fits steps (alike.trans walk)
-    have canon : (SStep.index i :: rest : SPath).canonical st.canon =
+    have canon : SPath.canonical (.index i :: rest) st.canon =
         .index (st.canon i) :: rest.canonical st.canon := rfl
     simp [throughPlace, selected, guard, held, refers, canon, selectedPlace,
       offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, addr,
