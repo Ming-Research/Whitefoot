@@ -63,12 +63,4 @@ theorem next_binder (covered : StepStaysCovered) (h : DescribePremises w permits
   rw [own]
   exact now
 
-/-- The counter's root holds a value at the last visit. -/
-theorem visit_counter (covered : StepStaysCovered) (h : DescribePremises w permits src env start received)
-    (into : SymCode.into (R.symbolic src) q = .header e eacts i)
-    (since : R.Since src s act (· ≠ q) q visited previous earlier ms p a inputs) {b : Counted}
-    (counted : i.counted = some b) :
-    ∃ z v, previous.place b.root = some z ∧ previous.store.get? z = some (.owned v) :=
-  RootsLive.counter_runs h covered into counted (traced_run (since_visit since)) .header
-
 end Kernel.DescribeProof.Headers
