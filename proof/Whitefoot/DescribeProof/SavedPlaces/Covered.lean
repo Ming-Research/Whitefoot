@@ -153,4 +153,81 @@ theorem covered_unchanged (laws : StateLaws σ) (derives : State σ → Obligati
     ((tyOf_cases A.wE made.wf made.enters (.inl has)).trans
       (tyOf_cases A.wE A.wI A.sub (.inl has)).symm) ⟨k, hk, names⟩
 
+/-- At a covered visit the choice in the summary identifies the root
+of the selected input. Move both contents first, then replace the
+input locations by the locations of the summary for that root. -/
+theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (A : ClauseReads.Arrived E I h) (formed : h.formedIn E nexts = true)
+    (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
+    (empty : NoSuffix h) (described : h.describesInput I = true)
+    (retained : I = E ∨ h.keptBy E I = true)
+    (cover : CoversUnder σ I a v) (inputs : HeaderInputs σ E h a v w)
+    (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts ∧ GrowthAt E I h a v))
+    (from_ : SummaryFrom σ E I h v w a)
+    (after : CoversUnder σ (header σ derives E h).readMeasures a w)
+    {P : Place → σ.Ty → Prop} (alive : HeldReferences.Alive σ I v a P)
+    (named : PlacesNamed I v a) :
+    PlacesNamed (header σ derives E h).readMeasures w a := by
+  intro r x mem known refers p pos valid t one g value
+  let T := (header σ derives E h).readMeasures
+  obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 refers
+  obtain ⟨ty, typed, ref⟩ := Option.bind_eq_some_iff.1 hel
+  have old := HeldReferences.header_reference_mem laws derives A formed own mem typed ref
+  have reads := ClauseReads.headerReads laws derives A.wE formed
+  have made := FormsProof.header_made laws derives A.wE formed
+  have has := has_of_isVer (wf_rootVer reads.wfs (r, x) old)
+  have eq := tyOf_cases reads.wfs made.wf made.sub (.inl has)
+  rw [eq] at typed
+  rw [HeldReferences.known_in reads.wfs made.wf made.sub has] at known
+  cases hs : h.summaries.any (·.1 == r) with
+  | false =>
+    exact covered_unchanged laws derives A formed retained cover inputs visit after named
+      old hs typed ref known pos valid one value
+  | true =>
+    obtain ⟨⟨r', ls⟩, hr, he⟩ := List.any_eq_true.1 hs
+    have same : r' = r := beq_iff_eq.1 he
+    subst r'
+    obtain ⟨l, hl, _, _, _, selected, _⟩ :=
+      HeldReferences.summary_pair laws A formed described from_ cover alive hr old pos valid value typed ref
+    have one' := (selected_shared reads.wfs made.wf made.sub
+      (u := w) (w := w) (fun _ _ => rfl) rfl has).trans selected
+    have et := List.singleton_inj.1 (one.symm.trans one')
+    subst t
+    have hit := List.mem_filter.1 (show h.target (headerBases E h) r l ∈
+        (T.targetsOf T.nodes.length x).filter (RefTarget.selected w (evalAll σ w T)) by
+      unfold T
+      rw [one']; exact List.mem_cons_self)
+    have chosen := List.mem_filter.1 (show h.target (headerBases E h) r l ∈
+        ((headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x).filter
+          (RefTarget.selected w (evalAll σ w (headerSummaries E h))) by
+      rw [selected]; exact List.mem_cons_self)
+    have ok := HeaderSummary.headerFormed_of formed
+    obtain ⟨_, _, D⟩ := (HeaderSummary.summariesShape ok).done r ls hr
+    have existsVer : (headerSummaries E h).rootVer r ≠ none := lookup_ne_none (x := r) (b := x) _ old
+    obtain ⟨z, hz⟩ := Option.ne_none_iff_exists'.1 existsVer
+    have zx : z = x := (D.root (r, z) (mem_of_lookup _ hz) rfl).trans (D.root (r, x) old rfl).symm
+    subst z
+    obtain ⟨e, u, he, hu, ht⟩ := ClauseReads.summary_root laws A.wE formed hz
+    obtain rfl := Option.some.inj (typed.symm.trans ht)
+    obtain ⟨y, hy, yt⟩ := A.typed _ _ _ he hu
+    have input := List.all_eq_true.1 described (r, ls) hr
+    dsimp only at input
+    simp only [hy, Option.any_some, Bool.and_eq_true] at input
+    have member : (r, y) ∈ I.roots := mem_of_lookup _ hy
+    have ordinary := (JoinCovered.formal_same A.wE A.wI A.known r).trans (ok.typed r ls hr).2
+    have content := (HeldReferences.ordinary_held cover member ordinary pos).1.symm.trans value
+    obtain ⟨tg, only, _⟩ := alive.held r y p member pos valid g _ el content yt ref input.1.1.1
+    have root := HeldReferences.choice_root formed reads.wfs hr hl from_ pos valid (incoming_one hy only) chosen.2
+    have prior := named r y member input.1.1.1 (by rw [yt, Option.bind_some, ref]; rfl)
+      p pos valid tg only g value
+    rw [← root] at prior
+    obtain ⟨k, hk, names⟩ := prior
+    obtain ⟨ev, first⟩ := ok.located r ls hr l hl
+    have hy' := has_of_isVer (wf_rootVer A.wI (r, y) member)
+    obtain ⟨z, ver, moved⟩ := covered_reference laws derives A.wE A.wI formed cover inputs visit after
+      first (x := y) (locs := I.allLocations y) (fun _ h => h) (eq.trans (typed.trans yt.symm))
+      (g := g) ⟨k, hk, names.weaken (Locations.target_all A.wI hy' tg) (fun _ h => h)⟩
+    exact ⟨z, ver, moved.summary ok described hr hl hy (empty r ls hr l hl) made.wf
+      (has_of_isVer (wf_rootVer made.wf (r, x) mem)) hit.1⟩
+
 end Kernel.DescribeProof.SavedPlaces
