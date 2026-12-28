@@ -406,7 +406,8 @@ theorem statement_result (h : DescribePremises w permits src env start received)
         · obtain ⟨rfl, rfl⟩ := CallLanding.Landing.held.inj again
           have at_ : resume = pointOf fn.name ((g.point.pos, 1), []) := (Option.some.inj next).symm
           subst at_
-          exact return_slots (a := R.reading src m prior s f) h.laws before.wellFormed formed rfl lands.result
+          exact return_slots (pt := pointOf fn.name ((g.point.pos, 1), [])) (act := g.act)
+            (a := R.reading src m prior s f) h.laws before.wellFormed formed rfl lands.result
             post.typed kept.returned (back.size (List.cons_ne_nil _ _)) back.puts acted
             (fun x mem => all x (by rw [← whole]; exact List.mem_append_left _ mem)) took hv
         · rw [none_]
