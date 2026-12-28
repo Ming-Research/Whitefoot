@@ -174,7 +174,7 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (ex : Execution (R.started src entryStart received) env (m :: made :: earlier)) (bound : Bound m store f.act args)
     (passed : Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values)
-    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store args a1 values)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store (entryOf fn) args a1 values)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
     (first : R.lastPoint src (made :: earlier) s f = none) (entry : (R.stateParams src).entry fn = some sig)
     {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
@@ -209,7 +209,7 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
     · rw [plain] at referent
       cases referent
     · obtain ⟨-, typed, kept⟩ := gives.references v hv cov e.name y e.held e.ty rty refs one.content one.type referent
-      obtain ⟨q, captured⟩ := typed sig (.inl ⟨fn, passed.mem, passed.callee.symm, entry⟩)
+      obtain ⟨q, captured⟩ := typed sig (.inl ⟨fn, passed.mem, rfl, passed.callee.symm, entry⟩)
       exact ⟨q, captured, kept⟩
   have after : ∀ {e : RootEntry (R.setting src).toRelSetting} {rty mode q},
       captureTyped (R.setting src) rty mode store q e.held = true → ∀ p ∈ heldPlaces e.held,
@@ -245,14 +245,14 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
 
 /-- The capture of an argument has the source the caller selects. This
 uses only the calling row, so it applies to both entry and return clauses. -/
-theorem passed_selection (h : DescribePremises w permits src env entryStart received)
+theorem passed_selection {entry : SourcePt} (h : DescribePremises w permits src env entryStart received)
     (selects : SelectsReferences R src env entryStart made earlier)
     (state : R.stateAt src (SPt.of g.point) = some st)
     (owed : (SPt.of g.point, before, info) ∈ (R.symbolic src).owedCalls)
     (traced : R.Traced src caller g.readAct (made :: earlier) (SPt.of g.point)
       (R.reading src made earlier caller g) inputs)
     (taken : ActsTaken (R.setting src) st before (R.reading src made earlier caller g) a1 inputs values)
-    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store args a1 values)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store entry args a1 values)
     {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (given : ReturnArgs (R.setting src) (st.applyAll before) info v params) :
@@ -280,7 +280,7 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
     (selects : SelectsReferences R src env entryStart made earlier)
     (bound : Bound m store f.act args)
     (passed : Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values)
-    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store args a1 values)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store (entryOf fn) args a1 values)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
     (first : R.lastPoint src (made :: earlier) s f = none) (entry : (R.stateParams src).entry fn = some sig) :
     ClauseReads.ParametersGiven (R.setting src) sig (R.reading src m (made :: earlier) s f) ∧

@@ -66,12 +66,12 @@ theorem comparison_same (sig : EntrySig σ)
 
 /-- The calling row may have taken a result destination. Each reference
 passed still sees exactly what the argument arrival recorded. -/
-theorem comparison_at_call {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
+theorem comparison_at_call {entry : SourcePt} {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
     {store : Store} {passed : List (String × Held)} {params : List (RootEntry (R.setting src).toRelSetting)}
     {v : SValuation} (sig : EntrySig (R.setting src))
-    (gives : ArgumentsPassed R src st before info a inputs store passed a1 values)
+    (gives : ArgumentsPassed R src st before info a inputs store entry passed a1 values)
     (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     (args : ReturnArgs (R.setting src) (st.applyAll before) info v params)
     (constants : ∀ x ty k, (R.setting src).constant x = some (ty, k) →

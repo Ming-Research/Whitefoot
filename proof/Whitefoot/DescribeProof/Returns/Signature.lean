@@ -146,7 +146,7 @@ theorem source_compared {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (apart : EntryComparedApart R src env start m (made :: earlier))
     (bound : EntryRows.Bound m store f.act args)
     (passed : EntryRows.Passed R src made earlier s g strand store events c fn args st before info inputs a1 values)
-    (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store args a1 values)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store (entryOf fn) args a1 values)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
     (first : R.lastPoint src (made :: earlier) s f = none) (point : f.point = entryOf fn) :
     comparedApart (R.setting src) info.sig store (parameters f.act info args) = true := by

@@ -43,13 +43,14 @@ def SuppliedTableTransfer : Prop :=
     ∀ k rs atEnd, CalleeEnds R src prior s g.act earlier k rs atEnd →
     ∀ under n later, FrameReturns R src prior s under n later k rs atEnd →
     ∀ next y f, CallInterval R src env start received s made earlier strand store entry passed n later k next y f →
-      ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store passed a1 args →
+      ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args →
       EntryComparedApart R src env start next (made :: earlier) →
       SuppliedEntered (R := R) src env start n → ¬ R.InSource src k.point →
     ∀ op, (R.setting src).rowOp info.callee = some op →
     ∃ sig ty written,
       SuppliedRuns (R := R) src env start next s y f n s under k info.callee sig ty written ∧
-      (rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
+      (R.SignatureOf src entry info.callee sig →
+       rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
         { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
         (bindArgs store f.act passed) atEnd.store = true →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -85,7 +86,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (running : atEnd.strand? s = some under)
     (entries : EveryDescribed EntryComparedApart)
     (supplied : SuppliedAt R src g.point entry →
-      (∃ sig, R.SignatureOf src info.callee sig) ∧
+      (∃ sig, R.SignatureOf src entry info.callee sig) ∧
       comparedApart (R.setting src) info.sig store (parameters k.act info passed) = true)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     {D : Place → Prop}
@@ -107,7 +108,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         ∀ e ∈ parameters k.act info passed, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
           chosenTargets (st.applyAll before) v x = [t] →
           targetAt (R.setting src) (st.applyAll before) v a1.store t e.held ty = true →
-          ∀ sig, R.SignatureOf src info.callee sig → ∀ p,
+          ∀ sig, R.SignatureOf src entry info.callee sig → ∀ p,
           captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
           ∀ actual, captureContents a1.store e.held = some actual → captureContents store e.held = some actual →
           ResolveParts (st.applyAll before) v a1.store x t e.held ty actual)
@@ -219,7 +220,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
       at_ given k rs atEnd ends last n later ret next y first actual gives atEntry (entered n later ret.before)
       (outside op hop) op hop
-    exact move (supplied_table h ret actual inst) v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
+    obtain ⟨actualSig, executed⟩ := supplied_table h ret actual inst
+    exact move actualSig executed v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
   have taken := restored.taken
   have kept := restored.kept
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
