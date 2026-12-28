@@ -1,14 +1,13 @@
 import Fixtures.ReferenceCounterexamples
-import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 
 /-!
 # Settings of the whole programs that fail a law of `StateLaws`
 
 `WholeCaseSettings.lean` proves the laws the settings of the two whole
-programs meet, and `SecondCaseLaws.lean` more of the second's. Each control but
-those of rows changes one field to a form that looks like
-the right one and shows the law it breaks:
+programs meet, and `SecondCaseLaws.lean` more of the second's. Each
+control here changes one field to a form that looks like the right one and shows
+the law it breaks:
 
 - `same_ty`: `MT.agrees` answers true wherever one of the types does not read;
 - `layout_stable`: a slot that reads how many slots an array has reads a word
@@ -18,9 +17,7 @@ the right one and shows the law it breaks:
 - `referent_plain`: bounds for the type of a reference leave no reference a
   value of it;
 - `part_slots` and `measure_present`: an array of runs, and an array longer
-  than a `u64` counts;
-- `row_cmp` and `row_query`: rows at operands of two types, which break `row_cmp`
-  of the chapters' own setting too.
+  than a `u64` counts.
 
 The last part is the other side of `ReadsTrace`: a reference an entry receives
 is valid in the trace, for its binding is recorded (`bindEvents`).
@@ -127,57 +124,6 @@ theorem long_not_lawful : ¬ StateLaws (long tooMany) := fun laws =>
 
 #guard (arrayOf? (.owned (arrayTy (.int 8 false) tooMany))).isNone
 #guard (arrayOf? (.owned (arrayTy (.int 8 false) (tooMany - 1)))).isSome
-
-/-! ## Comparison and query rows at operands of two types
-
-`StateLaws.row_cmp` and `StateLaws.row_query` ask nothing of the operands' types,
-while the operation table's rows answer at values of any. A relation compares
-integers by their mathematical values, and `==` compares their widths too, so the
-two differ at integers of two widths. A query in a relation takes its operands'
-types from their terms. No such row is formed of a source, whose operands have
-one type [OP-16], but the laws speak of every operand. -/
-
-def narrow : Owned := .int 8 false 3
-def wide : Owned := .int 64 false 3
-
-/-- A frame with nothing in it. -/
-def nothing (σ : StateSetting) (h : σ.History) : RelFrame σ.toRelSetting :=
-  { entry := {}, now := {}, history := h, roots := [] }
-
-/-- `==` states the equality of its operands, which holds of 3 and 3. -/
-theorem equals_by_width {σ : StateSetting} (h : σ.History) (cmp : σ.rowCmp "==" = some .eq)
-    (app : σ.apply "==" [narrow, wide] = some (Owned.bool false)) : ¬ StateLaws σ := by
-  intro laws
-  obtain ⟨t, ht, hz⟩ := laws.row_cmp "==" .eq narrow wide _ (.lit 8 false 3) (.lit 64 false 3) (nothing σ h) cmp app
-    (by simp [evalVal, narrow, Val.ofOwned]) (by simp [evalVal, wide, Val.ofOwned])
-  have holds : t = true := by
-    simpa [evalRel, evalVal, Cmp.eval] using ht.symm
-  subst holds
-  exact absurd hz (by decide +kernel)
-
-/-- The chapters' setting breaks `row_cmp` as it stands, whatever its program. -/
-theorem chapters_equals (I : ChapterInput) : ¬ StateLaws I.chapterSetting :=
-  equals_by_width (σ := I.chapterSetting) (ValidityDigest.ofTrace #[]) rfl
-    (show (tableOperation (rowKeyParts "==").1 (rowKeyParts "==").2 [narrow, wide]).toOption =
-      some (Owned.bool false) by decide +kernel)
-
-/-- So does the second program's. -/
-theorem secondCase_equals : ¬ StateLaws secondCaseStateSetting :=
-  equals_by_width (σ := secondCaseStateSetting) (ValidityDigest.ofTrace #[]) rfl (by decide +kernel)
-
-/-- Whether a sum is defined, answered at two `u64`s and asked of terms of `u8`. -/
-theorem secondCase_query : ¬ StateLaws secondCaseStateSetting := by
-  intro laws
-  obtain ⟨t, ht, hz⟩ := laws.row_query "+defined" [.int 64 false 200, .int 64 false 100] (Owned.bool true)
-    (.cons (.lit 8 false 200) (.cons (.lit 8 false 100) .nil))
-    (nothing secondCaseStateSetting (ValidityDigest.ofTrace #[])) (by decide +kernel) (by decide +kernel)
-    (by simp [evalVals, evalVal, Val.ofOwned])
-  have no : evalRel secondCaseStateSetting.toRelSetting (nothing secondCaseStateSetting (ValidityDigest.ofTrace #[]))
-      (.bare (.row "+defined" [] (.cons (.lit 8 false 200) (.cons (.lit 8 false 100) .nil)))) = some false := by
-    decide +kernel
-  have eq : t = false := Option.some.inj (ht.symm.trans no)
-  subst eq
-  exact absurd hz (by decide +kernel)
 
 /-! ## The references an entry receives -/
 

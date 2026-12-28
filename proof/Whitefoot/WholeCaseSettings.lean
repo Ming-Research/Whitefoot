@@ -133,7 +133,7 @@ theorem secondCase_projection_slots (ty el : secondCaseStateSetting.Ty)
           if 0 ≤ z ∧ z.toNat < n then some z.toNat else none).map
         (fun k => (if (runOf? (.owned (.run paged e))).isSome then [] else [Layout.slots]) ++ [k]) = _
     rw [run]
-    show (if 0 ≤ z ∧ z.toNat < ps.length then some z.toNat else none).map _ = _
+    show (if 0 ≤ z ∧ z.toNat < ps.length then some z.toNat else none).map (fun k => [k]) = _
     split <;> rfl
 
 end Kernel
