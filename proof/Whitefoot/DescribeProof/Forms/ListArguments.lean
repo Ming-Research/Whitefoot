@@ -269,7 +269,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
     (row : AtReads R src env start m prior s f st0 strand fn stmt rd fuel written)
     (stageAt : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (item : es[i]? = some e)
-    (name : (listedValues (R.params src) (R.source src) f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
+    (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
     {ak : List Tree} (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn)
     {tag y : String} (gives : atomActs rd tag fuel (.node "atom" ak) = some (acts, y))
     {op : ObjectOp} (steps : Code.rowAt (R.code src) f.point f.act =

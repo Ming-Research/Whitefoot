@@ -80,7 +80,7 @@ private theorem set_sends (rd : ActReads σ) (fuel : Nat) {s : Tree}
   split
   · next p e target expr =>
     rw [update]
-    cases declaredCall? prm sp src e with
+    cases declaredCall? prm sp src fn.name e with
     | some dc =>
       dsimp only
       split

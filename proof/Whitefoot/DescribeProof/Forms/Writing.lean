@@ -262,20 +262,21 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (given : ∀ {tag v ws}, targetActs rd fuel tag v p = some ws → (rd.exprTy e).isSome = true)
     (update : updateOf (R.params src) (R.source src) pi.stmt = none)
     (call : callOf (R.params src) (R.source src) e = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (spare : Spare R src m f strand)
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName)
     (fits : AssignsTyped R src st0 rd fuel p e)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  have here : fn.name = name := row.named.symm
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"value"}" e with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, early0, test, kind, target, expr, declared, object, gives, Option.getD_none, Option.isSome_none,
+    simp only [stmtEdges, early0, test, kind, target, expr, here, declared, object, gives, Option.getD_none, Option.isSome_none,
       Bool.false_eq_true, ↓reduceIte]
   | some found =>
     obtain ⟨acts, v⟩ := found
@@ -283,12 +284,12 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     cases writes : targetActs rd fuel s!"{pos}.{0} {"written"}" v p with
     | none =>
       refine absurd ?_ row.some_
-      simp only [stmtEdges, early0, test, kind, target, expr, declared, object, gives, writes, Option.getD_none,
+      simp only [stmtEdges, early0, test, kind, target, expr, here, declared, object, gives, writes, Option.getD_none,
         Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     | some ws =>
       have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
           fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) (acts ++ ws) none [] := by
-        simp only [stmtEdges, early0, test, kind, target, expr, declared, object, gives, writes, Option.getD_none,
+        simp only [stmtEdges, early0, test, kind, target, expr, here, declared, object, gives, writes, Option.getD_none,
           Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
       have rootless := rootless_append (expr_rootless gives) (target_rootless writes)
       have updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none := by
@@ -356,23 +357,24 @@ theorem give_takes
     (init : enclosingInit fn.body pos = some (q, x)) (expr : pi.stmt.kids.find? (·.prod == "expr") = some e)
     (inside : (f.point.pos, written e) ∈ typedExprs fn) (given : (rd.exprTy e).isSome = true)
     (call : callOf (R.params src) (R.source src) e = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  have here : fn.name = name := row.named.symm
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"value"}" e with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, early0, test, kind, init, expr, declared, object, gives, Option.getD_none, ↓reduceIte]
+    simp only [stmtEdges, early0, test, kind, init, expr, here, declared, object, gives, Option.getD_none, ↓reduceIte]
   | some found =>
     obtain ⟨acts, v⟩ := found
     have library := no_instance gives name none
     have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
         fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body q)
           (acts ++ [.declare x (binderName x q) v s!"{pos}.{0} {"version"}"]) none [] := by
-      simp only [stmtEdges, early0, test, kind, init, expr, declared, object, gives, Option.getD_none, ↓reduceIte]
+      simp only [stmtEdges, early0, test, kind, init, expr, here, declared, object, gives, Option.getD_none, ↓reduceIte]
     have edge_ : OnEdge R src f st0 (acts ++ [.declare x (binderName x q) v s!"{pos}.{0} {"version"}"]) :=
       onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
         (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil))
@@ -504,13 +506,14 @@ theorem condition_takes {P : SourcePt}
 theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "if_stmt") {c : Tree} (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
     (inside : (f.point.pos, written c) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) c = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
     (typed : rd.exprTy c = some (R.setting src).truth)
     (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
     (quiet : ∀ k, leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] = [])
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  have here : fn.name = name := row.named.symm
   have form : valueForm? pi.stmt = none := by simp [valueForm?, kind]
   have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, form, kind]
   have next : pi.next = followingWith fn.body pos := row.next
@@ -518,7 +521,7 @@ theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨
       s!"{pos}.{0} {"condition"}" c with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, early0, test, form, expr, declared, gives, Option.getD_none, Option.getD_some, ↓reduceIte]
+    simp only [stmtEdges, early0, test, form, expr, here, declared, gives, Option.getD_none, Option.getD_some, ↓reduceIte]
   | some found =>
     obtain ⟨acts, v⟩ := found
     have library := no_instance gives name none
@@ -526,7 +529,7 @@ theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨
       (first := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 0)
       (other := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 1)
       (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ typed begun
-    · simp only [stmtEdges, early0, test, form, expr, declared, gives, Option.getD_none, Option.getD_some,
+    · simp only [stmtEdges, early0, test, form, expr, here, declared, gives, Option.getD_none, Option.getD_some,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte]
     · simp only [stmtRow, early0, kind, expr, call, object, library, next, row.scope, row.fuels, BEq.rfl,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
@@ -538,20 +541,21 @@ theorem value_if_takes
     (form : valueForm? pi.stmt = some w) (test : w.prod = "value_if") {c : Tree}
     (expr : w.kids.find? (·.prod == "expr") = some c)
     (inside : (f.point.pos, written c) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) c = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
     (typed : rd.exprTy c = some (R.setting src).truth)
     (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
     (quiet : ∀ k, leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] = [])
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  have here : fn.name = name := row.named.symm
   have test' : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, form, test]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"condition"}" c with
   | none =>
     refine absurd ?_ row.some_
-    simp only [stmtEdges, early0, test', form, expr, declared, gives, Option.getD_some, ↓reduceIte]
+    simp only [stmtEdges, early0, test', form, expr, here, declared, gives, Option.getD_some, ↓reduceIte]
   | some found =>
     obtain ⟨acts, v⟩ := found
     have library := no_instance gives name none
@@ -559,7 +563,7 @@ theorem value_if_takes
       (first := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 0)
       (other := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 1)
       (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ typed begun
-    · simp only [stmtEdges, early0, test', form, expr, declared, gives, Option.getD_some,
+    · simp only [stmtEdges, early0, test', form, expr, here, declared, gives, Option.getD_some,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte]
     · simp only [stmtRow, early0, kind, bound, form, test, expr, call, object, library, next, row.scope, row.fuels,
         BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl

@@ -52,14 +52,17 @@ structure Reached (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
     (st : State σ) : Prop where
   parts : leavingSlots prm src f pos phase = true → ∀ m ∈ heldMoves prm src f pos phase, MovesParts σ prm src f pos m
   result : phase = 1 → ∀ s0, stmtAt f.body pos = some s0 → Taking (rowStmt f pos s0) →
-    Returned prm sp src (rowStmt f pos s0) pos st
+    Returned prm sp src f.name (rowStmt f pos s0) pos st
 
-theorem returned_of (h : Taking s → Returned prm sp src s pos st) : Returned prm sp src s pos st :=
-  ⟨fun kind e he => (h (.inl ⟨kind, e, he⟩)).outcome kind e he, fun kind => (h (.inr kind)).scrutinee kind⟩
+theorem returned_of {caller : String} (h : Taking s → Returned prm sp src caller s pos st) :
+    Returned prm sp src caller s pos st :=
+  ⟨fun kind e he => (h (.inl ⟨kind, .inl ⟨e, he⟩⟩)).outcome kind e he, fun kind => (h (.inr kind)).scrutinee kind,
+    fun kind tuple => (h (.inl ⟨kind, .inr tuple⟩)).listed kind tuple⟩
 
-theorem Returned.keeps {T : State σ} (h : Returned prm sp src s pos st) (k : Keeps st T) :
-    Returned prm sp src s pos T := by
-  refine ⟨fun kind e he => ?_, fun kind => ?_⟩
+theorem Returned.keeps {caller : String} {T : State σ} (h : Returned prm sp src caller s pos st) (k : Keeps st T) :
+    Returned prm sp src caller s pos T := by
+  refine ⟨fun kind e he => ?_, fun kind => ?_, fun kind tuple dc called t way =>
+    k.value (h.listed kind tuple dc called t way)⟩
   · obtain ⟨dc, called, val⟩ := h.outcome kind e he
     exact ⟨dc, called, k.value val⟩
   · obtain ⟨c, dc, found, called, val⟩ := h.scrutinee kind
@@ -235,7 +238,7 @@ statement's own, from the row that evaluates it, and takes that result. -/
 theorem takes_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt) (none_ : e.exit = none)
     (one : e.dst.phase = 1) {s1 : Tree} (h1 : stmtAt f.body e.dst.pos = some s1)
     (taking : Taking (rowStmt f e.dst.pos s1)) : (e.dst.pos = pt.pos ∧ pt.phase = evalPhase f pt.pos) ∧
-      Takes prm sp src (rowStmt f e.dst.pos s1) e.dst.pos e := by
+      Takes prm sp src f.name (rowStmt f e.dst.pos s1) e.dst.pos e := by
   have prod : prodAt f.body e.dst.pos = some (rowStmt f e.dst.pos s1).prod := by
     unfold prodAt
     rw [h1, rowStmt_prod] <;> rfl
@@ -445,7 +448,7 @@ theorem stmtEdges_binds {rd : ActReads σ} {fuel : Nat} (hs : stmtAt f.body pt.p
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hEdge : ∀ {a b : Act σ} {as bs : List (Act σ)} {l ver : String},
       ∀ e ∈ edge 0 (some ((pt.pos, 2), [.header pt.pos]))
@@ -456,7 +459,7 @@ theorem stmtEdges_binds {rd : ActReads σ} {fuel : Nat} (hs : stmtAt f.body pt.p
     rw [List.append_assoc (as ++ bs)]
     exact he
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding armSteps
+    startEdge edge apart site listed discarding alone armSteps
   have early : ¬leavePhase 0 ≤ pt.phase := by
     rw [zero]
     decide

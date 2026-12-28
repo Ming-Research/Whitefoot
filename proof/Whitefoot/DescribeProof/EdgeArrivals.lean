@@ -417,7 +417,7 @@ point. Calls have a continuation by `EntryCalls.row_passes`. -/
 theorem edgesReachArrivals : EdgesReachArrivals := by
   intro covered formed typed ways references referents alike keys writes expressions others started parts steps R w permits src env
       entryStart received h free m
-    prior so s f ready arrives p last _ nocall
+    prior so s f ready _ arrives p last _ nocall
   have ex := so.execution
   obtain ⟨made, earlier, g, left, here⟩ := last_left ex last
   subst here
@@ -450,7 +450,8 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
   have keep := others covered formed R w permits src env entryStart received h free m prior so
   have reach1 := newest_reached (execution_suffix (m :: prior) n1 (made :: earlier) ex sub1)
   have alone := Began.ran_alone (R := w.realized src env entryStart received) left.2.1 running row step (good n1 reach1).1
-  obtain ⟨strand', fn, s0, st0, inputs0, start⟩ := here_of h covered free soMade describedMade left.2.1
+  have sourceG := SiteCode.has_of_ran h.contexts.sites (ready_plain h free reachMade left.2.1) row
+  obtain ⟨strand', fn, s0, st0, inputs0, start⟩ := here_of h covered free soMade describedMade left.2.1 sourceG
   have eq : strand' = strand := Option.some.inj (start.at_.symm.trans running)
   subst strand'
   have jumps := plainJump_step h free reachMade left.2.1 running
@@ -477,7 +478,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
       unfold Strand.goesOn
       rw [mode1, frames1]
       rfl
-    have edge := stepsMade.goes describedMade s g left.2.1 nocall n1 st1 f
+    have edge := stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f
       ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) live1 none1 found1 goesOn act1
       strand store events ctl running row
     have begun : ∀ u, (R.symbolic src).opens g.point = [u] →
@@ -542,7 +543,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
         rw [mode1, frames1, frame]
         rfl
       obtain ⟨inputs, edge⟩ : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] :=
-        stepsMade.goes describedMade s g left.2.1 nocall n1 st1 f
+        stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f
           ((stepBy_started (R.started src entryStart received) env made s).symm.trans step) live1 none1 found1 goesOn
           (by rw [frame]) strand store events _ running row
       refine reached_of_edge h free covered known parts' ex ready arrives left left.1 (List.suffix_refl _)

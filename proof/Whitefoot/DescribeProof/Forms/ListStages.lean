@@ -17,7 +17,7 @@ namespace Kernel.FormsProof.ListStage
 
 open DescribeProof
 
-variable {σ : StateSetting} {prm : RowParams} {src : Source} {fn : SourceFn} {pt : SourcePt}
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn} {pt : SourcePt}
   {s0 : Tree} {es : List Tree} {i : Nat} {second : Bool} {act : ActId}
 
 /-- How many entries the point can read. The two rows of a part move
@@ -56,18 +56,18 @@ theorem finished_count {n : Nat} (lt : i < n) : count n (afterListed n i) = i + 
   unfold afterListed count
   split <;> split <;> omega
 
-theorem listed_length (prm : RowParams) (src : Source) (pos : SPos) (scope : List (String × String)) (es : List Tree) :
-    (listedValues prm src pos scope es).length = es.length := by
+theorem listed_length (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (pos : SPos) (scope : List (String × String)) (es : List Tree) :
+    (listedValues prm sp src caller pos scope es).length = es.length := by
   simp [listedValues]
 
 /-- An expression that uses held operands gets the name of its second row.
 For the first expression without a move the point has phase 0. -/
-theorem listed_name (prm : RowParams) (src : Source) (pos : SPos) (scope : List (String × String))
+theorem listed_name (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (pos : SPos) (scope : List (String × String))
     {e : Tree} (at_ : es[i]? = some e) :
-    (listedValues prm src pos scope es)[i]? =
+    (listedValues prm sp src caller pos scope es)[i]? =
       some (let phase := if (partMove? scope (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1
         else if i = 0 then 0 else 20 + 2 * i;
-        s!"{pos}.{phase} {if (objectOf prm src e).isSome then "object" else "value"}") := by
+        s!"{pos}.{phase} {if (declaredCall? prm sp src caller e).isSome then "result" else if (objectOf prm src e).isSome then "object" else "value"}") := by
   simp [listedValues, List.getElem?_zipIdx, at_]
 
 /-- The part of the slot comparison about the first `n` expressions.
@@ -83,17 +83,17 @@ row may also have other slots. -/
 theorem of_slots {c : SrcCode σ} {row : Row SourcePt}
     (found : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
     (ret : s0.stmt.prod = "return_stmt") (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
-    (slots : slotsAgree σ st v a act (hiddenSlots prm src c row pt act) = true) :
-    Recorded st v a.store act (listedValues prm src pt.pos (scopeAt fn pt.pos) es) (count es.length pt.phase) := by
+    (slots : slotsAgree σ st v a act (hiddenSlots prm sp src c row pt act) = true) :
+    Recorded st v a.store act (listedValues prm sp src fn.name pt.pos (scopeAt fn pt.pos) es) (count es.length pt.phase) := by
   intro j lt x at_ h got
-  have mem : (s!"#list{j}", x, none) ∈ hiddenSlots prm src c row pt act := by
+  have mem : (s!"#list{j}", x, none) ∈ hiddenSlots prm sp src c row pt act := by
     unfold hiddenSlots
     dsimp only
     refine List.mem_append_right _ ?_
     rw [found, Option.bind_some, stands]
     simp only [Option.map_some, ret, beq_self_eq_true, ↓reduceIte, exprs, listed_length]
     refine List.mem_map.2 ⟨(x, j), List.mem_zipIdx_iff_getElem?.2 ?_, rfl⟩
-    change ((listedValues prm src pt.pos (scopeAt fn pt.pos) es).take (count es.length pt.phase))[j]? = some x
+    change ((listedValues prm sp src fn.name pt.pos (scopeAt fn pt.pos) es).take (count es.length pt.phase))[j]? = some x
     rw [List.getElem?_take_of_lt lt]
     exact at_
   unfold slotsAgree at slots
@@ -110,9 +110,9 @@ theorem to_slots {c : SrcCode σ} {row : Row SourcePt}
     (ret : s0.stmt.prod = "return_stmt") (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
     (late : 17 ≤ pt.phase)
     (begins : FirstReads.Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row)
-    (values : Recorded st v a.store act (listedValues prm src pt.pos (scopeAt fn pt.pos) es)
+    (values : Recorded st v a.store act (listedValues prm sp src fn.name pt.pos (scopeAt fn pt.pos) es)
       (count es.length pt.phase)) :
-    slotsAgree σ st v a act (hiddenSlots prm src c row pt act) = true := by
+    slotsAgree σ st v a act (hiddenSlots prm sp src c row pt act) = true := by
   have no : [4, 9, 12, 13, 14].contains pt.phase = false := by
     simp only [List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false, decide_eq_false_iff_not]
     omega
@@ -128,7 +128,7 @@ theorem to_slots {c : SrcCode σ} {row : Row SourcePt}
     apply List.ne_nil_of_mem result
     cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
   obtain ⟨⟨x, j⟩, there, rfl⟩ := List.mem_map.1 mem
-  have at_ : ((listedValues prm src pt.pos (scopeAt fn pt.pos) es).take (count es.length pt.phase))[j]? =
+  have at_ : ((listedValues prm sp src fn.name pt.pos (scopeAt fn pt.pos) es).take (count es.length pt.phase))[j]? =
       some x := List.mem_zipIdx_iff_getElem?.1 there
   rw [List.getElem?_take] at at_
   split at at_
@@ -177,7 +177,7 @@ theorem before {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {pr
     (at_ : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (u : SValuation) (holds : inputs u) (covers : CoversUnder (R.setting program) st0 (R.reading program m prior s f) u) :
     Recorded st0 u (R.reading program m prior s f).store f.readAct
-      (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es) i := by
+      (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es) i := by
   obtain ⟨ret, exprs, size, _⟩ := stage (pt := f.point) (s0 := s0) at_
   rw [← size]
   exact of_slots here.fn_ here.stands ret exprs (here.slots st0 here.state u holds covers)
@@ -253,10 +253,10 @@ theorem after {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {pri
     (at_ : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
     (late : ph = 17 ∨ 20 ≤ ph)
     (values : Recorded next v b.store f.readAct
-      (listedValues (R.params program) (R.source program) f.point.pos (scopeAt fn f.point.pos) es)
+      (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)
       (count es.length ph)) :
     slotsAgree (R.setting program) next v b f.readAct
-      (hiddenSlots (R.params program) (R.source program) (R.symbolic program)
+      (hiddenSlots (R.params program) (R.stateParams program) (R.source program) (R.symbolic program)
         (Code.rowAt (R.code program) { f.point with phase := ph } f.act) { f.point with phase := ph } f.readAct) = true := by
   obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) at_
   refine to_slots here.fn_ here.stands ret exprs (by change 17 ≤ ph; omega) ?_ values

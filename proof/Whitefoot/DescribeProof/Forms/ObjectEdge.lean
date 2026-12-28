@@ -66,7 +66,7 @@ theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (ac
     (dst : e.dst = n) (near : ({ f with point := n } : Frame SourcePt).readAct = f.readAct)
     (slots : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
       slotsAgree (R.setting src) (st0.applyAll made) v { a with store := m1.store } f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
         f.readAct) = true)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by

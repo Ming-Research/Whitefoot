@@ -372,7 +372,7 @@ slot. -/
 theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
     (headed : (Formed.headerOf e.passed).isSome = true) {pt : SourcePt} (dst : e.dst = pt) (act : ActId) :
-    hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
+    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) pt act) pt act = [] := by
   obtain ⟨good, dfn, plain, _⟩ := live_arrives _ _ _ fn e live
   rw [dst] at good dfn plain
   obtain ⟨q, found⟩ := Option.isSome_iff_exists.1 headed
