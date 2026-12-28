@@ -97,10 +97,12 @@ theorem own_answer [DecidableEq T] [TypeSys T] [ContractReads K] {o : OverlapAt 
     | cases no
 
 /-- The row gives the ownership answer wherever the two paths stand.
+For two reference parameters it needs only that both are kept.
 The prefix conclusions of `RowApartOn` remain available separately. -/
 theorem rowAnswer [DecidableEq T] [TypeSys T] [ContractReads K] {self : Boundary T K}
     {o : OverlapAt T} {val : Valuation} {now : Store} {act : ActId} {p q : RPlace T}
-    (rows : RowApartOn (fun _ => True) self o val now act) (yes : rowApart self o p q = true) :
+    {ok : String → Prop} (rows : RowApartOn ok self o val now act)
+    (kept : RootsKept ok p.root q.root) (yes : rowApart self o p q = true) :
     (Query.apart p q).answerHolds o.tc val now act = true := by
   apply Bool.or_eq_true_iff.mpr
   by_cases both : (Loc.boundedAt o.tc val now act (.path p) && Loc.boundedAt o.tc val now act (.path q)) = true
@@ -118,7 +120,7 @@ theorem rowAnswer [DecidableEq T] [TypeSys T] [ContractReads K] {self : Boundary
             r.heldAt o.tc val now act = true :=
           Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨nd, (Bool.and_eq_true_iff.mp b).1⟩,
             (Bool.and_eq_true_iff.mp b).2⟩
-        exact query_of_apart hp hq ((rows p q _ _ y (fun _ _ _ _ => ⟨trivial, trivial⟩)
+        exact query_of_apart hp hq ((rows p q _ _ y kept
           (.inl yes) (.inl rfl) (.inl rfl) ⟨held q nq bq, hq⟩).1 x ⟨held p np bp, hp⟩)
   · exact .inl (by simp only [Bool.eq_false_iff.mpr both, Bool.not_false])
 
