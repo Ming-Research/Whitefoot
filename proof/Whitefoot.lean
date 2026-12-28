@@ -1513,6 +1513,7 @@ import Whitefoot.DescribeProof.LedObservations
 import Whitefoot.DescribeProof.LedMatches
 import Whitefoot.DescribeProof.LedLengths
 import Whitefoot.DescribeProof.LedCuts
+import Whitefoot.DescribeProof.LedOffsets
 import Whitefoot.DescribeProof.LedPositions
 import Whitefoot.DescribeProof.LedChecked
 import Whitefoot.DescribeProof.Rows

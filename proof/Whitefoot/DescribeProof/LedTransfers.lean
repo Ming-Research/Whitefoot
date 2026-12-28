@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.LedOffsets
 import Whitefoot.DescribeProof.LedEntrySteps
 
 /-!
@@ -15,21 +16,16 @@ open DescribeProof DescribeProof.KnownReferents FormsProof StateProof
 variable {σ : StateSetting}
 
 /-- Source properties and operand types used for a row of a transfer.
-The last two fields only concern offsets already evaluated. -/
+The last field only concerns offsets already evaluated. -/
 structure PathInputs (f : SourceFn) (st : State σ) (done uses : List (Act σ)) (v : SValuation) : Prop where
   direct : ∀ act ∈ uses, ∀ r path, act.place? = some ⟨.root r, path⟩ → path ≠ [] →
     ∀ d, (st.applyAll done).formal? r = some d → ∃ x, Points f x r
   apart : ∀ future act tail, uses = future ++ act :: tail →
     ∀ r path, act.place? = some ⟨.root r, path⟩ → ∀ i ∈ path.subscripts,
     ∀ x ∈ future, ∀ ref q what, x ≠ .through ref q what i
-  readable : ∀ act ∈ uses, ∀ r path tail, act.place? = some ⟨.root r, path ++ tail⟩ →
-    Indexed (st.applyAll done) v path → ∀ d, (st.applyAll done).formal? r = some d →
-    ∀ pre later, done = pre ++ later →
-    (∀ x ∈ later, ∀ i ∈ path.subscripts, x.gives i = false) →
-    ∀ i ∈ path.subscripts, (st.applyAll pre).readsVal i = true
   values : ∀ act ∈ uses, ∀ r path tail, act.place? = some ⟨.root r, path ++ tail⟩ →
     Indexed (st.applyAll done) v path → ∀ d, (st.applyAll done).formal? r = some d →
-    ∀ i ∈ path.subscripts, ValueTyped (st.applyAll done) v i
+    ∀ i ∈ path.subscripts, OffsetAt st done v i
 
 /-- The same argument for an ordinary transfer and the acts that
 resume after an in-place call. -/
@@ -89,15 +85,16 @@ theorem on_transfer {R : Reader} {src : SourceProgram}
   rw [actsFormed_append, Bool.and_eq_true] at formed'
   rw [List.append_assoc (pre ++ later)] at transfer
   obtain ⟨here, version⟩ := same_parameter accepts reads laws hf transfer fn formed'.2 formal at_ typed
+  have offsets := inputs.values act mem r _ _ loc indexed d formal
   have now := EntryValues.operands (path := front ++ [s]) accepts reads laws hf transfer fn values formal (by
     intro i inside
-    exact ⟨inputs.readable act mem r _ _ loc indexed d formal _ [] (List.append_nil _).symm
-      (by simp) i inside, inputs.values act mem r _ _ loc indexed d formal i inside⟩)
+    have offset := offsets i inside
+    exact ⟨offset.readable laws well (List.append_nil _).symm formed.1.1 (by simp), offset.typed⟩)
   have wf' := acts_wellFormed laws well formed'.1
   have names : ∀ i ∈ (front ++ [s]).subscripts, (st.applyAll pre).readsVal i = true ∧
       (st.applyAll (pre ++ later)).canon i = (st.applyAll pre).canon i := by
     intro i inside
-    have read := inputs.readable act mem r _ _ loc indexed d formal pre later rfl missing i inside
+    have read := (offsets i inside).readable laws well rfl formed'.1 (fun x h => missing x h i inside)
     rw [State.applyAll_append]
     exact ⟨read, (keepsNames_acts laws later wf' formed'.2).canon (named_of_readsVal read)⟩
   have operands := now.before after past names
