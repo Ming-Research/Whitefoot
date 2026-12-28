@@ -127,6 +127,7 @@ import Whitefoot.TypeSteps
 import Whitefoot.StateSources
 import Whitefoot.StateJoin
 import Whitefoot.StateCall
+import Whitefoot.StateListed
 import Whitefoot.StateCode
 import Whitefoot.StateSource
 import Whitefoot.StateSourceEdges
@@ -182,6 +183,15 @@ import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
+import Whitefoot.StateProof.Header.Differs
+import Whitefoot.StateProof.Header.Names
+import Whitefoot.StateProof.Header.Refill
+import Whitefoot.StateProof.Header.Overlaid
+import Whitefoot.StateProof.Header.Written
+import Whitefoot.StateProof.Header.RowWindow
+import Whitefoot.StateProof.Header.Listed
+import Whitefoot.StateProof.Header.Stored
+import Whitefoot.StateProof.Header.Backedge
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
@@ -553,6 +563,8 @@ import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.PlainPoints
+import Whitefoot.ConcurrencyProof.TraceKinds
+import Whitefoot.ConcurrencyProof.ReferencesOpen
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -626,6 +638,8 @@ import Whitefoot.MemberRowsProof
 import Whitefoot.MergedStates
 import Whitefoot.SiteCells
 import Whitefoot.SiteJudges
+import Whitefoot.ReferenceFlow
+import Whitefoot.ReferenceLedger
 import Whitefoot.SiteReading
 import Whitefoot.SiteStates
 import Whitefoot.SourceSites
@@ -1405,6 +1419,12 @@ import Whitefoot.ConcurrencyProof.OwedPoints
 import Whitefoot.ConcurrencyProof.OwedRows
 import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
+import Whitefoot.OwnProofs.CloseStep
+import Whitefoot.OwnProofs.OpenedBinding
+import Whitefoot.OwnProofs.OtherStrandsAgree
+import Whitefoot.OwnProofs.OwedDelivery
+import Whitefoot.OwnProofs.Receivers
+import Whitefoot.OwnProofs.StepSharesClose
 import Whitefoot.TargetLayout
 import Whitefoot.StartTyped
 import Whitefoot.OwnTypes
@@ -1416,6 +1436,9 @@ import Whitefoot.RegionReads
 import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.ConcurrencyProof.StandingFrames
+import Whitefoot.ConcurrencyProof.FlowRows
+import Whitefoot.ReferenceLedgerProof
 import Whitefoot.StatementCover
 import Whitefoot.CellStatements
 import Whitefoot.SourceSiblings
@@ -1430,6 +1453,7 @@ import Whitefoot.SafetyPremises.States
 import Whitefoot.SafetyPremises.Contexts
 import Whitefoot.SafetyPremises.Rows
 import Whitefoot.SafetyPremises.Composition
+import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.Start
@@ -1555,6 +1579,8 @@ import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.Forms.Params
+import Whitefoot.DescribeProof.Forms.Grown
 import Whitefoot.DescribeProof.Forms.Following
 import Whitefoot.DescribeProof.Forms.Leaving
 import Whitefoot.DescribeProof.Forms.RowEnd
@@ -1580,6 +1606,17 @@ import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.EdgeEnd
+import Whitefoot.DescribeProof.Forms.EdgeRoots
+import Whitefoot.DescribeProof.Forms.Closing
+import Whitefoot.DescribeProof.Forms.Hidden
+import Whitefoot.DescribeProof.Forms.RootNames
+import Whitefoot.DescribeProof.Forms.PlainTrees
+import Whitefoot.DescribeProof.Forms.Landing
+import Whitefoot.DescribeProof.Forms.PlainRows
+import Whitefoot.DescribeProof.Forms.RootsApart
+import Whitefoot.DescribeProof.Forms.Formals
+import Whitefoot.DescribeProof.Forms.Closed
+import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.PassedArguments
@@ -1597,6 +1634,7 @@ import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.RowCalls
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
@@ -1629,7 +1667,9 @@ import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.DescribeProof.SiteOnward
 import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
+import Whitefoot.DescribeProof.AlikeOverlay
 import Whitefoot.DescribeProof.VersionsKept
+import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
@@ -1704,6 +1744,7 @@ import Whitefoot.DescribeProof.RootTypes.Edges
 import Whitefoot.DescribeProof.RootTypes.Stmt
 import Whitefoot.DescribeProof.RootTypes.Edged
 import Whitefoot.DescribeProof.RootTypes.Slots
+import Whitefoot.DescribeProof.RootTypes.Assigned
 import Whitefoot.DescribeProof.RootTypes.Taken
 import Whitefoot.DescribeProof.RootTypes.Rowed
 import Whitefoot.DescribeProof.RootTypes.Proved

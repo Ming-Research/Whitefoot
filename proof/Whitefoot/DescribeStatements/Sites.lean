@@ -4,7 +4,8 @@ import Whitefoot.DescribeStatements.Headers
 The site step begins the members from the activation that
 reached the site and carries the member return to its next point.
 `DescribeProof/SiteReturns.lean` uses `HeaderPartsFollow` where a site
-precedes a loop header.
+precedes a loop header. `DescribeProof/HeaderParts.lean` proves that a
+partially written referent's version follows the store at the header.
 -/
 
 namespace Kernel
