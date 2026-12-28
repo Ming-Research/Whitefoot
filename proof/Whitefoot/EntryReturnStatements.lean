@@ -638,9 +638,9 @@ structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ 
 /-- What a call of the host is. The activation goes on from one of the call's
 continuations, by an arrival after the call that is `StoreKept`: what the host
 wrote is apart from what another root reads, and lies where the call's row says.
-The outcome meets the postconditions (`HostMeets.outcomes`,
-`HostArgumentsAgree`). The writes also need the types of the individual
-targets (`HostGives`), including each selected element of a range. A call that ends the execution goes on
+The outcome meets the postconditions, and each value written is of the type of
+the place it goes to, each selected element of a range included
+(`hostGives_of_base`). A call that ends the execution goes on
 nowhere, so nothing is said of it here. -/
 def HostCallDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=

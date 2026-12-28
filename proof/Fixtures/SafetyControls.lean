@@ -42,6 +42,10 @@ the answer is known.
   judgment accepts it.
 - `wrongOutcome_not_hostMeets`: a host that answers a call with a value of
   another type than its declaration's fails the trusted base's condition.
+- `filling_hostMeets` and `wrongLast_not_hostMeets`: a host that writes through
+  an argument that selects a range meets the condition with no element, a
+  shorter answer, a full one and one too long, and fails it with a value of
+  another type at the last element.
 -/
 
 namespace Kernel.SafetyControls
@@ -1244,5 +1248,95 @@ theorem wrongOutcome_not_hostMeets (permits : HostPermits)
 -- other.
 #guard typedHeld firstCaseStateSetting (.owned (.int 64 false 3)) (MT.owned (.int 64 false))
 #guard !typedHeld firstCaseStateSetting (.owned .unit) (MT.owned (.int 64 false))
+
+/-! ## A host that writes through a range -/
+
+/-- The first case's setting with references to runs of bytes, and a row that
+writes through the parameter `dest`. -/
+def rangeSetting : StateSetting :=
+  { firstCaseStateSetting with
+    referent := fun
+      | .ref (.one t) => some (MT.owned t)
+      | .ref (.run paged t) => some (MT.owned (.run paged t))
+      | _ => none
+    element := fun
+      | .owned (.run _ t) => some (MT.owned t)
+      | _ => none
+    rowWrites := fun _ => [("dest", { path := [] })] }
+
+/-- The `n` bytes the call's argument selects. -/
+def filled (n : Nat) : List Place := (List.range n).map fun i => (Place.binding ([], 0) "bytes").below [i]
+
+/-- A code whose one row calls a host function that writes the `n` bytes. -/
+structure FillCall where
+  n : Nat
+
+instance : Code FillCall Nat where
+  entry _ := 0
+  rowAt c _ act := .finish (.host "fill" [] true (Place.binding act "x") (filled c.n) 1)
+
+/-- The call's declaration. No list of types of a fixed length can give the
+type of each written byte, so it lists none. -/
+def fillDeclaration (_ : String) : Option (EntrySig rangeSetting × MT × List MT) :=
+  some ({ fn := "fill", params := [], ctx := {},
+          contract := { params := [], result := "result", requires := [], ensures := [] } },
+    MT.owned .unit, [])
+
+/-- What the call's argument holds. -/
+def fillParams (n : Nat) : List (RootEntry rangeSetting.toRelSetting) :=
+  [{ name := "dest", root := .binding ([], 0) "bytes"
+     held := .range (Place.binding ([], 0) "bytes").run (filled n) [], ty := MT.ref (.run false (.int 8 false)) }]
+
+/-- The environment whose host writes `values` at every call. -/
+def filling (values : List Held) : Env :=
+  { inputs := { hostOutcome := fun _ _ => .owned .unit, hostWrites := fun _ _ => values } }
+
+/-- Whether the values fit the bytes they go to. -/
+def fillFits (n : Nat) (values : List Held) : Bool :=
+  (hostTargets? rangeSetting (fillParams n) ["dest"]).all fun targets => hostWritesFit rangeSetting targets values
+
+theorem filling_hostMeets {n : Nat} {values : List Held} (fits : fillFits n values = true) :
+    HostMeets (fun _ => True) rangeSetting ValidityDigest.ofTrace fillDeclaration (fun _ _ _ => fillParams n)
+      (fun _ => none) (FillCall.mk n) (filling values) (Machine.start (FillCall.mk n)) := by
+  refine { histories := fun _ _ => trivial, outcomes := ?_, inputs := ?_, status := ?_ }
+  · intro m s st f store evs fn args waits dest writes next sig ty written _ _ declared
+    cases declared
+    refine ⟨fun targets selected => ?_, ⟨_, rfl⟩, rfl, fun e he => by cases he⟩
+    have selected : hostTargets? rangeSetting (fillParams n) ["dest"] = some targets := selected
+    unfold fillFits at fits
+    rw [selected] at fits
+    exact fits
+  · intro m s st f store evs dest next ty _ row
+    exact absurd row (by simp [Code.rowAt, execRow])
+  · intro n h e
+    cases e
+
+theorem fits_of_hostMeets {permits : HostPermits} {n : Nat} {values : List Held} {inputTy : Nat → Option MT}
+    (h : HostMeets permits rangeSetting ValidityDigest.ofTrace fillDeclaration (fun _ _ _ => fillParams n) inputTy
+      (FillCall.mk n) (filling values) (Machine.start (FillCall.mk n))) : fillFits n values = true := by
+  have met := (h.outcomes (Machine.start (FillCall.mk n)) [] _ _ _ _ "fill" [] true _ (filled n) 1 _ _ _
+    ⟨.refl _, rfl, rfl, rfl, rfl, [], rfl⟩ rfl rfl).1
+  unfold fillFits
+  cases selected : hostTargets? rangeSetting (fillParams n) ["dest"] with
+  | none => rfl
+  | some targets => exact met targets selected
+
+private def byte (z : Int) : Held := .owned (.int 8 false z)
+
+-- The argument selects each of its bytes, and none where the range is empty.
+#guard (hostTargets? rangeSetting (fillParams 3) ["dest"]).map (·.map Prod.fst) == some (filled 3)
+#guard (hostTargets? rangeSetting (fillParams 0) ["dest"]).map (·.map Prod.fst) == some []
+
+-- An empty range, no answer, a shorter one, a full one and one too long.
+#guard [(0, []), (3, []), (3, [byte 1]), (3, [byte 1, byte 2, byte 3]), (3, [byte 1, byte 2, byte 3, .owned .unit])].all
+  fun (n, values) => fillFits n values
+
+/-- A value of another type at the last of three bytes, after two of the right
+one, fails the host's condition, whatever histories the host is permitted. -/
+theorem wrongLast_not_hostMeets (permits : HostPermits) (inputTy : Nat → Option MT) :
+    ¬ HostMeets permits rangeSetting ValidityDigest.ofTrace fillDeclaration (fun _ _ _ => fillParams 3) inputTy
+      (FillCall.mk 3) (filling [.owned (.int 8 false 1), .owned (.int 8 false 2), .owned .unit])
+      (Machine.start (FillCall.mk 3)) := fun h =>
+  absurd (fits_of_hostMeets h) (by decide +kernel)
 
 end Kernel.SafetyControls
