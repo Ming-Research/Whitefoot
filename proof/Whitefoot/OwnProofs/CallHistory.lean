@@ -17,7 +17,7 @@ import Whitefoot.OwnProofs.WaitingWrites
 
 A reference an activation holds selects nothing newer (`EarlierRefs`), so an
 older frame observes nothing of a newer one (`BelowView`). A return finds the
-place its result goes to (`Realized.StepFrom.returnSite`) from the call each
+place its result goes to (`SeqRun.StepFrom.returnSite`) from the call each
 frame remembers (`StackCalls.lean`). None of this asks the program to be
 sequential.
 -/
@@ -1511,7 +1511,7 @@ theorem SeqRun.Reached.savedResults {fn j : Nat} {cb : Body Ty}
       ∀ (i : Nat) d, f.dests[i]? = some d → ∃ t, cb.results[i]? = some t ∧ R.ResultSite m.store g fn d t := by
   obtain ⟨_, _, prev, sid, caller, site, post, events, entry, args, hprev, hrun, hact, hr, heq, kept⟩ :=
     h.returnSite live found hs
-  obtain ⟨fi, k, hsite, hz⟩ := realizes_at h.1 hrun
+  obtain ⟨fi, k, hsite, hz⟩ := realizes_at hprev.1 hrun
   unfold Realized.result at hr
   rw [hr] at hz
   obtain ⟨c, a, node, hat, ha, hl⟩ := stepRealizes_ok hz

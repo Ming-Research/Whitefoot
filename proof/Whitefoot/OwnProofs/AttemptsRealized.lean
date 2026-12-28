@@ -820,7 +820,7 @@ open AttemptsRealized
 
 /-- A row that completes, claims nothing but cells' words and realizes its node attempts its
 node's accesses at every point it reaches (`RowsAttemptTheirNode`), in an
-execution whose derived facts and constants hold (`Realized.Reached`). -/
+execution whose derived facts and constants hold (`SeqRun.Reached`). -/
 theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {c : Ctx Ty} {a : AState Ty}
     {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}

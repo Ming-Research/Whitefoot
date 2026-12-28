@@ -995,7 +995,7 @@ theorem step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exit
 
 /-- The handles a run starts with name objects of its start, at the types of
 their states. -/
-theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
+theorem typed_start {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) :
     Typed R (startCreations R) (Machine.start R.code : Machine P) := by
   have entry := StartState.realized reach.1
   have apart : ∀ {x : String} {v : Owned}, (x, v) ∈ (Code.entryStart (P := P) R.code).caller →
@@ -1020,7 +1020,7 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
         have first : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
         obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (first.symm.trans point))
         rcases held.binding rfl with ⟨_, arg⟩ | ⟨eq, _, _, lent⟩
-        · exact passed_good reach (StartState.names reach.1 reach.2.2.1.start)
+        · exact passed_good reach (StartState.names reach.1 reach.2.2.2.2.2)
             (fun p mem => mem_startCreations.mpr (entry.heldByArgs p.1 p.2 mem)) arg named
         · exact absurd (act.trans eq) (apart lent)
       · simp only [NodeMap.callerTy] at outer
@@ -1043,7 +1043,7 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
     cases result
 
 /-- The start of a run keeps the count of its handles, and their types. -/
-theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ H, hist = some H → H = startCreations R) :
+theorem start {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (first : ∀ H, hist = some H → H = startCreations R) :
     Count R (fun _ => 0) (Machine.start R.code : Machine P) hist := by
   have entry := StartState.realized reach.1
   have state : ∀ {k : ObjKind} {o v}, (Machine.start R.code : Machine P).store.root? (k.root o) = some v →
@@ -1272,10 +1272,10 @@ theorem shifted (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) {m' 
 /-- A machine that has not ended, each before it reached, holds its handles at
 the types of the creations on each path to it, in a run some machine of which
 is reached (`base`), which says what the start is. -/
-theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
+theorem trailed {now : Prop} (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
     (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exits : R.ExitsWalkTheirType)
     (starts : R.StartsWalkTheirType) (runs : ∀ m, R.Reached m → R.AgreedRun m) {z : Machine P} {K : Machine P → Prop}
-    (base : R.ReachedWith K z) {H : List (ObjId × ObjKind × Ty)} (trail : Trail R m H) :
+    (base : R.ReachedOver now K z) {H : List (ObjId × ObjKind × Ty)} (trail : Trail R m H) :
     (∀ u src, R.At u → R.Goes u src m → R.Reached u) →
       m.ended = none → Count R (fun _ => 0) m (some H) := by
   have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × ObjKind × Ty)}, R.Reached m → Grows R H H' m s →
@@ -1299,7 +1299,7 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
     have step : stepAt R.code R.env m (.strand s) = some m' := by
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ := made
       exact SeqRun.At.ran running taken
-    exact goes here (before.grows_made here.1 made taken) (fun _ => (here.2.2.1.tail taken).home) step
+    exact goes here (before.grows_made here.1 made) (fun _ => (here.2.2.1.tail taken).home) step
       (ih (fun _ _ path next => here.before path next) (unended step)) live
   | @kept m m' H src before none_ taken ih =>
     intro earlier live
@@ -1335,8 +1335,8 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
         rw [← Option.some.inj eq]
         exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept here.1 still)
           (StatementBindings.production_back here taken) (.inr fun st hst f s os cap o ho =>
-            (begin_typed rows here.bare old.registry (before.once here.1) (old.typed _ rfl) hst
-              alive (here.2.2.1.calm room) cap ho).imp fun _ h => h.1)) homes taken
+            (begin_typed rows here.bare old.registry (fun _ _ _ a b => before.once here.1 _ _ _ a b)
+              (old.typed _ rfl) hst alive (here.2.2.1.calm room) cap ho).imp fun _ h => h.1)) homes taken
     | terminate =>
       obtain ⟨_, ended, _⟩ := stepAt_terminate taken
       rw [ended] at live

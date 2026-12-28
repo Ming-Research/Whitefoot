@@ -27,11 +27,12 @@ local notation "mapped" => strand Point.own (stack R.nodeOf) (boundary sizes)
 local notation "S" => inOrder R sizes last
 
 /-- What the relation says of an execution's entry, rows and captured symbols. -/
-theorem relation_parts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
+theorem relation_parts {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     (∀ a, PointReading.act (Code.entry (P := P) R.code) a = a) ∧
-      (∀ u, NoneTaken u → RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) ∧
-      CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, ⟨_, entry⟩, _, ⟨rows, _⟩, _, kept, _⟩ := real
+      (∀ u, on u → RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) ∧
+      ∀ u w src, over u src w → CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val u w src := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, ⟨_, entry⟩, _, rows, _, kept, _⟩ := real
   exact ⟨entry, rows, kept⟩
 
 /-- The premises of chapter 7 at the last machine of the run. -/
@@ -39,7 +40,8 @@ theorem Ordered.premises (h : Ordered R sizes last)
     (given : RunPremises R.code R.env R.tc R.pr R.prog R.nodeOf R.val last) :
     (S).premises (view last) := by
   obtain ⟨real, holds, _, record, race, constants, facts⟩ := given
-  exact ⟨h.realizes real (h.captures (relation_parts real).2.2), h.answers holds, h.here, record, race, constants,
+  exact ⟨(h.realizes real (h.captures (relation_parts real).2.2)).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial),
+    fun v _ => h.answers holds v, h.here, record, race, constants,
     h.passedFacts facts _⟩
 
 /-- A machine that meets the premises is the last one of a run. -/
@@ -294,8 +296,10 @@ private theorem reached_view {sizes : Extra} (h : Ordered R sizes m)
     (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m) ∧
       (inOrder R sizes m).AgreedRun (InOrder.project (ofExtra sizes) R.nodeOf m) ∧
       HandlesCountedIn (InOrder.project (ofExtra sizes) R.nodeOf m) := by
+  have real := real.mono (on' := UpTo R.code R.env m) (over' := Crossed R.code R.env m) (fun _ _ => trivial)
+    (fun _ _ _ _ => trivial)
   have all := SeqRun.reached_of_realizes (R := inOrder R sizes m) (h.realizes real (h.captures (relation_parts real).2.2))
-    (h.answers holds) constants (h.keepsHandles keeps) (h.quietHosts bare) (h.exits exits) (h.starts starts) waiting
+    (h.answers fun u _ => holds u) constants (h.keepsHandles keeps) (h.quietHosts bare) (h.exits exits) (h.starts starts) waiting
     (h.stateContents contents) (h.keepsHandleTypes rows) plain _ h.here
   exact ⟨all.1, all.2.2.1, all.2.2.2⟩
 
@@ -312,15 +316,14 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
     m.record = true ∧ PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m ∧ HandlesCountedIn m := by
   have made : ∀ {u : Machine P} {sizes : Extra}, NoneTaken u →
       StepPath (Timed R.code R.env sizes) (Machine.start R.code) u → Ordered R sizes u := fun limit path =>
-    ordered_of_read path limit (relation_parts real).1 (relation_parts real).2.1
+    ordered_of_read path limit (relation_parts real).1 fun u _ => (relation_parts real).2.1 u trivial
   obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
   obtain ⟨_, agreed, counted⟩ :=
     reached_view (made limit path) real holds constants keeps bare exits starts waiting contents rows plain
   refine ⟨agreed.agree.1, fun u start finish => ?_, fun o ob look alive => ?_⟩
   · have before := limit.before start finish
     exact facts_of_runs (fun path => made before path) start before (contents u ⟨start, before⟩) fun sizes h =>
-      (reached_view h real holds constants keeps bare exits starts waiting contents rows plain).1.2.2.2.2 _ h.here
-        (StepPath.refl _)
+      (reached_view h real holds constants keeps bare exits starts waiting contents rows plain).1.2.1.toMachineFacts
   · exact (counted o ob look alive).trans (held_view m o)
 
 /-- The premises of the statements about runs, at a machine of such an execution
@@ -336,7 +339,7 @@ theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pr
     RunPremises R.code R.env R.tc R.pr R.prog R.nodeOf R.val m := by
   obtain ⟨record, facts, _⟩ :=
     reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain reach limit
-  exact ⟨real, holds, ⟨reach, limit⟩, record, clean, constants, facts⟩
+  exact .of_realizes real holds reach limit record clean constants facts
 
 /-! ## The stops -/
 

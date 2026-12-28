@@ -300,9 +300,9 @@ theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCo
     rw [no_held_handles (h v hv)]
     rfl
 
-theorem cells_lawful {K : Machine P → Prop} (reach : R.ReachedWith K m) : LawfulCells R.tc := by
+theorem cells_lawful {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) : LawfulCells R.tc := by
   have all := reach.1
-  unfold SeqRun.realizes at all
+  unfold SeqRun.RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-- A creation gives a walk that visits its state or value exactly, and nothing
@@ -323,10 +323,8 @@ theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d 
       rw [hk.1.1.1.2]
       exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
     · contradiction
-  · have creates : R.creationsWalk := by
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := reach.1
-      exact h.1
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ := creates m s st f store evs k w v d n running res
+  · have creates := (SeqRun.realizesAt_of (R := R) (m := m) reach.1 (.inr ⟨trivial, rfl⟩)).walks
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ := creates s st f store evs k w v d n running res
     exact ReleaseWalks.releaseWalk_bare none_
 
 /-- The places a row leaves to its control to write own nothing, where they

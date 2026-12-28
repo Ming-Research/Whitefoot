@@ -110,11 +110,11 @@ theorem entered (d : RowPart C P Ty) (runs : String → Option Bool)
   shared := d.shared
 
 theorem answered (d : RowPart C P Ty) (runs : String → Option Bool) : (site d runs).Judged where
-  answers := d.reached.2.1 _ _ _ _ _ _ d.running d.point
+  answers := d.reached.known.answers _ _ _ _ _ d.running d.point
   grounds := by
     intro p q yes
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := d.reached.1
-    obtain ⟨fn, j, point, _, _, grounds⟩ := steps d.m d.strand d.st d.f d.running
+    obtain ⟨fn, j, point, _, _, grounds⟩ := steps d.m (.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
     rw [d.point] at point
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
     obtain ⟨b, body, ground⟩ := grounds p q yes

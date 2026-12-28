@@ -714,10 +714,12 @@ already passed the program's row check. It needs no frame invariant. -/
 theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
     {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     (hrun : R.Running m s st f) (hnode : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hres : R.result m st f = .ok store evs ctl)
-    {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) (ho : OutsideActivation f.act a.place) :
+    {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) (ho : OutsideActivation f.act a.place)
+    (here : R.At m → on m := by realized_here) :
     ∃ e ∈ b.row, e.cat = .writes ∧
       ∃ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
         q.covers a.place = true := by

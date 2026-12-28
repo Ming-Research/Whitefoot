@@ -667,7 +667,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
         obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
         obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
         have run := allAgree_of_agreeing returnAgrees R m here
-        exact t.step fixed ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2, goesStep⟩ direct deep
+        exact t.step fixed ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 goesStep, goesStep⟩ direct deep
           fun empty => goes_before next.2.2.1 rest.above (goes empty)
       | host s => exact t.produce fixed here (allAgree_of_agreeing returnAgrees R m here) step
       | terminate =>

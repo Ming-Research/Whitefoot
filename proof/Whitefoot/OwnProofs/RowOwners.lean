@@ -2576,7 +2576,8 @@ theorem state_facts {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
 
 /-- The same of a node of a realized program. -/
 theorem node_facts {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    {input : AState Ty} (real : R.realizes)
+    {input : AState Ty} {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (real : R.RealizesOn on over)
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input) :
     RInv (ctxAt R.tc (R.pr fn) b j) input ∧
       ∀ e ∈ node.evs, EvOk (ctxAt R.tc (R.pr fn) b j) R.prog fn e :=

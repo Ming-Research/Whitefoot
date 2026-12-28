@@ -235,33 +235,23 @@ theorem running {R : SeqRun C P Ty} (here : R.At (Machine.start R.code)) :
 variable [DecidableEq Ty] {R : SeqRun C P Ty}
 
 /-- What a realized run establishes of its entry's call. -/
-theorem realized (h : R.realizes) :
+theorem realized {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (h : R.RealizesOn on over) :
     EntryRealized (P := P) R.code R.tc R.prog R.nodeOf := h.2.2.2.2.2.2.2.2.2.2.1.1
 
-/-- The entry's function has a body with a first node. -/
-theorem entry_body (h : R.realizes) (at_ : R.At (Machine.start R.code)) :
-    ∃ b, R.prog[0]? = some b ∧ 0 < b.nodes.length := by
-  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := h.2.2.2.2.2.2.2.2.2.1
-  obtain ⟨fn, j, here, step⟩ := realizes_at h (running at_)
-  have same : (0, 0) = (fn, j) := Option.some.inj (point.symm.trans here)
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  unfold stepRealizes stepRealizesAt at step
-  split at step
-  · cases step
-  · rename_i c a node hat
-    obtain ⟨b, hb, _, hnode, _⟩ := nodeAt?_some hat
-    exact ⟨b, hb, (List.getElem?_eq_some_iff.mp hnode).1⟩
-
 /-- The arguments carry the names a call of the entry's function binds. -/
-theorem names (h : R.realizes) (at_ : R.At (Machine.start R.code)) :
+theorem names {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (h : R.RealizesOn on over)
+    (first : ∃ b, R.prog[0]? = some b ∧ 0 < b.nodes.length) :
     (Code.entryStart (P := P) R.code).args.map Prod.fst = ((R.prog[0]?).map Body.boundNames).getD [] := by
-  obtain ⟨b, body, _⟩ := entry_body h at_
+  obtain ⟨b, body, _⟩ := first
   rw [body]
   exact ((realized h).args b body).names
 
 /-- An argument that is a reference is bound to a reference parameter or to
 its entry copy. -/
-theorem reference_names (h : R.realizes) {b : Body Ty}
+theorem reference_names {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (h : R.RealizesOn on over) {b : Body Ty}
     (body : R.prog[0]? = some b) {x : String} {held : Held}
     (arg : (x, held) ∈ (Code.entryStart (P := P) R.code).args) (ref : held.targets.isSome = true) :
     ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) := by

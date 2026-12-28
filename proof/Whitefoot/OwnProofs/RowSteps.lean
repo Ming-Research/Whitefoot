@@ -1280,7 +1280,7 @@ end
 it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, as are both invariants at the machines before
-the row, and `Realized.StepFrom` supplies them. The typed
+the row, and `SeqRun.StepFrom` supplies them. The typed
 position of each valid holder at the row's end is `RowSelected`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)

@@ -39,7 +39,9 @@ theorem own_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {s
       ∀ t holding, t ≠ s → ∀ e ∈ new, EvApart (Readable R.order.home t holding) e)
     (hrec : m'.record = m.record) (hroots : ∀ x ∈ m'.store.roots, x ∈ m.store.roots) :
     R.AllAgree m' := by
-  obtain ⟨reach, agree, _, step, _, _, _, goes⟩ := hfrom
+  have carries := hfrom.carries
+  have goes := hfrom.goes
+  obtain ⟨reach, agree, _, step, _⟩ := hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1
@@ -68,7 +70,7 @@ theorem own_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {s
         ∀ e ∈ new1, EvApart (Readable R.order.home t other.holding) e := by
       obtain ⟨new, htrace, hapart⟩ := hnew
       exact ⟨new, [], by simpa using htrace, hapart t other.holding hts, by simp⟩
-    exact ExitOthers.stackAgrees_of_unread hS reach hend goes hother hother' rfl (hsame t other.holding hts)
+    exact ExitOthers.stackAgrees_of_unread hS reach carries hend goes hother hother' rfl (hsame t other.holding hts)
       hrangeOld hrange hadd old
 
 end
@@ -181,7 +183,9 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
       ∀ e ∈ new, ∃ roots, e.kind = .scopeEnd roots ∧ ∀ r ∈ roots, ∃ n, r = .binding a n)
     {holes releasing : List Place} (old : R.StackAgrees m holes releasing st.frames) :
     R.StackAgrees m' holes releasing st.frames := by
-  obtain ⟨reach, _, hst, step, _, _, _, goes⟩ := hfrom
+  have carries := hfrom.carries
+  have goes := hfrom.goes
+  obtain ⟨reach, _, hst, step, _⟩ := hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1
@@ -253,7 +257,7 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
       NamedIn (Kept R.order (R.order.home a.1) g0.act a st.holding) m.store k.act x := fun k hk x states =>
     namedIn_of (A := Below R.order a) (fun _ below held => below.kept held) (bounded k.act x (inFrames k hk x)) states
   have reach' : R.At m' := reach.2.2.1.tail goes
-  have carried := val_of_kept (R := R) (src := .strand (R.order.home a.1)) reach.1 reach.2.2.1 (fun h => nomatch h) goes hst hst' hfr
+  have carried := val_of_kept (R := R) (src := .strand (R.order.home a.1)) carries reach.2.2.1 (fun h => nomatch h) goes hst hst' hfr
   have apart : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart (Kept R.order (R.order.home a.1) g0.act a st.holding) e) ∧
       ∀ e ∈ new1, EvApart (Kept R.order (R.order.home a.1) g0.act a st.holding) e := by

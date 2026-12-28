@@ -41,7 +41,7 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
         exact ExitOthers.rangesWellFormed_of_frameAgrees agrees
       obtain ⟨new, after, apart⟩ := quiet.events
       rw [← frames]
-      exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach live hfrom.2.2.2.2.2.2.2 hother kept rfl
+      exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach hfrom.carries live hfrom.goes hother kept rfl
         (reach.2.2.1.same_of_quiet (src := .strand s) step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
         ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
   · exact (owedStepAgrees C P Ty R m m' s st hfrom pending).2 going t other kept

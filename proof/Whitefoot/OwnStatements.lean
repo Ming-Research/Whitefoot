@@ -8,7 +8,7 @@ import Whitefoot.Concurrency
 The sentences of chapter 7 that state a consequence rather than a judgment,
 each written as a closed `Prop`. A statement about runs speaks of any code
 that realizes an accepted program (`RealizesProgram`), in a run that keeps
-its trace, where the node's answers hold (`FrameAnswersThroughout`)
+its trace, where the node's answers hold (`ProvesHolds`)
 and which has no race (part L12). `lake exe
 theorems` says which are proved.
 -/

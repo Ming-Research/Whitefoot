@@ -4,7 +4,7 @@ import Whitefoot.OwnProofs.MemberSource
 # The captured symbols of an execution read in order
 
 The relation keeps the values of captured symbols between the frames that speak
-for one activation before and after a step (`CapturesKept`). A step of
+for one activation before and after a step (`CapturesKeptOn`). A step of
 the run that reads one step of the execution keeps them by that. The steps
 beside a machine between two boundaries (`Mid`) read one machine of the
 execution, and the last of them carries what its whole step does.
@@ -151,7 +151,7 @@ theorem Shows.reads {u : Machine P} {a : Machine (Point P)} (shows_ : Shows R si
 /-- What a step of the execution carries, for the run's reading of the machine
 it leaves and of the one it comes to. -/
 theorem carried_view {u w : Machine P} {src : StepSource}
-    (kept : CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (kept : CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val u w src)
     (stoodU : Stood R.nodeOf R.prog u) (stoodW : Stood R.nodeOf R.prog w)
     (reach : Reaches R.code R.env (Machine.start R.code) u) (limit : NoneTaken w) (ne : src ≠ .terminate)
     (step : stepAt R.code R.env u src = some w) {a : Machine (Point P)} {t t' : StrandId} {st : Strand (Point P)}
@@ -184,7 +184,7 @@ theorem carried_view {u w : Machine P} {src : StepSource}
     stackRootTy_keys (n := R.nodeOf) (n' := nodes R.nodeOf) R.prog w.store rfl (standing_keys R.code standY)
   -- the clause of the relation for a frame shown of `u` and one shown of `w`
   have real : ∀ k ∈ stack R.nodeOf x.frames, k.act = g.act → g' ∈ stack R.nodeOf y.frames → _ :=
-    fun k mem same mem' => kept u w src t t' x y (original k) (original g') reach limit ne step found
+    fun k mem same mem' => kept t t' x y (original k) (original g') reach limit ne step found
       (by rw [speakX]; exact List.mem_map_of_mem mem) found'
       ((standing_original R.code standY g' mem').1.symm.trans
         ((act.trans same.symm).trans (standing_original R.code standX k mem).1))
@@ -225,8 +225,10 @@ theorem moving_idle {q : Point P} (moves : moving R q = true) : idle R q = true 
 /-- The steps of the run keep the values of the captured symbols, as those of
 the execution do. -/
 theorem Ordered.captures (h : Ordered R sizes last)
-    (kept : CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : (S).capturesKept := by
-  intro a b src t t' st st' g g' _ ne goes found mem found' act
+    (kept : ∀ u w src, Crossed R.code R.env last u src w →
+      CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val u w src)
+    (a b : Machine (Point P)) (src : StepSource) : (S).capturesKeptOn a b src := by
+  intro t t' st st' g g' _ ne goes found mem found' act
   have goes : schedule R sizes last (Piece R sizes last) a src b := goes
   rcases goes with ⟨u, w, start, timed, finish, rfl, rfl, _⟩ |
     ⟨u, t₀, w, start, timed, finish, rfl, before, after, _, _, keeping⟩
@@ -234,14 +236,14 @@ theorem Ordered.captures (h : Ordered R sizes last)
     have pw : Passed R sizes last w := ⟨start.tail timed, finish⟩
     obtain ⟨x, fx, rx⟩ := Shows.reads (last := last) (.inl rfl) found
     obtain ⟨y, fy, rfl⟩ := view_strand found'
-    have all := carried_view kept (h.stood p) (h.stood pw) p.reach (h.untaken pw) ne timed.1 fx rx mem fy act
+    have all := carried_view (kept u w src ⟨p.reach, timed.1, finish⟩) (h.stood p) (h.stood pw) p.reach (h.untaken pw) ne timed.1 fx rx mem fy act
     exact ⟨fun rest shape => .inr (all.1 rest shape), all.2⟩
   have p : Passed R sizes last u := ⟨start, .step _ _ _ _ timed.1 finish⟩
   obtain ⟨x, fx, rx⟩ := Shows.reads (last := last) (before.imp id fun mid => ⟨t₀, mid⟩) found
   rcases after with rfl | mid
   · have pw : Passed R sizes last w := ⟨start.tail timed, finish⟩
     obtain ⟨y, fy, rfl⟩ := view_strand found'
-    have all := carried_view kept (h.stood p) (h.stood pw) p.reach (h.untaken pw) ne timed.1 fx rx mem fy act
+    have all := carried_view (kept u w src ⟨p.reach, timed.1, finish⟩) (h.stood p) (h.stood pw) p.reach (h.untaken pw) ne timed.1 fx rx mem fy act
     exact ⟨fun rest shape => .inr (all.1 rest shape), all.2⟩
   obtain ⟨y, fy, ry⟩ := Shows.reads (last := last) (.inr ⟨t₀, mid⟩) found'
   have memX := List.mem_of_find?_eq_some fx

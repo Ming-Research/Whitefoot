@@ -76,7 +76,9 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
   · cases taken
 
 /-- Each object of the list is recorded with its kind. -/
-theorem listed_kind (real : R.realizes) (trail : Trail R m H) : ∀ o t, (o, t) ∈ H → KindIs m o t.1 := by
+theorem listed_kind {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (real : R.RealizesOn on over) (trail : Trail R m H) :
+    ∀ o t, (o, t) ∈ H → KindIs m o t.1 := by
   have goes : ∀ {u v : Machine P} {src : StepSource}, R.At u → R.Goes u src v → ∀ {o k}, KindIs u o k → KindIs v o k := by
     intro u v src here goes o k kind
     cases here.steps goes with
@@ -103,8 +105,9 @@ theorem listed_kind (real : R.realizes) (trail : Trail R m H) : ∀ o t, (o, t) 
     · exact goes before.reaches step (ih o t mem)
   | kept before _ step ih => exact fun o t mem => goes before.reaches step (ih o t mem)
 
-/-- The store has the word of each cell a stored handle names. -/
-theorem words_there (bare : R.ReachedWith (fun _ => True) m) (trail : Trail R m H)
+/-- The store has the word of each cell a stored handle names. It asks nothing
+of the machine's own row. -/
+theorem words_there {now : Prop} (bare : R.ReachedOver now (fun _ => True) m) (trail : Trail R m H)
     (count : Count R (fun _ => 0) m (some H)) : WordsThereOn R.tc R.prog R.nodeOf (·.frames) m := by
   intro _ st mem q o t get address names
   obtain ⟨handle, names⟩ := Bool.and_eq_true_iff.mp names

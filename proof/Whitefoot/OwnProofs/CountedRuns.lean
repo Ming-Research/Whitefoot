@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.OwnProofs.CountSteps
@@ -26,9 +27,9 @@ a machine rests on the types of the handles the machine holds, which the count
 carries from the machines before it (`CountSteps.trailed`). The count and the life of the objects need one
 induction. Each of these two facts at a machine rests on the
 other at the machines before it: the count reads that such an object lives
-(`Realized.Reached`), and such an object lives because its statement is one of
+(`SeqRun.Reached`), and such an object lives because its statement is one of
 the handles counted and an object with a handle ends its life in no single
-step (`HeldLive.All.step`). `Realized.Reached` of a machine speaks of every
+step (`HeldLive.All.step`). `SeqRun.Reached` of a machine speaks of every
 machine that reaches it, by whatever path, so the induction is not on one path
 but on what the strands have taken (`Machine.taken`), which rises at each step.
 
@@ -37,6 +38,14 @@ machinery over part L4's relation and part L1's machine.
 -/
 
 namespace Kernel
+/-- The source of the first taken launch still has all its answers.
+The destination of that launch is outside this restriction. -/
+theorem Realized.answersBefore {C P Ty : Type} [Code C P] [PointReading P] {R : Realized C P Ty} {m : Machine P}
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) (ordered : NoneTaken m) :
+    ∀ u, StrictlyBefore R.code R.env m u → ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val u := by
+  rintro u ⟨reach, v, src, step, rest⟩
+  exact holds u fun x hx => ordered x (members_of_reaches reach (.step u v m src step rest) hx)
+
 namespace CountedRuns
 
 open Strands
@@ -51,7 +60,13 @@ private theorem grows {u v : Machine P} (path : R.Passes u v)
   | step a b d src first _ ih =>
     exact Nat.le_trans (Nat.le_of_lt (reach.taken_lt first)) (ih (reach.tail first))
 
-/-- What `Realized.Reached` of a machine gives there: both invariants and the
+omit [DecidableEq Ty] in
+/-- A machine stepped from before another is reached has taken fewer steps. -/
+theorem before_taken {u m : Machine P} (h : R.StrictlyBefore m u) : u.taken < m.taken := by
+  obtain ⟨reach, v, src, step, rest⟩ := h
+  exact Nat.lt_of_lt_of_le (reach.taken_lt step) (grows rest (reach.tail step))
+
+/-- What `SeqRun.Reached` of a machine gives there: both invariants and the
 count. -/
 private theorem agreed (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType) {m : Machine P} (reach : R.Reached m) :
@@ -73,7 +88,8 @@ private theorem begins (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHa
       ∃ u, (o, .shared, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
     have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
       trail passed live
-    HandleTypes.begin_typed rows bare count.registry (trail.once bare.1) (count.typed _ rfl) mem live calm cap ho
+    HandleTypes.begin_typed rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl) mem live calm
+      cap ho
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
     obtain ⟨u, listed, _⟩ := typed trail
@@ -97,7 +113,8 @@ private theorem alike (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHan
   obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
   have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
     trail passed running.2.1
-  exact HandleTypes.names_alike rows bare count.registry (trail.once bare.1) (count.typed _ rfl) running point
+  exact HandleTypes.names_alike rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl)
+    running point
 
 private theorem facts (real : R.realizes)
     (holds : R.provesHolds)
@@ -113,13 +130,15 @@ private theorem facts (real : R.realizes)
   | zero => exact fun _ _ below => absurd below (Nat.not_lt_zero _)
   | succ n ih =>
     intro m reach below
-    have bare : R.ReachedWith (fun _ => True) m := ⟨real, holds, reach, constants, fun _ _ _ => trivial⟩
+    have bare : R.ReachedWith (fun _ => True) m := .of_all
+      (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun _ _ _ => trivial
     have outside := outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare
     have passed : ∀ (u : Machine P) (src : StepSource), R.At u →
         R.Goes u src m → u.taken < n ∧ R.Reached u := fun u src before last =>
       have less : u.taken < n := Nat.lt_of_lt_of_le (before.taken_lt last) (Nat.le_of_lt_succ below)
-      ⟨less, real, holds, before, constants, fun w start path =>
-        ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
+      ⟨less, SeqRun.ReachedWith.of_all
+        (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) before constants fun w start path =>
+        ⟨ih w start (Nat.lt_of_le_of_lt (grows path start) less), holds w⟩⟩
     have before_ := fun u src before last => (passed u src before last).2
     refine ⟨?_, outside, ⟨contents m reach, begins rows plain keeps quiet exits starts bare before_⟩,
       fun _ live => ?_, alike rows plain keeps quiet exits starts bare before_⟩
@@ -162,9 +181,10 @@ theorem SeqRun.reached_of_realizes (real : R.realizes)
     (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : R.At m) :
     R.Reached m ∧ BeginsUnheld R m ∧ R.AgreedRun m ∧ HandlesCountedIn m := by
-  have here : R.Reached m := ⟨real, holds, reach, constants, fun w start _ =>
-    CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
-      (Nat.lt_succ_self _)⟩
+  have here : R.Reached m := SeqRun.ReachedWith.of_all
+    (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun w start _ =>
+    ⟨CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
+      (Nat.lt_succ_self _), holds w⟩
   exact ⟨here, beginsUnheld_of_waits waiting here, CountedRuns.agreed keeps bare exits starts here⟩
 
 /-- The objects atomic statements hold or have begun on live at every machine
@@ -194,7 +214,7 @@ theorem SeqRun.premises_of_realizes (real : R.realizes)
     R.premises m := by
   obtain ⟨here, _, run, _⟩ :=
     SeqRun.reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach
-  exact ⟨real, holds, reach, run.agree.1, clean, constants, here.2.2.2.2⟩
+  exact .of_realizes real holds reach run.agree.1 clean constants here.passedFacts
 
 end
 

@@ -41,7 +41,9 @@ theorem allAgree_of_valuedAt_kept {R : SeqRun C P Ty} {m m' : Machine P} {s : St
     (hsame : ∀ t st', m'.strand? t = some st' →
       ∃ st0, m.strand? t = some st0 ∧ st'.frames = st0.frames)
     (h : (R.valuedAt m).AllAgree m') : R.AllAgree m' := by
-  obtain ⟨hreach, _, _, _, _, _, _, hstep⟩ := hfrom
+  have carries := hfrom.carries
+  have hstep := hfrom.goes
+  obtain ⟨hreach, _⟩ := hfrom
   obtain ⟨hrec, hall⟩ := h
   refine ⟨hrec, fun hne t st' hst' => ?_⟩
   obtain ⟨st0, hst0, hfr⟩ := hsame t st' hst'
@@ -54,8 +56,8 @@ theorem allAgree_of_valuedAt_kept {R : SeqRun C P Ty} {m m' : Machine P} {s : St
     simp only [SeqRun.StackAgrees] at hag ⊢
     obtain ⟨⟨fn, j, b, a, hn, hb, ha, hf⟩, hsus⟩ := hag
     refine ⟨?_, ?_⟩
-    · exact frameAgreesAt_of_valued hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' rfl hn hb ha hf
-    · exact (suspendedAgree_after hreach.1 hreach.2.2.1 hstep hst0 hfr0 hst' hfr' (f' :: rest) st'.awaited).mp hsus
+    · exact frameAgreesAt_of_valued carries hreach.2.2.1 hstep hst0 hfr0 hst' hfr' rfl hn hb ha hf
+    · exact (suspendedAgree_after carries hreach.2.2.1 hstep hst0 hfr0 hst' hfr' (f' :: rest) st'.awaited).mp hsus
 
 end
 

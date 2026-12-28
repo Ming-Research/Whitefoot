@@ -215,11 +215,13 @@ theorem atomic_frames {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
 /-- A step of any strand from a machine a realized run reaches keeps each
 strand's frames its own. -/
 theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     {m m' : Machine P} {s : StrandId} (hrm : R.At m)
     (hsh : StrandsShape R.tc R.prog R.nodeOf m) (hinv : FramesKept R.order m.strands)
     (homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id)
-    (hstep : stepBy R.code R.env m s = some m') : FramesKept R.order m'.strands := by
+    (hstep : stepBy R.code R.env m s = some m')
+    (here : R.At m → on m := by realized_here) : FramesKept R.order m'.strands := by
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m₂ e := by
     unfold stepBy at hstep
@@ -415,12 +417,14 @@ open Strands in
 /-- Every machine a realized run reaches has the shape of its strands, and
 each strand's frames are its own, the last in an activation of its identity. -/
 theorem reached_kept {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P}
-    (hr : R.At m) :
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P}
+    (hr : R.At m)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
     StrandsShape R.tc R.prog R.nodeOf m ∧ FramesKept R.order m.strands := by
-  refine hr.invariant (fun m => StrandsShape R.tc R.prog R.nodeOf m ∧ FramesKept R.order m.strands)
-    ⟨start_shape hreal, start_framesKept fun _ => hr.start.home⟩ ?_
-  intro m₁ m₂ src hrm hq goes
+  refine hr.invariant_past (on := on) (fun m => StrandsShape R.tc R.prog R.nodeOf m ∧ FramesKept R.order m.strands)
+    ⟨start_shape hreal, start_framesKept fun _ => hr.start.home⟩ ?_ past
+  intro m₁ m₂ src hrm here _ hq goes
   cases hrm.steps goes with
   | shift sh =>
     have mem : sh.st ∈ m₁.strands := List.mem_of_find?_eq_some sh.found
@@ -436,7 +440,7 @@ theorem reached_kept {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : S
   cases src with
   | strand s =>
     have hs : stepBy R.code R.env m₁ s = some m₂ := hstep
-    exact ⟨step_shape hreal hrm hq.1 hs, step_framesKept hreal hrm hq.1 hq.2 (fun _ => (hrm.tail goes).home) hs⟩
+    exact ⟨step_shape hreal hrm hq.1 hs here, step_framesKept hreal hrm hq.1 hq.2 (fun _ => (hrm.tail goes).home) hs here⟩
   | host s =>
     obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, _, eq⟩ := HostCalls.produced_strands hstep
     refine ⟨StrandsShape.produce hq.1 hstep, ?_⟩
@@ -450,10 +454,12 @@ open Strands in
 /-- Every machine a realized run reaches has the shape of its strands, and
 each strand's frames are its own. -/
 theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P}
-    (hr : R.At m) :
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P}
+    (hr : R.At m)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
     StrandsShape R.tc R.prog R.nodeOf m ∧ FramesOwn R.order m.strands :=
-  ⟨(reached_kept hreal hr).1, (reached_kept hreal hr).2.own⟩
+  ⟨(reached_kept hreal hr past).1, (reached_kept hreal hr past).2.own⟩
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
@@ -496,7 +502,7 @@ theorem SeqRun.Shift.bindings {m m' : Machine P} {s : StrandId} (sh : R.Shift m 
 
 open Strands in
 /-- A strand waiting at an atomic statement's begin holds no object. -/
-theorem atomicModeHoldsNothing {m : Machine P} {K : Machine P → Prop} (hr : R.ReachedWith K m) {st : Strand P} (hst : st ∈ m.strands)
+theorem atomicModeHoldsNothing {now : Prop} {m : Machine P} {K : Machine P → Prop} (hr : R.ReachedOver now K m) {st : Strand P} (hst : st ∈ m.strands)
     {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
     (hm : st.mode = .atomic o h seen next) : st.holding = [] := by
   have hshape := ((reached_inv1 hr.1 hr.2.2.1).1.2.2 st hst).mode
@@ -512,7 +518,7 @@ theorem atomicModeHoldsNothing {m : Machine P} {K : Machine P → Prop} (hr : R.
 
 open Strands in
 /-- The objects held by two strands of different identities are disjoint. -/
-theorem holdingsDisjoint {m : Machine P} {K : Machine P → Prop} (hr : R.ReachedWith K m) {s t : StrandId} {st other : Strand P}
+theorem holdingsDisjoint {now : Prop} {m : Machine P} {K : Machine P → Prop} (hr : R.ReachedOver now K m) {s t : StrandId} {st other : Strand P}
     (hne : t ≠ s) (hs : m.strand? s = some st) (ht : m.strand? t = some other) :
     ∀ o ∈ st.holding, o ∉ other.holding := by
   have h1 := strandAt_some (xs := m.strands) hs

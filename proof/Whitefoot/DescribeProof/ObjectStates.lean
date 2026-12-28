@@ -65,7 +65,7 @@ theorem creation_type (h : DescribePremises w permits src env start received)
   have creates : CreationsWalkTheirType (R.started src start received) env (R.cells src) (R.bodies src) w.nodeOf := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ :=
       codeRealizes h.accepts h.ownership free
-    exact all.1
+    exact fun m => all.1 m trivial
   obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ := creates n s z f store evs k walk v d next
     ⟨run, Realized.noneTaken_of_launchesNone h.unlaunched reach⟩ row
   have step := (stepBy_started (R.started src start received) env n s).trans birth.step

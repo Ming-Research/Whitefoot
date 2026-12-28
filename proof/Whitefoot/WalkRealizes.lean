@@ -759,11 +759,11 @@ theorem realizes_of_tested {env : Env}
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
   have plain := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
     (tested (Machine.start c) (.refl _) rfl (fun _ mem => nomatch mem))).1).1
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨hentry, fun a => PointReading.plain_act _ a plain⟩, ⟨hreceived, h10⟩,
-    ⟨fun m none_ s st f rest hrun frames =>
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨hentry, fun a => PointReading.plain_act _ a plain⟩, ⟨hreceived, h10⟩,
+    fun m _ => ⟨fun none_ s st f rest hrun frames =>
       realizedAt_running hins (tested m hrun.1 hrun.2.1 none_) hrun frames,
-      fun m s st f fn j hrun hp => hground m hrun.1.1 hrun.1.2.1 hrun.2 env s st f hrun.1 fn j hp⟩,
-    ⟨hcreate, hvalues⟩, capturesKept_const hcap, hcells⟩
+      fun s st f fn j hrun hp => hground m hrun.1.1 hrun.1.2.1 hrun.2 env s st f hrun.1 fn j hp⟩,
+    ⟨fun m _ => hcreate m, fun m _ => hvalues m⟩, fun m m' src _ => capturesKept_const hcap m m' src, hcells⟩
 
 /-- A code realizes its program under every environment where a walk of every
 interleaving, none of whose steps reads the environment, tests what
@@ -911,8 +911,9 @@ theorem runPremises_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
       intro y mem
       rw [terminate_members ht] at mem
       exact before y mem
-  refine ⟨hreal env, ?_, ⟨hr, none_⟩, ?_, ?_, hconst, fun _ start _ => machineFacts_of_walk hins hw hnode hlive hok words start⟩
-  · intro _ _ _ _ _ fn j _ _ _ _ q hq
+  refine ⟨(hreal env).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial), ?_, ⟨hr, none_⟩, ?_, ?_, hconst,
+    fun _ start _ => machineFacts_of_walk hins hw hnode hlive hok words start⟩
+  · intro _ _ _ _ _ _ fn j _ _ _ _ q hq
     rw [hpr fn j q] at hq
     cases hq
   · rcases reaches_empty hw hfree (reaches_unordered hr) with hm | ⟨x, hx, ht⟩

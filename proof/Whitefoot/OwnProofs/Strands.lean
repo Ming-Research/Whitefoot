@@ -1248,7 +1248,8 @@ theorem StrandsShape.produce {C : Type} [Code C P] {c : C} {env : Env} {m m' : M
     exact .inr (.inr (.inr ⟨g, rest, _, _, _, _, hfr, rfl⟩))
 
 theorem start_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes) :
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) :
     StrandsShape R.tc R.prog R.nodeOf (Machine.start R.code : Machine P) := by
   have hentry : R.nodeOf (Code.entry R.code) = some (0, 0) := hreal.2.2.2.2.2.2.2.2.2.1
   refine ⟨by simp [Machine.start, Machine.startAt], fun _ => rfl, ?_⟩
@@ -1269,9 +1270,11 @@ theorem start_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqR
 /-- A step of any strand from a machine a realized run reaches keeps the
 shape. -/
 theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     {m m' : Machine P} {s : StrandId} (hrm : R.At m)
-    (hsh : StrandsShape R.tc R.prog R.nodeOf m) (hstep : stepBy R.code R.env m s = some m') :
+    (hsh : StrandsShape R.tc R.prog R.nodeOf m) (hstep : stepBy R.code R.env m s = some m')
+    (here : R.At m → on m := by realized_here) :
     StrandsShape R.tc R.prog R.nodeOf m' := by
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m₂ e := by
@@ -1734,10 +1737,13 @@ open Strands in
 production of an outcome only records it at the strand that waits
 (`StrandsShape.produce`), and the host's termination keeps the strands. -/
 theorem reached_strands {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P}
-    (hr : R.At m) : StrandsShape R.tc R.prog R.nodeOf m := by
-  refine hr.invariant _ (start_shape hreal) ?_
-  intro m₁ m₂ src hrm hsh hstep
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P}
+    (hr : R.At m)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
+    StrandsShape R.tc R.prog R.nodeOf m := by
+  refine hr.invariant_past (on := on) _ (start_shape hreal) ?_ past
+  intro m₁ m₂ src hrm here _ hsh hstep
   cases hrm.steps hstep with
   | shift sh => exact shift_shape hsh sh
   | honest hstep => ?_
@@ -1758,8 +1764,11 @@ the shape of its strands (`reached_strands`) gives one strand, and a strand
 waits otherwise only at a node whose last event joins or begins an atomic
 statement. -/
 theorem reached_shape {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
-    (hseq : R.prog.sequential = true) (hreal : R.realizes)
-    {m : Machine P} (hr : R.At m) : RunShape R.nodeOf m := by
+    (hseq : R.prog.sequential = true) {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    {m : Machine P} (hr : R.At m)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
+    RunShape R.nodeOf m := by
   obtain ⟨_, hlen, hall⟩ := reached_strands hreal hr
   obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp (hlen hseq)
   have sx := hall x (by rw [hx]; exact List.mem_singleton_self x)

@@ -187,7 +187,7 @@ execution, where realization gives its node. -/
 def Between (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   m.exhausted R.env = true ∧
     ∀ s st, m.strand? s = some st → ∀ f rest, st.frames = f :: rest → R.idle f.point = false →
-      ∃ n, R.Passes (Machine.start R.code) n ∧ R.Calm n ∧ n.ended = none ∧ n.strand? s = some st
+      ∃ n, R.Passes (Machine.start R.code) n ∧ R.Passes n m ∧ R.Calm n ∧ n.ended = none ∧ n.strand? s = some st
 
 /-- A self-tail transfer replaces a frame in its own origin. A member
 running in a different origin can only make an ordinary call. For a run
@@ -212,6 +212,34 @@ def At (R : SeqRun C P Ty) (m : Machine P) : Prop := R.Sound ∧ R.Passes (Machi
 
 /-- `PassesThrough` of the run: it goes to `m` through its machine `m₀`. -/
 def PassesThrough (R : SeqRun C P Ty) (m m₀ : Machine P) : Prop := R.At m₀ ∧ R.Passes m₀ m
+
+/-- A machine the run stepped from before it reached `m` (`Kernel.StrictlyBefore`). -/
+def StrictlyBefore (R : SeqRun C P Ty) (m u : Machine P) : Prop :=
+  R.At u ∧ ∃ v src, R.Goes u src v ∧ R.Passes v m
+
+/-- The machines of the run stepped from before `m` was reached and, where
+`now` holds, `m` itself (`Kernel.PassedBy`). -/
+def PassedBy (R : SeqRun C P Ty) (now : Prop) (m u : Machine P) : Prop :=
+  R.StrictlyBefore m u ∨ (now ∧ u = m)
+
+/-- Every machine on a path of the run to `m`, `m` included. -/
+abbrev UpTo (R : SeqRun C P Ty) (m u : Machine P) : Prop := R.PassedBy True m u
+
+/-- An edge on a path of the run to `m` (`Kernel.Crossed`). -/
+def Crossed (R : SeqRun C P Ty) (m u : Machine P) (src : StepSource) (v : Machine P) : Prop :=
+  R.At u ∧ R.Goes u src v ∧ R.Passes v m
+
+theorem UpTo.of_path {R : SeqRun C P Ty} {m u : Machine P} (reach : R.At u) (path : R.Passes u m) : R.UpTo m u := by
+  cases path with
+  | refl => exact Or.inr ⟨trivial, rfl⟩
+  | step _ v _ src step rest => exact Or.inl ⟨reach, v, src, step, rest⟩
+
+theorem Passes.trans {R : SeqRun C P Ty} {a b d : Machine P} (first : R.Passes a b) (then_ : R.Passes b d) :
+    R.Passes a d := by
+  change StepPath R.Goes a b at first
+  induction first with
+  | refl => exact then_
+  | step a b _ src step _ ih => exact .step _ _ _ src step (ih then_)
 
 /-- The machine a step of the run leads to is one of the run. -/
 theorem At.tail {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R.At m) (goes : R.Goes m src m') :
@@ -311,6 +339,26 @@ theorem At.invariant {R : SeqRun C P Ty} (Q : Machine P → Prop) (start : Q (Ma
     | step a b d src first _ ih => exact fun here q => ih (here.tail first) (keep a b src here q first)
   exact key path ⟨sound, .refl _⟩ start
 
+/-- `At.invariant` where a step may use that `on` holds of the machine it starts
+from and of each the run stepped from before. -/
+theorem At.invariant_past {R : SeqRun C P Ty} {on : Machine P → Prop} (Q : Machine P → Prop)
+    (start : Q (Machine.start R.code))
+    (keep : ∀ (m m' : Machine P) (src : StepSource), R.At m → (R.At m → on m) →
+      (∀ u, R.StrictlyBefore m u → on u) → Q m → R.Goes m src m' → Q m') {m : Machine P}
+    (h : R.At m) (past : ∀ u, R.StrictlyBefore m u → on u) : Q m := by
+  obtain ⟨sound, path⟩ := h
+  have key : ∀ {a b : Machine P}, StepPath R.Goes a b → R.At a → (∀ u, R.StrictlyBefore b u → on u) → Q a → Q b := by
+    intro a b path
+    induction path with
+    | refl => exact fun _ _ q => q
+    | step a b d src first rest ih =>
+      intro here past q
+      refine ih (here.tail first) past (keep a b src here (fun _ => past a ⟨here, b, src, first, rest⟩)
+        (fun u old => ?_) q first)
+      obtain ⟨start, v, src', step, path⟩ := old
+      exact past u ⟨start, v, src', step, Passes.trans path (.step _ _ _ src first rest)⟩
+  exact key path ⟨sound, .refl _⟩ past start
+
 /-- A machine of the run is its start or one its last step leads to. -/
 theorem At.last {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) :
     m = Machine.start R.code ∨ ∃ u src, R.At u ∧ R.Goes u src m := by
@@ -322,15 +370,16 @@ that runs a row. -/
 def Running (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) : Prop :=
   (R.At m ∧ R.idle f.point = false ∧ R.Calm m) ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ rest, st.frames = f :: rest
 
-/-- An active head has a machine at which its row is judged. -/
+/-- An active head has a machine at which its row is judged, this one or one
+the run stepped from before it. -/
 theorem At.running {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {rest : List (Frame P)} (h : R.At m) (live : m.ended = none) (found : m.strand? s = some st)
     (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest)
-    (active : R.idle f.point = false) : ∃ n, R.Running n s st f := by
+    (active : R.idle f.point = false) : ∃ n, R.UpTo m n ∧ R.Running n s st f := by
   rcases (h.1.2 m h.2).1.2 with calm | between
-  · exact ⟨m, ⟨h, active, calm⟩, live, found, pending, mode, rest, frames⟩
-  · obtain ⟨n, path, calm, alive, there⟩ := between.2 s st found f rest frames active
-    exact ⟨n, ⟨⟨h.1, path⟩, active, calm⟩, alive, there, pending, mode, rest, frames⟩
+  · exact ⟨m, .inr ⟨trivial, rfl⟩, ⟨h, active, calm⟩, live, found, pending, mode, rest, frames⟩
+  · obtain ⟨n, path, on, calm, alive, there⟩ := between.2 s st found f rest frames active
+    exact ⟨n, .of_path ⟨h.1, path⟩ on, ⟨⟨h.1, path⟩, active, calm⟩, alive, there, pending, mode, rest, frames⟩
 
 /-- The host's steps of a run are the machine's. -/
 theorem At.host {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} (goes : R.Goes m (.host s) m') :
@@ -368,9 +417,9 @@ theorem At.ran {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Stran
 
 variable [DecidableEq Ty]
 
-/-- `CreationsWalkTheirType` at the machines of the run. -/
-def creationsWalk (R : SeqRun C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+/-- `CreationsWalkAt` at a machine of the run. -/
+def creationsWalkAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.Running m s st f →
     execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.create k w v d n) →
@@ -378,9 +427,9 @@ def creationsWalk (R : SeqRun C P Ty) : Prop :=
       R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t
 
-/-- `HostValuesFit` at the machines of the run. -/
-def hostValuesFit (R : SeqRun C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+/-- `HostValuesFitAt` at a machine of the run. -/
+def hostValuesFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (ctl : Control P) (fn j : Nat) (b : Body Ty) (node : Node Ty),
     R.Running m s st f → st.completed = false →
     execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl →
@@ -430,11 +479,11 @@ theorem At.goes_on {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : Stra
   · rw [h.busy step found pending mode frames] at idle
     cases idle
 
-/-- `CapturesKept` of the steps of the run. A step that leaves a frame at its
+/-- `CapturesKeptOn` of a step of the run. A step that leaves a frame at its
 node, beside a machine that is none of the execution's (`Stays`), may leave the
 frame its valuation. -/
-def capturesKept (R : SeqRun C P Ty) : Prop :=
-  ∀ (m m' : Machine P) (src : StepSource) (t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
+def capturesKeptOn (R : SeqRun C P Ty) (m m' : Machine P) (src : StepSource) : Prop :=
+  ∀ (t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
     R.At m → src ≠ .terminate → R.Goes m src m' →
     m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
     (∀ rest, st'.frames = g' :: rest → (R.Stays m m' src t st ∧ R.val m' g' = R.val m g) ∨
@@ -504,33 +553,58 @@ def passedFacts (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   ∀ m₀ : Machine P, R.At m₀ → R.Passes m₀ m →
     R.MachineFacts m₀
 
-/-- `RealizesProgram` of the machines and steps of the run. -/
-def realizes (R : SeqRun C P Ty) : Prop :=
-  accepted R.tc R.pr R.prog = true ∧ programFormed R.tc R.pr R.prog = true ∧ programArgsApart R.tc R.pr R.prog = true ∧
-  callsTyped R.tc R.prog = true ∧ tailArgsFromParams R.tc R.pr R.prog = true ∧
-  rowsCover R.tc R.pr R.prog = true ∧ writesFromRows R.prog = true ∧ refArgsApart R.tc R.pr R.prog = true ∧
-  namesFormed R.prog = true ∧ R.nodeOf (Code.entry R.code) = some (0, 0) ∧
-  (EntryRealized R.code R.tc R.prog R.nodeOf ∧ entryReturnsOne R.prog = true) ∧
-  (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), R.Running m s st f →
+/-- `RowsRealizeAt` at a machine of the run. -/
+def rowsRealizeAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P), R.Running m s st f →
     ∃ fn j, R.nodeOf f.point = some (fn, j) ∧
       stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
         (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true ∧
       ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
-        apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true) ∧
-  (R.creationsWalk ∧ R.hostValuesFit) ∧
-    R.capturesKept ∧ LawfulCells R.tc
+        apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true
 
-/-- `ProvesHoldsAt` at the machines of the run. -/
-def provesHolds (R : SeqRun C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
+/-- `Kernel.RealizesOn` of the machines `on` and the steps `over` of the run. -/
+def RealizesOn (R : SeqRun C P Ty) (on : Machine P → Prop) (over : Machine P → StepSource → Machine P → Prop) : Prop :=
+  accepted R.tc R.pr R.prog = true ∧ programFormed R.tc R.pr R.prog = true ∧ programArgsApart R.tc R.pr R.prog = true ∧
+  callsTyped R.tc R.prog = true ∧ tailArgsFromParams R.tc R.pr R.prog = true ∧
+  rowsCover R.tc R.pr R.prog = true ∧ writesFromRows R.prog = true ∧ refArgsApart R.tc R.pr R.prog = true ∧
+  namesFormed R.prog = true ∧ R.nodeOf (Code.entry R.code) = some (0, 0) ∧
+  (EntryRealized R.code R.tc R.prog R.nodeOf ∧ entryReturnsOne R.prog = true) ∧
+  (∀ m, on m → R.rowsRealizeAt m) ∧
+  ((∀ m, on m → R.creationsWalkAt m) ∧ ∀ m, on m → R.hostValuesFitAt m) ∧
+    (∀ m m' src, over m src m' → R.capturesKeptOn m m' src) ∧ LawfulCells R.tc
+
+theorem RealizesOn.mono {R : SeqRun C P Ty} {on on' : Machine P → Prop}
+    {over over' : Machine P → StepSource → Machine P → Prop} (h : R.RealizesOn on over)
+    (less : ∀ m, on' m → on m) (fewer : ∀ m src m', over' m src m' → over m src m') : R.RealizesOn on' over' := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, rows, ⟨walks, values⟩, edges, cells⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, fun m at_ => rows m (less m at_),
+    ⟨fun m at_ => walks m (less m at_), fun m at_ => values m (less m at_)⟩,
+    fun m m' src at_ => edges m m' src (fewer m src m' at_), cells⟩
+
+/-- `RealizesProgram` of the machines and steps of the run. -/
+def realizes (R : SeqRun C P Ty) : Prop := R.RealizesOn (fun _ => True) (fun _ _ _ => True)
+
+/-- `ProvesHoldsAt` at a machine of the run. -/
+def provesHoldsAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
     R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     ∀ v, KeyVals (R.val m f) v → ∀ q, R.pr fn j q = true → q.answerHolds R.tc v m.store f.act = true
 
+/-- `ProvesHolds` at the machines of the run. -/
+def provesHolds (R : SeqRun C P Ty) : Prop := ∀ m : Machine P, R.provesHoldsAt m
+
 /-- `RunPremises` at a machine of the run. -/
 def premises (R : SeqRun C P Ty) (m : Machine P) : Prop :=
-  R.realizes ∧ R.provesHolds ∧ R.At m ∧ m.record = true ∧ ¬ Race m.trace ∧
+  R.RealizesOn (R.UpTo m) (R.Crossed m) ∧ (∀ u, R.UpTo m u → R.provesHoldsAt u) ∧
+    R.At m ∧ m.record = true ∧ ¬ Race m.trace ∧
     constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧ R.passedFacts m
+
+theorem premises.of_realizes {R : SeqRun C P Ty} {m : Machine P} (real : R.realizes) (holds : R.provesHolds)
+    (reach : R.At m) (kept : m.record = true) (clean : ¬ Race m.trace)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true) (facts : R.passedFacts m) :
+    R.premises m :=
+  ⟨real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial), fun u _ => holds u, reach, kept, clean, constants, facts⟩
 
 /-- `Realized.runs` at a machine of the run. -/
 def runs (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat) : Prop :=

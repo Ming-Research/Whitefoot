@@ -66,7 +66,7 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
         obtain ⟨_, _, raw⟩ := stepBy_next step'
         simp only [stepStrand, h] at raw
         split at raw <;> cases raw
-    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2, goes⟩ ne found busy
+    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next.edge reach.2.2.1 goes, goes⟩ ne found busy
   | host t =>
     have ne : s ≠ t := fun e => away (by rw [e])
     exact reach.2.2.1.same_of_quiet step
@@ -240,7 +240,7 @@ theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
       obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit step'
       obtain ⟨z, hz, _⟩ := (stepStrand_next_shape raw).2.1
       exact ⟨z, hz⟩
-    exact OtherStrands.other_events_apart ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2, goes⟩ ne found busy
+    exact OtherStrands.other_events_apart ⟨reach, run.agree, foundT, step', run.share, run, next.edge reach.2.2.1 goes, goes⟩ ne found busy
   | host t =>
     have ne : s ≠ t := fun e => away (by rw [e])
     obtain ⟨new, trace, apart⟩ :=
@@ -276,7 +276,7 @@ theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.R
       exact ⟨z, hz⟩
     by_cases due : z.pending = []
     · obtain ⟨new, trace, apart⟩ := (OtherStrands.step_quiet
-        ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2, goes⟩ due ne found busy).events
+        ⟨reach, run.agree, foundT, step', run.share, run, next.edge reach.2.2.1 goes, goes⟩ due ne found busy).events
       refine ⟨new, trace, fun e he a own q ts b kind x eq => (apart e he).1.1 q ts b kind ?_⟩
       rw [eq]
       exact own

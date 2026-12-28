@@ -177,11 +177,11 @@ theorem Ordered.single (h : Ordered R sizes last) {u w : Machine P} (p : Passed 
   obtain ⟨_, _, next⟩ := stepBy_next timed.1
   obtain ⟨_, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape next
   obtain rfl := Option.some.inj (look.symm.trans running.2.2.1)
-  rcases h.rows u p.reach (h.untaken p) s x f rest running frames with
+  rcases h.rows u p.reach p.finish (h.untaken p) s x f rest running frames with
     ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
   · rw [ran] at ok
     obtain ⟨seen, read, _⟩ := checked_control ok
-    obtain ⟨entry, continues⟩ := h.points u p.reach (h.untaken p) s x f rest running frames store evs ctl ran
+    obtain ⟨entry, continues⟩ := h.points u p.reach p.finish (h.untaken p) s x f rest running frames store evs ctl ran
     exact row_scheduled R.nodeOf timed running frames active room top ran (no_extra R running frames ran read one)
       (same_checked _ _ _ _ _ _ _ _ _ top read one entry continues)
   · exact (ends_silent top ends).elim
@@ -646,8 +646,8 @@ theorem Ordered.headers (h : Ordered R sizes last) (headers : HeadersMatchTheirS
 
 /-- The premises of the relation at a machine of the run. -/
 theorem Ordered.runs (h : Ordered R sizes last)
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (real : RealizesOn (UpTo R.code R.env last) (Crossed R.code R.env last) R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (holds : ∀ u, UpTo R.code R.env last u → NoneTaken u → ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val u)
     (facts : PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) {v : Machine (Point P)}
     {t : Strand (Point P)} {g : Frame (Point P)} {fn j : Nat} (runs : (S).runs v t g fn j) :
     ∃ u s st f rest gs, v = view u ∧ Passed R sizes last u ∧ Faces R sizes u s t g gs st f rest ∧
@@ -655,13 +655,13 @@ theorem Ordered.runs (h : Ordered R sizes last)
   obtain ⟨⟨_, _, _, record, race, constants, _⟩, ⟨s, running⟩, at_⟩ := runs
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   exact ⟨u, s, st, f, rest, gs, rfl, p, k,
-    ⟨real, holds, ⟨p.reach, h.untaken p⟩, record, race, constants, fun m₀ reach path =>
+    ⟨real.mono (fun _ => p.within) (fun _ _ _ => p.crossed), fun w at_ => holds w (p.within at_), ⟨p.reach, h.untaken p⟩, record, race, constants, fun m₀ reach path =>
       facts m₀ reach (Lineage.append path p.finish)⟩, ⟨s, k.running⟩, k.node.symm.trans at_⟩
 
 /-- A row moves on its edges what its node does. -/
 theorem Ordered.edges (h : Ordered R sizes last)
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (real : RealizesOn (UpTo R.code R.env last) (Crossed R.code R.env last) R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (holds : ∀ u, UpTo R.code R.env last u → NoneTaken u → ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val u)
     (facts : PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) (edges : EdgeInputs R) :
     (S).EdgeInputs := by
   refine ⟨edges.1, fun v t g fn j runs b node body atBody scopes store evs ctl ran => ?_⟩
@@ -720,7 +720,7 @@ theorem facts_of_runs
       ⟨reach, live, strand?_of_nodup (distinct_of_reaches reach).strands mem, pending, md, rest, frames⟩
     have top : ∀ {sizes : Extra}, Ordered R sizes last → speaks R.nodeOf f rest := by
       intro sizes h
-      rcases h.rows last reach limit st.id st f rest running frames with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
+      rcases h.rows last reach (.refl _) limit st.id st f rest running frames with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
       · exact h.speaks_at h.passed_last running frames (by rw [at_]; simp)
       · rw [(MemberControl.handover ends).1] at row
         cases row

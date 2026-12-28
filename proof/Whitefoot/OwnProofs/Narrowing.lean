@@ -422,7 +422,7 @@ private theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = s
     cases shape
     exact (away _ List.mem_cons_self eq).elim
 
-theorem Located.allocated (loc : Located w R.nodeOf m.strands) {K : Machine P → Prop} (reach : R.ReachedWith K m) :
+theorem Located.allocated {now : Prop} (loc : Located w R.nodeOf m.strands) {K : Machine P → Prop} (reach : R.ReachedOver now K m) :
     FrameStep.Allocated m w.act := by
   obtain ⟨x, hx, above, g, below, shape, _, _, _, eq, _⟩ := loc.1
   have mem : g ∈ x.frames := by simp [shape]

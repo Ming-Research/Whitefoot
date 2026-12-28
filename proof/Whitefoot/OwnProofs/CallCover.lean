@@ -489,11 +489,13 @@ theorem call_writes {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀
     {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
     {callee : Nat} {writes : List (RPlace Ty)}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (hb : R.prog[fn']? = some b') (hn : b'.nodes[j']? = some node') (hlast : node'.evs.getLast? = some e)
-    (hcallee : e.callee = some (callee, writes)) :
+    (hcallee : e.callee = some (callee, writes))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
       (args.map Prod.fst).Nodup ∧
       ∃ a, R.stateAt fn' j' = some a ∧
@@ -558,11 +560,13 @@ theorem call_selects {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st�
     {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
     {callee : Nat} {writes : List (RPlace Ty)}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (hb : R.prog[fn']? = some b') (hn : b'.nodes[j']? = some node') (hlast : node'.evs.getLast? = some e)
-    (hcallee : e.callee = some (callee, writes)) :
+    (hcallee : e.callee = some (callee, writes))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
       (args.map Prod.fst).Nodup ∧
       ∀ r ∈ cb.row, r.cat = .writes → ∃ h w, (entryName r.path.param, h) ∈ args ∧ w ∈ writes ∧
@@ -636,9 +640,11 @@ the same reference. -/
 theorem call_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P} {args : List (String × Held)}
     {dests : List Place}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     (hrun : R.Running m₀ s st₀ g₀)
-    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume)) :
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
@@ -684,10 +690,12 @@ before that event, and each reference parameter's entry copy [FN-10]. -/
 theorem tail_binds {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {store₀ : Store} {evs₀ : List RowEvent} {entry : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
-    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel)) :
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     R.nodeOf entry = some (fn, 0) ∧ args.map Prod.fst = b.boundNames ∧ (args.map Prod.fst).Nodup ∧
       entriesPaired b args = true ∧ ∃ a st eargs, R.stateAt fn j = some a ∧
         tailCallArgs (ctxAt R.tc (R.pr fn) b j) a node.evs = some (st, eargs) ∧
@@ -720,9 +728,11 @@ binds its names as a call does (`call_entries`) [FN-10]. -/
 theorem tail_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {store₀ : Store} {evs₀ : List RowEvent} {entry : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     (hrun : R.Running m₀ s st₀ g₀)
-    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel)) :
+    (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel))
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
@@ -743,10 +753,12 @@ tail call's row [EFF-5, FN-10]. -/
 theorem tail_writes {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {fn j : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))} {b : Body Ty} {node : Node Ty}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn, j))
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.tail entry args rel))
-    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
+    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ a st eargs, R.stateAt fn j = some a ∧
       tailCallArgs (ctxAt R.tc (R.pr fn) b j) a node.evs = some (st, eargs) ∧
       ∀ r ∈ b.row, ∃ h p sel i t, (entryName r.path.param, h) ∈ args ∧ h.sel? = some sel ∧
@@ -870,11 +882,13 @@ theorem entry_places_selected {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : S
     {g₀ : Frame P} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {b' : Body Ty} {node' : Node Ty} {e : Ev Ty}
     {callee : Nat} {writes : List (RPlace Ty)}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     (hrun : R.Running m₀ s st₀ g₀) (hnode : R.nodeOf g₀.point = some (fn', j'))
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (hb : R.prog[fn']? = some b') (hn : b'.nodes[j']? = some node') (hlast : node'.evs.getLast? = some e)
-    (hcallee : e.callee = some (callee, writes)) (hstep : stepBy R.code R.env m₀ s = some m₁) :
+    (hcallee : e.callee = some (callee, writes)) (hstep : stepBy R.code R.env m₀ s = some m₁)
+    (here : R.At m₀ → on m₀ := by realized_here) :
     ∃ st₁ f₁ cb, m₁.strand? s = some st₁ ∧ st₁.frames.head? = some f₁ ∧
       st₁.frames.length = st₀.frames.length + 1 ∧ R.nodeOf f₁.point = some (callee, 0) ∧
       R.prog[callee]? = some cb ∧ args.map Prod.fst = cb.boundNames ∧

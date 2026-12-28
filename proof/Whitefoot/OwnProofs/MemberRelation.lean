@@ -99,15 +99,16 @@ reads. -/
 theorem ordered_of_read {sizes : Extra} {last : Machine P}
     (path : StepPath (Timed R.code R.env sizes) (Machine.start R.code) last) (limit : NoneTaken last)
     (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
-    (rows : ∀ u, NoneTaken u → RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) :
+    (rows : ∀ u, UpTo R.code R.env last u → RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) :
     Ordered R sizes last := by
-  have points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → PointsRead R u :=
-    fun u _ none_ => points_of_read (rows u none_)
-  have stands : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → Stood R.nodeOf R.prog u :=
-    fun u reach none_ => stood_of entry
-      (fun u reach none_ stood => rows_of_read stood (rows u none_)) points reach none_
-  exact ⟨path, limit, entry, fun u reach none_ =>
-    rows_of_read (stands u reach none_) (rows u none_), points⟩
+  have points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → PointsRead R u :=
+    fun u reach finish none_ => points_of_read ((rows u (.of_path reach finish)).1 none_)
+  have stands : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → Stood R.nodeOf R.prog u :=
+    fun u reach finish none_ => stood_of entry
+      (fun u reach finish none_ stood => rows_of_read stood ((rows u (.of_path reach finish)).1 none_)) points
+      reach finish none_
+  exact ⟨path, limit, entry, fun u reach finish none_ =>
+    rows_of_read (stands u reach finish none_) ((rows u (.of_path reach finish)).1 none_), points⟩
 
 /-! ## The rows of the run -/
 
@@ -155,8 +156,7 @@ end
 
 /-- Each frame the run executes realizes its node. -/
 theorem Ordered.rows_realize (h : Ordered R sizes last)
-    (rows : ∀ u, NoneTaken u → RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
-    (grounds : AnswersGrounded R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (rows : ∀ u, UpTo R.code R.env last u → RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
     {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
     (running : (S).Running v s t g) :
     ∃ fn j, (S).nodeOf g.point = some (fn, j) ∧
@@ -166,7 +166,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
       ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
         apartGround R.tc (R.pr fn j) b ((S).val v g) v.store g.act p q = true := by
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  rcases (rows u (h.untaken p) s st f rest k.running k.frames).2 with
+  rcases ((rows u p.upTo).1 (h.untaken p) s st f rest k.running k.frames).2 with
     ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, eq, ends⟩
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have check := checked_of_read R.code k.stand inBody ok
@@ -187,7 +187,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
       simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
     · intro x y apart
       rw [k.val_eq, k.act]
-      exact grounds u s st f fn j ⟨k.running, h.untaken p⟩ at_ x y apart
+      exact (rows u p.upTo).2 s st f fn j ⟨k.running, h.untaken p⟩ at_ x y apart
   · subst eq
     exact (ends_silent k.top ends).elim
 
@@ -209,13 +209,14 @@ theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
     exact args
 
 theorem Ordered.creations (h : Ordered R sizes last)
-    (walks : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf) : (S).creationsWalk := by
-  intro v s t g store evs kind w x d q running ran
+    (walks : ∀ u, UpTo R.code R.env last u → CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf u) (v : Machine (Point P)) :
+    (S).creationsWalkAt v := by
+  intro s t g store evs kind w x d q running ran
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, eq⟩ := k.ran (store := store) (evs := evs) (ctl := .create kind w x d q) ran
   obtain ⟨q', rfl⟩ := control_create eq
   obtain ⟨fn, j, b, node, y, src, ty, at_, facts⟩ :=
-    walks u s st f store evs kind w x d q' ⟨k.running, h.untaken p⟩ row
+    walks u p.upTo s st f store evs kind w x d q' ⟨k.running, h.untaken p⟩ row
   exact ⟨fn, j, b, node, y, src, ty, k.node.trans at_, facts⟩
 
 omit [DecidableEq Ty] in
@@ -241,33 +242,34 @@ theorem controlValues_control (clock : Numbering) (env : Env) (c : Ctx Ty) (val 
   | _ => rfl
 
 theorem Ordered.hostValues (h : Ordered R sizes last)
-    (host : HostValuesFit R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : (S).hostValuesFit := by
-  intro v s t g store evs ctl fn j b node running active ran at_ body atBody
+    (host : ∀ u, UpTo R.code R.env last u → HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
+    (v : Machine (Point P)) : (S).hostValuesFitAt v := by
+  intro s t g store evs ctl fn j b node running active ran at_ body atBody
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, rfl⟩ := k.ran (store := store) (evs := evs) (ctl := ctl) ran
   rw [k.val_eq]
   refine (controlValues_control (ofExtra sizes) R.env _ _ R.prog node store R.nodeOf u
     (f := { f with act := f.readAct }) k.origin_eq k.act f.point _ ctl).trans ?_
-  refine host u s st f store evs ctl fn j b node ⟨k.running, h.untaken p⟩ ?_ row (k.node.symm.trans at_) body atBody
+  refine host u p.upTo s st f store evs ctl fn j b node ⟨k.running, h.untaken p⟩ ?_ row (k.node.symm.trans at_) body atBody
   rw [k.same] at active
   exact active
 
 theorem Ordered.answers (h : Ordered R sizes last)
-    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) : (S).provesHolds := by
+    (holds : ∀ u, UpTo R.code R.env last u → NoneTaken u → ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val u) : (S).provesHolds := by
   intro v s t g fn j running at_ w keys q yes
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   rw [k.val_eq] at keys
   rw [k.act]
-  exact holds u (h.untaken p) s st f fn j k.running (k.node.symm.trans at_) w keys q yes
+  exact holds u p.upTo (h.untaken p) s st f fn j k.running (k.node.symm.trans at_) w keys q yes
 
 /-- The relation of the run, given what its steps keep of the captured
 symbols. -/
 theorem Ordered.realizes (h : Ordered R sizes last)
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (kept : (S).capturesKept) :
+    (real : RealizesOn (UpTo R.code R.env last) (Crossed R.code R.env last) R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (kept : ∀ a b src, (S).capturesKeptOn a b src) :
     (S).realizes := by
-  obtain ⟨a, b, c, d, e, f, g, i, k, ⟨entry, _⟩, ⟨start, one⟩, ⟨rows, grounds⟩, ⟨walks, host⟩, _, lawful⟩ := real
-  exact ⟨a, b, c, d, e, f, g, i, k, entry, ⟨entry_read start, one⟩, fun _ _ _ _ running => h.rows_realize rows grounds running,
-    ⟨h.creations walks, h.hostValues host⟩, kept, lawful⟩
+  obtain ⟨a, b, c, d, e, f, g, i, k, ⟨entry, _⟩, ⟨start, one⟩, rows, ⟨walks, host⟩, _, lawful⟩ := real
+  exact ⟨a, b, c, d, e, f, g, i, k, entry, ⟨entry_read start, one⟩, fun _ _ _ _ _ running => h.rows_realize rows running,
+    ⟨fun v _ => h.creations walks v, fun v _ => h.hostValues host v⟩, fun a b src _ => kept a b src, lawful⟩
 
 /-! ## The premises about rows -/
 
@@ -378,7 +380,7 @@ theorem Ordered.copies (h : Ordered R sizes last) (copies : ReturnedCopiesOwnNot
   obtain rfl := control_ret eq
   have at' := k.node.symm.trans at_
   have here : f.readAct = f.act := by
-    rcases h.rows u p.reach (h.untaken p) s st f rest k.running k.frames with
+    rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
       ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
     · rw [row] at ok
       obtain ⟨_, read, _⟩ := checked_control ok

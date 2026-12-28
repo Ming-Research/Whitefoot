@@ -89,6 +89,21 @@ private theorem running_eq (R : Realized C P Ty) : R.run.Running = RunningFrame 
 
 variable {R : Realized C P Ty} {m : Machine P}
 
+theorem run_strictlyBefore {u : Machine P} : R.run.StrictlyBefore m u ↔ Kernel.StrictlyBefore R.code R.env m u := by
+  unfold SeqRun.StrictlyBefore
+  rw [at_eq, passes_eq]
+  exact Iff.rfl
+
+theorem run_passedBy {now : Prop} {u : Machine P} :
+    R.run.PassedBy now m u ↔ Kernel.PassedBy R.code R.env now m u :=
+  or_congr run_strictlyBefore Iff.rfl
+
+theorem run_crossed {u v : Machine P} {src : StepSource} :
+    R.run.Crossed m u src v ↔ Kernel.Crossed R.code R.env m u src v := by
+  unfold SeqRun.Crossed
+  rw [at_eq, passes_eq]
+  exact Iff.rfl
+
 theorem run_createdAs {o : ObjId} {t : Ty} :
     R.run.CreatedAs m o t ↔ Kernel.CreatedAs R.code R.env R.prog R.nodeOf m o t := by
   unfold SeqRun.CreatedAs
@@ -240,16 +255,16 @@ end MemberFree
 section
 variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
-theorem run_capturesKept (free : R.MemberFree)
-    (kept : CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : R.run.capturesKept := by
-  intro m m' src t t' st st' g g' here run goes found mem found' same
+theorem run_capturesKeptOn (free : R.MemberFree) {m' : Machine P} {src : StepSource}
+    (kept : CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val m m' src) : R.run.capturesKeptOn m m' src := by
+  intro t t' st st' g g' here run goes found mem found' same
   have reach := run_at.mp here
   have goes : stepAt R.code R.env m src = some m' := goes
   have reach' := reach.tail goes
   have own := free.stack reach found
   have own' := free.stack reach' found'
   have all := fun mem' : g' ∈ st'.frames =>
-    kept m m' src t t' st st' g g' reach (free.noneTaken reach') run goes found (by rw [speakers_plain own]; exact mem)
+    kept t t' st st' g g' reach (free.noneTaken reach') run goes found (by rw [speakers_plain own]; exact mem)
       found' (by rw [own' g' mem', own g mem, same])
   rw [speakers_plain own, speakers_plain own', readFrames_plain R.nodeOf own'] at all
   refine ⟨fun rest top => .inr fun fn j b a at_ body state => ?_, fun rest g0 rest' top top' below fn j b a at_ body state => ?_,
@@ -266,46 +281,72 @@ theorem run_capturesKept (free : R.MemberFree)
     exact (all mem').2.2 g0 rest g1 rest' top below top' below'
 
 omit [DecidableEq Ty] in
-/-- What the relation says of the objects the execution creates. -/
-theorem run_creationsWalk (free : R.MemberFree) (walks : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf) :
-    R.run.creationsWalk :=
-  fun m s st f store evs k w v d n running ran => walks m s st f store evs k w v d n (free.ordered running) ran
+/-- What the relation says of the objects a row creates. -/
+theorem run_creationsWalkAt (free : R.MemberFree) (walks : CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf m) :
+    R.run.creationsWalkAt m :=
+  fun s st f store evs k w v d n running ran => walks s st f store evs k w v d n (free.ordered running) ran
+
+theorem run_hostValuesFitAt (free : R.MemberFree)
+    (host : HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m) : R.run.hostValuesFitAt m := by
+  intro s st f store evs ctl fn j b node running active ran at_ body atBody
+  have fit := host s st f store evs ctl fn j b node (free.ordered running) active ran at_ body atBody
+  rw [MemberFree.own_frame (free.own running)] at fit
+  exact fit
+
+theorem run_rowsRealizeAt (free : R.MemberFree)
+    (rows : RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m) : R.run.rowsRealizeAt m := by
+  intro s st f running
+  have on := free.ordered running
+  have own := free.own running
+  obtain ⟨rest, frames⟩ := on.1.2.2.2.2.2
+  rcases (rows.1 on.2 s st f rest on.1 frames).2 with ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, _, ends⟩
+  · refine ⟨fn, j, at_, ?_, joins, fun p q yes => ?_⟩
+    · unfold frameRealizes frameRealizesAt at ok
+      obtain ⟨here, found, ok⟩ := (Option.any_eq_true _ _).mp ok
+      obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok
+      have same := MemberFree.seen_own own (free.launches m s st f on.1) saw
+      rw [← frames, free.frames running, own, same] at acts
+      unfold stepRealizes
+      rw [show nodeAt? R.run.tc R.run.prog R.run.pr fn j = some here from found]
+      exact acts
+    · obtain ⟨b, body, ground⟩ := rows.2 s st f fn j on at_ p q yes
+      rw [own] at ground
+      exact ⟨b, body, ground⟩
+  · exact (MemberFree.ends_apart ends own.symm).elim
+
+/-- What realization says of one machine and what is taken there. -/
+theorem run_realizesAt (free : R.MemberFree)
+    (rows : RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m)
+    (walks : CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf m)
+    (host : HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m) : R.run.RealizesAt m :=
+  ⟨run_rowsRealizeAt free rows, run_creationsWalkAt free walks, run_hostValuesFitAt free host⟩
+
+/-- Realization of some machines and steps, read over the run. A prefix is
+enough: nothing is asked of a machine outside them. -/
+theorem run_realizesOn (free : R.MemberFree) {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : R.run.RealizesOn on over := by
+  obtain ⟨a, b, c, d, e, f, g, i, k, ⟨entry, _⟩, start, rows, ⟨walks, host⟩, kept, lawful⟩ := real
+  exact ⟨a, b, c, d, e, f, g, i, k, entry, start, fun m at_ => run_rowsRealizeAt free (rows m at_),
+    ⟨fun m at_ => run_creationsWalkAt free (walks m at_), fun m at_ => run_hostValuesFitAt free (host m at_)⟩,
+    fun m m' src at_ => run_capturesKeptOn free (kept m m' src at_), lawful⟩
 
 theorem run_realizes (free : R.MemberFree) (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
-    R.run.realizes := by
-  obtain ⟨a, b, c, d, e, f, g, i, k, ⟨entry, _⟩, start, ⟨rows, grounds⟩, ⟨walks, host⟩, kept, lawful⟩ := real
-  refine ⟨a, b, c, d, e, f, g, i, k, entry, start, fun m s st f running => ?_,
-    ⟨run_creationsWalk free walks, fun m s st f store evs ctl fn j b node running active ran at_ body atBody => ?_⟩,
-    run_capturesKept free kept, lawful⟩
-  · have on := free.ordered running
-    have own := free.own running
-    obtain ⟨rest, frames⟩ := on.1.2.2.2.2.2
-    rcases (rows m on.2 s st f rest on.1 frames).2 with ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, _, ends⟩
-    · refine ⟨fn, j, at_, ?_, joins, fun p q yes => ?_⟩
-      · unfold frameRealizes frameRealizesAt at ok
-        obtain ⟨here, found, ok⟩ := (Option.any_eq_true _ _).mp ok
-        obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok
-        have same := MemberFree.seen_own own (free.launches m s st f on.1) saw
-        rw [← frames, free.frames running, own, same] at acts
-        unfold stepRealizes
-        rw [show nodeAt? R.run.tc R.run.prog R.run.pr fn j = some here from found]
-        exact acts
-      · obtain ⟨b, body, ground⟩ := grounds m s st f fn j on at_ p q yes
-        rw [own] at ground
-        exact ⟨b, body, ground⟩
-    · exact (MemberFree.ends_apart ends own.symm).elim
-  · have fit := host m s st f store evs ctl fn j b node (free.ordered running) active ran at_ body atBody
-    rw [MemberFree.own_frame (free.own running)] at fit
-    exact fit
+    R.run.realizes :=
+  run_realizesOn free real
+
+omit [DecidableEq Ty] in
+theorem run_provesHoldsAt (free : R.MemberFree) (holds : ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val m) :
+    R.run.provesHoldsAt m := by
+  intro s st f fn j running at_ v keys q yes
+  have here := holds s st f fn j (free.ordered running).1 at_ v keys q yes
+  rw [free.own running] at here
+  exact here
 
 omit [DecidableEq Ty] in
 theorem run_provesHolds (free : R.MemberFree) (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) :
-    R.run.provesHolds := by
-  intro m s st f fn j running at_ v keys q yes
-  have on := free.ordered running
-  have here := holds m on.2 s st f fn j on.1 at_ v keys q yes
-  rw [free.own running] at here
-  exact here
+    R.run.provesHolds :=
+  fun m s st f fn j running =>
+    run_provesHoldsAt free (holds m (free.ordered running).2) s st f fn j running
 
 theorem run_statesFit (free : R.MemberFree) (fit : StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m) :
     R.run.StatesFitAt m where
@@ -345,7 +386,10 @@ theorem run_machineFacts (free : R.MemberFree) (reach : Reaches R.code R.env (Ma
 
 theorem run_premises (free : R.MemberFree) (given : R.premises m) : R.run.premises m := by
   obtain ⟨real, holds, ⟨reach, _⟩, record, race, constants, facts⟩ := given
-  exact ⟨run_realizes free real, run_provesHolds free holds, run_at.mpr reach, record, race, constants,
+  exact ⟨(run_realizesOn free real).mono (fun _ => run_passedBy.mp) (fun _ _ _ => run_crossed.mp),
+    fun u at_ s st f fn j running =>
+      run_provesHoldsAt free (holds u (run_passedBy.mp at_) (free.ordered running).2) s st f fn j running,
+    run_at.mpr reach, record, race, constants,
     fun m₀ here path => run_machineFacts free (run_at.mp here) (facts m₀ (run_at.mp here) (run_passes.mp path))⟩
 
 theorem run_runs (free : R.MemberFree) {st : Strand P} {f : Frame P} {fn j : Nat} (runs : R.runs m st f fn j) :

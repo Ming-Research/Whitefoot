@@ -191,10 +191,11 @@ theorem realizes (env : Env) :
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨rfl, fun _ => rfl⟩,
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨rfl, fun _ => rfl⟩,
     ⟨.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), h10⟩,
-    ⟨fun _ _ _ _ _ _ run frames => frameRealizedB_spec ins_eq frames (row_ok run).1,
-      fun _ _ _ _ _ _ _ _ _ _ yes => (no_apart yes).elim⟩,
-    ⟨no_create env, hostValuesFit_of_walk walked free env _⟩, kept env, lawful⟩
+    fun _ _ => ⟨fun _ _ _ _ _ run frames => frameRealizedB_spec ins_eq frames (row_ok run).1,
+      fun _ _ _ _ _ _ _ _ _ yes => (no_apart yes).elim⟩,
+    ⟨fun m _ => no_create env m, fun m _ => hostValuesFit_of_walk walked free env _ m⟩, fun m m' src _ => kept env m m' src,
+    lawful⟩
 
 end SecondCaseRuns.LoweredWalk

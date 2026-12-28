@@ -887,13 +887,15 @@ has the balance and the free predecessor property.
 Well-formedness supplies freshness at creation. -/
 theorem of_reaches (hWF : SeqRun.MachinesWellFormed) {C Ty : Type} [Code C P] [DecidableEq Ty]
     {R : SeqRun C P Ty}
-    (hreal : R.realizes)
-    (hr : R.At m) : ReleaseTrace m := by
-  refine hr.invariant ReleaseTrace ?_ ?_
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
+    (hr : R.At m)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) : ReleaseTrace m := by
+  refine hr.invariant_past (on := on) ReleaseTrace ?_ ?_ past
   · refine ⟨rfl, fun o => ?_, no_free fun e he n => ?_⟩
     · rw [start_ended, start_given, Nat.zero_add]
     · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;> rw [k] <;> simp
-  · intro m m' src hrm hm hstep
+  · intro m m' src hrm here past hm hstep
     cases hrm.steps hstep with
     | @shift sid _ sh =>
       have same : ∀ ks o, (m.emit sid ks).outstanding o = m.outstanding o := by

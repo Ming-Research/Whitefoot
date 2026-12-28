@@ -17,7 +17,7 @@ open ExitFacts BinderSet Pr Strands ControlSame
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- No frame has the activation the next call of an origin begins. -/
-theorem act_ne_called {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
+theorem act_ne_called {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o, (m.counts o).acts) := by
   intro hact
   have hc := StackOrder.counted reach hy hg
@@ -25,7 +25,7 @@ theorem act_ne_called {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : 
   exact Nat.lt_irrefl _ hc
 
 /-- No strand has the identity of the strand an origin starts next. -/
-theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
+theorem id_ne_started {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
     y.id ≠ o ++ [(m.counts o).started] := by
   intro hid
   have r := reach.2.2.1.inv.ids y hy
@@ -33,7 +33,7 @@ theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : 
   exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
 
 /-- No frame has the first activation of the strand an origin starts next. -/
-theorem act_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
+theorem act_ne_started {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o ++ [(m.counts o).started], 0) := by
   intro hact
   have r := (reach.2.2.1.allocated hy hg).2

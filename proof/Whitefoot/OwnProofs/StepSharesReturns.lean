@@ -574,7 +574,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       have keep := final.keeps h hh
       rcases List.mem_cons.mp hh with eq | hr
       · rw [eq] at keep ⊢
-        have carry := ((capturesKept_step reach.1 m (commit m1 e) s s s st X g g reach.2.2.1 hfrom.2.2.2.2.2.2.2 hs
+        have carry := ((capturesKept_step m (commit m1 e) s hfrom.carries s s st X g g reach.2.2.1 hfrom.goes hs
           (sub g List.mem_cons_self) own rfl).1 rest stack).resolve_left fun stays => hfrom.goes_on stays.1
         rw [stack] at carry
         exact keep.land reach final.ranges (.inl carry)

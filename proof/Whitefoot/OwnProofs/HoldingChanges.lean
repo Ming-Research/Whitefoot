@@ -210,10 +210,12 @@ theorem hasAtomic_of_end {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
 /-- A step of a strand from a machine a realized run reaches changes the
 holding of strands only as `HoldingStep` says. -/
 theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over)
     {m m₂ : Machine P} {s : StrandId} {e : List Effect}
     (hrm : R.At m) (hsh : StrandsShape R.tc R.prog R.nodeOf m)
-    (hss : stepStrand R.code R.env m s = .next m₂ e) :
+    (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (here : R.At m → on m := by realized_here) :
     ∃ st, m.strand? s = some st ∧ HoldingStep R.prog R.nodeOf m.strands m₂.strands st := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   refine ⟨st, hs, ?_⟩

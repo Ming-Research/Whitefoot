@@ -33,7 +33,7 @@ second invariant beside it, what each target identity of a frame stands for
 (`Realized.AllShare`), by obligations of its own, one per kind of step
 (`StartShares` to `AtomicEndStepShares`, and `HostStepsShare`), and each
 strand step's obligation has both at the step's machine
-(`Realized.StepFrom`). The obligations read four
+(`SeqRun.StepFrom`). The obligations read four
 statements that hold between them: a row's events take agreement with the
 state on entry to the node to agreement with the state after it
 (`RowEventsAgreeShared`, which reads the second invariant on entry, and
@@ -875,9 +875,11 @@ theorem Strand.awaited_mode {P : Type} {x y : Strand P} (h : x.mode = y.mode) : 
 
 /-- A strand that owes a step waits for no outcome of the host. -/
 theorem Strand.awaited_owing {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P}
     (reach : R.At m) {st : Strand P} (mem : st ∈ m.strands)
-    (owes : st.pending ≠ []) : st.awaited = [] := by
+    (owes : st.pending ≠ []) (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
+    st.awaited = [] := by
   unfold Strand.awaited
   split
   · rename_i mode
@@ -991,76 +993,196 @@ def AllAgree (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   m.record = true ∧
     (m.ended = none → ∀ s st, m.strand? s = some st → R.StackAgrees m st.awaited (pendingPlaces st.pending) st.frames)
 
-/-- What every machine of a realized run has, with `K` for what is known
-beside it: the code realizes the program, the state's facts hold where proved,
-the run reaches the machine, the store the execution started with holds the
-program's named constants (`constantsHeld`), so the machine's store does
-(`constantsHeld_reached`), and `K` holds of each machine passed on the way to
-this one, itself included. A lemma that reads no such fact is stated for any
-`K`, so it serves a proof of the facts themselves. -/
+/-- Checks used to put a frame at the first node of its body. -/
+structure BodyChecks (R : SeqRun C P Ty) : Prop where
+  accepted : Kernel.accepted R.tc R.pr R.prog = true
+  formed : programFormed R.tc R.pr R.prog = true
+  names : namesFormed R.prog = true
+
+/-- The actual entry has a first node. A signature alone need not have one. -/
+structure EntryChecks (R : SeqRun C P Ty) : Prop extends R.BodyChecks where
+  point : R.nodeOf (Code.entry R.code) = some (0, 0)
+  arguments : EntryRealized R.code R.tc R.prog R.nodeOf
+  first : ∃ b, R.prog[0]? = some b ∧ 0 < b.nodes.length
+
+theorem bodyChecks_of_realizes {R : SeqRun C P Ty} {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop}
+    (h : R.RealizesOn on over) : R.BodyChecks :=
+  ⟨h.1, h.2.1, h.2.2.2.2.2.2.2.2.1⟩
+
+/-- The entry has a body with a first node (`EntryChecks.first`). -/
+abbrev EntryBody (R : SeqRun C P Ty) : Prop := ∃ b, R.prog[0]? = some b ∧ 0 < b.nodes.length
+
+/-- The row at the start witnesses it. -/
+theorem entryBody_of_realizes {R : SeqRun C P Ty} {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop}
+    (h : R.RealizesOn on over) (reach : R.At (Machine.start R.code)) (here : on (Machine.start R.code)) :
+    R.EntryBody := by
+  have point : R.nodeOf (Code.entry R.code) = some (0, 0) := h.2.2.2.2.2.2.2.2.2.1
+  have run : R.Running (Machine.start R.code : Machine P) []
+      { id := [], frames := [{ point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] }] }
+      { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] } :=
+    ⟨⟨reach, reach.idles.entry, reach.calm_start⟩, rfl, rfl, rfl, rfl, [], rfl⟩
+  obtain ⟨fn, j, at_, step⟩ := realizes_at h run (fun _ => here)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at_))
+  unfold stepRealizes stepRealizesAt at step
+  split at step
+  · cases step
+  · rename_i c a node hat
+    obtain ⟨b, hb, _, hnode, _⟩ := nodeAt?_some hat
+    exact ⟨b, hb, (List.getElem?_eq_some_iff.mp hnode).1⟩
+
+/-- The part of realization that can be checked without following any path. -/
+structure Static (R : SeqRun C P Ty) : Prop extends R.EntryChecks where
+  apart : programArgsApart R.tc R.pr R.prog = true
+  calls : callsTyped R.tc R.prog = true
+  tails : tailArgsFromParams R.tc R.pr R.prog = true
+  cover : rowsCover R.tc R.pr R.prog = true
+  writes : writesFromRows R.prog = true
+  refs : refArgsApart R.tc R.pr R.prog = true
+  resultCount : entryReturnsOne R.prog = true
+  cells : LawfulCells R.tc
+
+/-- The obligations of the rows at one source, including the walk and the
+host values only where the corresponding control occurs. -/
+structure RealizesAt (R : SeqRun C P Ty) (m : Machine P) : Prop where
+  rows : R.rowsRealizeAt m
+  walks : R.creationsWalkAt m
+  values : R.hostValuesFitAt m
+
+abbrev AnswersAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  R.provesHoldsAt m
+
+abbrev Carries (R : SeqRun C P Ty) (m : Machine P) (src : StepSource) (n : Machine P) : Prop :=
+  R.capturesKeptOn m n src
+
+theorem Static.realizes {R : SeqRun C P Ty} (h : R.Static) {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop}
+    (rows : ∀ m, on m → R.RealizesAt m) (edges : ∀ m src n, over m src n → R.Carries m src n) :
+    R.RealizesOn on over :=
+  ⟨h.accepted, h.formed, h.apart, h.calls, h.tails, h.cover, h.writes, h.refs, h.names, h.point,
+    ⟨h.arguments, h.resultCount⟩, fun m at_ => (rows m at_).rows,
+    ⟨fun m at_ => (rows m at_).walks, fun m at_ => (rows m at_).values⟩,
+    fun m n src cross => edges m src n cross, h.cells⟩
+
+/-- What realization says of a machine it speaks of. -/
+theorem realizesAt_of {R : SeqRun C P Ty} {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop}
+    (h : R.RealizesOn on over) {m : Machine P} (here : on m) :
+    R.RealizesAt m :=
+  have rows := h.2.2.2.2.2.2.2.2.2.2.2
+  ⟨rows.1 m here, rows.2.1.1 m here, rows.2.1.2 m here⟩
+
+/-- A running frame mapped to a function's entry has an actual node, whether a
+row runs there or not (`idle`). Only the incoming edge needs this witness, even
+for a callee whose first row will get stuck. -/
+def EntryNodes (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ {s : StrandId} {st : Strand P} {f : Frame P} {rest : List (Frame P)} {fn : Nat} {b : Body Ty},
+    m.ended = none → m.strand? s = some st → st.pending = [] → st.mode = .run → st.frames = f :: rest →
+    R.nodeOf f.point = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length
+
+omit [DecidableEq Ty] in
+/-- Where no body of the program is empty, every edge has its witness. -/
+theorem EntryNodes.of_bodies {R : SeqRun C P Ty} (all : R.prog.all (fun b => decide (0 < b.nodes.length)) = true)
+    (m : Machine P) : R.EntryNodes m := by
+  intro _ _ _ _ _ _ _ _ _ _ _ _ body
+  exact of_decide_eq_true (List.all_eq_true.mp all _ (List.mem_of_getElem? body))
+
+/-- Facts at strict predecessors, on every path to this machine. The edge is
+explicit so that a caller can use its source without asking anything of the
+row at the destination. -/
+def Before (R : SeqRun C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop :=
+  ∀ u v src, R.At u →
+    R.Goes u src v → R.Passes v m → K u
+
+omit [DecidableEq Ty] in
+theorem Before.inclusive {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (past : R.Before K m) (now : K m) :
+    ∀ u, R.At u → R.Passes u m → K u := by
+  intro u reach path
+  cases path with
+  | refl => exact now
+  | step u v _ src step rest => exact past u v src reach step rest
+
+/-- A machine the run reaches. The rows stepped from before it realize their
+nodes and the edges crossed carry their valuations; its own row does so where
+`now` holds. `K` is known of it and of every machine before it, on every path.
+Nothing is asked of a later machine. -/
+def ReachedOver (R : SeqRun C P Ty) (now : Prop) (K : Machine P → Prop) (m : Machine P) : Prop :=
+  R.RealizesOn (R.PassedBy now m) (R.Crossed m) ∧
+    K m ∧ R.At m ∧
+    constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧ R.Before K m ∧ R.EntryBody
+
+/-- A machine ready to step: its own row realizes its node too. -/
 def ReachedWith (R : SeqRun C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop :=
-  R.realizes ∧
-    R.provesHolds ∧ R.At m ∧
-    constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧
-    ∀ m₀ : Machine P, R.At m₀ → R.Passes m₀ m → K m₀
+  R.ReachedOver True K m
+
+/-- A machine just reached, before anything is known of its own row, its
+answers or its shared objects. -/
+def Arrived (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  R.ReachedOver False (fun _ => True) m
 
 /-- The facts about shared objects at a machine of the run (`MachineFacts`). -/
 abbrev facts (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   R.MachineFacts m
 
-/-- What the statements about a machine of a realized run take: the facts
-about shared objects hold at each machine passed on the way to it
-(`PassedFacts`). Of a later machine it says nothing, so a step to one is given
-`Reached` of the machine it leads to as well (`StepFrom`).
-`reached_of_realizes` proves it of every machine a realized run reaches. -/
-abbrev Reached (R : SeqRun C P Ty) (m : Machine P) : Prop := R.ReachedWith R.facts m
+/-- Answers at a source belong with its local facts. Neither is needed
+to project frame agreement on arrival. -/
+structure SourceFacts (R : SeqRun C P Ty) (m : Machine P) : Prop extends
+    R.MachineFacts m where
+  answers : R.AnswersAt m
 
-/-- The part of the run premises used before reasoning about the trace. -/
-theorem reached_of_premises {R : SeqRun C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
-  obtain ⟨hreal, hproves, hreach, _, _, hconst, hfacts⟩ := h
-  exact ⟨hreal, hproves, hreach, hconst, hfacts⟩
+abbrev Reached (R : SeqRun C P Ty) (m : Machine P) : Prop := R.ReachedWith R.SourceFacts m
 
-/-- What is known of the machines passed holds at the one reached. -/
-theorem ReachedWith.known {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
-    (h : R.ReachedWith K m) : K m :=
-  h.2.2.2.2 m h.2.2.1 (.refl _)
+theorem ReachedWith.of_all {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (real : R.RealizesOn (R.UpTo m) (R.Crossed m))
+    (reach : R.At m)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
+    (all : ∀ u, R.At u → R.Passes u m → K u) :
+    R.ReachedWith K m :=
+  ⟨real, all m reach (.refl _), reach, constants,
+    fun u v src start step rest => all u start (.step u v m src step rest),
+    entryBody_of_realizes real reach.start (.of_path reach.start reach.2)⟩
 
-/-- A reached machine with nothing said of the machines passed. -/
-theorem ReachedWith.bare {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
-    (h : R.ReachedWith K m) : R.ReachedWith (fun _ => True) m :=
-  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, fun _ _ _ => trivial⟩
+/-- Arrival needs the sources before the machine and the edges crossed. -/
+theorem Arrived.of_past {R : SeqRun C P Ty} {m : Machine P} (checks : R.Static)
+    (reach : R.At m)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
+    (rows : ∀ u, R.StrictlyBefore m u → R.RealizesAt u)
+    (edges : ∀ u src v, R.Crossed m u src v → R.Carries u src v) : R.Arrived m :=
+  ⟨checks.realizes (fun u at_ => at_.elim (rows u) fun h => h.1.elim) edges, trivial, reach, constants,
+    fun _ _ _ _ _ _ => trivial, checks.first⟩
 
-/-- At a reached machine the objects atomic statements hold or have begun on
-live. -/
-theorem ReachedWith.statementsLive {R : SeqRun C P Ty} {m : Machine P} (h : R.ReachedWith R.facts m) : m.statementsLive :=
-  h.known.statementsLive
+/-- With the facts at each source before it and its own, an arrival is ready
+to step. -/
+theorem Arrived.source {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P} (h : R.Arrived m)
+    (row : R.RealizesAt m) (now : K m) (past : R.Before K m) : R.ReachedWith K m := by
+  obtain ⟨real, _, reach, constants, _, first⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, rows, ⟨walks, values⟩, edges, cells⟩ := real
+  refine ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, ?_, ⟨?_, ?_⟩, edges, cells⟩, now, reach, constants, past, first⟩
+  · rintro u (before | ⟨_, rfl⟩)
+    · exact rows u (.inl before)
+    · exact row.rows
+  · rintro u (before | ⟨_, rfl⟩)
+    · exact walks u (.inl before)
+    · exact row.walks
+  · rintro u (before | ⟨_, rfl⟩)
+    · exact values u (.inl before)
+    · exact row.values
 
-/-- A machine passed on the way to a reached one is reached. -/
-theorem ReachedWith.earlier {R : SeqRun C P Ty} {K : Machine P → Prop} {m₀ m : Machine P}
-    (h : R.ReachedWith K m) (reach : R.At m₀)
-    (path : R.Passes m₀ m) : R.ReachedWith K m₀ := by
-  refine ⟨h.1, h.2.1, reach, h.2.2.2.1, fun m₁ start before => h.2.2.2.2 m₁ start ?_⟩
-  clear reach start
-  induction before with
-  | refl => exact path
-  | step a b d src first _ ih => exact .step _ _ _ src first (ih path)
+theorem ReachedWith.passedFacts {R : SeqRun C P Ty} {m : Machine P} (h : R.Reached m) :
+    R.passedFacts m :=
+  fun u start rest => (h.2.2.2.2.1.inclusive h.2.1 u start rest).toMachineFacts
 
-/-- The machine a step to a reached one is taken from is reached. -/
-theorem ReachedWith.before {R : SeqRun C P Ty} {K : Machine P → Prop} {m m' : Machine P} {src : StepSource}
-    (h : R.ReachedWith K m') (reach : R.At m)
-    (step : R.Goes m src m') : R.ReachedWith K m :=
-  h.earlier reach (.step _ _ _ src step (.refl _))
-
-/-- What the start has and each step between reached machines keeps holds at
-a reached machine. -/
-theorem ReachedWith.invariant {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
-    (h : R.ReachedWith K m) (Q : Machine P → Prop) (start : Q (Machine.start R.code))
-    (keep : ∀ (m₁ m₂ : Machine P) (src : StepSource), R.ReachedWith K m₁ → R.ReachedWith K m₂ → Q m₁ →
-      R.Goes m₁ src m₂ → Q m₂) : Q m := by
-  refine h.2.2.1.invariant (fun x => R.ReachedWith K x → Q x) (fun _ => start) ?_ h
-  intro m₁ m₂ src path old step after
-  have here := after.before path step
-  exact keep m₁ m₂ src here after (old here) step
+/-- The whole-run adapter can extract an entry witness from the row.
+A local step instead supplies it directly from the incoming control edge. -/
+theorem ReachedWith.entryNodes {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (h : R.ReachedWith K m) : R.EntryNodes m := by
+  intro s st f rest fn b live found pending mode frames point body
+  obtain ⟨i, j, b', here, body', inside⟩ := running_node h.1 h.2.2.1 live found pending mode frames
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans point))
+  obtain rfl := Option.some.inj (body'.symm.trans body)
+  exact inside
 
 /-- Frame `f` of `m` has a map of what its target identities stand for under
 which the state on entry to its node reads below them, and the key sets its
@@ -1160,23 +1282,55 @@ theorem AgreedRun.fits {R : SeqRun C P Ty} {m : Machine P} (h : R.AgreedRun m) :
     exact ⟨fun _ _ _ _ _ _ ho => (by cases ho), fun _ set => (by cases set)⟩
   | step _ _ _ _ _ fits => exact fits.1
 
+/-- Evidence available on crossing this particular edge, before the
+destination supplies a row or answers. -/
+structure Edge (R : SeqRun C P Ty) (m : Machine P) (src : StepSource) (n : Machine P) : Prop where
+  captures : R.Carries m src n
+  arrived : R.Arrived n
+  entries : R.EntryNodes n
+  live : n.statementsLive
+
+theorem ReachedWith.edge {R : SeqRun C P Ty} {m n : Machine P} {src : StepSource}
+    (h : R.Reached n) (reach : R.At m)
+    (step : R.Goes m src n) : R.Edge m src n :=
+  ⟨capturesKept_of_realizes h.1 ⟨reach, step, .refl _⟩, ReachedOver.arrived h, h.entryNodes, h.statementsLive⟩
+
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
-invariants hold, as at every machine before it (`AgreedRun`), to `m'`, on the
-way to which the machines have the facts about shared objects (`PassedFacts`),
-as on the way to `m`. -/
+invariants hold, as at every machine before it (`AgreedRun`). The destination
+needs only its entry witnesses and liveness, independent of its outgoing row. -/
 def StepFrom (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
-    R.AgreedRun m ∧ R.passedFacts m' ∧ R.Goes m (.strand s) m'
+    R.AgreedRun m ∧ R.Edge m (.strand s) m' ∧ R.Goes m (.strand s) m'
 
 /-- Such a step moves the frame of its strand on. -/
 theorem StepFrom.goes_on {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : ¬ R.Stays m m' (.strand s) s st :=
   h.1.2.2.1.goes_on h.2.2.2.1 h.2.2.1
 
-/-- A step leads to a reached machine. -/
+theorem StepFrom.goes {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : R.Goes m (.strand s) m' :=
+  h.2.2.2.2.2.2.2
+
+theorem StepFrom.edge {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : R.Edge m (.strand s) m' :=
+  h.2.2.2.2.2.2.1
+
+theorem StepFrom.entryNodes {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : R.EntryNodes m' :=
+  h.edge.entries
+
+theorem StepFrom.carries {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : R.Carries m (.strand s) m' :=
+  h.edge.captures
+
+theorem StepFrom.next_live {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : m'.statementsLive :=
+  h.edge.live
+
+/-- Structural facts do not need the next row's machine facts. -/
 theorem StepFrom.next_reached {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    (h : R.StepFrom m s st m') : R.Reached m' :=
-  ⟨h.1.1, h.1.2.1, h.1.2.2.1.tail h.2.2.2.2.2.2.2, h.1.2.2.2.1, h.2.2.2.2.2.2.1⟩
+    (h : R.StepFrom m s st m') : R.Arrived m' :=
+  h.edge.arrived
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
 which it and the state on entry to its node share what they name. -/
@@ -1277,8 +1431,8 @@ with the state on entry to its node under the valuation the frame of its
 activation had in the machine the step starts from agrees with it under the
 next machine's valuation (`CapturesKept`, `frameAgrees_of_carried`). -/
 theorem frameAgrees_of_capturesKept {R : SeqRun C P Ty}
-    (hreal : R.realizes)
     {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {g g' : Frame P} {rest : List (Frame P)}
+    (hreal : R.Carries m (.strand s) m')
     (hreach : R.At m) (hstep : R.Goes m (.strand s) m')
     (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st')
     (hfr : st'.frames = g' :: rest) (hact : g'.act = g.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
@@ -1286,7 +1440,7 @@ theorem frameAgrees_of_capturesKept {R : SeqRun C P Ty}
     {trace : History} {rootTy : Root → Option Ty} {holes releasing : List Place}
     (h : frameAgrees R.tc (R.val m g) m'.store trace rootTy b g'.act holes releasing a = true) :
     frameAgrees R.tc (R.val m' g') m'.store trace rootTy b g'.act holes releasing a = true := by
-  rcases (capturesKept_step hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr with
+  rcases (capturesKept_step m m' s hreal t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr with
     ⟨_, same⟩ | carried
   · rw [same]
     exact h
@@ -1382,7 +1536,7 @@ on (`frameShared`), which a reached machine's second invariant gives
 (`Realized.AllShare`), and with both invariants at every machine before the
 row (`Realized.AgreedRun`), from which the shape of a state open on the row's
 entry follows. Block D's parts prove this form (`rowEventsAgree_of_obligations`), and the derivations of the step
-obligations take it with the hypotheses from `Realized.StepFrom`;
+obligations take it with the hypotheses from `SeqRun.StepFrom`;
 `rowEventsAgree_of_shared` gives `RowEventsAgree` back once every reached
 machine has such a run. -/
 def RowEventsAgreeShared : Prop :=
@@ -3219,7 +3373,7 @@ included. -/
 def HostStepsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.AgreedRun m → (∀ s, src ≠ .strand s) → R.Goes m src m' →
+    R.Reached m → R.AgreedRun m → R.Carries m src m' → (∀ s, src ≠ .strand s) → R.Goes m src m' →
     R.AllAgree m'
 
 /-- Every step keeps the fit of the states strands hold with their
@@ -3228,13 +3382,13 @@ caller with the types it gave (`SeqRun.CallerFit`). -/
 def StepsKeepStates : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.Reached m' → R.AgreedRun m → R.Goes m src m' →
+    R.Reached m → R.Edge m src m' → R.AgreedRun m → R.Goes m src m' →
     R.OpenFit m' ∧ R.CallerFit m'
 
 /-! ## The obligations of the second invariant, one per kind of step
 
 Each takes the hypotheses of the frame invariant's obligation of its kind,
-`Realized.StepFrom` holding both invariants at the step's machine, and
+`SeqRun.StepFrom` holding both invariants at the step's machine, and
 concludes the second invariant at the next machine (`Realized.AllShare`).
 Block D's part 5c proves them: the start in part 5c2, the others in part
 5c5. -/
@@ -3381,7 +3535,7 @@ machine. -/
 def HostStepsShare : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.AgreedRun m → (∀ s, src ≠ .strand s) → R.Goes m src m' →
+    R.Reached m → R.AgreedRun m → R.Carries m src m' → (∀ s, src ≠ .strand s) → R.Goes m src m' →
     R.AllShare m'
 
 /-- A realized row step that gives a further handle keeps the second
@@ -3422,26 +3576,18 @@ def AtomicEndStepShares : Prop :=
 /-- A shift (`SeqRun.Shift`) keeps the frame invariant. -/
 def ShiftsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId),
-    R.Reached m → R.AgreedRun m → R.At m' → R.Goes m (.strand s) m' → R.Shift m s m' → R.AllAgree m'
+    R.Reached m → R.AgreedRun m → R.Edge m (.strand s) m' → R.Goes m (.strand s) m' → R.Shift m s m' → R.AllAgree m'
 
 /-- A shift (`SeqRun.Shift`) keeps the second invariant. -/
 def ShiftsShare : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId),
-    R.Reached m → R.AgreedRun m → R.Goes m (.strand s) m' → R.Shift m s m' → R.AllShare m'
+    R.Reached m → R.AgreedRun m → R.Edge m (.strand s) m' → R.Goes m (.strand s) m' → R.Shift m s m' → R.AllShare m'
 
 /-! ## The induction -/
 
-/-- Both invariants hold of every machine of a realized run and of every
-machine before it (`Realized.AgreedRun`), by induction on the run from its
-start: each step is of one kind, and that kind's two
-obligations keep them, each strand step's given both at the step's machine
-(`Realized.StepFrom`), with the run so far. A step of the host is `HostStepsAgree`'s and
-`HostStepsShare`'s, and the resume of a strand that waited on the host
-`HostResumeAgrees`'s and `HostResumeShares`'s, a shift `ShiftsAgree`'s and
-`ShiftsShare`'s. A row step's control is one a
-realized step ends with, or one that starts or joins a strand, shares or closes a
-handle, or begins or completes an atomic statement (`stepRealizes_controls`). -/
-theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
+/-- Preserve both invariants on one transition. The destination supplies
+only the structural entry witnesses and liveness of held objects. -/
+theorem agreedRun_step_of_obligations (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
     (hCall : CallEntryAgrees) (hTail : TailStepAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
     (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
@@ -3449,44 +3595,41 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) (hHost : HostStepsAgree)
     (hInput : InputStepAgrees) (hEnd : EndExecutionStepAgrees) (hCallHost : HostCallStepAgrees)
     (hResume : HostResumeAgrees)
-    (sStart : StartShares) (sOwed : OwedStepShares) (sGoto : GotoStepShares)
+    (sOwed : OwedStepShares) (sGoto : GotoStepShares)
     (sExit : ScopeExitStepShares) (sCreate : CreateStepShares) (sCall : CallEntryShares)
     (sTail : TailStepShares) (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sCloseStep : CloseStepShares) (sBeginStep : AtomicBeginStepShares)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
     (sResume : HostResumeShares) (hShift : ShiftsAgree) (sShift : ShiftsShare) (hStates : StepsKeepStates)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
-    (hp : R.Reached m) : R.AgreedRun m := by
-  have hreal := hp.1
-  have first : R.Reached (Machine.start R.code) := hp.earlier hp.2.2.1.start hp.2.2.1.2
-  refine hp.invariant (fun m => R.AgreedRun m) (.start (here := hp.2.2.1.start) (hStart C P Ty R first) (sStart C P Ty R first)) ?_
-  intro m₁ m₂ src hreached hafter history hstep
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m₁ m₂ : Machine P) (src : StepSource)
+    (hreached : R.Reached m₁) (hafter : R.Edge m₁ src m₂) (history : R.AgreedRun m₁)
+    (hstep : R.Goes m₁ src m₂) : R.AgreedRun m₂ := by
   have hr := hreached.2.2.1
   have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
   suffices both : R.AllAgree m₂ ∧ R.AllShare m₂ from
     .step src history hstep both.1 both.2 (hStates C P Ty R m₁ m₂ src hreached hafter history hstep)
   cases src with
   | host s =>
-    exact ⟨hHost C P Ty R m₁ m₂ (.host s) hreached history (by intro _ h; cases h) hstep,
-      sHost C P Ty R m₁ m₂ (.host s) hreached history (by intro _ h; cases h) hstep⟩
+    exact ⟨hHost C P Ty R m₁ m₂ (.host s) hreached history hafter.captures (by intro _ h; cases h) hstep,
+      sHost C P Ty R m₁ m₂ (.host s) hreached history hafter.captures (by intro _ h; cases h) hstep⟩
   | terminate =>
-    exact ⟨hHost C P Ty R m₁ m₂ .terminate hreached history (by intro _ h; cases h) hstep,
-      sHost C P Ty R m₁ m₂ .terminate hreached history (by intro _ h; cases h) hstep⟩
+    exact ⟨hHost C P Ty R m₁ m₂ .terminate hreached history hafter.captures (by intro _ h; cases h) hstep,
+      sHost C P Ty R m₁ m₂ .terminate hreached history hafter.captures (by intro _ h; cases h) hstep⟩
   | strand s =>
     have goes := hstep
     have went := hr.steps goes
     cases went with
     | shift sh =>
-      exact ⟨hShift C P Ty R m₁ m₂ s hreached history hafter.2.2.1 goes sh,
-        sShift C P Ty R m₁ m₂ s hreached history goes sh⟩
+      exact ⟨hShift C P Ty R m₁ m₂ s hreached history hafter goes sh,
+        sShift C P Ty R m₁ m₂ s hreached history hafter goes sh⟩
     | honest hstep =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := hstep
     obtain ⟨_, _, hn⟩ := stepBy_next hstep
     obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
     have hfrom : R.StepFrom m₁ s st m₂ := by
       unfold SeqRun.StepFrom
-      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter.2.2.2.2, goes⟩
+      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter, goes⟩
     by_cases hpend : st.pending = []
     · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
           R.result m₁ st f = .ok store evs ctl
@@ -3494,7 +3637,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
         have hrun : R.Running m₁ s st f := by
           unfold SeqRun.Running
           exact ⟨⟨hr, hr.still hstep hs hpend hmode hfr⟩, hend, hs, hpend, hmode, callers, hfr⟩
-        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
+        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreached.1 hrun
         have hres' := hres
         unfold Realized.result at hres'
         rw [hres'] at hrz
@@ -3556,6 +3699,44 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
         · exact ⟨hOther C P Ty R m₁ m₂ s st hfrom hpend hrow host,
             sOther C P Ty R m₁ m₂ s st hfrom hpend hrow host⟩
     · exact ⟨hOwed C P Ty R m₁ m₂ s st hfrom hpend, sOwed C P Ty R m₁ m₂ s st hfrom hpend⟩
+
+/-- Both invariants hold of every machine of a realized run and of every
+machine before it (`SeqRun.AgreedRun`), by induction on the run from its
+start: each step is of one kind, and that kind's two
+obligations keep them, each strand step's given both at the step's machine
+(`SeqRun.StepFrom`), with the run so far. A step of the host is `HostStepsAgree`'s and
+`HostStepsShare`'s, and the resume of a strand that waited on the host
+`HostResumeAgrees`'s and `HostResumeShares`'s, a shift `ShiftsAgree`'s and
+`ShiftsShare`'s. A row step's control is one a
+realized step ends with, or one that starts or joins a strand, shares or closes a
+handle, or begins or completes an atomic statement (`stepRealizes_controls`). -/
+theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
+    (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
+    (hCall : CallEntryAgrees) (hTail : TailStepAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
+    (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
+    (hCloseStep : CloseStepAgrees)
+    (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) (hHost : HostStepsAgree)
+    (hInput : InputStepAgrees) (hEnd : EndExecutionStepAgrees) (hCallHost : HostCallStepAgrees)
+    (hResume : HostResumeAgrees)
+    (sStart : StartShares) (sOwed : OwedStepShares) (sGoto : GotoStepShares)
+    (sExit : ScopeExitStepShares) (sCreate : CreateStepShares) (sCall : CallEntryShares)
+    (sTail : TailStepShares) (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
+    (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sCloseStep : CloseStepShares) (sBeginStep : AtomicBeginStepShares)
+    (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
+    (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
+    (sResume : HostResumeShares) (hShift : ShiftsAgree) (sShift : ShiftsShare) (hStates : StepsKeepStates)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
+    (hp : R.Reached m) : R.AgreedRun m := by
+  have first : R.Reached (Machine.start R.code) := hp.earlier hp.2.2.1.start hp.2.2.1.2
+  refine hp.along (fun m => R.AgreedRun m) (.start (here := hp.2.2.1.start) (hStart C P Ty R first) (sStart C P Ty R first)) ?_
+  intro m₁ m₂ src hreached hafter history hstep
+  exact agreedRun_step_of_obligations
+    hOwed hGoto hExit hCreate hCall hTail hRet hOther
+    hStartStep hJoinStep hShareStep hCloseStep hBeginStep hEndStep hHost hInput
+    hEnd hCallHost hResume sOwed sGoto sExit sCreate sCall
+    sTail sRet sOther sStartStep sJoinStep sShareStep sCloseStep sBeginStep
+    sEndStep sHost sInput sEnd sCallHost sResume hShift sShift hStates
+    R m₁ m₂ src hreached (hafter.edge hreached.2.2.1 hstep) history hstep
 
 /-- The reachable-machine result also gives the statement over runs,
 whose extra trace premises the induction does not need. -/

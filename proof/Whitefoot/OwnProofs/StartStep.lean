@@ -12,7 +12,7 @@ alone: an owned value binds no reference.
 
 * The new strand's one frame agrees with the state on entry to its function,
   as a callee's does (`EntryBindings.agree`), also where the function's first
-  node is a loop head (`Realized.ReachedWith.atEntry`).
+  node is a loop head (`SeqRun.ReachedOver.atEntry`).
 * The starting strand reads no binding of the new strand's activation: each
   reference one of its frames holds selects bindings of its own strand,
   constants or states (`StackOrder.targetsAfterRow`), and no frame of it is the
@@ -491,12 +491,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   · -- the new strand
     rw [only t x old now, Strand.awaited_run smode, spend, sframes]
     refine ⟨?_, by simp [SeqRun.SuspendedAgree]⟩
-    have node : 0 < cb.nodes.length := by
-      obtain ⟨i, j, b', here, body, inside⟩ := running_node next.1 next.2.2.1 live' there spend smode sframes
-      have same := Option.some.inj (here.symm.trans given.point)
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-      obtain rfl := Option.some.inj (body.symm.trans given.body)
-      exact inside
+    have node := h.entryNodes live' there spend smode sframes given.point given.body
     have record : m'.record = true := ExitHistory.recording next
     have made := (given.bindings fresh).agree (rt := d.R.rootTy [started d entry] m'.store)
       (rt' := d.R.rootTy [started d entry] m'.store) (tc := d.R.tc) unborn

@@ -153,13 +153,13 @@ theorem Simulation.boundaryAt (sim : Simulation R extra last goes) (reach : pref
 
 theorem Simulation.sound [DecidableEq Ty] (sim : Simulation R extra last goes)
     (reach : prefixOf last) (limit : NoneTaken last)
-    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u) :
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u) :
     (S).Sound := by
   refine ⟨⟨lawful last, idles R _ _ _, tailOrigins (R := R) (ofExtra extra) (order last) goes ?_⟩, ?_⟩
   · intro v path calm
     obtain ⟨u, eq, start, finish⟩ := sim.boundaryAt reach path calm
     have real := originalPath R extra start
-    exact ⟨u, eq, real, rows u real (limit.before real finish)⟩
+    exact ⟨u, eq, real, rows u real finish (limit.before real finish)⟩
   · intro v path
     obtain ⟨u, start, finish, pos⟩ := sim.position reach path
     refine ⟨⟨homes start finish pos, ?_⟩, fun src w h => (sim.edge v src w h).1⟩
@@ -172,7 +172,7 @@ theorem Simulation.sound [DecidableEq Ty] (sim : Simulation R extra last goes)
 would launch a group with the permission taken. -/
 theorem Simulation.atLast [DecidableEq Ty] (sim : Simulation R extra last goes)
     (reach : prefixOf last) (limit : NoneTaken last)
-    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u) :
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u) :
     (S).At (view last) :=
   ⟨sim.sound reach limit rows, sim.passes reach (.refl _)⟩
 

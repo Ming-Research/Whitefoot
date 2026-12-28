@@ -171,7 +171,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
         strand Point.own (stack R.nodeOf) (ofExtra sizes).number { st with steps := st.steps + 1 } :=
       congrArg (fun k => { mapped st with steps := k }) next_
     have waits : WaitsInFrame st :=
-      (h.stood p).waits mem (joins_plain h.rows p.reach h.limit st mem)
+      (h.stood p).waits mem (joins_plain h.rows p.reach p.finish h.limit st mem)
     unfold WaitsInFrame at waits
     cases md : st.mode with
     | run =>
@@ -193,7 +193,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
           (site_bare (code := codeV) look work' md' none_).trans (site_bare found work md frames).symm⟩
       | cons f rest =>
         have running : RunningFrame R.code R.env last st.id st f := ⟨p.reach, live, found, work, md, rest, frames⟩
-        rcases h.rows last p.reach h.limit st.id st f rest running frames with
+        rcases h.rows last p.reach p.finish h.limit st.id st f rest running frames with
           ⟨fn, j, c, a, node, atNode, _, ok⟩ | ⟨below, tail, rfl, ends⟩
         · have top := h.speaks_at p running frames (by rw [atNode]; simp)
           obtain ⟨g, gs, _, k⟩ := h.view_faces p running frames top
@@ -212,7 +212,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
               have here := row.symm.trans here
               rw [ran] at ok
               obtain ⟨seen, read, _⟩ := checked_control ok
-              obtain ⟨entry, continues⟩ := h.points last p.reach h.limit st.id st f rest running frames store evs ctl ran
+              obtain ⟨entry, continues⟩ := h.points last p.reach p.finish h.limit st.id st f rest running frames store evs ctl ran
               by_cases group : ∃ ms cells next, ctl = .overlap ms cells next
               · obtain ⟨ms, cells, next, rfl⟩ := group
                 obtain ⟨v, e, moves⟩ := launch_moves (env := R.env) (u := last.afterRow st.id store evs)

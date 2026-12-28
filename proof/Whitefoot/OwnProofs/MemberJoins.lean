@@ -175,8 +175,8 @@ local notation "S" => run R (ofExtra sizes) (order last) (scheduled)
 the running frame and the check at its point, even when a later launch
 takes a site. -/
 theorem simulateRows (limit : NoneTaken last)
-    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
-    (waiting : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u →
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u)
+    (waiting : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u →
       u.ended = none → ∀ t ∈ u.strands, t.completed = false → WaitsInFrame t)
     (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b)
     (row : ∀ u s v, startTo u → Timed R.code R.env sizes u (.strand s) v →
@@ -204,10 +204,10 @@ theorem simulateRows (limit : NoneTaken last)
         rw [stepBy, running_at live found active ready empty md, stopped] at step
         cases step
       | ok store events ctl =>
-        exact row u s v start timed finish after (rows u reach before) t f rest runs frames active ready
+        exact row u s v start timed finish after (rows u reach (.step _ _ _ _ timed.1 finish) before) t f rest runs frames active ready
           store events ctl ran
   · have ok := waiting_scheduled R.nodeOf timed live found active ready empty md
-      (waiting u reach before live t (List.mem_of_find?_eq_some found) active)
+      (waiting u reach (.step _ _ _ _ timed.1 finish) before live t (List.mem_of_find?_eq_some found) active)
     exact .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩)
 
 end Rows

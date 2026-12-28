@@ -854,7 +854,7 @@ theorem shift_back (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift
   ⟨(shift_names here sh).1, fun o d h => .inl ((shift_names here sh).2 o d h)⟩
 
 /-- A step from a reached machine whose statement bindings are typed by the objects they name
-leads to such a machine. -/
+leads to such a machine. The source's begin types suffice: nothing is asked of the next row. -/
 theorem typed_step {m₁ m₂ : Machine P} {src : StepSource} (hr : R.Reached m₁) (inv : BindersTyped R m₁)
     (goes : R.Goes m₁ src m₂) : BindersTyped R m₂ := by
   have carry : ∀ o t, R.CreatedAs m₁ o t →

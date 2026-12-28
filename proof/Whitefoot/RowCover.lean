@@ -17,7 +17,8 @@ for the first kind the statement of the activation that names it.
 
 Each premise here speaks of the machines of one execution (`RunTo`). None names
 a kind of member or asks that every machine the code may reach realize the
-program: `RealizesProgram` is false of a program that reaches an overlap site.
+program: `RealizesProgram` says nothing of the machines after a launch took a
+site's permission.
 
 What the members of a run accumulate the join combines into the cell for the
 activation that launched it (`JoinReduces`), so the row covers that too [WAIT-2,

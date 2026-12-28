@@ -61,13 +61,14 @@ theorem control_ret {pt : P} {x : Option (ActId × List (Frame P))} {ctl : Contr
 
 end
 
-/-- What the reading of an execution up to `last` rests on. -/
+/-- What the reading of an execution up to `last` rests on. The rows are those
+of the machines passed on the way there. -/
 structure Ordered : Prop where
   path : startTo last
   limit : NoneTaken last
   entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a
-  rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u
-  points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → PointsRead R u
+  rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u
+  points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → PointsRead R u
 
 /-- A machine the execution passes on the way to `last`. -/
 structure Passed (u : Machine P) : Prop where
@@ -77,6 +78,23 @@ structure Passed (u : Machine P) : Prop where
 omit [DecidableEq Ty] in
 theorem Passed.reach {R : Realized C P Ty} {sizes : Extra} {last u : Machine P} (h : Passed R sizes last u) :
     Reaches R.code R.env (Machine.start R.code) u := originalPath R sizes h.start
+
+omit [DecidableEq Ty] in
+/-- Such a machine is one the execution is up to `last` at. -/
+theorem Passed.upTo {R : Realized C P Ty} {sizes : Extra} {last u : Machine P} (h : Passed R sizes last u) :
+    UpTo R.code R.env last u := .of_path h.reach h.finish
+
+omit [DecidableEq Ty] in
+theorem Passed.within {R : Realized C P Ty} {sizes : Extra} {last u w : Machine P} (h : Passed R sizes last u)
+    (at_ : UpTo R.code R.env u w) : UpTo R.code R.env last w := by
+  rcases at_ with ⟨reach, v, src, step, rest⟩ | ⟨_, rfl⟩
+  · exact .inl ⟨reach, v, src, step, Lineage.append rest h.finish⟩
+  · exact h.upTo
+
+omit [DecidableEq Ty] in
+theorem Passed.crossed {R : Realized C P Ty} {sizes : Extra} {last u v w : Machine P} {src : StepSource}
+    (h : Passed R sizes last u) (at_ : Crossed R.code R.env u v src w) : Crossed R.code R.env last v src w :=
+  ⟨at_.1, at_.2.1, Lineage.append at_.2.2 h.finish⟩
 
 /-- The frame `g` of the run's strand `t` at the machine read of `u` is frame
 `f` of strand `st` there, which runs a row above `rest`. -/
@@ -106,7 +124,7 @@ theorem Ordered.untaken (h : Ordered R sizes last) {u : Machine P} (p : Passed R
 
 theorem Ordered.stood (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) :
     Stood R.nodeOf R.prog u :=
-  InOrder.stood h.entry h.rows h.points p.reach (h.untaken p)
+  InOrder.stood h.entry h.rows h.points p.reach p.finish (h.untaken p)
 
 /-- A machine of the execution on the way to `last` is read as one of the run. -/
 theorem Ordered.at_view (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) : (S).At (view u) :=
@@ -189,7 +207,7 @@ theorem Ordered.view_faces (h : Ordered R sizes last) (p : Passed R sizes last u
 theorem Ordered.speaks_at (h : Ordered R sizes last) (p : Passed R sizes last u)
     (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest)
     (atNode : R.nodeOf f.point ≠ none) : speaks R.nodeOf f rest :=
-  ((h.stood p).readings (h.points u p.reach (h.untaken p)) s st f rest running frames).1 atNode
+  ((h.stood p).readings (h.points u p.reach p.finish (h.untaken p)) s st f rest running frames).1 atNode
 
 end
 

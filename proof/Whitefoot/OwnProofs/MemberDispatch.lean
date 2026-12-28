@@ -78,10 +78,10 @@ def FrameReadings (u : Machine P) : Prop :=
         ({ f with point := p } : Frame P).readAct = f.act)
 
 theorem simulateGroups (limit : NoneTaken last)
-    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
-    (waiting : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u →
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u)
+    (waiting : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u →
       u.ended = none → ∀ t ∈ u.strands, t.completed = false → WaitsInFrame t)
-    (readings : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → FrameReadings R u)
+    (readings : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → FrameReadings R u)
     (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b)
     (launch : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →
@@ -102,7 +102,7 @@ theorem simulateGroups (limit : NoneTaken last)
   have idEq : t.id = s := by simpa using List.find?_some runs.2.2.1
   subst s
   have before := limit.before runs.1 (.step _ _ _ _ timed.1 finish)
-  obtain ⟨atNode, expose, points⟩ := readings u runs.1 before t.id t f rest runs frames
+  obtain ⟨atNode, expose, points⟩ := readings u runs.1 (.step _ _ _ _ timed.1 finish) before t.id t f rest runs frames
   have running : Launch.Running R.code R.env u t f rest store events ctl :=
     ⟨runs.2.1, runs.2.2.1, active, ready, runs.2.2.2.1, runs.2.2.2.2.1, frames, ran⟩
   rcases checks t.id t f rest runs frames with

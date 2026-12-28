@@ -9,7 +9,7 @@ The proofs of `OverlapSound`, `SameOrDisjointSound`, `CoverSound`,
 namespace `Kernel` whose type is the statement. They are facts of the judgment and
 of concretization at one machine, and read no other block's statement.
 `OverlapSound` reads lawful subscript cells from `RealizesProgram`
-(`LawfulCells`), the state's answers from `FrameAnswersThroughout`, the references the
+(`LawfulCells`), the state's answers from `ProvesHolds`, the references the
 frame holds from `heldWellFormed`, and places whose subscripts and ranges are
 within `len` through storage of window shape (`boundsHold`, `shapedAlong`).
 The two judgment statements are proved by walking the two step lists as
@@ -3576,7 +3576,7 @@ theorem ov_premises {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} 
     LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.answerHolds R.tc (R.val m f) m.store f.act = true := by
   obtain ⟨⟨hreal, hprov, _⟩, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
-  exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode _ (KeyVals.refl _) x hx⟩
+  exact ⟨hcells, fun x hx => hprov m (Or.inr ⟨trivial, rfl⟩) s sr f fn j hrun hnode _ (KeyVals.refl _) x hx⟩
 
 /-- The path judgment at a single frame [OWN-7]. The only facts it needs
 from the execution are the cell laws, the answers at this node and the

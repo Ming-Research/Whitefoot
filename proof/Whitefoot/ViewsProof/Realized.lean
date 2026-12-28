@@ -22,12 +22,13 @@ theorem viewsRealize : ViewsRealize := by
   obtain ⟨_, copyAt, exchanges⟩ := h.exchanges
   have cl := clauses h.agree.program
   have typed := callsTyped_of_views h.agree calls h.read h.formations h.events
-  obtain ⟨formed, names, entry, takes, steps, selects, others⟩ := rest
+  obtain ⟨formed, names, entry, takes, steps, selects, ⟨walks, values⟩, edges, cells⟩ := rest
   refine ⟨own, formed, programArgs_of_views h.agree h.calls typed exchanges, typed,
     tailArgs_of_views h.agree calls,
     rowsCover_of_views h.agree calls (constArgs_of_const2 const2 reads) typed h.parts h.constants,
-    cl.writes, refArgs_of_views h.agree h.calls, names, entry, takes, ⟨steps, ?_⟩, others⟩
-  intro m s st f fn j run point p q answer
+    cl.writes, refArgs_of_views h.agree h.calls, names, entry, takes, fun m _ => ⟨steps m, ?_⟩,
+    ⟨fun m _ => walks m, fun m _ => values m⟩, fun m m' src _ => edges m m' src, cells⟩
+  intro s st f fn j run point p q answer
   obtain ⟨rest, frames⟩ := run.1.2.2.2.2.2
   have there : ∃ x, nodeAt? tc bodies pr fn j = some x := by
     rcases (steps m run.2 s st f rest run.1 frames).2 with ⟨fn', j', at', ok, _⟩ | ⟨_, _, _, ends⟩

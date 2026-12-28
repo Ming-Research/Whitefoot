@@ -48,9 +48,12 @@ theorem mem_setL {xs : List (Strand P)} {y x : Strand P} (h : x ∈ setL xs y) :
 /-- A strand that waits on the host after a step of strand `s` waited before
 it and is another strand, or made its call in that step. -/
 theorem step_waits {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m m' : Machine P} {s : StrandId}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m m' : Machine P} {s : StrandId}
     (hrm : R.At m) (hstep : stepBy R.code R.env m s = some m')
-    (idle : ∀ y ∈ m.strands, y.atHost → y.pending = []) {x : Strand P} (hx : x ∈ m'.strands) (hh : x.atHost) :
+    (idle : ∀ y ∈ m.strands, y.atHost → y.pending = []) {x : Strand P} (hx : x ∈ m'.strands) (hh : x.atHost)
+    (here : R.At m → on m := by realized_here)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
     (x ∈ m.strands ∧ x.id ≠ s) ∨
       ∃ st f callers store evs name args dest writes next,
         Made R m s st f callers store evs name args dest writes next ∧
@@ -235,7 +238,8 @@ each later step keeps it, one of another strand, the host's production of the
 strand's outcome, which the strand then holds, one for another strand, and
 the host's termination. -/
 theorem hostCall_induction {R : SeqRun C P Ty}
-    (hreal : R.realizes) (Q : Machine P → Strand P → Prop)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) (Q : Machine P → Strand P → Prop)
     (call : ∀ {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {dest : Place}
       {writes : List Place} {next : P}, R.Goes m (.strand s) m' →
@@ -249,15 +253,16 @@ theorem hostCall_induction {R : SeqRun C P Ty}
       x.mode = .host k dest writes next none → Q m x →
       Q m' { x with mode := .host k dest writes next (some (R.env.inputs.hostOutcome x.origin k)) })
     {m : Machine P} (reach : R.At m) {x : Strand P} (hx : x ∈ m.strands)
-    (hh : x.atHost) : x.pending = [] ∧ Q m x := by
+    (hh : x.atHost) (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
+    x.pending = [] ∧ Q m x := by
   suffices all : ∀ x ∈ m.strands, x.atHost → x.pending = [] ∧ Q m x from all x hx hh
-  refine reach.invariant (fun m => ∀ x ∈ m.strands, x.atHost → x.pending = [] ∧ Q m x) ?_ ?_
+  refine reach.invariant_past (on := on) (fun m => ∀ x ∈ m.strands, x.atHost → x.pending = [] ∧ Q m x) ?_ ?_ past
   · intro x hx hh
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     obtain ⟨_, _, _, _, _, h⟩ := hh
     cases h
-  · intro m m' src hrm inv goes x hx hh
+  · intro m m' src hrm here past inv goes x hx hh
     have found' := strand?_of_nodup (hrm.tail goes).strandIds_nodup hx
     cases hrm.steps goes with
     | @shift s _ sh =>
@@ -319,8 +324,10 @@ theorem hostCall_induction {R : SeqRun C P Ty}
 its call at an earlier machine of the run, and is what the call left of it but
 for the outcome, once the host has produced it. -/
 theorem hostCall_made {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P}
-    (reach : R.At m) {x : Strand P} (hx : x ∈ m.strands) (hh : x.atHost) :
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P}
+    (reach : R.At m) {x : Strand P} (hx : x ∈ m.strands) (hh : x.atHost)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
     ∃ m₀ m₁ s st f callers store evs name args dest writes next produced,
       Made R m₀ s st f callers store evs name args dest writes next ∧
         R.Goes m₀ (.strand s) m₁ ∧ R.Passes m₁ m ∧
@@ -352,8 +359,10 @@ theorem hostCall_made {R : SeqRun C P Ty}
 
 /-- A strand that waits on the host owes no step. -/
 theorem idle {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P}
-    (reach : R.At m) {x : Strand P} (hx : x ∈ m.strands) (hh : x.atHost) :
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P}
+    (reach : R.At m) {x : Strand P} (hx : x ∈ m.strands) (hh : x.atHost)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
     x.pending = [] :=
   (hostCall_induction hreal (fun _ _ => True) (fun _ _ => trivial) (fun _ _ _ _ _ _ _ => trivial)
     (fun _ _ _ _ _ => trivial) reach hx hh).1
@@ -685,23 +694,27 @@ theorem supplied_counts {env : Env} {m m' : Machine P} (h : m'.counts = m.counts
 /-- Every value the environment gives a step of a realized run is of its
 declared type (`HostValuesFit`). -/
 theorem values_fit {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P} {s : StrandId} {st : Strand P}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P} (run : R.Running m s st f)
     (live : st.completed = false)
     (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl) {fn j : Nat} {b : Body Ty}
     {node : Node Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (atNode : b.nodes[j]? = some node) :
+    (atNode : b.nodes[j]? = some node)
+    (here : R.At m → on m := by realized_here) :
     controlValuesFit R.env { tc := R.tc, pr := R.pr fn, body := b, node := j, counted := countedAt b j } (R.val m f) R.prog node store
       m f ctl = true :=
-  hreal.2.2.2.2.2.2.2.2.2.2.2.2.1.2 m s st f store evs ctl fn j b node run live row point body atNode
+  hreal.2.2.2.2.2.2.2.2.2.2.2.2.1.2 m (here run.1.1) s st f store evs ctl fn j b node run live row point body atNode
 
 /-- Every value the environment gives a step of a realized run holds no
 reference (`HostValuesFit`). -/
 theorem supplied_at {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P} {s : StrandId} {st : Strand P}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P} (run : R.Running m s st f)
     (live : st.completed = false)
-    (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl) :
+    (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
+    (here : R.At m → on m := by realized_here) :
     supplied R.env m f.origin ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at hreal run
   rw [row] at hz
@@ -743,12 +756,14 @@ theorem supplied_at {R : SeqRun C P Ty}
 /-- Each place a row's call to the host lets the host write holds a value in
 the store the row leaves [HOST-2]. -/
 theorem written_value {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P} {s : StrandId} {st : Strand P}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
     {dest : Place} {writes : List Place} {n : P} (run : R.Running m s st f)
     (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] =
-      .ok store evs (.host name args waits dest writes n)) :
-    ∀ q ∈ writes, ∃ v, store.get? q = some (.owned v) := by
+      .ok store evs (.host name args waits dest writes n)) (q : Place) (hq : q ∈ writes)
+    (here : R.At m → on m := by realized_here) :
+    ∃ v, store.get? q = some (.owned v) := by
   obtain ⟨fn, j, _, hz⟩ := realizes_at hreal run
   rw [row] at hz
   obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hz
@@ -756,7 +771,6 @@ theorem written_value {R : SeqRun C P Ty}
   simp only [Bool.and_eq_true] at hacts
   obtain ⟨_, _, _, _, _, _, _, _, _, places, fits, _⟩ :=
     host_event hacts.2 (stepLeaves_parts hleaves).callArgsMatch
-  intro q hq
   rw [places] at hq
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
   obtain ⟨_, v, _, held, _⟩ := fits y hy
@@ -765,17 +779,20 @@ theorem written_value {R : SeqRun C P Ty}
 /-- The outcome and the values the host writes for a strand that waits on it
 hold no reference. -/
 theorem supplied_waiting {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn on over) {m : Machine P}
     (reach : R.At m) {x : Strand P} (hx : x ∈ m.strands) {k : Nat} {dest : Place}
-    {writes : List Place} {next : P} {produced : Option Held} (mode : x.mode = .host k dest writes next produced) :
+    {writes : List Place} {next : P} {produced : Option Held} (mode : x.mode = .host k dest writes next produced)
+    (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
     R.env.inputs.hostValues x.origin k writes = true ∧
       (produced = none ∨ produced = some (R.env.inputs.hostOutcome x.origin k)) := by
-  obtain ⟨m₀, _, s, st, f, callers, store, evs, name, args, d, ws, n, out, made, _, _, rfl, given⟩ :=
+  obtain ⟨m₀, m₁, s, st, f, callers, store, evs, name, args, d, ws, n, out, made, first, path, rfl, given⟩ :=
     hostCall_made hreal reach hx ⟨_, _, _, _, _, mode⟩
   have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
     mode
   cases same
-  exact ⟨supplied_at hreal made.running made.live made.row, given⟩
+  exact ⟨supplied_at hreal made.running made.live made.row
+    (fun start => past m₀ ⟨start, m₁, .strand s, first, path⟩), given⟩
 
 end HostCalls
 

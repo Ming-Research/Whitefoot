@@ -374,6 +374,12 @@ theorem reaches_invariant [Code C P] {c : C} {env : Env} (Q : Machine P → Prop
     | step m m' m'' s hs _ ih => exact fun hr0 hq => ih (hr0.tail hs) (hstep m m' s hr0 hq hs)
   exact key h (Reaches.refl m₀) h0
 
+theorem Reaches.trans [Code C P] {c : C} {env : Env} {a b d : Machine P} (first : Reaches c env a b)
+    (rest : Reaches c env b d) : Reaches c env a d := by
+  induction first with
+  | refl => exact rest
+  | step x y z src step _ ih => exact .step x y d src step (ih rest)
+
 /-- A run ends where it starts or in a last step. -/
 theorem Reaches.last [Code C P] {c : C} {env : Env} {a m : Machine P} (path : Reaches c env a m) :
     m = a ∨ ∃ (u : Machine P) (src : StepSource), Reaches c env a u ∧ stepAt c env u src = some m := by
@@ -831,9 +837,9 @@ theorem RealizesProgram.running {C P : Type} [Code C P] [PointReading P] {c : C}
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = some seen) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.readAct (rowStoreBefore c m st f)
         (readFrames nodeOf st.frames) seen = true := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, ⟨rows, _⟩, _⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
   obtain ⟨rest, frames⟩ := hrun.1.2.2.2.2.2
-  rcases (rows m hrun.2 s st f rest hrun.1 frames).2 with ⟨fn', j', at', ok, _⟩ | ⟨below, tail, _, ends⟩
+  rcases ((rows m trivial).1 hrun.2 s st f rest hrun.1 frames).2 with ⟨fn', j', at', ok, _⟩ | ⟨below, tail, _, ends⟩
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'))
     unfold frameRealizes frameRealizesAt at ok
     obtain ⟨at_, found, ok⟩ := (Option.any_eq_true _ _).mp ok
@@ -858,30 +864,31 @@ theorem seenResult_ok {P : Type} [PointReading P] {b : Body Ty} {fn started : Na
   obtain ⟨ctl', read, eq⟩ := Option.map_eq_some_iff.mp saw
   exact ⟨ctl', read, eq.symm⟩
 
-/-- The step clause of `SeqRun.realizes` at a running frame. -/
-theorem realizes_at {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
-    {st : Strand P} {f : Frame P}
-    (hreal : R.realizes) (hrun : R.Running m s st f) :
+/-- The step clause of `RealizesOn` at a running frame. -/
+theorem realizes_at {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (here : R.At m → on m := by realized_here) :
     ∃ fn j, R.nodeOf f.point = some (fn, j) ∧
       stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
         (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
-  unfold SeqRun.realizes at hreal
+  unfold SeqRun.RealizesOn at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  obtain ⟨fn, j, hn, hz, _⟩ := hsteps m s st f hrun
+  obtain ⟨fn, j, hn, hz, _⟩ := hsteps m (here hrun.1.1) s st f hrun
   exact ⟨fn, j, hn, hz⟩
 
 /-- A strand that owes nothing and runs has its top frame at a node of the
 program, whether a row runs there or not. -/
 theorem running_node {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
-    {st : Strand P} {f : Frame P} {rest : List (Frame P)}
-    (hreal : R.realizes) (here : R.At m) (live : m.ended = none) (found : m.strand? s = some st)
+    {st : Strand P} {f : Frame P} {rest : List (Frame P)} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn (R.UpTo m) over) (here : R.At m) (live : m.ended = none) (found : m.strand? s = some st)
     (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest) :
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ j < b.nodes.length := by
   cases idle : R.idle f.point with
   | true => exact here.idles.node f.point idle
   | false =>
-    obtain ⟨_, running⟩ := here.running live found pending mode frames idle
-    obtain ⟨fn, j, point, step⟩ := realizes_at hreal running
+    obtain ⟨_, passed, running⟩ := here.running live found pending mode frames idle
+    obtain ⟨fn, j, point, step⟩ := realizes_at hreal running (fun _ => passed)
     unfold stepRealizes stepRealizesAt at step
     split at step
     · cases step
@@ -891,13 +898,14 @@ theorem running_node {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- A step of a running frame that joins every strand the frame started joins
 none a binding statement started (`joinsTakeUnboundStarts`). -/
-theorem joins_at {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
-    {st : Strand P} {f : Frame P}
-    (hreal : R.realizes) (hrun : R.Running m s st f) :
+theorem joins_at {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (here : R.At m → on m := by realized_here) :
     joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
-  unfold SeqRun.realizes at hreal
+  unfold SeqRun.RealizesOn at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  obtain ⟨_, _, _, _, hj, _⟩ := hsteps m s st f hrun
+  obtain ⟨_, _, _, _, hj, _⟩ := hsteps m (here hrun.1.1) s st f hrun
   exact hj
 
 /-! ## The shape of the machines of a realized run -/
@@ -1357,17 +1365,20 @@ theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
   simpa [nodeCaptures, capturesThrough, List.map_reverse] using
     captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
 
-/-- The conjunct of `RealizesProgram` that carries the captured symbols the
-frames' valid references name across a step (`CapturesKept`). -/
-theorem capturesKept_of_realizes {C P : Type} [Code C P] {R : SeqRun C P Ty} (h : R.realizes) :
-    R.capturesKept := by
-  unfold SeqRun.realizes at h
+/-- The conjunct of `RealizesOn` that carries the captured symbols the
+frames' valid references name across a step (`CapturesKeptOn`). -/
+theorem capturesKept_of_realizes {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} (h : R.RealizesOn on over)
+    {m m' : Machine P} {src : StepSource} (cross : over m src m') :
+    R.capturesKeptOn m m' src := by
+  unfold SeqRun.RealizesOn at h
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
-  exact hk
+  exact hk m m' src cross
 
-/-- `capturesKept_of_realizes` at a step of a strand. -/
-theorem capturesKept_step {C P : Type} [Code C P] {R : SeqRun C P Ty} (h : R.realizes)
-    (m m' : Machine P) (s t t' : StrandId) (st st' : Strand P) (g g' : Frame P)
+/-- Transport on the selected strand edge. -/
+theorem capturesKept_step {C P : Type} [Code C P] {R : SeqRun C P Ty}
+    (m m' : Machine P) (s : StrandId) (h : R.capturesKeptOn m m' (.strand s))
+    (t t' : StrandId) (st st' : Strand P) (g g' : Frame P)
     (reach : R.At m) (step : R.Goes m (.strand s) m')
     (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st') (act : g'.act = g.act) :
     (∀ rest, st'.frames = g' :: rest → (R.Stays m m' (.strand s) t st ∧ R.val m' g' = R.val m g) ∨
@@ -1382,7 +1393,7 @@ theorem capturesKept_step {C P : Type} [Code C P] {R : SeqRun C P Ty} (h : R.rea
       HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
       R.val m' g' = R.val m g) :=
-  capturesKept_of_realizes h m m' (.strand s) t t' st st' g g' reach (fun e => by cases e) step hst hg hst' act
+  h t t' st st' g g' reach (fun e => by cases e) step hst hg hst' act
 
 /-! ## Valuations that agree on the symbols read -/
 
