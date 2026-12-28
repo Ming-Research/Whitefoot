@@ -237,14 +237,6 @@ def wholeStart : String :=
         toString (unformed inp.tc r.prog ++ (checkOwnership inp.tc inRange r.prog).map (·.rule)))
   (some "accepted")
 
-#eval expectNone "PROBE" (compared (withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
-      "fn f(p: Two, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; let l = move q.left; } " ++
-      "else { let r = move p; } return unit; }")
-    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_share::<u64>(shared: &a); " ++
-      "let c = shared_share::<u64>(shared: &a); let d = shared_share::<u64>(shared: &a); " ++
-      "let t = Two(left: move a, right: move b); let u = Two(left: move c, right: move d); " ++
-      "f(p: move t, a: 0_u64); f(p: move u, a: 1_u64);")))
-
 /-! ## Controls: other orders of the nodes
 
 Chapter 7 reads a body's nodes in the order of their numbers, so each order

@@ -34,7 +34,7 @@ def listed {T : Type} [DecidableEq T] (whole : String) (inp : Inputs T) : List (
   (unreadForms inp fun _ a b => some ⟨file, a, b⟩).map fun u =>
     (kindOf u.form, (u.site.map fun s => String.ofList ((whole.toList.drop s.start).take (s.stop - s.start))).getD "")
 
-/-- Programs of one function, with the forms left unread. -/
+/-- Programs with the forms left unread. -/
 def leaving : List (String × List (String × String)) := [
   ("fn f(a: u64) -> result: u64 pure { let b = a; return b; }", []),
   ("fn f(c: Shared<u64>) -> result: unit pure waits { atomic v = &c { set v^ = 1_u64; } return unit; }",
@@ -50,7 +50,11 @@ def leaving : List (String × List (String × String)) := [
   ("fn f(p: &Paged<u64>) -> result: u64 reads(p) { return p^.pages.len; }",
     [("pages", "return p^.pages.len;")]),
   ("fn f(p: &u64) -> result: u64 reads(p) { let a = 1_u64; return entry(p)^; }",
-    [("entryPlace", "return entry(p)^;")])]
+    [("entryPlace", "return entry(p)^;")]),
+  ("struct Two { left: Box<u64>; right: Box<u8>; } fn g(a: Box<u64>) -> result: u64 pure { return 1_u64; } " ++
+      "fn h(a: Box<u8>) -> result: u64 pure { return 2_u64; } " ++
+      "fn f(p: Two, q: Two) -> (x: u64, y: u64) pure { return g(a: move p.left), h(a: move q.right); }",
+    [("form", "return g(a: move p.left), h(a: move q.right);")])]
 
 #eval expectNone "programs whose unread forms are not the listed ones" <| leaving.filterMap fun (text, forms) =>
   match inputsOf text with
