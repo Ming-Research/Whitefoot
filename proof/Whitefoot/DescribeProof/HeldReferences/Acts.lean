@@ -372,8 +372,8 @@ theorem kept_wf (laws : StateLaws σ) {xs : List (Act σ)} {S : State σ} {made 
 
 /-- A reference that is live after some acts of an edge selects one target there. -/
 theorem live_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {acts : List (Act σ)}
-    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} (ok : ActsKept S [] acts)
-    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 [])
+    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} {made : List String} (ok : ActsKept S made acts)
+    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 made)
     (taken : ActsTaken σ S acts a0 a inputs out) {v : SValuation} (holds : out v)
     (cover : CoversUnder σ (S.applyAll acts) a v) {ref : String} (live : LiveReference S a0 inputs acts a out v ref) :
     ∃ A, Alive σ (S.applyAll acts) v a A ∧ Tracked σ (S.applyAll acts) v a.store A ((S.applyAll acts).canon ref) := by
@@ -399,8 +399,8 @@ theorem live_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = t
 
 /-- The live-reference clause of selection after any prefix of a formed edge. -/
 theorem live_selected (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {acts : List (Act σ)}
-    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} (ok : ActsKept S [] acts)
-    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 [])
+    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} {made : List String} (ok : ActsKept S made acts)
+    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 made)
     (taken : ActsTaken σ S acts a0 a inputs out) {v : SValuation} (holds : out v)
     (cover : CoversUnder σ (S.applyAll acts) a v) {ref : String} {h : Held} {tr ty : σ.Ty}
     (content : contentIn (evalAll σ v (S.applyAll acts)) ((S.applyAll acts).canon ref) = some h)

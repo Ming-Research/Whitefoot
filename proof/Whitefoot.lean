@@ -1697,6 +1697,7 @@ import Whitefoot.DescribeProof.HeldReferences.CallTakes
 import Whitefoot.DescribeProof.HeldReferences.Consumed
 import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 import Whitefoot.DescribeProof.HeldReferences.WritePaths
+import Whitefoot.DescribeProof.HeldReferences.Proved
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain
@@ -1971,7 +1972,6 @@ import Whitefoot.DescribeProof.KnownReferents.Headers
 import Whitefoot.DescribeProof.KnownReferents.Functions
 import Whitefoot.DescribeProof.KnownReferents.Statements
 import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.HeldReferences.Runs
 import Whitefoot.DescribeProof.RootKeys.Acts
 import Whitefoot.DescribeProof.RootKeys.Transfers
 import Whitefoot.DescribeProof.RootKeys.Steps

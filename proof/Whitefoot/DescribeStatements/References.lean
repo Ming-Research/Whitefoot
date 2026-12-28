@@ -263,8 +263,8 @@ of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.
 def SelectedTargetsKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
-/-- #2161. It is to be proved from what an act leaves of the history
-(`historyAfter`) and `DescribePremises.validity`. What other activations leave
+/-- Proved in `DescribeProof/HeldReferences/Proved.lean` (#2161), from what an act leaves
+of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
@@ -295,8 +295,9 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
-/-- #2161. It takes from `ReferencesSelect` where a reference refers to, and from
-`SourceRootsTyped` that an argument is of the type of the part it refers to. -/
+/-- Proved in `DescribeProof/HeldReferences/Proved.lean` (#2161), by the run that gives
+`ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
+the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed TypesReferents
