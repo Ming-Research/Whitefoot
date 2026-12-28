@@ -1,0 +1,106 @@
+import Whitefoot.DescribeProof.Forms.Opening
+import Whitefoot.DescribeProof.Forms.Taken
+import Whitefoot.DescribeProof.InPlaceCalls
+import Whitefoot.DescribeProof.RootTypes.Proved
+import Whitefoot.DescribeProof.Transfers
+
+/-!
+# The origin of a symbolic cut at an atomic entry
+
+Even if the same acts occur later on the edge, the edge starts at the
+waiting frame's reading. No call continuation starts there.
+-/
+
+namespace Kernel.DescribeProof.WaitingCuts
+
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+  {fn : SourceFn} {pt : SourcePt} {stmt : Tree}
+
+def Direct (p : Tree) : Prop :=
+  ∃ (rd : ActReads σ) name fuel acts q, placeActs rd name fuel p = some (acts, q) ∧ q.through = none
+
+private theorem direct_of_reads {rd : ActReads σ} {nm : Nat → String → String} {fuel : Nat}
+    {xs : List (Tree × Nat)} {acts : List (Act σ)} (read : handleReads rd fuel nm xs = some acts) :
+    ∀ y ∈ xs, Direct (σ := σ) y.1 := by
+  induction xs generalizing acts with
+  | nil => simp
+  | cons y xs ih =>
+    obtain ⟨p, i⟩ := y
+    rw [handleReads] at read
+    obtain ⟨⟨as, q⟩, made, read⟩ := Option.bind_eq_some_iff.mp read
+    dsimp only at read
+    split at read
+    · rename_i root _ through
+      obtain ⟨rest, more, _⟩ := Option.bind_eq_some_iff.mp read
+      intro z hz
+      rcases List.mem_cons.mp hz with rfl | tail
+      · exact ⟨rd, _, _, _, _, made, through⟩
+      · exact ih more z tail
+    · cases read
+
+theorem atomic_edge (stands : stmtAt fn.body pt.pos = some stmt) (phase : pt.phase = 0)
+    (kind : stmt.stmt.prod = "atomic_stmt") {e : SymEdge σ} (edge : e ∈ symEdgesOf prm sp src fn pt) :
+    (e.call = none ∧ e.start = none) ∧ ∀ x p, (x, p) ∈ atomicTargets stmt.stmt → Direct (σ := σ) p := by
+  have listed : listStage? prm src fn.name stmt.stmt pt.phase = none := by simp [listStage?, kind]
+  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at edge
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  dsimp only at phase edge
+  subst ph
+  have test : testKind? stmt.stmt = none := by simp [testKind?, valueForm?, kind]
+  simp only [stmtEdges, Formed.early0, test, kind, Option.getD_none, ↓reduceIte] at edge
+  split at edge
+  · rename_i b bs handles binds gs entry _ read _ _ _
+    refine ⟨CallEdges.quiet_mk e edge, fun x p mem => ?_⟩
+    have target : p ∈ (atomicTargets stmt.stmt).map Prod.snd := List.mem_map.mpr ⟨(x, p), mem, rfl⟩
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp target
+    exact direct_of_reads read (p, i) (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
+  · cases edge
+
+section Point
+variable {R : Reader} {prog : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt}
+
+theorem at_point (reads : R.Reads prog) (caller : pt.caller = none)
+    (found : (R.source prog).fn? pt.fn = some fn) {g : SourceFn} (mem : g ∈ (R.source prog).fns)
+    {e : SymEdge (R.setting prog)}
+    (edge : e ∈ liveEdges (R.params prog) (R.stateParams prog) (R.source prog) g ∨
+      e ∈ exitEdges (R.params prog) (R.stateParams prog) (R.source prog) g)
+    (same : SPt.of pt = SPt.of e.src) :
+    e ∈ symEdgesOf (R.params prog) (R.stateParams prog) (R.source prog) fn pt := by
+  obtain ⟨here, name, plain⟩ := CallEdges.edge_from edge
+  rw [SPt.of_plain caller, SPt.of_plain plain] at same
+  have eq : pt = e.src := RootTypes.source_same (congrArg SPt.fn same) (congrArg SPt.pos same)
+    (congrArg SPt.phase same) (caller.trans plain.symm)
+  rw [eq, name, CallEdges.found_fn reads mem] at found
+  cases found
+  rwa [eq]
+
+theorem covered_cut {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
+    {received : start.Formed} (h : DescribePremises w permits prog env start received)
+    (covered : StepStaysCovered) (caller : f.point.caller = none)
+    (found : (R.source prog).fn? f.point.fn = some fn)
+    (stands : stmtAt fn.body f.point.pos = some stmt) (phase : f.point.phase = 0)
+    (kind : stmt.stmt.prod = "atomic_stmt")
+    {acts : List (Act (R.setting prog))} {st : State (R.setting prog)} {a : ArrivalAt (R.setting prog)}
+    {held : SValuation → Prop} (row : InRow R prog m prior s f [] acts st a held) :
+    RootsPlaced R prog m prior s f a ∧
+      ∃ st0 before after inputs, R.stateAt prog (SPt.of f.point) = some st0 ∧
+        (SPt.of f.point, some st0, before ++ acts ++ after) ∈ (R.symbolic prog).transfers (R.derives prog) ∧
+        ActsTaken (R.setting prog) st0 before (R.reading prog m prior s f) a inputs held ∧
+        ∃ v, held v ∧ CoversUnder (R.setting prog) st a v := by
+  obtain ⟨⟨st0, a0, before, after, inputs, listed, rfl, origin, taken⟩, _, placed⟩ := row
+  cases origin with
+  | point base args state standing =>
+    have transfer := listed
+    rw [List.append_assoc] at transfer
+    obtain ⟨_, _, v, hv, cover⟩ := transfer_covers covered R prog h.accepts h.reads h.laws h.sound
+      transfer state (FormsProof.standing_run standing) taken
+    exact ⟨placed v hv cover, base, before, after, args, state, listed, taken, v, hv, cover⟩
+  | called q pre post info base args out a1 ts own r into =>
+    obtain ⟨g, mem, e, edge, same, _, c, call, _⟩ := InPlaceCalls.continuation_edge h.reads into
+    have here := at_point h.reads caller found mem edge same
+    rw [(atomic_edge stands phase kind here).1.1] at call
+    cases call
+
+end Point
+end Kernel.DescribeProof.WaitingCuts

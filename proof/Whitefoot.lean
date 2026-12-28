@@ -1707,6 +1707,7 @@ import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.DescribeProof.Expressions.BeginResolution
 import Whitefoot.DescribeProof.Expressions.ResolutionWalk
+import Whitefoot.DescribeProof.Expressions.WaitingCuts
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
