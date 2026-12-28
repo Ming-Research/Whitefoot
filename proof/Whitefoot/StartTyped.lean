@@ -23,7 +23,7 @@ def startHandle (tc : TypeCells Ty) (objects : List StartObject) (objectTy : Nat
   | some x =>
     match x.kind with
     | .shared => decide (tc.state t = some (objectTy o.2))
-    | k => decide (tc.content t = some (k, objectTy o.2))
+    | k => decide (tc.object t = some (k, objectTy o.2))
   | none => false
 
 /-- Whether a value the entry receives is a value of type `t`: it fits the

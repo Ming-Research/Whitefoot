@@ -131,6 +131,9 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
     obtain ⟨_, _, _, _, _, eq⟩ := joinOne_strands hc
     exact one eq (.inl (head rfl))
   case create => exact one (ctlCreate_strands hc) (.inl (head rfl))
+  case close =>
+    obtain ⟨_, _, _, _, eq⟩ := ctlClose_strands hc
+    exact one eq (.inl (head rfl))
   case share => exact one (ctlShare_strands hc) (.inl (head rfl))
   case atomicBegin =>
     obtain ⟨_, eq⟩ := ctlAtomicBegin_strands hc
