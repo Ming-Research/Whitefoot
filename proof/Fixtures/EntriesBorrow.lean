@@ -177,7 +177,7 @@ private def arrival (ks ls : Prelude.KeySet) (held : List (String × Held)) (val
     ArrivalAt setting :=
   let all := [("es", selection ks ones), ("fs", selection ls twos)] ++ held
   let store : Store := { acts := [act], roots := (m.root, .owned (.emptyMap 0)) ::
-    all.map fun (x, h) => ((Place.binding act x).root, h) }
+    (all.map fun (x, h) => ((Place.binding act x).root, h)) }
   { store, entry := store, place := (values ks ls).place, took := fun _ => none
     history := all.map fun (x, h) => ⟨(Place.binding act x).root, h.targets.getD [], h.support, valid⟩ }
 

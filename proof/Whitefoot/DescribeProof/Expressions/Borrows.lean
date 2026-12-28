@@ -463,7 +463,6 @@ theorem steps_field {j : Nat} {s : Tree} {u f : Tok} {as : List (Act σ)} {path 
         · cases h
         · next st notIndex hw =>
           obtain ⟨⟨as', path'⟩, hs, h⟩ := Option.map_eq_some_iff.1 h
-          cases h
           have rest : as' = [] ∧ path' = [] := by
             cases fuel with
             | zero =>
@@ -474,6 +473,7 @@ theorem steps_field {j : Nat} {s : Tree} {u f : Tok} {as : List (Act σ)} {path 
               cases hs
               exact ⟨rfl, rfl⟩
           obtain ⟨rfl, rfl⟩ := rest
+          cases h
           exact ⟨rfl, _, rfl, fun i e => notIndex i e⟩
     · cases h
 
@@ -513,10 +513,10 @@ theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
   · cases found
   next x steps kids =>
   have same : hd :: (mid ++ [r0] ++ [s]) = .node "pbase" [.leaf x] :: steps := last.symm.trans kids
-  obtain ⟨rfl, same⟩ := List.cons.inj same
+  obtain ⟨rfl, tails⟩ := List.cons.inj same
   obtain ⟨r, scope, found⟩ := Option.bind_eq_some_iff.1 found
   cases steps with
-  | nil => simp at same
+  | nil => simp at tails
   | cons first rest =>
   dsimp only at found
   split at found
@@ -526,7 +526,7 @@ theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
     obtain ⟨⟨bs, path⟩, made, _⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨cutAt, many⟩ := cut_first _ (first :: rest) cut
     have many : hasNode s'.kids "range_tail" = true := by simpa using many
-    rcases before_last (same.trans cutAt) with is | is | mem
+    rcases before_last (tails.trans cutAt) with is | is | mem
     · rw [is, pair, show hasNode [Tree.leaf u, Tree.leaf f] "range_tail" = false from rfl] at many
       cases many
     · rw [is, kids0, show hasNode [Tree.leaf u0] "range_tail" = false from rfl] at many
@@ -538,16 +538,16 @@ theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
       cases found
       cases mid with
       | nil =>
-        have same : r0 :: [s] = first :: rest := same
+        have same : r0 :: [s] = first :: rest := tails
         cases same
         obtain ⟨rfl, step, rfl, plain⟩ := steps_field pair made
         exact ⟨x, r, step, scope, rfl, rfl, rfl, plain⟩
       | cons y mid =>
-        have same : y :: (mid ++ [r0] ++ [s]) = first :: rest := same
+        have same : y :: (mid ++ [r0] ++ [s]) = first :: rest := tails
         rw [steps_plain _ _ _ _ _ made r0 (by rw [← (List.cons.inj same).2]; simp)] at isRef
         cases isRef
     · obtain ⟨⟨as', path⟩, made, _⟩ := Option.map_eq_some_iff.1 found
-      rw [steps_plain _ _ _ _ _ made r0 (by rw [← same]; simp)] at isRef
+      rw [steps_plain _ _ _ _ _ made r0 (by rw [← tails]; simp)] at isRef
       cases isRef
 
 /-- The trees of an atom that has acts. -/
@@ -679,7 +679,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
   have roots := read_roots h.laws wf formed
   have after : K.Stands (k (.ref (map.below [Layout.lengths, es.length]) ks)) (acc ++ evs)
     (st.perform (.read (name ++ " reference") r [])) b := K.stands_kept next roots
-  have ends : K.Ends b.store
+  have ends : K.Ends (α := Held) b.store
       (fun k => .read (Place.binding f.readAct r) (withEntriesLength fun word keys => k (.ref word keys)))
       (.gives b.store evs (.ref (map.below [Layout.lengths, es.length]) ks)) := by
     have plain_ : (WalkEnd.gives b.store [] (Held.ref (map.below [Layout.lengths, es.length]) ks)).after evs =
