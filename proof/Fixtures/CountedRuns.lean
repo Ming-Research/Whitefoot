@@ -247,13 +247,46 @@ private theorem creationStep : stepAt creation.code creation.env (Machine.start 
 private theorem reachedCreation : Reaches creation.code creation.env (Machine.start creation.code) afterCreation :=
   Reaches.tail (.refl _) creationStep
 
+/-- The root's creation is the one step from the start: no other strand and no
+call of the host is there, and the inputs name no termination. -/
+private theorem onlyCreation {src : StepSource} {n : Machine SourcePt}
+    (step : stepAt firstCaseCode firstCaseEnv (Machine.start firstCaseCode) src = some n) : n = afterCreation := by
+  cases src with
+  | strand s =>
+    have step' : stepBy firstCaseCode firstCaseEnv (Machine.start firstCaseCode) s = some n := step
+    obtain ⟨st, mem, id⟩ := strand_of_stepBy step'
+    have eq : st = entryStrand := List.mem_singleton.mp mem
+    rw [eq] at id
+    obtain rfl : ([] : StrandId) = s := id
+    exact Option.some.inj (step.symm.trans creationStep)
+  | host s =>
+    have none_ : produceStep firstCaseEnv (Machine.start firstCaseCode : Machine SourcePt) s = none := by
+      unfold produceStep
+      split
+      · rfl
+      · rename_i st found
+        have eq : st = entryStrand := List.mem_singleton.mp (List.mem_of_find?_eq_some found)
+        subst eq
+        rfl
+    simp [stepAt, none_] at step
+  | terminate =>
+    have none_ : terminateStep firstCaseEnv (Machine.start firstCaseCode : Machine SourcePt) = none := rfl
+    simp [stepAt, none_] at step
+
 private theorem beforeOnly {u : Machine SourcePt} (before : StrictlyBefore creation.code creation.env afterCreation u) :
     u = Machine.start firstCaseCode := by
-  have one : afterCreation.taken = 1 := by decide +kernel
-  have few : u.taken < 1 := Nat.lt_of_lt_of_eq (CountedRuns.before_taken (R := creation) before) one
+  have two : afterCreation.taken = 2 := by decide +kernel
+  have few : u.taken < 2 := Nat.lt_of_lt_of_eq (CountedRuns.before_taken (R := creation) before) two
   rcases before.1.last with eq | ⟨w, src, first, last⟩
   · exact eq
-  · exact absurd (Nat.lt_of_lt_of_le (StrandSteps.taken_lt first last) (Nat.le_of_lt_succ few)) (Nat.not_lt_zero _)
+  · have zero : w.taken < 1 := Nat.lt_of_lt_of_le (StrandSteps.taken_lt first last) (Nat.le_of_lt_succ few)
+    have start_ : w = Machine.start firstCaseCode := by
+      rcases first.last with eq | ⟨v, src', path, back⟩
+      · exact eq
+      · exact absurd (Nat.lt_of_lt_of_le (StrandSteps.taken_lt path back) (Nat.le_of_lt_succ zero)) (Nat.not_lt_zero _)
+    rw [start_] at last
+    rw [onlyCreation last, two] at few
+    exact absurd few (Nat.lt_irrefl 2)
 
 /-- The preheader is reached with one source before it, the creation. -/
 private theorem creationArrived : creation.Arrived afterCreation :=
@@ -261,8 +294,8 @@ private theorem creationArrived : creation.Arrived afterCreation :=
     (fun u before => by rw [beforeOnly before]; exact creationRow) fun u src v _ => carries 1 u src v
 
 private theorem creationEdge : creation.Edge (Machine.start firstCaseCode) (.strand []) afterCreation :=
-  ⟨carries 1 _ _ _, creationArrived, .of_bodies (by decide +kernel) _,
-    (statementObjectsLiveB_iff _).mp (by decide +kernel)⟩
+  ⟨carries 1 _ _ _, creationArrived,
+    Realized.EntryNodes.of_bodies (R := creation) (by decide +kernel) _, (statementObjectsLiveB_iff _).mp (by decide +kernel)⟩
 
 /-- The creation's own evidence gives agreement at the preheader and its
 running frame, under a map that has no node for the preheader's successor. -/
@@ -447,8 +480,8 @@ private theorem startArrives : full.AgreedRun beforeBegin ∧
       full.FrameAgreesAt beforeBegin st.frames f [] [] := by
   have source := fullSource reachedStart
   have run := agreedRun_step returnAgrees full _ _ _ source
-    ⟨fullParts.2.2 _ _ _, beginArrived, .of_bodies (by decide +kernel) _,
-      (statementObjectsLiveB_iff _).mp (by decide +kernel)⟩
+    ⟨fullParts.2.2 _ _ _, beginArrived,
+      Realized.EntryNodes.of_bodies (R := full) (by decide +kernel) _, (statementObjectsLiveB_iff _).mp (by decide +kernel)⟩
     (allAgree_of_agreeing returnAgrees full _ source) startStep
   exact ⟨run, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
 
