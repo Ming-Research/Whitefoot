@@ -405,11 +405,11 @@ example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {prog
     ∀ fn j before frames, ¬ stepRealizes tc val prog nodeOf pr fn j a.store f.act before frames out = true := by
   obtain ⟨a, _, s, f, st, store, events, ms, cells, next, _, _, _, _, _, _, _, _, _, running, ran, _⟩ := first_permission
   have look : a.strands.find? (·.id == s) = some st := running.2.2.1
-  obtain rfl : st.id = s := beq_iff_eq.mp (List.find?_some look)
+  obtain rfl : st.id = s := by simpa using List.find?_some look
   exact ⟨a, st, f, _, running, ran, fun _ _ _ _ real => PlainPoints.overlap_unrealized real⟩
 
--- The controls: no step in order takes the permission, and no member's frame
--- returns before the site is launched.
+-- The controls: no step in order takes the permission, and where it is taken no
+-- step begins the members in order.
 #guard !passes {} takes
 #guard !passes overlapTaken launches
 
