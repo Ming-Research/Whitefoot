@@ -56,7 +56,7 @@ theorem protect (trace : Trace N o ids m n) (changes : Changes m n o ids)
       · exact False.elim (outside sub)
       · exact False.elim (used.excludes fresh (by rw [eq]; exact self _))
   · intro e he acc eq name
-    have ok := trace.events he
+    have ok := trace.kind he fun _ _ _ h => by rw [eq] at h; cases h
     rw [eq] at ok
     change Allowed o ids acc.place at ok
     rcases ok with here | ⟨x, hx, there⟩
