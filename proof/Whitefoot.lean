@@ -175,6 +175,8 @@ import Whitefoot.DescribeProof.MeasureCuts
 import Whitefoot.DescribeProof.MeasureEdits
 import Whitefoot.DescribeProof.MeasureHeaders
 import Whitefoot.DescribeProof.MeasureReturns
+import Whitefoot.DescribeProof.MeasureActs
+import Whitefoot.DescribeProof.MeasureCallInputs
 import Whitefoot.DescribeProof.MeasurePrefixes
 import Whitefoot.DescribeProof.MeasureRanges
 import Whitefoot.DescribeProof.MeasureTransfers
@@ -1795,6 +1797,8 @@ import Whitefoot.DescribeProof.MeasureCalls
 import Whitefoot.DescribeProof.ReferentVersions.Calls
 import Whitefoot.DescribeProof.ReferentVersions.Headers
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
+import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
+import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
 import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 import Whitefoot.DescribeProof.ReferentVersions.Outer
 import Whitefoot.DescribeProof.ReferentVersions.Stored

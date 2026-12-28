@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ReferentVersions.Steps
+import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 
 /-!
 # Following the symbolic run of one activation (#2199)
@@ -61,8 +61,8 @@ structure TraceCases (R : Reader) (src : SourceProgram) (s : StrandId) (id : Act
     ValuesUnder row (st.applyAll acts) mid out →
     ∀ q e eacts h est, SymCode.into (R.symbolic src) q = .header e eacts h →
     R.stateAt src e = some est → ((e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) →
-    ValuesUnder row (header (R.setting src) (R.derives src) (est.applyAll eacts) h).readMeasures mid
-      (FromHeader (est.applyAll eacts) (st.applyAll acts) h mid out)
+    HeaderSupport row (est.applyAll eacts) (st.applyAll acts) h
+      (nextStates (R.symbolic src) (R.derives src) q) mid out
   returned : ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → ∀ q a1 args a2,
     R.CallEnded src s id ms p q a a1 args a2 →
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
@@ -114,8 +114,11 @@ theorem TraceCases.traced (cases_ : TraceCases R src s id row history) (know : R
     obtain ⟨st, acts, mid, out, state, taken, goes⟩ := decompose step
     obtain ⟨formed, support⟩ := cases_.acts _ _ _ _ sub earlier st state (ih sub st state) acts mid out taken q b after goes
     have acted := support.apply know.laws (know.states _ _ state) formed taken (ih sub st state)
-    exact values_step know.laws know.formed know.states state goes acted
-      (cases_.header _ _ _ _ sub earlier st state acts mid out taken acted q)
+    intro T dest
+    refine values_step know.laws know.formed know.states state goes acted ?_ T dest
+    intro e eacts h est into enter edge
+    exact header_at_transfer know.laws know.formed know.states dest into state enter edge acted
+      (cases_.header _ _ _ _ sub earlier st state acts mid out taken acted q e eacts h est into enter edge)
   | returned ms p q a b prior after a1 args a2 earlier back ended ih =>
     intro sub T state w given cover
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (state_made know.formed.1 state)
