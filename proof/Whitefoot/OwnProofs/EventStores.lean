@@ -751,8 +751,12 @@ theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.conte
   by_cases len : RowEdit.lengthPlace d.tc u (d.types u) y.place = true
   · rw [placeAt_type at_ (.inr ⟨rfl, lengthPlace_word len⟩)]
     exact length_fits law len get
+  have off : sa.isWord = false := matched_off matched (Access.off_word fun _ eq => by
+    obtain ⟨_, typedRoot⟩ := at_.rooted
+    rw [eq] at typedRoot
+    cases typedRoot)
   obtain ⟨l, hl, stores⟩ :=
-    (access_stored (c := d.context) matched held (.inr (.inl ⟨q, place⟩))).resolve_left len
+    (access_stored (c := d.context) matched held off (.inr (.inl ⟨q, place⟩))).resolve_left len
   obtain ⟨live, state⟩ := U.operands.stands good U.ready U.no_state plain root through (locs ▸ hl)
   obtain ⟨Z, T, atZ, fit, cover, off⟩ := covered En H U B.refs (by rw [← B.types]; exact at_.rooted) live state
     (under l hl) stores fun r held z through' stored sel =>
