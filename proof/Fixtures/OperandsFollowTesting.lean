@@ -71,7 +71,7 @@ def compared (L : Lowered) (pt : Pt) (read : Reading) (stmt : String) (t : T := 
 /-- What refuses the body, and the comparison. -/
 def both (L : Lowered) (pt : Pt) (read : Reading) (stmt : String) (t : T := "Slots<u64>") :
     List String × Option (List Bool) :=
-  (refusals L, compared L pt read stmt t)
+  (OperandsFollow.refusals L, compared L pt read stmt t)
 
 /-- A host function that takes a reference to a `t` and a number. -/
 def takes (t : T) : Body T :=
@@ -165,7 +165,7 @@ def boxes (n : Nat) : Lowered :=
 #eval expectEq "the element beside the one an update took"
   (both (boxes 1) (0, 3) updated "set w[0_u64] = g(w: move w[0_u64], a: &w[1_u64]);") yes
 #eval expectEq "the element an update took"
-  (refusals (boxes 0)) ["arguments overlap"]
+  (OperandsFollow.refusals (boxes 0)) ["arguments overlap"]
 
 def outer : Lowered :=
   updating "o" "Outer" (strct [strct [u 1], u 2]) (at_ "o" [.field 0]) (at_ "o" [.field 1]) "Inner" "u64" []
@@ -190,7 +190,7 @@ def heldNames (stmt : String) : List String :=
   (do
     let f ← (← source? stmt).fn? "f"
     let m ← partMove? scope (← stmtAt f.body [0]).stmt
-    return (m.names [0]).map (·.2)).getD []
+    return (m.names [0]).map fun (x : String × String) => x.2).getD []
 
 /-- The offset `p.b` is held with the part, and the second row reads it from
 there. -/
@@ -215,9 +215,9 @@ def listedAfter : Reading := fun src _ s => do
   return (m.names [0], args.map (·.2))
 def listText : String := "return f(a: &c[0_u64], b: 0_u64), f(b: move p.a, a: &d[1_u64]);"
 #eval expectEq "a listed call after its part move"
-  ([1, 0].map fun k => compared (program [.init (heldName partText) (.leaf (lit (u 7))),
-      .call 1 [.own (mv (B (heldName partText))), .ref (slot "d" k)] [] ["got"] false]
-    [(heldName partText, "u64", .own)] (some
+  ([1, 0].map fun k => compared (program [.init (OperandsFollow.heldName partText) (.leaf (lit (u 7))),
+      .call 1 [.own (mv (B (OperandsFollow.heldName partText))), .ref (slot "d" k)] [] ["got"] false]
+    [(OperandsFollow.heldName partText, "u64", .own)] (some
       { params := [("b", "u64", .own), ("a", "u64", .ref)], results := ["u64"], host := some ⟨"g", true⟩ }))
     (0, 3) listedAfter listText)
   [some [true], some [false]]
