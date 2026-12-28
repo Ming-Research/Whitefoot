@@ -64,6 +64,47 @@ def recorded (r : String) (through : Bool) : List Place :=
 #guard recorded "p" true == keys && recorded "v" true == keys && recorded "i" false == []
 #guard (List.range 8).map formed == (List.replicate 7 (some keys)) ++ [some []]
 
+/-- A map may take a borrowed byte run as a key. Contrast a direct
+borrow in an arithmetic operand. Only the reading of operands is
+tested here, independently of typing the second statement. -/
+def operandScopes : Option (Bool × Bool × Bool) := do
+  let program := "fn pick(state: &ConcurrentHashMap<u8>, names: Array<u8, 2>) -> result: u64 reads(state) {\n" ++
+    "  let slot = &state^[&names[0_u64..1_u64]];\n  let bad = &names + 1_u64;\n  return 0_u64;\n}\n"
+  let .derived tree _ := judgeRecord .source (bytesOf program) | none
+  let src := readSource tree
+  let f ← src.fn? "pick"
+  let atPos := fun pos => ((typedExprs f).filter (·.1 == pos)).map (·.2)
+  return ((atPos [0]).any fun e => (borrowedRun e).isSome,
+    (atPos [0]).all (borrowsPlain Fixture.params src), (atPos [1]).all (borrowsPlain Fixture.params src))
+
+#guard operandScopes == some (true, true, false)
+
+/-- A cut between the right side and a target write. The right side
+returns a reference in both runs. Index 2 stops before the write.
+This isolates row order only. The reference is not a u64 element, and
+the continuation reports reaching the destination without writing it. -/
+def beforeTarget (i : Nat) : Option String := do
+  let program := "fn pick(v: &[u64], i: u64) -> result: u64 reads(v) {\n" ++
+    "  set v^[i] = &i;\n  return i;\n}\n"
+  let .derived tree _ := judgeRecord .source (bytesOf program) | none
+  let src := readSource tree
+  let f ← src.fn? "pick"
+  let s ← stmtAt f.body [0]
+  let p ← s.stmt.kids.find? (·.prod == "place")
+  let e ← s.stmt.kids.find? (·.prod == "expr")
+  guard (borrowedOutright e).isSome
+  let scope := scopeAt f [0]
+  let row : Row SourcePt := withExpr Fixture.params src act scope 60 e fun h =>
+    if h == Held.ref (Place.binding act "i") then
+      withPlace Fixture.params src act scope 60 p fun _ => .outside "target found"
+    else .outside "wrong right side"
+  let store := entering.setRoot (.binding act "i") (some (.owned (u64V i)))
+  let .stuck why := execRow {} row store [] | none
+  return why
+
+#guard beforeTarget 1 == some "target found"
+#guard beforeTarget 2 == some "a subscript past the elements of a range reference"
+
 end Rows
 
 /-! ## Borrowing the length of selected entries [MSR-1, REF-2]
