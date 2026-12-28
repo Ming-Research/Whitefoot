@@ -508,7 +508,11 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
         unfold measured? namedLast?
         rw [step]
         rfl
-      cases n <;> simp only [withAtom, kids, whole, unmeasured, withPlace, step, execRow] <;>
+      have single : entriesBorrow? (prm.key src) suffix = none := by
+        unfold entriesBorrow? placedLast?
+        rw [step]
+        rfl
+      cases n <;> simp only [withAtom, kids, whole, single, unmeasured, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have unmeasured : measured? prm src (.node name [.node "pbase" [.leaf x], suffix]) = none := by
       cases suffix with
