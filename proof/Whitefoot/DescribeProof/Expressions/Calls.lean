@@ -72,13 +72,8 @@ theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm)
     (others : OthersAndAtomic) : EveryDescribed CallsTake := by
   intro R w permits src env start received h free m prior so
   exact CallTaken.calls_take (w := w) (permits := permits) (received := received)
-    ⟨h, free, so, covered, formed, typed, others,
-      ways R w permits src env start received h free m prior so,
-      references covered formed ways R w permits src env start received h free m prior so,
-      referents covered formed typed ways references R w permits src env start received h free m prior so,
-      led covered formed typed ways references R w permits src env start received h free m prior so,
-      keys R w permits src env start received h free m prior so,
-      writes R w permits src env start received h free m prior so, places, forms⟩
+    (CallTaken.Known.of_walks places forms covered formed typed ways references referents led keys writes others
+      h free so)
 
 #print axioms callsTake_of_places
 

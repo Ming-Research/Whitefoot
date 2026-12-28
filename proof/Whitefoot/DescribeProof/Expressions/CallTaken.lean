@@ -209,6 +209,25 @@ variable {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : So
 
 namespace Known
 
+/-- The premises common to completed calls and argument stops in each row
+group. Neither the expression theorem nor a successor machine is needed. -/
+theorem of_walks (places : PlacesStep) (forms : ReferencesForm)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
+    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
+    (others : OthersAndAtomic)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior) :
+    Known w permits src env start received m prior :=
+    ⟨h, free, so, covered, formed, typed, others,
+      ways R w permits src env start received h free m prior so,
+      references covered formed ways R w permits src env start received h free m prior so,
+      referents covered formed typed ways references R w permits src env start received h free m prior so,
+      led covered formed typed ways references R w permits src env start received h free m prior so,
+      keys R w permits src env start received h free m prior so,
+      writes R w permits src env start received h free m prior so, places, forms⟩
+
 theorem reach (H : Known w permits src env start received m prior) :
     Reaches (R.started src start received) env (Machine.start (R.started src start received)) m :=
   newest_reached H.so.execution
