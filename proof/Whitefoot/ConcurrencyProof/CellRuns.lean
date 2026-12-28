@@ -93,7 +93,8 @@ theorem Level.of_stores {cells : CellMap} {start : ι → Root → Option Held} 
     (shared : ∀ r F T, cells r = some (F, T) → Shared T F (fun i => start i r) fun i => (n i).store.root? r) :
     Level cells start m n := by
   refine ⟨fun i => ⟨_, _, rest i, alikeOf (same i) ?_⟩, shared⟩
-  simp [order, Store.without]
+  unfold order
+  rw [sameWider (W := fun _ => true) (same i) (fun _ _ => rfl)]
 
 /-- The machines between an accumulating row and the release it owes: each holds
 its own old value in the temporary as well. -/
