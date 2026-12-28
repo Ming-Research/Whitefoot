@@ -1816,6 +1816,7 @@ import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.BindingKeys
 import Whitefoot.DescribeProof.Expressions.Borrows
+import Whitefoot.DescribeProof.Expressions.Formation
 import Whitefoot.DescribeProof.Expressions.Constructions
 import Whitefoot.DescribeProof.Expressions.Values
 import Whitefoot.DescribeProof.Expressions.BorrowStores

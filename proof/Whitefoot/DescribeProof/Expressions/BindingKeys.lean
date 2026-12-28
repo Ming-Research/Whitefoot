@@ -64,7 +64,9 @@ theorem formal_after (laws : StateLaws σ) (r : String) : ∀ {acts : List (Act 
       unfold State.formal?
       rw [kept.known, kept.names]
 
-private theorem source_at {st : State σ} {a : ArrivalAt σ} {r : String} {d : FormalReads}
+/-- Where the binding of the parameter is valid, its referent is reached from
+what the parameter was passed. -/
+theorem source_at {st : State σ} {a : ArrivalAt σ} {r : String} {d : FormalReads}
     (formal : st.formal? r = some d) (valid : formalValid st a r = true) : rootSource st a r = a.capture d := by
   unfold formalValid at valid
   rw [formal] at valid
