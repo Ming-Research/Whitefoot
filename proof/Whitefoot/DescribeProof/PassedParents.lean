@@ -72,14 +72,12 @@ theorem taken_unended {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a
     cases taken
     exact .nil _ _ _
   | act :: acts, st, a, b, prior, out, quiet, taken => by
-    cases taken with
-    | cons _ _ _ _ a' _ _ _ here later =>
-      refine .cons st act acts a a' b prior (FromAct st act a a' prior) out ?_
-        (.cons st act [] a a' a' prior _ here (.nil _ _ _))
-        (taken_unended (fun s mem => quiet s (List.mem_cons_of_mem _ mem)) later)
-      intro v _ _ ev ends
-      rw [ends_none (quiet act List.mem_cons_self)] at ends
-      cases ends
+    obtain ⟨a', mid, head, later⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    refine .cons st act acts a a' b prior mid out ?_ head
+      (taken_unended (fun s mem => quiet s (List.mem_cons_of_mem _ mem)) later)
+    intro v _ _ ev ends
+    rw [ends_none (quiet act List.mem_cons_self)] at ends
+    cases ends
 
 /-- Such acts of an evaluation keep each root's version. -/
 theorem unended_rootVer (laws : StateLaws σ) (r : String) : ∀ {acts : List (Act σ)} {st : State σ}, WF st →
@@ -381,11 +379,7 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     have wf := applyAll_wf laws w formedFirst
     obtain ⟨batch, fresh, took⟩ : ∃ batch : List (String × Option Held),
         (∀ n ∈ (st.applyAll first).nodes, batch.lookup n.name = none) ∧
-          ActTaken σ (st.applyAll first) (u.supply batch) b c act := by
-      cases step with
-      | cons _ _ _ _ _ _ _ _ here nil_ =>
-        cases nil_
-        exact here u holds covers
+          ActTaken σ (st.applyAll first) (u.supply batch) b c act := FormsProof.prepare_one step u holds covers
     have valid := parent_valid parent fresh took
     have idem : (st.applyAll first).canon ((st.applyAll first).canon ref) = (st.applyAll first).canon ref :=
       wf.canon (parent_known (formed_cons tail).1 parent)

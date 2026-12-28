@@ -34,7 +34,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 /-! ## The row's walk -/
 
 /-- An atom of the statement, evaluated. Where the atom borrows a place, what
-follows either needs the place to exist or holds without it. -/
+follows either needs a reference to be formed there or holds without it. -/
 theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
     (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {ak : List Tree}
     (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
@@ -45,7 +45,7 @@ theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) acc done a)
     (finish : borrowedOutright (atomExpr (.node "atom" ak)) ≠ none → ∀ t es p keys,
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k (.ref p keys)) t es →
-      t.placeExists p = true ∨ Does strand.reach Post (R.SiteReached src) (k (.ref p keys)) t es)
+      t.borrowedThere p = true ∨ Does strand.reach Post (R.SiteReached src) (k (.ref p keys)) t es)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
@@ -85,8 +85,8 @@ theorem object_apart {why : String} (mem : why ∈ ["an object's value that is a
   revert why
   decide +kernel
 
-/-- What such a row does. A share reads the place it refers to, so that place is
-there or the row stops. -/
+/-- What such a row does. A share reads the place it refers to, so that place
+holds an owned value or the row stops. -/
 theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (straight : strand.reach.redirect = [])
     {ak : List Tree} (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
@@ -110,8 +110,25 @@ theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand
       | true =>
         have there : t.placeExists (p.redirectBy strand.reach.redirect) = true :=
           (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 defined).1).1
-        rw [straight] at there
-        exact .inl there
+        rcases walks_read (P := SourcePt) strand.reach t p with ⟨held, got, walk⟩ | ⟨why, owner, walk⟩
+        · cases held with
+          | owned v =>
+            rw [straight] at there got
+            have got : t.get? p = some (.owned v) := got
+            refine .inl ((PlaceFrame.borrowed_iff t p).mpr ⟨there, fun _ => ?_⟩)
+            simp [Store.ownsValue, got]
+          | ref _ _ =>
+            refine .inr (does_walk walk (fun _ _ _ eq => ?_) fun _ eq => nomatch eq)
+            cases eq
+            exact does_outside fun owner => absurd owner (object_apart (by simp))
+          | range _ _ _ =>
+            refine .inr (does_walk walk (fun _ _ _ eq => ?_) fun _ eq => nomatch eq)
+            cases eq
+            exact does_outside fun owner => absurd owner (object_apart (by simp))
+        · refine .inr (does_walk walk (fun _ _ _ eq => nomatch eq) fun why' eq owner' => ?_)
+          cases eq
+          rw [owner] at owner'
+          cases owner'
       | false =>
         have walk : Walks (Q := SourcePt) strand.reach t (fun k => .read p k)
             (.stops "a read of a place that does not exist, holds no value or does not admit it") :=
