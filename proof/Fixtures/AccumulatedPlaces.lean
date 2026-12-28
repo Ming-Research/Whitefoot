@@ -169,7 +169,7 @@ def accepted : List Accepted := [
     fn := "count", first := [0], cells := [("h^[*]", "+wrap u64")] },
   { name := "a literal subscript outside the array in an unreachable branch",
     watch := bins [0, 0, 0, 0],
-    source := absent, cells := [(below "h" 0 "[9]", "+wrap u64")] },
+    source := absent, cells := [] },
   { name := "a loop that adds to what its parameter leads to", watch := scalar 16,
     source := total ["    set p^ = p^ +wrap i;"],
     fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
@@ -180,6 +180,11 @@ def accepted : List Accepted := [
   { name := "a scalar reference used in no iteration",
     watch := scalar 10,
     source := total ["    if i == 9_u64 {", "      set p^ = p^ +wrap i;", "    }"],
+    fn := "total", first := [0], cells := [] },
+  { name := "a scalar reference unused at the supplied bound", watch := scalar 10,
+    source := mainWith (["fn total(p: &u64, n: u64) -> result: unit writes(p) {"] ++
+      times 4 ["    if i < n {", "      set p^ = p^ +wrap i;", "    }"] ++ ["  return unit;", "}"])
+      ["  let s = 10_u64;", "  total(p: &s, n: 0_u64);"],
     fn := "total", first := [0], cells := [("p^", "+wrap u64")] },
   { name := "the same by a call",
     watch := scalar 16,
@@ -474,7 +479,7 @@ def Accepted.runs (a : Accepted) : List String :=
   if !a.launched c MemberProbe.fuel (Machine.start c) then [s!"{a.name}: missing or wrong launch"]
   else MemberProbe.wrong p
 
-/-! ## The same programs with a wrong list of cells -/
+/-! ## The same programs with a specified list of cells -/
 
 /-- Only the loop is made a site. The choice of cells is independent of
 the reader under test. -/
@@ -498,6 +503,23 @@ def seesCopy (apart : Bool) : Bool :=
     e.any fun (got, m) => m.ended.isSome && got == [some (MemberProbe.cells vs)]
   seen {} (if apart then [5, 5, 5, 5] else [0, 1, 1, 1]) && seen MemberProbe.taking [0, 0, 0, 0]
 
+/-- No pair reaches the write, so the derived site needs no cell. Supply
+the shape to the ordinary launch conversion to exercise the sparse join. -/
+def skipsAbsent : Bool :=
+  let watch := [bins [0, 0, 0, 0]]
+  let how := byRow "+wrap"
+  let shape : CellShape := { root := .binding (binderName "h" [0]), steps := [.at 9], ty := some (.int 64 false) }
+  let cells := how.family?.toList.map fun family =>
+    (SiteCell.mk shape how family).launched { fn := "main", pos := [5] } ([], 0)
+  let c : Forced := { code := loopCode absent "main" [5], cells }
+  match MemberProbe.reference { name := "unused bin", source := absent, watch } with
+  | none => false
+  | some (expected, ref) =>
+    cells.length == 1 && ref.ended.isSome && [(({} : Env), false), (MemberProbe.taking, true)].all fun (env, takes) =>
+      (ends c env (MemberProbe.placesOf watch)).all fun e => e.any fun (got, m) =>
+        got == expected && endsAlike (some ref) m && !racesE m.trace.toList &&
+          (!takes || !m.members.isEmpty) && m.members.all (·.2.taken == takes)
+
 /-- If a fixed subscript were a single place, the join would try to
 read the ninth slot even though no member reached the write. -/
 def joinsAbsent : Bool :=
@@ -511,6 +533,7 @@ def joinsAbsent : Bool :=
 #eval show IO Unit from do
   unless seesCopy false do throw <| IO.userError "an extra read sees the member's copy"
   unless seesCopy true do throw <| IO.userError "a disjoint read sees the member's copy"
+  unless skipsAbsent do throw <| IO.userError "the join must skip an untouched literal subscript"
   unless joinsAbsent do throw <| IO.userError "the join of a nonexistent single cell must stop"
 
 #eval show IO Unit from do

@@ -33,6 +33,7 @@ def helpers : List String :=
 /-- Certificates that hold, by their steps, their loops' bodies and what
 stands before the loop. -/
 def allowed : List (String × List String × List String × List String) := [
+  ("the binder's element written by a call", [], ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"], []),
   ("one element written by one iteration only", [], ["if i == 1_u64 {", "  set a^[0_u64] = i;", "}"], []),
   ("the first element read by the first iteration only", [],
     ["if i == 0_u64 {", "  let seen = a^[0_u64];", "}"] ++ guarded "i", []),
@@ -63,10 +64,9 @@ def allowed : List (String × List String × List String × List String) := [
       (guarded "at").map ("    " ++ ·) ++ ["  }", "}"], [])]
 
 /-- Certificates that [PAR-3] holds and the model gives no verdict, as its
-judgment takes none of a call's written elements (#2167) and not all that the
+judgment does not take all that the
 operation table says of a result (#2190). None may be rejected. -/
 def unjudged : List (String × List String) := [
-  ("an element a call writes", ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"]),
   ("a multiple by a wrapping product above every write [OP-17]",
     ["if i < 8_u64 {", "  let m = i *wrap 2_u64;", "  let k = m +wrap 16_u64;", "  let seen = a^[k];", "  set a^[i] = seen;", "}"]),
   ("an element below every write by the lesser of two values [OP-17]",
