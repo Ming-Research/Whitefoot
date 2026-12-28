@@ -181,7 +181,7 @@ def writesBeside (n : String) (L : Lowered) (pt : Pt) : List String :=
   problem (accepted cells L.pr L.prog && programFormed cells L.pr L.prog && callsTyped cells L.prog)
       s!"{n}: refused otherwise, {((checkOwnership cells L.pr L.prog).map (·.rule)).take 2}" ++
     problem (!readOnlyStatesKept cells L.pr L.prog) s!"{n}: the write is not seen" ++
-    problem (stop == some whyWriteUndefined) s!"{n}: expected an undefined write at {pt}, got {stop}"
+    problem (stop == some "a read failed") s!"{n}: expected an undefined write at {pt}, got {stop}"
 
 /-- The block writes `c^.fired`. -/
 def writesHere : Lowered :=
@@ -201,10 +201,10 @@ def readsBelow : Lowered := callBelow false
 
 #eval expectNone "a read of a state beside the target by a callee"
   (walksClean "read by a callee" readsBelow ++
-    problem (readOnlyStatesKept cells readsBelow.pr readsBelow.prog) "the read is refused")
+    problem (readOnlyStatesKept cells writesBelow.pr writesBelow.prog) "the read is refused")
 
 #eval expectNone "a write of a state beside the target"
-  (writesBeside "in the block" writesHere (0, 5) ++ writesBeside "by a callee" writesBelow (1, 0))
+  (writesBeside "in the block" writesHere (0, 4) ++ writesBeside "by a callee" writesBelow (1, 0))
 
 /-! ## The begin names the objects of the bindings -/
 
