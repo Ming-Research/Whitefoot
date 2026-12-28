@@ -13,7 +13,7 @@ import Whitefoot.OwnProofs.CallWrites
 `ReturnsKeepStore` and the statements it takes that no work has proved.
 Each speaks of one call that ran a body and returned (`BodyReturn`).
 
-- `SuppliedCallsKept` and `SuppliedTableTransfer` (#2176): a call of a
+- `SuppliedCallsKept` and `SuppliedTableTransfer` (#2274): a call of a
   definition the build supplies.
 - `WrittenPartsResolve`: each entry the call writes selects places in the
   store and in the version, and the two lists are the same.
@@ -62,7 +62,7 @@ def bodyResult {σ : StateSetting} (info : CallInfo σ) (act : ActId) (rs : List
     RootEntry σ.toRelSetting :=
   ⟨info.contract.result, .binding act info.contract.result, .owned (packResults rs), info.resultTy⟩
 
-/-- The operation-table transport needed from #2176. The actual entry
+/-- The operation-table transport needed from #2274. The actual entry
 and exit stores come from the supplied run. The caller's stores come
 from evaluating the arguments and replaying the listed writes. -/
 def SuppliedTableTransfer : Prop :=
