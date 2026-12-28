@@ -198,7 +198,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
       ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) mid b b first last)
     {xs : List (PartTaken (R.setting src))}
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
-    (type : xs ≠ [] → ∃ t, rd.exprTy (placeExpr p) = some t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
+    (type : xs ≠ [] → ∃ t, q.ReadAs (st0.applyAll done) t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
     {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
     (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
     (edge : OnEdge R src f st0 (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) {k : Held → Row SourcePt}
@@ -347,7 +347,7 @@ theorem does_parts (row : AtReads R src env entryStart m prior s f st0 strand fn
     {v : Owned} (got : b.store.get? place.place = some (.owned v)) {name : String} {value : Act (R.setting src)}
     (whole : q.reading name = some value) {xs : List (PartTaken (R.setting src))}
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
-    (type : xs ≠ [] → ∃ t, rd.exprTy (placeExpr p) = some t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
+    (type : xs ≠ [] → ∃ t, q.ReadAs (st0.applyAll done) t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
     {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
     (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
     (edge : OnEdge R src f st0 (done ++ value :: xs.map PartTaken.act ++ ends)) {k : Held → Row SourcePt}

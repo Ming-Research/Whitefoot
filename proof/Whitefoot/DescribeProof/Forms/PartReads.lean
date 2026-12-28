@@ -14,8 +14,9 @@ its binder (`does_binds`).
 
 That a read at a place the row has found is taken, and names what the store has
 there, is a fact of the evaluation of places, the same for a part a source tree
-names and for one a statement takes. The place proof (#2181) supplies
-this fact as `PlaceReads`.
+names and for one a statement takes. `PlaceReads` states it, and
+`FoundPlacesRead` (`Forms/PlacePremises.lean`) of every machine an execution
+reaches.
 -/
 
 namespace Kernel
@@ -65,6 +66,21 @@ theorem reading_steady {q : PlaceAt} {name : String} {act : Act σ} (h : q.readi
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
     rfl
 
+/-- The read of the whole place is formed in the state and names a value of the
+type `t`. The state says so, for a place the source writes as for a value a
+part move holds, which no tree of the source names. -/
+def _root_.Kernel.PlaceAt.ReadAs (q : PlaceAt) (st : State σ) (t : σ.Ty) : Prop :=
+  ∃ name act, q.reading name = some act ∧ act.formedIn st = true ∧
+    (st.perform act).tyOf ((st.perform act).canon name) = some t
+
+theorem readAs_of {q : PlaceAt} {st : State σ} {acts : List (Act σ)} {name : String} {act : Act σ} {t : σ.Ty}
+    (whole : q.reading name = some act) (formed : (st.applyAll acts).actsFormed [act] = true)
+    (type : (st.applyAll (acts ++ [act])).tyOf ((st.applyAll (acts ++ [act])).canon name) = some t) :
+    q.ReadAs (st.applyAll acts) t := by
+  rw [State.applyAll_append] at type
+  simp only [State.actsFormed, Bool.and_eq_true] at formed
+  exact ⟨name, act, whole, formed.1, type⟩
+
 end Part
 
 section Parts
@@ -99,13 +115,8 @@ structure Found (p : Tree) (tag : String) (acts : List (Act (R.setting src))) (q
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- A read at a found place is taken, after other acts that place no root, give
 none a new version and change no store, and names what the store has there: the whole value, or the
-part a step leads to, which the value has, as a value of the name's type. The
-value is one of the type the reading gives the place. -/
+part a step leads to, which the value has, as a value of the name's type. -/
 structure PlaceReads : Prop where
-  typed : ∀ {p tag acts q place done b held acc},
-    Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
-    ∀ {v}, b.store.get? place.place = some (.owned v) → ∀ t, rd.exprTy (placeExpr p) = some t →
-      (R.setting src).typed v t = true
   whole : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
@@ -119,7 +130,7 @@ structure PlaceReads : Prop where
   part : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
-    ∀ {t}, rd.exprTy (placeExpr p) = some t → ∀ {v}, b.store.get? place.place = some (.owned v) →
+    ∀ {t}, q.ReadAs (st0.applyAll done) t → ∀ {v}, b.store.get? place.place = some (.owned v) →
     ∀ {step i}, StepsTo (R.setting src) t v step i → ∀ {name act}, q.partRead name step = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
     ∃ u, (partsOf v)[i]? = some (some u) ∧
@@ -128,6 +139,37 @@ structure PlaceReads : Prop where
           contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ [act])))
               ((st0.applyAll (done ++ mid ++ [act])).canon name) = some (.owned u) ∧
             ValueTyped (st0.applyAll (done ++ mid ++ [act])) w name
+
+variable (R src f st0 rd fuel) in
+/-- Where the acts of an edge walk the place `p` and read it whole under the name
+`tag`, that name has the type `ty` in the state. It holds of the scrutinee of a
+match at either row of the statement (`scrutinee_named`), and of a place the
+source types (`place_named`). -/
+def PlaceNamed (p : Tree) (tag : String) (ty : (R.setting src).Ty) : Prop :=
+  ∀ near acts q value, near ≤ fuel → placeActs rd tag near p = some (acts, q) → q.reading tag = some value →
+    OnEdge R src f st0 (acts ++ [value]) →
+    (st0.applyAll (acts ++ [value])).tyOf ((st0.applyAll (acts ++ [value])).canon tag) = some ty
+
+/-- The value at a found place has the type its read's name has. -/
+theorem PlaceReads.typed (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {near : Nat}
+    (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
+    {acts : List (Act (R.setting src))} {q : PlaceAt} {place : KeyedPlace}
+    (found : Found R src m prior s f st0 inputs strand fn rd near written p tag acts q place done b held acc) {v : Owned}
+    (got : b.store.get? place.place = some (.owned v)) {name : String} {act : Act (R.setting src)}
+    (whole : q.reading name = some act) (edge : OnEdge R src f st0 (done ++ [act])) {t : (R.setting src).Ty}
+    (type : (st0.applyAll (done ++ [act])).tyOf ((st0.applyAll (done ++ [act])).canon name) = some t) :
+    (R.setting src).typed v t = true := by
+  obtain ⟨last, taken, value⟩ := reads.whole found steady_nil (.nil _ _ _) got whole
+    (by rw [List.append_nil]; exact edge)
+  rw [List.append_nil] at taken value
+  have along := found.along.step taken fun _ => rfl
+  obtain ⟨after, listed⟩ := edge
+  obtain ⟨_, w, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed (row.formed _ after listed)
+    along.admits
+  obtain ⟨content, typed⟩ := value w holds covers
+  have held := typed _ _ content type
+  unfold typedHeld at held
+  exact (Bool.and_eq_true_iff.1 held).2
 
 /-- A part a statement takes: the step to it, its index, the name its read
 gives it, and the read. -/
@@ -143,7 +185,7 @@ theorem parts_taken (row : AtReads R src env entryStart m prior s f st0 strand f
     {near : Nat} (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
     {acts : List (Act (R.setting src))} {q : PlaceAt} {place : KeyedPlace}
     (found : Found R src m prior s f st0 inputs strand fn rd near written p tag acts q place done b held acc)
-    {t : (R.setting src).Ty} (type : rd.exprTy (placeExpr p) = some t) {v : Owned}
+    {t : (R.setting src).Ty} (type : q.ReadAs (st0.applyAll done) t) {v : Owned}
     (got : b.store.get? place.place = some (.owned v)) :
     ∀ (xs : List (PartTaken (R.setting src))) (mid : List (Act (R.setting src))) {out : SValuation → Prop},
       Steady mid →

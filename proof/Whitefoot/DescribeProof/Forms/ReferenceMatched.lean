@@ -11,7 +11,8 @@ the binders (`reference_match_takes`).
 
 That forming a reference to a payload of a place the row has found is taken, and
 gives what the row binds, is a fact of the evaluation of places as a read's is
-(`PlaceReads`): `PlaceForms` states it.
+(`PlaceReads`): `PlaceForms` states it, and `FoundPlacesForm`
+(`Forms/PlacePremises.lean`) of every machine an execution reaches.
 -/
 
 namespace Kernel
@@ -105,13 +106,12 @@ variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- The forming of a reference to a part of the value at a found place is taken,
 after other acts that place no root, give none a new version and change no store.
 The value has the part. The name stands for a reference of its type to that
-part, with the keys the walk carried to the place. The place proof (#2181)
-supplies this fact. -/
+part, with the keys the walk carried to the place. -/
 structure PlaceForms : Prop where
   part : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
-    ∀ {t}, rd.exprTy (placeExpr p) = some t → ∀ {v}, b.store.get? place.place = some (.owned v) →
+    ∀ {t}, q.ReadAs (st0.applyAll done) t → ∀ {v}, b.store.get? place.place = some (.owned v) →
     ∀ {step i}, StepsTo (R.setting src) t v step i → ∀ {name ty act}, q.partForm name step ty = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
     (∃ u, (partsOf v)[i]? = some (some u)) ∧
@@ -346,7 +346,7 @@ theorem reference_match_takes
     path := ⟨_, _, _, stood.path, stood'.path, walk⟩
     is := fun w holds covers => is_ w holds covers exists_ used }
   obtain ⟨arm, pat, atArm, atPat, patOf, says, before, known⟩ :=
-    selected_says patterns (fits v (reads.typed found got ty typed)) sel
+    selected_says patterns (fits v (reads.typed row.atReads found got whole edgeV typedV)) sel
   obtain ⟨⟨added, established⟩, atAdded⟩ := has k arm atArm
   obtain ⟨arm', zs, atArm', eq, binders, est, each⟩ := shape k _ atAdded
   cases atArm.symm.trans atArm'
@@ -444,6 +444,7 @@ theorem reference_match_takes
     rw [isSaid] at formedS
     simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at formedS
     exact formedS.1.1
+  have readAs := readAs_of whole (along_ edgeV).2 typedV
   -- The value is read, and the arm's pattern says its fact of it.
   obtain ⟨first, taken0, value0⟩ := reads.whole found steady_nil (.nil _ _ _) got whole
     (by rw [List.append_nil]; exact edgeV)
@@ -479,7 +480,7 @@ theorem reference_match_takes
     (fun y => (h.below [y.index]).borrowed) (zs.map part) [value, said] steadyV isMiddle shapes
     (fun y mem mid out' steady taken' on => by
       obtain ⟨_, form⟩ := formed_ y mem
-      exact (forms.part found steady taken' typed got (leads_ y mem) form on).2)
+      exact (forms.part found steady taken' readAs got (leads_ y mem) form on).2)
     edgeF
   have full : ∀ z ∈ zs, ∃ u, (partsOf v)[(part z).index]? = some (some u) := by
     intro z there
@@ -502,9 +503,9 @@ theorem reference_match_takes
       (fun y mem mid out' steady taken' on => by
         have mem : y ∈ zs.map part := by rw [cut]; exact List.mem_append_left _ mem
         obtain ⟨_, form⟩ := formed_ y mem
-        exact (forms.part found steady taken' typed got (leads_ y mem) form on).2)
+        exact (forms.part found steady taken' readAs got (leads_ y mem) form on).2)
       on.before.before
-    exact (forms.part found steadyB (isMiddle.append (by rw [State.applyAll_append] at takenB; exact takenB)) typed got
+    exact (forms.part found steadyB (isMiddle.append (by rw [State.applyAll_append] at takenB; exact takenB)) readAs got
       (leads z there) form (by
         rw [← List.append_assoc]
         exact on.before)).1

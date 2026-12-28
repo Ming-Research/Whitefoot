@@ -60,13 +60,6 @@ theorem place_scrutinee (is : ScrutineeOf c moved (.node "place" ps)) (measure :
     obtain ⟨n, as, q, act, rfl, place, reading, rfl, rfl⟩ := atomActs_place measure atom
     exact ⟨rfl, n, as, q, act, [], rfl, place, reading, rfl, .inl ⟨rfl, rfl⟩⟩
 
-/-- The place read as an expression has the acts of the walk and the read. -/
-theorem place_reads {near : Nat} {as : List (Act σ)} {q : PlaceAt} {value : Act σ}
-    (measure : rd.measure (.node "place" ps) = none) (place : placeActs rd tag near (.node "place" ps) = some (as, q))
-    (whole : q.reading tag = some value) :
-    exprActs prm sp src rd σ.truth (near + 1) tag (placeExpr (.node "place" ps)) = some (as ++ [value], tag) := by
-  simp [exprActs, placeExpr, Tree.kids, atomActs, measure, place, whole]
-
 /-- What a match takes after its payloads' reads is the consumption. -/
 theorem cut_ends {as ends : List (Act σ)} {q : PlaceAt} {value : Act σ} (whole : q.reading tag = some value)
     (ended : EndsWhole moved q ends) :
@@ -205,8 +198,7 @@ theorem place_match_takes
     (measure : rd.measure (.node "place" ps) = none)
     (measured : measured? (R.params src) (R.source src) (.node "place" ps) = none)
     (within : Walked fn f.point.pos written (.node "place" ps))
-    (inside : (f.point.pos, written (placeExpr (.node "place" ps))) ∈ typedExprs fn) {ty : (R.setting src).Ty}
-    (typed : rd.exprTy (placeExpr (.node "place" ps)) = some ty)
+    {ty : (R.setting src).Ty} (named : PlaceNamed R src f st0 rd fuel (.node "place" ps) (firstName pos "scrutinee") ty)
     (fits : ∀ v, (R.setting src).typed v ty = true →
       SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
     (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
@@ -317,11 +309,10 @@ theorem place_match_takes
     have formed := (along_ edgeV).2
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
-  -- The value has the type the reading gives the place.
-  have typedV : (st0.applyAll (as ++ [value])).tyOf ((st0.applyAll (as ++ [value])).canon tag) = some ty :=
-    (row.expressions.values s f strand row.ready row.at_ fn row.fn_ pi.stmt rd (near + 1) f.point.pos written row.reads
-      (placeExpr (.node "place" ps)) inside tag (as ++ [value]) tag (place_reads measure place whole) _ a held acc
-      (begun.along.inRow begun.stood.valid.validWith edgeV)).1 _ typed
+  -- The value has the type the reading gives the scrutinee.
+  have typedV : (st0.applyAll (as ++ [value])).tyOf ((st0.applyAll (as ++ [value])).canon tag) = some ty := by
+    rw [isTag] at place whole ⊢
+    exact named near as q value (Nat.le_succ near) place whole edgeV
   obtain ⟨used, path, there, at_⟩ := reading_inUse whole formedV []
   unfold Takes
   have stood := begun.stood
@@ -354,7 +345,7 @@ theorem place_match_takes
     is := fun w holds covers => is_ w holds covers exists_ used }
   have readsN := reads near rfl
   obtain ⟨arm, pat, atArm, atPat, patOf, says, before, known⟩ :=
-    selected_says patterns (fits v (readsN.typed found got ty typed)) sel
+    selected_says patterns (fits v (readsN.typed row.atReads found got whole edgeV typedV)) sel
   obtain ⟨⟨added, established⟩, atAdded⟩ := has k arm atArm
   obtain ⟨arm', zs, atArm', eq, binders, est, each⟩ := shape k _ atAdded
   cases atArm.symm.trans atArm'
@@ -451,7 +442,7 @@ theorem place_match_takes
       exact patOf.symm
     rw [isVariant] at says
     obtain ⟨names, i, tg, variants, index_, tagged, is⟩ := says
-    refine ⟨ty, typed, fun y mem => ?_⟩
+    refine ⟨ty, readAs_of whole (along_ edgeV).2 typedV, fun y mem => ?_⟩
     obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
     obtain ⟨j, at_⟩ := index z there
     rw [← eq, isPart]

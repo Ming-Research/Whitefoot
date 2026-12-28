@@ -402,8 +402,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- **The row of a match goes on by the edge of the arm it enters.**
 
-- `moved`: a binding the scrutinee moves is typed as a place of its own, with the
-  scrutinee's type.
+- `reached`, `moves`: what the scrutinee reaches or moves is a place.
+- `named`: the read of a place that is the scrutinee names a value of its type
+  (`scrutinee_named`).
 - `counted`: a measure's value has no tag.
 - `plain`: what is moved is no reference parameter.
 - `spares`, `fresh`: of the binding only the acts have that holds the
@@ -414,17 +415,17 @@ theorem match_takes
     (reads : PlaceReads R src m prior s f st0 inputs strand fn rd fuel written)
     (nearer : ∀ near, fuel = near + 1 → PlaceReads R src m prior s f st0 inputs strand fn rd near written)
     (forms : PlaceForms R src m prior s f st0 inputs strand fn rd fuel written)
-    {c : Tree} (is : Matches pi.stmt c) (grown : Grown pi.stmt)
+    {c : Tree} (is : Matches pi.stmt c)
+    (reached : ∀ p, scrutineeThrough? c = some p → ∃ ps, p = .node "place" ps)
+    (moves : ∀ w p, c.kids = [.node "atom" [.leaf w, p]] → ∃ ps, p = .node "place" ps)
     (call : callOf (R.params src) (R.source src) c = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
     (measure : rd.measure = measured? (R.params src) (R.source src))
     (inside : (f.point.pos, written (dispatchedExpr c)) ∈ typedExprs fn) {ty : (R.setting src).Ty}
     (type : rd.exprTy (dispatchedExpr c) = some ty)
-    (moved : ∀ w x b, c.kids = [.node "atom" [.leaf w, .node "place" [.node "pbase" [.leaf x]]]] →
-      rd.names.lookup x.text = some b →
-      (f.point.pos, written (placeExpr (.node "place" [.node "pbase" [.leaf x]]))) ∈ typedExprs fn ∧
-        rd.exprTy (placeExpr (.node "place" [.node "pbase" [.leaf x]])) = rd.exprTy c)
+    (named : scrutineeThrough? c = none → ∀ moved p, ScrutineeOf c moved p → rd.measure p = none →
+      PlaceNamed R src f st0 rd fuel p (firstName pos "scrutinee") ty)
     (counted : ∀ p, (measured? (R.params src) (R.source src) p).isSome = true → placeExpr p = dispatchedExpr c →
       ∀ v, (R.setting src).typed v ty = true → tagOf v = none)
     (fits : ∀ v, (R.setting src).typed v ty = true →
@@ -450,13 +451,12 @@ theorem match_takes
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   obtain ⟨loops, holds⟩ := is.kind
-  have shape := is.grown grown
   rcases matched_edges (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (fn := fn) (name := name)
     (pos := pos) (caller := caller) (rd := rd) (fuel := fuel) is.test is.expr declared with none_ | ⟨acts, v, gives, _⟩
   · exact absurd none_ row.some_
   cases through : scrutineeThrough? c with
   | some p =>
-    obtain ⟨ps, rfl⟩ := through_place shape through
+    obtain ⟨ps, rfl⟩ := reached _ through
     have shown : dispatchedExpr c = placeExpr (.node "place" ps) := by
       unfold dispatchedExpr
       rw [through]
@@ -482,25 +482,30 @@ theorem match_takes
     rw [same] at gives
     have steps := is.row (name := name) (pos := pos) (caller := caller) (act := f.readAct) (fn := fn) (pi := pi) through
       call object (no_instance gives name none)
-    by_cases moves : ∃ w pl, c.kids = [.node "atom" [.leaf w, pl]]
-    · obtain ⟨w, pl, kids⟩ := moves
-      obtain ⟨ps, rfl⟩ := moved_place shape kids
-      obtain ⟨x, b, rfl, look⟩ := moved_binding kids gives
-      obtain ⟨there, typed⟩ := moved w x b kids look
-      rw [same] at type
+    by_cases taken : ∃ w pl, c.kids = [.node "atom" [.leaf w, pl]]
+    · obtain ⟨w, pl, kids⟩ := taken
+      obtain ⟨ps, rfl⟩ := moves w pl kids
+      obtain ⟨x, _, rfl, _⟩ := moved_binding kids gives
+      have of : ScrutineeOf c true (.node "place" [.node "pbase" [.leaf x]]) := .inl ⟨rfl, w, kids⟩
+      have none_ : rd.measure (.node "place" [.node "pbase" [.leaf x]]) = none := by
+        rw [measure]
+        exact binding_unmeasured x
       exact place_match_takes (moved := true) row nearer is.self loops holds is.test is.expr declared through steps
-        (.inl ⟨rfl, w, kids⟩) (by rw [measure]; exact binding_unmeasured x) (binding_unmeasured x) (.inr rfl) there
-        (typed.trans type) fits arms (fun _ => plain w _ kids) stays quiet begun
+        of none_ (binding_unmeasured x) (.inr rfl) (named through _ _ of none_) fits arms (fun _ => plain w _ kids) stays quiet begun
     · by_cases placed : ∃ ps, c.kids = [.node "atom" [.node "place" ps]] ∧
           measured? (R.params src) (R.source src) (.node "place" ps) = none
       · obtain ⟨ps, kids, none_⟩ := placed
         have whole : c = placeExpr (.node "place" ps) := expr_node is.prod kids
-        rw [same, whole] at inside type
+        have of : ScrutineeOf c false (.node "place" ps) := .inr ⟨rfl, kids⟩
+        have unmeasured : rd.measure (.node "place" ps) = none := by
+          rw [measure]
+          exact none_
+        rw [same, whole] at inside
         exact place_match_takes (moved := false) row nearer is.self loops holds is.test is.expr declared through steps
-          (.inr ⟨rfl, kids⟩) (by rw [measure]; exact none_) none_ (.inl inside) inside type fits arms
+          of unmeasured none_ (.inl inside) (named through _ _ of unmeasured) fits arms
           (fun no => by cases no) stays quiet begun
       · refine value_match_takes row history is.self loops holds is.test is.expr declared (by rw [same]; exact steps)
-          (fun w pl eq => moves ⟨w, pl, by rw [same] at eq; exact eq⟩) inside type ?_ fits arms full spares fresh
+          (fun w pl eq => taken ⟨w, pl, by rw [same] at eq; exact eq⟩) inside type ?_ fits arms full spares fresh
           stays quiet begun
         by_cases named : ∃ pl, c.kids = [.node "atom" [pl]] ∧ pl.prod = "place"
         · obtain ⟨pl, kids, place⟩ := named

@@ -1722,10 +1722,12 @@ import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.Forms.PlainRows
 import Whitefoot.DescribeProof.Forms.ArmEdges
 import Whitefoot.DescribeProof.Forms.PlaceMatched
+import Whitefoot.DescribeProof.Forms.PlaceNamed
 import Whitefoot.DescribeProof.Forms.AsideParts
 import Whitefoot.DescribeProof.Forms.ValueMatched
 import Whitefoot.DescribeProof.Forms.ResultMatched
 import Whitefoot.DescribeProof.Forms.ReferenceMatched
+import Whitefoot.DescribeProof.Forms.PlacePremises
 import Whitefoot.DescribeProof.Forms.MatchTrees
 import Whitefoot.DescribeProof.Forms.MatchRows
 import Whitefoot.DescribeProof.Forms.RootsApart

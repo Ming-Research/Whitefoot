@@ -2,6 +2,7 @@ import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
 import Whitefoot.Realizes
 import Whitefoot.StateReadingProof
+import Whitefoot.DescribeProof.Forms.ReferenceMatched
 
 /-!
 # The key sets of a reference formed through another
@@ -63,6 +64,21 @@ def recorded (r : String) (through : Bool) : List Place :=
 
 #guard recorded "p" true == keys && recorded "v" true == keys && recorded "i" false == []
 #guard (List.range 8).map formed == (List.replicate 7 (some keys)) ++ [some []]
+
+/-- The key sets the row's walk to the borrowed place gives, which a match on the
+place gives the references it binds (`FormsProof.PlaceForms`). -/
+def walked (n : Nat) : Option (List Place) := do
+  let src ← source
+  let f ← src.fn? "pick"
+  let s ← stmtAt f.body [n]
+  let b ← s.stmt.own.find? (·.prod == "borrow_expr")
+  let p ← b.kids.find? (·.prod == "place")
+  let row (ks : List Place) : Row SourcePt := withPlace Fixture.params src act (scopeAt f [n]) 60 p fun q =>
+    .outside (if q.keys == ks then "same" else "other")
+  let gives (ks : List Place) := match execRow {} (row ks) entering [] with | .stuck why => why == "same" | _ => false
+  [[], keys].find? gives
+
+#guard [0, 1, 3, 7].map walked == [some keys, some keys, some keys, some []]
 
 /-- A map may take a borrowed byte run as a key. Contrast a direct
 borrow in an arithmetic operand. Only the reading of operands is
@@ -319,6 +335,19 @@ def result (ks : List Place) :=
 #guard sameHeld (result keys) (some (.ref ((slot 1).below [0]) keys))
 #guard !sameHeld (result keys) (some (.ref ((slot 1).below [0]) []))
 #guard sameHeld (result []) (some (.ref ((slot 1).below [0]) []))
+
+/-! The same element, as a statement that has found the place `e^` takes a part of
+it. `FormsProof.PlaceForms` says that the reference it forms to the part carries
+the keys of the walk to the place. Here the walk came by a key selection. -/
+
+def reached : PlaceAt := { root := none, path := [], through := some "e" }
+def walk (ks : List Place) : KeyedPlace := { place := slot 1, keys := ks }
+
+example : (reached.partForm "lo" (.field "lo") (.ref u64) : Option (Act cx)) = some lo := rfl
+
+#guard sameHeld (contentIn (evalAll cx (input keys) selected) "e") (some (walk keys).borrowed)
+#guard sameHeld (result keys) (some ((walk keys).below [0]).borrowed)
+#guard !sameHeld (result keys) (some ((walk []).below [0]).borrowed)
 
 end Slice
 
