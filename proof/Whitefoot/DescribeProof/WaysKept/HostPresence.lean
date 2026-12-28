@@ -63,7 +63,8 @@ theorem host_production_present (h : DescribePremises w permits src env start re
     (held_targets (h := held) (z := z) (List.mem_append_left _ mem))
   have quiet := host_quiet h free ex sub row given ok
   have inv := FrameStep.inv_start (P := SourcePt) (R.started src start received)
-  obtain ⟨before, timing, wrote⟩ := host_writes (FrameStep.inv_reaches reach inv).record
+  obtain ⟨before, timing, wrote⟩ := host_writes (ms := now :: prior)
+    (FrameStep.inv_reaches reach inv).record
     (fun b l suffix => (FrameStep.inv_reaches (newest_reached (execution_suffix ms b l ex
       (((List.suffix_cons last (b :: l)).trans suffix).trans sub))) inv).record) ok
   have calls : (Control.host fn args waits dest writes next).Calls := trivial
