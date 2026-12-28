@@ -9,9 +9,9 @@ import Whitefoot.RowActsStatements.HostArgumentBorrows
 # The places a row's direct borrows name exist (#2231)
 
 A direct borrow among a call's or an update's arguments is its node's argument
-at the same position (`BorrowsFollowTheirNode`), so its place is there in the
-store in which the row formed it (`EventCut.follows_present`). The proof reads
-the row only up to that borrow. The rest may stop at a later argument or
+at the same position from the last (`BorrowsFollowTheirNode`), so its place is
+there in the store in which the row formed it (`EventCut.follows_present`). The
+proof reads the row only up to that borrow. The rest may stop at a later argument or
 complete, so one proof serves `ArgumentBorrowsPresent` and
 `HostArgumentBorrowsPresent`. A borrow that the first row of a part move holds
 is one the node forms there, so its place is in the store of the write too

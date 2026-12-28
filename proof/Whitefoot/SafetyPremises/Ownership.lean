@@ -65,11 +65,11 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   construct table's rows owe it as they owe `realizes` (part L2, #1225).
 - `borrows`: each direct borrow a row has evaluated among a call's or an
   update's arguments, or holds in the first row of a part move, is the one its
-  node has at that position (`BorrowsFollowTheirNode`). A borrow may make no
-  access, so neither `realizes` nor `attempts` says which place it names. It
-  does not say that the place exists. The construct table's rows owe it, and
-  that a start and an operation carried out in the row have no such argument
-  (part L2, #1225).
+  node has at that position, counted from the last argument
+  (`BorrowsFollowTheirNode`). A borrow may make no access, so neither
+  `realizes` nor `attempts` says which place it names. It does not say that the
+  place exists. The construct table's rows owe it, and that a start and an
+  operation carried out in the row have no such argument (part L2, #1225).
 - `headers`: an atomic statement's header is read-only as its handle is, and
   each read its guard attempts is its statement's next
   (`HeadersMatchTheirStatements`; part L2, #1225).

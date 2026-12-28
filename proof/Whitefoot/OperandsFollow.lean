@@ -9,8 +9,8 @@ borrow with no subscript to read makes none, so neither that comparison nor
 `RealizesProgram` says which place it names (`Fixtures/CallOperandGap.lean`).
 `BorrowsFollowTheirNode` says it: where a row has evaluated a direct borrow
 among its arguments, the node's call or update has a reference at that position
-of its own arguments, and its place, resolved there, is the one the row
-borrowed.
+of its own arguments, counted from the last, and its place, resolved there, is
+the one the row borrowed.
 
 A statement that moves a part out first holds its operands' values, a key
 borrowed for a subscript among them. The record of such a write is compared
@@ -30,16 +30,18 @@ def Ev.argumentList {Ty : Type} : Ev Ty → Option (List (Arg Ty))
   | .call _ args _ _ _ | .update _ _ args _ => some args
   | _ => none
 
-/-- Whether the node's call or update has at position `i` of its arguments a
-reference to the place `p`, resolved in the store `now` by the bindings the row
-has formed (`refs`). No event before it makes an access, as the row evaluates
-its arguments first. -/
+/-- Whether the `left`-th argument from the last of the node's call or update is
+a reference to the place `p`, resolved in the store `now` by the bindings the
+row has formed (`refs`). The last argument is where both lists end: an update's
+event leaves out its target, which the source lists first. No event before it
+makes an access, as the row evaluates its arguments first. -/
 def borrowFollows {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (val : Valuation) (entry now : Store)
     (rt : Root → Option Ty) (act : ActId) (refs : List (String × Option Sel)) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (i : Nat) (p : Place) : Bool :=
+    (evs : List (Ev Ty)) (left : Nat) (p : Place) : Bool :=
   (List.range evs.length).any fun n =>
     (nodeAccesses (keyWidths val) c st0 (evs.take n)).isEmpty &&
-      match (evs[n]?.bind Ev.argumentList).bind (·[i]?) with
+      match (evs[n]?.bind Ev.argumentList).bind
+          fun args => if left ≤ args.length then args[args.length - left]? else none with
       | some (.ref q) =>
         match RowEdit.fresh c val entry now rt act refs q with
         | some (.one r) => r == p
@@ -62,8 +64,10 @@ def heldFollows {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (val : Valuation) (ent
       | _ => false
 
 /-- At every running frame, each direct borrow its row has evaluated among the
-arguments of a call or an update is its node's argument at that position
-(`borrowFollows`), whether or not the row completes. Of a start, whose
+arguments of a call or an update is its node's argument with as many after it
+(`borrowFollows`), whether or not the row completes. An update that copies its
+target is read as an update and as a call that lists the target first
+(`ArgumentPhase`), and both readings name the same argument. Of a start, whose
 callee's parameters are value parameters [WAIT-3], and of a declared operation
 the row carries out, it says that no argument is a direct borrow, since neither
 has such an event. In the first row of a statement that moves a part, each
@@ -92,7 +96,7 @@ def BorrowsFollowTheirNode {R : Reader} (src : SourceProgram)
           Walks (Q := SourcePt) st.reach t (withAtom (R.params src) (R.source src) f.readAct names fuel x)
             (.gives after more (.ref p keys)) →
           borrowFollows c (D.val m f) m.store after (stackRootTy D.prog D.nodeOf st.frames after) f.act
-            (boundSoFar f.act (evs ++ more)) a node.evs (args.length - (x :: rest).length) p = true) ∧
+            (boundSoFar f.act (evs ++ more)) a node.evs (x :: rest).length p = true) ∧
     ∀ (names : List (String × String)) (fuel : Nat) (held : List (String × Tree)) (next : Row SourcePt),
       (∃ g pi stmt move, (R.source src).fn? f.point.fn = some g ∧ posInfo g f.point.pos = some pi ∧
         HeldStatement (R.params src) (R.source src) f.point pi stmt ∧ partMove? names stmt = some move ∧

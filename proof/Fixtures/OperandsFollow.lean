@@ -101,9 +101,9 @@ def heldName (stmt : String) : String :=
 each argument evaluated in the store and with the records the earlier ones
 left. -/
 def follows (x : Site) (src : Source) (names : List (String × String)) :
-    List Tree → Nat → Store → List RowEvent → Option (List Bool)
-  | [], _, _, _ => some []
-  | a :: rest, i, s, acc => do
+    List Tree → Store → List RowEvent → Option (List Bool)
+  | [], _, _ => some []
+  | a :: rest, s, acc => do
     let one : Row Pt := withAtom prm src x.frame.act names 60 a fun h => .finish (.endExecution "" [] h)
     let .ok after more (.endExecution _ _ h) := execRow x.strand.reach one s [] | none
     let here := if (borrowedOutright (atomExpr a)).isNone then [] else
@@ -111,9 +111,9 @@ def follows (x : Site) (src : Source) (names : List (String × String)) :
       | .ref p _ =>
         [borrowFollows x.ctx x.val x.machine.store after
           (stackRootTy x.low.prog { node := fun p => some p } x.strand.frames after) x.frame.act
-          (boundSoFar x.frame.act (acc ++ more)) x.input x.node.evs i p]
+          (boundSoFar x.frame.act (acc ++ more)) x.input x.node.evs (rest.length + 1) p]
       | _ => [false]
-    return here ++ (← follows x src names rest (i + 1) after (acc ++ more))
+    return here ++ (← follows x src names rest after (acc ++ more))
 
 /-- `follows` where a run of `L` first comes to the point `pt`. -/
 def checkAt (L : Lowered) (pt : Pt) (read : Reading) (stmt : String) : Option (List Bool) := do
@@ -121,7 +121,7 @@ def checkAt (L : Lowered) (pt : Pt) (read : Reading) (stmt : String) : Option (L
   let src ← source? stmt
   let f ← src.fn? "f"
   let (names, args) ← read src f (← stmtAt f.body [0]).stmt
-  follows x src names args 0 x.machine.store []
+  follows x src names args x.machine.store []
 
 /-! ## Bodies -/
 

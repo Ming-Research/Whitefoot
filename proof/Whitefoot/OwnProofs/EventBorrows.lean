@@ -764,9 +764,9 @@ theorem argument_typed (d : RowPart C P Ty) (mem : e ∈ d.node.evs) {args : Lis
 an owned value, in the store in which the row resolves it. -/
 theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
-    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {i : Nat} {W : Place}
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {left : Nat} {W : Place}
     (follows : borrowFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
-      (boundSoFar d.f.act d.events) d.input d.node.evs i W = true) :
+      (boundSoFar d.f.act d.events) d.input d.node.evs left W = true) :
     d.store.placeExists W = true ∧ ∃ v, d.store.get? W = some (.owned v) := by
   obtain ⟨n, inside, here⟩ := List.any_eq_true.mp follows
   have lt := List.mem_range.mp inside
@@ -779,6 +779,10 @@ theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStateme
   | none => simp [passes] at here
   | some args =>
     rw [passes, Option.bind_some] at here
+    by_cases fits : left ≤ args.length
+    case neg => simp [fits] at here
+    rw [if_pos fits] at here
+    generalize args.length - left = i at here
     cases at_ : args[i]? with
     | none => simp [at_] at here
     | some y =>
