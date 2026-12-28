@@ -55,7 +55,8 @@ theorem ValueRow.source_call
       obtain ⟨z, inside, rfl⟩ := List.mem_map.1 there
       exact ⟨z.1, rfl, held_lookup pt.pos inside, part, held z inside⟩
 
-private theorem object_only {as : List Tree} (object : objectOf prm src e = some (op, as)) (caller : String) :
+/-- A call that makes an object enters no function. -/
+theorem object_only {as : List Tree} (object : objectOf prm src e = some (op, as)) (caller : String) :
     callOf prm src e = none ∧ instanceOf? prm src caller none e = none := by
   unfold objectOf at object
   split at object

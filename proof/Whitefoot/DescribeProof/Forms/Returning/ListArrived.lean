@@ -144,7 +144,7 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
       CallRow R src prior s f.readAct made earlier g strand store events ctl ∧
       Here R src made earlier s g strand fn s0 st0 inputs ∧
       listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = some (es, i, second) ∧
-      es[i]? = some e ∧
+      es[i]? = some e ∧ f.point ∈ ctl.continuations ∧
       ((f.point = { g.point with phase := 20 + 2 * i + 1 } ∧ ∃ move rest,
           partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [e]) = some move ∧ second = false ∧
             ctl = .scopeExit [] rest f.point) ∨
@@ -228,11 +228,16 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
         rcases next with ⟨_, _, _, _, rfl⟩ | ⟨_, _, delivers⟩
         · exact .inl (List.mem_singleton.1 goes)
         · exact .inr (delivers.next goes)
-      have eq : fnG = fn := at' (by rcases point with eq | eq <;> exact congrArg SourcePt.fn eq)
+      have eq : fnG = fn := by
+        rcases point with eq | eq
+        · have same := congrArg SourcePt.fn eq
+          exact at' same
+        · have same := congrArg SourcePt.fn eq
+          exact at' same
       subst eq
       obtain rfl := Option.some.inj (here.stands.symm.trans stands)
       refine ⟨made, earlier, g, strand', store, events, ctl, _, st0, inputs, es, i, second, e, called, here,
-        stage, item, ?_⟩
+        stage, item, goes, ?_⟩
       rcases next with ⟨move, rest, moves, first, rfl⟩ | ⟨v, chosen, delivers⟩
       · have is := List.mem_singleton.1 goes
         exact .inl ⟨is, move, rest, moves, first, by rw [is]⟩

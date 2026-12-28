@@ -69,6 +69,35 @@ theorem predecessor_after_cleanup
   · exact .inl ⟨phase, same.kept fun j _ => kept j⟩
   · exact .inr ⟨phase, e, item, made.kept fun j _ => kept j⟩
 
+/-- After a row that goes on at once only cleanup and steps of other
+strands come before the next arrival, whose frame its step left. -/
+theorem arrived_at_once
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {ctl : Control SourcePt}
+    (row : CallRow R src prior s f.readAct n earlier g strand store events ctl)
+    (once : Arrivals.GoesAtOnce ctl) :
+    ∃ n1 st1 callers, (n1 :: n :: earlier) <:+ (m :: prior) ∧ stepBy (R.code src) env n s = some n1 ∧
+      n1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = f :: callers ∧
+      Arrivals.CleanupOnly st1.pending := by
+  obtain ⟨n1, sub, step, _, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨st1, g1, callers, found, mode, frames, _, cleanup⟩ :=
+    Arrivals.runs_after (c := R.started src start received) row.ready row.running row.row step once
+  obtain ⟨st, seen, _, stack, _⟩ :=
+    Arrivals.store_since (R := w.realized src env start received)
+      (fun _ reach => Others.owned_reached h free reach) found mode frames cleanup prior m ex sub ready.1
+      fun x rest before size => row.last x rest before (by simp only [List.length_cons] at size; omega) _ row.own
+  obtain ⟨_, actual, there, _, _, _, _, top⟩ := id ready
+  obtain rfl := Option.some.inj (there.symm.trans seen)
+  have resumed := (List.cons.inj (top.symm.trans stack)).1
+  rw [← resumed] at frames
+  exact ⟨n1, st1, callers, sub, (stepBy_started (R.started src start received) env n s).symm.trans step,
+    found, mode, frames, cleanup⟩
+
 /-- A completed item followed only by cleanup and steps of other strands.
 Use the actual successor to identify the frame at the new arrival. -/
 theorem predecessor_filled
@@ -85,24 +114,39 @@ theorem predecessor_filled
     (index : count es.length g.point.phase = i) (item : es[i]? = some e)
     (fills : WritesValue R src env n s g strand i es.length ((R.stateParams src).exprTy fn g.point.pos e)) :
     ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior := by
-  obtain ⟨n1, sub, step, _, _⟩ := left_by h free ex ready arrives row
-  obtain ⟨st1, g1, callers, found, mode, frames, _, cleanup⟩ :=
-    Arrivals.runs_after (c := R.started src start received) row.ready row.running row.row step once
-  obtain ⟨on, filled⟩ := fills _ _ _ row.row n1 st1
-    ((stepBy_started (R.started src start received) env n s).symm.trans step) found
+  obtain ⟨n1, st1, callers, sub, step, found, mode, frames, cleanup⟩ := arrived_at_once h free ex ready arrives row once
+  obtain ⟨on, filled⟩ := fills _ _ _ row.row n1 st1 step found
   simp only [Strand.goesOn, mode, frames, List.head?_cons, Option.some.injEq] at on
-  subst g1
-  obtain ⟨st, seen, _, stack, _⟩ :=
-    Arrivals.store_since (R := w.realized src env start received)
-      (fun _ reach => Others.owned_reached h free reach) found mode frames cleanup prior m ex sub ready.1
-      fun x rest before size => row.last x rest before (by simp only [List.length_cons] at size; omega) _ row.own
-  obtain ⟨_, actual, there, _, _, _, _, top⟩ := id ready
-  obtain rfl := Option.some.inj (there.symm.trans seen)
-  have resumed := (List.cons.inj (top.symm.trans stack)).1
-  rw [← resumed] at frames
   exact predecessor_after_cleanup h free ex ready
     ⟨row.before, row.ready, row.own, row.last⟩ name rfl plain sub found mode frames cleanup index
-    (.inr ⟨by rw [resumed] <;> rfl, e, item, filled⟩)
+    (.inr ⟨congrArg (fun x : Frame SourcePt => x.point.phase) on, e, item, filled⟩)
+
+/-- A row that holds the operands of an item leaves the older slots. -/
+def KeepsSlots (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (s : StrandId)
+    (f : Frame SourcePt) (strand : Strand SourcePt) (i : Nat) : Prop :=
+  ∀ t events ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events ctl →
+    ∀ m1 st1, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 →
+      Earlier f.readAct i m.store (m1.store.emptied st1.owedPlaces)
+
+/-- Only cleanup follows a row that held an item's operands. -/
+theorem predecessor_held
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {i : Nat}
+    (row : CallRow R src prior s f.readAct n earlier g strand store events ctl)
+    (once : Arrivals.GoesAtOnce ctl)
+    (name : g.point.fn = fn.name) (plain : g.point.caller = none)
+    (index : count es.length g.point.phase = i) (phase : f.point.phase = 20 + 2 * i + 1)
+    (keeps : KeepsSlots R src env n s g strand i) :
+    ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior := by
+  obtain ⟨n1, st1, callers, sub, step, found, mode, frames, cleanup⟩ := arrived_at_once h free ex ready arrives row once
+  exact predecessor_after_cleanup h free ex ready
+    ⟨row.before, row.ready, row.own, row.last⟩ name rfl plain sub found mode frames cleanup index
+    (.inl ⟨phase, keeps _ _ _ row.row n1 st1 step found⟩)
 
 /-- Both creation and sharing use the type of the source item even when
 a previous holding row rewrote its operand. -/
@@ -135,17 +179,31 @@ theorem predecessor_object
         stageAt item form object t evs control ran m1 st1 step found
       exact ⟨on, filled.value⟩)
 
-/-- An ordinary direct expression writes a Held. The later read of the
-slot supplies ownership when the return packs its components. -/
-theorem predecessor_value
+/-- The bindings that leave on an ordinary item's edge are unselected
+once its row has read them. -/
+def LeavesSpent (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (strand : Strand SourcePt) (names : List (String × String))
+    (value : Tree) (gone : List String) (i n : Nat) : Prop :=
+  ∀ fuel t evs ctl, execRow strand.reach
+    (withExpr (Q := SourcePt) (R.params src) (R.source src) f.readAct names fuel value fun h =>
+      .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed n i })))
+    m.store [] = .ok t evs ctl →
+    ∀ z ∈ gone, (R.reading src m prior s f).place z = some (.binding f.readAct z) ∧
+      referentBinding z = none ∧ Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z)
+
+/-- An ordinary expression writes a Held, over the operands as written or
+as the row before held them. The later read of the slot supplies ownership
+when the return packs its components. -/
+theorem predecessor_ordinary
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
-    {ctl : Control SourcePt} {i : Nat} {second : Bool} {s0 e : Tree}
-    {st0 : State (R.setting src)} {inputs : SValuation → Prop}
+    {ctl : Control SourcePt} {i : Nat} {second : Bool} {s0 e stmt value : Tree}
+    {st0 : State (R.setting src)} {inputs : SValuation → Prop} {rd : ActReads (R.setting src)}
+    {written : Tree → Tree} {gone : List String}
     (row : CallRow R src prior s f.readAct n earlier g strand store events ctl)
     (once : Arrivals.GoesAtOnce ctl)
     (here : Here R src n earlier s g strand fn s0 st0 inputs)
@@ -153,14 +211,24 @@ theorem predecessor_value
     (expressions : ExpressionsTake R src env start n earlier) (writes : WritesTake R src env start n earlier)
     (stageAt : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = some (es, i, second))
     (item : es[i]? = some e)
-    (undeclared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
-    (whole : partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [e]) = none)
-    (object : objectOf (R.params src) (R.source src) e = none) :
+    (form : ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
+      g.point.pos s0.stmt e second stmt rd written value gone)
+    (original : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
+    (undeclared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = none)
+    (object : objectOf (R.params src) (R.source src) value = none)
+    (spent : LeavesSpent R src n earlier s g strand rd.names value gone i es.length) :
     ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior :=
   predecessor_filled h free so.execution ready arrives row once here.named here.caller
-    (stage (pt := g.point) (s0 := s0) stageAt).2.2.1 item
-    (value_filled h free (newest_reached (soFar_before so row.before).execution) others here expressions
-      writes stageAt item undeclared whole object)
+    (stage (pt := g.point) (s0 := s0) stageAt).2.2.1 item (by
+      intro t evs control ran m1 st1 step found
+      have reach := newest_reached (soFar_before so row.before).execution
+      have jumps : PlainJump R src n g strand := fun _ _ _ jump => here.ordinary h free reach
+        ((stepBy_started (R.started src start received) env n s).trans step) jump
+      obtain ⟨type, inside, name⟩ := ordinary_source here h.accepts h.reads h.laws stageAt item form original object
+      have filled := (ordinary_row h free reach others here expressions writes jumps stageAt item form undeclared
+        object inside name spent).2 t evs control ran m1 st1 step found
+      rw [type] at filled
+      exact filled)
 
 /-- At the first ready point after the call, use the continuation's
 result and the slot comparison at the same covered valuation. -/
