@@ -254,7 +254,7 @@ theorem elements_past (given : OperandPremises env start received m prior s f K 
   obtain ⟨starts, known⟩ := facts.elements is walked found through makes (given.edge edge) placed taken content path
   obtain ⟨some_, among⟩ := uses ref i tail through path
   by_cases possible : ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll before) c v
-  case neg => exact stops_nowhere (fun v holds covers => possible ⟨v, holds, covers⟩) some_ _
+  case neg => exact fun _ _ _ => stops_nowhere (fun v holds covers => possible ⟨v, holds, covers⟩) some_ _
   replace among := among (known possible)
   have edge' := given.edge edge
   obtain ⟨wf, formed⟩ := edge'.formed prem.accepts prem.reads prem.laws
