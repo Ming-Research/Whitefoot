@@ -538,10 +538,12 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | joinOne dest n => exact .of_eq (joinOne_store hss)
   | atomicBegin o hd n => exact .of_eq (atomicBegin_store hss)
   | atomicEnd n => exact .of_eq (atomicEnd_store hss)
-  | call entry args dests resume => exact call_same hss fun x => by
+  | call entry args dests resume =>
+    refine call_same hss fun x => ?_
     rw [S.hM1c]
     exact key_not_called reach run live S.hmem S.hfr hy hg key x
-  | tail entry args rel => exact ControlSame.tail_same hss fun x => by
+  | tail entry args rel =>
+    refine ControlSame.tail_same hss fun x => ?_
     rw [S.hM1c]
     exact key_not_called reach run live S.hmem S.hfr hy hg key x
   | start entry args dest n walk =>

@@ -984,7 +984,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
   have home := started_home hss back.homes
   rw [T.row.hM1s, T.row.hM1c] at strands
   rw [T.row.hM1c] at home
-  have names := argument_names T.reach T.running T.res (args := args) (.inr ⟨_, _, _, _, rfl⟩)
+  have names := argument_names T.reach T.running T.res (args := args) (.inr (.inl ⟨_, _, _, _, rfl⟩))
   have apart : ∀ y ∈ m.strands, y.id ≠ f.origin ++ [(m.counts f.origin).started] := fun y hy =>
     id_ne_started T.reach hy f.origin
   have fresh : (f.origin ++ [(m.counts f.origin).started], 0) ∉ M1.store.acts := by
