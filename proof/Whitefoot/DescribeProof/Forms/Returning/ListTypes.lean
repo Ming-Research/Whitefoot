@@ -84,7 +84,7 @@ theorem Here.list_packed (h : Here R src m prior s f strand fn s0 st0 inputs)
     obtain ⟨w, get, rfl⟩ := Option.map_eq_some_iff.1 there
     obtain ⟨x, name, node, type⟩ := nodes i e here
     obtain ⟨v, hold, covers⟩ := h.admits
-    obtain ⟨_, _, typed⟩ := node v hold
+    obtain ⟨_, _, _, typed⟩ := node v hold
     exact typed _ t (h.list_content phase kind name (got i w get) v hold covers) (type.trans ty)
   obtain ⟨ts, field, each⟩ := field_values (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     d.resultTy es fn.results ws len results fields fits

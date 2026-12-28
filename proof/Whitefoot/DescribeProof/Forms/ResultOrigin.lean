@@ -23,17 +23,21 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {derives : State σ → Obligation → Bool} {pt : SourcePt} {x : String}
 
 /-- A result supplied on this edge, before or after the leaves of a part move. -/
-def Supplies (x : String) (e : SymEdge σ) : Prop :=
+def SuppliesWith (B : Held → Prop) (x : String) (e : SymEdge σ) : Prop :=
   e.passed = [] ∧ ((∃ c, e.call = some c ∧ c.info.result = x) ∨
-    (e.call = none ∧ ∃ ty, Act.own x ty ∈ e.acts))
+    ((∀ h, B h) ∧ e.call = none ∧ ∃ ty, Act.own x ty ∈ e.acts))
+
+abbrev Supplies (x : String) (e : SymEdge σ) := SuppliesWith (fun _ => True) x e
+
+variable {B : Held → Prop}
 
 /-- With no intervening header or invariant the last step starts at the
 source itself or at the separate point for the call's continuation. -/
 theorem supplied (P : RootTypes.Placed prm sp src fn settled code derives) (entry : sp.entry fn = some sig)
-    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src fn) (gives : Supplies x e) :
-    SlotOrigin code x (.step (chainOf fn (sp.localInvariant fn) e).2.2.1.1
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src fn) (gives : SuppliesWith B x e) :
+    SlotOrigin B code x (.step (chainOf fn (sp.localInvariant fn) e).2.2.1.1
       (chainOf fn (sp.localInvariant fn) e).2.2.1.2) := by
-  rcases gives with ⟨passed, ⟨c, called, name⟩ | ⟨none_, ty, mem⟩⟩
+  rcases gives with ⟨passed, ⟨c, called, name⟩ | ⟨all, none_, ty, mem⟩⟩
   · obtain ⟨keep, _, shape⟩ := chainOf_some fn (sp.localInvariant fn) e called
     have listed : (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info (c.after.partition keep).2) ∈
         (buildFn prm sp src fn settled).table := by
@@ -46,11 +50,11 @@ theorem supplied (P : RootTypes.Placed prm sp src fn settled code derives) (entr
         .continuation (SPt.of e.src) e.acts c.info (c.after.partition keep).2 := P.into _ listed
     rw [shape, passed]
     apply SlotOrigin.step
-    change SlotOrigin code x (SymCode.into code e.callPoint)
+    change SlotOrigin B code x (SymCode.into code e.callPoint)
     rw [into]
     exact .result name
   · rw [chainOf_none fn _ e none_, passed]
-    exact .made mem
+    exact .made all mem
 
 /-- The predecessor is determined by the point, including whether a
 part move delayed evaluation to the second row. -/
@@ -58,8 +62,8 @@ theorem at_one (P : RootTypes.Placed prm sp src fn settled code derives) (entry 
     (caller : pt.caller = none) (one : pt.phase = 1) {i : Into σ SPt}
     (mem : (SPt.of pt, i) ∈ (buildFn prm sp src fn settled).table)
     (back : ∀ e ∈ liveEdges prm sp src fn, e.dst = pt →
-      e.src.pos = pt.pos ∧ e.src.phase = evalPhase fn pt.pos ∧ Supplies x e) :
-    SlotOrigin code x (SymCode.into code (SPt.of pt)) := by
+      e.src.pos = pt.pos ∧ e.src.phase = evalPhase fn pt.pos ∧ SuppliesWith B x e) :
+    SlotOrigin B code x (SymCode.into code (SPt.of pt)) := by
   have into : SymCode.into code (SPt.of pt) = i := P.into _ mem
   rw [into]
   rcases Formed.machine_entry prm sp src fn settled entry caller mem with
@@ -85,18 +89,19 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop}
 
-theorem Here.result_value (h : Here R src m prior s f strand fn s0 st0 inputs)
+theorem Here.result_value {B : Held → Prop} (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (one : f.point.phase = 1)
+    (owns : ∀ u, B (.owned u))
     (back : ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn, e.dst = f.point →
       e.src.pos = f.point.pos ∧ e.src.phase = evalPhase fn f.point.pos ∧
-        SlotOrigin.Supplies (takenName f.point.pos) e) :
-    SlotValue st0 inputs (takenName f.point.pos) := by
+        SlotOrigin.SuppliesWith B (takenName f.point.pos) e) :
+    SlotValueWith B st0 inputs (takenName f.point.pos) := by
   obtain ⟨settled, sig, entry, _, P, _⟩ := RootTypes.part_placed R src accepts reads laws h.mem
   have ordered := (RootTypes.code_induction P.formed (fun _ _ => True) (fun _ _ _ _ _ => trivial)
     (SPt.of f.point) st0 h.state).1
   obtain ⟨i, mem⟩ := P.only _ ordered h.named
-  exact SlotOrigin.value laws P.formed (Formed.accepted_wellFormed R src accepts reads laws)
+  exact SlotOrigin.value owns laws P.formed (Formed.accepted_wellFormed R src accepts reads laws)
     (traced_run h.traced) st0 h.state (SlotOrigin.at_one P entry h.caller one mem back)
 
 /-- Both a propagating let and a match take the result of an entered call.
@@ -104,8 +109,8 @@ Their continuations name that result even after a part move. -/
 theorem Here.taken_value (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (one : f.point.phase = 1) (taking : RootTypes.Taking (RootTypes.rowStmt fn f.point.pos s0)) :
-    SlotValue st0 inputs (takenName f.point.pos) := by
-  refine h.result_value accepts reads laws one ?_
+    SlotValueWith (fun value => value.targets = none) st0 inputs (takenName f.point.pos) := by
+  refine h.result_value (B := fun value => value.targets = none) accepts reads laws one (fun _ => rfl) ?_
   intro e he dst
   obtain ⟨mem, none_⟩ := live_edge he
   have at_ := (edge_at _ _ _ fn mem).1

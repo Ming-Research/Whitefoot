@@ -106,13 +106,31 @@ theorem Here.slot_value_typed (h : Here R src m prior s f strand fn s0 st0 input
   obtain ⟨_, rfl⟩ := result_names one mem
   have source : SlotValue st0 inputs (RootTypes.takenName f.point.pos) := by
     rcases kind with taking | ⟨assigned, update⟩
-    · exact h.taken_value accepts reads laws one taking
+    · intro u hu
+      obtain ⟨value, _, facts⟩ := h.taken_value accepts reads laws one taking u hu
+      exact ⟨value, trivial, facts⟩
     · exact h.set_value accepts reads laws one assigned update
-  obtain ⟨_, _, typed⟩ := source v hold
+  obtain ⟨_, _, _, typed⟩ := source v hold
   have content : contentIn (evalAll (R.setting src) v st0)
       (st0.canon (RootTypes.takenName f.point.pos)) = some value := h.slot_content mem got v hold covers
   intro actual ty found type
   cases content.symm.trans found
   exact typed _ ty content type
+
+/-- A call that feeds a match or propagation supplied an owned result.
+Its content survives the acts on the continuation and the reads of measures. -/
+theorem Here.taken_owned (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (one : f.point.phase = 1) (taking : RootTypes.Taking (RootTypes.rowStmt fn f.point.pos s0))
+    {slot x : String}
+    (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
+    {value : Held} (got : (R.reading src m prior s f).store.get? (Place.binding f.readAct slot) = some value) :
+    value.targets = none := by
+  obtain ⟨_, rfl⟩ := result_names one mem
+  obtain ⟨v, hold, covers⟩ := h.admits
+  obtain ⟨actual, owned, content, _⟩ := h.taken_value accepts reads laws one taking v hold
+  have same : some actual = some value := content.symm.trans (h.slot_content mem got v hold covers)
+  exact Option.some.inj same ▸ owned
 
 end Kernel.FormsProof
