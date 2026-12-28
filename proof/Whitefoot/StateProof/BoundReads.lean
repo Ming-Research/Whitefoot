@@ -254,7 +254,7 @@ theorem part_typed {T : State σ} {v : SValuation} {ends : List (String × Strin
   rw [en, value, ← ek]
   exact hc
 
-open Parts in
+open Kernel.StateProof.Parts in
 theorem parts_typed {v : SValuation} (laws : StateLaws σ) (theory : σ.theorySup = sup σ.toRelSetting)
     {j : String} {i : Nat} {rem : List (Nat × State σ)} {fork : State σ}
     (wf : WF s) (typed : MeasuresTyped σ s v) (took : v.took j = some i) (mem : (i,s) ∈ rem) :
@@ -276,7 +276,7 @@ theorem parts_typed {v : SValuation} (laws : StateLaws σ) (theory : σ.theorySu
     have wp : QuietWF T placed.1 := foldl_placePart_wf laws ver.1 _ (T, []) w
     have node := wp.1.adds.nodes _ (joined ver List.mem_cons_self)
     have data : ∀ p ∈ placed.2, PartNode placed.1 ver.1 p.1 p.2 :=
-      foldl_placed laws _ (T, []) w node fun p h => by cases h
+      foldl_placed laws _ (T, []) w (joined ver List.mem_cons_self) fun p h => by cases h
     have inc : ∀ n ∈ s.nodes, n ∈ placed.1.nodes := fun n hn => wp.1.adds.nodes n (sub n hn)
     have same := partEnds_same laws wf.wellFormed wp.2.wellFormed inc node took data
     rcases foldl_addPart_facts ver.1 _ _ hf with prior | ⟨b,hb,_,_,route,body⟩

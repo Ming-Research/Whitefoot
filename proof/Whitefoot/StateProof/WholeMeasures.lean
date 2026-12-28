@@ -101,4 +101,100 @@ private theorem state_supported (facts : fork.facts ⊆ st.facts) (forms : fork.
     rw [e] at read
     exact .inr ⟨c,forms hc,measure_mem (rel_reads (r := c.rel) (b := true) hl q hq read)⟩
 
+private theorem input_supported (theory : σ.theorySup = sup σ.toRelSetting)
+    {i : Nat} {d : Int} (hs : f.sources = []) (ok : inputSup σ st i bs f = some d) :
+    Supported st f.F := by
+  intro x m h
+  obtain ⟨p,hp,read⟩ := term_reads.mp h
+  have kept : ∀ mapping, Lin.renameAtom mapping p.1 = p.1 := by
+    intro mapping
+    obtain ⟨t,c⟩ := p
+    cases t <;> first | rfl | simp [Term.reads,Term.norm,Term.normAt,Term.formedReads] at read
+  have used : ∀ mapping, Term.measure (.name x) m ∈ (Lin.rename mapping f.F).toTerm.reads := by
+    intro mapping
+    refine term_reads.mpr ⟨_, List.mem_map.mpr ⟨p,hp,rfl⟩,?_⟩
+    dsimp only
+    rw [kept]
+    exact read
+  unfold inputSup at ok
+  dsimp only at ok
+  rw [theory, hs, List.append_nil] at ok
+  obtain ⟨r,hr,hm⟩ := sup_read ok (used _)
+  rcases List.mem_append.mp hr with hr | hr
+  · left
+    rcases (connected_spec (P := fun _ => True) (fun _ _ => trivial)
+      (fun _ _ _ _ => trivial)).2 r hr with hr | hr
+    all_goals
+      obtain ⟨g,hg,plain,eq⟩ := plainWhere_mem hr
+      exact ⟨g,hg,plain,r,eq,measure_mem hm⟩
+  · exact False.elim (not_range hr (measure_mem hm))
+
+private theorem other {f : Form}
+    (hf : f ∈ transitionForms σ fork rem bs ++ intervalForms bs ++ armForms σ fork rem) :
+    f.state = false ∧ f.sources = [] := by
+  rcases List.mem_append.mp hf with hf | hf
+  · rcases List.mem_append.mp hf with hf | hf
+    · obtain ⟨b,_,hf⟩ := List.mem_flatMap.mp hf
+      split at hf
+      · cases hf
+      dsimp only at hf
+      rcases List.mem_append.mp hf with h | h
+      · simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+        rcases h with rfl | rfl <;> exact ⟨rfl,rfl⟩
+      obtain ⟨⟨i,e⟩,_,h⟩ := List.mem_flatMap.mp h
+      dsimp only at h
+      split at h
+      · obtain ⟨g,hg,rfl⟩ := List.mem_map.mp h
+        obtain ⟨l,hl,hg⟩ := List.mem_flatten.mp hg
+        obtain ⟨r,_,hr⟩ := List.mem_filterMap.mp hl
+        repeat' first | (split at hr) | (cases hr; done)
+        all_goals
+          have eq := Option.some.inj hr
+          subst l
+          simp only [List.mem_cons,List.not_mem_nil,or_false] at hg
+          rcases hg with rfl | rfl <;> exact ⟨rfl,rfl⟩
+      · cases h
+    · obtain ⟨b,_,h⟩ := List.mem_flatMap.mp hf
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+      rcases h with rfl | rfl <;> exact ⟨rfl,rfl⟩
+  · obtain ⟨⟨_,s⟩,_,hf⟩ := List.mem_flatMap.mp hf
+    obtain ⟨g,_,h⟩ := List.mem_flatMap.mp hf
+    split at h
+    · split at h
+      · obtain ⟨_,_,rfl⟩ := List.mem_map.mp h
+        exact ⟨rfl,rfl⟩
+      · cases h
+    · cases h
+
+theorem form_supported (theory : σ.theorySup = sup σ.toRelSetting)
+    (facts : fork.facts ⊆ st.facts) (forms : fork.carried ⊆ st.carried)
+    {i : Nat} (mem : (i,st) ∈ rem) (hf : f ∈ joinForms σ fork rem bs barred)
+    (recorded : f.state = true ∨ ∃ d, greatestSup σ rem bs f = some d) :
+    Supported st f.F := by
+  unfold joinForms at hf
+  dsimp only at hf
+  rcases List.mem_append.mp hf with h | h
+  · suffices ∀ g ∈ (stateForms σ fork bs barred).foldl (fun (acc : List Form) e =>
+        if acc.any (·.F.sameAtoms e.F) then
+          acc.map fun g => if g.F.sameAtoms e.F then
+            { g with const := min g.const e.const, sources := g.sources ++ e.sources } else g
+        else acc ++ [e]) [], Supported st g.F from this f h
+    refine foldl_inv (fun acc : List Form => ∀ g ∈ acc, Supported st g.F) _ ?_ _ (fun _ h => by cases h)
+    intro acc e he ih g hg
+    split at hg
+    · obtain ⟨q,hq,rfl⟩ := List.mem_map.mp hg
+      split <;> exact ih q hq
+    rcases List.mem_append.mp hg with h | h
+    · exact ih g h
+    obtain rfl := List.mem_singleton.mp h
+    exact state_supported facts forms he
+  · rcases once_mem _ [] f h with bad | h
+    · cases bad
+    obtain ⟨off,empty⟩ := other (List.mem_filter.mp h).1
+    rcases recorded with on | ⟨_,ok⟩
+    · rw [off] at on
+      cases on
+    obtain ⟨_,hs,_⟩ := greatest_ge ok mem
+    exact input_supported theory empty hs
+
 end Kernel.StateProof.BoundReads
