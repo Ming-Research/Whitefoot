@@ -95,7 +95,8 @@ theorem matched_evaluated {c : Tree} (is : Matches s c) (grown : Grown s) : c �
     · exact absurd (show ("" : String) = "value_match" from test) (by decide)
     · obtain rfl : q = "value_match" := test
       have expr : cs.find? (·.prod == "expr") = some c := expr
-      simp [rowExprs, letRights, Tree.prod, Tree.kids, expr]
+      simp [rowExprs, letRights, Tree.prod, Tree.kids]
+      exact expr
 
 /-- Where the statement of one expression `e` writes it. -/
 inductive FirstShape (e s : Tree) : Prop
