@@ -181,10 +181,10 @@ theorem name_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true)
   refine .read row ?_ fun old there valid => ?_
   · exact (readPlace_named laws (readable_of_wf wf) new (Option.isNone_iff_eq_none.mp alias_)
       (ne_entry_of_made made) r []).spec.kept.roots
-  · rw [K.own r] at there
+  · rw [K.own] at there
     obtain ⟨taken, holds⟩ := named_after (prior := held) fun u ⟨v, before, first, _⟩ covers =>
       whole_named laws wf formed own at_ covers (place v before first) there
-        (valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ (place v before first))
+        (valid r [] (K.own _) ⟨ver, StateProof.mem_of_lookup _ at_⟩ (place v before first))
     exact ⟨_, taken, fun u out _ => stands_for type (holds u out).1 (holds u out).2⟩
 
 /-- A `move` of a binding of the function's own, which is taken whole. The
@@ -217,14 +217,14 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
   obtain ⟨ver, at_⟩ := version_of_captured fresh.2
   rcases K.consume row with ⟨why, owner, walk⟩ | ⟨evs, z, y, t', here, walk, alike, valid, makes⟩
   · exact .stops why walk fun operation => absurd operation owner
-  rw [K.own r] at here
+  rw [K.own] at here
   -- the read
   obtain ⟨new, alias_, made, _⟩ := fresh_parts fresh.1
   have kept : Kept st (st.perform (.read x r [])) := (readPlace_named laws (readable_of_wf wf) new
     (Option.isNone_iff_eq_none.mp alias_) (ne_entry_of_made made) r []).spec.kept
   obtain ⟨taken, holds⟩ := named_after (prior := held) fun u ⟨v, before, first, _⟩ covers =>
     whole_named laws wf reads own at_ covers (place v before first) here
-      (valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ (place v before first))
+      (valid r [] (K.own _) ⟨ver, StateProof.mem_of_lookup _ at_⟩ (place v before first))
   have wf' := (perform_wf transfersExtend laws wf reads).2
   have edge' : K.Edge [.write r [] .consumed (x ++ " consumed")] (st.perform (.read x r [])) a _ :=
     K.edge_first (ys := later) (K.edge_after (xs := [.read x r []]) (DescribeProof.Formed.rootless_one rfl) edge taken)
@@ -237,7 +237,7 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
     intro v from_ covers
     obtain ⟨u, before, first, _⟩ := FormsProof.fromAct_keeps from_
     have place := place u before first
-    rw [K.own r]
+    rw [K.own]
     refine ⟨⟨?_, rfl⟩, named, fun _ => rfl, by simp⟩
     have version : (st.perform (.read x r [])).rootVer r = some ver := by
       unfold State.rootVer

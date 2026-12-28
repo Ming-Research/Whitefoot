@@ -63,15 +63,17 @@ structure Walking (σ : StateSetting) (Q : Type) (act : ActId) (E : Prop) where
   /-- The first acts of an edge are on it. -/
   edge_first : ∀ {xs ys : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {held : SValuation → Prop},
     Edge (xs ++ ys) st a held → Edge xs st a held
-  /-- A binding of the activation is where it is. -/
-  own : ∀ r : String, where_ (Place.binding act r) = Place.binding act r
+  /-- Every place is where the row names it: a walk of an activation's own
+  statement is redirected nowhere. -/
+  own : ∀ p : Place, where_ p = p
   /-- A read, which changes neither the state's roots nor the arrival. The
   root it reads below, where it is a binding of the activation, holds no
   reference the arrival counts as ended. -/
   read : ∀ {p : Place} {k : Held → Row Q} {acc : List RowEvent} {st : State σ} {a : ArrivalAt σ},
     Stands (.read p k) acc st a →
     (∃ why, stuckOwner why ≠ some .operations ∧ Ends a.store (fun k => .read p k) (.stops why)) ∨
-    ∃ evs x y, a.store.get? (where_ p) = some x ∧ Ends a.store (fun k => .read p k) (.gives a.store evs x) ∧
+    ∃ evs x y, a.store.get? (where_ p) = some x ∧ a.store.placeExists (where_ p) = true ∧
+      Ends a.store (fun k => .read p k) (.gives a.store evs x) ∧
       Alike E x y ∧ Stands (k y) (acc ++ evs) st a ∧
       (∀ st1 : State σ, st1.roots = st.roots → Left acc evs st a st1 a) ∧
       ∀ root below, where_ p = ⟨.binding act root, below⟩ → (∃ ver, (root, ver) ∈ st.roots) →
@@ -171,14 +173,14 @@ def rowWalking (h : DescribePremises w permits src env start received) (free : R
   left_after := validOn_after
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := fun r => by rw [plain]; rfl
+  own := fun p => by rw [plain]; rfl
   read := by
     intro p k acc st a row
     obtain ⟨u, path, keeps, _⟩ := row.stands
     obtain ⟨old, there, _⟩ := row_reads h free reach ready found path
     obtain ⟨y, alike, next⟩ := row.read h free reach ready found
-    rcases walks_read (P := SourcePt) strand.reach a.store p with ⟨x, here, walk⟩ | ⟨why, owner, walk⟩
-    · refine .inr ⟨_, x, y, here, walk, alike x here, next, fun st1 roots => validOn_reads (fun e mem => ?_)
+    rcases walks_read (P := SourcePt) strand.reach a.store p with ⟨x, here, exists_, walk⟩ | ⟨why, owner, walk⟩
+    · refine .inr ⟨_, x, y, here, exists_, walk, alike x here, next, fun st1 roots => validOn_reads (fun e mem => ?_)
         row.valid roots rfl, fun root below at_ inside place => ?_⟩
       · rw [List.mem_singleton] at mem
         subst mem

@@ -42,7 +42,7 @@ def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : 
     ActReads σ :=
   { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := referentPlaceAt fn pt.pos,
     litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src,
-        fixed := knownReference fn }
+    fixed := knownReference fn }
 
 theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
     ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧

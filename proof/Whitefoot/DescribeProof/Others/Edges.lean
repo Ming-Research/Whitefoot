@@ -517,7 +517,7 @@ theorem symEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
                 place := referentPlaceAt f pt.pos, litTy := sp.litTy,
                 exprTy := fun e => sp.exprTy f pt.pos (m.written e),
                 measure := measured? prm src, key := prm.key src,
-        fixed := knownReference f }
+                fixed := knownReference f }
               (s0.stmt.tokens.length * 4 + 8) flat at' e0 mem
             split
             · rename_i c called

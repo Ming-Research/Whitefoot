@@ -198,18 +198,7 @@ def Small : Sel → Prop
 /-- A key set has fewer keys than a word counts [PRE-1]. -/
 theorem keys_small {v : Owned} {ks : Prelude.KeySet} (h : Prelude.KeySet.ofOwned v = some ks) :
     ks.keys.length < 2 ^ 64 := by
-  have valid : ks.valid = true := by
-    unfold Prelude.KeySet.ofOwned at h
-    split at h
-    · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-      obtain ⟨_, ok, h⟩ := Option.bind_eq_some_iff.mp h
-      obtain rfl := Option.some.inj h
-      rw [← Bool.not_eq_false]
-      intro no
-      rw [no] at ok
-      simp [guard] at ok
-    · cases h
+  have valid := Prelude.KeySet.ofOwned_valid h
   simp only [Prelude.KeySet.valid, Bool.and_eq_true, decide_eq_true_eq] at valid
   exact valid.1.2.2.1
 

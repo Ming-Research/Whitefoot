@@ -83,6 +83,20 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
   inRow : ∀ {acts st a held row acc}, K.Edge acts st a held → K.Stands row acc st a →
     ∃ recorded, InRow R src m prior s f recorded acts st a held
   edge : ∀ {acts st a held}, K.Edge acts st a held → OnEdge R src m prior s f acts st a held
+  /-- Where the row and the arrival can be at different stores, the row did not
+  read a key set with a part missing (`KeySetsWhole`). -/
+  sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a
+
+/-- A row comes to no key set with a part missing. That stop is a fault of typing
+(`stuckOwner`): a value of the type `KeySet` is one `KeySet.ofOwned` reads. -/
+def KeySetsWhole (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (_ : List (Machine SourcePt)) : Prop :=
+  ∀ s f strand, Ready m s f → m.strand? s = some strand → ∀ u acc,
+    ¬ RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (.outside "the selecting key set is malformed") u acc
+
+/-- `KeySetsWhole` of every run described so far. -/
+def SelectingSetsWhole : Prop := EveryDescribed KeySetsWhole
 
 /-! ## What a fuel gives -/
 

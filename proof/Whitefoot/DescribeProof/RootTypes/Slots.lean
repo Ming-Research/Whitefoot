@@ -30,7 +30,7 @@ def noMove : PartMove := { ended := [], held := [], stmt := .node "" [] }
 def scopeReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) : ActReads σ :=
   { names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos, litTy := sp.litTy,
     exprTy := sp.exprTy f pos, measure := measured? prm src, key := prm.key src,
-        fixed := knownReference f }
+    fixed := knownReference f }
 
 /-- What a second row reads them by: the held values first. -/
 def heldReads (m : PartMove) (pos : SPos) (rd : ActReads σ) : ActReads σ :=

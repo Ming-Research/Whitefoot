@@ -144,7 +144,7 @@ theorem Evaluated.read {p : Place} (row : K.Stands (.read p k) acc st a)
       ∃ out, ActsTaken σ st [one] a a held out ∧
         ∀ v, out v → CoversUnder σ (st.applyAll [one]) a v → says (st.applyAll [one]) a v x) :
     Evaluated K (fun k => .read p k) k [one] says (Alike E) target acc st a held := by
-  rcases K.read row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, walk, alike, next, left, valid⟩
+  rcases K.read row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, _, walk, alike, next, left, valid⟩
   · exact .stops why walk fun operation => absurd operation owner
   · obtain ⟨out, taken, value⟩ := named x there valid
     exact .gives evs x y a out walk taken (left _ roots) value alike (K.stands_kept next roots)

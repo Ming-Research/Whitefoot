@@ -195,10 +195,14 @@ def barePlace (p : Tree) : Bool :=
   | _ => false
 
 /-- A place whose steps the reading speaks of at the position `q`, `written`
-giving the tree the source wrote: one it types there, or one with no steps to
-speak of. -/
+giving the tree the source wrote: one it types there, one with no steps to
+speak of, or the map or the key set of a place it types there that ends in a
+subscript holding a place [OP-4]. A borrow of the entries walks those two, and
+their steps are steps of the place it borrows. -/
 def Walked (f : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
-  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true
+  (q, written (placeExpr p)) ∈ typedExprs f ∨ barePlace p = true ∨
+    ∃ whole map step set, (q, written (placeExpr whole)) ∈ typedExprs f ∧
+      placedLast? whole = some (map, step, set) ∧ (p = map ∨ p = set)
 
 /-- The value named `x` after the acts has the type the reading gives the
 expression `e`, where it gives one. -/
