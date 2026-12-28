@@ -958,6 +958,18 @@ theorem chooses (h : Take j fork inputs i k st first J v) (hrem : (i, st) ∈ jo
     rw [hst] at hm'
     exact hc (c, j', ins) hm' hcond
 
+/-- A plain fact inherited at a join belongs to the actual input, even
+when the first live input used to enumerate common facts was another one. -/
+theorem plainBase (h : Take j fork inputs i k st first J v) {f : Fact}
+    (hf : f ∈ (baseOf j fork inputs first).facts) (hp : f.plain = true) : f ∈ st.facts := by
+  rcases List.mem_append.1 hf with hf | hf
+  · obtain ⟨hm, hall⟩ := List.mem_filter.1 hf
+    exact h.formed.fact first h.firstMem st h.mem f hm (List.all_eq_true.1 hall (i, st) h.taken)
+  · obtain ⟨⟨_, _⟩, _, hf⟩ := List.mem_flatMap.1 hf
+    obtain ⟨g, _, he⟩ := List.mem_map.1 hf
+    rw [← he] at hp
+    simp [Fact.plain] at hp
+
 /-- Each fact the join takes from its inputs is true at the arrival. -/
 theorem baseFacts (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ}
     (hf : FactsHold σ st v a.entry a.store a.history) :

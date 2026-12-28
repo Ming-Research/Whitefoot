@@ -9,7 +9,8 @@ private def source (base : Nat) : Option Source := do
   let lines := secondCaseLines.flatMap fun line =>
     if line.startsWith "  requires count" then [line, "  requires values^.len == 4_u64;"]
     else if line == "  return unit;" then
-      ["  if base == 3_u64 {", "    set values^[0_u64] = 9_u64;", "  }", line]
+      ["  let mark = 4_u64;", "  if base == 3_u64 {", "    set mark = 9_u64;",
+       "    set values^[0_u64] = mark;", "  }", line]
     else if line.startsWith "  fill(" then
       ["  fill(values: &values, count: 4_u64, base: " ++ toString base ++ "_u64);"]
     else if line.startsWith "  if sum" then
@@ -19,8 +20,8 @@ private def source (base : Nat) : Option Source := do
   return readSource tree
 
 private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : FactsCarry) :
-    Option (Nat × Bool × List String × List (String × Bool)) := do
-  let (s, f) ← (readyOf k.prev).find? fun sf => sf.2.point.fn == "fill" && sf.2.point.pos == [2]
+    Option (Nat × Bool × List String × List String) := do
+  let (s, f) ← (readyOf k.prev).find? fun sf => sf.2.point.fn == "fill" && sf.2.point.pos == [3]
   let j ← sym.joinOf f.point
   let st ← stateAt sym secondCaseDerives (SPt.of f.point)
   let a := arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) s f k.prev
@@ -32,9 +33,16 @@ private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : Fa
   let target ← a.place (referentName "values")
   let .owned now ← a.store.get? target | none
   guard (arr == now && lengthOf? (.owned (arrayTy (.int 64 false) 4)) arr == some 4)
-  return (i, arr.at? [Layout.slots, 0] == some (u64V 9), st.nodes.map (·.name), st.facts.map fun g => (g.id, g.plain))
+  let mark ← st.rootVer (binderName "mark" [1])
+  let read ← st.valueOf mark
+  let .owned value ← contentIn (evalAll secondCaseStateSetting v st) read | none
+  guard (arr.at? [Layout.slots, 0] == some value)
+  let common := st.facts.filter fun g => g.id == "entry requirement 1" && g.plain
+  guard (plainMeasures common == [("v entry values^", "len")])
+  let bounds := st.facts.filter fun g => g.id.startsWith (j ++ " bound ") && g.plain
+  return (i, value == u64V 9, bounds.map (·.id), (st.facts.filter (!·.plain)).map (·.id))
 
-private def probe (base : Nat) : Option (Nat × Bool × List (Nat × Bool × List String × List (String × Bool))) := do
+private def probe (base : Nat) : Option (List String × Bool × List (Nat × Bool × List String × List String)) := do
   let src ← source base
   let code : SourceCodeK := { source := src, params := secondCaseParams }
   let sym := secondCaseSymOf src
@@ -43,13 +51,13 @@ private def probe (base : Nat) : Option (Nat × Bool × List (Nat × Bool × Lis
   let (last, samples) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
     (after, xs ++ (sample src sym after).toList)) (start, [])
-  return (last.problems.length, last.prev.ended == some (.owned (exitStatusValue 0)), samples)
+  return (last.problems.map (·.text), last.prev.ended == some (.owned (exitStatusValue 0)), samples)
 
 #eval probe 3
 #eval probe 4
 
 #guard match probe 3, probe 4 with
-  | some (0, true, [(i, true, _, _)]), some (0, true, [(k, false, _, _)]) => i != k
+  | some ([], true, [(i, true, _, _)]), some ([], true, [(k, false, _, _)]) => i != k
   | _, _ => false
 
 open StateProof.Parts in
