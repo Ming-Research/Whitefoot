@@ -80,6 +80,6 @@ theorem target_joined (wf : S.WellFormed = true) {j : String} {ins : List String
     · exact List.mem_cons_self
     · exact h.2 a old
   · exact one_mono (f := S.locationsOf t) (g := S.locationsOf (add t)) (t := u)
-      (fun z hz => filtered_mono wf (parent_older wf (enough_of_has hy) u mem z hz).has more) found
+      (fun z hz => filtered_mono wf (parent_older wf ((enough_of_has hy).mono (Nat.le_succ _)) u mem z hz).has more) found
 
 end Kernel.StateProof.Locations
