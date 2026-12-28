@@ -55,7 +55,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (reads : ReadsThere R src m prior) (gives : BodyGives R src m prior)
-    (windows : ReturnVersions.WindowFollows (R.setting src))
+    (windows : CallHoldsWindows R src env start m prior)
     (takes : BodyTakesResult R src m prior) : BodyGoesOn R src m prior := by
   intro s f ready arrives made earlier g strand store events entry given dests resume row passes
   have before := soFar_before so row.before
@@ -71,7 +71,8 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   have post := gives s f ready arrives made earlier g strand store events entry given dests resume row
     _ _ _ _ st inputs a1 args at_ argued a2 params result atEnd k rs kept
   have returned := (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2.2
-  have follow := ReturnVersions.arguments_follow h covered formed free so row at_ landed.properties.1 initial windows
+  have follow := ReturnVersions.arguments_follow h covered formed free so row at_ landed.properties.1 initial kept.given
+    (windows s f ready arrives made earlier g strand store events entry given dests resume row _ _ _ _ st inputs a1 args at_)
     (params := params) (result := result) (a2 := a2) (fun v hv cov => (returned v hv cov).1)
   obtain ⟨frame, _, moment, _⟩ := returned_writes h free so.execution ready arrives row kept.ends
   have dst : e.dst = resume := by

@@ -681,16 +681,49 @@ def InPlaceCallsDescribed : Prop :=
     OfCalls fun R src env start m prior =>
       InPlaceCallDescribed R src env start m prior ∧ HostCallDescribed R src env start m prior
 
+/-! ## What a table row reads of the windows it is passed (#2240) -/
+
+/-- Each window an operation table row reads through a reference it is passed
+holds, in the version the state has of its root before the call, what the
+store `s` holds at the place the reference names. -/
+def WindowsHeld (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (s : Store) : Prop :=
+  ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets, ∀ p q,
+    t.place v (evalAll σ v st) = some (p, q) →
+      (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt s p
+
+/-- Where a call that ran a body has returned, `WindowsHeld` holds of the
+arrival its arguments were evaluated at, at each valuation there. A version
+can lag behind the store under another writable reference parameter
+(`versionsFollow`), and a call that ran a body gives a row's windows a second
+time from the operands the versions have (`callValued`). So an operand read
+where the version lags could give a window the store does not hold. It speaks
+of the one call and of nothing after it. -/
+def CallHoldsWindows (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
+    ∀ made earlier g strand store events entry given dests resume,
+      CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
+    ∀ start before info after st inputs a1 args,
+      ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      WindowsHeld (R.setting src) (st.applyAll before) info v a1.store
+
+/-- #2240 gives it of one call (`windows_before`), from the agreement of the
+versions before the call and the parts of each referent the row reads. -/
+def CallsHoldWindows : Prop := OfCalls CallHoldsWindows
+
 /-! ## The two halves of what a callee guarantees -/
 
 /-- A returned call guarantees what `ReturnGivesGuarantees` says. A callee's
 row can return what a call it makes in place gives, and then
 `InPlaceCallsDescribed` says that it is at an end. A call can be the last act of
 a loop's body, and then the versions over the back edge take
-`HeaderPartsFollow` (#2128). -/
+`HeaderPartsFollow` (#2128). The versions after a library call that is an
+operation table row take what its windows held before it
+(`CallsHoldWindows`). -/
 def ReturnsGiveGuarantees : Prop :=
   ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold → InPlaceCallsDescribed → HeaderPartsFollow →
-    OfCalls ReturnGivesGuarantees
+    CallsHoldWindows → OfCalls ReturnGivesGuarantees
 
 /-- A row that joins a started call by its destination is in the reach of the
 start (`Reader.InReach`). The start is a row the activation executed before: it
@@ -809,11 +842,12 @@ structure ReturnGoesOn (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySt
 there because the callee's guarantees hold (`CallContinuationCovered`), and the
 acts after the call are taken where it does. A library call can also
 implement an operation table row. Its entry witness supplies the operands
-for checking the result and the writes at that row. -/
+for checking the result and the writes at that row, and `CallsHoldWindows`
+what the row read of the windows it was passed. -/
 def ReturnsGoOn : Prop :=
   CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
     (BeforeReads fun R src env start _ prior => DescribeProof.JoinStore.JoinedEntries R src env start prior) →
-    InPlaceCallsDescribed → HeaderPartsFollow → OfCalls ReturnGoesOn
+    InPlaceCallsDescribed → HeaderPartsFollow → CallsHoldWindows → OfCalls ReturnGoesOn
 
 end Kernel

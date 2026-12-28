@@ -319,15 +319,15 @@ theorem returnsGiveGuarantees (passed : RowsPassArguments) (apart : EntryArgumen
     (entered : SuppliedEntriesMeet) (joined : JoinedEntriesMeet) (objects : ObjectStatesKept)
     (reach : JoinsReachTheirStarts) (callees : CalleesGuarantee) (on : ReturnsGoOn) :
     ReturnsGiveGuarantees := by
-  intro returned suppliedReads closed inPlace parts writes covered formed typed others rows ways references reads R w
+  intro returned suppliedReads closed inPlace parts windows writes covered formed typed others rows ways references reads R w
     permits src env start received h free m prior so
   have entries := entered passed apart
   have closes := closed objects entered
   exact DescribeProof.returnGives
     (callees reach returned suppliedReads entries closes inPlace writes covered formed typed others rows ways references reads R
       w permits src env start received h free m prior so)
-    (on callees reach returned suppliedReads entries closes (joined passed apart) inPlace parts writes covered formed typed
-      others rows ways references
+    (on callees reach returned suppliedReads entries closes (joined passed apart) inPlace parts windows writes covered
+      formed typed others rows ways references
       reads R w permits src env start received h free m prior so)
 
 open DescribeProof in
@@ -340,8 +340,8 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (apart : EntryArgumentsApart) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (entries : EntriesDescribed) (writes : CallWritesApart)
     (store : ReturnsKeepStore)
-    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
-    EntriesAndReturns := by
+    (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (inPlace : InPlaceCallsDescribed)
+    (started : StartedCallsPrecede) : EntriesAndReturns := by
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h
   have ways := ways covered formed typed
@@ -355,8 +355,8 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
       so)
     (store writes covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (guarantees returnedReferencesValid suppliedReads closed inPlace parts writes covered formed typed others rows ways
-      references reads R w permits src env start received h free m prior so)
+    (guarantees returnedReferencesValid suppliedReads closed inPlace parts windows writes covered formed typed others rows
+      ways references reads R w permits src env start received h free m prior so)
     (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h
       free m prior so).1
     (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h
