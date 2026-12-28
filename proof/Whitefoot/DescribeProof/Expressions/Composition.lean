@@ -13,29 +13,29 @@ tracks the keys of each projection.
 namespace Kernel.DescribeProof
 
 /-- Compose the five walks given the place step (#2200), formation of
-references (#2226), exchanges (#2224) and the targets of the direct borrows
-passed to a host (#2231). -/
-theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm)
+references (#2226) and of the length of selected entries (#2259), exchanges
+(#2224) and the targets of the direct borrows passed to a host (#2231). -/
+theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (borrows : HostArgumentBorrowsPresent) (exchange : EveryDescribed RowExchanges) : ExpressionsTakeActs := by
   intro covered formed typed ways selects refs led keys writes others R w permits src env start received h free m prior so
-  refine ⟨values_of_exchange places forms covered formed typed ways selects refs led keys writes others exchange
+  refine ⟨values_of_exchange places forms entries covered formed typed ways selects refs led keys writes others exchange
       R w permits src env start received h free m prior so, ?_,
-    guards_of_reads places forms covered formed typed ways selects refs led keys others
+    guards_of_reads places forms entries covered formed typed ways selects refs led keys others
       R w permits src env start received h free m prior so,
-    handles_of_waiting places forms covered formed typed ways selects refs led keys others
+    handles_of_waiting places forms entries covered formed typed ways selects refs led keys others
       R w permits src env start received h free m prior so,
-    callsTake_of_places places forms borrows covered formed typed ways selects refs led keys writes others
+    callsTake_of_places places forms entries borrows covered formed typed ways selects refs led keys writes others
       R w permits src env start received h free m prior so⟩
   intro s f strand ready found fn fn_ tree rd fuel q written reads n le p isPlace walked name acts at_ gives
     later st a held acc row
   rintro ⟨k, u, prefix_, kept⟩ fin walk
-  have reach := newest_reached so.execution
-  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  have runs := h.runsAt free (newest_reached so.execution)
+  obtain ⟨good, run⟩ := row_runs runs ready found
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good run.2.1 found).1
-  let K := rowWalking h free reach ready found plain (writes R w permits src env start received h free m prior so) False
+  let K := rowWalking runs (h.tries free) ready found plain (writes R w permits src env start received h free m prior so) False
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
     K fn_ reads (.inl ready) (fun edge => edge) (fun stands => ⟨_, RowAt.valid stands⟩)
-  have result := (operands_taken places forms given fuel).1.places n le p isPlace walked n name acts at_ gives
+  have result := (operands_taken places forms entries given fuel).1.places n le p isPlace walked n name acts at_ gives
     later st a held acc k ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨⟨u, prefix_, kept, False.elim⟩, row.2.1⟩
   obtain ⟨actual, ran, taken⟩ := result.taken
   rw [Walks.unique walk ran]

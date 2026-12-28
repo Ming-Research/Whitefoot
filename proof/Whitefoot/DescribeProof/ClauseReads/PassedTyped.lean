@@ -40,7 +40,7 @@ theorem fits_value {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Pla
 
 /-- What a reference names is of its referent's type in the store `s'`, where
 it fits the type in a store `s` that holds the same at its places. -/
-theorem named_there (h : DescribePremises w permits src env start received) {s s' : Store}
+theorem named_there (h : StaticPremises w permits src env start received) {s s' : Store}
     {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} (own : R.ownType src rty = some t)
     (same : ∀ p ∈ heldPlaces v, s'.get? p = s.get? p) (fit : selFitsExcept (R.cells src) s [] t v.sel? = true)
     (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) :
@@ -82,9 +82,8 @@ theorem named_there (h : DescribePremises w permits src env start received) {s s
 
 /-- Each reference parameter a return's clause reads through is there where the
 callee's body ended. -/
-theorem passed_at_return (h : DescribePremises w permits src env start received)
-    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
     PassedAtReturn R src m prior := by
@@ -104,7 +103,7 @@ theorem passed_at_return (h : DescribePremises w permits src env start received)
     rw [← name, ← name', ← held]
     exact passed' e' he'
   obtain ⟨valid, counted, t, ts, own, targets, fits⟩ :=
-    read_passed h code free ex direct row into undeclared state ends hs hu (by rw [sel]; rfl) param referent mem
+    read_passed h code ex direct row into undeclared state ends hs hu (by rw [sel]; rfl) param referent mem
   have places : heldPlaces e.held = ts := by
     cases eq : e.held with
     | owned u => exact absurd eq (reference u)
@@ -115,11 +114,11 @@ theorem passed_at_return (h : DescribePremises w permits src env start received)
     exact (h.validity _ _).1.trans valid
   · cases early with
     | true =>
-      refine named_there h own (fun p hp => given.2.2.2.2.1.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
+      refine named_there h.static own (fun p hp => given.2.2.2.2.1.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
       exact fits.taken dest mem gone p (places ▸ hp)
     | false =>
       exact
-        named_there h own (same e he ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩) fits.atEnd fits.whole counted
+        named_there h.static own (same e he ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩) fits.atEnd fits.whole counted
 
 end ClauseReads
 
@@ -129,6 +128,7 @@ theorem returnsReadThere : ReturnsReadThere := by
   intro covered formed _ _ _ R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
   exact ClauseReads.returnReads_of_passed h.reads h.laws code so.execution
-    (ClauseReads.passed_at_return h code free so.execution (ClauseReads.direct_before h covered free so))
+    (ClauseReads.passed_at_return (h.lands free so.execution) code so.execution
+      (ClauseReads.direct_before (h.lands free so.execution) covered so))
 
 end Kernel

@@ -28,7 +28,7 @@ theorem host_operands_present (borrows : HostArgumentBorrowsPresent)
     {ts : List Tree} {k : List Held → Row SourcePt}
     (site : HostArgumentSite R src m s f strand names fuel ts k u acc)
     (stores : initial = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q initial u) (E : Prop) :
-    OperandsPresent (rowWalking H.base H.free H.reach site.ready site.found (H.straight site.ready site.found)
+    OperandsPresent (rowWalking H.runs H.tries site.ready site.found (H.straight site.ready site.found)
       H.writes E) (R.params src) (R.source src) names fuel ts initial := by
   have present : PrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel ts k u acc :=
     borrows R w permits src env start received H.base H.free m prior H.so described
@@ -37,8 +37,8 @@ theorem host_operands_present (borrows : HostArgumentBorrowsPresent)
     rcases stores with rfl | ⟨q, took, off⟩
     · exact present
     · obtain ⟨_, _, _, ran, _⟩ := site.success
-      exact present.success site.path (takes_apart H.base H.free H.reach site.ready site.found q) took off ran
-  refine prefix_present replay (OperandsPresent (rowWalking H.base H.free H.reach site.ready site.found
+      exact present.success site.path (takes_apart H.runs H.tries site.ready site.found q) took off ran
+  refine prefix_present replay (OperandsPresent (rowWalking H.runs H.tries site.ready site.found
     (H.straight site.ready site.found) H.writes E) (R.params src) (R.source src) names fuel) ?_ ?_
   · intro t
     rw [OperandsPresent]
@@ -68,7 +68,7 @@ theorem instance_present (borrows : HostArgumentBorrowsPresent)
     (rest : ∀ xs t records, execRow strand.reach (fin xs) t records = .ok final events c →
       t = final ∧ (HostArgumentControl c ∨ ∃ entry bindings dests next,
         c = .call entry bindings dests next ∧ ∀ x ∈ xs, x ∈ bindings)) (E : Prop) :
-    OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes E)
+    OperandsPresent (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes E)
       (R.params src) (R.source src) names fuel (args.map (·.2)) initial := by
   by_cases host : HostArgumentControl c
   · exact host_operands_present borrows H described
@@ -82,7 +82,7 @@ theorem instance_present (borrows : HostArgumentBorrowsPresent)
   apply kept
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  obtain ⟨reach, history⟩ := Others.owned_reached H.base H.free H.reach
+  obtain ⟨reach, history⟩ := H.runs.owned
   exact call_targets (A := w.realized src env start received) reach history
     ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (passed _ mem)
 

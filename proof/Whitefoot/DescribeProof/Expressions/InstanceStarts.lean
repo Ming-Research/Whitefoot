@@ -195,7 +195,7 @@ theorem starts_take (H : Known w permits src env start received m prior) (ready 
     (R.symbolic src).opens (PointReading.statement f.point) = [] ∧
       ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨fn, tree, rd, fuel, written, at_, plain, e, launch, result, site, call, read⟩ :=
-    start_at H.base.reads (Others.ready_plain H.base H.free H.reach ready) listed
+    start_at H.base.reads (Others.ready_plain H.runs ready) listed
   refine ⟨?_, started_given H ready found at_ state ⟨_, traced, .inl rfl⟩ listed call plain read ran evaluates⟩
   rw [statement_plain H ready]
   exact at_.opens fun _ _ _ zero => CallCloses.start_shut at_.one call zero

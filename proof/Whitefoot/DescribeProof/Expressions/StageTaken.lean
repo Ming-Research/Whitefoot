@@ -32,7 +32,7 @@ theorem stage_at (H : Known w permits src env start received m prior) (ready : R
   have fn_ : (R.code src).base.source.fn? f.point.fn = some fn := fn_
   have two : (f.point.phase == 2) = false := beq_eq_false_iff_ne.2 (by omega)
   have leave : (f.point.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
-  simp only [SiteCode.rowAt, site, Others.ready_plain H.base H.free H.reach ready]
+  simp only [SiteCode.rowAt, site, Others.ready_plain H.runs ready]
   unfold SiteCode.plainRow
   rw [fn_]
   simp only [two, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]

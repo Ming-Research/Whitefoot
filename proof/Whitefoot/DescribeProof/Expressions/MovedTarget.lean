@@ -390,16 +390,15 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- A row of an accepted program that took an update's target touches nothing at,
 above or under it after. -/
-theorem takes_apart (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+theorem takes_apart (h : RunsAt w permits src env start received m)
+    (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
     (found : m.strand? s = some strand) (q : Place) :
     ApartFrom strand.reach (Code.rowAt (R.code src) f.point f.act) m.store q := by
   rintro row u acc a value path ⟨b, mem, kind, mark, rfl⟩ starts
-  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  obtain ⟨good, run⟩ := row_runs h ready found
   obtain ⟨fn, j, b', node, input, point, body, atNode, state⟩ := RowPart.node_of good run
-  exact EventCut.marked_apart (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.named h.ownership.states starts mem kind mark
+  exact EventCut.marked_apart (RowPart.ofPrefix good tries.attempts run point body atNode state path)
+    tries.headers h.ownership.named h.ownership.states starts mem kind mark
 
 end Rows
 
