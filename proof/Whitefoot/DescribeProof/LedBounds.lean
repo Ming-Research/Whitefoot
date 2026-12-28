@@ -357,6 +357,48 @@ theorem step_checked {c : SrcCode σ} {derives : State σ → Obligation → Boo
       DescribeProof.subscript_at (front := front) (tl := tail) accepted transfer place
     exact ⟨view, len, made, asked⟩
 
+/-- A write through a whole known reference has the same part observation
+as a direct use. Its bound, however, reads the length through the reference,
+and the evaluation prefix includes the reference itself. -/
+theorem step_written {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    (listed : PartReadsListed derives (c.transfers derives)) (accepted : subscriptRejections c derives = [])
+    {p : SPt} {st : State σ} {pre post : List (Act σ)} {ref root ver : String} {w : WriteKind}
+    {front tail : SPath} {s : SStep}
+    (transfer : (p, some st, pre ++ .through ref (front ++ s :: tail) w ver :: post) ∈ c.transfers derives)
+    (whole : (st.applyAll pre).refersWhole ref root = true) :
+    let path : ActPath := ⟨.through ref, front ++ s :: tail⟩
+    let before := st.applyAll (evaluating (path.namesTo (front.length + 1)) pre)
+    before.partListed derives root front s = true ∧ ∀ i, s = .index i →
+      ∃ view len, before.lengthAt ⟨.through ref, front⟩ = some (view, len) ∧
+        askRel derives (view.bindOperand "the offset" "the offset's version" i).1
+          (.cmp .lt (view.bindOperand "the offset" "the offset's version" i).2 len) = [] := by
+  have known : (st.applyAll pre).writeRoot? ref = some root := by
+    have check := whole
+    unfold State.refersWhole at check
+    split at check
+    · rename_i t targets
+      simp only [Bool.and_eq_true, beq_iff_eq] at check
+      have eq := check.1.1.1.1
+      unfold State.writeRoot?
+      rw [targets]
+      simp only [eq, whole, if_true]
+    · cases check
+  constructor
+  · have each := listed p st _ transfer pre (.through ref (front ++ s :: tail) w ver) post rfl
+    simp only [Act.partsListed, Act.place?, known] at each
+    have atStep : (s, front.length) ∈ (front ++ s :: tail).zipIdx := by
+      rw [List.mem_zipIdx_iff_getElem?]
+      simp
+    have one := List.all_eq_true.1 each _ atStep
+    dsimp only at one
+    rw [List.take_left] at one
+    exact one
+  · rintro i rfl
+    obtain ⟨⟨view, len⟩, made, asked⟩ :=
+      DescribeProof.subscript_at (front := front) (tl := tail) (base := .through ref) (i := i)
+        accepted transfer rfl
+    exact ⟨view, len, made, asked⟩
+
 /-- The state that checked the offset may precede the cut where the two
 values are compared. If the length is observed, equal lengths give equal
 slots even when both are absent. Otherwise the bound holds for either
