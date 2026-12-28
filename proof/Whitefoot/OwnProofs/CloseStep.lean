@@ -47,22 +47,6 @@ theorem Creation.moved_dead {c : Ctx Ty} {a : AState Ty} {y : String} (own : c.b
   rw [state, live]
   exact nodup.not_mem_erase
 
-/-- The node of a row that ends with a close ends with the event of the close,
-and is no transfer. -/
-theorem SharesKept.At.close {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    {store : Store} {evs : List RowEvent} {handle dest : Place} {n : P} (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs (.close handle dest n))
-    {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState Ty}
-    (at' : SharesKept.At R m st f store evs (.close handle dest n) fn j b node a out) :
-    (∃ x y, node.evs.getLast? = some (.close x y)) ∧ node.transfers = false := by
-  obtain ⟨fn', j', b', node', x, y, _, point, body, atNode, last, _⟩ := ExitHistory.close_handle reach run res
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
-  obtain rfl := Option.some.inj (body.symm.trans at'.body)
-  obtain rfl := Option.some.inj (atNode.symm.trans at'.atNode)
-  refine ⟨⟨x, y, last⟩, SharesKept.ordinary_of reach at' fun callee i eq => ?_⟩
-  rw [last] at eq
-  cases eq
-
 namespace RowControl
 
 variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P}
@@ -248,7 +232,7 @@ theorem close_names {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : S
     ∃ x y, node.evs.getLast? = some (.close x y) ∧ handle = Place.binding f.act y ∧
       dest = Place.binding f.act x ∧ y ∉ out.live ∧ x ≠ y := by
   obtain ⟨x, y, last, from_, to, _, _, dead, ne⟩ :=
-    close_event (SharesKept.contextOf reach history run hfr res at' (at'.close reach run res).2) rfl
+    close_event (SharesKept.contextOf reach history run hfr res at') rfl
   exact ⟨x, y, last, from_, to, dead, ne⟩
 
 /-- What the step of a close leaves: its handle's binding is empty, the events
