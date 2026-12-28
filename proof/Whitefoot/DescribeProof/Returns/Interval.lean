@@ -29,6 +29,24 @@ private theorem good_at (h : DescribePremises w permits src env start received)
       (h.ownership.walks free) (h.ownership.starts free) own run).elim StrandCount.Count.counted fun x => x.2.1
   exact ⟨reach, count m ⟨reach, .refl _⟩, HeldLive.All.passed count ⟨reach, .refl _⟩⟩
 
+/-- The function at return is the function named at the calling
+continuation. The entry bindings and the store used by the row cover
+are those of the very step that started this activation. -/
+structure SourceInterval (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (ms : Nat → Machine SourcePt) (p j e : Nat)
+    (s : StrandId) (under : Strand SourcePt) (k : Frame SourcePt)
+    (callee : String) (store : Store) (passed : List (String × Held)) : Prop where
+  facts : letI := R.bodyTypes src
+    CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p
+  after : j < e
+  bound : e < p
+  begins : ∃ s₀ caller g, BeginsAt (R.started src start received) env (ms j) s₀ caller g (ms (j + 1)) k.act
+  stored : (ms (j + 1)).store = bindArgs store k.act passed
+  running : RunningFrame (R.started src start received) env (ms e) s under k
+  declaration : ∃ i f b, ∃ cb : Body R.BodyTy, ∃ id,
+    AtNode (R.functions src) (w.realization src) k.point callee i f b ∧
+    cb.params = f.boundary.bodyParams ∧ EntryBindings cb store id passed
+
 /-- The caller only needs to account for places selected by the callee's
 row at entry, including the writes of nested calls. -/
 theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
@@ -38,6 +56,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (row : CallRow R src prior s act (ms j) earlier g strand store events (.call entry given dests resume))
+    {q : SPt} {before afterActs : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info afterActs)
     (stores : ArgumentStoresAgree a store events (.call entry given dests resume))
     (premises : letI := R.bodyTypes src
       CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p)
@@ -54,6 +74,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (ran : execRow under.reach (Code.rowAt (R.code src) k.point k.act) (ms e).store [] = .ok out evs (.ret rs))
     (source : ∃ fn i, (w.realization src).site k.point = some (fn, i)) :
     letI := R.bodyTypes src
+    SourceInterval w src env start received ms p j e s under k info.callee store given ∧
     KeptOutside (KeptRoot s under.holding k.act)
       (fun d => (RowCovers (R.started src start received) env (R.functions src) (w.realization src) ms e
         k.act (ms (j + 1)).store true d ∧ ParentsThere (ms (j + 1)).store d) ∧
@@ -72,7 +93,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (R.started src start received) env (ms j) s strand g :=
     ⟨reach, live, row.running, pending, mode, rest, stack⟩
-  obtain ⟨_, _, _, _, _, _, _, _, _, here, body, atNode, final, called, _, calleeBody, _⟩ :=
+  obtain ⟨ci, cj, caller, callNode, ev, fa, ws, cb, boundary, here, body, atNode, final, called,
+    enter, calleeBody, ⟨id, bindings⟩, ofName, layout, _⟩ :=
     ClauseReads.call_sides h owned run running stack row.row
   have next := reaches (j + 1) (Nat.le_trans after (Nat.le_of_lt last))
   have nextOwned := (Others.owned_reached h free next).1
@@ -94,6 +116,34 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (SiteSteps.rows_local h.contexts.places free _) (fun t le => good_at h free (reaches t le))
     running step begun direct (FormsProof.machine_plain h free next).store after last deep h.runs
     waiting opens endFrame same node
+  constructor
+  · have callee := h.callees.calls g.point ci cj caller callNode ev fa ws here body atNode final called
+      q before info afterActs into
+    let first : Frame SourcePt :=
+      { point := entry, act := (g.origin, ((ms j).counts g.origin).acts), dests, origin := g.origin }
+    obtain ⟨⟨_, y, found, still, going, stack'⟩, _⟩ := from_.callControl pending mode stack row.row
+    simp only [Machine.afterRow_counts] at stack'
+    have firstRun : RunningFrame (R.started src start received) env (ms (j + 1)) s y first :=
+      ⟨next, from_.callEnded pending mode stack row.row, found, still, going, _, stack'⟩
+    have le := Nat.le_trans after (Nat.le_of_lt last)
+    have firstSite : (w.realization src).site first.point = some (w.views.name fa, w.views.node fa 0) :=
+      h.runs.1 entry fa 0 enter
+    obtain ⟨started, _⟩ := premises.laid.began premises.paths.selfTail (premises.run.before le) firstRun firstSite
+    have ended := (premises.known (Nat.le_of_lt last) endFrame node).1
+    rw [same] at ended
+    obtain ⟨s₀, st₀, g₀, begins⟩ := F.begins
+    have eq := Began.same premises.run begins (Nat.lt_trans after last) ended (Nat.le_of_lt last) started le
+    rw [← eq, boundaryOf, hf] at ofName
+    have matchBody : f.boundary = boundary := Option.some.inj ofName
+    refine ⟨premises, after, last, ?_, ?_, endFrame, i, f, b, cb, id, ?_, ?_, bindings⟩
+    · rw [same]
+      exact ⟨s₀, st₀, g₀, begins⟩
+    · rw [same]
+      exact begun.stored
+    · rw [callee, ← eq]
+      exact node
+    · rw [matchBody]
+      exact layout
   obtain ⟨inside, mutableRoot, edits⟩ := caller_roots (h.ownership.handles free) (h.ownership.quiet free)
     (h.ownership.walks free) (h.ownership.starts free) F begun path endFrame same finish ran stores
   rw [same]
@@ -111,6 +161,8 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
+    {q : SPt} {afterActs : List (Act (R.setting src))}
+    (at_ : ArgumentsAt R src made earlier s g q before info afterActs st inputs a1 args)
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args)
     (waiting : WaitsDeclared (R.bodies src) (R.functions src) w.views)
@@ -124,6 +176,8 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
     ∃ n later under k rs atEnd, prior = n :: later ∧
       CalleeEnds R src prior s g.act earlier k rs atEnd ∧ atEnd.strand? s = some under ∧
       ((∃ fn i, (w.realization src).site k.point = some (fn, i)) →
+        SourceInterval w src env start received ms prior.length earlier.length later.length s under k
+          info.callee store passed ∧
         KeptOutside (KeptRoot s under.holding k.act)
           (fun d => (RowCovers (R.started src start received) env (R.functions src) (w.realization src)
             ms later.length k.act (ms (earlier.length + 1)).store true d ∧
@@ -138,7 +192,7 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
   rw [Machine.afterRow_store]
   rw [← first] at row step
   rw [← last] at path endFrame finish ran
-  exact source_root_edits h free row given.2.2.2.2.1 (facts run) waiting opens direct after bound
+  exact source_root_edits h free row at_.into given.2.2.2.2.1 (facts run) waiting opens direct after bound
     step path deep endFrame frames finish ran site
 
 end Kernel.DescribeProof.Returns
