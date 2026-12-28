@@ -56,7 +56,10 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
         ((bare_usable I eq count reads ready parts named).reads_named read T mem).imp_right And.left
       takes := by
         rintro q kind mark _ ready parts named reads rfl
-        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp)) }
+        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp))
+      words := by
+        rintro _ _ _ made
+        cases made }
   exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun _ _ h => by cases h) eq cases_
 

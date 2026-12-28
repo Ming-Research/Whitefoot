@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.OwnProofs.CopiedTarget
@@ -204,19 +205,21 @@ private theorem not_above_consumed {s t : Store} {p q : Place} (put : s.put p no
   rw [same, Store.holds, StateProof.get?_put_self put] at held
   cases held
 
-/-- Taking a value cannot create a place for a reference passed later. -/
+/-- Taking a value cannot create a place. -/
 theorem before_consume {s t : Store} {p q : Place} (put : s.put p none = some t)
     (exists_ : t.placeExists q = true) : s.placeExists q = true :=
   (PlaceFrame.put_exists_of_not_above put (not_above_consumed put exists_)).symm.trans exists_
 
 /-- The row's store `u` is empty at the target. The other store `t` agrees
-off it and includes every place still present in `u`, even an empty one. -/
+off it and includes every place still present in `u`, even an empty one, and
+every place a reference can still be formed to there. -/
 structure SameOff (q : Place) (t u : Store) : Prop where
   empty : u.get? q = none
   holds : ∀ z, q.overlaps z = false → t.get? z = u.get? z
   acts : t.acts = u.acts
   shape : ∀ z, q.covers z ≠ true → (t.get? z).map Held.shape = (u.get? z).map Held.shape
   places : ∀ z, u.placeExists z = true → t.placeExists z = true
+  borrowed : PlacesRemain u t
 
 /-- What a store holds above a part taken, before and after. -/
 theorem put_above {s t : Store} {r : Root} {pre : Path} {i : Nat} {rest : Path}
@@ -280,6 +283,7 @@ theorem SameOff.put {q p : Place} {s t s' t' : Store} (same : SameOff q s t) (ap
   places := fun z there => by
     rw [PlaceFrame.put_exists_of_not_above hs (not_above_consumed ht there)]
     exact same.places z (before_consume ht there)
+  borrowed := same.borrowed.takeBoth ht hs
 
 /-- The take of a place leaves a store the same off it. -/
 theorem SameOff.of_put {q : Place} {s s' : Store} (h : s.put q none = some s') : SameOff q s s' where
@@ -288,6 +292,7 @@ theorem SameOff.of_put {q : Place} {s s' : Store} (h : s.put q none = some s') :
   acts := (PlaceFrame.put_acts h).symm
   shape := fun _ off => (PlaceFrame.put_held h off).symm
   places := fun _ => before_consume h
+  borrowed := (PlacesRemain.refl s).take h
 
 /-- An access a row makes from one of the stores, apart from `q`, is defined in
 the other. -/

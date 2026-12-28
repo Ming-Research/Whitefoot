@@ -63,8 +63,9 @@ theorem creation_type (h : DescribePremises w permits src env start received)
   have reach := newest_reached ex0
   obtain ⟨z, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row h free reach
   have creates : CreationsWalkTheirType (R.started src start received) env (R.cells src) (R.bodies src) w.nodeOf := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := (owned_reached h free reach).1.1
-    exact all.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ :=
+      codeRealizes h.accepts h.ownership free
+    exact fun m => all.1 m trivial
   obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ := creates n s z f store evs k walk v d next run row
   have step := (stepBy_started (R.started src start received) env n s).trans birth.step
   obtain rfl := one.one t (.inr ⟨n, n', s, z, f, store, evs, k, walk, v, d, next, g, j, b, node, y, from_, run, row,

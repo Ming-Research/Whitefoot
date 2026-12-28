@@ -201,7 +201,7 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) acc done a taken s0)
     (present : borrowedOutright (atomExpr (.node "atom" ak)) ≠ none → ∀ p keys u acc,
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k (.ref p keys)) u acc →
-        u.placeExists p = true ∨ Does strand.reach Post (R.SiteReached src) (k (.ref p keys)) u acc)
+        u.borrowedThere p = true ∨ Does strand.reach Post (R.SiteReached src) (k (.ref p keys)) u acc)
     (rest : ∀ h b out s1 acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 → (∀ r, b.place r = a.place r) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →

@@ -127,7 +127,7 @@ private theorem jump_plain {w : Witness R} {permits : HostPermits} {env : Env}
         (ready_away row.ready row.running) step
       exact absurd (record_kept (R := w.realized src env entryStart received) owned row.running same away step live) changed
   have taken : (w.realized src env entryStart received).StepFrom made s strand n :=
-    ⟨owned, run.agree, row.running, mine, run.share, run, (Others.owned_reached h free reach).1.2.2.2.2⟩
+    ⟨owned, run.agree, row.running, mine, run.share, run, (Others.owned_reached h free reach).1.edge owned.2.2.1 mine⟩
   obtain ⟨_, st, found, going, pending, mode, callers, frames⟩ := id row.ready
   have same := Option.some.inj (found.symm.trans row.running)
   subst st

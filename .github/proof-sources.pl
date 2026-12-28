@@ -41,6 +41,25 @@
 #                       is left to the last machine. A module of PLAN that Lake
 #                       found up to date has no new trace, and is not left out.
 #                       Prints `U S F` alone, F with those counted.
+#   failed BEGAN PLAN LAKE PARTS
+#                       The same where a part of a divided build failed and
+#                       nothing more is built, over the directory with all their
+#                       products. LAKE is what `lake --no-build build` printed
+#                       there, and decides: a module it names is out of date, and
+#                       so is what imports one, directly or not. A module's object
+#                       or shared file that it names holds back what imports the
+#                       module, not the module. Lake builds the whole of the
+#                       precompiled library before a module outside it that
+#                       imports from it, and says nothing of one it did not get
+#                       to, so where anything of the library is named, those are
+#                       out of date too. Where Lake gave no answer LAKE is `-` and
+#                       the files' times decide, as after `partial`, with BEGAN for
+#                       CHECK. PARTS holds the parts' products, `N/logs/` with their
+#                       logs. Prints `U S F R`, then for each module left out
+#                       `failed PATH` where a part's log reports it failed,
+#                       `blocked PATH BY` where it imports the failed module BY,
+#                       `library PATH BY` where it waits for the library, which BY
+#                       kept from being built, or `unreached PATH`.
 #   select CONFIG USE   Chooses the entries of the repository's cache to start
 #                       from and writes `key`, `restore_keys`, `kept` and `cost`
 #                       to $GITHUB_OUTPUT. `kept` says whether the cache holds a
@@ -116,11 +135,12 @@ use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, select => 2, split => 3, keep => 5,
-    supersede => 2);
+my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
+    keep => 5, supersede => 2);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
+        . " | failed BEGAN PLAN LAKE PARTS"
         . " | select CONFIG USE | split KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
 
 my %sha;
@@ -412,36 +432,104 @@ sub read_plan {
     return %planned;
 }
 
+# Whether the files of a module say that it was made since the check began, or
+# that the check neither had to make it nor began to.
+sub finished_since {
+    my ($name, $check, $planned) = @_;
+    my ($setup, $trace) = stamps($name);
+    return defined $trace && ($trace >= $check || !exists $planned->{$name} && !(defined $setup && $setup >= $check));
+}
+
 sub partial {
     my ($check, $build, $plan, $log) = @_;
     read_sources();
     my %planned = read_plan($plan);
     my %failed = failed_modules($log);
-    my (@done, @unfinished, @compiling);
+    my (@unfinished, @compiling);
     my $now = Time::HiRes::time();
     for my $name (sort keys %sha) {
         my ($setup, $trace) = stamps($name);
         # A stage before the build may have built modules, so the check's
         # start decides what is finished.
-        my $untouched = !exists $planned{$name} && defined $trace && !(defined $setup && $setup >= $check);
-        if ($untouched || defined $trace && $trace >= $check) {
-            push @done, $name;
-        } else {
-            push @unfinished, $name;
-        }
+        push @unfinished, $name unless finished_since($name, $check, \%planned);
         push @compiling, sprintf("%s %.0f", $name, $now - $setup)
             if defined $setup && $setup >= $build && !(defined $trace && $trace >= $build) && !$failed{$name};
     }
+    read_imports();
+    leave_out(\%planned, @unfinished);
+    print "$_\n" for @compiling;
+}
+
+# Records every module but the unfinished ones, and prints `U S F R`.
+sub leave_out {
+    my ($planned, @unfinished) = @_;
+    my %left = map { $_ => 1 } @unfinished;
+    my @done = grep { !$left{$_} } keys %sha;
     write_record(@done);
     # A module that imports an unfinished one is unfinished too, so the roots
     # give the whole set back.
-    read_imports();
-    my %left = map { $_ => 1 } @unfinished;
     my @roots = grep { !grep { $left{$_} } keys %{ $imports{$_} // {} } } @unfinished;
-    printf "%d %.0f %d %s\n", scalar @unfinished, sum0(map { $planned{$_} // 1000 } @unfinished) / 1000,
-        scalar(grep { exists $planned{$_} } @done),
+    printf "%d %.0f %d %s\n", scalar @unfinished, sum0(map { $planned->{$_} // 1000 } @unfinished) / 1000,
+        scalar(grep { exists $planned->{$_} } @done),
         @roots ? join('.', sort map { module_hash($_) } @roots) : '-';
-    print "$_\n" for @compiling;
+}
+
+# What `lake --no-build build` says is out of date though all it needs is
+# current: modules, objects and shared files, by Lake's names.
+sub out_of_date {
+    my ($log) = @_;
+    my @named;
+    open my $in, '<:raw', $log or die "read $log: $!\n";
+    while (my $line = <$in>) {
+        next unless $line =~ /^\xe2\x9c\x96 \[[0-9]+\/[0-9]+\] \S+ (\S+)/;
+        push @named, $1 =~ s/\xc2[\xab\xbb]//gr;
+    }
+    return sort @named;
+}
+
+sub failed {
+    my ($began, $plan, $lake, $parts) = @_;
+    read_sources();
+    read_imports();
+    my %planned = read_plan($plan);
+    my %failed = map { failed_modules($_) } glob("\Q$parts\E/*/logs/proof-build*.log");
+    my %library = library();
+    # No module of the library imports one outside it.
+    my %waits = with_importers(keys %library);
+    delete @waits{keys %library};
+    # `held` is the first thing of the library that is out of date.
+    my (%left, $held);
+    if ($lake eq '-') {
+        %left = map { $_ => 1 } grep { !finished_since($_, $began, \%planned) } keys %sha;
+    } else {
+        for my $named (out_of_date($lake)) {
+            my ($module, $facet) = split /:/, $named, 2;
+            my $path = $module =~ tr{.}{/}r . '.lean';
+            # The library's own files are named after it, as its root is.
+            $held //= $named if $library{$path};
+            next if !exists $sha{$path};
+            my %rebuilt = with_importers($path);
+            delete $rebuilt{$path} if defined $facet;
+            @left{keys %rebuilt} = values %rebuilt;
+        }
+        @left{keys %waits} = values %waits if defined $held;
+    }
+    my @unfinished = sort keys %left;
+    leave_out(\%planned, @unfinished);
+    my @broken = grep { $failed{$_} } @unfinished;
+    my ($by) = grep { $library{$_} } @broken;
+    $by //= $held;
+    my %blocked;
+    for my $module (@broken) {
+        my %users = with_importers($module);
+        $blocked{$_} //= $module for keys %users;
+    }
+    for my $name (@unfinished) {
+        print $failed{$name} ? "failed $name\n"
+            : defined $blocked{$name} ? "blocked $name $blocked{$name}\n"
+            : $waits{$name} && defined $by ? "library $name $by\n"
+            : "unreached $name\n";
+    }
 }
 
 sub module_hash {
@@ -616,14 +704,22 @@ sub choose {
 # precompiled library, so a machine given one would build every module. The
 # roots only import others.
 sub left_to_last {
-    my @roots = grep { exists $sha{$_} } qw(Whitefoot.lean Fixtures.lean);
-    my %shared;
-    my @queue = @roots;
-    while (defined(my $name = shift @queue)) {
-        push @queue, grep { !$shared{$_}++ } keys %{ $imports{$name} // {} };
-    }
-    delete @shared{@roots};
+    my %shared = library();
+    delete @shared{library_roots()};
     return map { $_ => 1 } grep { !$shared{$_} } keys %sha;
+}
+
+sub library_roots { return grep { exists $sha{$_} } qw(Whitefoot.lean Fixtures.lean) }
+
+# The modules of the shared library: its roots and what they import, directly or
+# not.
+sub library {
+    my @queue = library_roots();
+    my %library = map { $_ => 1 } @queue;
+    while (defined(my $name = shift @queue)) {
+        push @queue, grep { !$library{$_}++ } keys %{ $imports{$name} // {} };
+    }
+    return %library;
 }
 
 # A machine builds the modules assigned to it and every module to rebuild that
@@ -900,6 +996,8 @@ if ($mode eq 'record') {
     partial(@ARGV);
 } elsif ($mode eq 'joined') {
     joined(@ARGV);
+} elsif ($mode eq 'failed') {
+    failed(@ARGV);
 } elsif ($mode eq 'select') {
     choose(@ARGV);
 } elsif ($mode eq 'split') {

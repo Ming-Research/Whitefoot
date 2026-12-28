@@ -64,7 +64,7 @@ theorem instance_present (borrows : HostArgumentBorrowsPresent)
     (stores : initial = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q initial u)
     (replay : execRow strand.reach (withArgs (R.params src) (R.source src) f.readAct names fuel args fin)
       initial acc = .ok final events c)
-    (kept : ∀ p, store.placeExists p = true → final.placeExists p = true)
+    (kept : ∀ p, store.borrowedThere p = true → final.borrowedThere p = true)
     (rest : ∀ xs t records, execRow strand.reach (fin xs) t records = .ok final events c →
       t = final ∧ (HostArgumentControl c ∨ ∃ entry bindings dests next,
         c = .call entry bindings dests next ∧ ∀ x ∈ xs, x ∈ bindings)) (E : Prop) :

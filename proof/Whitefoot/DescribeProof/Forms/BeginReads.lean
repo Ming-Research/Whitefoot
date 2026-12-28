@@ -107,13 +107,13 @@ theorem begin_readable (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n 
     (mem : a ∈ RowEvent.accesses d.events) (read : a.kind = .read) (unheld : d.st.reach.holding = []) :
     StrandLocal.Readable d.f.act.1 [] a.place.root := by
   obtain ⟨x, sa, rfl, same, _, at', handle, _, source⟩ := begin_read_at d only mem read
-  have plain : sa.isWord = false := by
+  have storage : sa.isWord = false := by
     rcases source with res | rfl
     · exact OffWord.resolve sa res
     · rfl
   have matched := (x.positions.2 _ _ _ at').2.1
   rw [same] at matched
-  obtain ⟨_, l, _, hit⟩ := RowOwners.match_loc matched plain
+  obtain ⟨_, l, _, hit⟩ := RowOwners.match_loc matched storage
   refine StrandLocal.readable_of_accessible (act := d.f.act) rfl _
     (StackOrder.entry_accessible d.runs hit) ?_
   have admitted := read_admitted x.advance read

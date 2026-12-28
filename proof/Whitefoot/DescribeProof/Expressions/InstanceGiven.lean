@@ -205,7 +205,9 @@ theorem instance_arguments (H : Known w permits src env start received m prior)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {t : CallTarget} {caller : String} {offset : Nat} (target : (R.params src).target caller offset = some t)
-    (given : CallEdges.GivenBy (R.stateParams src) dc before info) (callee : dc.callee = t.name)
+    {scope : List (String × String)} {at_ : String → Option ReferentPlace}
+    (given : CallEdges.GivenBy (R.params src) (R.source src) scope at_ (R.stateParams src) dc before info)
+    (callee : dc.callee = t.name)
     {as : List (String × Tree)}
     (ends : Ends R src m prior s f st inputs rd before info as (TargetPassed t) store events c)
     (order : as.map (·.1) = t.params.map (·.1)) :
@@ -213,7 +215,7 @@ theorem instance_arguments (H : Known w permits src env start received m prior)
   obtain ⟨value, nm, ps, b, out, args, made, rfl, values, refs, done, agrees, passed, ending⟩ := ends
   obtain ⟨sig, ty, writes, d, _, decl, agree⟩ := H.base.declarations _ _ _ target
   have named : info.callee = t.name := given.callee.trans callee
-  obtain ⟨d', decl', _, ctx, _⟩ := CallEdges.Given.contract ⟨dc, given⟩
+  obtain ⟨d', decl', _, ctx, _⟩ := CallEdges.Given.contract ⟨_, _, _, _, dc, given⟩
   rw [named, decl] at decl'
   obtain rfl := Option.some.inj decl'
   have formed := EntryRows.listed_formed H.base.accepts listed state
@@ -312,8 +314,8 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permit
       obtain ⟨eq, _, given⟩ := (rest xs t' records).ok ended
       exact ⟨eq.symm, target_rest given⟩) True
   have ends := (arguments_read H ready found fn_ reading state stands listed typed read full rest present).ok ran
-  exact instance_arguments H state listed target (CallEdges.given_of (CallEdges.declared_of declared) read) callee
-    ends order
+  exact instance_arguments H state listed target
+    (CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) read) callee ends order
 
 /-- The first row of an ordinary call of an instance gives it the arguments
 the edge records. -/
@@ -412,13 +414,14 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
       · intro p there
         rcases same with rfl | apart
         · exact there
-        · exact apart.places p there
+        · exact apart.borrowed p there
       · intro xs t' records ended
         obtain ⟨eq, given⟩ := done ended
         refine ⟨eq, (target_rest given).imp id ?_⟩
         rintro ⟨entry, bindings, dests, next, is, all⟩
         exact ⟨entry, bindings, dests, next, is, fun x hx => all x (List.mem_cons_of_mem _ hx)⟩)
-  exact instance_arguments H state listed target (CallEdges.given_update (CallEdges.declared_of declared) read) callee
-    ends order
+  exact instance_arguments H state listed target
+    (CallEdges.given_update (CallEdges.rowReads_measure at_.listed) (CallEdges.declared_of declared)
+      ⟨(param, a), by rw [args]; exact List.mem_cons_self, _, updated⟩ read) callee ends order
 
 end Kernel.DescribeProof.CallTaken

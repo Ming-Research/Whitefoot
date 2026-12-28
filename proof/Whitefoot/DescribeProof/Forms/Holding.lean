@@ -255,7 +255,7 @@ def HeldBorrows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : F
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.write (Place.binding f.readAct (binderName x pos)) (.ref p keys)
         (holdAll (R.params src) (R.source src) f.readAct names fuel pos rest next)) u acc →
-    u.placeExists p = true ∨ ∀ Post Site, Does strand.reach Post Site
+    u.borrowedThere p = true ∨ ∀ Post Site, Does strand.reach Post Site
       (.write (Place.binding f.readAct (binderName x pos)) (.ref p keys)
         (holdAll (R.params src) (R.source src) f.readAct names fuel pos rest next)) u acc
 
