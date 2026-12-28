@@ -132,6 +132,43 @@ section Body
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits}
 
+/-- The comparison with the actual end store also holds above a
+written place. CallLeaves alone only gives equality below it. -/
+theorem body_machine_heads (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (sub : prior <:+ ms) {s : StrandId}
+    {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
+    {passed : List (String × Held)} {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {top : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ends : CalleeEnds R src prior s act earlier top rs atEnd)
+    {a a1 a2 : ArrivalAt (R.setting src)} (from_ : a.store = made.store)
+    {st : State (R.setting src)} {before : List (Act (R.setting src))}
+    {inputs args : SValuation → Prop} (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    (wf : WF st) (formed : st.actsFormed before = true) (reads : Operands before)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (history : a2.history = R.history src atEnd.trace)
+    {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
+    (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
+    (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
+    (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
+    : HeadsKept a1.store atEnd.store held := by
+  intro z d above at_
+  have mem' : z ∈ heldPlaces held ++ held.support.places := List.mem_append.mpr (at_.imp_left And.left)
+  have refers := held_targets mem'
+  obtain ⟨before_, _, heads⟩ := binding_before h.laws taken wf formed reads ⟨v, admits, covers⟩
+    mem place holds refers valid1
+  rw [from_] at before_ heads
+  have atRoot : made.store.root? (.binding act root) = some held := before_
+  have still : refValid atEnd.trace (.binding act root) = true := by
+    rw [← (h.validity atEnd.trace _).1, ← history]
+    exact valid2
+  have ended := called_heads h free ex sub row ends atRoot refers still above
+    (at_.imp_left fun ⟨hz, ne⟩ => ⟨hz, covers_lt above ne⟩)
+  exact (heads z mem' d above).symm.trans ended
+
 /-- The value above each target, and at or above each range base and
 selecting set, keeps its head across a call that ran a body. -/
 theorem body_heads (h : DescribePremises w permits src env start received)
@@ -162,19 +199,9 @@ theorem body_heads (h : DescribePremises w permits src env start received)
     RowKept.SameHead (a1.store.get? d) (a2.store.get? d) := by
   by_cases over : ∃ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, x.2.covers d = true
   · obtain ⟨x, hx, cover⟩ := over
-    have mem' : z ∈ heldPlaces held ++ held.support.places := List.mem_append.mpr (at_.imp_left And.left)
-    have refers := held_targets mem'
-    obtain ⟨before_, _, heads⟩ := binding_before h.laws taken wf formed reads ⟨v, admits, covers⟩
-      mem place holds refers valid1
-    rw [from_] at before_ heads
-    have atRoot : made.store.root? (.binding act root) = some held := before_
-    have still : refValid atEnd.trace (.binding act root) = true := by
-      rw [← (h.validity atEnd.trace _).1, ← history]
-      exact valid2
-    have ended := called_heads h free ex sub row ends atRoot refers still above
-      (at_.imp_left fun ⟨hz, ne⟩ => ⟨hz, covers_lt above ne⟩)
     rw [get_below (written x hx) cover]
-    exact (heads z mem' d above).symm.trans ended
+    exact body_machine_heads h free ex sub row ends (a2 := a2) from_ taken wf formed reads admits covers history
+      mem place holds valid1 valid2 z d above at_
   · exact head_unwritten returned fun x hx => Bool.eq_false_iff.2 fun cover => over ⟨x, hx, cover⟩
 
 /-- Either the call keeps every target and typed referent, or a body ran
