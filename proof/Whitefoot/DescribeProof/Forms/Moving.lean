@@ -187,7 +187,9 @@ theorem Ahead.walk (row : AtReads R src env entryStart m prior s f st0 strand fn
       · exact ⟨c, v, eq, .inr ⟨consume, spared _ had gone⟩⟩
     · exact .inr ended
 
-/-- An atom of the statement, evaluated by a row that is ahead of its acts. -/
+/-- An atom of the statement, evaluated by a row that is ahead of its acts. A
+direct borrow is of a place in the row's store, or what the row does with the
+reference meets the conclusion as it is. -/
 theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {ak : List Tree}
@@ -197,6 +199,9 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
     {k : Held → Row SourcePt}
     (ahead : Ahead R src m s f st0 strand
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) acc done a taken s0)
+    (present : borrowedOutright (atomExpr (.node "atom" ak)) ≠ none → ∀ p keys u acc,
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k (.ref p keys)) u acc →
+        u.placeExists p = true ∨ Does strand.reach Post (R.SiteReached src) (k (.ref p keys)) u acc)
     (rest : ∀ h b out s1 acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 → (∀ r, b.place r = a.place r) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
@@ -219,8 +224,9 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
     f.readAct rd.names fuel (.node "atom" ak) a.store
   obtain ⟨node, walks⟩ := row.expressions.values s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos written
     row.reads _ inside name acts x gives' _ a held acc (along.inRow ahead.valid edge)
-  obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.expr_rootless gives') edge (fun ne => absurd rfl ne)
-    (walks ⟨k, s0, by rw [same]; exact ahead.path, ahead.holed.complete⟩ fin (by rw [same]; exact walk))
+  have ends := fun target : BorrowAtEnd (atomExpr (.node "atom" ak)) fin =>
+    walked along (DescribeProof.Formed.expr_rootless gives') edge (fun ne => absurd rfl ne)
+      (walks ⟨k, s0, by rw [same]; exact ahead.path, ahead.holed.complete⟩ fin (by rw [same]; exact walk) target)
   rcases beside_atom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) ahead.holed
       (ahead.clear apart) walk acc with ⟨why, run, owner⟩ | ⟨s1, t', events, h, eq, to, run, holed, eats⟩
   · refine ⟨fun _ _ _ eq => ?_, fun why' eq own => ?_⟩
@@ -228,8 +234,20 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
       cases eq
     · rw [run] at eq
       cases eq
-      exact stop _ (owner own) own
-  · obtain ⟨b, out, along', more, store, left, says⟩ := value t' events h eq
+      exact (ends (by rw [owner own]; intro _ _ _ _ _ no; cases no)).2 _ (owner own) own
+  · by_cases target : BorrowAtEnd (atomExpr (.node "atom" ak)) fin
+    rotate_left
+    · refine Classical.byContradiction fun fails => target ?_
+      intro borrow t2 es p keys gives_
+      rw [eq] at gives_
+      cases gives_
+      rcases present borrow p keys _ _ (prefix_after ahead.path to) with here | done
+      · exact holed.remain p here
+      · refine absurd ?_ fails
+        unfold Does
+        rw [run]
+        exact done
+    obtain ⟨b, out, along', more, store, left, says⟩ := (ends target).1 t' events h eq
     subst store
     have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
     have goes := rest h b out s1 (acc ++ events) along'

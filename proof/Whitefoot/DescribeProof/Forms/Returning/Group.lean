@@ -92,6 +92,7 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
       ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
         stuckOwner why = some .operations → R.SiteReached src)
+    (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
     (jumps : PlainJump R src m f strand) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
   obtain ⟨es, i, second⟩ := x
@@ -131,6 +132,7 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       fun _ _ _ _ no => (no passes).elim, stops es e dc rfl at_ whole ordinary⟩
   | none =>
     have takes := stage_opens h premises expressions first stage at_ whole object inside ordinary
+      (values e (by rw [exprs]; exact List.mem_of_getElem? at_))
       (return_unselected (pos := f.point.pos) premises plain fun _ mem =>
         .inr (.inr (.inr ⟨0, List.mem_singleton.1 mem⟩))) (h.list_off premises 0) jumps
     exact ⟨fun is => by simp [prodAt, h.stands, kind] at is, fun _ _ _ ran _ => .inl (takes.1 _ _ _ ran), takes.2⟩

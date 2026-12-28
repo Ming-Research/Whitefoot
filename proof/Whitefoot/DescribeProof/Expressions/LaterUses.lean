@@ -149,7 +149,7 @@ theorem place_measured (laws : StateLaws σ)
       obtain ⟨is_, there⟩ := each v holds covers
       have later : Later st st v (v.supply batch) := .supply well fresh
       obtain ⟨valid, h, rty, held, refers, selected, kept, _⟩ := there.reads.through root ref through
-      obtain ⟨⟨_, _, place⟩, _⟩ := is_.2 ref through
+      obtain ⟨⟨_, _, place⟩, _, _⟩ := is_.2 ref through
       obtain ⟨known, has_⟩ := through_known place
       have leads := there.through root ref rty through refers
       obtain ⟨taken, ty', z', type, value', content, isVal⟩ := through_measure_taken laws counts well runs
@@ -246,7 +246,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
       obtain ⟨is_, there⟩ := each v holds covers
       obtain ⟨valid, carried, of_⟩ := there.through root ref through
-      obtain ⟨⟨t, one, place⟩, _⟩ := is_.2 ref through
+      obtain ⟨⟨t, one, place⟩, _, _⟩ := is_.2 ref through
       obtain ⟨known, has_⟩ := through_known place
       have inside : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
         rw [one]

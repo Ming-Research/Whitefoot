@@ -619,7 +619,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [← isE] at mine ⊢
     have acts_ : e.acts = done ++ rs.map fun r => Act.write r [] .consumed (ver r) := by rw [isE]
     have first : OnEdge R src f st0 (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) := by
-      obtain ⟨acts', begins, there⟩ := mine e (List.mem_singleton.2 rfl)
+      obtain ⟨acts', begins, _, there⟩ := mine e (List.mem_singleton.2 rfl)
       obtain ⟨after, same⟩ := begins.2 (by rw [isE])
       rw [acts_] at same
       exact ⟨after, by rw [← same]; exact there⟩

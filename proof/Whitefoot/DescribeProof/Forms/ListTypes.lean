@@ -237,7 +237,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
   obtain ⟨is, from_⟩ := stage_phase stageAt
   have phase := from_
   unfold leavePhase at phase
-  rcases here.row (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
   rotate_left
   · refine ⟨blocked _ _, ?_⟩
     intro t events ctl ran

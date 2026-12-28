@@ -149,7 +149,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- Expressions evaluated in their order: the acts of each are taken, and each
 name they give a value has it at the end. The type of each value is read
-just after the acts of its expression. -/
+just after the acts of its expression. No expression borrows a place, so a later
+one that stops needs nothing of the places of those before it. -/
 theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) (laws : StateLaws (R.setting src))
     (wf : st0.WellFormed = true)
     (formed : ∀ acts after, (SPt.of f.point, some st0, acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
@@ -157,7 +158,7 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (nm : Nat → String) : ∀ (l : List (Tree × Nat)) {parts : List (List (Act (R.setting src)) × String)},
-    (∀ x ∈ l, (pos, w x.1) ∈ typedExprs fn) →
+    (∀ x ∈ l, (pos, w x.1) ∈ typedExprs fn) → (∀ x ∈ l, borrowedOutright x.1 = none) →
     (l.mapM fun (e, i) => exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       (nm i) e) = some parts →
     ∀ {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
@@ -178,7 +179,7 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
       Does strand.reach Post (R.SiteReached src) (k hs) b.store acc) →
     Does strand.reach Post (R.SiteReached src)
       (withExprs (R.params src) (R.source src) f.readAct rd.names fuel (l.map (·.1)) k) a.store acc
-  | [], parts, _, gives, done, a, held, acc, k, along, edge, stood, rest => by
+  | [], parts, _, _, gives, done, a, held, acc, k, along, edge, stood, rest => by
     rw [List.mapM_nil] at gives
     obtain rfl := Option.some.inj gives
     have none_ : done ++ ([] : List (List (Act (R.setting src)) × String)).flatMap (·.1) = done := List.append_nil _
@@ -187,7 +188,7 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
       exact along
     · rw [none_]
       exact stood
-  | (e, i) :: l, parts, inside, gives, done, a, held, acc, k, along, edge, stood, rest => by
+  | (e, i) :: l, parts, inside, values, gives, done, a, held, acc, k, along, edge, stood, rest => by
     rw [List.mapM_cons] at gives
     obtain ⟨⟨acts, x⟩, one, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨more, others, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -212,10 +213,11 @@ theorem does_exprs (expressions : ExpressionsTake R src env entryStart m prior) 
     show Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e
       fun h => withExprs (R.params src) (R.source src) f.readAct rd.names fuel (l.map fun x => x.1)
         fun hs => k (h :: hs)) a.store acc
-    refine does_expr_typed expressions ready at_ fn_ reads here one along edge.before stood ?_
+    refine does_expr_typed expressions ready at_ fn_ reads here one along edge.before stood
+      (fun borrow => absurd (values (e, i) List.mem_cons_self) borrow) ?_
     intro h b out acc along' taken stood says
     refine does_exprs expressions laws wf formed ready at_ fn_ reads nm l
-      (fun x mem => inside x (List.mem_cons_of_mem _ mem)) others along' edge stood ?_
+      (fun x mem => inside x (List.mem_cons_of_mem _ mem)) (fun x mem => values x (List.mem_cons_of_mem _ mem)) others along' edge stood ?_
     intro hs b' out' acc' len along'' taken' stood' typed says'
     have before : st0.applyAll (done ++ acts) = (st0.applyAll done).applyAll acts := State.applyAll_append _ _ _
     have taken'' : ActsTaken (R.setting src) (st0.applyAll done) (((acts, x) :: more).flatMap (·.1)) a b' held out' := by

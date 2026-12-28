@@ -29,7 +29,7 @@ theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (phase : f.point.phase = 0) (first : rd = actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
-    (many : es.length ≠ 1)
+    (many : es.length ≠ 1) (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
   have owned := h.stored_results premises free (newest_reached ex)
@@ -37,7 +37,7 @@ theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have exprs : s0.stmt.kids.filter (·.prod == "expr") = es := by rw [← same, listed]
   refine h.ordinary_step premises free ex expressions writes read statement phase (.inl rfl)
     (.inl original) jumps fun _ ret row begun => several_takes ret row kind listed
-      (fun e is => many (by rw [is]; rfl)) ?_ ?_ owned begun
+      (fun e is => many (by rw [is]; rfl)) ?_ (fun e mem => values e (by rw [exprs]; exact mem)) ?_ owned begun
   · intro e mem
     rw [eq, id_eq]
     exact h.return_typed premises.accepts premises.reads original (by rw [exprs]; exact mem)

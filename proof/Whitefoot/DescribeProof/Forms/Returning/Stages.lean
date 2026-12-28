@@ -53,13 +53,14 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (at_ : es[0]? = some e) (whole : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none)
     (object : objectOf (R.params src) (R.source src) e = none) (inside : (f.point.pos, e) ∈ typedExprs fn)
     (ordinary : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
+    (value : borrowedOutright e = none)
     (apart : ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct [s!"#list{0}"])
     (off : ¬ HasRoot st0 s!"#list{0}") (jumps : PlainJump R src m f strand) :
     Does strand.reach
       (WentWithSlots R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases h.row (by rw [first]; decide) jumps with row | blocked
+  rcases h.source_or_blocked (by rw [first]; decide) jumps with row | blocked
   rotate_left
   · exact blocked _ _
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
@@ -109,7 +110,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
         h.caller
     have rootless : Rootless acts := expr_rootless gives
     have edge : OnEdge R src f st0 acts := by
-      obtain ⟨acts', begins, there⟩ := coded _ (by rw [edges]; exact List.mem_singleton.2 rfl)
+      obtain ⟨acts', begins, _, there⟩ := coded _ (by rw [edges]; exact List.mem_singleton.2 rfl)
       obtain ⟨after, same⟩ := begins.2 rfl
       rw [same] at there
       exact ⟨after, there⟩
@@ -129,7 +130,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     rw [holds] at stood
     rw [edges, holds]
     refine does_expr (a := R.reading src m prior s f) (done := []) expressions h.ready h.at_ h.fn_ reads inside gives
-      h.along edge stood ?_
+      h.along edge stood (fun borrow => absurd value borrow) ?_
     intro v b out acc along _ stood value
     refine does_slots (s := s) h.reach_plain apart [(s!"#list{0}", v)]
       (next := .finish (.goto { f.point with phase := afterListed es.length 0 }))

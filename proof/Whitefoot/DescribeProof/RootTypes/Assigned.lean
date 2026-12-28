@@ -45,9 +45,10 @@ theorem assigned_typed (reads : StateReading src prm sp bound) (laws : StateLaws
   rw [applyAll_append]
   refine target_written laws found gives w1 f2 (rooted.along laws w f1 (expr_rootless value))
     (written_place reads laws hf map walks.types (written_none rfl) rfl is place) fun ty h => ?_
-  obtain ⟨t, given, own⟩ := walk_typed (m := noMove) reads laws hf map walks.types
-    (by rw [written_none rfl]; exact expr) value w f1 rooted
-  obtain rfl : t = ty := Option.some.inj (given.symm.trans (passes ty h))
+  obtain ⟨t, given, own⟩ :=
+    walk_typed (m := noMove) reads laws hf map walks.types (by rw [written_none rfl]; exact expr) value w f1 rooted
+  have same : t = ty := Option.some.inj (given.symm.trans (passes ty h))
+  subst t
   exact (keeps_acts laws w1 (formed_append f2).1).value own
 
 end Kernel.DescribeProof.RootTypes

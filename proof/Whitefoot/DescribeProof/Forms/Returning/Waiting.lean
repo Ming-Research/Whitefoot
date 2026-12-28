@@ -33,7 +33,7 @@ theorem Here.quiet_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨plain, name, pos, to_, passed⟩ := shape e mem
   refine ⟨e, mem, call, exit, opens, plain, made, own, extra, roots, aside, a, out, going, ?_⟩
   intro v hold covers
-  obtain ⟨acts, begins, there⟩ := listed e mem
+  obtain ⟨acts, begins, _, there⟩ := listed e mem
   obtain ⟨after, same⟩ := begins.2 passed
   obtain ⟨order, ordered, _⟩ := going.acts
   rw [same, ordered, List.append_assoc] at there
@@ -64,7 +64,7 @@ theorem Here.past_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : f.point.phase = 13) (kind : pi.stmt.prod = "return_stmt" ∨ pi.stmt.prod = "let_stmt")
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   refine ⟨fun _ => by rw [phase]; decide, ?_⟩
-  rcases h.row (by rw [phase]; decide) jumps with source | blocked
+  rcases h.source_or_blocked (by rw [phase]; decide) jumps with source | blocked
   case inr => exact blocked _ _
   have row := h.atPoint premises read
   have begun := h.begun premises.validity source read
@@ -105,7 +105,7 @@ theorem Here.join_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : f.point.phase = 14) (kind : s0.stmt.prod ≠ "give_stmt")
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   refine ⟨fun _ => by rw [phase]; decide, ?_⟩
-  rcases h.row (by rw [phase]; decide) jumps with source | blocked
+  rcases h.source_or_blocked (by rw [phase]; decide) jumps with source | blocked
   case inr => exact blocked _ _
   have row := h.atPoint premises read
   have begun := h.begun premises.validity source read

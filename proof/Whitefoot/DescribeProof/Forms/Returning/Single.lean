@@ -342,7 +342,7 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
     (inside : (f.point.pos, written e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
-    (object : objectOf (R.params src) (R.source src) e = none)
+    (object : objectOf (R.params src) (R.source src) e = none) (value : borrowedOutright e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
@@ -365,7 +365,8 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
         rootless
     have stood := begun.stood
     rw [one_row kind one (no_tail gives fn) call object (no_instance gives name none), row.scope, row.fuels] at stood ⊢
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood ?_
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood
+      (fun borrow => absurd value borrow) ?_
     intro w b out acc along _ stood says
     refine h.does row (.inl rfl) edges (by
       simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, one, declared, object]

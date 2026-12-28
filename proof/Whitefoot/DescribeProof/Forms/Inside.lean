@@ -283,7 +283,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
             have eq : f.point = q := List.mem_singleton.mp mem
             rw [← eq]
             exact (ready_home h free (newest_reached so.execution) ready).2
-          rcases G.finished row ordinary with code | ⟨header, _⟩
+          rcases G.row row ordinary with code | ⟨header, _⟩
           · exact ⟨code, by rw [← code]; exact row⟩
           · omega
         obtain ⟨x', target', targets', o, hd, next, ctl_, refers⟩ := binding_since h free so.execution ready.1 left sub step running G.reach_plain row code

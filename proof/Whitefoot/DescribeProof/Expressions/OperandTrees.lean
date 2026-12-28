@@ -471,7 +471,7 @@ theorem reading_written (reads : StateReading src prm sp bound) (hf : f ∈ src.
 types the tree the source wrote for each; the row's value at operands of the
 types it gives them is of the type it gives the expression; and the row's key
 reads back, as the row alone where no call names it, and as the row and the type
-arguments the call writes where one does. -/
+arguments the call writes where one does. No operand borrows a place. -/
 theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {pt : SourcePt} {tree : Tree}
     {rd : ActReads σ} {fuel : Nat} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp src f pt) {e : Tree}
@@ -482,8 +482,9 @@ theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
         args.map (fun a => rd.exprTy (atomExpr a)) = ts.map some → TypedAs σ ts ws → σ.apply r ws = some w →
           σ.typed w ty = true) ∧
       ((∃ ck, e.kids = [.node "call" ck]) ∨ rowKeyParts r = (r, [])) ∧
-      ∀ ck row, e.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .operation row →
-        rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck) := by
+      (∀ ck row, e.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .operation row →
+        rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)) ∧
+      ∀ a ∈ args, borrowedOutright (written (atomExpr a)) = none := by
   obtain ⟨m, atoms, back, types, _⟩ := reading_written reads hf listed
   rw [back] at mem
   have is' : (m.written e).prod = "expr" := typed_prod _ mem
@@ -531,7 +532,33 @@ theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
     rw [targs_back atoms fun k hk => below.kid hk] at read
     exact read
   rw [← shape] at mem
-  refine ⟨?_, ?_, key, called⟩
+  refine ⟨?_, ?_, key, called, fun a ha => ?_⟩
+  rotate_right
+  · rw [back, written_expr]
+    refine (reads.borrows f hf _ mem).1 (m.written a) ?_
+    have listed : ∀ {e : Tree} {args : List Tree}, rowApplied prm src e = some (r, args) →
+        valueOperands prm src e = args := by
+      intro e args h
+      unfold rowApplied at h
+      dsimp only at h
+      unfold valueOperands
+      split at h
+      · next hk =>
+        cases h
+        simp only
+      · next hk =>
+        cases h
+        simp only
+      · next hk =>
+        split at h
+        · next target =>
+          cases h
+          simp only [target]
+        · cases h
+      · cases h
+    show m.written a ∈ valueOperands prm src (m.written e)
+    rw [listed applied']
+    exact List.mem_map.2 ⟨a, ha, rfl⟩
   · intro a ha
     have operands : ∀ {e : Tree} {args : List Tree}, rowApplied prm src e = some (r, args) → operandsOf e = args := by
       intro e args h

@@ -270,6 +270,7 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
     (several : ∀ e, es ≠ [e]) (inside : ∀ e ∈ es, (f.point.pos, written e) ∈ typedExprs fn)
+    (values : ∀ e ∈ es, borrowedOutright e = none)
     (fields : fn.results.length ≠ 1 → ∀ d, (R.stateParams src).declared fn.name = some d → ∀ p ∈ es.zip fn.results,
       ∃ t, fieldTyOf (σ := R.setting src) (some d.resultTy) p.2 = some t ∧ rd.exprTy p.1 = some t)
     (owned : StoredResults R src m f strand fn pos)
@@ -326,14 +327,16 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
       exact row.formed _ after there
     rw [actsFormed_append, Bool.and_eq_true] at formed
     have firsts : es.zipIdx.map (·.1) = es := List.zipIdx_map_fst 0 es
+    have among : ∀ x ∈ es.zipIdx, x.1 ∈ es := fun x mem => by
+      have there := List.mem_map_of_mem (f := (·.1)) mem
+      rw [firsts] at there
+      exact there
     have stood := begun.stood
     rw [several_row kind listed several, row.scope, row.fuels, ← firsts] at stood
     rw [several_row kind listed several, row.scope, row.fuels, ← firsts]
     refine does_exprs row.expressions row.laws row.wellFormed row.formed row.ready row.at_ row.fn_ row.reads
-      (fun i => s!"{pos}.{0} {s!"value {i}"}") es.zipIdx (fun x mem => ?_) gives begun.along edge.before stood ?_
-    · refine inside x.1 ?_
-      rw [← firsts]
-      exact List.mem_map_of_mem mem
+      (fun i => s!"{pos}.{0} {s!"value {i}"}") es.zipIdx (fun x mem => inside x.1 (among x mem))
+      (fun x mem => values x.1 (among x mem)) gives begun.along edge.before stood ?_
     intro hs b out acc len along _ stood fits says
     rw [List.length_zipIdx] at len
     by_cases results : hs.length = fn.results.length

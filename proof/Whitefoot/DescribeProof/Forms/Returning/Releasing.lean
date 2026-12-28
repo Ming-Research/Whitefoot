@@ -616,7 +616,7 @@ theorem releases_listed {done : List (Act (R.setting src))} {rs : List String} {
     {e : SymEdge (R.setting src)} (listed : EdgeListed R src f st0 e) (within : DescribeProof.Formed.Within done)
     (acts : e.acts = done ++ rs.map fun r => Act.write r [] .consumed (ver r)) :
     OnEdge R src f st0 (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) := by
-  obtain ⟨acts', begins, mem⟩ := listed
+  obtain ⟨acts', begins, _, mem⟩ := listed
   obtain ⟨after, eq⟩ := begins.1 (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) []
     (by rw [acts, List.append_nil]) (DescribeProof.Formed.plain_append within.plain fun x mem => by
       obtain ⟨r, _, rfl⟩ := List.mem_map.1 mem

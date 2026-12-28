@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.Closed
 import Whitefoot.DescribeProof.Forms.ListTypes
 
@@ -219,7 +220,7 @@ theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x ta
       WritesValue R src env m s f strand i es.length (rd.exprTy value) := by
   have rootless := expr_rootless gives
   have onEdge : OnEdge R src f st0 acts := by
-    obtain ⟨_, begins, mem⟩ := (here.listed premises.accepts premises.reads).2.1 edge member
+    obtain ⟨_, begins, _, mem⟩ := (here.listed premises.accepts premises.reads).2.1 edge member
     obtain ⟨after, eq⟩ := begins.1 _ _ made rootless.plain
     exact ⟨after, eq ▸ mem⟩
   have does : Does strand.reach (fun u evs ctl =>
@@ -233,8 +234,10 @@ theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x ta
     have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
       premises.validity
     rw [steps] at stood ⊢
+    refine does_binding (binding_rows premises free reach here.ready here.at_ here.reach_plain)
+      (.inr ⟨_, rfl, fun _ => rfl⟩) stood.path fun present => ?_
     refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives here.along onEdge stood
-      fun h b out acc along _ after says => ?_
+      present fun h b out acc along _ after says => ?_
     rw [List.nil_append] at along after says
     refine write_slot (f := f) (a := b) (strand := strand) (i := i) (machine_plain premises free reach)
       (SiteCode.rowAt_plain premises.contexts.names f.point f.act) here.reach_plain after.path after.valid ?_

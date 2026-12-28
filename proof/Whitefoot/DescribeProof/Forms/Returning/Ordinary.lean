@@ -46,7 +46,7 @@ theorem Here.ordinary_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [phase]
     rcases low with rfl | rfl | rfl <;> decide
-  rcases h.row ordinary jumps with source | blocked
+  rcases h.source_or_blocked ordinary jumps with source | blocked
   case inr => exact blocked _ _
   have row := h.atRow premises expressions writes read
   have begun := h.begun premises.validity source read
@@ -73,10 +73,12 @@ theorem Here.single_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
+    (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
   refine h.ordinary_step premises free ex expressions writes read statement phase (.inl rfl)
-    (.inl original) jumps fun _ ret row begun => one_takes ret row kind one ?_ call declared ?_ begun
+    (.inl original) jumps fun _ ret row begun => one_takes ret row kind one ?_ call declared ?_
+      (values e (by rw [← (read.whole phase).1, one]; exact List.mem_singleton.2 rfl)) begun
   · obtain ⟨same, eq⟩ := read.whole phase
     rw [eq, id_eq]
     apply h.return_typed premises.accepts premises.reads original

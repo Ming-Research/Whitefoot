@@ -382,7 +382,7 @@ theorem onEdge_begins {pt : SourcePt} {established : List String} {k : Nat} {tar
     exact absurd rfl some_
   | some q =>
     rw [h] at listed
-    obtain ⟨acts', begins, mem⟩ := listed _ (List.mem_singleton.2 rfl)
+    obtain ⟨acts', begins, _, mem⟩ := listed _ (List.mem_singleton.2 rfl)
     obtain ⟨after, eq⟩ := begins.1 acts _ (List.append_assoc _ _ _) plain
     exact ⟨after, eq ▸ mem⟩
 
@@ -797,7 +797,16 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     have stood := begun.stood
     rw [propagating_row kind form noValue kids ordinary right expr call object (no_instance gives name none),
       row.scope, row.fuels] at stood ⊢
-    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood ?_
+    -- No failure is read out of a reference, so the row leaves the source there.
+    by_cases ref : ∃ t events p keys, Walks (Q := SourcePt) strand.reach a.store
+        (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) (.gives t events (.ref p keys))
+    · obtain ⟨_, _, _, _, walk⟩ := ref
+      refine does_walk walk ?_ (fun _ eq => nomatch eq)
+      intro _ _ _ eq
+      cases eq
+      exact does_outside fun owner => absurd owner forwarded_apart
+    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood
+      (fun _ t events p keys walk => (ref ⟨t, events, p, keys, walk⟩).elim) ?_
     intro o b out acc along _ stood says
     have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads e inside _ acts v
       gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type

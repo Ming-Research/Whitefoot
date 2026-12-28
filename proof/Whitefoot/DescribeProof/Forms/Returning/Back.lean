@@ -55,7 +55,7 @@ theorem Here.back_takes {R : Reader} {src : SourceProgram} {env : Env} {entrySta
       (Reached R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases h.row (by rcases last.phase with eq | eq <;> rw [eq] <;> decide) jumps with row | blocked
+  rcases h.source_or_blocked (by rcases last.phase with eq | eq <;> rw [eq] <;> decide) jumps with row | blocked
   rotate_left
   · exact blocked _ _
   constructor

@@ -262,6 +262,14 @@ named constants hold at the start of an execution.
   name the row by reads back as the row and the type arguments the call writes,
   so the setting applies the row the call runs [CALL-6].
 - `instanceArguments`: a supplied instance takes all the written operands.
+- `borrows`: no operand that a row, a construction or a run of elements takes the
+  value of borrows a place: a row's operands have its types [OP-17], an aggregate
+  holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
+  of these, since a map takes a reference as its key [TYPE-12]. And no expression
+  borrows the length of selected entries, which the acts would form a reference to as
+  to a field, while it is a value of the reference to the entries (`MeasureSelects`).
+- `nullary`: a construction of a struct or variant without a field writes none
+  [GRAM-8].
 - `total`: a call that resolves to an operation a declaration names is a call
   of the declaration, which owes its requirements and applies no row
   (`declaredCall?`), so the operation has no Domain of its own to stop at: a
@@ -327,6 +335,11 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     resolveCall prm src (.node "call" ck) = .operation row →
       rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
   instanceArguments : InstanceArgumentsWritten src prm
+  borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
+    (∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none) ∧
+      ∀ p, borrowedOutright x.2 = some p → ∀ b, measured? prm src p ≠ some (b, .entries)
+  nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
+    resolveCall prm src (.node "call" ck) = .construction tag [] → callArgs ck = []
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →
     (sp.declared row).isSome = true → ∀ (targs : List String) (ws : List Owned) (why : String),
       prm.operation row targs ws = .error why → stuckOwner why ≠ some .operations

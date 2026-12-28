@@ -178,7 +178,7 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
       rw [shape] at row
       exact own_execRow_finishes strand'.reach (sourceRow_stage here.fn_ here.caller) row
     have from_ : Avoids fnG g.point ctl ∨ StageEnds (R.params src) (R.source src) fnG g.point g.act ctl := by
-      rcases here.shape h free soMade with shape | ⟨_, prep⟩ | ⟨two, shape⟩
+      rcases here.shape with shape | ⟨_, prep⟩ | ⟨two, shape⟩
       · exact own shape
       · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ row
         rw [List.mem_singleton.1 goes] at caller

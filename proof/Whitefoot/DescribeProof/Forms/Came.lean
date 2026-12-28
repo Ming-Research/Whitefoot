@@ -277,7 +277,7 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready source
   have follows : ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
     rintro ctl ⟨reach, before, after, evs, ran⟩
-    rcases H.shape h free so with row | ⟨_, prep⟩ | ⟨phase, row⟩
+    rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
     · rw [row] at ran
       have main := own_execRow_finishes reach (sourceRow_follows h.rows.texts H.fn_ H.caller (fit fn H.fn_)) ran
       exact ⟨fun n mem => ⟨(main.1 n mem).1, (main.1 n mem).2.2⟩, main.2⟩

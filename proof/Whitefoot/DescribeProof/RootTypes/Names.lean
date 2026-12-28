@@ -611,8 +611,8 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
               rw [gone] at hv
               cases hv) (fun _ => rfl) rfl)
       · split at mem
-        · next y ys is _ =>
-          have is : s0.stmt.prod = "atomic_stmt" := eq_of_beq is
+        · next guard =>
+          have is : s0.stmt.prod = "atomic_stmt" := eq_of_beq (Bool.and_eq_true_iff.mp guard).1
           cases List.mem_singleton.1 mem
           refine walk_typed (m := ⟨[], [], s0⟩) reads laws hf map (WalkReads.types
             ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms,

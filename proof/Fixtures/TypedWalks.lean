@@ -1,6 +1,8 @@
 import Fixtures.RowActsInstances
 import Whitefoot.DescribeProof.Expressions.Listed
+import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.SecondCaseBodies
+import Whitefoot.DescribeProof.Expressions.Handles
 
 /-!
 # The types the walks of a row are said to give (#1998)
@@ -26,6 +28,8 @@ statements.
 - `Roots`: the roots of the states of both whole programs, and of programs
   that move a part and match through a reference, have the source's types
   after every prefix of the acts of every edge (`SourceRootsTyped`).
+- `one_argument`: a call with one named argument binds the value of its
+  atom at the parameter, including a borrow whose target is present.
 -/
 
 namespace TypedWalks
@@ -333,5 +337,102 @@ def declared (body : List String) : List (Bool × Bool × List (String × String
   "    }", "  }"]).map (·.2) == List.replicate 4 (true, [])
 
 end Roots
+
+open Kernel.DescribeProof
+
+/-- The argument's name in the state stands for the value handed to the
+parameter in the call. The continuation sees the corresponding row value. -/
+theorem one_argument {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q : Type} {E : Prop}
+    {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
+    {written : Tree → Tree} (atoms : ∀ n, AtomsTo K fn rd q written n)
+    {a : Tree} (is : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
+    {fuel fuel' : Nat} {param name x : String} {acts later : List (Act (R.setting src))}
+    (gives : atomActs rd name fuel' a = some (acts, x))
+    {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    {acc : List RowEvent} {k : List (String × Held) → Row Q} (edge : K.Edge (acts ++ later) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (row : K.Stands (withArgs (R.params src) (R.source src) f.readAct rd.names fuel [(param, a)] k) acc st b)
+    (present : BorrowPresent K (atomExpr a)
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) b.store) :
+    Evaluated K (withArgs (R.params src) (R.source src) f.readAct rd.names fuel [(param, a)]) k acts
+      (fun st _ v args => ∃ h, args = [(param, h)] ∧ StandsFor rd st (atomExpr a) x v h)
+      (fun xs ys => ∃ h g, xs = [(param, h)] ∧ ys = [(param, g)] ∧ Alike E h g) [] acc st b held := by
+  have walk : (withArgs (R.params src) (R.source src) f.readAct rd.names fuel [(param, a)] :
+      (List (String × Held) → Row Q) → Row Q) =
+      fun j => withAtom (R.params src) (R.source src) f.readAct rd.names fuel a fun h => j [(param, h)] := by
+    funext j
+    show withAtoms (R.params src) (R.source src) f.readAct rd.names fuel [a] (fun hs => j ([param].zip hs)) = _
+    simp only [withAtoms] <;> rfl
+  rw [walk] at row ⊢
+  have first := atom_evaluated atoms (fuel := fuel) (k := fun h => k [(param, h)]) is typed gives edge placed row
+    present
+  exact first.map (g := fun h => [(param, h)]) (g' := fun h => [(param, h)])
+    (fun _ _ _ h says => ⟨h, rfl, says⟩) fun h g alike => ⟨h, g, rfl, rfl, alike⟩
+
+/-! ## A held atom while the row is ahead of its acts (#2124) -/
+
+namespace Ahead
+
+def root : Root := .binding ([], 0) "pair"
+def before : Store :=
+  { acts := [([], 0)], roots := [(root, .owned (.agg false 0 (.full .unit (.full .unit .nil))))] }
+def afterTake : Store :=
+  { acts := [([], 0)], roots := [(root, .owned (.agg false 0 (.vacant (.full .unit .nil))))] }
+
+#guard (before.get? ⟨root, [0]⟩).isSome && (afterTake.get? ⟨root, [0]⟩).isNone
+#guard afterTake.placeExists ⟨root, [0]⟩ && afterTake.placeExists ⟨root, [1]⟩
+
+theorem different_stores : PlacesRemain afterTake before :=
+  (PlacesRemain.refl before).take (p := ⟨root, [0]⟩) rfl
+
+/-- At the successful end of the paired walks the row writes the held
+atom to a binding. Use that write's selection at the row's store and
+apply the expression clause to the walk from the arrival. -/
+theorem held_atom {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (values : ValuesTake R src env start m prior)
+    {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} (ready : Ready m s f)
+    (found : m.strand? s = some strand) {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn)
+    {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+    (reads : (tree, rd, fuel, f.point.pos, id) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {ak : List Tree} (inside : (f.point.pos, atomExpr (.node "atom" ak)) ∈ typedExprs fn)
+    {name x : String} {acts : List (Act (R.setting src))}
+    (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x))
+    {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
+    (row : InRow R src m prior s f acc acts st a held) {k : Held → Row SourcePt} {s0 s1 t : Store}
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) s0 acc)
+    (kept : KeepsComplete s0 a.store) {events : List RowEvent} {h : Held}
+    (walk : Walks (Q := SourcePt) strand.reach a.store
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak)) (.gives t events h))
+    (remain : PlacesRemain s1 t)
+    (bound : borrowedOutright (atomExpr (.node "atom" ak)) ≠ none → ∀ p keys, h = .ref p keys → BoundBorrow s1 p keys) :
+    WalkTaken st acts a held (fun events b => ValidOn m s f.readAct acc events st a (st.applyAll acts) b)
+      (fun _ v y => StandsFor rd (st.applyAll acts) (atomExpr (.node "atom" ak)) x v y) [] (.gives t events h) := by
+  have taken := (values s f strand ready found fn fn_ tree rd fuel f.point.pos id reads
+    (atomExpr (.node "atom" ak)) inside name acts x gives st a held acc row).2
+  exact taken ⟨k, s0, path, kept⟩ _ walk (bound_at_end remain bound)
+
+end Ahead
+
+namespace Handles
+
+open DescribeProof
+
+/-- Resolving either h^ or h^.field reads the binding of h. Even if
+the object is occupied, exactly the validity of h is needed here. -/
+theorem via_reference (m : Machine SourcePt) (act : ActId) (t : Store) (name : String)
+    (prm : RowParams) (src : Source) (caret dot field : Tok) (idx : Nat)
+    (step : prm.step src (.node "step" [.leaf dot, .leaf field]) = some idx)
+    (p : Place) (ks : List Place) (get : t.get? (Place.binding act name) = some (.ref p ks))
+    (project : Bool) :
+    HandleReads m act t (withSteps prm src act [] 4 { place := Place.binding act name }
+      (.node "step" [.leaf caret] :: if project then [.node "step" [.leaf dot, .leaf field]] else [])
+      fun _ => .outside "end of handle resolution") ↔
+      Kernel.refValid m.trace (.binding act name) = true := by
+  unfold Place.binding at get
+  cases project <;>
+    simp [withSteps, Tree.kids, HandleReads, get, derefStep, step, Place.binding, Held.targets]
+
+end Handles
 
 end TypedWalks

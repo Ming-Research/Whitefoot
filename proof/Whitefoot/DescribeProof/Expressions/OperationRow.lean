@@ -80,7 +80,8 @@ theorem applyRow_found (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed
       rw [nodes]
       exact List.mem_cons_of_mem _ memk
 
-private theorem mapM_contents {memo : List (String × Option Held)} : ∀ {xs : List String} {ws : List Owned},
+/-- Names that stand for owned values, in order, have the values as contents. -/
+theorem mapM_contents {memo : List (String × Option Held)} : ∀ {xs : List String} {ws : List Owned},
     xs.length = ws.length → (∀ x w, (x, w) ∈ xs.zip ws → contentIn memo x = some (.owned w)) →
       xs.mapM (contentValue memo) = some ws
   | [], [], _, _ => by simp

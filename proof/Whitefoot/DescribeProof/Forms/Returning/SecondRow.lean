@@ -230,7 +230,7 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [second]
     decide
-  rcases h.row ordinary jumps with source | blocked
+  rcases h.source_or_blocked ordinary jumps with source | blocked
   case inr => exact blocked _ _
   obtain ⟨pi, fuel, stmt, rowEq, row, image⟩ := h.second_row premises expressions writes none_ moves second
   have plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" := by
@@ -282,6 +282,27 @@ theorem second_exprs {s : Tree} {scope : List (String × String)} (moves : partM
   rw [same]
   exact back
 
+/-- An expression over the held values borrows no place where the one the source
+wrote for it does not. -/
+theorem second_plain (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) {pos : SPos} {move : PartMove}
+    (atoms : HeldAtoms move.held) {e : Tree} (is : e.prod = "expr") (inside : (pos, move.written e) ∈ typedExprs fn)
+    (value : borrowedOutright (move.written e) = none) : borrowedOutright e = none := by
+  cases e with
+  | leaf => rfl
+  | node prod kids =>
+    obtain rfl : prod = "expr" := is
+    cases h : borrowedOutright (.node "expr" kids) with
+    | none => rfl
+    | some p =>
+      have shape := h
+      unfold borrowedOutright at shape
+      split at shape
+      · next o q hk =>
+        have hk : kids = [.node "atom" [.node "borrow_expr" [o, q]]] := hk
+        subst hk
+        exact h.symm.trans (outright_back (a := .node "atom" [.node "borrow_expr" [o, q]]) reads hf atoms inside value)
+      · cases shape
+
 /-- **A return of values that a part move held**, none of which is given by a
 call. -/
 theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
@@ -295,6 +316,7 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name move.stmt = .returning)
     (calls : ∀ e, move.stmt.kids.filter (·.prod == "expr") = [e] → callOf (R.params src) (R.source src) e = none ∧
       declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
+    (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
     (spent : HeldSpent R src m s f strand move) (jumps : PlainJump R src m f strand) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
   have written := second_exprs moves
@@ -305,16 +327,32 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     refine h.return_typed premises.accepts premises.reads kind ?_
     rw [← written]
     exact List.mem_map_of_mem mem
+  have atoms : HeldAtoms move.held := by
+    have mem : move ∈ heldMoves (R.params src) (R.source src) fn f.point.pos f.point.phase := by
+      unfold heldMoves
+      rw [h.stands]
+      dsimp only
+      rw [← h.named, none_]
+      exact Option.mem_toList.2 moves
+    have held := held_reads (body_derived premises.reads h.mem) h.stands mem
+    exact fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩
+  have plain : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none := by
+    intro e mem
+    refine second_plain premises.reads h.mem atoms (by simpa using (List.mem_filter.1 mem).2) (inside e mem)
+      (values _ ?_)
+    rw [← written]
+    exact List.mem_map_of_mem mem
   refine h.second_step premises free ex others expressions writes none_ moves second (.inl kind) spent jumps
     fun pi fuel stmt returns row begun => ?_
   by_cases single : (move.stmt.kids.filter (·.prod == "expr")).length = 1
   · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
     refine one_takes returns row (by rw [stmt]; exact ret) (e := e) (by rw [stmt]; exact only)
-      (inside e (by rw [only]; exact List.mem_singleton.2 rfl)) (calls e only).1 (calls e only).2 ?_ begun
+      (inside e (by rw [only]; exact List.mem_singleton.2 rfl)) (calls e only).1 (calls e only).2 ?_
+      (plain e (by rw [only]; exact List.mem_singleton.2 rfl)) begun
     refine ((returning_opening opening).1 e ?_).1
     simp [rowExprs, ret, only]
   · refine several_takes returns row (by rw [stmt]; exact ret) (es := move.stmt.kids.filter (·.prod == "expr"))
-      (by rw [stmt]) (fun e is => single (by rw [is]; rfl)) inside (fun count d decl => ?_)
+      (by rw [stmt]) (fun e is => single (by rw [is]; rfl)) inside plain (fun count d decl => ?_)
       (h.stored_results premises free (newest_reached ex)) begun
     have fields := return_fields premises.reads.types premises.reads.places h.mem
       (h.listed premises.accepts premises.reads).2.2 h.stands kind written.symm

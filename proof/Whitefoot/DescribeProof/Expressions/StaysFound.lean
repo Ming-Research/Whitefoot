@@ -688,8 +688,6 @@ theorem resolves_later (h : Later S T v w) {ref : String} (known : Known S ref) 
   obtain ⟨selected, kept⟩ := resolves unheld held t ty content type refers
   exact ⟨source_later h known has_ selected, kept_later h known has_ kept⟩
 
-/-! ## A place in the later state -/
-
 /-- A place its acts name in a state is what they name later. -/
 theorem is_later (h : Later S T v w) {q : PlaceAt} {a : ArrivalAt σ} {p : Place} (is_ : q.Is S a v p) :
     q.Is T a w p := by
