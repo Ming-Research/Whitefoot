@@ -326,3 +326,4 @@ end ReferentVersionsTesting.Through
 #print axioms Kernel.ReferentVersions.CallCuts.of_paths
 #print axioms Kernel.ReferentVersions.AtFormals.atHeader
 #print axioms Kernel.ReferentVersions.AtFormals.headerEdges
+#print axioms Kernel.ReferentVersions.values_header
