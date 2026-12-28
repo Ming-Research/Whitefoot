@@ -29,13 +29,13 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   ∀ made earlier g strand store events entry given dests resume,
     CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume) →
     f = { g with point := resume } →
-  ∀ fn t, fn ∈ (R.source src).fns → g.point.fn = fn.name → stmtAt fn.body g.point.pos = some t →
+  ∀ (fn : SourceFn) (t : Tree),
   ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn, e.src = g.point →
   ∀ c, e.call = some c →
     Delivered (R.params src) (R.stateParams src) (R.source src) fn g.point t g.act dests entry resume e c →
   ∀ st inputs a1 args,
     ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args →
-    R.SlotsHold src g (R.reading src made earlier s g) inputs →
+    Here R src made earlier s g strand fn t st inputs →
     ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events
       (.call entry given dests resume) a1 args →
   ∀ a2 params result atEnd k rs,
@@ -60,7 +60,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   intro s f ready arrives made earlier g strand store events entry given dests resume row passes
   have before := soFar_before so row.before
   have plain := Others.ready_plain h free (newest_reached before.execution) row.ready
-  obtain ⟨z, fn, t, _, _, here⟩ := here_of h covered free before (so.before _ row.before) row.ready
+  obtain ⟨z, fn, t, st0, _, here⟩ := here_of h covered free before (so.before _ row.before) row.ready
     (SiteCode.has_of_ran h.contexts.sites plain row.row)
   have eq : z = strand := Option.some.inj (here.at_.symm.trans row.running)
   subst z
@@ -78,9 +78,19 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
     rcases landed.destination here.named here.stands with eq | ⟨_, _, _, init, next, empty, leaves⟩
     · exact eq
     · exact absurd empty (BlockBindings.atomic_leaves h.reads h.rows.formed here.mem here.stands init next leaves)
+  -- The edge fixes the state. Its argument run supplies the valuation
+  -- predicate, which need not be the one originally chosen by here_of.
+  have eqState := Option.some.inj (here.state.symm.trans at_.state)
+  subst st0
+  obtain ⟨state, v, found, holds, cov, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
+    inputs h.laws h.sound h.accepts.headers known.formed (traced_run at_.traced)
+  have eqCovered := Option.some.inj (found.symm.trans at_.state)
+  subst state
+  have actual : Here R src made earlier s g strand fn t st inputs :=
+    { here with admits := ⟨v, holds, cov⟩, traced := at_.traced, follows := initial, slots, started := at_.started }
   obtain ⟨b, out, taken, same, landing⟩ := takes s f ready arrives made earlier g strand store events
-    entry given dests resume row frame fn t here.mem here.named here.stands e live source c called landed
-    st inputs a1 args at_ slots argued a2 params result atEnd k rs kept post follow
+    entry given dests resume row frame fn t e live source c called landed
+    st inputs a1 args at_ actual argued a2 params result atEnd k rs kept post follow
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   exact call_way h free known parts so.execution ready arrives row closed moment here.mem live source point
     called at_ kept.same taken same landing
