@@ -541,7 +541,7 @@ theorem called_gives (reads : R.Reads src) {m : Machine SourcePt} {s : StrandId}
 /-- A call with a declared callee moves no part of an argument of its own. -/
 theorem accesses_none {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (given : CallEdges.Given (R.stateParams src) before info) : info.valueAccesses = [] := by
-  obtain ⟨dc, _, value, nm, result, site, made⟩ := given
+  obtain ⟨dc, _, value, nm, result, site, _, made⟩ := given
   unfold callInfoBy at made
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq

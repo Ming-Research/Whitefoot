@@ -21,26 +21,6 @@ open StateProof.Growing StateProof.ValueActs
 
 variable {σ : StateSetting}
 
-/-- What a path of steps reaches is no reference [REF-1]. -/
-theorem path_plain (laws : StateLaws σ) : ∀ {path : SPath} {t u : σ.Ty}, pathTy σ t path = some u →
-    (path ≠ [] ∨ σ.referent t = none) → σ.referent u = none
-  | [], t, u, h, how => by
-    have same : t = u := Option.some.inj h
-    rw [← same]
-    exact how.resolve_left fun no => no rfl
-  | .field f :: path, t, u, h, _ => by
-    obtain ⟨⟨i, t'⟩, found, h⟩ := Option.bind_eq_some_iff.1
-      (show ((σ.field t f).bind fun (_, t) => pathTy σ t path) = some u from h)
-    exact path_plain laws h (.inr (laws.part_plain t t' (.inl ⟨f, i, found⟩)))
-  | .payload vn f :: path, t, u, h, _ => by
-    obtain ⟨⟨i, t'⟩, found, h⟩ := Option.bind_eq_some_iff.1
-      (show ((σ.payloadField t vn f).bind fun (_, t) => pathTy σ t path) = some u from h)
-    exact path_plain laws h (.inr (laws.part_plain t t' (.inr (.inl ⟨vn, f, i, found⟩))))
-  | .index _ :: path, t, u, h, _ => by
-    obtain ⟨t', found, h⟩ := Option.bind_eq_some_iff.1
-      (show ((σ.element t).bind fun t => pathTy σ t path) = some u from h)
-    exact path_plain laws h (.inr (laws.part_plain t t' (.inr (.inr found))))
-
 /-- The acts of an evaluation leave every root its place. -/
 theorem operands_place : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
     OperandActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out → (∃ v, out v) →
@@ -71,7 +51,7 @@ them is the binding it was read from (`own`). -/
 theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : List (Act σ)} {a0 a : ArrivalAt σ}
     {inputs out : SValuation → Prop} {r : String} {v : SValuation} {h : Held} {ty rty : σ.Ty}
     (formed : st.actsFormed acts = true) (evals : OperandActs acts) (kept : st.temporariesKept [] acts = true)
-    (taken : ActsTaken σ st acts a0 a inputs out) (gives : GivesValue acts r) (holds : out v)
+    (ranges : RangeParents st acts) (taken : ActsTaken σ st acts a0 a inputs out) (gives : GivesValue acts r) (holds : out v)
     (covers : CoversUnder σ (st.applyAll acts) a v)
     (content : contentIn (evalAll σ v (st.applyAll acts)) ((st.applyAll acts).canon r) = some h)
     (refers : h.targets.isSome = true) (type : (st.applyAll acts).tyOf ((st.applyAll acts).canon r) = some ty)
@@ -118,7 +98,7 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
       rw [split_, ← called]
       exact has_of_mem (stay n mem)
     refine live_made laws w formed first step rest givesRef new now
-      (fun ref isParent => parent_live laws w (before.length + 1) (Nat.lt_succ_self _) formed evals kept first step
+      (fun ref isParent => parent_live laws w (before.length + 1) (Nat.lt_succ_self _) ranges formed evals kept first step
         isParent) (by rw [wf.canon known] at content; exact content) evals2 fun _ _ _ => ?_
     exact fun root ver p mem at_ => spare root ver p (by simp [mem]) (by rw [← place2]; exact at_)
   cases act with

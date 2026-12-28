@@ -492,10 +492,9 @@ def Act.divides? {σ : StateSetting} : Act σ → Option String
   | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
   | _ => none
 
-/-- The name an act gives a reference value it makes or reads. A part of a value is no
-reference [REF-1]. -/
+/-- The name an act gives a reference value it makes or reads. -/
 def Act.makesReference? {σ : StateSetting} : Act σ → Option String
-  | .form name .. | .formRange name .. | .refPart name .. | .slice name .. | .read name _ [] => some name
+  | .form name .. | .formRange name .. | .refPart name .. | .slice name .. | .read name .. => some name
   | _ => none
 
 /-- Whether an act can end a reference, or change what no root of the state reads. -/
@@ -526,7 +525,7 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
     let next := st.perform act
     let refers := fun (x : String) => ((st.tyOf (st.canon x)).bind σ.referent).isSome
     act.binds?.all (fun x => !refers x || made.contains (st.canon x)) &&
-      act.divides?.all (fun x => !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
+      act.divides?.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
       st.bindsWhole act &&
       next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
 

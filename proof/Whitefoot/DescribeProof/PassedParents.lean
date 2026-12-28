@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.LaterReads
 import Whitefoot.DescribeProof.PassedLive
 
 /-!
@@ -262,19 +263,87 @@ theorem parent_known {st : State σ} {act : Act σ} {ref : String} (formed : act
 theorem parent_divides (act : Act σ) : act.divides? = act.parent? := by
   cases act <;> first | rfl | (next sel _ => cases sel <;> rfl)
 
+/-- What a path of steps reaches is no reference [REF-1]. -/
+theorem path_plain (laws : StateLaws σ) : ∀ {path : SPath} {t u : σ.Ty}, pathTy σ t path = some u →
+    (path ≠ [] ∨ σ.referent t = none) → σ.referent u = none
+  | [], t, u, h, how => by
+    have same : t = u := Option.some.inj h
+    rw [← same]
+    exact how.resolve_left fun no => no rfl
+  | .field f :: path, t, u, h, _ => by
+    obtain ⟨⟨i, t'⟩, found, h⟩ := Option.bind_eq_some_iff.1
+      (show ((σ.field t f).bind fun (_, t) => pathTy σ t path) = some u from h)
+    exact path_plain laws h (.inr (laws.part_plain t t' (.inl ⟨f, i, found⟩)))
+  | .payload vn f :: path, t, u, h, _ => by
+    obtain ⟨⟨i, t'⟩, found, h⟩ := Option.bind_eq_some_iff.1
+      (show ((σ.payloadField t vn f).bind fun (_, t) => pathTy σ t path) = some u from h)
+    exact path_plain laws h (.inr (laws.part_plain t t' (.inr (.inl ⟨vn, f, i, found⟩))))
+  | .index _ :: path, t, u, h, _ => by
+    obtain ⟨t', found, h⟩ := Option.bind_eq_some_iff.1
+      (show ((σ.element t).bind fun t => pathTy σ t path) = some u from h)
+    exact path_plain laws h (.inr (laws.part_plain t t' (.inr (.inr found))))
+
+/-- For a range formed at a known root with a parent, the parent has a
+reference type unless it already has a holder. -/
+def RangeParents (st : State σ) (acts : List (Act σ)) : Prop :=
+  ∀ first rest name len root path ty mode lo hi ref e,
+    acts = first ++ .formRange name len root path ty (.interval mode lo hi (some ref)) e :: rest →
+    (st.applyAll first).holdersOf ref = [] →
+    ((valueTy (st.applyAll first) ref).bind σ.referent).isSome = true
+
+/-- For a part, the address computation reads the parent's referent type.
+For a slice of a run, formation checks the two types agree. -/
+theorem parent_type (laws : StateLaws σ) {st : State σ} {first rest : List (Act σ)}
+    {act : Act σ} {a b : ArrivalAt σ} {v : SValuation} {ref : String}
+    (ranges : RangeParents st (first ++ act :: rest)) (formed : act.formedIn (st.applyAll first) = true)
+    (took : ActTaken σ (st.applyAll first) v a b act) (parent : act.parent? = some ref)
+    (none_ : (st.applyAll first).holdersOf ref = []) :
+    ((valueTy (st.applyAll first) ref).bind σ.referent).isSome = true := by
+  cases act with
+  | formRange name len root path ty sel e =>
+    cases sel with
+    | interval mode lo hi p =>
+      obtain rfl : p = some ref := parent
+      exact ranges first rest name len root path ty mode lo hi ref e rfl none_
+    | _ => cases parent
+  | refPart name r path ty =>
+    cases parent
+    obtain ⟨_, _, _, _, _, _, place⟩ := took
+    obtain ⟨_, u, _, found⟩ := FormsProof.through_held place
+    exact Option.isSome_iff_exists.2 ⟨u, found⟩
+  | slice name len r mode lo hi ty e =>
+    cases parent
+    simp only [Act.formedIn, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at formed
+    obtain ⟨t, mem⟩ := List.exists_mem_of_ne_nil _ formed.1.1.2
+    have ok := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 formed.2 t mem)).1
+    unfold State.sliceFormed at ok
+    split at ok
+    · obtain ⟨u, found, eq⟩ := (Option.any_eq_true ..).1 (Bool.and_eq_true_iff.1 ok).2
+      have same := laws.same_ty _ _ eq
+      obtain ⟨_, _, at_, _⟩ := took
+      unfold valueTy
+      rw [found, ← same]
+      unfold sliceAt at at_
+      dsimp only at at_
+      split at at_
+      · next target _ _ _ h _ => rw [Option.bind_some, h]; rfl
+      · cases at_
+    · obtain ⟨u, found, _⟩ := (Option.any_eq_true ..).1 ok
+      exact Option.isSome_iff_exists.2 ⟨u, found⟩
+  | _ => cases parent
+
 /-- An act that makes a reference, but a read, gives it a new name. -/
 theorem makes_new {st : State σ} {act : Act σ} {name : String} (formed : act.formedIn st = true)
-    (is : operandAct act = true) (makes : act.makesReference? = some name) :
+    (is : operandAct act = true) (makes : act.makesReference? = some name)
+    (whole : ∀ root path, act = .read name root path → path = []) :
     act.givesReference = true ∧ st.has name = false ∧
       ((∃ root, act = .read name root []) ∨ (st.perform act).has name = true) := by
   cases act with
   | read n root path =>
-    cases path with
-    | cons _ _ => cases makes
-    | nil =>
-      cases makes
-      simp only [Act.formedIn, Bool.and_eq_true] at formed
-      exact ⟨rfl, (fresh_parts formed.1.1).1, .inl ⟨root, rfl⟩⟩
+    cases makes
+    obtain rfl := whole root path rfl
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact ⟨rfl, (fresh_parts formed.1.1).1, .inl ⟨root, rfl⟩⟩
   | form n root path ty extent =>
     cases makes
     cases extent with
@@ -299,13 +368,14 @@ theorem makes_new {st : State σ} {act : Act σ} {name : String} (formed : act.f
 /-- What an act takes a part or a run of is live where it is taken. -/
 theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : ArrivalAt σ} {inputs : SValuation → Prop} :
     ∀ (n : Nat) {first rest : List (Act σ)} {act : Act σ} {b c : ArrivalAt σ} {there after : SValuation → Prop}
-      {ref : String}, first.length < n → st.actsFormed (first ++ act :: rest) = true →
+      {ref : String}, first.length < n → RangeParents st (first ++ act :: rest) →
+      st.actsFormed (first ++ act :: rest) = true →
       OperandActs (first ++ act :: rest) →
       st.temporariesKept [] (first ++ act :: rest) = true → ActsTaken σ st first a0 b inputs there →
       ActsTaken σ (st.applyAll first) [act] b c there after → act.parent? = some ref →
       ∀ u, there u → CoversUnder σ (st.applyAll first) b u → LiveReference st a0 inputs first b there u ref
-  | 0, _, _, _, _, _, _, _, _, short, _, _, _, _, _, _ => absurd short (Nat.not_lt_zero _)
-  | n + 1, first, rest, act, b, c, there, after, ref, short, formed, evals, kept, taken, step, parent => by
+  | 0, _, _, _, _, _, _, _, _, short, _, _, _, _, _, _, _ => absurd short (Nat.not_lt_zero _)
+  | n + 1, first, rest, act, b, c, there, after, ref, short, ranges, formed, evals, kept, taken, step, parent => by
     intro u holds covers
     obtain ⟨formedFirst, tail⟩ := formed_append formed
     have wf := applyAll_wf laws w formedFirst
@@ -322,11 +392,17 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     have byHolder : (st.applyAll first).holdersOf ref ≠ [] → LiveReference st a0 inputs first b there u ref :=
       fun holders => .held _ _ _ _ _ (holder_valid_of valid idem holders) holders
     obtain ⟨now, keptThere, each⟩ := kept_split first kept
+    by_cases empty : (st.applyAll first).holdersOf ref = []
+    case neg => exact byHolder empty
+    have typed := parent_type laws ranges (formed_cons tail).1 took parent empty
     have asked : (st.applyAll first).holdersOf ref ≠ [] ∨ (st.applyAll first).canon ref ∈ now := by
       simp only [State.temporariesKept, Bool.and_eq_true] at keptThere
       have divided := keptThere.1.1.2
       rw [parent_divides, parent] at divided
       simp only [Option.all_some, Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at divided
+      unfold valueTy at typed
+      rw [typed] at divided
+      simp only [Bool.true_eq_false, false_or] at divided
       refine divided.imp_left fun some_ none_ => ?_
       rw [none_] at some_
       cases some_
@@ -344,7 +420,18 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     have evalsSince : OperandActs since := fun x mem => evals x (by simp [mem])
     have later : st.applyAll (before ++ act' :: since) = ((st.applyAll before).perform act').applyAll since :=
       RootTypes.applyAll_append st before (act' :: since)
-    obtain ⟨gives, new, how⟩ := makes_new one evalsAct makes
+    have whole : ∀ root path, act' = .read name root path → path = [] := by
+      intro root path eq
+      subst act'
+      by_contra nonempty
+      obtain ⟨t, u, _, reached, value⟩ := value_read laws w1 one
+      have plain := path_plain laws reached (.inl nonempty)
+      unfold valueTy at value typed
+      have ty := (keeps_acts laws w2 formed3).nodes.tyOf u value
+      rw [← later, is] at ty
+      rw [ty, Option.bind_some, plain] at typed
+      cases typed
+    obtain ⟨gives, new, how⟩ := makes_new one evalsAct makes whole
     by_cases has : ((st.applyAll before).perform act').has name = true
     · have named : (st.applyAll (before ++ act' :: since)).canon ref = name := by
         rw [← is]
@@ -353,8 +440,8 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
       refine .made before since act' b' c' b mid mid' there u ref h taken1 step' gives (by rw [named]; exact new)
         (by rw [named]; exact has) (fun ref' isParent u' holds' covers' => ?_) content (taken_unended still taken3)
       have shape : (before ++ act' :: since) ++ act :: rest = before ++ act' :: (since ++ act :: rest) := by simp
-      rw [shape] at formed evals kept
-      refine parent_live laws w n ?_ formed evals kept taken1 step' isParent u' holds' covers'
+      rw [shape] at formed evals kept ranges
+      refine parent_live laws w n ?_ ranges formed evals kept taken1 step' isParent u' holds' covers'
       simp only [List.length_append, List.length_cons] at short
       omega
     · -- an older value a read names

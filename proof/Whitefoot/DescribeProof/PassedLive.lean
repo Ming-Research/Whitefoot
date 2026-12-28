@@ -540,7 +540,7 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     have named := (named_after (a := c) (prior := there) fun v' _ covers' =>
       whole_named laws wb.wellFormed one plain isVer covers' at_ there_ valid).2
     have kept := FormsProof.value_kept laws rest ws.wellFormed later (fun act mem => operand_naming (evals act mem))
-      (fun w' from_ _ => named w' from_) v holds covers
+      (fun w' from_ _ => (named w' from_).1) v holds covers
     obtain rfl : h' = h := Option.some.inj (kept.symm.trans content)
     have isValid : σ.refValid c.history q.root = true := by
       unfold holderValid at valid
