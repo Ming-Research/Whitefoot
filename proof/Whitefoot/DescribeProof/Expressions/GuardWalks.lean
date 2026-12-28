@@ -15,8 +15,8 @@ defined, and a binding it reads that holds a reference is valid in the trace.
 What takes a place, or writes, the test refuses itself.
 
 The header of the statement the strand waits at is the one its source gives it
-(`waitingHeader_of_rows`), since it names no object beside its target
-(`StrandShape.alone`), and its whole test is checked (`guard_checked`). The
+(`waitingHeader_of_rows`), but for the objects beside its target, which the row
+read, and its whole test is checked (`guard_checked`). The
 link to the typed guard tree uses `GuardPositions` in `Guards.lean` (#2225).
 -/
 
@@ -93,35 +93,35 @@ end Ends
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
-  {prior : List (Machine SourcePt)} {o : ObjId} {E : Prop}
+  {prior : List (Machine SourcePt)} {o : ObjId} {objects : List ObjId} {E : Prop}
 
 /-- What a check of a test's reads gives of each: it is defined, and of no
 one-word cell, and where it is of a whole binding of the activation that holds
 a reference, the reference is valid. -/
-def ReadsGood (m : Machine SourcePt) (f : Frame SourcePt) (o : ObjId) (check : Test → List Access → Bool) : Prop :=
+def ReadsGood (m : Machine SourcePt) (f : Frame SourcePt) (objects : List ObjId) (check : Test → List Access → Bool) : Prop :=
   ∀ q k acc, check (.read q k) acc = true → (∀ w, q.root ≠ .word w) ∧
-    ({ kind := .read, place := q } : Access).defined m.store [o] = true ∧
+    ({ kind := .read, place := q } : Access).defined m.store objects = true ∧
     ∀ y held, q = Place.binding f.readAct y → m.store.get? q = some held → held.targets = none ∨
       Kernel.refValid m.trace (.binding f.readAct y) = true
 
 /-- The test of a guard stands before `row`, beside an arrival whose store
 holds the same and that has the references valid in the trace. -/
 structure GuardAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
-    (o : ObjId) (check : Test → List Access → Bool) (row : Row Bool) (st : State (R.setting src))
+    (objects : List ObjId) (check : Test → List Access → Bool) (row : Row Bool) (st : State (R.setting src))
     (a : ArrivalAt (R.setting src)) : Prop where
-  checked : ∃ acc, (rowTest row).attemptsAll [o] check m.store acc = true
+  checked : ∃ acc, (rowTest row).attemptsAll objects check m.store acc = true
   same : FormsProof.Alike m.store a.store
   valid : ValidWith m s f.readAct [] st a
 
 /-- The next read of a checked test. -/
-theorem checked_read {check : Test → List Access → Bool} (good : ReadsGood m f o check) {p : Place}
+theorem checked_read {check : Test → List Access → Bool} (good : ReadsGood m f objects check) {p : Place}
     {k : Held → Row Bool} {acc : List Access}
-    (all : (rowTest (.read p k)).attemptsAll [o] check m.store acc = true) :
-    (∀ w, p.root ≠ .word w) ∧ ({ kind := .read, place := p } : Access).defined m.store [o] = true ∧
+    (all : (rowTest (.read p k)).attemptsAll objects check m.store acc = true) :
+    (∀ w, p.root ≠ .word w) ∧ ({ kind := .read, place := p } : Access).defined m.store objects = true ∧
       (∀ y held, p = Place.binding f.readAct y → m.store.get? p = some held → held.targets = none ∨
         Kernel.refValid m.trace (.binding f.readAct y) = true) ∧
       ∃ x, m.store.get? p = some x ∧
-        (rowTest (k x)).attemptsAll [o] check m.store (acc ++ [{ kind := .read, place := p }]) = true := by
+        (rowTest (k x)).attemptsAll objects check m.store (acc ++ [{ kind := .read, place := p }]) = true := by
   have first : check (.read p fun h => rowTest (k h)) acc = true := by
     simp only [rowTest, Test.attemptsAll, Bool.and_eq_true] at all
     exact all.1
@@ -141,8 +141,8 @@ theorem checked_read {check : Test → List Access → Bool} (good : ReadsGood m
 
 /-- A read is defined alike in two stores that hold the same. -/
 theorem alike_defined {t : Store} (same : FormsProof.Alike m.store t) (p : Place) :
-    ({ kind := .read, place := p } : Access).defined t [o] =
-      ({ kind := .read, place := p } : Access).defined m.store [o] := by
+    ({ kind := .read, place := p } : Access).defined t objects =
+      ({ kind := .read, place := p } : Access).defined m.store objects := by
   have exists_ : t.placeExists p = m.store.placeExists p := same.placeExists p.path trivial
   have holds : t.holds p = m.store.holds p := same.holds p.path trivial
   unfold Access.defined
@@ -166,10 +166,10 @@ theorem valid_of_trace {st : State (R.setting src)} {a : ArrivalAt (R.setting sr
   simpa using kept
 
 /-- A guard's test walks the guard's expression. -/
-def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o check) :
+def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f objects check) :
     Walking (R.setting src) Bool f.readAct E where
-  Ends := fun t W e => TestWalks [o] t W e
-  Stands := fun row _ st a => GuardAt R src m s f o check row st a
+  Ends := fun t W e => TestWalks objects t W e
+  Stands := fun row _ st a => GuardAt R src m s f objects check row st a
   Left := fun _ _ _ _ _ _ => True
   Edge := EdgeOf R src m prior s f
   where_ := fun p => p
@@ -215,14 +215,14 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
 
 /-- The end a guard's test has is what `WalkTaken` asks of the one a statement
 names. -/
-theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} {good : ReadsGood m f o check}
+theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} {good : ReadsGood m f objects check}
     {W : (α → Row Bool) → Row Bool} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} {acc : List RowEvent}
     {k : α → Row Bool} {acts : List (Act (R.setting src))} {says : Says (R.setting src) α} {like : α → α → Prop}
     {target : List ActPath}
     (walked : Evaluated (guardWalking (R := R) (src := src) (s := s) (prior := prior) (E := E) check good) W k acts says
       like target acc st a held)
-    {fin : WalkEnd α} (walk : TestWalks [o] a.store W fin) :
+    {fin : WalkEnd α} (walk : TestWalks objects a.store W fin) :
     WalkTaken st acts a held (fun _ _ => True) (says (st.applyAll acts)) target fin := by
   obtain ⟨fin', here, taken⟩ := walked.taken
   have one := TestWalks.unique here walk
@@ -245,37 +245,43 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
 /-! ## Where the test begins -/
 
 /-- The test of the statement a strand waits at is checked at every read, where
-no other strand holds the object: the header is the source's, which names no
+no other strand holds an object of the statement: the header is the source's,
+but for the objects beside the target, which the row reads, and names no
 one-word cell. -/
 theorem guard_checked (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (live : m.ended = none)
     (found : m.strand? s = some strand) (idle : strand.pending = []) {header : Atomic} {seen : List (Held × Nat)}
     {next : SourcePt} {callers : List (Frame SourcePt)} (mode : strand.mode = .atomic o header seen next)
     (frames : strand.frames = f :: callers)
-    (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false) :
-    header = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct ∧
-      ∃ check, ReadsGood m f o check ∧
-        ((atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test (seen.map (·.1))).attemptsAll [o] check
-          m.store [] = true := by
+    (alone : (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false) :
+    header = { atomicHeaderAt (R.params src) (R.source src) f.point f.readAct with beside := header.beside } ∧
+      ∃ check, ReadsGood m f (header.held o) check ∧
+        ((atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test (seen.map (·.1))).attemptsAll
+          (header.held o) check m.store [] = true := by
   have mem : strand ∈ m.strands := List.mem_of_find?_eq_some found
   have own : f.readAct = f.act := read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
-  obtain ⟨good, run⟩ := owned_reached h free reach
-  have same : header = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct := by
+  have same : header =
+      { atomicHeaderAt (R.params src) (R.source src) f.point f.readAct with beside := header.beside } := by
     obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (c := R.started src start received)
       (SiteCode.givesHeaders (R.code src)) reach mem mode
     rw [frames] at stack
     cases stack
-    rw [((reached_strands good.1 good.2.2.1).2.2 strand mem).alone _ _ _ _ mode] at same
     rw [own]
     rw [(R.code src).headerAt_source
       (never_member h free reach found (by rw [frames]; exact List.mem_cons_self))] at same
-    exact same.trans (atomicHeaderBy_beside _ _ _ _ _)
+    exact same
+  obtain ⟨good, run⟩ := owned_reached h free reach
   have words : header.words[seen.length]? = none := by
-    rw [same, atomicHeaderBy_words]
+    rw [same]
+    show (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).words[seen.length]? = none
+    rw [atomicHeaderBy_words]
     rfl
   obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good (h.ownership.headers free) h.ownership.named live found
     idle mode words alone frames
-  refine ⟨same, check, fun q k acc ok => ?_, by rw [← same]; exact all⟩
+  have test : header.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test := by
+    have tests := congrArg Atomic.test same
+    exact tests
+  refine ⟨same, check, fun q k acc ok => ?_, by rw [← test]; exact all⟩
   obtain ⟨cell, defined, valid⟩ := each q k acc ok
   refine ⟨cell, defined, fun y held at_ get => ?_⟩
   rw [own] at at_ ⊢
