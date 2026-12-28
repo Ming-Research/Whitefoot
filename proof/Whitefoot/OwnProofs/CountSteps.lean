@@ -1135,6 +1135,46 @@ theorem strand_step (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R
   rw [eq]
   exact (step keeps bare exits starts reach run count listed hu).imp committed id
 
+/-- The strong count or the trace of an external end, which leaves the
+machine's handles in place. -/
+abbrev Balance (R : Realized C P Ty) (m : Machine P) (hist : Option (List (ObjId × Ty))) : Prop :=
+  Count R (fun _ => 0) m hist ∨ (m.ended.isSome = true ∧ HandlesCountedIn m ∧ EndsByHost m.trace)
+
+/-- One edge uses only the source agreement. The two history obligations
+are vacuous when counting without creation types. -/
+theorem advance (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
+    (starts : StartsWalkTheirType R) (here : R.Reached m) (run : R.AgreedRun m)
+    {m' : Machine P} {src : StepSource} (taken : stepAt R.code R.env m src = some m')
+    (old : Balance R m hist)
+    (listed : ∀ s, src = .strand s → Listed R hist hist' m s)
+    (typed : ∀ s, src = .host s → ∀ H, hist' = some H → HandleTypes.Passed R H m m') :
+    Balance R m' hist' := by
+  cases src with
+  | strand s =>
+    rcases old with old | ⟨done, _⟩
+    · exact strand_step keeps bare exits starts here run old (listed s rfl) taken
+    · obtain ⟨_, _, hu⟩ := stepBy_next (s := s) taken
+      rw [(stepStrand_next_shape hu).1] at done
+      cases done
+  | host s =>
+    rcases old with old | ⟨done, _⟩
+    · exact .inl (CountHost.production bare here run old (typed s rfl) taken)
+    · obtain ⟨_, _, _, _, _, live, _⟩ := HostCalls.produced_strands taken
+      rw [live] at done
+      cases done
+  | terminate =>
+    have counted : HandlesCountedIn m := old.elim Count.counted fun h => h.2.1
+    obtain ⟨status, ended, _, _, _, _, _, traced⟩ := stepAt_terminate taken
+    have recorded := (ReleaseTrace.of_reaches (R := R) reachableWellFormed here.1 here.2.2.1).1
+    exact .inr ⟨by rw [ended]; rfl, counted.terminate taken, .inl ⟨_,
+      by rw [traced recorded, Array.toList_push]; exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩⟩
+
+theorem advance_untyped (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (here : R.Reached m) (run : R.AgreedRun m) {m' : Machine P} {src : StepSource}
+    (taken : stepAt R.code R.env m src = some m') (old : Balance R m none) : Balance R m' none :=
+  advance keeps bare exits starts here run taken old (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h)
+
 /-- A machine that has not ended, each before it reached, holds its handles at
 the types of the creations on each path to it, in a run some machine of which
 is reached (`base`), which says what the start is. -/
@@ -1146,9 +1186,10 @@ theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R
       m.ended = none → Count R (fun _ => 0) m (some H) := by
   have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × Ty)}, R.Reached m → Grows R H H' m s →
       stepAt R.code R.env m (.strand s) = some m' → Count R (fun _ => 0) m (some H) →
-      m'.ended = none → Count R (fun _ => 0) m' (some H') := fun reach grows taken old live =>
-    (strand_step keeps bare exits starts reach (runs _ reach) old
-      (fun _ eq => ⟨rows, plain, _, rfl, Option.some.inj eq ▸ grows⟩) taken).resolve_right fun done => by
+      m'.ended = none → Count R (fun _ => 0) m' (some H') := fun {_ _ _ H H'} reach grows taken old live =>
+    (advance (hist := some H) (hist' := some H') keeps bare exits starts reach (runs _ reach) taken (.inl old)
+      (fun _ same => by cases same; exact fun _ eq => ⟨rows, plain, _, rfl, Option.some.inj eq ▸ grows⟩)
+      (fun _ same => by cases same)).resolve_right fun done => by
         have ended := done.1
         rw [live] at ended
         cases ended
@@ -1178,10 +1219,15 @@ theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R
         rw [← Option.some.inj (found.symm.trans running.2.2.1), mode] at runs
         cases runs
       have old := ih (fun _ _ path next => here.before path next) alive
-      exact CountHost.production bare here (runs _ here) old (fun _ eq => by
-        rw [← Option.some.inj eq]
-        exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept here.1 still)
-          (StatementBindings.production_back here taken)) taken
+      refine (advance (hist := some H) (hist' := some H) keeps bare exits starts here (runs _ here) taken (.inl old)
+        (fun _ same => by cases same) ?_).resolve_right (fun done => by
+          have ended := done.1
+          rw [live] at ended
+          cases ended)
+      intro _ _ _ eq
+      rw [← Option.some.inj eq]
+      exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept here.1 still)
+        (StatementBindings.production_back here taken)
     | terminate =>
       obtain ⟨_, ended, _⟩ := stepAt_terminate taken
       rw [ended] at live
@@ -1197,25 +1243,7 @@ theorem counted (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (e
   | start _ _ => exact .inl (start (hist := none) reach fun _ h => by cases h)
   | @step m m' src run taken _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) taken
-    cases src with
-    | strand s =>
-      rcases old here with old | ⟨done, _⟩
-      · exact strand_step (hist' := none) keeps bare exits starts here run old (fun _ h => by cases h) taken
-      · obtain ⟨_, _, hu⟩ := stepBy_next (s := s) taken
-        rw [(stepStrand_next_shape hu).1] at done
-        cases done
-    | host s =>
-      rcases old here with old | ⟨done, _⟩
-      · exact .inl (CountHost.production (hist' := none) bare here run old (fun _ h => by cases h) taken)
-      · obtain ⟨_, _, _, _, _, live, _⟩ := HostCalls.produced_strands taken
-        rw [live] at done
-        cases done
-    | terminate =>
-      have counted : HandlesCountedIn m := (old here).elim Count.counted fun h => h.2.1
-      obtain ⟨status, ended, _, _, _, _, _, traced⟩ := stepAt_terminate taken
-      have recorded := (ReleaseTrace.of_reaches (R := R) reachableWellFormed here.1 here.2.2.1).1
-      exact .inr ⟨by rw [ended]; rfl, counted.terminate taken, .inl ⟨_,
-        by rw [traced recorded, Array.toList_push]; exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩⟩
+    exact advance_untyped keeps bare exits starts here run taken (old here)
 
 end CountSteps
 

@@ -25,7 +25,8 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (source : R.Reached u) (run : R.AgreedRun u)
     (step : stepAt R.code R.env u src = some m) : HandlesCountedIn m := by
-  have result := CountSteps.counted (m := m) keeps bare exits starts source run
+  have result := CountSteps.advance_untyped keeps bare exits starts source run step
+    (CountSteps.counted keeps bare exits starts source run)
   exact result.elim StrandCount.Count.counted fun done => done.2.1
 
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
