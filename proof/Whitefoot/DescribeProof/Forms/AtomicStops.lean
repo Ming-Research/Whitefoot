@@ -96,14 +96,9 @@ theorem atomic_stops (h : DescribePremises w permits src env start received)
     simp only [stmtRow, first, early0, stmt, kind, scope, fuels, ↓reduceIte] at stood ⊢
     split at stood
     · rename_i why err
-      rw [err]
       exact does_outside fun owner => absurd owner (choice_other err)
-    · rename_i choice no
-      rw [choice, no]
-      exact does_outside fun owner => absurd owner (by decide +kernel)
-    · rename_i k ro entry choice enter
-      rw [choice, enter]
-      refine does_handles reads H.reach_plain known ?_ made H.along (by rw [List.nil_append]; exact edge) stood ?_
+    · exact does_outside fun owner => absurd owner (by decide +kernel)
+    · refine does_handles reads H.reach_plain known ?_ made H.along (by rw [List.nil_append]; exact edge) stood ?_
       · intro p mem
         obtain ⟨seen, place⟩ := KnownReferents.handle_seen h.reads H.mem H.stands kind mem
         exact ⟨.inl (seen.place place), place⟩
