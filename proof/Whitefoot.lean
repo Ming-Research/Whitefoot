@@ -139,6 +139,7 @@ import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
+import Whitefoot.StateProof.EntriesWord
 import Whitefoot.StateProof.Fits
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
@@ -809,6 +810,7 @@ import Whitefoot.OwnProofs.ExitRootKept
 import Whitefoot.OwnProofs.ExitRowKept
 import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.ExitBinderSet
+import Whitefoot.OwnProofs.WordsKept
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.ExitControlSame
 import Whitefoot.OwnProofs.ExitScopeOwn
@@ -971,6 +973,7 @@ import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.WordsThere
 import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.CountedRuns
@@ -1070,6 +1073,7 @@ import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
 import Whitefoot.CallProof.Widened
 import Whitefoot.CallProof.Covers
+import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
 import Whitefoot.CallProof.Named
@@ -1542,6 +1546,8 @@ import Whitefoot.SafetyPremises.Composition
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
+import Whitefoot.SafetyProof.CallPrefix
+import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.States
@@ -1654,9 +1660,16 @@ import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
 import Whitefoot.DescribeProof.Headers.Apart
+import Whitefoot.DescribeProof.Headers.Back
 import Whitefoot.DescribeProof.Headers.Binder
+import Whitefoot.DescribeProof.Headers.Body
+import Whitefoot.DescribeProof.Headers.Carry
 import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Headers.Entries
+import Whitefoot.DescribeProof.Headers.Further
+import Whitefoot.DescribeProof.Headers.Placing
+import Whitefoot.DescribeProof.Headers.Records
+import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.DescribeProof.ClauseReads.CallsKeep
@@ -1753,6 +1766,7 @@ import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.InstanceArguments
 import Whitefoot.DescribeProof.RowCalls
+import Whitefoot.DescribeProof.CalleeNames
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls

@@ -74,6 +74,7 @@ import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseOwnership
+import Fixtures.PrefixInduction
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseCalls
@@ -207,12 +208,15 @@ import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
 import Fixtures.RangeMeasures
 import Fixtures.MapMeasures
+import Fixtures.SelectedLength
+import Fixtures.SelectedLengthTesting
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipHandleCycle
+import Fixtures.ObjectContents
 import Fixtures.CountedRuns
 import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
@@ -355,6 +359,7 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.DecisionCells
 import Fixtures.StatedFormsTesting
 import Fixtures.OwnershipHostTesting
 import Fixtures.OwnershipHostCornersTesting
@@ -389,6 +394,7 @@ import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
 import Fixtures.SuppliedCallTesting
+import Fixtures.CalleeNames
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
@@ -400,6 +406,8 @@ import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
+import Fixtures.IterationInputs
+import Fixtures.LoopStretches
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
 import Fixtures.SelectedReferencesTesting
@@ -422,6 +430,7 @@ import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.ArgumentStops
 import Fixtures.InstanceModes
+import Fixtures.UnobservedReferent
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
@@ -475,6 +484,7 @@ import Fixtures.MemberReads
 import Fixtures.MemberBounds
 import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
+import Fixtures.CallPrefix
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
 import Fixtures.WrittenBack

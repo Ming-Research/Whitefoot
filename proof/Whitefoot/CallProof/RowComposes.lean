@@ -211,7 +211,8 @@ theorem written_named {prog : Prog T K} {r : Realization T P} {m : Machine P} {f
 activation was passed, lies under each cut of a path that the call's node
 contributes as written, up to an unknown descendant [EFF-2, OP-12, HOST-3]. -/
 theorem written_by_node {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
-    (accepts : Accepted prog r.states) (real : RealizesCalls c env prog r)
+    (accepts : Accepted prog r.states) (nodesReal : CallNodesRealized c prog r)
+    (dests : DestinationsRealizedAt c env prog r m)
     (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {store : Store}
     {evs : List RowEvent} {ctl : Control P} (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
@@ -222,7 +223,7 @@ theorem written_by_node {c : C} {env : Env} {prog : Prog T K} {r : Realization T
       d ∈ r.placesAt m fr fn i y.path ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ q ∈ r.placesAt m fr fn i (y.path.upTo n), q.covers d = true := by
   obtain ⟨_, nodes⟩ := accepted_body accepts hf hb
-  have realized := real.1 fr.point fr.act fn i f b site hf hb
+  have realized := nodesReal fr.point fr.act fn i f b site hf hb
   have ni : i ≠ b.normalExit := by
     intro e
     unfold NodeRealized at realized
@@ -249,7 +250,7 @@ theorem written_by_node {c : C} {env : Env} {prog : Prog T K} {r : Realization T
       | host => exact False.elim owned
       | _ => cases hd
   obtain ⟨site', x, callee, node, found, kind⟩ := call
-  have places := real.2.1 m s st fr fn i f b store evs ctl run site hf hb result
+  have places := dests s st fr fn i f b store evs ctl run site hf hb result
   rw [node] at places
   obtain ⟨y, contributed, write, path, named⟩ := written_named node found kind places hd passed
   have bound : i < b.nodes.length := by
@@ -296,7 +297,7 @@ theorem writtenBackCovered {c : C} {env : Env} {prog : Prog T K} {r : Realizatio
     WrittenBackCoveredAt c env prog r m := by
   intro s st fr fn i f b store evs ctl run site hf hb result d hd passed
   obtain ⟨bound, y, contributed, write, ⟨z, root⟩, _, over⟩ :=
-    written_by_node accepts real paths targets run site hf hb result hd passed
+    written_by_node accepts real.1 (real.2.1 m) paths targets run site hf hb result hd passed
   obtain ⟨e, member, same, cuts⟩ := ViewsProof.exhibited_cut (self := f.boundary) bound contributed root
   refine ⟨e, member, same.trans write, fun n len => ?_⟩
   obtain ⟨anchored, path'⟩ := cuts n len

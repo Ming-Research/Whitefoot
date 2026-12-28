@@ -1568,7 +1568,7 @@ open SourceCopies
 theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c.base.source) (pt : SourcePt)
     (act : ActId) : RowPlain (Code.rowAt c pt act) := by
   exact c.rowAt_cases pt act (fun _ _ => siteRow_plain names _ _ _) (sourceRowWith_plain names pt act)
-    (fun _ => plainRow_plain names pt act) finishRet (fun _ _ _ _ => memberCallRow_plain names pt _)
+    (fun _ => plainRow_plain names pt act) finishRet (fun w => w.handBack_plain act) (fun _ _ _ _ => memberCallRow_plain names pt _)
     fun w _ _ => w.row_plain act (plainRow_plain (c := c.marking)
       ⟨names.source, names.target, names.release, names.remaining⟩ _ act)
 

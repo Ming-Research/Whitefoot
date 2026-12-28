@@ -103,8 +103,7 @@ private theorem returned_of (h : DescribePremises w permits src env start receiv
   -- The function the activation runs, in the three views.
   have body : (R.bodies src)[W.call.fn]? = some W.body := begun.under.body
   obtain ⟨j, point⟩ := begun.point path reach running res ours
-  obtain ⟨f', _, name', at_⟩ := h.callees.functions k.point W.call.fn j point
-  have fname : f.name = w.views.name W.call.fn := name.symm.trans (at_.trans name')
+  have fname : f.name = w.views.name W.call.fn := (h.callees.functions k.point W.call.fn j point).source f hf name
   obtain ⟨boundary, of_name, params, _⟩ := ViewsProof.body_view h.ownership.views.agree body
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by
     rw [fname]
@@ -189,7 +188,7 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
     subst strand
     rw [depth] at path
     have reach₀ := (Others.owned_reached h free (.refl _)).1
-    obtain ⟨b, body, _⟩ := StartState.entry_body reach₀.1
+    obtain ⟨b, body, _⟩ := reach₀.2.2.2.2.2
     exact returned_of h code (CallWrites.start_begun reach₀ body) (CallWrites.start_checked reach₀ body) path ownedₙ
       running res act hf name entered owed ht through param apart
       (fun boundary of_name _ p _ _ rd hrd eq u ts given targets place chosen =>
@@ -201,7 +200,8 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
     obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, point, caller, atNode, last, called, _, body, _, of_name, params,
       compared⟩ := call_sides h from_.1 from_.2.2.2.2.2.1 (SharesKept.running_of from_ pending₀ mode₀ stack) stack row
     obtain ⟨pos, begun, checked, clear⟩ :=
-      CallWrites.call_checked from_ pending₀ mode₀ stack row point caller atNode last called body
+      CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path.above))
+        pending₀ mode₀ stack row point caller atNode last called body
     refine returned_of h code begun checked path ownedₙ running res act hf name entered owed ht through param apart
       (fun boundary' of' i' p' hi mode' rd hrd eq u ts given targets => ?_) root refers
     obtain rfl := Option.some.inj (of_name.symm.trans of')

@@ -25,8 +25,8 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
     {acc : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access acc value)
     {x : String} {h : Held} (read : ReadsBinding d acc x h) :
     h.targets = none ∨ FirstEvent.Valid d.input.holders x := by
-  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-  have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+  obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+  have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
     nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
   rw [Nat.zero_add] at inside
@@ -43,7 +43,7 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
       (h.targets = none ∨ FirstEvent.Valid (d.after []).holders x) :=
     { writes := by
         rintro ⟨write, _⟩
-        exact absurd ((RowOwners.match_loc T.matched).1.trans write) read.kind
+        exact absurd ((matched_kind T.matched).1.trans write) read.kind
       operands := by
         intro xs rest right' made clean places inside
         obtain ⟨l, y, r, left', q, hx, before, reads, hq, at_⟩ := attempted_operand inside
@@ -55,7 +55,10 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
         ((bare_usable I eq count reads ready parts named).reads_named read T mem).imp_right And.left
       takes := by
         rintro q kind mark _ ready parts named reads rfl
-        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp)) }
+        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp))
+      words := by
+        rintro _ _ _ made
+        cases made }
   exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun _ _ h => by cases h) eq cases_
 

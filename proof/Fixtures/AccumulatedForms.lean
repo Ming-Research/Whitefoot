@@ -307,8 +307,10 @@ def byRow (row : String) : CellBy :=
 watched. -/
 def ends (c : Forced) (env : Env) (ps : List Place) : List (Option (List (Option Held) × Machine SourcePt)) :=
   let start := Machine.start c
+  let w : Watching := ⟨ps, []⟩
   picks.map fun pick =>
-    (along c env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map (·.2)
+    (along c env.unordered pick (fun _ => true) w fuel true (last w w.none start) start).map
+      fun (_, vs, m) => (vs.values, m)
 
 /-- `a` of the program whose temporary is read after the write, on every
 schedule. -/

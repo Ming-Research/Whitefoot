@@ -2,6 +2,7 @@ import Lean
 import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
+import Whitefoot.Prelude.Supplied
 import Whitefoot.Walk
 import Whitefoot.SecondCaseBodies
 
@@ -203,7 +204,11 @@ def rows : List TRow := [
   { name := "DecisionCell", handle := true, releaseAction := true, object := some (.word, "DecisionState") },
   { name := "Option<u64>", copy := true, variants := [[], ["u64"]] },
   { name := "Shared<FrozenLink>", handle := true, releaseAction := true, object := some (.shared, "FrozenLink") },
-  { name := "FrozenLink", variants := [[], ["Shared<FrozenLink>", "Frozen<Frozen<u64>>"]] }]
+  { name := "FrozenLink", variants := [[], ["Shared<FrozenLink>", "Frozen<Frozen<u64>>"]] },
+  { name := "Frozen<DecisionState>", handle := true, releaseAction := true, object := some (.frozen, "DecisionState") },
+  { name := "Shared<DecisionState>", handle := true, releaseAction := true, object := some (.shared, "DecisionState") },
+  { name := "Verdict", fields := ["DecisionCell", "u8"] },
+  { name := "Shared<Verdict>", handle := true, releaseAction := true, object := some (.shared, "Verdict") }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -704,6 +709,16 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
         .finish (.goto (fn, succAt node (if tag == v then 0 else 1)))
   | e => evRow c b act st k e (.finish (.goto next))
 
+/-- The row of a node that reads or claims the word of the cell a reference
+variable names and returns what it holds after: the one the supplied functions
+of [PRE-1] run (`Prelude.decision`). A claim's value is the literal operand of
+the operation the node returns; with none the word is read. -/
+def decisionRow (act : ActId) (h : RPlace T) (s : Src T) : Row Pt :=
+  match h, s with
+  | ⟨.binding r, [.deref]⟩, .op _ [] => .read (Place.binding act r) fun cell => Prelude.decision cell none
+  | ⟨.binding r, [.deref]⟩, .op _ [.lit v] => .read (Place.binding act r) fun cell => Prelude.decision cell (some v)
+  | _, _ => .outside "a decision this lowering does not lower"
+
 /-- The events of a node in order from its event at index `k`, the last
 ending with its control. A self-tail call and the scope exit after it end in
 one transfer, which binds what the call passes in the next activation and
@@ -714,6 +729,7 @@ def evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node
   | k, st, [e] => lastRow L c b fn act node st rel ends k e
   | k, st, e :: e' :: es =>
     match e, e', es with
+    | .decide h _, .ret [s] _, [] => decisionRow act h s
     | .call f args _ _ true, .scopeExit _, [] =>
       argsRow b act args fun hs => .finish (.tail (f, 0) (bindingsOf L.prog[f]? hs) rel)
     | _, _, _ => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 (e' :: es))
