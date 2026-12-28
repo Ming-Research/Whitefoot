@@ -1707,6 +1707,8 @@ import Whitefoot.DescribeProof.ReturnApart
 import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.BodyDelivery
 import Whitefoot.DescribeProof.ReturnSlots
+import Whitefoot.DescribeProof.ReturnFinish
+import Whitefoot.DescribeProof.CallerBack
 import Whitefoot.DescribeProof.ReturnLeaves
 import Whitefoot.DescribeProof.ReturnTrace
 import Whitefoot.DescribeProof.ReturnVersions

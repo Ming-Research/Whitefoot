@@ -66,7 +66,7 @@ theorem placed_refs {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} {act :
 
 /-- When the machine has performed the result writes, its own trace
 accounts for the last binding of each remaining reference. A leaving
-postponed to the walk is of a name no reference selected. -/
+postponed to the walk is of a name no valid reference selects. -/
 theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting src))}
     {b : ArrivalAt (R.setting src)} {out : SValuation → Prop} {Z : Root → Prop}
     (reads : ReadsTrace (R.setting src) (R.history src))
@@ -80,7 +80,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
     (within : ∀ x h, m.store.get? (Place.binding f.readAct x) = some h →
       refValid m.trace (.binding f.readAct x) = true → ∀ q ∈ heldPlaces h, Z q.root)
     (left : ∀ a ∈ gone, ∃ x, a = .leave x ∧ b.place x = some (.binding f.readAct x) ∧
-      Unreferred m.trace (.binding f.readAct x))
+      Unselected m.trace (.binding f.readAct x))
     (versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
       versionsFollow (R.setting src) (S.applyAll gone) v b = true)
     (slots : ∀ v, out v → CoversUnder (R.setting src) S b v →

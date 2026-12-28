@@ -2732,6 +2732,15 @@ theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fr
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
   (rowRefs h run (idle h run) (reached h).1 res).accessible hv ht
 
+/-- Whatever holds a reference before the row's control runs is a binding. -/
+theorem referenceAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {r : Root} {v : Held} {ts : List Place} (hv : t.root? r = some v) (ht : v.targets = some ts) :
+    ∃ a x, r = .binding a x := by
+  obtain ⟨a, x, eq, _⟩ := rowRefs h run (idle h run) (reached h).1 res r v (ov_root?_mem hv) ts ht
+  exact ⟨a, x, eq⟩
+
 /-- A reference a row records selects only what its binding's activation may,
 even where a later event of the row takes it out of the store. -/
 theorem recordedByRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
