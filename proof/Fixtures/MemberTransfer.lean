@@ -618,7 +618,7 @@ theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true
       rcases entry with eq | eq <;> cases eq <;> intro own <;> cases own
     · have binding : a.place.root.immutableB = false := by rw [place]; rfl
       simp only [binding, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨⟨.write, none, false, false, false⟩, List.mem_cons_self, rfl, fun _ => rfl, .inl rfl⟩
+      exact ⟨⟨.write, none, false, false⟩, List.mem_cons_self, rfl, fun _ => rfl, .inl rfl⟩
 
 theorem soloCover {m : M} {s : StrandId} (cover : CoveredIn view den m)
     (i : Nat) (e : Event) (a : Access) (seen : m.trace[i]? = some e)

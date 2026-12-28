@@ -140,10 +140,7 @@ the place is not resolved, which overlaps every place. `own` marks storage
 the member creates, and a reference variable it declares, which are its own
 [PAR-2]. `defines` marks the write of a binding the member defines, which the
 condition on shared handles alone takes as storage the member creates: the
-write stays an access in every pair [PAR-1]. `content` marks a write that puts a
-value at its place and ends no storage there, an assignment's or a callee's: a
-reference to the place, or to one above it, stays valid [REF-2]. No judgment of
-this file reads it. A consumption out of a field is
+write stays an access in every pair [PAR-1]. A consumption out of a field is
 an access of the whole owner [WIN-3], and the place a rebinding writes is the
 reference variable, which holds no value of its referent's type [REF-1]. -/
 structure FootAccess (Q : Type) where
@@ -151,7 +148,6 @@ structure FootAccess (Q : Type) where
   place : Option Q
   own : Bool := false
   defines : Bool := false
-  content : Bool := false
 
 -- spec PAR-1 6fac68b2e90805a0
 -- spec PAR-1 dc35131b6545d3cd

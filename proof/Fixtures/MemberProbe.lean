@@ -5,10 +5,10 @@ import Whitefoot.RaceByEvents
 import Whitefoot.WalkTests
 import Whitefoot.Interface.Relations
 
-/-! # Derived sites on the machine
+/-! # Derived and explicit sites on the machine
 
-Each program is run from its whole source, with the sites the judgments derive
-for it (`siteCodeOf`), under the choice that takes no site and the one that
+Each program is run from its whole source, with derived sites or explicit
+sites for reference transfers, under the choice that takes no site and the one that
 takes every site. Each execution ends as the source without sites does, with
 the same store apart from ended member-local references, the same end and
 external history, and its bindings held the values
@@ -41,7 +41,7 @@ def movedOut (f : SourceFn) : List String :=
       | .node "atom" [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => (scopeAt f p).lookup x.text
       | _ => none
 
-/-- A source's rows with the second case's parameters, where every edge
+/-- A source's rows with the parameters of the derived sites, where every edge
 releases each binding it leaves but the reference variables and those moved
 out: none of a program here holds a handle. -/
 def codeOf (source : Source) : SourceCodeK :=
@@ -115,7 +115,8 @@ structure Program where
   every : Bool := false
   /-- The sites, where they are not the derived ones. -/
   sites : Option (List SourceSite) := none
-  /-- Sites that must be derived and reached on every schedule checked. -/
+  observeDelivery : Bool := false
+  /-- Sites that must be derived and launched in both modes. -/
   among : List Listed := []
   /-- Whether its iterations declare a reference. The rows release none
   (`codeOf`), so the last one stays in the store of the source run without
@@ -172,6 +173,42 @@ def withoutRefs (roots : List Root) (m : Machine SourcePt) : Machine SourcePt :=
 def withoutAllRefs (m : Machine SourcePt) : Machine SourcePt :=
   { m with store := { m.store with roots := m.store.roots.filter (·.2.targets.isNone) } }
 
+/-- Each visit to the site must have members in the requested mode. A launch
+of a preceding run of declarations has its own key even in the same strand. -/
+def launchedAs (c : SiteCode) (m : Machine SourcePt) (env : Env) (x : Listed) : Bool :=
+  let visits := m.launches.filter fun (_, pt) =>
+    (c.siteAt pt).any fun s => (s.first, s.count, s.form) == x
+  !visits.isEmpty && visits.all fun (key, _) =>
+    let members := m.members.filter fun (_, k) => (k.origin, k.site) == key
+    !members.isEmpty && (x.2.2 != .run || members.map (·.2.index) == List.range x.2.1) &&
+      members.all fun (_, k) => k.taken == env.overlap k.origin k.site
+
+/-- At a delivery, watch the declaring member until its frame goes away.
+A sibling can run while the frame is still poised to return. -/
+inductive Publication where
+  | waiting
+  | ready
+  | done
+  | failed
+  deriving BEq
+
+def publication (c : SiteCode) (old : Publication) (m : Machine SourcePt) : Publication := Id.run do
+  if old == .failed || old == .done then return old
+  let r := binderName "r" [2]
+  let outer := m.store.get? (Place.binding ([], 0) r)
+  let y := Held.ref (Place.binding ([], 0) (binderName "y" [1]))
+  let some (key, _) := m.launches.find? (fun (_, pt) => (c.siteAt pt).any (·.first == [2]))
+    | return if outer.isNone then old else .failed
+  let some (child, _) := m.members.find? (fun (_, k) => (k.origin, k.site) == key && k.index == 0)
+    | return .failed
+  let act := (child, 0)
+  let some f := (m.strands.flatMap (·.frames)).find? (·.act == act)
+    | return if old == .ready && outer == some y then .done else .failed
+  if outer.isSome then return .failed
+  if f.point.phase == memberReturnPhase then
+    return if m.store.get? (Place.binding act r) == some y then .ready else .failed
+  return if old == .ready then .failed else .waiting
+
 /-- What is wrong with a program's executions. -/
 def wrong (p : Program) : List String :=
   let c := p.code
@@ -191,19 +228,29 @@ def wrong (p : Program) : List String :=
         s!"{p.name}: {reprStr x} is no site") ++
       (if ref.ended.isSome && vs.values == expected then []
         else [s!"{p.name}: the source ends otherwise, with {shown vs}{standing ref}"]) ++
-      ([("in order", ({} : Env), false), ("taken", taking, true)].flatMap fun (what, env, takes) =>
+      (let required := p.among ++ (p.sites.getD []).map fun s => (s.first, s.count, s.form)
+       let modes := if (p.sites.getD []).length > 1 then
+           [(false, false), (true, true), (true, false), (false, true)]
+         else [(false, false), (true, true)]
+       modes.flatMap fun (outer, inner) =>
+        let env : Env := { overlap := fun origin _ => if origin.isEmpty then outer else inner }
+        let what := s!"{p.name}, outer {outer}, inner {inner}"
+        let ends := fun seen (m : Machine SourcePt) =>
+          m.ended.isSome && alike seen m && required.all (launchedAs c m env) &&
+            (!outer || !m.members.isEmpty) && m.members.all fun (_, k) => k.taken == env.overlap k.origin k.site
+        let localRows := staysLocal c env.unordered
+        let check := fun (acc : Seen × Publication) m =>
+          (last ps acc.1 m, if p.observeDelivery then publication c acc.2 m else acc.2)
+        let finish := fun (acc : Seen × Publication) m =>
+          (!p.observeDelivery || acc.2 == .done) && ends acc.1 m
+        (if !p.every || walk c env.unordered localRows check finish 100 (first, .waiting) start then []
+          else [s!"{what}: a schedule fails the transfer or result check"]) ++
         picks.zipIdx.flatMap fun (pick, i) =>
-          match along c env.unordered pick (staysLocal c env.unordered) ps fuel true first start with
-          | none => [s!"{p.name}, {what}, schedule {i}: out of steps"]
-          | some (ok, vs, m) =>
-            (if ok then [] else [s!"{p.name}, {what}, schedule {i}: a row of a place that is not its own"]) ++
-              (p.among.filter fun x => !m.launches.any fun (_, pt) =>
-                (c.siteAt pt).any fun s => (s.first, s.count, s.form) == x).map (fun x =>
-                  s!"{p.name}, {what}, schedule {i}: never launched {reprStr x}") ++
-              (if alike vs m && (!takes || !m.members.isEmpty) && m.members.all (·.2.taken == takes) then []
-                else [s!"{p.name}, {what}, schedule {i}: ends otherwise, with {shown vs}{standing m}"])) ++
-      if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 100 first start then []
-      else [s!"{p.name}: some schedule ends otherwise"]
+          match along c env.unordered pick localRows ps fuel true first start with
+          | none => [s!"{what}, schedule {i}: out of steps"]
+          | some (ok, seen, m) =>
+            if ok && ends seen m then []
+            else [s!"{what}, schedule {i}: wrong rows, launches or result, with {shown seen}{standing m}"])
 
 /-- The caller gives the certified loop three iterations and a bound of four. -/
 def fillMain : List String :=
@@ -238,24 +285,43 @@ def refTo (x : String) (p : SPos) : Held := .ref (Place.binding ([], 0) (binderN
 /-- `x` is 1 and `y` is 2. -/
 def oneTwo : List String := ["  let x = 1_u64;", "  let y = 2_u64;"]
 
+def pairAt (i : Nat) : Option (List SourceSite) := some [{ fn := "main", first := [i], count := 2 }]
+
+def delivered : Program :=
+  { name := "a branch delivers a local alias",
+    source := mainOf (oneTwo ++ ["  let r = if x == 1_u64 {", "    let t = &y;", "    give t;",
+      "  } else {", "    give &x;", "  }", "  let k = 4_u64;", "  let v = r^;"]),
+    watch := [("r", [2], refTo "y" [1]), ("v", [4], u64V 2)],
+    sites := pairAt 2, every := true, observeDelivery := true }
+
+def classified (src : Source) : Bool :=
+  (src.fn? "main").any fun f => isReference f 8 (binderName "r" [2])
+
+#guard classified delivered.source
+#guard classified (mainOf (oneTwo ++ ["  let r = if x == 1_u64 {",
+  "    let n = if x == 1_u64 {", "      give 3_u64;", "    } else {", "      give 4_u64;", "    }",
+  "    give &y;", "  } else {", "    give &x;", "  }"]))
+#guard classified (mainOf ["  let x = 1_u64;", "  let t = 2_u64;", "  let r = if x == 1_u64 {",
+  "    let t = &x;", "    give t;", "  } else {", "    give &x;", "  }"])
+
 /-- `r` leads to `x`, and to `y` where `x` is `n`. -/
 def branched (n : Nat) (v : Int) (to : Held) : Program :=
   { name := s!"a reference rebound where x is {n}",
     source := mainOf (oneTwo ++ ["  let r = &x;", s!"  if x == {n}_u64 \{", "    set r = &y;", "  }", "  let z = 3_u64;",
       "  let v = r^;"]),
     watch := [("r", [2], to), ("z", [4], u64V 3), ("v", [5], u64V v)],
-    among := [([3], 2, .run)], every := true }
+    sites := pairAt 3, every := true }
 
 /-- Two references exchanged in a branch, which is a member with the two
 assignments as members of a site inside it. `every` walks each schedule, with no
 other site. -/
-def exchanged (every : Bool) : Program :=
-  { name := s!"two references rebound by members inside a member{if every then ", on every schedule" else ""}",
+def exchanged : Program :=
+  { name := "two references rebound by members inside a member",
     source := mainOf (oneTwo ++ ["  let r = &x;", "  let q = &y;", "  if x == 1_u64 {", "    set r = &y;",
       "    set q = &x;", "  }", "  let z = 3_u64;", "  let v = r^;", "  let w = q^;"]),
-    watch := [("r", [2], refTo "y" [1]), ("q", [3], refTo "x" [0]), ("v", [6], u64V 2), ("w", [7], u64V 1)], every,
-    sites := if every then
-      some [{ fn := "main", first := [4], count := 2 }, { fn := "main", first := [4, 0, 0], count := 2 }] else none }
+    watch := [("r", [2], refTo "y" [1]), ("q", [3], refTo "x" [0]), ("v", [6], u64V 2), ("w", [7], u64V 1)], every := true,
+    sites :=
+      some [{ fn := "main", first := [4], count := 2 }, { fn := "main", first := [4, 0, 0], count := 2 }] }
 
 /-- A reference to element `i` of the array `a`, declared at `p`: field 3 of an
 array's value holds its elements. -/
@@ -278,36 +344,39 @@ def arrayRuns : List Program := [
     watch := [("a", [0], cells [1, 1, 1])], among := [([1, 0, 0], 2, .run)] }]
 
 def programs : List Program := arrayRuns ++ [
-  -- The read/read control for DerivedSites.copyBeside [PAR-1].
+  delivered,
   { name := "two members copy one reference across an independent declaration",
     source := mainOf (words ++ ["  let r = &x;", "  let q = r;", "  let z = 2_u64;", "  let t = r;"]),
     watch := [("q", [3], .ref (Place.binding ([], 0) (binderName "x" [0]))),
-      ("t", [5], .ref (Place.binding ([], 0) (binderName "x" [0])))], among := [([3], 3, .run)] },
+      ("t", [5], .ref (Place.binding ([], 0) (binderName "x" [0])))], sites := some [{ fn := "main", first := [3], count := 3 }] },
   -- Replacement ends r. Forming the same path again restores validity [REF-2],
   -- and the concurrent content write must be visible through it [PAR-1].
   { name := "a reference formed again at the same path after replacement",
     source := mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a = array_filled::<u64, 3>(value: 1_u64);",
       "  set r = &a[0_u64];", "  set a[0_u64] = 7_u64;", "  let v = r^;"],
     watch := [("r", [1], .ref { Place.binding ([], 0) (binderName "a" [0]) with path := [3, 0] }),
-      ("v", [5], u64V 7)], among := [([3], 2, .run)], every := true },
+      ("v", [5], u64V 7)], sites := pairAt 3, every := true },
   { name := "a reference declared beside a write of what another names",
     source := mainOf (oneTwo ++ ["  let r = &x;", "  set y = 5_u64;", "  let v = r^;"]),
-    watch := [("r", [2], refTo "x" [0]), ("y", [1], u64V 5), ("v", [4], u64V 1)], every := true },
+    watch := [("r", [2], refTo "x" [0]), ("y", [1], u64V 5), ("v", [4], u64V 1)], sites := pairAt 2, every := true },
   { name := "a reference rebound",
     source := mainOf (oneTwo ++ ["  let r = &x;", "  set r = &y;", "  let z = 3_u64;", "  let v = r^;"]),
-    watch := [("r", [2], refTo "y" [1]), ("v", [5], u64V 2)], every := true },
+    watch := [("r", [2], refTo "y" [1]), ("v", [5], u64V 2)], sites := pairAt 3, every := true },
   branched 1 2 (refTo "y" [1]),
   branched 0 1 (refTo "x" [0]),
   { name := "a reference to an element beside a write of the element",
     source := mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a[0_u64] = 1_u64;", "  let v = r^;"],
     watch := [("a", [0], cells [1, 0, 0]), ("r", [1], refToElement [0] 0),
-      ("v", [3], u64V 1)], every := true },
+      ("v", [3], u64V 1)], sites := pairAt 1, every := true },
   { name := "a reference rebound by a branch's own reference",
     source := mainOf (["  let x = 0_u64;", array "a" 3, "  let r = &x;", "  if x == 0_u64 {", "    let t = &a[1_u64];",
       "    set r = t;", "  }", "  let z = 3_u64;"]),
     watch := [("r", [2], refToElement [1] 1), ("z", [4], u64V 3)],
-    every := true },
-  exchanged false, exchanged true,
+    sites := pairAt 3, every := true },
+  exchanged,
+  { name := "the second member rebinds a reference",
+    source := mainOf (oneTwo ++ ["  let r = &x;", "  let k = 4_u64;", "  set r = &y;", "  let v = r^;"]),
+    watch := [("r", [2], refTo "y" [1]), ("v", [5], u64V 2)], sites := pairAt 3, every := true },
   { name := "a reference to a part of what an outer reference leads to",
     source := mainOf [array "a" 3, "  let x = 4_u64;", "  let r = &a;", "  let q = &x;", "  set q = &r^[1_u64];",
       "  let z = 3_u64;", "  let v = q^;"],
@@ -377,6 +446,21 @@ def programs : List Program := arrayRuns ++ [
         "  let b = array_filled::<u64, 3>(value: 5_u64);", "  pour(a: &a, b: &b);",
         "  return exit_status(code: 0_u8);", "}"]),
     watch := [("a", [0], cells [5, 5, 5])] },
+  { name := "a loop over a parameter that is a part of an array",
+    source := programOf (["alias exit_status = std::process::exit_status;",
+      "fn pour(r: &[u64]) -> result: unit writes(r) contract {", "  requires 3_u64 <= r^.len;", "} {"] ++
+      times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}",
+        "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  pour(r: &a[2_u64..5_u64]);",
+        "  return exit_status(code: 0_u8);", "}"]),
+    watch := [("a", [0], cells [0, 0, 0, 1, 2, 0])], among := [([0], 1, .loop)] },
+  { name := "the original prefix and rebound suffix of a slice at a nonzero offset",
+    source := programOf ["alias exit_status = std::process::exit_status;",
+      "fn paint(r: &[u64]) -> result: unit writes(r) contract {", "  requires 4_u64 <= r^.len;", "} {",
+      "  let q = &r^[0_u64..2_u64];", "  set r = &r^[2_u64..4_u64];",
+      "  set q^[1_u64] = 3_u64;", "  set r^[0_u64] = 4_u64;", "  return unit;", "}",
+      "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  paint(r: &a[1_u64..5_u64]);",
+      "  return exit_status(code: 0_u8);", "}"],
+    watch := [("a", [0], cells [0, 0, 3, 4, 0, 0])], among := [([2], 2, .run)] },
   { name := "two calls that read through a reference",
     source := given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
@@ -426,6 +510,25 @@ def programs : List Program := arrayRuns ++ [
     source := six ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  let q = &a[k..4_u64];", "  set r^[0_u64] = 1_u64;",
       "  set q^[1_u64] = 2_u64;"],
     watch := [("a", [0], cells [0, 1, 2, 0, 0, 0])] },
+  { name := "a declaration by a conditional", source := conditional "y",
+    watch := [("y", [1], u64V 1), ("z", [2], u64V 4)], among := [([2], 2, .run)] },
+  { name := "a loop through a reference that an assignment has rebound",
+    source := mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]),
+    watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])], among := [([4], 1, .loop)] },
+  { name := "a loop through a reference that a branch has rebound",
+    source := mainOf ([array "a" 3, array "b" 3, "  let c = 0_u64;", "  let r = &a;", "  if c == 0_u64 {", "    set r = &b;",
+      "  }"] ++ times 3 ["    set r^[i] = i;"]),
+    watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])], among := [([5], 1, .loop)] },
+  { name := "a copy of a reference rebound since beside the element that one leads to",
+    source := six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
+      "  set a[0_u64] = 2_u64;"],
+    watch := [("a", [0], cells [2, 1, 0, 0, 0, 0])], among := [([5], 2, .run)] },
+  { name := "a loop through a reference that each round rebinds alike",
+    source := turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"]),
+    watch := [("a", [0], cells [0, 1, 2, 0, 1, 2])], among := [([3, 0, 0, 0, 0], 1, .loop)] },
+  { name := "a loop through a reference that each round rebinds to another shape",
+    source := unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]),
+    watch := [("a", [0], cells [0, 0, 1, 2, 0, 0])], among := [([4, 0, 0, 0, 0], 1, .loop)] },
   { name := "loops through a copy of a reference, made before the loop and by each iteration",
     source := six (["  let r = &a;", "  let c = r;"] ++ times 2 ["    set c^[i] = 5_u64;"] ++
       times 2 ["    let q = r;", "    let k = i + 2_u64;", "    set q^[k] = 6_u64;"]),
@@ -547,17 +650,19 @@ def localStaysInside : Bool :=
 
 #guard localStaysInside
 
+def replaceArray : String := "  set a = array_filled::<u64, 3>(value: 1_u64);"
+
 /-- The hand-backs that lose whether a reference is valid, each with whether
 only the overlap does. -/
 def invalid : List ((Program × SourceSite) × Bool) := [
   (branchBeside "a branch that rebinds a reference and then ends it" ["  let r = &x;"] 0
-    ["    set r = &a[0_u64];", "  " ++ DerivedSites.refill]
+    ["    set r = &a[0_u64];", "  " ++ replaceArray]
     [("r", [2], refToElement [1] 0)], false),
   (localTarget, false),
-  (branchBeside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", DerivedSites.refill] 1
+  (branchBeside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", replaceArray] 1
     ["    set r = &x;"] [("r", [2], refToElement [1] 0)], false),
   (({ name := "a reference to an element beside a write of the whole array",
-      source := mainOf [array "a" 3, DerivedSites.refill, "  let r = &a[0_u64];"],
+      source := mainOf [array "a" 3, replaceArray, "  let r = &a[0_u64];"],
       watch := [("a", [0], cells [1, 1, 1]),
         ("r", [2], refToElement [0] 0)] },
     { fn := "main", first := [1], count := 2 }), true)]

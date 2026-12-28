@@ -242,6 +242,8 @@ def handedBack (h : Held) : Bool :=
 #guard handedBack original
 #guard !handedBack (.ref (Place.binding child.act "local"))
 #guard !handedBack unrelated
+#guard !handedBack (.ref (Place.binding ([], 0) "x") [own])
+#guard !handedBack (.range own.run [])
 
 def base := Place.binding ([], 0) "array"
 def first : Place := { base with path := [0] }

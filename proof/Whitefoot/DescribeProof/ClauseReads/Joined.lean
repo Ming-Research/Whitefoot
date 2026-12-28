@@ -44,7 +44,6 @@ theorem joinOne_phase (c : SiteCode) (pt : SourcePt) (act : ActId) :
     c.plainRow_finishes q act (source c q) (fun _ => True.intro) fun _ _ _ _ => True.intro
   refine c.rowAt_cases pt act (K := RowFinishes (joins pt.phase)) (fun _ site => ?_)
     (source c pt) (fun _ => plain c pt) (.finish _ True.intro)
-    (fun w => w.handBack_finishes act True.intro)
     (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
     fun w _ _ => w.row_finishes act (fun ctl h => ?_) (plain c.marking { pt with caller := none })
   · refine (RowReasons.siteRow_controls site act).mono fun ctl h => ?_
@@ -71,8 +70,8 @@ private theorem none_mk {f : SourceFn} {pt : SourcePt} {established : List Strin
     exact h c0 rfl
 
 theorem startCall_refs {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
-    {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp src rd fuel e launch result site = some (acts, info)) : info.refs = [] := by
+    {caller : String} {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) : info.refs = [] := by
   unfold startCall at h
   obtain ⟨⟨g, args⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨decl, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -92,14 +91,14 @@ private theorem stmtEdges_join (prm : RowParams) (sp : SourceStateParams σ) (sr
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts owns, PassNone (edge k q acts none owns) :=
     fun _ _ _ _ => none_mk fun _ h => by cases h
   have hJoin : ∀ (k : Nat) q acts (c : SymCall σ) owns, c.info.refs = [] → PassNone (edge k q acts (some c) owns) :=
     fun _ _ _ _ _ h => none_mk fun _ eq => by cases eq; exact h
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   have early : ¬ leavePhase 0 ≤ pt.phase := by
     rw [phase]
     decide

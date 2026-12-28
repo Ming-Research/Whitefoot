@@ -217,12 +217,7 @@ the origin its strand runs in. -/
 theorem Names.near {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ stepEvents u v) {act : ActId}
     {name : String} (names : e.names (.binding act name)) : ∃ i, act.1 <+: u.originOf s ++ [i] := by
   obtain ⟨ids, made, kids⟩ := h.trace
-  rcases made.events mem with fine | ⟨act', name', _, _, kind, above, _⟩
-  case inr =>
-    unfold Event.names at names
-    rw [kind] at names
-    cases names
-    exact ⟨0, chain above ⟨[0], rfl⟩⟩
+  have fine := made.events mem
   unfold Event.names at names
   split at names
   · rename_i acc kind
@@ -233,7 +228,7 @@ theorem Names.near {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ ste
       exact ⟨i, eq ▸ below _ _ names⟩
   · rename_i kind
     rw [kind] at fine
-    rcases (fine act name names).1 with own | ⟨⟨i, eq⟩, _⟩
+    rcases fine act name names with own | ⟨⟨i, eq⟩, _⟩
     · exact ⟨0, own ▸ ⟨[0], rfl⟩⟩
     · exact ⟨i, eq ▸ self _⟩
   · rename_i kind
@@ -246,26 +241,20 @@ theorem Names.near {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ ste
       exact ⟨i, eq ▸ self _⟩
   · cases names
 
-/-- Where a step's event names a binding, an access of the step does, or the
-binding is of its strand's origin or of a child of that. -/
+/-- An event that names a binding without an access names one of its strand's
+origin or of a child of that. -/
 theorem Names.own {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ stepEvents u v) {act : ActId}
     {name : String} (names : e.names (.binding act name)) :
-    (∃ d ∈ stepEvents u v, ∃ acc, d.kind = .access acc ∧ acc.place.root = .binding act name) ∨
-      u.originOf s <+: act.1 := by
+    (∃ acc, e.kind = .access acc ∧ acc.place.root = .binding act name) ∨ u.originOf s <+: act.1 := by
   obtain ⟨ids, made, kids⟩ := h.trace
-  rcases made.events mem with fine | ⟨act', name', _, _, kind, _, _, d, there, acc, access, root⟩
-  case inr =>
-    unfold Event.names at names
-    rw [kind] at names
-    cases names
-    exact .inl ⟨d, there, acc, access, root⟩
+  have fine := made.events mem
   unfold Event.names at names
   split at names
   · rename_i acc kind
-    exact .inl ⟨e, mem, acc, kind, names⟩
+    exact .inl ⟨acc, kind, names⟩
   · rename_i kind
     rw [kind] at fine
-    rcases (fine act name names).1 with own | ⟨⟨i, eq⟩, _⟩
+    rcases fine act name names with own | ⟨⟨i, eq⟩, _⟩
     · exact .inr (own ▸ self _)
     · exact .inr ⟨[i], eq.symm⟩
   · rename_i kind
@@ -284,7 +273,7 @@ theorem Names.scope {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ st
     {rs : List Root} (kind : e.kind = .scopeEnd rs) {r : Root} (hr : r ∈ rs) :
     ∃ (act : ActId) (name : String), r = .binding act name ∧ Edge u (u.originOf s) act.1 := by
   obtain ⟨ids, made, kids⟩ := h.trace
-  have fine := made.kind mem fun _ _ _ h => by rw [kind] at h; cases h
+  have fine := made.events mem
   rw [kind] at fine
   obtain ⟨act, name, eq, home⟩ := fine r hr
   exact ⟨act, name, eq, home.imp id (kids _)⟩
@@ -293,7 +282,7 @@ theorem Names.scope {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ st
 theorem Names.children {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ stepEvents u v)
     (kind : e.kind = .start x ∨ e.kind = .join x) : ∃ i, x = u.originOf s ++ [i] := by
   obtain ⟨ids, made, kids⟩ := h.trace
-  have fine := made.kind mem fun _ _ _ h => by rcases kind with kind | kind <;> rw [kind] at h <;> cases h
+  have fine := made.events mem
   rcases kind with kind | kind
   · rw [kind] at fine
     exact fine.1
@@ -467,8 +456,8 @@ theorem spares {j : Nat} (na : Names ua va sa.concerns) (nb : Names ub vb sb.con
   have back : ∀ act : ActId, Edge ub (ub.originOf sb.concerns) act.1 →
       ∀ e ∈ stepEvents ua va, ∀ name, ¬ e.names (.binding act name) := by
     intro act edge e he name named
-    rcases na.own he named with ⟨d, there, acc, kind, root⟩ | under
-    · exact accesses d there acc act name kind root edge
+    rcases na.own he named with ⟨acc, kind, root⟩ | under
+    · exact accesses e he acc act name kind root edge
     · obtain ⟨i, near⟩ := edge.near
       exact outside apart other near (chain belowO under)
   refine ⟨⟨fun g some => ?_, fun e he => ?_⟩, fun g some r hr act touched name root => ?_, fun e he => ?_⟩

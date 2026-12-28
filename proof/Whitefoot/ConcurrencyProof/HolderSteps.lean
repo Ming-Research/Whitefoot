@@ -613,9 +613,9 @@ theorem handle_at_root {t : Store} {p : Place} {v : Owned} (root : t.root? p.roo
   rw [show t.get? ⟨p.root, []⟩ = some (.owned v) from root] at e
   exact handle_under (e.symm.trans h)
 
-theorem claim_leaves {s₀ : Store} {act : ActId} {p q : Place} {new : Held} {t t' : Store}
+theorem claim_leaves {act : ActId} {p q : Place} {new : Held} {t t' : Store}
     (put : t.put q (some new) = some t')
-    (valid : RowEvent.validOrigin s₀ act (.access { kind := .write, place := q, claim := true } (some new)) = true)
+    (valid : RowEvent.validOrigin act (.access { kind := .write, place := q, claim := true } (some new)) = true)
     (root : p.root = .word w) (h : In t' p o) : In t p o := by
   refine (HandleSteps.Edit.apart put fun c => ?_).mp h
   have root' : q.root = .word w := (covers_root c).symm.trans root
@@ -632,9 +632,9 @@ theorem claim_leaves {s₀ : Store} {act : ActId} {p q : Place} {new : Held} {t 
   | _ => simp [RowEvent.validOrigin, root'] at valid
 
 /-- A row leaves no handle in a word that the word did not hold. -/
-theorem row_word {s₀ : Store} {r : StrandReach} {act : ActId} {p : Place} (root : p.root = .word w) :
+theorem row_word {r : StrandReach} {act : ActId} {p : Place} (root : p.root = .word w) :
     ∀ (row : Row P) (t : Store) (acc : List RowEvent) (t' : Store) (evs : List RowEvent) (ctl : Control P),
-      execRow r row t acc = .ok t' evs ctl → evs.all (RowEvent.validOrigin s₀ act) = true →
+      execRow r row t acc = .ok t' evs ctl → evs.all (RowEvent.validOrigin act) = true →
         In t' p o → In t p o := by
   intro row
   induction row with
@@ -690,7 +690,7 @@ theorem row_word {s₀ : Store} {r : StrandReach} {act : ActId} {p : Place} (roo
 theorem claimed_word (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m (.strand s) = some n)
     (look : m.strand? s = some x) {f : Frame P} {callers : List (Frame P)} {store : Store}
     {evs : List RowEvent} {ctl : Control P} (ran : Ran c m x f callers store evs ctl)
-    (valid : evs.all (RowEvent.validOrigin m.store f.act) = true) (live : m.liveAt w = true) {p : Place}
+    (valid : evs.all (RowEvent.validOrigin f.act) = true) (live : m.liveAt w = true) {p : Place}
     (root : p.root = .word w) (h : In n.store p o) : In m.store p o := by
   obtain ⟨u, es, raw, done⟩ := ReplaySteps.rowNextOf (step : stepBy c env m s = some n) look ran.owes ran.mode
     ran.frames ran.row

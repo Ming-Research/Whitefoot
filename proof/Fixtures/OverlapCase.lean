@@ -44,14 +44,14 @@ def boundAt (x : String) (i : Nat) : Option SitePlace := some (.binding (binderN
 /-- The views of the case's two calls, each with whether the stand-in
 proves its obligations: a write of `left`, and a write of `right`. -/
 def caseViews : List (List (FootAccess SitePlace) × Bool) :=
-  [([{ use := .write, place := boundAt "left" 0, content := true }], true),
-   ([{ use := .write, place := boundAt "right" 1, content := true }], true)]
+  [([{ use := .write, place := boundAt "left" 0 }], true),
+   ([{ use := .write, place := boundAt "right" 1 }], true)]
 
 /-- The views of the second control's two calls: a write of `right`; and a
 write of `left` with a read of `right`, its value argument. -/
 def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
-  [([{ use := .write, place := boundAt "right" 1, content := true }], true),
-   ([{ use := .write, place := boundAt "left" 0, content := true }, { use := .read, place := boundAt "right" 1 }], true)]
+  [([{ use := .write, place := boundAt "right" 1 }], true),
+   ([{ use := .write, place := boundAt "left" 0 }, { use := .read, place := boundAt "right" 1 }], true)]
 
 /-- The accesses of members' views, each by the place it names alone. -/
 def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePlace) × Bool) :=
@@ -107,14 +107,12 @@ def passedReference (argument row : String) (after : List String := []) : Source
 -- The callee declares no access, so only the read of what the reference may
 -- depend on can refuse the overlap [PAR-1]; a borrow of a binding with no step
 -- depends on no key set, by itself or as the reference a variable was formed
--- with, and its pair is a site. A variable that a statement rebinds has no
--- place here, so such a read refuses it. The two `let` statements of words are
--- a site too. The declaration can join the calls only when neither reads it.
-#guard sitesOf overlapCaseParams (passedReference "named" "pure") ==
+-- with or was last bound to, and its pair is a site. The two `let` statements of
+-- words are a site too, and the statement that binds a reference is no member.
+#guard ["named", "&right"].all fun argument => sitesOf overlapCaseParams (passedReference argument "pure") ==
   [overlapCaseLets, { fn := "main", first := [3], count := 2 }]
-#guard sitesOf overlapCaseParams (passedReference "&right" "pure") ==
-  [overlapCaseLets, { fn := "main", first := [2], count := 3 }]
-#guard sitesOf overlapCaseParams (passedReference "named" "pure" ["  set named = &right;"]) == [overlapCaseLets]
+#guard sitesOf overlapCaseParams (passedReference "named" "pure" ["  set named = &right;"]) ==
+  [overlapCaseLets, { fn := "main", first := [4], count := 2 }]
 
 /-! ## A call that writes a shared handle is no member -/
 

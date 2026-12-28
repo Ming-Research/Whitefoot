@@ -266,11 +266,7 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
       List.mem_filter.mpr ⟨mem_bodyPositions at', List.isPrefixOf_iff_prefix.mpr inside⟩
     have node : (p, Tree.node "call" ck) ∈ c.nodes := by
       refine List.mem_flatMap.mpr ⟨p, at_, ?_⟩
-      have here : c.stmt? p = some t.stmt := by
-        unfold MemberCtx.stmt?
-        rw [at']
-        rfl
-      rw [here]
+      rw [at']
       exact List.mem_map.mpr ⟨_, own, rfl⟩
     unfold MemberCtx.waits at quiet
     have nodes := (Bool.or_eq_false_iff.mp quiet).1
@@ -317,7 +313,7 @@ private theorem permitted_startless {prm : RowParams} {src : Source} {s : Source
   | some ms =>
     rw [views] at ok
     obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 m hm
-    have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1 v hv
+    have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
     have quiet : v.1.mayWait = false := by
       have := (Bool.and_eq_true_iff.mp quiet).1
       simpa using this

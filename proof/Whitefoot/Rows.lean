@@ -212,17 +212,14 @@ abbrev SPos := List Nat
 
 /-- Where a member of an overlap site stands that runs its own rows: the
 function, the statement it is or the loop body it is one iteration of, and the
-activation each binding declared outside it belongs to, those of them that are
-reference variables whose value the launch gave the member (`given`), and those
-whose binding the member may write (`bound`). It has both in its own
-activation, and its last step writes each of the second back
-(`MemberAt.handBack`). -/
+activation each binding declared outside it belongs to, and those of them that
+are reference variables whose value the launch gave the member, which it reads
+in its own activation. -/
 structure MemberAt where
   fn : String
   region : SPos
   outer : List (String × ActId)
   given : List String
-  bound : List String
   deriving DecidableEq, Repr, Inhabited
 
 /-- For messages: the places a held reference names, or that it is a value. -/
@@ -313,20 +310,28 @@ inductive TargetKind where
 /-- The parameters that receive a reference, of either kind, in order. -/
 def referencesOf (ps : List (String × PassMode)) : List String := (ps.filter (·.2 != .owned)).map (·.1)
 
-/-- The instance of a function with no source body that a call names: its
-parameters in order with how each receives its argument [FN-1]; whether it
+/-- The instance of a function with no source body that a call names: its name;
+its parameters in order with how each receives its argument [FN-1]; whether it
 declares `waits` [WAIT-1]; whether its result has copy, so that a row takes it
 back out of a hidden binding by a read [OWN-16]; the walk of its result's
 type, the order in which the release of the result ends the handles it holds
 [STOR-3]; what the call does; and the object it makes or shares, for a
-function that does [EXEC-2]. -/
+function that does [EXEC-2].
+
+`name` is the instance's own, which no other instance has: the name linking
+gives a supplied definition, and a host function's. The declaration a caller
+reads and the one the trusted base speaks of are both found by it. `closes`
+marks the function that ends a handle and gives back the object's state where
+that handle was the last. -/
 structure CallTarget where
+  name : String
   params : List (String × PassMode)
   waits : Bool := false
   copy : Bool
   release : Owned → List ObjId := fun _ => []
   kind : TargetKind
   object : Option ObjectOp := none
+  closes : Bool := false
 
 /-- The reference parameters of an instance, those of either range-reference
 kind among them. -/
@@ -2848,6 +2853,12 @@ def listRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
 /-- The function name of the points that stand for supplied entries. No
 source declares it, since a function's name is an IDENT. -/
 def suppliedFn := "%supplied"
+
+/-- Whether a point stands in a function of the source. A point of a
+definition the build supplies does not (`suppliedFn`). -/
+def Source.has (src : Source) (pt : SourcePt) : Prop := (src.fn? pt.fn).isSome = true
+
+instance (src : Source) (pt : SourcePt) : Decidable (src.has pt) := inferInstanceAs (Decidable (_ = _))
 
 /-- The reason at the entry of a supplied definition in a code that links
 none: `LinkedCode` enters the definition instead. -/

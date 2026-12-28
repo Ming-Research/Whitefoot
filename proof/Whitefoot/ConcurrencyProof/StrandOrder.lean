@@ -326,7 +326,7 @@ theorem near_of_trace {src : StepSource} {ids : List StrandId}
     (step : stepAt c env u src = some n) (made : Trace Any (u.originOf src.concerns) ids u n)
     (kids : ∀ x ∈ ids, Child u (u.originOf src.concerns) x) : ∀ e ∈ stepEvents u n, Near e := by
   intro e he acc kind
-  have reached := made.kind he fun _ _ _ h => by rw [kind] at h; cases h
+  have reached := made.events he
   rcases StepEvents.source step he with ⟨_, origin, _⟩ | ⟨_, v, other⟩
   · rw [kind] at reached
     rw [origin]
@@ -374,7 +374,7 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
         StepCounts.terminated (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record step
       refine ⟨⟨_, trace, fun e he => ?_⟩, ?_⟩
       · cases List.mem_singleton.mp he
-        exact .inl (by trivial)
+        trivial
       · unfold terminateStep at step
         split at step <;> try contradiction
         split at step <;> try contradiction

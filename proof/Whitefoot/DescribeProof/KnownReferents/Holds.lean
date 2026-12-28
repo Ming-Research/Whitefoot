@@ -198,7 +198,7 @@ theorem zipped_mem {α : Type} {l : List α} {a : α} {i : Nat} (h : (a, i) ∈ 
 
 /-- A write through a reference gives its targets' roots versions. -/
 theorem through_same {st : State σ} {ref : String} {targets : List RefTarget} {place : SPath} {wk : WriteKind}
-    {ver : String} {region : Option (RowRegion × List (String × String))}
+    {ver : String} {region : State.ThroughSource}
     (off : ∀ t ∈ targets, ¬ F.Whole t.root) :
     (st.writeThrough ref targets place wk ver region).known = st.known ∧
       ∀ r, F.Whole r → (st.writeThrough ref targets place wk ver region).rootVer r = st.rootVer r := by
@@ -265,7 +265,7 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
         · rfl
     | through ref place wk ver =>
       have T := through_same (F := F) (st := st) (ref := ref) (targets := st.targetsOf st.nodes.length ref)
-        (place := place.canonical st.canon) (wk := st.canonWrite wk) (ver := ver) (region := none)
+        (place := place.canonical st.canon) (wk := st.canonWrite wk) (ver := ver) (region := { locs := st.locationsOf })
         (targetsOf_clear g.clear)
       exact ⟨nodes, T.1, T.2⟩
     | atomic root ver ty site =>

@@ -294,7 +294,7 @@ theorem run_statement (formed : SitesFormed c) (follow : SitesFollow c) {fn : St
   obtain ⟨pi, info, _⟩ := siteMember_entry made
   unfold posInfo at info
   obtain ⟨t, at', _⟩ := Option.map_eq_some_iff.mp info
-  have member : c.hasMember ⟨fn, p, [], [], []⟩ = true := by
+  have member : c.hasMember ⟨fn, p, [], []⟩ = true := by
     show (c.inRun fn p || _) = true
     rw [run, Bool.true_or]
   exact ⟨t, at', (follow.startless _ member f hf p t (List.prefix_refl _) at').1⟩
@@ -763,7 +763,7 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
       show Goes f.body pt.pos (s.first, leavePhase 1)
       rw [first]
       exact goes_own (others_at here other) (own_quiet (by unfold leavePhase; omega))))
-  have region : ∀ pi, c.hasMember (loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))) = true := by
+  have region : ∀ pi, c.hasMember (loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))) = true := by
     intro pi
     unfold SiteCode.hasMember loopMember
     rw [Bool.or_eq_true]
@@ -774,7 +774,7 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
   have row : RowFinishes (fun ctl => (siteOwing c.base.source).Keeps pt act ctl ∧ ctl.Onto c.Good)
       (match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
         | some pi, some (first, _), some (.launch (some (lower, upper)) _ _) =>
-          let w := loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))
+          let w := loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))
           .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
               (w.next { fn := s.fn, pos := first.1, phase := first.2 },
                 (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
@@ -846,7 +846,7 @@ theorem rowAt_onward (accepts : sourceRejections c.base.params c.base.source ty 
         simp only [role] at good
         simp only [SiteCode.rowAt, site, role, good.1, ↓reduceIte]
         split
-        · exact w.handBack_finishes act ⟨inside_clear (member_starter role), trivial⟩
+        · exact .finish _ ⟨inside_clear (member_starter role), trivial⟩
         · rename_i on
           obtain ⟨steady, inside⟩ := good.2 (by simpa using on)
           exact member_onward accepts formed follow texts role steady inside
