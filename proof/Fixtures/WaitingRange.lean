@@ -39,7 +39,6 @@ private def edge : Option Bool := do
 private def tc : TypeCells T :=
   { cells with
     elem := fun t => if t == "Array<Shared>" || t == "Range<Shared>" then some "Shared" else cells.elem t
-    fields := fun t => if t == "Pair" then ["Shared", "Shared"] else cells.fields t
     rangeKind := fun t => if t == "Array<Shared>" || t == "Range<Shared>" then some .contiguous else cells.rangeKind t
     run := fun t => t == "Range<Shared>" || cells.run t
     noValue := fun t => t == "Range<Shared>" || cells.noValue t }
@@ -58,7 +57,7 @@ private def beginRow (src : Source) (fn : SourceFn) (p : Tree) (act : ActId) : R
 private def program (src : Source) (fn : SourceFn) (p : Tree) (lo : Nat) : Lowered :=
   let hi := Sym.at (lo + 1)
   let body : Body T :=
-    { locals := [("a", "Shared", .own), ("b", "Shared", .own), ("slots", "Pair", .own),
+    { locals := [("a", "Shared", .own), ("b", "Shared", .own), ("slots", "RingSlots", .own),
         ("table", "Array<Shared>", .own), ("k", "Range<Shared>", .ref), (binder, "u64", .ref)]
       nodes := [
         nd [.share "a" (.leaf (lit (u 0))) "u64"] [1],
@@ -91,9 +90,18 @@ private def check (lo : Nat) : Option (List Bool) := do
   let h ← m.store.get? q
   let next ← stepBy L {} m []
   let .read r more := beginRow src fn p f.act | none
-  let current ← next.store.get? r
+  let arrival : ArrivalAt firstCaseStateSetting :=
+    { store := next.store, entry := m.store, history := ValidityDigest.ofTrace next.trace,
+      place := placesAt m.store [] f.act referentBinding, took := fun _ => none }
+  let current ← arrival.store.get? (← arrival.place "k")
+  guard (sameHeld (some current) (next.store.get? r) &&
+    firstCaseStateSetting.refValid arrival.history r.root)
+  let .atomic held .. := (← next.strand? []).mode | none
+  guard (next.ended.isNone && held == o)
   let .read slot _ := more current | none
   let .owned (.handle again) ← next.store.get? slot | none
+  let .owned (.handle other) ← next.store.get? ((Place.binding f.act "table").below [Layout.slots, 0]) | none
+  guard (other != o)
   let acc : Access := { kind := .read, place := q }
   return [accepted tc L.pr L.prog, programPlacesNamed tc L.pr L.prog,
     q == Place.binding f.act "k" && h.targets.isSome && sameHeld (some h) (some current),
