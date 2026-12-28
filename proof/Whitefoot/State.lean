@@ -753,17 +753,26 @@ def RefTarget.inSlot (t : RefTarget) (σ : StateSetting) (idx : String → Optio
   | some (el, q) => (σ.element el).isNone || (slotUnder σ el q).isSome
   | none => true
 
+/-- The parts of `o` at and below those that the path `R` names, each of which
+the types' steps lead to. A part need not hold a value: the last step may lead
+to a vacant one, as the steps of a path do (`wildParts`). -/
+def partsBelow (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (R : SPath) : List (Path × σ.Ty) :=
+  wildParts σ projected (some o) ty R ++ (valuesBelow σ projected o ty R).flatMap fun y =>
+    ((σ.partSteps y.2.2).map Prod.fst ++ [SStep.index "*"]).flatMap fun s =>
+      (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 [s]).map fun x => (y.1 ++ x.1, x.2)
+
 /-- Whether the path `q` of a content of type `ty` leads to a place of the type
 `at_` that a header's location names: along the location's shape, where each
 subscript names a slot and a payload step has its variant in the content, or,
-below a known prefix, at a value the types' steps lead to there and along the
-steps after it; and for a run one slot further, at an element. -/
+below a known prefix, at a part the types' steps lead to there and along the
+steps after it; and for a run one slot further, at an element. Neither says
+that the place holds a value. -/
 def HeaderLoc.names (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
     Bool :=
   let last : SPath := if l.mode.isSome then [.index "*"] else []
   (if l.cover then
-      (valuesBelow σ projected w ty l.storage).flatMap fun y =>
-        (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 (shapeStorage l.suffix ++ last)).map fun x => (y.1 ++ x.1, x.2)
+      (partsBelow σ projected w ty l.storage).flatMap fun y =>
+        (wildParts σ (projected && y.1.isEmpty) (w.at? y.1) y.2 (shapeStorage l.suffix ++ last)).map fun x => (y.1 ++ x.1, x.2)
     else wildParts σ projected (some w) ty (l.storage ++ last)).any fun x => x.1 == q && σ.sameTy x.2 at_
 
 /-- Whether a location names the place `p` below its root, whose version has

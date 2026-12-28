@@ -62,6 +62,17 @@ def judged (ofReference : Bool) (lo hi : Nat) : Option (List Bool × List Bool) 
   let stored := (heldPlaces h).map fun p => l.names σ false now (T.arr u64) u64 p.path
   return (stored, (SavedPlaces.placesAt st st loop w b).map (·.placed))
 
+/-- Whether a location that is only a prefix names each of three slots of an
+array of two whose second slot is vacant, and the array itself as an element. -/
+def vacated : Option (List Bool × Bool) := do
+  let w ← (arrV [5, 6]).setAt [Layout.slots, 1] none
+  guard (w.at? [Layout.slots, 1]).isNone
+  let l : HeaderLoc := { root := "r^", steps := [], cover := true }
+  return ((List.range 3).map fun i => l.names σ false w (T.arr u64) u64 [Layout.slots, i], l.names σ false w (T.arr u64) u64 [])
+
+-- A place need not hold a value, but it is one of the parts there are.
+#guard vacated == some ([true, true, false], false)
+
 -- The first two slots are present in both contents. The last two are
 -- present only in the store, though the very same location was inferred.
 #guard [false, true].all fun parent => judged parent 0 2 == some ([true, true], [true, true])

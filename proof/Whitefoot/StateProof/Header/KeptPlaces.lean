@@ -53,7 +53,7 @@ theorem Named.kept {l : HeaderLoc} {projected : Bool} {w v : Owned} {ty el : σ.
     (n : Named σ l projected w ty T el q) (same : TagsKept (some w) (some v) q)
     (present : (v.at? q).isSome = true) : Named σ l projected v ty T el q := by
   have stands := n.stands.kept same present
-  exact ⟨wild_kept _ same stands n.along, stands, fun _ => present⟩
+  exact ⟨wild_kept _ same stands n.along, stands⟩
 
 end Kernel.StateProof.NamedPlaces
 

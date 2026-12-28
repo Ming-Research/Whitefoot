@@ -49,11 +49,9 @@ theorem ShapesAbove.ancestor (h : ShapesAbove o y q) (st : Stands (some o) q)
       (show SameHeader (.agg hp t ps) v from shape_parts shape.symm)
     exact ⟨k, t, ys, rfl, len ▸ lt, rfl⟩
 
-/-- A location names the place still where the shapes above it are kept.
-A location of one place also asks that a value is there. -/
+/-- A location names the place still where the shapes above it are kept. -/
 theorem NamedPlaces.Named.of_above {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
-    (n : Named σ l projected o ty T el q) (h : ShapesAbove o y q)
-    (value : (o.at? q).isSome = true → (y.at? q).isSome = true) :
+    (n : Named σ l projected o ty T el q) (h : ShapesAbove o y q) :
     Named σ l projected y ty T el q := by
   have st : Stands (some y) q := by
     intro r i s eq
@@ -63,15 +61,12 @@ theorem NamedPlaces.Named.of_above {l : HeaderLoc} {projected : Bool} {ty el : �
     intro r i s eq
     obtain ⟨_, _, _, _, _, tag⟩ := h.ancestor n.stands eq
     exact tag
-  exact ⟨wild_kept _ tags st n.along, st, fun one => value (n.value one)⟩
+  exact ⟨wild_kept _ tags st n.along, st⟩
 
 theorem NamedPlaces.Named.of_shapes {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
     (n : Named σ l projected o ty T el q) (h : ShapesOn o y q) :
-    Named σ l projected y ty T el q := by
-  refine n.of_above h.above fun value => ?_
-  have same := h q (List.prefix_refl _)
-  rw [shapeAt_some, shapeAt_some] at same
-  simpa only [Option.isSome_map, value] using congrArg Option.isSome same
+    Named σ l projected y ty T el q :=
+  n.of_above h.above
 
 /-- Choose one comparison for a complete path. When a written prefix
 exists, use the outermost such prefix to compare the parts below it. -/

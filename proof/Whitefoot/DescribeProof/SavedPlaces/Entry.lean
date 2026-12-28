@@ -81,7 +81,7 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     | some w =>
       intro z hz
       have same : z = some w := by simpa [captureContents, hw] using hz
-      exact ⟨w, same, List.mem_cons_self, NamedPlaces.stands_nil _, by rw [Writes.at_nil]; rfl⟩
+      exact ⟨w, same, List.mem_cons_self, NamedPlaces.stands_nil _⟩
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at captured
     obtain ⟨⟨⟨some_, _⟩, apart⟩, elems⟩ := captured

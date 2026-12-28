@@ -85,14 +85,14 @@ theorem NamesHeld.direct {locs : List HeaderLoc} (loc : directLoc t ∈ locs)
     {p : Place} {q : Path} {u el : σ.Ty} (type : refTy.bind σ.referent = some el)
     (apart : Apart projection parent) (lands : LandsFrom projection base parent p q)
     (walk : ∀ v ∈ cs, ∃ w, v = some w ∧ (q, el) ∈ wildParts σ projection.isSome (some w) u t.path ∧
-      Stands (some w) q ∧ (w.at? q).isSome = true) :
+      Stands (some w) q) :
     NamesHeld σ locs t.root projection base parent (some u) refTy (.ref p ks) cs := by
   intro z hz
   obtain rfl := List.mem_singleton.1 (show z ∈ [p] from hz)
   refine ⟨_, loc, rfl, rfl, q, [], u, el, path_of_lands apart lands, rfl, type, ?_⟩
   intro v hv
-  obtain ⟨w, rfl, steps, stands, value⟩ := walk v hv
-  refine ⟨w, rfl, ?_, stands, fun _ => value⟩
+  obtain ⟨w, rfl, steps, stands⟩ := walk v hv
+  refine ⟨w, rfl, ?_, stands⟩
   simpa [trail, directLoc, HeaderLoc.storage, lastOf, storage_shape, wild_star] using steps
 
 /-- Reference parameters that are runs use their own list of slots. No
@@ -117,7 +117,7 @@ theorem NamesHeld.formal (wf : S.WellFormed = true) (hx : S.has x = true)
   have lt : i < (projectSlots s es).length := by
     rw [projectSlots_length]
     exact (List.getElem?_eq_some_iff.1 hi).1
-  refine ⟨_, rfl, ?_, ?_, fun h => by cases h⟩
+  refine ⟨_, rfl, ?_, ?_⟩
   · change ([i], el) ∈ wildParts σ true (some (projectRange s es)) u [.index "*"]
     have slots : (some (projectRange s es)).bind (·.at? (slotsBelow σ true u)) = some (projectRange s es) := rfl
     rw [wildParts, element, slots]
@@ -156,7 +156,7 @@ def Below (σ : StateSetting) (projection : Option String) (q : Path) (el : σ.T
     (rest : SPath) (r : Path) (e : σ.Ty) (cs : List (Option Owned)) : Prop :=
   ∀ w, some w ∈ cs →
     (r, e) ∈ wildParts σ (projection.isSome && q.isEmpty) (w.at? q) el rest ∧
-    Stands (w.at? q) r ∧ (w.at? (q ++ r)).isSome = true
+    Stands (w.at? q) r
 
 /-- Every target admitted by the selected target's filter is itself
 selected. Thus uniqueness lets us unpack a location at this very
@@ -247,8 +247,8 @@ theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way re
     split <;> rfl
   · intro v hv
     obtain ⟨w, rfl, named⟩ := all v hv
-    obtain ⟨along, stands, value⟩ := walk q el (versionPath_lands path) old w hv
-    exact ⟨w, rfl, named.child h along stands value⟩
+    obtain ⟨along, stands⟩ := walk q el (versionPath_lands path) old w hv
+    exact ⟨w, rfl, named.child h along stands⟩
 
 /-- The last part of a path of aggregates is one of the listed part
 numbers. This only uses the size of the sequence, never the slot's value. -/

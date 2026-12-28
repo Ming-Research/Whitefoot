@@ -71,6 +71,6 @@ theorem NamesHeld.summary {B : State σ} {nexts : List (State σ)} {ls : List He
   refine ⟨f, hf, fr, by rw [modes]; exact mode, q, U, t, el, path, typed, ref, ?_⟩
   intro c hc
   obtain ⟨w, value, named⟩ := all c hc
-  exact ⟨w, value, by rw [wild, eq]; exact named.along, named.stands, fun m => named.value (modes.symm.trans m)⟩
+  exact ⟨w, value, by rw [wild, eq]; exact named.along, named.stands⟩
 
 end Kernel.StateProof.SavedInput
