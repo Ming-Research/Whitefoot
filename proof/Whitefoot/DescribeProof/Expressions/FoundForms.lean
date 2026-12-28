@@ -338,6 +338,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       intro w shape
       unfold State.partTarget
       rw [at_, Option.map_some, ← shape]
+      unfold elementPart
       cases t.capture <;> rfl
     cases capture : t.capture with
     | plain =>
