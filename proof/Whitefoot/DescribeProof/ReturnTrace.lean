@@ -68,6 +68,7 @@ theorem arguments_trace {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   refine ⟨new, ?_⟩
   rw [afterRow_events]
   rw [← FrameStep.trace_toList_append] at eq
-  simpa using congrArg List.toArray eq.symm
+  have roundtrip (a : Array Event) : a.toList.toArray = a := by simp
+  simpa only [roundtrip] using congrArg List.toArray eq.symm
 
 end Kernel.DescribeProof
