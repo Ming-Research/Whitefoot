@@ -88,7 +88,7 @@ theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env s
     (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k) :
     PassedAtReturn R src m prior := by
   intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
-    params v into state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
+    params v into undeclared state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
   have formed := continuation_formed code into state
   have param : (u.root, e.ty) ∈ info.ctx.params := by
@@ -103,7 +103,7 @@ theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env s
     rw [← name, ← name', ← held]
     exact passed' e' he'
   obtain ⟨valid, counted, t, ts, own, targets, fits⟩ :=
-    read_passed h code ex direct row into state ends hs hu (by rw [sel]; rfl) param referent mem
+    read_passed h code ex direct row into undeclared state ends hs hu (by rw [sel]; rfl) param referent mem
   have places : heldPlaces e.held = ts := by
     cases eq : e.held with
     | owned u => exact absurd eq (reference u)
