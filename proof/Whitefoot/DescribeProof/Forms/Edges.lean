@@ -433,16 +433,17 @@ variable (R src f st0) in
 /-- The code has a transfer from the frame's point, whose acts begin as the
 edge's do. -/
 def EdgeListed (e : SymEdge (R.setting src)) : Prop :=
-  ∃ acts, DescribeProof.Formed.Begins e acts ∧
+  ∃ acts, DescribeProof.Formed.Begins e acts ∧ st0.temporariesKept [] acts = true ∧
     (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src)
 
 /-- An edge of the point begins with the acts it was made of, none of which
 lets a root leave. -/
-theorem onEdge_of_made {fn : SourceFn} {pt : SourcePt} {established : List String} {k : Nat} {target : Option Arrival}
+theorem kept_onEdge_of_made {fn : SourceFn} {pt : SourcePt} {established : List String} {k : Nat} {target : Option Arrival}
     {acts : List (Act (R.setting src))} {owns : List (String × String)}
     (listed : ∀ e ∈ mkEdge fn pt established k target acts none owns, EdgeListed R src f st0 e)
     (some_ : mkEdge fn pt established k target acts none owns ≠ [])
-    (plain : DescribeProof.Formed.Plain acts) : OnEdge R src f st0 acts := by
+    (plain : DescribeProof.Formed.Plain acts) :
+    (∃ after, st0.temporariesKept [] (acts ++ after) = true) ∧ OnEdge R src f st0 acts := by
   unfold mkEdge at listed some_
   cases h : target.map (throughCompletion fn.body pt.pos pt.phase) with
   | none =>
@@ -450,9 +451,16 @@ theorem onEdge_of_made {fn : SourceFn} {pt : SourcePt} {established : List Strin
     exact absurd rfl some_
   | some q =>
     rw [h] at listed
-    obtain ⟨acts', begins, mem⟩ := listed _ (List.mem_singleton.2 rfl)
+    obtain ⟨acts', begins, kept, mem⟩ := listed _ (List.mem_singleton.2 rfl)
     obtain ⟨after, eq⟩ := begins.1 acts _ rfl plain
-    exact ⟨after, eq ▸ mem⟩
+    exact ⟨⟨after, eq ▸ kept⟩, after, eq ▸ mem⟩
+
+theorem onEdge_of_made {fn : SourceFn} {pt : SourcePt} {established : List String} {k : Nat} {target : Option Arrival}
+    {acts : List (Act (R.setting src))} {owns : List (String × String)}
+    (listed : ∀ e ∈ mkEdge fn pt established k target acts none owns, EdgeListed R src f st0 e)
+    (some_ : mkEdge fn pt established k target acts none owns ≠ [])
+    (plain : DescribeProof.Formed.Plain acts) : OnEdge R src f st0 acts := by
+  exact (kept_onEdge_of_made listed some_ plain).2
 
 /-! ## What a form is read by -/
 
