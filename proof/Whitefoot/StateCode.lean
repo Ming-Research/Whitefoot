@@ -229,11 +229,12 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   return p
 
 /-- Read and formation also admit the immutable number of an existing
-selection. Check the symbolic source and the physical capture separately. -/
+selection, taken of its run or by a target that may name one. Check the symbolic source and the physical capture separately. -/
 def throughReadPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
     (ref : String) (t : RefTarget) (path : SPath) : Option Place :=
   throughPlace σ st v s ref t path <|> do
     let memo := evalAll σ v st
+    guard (t.capture.isRun || !t.writable)
     guard (t.selected v memo)
     let r := st.canon ref
     let h ← contentIn memo r

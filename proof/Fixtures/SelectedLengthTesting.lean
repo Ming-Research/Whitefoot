@@ -1,6 +1,7 @@
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
 import Fixtures.NumberChecks
+import Whitefoot.MergedStates
 
 /-!
 # The length of selected entries, saved where a loop rebinds what it was taken of [REF-1, MSR-1, PRE-1]
@@ -169,7 +170,8 @@ end Chosen
 /-! ## Two places below one root
 
 ```
-struct State { users: ConcurrentHashMap<u8>; other: ConcurrentHashMap<u8>; hits: u64; maps: Array<ConcurrentHashMap<u8>, 2>; }
+struct State { users: ConcurrentHashMap<u8>; other: ConcurrentHashMap<u8>; hits: u64; maps: Array<ConcurrentHashMap<u8>, 2>;
+               misses: u64; }
 
 let r = &before^.len;                    // before = &s.users[..]
 loop { let seen = r^; set r = &aside^.len; }   // aside = &s.other[..]
@@ -178,17 +180,22 @@ loop { let seen = r^; set r = &aside^.len; }   // aside = &s.other[..]
 `users` and `other` are two shapes, so the header describes `r` by the cover of
 their common prefix `s`, as it does two fields `s.left` and `s.right`
 (`SummaryCover.lean`), and `r` still names one place each round [REF-1]. One
-map selected twice, and two elements of one array of maps, are one shape. -/
+map selected twice, and two elements of one array of maps, are one shape. No
+write reaches a length [TYPE-2], so neither `set r^ = 5` nor a call that writes
+its argument is formed where `r` may be one, and both are where every place `r`
+may name is an ordinary field. -/
 
 namespace Below
 
 private def σ : StateSetting :=
   let decl : Decl := { fields := [{ name := "users", ty := table }, { name := "other", ty := table },
-    { name := "hits", ty := Ty.u64 }, { name := "maps", ty := Ty.prelude "Array" [table] [.lit 2] }] }
-  ({ ChapterSettingCases.input with inv := Inventory.of [("State", decl)] } : ChapterInput).chapterSetting
+    { name := "hits", ty := Ty.u64 }, { name := "maps", ty := Ty.prelude "Array" [table] [.lit 2] },
+    { name := "misses", ty := Ty.u64 }] }
+  { ({ ChapterSettingCases.input with inv := Inventory.of [("State", decl)] } : ChapterInput).chapterSetting with
+    rowWrites := fun fn => if fn == "put" then [("p", { path := [], selection := .whole })] else [] }
 
 private def value : Owned := .agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0), some (.int 64 false 5),
-  some (ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)])])
+  some (ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)]), some (.int 64 false 7)])
 
 /-- What one edge gives `r`: the place `suffix` below what a reference `held`
 to `target` names, which is `word` and holds `n`. -/
@@ -213,6 +220,27 @@ private def inArray (i : String) (k : Nat) (keys : String) (ks : Prelude.KeySet)
 private def hits : Given :=
   { target := { cond := [], root := "s", ver := "state", path := [.field "hits"] }
     held := .ref (m.below [2]) [], ty := one, suffix := [], word := .ref (m.below [2]) [], n := 5 }
+
+private def misses : Given :=
+  { target := { cond := [], root := "s", ver := "state", path := [.field "misses"] }
+    held := .ref (m.below [4]) [], ty := one, suffix := [], word := .ref (m.below [4]) [], n := 7 }
+
+/-- `put(held)`, for `fn put(p: &u64) writes(p)`. -/
+private def put : CallInfo σ :=
+  { callee := "put", refs := [("p", "held")], values := [], result := "out", resultTy := .owned Ty.u64, site := "call"
+    ctx := { params := [("p", one)] }
+    contract := { params := ["p"], result := "result", requires := [], ensures := [] } }
+
+/-- What fails of the uses of `r` that write: through it, through a reference
+formed of all of `r^`, and by a call. -/
+private def writesAs (st : State σ) (writable : Bool) : List String :=
+  let u64 : σ.Ty := .owned Ty.u64
+  let held : List (Act σ) := [.read "held" "r" [], .lit "five" (.int 64 false 5) u64]
+  let alias_ : List (Act σ) := held ++ [.refPart "alias" "held" [] one]
+  check (st.actsFormed alias_) "alias" ++
+  check (st.actsFormed (held ++ [.through "held" [] (.value "five") "written"]) == writable) "write formed" ++
+  check (st.actsFormed (alias_ ++ [.through "alias" [] (.value "five") "written"]) == writable) "alias write formed" ++
+  check (put.argumentsFormed (st.applyAll held) == writable) "call formed"
 
 /-- What fails of a loop that enters with `a` in `r` and rebinds it to `b`.
 `cover` says whether the two are different shapes. -/
@@ -245,7 +273,8 @@ private def failures (cover : Bool) (a b : Given) : List String := Id.run do
     check ((round h).summaries == h.summaries && (h.summaries.map fun (_, ls) => ls.map fun l => (l.root, l.cover)) ==
       [[("s", cover)]]) "locations" ++
     check (h.describesInput enter) "entering described" ++ check (h.describesInput back) "continuing described" ++
-    check (h.formedIn enter [back]) "formation" ++ check (st.actsFormed body) "body"
+    check (h.formedIn enter [back]) "formation" ++ check (st.actsFormed body) "body" ++
+    writesAs st (a.suffix.isEmpty && b.suffix.isEmpty)
   for (input, g) in [(enter, a), (back, b), (back, b)] do
     let at_ : ArrivalAt σ :=
       { store := { store with roots := ((local_ "r").root, g.word) :: store.roots }
@@ -265,12 +294,45 @@ private def single := MapMeasures.oneKey
 -- The harness on two ordinary places, one shape.
 #eval OwnFixture.expectEq "an ordinary field" (failures false hits hits) []
 
+#eval OwnFixture.expectEq "two ordinary fields of one state" [failures true hits misses, failures true misses hits] [[], []]
+
 #eval OwnFixture.expectEq "lengths of two maps of one state"
   [failures true (users two) (other single), failures true (users {}) (other two), failures true (other single) (users {})]
   [[], [], []]
 
 #eval OwnFixture.expectEq "a length and an ordinary field of one state"
   [failures true (users two) hits, failures true hits (users {})] [[], []]
+
+/-! A cover of ordinary fields describes no length until one is joined to it,
+which changes the mark alone. -/
+
+private def fields : HeaderLoc := { root := "s", steps := [], cover := true }
+private def lengths : HeaderLoc := { fields with lengths := true }
+private def userLength : HeaderLoc :=
+  { root := "s", steps := [.place (.field "users"), .run .entries, .place (.field "len")] }
+private def userTarget : RefTarget :=
+  { cond := [], root := "s", ver := "state", path := [.field "users"], capture := .element "before" len, entriesLength := true }
+
+#guard joinLoc [fields] userLength == [lengths]
+#guard joinLoc [lengths] { root := "s", steps := [.place (.field "hits")] } == [lengths]
+#guard !fields.describes userTarget && lengths.describes userTarget
+#guard !fields.takesIn userLength && lengths.takesIn userLength && lengths.takesIn lengths && !fields.takesIn lengths
+
+-- The state two parallel members share renames a target and keeps what it says of lengths.
+#guard [userTarget, { userTarget with entriesLength := false, lengths := true }].all fun t =>
+  !t.writable && ({ node := id, join := id, root := id } : SideNames).target t == t
+
+/-- The locations of what lies at `path` below a selection of entries that a
+header saved by a cover. -/
+private def belowSaved (path : SPath) (ty : σ.Ty) : List HeaderLoc :=
+  let loc := { fields with mode := some .run }
+  let run : RefTarget := { cond := [], root := "s", ver := "state", path := [], capture := .saved loc, choice := some "chosen" }
+  let st := (((({} : State σ).addNode "state" (.ver .base) (.owned (ChapterSettingCases.ownTy "State"))).setRoot "s" "state"
+    |>.addNode "i" (.val .own) (.owned Ty.u64)).addNode "es" (.val (.ref [run])) view).perform (.refPart "part" "es" path ty)
+  (st.locations (fun _ => some loc) "part").foldl joinLoc []
+
+#guard belowSaved len one == [lengths]
+#guard belowSaved [.index "i"] (MT.ref (.one Ty.u8)) == [fields]
 
 end Below
 

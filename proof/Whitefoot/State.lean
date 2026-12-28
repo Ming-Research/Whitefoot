@@ -889,8 +889,8 @@ def RangeSource.placed (src : RangeSource) (σ : StateSetting) (l : HeaderLoc) (
 
 /-- Whether the location a header saved a target with names the place `p`. The
 value the iteration chose the target by has the type of the reference. A cover
-names every place below its prefix, the length of selected entries among them
-[REF-1]. That length is no place of the root's version a write may name, so
+names every place below its prefix [REF-1], a length of selected entries only
+where a location it was joined of may be one. That length is no place of the root's version a write may name, so
 `HeaderLoc.names` leaves it out. -/
 def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
@@ -903,7 +903,7 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
   else
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     src.placed σ l base parent ty w at_ p ||
-      (l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
+      (t.lengths && l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
         (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
         (src.numberUnder σ base parent (some (.ref p [])) at_ ty w [] t.path).isSome)
 
@@ -2163,7 +2163,7 @@ def locationsIn (st : State σ) (keep : RefTarget → Bool) (saved : RefTarget �
         | .element parent path, _ =>
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map fun l =>
-            if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none }
+            if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none, lengths := l.lengths || t.entriesLength }
             else { l with steps := l.steps ++ path.shape, mode := none }, seen)
         | _, some parent =>
           let (ps, seen) := st.locationsIn keep saved n parent seen

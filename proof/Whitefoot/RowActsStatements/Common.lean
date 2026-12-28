@@ -82,6 +82,7 @@ in the store, and the two agree. Where the version is a whole map, a reference
 to the number has a path there too, which leads to the same word. No path that a write could take leads there. -/
 structure NumberAt (st : State σ) (v : SValuation) (s : Store) (ref : String)
     (t : RefTarget) (path : SPath) (ver : String) (w : EntriesWord) : Prop where
+  marked : t.capture.isRun = true ∨ t.writable = false
   canonical : st.canon (st.canon ref) = st.canon ref
   version : st.rootVer t.root = some ver
   present : ∃ u, contentValue (evalAll σ v st) ver = some u
@@ -115,10 +116,11 @@ structure NumberFound (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref :
 
 /-- A place reached through a reference to the length of selected entries,
 with no step below it, is the number `w`. The code knows no root of such a
-reference, whose selection only its holder has. -/
+reference, whose selection only its holder has. Its target is marked as one that
+may be a length (`RefTarget.writable`), also below a cover a header saved. -/
 def PlaceAt.IsNumber (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (w : EntriesWord) : Prop :=
   q.root = none ∧ q.path = [] ∧ ∃ ref, q.through = some ref ∧ ∃ t ver,
-    t.entriesLength = true ∧ NumberFound st a v ref [] t ver w
+    t.writable = false ∧ NumberFound st a v ref [] t ver w
 
 /-- A place as the acts read it: the storage their paths lead to
 (`PlaceAt.Is`), or the readonly number of selected entries, found with the key
@@ -141,7 +143,8 @@ theorem PlaceAt.Reads.written {q : PlaceAt} {st : State σ} {a : ArrivalAt σ} {
       (List.mem_filter.1 (found.one.symm ▸ List.mem_singleton.2 rfl :
         t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
     have ordinary := (formed.1.1.1.2 t mem).2.2
-    simp [number] at ordinary
+    rw [number] at ordinary
+    cases ordinary
 
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, a place with

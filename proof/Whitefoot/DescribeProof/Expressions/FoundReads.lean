@@ -153,6 +153,7 @@ theorem _root_.Kernel.NumberAt.supply {st : State σ} {v : SValuation} {s : Stor
     (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) : NumberAt st (v.supply batch) s ref t path ver w := by
   have memo := evalAll_supply v st batch fresh
   exact {
+    marked := n.marked
     canonical := n.canonical
     version := n.version
     present := by rw [memo]; exact n.present

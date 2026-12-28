@@ -823,7 +823,13 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
     have mode := savedCase hplain
     have checked := (Bool.and_eq_true_iff.1 hd).2
     rw [ite_eq_right (by simp [hplain] : ¬ l.plain = true)] at checked
-    have cases_ := Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 checked).2
+    have cases_ : l.cover = true ∨ (l.entriesLength == t0.entriesLength &&
+        (!t0.entriesLength || (t0.capture != .plain && l.path.length == t0.path.length))) = true := by
+      have last := (Bool.and_eq_true_iff.1 checked).2
+      by_cases cover : l.cover = true
+      · exact Or.inl cover
+      · rw [ite_eq_right cover] at last
+        exact Or.inr last
     have unmarked : t0.entriesLength = false → t.entriesLength = false := by
       intro num
       rcases cases_ with cover | exact_

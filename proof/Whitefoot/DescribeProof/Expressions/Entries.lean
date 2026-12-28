@@ -32,7 +32,11 @@ theorem _root_.Kernel.NumberAt.place (n : NumberAt st v s ref t path ver w)
     throughReadPlace σ st v s ref t path = some w.place := by
   obtain ⟨h, ty, held, refers, actual, keys⟩ := n.physical
   have number := n.source.2
-  simp [throughReadPlace, n.immutable, chosen, held, refers, actual, n.version, number, keys, n.table, guard]
+  have marked : (t.capture.isRun || !t.writable) = true := by
+    rcases n.marked with run | mark
+    · rw [run, Bool.true_or]
+    · rw [mark, Bool.not_false, Bool.or_true]
+  simp [throughReadPlace, n.immutable, marked, chosen, held, refers, actual, n.version, number, keys, n.table, guard]
 
 /-- The source reads the number, by the path it has in the version or without one. -/
 theorem read_number {src : RangeSource} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
@@ -317,7 +321,7 @@ theorem entries_found (well : st.WellFormed = true) {a : ArrivalAt σ} {name : S
     cases run
   · rw [run] at no
     cases no
-  · refine ⟨canonical, version, present, ⟨_, rty, content, refers, ?_, rfl⟩, facts.table,
+  · refine ⟨.inl run, canonical, version, present, ⟨_, rty, content, refers, ?_, rfl⟩, facts.table,
       run_immutable content _ _, ?_⟩
     · show selectedReadPlace σ a.store _ rty (.range ⟨m, true⟩ es ks) [.field "len"] = _
       simp [selectedReadPlace, view, stored, inside, guard]
