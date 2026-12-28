@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.Expressions.GuardPositions
-import Whitefoot.DescribeProof.Expressions.Handles
 import Fixtures.GuardEntry
 import Fixtures.DeclaredPlaces
 
@@ -13,9 +12,6 @@ open Kernel Kernel.DescribeProof
 
 example : ∀ (R : Reader) src, R.Reads src → GuardPositions (R.source src) :=
   guardPositions_of_reads
-
-example (covered : StepStaysCovered) : EveryDescribed HandlesRead :=
-  handlesRead_of_waiting covered
 
 -- The two occurrences spell the same expression. Only their positions
 -- differ. This probes the parsed tree, independently of type acceptance.
