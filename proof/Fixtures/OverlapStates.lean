@@ -966,6 +966,8 @@ def declarationTree (decls : List Tree) : Tree :=
 /-- Reuse the exact programs that exercise reference rebinding. A missing
 fixture is a failure, as is reaching only an unrelated declaration group. -/
 def scheduledReferences : List (String × Target) := [
+  ("put at the iteration's index", loopAt "main" [1]),
+  ("put from the caller's index beside a write", runAt "main" [4]),
   ("a loop over a parameter that is a part of an array", loopAt "pour" [0]),
   ("the original prefix and rebound suffix of a slice at a nonzero offset", runAt "paint" [2]),
   ("a declaration by a conditional", runAt "main" [2]),
@@ -985,6 +987,7 @@ def selectedReferences : List (String × List String × Target) :=
   let grid := [array "v" 4, "  let a = array_filled::<Array<u64, 4>, 2>(value: v);", "  pour(r: &a[0_u64..2_u64]);"]
   let slice := [array "a" 6, "  pour(r: &a[2_u64..5_u64]);"]
   let choices := [0, 1].flatMap fun c => [
+    ("the call never writes d", pick c, loopAt "pick" [5]),
     ("a reference that a branch has rebound", pick c, loopAt "pick" [5]),
     ("its elements from an array it never leads to", pick c, loopAt "pick" [5]),
     ("a reference that a selection gives", pick c, loopAt "pick" [3]),
@@ -992,6 +995,7 @@ def selectedReferences : List (String × List String × Target) :=
     ("one of two parts beside a run between them", pick c, runAt "pick" [4, 0, 0]),
     ("each element of two parts that share none", pick c, loopAt "pick" [3, 0, 0] [0, 1])]
   choices ++ [
+    ("a borrowed argument beside a different element", [], runAt "main" [2]),
     ("two elements after an invariant, which is no member", [], runAt "main" [4]),
     ("an element through it beside the array it led to before", [], runAt "main" [4]),
     ("a parameter rebound to a local", [array "a" 3, array "b" 3, "  pour(a: &a, b: &b);"], loopAt "pour" [2]),
