@@ -408,6 +408,8 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.ArgumentStops
+import Fixtures.InstanceModes
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
