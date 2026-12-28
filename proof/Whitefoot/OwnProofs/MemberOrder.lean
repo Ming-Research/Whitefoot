@@ -100,4 +100,23 @@ theorem rank_next (growth : Growth m last) {a : ActId} (under : a.1 <+: o)
     change a.1.length * capacity last + a.2 < o.length * capacity last + (m.counts o).acts
     omega
 
+/-- Every activation of a longer origin is above those of a shorter one. -/
+theorem rank_under (growth : Growth m last) {a : ActId} (lt : a.1.length < o.length)
+    (used : a.2 < (m.counts a.1).acts) (k : Nat) :
+    (order last).rank a < (order last).rank (o, k) := by
+  have bound := Nat.lt_of_lt_of_le used (Nat.le_trans (growth.numbers _) (capacity_ge last _))
+  have le := Nat.mul_le_mul_right (capacity last) (Nat.succ_le_of_lt lt)
+  rw [Nat.succ_mul] at le
+  change a.1.length * capacity last + a.2 < o.length * capacity last + k
+  omega
+
+/-- The next activation of an origin is above one of an origin as long, where
+that one is of the same origin or the first of its own. -/
+theorem rank_level {a : ActId} (eq : a.1.length = o.length)
+    (same : (a.1 = o ∧ a.2 < (m.counts o).acts) ∨ a.2 = 0) (some_ : 0 < (m.counts o).acts) :
+    (order last).rank a < (order last).rank (o, (m.counts o).acts) := by
+  change a.1.length * capacity last + a.2 < o.length * capacity last + (m.counts o).acts
+  rw [eq]
+  rcases same with ⟨_, lt⟩ | zero <;> omega
+
 end Kernel.InOrder

@@ -178,7 +178,7 @@ theorem goes_row (reach : R.run.Reached m) (found : m.strand? s = some st) (due 
   rcases control_ran (c := R.code) (new := fun a => ¬ FrameStep.Allocated m a)
       (st := { st with steps := st.steps + 1 }) frames mode ⟨_, _, _, _, row⟩ (fun a no al => no
         ⟨by rw [ReplaySteps.rowMachine_counts]; exact al.1, FrameStep.reservedGrow al.2 fun y =>
-          Nat.le_of_eq (by rw [ReplaySteps.rowMachine_counts])⟩) control X there with old | ⟨moved, _⟩ | born
+          Nat.le_of_eq (by rw [ReplaySteps.rowMachine_counts])⟩) control X there with old | ⟨moved, _⟩ | ⟨born, _⟩
   · rw [ReplaySteps.rowMachine_strands] at old
     exact absurd (here.trans (strand_listed (Realized.run_at.mp reach.2.2.1) old id_).symm) changed
   · exact row_on moved known others

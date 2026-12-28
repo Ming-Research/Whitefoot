@@ -238,7 +238,7 @@ theorem Laid.paid (h : Laid prog c r env) (starts : StartsPaid c prog r) {m : Ma
     obtain rfl := List.mem_singleton.mp mem
     exact headPaid_run ⟨fun due => (due rfl).elim, trivial⟩
   · intro m n src before old step y mem
-    rcases step_moves step y mem with same | ⟨x, hx, ⟨move, to⟩ | born⟩
+    rcases step_moves step y mem with same | ⟨x, hx, ⟨move, to, _⟩ | born⟩
     · exact old y same
     · rw [to]
       exact h.paid_move move (h.chained before x hx) (old x hx)

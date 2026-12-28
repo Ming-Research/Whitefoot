@@ -1458,6 +1458,8 @@ import Whitefoot.OwnProofs.MemberDispatch
 import Whitefoot.OwnProofs.MemberRetire
 import Whitefoot.OwnProofs.MemberHandover
 import Whitefoot.OwnProofs.MemberUnheld
+import Whitefoot.OwnProofs.MemberOrigins
+import Whitefoot.OwnProofs.MemberStanding
 import Whitefoot.OwnProofs.CloseStep
 import Whitefoot.OwnProofs.OpenedBinding
 import Whitefoot.OwnProofs.OtherStrandsAgree
