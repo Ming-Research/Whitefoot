@@ -223,7 +223,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
     (derives := R.derives src) (q := SPt.of f0.point) (a := R.reading src m0 before arr.strand f0)
     (a' := R.reading src m (m0 :: before) arr.strand arr.frame) (inputs := inputs)
     (fun state found => formed _ state found) entry place took at_.store (constants_kept reach0 reach)
-    fun x p found => by
+    fun _ _ _ _ p found => by
       have near := placed_local (R := R) (src := src) (stores_local rows earlier) arr.strand f0 found
       rw [own, at_.home] at near
       exact near
