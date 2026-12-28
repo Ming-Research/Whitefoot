@@ -214,6 +214,95 @@ theorem row_step {w : Owned} {ty : σ.Ty}
         rw [path]
       · simp only [pathTy, element, Option.bind_some]
 
+/-- A step the row takes leads to a type: a name the rows read as a measure is no step to
+them (`measured`), and a subscript below the length selects a slot, which only a type with
+elements has (`slotted`). -/
+theorem step_leads (measured : ∀ s how, prm.measure src s = some how → prm.step src s = none)
+    (slotted : ∀ (ty : σ.Ty) (w : Owned) (z : Int) (k : Nat), σ.slot ty w z = some k → (σ.element ty).isSome = true)
+    {w : Owned} {ty : σ.Ty} {s : Tree} {rest : List Tree} {step : SStep} {p : Path} (typed : σ.typed w ty = true)
+    (selects : StepsSelect prm src σ ty (s :: rest)) (row : TakesPart prm src idx w s step p)
+    (holds : StepHolds σ idx w ty step) : (pathTy σ ty [step]).isSome = true := by
+  cases step with
+  | field f =>
+    obtain ⟨_, t, i, kids, wild, stepped, rfl⟩ := row
+    have unpaged : pageStep σ ty s = false := by
+      cases paged : pageStep σ ty s with
+      | false => rfl
+      | true =>
+        rw [StepsSelect, ite_eq_left paged] at selects
+        rw [selects.2.1] at stepped
+        cases stepped
+    rw [stepsSelect_cons unpaged] at selects
+    have here := selects.1
+    unfold StepSelects at here
+    rw [kids] at here
+    dsimp only at here
+    have name : t.text = f := by
+      unfold wildStep at wild
+      rw [kids] at wild
+      dsimp only at wild
+      split at wild
+      · cases wild
+        rfl
+      · cases wild
+    have none_ : (if rest.isEmpty = true then prm.measure src s else none) = none := by
+      split
+      · cases how : prm.measure src s with
+        | none => rfl
+        | some how_ =>
+          rw [measured s how_ how] at stepped
+          cases stepped
+      · rfl
+    rw [none_] at here
+    obtain ⟨⟨j, el⟩, field, _⟩ := Option.map_eq_some_iff.1 (here i stepped)
+    rw [name] at field
+    simp only [pathTy, field, Option.bind_some, Option.isSome_some]
+  | payload v f =>
+    obtain ⟨o, t, o', t', i, kids, wild, stepped, rfl⟩ := row
+    have unpaged : pageStep σ ty s = false := by
+      unfold pageStep
+      rw [wild]
+      rfl
+    rw [stepsSelect_cons unpaged] at selects
+    have here := selects.1
+    unfold StepSelects at here
+    rw [kids] at here
+    dsimp only at here
+    have name : t.text = v ∧ t'.text = f := by
+      unfold wildStep at wild
+      rw [kids] at wild
+      dsimp only at wild
+      split at wild
+      · cases wild
+        exact ⟨rfl, rfl⟩
+      · cases wild
+    obtain ⟨⟨j, el⟩, field, _⟩ := Option.map_eq_some_iff.1 (here i stepped)
+    rw [name.1, name.2] at field
+    simp only [pathTy, field, Option.bind_some, Option.isSome_some]
+  | index x =>
+    obtain ⟨_, _, _, _, sub, z, _, _, kids, wild, plain, cell, offset, _, _, rfl⟩ := row
+    have unpaged : pageStep σ ty s = false := by
+      unfold pageStep
+      rw [wild]
+      rfl
+    rw [stepsSelect_cons unpaged] at selects
+    have here := selects.1
+    unfold StepSelects at here
+    rw [kids] at here
+    dsimp only at here
+    have here := here sub cell
+    rw [plain] at here
+    simp only [Bool.false_eq_true, ↓reduceIte] at here
+    obtain ⟨n, _, _, long, _, _, slots⟩ := here w typed
+    obtain ⟨start, below⟩ := holds z offset
+    obtain ⟨z, rfl⟩ := Int.eq_ofNat_of_zero_le start
+    have below : z < n := by
+      have := below n long
+      omega
+    obtain ⟨k, slot, _⟩ := slots z below
+    obtain ⟨el, element⟩ := Option.isSome_iff_exists.1 (slotted ty w z k slot)
+    simp only [pathTy, element, Option.bind_some, Option.isSome_some]
+
 /-! ## A path -/
 
 /-- A row and an act take a place's steps from a typed value to one part, which has a
@@ -259,6 +348,26 @@ theorem walk_of_row (laws : StateLaws σ) {on : List Tree} :
     · rw [rel_at?_append, there, Option.bind_some]
       exact there'
 
+/-- The steps a row takes of a place lead to a type. -/
+theorem row_leads (laws : StateLaws σ) (measured : ∀ s how, prm.measure src s = some how → prm.step src s = none)
+    (slotted : ∀ (ty : σ.Ty) (w : Owned) (z : Int) (k : Nat), σ.slot ty w z = some k → (σ.element ty).isSome = true)
+    {on : List Tree} :
+    ∀ (steps : List Tree) {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}, σ.typed w ty = true →
+      StepsSelect prm src σ ty (steps ++ on) → RowLeads prm src idx w steps path q → StepsHold σ idx w ty path →
+      (pathTy σ ty path).isSome = true
+  | [], _, _, _, _, _, _, row, _ => by
+    obtain ⟨rfl, _⟩ := row
+    rfl
+  | s :: rest, w, ty, path, q, typed, selects, row, holds => by
+    obtain ⟨step, tail, p, more, rfl, rfl, one, row⟩ := row
+    have first := step_leads measured slotted typed selects one holds.first
+    obtain ⟨o, el, at_, part, next⟩ := row_step typed selects one first holds.first
+    obtain ⟨c, there⟩ := Option.isSome_iff_exists.1 (laws.part_present ty el w o p typed part)
+    have walk := walk_one at_ part there
+    rw [pathTy_cons, walk_type walk, Option.bind_some]
+    exact row_leads laws measured slotted rest (laws.parts idx w ty [step] p el c typed walk there) next (row c there)
+      (holds.rest walk there)
+
 /-- The setting takes, from a base of the type `ty`, each step the row takes of `steps`
 as the row does. The source may write the steps otherwise, over the atoms a part move
 holds, and may go on by further ones, as a place does whose last step is a measure. -/
@@ -275,6 +384,14 @@ theorem StepsSelected.walk (laws : StateLaws σ) {steps : List Tree} {w : Owned}
     ∃ t c, walkPath σ idx w ty path = some (q, t) ∧ w.at? q = some c ∧ σ.typed c t = true := by
   obtain ⟨steps', same, on, selects⟩ := selects
   exact walk_of_row laws steps' typed selects (same _ _ _ _ row) leads holds
+
+theorem StepsSelected.leads (laws : StateLaws σ) (measured : ∀ s how, prm.measure src s = some how → prm.step src s = none)
+    (slotted : ∀ (ty : σ.Ty) (w : Owned) (z : Int) (k : Nat), σ.slot ty w z = some k → (σ.element ty).isSome = true)
+    {steps : List Tree} {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}
+    (selects : StepsSelected prm src σ ty steps) (typed : σ.typed w ty = true) (row : RowLeads prm src idx w steps path q)
+    (holds : StepsHold σ idx w ty path) : (pathTy σ ty path).isSome = true := by
+  obtain ⟨steps', same, on, selects⟩ := selects
+  exact row_leads laws measured slotted steps' typed selects (same _ _ _ _ row) holds
 
 end FormsProof
 

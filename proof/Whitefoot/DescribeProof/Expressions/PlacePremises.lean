@@ -1,17 +1,18 @@
-import Whitefoot.DescribeProof.Expressions.AfterTaken
-import Whitefoot.DescribeProof.Expressions.PlaceReads
+import Whitefoot.DescribeProof.Expressions.PlaceCuts
 
 /-!
 # What the step for places takes from other works (part L8, #2200)
 
-Each structure here is one premise of `places_next`, of the shape its owner concludes.
-`research/investigations/spec-redesign/S5-PREMISES/2200.md` names the owners. All speak of
-the frame's edge and row alone, at one of two cuts:
+Each structure or definition here but the cuts is one premise of `places_next`, of the shape
+its owner concludes. `research/investigations/spec-redesign/S5-PREMISES/2200.md` names the
+owners. All speak of the frame's edge and row alone, at a cut within the acts of a place or
+after them, where only acts of operands (`EmptiesAll`) are left of the place's:
 
-- `FoundCut`: where the acts of a place have been taken;
-- `GivenCut`: where the reference the place goes through has just been given, before the
-  acts of the subscripts after it. One of those may take a binding, which ends what is
-  known of a run no binding holds. `GivenCut.left` carries what was found over them.
+- `StandCut`: any such cut;
+- `ThroughCut`: one where the reference the place goes through has been given;
+- `GivenCut`: the one right after the act that gives it. A later subscript may take a
+  binding, which ends what is known of a run no binding holds. `through_known` carries what
+  was found over it.
 
 No premise says that a walk goes on, that a place is found, or that the place found is the
 one the acts name.
@@ -20,90 +21,133 @@ one the acts name.
 namespace Kernel
 namespace DescribeProof
 
-open FormsProof StateProof StateProof.Growing StateProof.ValueActs
+open FormsProof StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend
 
 section Premises
 
 variable (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
   (f : Frame SourcePt) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree)
 
-/-- A cut on the frame's edge where the reference `ref`, that the acts reach the place `p`
-through, has just been given; `after` is what is left of the place's acts, and `later` what
-the edge does after them. -/
-structure GivenCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
+/-- A cut `st` of the frame's edge where the acts `after` of operands lead on to the row's own
+cut, and `later` is what the edge does after them. -/
+structure StandCut (after later : List (Act (R.setting src))) (st : State (R.setting src))
+    (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
+  edge : OnEdge R src m prior s f (after ++ later) st c out
+  empties : EmptiesAll rd.names after
+  row : ∃ c' out' recorded, ActsTaken (R.setting src) st after c c' out out' ∧
+    InRow R src m prior s f recorded later (st.applyAll after) c' out'
+
+/-- A cut among the acts of the place `p`, that they reach as `at_`, where the reference `ref`
+it goes through has been given and a later act uses the place; `after` is what is left of the
+place's acts. -/
+structure ThroughCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
     (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   is : p.prod = "place"
   walked : WalkedOn fn q written p
   through : at_.through = some ref
-  acts : ∃ name fuel pre act st0 b held, placeActs rd name fuel p = some ((pre ++ [act]) ++ after, at_) ∧
-    mainName act = some ref ∧ OnEdge R src m prior s f ((pre ++ [act]) ++ (after ++ later)) st0 b held ∧
-      NamesPlaced rd.names f.readAct st0 b held ∧ ActsTaken (R.setting src) st0 (pre ++ [act]) b c held out ∧
-        st = st0.applyAll (pre ++ [act])
+  acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ Makes done ref ∧
+    OnEdge R src m prior s f (done ++ (after ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
+      ActsTaken (R.setting src) st0 done b c held out ∧ st = st0.applyAll done
+  use : at_.InUse (st.applyAll after) later
+  stands : StandCut R src m prior s f rd after later st c out
+
+/-- The cut right after the act that gives the reference. -/
+structure GivenCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
+    (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
+  cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out
+  last : ∃ name fuel init act, placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧ mainName act = some ref
 
 /-- A reference a place in use goes through may be used and refers to values of its type,
-and where it is given it selects one target, whose input at a join is kept (#2161). -/
+and where it is given it selects one target, whose input at a join is kept. So does what a
+parameter captured where a later act goes to its referent (#2161). -/
 structure ReferencesLive : Prop where
-  valid : ∀ {p at_ later st c out ref}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
-    at_.through = some ref → at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v →
-      referenceValid st c v ref = true
-  typed : ∀ {p at_ later st c out ref}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
-    at_.through = some ref → at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty,
+  valid : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → referenceValid st c v ref = true
+  typed : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
         (R.setting src).referent refTy = some ty → ReferentThere (R.setting src) c.store ty h
   selected : ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    at_.InUse (st.applyAll after) later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty,
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
         (R.setting src).referent refTy = some ty →
           SelectedSource (R.setting src) st v c.store ref h ty ∧ TargetKept (R.setting src) st v ref
+  passed : ∀ {after later st c out act r path d}, StandCut R src m prior s f rd after later st c out → act ∈ later →
+    act.place? = some ⟨.root r, path⟩ → st.formal? r = some d → ∀ v, out v → CoversUnder (R.setting src) st c v →
+      ∀ h ty, c.capture d = some h → (st.rootVer r).bind st.tyOf = some ty → ReferentThere (R.setting src) c.store ty h
 
 /-- Below a parameter's referent, the way of its version and the way of its capture lead to
-one place (#2191): for the acts to come at the referent, for the plain target of a reference
-the place goes through, for the run or the saved reference another target is measured from,
-and for a root the acts know the place to be below. -/
+one place (#2191): for the referent a later act goes to (`root`) or a reference in use is
+known to refer to the whole of (`known`), for the plain target of a reference (`through`), and for the run or the saved reference another target is measured from
+(`address`). Each speaks of a value that is there, at the steps `front` a place starts with. -/
 structure AddressesAlike : Prop where
-  led : ∀ {recorded later st c out}, InRow R src m prior s f recorded later st c out →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ledAlike (R.setting src) st v c later = true
-  through : ∀ {p at_ later st c out ref}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
-    at_.through = some ref → at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
-        t.capture = .plain → (st.formal? t.root).isSome = true →
-          leadsAlike (R.setting src) st v c t.root (t.path ++ at_.path) = true
-  address : ∀ {p at_ later st c out ref}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
-    at_.through = some ref → at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty t p u,
+  root : ∀ {after later st c out act r front more d}, StandCut R src m prior s f rd after later st c out → act ∈ later →
+    act.place? = some ⟨.root r, front ++ more⟩ → st.formal? r = some d → ∀ v, out v → CoversUnder (R.setting src) st c v →
+      (∀ y ∈ SPath.subscripts front, OffsetTyped st v y) → ∀ p u, formalPlace (R.setting src) st v c r front = some p →
+        ownedAt c.store p = some u → placeUnder (R.setting src) st v r front = some p
+  known : ∀ {p at_ ref after later st c out r d},
+    ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    at_.root = some r → st.formal? r = some d → ∀ v, out v → CoversUnder (R.setting src) st c v →
+      (∀ y ∈ SPath.subscripts at_.path, OffsetTyped st v y) → ∀ p' u,
+        formalPlace (R.setting src) st v c r at_.path = some p' → ownedAt c.store p' = some u →
+          placeUnder (R.setting src) st v r at_.path = some p'
+  through : ∀ {p at_ ref after later st c out front more},
+    ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out → at_.path = front ++ more →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty t p u,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
+        (R.setting src).referent refTy = some ty →
+          (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+            t.capture = .plain → (st.formal? t.root).isSome = true →
+              selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v st)) ty h
+                  (front.canonical st.canon) = some p → ownedAt c.store p = some u →
+                leadsAlike (R.setting src) st v c t.root (t.path ++ front) = true
+  address : ∀ {p at_ ref after later st c out front more},
+    ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out → at_.path = front ++ more →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty t p u,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
         (R.setting src).referent refTy = some ty →
           (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
             t.capture ≠ .plain →
               selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v st)) ty h
-                  (at_.path.canonical st.canon) = some p → ownedAt c.store p = some u →
+                  (front.canonical st.canon) = some p → ownedAt c.store p = some u →
                 (rangeAddress (R.setting src) st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-                  (t.capture.below ++ at_.path.canonical st.canon)).map Prod.fst = some p
-  root : ∀ {p at_ later st c out ref}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
-    at_.through = some ref → at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty r p u,
+                  (t.capture.below ++ front.canonical st.canon)).map Prod.fst = some p
+
+/-- Two references hold one place, or one list of elements. -/
+def SamePlaces : Held → Held → Prop
+  | .ref p _, .ref p' _ => p = p'
+  | .range _ es _, .range _ es' _ => es = es'
+  | _, _ => False
+
+/-- Where the acts know the root a reference refers to the whole of (#2193), the reference
+holds that root's place, or what the parameter whose referent it is captured (#2191). -/
+def KnownRootsHeld : Prop :=
+  ∀ {p at_ ref after later st c out r}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    at_.root = some r → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy ty,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h → st.tyOf (st.canon ref) = some refTy →
-        (R.setting src).referent refTy = some ty → at_.root = some r →
-          selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v st)) ty h
-              (at_.path.canonical st.canon) = some p → ownedAt c.store p = some u →
-            placeUnder (R.setting src) st v r at_.path = some p
+        (R.setting src).referent refTy = some ty →
+          (st.rootVer r).bind st.tyOf = some ty ∧
+            (st.formal? r = none → ∃ p ks, h = .ref p ks ∧ v.place r = some p) ∧
+              ∀ d, st.formal? r = some d → ∃ h', c.capture d = some h' ∧ SamePlaces h h'
 
 /-- Each parameter's referent has what the parameter captured at entry (#2195). -/
 def CapturesKept : Prop :=
-  ∀ {recorded later st c out}, InRow R src m prior s f recorded later st c out →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ r k d, (r, k) ∈ st.roots → st.formal? r = some d →
+  ∀ {after later st c out}, StandCut R src m prior s f rd after later st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ r d, (st.rootVer r).isSome = true → st.formal? r = some d →
       c.capture d = contentIn (evalAll (R.setting src) v st) d.capture
 
-/-- Where a later act goes to a place by the parameter's referent it is below, the parameter
-may be used and the referent's version has a value of its type (#2199). -/
+/-- Where a later act goes to a parameter's referent, the parameter may be used and the
+referent's version has a value of its type (#2199). -/
 def ParametersHeld : Prop :=
-  ∀ {p at_ later st c out r}, FoundCut R src m prior s f fn rd q written p at_ later st c out → at_.root = some r →
-    (st.formal? r).isSome = true → (∃ act ∈ later, act.place? = some ⟨.root r, at_.path⟩) →
-      ∀ v, out v → CoversUnder (R.setting src) st c v → formalValid st c r = true ∧ VersionTyped st v r
+  ∀ {after later st c out act r path}, StandCut R src m prior s f rd after later st c out → act ∈ later →
+    act.place? = some ⟨.root r, path⟩ → (st.formal? r).isSome = true → ∀ v, out v → CoversUnder (R.setting src) st c v →
+      formalValid st c r = true ∧ VersionTyped st v r
 
 /-- Where a later act goes to a place through a reference, a parameter's referent that the
 reference's selected target lies below has a value of its type (#2263). -/
 def TargetsTyped : Prop :=
-  ∀ {p at_ later st c out ref}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
-    at_.through = some ref → (∃ act ∈ later, act.place? = some ⟨.through ref, at_.path⟩) →
+  ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    (∃ act ∈ later, ∃ path, act.place? = some ⟨.through ref, path⟩) →
       ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
         (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
           (st.formal? t.root).isSome = true → VersionTyped st v t.root
@@ -112,7 +156,7 @@ def TargetsTyped : Prop :=
 names, unless that names the one place itself (#2256). -/
 def TargetsWithin : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    at_.InUse (st.applyAll after) later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
         t.capture ≠ .plain → heldWithin (R.setting src) st v t (t.capture.source (st.canon ref)) = true
 
@@ -120,9 +164,19 @@ def TargetsWithin : Prop :=
 which is read as a length alone (#2229). -/
 def TargetsPlaces : Prop :=
   ∀ {p at_ ref after later st c out}, GivenCut R src m prior s f fn rd q written p at_ ref after later st c out →
-    at_.InUse (st.applyAll after) later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
         t.entriesLength = false
+
+/-- The premises about references that places in use go through, one for each owner. -/
+structure ThroughPremises : Prop where
+  live : ReferencesLive R src m prior s f fn rd q written
+  alike : AddressesAlike R src m prior s f fn rd q written
+  known : KnownRootsHeld R src m prior s f fn rd q written
+  captures : CapturesKept R src m prior s f rd
+  parameters : ParametersHeld R src m prior s f rd
+  within : TargetsWithin R src m prior s f fn rd q written
+  places : TargetsPlaces R src m prior s f fn rd q written
 
 end Premises
 
@@ -131,67 +185,64 @@ section Given
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
-  {written : Tree → Tree}
+  {written : Tree → Tree} {p : Tree} {at_ : PlaceAt} {ref : String} {after later : List (Act (R.setting src))}
+  {st : State (R.setting src)} {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
 
-/-- The cut where the reference a found place goes through was given. -/
-theorem FoundCut.given {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
-    {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
-    (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out) {ref : String} (through : at_.through = some ref) :
-    ∃ after st1 c1 mid, GivenCut R src m prior s f fn rd q written p at_ ref after later st1 c1 mid ∧
-      st = st1.applyAll after ∧ ActsTaken (R.setting src) st1 after c1 c mid out := by
-  obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, rfl⟩ := cut.acts
-  have parts : ∃ pre act after, acts = (pre ++ [act]) ++ after ∧ mainName act = some ref := by
-    cases fuel with
-    | zero =>
-      unfold placeActs at found
-      cases found
-    | succ fuel =>
-      obtain ⟨x, r, steps, _, _, ⟨_, _, _, none_, _⟩ | ⟨_, _, _, as, _, _, _, is, _, goes, _⟩ |
-        ⟨_, _, _, run, as, made, bs, _, _, _, _, ran, _, is, _, goes, _⟩⟩ := place_cases found
-      · rw [through] at none_
-        cases none_
-      · rw [through] at goes
-        exact ⟨[], .read (name ++ " reference") r [], as, is, goes.symm⟩
-      · rw [through] at goes
-        obtain ⟨init, last, split_, main⟩ := run_last ran
-        exact ⟨init, last, bs, by rw [is, split_], main.trans goes.symm⟩
-  obtain ⟨pre, act, after, rfl, main⟩ := parts
-  obtain ⟨c1, mid, first, second⟩ := taken_split (pre ++ [act]) taken
-  exact ⟨after, st0.applyAll (pre ++ [act]), c1, mid, ⟨cut.is, cut.walked, through, name, fuel, pre, act, st0, b, held,
-    found, main, by rw [← List.append_assoc]; exact edge, placed, first, rfl⟩, State.applyAll_append _ _ _, second⟩
+/-- The names in scope are placed at each cut of a place's acts. -/
+theorem ThroughCut.placed (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :
+    NamesPlaced rd.names f.readAct st c out := by
+  obtain ⟨name, fuel, done, st0, b, held, found, _, _, placed, taken, rfl⟩ := cut.acts
+  exact placed.after taken fun x mem => (Formed.walks_rootless rd fuel).place _ _ _ found x (List.mem_append_left _ mem)
 
-/-- What the acts of the subscripts after a reference leave of the state and the store. -/
-theorem GivenCut.left (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree}
-    {at_ : PlaceAt} {ref : String} {after later : List (Act (R.setting src))} {st : State (R.setting src)}
-    {c c' : ArrivalAt (R.setting src)} {out out' : SValuation → Prop}
-    (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later st c out)
-    (taken : ActsTaken (R.setting src) st after c c' out out') :
-    Known st ref ∧ ∀ w, out' w → CoversUnder (R.setting src) (st.applyAll after) c' w →
-      ∃ v, out v ∧ CoversUnder (R.setting src) st c v ∧
-        AfterTaken f.readAct st (st.applyAll after) c.store c'.store v w := by
+/-- The reference has a type there. -/
+theorem ThroughCut.typed (given : OperandPremises env start received m prior s f K fn rd q written)
+    (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :
+    ∃ ty, st.tyOf (st.canon ref) = some ty := by
   obtain ⟨_, _, prem⟩ := given.premises
-  obtain ⟨tree, top, listed⟩ := given.reads
-  obtain ⟨name, fuel, pre, act, st0, b, held, found, main, edge, placed, first, rfl⟩ := cut.acts
+  obtain ⟨name, fuel, done, st0, b, held, found, makes, edge, _, _, rfl⟩ := cut.acts
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
-  rw [actsFormed_append, Bool.and_eq_true] at formed
-  have wf1 : (st0.applyAll (pre ++ [act])).WellFormed = true := acts_wellFormed prem.laws wf formed.1
-  have formed1 := formed.2
-  rw [actsFormed_append, Bool.and_eq_true] at formed1
-  have rootless : Formed.Rootless ((pre ++ [act]) ++ after) := (Formed.walks_rootless rd fuel).place _ _ _ found
-  have each : EmptiesAll rd.names after := fun x mem =>
-    (operands_empty rd fuel).place _ _ _ found x (List.mem_append_right _ mem)
-  have rootless0 : Formed.Rootless (pre ++ [act]) := fun x mem => rootless x (List.mem_append_left _ mem)
-  refine ⟨Makes.known prem.laws wf formed.1 ⟨act, List.mem_append_right _ (List.mem_singleton_self _), main⟩,
-    after_taken prem.laws taken each wf1 formed1.1 (fun pre' post split_ x r scope => ?_)
-      (placed.after first rootless0)⟩
-  subst split_
-  have formed2 := formed1.1
-  rw [actsFormed_append, Bool.and_eq_true] at formed2
-  rw [← State.applyAll_append, BindingKeys.formal_after prem.laws r wf
-    (by rw [actsFormed_append, Bool.and_eq_true]; exact ⟨formed.1, formed2.1⟩)
-    (fun x mem => rootless x ((List.mem_append.1 mem).elim (List.mem_append_left _)
-      fun mem => List.mem_append_right _ (List.mem_append_left _ mem)))]
-  exact (edge.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  exact made_typed prem.laws wf formed.1
+    (fun x mem => (Formed.walks_rootless rd fuel).place _ _ _ found x (List.mem_append_left _ mem)) makes
+
+/-- The cut where the reference was given, and the acts of operands from it. -/
+theorem ThroughCut.given (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) :
+    ∃ between st1 c1 mid, GivenCut R src m prior s f fn rd q written p at_ ref (between ++ after) later st1 c1 mid ∧
+      st = st1.applyAll between ∧ ActsTaken (R.setting src) st1 between c1 c mid out := by
+  obtain ⟨name, fuel, done, st0, b, held, found, ⟨act, mem, main⟩, edge, placed, taken, rfl⟩ := cut.acts
+  obtain ⟨init, between, rfl⟩ := List.append_of_mem mem
+  have same : init ++ act :: between = (init ++ [act]) ++ between := by simp
+  rw [same] at found edge taken
+  obtain ⟨c1, mid, first, second⟩ := taken_split (init ++ [act]) taken
+  have found' : placeActs rd name fuel p = some ((init ++ [act]) ++ (between ++ after), at_) := by
+    rw [← List.append_assoc]
+    exact found
+  have edge' : OnEdge R src m prior s f ((init ++ [act]) ++ ((between ++ after) ++ later)) st0 b held := by
+    simpa only [List.append_assoc] using edge
+  have leads : (st0.applyAll (init ++ [act])).applyAll (between ++ after) =
+      (st0.applyAll (init ++ act :: between)).applyAll after := by
+    rw [State.applyAll_append, ← State.applyAll_append _ (init ++ [act]), ← same]
+  refine ⟨between, st0.applyAll (init ++ [act]), c1, mid, ⟨⟨cut.is, cut.walked, cut.through, ⟨name, fuel, init ++ [act],
+    st0, b, held, found', ⟨act, List.mem_append_right _ (List.mem_singleton_self _), main⟩, edge', placed, first, rfl⟩, ?_,
+    ⟨onEdge_after edge' first, fun x inside => (operands_empty rd fuel).place _ _ _ found' x
+      (List.mem_append_right _ inside), ?_⟩⟩, ⟨name, fuel, init, act, found', main⟩⟩, ?_, second⟩
+  · rw [leads]
+    exact cut.use
+  · obtain ⟨c', out', recorded, more, row⟩ := cut.stands.row
+    refine ⟨c', out', recorded, second.append ?_, by rw [leads]; exact row⟩
+    rw [← State.applyAll_append, ← same]
+    exact more
+  · rw [same, State.applyAll_append]
+
+/-- A cut where a place was found is one where the reference it goes through has been given. -/
+theorem FoundCut.through (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
+    (goes : at_.through = some ref) (use : at_.InUse st later) :
+    ThroughCut R src m prior s f fn rd q written p at_ ref [] later st c out := by
+  obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, rfl⟩ := cut.acts
+  obtain ⟨recorded, row⟩ := cut.row
+  exact ⟨cut.is, cut.walked, goes, ⟨name, fuel, acts, st0, b, held, by rw [List.append_nil]; exact found,
+    (place_made found).2 _ goes, edge, placed, taken, rfl⟩, use,
+    ⟨onEdge_after edge taken, fun _ mem => (by cases mem), c, out, recorded, .nil _ _ _, row⟩⟩
 
 end Given
 

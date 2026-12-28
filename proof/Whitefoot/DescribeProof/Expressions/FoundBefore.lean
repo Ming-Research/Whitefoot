@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.AfterTaken
+import Whitefoot.DescribeProof.Expressions.PlaceViews
+import Whitefoot.DescribeProof.RootTypes.Code
 
 /-!
 # What a later cut says of an earlier one (part L8, #2200)
@@ -67,28 +69,44 @@ theorem known_same {t s : State σ} (hnode : ∀ y, t.has y = true → s.node? y
     · exact reach _ List.mem_cons_self
     · exact reach _ List.mem_cons_self
     · exact reach _ (List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))
-    · rw [all_same _ fun y mem => reach y mem]
+    · next ins => rw [all_same ins fun y mem => reach y mem]
     · rfl
 
-/-- What a later state knows of a reference's places, the state before knew. -/
-theorem placesKnown_before {S T : State σ} {v w : SValuation} (h : Carried S T v w) {ref : String}
-    (known : Known S ref) (has_ : S.has (S.canon ref) = true) (later : T.placesKnown ref = true) :
-    S.placesKnown ref = true := by
+/-- What the state after some acts knows of a reference's places, the state before knew. -/
+theorem placesKnown_before (laws : StateLaws σ) {S : State σ} (well : S.WellFormed = true) {acts : List (Act σ)}
+    (formed : S.actsFormed acts = true) {ref : String} {ty : σ.Ty} (type : S.tyOf (S.canon ref) = some ty)
+    (later : (S.applyAll acts).placesKnown ref = true) : S.placesKnown ref = true := by
+  have keeps := RootTypes.keeps_acts laws (wellFormed_iff.1 well) formed
+  have has_ := has_of_tyOf type
+  have wellT := acts_wellFormed laws well formed
+  have sameNode : ∀ y, S.has y = true → (S.applyAll acts).node? y = S.node? y := by
+    intro y has_
+    obtain ⟨n, mem, name⟩ := node_of_has has_
+    have at_ := node?_of_mem (wf_parts well).1 mem
+    rw [name] at at_
+    rw [keeps.nodes _ _ at_, at_]
+  have own : ∀ y, S.has y = true → S.canon y = y ∧ (S.applyAll acts).canon y = y := by
+    intro y has_
+    refine ⟨canon_of_has well has_, canon_of_has wellT ?_⟩
+    unfold State.has at has_ ⊢
+    rw [sameNode y has_]
+    exact has_
+  have canon : (S.applyAll acts).canon ref = S.canon ref := keeps.names.canon (RootTypes.known_of_ty type)
   obtain ⟨node, mem, name⟩ := node_of_has has_
   obtain ⟨pre, older, nodes⟩ := List.append_of_mem mem
-  have own : ∀ y, S.has y = true → S.canon y = y ∧ T.canon y = y :=
-    fun y has_ => ⟨canon_of_has h.before has_, h.self has_⟩
-  have shorter : S.nodes.length ≤ T.nodes.length := by
-    have long := ClauseReads.length_le_of_nodup (l := S.nodes.map (·.name)) (m := T.nodes.map (·.name))
-      (noRepeat_iff.1 (wellFormed_iff.1 h.before).nodup) fun y listed => by
+  have shorter : S.nodes.length ≤ (S.applyAll acts).nodes.length := by
+    have long := ClauseReads.length_le_of_nodup (l := S.nodes.map (·.name)) (m := (S.applyAll acts).nodes.map (·.name))
+      (noRepeat_iff.1 (wellFormed_iff.1 well).nodup) fun y listed => by
         obtain ⟨n, mem, name⟩ := List.mem_map.1 listed
-        exact List.mem_map.2 ⟨n, h.adds.nodes n mem, name⟩
+        have at_ := keeps.nodes _ _ (node?_of_mem (wf_parts well).1 mem)
+        exact List.mem_map.2 ⟨n, List.mem_of_find?_eq_some at_, name⟩
     simpa only [List.length_map] using long
   have below : older.length < S.nodes.length := by
     rw [nodes, List.length_append, List.length_cons]
     omega
-  have same := known_same (fun y has_ => h.node has_) own (wf_parts h.before).1 (wf_parts h.before).2.1
-    (older.length + 1) pre node older nodes (Nat.lt_succ_self _) S.nodes.length T.nodes.length below (by omega)
+  have same := known_same sameNode own (wf_parts well).1 (wf_parts well).2.1
+    (older.length + 1) pre node older nodes (Nat.lt_succ_self _) S.nodes.length (S.applyAll acts).nodes.length below
+    (by omega)
   have via : ∀ (u : State σ) (n : Nat) (y : String), u.canon (u.canon y) = u.canon y →
       u.targetsKnown n (u.canon y) = u.targetsKnown n y := by
     intro u n y hu
@@ -98,9 +116,63 @@ theorem placesKnown_before {S T : State σ} {v w : SValuation} (h : Carried S T 
       unfold State.targetsKnown
       rw [hu]
   unfold State.placesKnown at later ⊢
-  rw [← via S _ ref (own _ has_).1, ← name, same, name, ← h.names ref known,
-    via T _ ref (by rw [h.names ref known]; exact (own _ has_).2)]
+  rw [← via S _ ref (own _ has_).1, ← name, same, name, ← canon,
+    via (S.applyAll acts) _ ref (by rw [canon]; exact (own _ has_).2)]
   exact later
+
+/-- An act that goes to a place through a reference is formed where the reference's places
+are known. -/
+theorem placesKnown_act {st : State σ} {act : Act σ} {ref : String} {path : SPath}
+    (place : act.place? = some ⟨.through ref, path⟩) (formed : act.formedIn st = true) : st.placesKnown ref = true := by
+  cases act with
+  | readThrough name ref' path' =>
+    simp only [Act.place?, Option.some.injEq, ActPath.mk.injEq, PathBase.through.injEq] at place
+    obtain ⟨rfl, rfl⟩ := place
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact formed.2
+  | measureThrough name ref' path' how =>
+    simp only [Act.place?, Option.some.injEq, ActPath.mk.injEq, PathBase.through.injEq] at place
+    obtain ⟨rfl, rfl⟩ := place
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact formed.2
+  | refPart name ref' path' ty =>
+    simp only [Act.place?, Option.some.injEq, ActPath.mk.injEq, PathBase.through.injEq] at place
+    obtain ⟨rfl, rfl⟩ := place
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact formed.1.2
+  | through ref' path' what ver =>
+    simp only [Act.place?, Option.some.injEq, ActPath.mk.injEq, PathBase.through.injEq] at place
+    obtain ⟨rfl, rfl⟩ := place
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact formed.2
+  | _ => simp [Act.place?] at place
+
+/-- A read through a reference is formed where a judgment finds a value there. -/
+theorem through_formed {st : State σ} {ref : String} {path : SPath} (laws : StateLaws σ)
+    (bound : (st.bindPlace ⟨.through ref, path⟩).isSome = true) (known : st.placesKnown ref = true) {name : String}
+    (fresh : st.fresh name = true) : (Act.readThrough name ref path : Act σ).formedIn st = true := by
+  have reads : (st.refReads ref path).isSome = true := by
+    cases reads : st.refReads ref path with
+    | some _ => rfl
+    | none =>
+      have new := base_fresh laws st
+      unfold State.bindPlace at bound
+      dsimp only at bound
+      have same : st.readThrough (st.unused "the base read") ref path = st := by
+        unfold State.readThrough
+        rw [reads]
+      rw [same] at bound
+      have none_ : st.tyOf (st.canon (st.unused "the base read")) = none := by
+        unfold State.canon State.tyOf
+        rw [fresh_alias new]
+        show (st.node? (st.unused "the base read")).map _ = none
+        rw [node?_none_of_has (fresh_parts new).1]
+        rfl
+      rw [none_] at bound
+      cases bound
+  show (st.fresh name && (st.refReads ref path).isSome && st.placesKnown ref) = true
+  rw [fresh, reads, known]
+  rfl
 
 /-- A place selected after some roots have been taken was selected before. -/
 theorem selected_filled {s u : Store} (h : Emptied s u) {idx : String → Option Int} {ty : σ.Ty} {g : Held}
@@ -150,13 +222,18 @@ theorem owned_filled {s u : Store} (h : Emptied s u) {p : Place} {w : Owned} (he
   rw [← owned_emptied h (owned_root here)]
   exact here
 
+/-- The names a place's base is read by. -/
+def baseNames : PathBase → List String
+  | .root _ => []
+  | .through ref => [ref]
+
 /-- The names an act's base and first steps read. -/
 theorem names_upto (base : PathBase) (a b : SPath) :
-    (⟨base, a ++ b⟩ : ActPath).namesTo a.length =
-      (match base with | .root _ => [] | .through ref => [ref]) ++ SPath.subscripts a := by
+    (⟨base, a ++ b⟩ : ActPath).namesTo a.length = baseNames base ++ SPath.subscripts a := by
   unfold ActPath.namesTo
   dsimp only
   rw [List.take_left]
+  cases base <;> rfl
 
 end FormsProof
 

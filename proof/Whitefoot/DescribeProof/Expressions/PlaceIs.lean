@@ -184,8 +184,9 @@ structure RefBase (σ : StateSetting) (prm : RowParams) (source : Source) (at_ :
   element : ∀ b es ks el i tail z e w, h = .range b es ks → σ.element ty = some el → at_.path = .index i :: tail →
     offsetAt σ st v i = some z → es[z.toNat]? = some e → ownedAt a.store e = some w →
     0 ≤ z ∧ StepsSelected prm source σ el (steps.drop 1) ∧ StepsHold σ (offsetAt σ st v) w el tail
-  alike : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-    PlainAlike σ st v a t at_.path
+  alike : ∀ t p u, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
+    selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty h (at_.path.canonical st.canon) = some p →
+    ownedAt a.store p = some u → PlainAlike σ st v a t at_.path
   address : ∀ t p u, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
     t.capture ≠ .plain →
     selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty h (at_.path.canonical st.canon) = some p →
@@ -273,7 +274,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.s
     · rw [goes] at goes'
       cases goes'
       exact is_through laws inside well covers content base.type base.refers base.valid base.selected base.kept selected got
-        base.alike fun t one other => ⟨base.address t _ u one other selected got, base.within t one other⟩
+        (fun t one => base.alike t _ u one selected got) fun t one other => ⟨base.address t _ u one other selected got, base.within t one other⟩
   rcases says with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b, es, ks, content, says⟩⟩
   · cases empty : ownedAt a.store (Place.binding act r) with
     | none =>
