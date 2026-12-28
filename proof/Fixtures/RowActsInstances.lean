@@ -10,11 +10,11 @@ import Whitefoot.RowActsStatements
 # Instances of the parts of `RowTakesActs`
 
 The statements of `Whitefoot/RowActsStatements.lean` say what a walk, a write
-and a statement's form are of the acts of an edge. These are the places where
+and a statement's form are of the acts of an edge. In two of these instances
 the row and the acts go apart: a walk that stops, after which the acts still
-read; a guard, tested when another strand has changed the state since the
-statement's row began; and a statement that moves a part, whose row consumes
-the part before it writes what it takes from it, where the acts consume last.
+read; and a guard, tested when another strand has changed the state since the
+statement's row began. In the third they keep one order: a statement that moves
+a part reads what the part holds, then consumes it, then binds what it read.
 `StatementInstances.lean` has the plain statements.
 
 As there, the acts are taken under the valuation of one arrival, and
@@ -281,7 +281,7 @@ def guardedAt (content : Owned → Owned) (carried : List (String × Stated)) : 
 
 end Guard
 
-/-! ## A statement that consumes first -/
+/-! ## A statement that moves a part -/
 
 namespace Destructuring
 
@@ -331,7 +331,7 @@ def stepsOf (change : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ)) 
           (StatementInstances.namesOf st).all fun r => b.place r == (read k' f').place r &&
             (b.place r).all fun p => sameHeld (b.store.get? p) ((read k' f').store.get? p)
 
-/-- The acts with each consumption first, as the row makes it. -/
+/-- The acts with each consumption before every read. -/
 def consumedFirst {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
   let consumes : Act σ → Bool := fun | .write _ _ .consumed _ => true | _ => false
   acts.filter consumes ++ acts.filter (!consumes ·)
@@ -347,7 +347,7 @@ def otherValue {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
 
 -- The part is held, then taken apart: two steps, each its symbolic step.
 #guard stepsOf id == [some true, some true]
--- With the consumption first, as in the rows, nothing is left to read.
+-- With the consumption before the reads, nothing is left to read.
 #guard stepsOf consumedFirst == [none, none]
 -- With `n` given `mark`'s value, the acts are taken and leave what the machine
 -- does not hold.

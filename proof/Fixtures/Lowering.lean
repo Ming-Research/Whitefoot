@@ -80,6 +80,7 @@ structure TRow where
   segmented : Bool := false
   handle : Bool := false
   primitive : Bool := false
+  cell : Bool := false
   releaseAction : Bool := false
   state : Option String := none
   keyed : Bool := false
@@ -87,6 +88,7 @@ structure TRow where
   entryView : Option String := none
   readOnly : Bool := false
   run : Bool := false
+  size : Option Nat := none
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -108,9 +110,9 @@ def rows : List TRow := [
   { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, state := some "Ring<Shared>" },
   { name := "Shared<Link>", handle := true, releaseAction := true, state := some "Link" },
   { name := "Link", variants := [[], ["Shared<Link>"]] },
-  { name := "Box<u64>", fields := ["u64"], releaseAction := true },
+  { name := "Box<u64>", fields := ["u64"], cell := true, releaseAction := true },
   { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
-  { name := "Box<Slots<u8>>", fields := ["Slots<u8>"], releaseAction := true },
+  { name := "Box<Slots<u8>>", fields := ["Slots<u8>"], cell := true, releaseAction := true },
   { name := "Slots<Box<u64>>", elem := some "Box<u64>", window := true,
     rangeKind := some .contiguous },
   { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
@@ -228,8 +230,11 @@ def cells : TypeCells T where
   handle t := (row t).handle
   primitive t := (row t).primitive
   scalar := scalarOf
+  cell t := (row t).cell
   releaseAction t := (row t).releaseAction
   word := "u64"
+  size t := (row t).size
+  noValue t := (row t).run
   state t := (row t).state
   keyed t := (row t).keyed
   keySet t := (row t).keySet
