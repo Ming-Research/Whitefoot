@@ -213,7 +213,7 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : Measu
         exact ⟨_, _, point, values, fun _ _ _ _ h _ => by rw [into] at h; cases h⟩
       | headerEnter info into =>
         have fact := steps.enters k _ _ _ _ ⟨le, earlier⟩ found _ _ _ taken _ _ into ⟨le, here⟩
-        obtain ⟨w, acted, _, carry⟩ := h.point.headerActs rules (.inl into) taken
+        obtain ⟨w, acted, _, carry⟩ := h.point.headerActs (info := info) rules (.inl into) taken
         have values := carry h.values support
         obtain ⟨hist, start⟩ := LoopInput.first (nexts := MeasuredPoint.loopStates R src _) acted values fact.binder
           fact.summary fact.ends fact.batch fact.sources
@@ -230,7 +230,7 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : Measu
           _ _ _ _ _ into next entering ⟨le, here⟩
         obtain ⟨t, u, visited⟩ := past j lt (Nat.le_trans (Nat.le_of_lt lt) le) old
         obtain ⟨first, initial, before, start⟩ := visited.visit _ _ _ _ into entering
-        obtain ⟨w, acted, _, carry⟩ := h.point.headerActs rules (.inr ⟨next, _, _, here⟩) taken
+        obtain ⟨w, acted, _, carry⟩ := h.point.headerActs (info := info) rules (.inr ⟨next, _, _, here⟩) taken
         have values := carry h.values support
         obtain ⟨hist, start⟩ := before.next start (entering_wf rules into entering visited.point.lookup) acted
           (h.point.loopMember next) fact.unchanged fact.binder fact.next fact.took fact.step fact.batch fact.sources
