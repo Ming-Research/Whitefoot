@@ -514,7 +514,7 @@ structure FromFirst (entering : State σ) (h : HeaderInfo) (a0 : ArrivalAt σ) (
     (v : SValuation) : Prop where
   covers : CoversUnder σ entering a0 v0
   inputs : KeepsInputs entering v0 v
-  place : a.place = a0.place
+  place : ∀ r, (∃ ver, (r, ver) ∈ entering.roots) → a.place r = a0.place r
   entry : a.entry = a0.entry
   owned : ∀ r ∈ entering.roots, h.summaries.any (·.1 == r.1) = false → entering.formal? r.1 = none →
     ∀ p ty, a0.place r.1 = some p → entering.tyOf r.2 = some ty →
@@ -524,47 +524,78 @@ structure FromFirst (entering : State σ) (h : HeaderInfo) (a0 : ArrivalAt σ) (
       ObservedKept (seen entering a0 d ty) (over entering h r.1 ty) (h.replacesBinding r.1)
         (captureContents a0.store c) (captureContents a.store c)
 
+/-- A formal takes its capture from the root of its parameter. -/
+theorem capture_of_places {a b : ArrivalAt σ} {d : FormalReads} (hp : a.place d.parameter = b.place d.parameter)
+    (he : a.entry = b.entry) : a.capture d = b.capture d := by
+  unfold ArrivalAt.capture
+  rw [hp, he]
+
+/-- And its positions from the roots of the parameters they name. -/
+theorem inputs_of_places {a b : ArrivalAt σ} {d : FormalReads} (hp : ∀ x ∈ d.params, a.place x = b.place x)
+    (he : a.entry = b.entry) : a.inputs d = b.inputs d := by
+  unfold ArrivalAt.inputs
+  refine List.map_congr_left fun x hx => ?_
+  rw [hp x hx, he]
+
+/-- One more iteration keeps what the ones before it kept. -/
+theorem FromFirst.next {entering : State σ} {h : HeaderInfo} {a0 prev a : ArrivalAt σ} {v0 u v : SValuation}
+    (rooted : ∀ e ∈ entering.known, ∀ x ∈ e.2.parameter :: e.2.params, ∃ ver, (x, ver) ∈ entering.roots)
+    (F : FromFirst entering h a0 v0 prev u) (hk : KeepsInputs entering u v) (hun : UnwrittenKept σ entering h prev a) :
+    FromFirst entering h a0 v0 a v := by
+  refine ⟨F.covers, fun n hn => (F.inputs n hn).trans (hk n hn),
+    fun r hr => (hun.1 r (Or.inl hr)).trans (F.place r hr),
+    hun.2.1.trans F.entry, fun r hr hs hf p ty hp ht => ?_, fun r hr hs d hf p ty c hp ht hc => ?_⟩
+  · refine (F.owned r hr hs hf p ty hp ht).trans (over_replaced entering ty hs) ?_
+    have h2 := hun.2.2.2 r hr p ((F.place r.1 ⟨r.2, hr⟩).trans hp)
+    simp only [hf, ht] at h2
+    revert h2
+    generalize prev.store.get? p = x
+    generalize a.store.get? p = y
+    intro h2
+    rcases x with _ | (_ | _ | _) <;> rcases y with _ | (_ | _ | _) <;> try dsimp only at h2
+    all_goals first
+      | exact ⟨Or.inr (Or.inr ⟨_, _, rfl, rfl⟩), fun o o' e e' => by cases e; cases e'; exact h2.2⟩
+      | exact ⟨Or.elim h2 Or.inl fun k => Or.inr (Or.inl k), fun o o' e e' => by
+          first
+            | (cases e; done)
+            | (cases e'; done)⟩
+  · refine (F.formal r hr hs d hf p ty c hp ht hc).trans (over_replaced entering ty hs) ?_
+    have h2 := hun.2.2.2 r hr p ((F.place r.1 ⟨r.2, hr⟩).trans hp)
+    simp only [hf] at h2
+    obtain ⟨ref, ty', hcap, hty, h3⟩ := h2
+    have hroots := rooted _ (known_of_formal hf)
+    have hcp : prev.capture d = a0.capture d :=
+      capture_of_places (F.place _ (hroots _ List.mem_cons_self)) F.entry
+    have hip : prev.inputs d = a0.inputs d :=
+      inputs_of_places (fun x hx => F.place x (hroots x (List.mem_cons_of_mem _ hx))) F.entry
+    rw [hcp, hc] at hcap
+    cases hcap
+    rw [ht] at hty
+    cases hty
+    rw [hip, F.entry] at h3
+    exact ⟨h3.1, fun o o' e e' o0 => h3.2.2 o o' o0 e e'⟩
+
+/-- The arrival on entering the loop keeps itself. -/
+theorem FromFirst.first {entering : State σ} (h : HeaderInfo) {a : ArrivalAt σ} {v : SValuation}
+    (hc : CoversUnder σ entering a v) : FromFirst entering h a v a v :=
+  ⟨hc, fun _ _ => rfl, fun _ _ => rfl, rfl, fun _ _ _ _ _ _ _ _ => OwnedKept.refl _ _ _,
+    fun _ _ _ _ _ _ _ _ _ _ _ => ObservedKept.refl _ _ _ _⟩
+
+/-- What an arrival keeps does not depend on the valuation, but for the values
+of the entering state. -/
+theorem FromFirst.under {entering : State σ} {h : HeaderInfo} {a0 a : ArrivalAt σ} {v0 v w : SValuation}
+    (F : FromFirst entering h a0 v0 a v) (hk : KeepsInputs entering v w) : FromFirst entering h a0 v0 a w :=
+  ⟨F.covers, fun n hn => (F.inputs n hn).trans (hk n hn), F.place, F.entry, F.owned, F.formal⟩
+
 theorem fromFirst {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
+    (rooted : ∀ e ∈ entering.known, ∀ x ∈ e.2.parameter :: e.2.params, ∃ ver, (x, ver) ∈ entering.roots)
     {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) :
     ∃ a0 v0, FromFirst entering h a0 v0 a v := by
   induction ha with
-  | base a v hc _ _ _ _ _ _ _ =>
-    exact ⟨a, v, hc, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ _ _ _ _ => OwnedKept.refl _ _ _,
-      fun _ _ _ _ _ _ _ _ _ _ _ => ObservedKept.refl _ _ _ _⟩
+  | base a v hc _ _ _ _ _ _ _ => exact ⟨a, v, .first h hc⟩
   | next previous prev a st u v _ _ _ hk hun _ _ _ _ _ _ _ ih =>
     obtain ⟨a0, v0, F⟩ := ih
-    refine ⟨a0, v0, F.covers, fun n hn => (F.inputs n hn).trans (hk n hn), hun.1.trans F.place,
-      hun.2.1.trans F.entry, fun r hr hs hf p ty hp ht => ?_, fun r hr hs d hf p ty c hp ht hc => ?_⟩
-    · refine (F.owned r hr hs hf p ty hp ht).trans (over_replaced entering ty hs) ?_
-      have h2 := hun.2.2.2 r hr p ((congrFun F.place r.1).trans hp)
-      simp only [hf, ht] at h2
-      revert h2
-      generalize prev.store.get? p = x
-      generalize a.store.get? p = y
-      intro h2
-      rcases x with _ | (_ | _ | _) <;> rcases y with _ | (_ | _ | _) <;> try dsimp only at h2
-      all_goals first
-        | exact ⟨Or.inr (Or.inr ⟨_, _, rfl, rfl⟩), fun o o' e e' => by cases e; cases e'; exact h2.2⟩
-        | exact ⟨Or.elim h2 Or.inl fun k => Or.inr (Or.inl k), fun o o' e e' => by
-            first
-              | (cases e; done)
-              | (cases e'; done)⟩
-    · refine (F.formal r hr hs d hf p ty c hp ht hc).trans (over_replaced entering ty hs) ?_
-      have h2 := hun.2.2.2 r hr p ((congrFun F.place r.1).trans hp)
-      simp only [hf] at h2
-      obtain ⟨ref, ty', hcap, hty, h3⟩ := h2
-      have hcp : prev.capture d = a0.capture d := by
-        unfold ArrivalAt.capture
-        rw [F.place, F.entry]
-      have hip : prev.inputs d = a0.inputs d := by
-        unfold ArrivalAt.inputs
-        rw [F.place, F.entry]
-      rw [hcp, hc] at hcap
-      cases hcap
-      rw [ht] at hty
-      cases hty
-      rw [hip, F.entry] at h3
-      exact ⟨h3.1, fun o o' e e' o0 => h3.2.2 o o' o0 e e'⟩
+    exact ⟨a0, v0, F.next rooted hk hun⟩
 
 /-! ## The content of a header version -/
 
@@ -864,13 +895,13 @@ theorem contentValue_map {memo : List (String × Option Held)} {x : String} {o :
   cases o <;> rfl
 
 /-- What the header's own value of a written root is. -/
-theorem own_value {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ} {v w : SValuation}
-    (hin : HeaderInputs σ entering h a v w) {r ev : String} (hr : r ∈ h.overlayRoots)
+theorem own_value {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ} {w : SValuation}
+    (hin : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2) {r ev : String} (hr : r ∈ h.overlayRoots)
     (hev : entering.rootVer r = some ev) :
     w.own (versionName h r) = match entering.formal? r with
       | some d => ((a.capture d).bind (captureContents a.store)).map Held.owned
       | none => (a.place r).bind a.store.get? := by
-  refine hin.2.2.2 (versionName h r, _) (List.mem_filterMap.2 ⟨r, hr, ?_⟩)
+  refine hin (versionName h r, _) (List.mem_filterMap.2 ⟨r, hr, ?_⟩)
   show (if (entering.rootVer r).isNone = true then none else _) = _
   rw [hev]
   rfl
@@ -881,16 +912,21 @@ end StateProof
 open StateProof StateProof.Growing StateProof.Iterations
 open StateProof.HeaderSummary (versionName)
 
-/-- STATE-5's header versions agree with every arrival at the header. -/
-theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOverlayObserved) :
-    HeaderIterationsKept := by
-  intro σ entering h nexts input a v w ha hin r hr hs
-  obtain ⟨hl, hw, hnexts, hformed, harr⟩ := ha
+/-- The versions of a header's state follow an arrival that keeps what the loop
+leaves unwritten (`FromFirst`), where its input's state covers it and each
+overlaid root's own value is what the store holds. -/
+theorem StateProof.Iterations.kept_from (hextends : HeaderExtends) (hobserved : HeaderOverlayObserved)
+    {σ : StateSetting} {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
+    {a0 a : ArrivalAt σ} {v0 v w : SValuation} (hl : StateLaws σ) (hw : entering.WellFormed = true)
+    (hformed : h.formedIn entering nexts = true) (hshare : SharesRoots entering input)
+    (hcover : CoversUnder σ input a v) (F : FromFirst entering h a0 v0 a v) (hkeeps : KeepsInputs entering v w)
+    (hin : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2) {r : String × String}
+    (hr : r ∈ (headerSummaries entering h).roots) (hs : h.summaries.any (·.1 == r.1) = false) :
+    ∃ p, a.place r.1 = some p ∧
+      RootAgreement (headerSummaries entering h) (evalAll σ w (headerSummaries entering h))
+        a.entry a.store r.1 r.2 p := by
   obtain ⟨_, hwS, _⟩ := hextends σ (fun _ _ => false) hl entering h nexts hw hformed
   have hparts := headerParts_of hl hformed
-  have hshare := sharesRoots_of hw hnexts hparts harr
-  have hcover := headerArrival_covers harr
-  obtain ⟨a0, v0, F⟩ := fromFirst harr
   have hsub := (header_grows (hparts.avoids "")).nodes
   have hent : ∀ x, entering.has (entryVerName x) = true ∨
       (headerSummaries entering h).has (entryVerName x) = false := by
@@ -907,7 +943,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
     | false => rw [contentIn_of_not_has hh, contentIn_of_not_has hh]
     | true =>
       obtain ⟨n, hn, rfl⟩ := node_of_has hh
-      exact ((F.inputs n hn).trans (hin.1 n hn)).symm
+      exact ((F.inputs n hn).trans (hkeeps n hn)).symm
   have hvalue : ∀ y, (entering.has y = true ∨ (headerSummaries entering h).has y = false) →
       contentValue (evalAll σ w (headerSummaries entering h)) y = contentValue (evalAll σ v0 entering) y := by
     intro y hy
@@ -934,7 +970,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
   obtain ⟨ty, hty⟩ := tyOf_of_has hevHas
   obtain ⟨p, hp, hag⟩ := F.covers.2.2.2.1 (r.1, ev) hev
   have hp0 : a0.place r.1 = some p := hp
-  have hpa : a.place r.1 = some p := (congrFun F.place r.1).trans hp0
+  have hpa : a.place r.1 = some p := (F.place r.1 ⟨ev, hev⟩).trans hp0
   obtain ⟨ver', hver', htyI⟩ := hshare.roots _ hev
   obtain ⟨p', hp', hagI⟩ := hcover.2.2.2.1 _ hver'
   have hpp : p' = p := Option.some.inj (hp'.symm.trans hpa)
@@ -1050,7 +1086,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
       intro x hx hh
       obtain ⟨⟨ver, hm⟩, hf, _⟩ := hpar x hx
       obtain ⟨ver'', hm', _⟩ := hshare.roots _ hm
-      rw [entry_held hcover hm' ((hformalI x).trans hf) hh, F.place, F.entry]
+      rw [entry_held hcover hm' ((hformalI x).trans hf) hh, F.place x ⟨ver, hm⟩, F.entry]
     have hcap0 : a0.capture d = some c :=
       (hentE _ List.mem_cons_self (has_of_content FE.parameter)).symm.trans FE.parameter
     have hcc : c' = c := by
@@ -1114,8 +1150,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
       · have hown : w.own (versionName h r.1) = (captureContents a.store c').map Held.owned := by
           have hcapA : a.capture d = some c' := by
             rw [← hcap0]
-            unfold ArrivalAt.capture
-            rw [F.place, F.entry]
+            exact capture_of_places (F.place _ (hpar _ List.mem_cons_self).1) F.entry
           rw [own_value hin hover hrv, hfm]
           simp only [hcapA, Option.bind_some]
         rw [he]
@@ -1239,6 +1274,16 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
       exact h1
     · rw [observedEach_of_index hiS, observedEach_of_index hiS]
       exact hcurrent.1
+
+/-- STATE-5's header versions agree with every arrival at the header. -/
+theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOverlayObserved) :
+    HeaderIterationsKept := by
+  intro σ entering h nexts input a v w ha hin r hr hs
+  obtain ⟨hl, hw, hnexts, hformed, harr⟩ := ha
+  have hparts := headerParts_of hl hformed
+  obtain ⟨a0, v0, F⟩ := fromFirst (fun e he x hx => (hparts.params e he x hx).1) harr
+  exact kept_from hextends hobserved hl hw hformed (sharesRoots_of hw hnexts hparts harr) (headerArrival_covers harr) F
+    hin.1 hin.2.2.2 hr hs
 
 theorem headerIterationsKept : HeaderIterationsKept := headerIterationsKept_of headerExtends headerOverlayObserved
 

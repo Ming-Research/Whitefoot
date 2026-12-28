@@ -629,7 +629,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
     (validity : ReadsTrace (R.setting src) (R.history src))
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    (described : R.Described src env entryStart (m :: prior)) (others : OthersKeep R src env m prior)
+    (_described : R.Described src env entryStart (m :: prior)) (others : OthersKeep R src env m prior)
     (H : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : (f.point.phase = 7 ∧ s0.stmt.prod = "atomic_stmt") ∨ f.point.phase = 12) {t : Store}
     {events : List RowEvent} {c : Control SourcePt}
@@ -655,7 +655,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
     have stands : stmtAt fn.body pos = some s0 := by simpa [eq] using H.stands
     have fn_ : (R.source src).fn? name = some fn := by simpa [eq] using H.fn_
     have named : name = fn.name := by simpa [eq] using H.named
-    obtain ⟨x, target, o, targets, place⟩ := placed_inside h covered free so described H.ready H.fn_ H.stands kind
+    obtain ⟨x, target, o, targets, place⟩ := placed_single h covered free so H.ready H.fn_ H.stands kind
       (.inr ⟨rfl, .inl phase⟩)
     have one := ending_edges (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (rd := rd)
       (fuel := fuel) (name := name) (caller := none) stands kind (whole kind) targets
@@ -692,7 +692,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       unfold DescribeProof.Formed.prodAt at atomic
       rw [at_, Option.map_some] at atomic
       exact Option.some.inj atomic
-    obtain ⟨x, target, o, targets, place⟩ := placed_inside h covered free so described H.ready H.fn_ at_ kind
+    obtain ⟨x, target, o, targets, place⟩ := placed_single h covered free so H.ready H.fn_ at_ kind
       (.inl (by rw [eq]; exact under))
     have one := edgeOf x target targets
     have mem : completing name pos 12 13 none (referentName (binderName x (z ++ [0]))) ∈

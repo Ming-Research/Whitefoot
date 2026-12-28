@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Others.Home
 import Whitefoot.ConcurrencyProof.AtomicInside
 import Whitefoot.DescribeProof.Continued
 import Whitefoot.DescribeProof.Entries
@@ -317,7 +318,7 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail so.execution
     have live0 := running_of_stepAt step
     have old := ih m0 so0 live0
-    obtain ⟨reach0, history0⟩ := owned_reached h free (newest_reached earlier)
+    have reach0 := (owned_reached h free (newest_reached earlier)).1
     have reach := (owned_reached h free (newest_reached so.execution)).1
     cases from_ with
     | terminate =>
@@ -361,7 +362,7 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
         have leads : Leads (R.code src) (R.source src) g := by
           intro ctl ends
           obtain ⟨_, _, _, _, ran⟩ := id ends
-          have source := SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached earlier) ready) ran
+          have source := SiteCode.has_of_ran h.contexts.sites (Home.ready_home h free (newest_reached earlier) ready |>.2) ran
           exact (ready_leads h covered free so0 described0 ready source
             (old0 _ (mem_targets List.mem_cons_self)).1).1 ctl ends
         rcases moved with ⟨move, _⟩ | born
@@ -390,7 +391,7 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
           cases there
         | cons g rest =>
           obtain ⟨X, here, mode', frames', _⟩ :=
-            own_step (R := w.realized src env entryStart received) reach0 history0 hz run frames
+            own_step (R := w.realized src env entryStart received) reach0 (owned_reached h free (newest_reached earlier)).2 hz run frames
               (fun r => hr ⟨g, rest, frames, r⟩) step
           obtain ⟨k, kmem, kact⟩ := targets_frame there
           have yid : y.id = t := by

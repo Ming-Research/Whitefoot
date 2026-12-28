@@ -9,9 +9,9 @@ state reads becomes a value of the state, and each relation that compares it
 is stated of that value too. `measuresCover` says this keeps the state well
 formed and keeps each arrival it covers covered under the same valuation. A
 relation that holds has a value for each read it makes, so the value measured
-has a content; that the content has the value's type is the premise
-`MeasuresTyped`, which a step that reads a measure has as part of
-`NewNodesTaken`.
+has a content. `measuresTypedForward` preserves its typing under the same
+valuation when the cell facts only measure the original source.
+`measuresCoverOfRaw` therefore needs coverage and typing only before the read.
 -/
 
 namespace Kernel
@@ -147,17 +147,73 @@ theorem measureNode_content {T : State σ} (w : WF T) {v : SValuation} {k y m : 
 /-! ## The premise, and what the closure keeps -/
 
 /-- Each value whose measure a fact with no condition reads has a content of
-its type, where it has one. It is part of what `NewNodesTaken` asks of a step
-that reads the measure, and the induction along a run (#1967) supplies it
-from the stores' types. -/
+its type, where it has one. For a new node this can follow from `NewNodesTaken`.
+An older node needs its own typing evidence from the execution prefix. -/
 def MeasuresTyped (σ : StateSetting) (st : State σ) (v : SValuation) : Prop :=
   ∀ p, PlainlyRead st p → ∀ n ∈ st.nodes, n.name = p.1 → ∀ c,
     contentIn (evalAll σ v st) n.name = some (.owned c) → σ.typed c n.ty = true
+
+/-- A cell can ask for another measure of the source. In particular it
+does not ask for a measure of the newly named result. -/
+def MeasureSources (σ : StateSetting) : Prop :=
+  ∀ ty m (x k : String) (src : Term), (src = .name x ∨ ∃ b s z, src = .lit b s z) →
+    ∀ r ∈ σ.measureFacts ty m src (.name k), ∀ y u, (y, u) ∈ r.valueMeasures → y = x
+
+private theorem variants_no_measure (x : String) (vs : List String) (r : Rel)
+    (h : r.valueMeasures = []) :
+    (vs.foldl (fun a v => Rel.truth2 .bor a (.isV (.name x) false v)) r).valueMeasures = [] := by
+  induction vs generalizing r with
+  | nil => exact h
+  | cons v vs ih =>
+    apply ih
+    unfold Rel.valueMeasures
+    rw [Rel.reads, List.filterMap_append]
+    change r.valueMeasures ++ [] = []
+    rw [h]
+    rfl
+
+private theorem type_no_measure {x : String} {ty : σ.Ty} {r : Rel}
+    (h : Stated.rel r ∈ typeFacts σ x ty) : r.valueMeasures = [] := by
+  unfold typeFacts at h
+  split at h
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, Stated.rel.injEq] at h
+    rcases h with rfl | rfl <;> rfl
+  · next v vs _ _ =>
+    simp only [List.mem_singleton, Stated.rel.injEq] at h
+    subst r
+    exact variants_no_measure x vs _ rfl
+  · cases h
+
+/-- A read cannot acquire a different node when the state grows. A
+constant in the old fact cannot acquire a node at all. -/
+private theorem typedOfEarlier {st T : State σ} (w : WF st) (wt : WF T) (q : Quiet st T)
+    {v : SValuation} (ht : MeasuresTyped σ st v) {x m : String} (read : PlainlyRead st (x, m))
+    {n : SNode σ} (hn : n ∈ T.nodes) (name : n.name = x) {c : Owned}
+    (hc : contentIn (evalAll σ v T) n.name = some (.owned c)) : σ.typed c n.ty = true := by
+  subst x
+  have old : n ∈ st.nodes := by
+    obtain ⟨f, hf, _, r, hr, hread⟩ := read
+    have reads := (w.facts f hf).reads
+    rw [hr] at reads
+    have named : n.name ∈ r.names := by
+      rw [Rel.names, List.mem_eraseDups, List.mem_filterMap]
+      exact ⟨_, valueMeasures_mem hread, rfl⟩
+    have one := List.all_eq_true.1 reads n.name named
+    rw [Option.isNone_iff_eq_none.1 (wt.noConst n hn)] at one
+    have val : st.isVal n.name = true := by simpa using one
+    obtain ⟨a, _, ha, _⟩ := isVal_iff.1 val
+    obtain ⟨mem, eq⟩ := node?_mem ha
+    have found := node?_of_mem wt.nodup (q.adds.nodes a mem)
+    rw [eq, node?_of_mem wt.nodup hn, Option.some.injEq] at found
+    exact found.symm ▸ mem
+  rw [content_sub v w.wellFormed wt.wellFormed q.adds.nodes n old] at hc
+  exact ht _ read n old rfl c hc
 
 /-- `T` is `st` with more values and facts, and covers what `st` covers. -/
 structure ReadMore (st T : State σ) : Prop where
   wf : WF T
   quiet : Quiet st T
+  forward : MeasureSources σ → ∀ {v}, MeasuresTyped σ st v → MeasuresTyped σ T v
   covers : ∀ {a : ArrivalAt σ} {v : SValuation}, CoversUnder σ st a v → MeasuresTyped σ T v → CoversUnder σ T a v
 
 theorem PlainlyRead.mono {st T : State σ} (h : Quiet st T) {p : String × String} (hp : PlainlyRead st p) :
@@ -172,10 +228,11 @@ theorem MeasuresTyped.down {st T : State σ} (w : WF st) (h : WF T) (hq : Quiet 
   rw [content_sub v w.wellFormed h.wellFormed hq.adds.nodes n hn]
   exact hc
 
-theorem ReadMore.refl {st : State σ} (w : WF st) : ReadMore st st := ⟨w, Quiet.refl st, fun hc _ => hc⟩
+theorem ReadMore.refl {st : State σ} (w : WF st) : ReadMore st st := ⟨w, Quiet.refl st, fun _ _ h => h, fun hc _ => hc⟩
 
 theorem ReadMore.trans {a b c : State σ} (h1 : ReadMore a b) (h2 : ReadMore b c) : ReadMore a c :=
-  ⟨h2.wf, h1.quiet.trans h2.quiet, fun hc ht => h2.covers (h1.covers hc (ht.down h1.wf h2.wf h2.quiet)) ht⟩
+  ⟨h2.wf, h1.quiet.trans h2.quiet,
+    fun src _ ht => h2.forward src (h1.forward src ht), fun hc ht => h2.covers (h1.covers hc (ht.down h1.wf h2.wf h2.quiet)) ht⟩
 
 /-! ## One read -/
 
@@ -200,7 +257,25 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
   have sp := measureRead_spec st (st.unused ("measure " ++ (m ++ " of " ++ y))) y m h1 hne
   generalize st.unused ("measure " ++ (m ++ " of " ++ y)) = k at rd sp ⊢
   generalize st.measureRead k y m = T at rd sp ⊢
-  refine ⟨rd.wf, rd.quiet, fun {a v} hc ht => ?_⟩
+  refine ⟨rd.wf, rd.quiet, ?_, fun {a v} hc ht => ?_⟩
+  · intro src v ht p hp a ha name c hc
+    obtain ⟨x, u⟩ := p
+    obtain ⟨f, hf, plain, r, fr, read⟩ := hp
+    rcases sp.facts f hf with old | ⟨ty, _, fresh⟩
+    · exact typedOfEarlier w rd.wf rd.quiet ht ⟨f, old, plain, r, fr, read⟩ ha name hc
+    rw [fr] at fresh
+    rcases fresh with h | ⟨rel, hm', eq, _⟩
+    · rw [type_no_measure h] at read
+      cases read
+    cases eq
+    have source : T.termOf (st.canon y) = .name y ∨ ∃ b s z, T.termOf (st.canon y) = .lit b s z := by
+      unfold State.termOf
+      rw [hcy, sp.canon, hcy]
+      split
+      · exact .inr ⟨_, _, _, rfl⟩
+      · exact .inl rfl
+    have same := src ty m y k _ source r hm' x u read
+    exact typedOfEarlier w rd.wf rd.quiet ht hr ha (name.trans same) hc
   refine kept_covers w.wellFormed rd.wf.wellFormed rd.quiet.adds.nodes sp.kept (fun f hf => ?_) hc
   rcases sp.facts f hf with h | ⟨ty, hty, h⟩
   · exact Or.inl h
@@ -609,7 +684,18 @@ theorem measuresRestated_more (hl : StateLaws σ) {st : State σ} (w : WF st) : 
                 rw [hv]
                 rfl,
             rfl, rfl, nameMeasures_stable r hstable, rfl⟩
-          refine ⟨hadd.2, h.quiet.trans hadd.1.quiet, fun {a v} hc ht => ?_⟩
+          refine ⟨hadd.2, h.quiet.trans hadd.1.quiet, ?_, fun {a v} hc ht => ?_⟩
+          · intro src v ht p hp n hn name c hc
+            obtain ⟨x, m⟩ := p
+            apply typedOfEarlier h.wf hadd.2 hadd.1.quiet (h.forward src ht) (m := m) _ hn name hc
+            obtain ⟨g, hg, gp, t, gt, read⟩ := hp
+            rcases addFact_mem _ _ _ _ _ _ hg with old | rfl
+            · exact ⟨g, old, gp, t, gt, read⟩
+            change Stated.rel (r.nameMeasures st.measureValue?) = .rel t at gt
+            cases gt
+            rcases nameMeasures_reads r _ (valueMeasures_mem read) with orig | ⟨_, _, _, _, bad⟩
+            · exact ⟨f, hfs, hplain, r, hr, List.mem_filterMap.2 ⟨_, orig, rfl⟩⟩
+            · cases bad
           have hcs := h.covers hc (ht.down h.wf hadd.2 hadd.1.quiet)
           have htrue := nameMeasures_rel (measureValue_names hl w h hc) r true (plain_true hcs hfs hplain hr)
           exact coversUnder_addFact hcs fun _ => ⟨fun _ => htrue, fun he => by cases he⟩
@@ -628,6 +714,12 @@ theorem readMeasures_more (hl : StateLaws σ) {st : State σ} (w : WF st) : Read
 
 end Extend
 
+theorem measuresTypedForward {σ : StateSetting} (hl : StateLaws σ) (src : Extend.MeasureSources σ)
+    {st : State σ} {v : SValuation} (hw : st.WellFormed = true) (ht : Extend.MeasuresTyped σ st v) :
+    Extend.MeasuresTyped σ st.readMeasures v :=
+  (Extend.readMeasures_more hl (Extend.wellFormed_iff.1 hw)).forward src ht
+
+
 /-- The measures a state's relations read, added as values, leave the state
 well formed and extended, and leave each arrival it covers covered under the
 same valuation. -/
@@ -637,6 +729,12 @@ theorem measuresCover {σ : StateSetting} (hl : StateLaws σ) {st : State σ} (h
         CoversUnder σ st.readMeasures a v := by
   have h := Extend.readMeasures_more hl (Extend.wellFormed_iff.1 hw)
   exact ⟨h.wf.wellFormed, h.quiet.adds.extends, fun a v hc ht => h.covers hc ht⟩
+
+theorem measuresCoverOfRaw {σ : StateSetting} (hl : StateLaws σ) (src : Extend.MeasureSources σ)
+    {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = true)
+    (hc : CoversUnder σ st a v) (ht : Extend.MeasuresTyped σ st v) :
+    CoversUnder σ st.readMeasures a v :=
+  (measuresCover hl hw).2.2 a v hc (measuresTypedForward hl src hw ht)
 
 end StateProof
 

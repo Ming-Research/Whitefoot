@@ -139,11 +139,8 @@ theorem opens_row {w : Witness R} {permits : HostPermits} (h : DescribePremises 
         rw [same f found t atT]
         exact ⟨x', target', targets'⟩
       intro u opens
-      obtain ⟨x, target, targets, eq⟩ :=
-        Opening.opens_at h.accepts h.reads here.caller here.state here.mem here.named here.stands phase kind
-          ⟨x', target', targets'⟩
+      have eq := Opening.opens_at h.accepts h.reads here.caller here.state here.mem here.named here.stands phase kind targets'
       obtain rfl := (List.cons.inj (opens.symm.trans eq)).1
-      obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
       subst place value
       exact ⟨o, hd, next, control, StateProof.get?_put_self put⟩
     · omega

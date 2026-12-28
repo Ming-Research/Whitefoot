@@ -165,7 +165,7 @@ theorem deliveries_stay {R : Reader} {source : SourceProgram} {env : Env} {start
     (h : DescribePremises w permits source env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started source start received) env)
     (so : DescribedSoFar (R := R) source env start received m prior)
-    (described : R.Described source env start (m :: prior))
+    (_described : R.Described source env start (m :: prior))
     (H : Here R source m prior s f strand fn s0 st0 inputs) : DeliveriesStay fn f.point.pos := by
   intro give init name q given next
   have kind : s0.stmt.prod = "give_stmt" := by simpa [prodAt, H.stands] using give
@@ -179,7 +179,7 @@ theorem deliveries_stay {R : Reader} {source : SourceProgram} {env : Env} {start
       exact stays_here H.stands
     refine reached_stays H.stands fun a atomic odd under => ?_
     obtain ⟨t, at_, is⟩ := Option.map_eq_some_iff.1 atomic
-    obtain ⟨x, _, _, targets, _⟩ := Began.placed_inside h covered free so described H.ready H.fn_ at_ is (.inl under)
+    obtain ⟨x, _, _, targets, _⟩ := Began.placed_single h covered free so H.ready H.fn_ at_ is (.inl under)
     have binds : x ∈ bindsIn t 0 := by simp [bindsIn, is, targets]
     have kept := quiet_delivery H.stands kind given same (List.isEmpty_iff.1 quiet)
     exact delivery_destination h.reads H.mem atomic given next (kept _ (block_in_roots at_ binds under))

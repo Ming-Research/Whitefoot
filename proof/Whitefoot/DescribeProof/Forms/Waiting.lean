@@ -1,5 +1,5 @@
+import Whitefoot.DescribeProof.Others.Home
 import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Others
 import Whitefoot.ConcurrencyProof.StepHistory
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.StartedCalls
@@ -172,7 +172,7 @@ theorem waiting_run {w : Witness R} {permits : HostPermits} (h : DescribePremise
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
   have source := SiteCode.has_of_ran h.contexts.sites
-    (Others.ready_plain h free (newest_reached (soFar_before so sub).execution) ready) ran.row
+    (DescribeProof.Home.ready_home h free (newest_reached (soFar_before so sub).execution) ready |>.2) ran.row
   obtain ⟨inputs, traced, follows, _, started⟩ := (so.before _ sub).1 s f ready source
   obtain ⟨settles, valid, took, followed⟩ :=
     others.waits made earlier sub s f o header seen next st callers ready look owes mode frames idle inputs traced
