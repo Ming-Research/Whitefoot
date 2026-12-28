@@ -137,7 +137,7 @@ theorem delivery_runs (reach : R.Reached m) (count : Count R (fun _ => 0) m) (li
   have origin : ExitFacts.lifeReceiver R st.frames (some d) rest :=
     pendingHeadOrigin C P Ty R m st.id st _ _ reach live found due
   obtain ⟨f, callers, x, frames, rfl⟩ := origin.root
-  have act : f.act ∈ m.store.acts := frameActivationsExist C P R.code R.env m st.id st reach.2.2.1 found f
+  have act : f.act ∈ m.store.acts := reach.2.2.1.frameLive found (f := f)
     (by rw [frames]; exact List.mem_cons_self)
   have get : m.store.get? ⟨ob.kind.root o, []⟩ = some v := root
   have exists_ : m.store.placeExists (Place.binding f.act x) = true := by
@@ -185,7 +185,7 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
       exact (PlaceFrame.rowFrame exec).1
     have there : f.act ∈ M1.store.acts := by
       rw [T.row.hM1, acts]
-      exact frameActivationsExist C P R.code R.env m st.id st T.reach.2.2.1 T.running.2.2.1 f T.top
+      exact T.reach.2.2.1.frameLive T.running.2.2.1 T.top
     obtain ⟨n', pend, ran⟩ := close_runs (m := M1) (x := x) (s := st.id)
       (hs := ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes) there
       (by rw [T.row.hM1]; exact held) (by simp only [Machine.outstanding, found]; exact pos)
