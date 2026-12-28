@@ -434,7 +434,7 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
           · exact .inl due
           · exact .inr ⟨e, List.mem_append_right _ he, kind⟩
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
-    · obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step live mine found busy
+    · obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step mine found busy
       have away := not_supplied (R := R) found (not_at_host mode) step
       have same : y.strand? s = y0.strand? s := record_kept reach found mine away step live
       have kept := source_keeps reach run next step mine away found busy
@@ -575,6 +575,31 @@ theorem goto_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
     exact running
   refine ⟨{ strand with steps := strand.steps + 1, frames := { g with point := next } :: callers }, callers, ?_, mode,
     rfl, pending, Machine.afterRow_store n s store events, rfl⟩
+  rw [ExitOthers.commit_strand?]
+  exact FrameStep.strand?_setStrand_self _ (y := strand) sid kept
+
+/-- After a row that joins the contexts its activation started the strand waits
+for them, to go on at a point, and owes nothing; the machine has the row's store
+and records. -/
+theorem join_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {next : P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events (.join next))
+    (step : stepBy c env n s = some n1) :
+    ∃ st1 callers, n1.strand? s = some st1 ∧ st1.mode = .joining g.children [] next ∧
+      st1.frames = { g with children := [] } :: callers ∧ st1.pending = [] ∧ n1.store = store ∧
+      n1.trace = (n.afterRow s store events).trace := by
+  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
+  simp only [applyControl] at raw
+  injection raw with raw _
+  subst raw
+  have kept : (n.afterRow s store events).strand? s = some strand := by
+    unfold Machine.strand?
+    rw [Machine.afterRow_strands]
+    exact running
+  refine ⟨{ strand with
+      steps := strand.steps + 1, mode := .joining g.children [] next, frames := { g with children := [] } :: callers },
+    callers, ?_, rfl, rfl, pending, Machine.afterRow_store n s store events, rfl⟩
   rw [ExitOthers.commit_strand?]
   exact FrameStep.strand?_setStrand_self _ (y := strand) sid kept
 
