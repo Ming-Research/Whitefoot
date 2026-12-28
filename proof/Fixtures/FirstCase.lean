@@ -108,6 +108,13 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
     (after.obj? o).any (fun ob => ob.live && ob.handles == 3) &&
     handlesHeld before o == 2 && handlesHeld after o == 3
 
+-- The one object's handles over the whole execution [EXEC-2]: made by the
+-- creation and the share, held by each statement from its begin to its
+-- completion, the starter's completing first, then ended with the child's
+-- `cell` and the starter's. The start has no object, and the join moves none.
+#guard (firstMachines.filterMap fun m => (m.obj? ([], 0)).map (·.handles)).eraseReps == [1, 2, 3, 4, 3, 2, 1, 0]
+#guard firstMachines.all fun m => (m.obj? ([], 0)).all fun ob => !ob.live || ob.handles == handlesHeld m ([], 0)
+
 private def invertTest : Test → Test
   | .read p k => .read p fun v => invertTest (k v)
   | .result b => .result (!b)

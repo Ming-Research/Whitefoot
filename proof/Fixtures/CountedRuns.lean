@@ -47,7 +47,7 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 -- A step gives liveness and the count where it leads. The frames' agreement is
 -- the only fact owed there, and may read the liveness just obtained.
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {u m : Machine P} {src : StepSource}
-    (source : Arrival R u) (past : CountSteps.EvidenceBefore R m) (step : stepAt R.code R.env u src = some m)
+    (source : R.Arrival u) (past : CountSteps.EvidenceBefore R m) (step : stepAt R.code R.env u src = some m)
     (agree : m.statementsLive → R.AgreedRun m) : m.statementsLive ∧ HandlesCountedIn m :=
   have next := source.step past step agree
   ⟨next.live, next.counted⟩
@@ -55,7 +55,7 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {u m :
 -- Where the balance is no strong count, the host ended the execution: the
 -- handles stay counted and the trace says so.
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
-    (here : Arrival R m) (ended : ¬ StrandCount.Count R (fun _ => 0) m none) :
+    (here : R.Arrival m) (ended : ¬ StrandCount.Count R (fun _ => 0) m none) :
     m.ended.isSome = true ∧ HandlesCountedIn m ∧ EndsByHost m.trace :=
   here.balance.resolve_left ended
 

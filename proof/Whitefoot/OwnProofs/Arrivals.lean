@@ -28,36 +28,36 @@ open CountSteps HandleTypes
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 
 /-- What is known on reaching `m`, before a row there is read. -/
-structure Arrival (R : Realized C P Ty) (m : Machine P) : Prop where
+structure Realized.Arrival (R : Realized C P Ty) (m : Machine P) : Prop where
   inv : OtherStep.Inv m
   live : m.statementsLive
   agreed : R.AgreedRun m
   balance : Balance R m none
 
-namespace Arrival
+namespace Realized.Arrival
 
 /-- The handles are counted at every arrival, one the host ended included. -/
-theorem counted (h : Arrival R m) : HandlesCountedIn m :=
+theorem counted (h : R.Arrival m) : HandlesCountedIn m :=
   h.balance.elim StrandCount.Count.counted fun done => done.2.1
 
 /-- The start, from the data of the entry and static checks. -/
 theorem initial (agreed : R.AgreedRun (Machine.start R.code))
     (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
     (point : R.nodeOf (Code.entry R.code) = some (0, 0)) (formed : namesFormed R.prog = true)
-    (body : ∃ b, R.prog[0]? = some b) (law : LawfulCells R.tc) : Arrival R (Machine.start R.code) :=
+    (body : ∃ b, R.prog[0]? = some b) (law : LawfulCells R.tc) : R.Arrival (Machine.start R.code) :=
   ⟨OtherStep.Inv.start R.code, HeldLive.All.initial R.code, agreed,
     .inl (CountSteps.initial entry point formed body law fun _ eq => nomatch eq)⟩
 
 /-- One step, from strict predecessors alone. The agreement of the frames is
 the step's own obligation and may read that the objects live. -/
-theorem step {src : StepSource} (h : Arrival R m) (past : EvidenceBefore R m')
-    (taken : stepAt R.code R.env m src = some m') (agree : m'.statementsLive → R.AgreedRun m') : Arrival R m' :=
+theorem step {src : StepSource} (h : R.Arrival m) (past : EvidenceBefore R m')
+    (taken : stepAt R.code R.env m src = some m') (agree : m'.statementsLive → R.AgreedRun m') : R.Arrival m' :=
   have live : m'.statementsLive := HeldLive.All.step h.live h.inv h.counted taken
   ⟨(OtherStep.Inv.step h.inv taken).next, live, agree live,
     past.advance taken (OpenStates.reaches_of_agreed h.agreed) h.balance (fun _ _ _ eq => nomatch eq)
       fun _ _ _ eq => nomatch eq⟩
 
-end Arrival
+end Realized.Arrival
 
 /-- At a machine whose strict predecessors have their evidence, a begin names
 an object some creation made, at each type a creation on a path to the machine
@@ -90,7 +90,7 @@ theorem begins_typed (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf
     exact fits
 
 /-- The facts of the machine, once its own row is there to read. -/
-theorem Arrival.facts (h : Arrival R m) (bare : R.ReachedWith (fun _ => True) m)
+theorem Realized.Arrival.facts (h : R.Arrival m) (bare : R.ReachedWith (fun _ => True) m)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (states : StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m)
     (types : ∀ u v src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some v →
       Reaches R.code R.env v m → RowsKeepHandleTypesAt R u)
