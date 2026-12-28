@@ -18,12 +18,15 @@ open Kernel OwnFixture OwnCounter OwnStuck
 
 /-- At the node `pt`, whose exchange is the last to make accesses: whether the
 row attempts its node's accesses, and whether its last four are those of an
-exchange among the node's events. -/
+exchange among the node's events. The subscripts have the values the run gave
+them. -/
 def stands (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
-  let (m, _, result) ← stepAt L pt
+  let (_, f, result) ← stepAt L pt
   let .ok _ es _ := result | none
+  let (m, vals) ← arrival L pt
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
-  return (attemptsAt L m, exchangeNext (keyWidths Sym.own) c ((RowEvent.accesses es).length - 4) 0 0 a node.evs)
+  return (attemptsAt L m (valOf vals),
+    exchangeNext (keyWidths (valOf vals f.act)) c ((RowEvent.accesses es).length - 4) 0 0 a node.evs)
 
 /-- Two numbers, and a node whose events are `evs` and whose row is an
 exchange of the two. -/

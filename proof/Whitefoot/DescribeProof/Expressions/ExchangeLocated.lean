@@ -155,13 +155,14 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
       ⟨taken, taken', value, value', K.left_after left_ left', edge', edge'.after rootlessR taken', stands₀⟩
     have lift : ∀ {e : WalkEnd Held}, Walks (Q := SourcePt) strand.reach c'.store
         (fun k : Held → Row SourcePt => Row.exchange p q (k (.owned .unit))) e →
-        K.Ends c'.store (fun k => after k (.ref p ks) (.ref q ks')) e := fun walk k acc => walk k acc
+        K.Ends c'.store (fun k => after k (.ref p ks) (.ref q ks')) e := fun walk => walk
     rcases exchange_walk (Q := SourcePt) strand.reach plain c'.store p q with
       ⟨o₁, o₂, t, t', po, qo, one, two, ends⟩ | ⟨why, owner, ends⟩
-    · refine ⟨_, both (lift ends), ?_⟩
+    · refine ⟨_, both (e := .gives t' _ (.owned .unit)) (lift ends), ?_⟩
       have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ po qo one two
       have valid := at_.valid
-      have whole : st.applyAll (as ++ bs ++ five) = ((st.applyAll as).applyAll bs).applyAll five := by
+      have whole : st.applyAll (as ++ bs ++ [i, j, c, d, Act.lit result .unit ty]) =
+          ((st.applyAll as).applyAll bs).applyAll [i, j, c, d, Act.lit result .unit ty] := by
         rw [State.applyAll_append, State.applyAll_append]
       rw [whole, List.append_assoc]
       refine WalkTaken.after (e := WalkEnd.after es' (.gives t' _ (.owned .unit))) es taken ?_
@@ -171,7 +172,7 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
       have all := validOn_after valid (by rw [← List.append_assoc]; exact leaves)
       rw [List.append_assoc] at all
       exact all
-    · exact ⟨.stops why, both (lift ends), no (by rw [owner]; decide)⟩
+    · exact ⟨.stops why, both (e := .stops why) (lift ends), no (by rw [owner]; decide)⟩
   · have ends : K.Ends c'.store (fun k => after k u v) (.stops "the exchange takes two references") := by
       have form : (fun k => after k u v) = fun _ => Row.outside "the exchange takes two references" := by
         funext k
@@ -183,6 +184,6 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
         | _ => rfl
       rw [form]
       exact K.outside _ _
-    exact ⟨.stops _, both ends, no (by decide +kernel)⟩
+    exact ⟨.stops _, both (e := .stops _) ends, no (by decide +kernel)⟩
 
 end Kernel.DescribeProof
