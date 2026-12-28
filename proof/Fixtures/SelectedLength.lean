@@ -1,4 +1,5 @@
 import Fixtures.MapMeasures
+import Fixtures.ChapterSetting
 import Fixtures.RowActsInstances
 import Whitefoot.StateReadingProof
 
@@ -7,6 +8,49 @@ import Whitefoot.StateReadingProof
 namespace SelectedLength
 
 open Kernel Fixture StateCounter RelProbe
+
+namespace Numbers
+
+private def m := Place.binding ([], 0) "m"
+private def first := Place.binding ([], 0) "first"
+private def other := Place.binding ([], 0) "other"
+private def table := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def view := Ty.prelude "Entries" [Ty.u8]
+private def cells := ChapterSettingCases.input.cells
+private def setting := ChapterSettingCases.input.chapterSetting
+private def store : Store := { acts := [([], 0)], roots := [(m.root, .owned (.emptyMap 0))] }
+
+/-- Compare the word of the typed map with the version of the map and
+with the private version of an Entries parameter. -/
+private def coordinates (ks : Prelude.KeySet) : List Bool :=
+  let n := ks.keys.length
+  let q := m.below [Layout.lengths, n]
+  let sel := Sel.entries m ks
+  let h := sel.capture [first]
+  let number := Held.owned (.int 64 false n)
+  let root := fun r => if r == m.root then some table else none
+  let raw : RangeSource := ⟨"m", "r", none⟩
+  let projected : RangeSource := ⟨"es", "r", some "es"⟩
+  let saved : RefTarget := { cond := [], root := "es", ver := "v", path := [],
+                             capture := .saved none, projection := some "es" }
+  let word := selStep cells (fun _ => 0) store sel (.measure Layout.len)
+  [cells.entryView view == some (Ty.option Ty.u8),
+   RowEdit.selectionTyped cells store root view sel,
+   RowEdit.lengthPlace cells store root q,
+   (word.map (·.capture [first])) == some (.ref q [first]),
+   (word.map (·.capture [other])) != some (.ref q [first]),
+   store.get? q == some number,
+   ((raw.versionPath (some m) none q).bind (Owned.emptyMap 0).at?).map Held.owned == some number,
+   (Owned.emptyMap 0).partAt [Layout.lengths, n],
+   (projected.versionPath (some m) (some h) q).isSome,
+   saved.leadsTo setting (fun _ => none) (some m) (some h) (some (.owned view)) q,
+   (setting.element (.owned view)).isSome,
+   (selectedPlace setting store (fun _ => none) (.owned view) h [.field "len"]) == some q]
+
+#eval OwnFixture.expectEq "empty, one and two selected entries: physical word and symbolic paths"
+  ([{}, MapMeasures.oneKey, MapMeasures.twoKeys].map coordinates) (List.replicate 3 (List.replicate 12 true))
+
+end Numbers
 
 def text : String :=
   "fn walk(m: &ConcurrentHashMap<u8>, first: &KeySet) -> result: u64 reads(m), reads(first) {\n" ++
