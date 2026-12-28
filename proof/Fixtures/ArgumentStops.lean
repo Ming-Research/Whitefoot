@@ -94,4 +94,32 @@ def instanceStop (short : Bool) : Option (Nat × Nat × String × String) := do
 #guard instanceStop false == some (2, 2, Subscripts.past, Subscripts.past)
 #guard instanceStop true == some (2, 1, Subscripts.past, "finished")
 
+/-- Neither host control retains an unwritten reference. These are
+isolated row runs, without a claim about reachable stores. -/
+def hostBorrow (ends remove : Bool) : Option (Bool × Bool) := do
+  let (src, rd, s, q) ← reading false "f(a: &c[0_u64], b: 0_u64);"
+  let (_, a, _) ← third 5 false q
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let t : CallTarget := {
+    name := "f"
+    copy := true
+    kind := .host "f" [] ends
+    params := [("a", .ref), ("b", .owned)] }
+  let prm := { Fixture.params with callee := fun _ _ => .external "f", target := fun _ _ => some t }
+  let (target, actual) ← instanceOf? prm src "pick" none (.node "expr" [call])
+  let p := Place.binding act (← rd.names.lookup "c")
+  let store := if remove then a.store.setRoot p.root none else a.store
+  let row := targetRow (fun p _ => p) prm src act rd.names 60 target actual (.binding act "result") (some default)
+  let .ok out _ control := execRow {} row store [] | none
+  let present := out.placeExists (p.below (Layout.slotPath 0))
+  match control with
+  | .host "f" [_] _ _ [] _ => return (present, false)
+  | .endExecution "f" [_] _ (some _) => return (present, true)
+  | _ => none
+
+#guard hostBorrow false false == some (true, false)
+#guard hostBorrow false true == some (false, false)
+#guard hostBorrow true false == some (true, true)
+#guard hostBorrow true true == some (false, true)
+
 end ArgumentStops
