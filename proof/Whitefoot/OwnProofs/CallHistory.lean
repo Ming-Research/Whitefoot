@@ -647,7 +647,7 @@ private theorem bindingWords (tc : TypeCells Ty) (t : Ty) (x : String) :
 
 include ha hr in
 omit [DecidableEq Ty] in
-private theorem fits {extra : List Place} (outside : Outside n extra)
+private theorem fits {extra : List Place} (outside : Outside rank n extra)
     {b : Body Ty} {a : AState Ty} {holes : List Place}
     (hf : fitsIn tc u b act (extra ++ holes) a = true) : fitsIn tc v b act holes a = true := by
   have same (x : String) := h.fit outside (q := Place.binding act x) ha tc holes
@@ -1398,7 +1398,7 @@ theorem tailBasesOutside (reach : R.Reached m) (run : R.Running m s st f)
     (hr : R.result m st f = .ok store evs (.tail entry args rel)) (b : Body Ty) :
     BasesOutside b (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args := by
   have passed : StackOrder.ArgumentsOutside (f.origin, (m.counts f.origin).acts) args :=
-    (ExitHistory.row_landing reach run hr (StateRuns.top_frame reach run).2.1).2
+    (ExitHistory.row_landing reach run hr (StateRuns.top_frame reach run).1).2
   rw [Machine.afterRow_counts]
   intro x t _ base elems keys mem
   exact List.all_eq_true.mp (passed _ mem elems rfl).2 base

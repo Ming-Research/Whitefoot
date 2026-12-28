@@ -109,9 +109,9 @@ theorem argument_types {tc : TypeCells Ty} {s : Store} {rt rt' : Root → Option
 type: it holds no reference in the binding of a statement. -/
 theorem entered_types {g : Frame P} (point : g.point = entry) (here : g.act = act)
     (enter : d.R.nodeOf entry = some (d.fn, 0)) (bind : EntryBindings d.b d.store act bindings)
-    (low : ∀ w ∈ callers, w.act.2 < act.2) {r : Root} (out : ∀ x, r ≠ .binding act x) :
+    (low : ∀ w ∈ callers, d.R.order.rank w.act < d.R.order.rank act) {r : Root} (out : ∀ x, r ≠ .binding act x) :
     d.R.rootTy (g :: callers) (bindArgs d.store act bindings) r = d.R.rootTy callers d.store r := by
-  rw [← (BelowView.bind d.store act bindings).rootTy_eq (R := d.R) low r]
+  rw [← (BelowView.bind (rank := d.R.order.rank) d.store act bindings).rootTy_eq (R := d.R) low r]
   cases r with
   | binding a x =>
     have ne : act ≠ a := fun eq => out x (by rw [eq])
@@ -363,8 +363,9 @@ theorem replaced_above {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame
     exact ⟨h.1, waits g h.2.1, h.2.2.1, h.2.2.2⟩
 
 /-- A view below one level is a view below each lower one. -/
-theorem view_lower {n k : Nat} {u v : Store} (h : BelowView n u v) (le : k ≤ n) : BelowView k u v := by
-  have up : ∀ r, RootBelow k r → RootBelow n r := by
+theorem view_lower {rank : ActId → Nat} {n k : Nat} {u v : Store} (h : BelowView rank n u v)
+    (le : k ≤ n) : BelowView rank k u v := by
+  have up : ∀ r, RootBelow rank k r → RootBelow rank n r := by
     intro r hr
     cases r with
     | binding a x => exact Nat.lt_of_lt_of_le hr le
@@ -418,7 +419,7 @@ theorem enters (ctl : d.ctl = .tail entry bindings rel) : d.R.nodeOf entry = som
   exact (tail_binds d.reached.1 d.running d.point d.body d.atNode res).1
 
 theorem lower (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers) :
-    ∀ w ∈ d.f :: callers, w.act.2 < (fresh d).2 := by
+    ∀ w ∈ d.f :: callers, d.R.order.rank w.act < d.R.order.rank (fresh d) := by
   have all := (h.rowBound d.running.2.2.2.1 d.running.2.2.2.2.1 stack d.ran).2
   rw [stack, h.strandId] at all
   exact all
@@ -443,7 +444,8 @@ theorem entry_agrees (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frame
     d.R.FrameAgreesAt m' (next d entry :: callers) (next d entry) [] [] := by
   obtain ⟨unacted, clean⟩ := free h stack
   have bind := entry_bindings ctl clean
-  have low : ∀ w ∈ callers, w.act.2 < (fresh d).2 := fun w hw => lower h stack w (List.mem_cons_of_mem _ hw)
+  have low : ∀ w ∈ callers, d.R.order.rank w.act < d.R.order.rank (fresh d) := fun w hw =>
+    lower h stack w (List.mem_cons_of_mem _ hw)
   have res := d.ran
   rw [ctl] at res
   have bases : BasesOutside d.b (fresh d) bindings := by
@@ -473,8 +475,9 @@ theorem callers_agree (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.fram
   have record : (RowControl.rowMachine d).record = true :=
     afterRow_record (ExitHistory.recording d.reached) _ _ _
   have bind := entry_bindings ctl (free h stack).2
-  have lt : d.f.act.2 < (fresh d).2 := lower h stack d.f List.mem_cons_self
-  have low : ∀ w ∈ callers, w.act.2 < (fresh d).2 := fun w hw => lower h stack w (List.mem_cons_of_mem _ hw)
+  have lt : d.R.order.rank d.f.act < d.R.order.rank (fresh d) := lower h stack d.f List.mem_cons_self
+  have low : ∀ w ∈ callers, d.R.order.rank w.act < d.R.order.rank (fresh d) := fun w hw =>
+    lower h stack w (List.mem_cons_of_mem _ hw)
   have ne : fresh d ≠ d.f.act := fun eq => by
     rw [eq] at lt
     exact Nat.lt_irrefl _ lt
@@ -484,24 +487,26 @@ theorem callers_agree (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.fram
   have old := ReturnStep.below_retyped stack before (quiet ctl) (SharesKept.roots_nodup d.reached d.ran) store callers
     [] d.f (by rw [stack]; exact List.suffix_refl _) waits
   -- and nothing they name changes as the arguments are bound
-  have wide : BelowView (fresh d).2 d.store (bindArgs d.store (fresh d) bindings) := BelowView.bind _ _ _
-  have view : BelowView d.f.act.2 (RowControl.rowMachine d).store m'.store := by
+  have wide : BelowView d.R.order.rank (d.R.order.rank (fresh d)) d.store (bindArgs d.store (fresh d) bindings) :=
+    BelowView.bind _ _ _
+  have view : BelowView d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store m'.store := by
     rw [store, stored]
     exact view_lower wide (Nat.le_of_lt lt)
-  have closed : EarlierRefs d.f.act.2 (RowControl.rowMachine d).store := by
+  have closed : EarlierRefs d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store := by
     rw [store]
     exact earlierAfterRow d.reached d.running d.ran _
-  have keys : KeysBelow d.f.act.2 (RowControl.rowMachine d).store := by
+  have keys : KeysBelow d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store := by
     rw [store]
     exact keysAfterRow d.reached d.running d.ran _
-  have types : ∀ r, RootBelow d.f.act.2 r → d.R.rootTy (next d entry :: callers) m'.store r =
+  have types : ∀ r, RootBelow d.R.order.rank (d.R.order.rank d.f.act) r → d.R.rootTy (next d entry :: callers) m'.store r =
       d.R.rootTy callers (RowControl.rowMachine d).store r := by
     intro r hr
     rw [store, stored]
     refine entered_types rfl rfl (enters ctl) bind low fun x eq => ?_
     rw [eq] at hr
     exact Nat.lt_irrefl _ (Nat.lt_trans hr lt)
-  have valid : KeepsHeldValid d.f.act.2 (RowControl.rowMachine d).store (RowControl.rowMachine d).trace m'.trace := by
+  have valid : KeepsHeldValid d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store
+      (RowControl.rowMachine d).trace m'.trace := by
     rw [traced]
     exact fun r _ _ _ _ _ hv => bindEvents_valid _ _ _ _ r record (.inl hv)
   have same : ∀ b : Body Ty, writeEntryPlaces m'.store b d.f.act =
@@ -517,7 +522,7 @@ theorem callers_agree (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.fram
       rw [enters ctl, d.point]
       rfl
   have vals : ∀ z ∈ callers, d.R.val m' z = d.R.val d.m z := fun z hz =>
-    (capturesKept_step d.reached.1 d.m m' d.strand d.strand d.strand d.st X z z d.reached.2.2.1 h.2.2.2.1 h.2.2.1
+    (capturesKept_step d.reached.1 d.m m' d.strand d.strand d.strand d.st X z z d.reached.2.2.1 h.2.2.2.2.2.2.2 h.2.2.1
       (by rw [stack]; exact List.mem_cons_of_mem _ hz) own rfl).2.2 _ _ _ _ stack hz frames hz
   have here := (SeqRun.suspendedAgree_valuedAt (R := d.R) (m := d.m) (x := m') (y := m')
     (frames := next d entry :: callers) rfl rfl [] _ callers vals).mp moved
@@ -561,7 +566,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' (at'.unbegun fun _ _ _ eq => by cases eq)
   obtain ⟨stored, _, X, strands, id, _, _, stack⟩ := hfrom.tailControl hp hm hfr hres
   have bind : EntryBindings b store (fresh row) args := entry_bindings (d := row) ctl (free (d := row) hfrom hfr).2
-  have low : ∀ w ∈ callers, w.act.2 < (fresh row).2 := fun w hw =>
+  have low : ∀ w ∈ callers, R.order.rank w.act < R.order.rank (fresh row) := fun w hw =>
     lower (d := row) hfrom hfr w (List.mem_cons_of_mem _ hw)
   have enter : R.nodeOf entry = some (fn, 0) := enters (d := row) ctl
   have own := own_strand hfrom strands id
@@ -576,15 +581,14 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
     intro r out
     rw [stack, stored]
     exact entered_types (d := row) (g := next row entry) rfl rfl enter bind low out
-  have top := StateRuns.top_frame reach run
-  have fid : f.act.1 = s :=
-    (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) f
-      (by rw [hfr]; exact List.mem_cons_self)).trans (ExitOthers.strand_id hs)
+  have origin : R.order.home f.origin = s :=
+    ((reached_inv1 reach.1 reach.2.2.1).2 st (List.mem_of_find?_eq_some hs) f
+      (by rw [hfr]; exact List.mem_cons_self)).2.trans (ExitOthers.strand_id hs)
   refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_) fun g mem => ?_
   · refine (unread r fun x eq => ?_).trans ((row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads)
     subst eq
-    have mine : f.origin = t := reads
-    exact ne (mine.symm.trans (top.1.symm.trans fid))
+    have mine : R.order.home f.origin = t := reads
+    exact ne (mine.symm.trans origin)
   rw [stack] at mem
   rcases List.mem_cons.mp mem with rfl | hg
   · -- the new activation, at its function's first node
@@ -626,7 +630,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
     have away : ∀ r, Named R store g r → ∀ x, r ≠ .binding (fresh row) x := by
       rintro r named x rfl
       have acc := (named_at reach live hs mem' (named_back live shares hs hfr after hg named)).1
-      exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt acc.2 lt)
+      exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt acc.le lt)
     refine Keeps.kept reach after.ranges (.of_same fun n => unread _ (own_ n)) (fun r named => unread r (away r named))
       (fun r named _ => (types r (away r named)).trans ?_) (after.keeps g hg)
     have kept : R.rootTy callers store = R.rootTy callers m.store := row_types (d := row) hfr fun _ hx => hx
