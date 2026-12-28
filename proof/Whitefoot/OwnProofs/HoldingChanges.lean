@@ -305,12 +305,9 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             · rw [hM1s] at h2
               exact HoldingStep.same hst h2 rfl rfl
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              have h2 := ctlCreate_strands hss
-              rw [hM1s] at h2
-              exact HoldingStep.same hst h2 rfl rfl
-            | _ => exact False.elim stays
+            have h2 := ctlCreate_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
           | start entry args dest n walk =>
             obtain ⟨S, h2, hSid, hSfr, hSres, hSmode, hScomp, hSresult, hSred, hSwit, hShold⟩ :=
               start_strands hss
@@ -326,6 +323,10 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             exact HoldingStep.same hst h2 rfl rfl
           | share o dest n =>
             have h2 := ctlShare_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
             rw [hM1s] at h2
             exact HoldingStep.same hst h2 rfl rfl
           | atomicBegin o hd n =>
@@ -353,7 +354,7 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             have h2 := tail_strands hss
             rw [hM1s] at h2
             exact HoldingStep.same hst h2 rfl rfl
-          | overlap | close => exact False.elim stays
+          | overlap => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact HoldingStep.same hst h2 hid hhold

@@ -52,7 +52,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   place the launch lists, read by `launchDenotes` (#762).
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
-  a member's copy of a cell, and the reader releases no such place (#762).
+  a member's copy of a cell, the source has none of the construct table's
+  temporaries, and the reader releases no such place (#762).
   With it, with `places`, by which the host supplies values, and with the
   names of the caller's bindings the trusted base gives (`StartTyped`), no step
   names a copy (`siteCode_copiesUnnamed`).

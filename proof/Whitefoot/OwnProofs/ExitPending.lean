@@ -38,7 +38,7 @@ private theorem Due.one (h : Due R s fs ps) {o : ObjId}
   all_goals first
     | (cases he; done)
     | (cases he; exact h)
-    | (cases he; exact Due.cons rfl h)
+    | (cases he; exact Due.cons (.inl rfl) h)
 
 private theorem Due.many (h : Due R s fs ps) {os : List ObjId}
     (he : endHandles m s os = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
@@ -88,6 +88,15 @@ private theorem Due.ended (h : Due R s fs ps) {o : ObjId}
   all_goals first
     | (cases he; done)
     | (cases he; exact Due.cons (.inl ⟨_, o, rfl⟩) h)
+
+/-- An end of life that delivers its state owes nothing more. -/
+private theorem life_delivered {o : ObjId} {d : Place}
+    (he : endOfLife m s o (some d) = .ok (n, qs)) : qs = [] := by
+  simp only [endOfLife] at he
+  repeat' split at he
+  all_goals first
+    | (cases he; done)
+    | (cases he; rfl)
 
 private theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : R.order.home a.1 = s) :
     Due R s [] [.release (discardedResultPlace a) walk, .drop a] :=
@@ -153,15 +162,16 @@ private theorem Queues.pending (h : Queues R m.strands)
       exact due.tail.released hy
     · cases step
   | endOfLife o recv =>
-    have missing : recv = none := due 0 _ _ rfl
-    subst recv
     simp only [pendingStep] at step
     split at step
     · rename_i y ys hy
       cases step
       rw [setStrand_strands, endOfLife_strands hy]
       apply h.set
-      exact due.tail.ended hy
+      rcases due 0 _ _ rfl with rfl | ⟨_, _, d, rfl, _⟩
+      · exact due.tail.ended hy
+      · rw [life_delivered hy]
+        exact due.tail
     · cases step
   | drop act =>
     simp only [pendingStep] at step
@@ -203,6 +213,7 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
     (ok : (ctl.realizable || ctl.concurrent) = true)
     (exit : ∀ ends rs next, ctl = .scopeExit ends rs next →
       Due R st.id ({ f with point := next } :: callers) (queued rs))
+    (closes : ∀ handle dest next, ctl = .close handle dest next → ExitFacts.closeReceiver R { f with point := next } dest)
     (tail : ∀ entry args rs, ctl = .tail entry args rs →
       Due R st.id
         ({ point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin } ::
@@ -242,6 +253,18 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
     apply h.empty
     exact empty
   case share => rw [ctlShare_strands hc]; apply h.empty; exact empty
+  case close handle dest next =>
+    obtain ⟨m', pend, closed, _, same⟩ := ctlClose_strands hc
+    rw [same]
+    apply h.set
+    have nothing : (st.pending : List Pending) = [] := empty
+    simp only [nothing, List.append_nil, Strand.reached_nil red] at closed ⊢
+    rcases close_owes closed with rfl | ⟨o, r, rfl, to⟩
+    · exact Due.nil
+    · refine Due.cons ?_ Due.nil
+      rcases to with rfl | rfl
+      · exact .inl rfl
+      · exact .inr ⟨_, _, _, rfl, rfl, rfl, closes _ _ _ rfl⟩
   case atomicBegin => rw [(ctlAtomicBegin_strands hc).2]; apply h.empty; exact empty
   case atomicEnd next =>
     simp only [applyControl] at hc
@@ -324,10 +347,13 @@ private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} 
             rw [Machine.afterRow_strands]
             exact h
           refine post.control (st := { st with steps := st.steps + 1, frames := f :: callers })
-            hp shape.redirect (reach.2.2.1.home (x := st) mem) (controlMatches_realizable acts.2) ?_ ?_ step
+            hp shape.redirect (reach.2.2.1.home (x := st) mem) (controlMatches_realizable acts.2) ?_ ?_ ?_ step
           · intro ends rs next eq
             subst ctl
             exact scope_due reach run res callers
+          · intro handle dest next eq
+            subst ctl
+            exact close_receiver reach run res
           · intro entry args rs eq
             subst ctl
             rw [Machine.afterRow_counts]

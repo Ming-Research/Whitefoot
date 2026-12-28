@@ -92,12 +92,12 @@ theorem control_caller (reach : R.Reached m) (S : Hold.RowStep R m st f callers 
   | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
   | share o' dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
+  | close handle dest n =>
+    obtain ⟨y, place, _⟩ := S.rf.closes _ _ _ rfl
+    exact close_ctl_same hss S.hred (.other fun root => away y (by rw [← root, place]; rfl))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      exact create_ctl_same hss (fun same => nomatch same) S.hred
-        (.other (off dest List.mem_cons_self rfl))
-    | _ => exact False.elim S.rf.edge
+    exact create_ctl_same hss (by cases kind <;> intro same <;> cases same) S.hred
+      (.other (off dest List.mem_cons_self rfl))
   | _ => exact False.elim S.rf.edge
 
 end Controls
@@ -140,15 +140,21 @@ theorem pending_caller (reach : R.Reached m) (live : m.ended = none) {s : Strand
         rw [hp]
         exact List.mem_cons_of_mem _ (List.mem_of_getLast? last)
   | endOfLife o recv =>
-    obtain rfl : recv = none := origin
-    cases hr : endOfLife m st.id o none with
+    have due : ExitFacts.lifeReceiver R st.frames recv rest := origin
+    cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res
       simp only [pendingStep, hr] at hss
       cases hss
       show RootKept.Same (.binding a x) m.store m₃.store
-      exact .of_eq (StoreSame.endOfLife_none_store hr)
+      refine StoreSame.endOfLife_binding hr fun d to => ?_
+      rcases due with none_ | ⟨f, callers, dest, sent, frames, _, y, _, _, _, _, _, place, _⟩
+      · rw [none_] at to
+        cases to
+      rw [Option.some.inj (to.symm.trans sent), place]
+      exact (outer_binding (g := f) (r := .binding a x) reach mem (by rw [frames]; exact List.mem_cons_self)
+        (.inr ⟨a, x, rfl, outer⟩) y).symm
   | drop act =>
     simp only [pendingStep] at hss
     split at hss
@@ -404,14 +410,17 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
       (callerKept_head (f := f) (f' := { f with point := n }) rfl
         (stays (fun _ h => nomatch h) rfl))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      have h2 := ctlCreate_strands hss
-      rw [S.hM1s] at h2
-      exact set_kept_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others
-        (callerKept_head (f := f) (f' := { f with point := n }) rfl
-          (stays (fun _ h => nomatch h) rfl))
-    | _ => exact False.elim S.rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [S.hM1s] at h2
+    exact set_kept_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others
+      (callerKept_head (f := f) (f' := { f with point := n }) rfl
+        (stays (fun _ h => nomatch h) rfl))
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+    rw [S.hM1s] at h2
+    exact set_kept_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others
+      (callerKept_head (f := f) (f' := { f with point := n }) rfl
+        (stays (fun _ h => nomatch h) rfl))
   | share o dest n =>
     have h2 := ctlShare_strands hss
     rw [S.hM1s] at h2
@@ -552,6 +561,7 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
     {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m')
     (goes : R.Goes m (.strand s) m')
     (after : R.Reached m') (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive)
     (call : ∀ st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       R.Running m s st f → st.frames = f :: callers →
       R.result m st f = .ok store evs (.host name args waits d ws n) → CallerFit R m₂)
@@ -570,7 +580,7 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    obtain ⟨⟨st', strands, id, frames, _, mode, _⟩, _⟩ := pending_states reach hend hs hp hss
+    obtain ⟨⟨st', strands, id, frames, _, mode, _⟩, _⟩ := pending_states reach hend hs hp hss later
     refine still strands id (Strand.awaited_mode mode) (fun y hy far root x t typed => ?_) (by rw [frames]; exact fun h => h)
     refine pending_caller reach hend hs hp hss (StackOrder.callerAct_of_typed reach typed) ?_
     by_cases eq : y.id = st.id
@@ -779,6 +789,7 @@ theorem steps_kept (reach : R.Reached m) {m' : Machine P} (after : R.Reached m')
       rw [eq] at fit
       exact carry (x := commit u e) rfl rfl fit
     have now := step_kept reach run (callerFit reach run) taken goes after hu
+      (by rw [eq] at after; exact after.statementsLive)
       (fun st f callers store evs name args waits d ws n from_ running stack res =>
         back (call s st f callers store evs name args waits d ws n from_ running stack res))
       fun st from_ owes waits => back (resume s st from_ owes waits)

@@ -34,10 +34,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
   range base. Chapter 7 covers the prefix through the first launch that
-  takes a site's permission. The relation admits no closing of a shared handle, no creation of a frozen object or a
-  one-word cell (#1899) and no atomic statement that names a state beside its
-  target (#2125), so it is false of a program that reaches one.
-  `RealizesProgram` follows from the
+  takes a site's permission. The relation excludes atomic statements that name a state beside their target (#2125).
+  It is false of a program that reaches one. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
@@ -106,8 +104,9 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
   and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
 - `contents`: the states of the shared objects fit their statements' types
-  where a guard reads them and where a row leaves them (`StatesFit`:
-  `guardFit` and `openFit`, #1953).
+  where a guard reads them and where a row leaves them, and a close delivers a state
+  of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
+  `closeFit`, #1953).
 
 - `afterOverlap`: #2118 owes the ownership stops after the first taken
   launch, including an undefined write by a reduction at the join.

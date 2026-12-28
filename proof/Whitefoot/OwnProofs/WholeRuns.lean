@@ -112,8 +112,10 @@ theorem run_createdAs {o : ObjId} {t : Ty} :
 
 theorem run_statesFit :
     R.run.StatesFitAt m ↔ Kernel.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m :=
-  ⟨fun h => ⟨fun live => h.guardFit live run_calm, fun s st f fn j run => h.openFit s st f fn j (run_running.mpr run)⟩,
-    fun h => ⟨fun live _ => h.guardFit live, fun s st f fn j run => h.openFit s st f fn j (run_running.mp run)⟩⟩
+  ⟨fun h => ⟨fun live => h.guardFit live run_calm, fun s st f fn j run => h.openFit s st f fn j (run_running.mpr run),
+      h.closeFit⟩,
+    fun h => ⟨fun live _ => h.guardFit live, fun s st f fn j run => h.openFit s st f fn j (run_running.mp run),
+      h.closeFit⟩⟩
 
 theorem run_contentsFit :
     R.run.ContentsFit m ↔ Kernel.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m := by

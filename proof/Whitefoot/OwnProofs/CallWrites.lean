@@ -667,6 +667,10 @@ theorem step_strands (h : R.StepFrom m s st m')
         obtain ⟨_, _, _, _, _, strands⟩ := joinOne_strands control
         rw [rows, same] at strands
         exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+      case close =>
+        obtain ⟨_, _, _, _, strands⟩ := ctlClose_strands control
+        rw [rows, same] at strands
+        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
       case share =>
         have strands := ctlShare_strands control
         rw [rows, same] at strands
@@ -878,17 +882,76 @@ private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m')
     obtain rfl := Option.some.inj (found.symm.trans there)
     rw [none] at shape
     simp at shape
+  have top : ∀ f callers, st.frames = f :: callers → ∀ z, (∀ t, z ≠ entryName t) →
+      ¬ w.Kept (.binding f.act z) := by
+    intro f callers stack z named
+    have fid : R.order.home f.act.1 = s :=
+      (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans
+        (ExitOthers.strand_id found)
+    refine unkept (fun old => ?_) fun _ => named
+    by_cases same : s = w.call.strand
+    · subst same
+      obtain rfl := Option.some.inj (found.symm.trans there)
+      have order := StackOrder.activationOrder reach acts
+      rw [stack] at order shape
+      exact Ongoing.young (by rw [← act]; exact (front_order shape order).2.2.1) old
+    · have old : R.order.home f.act.1 = R.order.home w.call.act.1 ∧ R.order.rank f.act < R.order.rank w.call.act := old
+      exact same (fid.symm.trans (old.1.trans own))
   have origin := pendingHeadOrigin C P Ty R m s st p tail reach live found pending
   cases p with
   | endOfLife o' recv =>
-    obtain rfl : recv = none := origin
-    obtain ⟨_, _, ended, eq⟩ := ConsumeKeeps.endOfLife_step_shape step found pending
-    obtain ⟨new, grows, inert⟩ := (ConsumeKeeps.endOfLife_shape ended).1.trace agree.1
-    refine ⟨new, by rw [eq]; exact grows, fun e he => .of_apart
-      (OwedRetire.evApart_of_harmless (d := .frozen o') (.inl (inert e he)) ?_)⟩
-    rintro (old | ⟨_, no⟩)
-    · exact old
-    · cases no
+    obtain ⟨m₁, pend, ended, eq⟩ := ConsumeKeeps.endOfLife_step_shape step found pending
+    cases recv with
+    | none =>
+      obtain ⟨new, grows, inert⟩ := (ConsumeKeeps.endOfLife_shape ended).1.trace agree.1
+      refine ⟨new, by rw [eq]; exact grows, fun e he => .of_apart
+        (OwedRetire.evApart_of_harmless (d := .frozen o') (.inl (inert e he)) ?_)⟩
+      rintro (old | ⟨_, no⟩)
+      · exact old
+      · cases no
+    | some d =>
+      have due : ExitFacts.lifeReceiver R st.frames (some d) tail := origin
+      rcases due with none_ | ⟨f, callers, _, to, stack, _, x, _, _, fn, j, b, rfl, _, body, decl, _⟩
+      · cases none_
+      obtain rfl := Option.some.inj to
+      obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reach.1
+      have source := ExitPlaces.sourceNames names (List.mem_of_getElem? body) x (by rw [decl]; rfl)
+      obtain ⟨ob, _, _, _, strands, _, traced⟩ := ConsumeKeeps.life_shape ended
+      obtain ⟨evs, a, grows, kinds⟩ := traced agree.1
+      have unheld : ¬ w.Kept (ob.kind.root o') := by
+        rintro (old | ⟨_, no⟩)
+        · generalize ob.kind = k at old
+          cases k with
+          | frozen => exact old
+          | word => exact old
+          | shared =>
+            obtain ⟨mem, opened⟩ : o' ∈ w.held ∧ ∃ x ∈ w.below, Opened R x := old
+            rw [← holding opened] at mem
+            refine ConsumeKeeps.life_unheld h.next_reached.statementsLive ended (by rw [eq]; rfl)
+              (st' := { st with steps := st.steps + 1, pending := pend ++ tail }) (by rw [eq, ← strands]; rfl)
+              (fun same => ?_) (List.mem_of_find?_eq_some there) mem
+            obtain rfl := Hold.strand_eq_of_id reach (List.mem_of_find?_eq_some there) acts same
+            exact ⟨rfl, rfl⟩
+        · generalize ob.kind = k at no
+          cases k <;> cases no
+      refine ⟨evs ++ [⟨s, .access { kind := .write, place := Place.binding f.act x }, a, false⟩], ?_, fun e he => ?_⟩
+      · rw [show m'.trace = m₁.trace by rw [eq]; rfl, grows]
+        apply Array.ext'
+        simp
+      apply Leaves.of_apart
+      rcases List.mem_append.mp he with he | he
+      · have kind := List.mem_map_of_mem (f := fun e : Event => e.kind) he
+        rw [kinds] at kind
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
+        refine OwedRetire.evApart_of_harmless (d := ob.kind.root o') ?_ unheld
+        rcases kind with kind | kind
+        · exact .inl (by rw [kind]; trivial)
+        · exact .inr (by rw [kind]; exact ⟨rfl, rfl, rfl⟩)
+      · rw [List.mem_singleton.mp he]
+        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩
+        have e : EvKind.access { kind := .write, place := Place.binding f.act x } = .access w := e
+        cases e
+        exact top f callers stack x (source_name source)
   | release q walk =>
     obtain ⟨_, _, _, released, eq⟩ := ConsumeKeeps.release_step_shape step found pending
     obtain ⟨_, _, ext, _⟩ := ConsumeKeeps.release_shape released
@@ -913,18 +976,7 @@ private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m')
           cases alive
       · cases k <;> cases no
     · rw [root]
-      have fid : R.order.home f.act.1 = s :=
-        (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans
-          (ExitOthers.strand_id found)
-      refine unkept (fun old => ?_) fun _ => named
-      by_cases same : s = w.call.strand
-      · subst same
-        obtain rfl := Option.some.inj (found.symm.trans there)
-        have order := StackOrder.activationOrder reach acts
-        rw [stack] at order shape
-        exact Ongoing.young (by rw [← act]; exact (front_order shape order).2.2.1) old
-      · have old : R.order.home f.act.1 = R.order.home w.call.act.1 ∧ R.order.rank f.act < R.order.rank w.call.act := old
-        exact same (fid.symm.trans (old.1.trans own))
+      exact top f callers stack z named
     · exact finished a _ ours none
     · rw [root]
       exact finished a x ours (direct.drops st acts a (by
@@ -1047,20 +1099,14 @@ private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st
       | word => exact old
     · cases kind <;> cases no
   · rintro kind walk v d n rfl
-    cases kind with
-    | shared =>
-      obtain ⟨x, _, _, _, rfl, source, _⟩ := WaitingCreate.destination reach run res
-      exact written x source
-    | _ =>
-      exfalso
-      revert control
-      unfold controlMatches
-      generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair
-      obtain ⟨_, _⟩ := pair
-      simp
+    obtain ⟨x, _, _, _, rfl, source, _⟩ := WaitingCreate.destination reach run res
+    exact written x source
   · rintro o d n rfl
     obtain ⟨x, p, last, rfl⟩ := OtherStrands.share_own control
     exact written x (source _ (Ev.mem_of_getLast? last) x (by simp [Ev.names]))
+  · rintro handle dest n rfl
+    obtain ⟨_, y, last, eq, _⟩ := controlMatches_close control
+    exact ⟨y, eq, written y (source _ (Ev.mem_of_getLast? last) y (by simp [Ev.names]))⟩
   · exact fun r eq => (goes r eq).elim
   · exact passed
   · exact given

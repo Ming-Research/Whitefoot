@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.Moments
+import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.StartedCalls
 
 /-!
@@ -529,7 +530,17 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     | start => exact absurd True.intro once
     | create => exact absurd True.intro once
     | share => exact absurd True.intro once
-    | close => exact absurd True.intro once
+    | close =>
+      -- The supplied close can deliver a state later. A plain source row
+      -- cannot issue that control (Control.Settled).
+      have run : RunningFrame (R.started src start received) env made s strand g := by
+        obtain ⟨live, st, found, _, pending, mode, rest⟩ := left.2.1
+        obtain rfl := Option.some.inj (running.symm.trans found)
+        exact ⟨reachMade, live, running, pending, mode, rest⟩
+      have bare := MemberStacks.uncalled_of_plain (ready_plain h free reachMade left.2.1)
+      rcases (sourceRows h free).plain run bare row with ⟨settled, _⟩ | ⟨_, _, _, _, _, _, _, eq, _⟩
+      · exact False.elim settled
+      · cases eq
     | input => exact absurd True.intro once
     | atomicEnd => exact absurd True.intro once
     | ret => cases goes

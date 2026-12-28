@@ -80,14 +80,12 @@ def pointTracking (R : SeqRun C P Ty) (K : Machine P → Prop) (F : P → List (
     case call => exact to edge.2.2
     case ret => exact True.intro
     case tail => exact True.intro
-    case create kind walk value dest n =>
-      cases kind
-      · exact to edge.2
-      all_goals exact edge.elim
+    case create kind walk value dest n => exact to edge.2
     case start => exact to edge.2.2
     case join => exact ⟨to edge.2, trivial⟩
     case joinOne => exact ⟨to edge.2, trivial⟩
     case share => exact to edge.2
+    case close => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
     case input => exact to edge.2
@@ -362,10 +360,7 @@ private theorem begin_control {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : 
     obtain ⟨_, y, eq⟩ := edge
     rw [last] at eq
     cases eq
-  case create kind walk value dest n =>
-    cases kind
-    · exact absurd last (edge.1.1 x h g)
-    all_goals exact edge.elim
+  case create kind walk value dest n => exact absurd last (edge.1.1 x h g)
   case tail =>
     exact absurd rfl ((rf.plain (rf.tail _ _ _ rfl).1).1 _ mem x h g)
   all_goals first

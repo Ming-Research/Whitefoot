@@ -8,6 +8,7 @@ import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls
+import Whitefoot.OwnProofs.StepSharesClose
 import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
@@ -32,10 +33,10 @@ theorem allAgree_of_agreeing (hRet : ReturnAgrees)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m :=
   allAgree_of_reached startAgrees owedStepAgrees gotoStepAgrees scopeExitStepAgrees createStepAgrees
-    callEntryAgrees tailStepAgrees hRet otherStepsAgree startStepAgrees joinStepAgrees shareStepAgrees
+    callEntryAgrees tailStepAgrees hRet otherStepsAgree startStepAgrees joinStepAgrees shareStepAgrees closeStepAgrees
     atomicBeginStepAgrees atomicEndStepAgrees hostStepsAgree inputStepAgrees
     endExecutionStepAgrees hostCallStepAgrees hostResumeAgrees startShares owedStepShares gotoStepShares scopeExitStepShares
-    createStepShares callEntryShares tailStepShares returnShares otherStepsShare startStepShares joinStepShares shareStepShares
+    createStepShares callEntryShares tailStepShares returnShares otherStepsShare startStepShares joinStepShares shareStepShares closeStepShares
     atomicBeginStepShares atomicEndStepShares hostStepsShare inputStepShares endExecutionStepShares hostCallStepShares
     hostResumeShares shiftsAgree shiftsShare stepsKeepStates R m hp
 

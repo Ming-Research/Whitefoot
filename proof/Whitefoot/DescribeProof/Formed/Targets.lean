@@ -356,35 +356,38 @@ theorem next_past {body : List Tree} {pos : SPos} {a : Arrival} {s : Tree} (at' 
   exact ⟨by omega, fun e => own (by rw [e]; omega)⟩
 
 /-- A statement's own position leaves no atomic statement's block. -/
+theorem own_stays {body : List Tree} {pos : SPos} {s : Tree} (at' : stmtAt body pos = some s) (p : Nat) :
+    leavesAtomic body pos pos p = false := by
+  unfold leavesAtomic
+  cases around : atomicAround body pos with
+  | none => rfl
+  | some c =>
+    obtain ⟨prod, under⟩ := around_under at' around
+    have odd := stmtAt_length pos body s at'
+    have oddc : c.length % 2 = 1 := by
+      unfold prodAt at prod
+      cases eq : stmtAt body c with
+      | none => simp [eq] at prod
+      | some t => exact stmtAt_length c body t eq
+    have le := under.length_le
+    rw [List.length_append, List.length_singleton] at le
+    have lt : (c ++ [0]).length < pos.length := by
+      rw [List.length_append, List.length_singleton]
+      omega
+    have inside : inBlock (c ++ [0]) pos = true := by
+      unfold inBlock
+      rw [Bool.and_eq_true]
+      exact ⟨decide_eq_true lt, beq_iff_eq.2 (List.prefix_iff_eq_take.1 under).symm⟩
+    show (!inBlock (c ++ [0]) pos && !(pos == c && p == 7)) = false
+    rw [inside]
+    rfl
+
+/-- So an edge to a phase of its own goes there. -/
 theorem stays_here {body : List Tree} {pos : SPos} {phase p : Nat} {passed : List Passed} {s : Tree}
     (at' : stmtAt body pos = some s) :
     throughCompletion body pos phase ((pos, p), passed) = ((pos, p), passed) := by
-  have no : leavesAtomic body pos pos p = false := by
-    unfold leavesAtomic
-    cases around : atomicAround body pos with
-    | none => rfl
-    | some c =>
-      obtain ⟨prod, under⟩ := around_under at' around
-      have odd := stmtAt_length pos body s at'
-      have oddc : c.length % 2 = 1 := by
-        unfold prodAt at prod
-        cases eq : stmtAt body c with
-        | none => simp [eq] at prod
-        | some t => exact stmtAt_length c body t eq
-      have le := under.length_le
-      rw [List.length_append, List.length_singleton] at le
-      have lt : (c ++ [0]).length < pos.length := by
-        rw [List.length_append, List.length_singleton]
-        omega
-      have inside : inBlock (c ++ [0]) pos = true := by
-        unfold inBlock
-        rw [Bool.and_eq_true]
-        exact ⟨decide_eq_true lt, beq_iff_eq.2 (List.prefix_iff_eq_take.1 under).symm⟩
-      show (!inBlock (c ++ [0]) pos && !(pos == c && p == 7)) = false
-      rw [inside]
-      rfl
   unfold throughCompletion
-  simp [no]
+  simp [own_stays at' p]
 
 /-- Where the row that makes a test goes on its edge `k`. -/
 theorem target_onto {f : SourceFn} {pos : SPos} {phase k : Nat} {established : List String} {s s1 : Tree}

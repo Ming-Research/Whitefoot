@@ -327,12 +327,9 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
               rw [h2, hM1s]
               exact hinv.set (st := st) rfl hFf.tail
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              have h2 := ctlCreate_strands hss
-              rw [h2, hM1s]
-              exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
-            | _ => exact False.elim stays
+            have h2 := ctlCreate_strands hss
+            rw [h2, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
           | start entry args dest n walk =>
             obtain ⟨S, h2, hSid, hSfr, hSres, hSmode, hScomp, hSresult, hSred, hSwit, hShold⟩ :=
               start_strands hss
@@ -361,6 +358,10 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
             exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
           | share o dest n =>
             have h2 := ctlShare_strands hss
+            rw [h2, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
             rw [h2, hM1s]
             exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
           | atomicBegin o hd n =>

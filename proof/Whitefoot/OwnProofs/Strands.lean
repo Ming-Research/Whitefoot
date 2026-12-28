@@ -504,11 +504,12 @@ def ControlStays (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) : Control P
   | .scopeExit _ _ n => ∃ k, nodeOf n = some (fn, k)
   | .call entry _ _ resume => (nodeOf entry).isSome = true ∧ ∃ k, nodeOf resume = some (fn, k)
   | .ret _ => True
-  | .create .shared _ _ _ n => ∃ k, nodeOf n = some (fn, k)
+  | .create _ _ _ _ n => ∃ k, nodeOf n = some (fn, k)
   | .start _ _ _ n _ => ∃ k, nodeOf n = some (fn, k)
   | .join n => ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
   | .joinOne _ n => ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
   | .share _ _ n => ∃ k, nodeOf n = some (fn, k)
+  | .close _ _ n => ∃ k, nodeOf n = some (fn, k)
   | .atomicBegin _ _ n =>
     (∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true) ∧
       ∃ x h gd, node.evs.getLast? = some (Ev.atomicBegin x h gd)
@@ -532,6 +533,9 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
   cases ctl
   case input dest n =>
     obtain ⟨_, _, _, _, k, at_, _⟩ := controlMatches_input h0
+    exact ⟨k, at_⟩
+  case close handle dest n =>
+    obtain ⟨_, _, _, _, _, k, at_, _⟩ := controlMatches_close h0
     exact ⟨k, at_⟩
   case host name args waits dest writes n =>
     obtain ⟨⟨k, at_, _⟩, _⟩ := controlMatches_host h0
@@ -583,24 +587,21 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
       all_goals simp [hl] at h2
   case ret r => trivial
   case create kind w v dest n =>
-    cases kind
-    case shared =>
-      show ∃ k, nodeOf n = some (fn, k)
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨_, h2⟩ := h
-      cases hl : node.evs.getLast? with
-      | none => simp [hl] at h2
-      | some e =>
-        cases e
-        case share x src t =>
-          simp only [hl, Bool.and_eq_true] at h2
-          obtain ⟨_, h3⟩ := h2
-          rcases hn : nodeOf n with _ | ⟨f', k⟩
-          · simp [hn] at h3
-          · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-            exact ⟨k, by simp [h3.1]⟩
-        all_goals simp [hl] at h2
-    all_goals simp at h
+    show ∃ k, nodeOf n = some (fn, k)
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨_, h2⟩ := h
+    cases hl : node.evs.getLast? with
+    | none => simp [hl] at h2
+    | some e =>
+      cases e
+      case share x src t =>
+        simp only [hl, Bool.and_eq_true] at h2
+        obtain ⟨_, h3⟩ := h2
+        rcases hn : nodeOf n with _ | ⟨f', k⟩
+        · simp [hn] at h3
+        · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
+          exact ⟨k, by simp [h3.1]⟩
+      all_goals simp [hl] at h2
   case start entry args dest n _ =>
     show ∃ k, nodeOf n = some (fn, k)
     simp only [Bool.and_eq_true] at h
@@ -961,6 +962,22 @@ theorem ctlShare_strands {o : ObjId} {dest : Place} {n : P}
   split at h
   · cases h
     (rw [setStrand_strands, OwnStep.share_strands (by assumption)]) <;> rfl
+  · cases h
+
+/-- A close goes on at its successor, owing what the end of the handle
+owes [EXEC-2]. -/
+theorem ctlClose_strands {handle dest : Place} {n : P}
+    (h : applyControl env m1 st f callers (.close handle dest n) accs eff = .next m₂ e) :
+    ∃ m' pend, Kernel.close m1 st.id st.writes (st.reached handle) (st.reached dest) = .ok (m', pend) ∧
+      m₂.store = m'.store ∧
+      m₂.strands = setL m1.strands
+        { st with frames := { f with point := n } :: callers, pending := pend ++ st.pending } := by
+  simp only [applyControl] at h
+  split at h
+  · rename_i m' pend closed
+    cases h
+    refine ⟨m', pend, closed, rfl, ?_⟩
+    (rw [setStrand_strands, OwnStep.close_strands closed]) <;> rfl
   · cases h
 
 /-- An atomic statement's begin leaves its strand waiting at the begin's node
@@ -1522,14 +1539,11 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
               · intro g' hg' i hi
                 exact kc g' hg' i hi
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              obtain ⟨k, hn⟩ := stays
-              obtain ⟨a1, a2, a3⟩ := here n k hn
-              have h2 := ctlCreate_strands hss
-              unfold StrandsShape; rw [h2, hM1s]
-              exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
-            | _ => exact False.elim stays
+            obtain ⟨k, hn⟩ := stays
+            obtain ⟨a1, a2, a3⟩ := here n k hn
+            have h2 := ctlCreate_strands hss
+            unfold StrandsShape; rw [h2, hM1s]
+            exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
           | start entry args dest n walk =>
             obtain ⟨k, hn⟩ := stays
             obtain ⟨f', eargs, d, hl, hentry, hdest⟩ := controlMatches_start hcm
@@ -1648,6 +1662,12 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             have h2 := ctlShare_strands hss
             unfold StrandsShape; rw [h2, hM1s]
             exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
+          | close handle dest n =>
+            obtain ⟨k, hn⟩ := stays
+            obtain ⟨a1, a2, a3⟩ := here n k hn
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+            unfold StrandsShape; rw [h2, hM1s]
+            exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl a2 a1 (.inl hmode) a3
           | atomicBegin o hd n =>
             obtain ⟨⟨k, hn, hsucc⟩, x, hp0, gd, hl⟩ := stays
             obtain ⟨hh0, h2⟩ := ctlAtomicBegin_strands hss
@@ -1700,7 +1720,7 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
               rcases List.mem_cons.mp hg with rfl | hg
               · simp at hi
               · exact kc g hg i hi
-          | overlap | close => exact False.elim stays
+          | overlap => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _, _⟩ := hjoin

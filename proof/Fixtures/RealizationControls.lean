@@ -10,15 +10,11 @@ import Whitefoot.WalkTests
 /-!
 # The controls no node of a realized program ends with
 
-`controlMatches` (`Whitefoot/Realizes.lean`) admits no overlap site and no
-close of an object, whatever the node. So code that reaches a step ending with
-one of them realizes no ownership body at all, and chapter 7's statements about
-runs say nothing of it. Each program below runs to its end on the machine; the
-first two reach such a step on the way: the overlap site is the one the
-judgment derives for the conformance case
-`par1-pos-two-calls-write-two-bindings`, and the close is a script. The rest
-are the contrast: the search finds no such step in a program that makes a
-self-tail transfer, calls the host, takes an input or ends by a host call.
+The overlap site derived for `par1-pos-two-calls-write-two-bindings`
+prevents realization under every node map, whether taken or skipped.
+The scripts also run to completion and encounter no refused control.
+`Fixtures/ObjectControls.lean` proves realization for a close with the
+result binding initialized by the row.
 -/
 
 namespace Probe.RealizationControls
@@ -31,7 +27,6 @@ variable {C P : Type} [Code C P]
 /-- The name of a control this fixture is about. -/
 def refusedName : Control P → Option String
   | .overlap .. => some "overlap"
-  | .close .. => some "close"
   | _ => none
 
 /-- The control of that kind the root context's row ends with at a machine. -/
@@ -157,16 +152,10 @@ theorem overlap_refused (taken : Bool) (tc : TypeCells Ty) (pr : Nat → Nat →
     ¬ RealizesProgram overlapCaseCode { overlap := fun _ _ => taken } tc pr prog nodeOf val :=
   realizes_nothing (name := "overlap") (k := 8) (by cases taken <;> decide +kernel) tc pr prog nodeOf val
 
-variable (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
-  (nodeOf : NodeMap Pt Ty) (val : Machine Pt → Frame Pt → Valuation)
-
-theorem close_refused : ¬ RealizesProgram closes three tc pr prog nodeOf val :=
-  realizes_nothing (name := "close") (k := 8) (by decide +kernel) tc pr prog nodeOf val
-
 end
 
 #guard (firstRefused plain three 8 (Machine.start plain)).isNone
-#guard [tails, calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
+#guard [tails, closes, calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
 
 /-! ## The boundary of the in-order ownership statements -/
 

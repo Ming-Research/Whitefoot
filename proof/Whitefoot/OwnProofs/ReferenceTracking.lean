@@ -359,10 +359,8 @@ def referenceTracking (R : SeqRun C P Ty) (runs : Nat → String → Option Bool
     case scopeExit => exact to edge.2
     case call => exact to edge.2.2
     case ret => exact True.intro
-    case create kind walk value dest n =>
-      cases kind
-      · exact to edge.2
-      all_goals exact edge.elim
+    case create => exact to edge.2
+    case close => exact to edge.2
     case start => exact to edge.2.2
     case join => exact ⟨to edge.2, kept⟩
     case joinOne => exact ⟨to edge.2, kept⟩

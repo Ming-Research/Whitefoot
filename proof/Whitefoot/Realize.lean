@@ -411,9 +411,9 @@ binding a start names, which the join of its context writes [WAIT-3]; and a
 host call's destination and the places the host writes through the arguments
 [HOST-3]. An overlap site's join writes the cells its members accumulate,
 which may be places a reference names [PAR-4]; they are not among these, since
-the site is no call node (#1890). A creation, a further handle, an input and
-the join of one context write a binding of their own activation
-(`controlMatches`), which places no close at a node. A host call that ends the
+the site is no call node (#1890). A creation, a further handle, a close, an
+input and the join of one context write a binding of their own activation
+(`controlMatches`). A host call that ends the
 execution writes nothing at the destination it names. Unlike
 `Control.pendingDest`, which part L4 reads of its own nodes, this has the places
 of a host call. -/

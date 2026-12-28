@@ -182,6 +182,9 @@ theorem step_waits {R : SeqRun C P Ty}
             rintro ⟨_, _, _, _, _, h⟩
             cases h
           | share o dest n => exact .inl (quiet (ctlShare_strands hss) rfl (here rfl) keep)
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+            exact .inl (quiet h2 rfl (here rfl) keep)
           | atomicBegin o hd n =>
             refine .inl (quiet (ctlAtomicBegin_strands hss).2 rfl ?_ keep)
             rintro ⟨_, _, _, _, _, h⟩
