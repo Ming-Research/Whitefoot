@@ -159,7 +159,8 @@ theorem overlapSound (runs : Reading.Runs R m st f fn j) (fit : heldWellFormed m
     ∀ a ∈ selPlaces R.tc (R.val m f) m.store f.readAct p, ∀ b ∈ selPlaces R.tc (R.val m f) m.store f.readAct q,
       a.overlaps b = false := by
   obtain ⟨sizes, s, rest, g, gs, _, there, k⟩ := read_of_runs runs
-  have all : ∀ (val : Valuation) (act : ActId), (inOrder R sizes m).val (project (ofExtra sizes) R.nodeOf m) g = val →
+  have all : ∀ (val : Valuation) (act : ActId),
+      (inOrder R sizes m).val (InOrder.project (ofExtra sizes) R.nodeOf m) g = val →
       g.act = act → heldWellFormed m.store act = true →
       boundsHold R.tc val m.store act p = true → boundsHold R.tc val m.store act q = true →
       shapedAlong R.tc val m.store act p = true → shapedAlong R.tc val m.store act q = true →
@@ -180,7 +181,8 @@ theorem sameOrDisjointSound (runs : Reading.Runs R m st f fn j) (fit : heldWellF
       ∀ a ∈ selPlaces R.tc (R.val m f) m.store f.readAct p, ∀ b ∈ selPlaces R.tc (R.val m f) m.store f.readAct q,
         a = b ∨ a.overlaps b = false) := by
   obtain ⟨sizes, s, rest, g, gs, _, there, k⟩ := read_of_runs runs
-  have all : ∀ (val : Valuation) (act : ActId), (inOrder R sizes m).val (project (ofExtra sizes) R.nodeOf m) g = val →
+  have all : ∀ (val : Valuation) (act : ActId),
+      (inOrder R sizes m).val (InOrder.project (ofExtra sizes) R.nodeOf m) g = val →
       g.act = act → heldWellFormed m.store act = true →
       (judge R.tc (R.pr fn j) p q = .same → selPlaces R.tc val m.store act p = selPlaces R.tc val m.store act q) ∧
       (judge R.tc (R.pr fn j) p q = .sameOrDisjoint →
@@ -199,7 +201,8 @@ theorem effectCover {b : Body Ty} (runs : Reading.Runs R m st f fn j) (body : R.
       ∃ e ∈ b.row, e.cat = .writes ∧
         ∃ q ∈ selPlaces R.tc (R.val m f) m.store f.readAct e.path.place, q.covers a.place = true := by
   obtain ⟨sizes, s, rest, g, gs, _, there, k⟩ := read_of_runs runs
-  have all : ∀ (val : Valuation) (act : ActId), (inOrder R sizes m).val (project (ofExtra sizes) R.nodeOf m) g = val →
+  have all : ∀ (val : Valuation) (act : ActId),
+      (inOrder R sizes m).val (InOrder.project (ofExtra sizes) R.nodeOf m) g = val →
       g.act = act → ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation act a.place →
       ∃ e ∈ b.row, e.cat = .writes ∧
         ∃ q ∈ selPlaces R.tc val m.store act e.path.place, q.covers a.place = true := by
@@ -223,8 +226,8 @@ theorem rangeLenIsDifference {b : Body Ty} {node : Node Ty} (runs : Reading.Runs
         es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t) := by
   obtain ⟨sizes, s, rest, g, gs, _, there, k⟩ := read_of_runs runs
   have all : ∀ (val : Valuation) (act : ActId) (before : Nat → Option Store),
-      (inOrder R sizes m).val (project (ofExtra sizes) R.nodeOf m) g = val → g.act = act →
-      rowStoreBefore (inOrder R sizes m).code (project (ofExtra sizes) R.nodeOf m)
+      (inOrder R sizes m).val (InOrder.project (ofExtra sizes) R.nodeOf m) g = val → g.act = act →
+      rowStoreBefore (inOrder R sizes m).code (InOrder.project (ofExtra sizes) R.nodeOf m)
         (strand Point.own (stack R.nodeOf) (boundary sizes) st) g = before →
       (∀ r base lo hi, node.evs.getLast? = some (.formRange r base lo hi) →
         ∃ q es ks, store.root? (.binding act r) = some (.range q es ks) ∧ es.length = val hi - val lo) ∧
@@ -289,9 +292,9 @@ private theorem reached_view {sizes : Extra} (h : Ordered R sizes m)
     (exits : Reading.ExitsWalkTheirType R) (starts : Reading.StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : Reading.StateContentsFit R)
     (rows : Reading.RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
-    (inOrder R sizes m).Reached (project (ofExtra sizes) R.nodeOf m) ∧
-      (inOrder R sizes m).AgreedRun (project (ofExtra sizes) R.nodeOf m) ∧
-      HandlesCountedIn (project (ofExtra sizes) R.nodeOf m) := by
+    (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m) ∧
+      (inOrder R sizes m).AgreedRun (InOrder.project (ofExtra sizes) R.nodeOf m) ∧
+      HandlesCountedIn (InOrder.project (ofExtra sizes) R.nodeOf m) := by
   have all := SeqRun.reached_of_realizes (R := inOrder R sizes m) (h.realizes real (h.captures (relation_parts real).2.2))
     (h.answers holds) constants (h.keepsHandles keeps) (h.quietHosts bare) (h.exits exits) (h.starts starts) waiting
     (h.stateContents contents) (h.keepsHandleTypes rows) plain _ h.here
@@ -384,9 +387,9 @@ theorem hostStopsExcluded (given : Reading.RunPremises R.code R.env R.tc R.pr R.
     exact (SeqRun.hostStopsExcluded _ _ Ty (inOrder R sizes m) _ s (h.premises given) (h.headers headers) states).1
       why stuck
   · obtain ⟨sizes, h⟩ := ordered_of_premises given
-    have look : (project (ofExtra sizes) R.nodeOf m).strand? s =
+    have look : (InOrder.project (ofExtra sizes) R.nodeOf m).strand? s =
         some (strand Point.own (stack R.nodeOf) (boundary sizes) st) := by
-      unfold project
+      unfold InOrder.project
       rw [lookup, found]
       rfl
     have md : (strand Point.own (stack R.nodeOf) (boundary sizes) st).mode = .host k dest writes (.own n) none := by
@@ -397,7 +400,7 @@ theorem hostStopsExcluded (given : Reading.RunPremises R.code R.env R.tc R.pr R.
       (h.headers headers) states).2 _ k dest writes (.own n) live look md
     have origin : (strand Point.own (stack R.nodeOf) (boundary sizes) st).origin = st.origin :=
       strand_origin (ofExtra sizes) R.nodeOf st
-    have made : produce (project (ofExtra sizes) R.nodeOf m) s st.writes k
+    have made : produce (InOrder.project (ofExtra sizes) R.nodeOf m) s st.writes k
         (R.env.inputs.hostOutcome (strand Point.own (stack R.nodeOf) (boundary sizes) st).origin k)
         ((writes.map st.reached).zip
           (R.env.inputs.hostWrites (strand Point.own (stack R.nodeOf) (boundary sizes) st).origin k)) = .ok m' := made

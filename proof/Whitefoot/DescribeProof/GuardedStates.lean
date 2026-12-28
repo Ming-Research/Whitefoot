@@ -250,7 +250,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
     obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
     have creates : CreationsWalkTheirType (R.started src start received) env (R.cells src) (R.bodies src) w.nodeOf := by
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := owned.1
-      exact all.1
+      exact Realized.run_creationsWalk.mp all.1
     obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ := creates n s st f store es k walk v d next run row
     have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
