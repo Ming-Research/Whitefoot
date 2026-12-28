@@ -155,7 +155,8 @@ theorem place_measured (laws : StateLaws σ)
       obtain ⟨taken, ty', z', type, value', content, isVal⟩ := through_measure_taken laws counts well runs
         (coversUnder_supply batch fresh covers) formed (valid_later later known has_ valid)
         (by rw [evalAll_supply v st batch fresh]; exact held) refers (source_later later known has_ selected)
-        (kept_later later known has_ kept) ((is_later later is_).2 ref through).1 got (versionsTyped_supply fresh there.based)
+        (kept_later later known has_ kept) ((is_later later is_).2 ref through).1 got
+        (versionsTyped_supply fresh there.based)
         (fun ty' type => by
           rw [leads] at type
           cases type
@@ -175,65 +176,98 @@ def _root_.Kernel.PlaceAt.forming (q : PlaceAt) (name : String) (ty : σ.Ty) : O
   | none => q.through.map fun ref => .refPart name ref q.path ty
 
 /-- What forming a reference to the place takes of the state, beside that `q` is the
-place there.
+place there. The reference carries the key sets `keys` [REF-2].
 
 - `root`: below a root, that a parameter's binding is valid and its path leads where the
-  contract's does. A root as a whole has a value.
+  contract's does. A root as a whole has a value. Its paths are selected through a
+  reference with those key sets, which is what the state has as the root's projection.
 - `through`: below a reference alone, that it is valid, and of the target it selects that
-  its root's projection is the state's, where the reference is to a place itself. -/
-structure FormsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) : Prop where
+  its root's projection is the state's, where the reference is to a place itself. The
+  reference carries those key sets, and so does what the target is an address from: its
+  root's projection, or the run whose element it is. -/
+structure FormsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (keys : List Place) : Prop where
   root : ∀ r, q.root = some r → formalValid st a r = true ∧ leadsAlike σ st v a r q.path = true ∧
-    (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V)
+    (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V) ∧
+    rootKeys st a r = keys ∧
+    ∀ ref, st.projectionOf r = some ref → ((contentIn (evalAll σ v st) ref).map Held.selectors).getD [] = keys
   through : q.root = none → ∀ ref, q.through = some ref → referenceValid st a v ref = true ∧
+    (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys ∧
     ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
       (t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root) ∧
       (t.path ++ q.path = [] → st.projectionOf t.root = none →
-        ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V)
+        ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V) ∧
+      (∀ own : Option Held, (own.map Held.selectors).getD [] = keys →
+        partKeys st (evalAll σ v st) (st.canon ref) own t = keys)
 
-/-- A reference to a place its acts name is formed, and names the place. -/
+/-- A reference to a place its acts name is formed, and names the place with the key sets
+its root or the reference it is formed through has. -/
 theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {prior : SValuation → Prop} {q : PlaceAt} {name : String} {ty : σ.Ty} {act : Act σ}
-    (forming : q.forming name ty = some act) (formed : act.formedIn st = true) {p : Place}
-    (each : ∀ v, prior v → CoversUnder σ st a v → q.Is st a v p ∧ FormsAt st a v q) :
+    (forming : q.forming name ty = some act) (formed : act.formedIn st = true) {p : Place} {keys : List Place}
+    (each : ∀ v, prior v → CoversUnder σ st a v → q.Is st a v p ∧ FormsAt st a v q keys) :
     ∃ last, ActsTaken σ st [act] a a prior last ∧
-      ∀ w, last w → ∃ ks, contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.ref p ks) := by
+      ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.ref p keys) := by
   cases root : q.root with
   | some r =>
     simp only [PlaceAt.forming, root, Option.some.injEq] at forming
     subst forming
-    refine act_named_plain (fun x => ∃ ks, x = some (.ref p ks)) fun v holds covers batch fresh => ?_
+    have new : st.fresh name = true := by
+      have formed := formed
+      simp only [Act.formedIn, Bool.and_eq_true] at formed
+      exact formed.1.1
+    refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
     obtain ⟨is_, there⟩ := each v holds covers
-    obtain ⟨valid, alike, whole⟩ := there.root r root
-    obtain ⟨taken, ks, content, isVal⟩ := form_taken (v := v.supply batch) laws well formed
-      (by rw [placeUnder_supply fresh]; exact (is_.1 r root).1) valid
-      (by
-        unfold leadsAlike at alike ⊢
-        rw [placeUnder_supply fresh, formalPlace_supply fresh]
-        exact alike)
-      (by rw [evalAll_supply v st batch fresh]; exact whole)
-    exact ⟨taken, ⟨ks, content⟩, isVal⟩
+    obtain ⟨valid, alike, whole, rooted, read⟩ := there.root r root
+    have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
+      form_taken (v := v.supply batch) laws well formed (by rw [placeUnder_supply fresh]; exact (is_.1 r root).1) valid
+        (by
+          unfold leadsAlike at alike ⊢
+          rw [placeUnder_supply fresh, formalPlace_supply fresh]
+          exact alike)
+        (by rw [evalAll_supply v st batch fresh]; exact whole)
+    refine ⟨⟨[(name, some (.ref p keys))], own_fresh new _,
+        (given_ [(name, some (.ref p keys))] (own_fresh new _)).1.2 ?_⟩,
+      fun batch fresh taken => ?_⟩
+    · rw [rooted]
+      exact keysHeld_eq (by rw [evalAll_supply v st _ (own_fresh new _)]; exact read)
+          (congrArg (fun own => (Option.map Held.selectors own).getD []) (own_given v name _))
+    · obtain ⟨iff_, content, isVal⟩ := given_ batch fresh
+      exact ⟨content.trans (congrArg (fun ks => some (Held.ref p ks)) ((iff_.1 taken).trans rooted)), isVal⟩
   | none =>
     cases through : q.through with
     | none => simp [PlaceAt.forming, root, through] at forming
     | some ref =>
       simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
       subst forming
-      refine act_named_plain (fun x => ∃ ks, x = some (.ref p ks)) fun v holds covers batch fresh => ?_
+      have new : st.fresh name = true := by
+        have formed := formed
+        simp only [Act.formedIn, Bool.and_eq_true] at formed
+        exact formed.1.1.1.1.1
+      refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
       obtain ⟨is_, there⟩ := each v holds covers
-      have later : Later st st v (v.supply batch) := .supply well fresh
-      obtain ⟨valid, of_⟩ := there.through root ref through
+      obtain ⟨valid, carried, of_⟩ := there.through root ref through
       obtain ⟨⟨t, one, place⟩, _, _⟩ := is_.2 ref through
       obtain ⟨known, has_⟩ := through_known place
       have inside : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
         rw [one]
         exact List.mem_singleton_self t
       obtain ⟨listed, chosen⟩ := List.mem_filter.1 inside
-      obtain ⟨recorded, whole⟩ := of_ t listed chosen
-      obtain ⟨taken, ks, content, isVal⟩ := refPart_taken (v := v.supply batch) laws well formed (t := t) (p := p)
-        (by rw [filter_later later known has_]; exact one) (by rw [throughPlace_supply fresh]; exact place)
-        (valid_later later known has_ valid) recorded (targetsOf_ok (wellFormed_iff.1 well) _ _ t listed).operands
-        (by rw [evalAll_supply v st batch fresh]; exact whole)
-      exact ⟨taken, ⟨ks, content⟩, isVal⟩
+      obtain ⟨recorded, whole, keyed⟩ := of_ t listed chosen
+      have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
+        have later : Later st st v (v.supply batch) := .supply well fresh
+        refPart_taken (v := v.supply batch) laws well formed (t := t) (p := p)
+          (by rw [filter_later later known has_]; exact one) (by rw [throughPlace_supply fresh]; exact place)
+          (valid_later later known has_ valid) recorded (targetsOf_ok (wellFormed_iff.1 well) _ _ t listed).operands
+          (by rw [evalAll_supply v st batch fresh]; exact whole)
+          (by rw [evalAll_supply v st batch fresh]; exact carried)
+      refine ⟨⟨[(name, some (.ref p keys))], own_fresh new _,
+        (given_ [(name, some (.ref p keys))] (own_fresh new _)).1.2 ?_⟩,
+        fun batch fresh taken => ?_⟩
+      · rw [evalAll_supply v st _ (own_fresh new _)]
+        exact keyed _
+          (congrArg (fun own => (Option.map Held.selectors own).getD []) (own_given v name _))
+      · obtain ⟨iff_, content, isVal⟩ := given_ batch fresh
+        exact ⟨content.trans (congrArg (fun ks => some (Held.ref p ks)) (iff_.1 taken)), isVal⟩
 
 /-! ## A reference to a run of elements -/
 
@@ -259,7 +293,8 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
     (each : ∀ v, prior v → CoversUnder σ st a v →
       (∀ ver, st.rootVer root = some ver → runBase σ st v a ver p source (path.canonical st.canon) = some b) ∧
       selectionAt tc a.store b base (contentIn (evalAll σ v st))
-        (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) = some (.range r es ks) ∧
+        (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) source.selectors =
+          some (.range r es ks) ∧
       ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true) :
     ∃ last, ActsTaken σ st
         [.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))] a a prior last ∧

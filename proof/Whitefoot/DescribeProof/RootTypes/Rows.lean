@@ -273,7 +273,7 @@ include reads laws hf map
 
 theorem evals (w : RowReads prm sp src f q m P rd) {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) {ty : σ.Ty}
     (h : sp.exprTy f q (m.written e) = some ty) : Evals prm sp src f.name P rd (nameTy sp f q m rootTy) e ty := by
-  refine ⟨fun p => expr_typed reads laws hf map (w.walks p) mem, (w.exprs e).trans h, fun ck d hk hd => ?_⟩
+  refine ⟨fun p => expr_typed reads laws hf map (w.walks p).types mem, (w.exprs e).trans h, fun ck d hk hd => ?_⟩
   obtain ⟨l, rfl⟩ := node_of ((written_prod w.atoms e).symm.trans (typed_prod _ mem)) (by decide)
   have hk : l = [.node "call" ck] := hk
   subst hk
@@ -740,7 +740,7 @@ theorem back_counted (is : s.prod = "for_stmt") {fb lo hi : Tree} {x : String}
     exact Listed.trees_atom (ownB.kid R mem (by rw [atom]; decide)) (.inl atom)
   have typed : P → ∀ a ∈ [lo, hi], AtomTyped rd (nameTy sp f pos m rootTy) a := fun p a ha => by
     obtain ⟨mem, ak, rfl⟩ := each a ha
-    exact atom_typed reads laws hf map (w.walks p) (by rw [same]; exact mem)
+    exact atom_typed reads laws hf map (w.walks p).types (by rw [same]; exact mem)
   have ask : ∀ {r : String} {ty : Option σ.Ty}, (r, ty) ∈
       (bindsIn s0 0).map (fun x => (binderName x (pos ++ [0]), operandTy sp f pos lo)) ++
         [(hiddenName "lower" pos, operandTy sp f pos lo), (hiddenName "upper" pos, operandTy sp f pos hi)] →
@@ -975,7 +975,7 @@ theorem place_back {p p' : Tree} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ 
     cases hu
   rw [ite_eq_right plain] at fixed
   rw [← ht]
-  exact place_typed reads laws hf map (w.walks now) there (fun _ _ _ => by rw [same]; exact there) fun _ _ _ => by rw [same]; exact fixed
+  exact place_typed reads laws hf map (w.walks now).types there (fun _ _ _ => by rw [same]; exact there) fun _ _ _ => by rw [same]; exact fixed
 
 omit b in
 /-- What the source says of a statement a row carries out as it stands. -/
