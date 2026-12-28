@@ -1,0 +1,104 @@
+import Whitefoot.ConcurrencyProof.SerialRowStore
+import Whitefoot.DescribeProof.WaysKept.Returns
+import Whitefoot.OwnProofs.HostCalls
+
+/-!
+# The writes of a host outcome [HOST-2, HOST-3]
+
+For immediate production the row has run and the call count advances
+before the host writes. For delayed production the starting store is
+the one at the end of the wait. Marking these events as the host's
+changes no access. Neither list includes the later destination write.
+-/
+
+namespace Kernel.WaysKept
+
+open SerialRowStore SerialMemberCalls
+
+variable {P : Type} {m n : Machine P} {s : StrandId} {pairs : List (Place × Held)}
+
+theorem produced_writes {hs : List ObjId} {call : Nat} {v : Held}
+    (record : m.record = true) (ok : produce m s hs call v pairs = .ok n) : SerialRowStore.Wrote m n pairs := by
+  obtain ⟨u, wrote, rfl⟩ := HostCalls.produce_step ok
+  have first := wrote_silent s (ks := [.hostProduce call v (pairs.map Prod.snd)]) record
+    fun _ no => by cases List.mem_singleton.mp no
+  have all : SerialRowStore.Wrote m u pairs := first.trans (wrote_writes (first.record.trans record) wrote)
+  obtain ⟨es, trace, same⟩ := all.logs
+  refine ⟨all.record, all.puts, _, Machine.markHost_append trace, fun a => ?_⟩
+  have access := same a
+  rw [access]
+  constructor
+  · rintro ⟨e, mem, kind⟩
+    exact ⟨{ e with byHost := true }, List.mem_map.mpr ⟨e, mem, rfl⟩, kind⟩
+  · rintro ⟨e, mem, kind⟩
+    obtain ⟨old, here, rfl⟩ := List.mem_map.mp mem
+    exact ⟨old, here, kind⟩
+
+theorem immediate_writes {after seen last : Machine SourcePt} {origin : StrandId}
+    {strand : Strand SourcePt} {events : List RowEvent} {fn : HostFn} {args : List Owned} {v : Held}
+    (record : after.record = true)
+    (ok : hostNowEnd? after seen s origin strand events fn args v pairs = some last) :
+    SerialRowStore.Wrote after last pairs := by
+  unfold hostNowEnd? at ok
+  dsimp only at ok
+  split at ok
+  · have first := (wrote_keep (m := after)
+      (n := after.setCounts origin { after.counts origin with hostCalls := (after.counts origin).hostCalls + 1 })
+      rfl rfl rfl).trans (wrote_silent s
+        (ks := [.hostNow fn args (after.counts origin).hostCalls v (pairs.map Prod.snd) (RowEvent.accesses events)])
+        record fun _ no => by cases List.mem_singleton.mp no)
+    have success : ∀ {x : Except String (Machine SourcePt)}, x.toOption = some last → x = .ok last := by
+      intro x
+      cases x <;> simp [Except.toOption]
+    exact first.trans (wrote_writes (first.record.trans record) (success ok))
+  · cases ok
+
+/-- A delayed outcome retains the actual machine immediately before
+production, so preservation across the wait can be proved separately. -/
+theorem host_writes {ms : List (Machine SourcePt)} {made last : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt} {v : Held} {values : List Held}
+    (record : made.record = true)
+    (recorded : ∀ before later, (last :: before :: later) <:+ ms.tail → before.record = true)
+    (ok : HostWrote ms s made earlier g strand store events fn args waits dest writes next v values last) :
+    ∃ before, (before = made.afterRow s store events ∨
+      ∃ later, (last :: before :: later) <:+ ms.tail ∧ earlier.length < later.length) ∧
+      SerialRowStore.Wrote before last ((writes.map strand.reached).zip values) := by
+  unfold HostWrote at ok
+  dsimp only at ok
+  split at ok
+  · obtain ⟨before, later, st, produced, sub, lt, _, _, _, run, rfl, _⟩ := ok
+    exact ⟨before, .inr ⟨later, sub, lt⟩, (produced_writes (recorded before later sub) run).keep rfl rfl rfl⟩
+  · obtain ⟨_, _, run⟩ := ok
+    exact ⟨made.afterRow s store events, .inl rfl, immediate_writes ((Machine.afterRow_record _ _ _ _).trans record) run⟩
+
+private theorem puts_head {a b : Store} {d : Place} (puts : Puts a pairs b)
+    (off : ∀ x ∈ pairs, x.1.covers d ≠ true) :
+    RowKept.SameHead (a.get? d) (b.get? d) := by
+  induction pairs generalizing a with
+  | nil =>
+    obtain rfl := puts
+    exact .same _
+  | cons x xs ih =>
+    obtain ⟨u, _, put, rest⟩ := puts
+    exact (RowKept.Edit.head (.inr ⟨_, put⟩) (off x List.mem_cons_self)).trans
+      (ih rest fun y hy => off y (List.mem_cons_of_mem _ hy))
+
+/-- Only writes in the actual outcome need to spare the reference. A write
+to the target itself is allowed, but a range base is protected even for
+an empty range. -/
+theorem host_heads {r : Root} {i : Nat} {h : Held} (wrote : SerialRowStore.Wrote m n pairs)
+    (valid : refValid n.trace r = true) (bound : lastBind n.trace r = some (i, heldPlaces h, h.support))
+    (old : i < m.trace.size) : HeadsKept m.store n.store h := by
+  intro z d above hz
+  refine puts_head wrote.puts ?_
+  intro x hx covers
+  obtain ⟨e, he, kind⟩ := (wrote.logs.events (writeAt x.1)).mp (List.mem_map.mpr ⟨x, hx, rfl⟩)
+  rcases hz with ⟨mem, ne⟩ | mem
+  · obtain ⟨ev, is, ends⟩ := StepHeads.covered_ends kind rfl covers above (covers_lt above ne)
+    rw [StepHeads.spared_since valid bound old mem e he ev is] at ends
+    cases ends
+  · exact StepHeads.spared_support valid bound old mem he kind rfl (ov_covers_trans covers above)
+
+end Kernel.WaysKept
