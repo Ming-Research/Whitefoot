@@ -2209,22 +2209,29 @@ end [STATE-3]. -/
 def State.knownRooted {σ : StateSetting} (st : State σ) : Bool :=
   st.known.all fun x => (st.rootVer x.1).isSome
 
+/-- Whether a state has each root of another. -/
+def State.hasRootsOf {σ : StateSetting} (st T : State σ) : Bool :=
+  T.roots.all fun x => (st.rootVer x.1).isSome
+
 /-- Whether each next-header input keeps what the header takes from the
 entering state: its nodes, and the version of each formal's referent the loop
 does not write [STATE-5]; and that the entering state has the root of each such
 referent, so that both read the referents through the same parameters. A
-header's arrival over a back edge reads all three. -/
+header's arrival over a back edge reads all three. A counted loop's entering
+state has the binder's root, which its preheader declares, so the header has no
+root an arrival comes without. -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
-  entering.knownRooted && nexts.all fun s =>
+  entering.knownRooted && h.counted.all (fun b => (entering.rootVer b.root).isSome) && nexts.all fun s =>
     entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
       s.roots.contains x) &&
       State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, each
-with the referents' roots (`State.knownRooted`), a loop's header with its
-next-header inputs' states and what they keep of the entering state
+with the referents' roots (`State.knownRooted`) and the roots the join has,
+which an input left out as contradictory (`joinRemaining`) has too, a loop's
+header with its next-header inputs' states and what they keep of the entering state
 (`HeaderInfo.keptByNexts`, `HeaderInfo.keptBy`), and a call. A further
 iteration reads the endpoints a counted loop took as it was entered, and what
 the invariants read, the counter apart, so the names that read them stand for
@@ -2237,7 +2244,8 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
   | .join j f ins =>
     ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
       match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
-      | some fs, some sts => joinFormed j fs sts && sts.all (·.knownRooted)
+      | some fs, some sts =>
+        joinFormed j fs sts && sts.all (·.knownRooted) && sts.all (·.hasRootsOf (Kernel.join σ j fs sts))
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups
