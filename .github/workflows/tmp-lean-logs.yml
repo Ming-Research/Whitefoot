@@ -16,11 +16,18 @@ jobs:
       - name: Logs of two runs
         run: |
           for run in 52231251222 52335048937; do
-            gh api "$R/runs/$run/jobs?per_page=100" --jq '.jobs[]|select(.name=="proof" or (.name|startswith("Lean part")))|"\(.id)\t\(.name)\t\(.conclusion)"' > list
+            gh api "$R/runs/$run/jobs?per_page=100" --jq '.jobs[]|select(.name=="proof" or .name=="proof-start" or (.name|startswith("Lean part")))|"\(.id)\t\(.name)\t\(.conclusion)"' > list
             while IFS=$'\t' read -r id name conclusion; do
               echo "######## $run $name $conclusion"
               gh api --allow-escape-sequences "$R/jobs/$id/logs" > log < /dev/null || { echo 'no log'; continue; }
-              wc -c log
-              cut -d' ' -f2- log | sed -n '/proof-check: /,$p' | grep -Ev '^(✔|ℹ|trace: )|^\s*$' | cut -c1-400 | head -400
+              cut -d' ' -f2- log | sed 's/\x1b\[[0-9;]*m//g' > plain
+              grep -E '^(Restored |Cache restored|Modules left|The products|After a wait|The build directory|A build|Start|Chose|The start|One machine|Divid|proof-check: (the build|estimated|[0-9]+ of)|Cache (hit|not found))|matched|KEY:|key:|START:|PLANNED:|MATCHED|partial|kept' plain | cut -c1-330 | sort -u | head -60
+              echo "built: $(grep -cE '^(✔|ℹ|⚠) \[[0-9]+/[0-9]+\] Built ' plain) replayed: $(grep -cE '^. \[[0-9]+/[0-9]+\] (Replayed|Ran) ' plain) failed: $(grep -cE '^✖' plain)"
+              if [ "$name" = proof ]; then grep -E '^(✔|ℹ|⚠) \[[0-9]+/[0-9]+\] Built ' plain | grep -oE 'Built \S+ \([0-9.]+[a-z]+\)' | sort -t'(' -k2 -rn | head -40; grep -E '^(✔|ℹ|⚠) .*Built' plain | head -5; grep -E '^== (START|END)' plain; fi
+              grep -oE '^(✔|ℹ|⚠) \[[0-9]+/[0-9]+\] Built \S+' plain | awk '{print $NF}' | sort -u > "built-$run-${name//[^a-z0-9]/_}"
             done < list
+            cat built-$run-*ean_part* | sort -u > parts-built
+            echo "== $run: built by some part $(wc -l < parts-built), by proof $(wc -l < built-$run-proof), by both $(comm -12 parts-built built-$run-proof | wc -l)"
+            comm -12 parts-built built-$run-proof | head -20
+            echo '-- by proof alone'; comm -13 parts-built built-$run-proof | head -30
           done
