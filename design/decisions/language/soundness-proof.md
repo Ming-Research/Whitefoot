@@ -296,7 +296,7 @@ Part L4's `CallAliasing` covers each write during a call by a place its written 
 - replaced: selecting the call's written paths again in the store before each write was on main; the overseer changed it for the owner, because EFF-5 fixes their indices at the call, and no fact about descriptor words is then needed (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 
 ### decision l4-terminal-clause-counts-handles-left-in-states
-At the entry's return with a handle-free status, L4 says the handles given are those ended and those left in the storage of the entry's caller or in the states of shared objects not released.
+At entry return with a handle-free status, L4 counts handles given as those ended plus those left in the entry caller's storage and in the states or values of surviving objects.
 - replaced: requiring that every handle has ended was on main; the overseer changed it for the owner, because an accepted program can store an object's handle in its own state, where it never ends, and the count still shows that only such cycles leak.
 - rejected: an agent proposed promising full release only for programs with no cycle at the end; the overseer rejected it for the owner, because one cycle would leave a program with no promise at all, not even for its other handles.
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.
@@ -670,9 +670,14 @@ Part L4 checks that every atomic begin records the binding of its state referenc
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
 ### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
-L4 takes a begin's agreement with the creation and the state's fit at guards and row ends as facts of the machines passed, but for a consumed update destination until its result arrives.
+L4 takes a begin's agreement with the creation and the state's fit at guards, row ends and a close's delivery as facts of the machines passed, but for a consumed update destination.
 - replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.
 - rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
+
+### decision l4-a-close-writes-none-until-the-state-arrives
+In the Lean model a close first writes a whole `None` at its result, and the end of the object's life replaces it with `Some` of the state if the closed handle was the last.
+- replaced: a `Some` whose payload stayed empty until the end of life filled it was on main; the architect changed it for the owner, because the result's place then always holds a normal value and later proofs need no exception, at the cost of changing some merged concurrency proofs.
+- rejected: an agent proposed that the ownership invariant tolerate an empty part in a close's result; the architect rejected it for the owner, because every proof about a step added later would have to provide for that one exception.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form checks the type of an old value displaced after the right side; event typing checks the types of fields covered by a consuming arm or destructuring.

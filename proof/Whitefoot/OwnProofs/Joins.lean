@@ -1020,6 +1020,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
   | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | scopeExit => exact (ha.invalidate _ _ _).exit _
 
 end Joins

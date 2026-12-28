@@ -229,10 +229,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
   case call n => exact go n stays.2
   case ret => exact True.intro
   case tail => exact True.intro
-  case create kind walk value dest n =>
-    cases kind
-    · exact go n stays
-    all_goals exact stays.elim
+  case create kind walk value dest n => exact go n stays
   case start n _ => exact go n stays
   case join n =>
     obtain ⟨k, hk, _⟩ := stays
@@ -241,6 +238,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
     obtain ⟨k, hk, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩
   case share n => exact go n stays
+  case close n => exact go n stays
   case atomicBegin n =>
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, base⟩

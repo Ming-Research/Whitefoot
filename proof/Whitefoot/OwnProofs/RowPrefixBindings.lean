@@ -920,6 +920,8 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
     simp [directWrites, wordRead] at h
     exact ⟨x, h, .value (by simp [Ev.valueWrites])⟩
+  | close x _ =>
+    exact ⟨x, List.mem_singleton.mp h, .value (by simp [Ev.valueWrites])⟩
   | atomicBegin x p g =>
     have reads : directWrites ((g.named x p).flatMap fun y => resolveAccesses kw c a y.2 ++
         [⟨.read, resolve a y.2, false, some y.2, none⟩]) = [] := by

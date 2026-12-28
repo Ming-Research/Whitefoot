@@ -1807,14 +1807,6 @@ theorem Plain.share {m u : Machine P} (h : Plain initial m.store) {sid : StrandI
     {o : ObjId} {p : Place} (ok : Kernel.share m sid holding o p = .ok u) : Plain initial u.store :=
   h.trans (Filled.share (over := []) .refl ok).plain
 
-private theorem endHandle_store {m u : Machine P} {sid : StrandId} {o : ObjId} {r : Option Place}
-    {pend : List Pending} (h : endHandle m sid o r = .ok (u, pend)) : u.store = m.store := by
-  simp only [endHandle] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; exact Machine.emit_store _ _ _)
-
 theorem complete_store {sid : StrandId} (os : List ObjId) :
     ∀ {m u : Machine P} {ps : List Pending}, completeStatement m sid os = .ok (u, ps) →
       u.store = m.store := by
@@ -1866,6 +1858,12 @@ theorem Plain.release {m u : Machine P} {pend : List Pending} {p : Place}
     (h : Plain initial m.store) (hr : Kernel.release walk m sid p = .ok (u, pend)) : Plain initial u.store :=
   h.put_plain (release_put hr) (fun _ e => by cases e)
 
+/-- A close empties the place of its handle and writes nothing else. -/
+theorem Plain.close {m u : Machine P} {pend : List Pending} {p d : Place} {holding : List ObjId}
+    {sid : StrandId}
+    (h : Plain initial m.store) (hr : Kernel.close m sid holding p d = .ok (u, pend)) : Plain initial u.store :=
+  h.put_plain (close_put hr).choose_spec.2 (fun _ e => by cases e)
+
 /-- An object's root is not a binding, so even a close moving the entire
 state into a receiver cannot install a reference. -/
 private theorem Refs.object {s : Store} (h : Refs old s) {k : ObjKind} {o : ObjId} {v : Held}
@@ -1900,7 +1898,7 @@ private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {r
             · rename_i hp
               cases he
               rw [Machine.emit_store]
-              refine Plain.put_plain ?_ hp (fun _ e => by cases e; exact h.object hv)
+              refine Plain.put_plain ?_ hp (fun _ e => by cases e; exact (Held.received_targets _).trans (h.object hv))
               exact .put_plain .refl (Store.put_root _ _ none) (fun _ e => by cases e)
 
 private theorem Filled.joined {sid : StrandId} {r : StrandReach} (ids : List StrandId) :
@@ -2283,6 +2281,17 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
         (by simp only [setStrand_store]; exact refs.after (Plain.share .refl he)) old
         (sx'.top hx rfl rfl rfl rfl rfl fun _ h => h) (owed rfl)
     · cases hc
+  case close handle dest next =>
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i m₃ pend he
+      cases hc
+      have none : ∀ a, Pending.drop a ∈ pend ++ x.pending → Pending.drop a ∈ x.pending := fun a mem =>
+        (List.mem_append.mp mem).resolve_left (ReplaySteps.close_noDrop he a)
+      exact inv_set (Strands.setStrand_strands _ _) ((OwnStep.close_strands he).trans hM1s)
+        (by simp only [setStrand_store]; exact refs.after (Plain.close .refl he)) old
+        (sx'.top hx rfl rfl rfl rfl rfl none) fun a _ _ mem _ => (idle a (none a mem)).elim
+    · cases hc
   case atomicBegin target header next =>
     simp only [applyControl] at hc
     split at hc
@@ -2618,12 +2627,13 @@ parameter's position, reads a selection outside this activation. -/
 theorem passedOutsideAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) :
     passedRefsOutside m.store act = true := (reached h).1.passed act
 
+omit [DecidableEq Ty] in
 /-- The entry copies cannot point into their activation. This holds
 independently of the body, also while another strand is running. -/
-theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
-    ExitFacts.parameterRoots m.store act b := by
+private theorem Refs.parameterRoots {s : Store} (refs : Refs old s) (act : ActId) (b : Body Ty) :
+    ExitFacts.parameterRoots s act b := by
   intro x t _ v ts hv ht
-  obtain ⟨a, y, eq, lim⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨a, y, eq, lim⟩ := refs _ _ (ov_root?_mem hv) ts ht
   obtain ⟨ea, ey⟩ := Root.binding.inj eq
   subst a y
   obtain ⟨places, sup⟩ := lim.2.2.1 (ov_isEntryName x)
@@ -2634,6 +2644,15 @@ theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWi
   refine ⟨fun q hq => ⟨roots.1 q hq, apart q (List.all_eq_true.mp places q hq)⟩, ?_⟩
   intro q hq
   exact ⟨roots.2 q hq, apart q (List.all_eq_true.mp sup q hq)⟩
+
+theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
+    ExitFacts.parameterRoots m.store act b := (reached h).1.parameterRoots act b
+
+/-- So of the store a row leaves. -/
+theorem parameterRootsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (act : ActId) (b : Body Ty) :
+    ExitFacts.parameterRoots t act b := (rowRefs h run (idle h run) (reached h).1 res).parameterRoots act b
 
 /-- What a row's control passes and saves, after the row. -/
 private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
@@ -2835,8 +2854,8 @@ theorem result_plain {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith
   fun x hx => ((reached h).2 x hx).result
 
 theorem life_plain {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
-    {sid : StrandId} (h : R.Reached m) (he : endOfLife m sid o recv = .ok (u, pend)) :
-    Plain m.store u.store :=
+    {sid : StrandId} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (he : endOfLife m sid o recv = .ok (u, pend)) : Plain m.store u.store :=
   (reached h).1.life he
 
 /-- The frames of a strand of a reached machine are in stack order. -/

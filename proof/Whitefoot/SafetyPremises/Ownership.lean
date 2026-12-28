@@ -33,8 +33,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation excludes overlapped runs (#1890), closing a
-  shared handle and creating a frozen object or a one-word cell (#1899).
+  range base. The relation excludes overlapped runs (#1890).
   It is false of a program that reaches any of them. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
@@ -104,8 +103,9 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
   and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
 - `contents`: the states of the shared objects fit their statements' types
-  where a guard reads them and where a row leaves them (`StatesFit`:
-  `guardFit` and `openFit`, #1953).
+  where a guard reads them and where a row leaves them, and a close delivers a state
+  of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
+  `closeFit`, #1953).
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/

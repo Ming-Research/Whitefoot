@@ -456,7 +456,7 @@ def handleMap (cap : Owned) : Owned :=
 -- A handle of a frozen object is judged by its own cell, and refused where
 -- the cells give none.
 def frozenCells : TypeCells T :=
-  { cells with content := fun t => if t == "Shared<u8>" then some (.frozen, "u64") else none }
+  { cells with object := fun t => if t == "Shared<u8>" then some (.frozen, "u64") else none }
 #guard !judged cells .frozen "u64" "Shared<u8>" aHandle
 #guard judged frozenCells .frozen "u64" "Shared<u8>" aHandle
 #guard !judged frozenCells .word "u64" "Shared<u8>" aHandle

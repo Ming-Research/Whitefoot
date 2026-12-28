@@ -485,7 +485,7 @@ against the host's production of an outcome:
     sets aside the host effects of members after one that has not completed;
     `Fixtures/HostTermination.lean` checks both instances against it.
 - L4's `ReleasedExactlyOnce` requires each handle to have ended, or to be in
-  the state of an object with a handle left, only when the root returns a
+  the state or value of an object with a handle left, only when the root returns a
   status holding no handle. Its end clause (`HandlesEndedOrKept`) and `Report.releasedOnce` both exclude traces with a
   `hostTermination` event. In `Fixtures/OwnershipCounterexamples.lean`,
   `terminatedAfterShare` shows why. The host ends the execution just after

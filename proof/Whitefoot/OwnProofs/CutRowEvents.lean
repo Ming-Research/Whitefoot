@@ -312,6 +312,9 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty}
     simp only [evWrites] at mem
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
     exact .inl rfl
+  | close x y =>
+    obtain rfl := List.mem_singleton.mp mem
+    exact .inr fun v => value_owned fun _ eq => by cases eq; rfl
   | _ => simp [evWrites] at mem
 
 end Values

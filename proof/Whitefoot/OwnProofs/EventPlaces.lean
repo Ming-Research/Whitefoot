@@ -632,6 +632,7 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
       (fun p m mem => by exact source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (whole_one x)
+  | close x y => exact writes_go H (l := left) whole (whole_one x)
   | share x s t =>
     rcases leaves_split s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
       (fun p m mem => by exact source_place mem) eq H with go | ⟨l, _, rest⟩

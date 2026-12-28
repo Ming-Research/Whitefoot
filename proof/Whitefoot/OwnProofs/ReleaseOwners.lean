@@ -1119,6 +1119,8 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
   | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
+  | close x y =>
+    simp [evAccesses, Destination.source (hs x (by simp [Ev.names]))]
 
 end
 
@@ -1803,7 +1805,7 @@ end
 private def Route (R : Realized C P Ty) (fn : Nat) : Control P → Prop
   | .goto p | .scopeExit _ _ p | .atomicEnd p => Continues R fn p
   | .call entry args dest resume => Continues R fn resume ∧ Callee R entry args ∧ SafeDest dest
-  | .create .shared _ _ d p | .share _ d p | .input d p => Continues R fn p ∧ Ordinary d.root
+  | .create _ _ _ d p | .share _ d p | .close _ d p | .input d p => Continues R fn p ∧ Ordinary d.root
   | .start entry args dest p _ => Continues R fn p ∧ Callee R entry args ∧ SafeDest dest.toList
   | .host _ _ _ d ws p => Continues R fn p ∧ SafeDest (d :: ws)
   | .tail entry args _ => Callee R entry args
@@ -1866,7 +1868,6 @@ private theorem route (hr : R.Reached m)
           exact update_dest hr hb hj ha entries ht he hd
     · contradiction
   case create kind walk v d p =>
-    cases kind <;> try contradiction
     have h := (Bool.and_eq_true_iff.mp hc).2
     split at h
     · rename_i x src t hl
@@ -1909,6 +1910,13 @@ private theorem route (hr : R.Reached m)
       intro act y hy
       exact (Root.binding.inj hy).2 ▸ hw
     · contradiction
+  case close handle d p =>
+    obtain ⟨x, y, hl, _, rfl, on⟩ := controlMatches_close whole
+    obtain ⟨pre, he⟩ := last_split hl
+    have hw := hs (.close x y) (by simp [he]) x (by simp [Ev.names])
+    refine ⟨goes on, ?_⟩
+    intro act z hz
+    exact (Root.binding.inj hz).2 ▸ hw
   case atomicEnd p =>
     have h := (Bool.and_eq_true_iff.mp hc).2
     split at h
@@ -1970,11 +1978,12 @@ private theorem row_facts (row : RowEventsAgree)
 
 /-! ## Pending releases and lifecycle writes -/
 
--- Scope exits and self-tail transfers queue releases and those can end objects without a receiver.
+-- Scope exits and self-tail transfers queue releases, and those can end objects without a receiver. An
+-- end of life a close owes delivers to a binding of a written name.
 private def SafePending (ps : List Pending) : Prop :=
   ∀ p ∈ ps, match p with
     | .release .. => True
-    | .endOfLife _ r => r = none
+    | .endOfLife _ r => ∀ d, r = some d → Ordinary d.root
     | .drop _ => False
 
 /-- What a strand owes. Its last return queues the drop of an activation,
@@ -2093,25 +2102,52 @@ private theorem begin_store {o : ObjId} (h : beginStatement m s o = .ok m') : m'
 private theorem begins_store {os : List ObjId} (h : beginStatements m s os = .ok m') : m'.store = m.store :=
   beginStatements_keeps (R := fun x => x.store = m.store) (fun _ kept one => (begin_store one).trans kept) rfl h
 
-private theorem create_preserves {hs : List ObjId} {o : ObjId} {w : Owned → List ObjId}
+private theorem create_preserves {hs : List ObjId} {o : ObjId} {k : ObjKind} {w : Owned → List ObjId}
     {v : Owned} {d : Place} (hd : Ordinary d.root)
-    (h : create m s hs o .shared w v d = .ok m') : Preserves m.store m'.store := by
+    (h : create m s hs o k w v d = .ok m') : Preserves m.store m'.store := by
   unfold create at h
   have hw := lifecycle_preserves hd h
   rw [emit_store] at hw
   refine Preserves.trans ?_ hw
   refine ⟨rfl, ?_⟩
   intro a x _ hx
-  change (m.store.setRoot (.state o) (some (.owned v))).root? (.binding a x) ≠ none at hx
-  rwa [Store.root?_setRoot_other _ _ (by intro h; cases h)] at hx
+  change (m.store.setRoot (k.root o) (some (.owned v))).root? (.binding a x) ≠ none at hx
+  rwa [Store.root?_setRoot_other _ _ (by cases k <;> (intro h; cases h))] at hx
 
-private theorem handle_end {o : ObjId} (h : endHandle m s o none = .ok (m', ps)) :
-    m'.store = m.store ∧ SafePending ps := by
+private theorem handle_end_to {o : ObjId} {r : Option Place} (safe : ∀ d, r = some d → Ordinary d.root)
+    (h : endHandle m s o r = .ok (m', ps)) : m'.store = m.store ∧ SafePending ps := by
   simp only [endHandle] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact ⟨emit_store _ _ _, by simp [SafePending]⟩)
+    | (cases h
+       refine ⟨emit_store _ _ _, fun p hp => ?_⟩
+       cases hp
+       done)
+    | (cases h
+       refine ⟨emit_store _ _ _, fun p hp => ?_⟩
+       rw [List.mem_singleton.mp hp]
+       intro d hd
+       first
+         | exact safe d hd
+         | cases hd)
+
+private theorem handle_end {o : ObjId} (h : endHandle m s o none = .ok (m', ps)) :
+    m'.store = m.store ∧ SafePending ps :=
+  handle_end_to (fun _ e => by cases e) h
+
+/-- A close clears the place of its handle and owes at most an end of life
+that delivers to its binding. -/
+private theorem close_keeps {hs : List ObjId} {p d : Place} (hd : Ordinary d.root)
+    (h : Kernel.close m s hs p d = .ok (m', ps)) : Preserves m.store m'.store ∧ SafePending ps := by
+  simp only [Kernel.close] at h
+  split at h
+  · rename_i store _ _ _ hp
+    obtain ⟨same, clean⟩ := handle_end_to (fun q e => by cases e; exact hd) h
+    rw [emit_store] at same
+    exact ⟨by rw [same]; exact Preserves.put hp (by intro he; contradiction), clean⟩
+  · cases h
+  · cases h
 
 private theorem handles_end {os : List ObjId} (h : endHandles m s os = .ok (m', ps)) :
     m'.store = m.store ∧ SafePending ps := by
@@ -2150,13 +2186,36 @@ private theorem release_keeps {w : Owned → List ObjId} {p : Place}
       split <;> simp only [emit_store] <;> exact kept
   · cases h
 
-private theorem life_keeps {o : ObjId} (h : endOfLife m s o none = .ok (m', ps)) :
-    m'.store = m.store ∧ SafePending ps := by
+private theorem life_keeps {o : ObjId} {r : Option Place} (safe : ∀ d, r = some d → Ordinary d.root)
+    (h : endOfLife m s o r = .ok (m', ps)) : Preserves m.store m'.store ∧ SafePending ps := by
   simp only [endOfLife] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; exact ⟨emit_store _ _ _, by simp [SafePending]⟩)
+  split at h
+  · cases h
+  rename_i ob _
+  split at h
+  · cases h
+  split at h
+  · split at h
+    · cases h
+      exact ⟨by rw [emit_store]; exact Preserves.refl _, by simp [SafePending]⟩
+    · cases h
+  · rename_i d
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    · rename_i put
+      cases h
+      refine ⟨?_, by simp [SafePending]⟩
+      rw [emit_store] at put
+      have delivered := Preserves.put put (fun _ => safe d rfl)
+      rw [emit_store]
+      have taken : Preserves m.store (m.store.setRoot (ob.kind.root o) none) := by
+        refine ⟨rfl, fun a x _ hx => ?_⟩
+        rwa [Store.root?_setRoot_other _ _ (by cases ob.kind <;> (intro h; cases h))] at hx
+      exact taken.trans delivered
 
 private theorem complete_keeps : ∀ (os : List ObjId) {m m' : Machine P} {ps : List Pending},
     completeStatement m s os = .ok (m', ps) → m'.store = m.store ∧ SafePending ps
@@ -2222,23 +2281,21 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
         obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hb
         exact off g hg
   | endOfLife o r =>
-    have he : r = none := by
+    have safe : ∀ d, r = some d → Ordinary d.root := by
       rcases hp with h | ⟨_, h, _⟩
       · exact h _ (.head _)
       · cases h
-    subst r
-    cases hr : endOfLife m st.id o none with
+    cases hr : endOfLife m st.id o r with
     | error _ => simp [pendingStep, hr] at h
     | ok res =>
       obtain ⟨m2, pend⟩ := res
       simp only [pendingStep, hr] at h
       cases h
-      obtain ⟨kept, clean⟩ := life_keeps hr
-      refine valid_set ?_ ⟨queue clean, mine.to, by rw [kept]; exact mine.stack⟩
+      obtain ⟨kept, clean⟩ := life_keeps safe hr
+      refine valid_set ?_ ⟨queue clean, mine.to, mine.stack.keep (kept.away _)⟩
       intro z hz _
       rw [endOfLife_strands hr] at hz
-      rw [kept]
-      exact old z hz
+      exact (old z hz).keep (kept.away _)
 
 private theorem reached_dest (hd : st.redirect = []) (p : Place) : st.reached p = p := by
   unfold Strand.reached Strand.reach
@@ -2467,20 +2524,17 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
       exact stack
   case ret r => exact return_keeps own others hf.1 hd to hp ha h
   case create kind w v d p =>
-    cases kind
-    case shared =>
-      obtain ⟨next, ordinary⟩ := route
-      simp only [applyControl] at h
-      split at h
-      · rename_i m2 hc
-        have he := create_strands hc
-        rw [reached_dest hd] at hc
-        have kept := create_preserves ordinary hc
-        have stack := (advance (g := {f with point := p}) rfl rfl next).keep (kept.away _)
-        cases h
-        exact hset _ _ he rfl (kept.away _) rfl (owes hp) stack
-      · cases h
-    all_goals cases route
+    obtain ⟨next, ordinary⟩ := route
+    simp only [applyControl] at h
+    split at h
+    · rename_i m2 hc
+      have he := create_strands hc
+      rw [reached_dest hd] at hc
+      have kept := create_preserves ordinary hc
+      have stack := (advance (g := {f with point := p}) rfl rfl next).keep (kept.away _)
+      cases h
+      exact hset _ _ he rfl (kept.away _) rfl (owes hp) stack
+    · cases h
   case start entry args dest p walk =>
     obtain ⟨next, callee, safe⟩ := route
     let child : StrandId := f.origin ++ [(m.counts f.origin).started]
@@ -2531,6 +2585,18 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
       have stack := (advance (g := {f with point := p}) rfl rfl next).keep (kept.away _)
       cases h
       exact hset _ _ he rfl (kept.away _) rfl (owes hp) stack
+    · cases h
+  case close handle d p =>
+    obtain ⟨next, ordinary⟩ := route
+    simp only [applyControl] at h
+    split at h
+    · rename_i m2 pend hc
+      have he := OwnStep.close_strands hc
+      rw [reached_dest hd, reached_dest hd] at hc
+      obtain ⟨kept, clean⟩ := close_keeps ordinary hc
+      have stack := (advance (g := {f with point := p}) rfl rfl next).keep (kept.away _)
+      cases h
+      exact hset _ _ he rfl (kept.away _) rfl (owes (clean.append hp)) stack
     · cases h
   case atomicBegin o hd p =>
     simp only [applyControl] at h

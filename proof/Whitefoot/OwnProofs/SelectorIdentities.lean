@@ -274,6 +274,7 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     AllSeparate n n (evStep c a e).1.holders := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
     refine AState.bindStates_keeps (I := fun s => AllSeparate n n s.holders) ha fun s hs y hy => ?_
