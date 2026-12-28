@@ -74,17 +74,17 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     intro acts c h
     exact good_both (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
       (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
-  have hSteps : ∀ v m steps est, (steps, est) ∈ armSteps v m → ArmStep s pt.pos v m steps := fun v m steps est mem =>
+  have hSteps : ∀ after v m steps est, (steps, est) ∈ armSteps after v m → ArmStep s pt.pos v after m steps := fun after v m steps est mem =>
     (arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
       (N := fun k tag => nm s!"arm {k} {tag}") mem).1
-  have hArms : ∀ acts after v m, (∀ steps, ArmStep s pt.pos v m steps → ∀ p,
-      Good p (Clean prm sp src f) st (acts ++ steps ++ after)) →
+  have hArms : ∀ acts after v m, (∀ steps, ArmStep s pt.pos v after m steps → ∀ p,
+      Good p (Clean prm sp src f) st (acts ++ steps)) →
       AllGood (Clean prm sp src f) st (armEdges acts after v m) := by
     intro acts after v m h
     simp only [armEdges]
     refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
     have mem := mem_index hx
-    exact made_good (h steps (hSteps _ _ _ _ mem) _)
+    exact made_good (h steps (hSteps _ _ _ _ _ mem) _)
   have hEnding : ∀ (k : Nat) acts, Good False (Clean prm sp src f) st acts →
       AllGood (Clean prm sp src f) st (ending k acts none) := fun _ _ h => ending_good h
   have hReturning : ∀ (k : Nat) acts, Good False (Clean prm sp src f) st acts →
@@ -195,7 +195,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       · next acts q made =>
         split
         · next bs es hbs hes =>
-          refine hEdge _ _ _ _ (parts_good laws X.wf made (X.rooted now) X.sub X.typed ?_ ?_)
+          refine hEdge _ _ _ _ (parts_good laws X.wf made (X.rooted now) X.typed ?_ ?_)
           · split at hes
             · cases hes
               exact rootless_nil
@@ -392,7 +392,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
         · exact hCallQuiet _ _ _ _ rootless_nil
         · refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => hWith _ _ _ _ _ fun t w val => ?_
           have mem := mem_index hx
-          exact result_arm reads laws hf X.types dispatched found called w val (hSteps _ _ _ _ mem)
+          exact result_arm reads laws hf X.types dispatched found called w val (hSteps _ _ _ _ _ mem)
       · split
         · next acts v made =>
           exact hArms _ _ _ _ fun steps arm p => evaluated_arm reads laws hf X now dispatched found made rfl arm
@@ -400,7 +400,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     · exact good_nil
   · obtain ⟨c, dc, found, called, val⟩ := (X.returned at_).scrutinee dispatched
     refine hArms _ _ _ _ fun steps arm p => ?_
-    rw [List.append_nil, List.nil_append]
+    rw [List.nil_append]
     exact result_arm reads laws hf X.types dispatched found called X.wf val arm
   -- A counted loop's start.
   · have is := kind_plain dispatched (by decide) (by decide)

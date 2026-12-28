@@ -265,8 +265,7 @@ theorem kept_reading {Z : Root → Prop} {a a' : ArrivalAt σ} {inputs : SValuat
       (VersionsFollowStore c derives q a inputs → VersionsFollowStore c derives q a' inputs) := by
   refine ⟨⟨entry, place, fun state at_ v _ cover => ?_⟩, took, fun follow state at_ v admitted cover => ?_⟩
   · exact Others.untouched_of_kept (Z := Z) kept constants cover (placed state at_)
-  · have cover' := Others.covers_back (Z := Z) (formed state at_) entry place took kept constants cover
-      (placed state at_)
+  · have cover' := Others.covers_back (Z := Z) (formed state at_) entry place took kept constants cover (placed state at_)
     rw [Others.versionsFollow_same (Z := Z) entry place kept cover' (placed state at_)]
     exact follow state at_ v admitted cover'
 
