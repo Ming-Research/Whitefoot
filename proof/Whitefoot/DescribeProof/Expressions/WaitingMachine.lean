@@ -28,7 +28,7 @@ private theorem begin_source {c : SiteCode} {pt : SourcePt} {act : ActId}
       ⟨_, _, _, bad⟩ | ⟨_, bad, _⟩ <;> cases bad
   | none =>
     simp only [SiteCode.rowAt, site, caller, SiteCode.plainRow]
-    split <;> simp [phase, runLeavePhase]
+    split <;> simp [phase, runLeavePhase, loopLaunchPhase]
 
 /-- The lookup in a store `t` whose values at the places the walk reads are
 the waiting machine's. -/
