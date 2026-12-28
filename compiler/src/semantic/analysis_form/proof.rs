@@ -3,26 +3,24 @@
 //! A record becomes one [`IrProof::Obligation`] placed where the build first
 //! reaches the record's site: before the instruction whose node is that site,
 //! after the operands it is judged over. A postcondition record is owed at
-//! every return instead, as [`IrProof::Postcondition`]. A record of a
-//! requirement's read is owed at the entry before that requirement, in the
-//! state its earlier ones give [REL-3]. Any other record whose site the body
-//! never reaches is placed at the entry, after the requirements: the record of
-//! a postcondition's read is one, and the new checker answers it at each exit
-//! that owes it and reads nothing from this placement.
+//! every return instead, as [`IrProof::Postcondition`]. Any other record whose site the
+//! body never reaches is placed at the entry, after the requirements.
+//!
+//! A record that a judgment of places makes is owed where the reference is
+//! used or the call stands, and its judgment is answered where the places
+//! met: as one [`IrProof::Separation`] right before the call or the write,
+//! or after the call where it is about what the call leaves of a window.
 
 use std::collections::HashMap;
 
 use super::super::SemanticCompilerFailure;
-use super::super::model::CheckedFunction;
-use super::super::RelationPlace;
-use super::super::obligations::{ObligationSubject, OwedIn};
+use super::super::model::{CheckedFunction, CheckedPreservation, CheckedSeparationJudgment};
+use super::super::obligations::ObligationSubject;
 use super::Builder;
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrOrigin, IrProof, IrRegionId};
 
-/// The records by site, and the postcondition records apart; a
-/// requirement's own, which [`Builder::requirement_records`] places, in
-/// neither.
+/// The records by site, and the postcondition records apart.
 pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Vec<u32>>, Vec<u32>) {
     let mut sites: HashMap<&NodePath, Vec<u32>> = HashMap::new();
     let mut postconditions = Vec::new();
@@ -30,14 +28,12 @@ pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Ve
         let Ok(index) = u32::try_from(index) else {
             break;
         };
-        if matches!(record.owed_in, OwedIn::Relation { place: RelationPlace::Requirement, .. }) {
-            continue;
-        }
         match record.subject {
             ObligationSubject::Postcondition { .. } => postconditions.push(index),
             ObligationSubject::Condition
             | ObligationSubject::Source { .. }
             | ObligationSubject::CallRequirement { .. }
+            | ObligationSubject::Construction { .. }
             | ObligationSubject::AtomicExit { .. }
             | ObligationSubject::LoopInvariant { .. }
             | ObligationSubject::SourceProof => sites.entry(&record.site).or_default().push(index),
@@ -46,19 +42,49 @@ pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Ve
     (sites, postconditions)
 }
 
+/// The judgments of places answered before their call or write, by site, and
+/// those answered after their call.
+pub(super) fn separation_sites(function: &CheckedFunction) -> [HashMap<&NodePath, Vec<u32>>; 2] {
+    let mut before: HashMap<&NodePath, Vec<u32>> = HashMap::new();
+    let mut after: HashMap<&NodePath, Vec<u32>> = HashMap::new();
+    for (index, separation) in (0..).zip(&function.separations) {
+        let sites = match &separation.judgment {
+            CheckedSeparationJudgment::Call { .. }
+            | CheckedSeparationJudgment::Preserved {
+                bound: CheckedPreservation::Prefix { .. },
+                ..
+            } => &mut before,
+            CheckedSeparationJudgment::Preserved {
+                bound: CheckedPreservation::WindowBound,
+                ..
+            } => &mut after,
+        };
+        sites.entry(&separation.site).or_default().push(index);
+    }
+    [before, after]
+}
+
 impl Builder<'_> {
-    /// Owes here every record of a read of the requirement `clause` writes.
-    pub(super) fn requirement_records(&mut self, clause: &NodePath) -> Result<(), SemanticCompilerFailure> {
-        let function = self.function;
-        for (index, record) in function.obligations.iter().enumerate() {
-            if matches!(
-                &record.owed_in,
-                OwedIn::Relation { place: RelationPlace::Requirement, clause: owner } if owner == clause
-            ) {
-                let node = self.node(&record.site)?;
-                let record = u32::try_from(index).map_err(|_| self.failure)?;
-                self.emit(node, IrAnalysisInstruction::Proof(IrProof::Obligation { record }));
-            }
+    /// Answers here every judgment of the call or write at `site` whose
+    /// places it reads before it happens.
+    pub(super) fn separate_before(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+        let judgments = self.separations[0].remove(site);
+        self.separate(site, judgments)
+    }
+
+    /// Answers here every judgment of what the call at `site` left.
+    pub(super) fn separate_after(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+        let judgments = self.separations[1].remove(site);
+        self.separate(site, judgments)
+    }
+
+    fn separate(&mut self, site: &NodePath, judgments: Option<Vec<u32>>) -> Result<(), SemanticCompilerFailure> {
+        let Some(judgments) = judgments else {
+            return Ok(());
+        };
+        let node = self.node(site)?;
+        for judgment in judgments {
+            self.emit(node, IrAnalysisInstruction::Proof(IrProof::Separation { judgment }));
         }
         Ok(())
     }

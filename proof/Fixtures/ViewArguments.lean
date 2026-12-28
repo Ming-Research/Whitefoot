@@ -40,7 +40,6 @@ private def arithmeticItems : List ItemView :=
 private def arithmetic := program arithmeticItems
 
 #guard clean l3Fixture arithmetic bound
-#guard externalResults fixtureParams l3Fixture arithmetic
 example : clean l3Fixture arithmetic bound = true ↔
     ∃ sel, ModulesPass fixtureParams l3Fixture sel arithmetic bound :=
   clean_iff (bundleFormat (items := arithmeticItems) rfl (by decide +kernel)) rfl

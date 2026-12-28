@@ -97,11 +97,13 @@ macro_rules! operation_operands {
     ($operation:expr, $iter:ident, $value:path) => {
         match $operation {
             IrOperation::Constant(_)
+            | IrOperation::UnusedReference
             | IrOperation::ConstantAddress { .. }
             | IrOperation::Window
             | IrOperation::ContextJoin { .. }
-            | IrOperation::SnapshotAtomicBegin
-            | IrOperation::SnapshotAtomicEnd
+            | IrOperation::StatementOpen { .. }
+            | IrOperation::StatementBegin { .. }
+            | IrOperation::StatementEnd { .. }
             | IrOperation::SharedNew { .. }
             | IrOperation::DecisionCellNew { .. }
             | IrOperation::TableEntrySlot { .. }
@@ -140,21 +142,17 @@ macro_rules! operation_operands {
             | IrOperation::SharedAcquire { object: value }
             | IrOperation::SharedTake { object: value }
             | IrOperation::SharedUnlock { object: value, .. }
-            | IrOperation::ConcurrentHashMapNew {
+            | IrOperation::MapNew {
                 capacity: value, ..
             }
+            | IrOperation::MapSettle { table: value }
+            | IrOperation::MapTakeContents { table: value }
+            | IrOperation::MapClear { table: value }
             | IrOperation::AtomicGroupTarget { object: value, .. }
             | IrOperation::ConcurrentHashMapCount { table: value }
-            | IrOperation::ConcurrentHashMapClear { table: value }
             | IrOperation::TableHoldBegin { table: value, .. }
-            | IrOperation::TableHoldKey { key: value, .. }
-            | IrOperation::TableHoldKeys { set: value, .. }
-            | IrOperation::TableHoldSlot {
-                position: value, ..
-            }
             | IrOperation::KeySetNew { capacity: value }
             | IrOperation::KeySetBytes { set: value }
-            | IrOperation::EntriesOfHold { set: value, .. }
             | IrOperation::EntriesCount { entries: value }
             | IrOperation::EntriesSet { entries: value }
             | IrOperation::WatchTable { table: value, .. } => vec![$value(value)],
@@ -170,6 +168,10 @@ macro_rules! operation_operands {
             IrOperation::TableHeldEntries {
                 table, set: key, ..
             }
+            | IrOperation::MapOwnEntries {
+                table, set: key, ..
+            }
+            | IrOperation::MapOwnEntry { table, key, .. }
             | IrOperation::TableHeldEntry { table, key, .. }
             | IrOperation::TableLockEntry { table, key, .. } => vec![$value(table), $value(key)],
             IrOperation::EntriesSlot { entries, offset } => {
@@ -217,7 +219,7 @@ macro_rules! operation_operands {
                 .collect(),
             IrOperation::RunTaken { run, .. }
             | IrOperation::RunClear { run }
-            | IrOperation::SliceFromRun { run } => {
+            | IrOperation::SliceFromRun { run, .. } => {
                 vec![$value(run)]
             }
             IrOperation::RunShift { run, index, .. } => vec![$value(run), $value(index)],

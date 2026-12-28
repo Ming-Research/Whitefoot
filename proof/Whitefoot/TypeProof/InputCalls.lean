@@ -241,7 +241,7 @@ theorem call_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
 
 /-- `InputTyping.Reads` for a retained declaration. -/
 theorem retained_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
-    (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules)
+    (T : Tables pr l3 p m) (O : Operations pr l3 p m) (hm : m ∈ p.unitModules)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
     Reads (key p m) (NameScope.of pr l3 (read p m).program n f d) (NameScope.of pr l3 p n f d)
       ((read p m).inventory pr l3) (Inventory.ofProgram pr l3 p) :=

@@ -1,9 +1,9 @@
 //! What a reserved lowercase spelling is, and the rename that frees a name
-//! written with one [FORM-3, OP-1].
+//! written with one [FORM-3, OP-17].
 //!
 //! Three closed sets take a lowercase spelling away from names: the fixed
 //! words of the grammar, which IDENT excludes [FORM-3], and the mode words
-//! and dotless operation names, which no declaration may use [OP-1]. A
+//! and dotless operation names, which no declaration may use [OP-7]. A
 //! rejection that only says the slot expected an IDENT, or names the set by
 //! an index into it, leaves the writer to guess why `copy` or `checked` is not
 //! a name. Each sentence here is derived from the set's own data, the
@@ -25,17 +25,19 @@ use crate::syntax::terminal::{FixedTerminal, TerminalPredicate, is_identifier};
 enum Reservation {
     /// A fixed word of the grammar, which IDENT excludes [FORM-3].
     GrammarWord(FixedTerminal),
-    /// A mode word or a dotless operation name [OP-1].
+    /// A mode word or a dotless operation name [OP-7].
     LowerName(ReservedNameClass),
 }
 
-/// The repair for a name written with a reserved spelling: what reserves it,
-/// and a fresh spelling to write at the declaration and every use instead.
+/// The repair for a name written with a reserved spelling: what reserves it, and a fresh spelling to write at the declaration and every use instead.
 ///
 /// `taken` says whether a candidate spelling is already used where the
 /// rejection can see, so the suggested name never collides with one the
 /// program writes. `None` when `spelling` is not reserved.
-pub(crate) fn reserved_name_fix(spelling: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+pub(crate) fn reserved_name_fix(
+    spelling: &str,
+    taken: impl Fn(&str) -> bool,
+) -> Option<String> {
     let reason = description(spelling, reservation(spelling)?)?;
     let fresh = fresh_name(spelling, &taken);
     Some(format!(
@@ -72,6 +74,7 @@ fn is_lower_word(spelling: &str) -> bool {
 }
 
 fn description(spelling: &str, reservation: Reservation) -> Option<String> {
+    let reserving = "OP-7, TYPE-6";
     match reservation {
         Reservation::GrammarWord(terminal) => {
             let places = occupants(terminal)
@@ -95,24 +98,27 @@ fn description(spelling: &str, reservation: Reservation) -> Option<String> {
                 .collect::<Vec<_>>();
             (!spellings.is_empty()).then(|| {
                 format!(
-                    "it is a mode word, the mode suffix of the operation spellings {}, and no declaration may use a mode word [OP-1, FORM-3]",
+                    "it is a mode word, the mode suffix of the operation spellings {}, and no declaration may use a mode word [{reserving}]",
                     series(&spellings)
                 )
             })
         }
         Reservation::LowerName(ReservedNameClass::DotlessOperation) => Some(format!(
-            "it is the name of the operation family `{spelling}`, which an IDENT callee spelled `{spelling}` resolves to, and no declaration may use a dotless operation name [OP-1, FORM-3]"
+            "it is the name of the operation family `{spelling}`, which an IDENT callee spelled `{spelling}` resolves to, and no declaration may use a dotless operation name [{reserving}]"
         )),
     }
 }
 
-/// Every production, in specification order, whose own right-hand side
-/// writes `terminal`; a referenced production is its own occupant.
+/// Every production, in specification order,
+/// whose own right-hand side writes `terminal`; a referenced production is its
+/// own occupant.
 fn occupants(terminal: FixedTerminal) -> Vec<Production> {
     productions()
         .iter()
         .copied()
-        .filter(|production| writes(production.root(), terminal))
+        .filter(|production| {
+            writes(production.root(), terminal)
+        })
         .collect()
 }
 
@@ -138,7 +144,7 @@ fn writes(node: GrammarNodeId, terminal: FixedTerminal) -> bool {
 
 /// The operation spellings a mode word suffixes, in operation-table order:
 /// the operator forms such as `+checked` and the dotted names such as
-/// `ineg.checked` [GRAM-1, OP-1].
+/// `ineg.checked` [GRAM-1, OP-17].
 fn mode_spellings(mode: &str) -> Vec<&'static str> {
     OPERATION_FAMILIES
         .iter()
@@ -167,7 +173,9 @@ fn series(items: &[String]) -> String {
 fn fresh_name(spelling: &str, taken: &impl Fn(&str) -> bool) -> String {
     let base = format!("{spelling}_value");
     let free = |candidate: &str| {
-        is_identifier(candidate.as_bytes()) && reservation(candidate).is_none() && !taken(candidate)
+        is_identifier(candidate.as_bytes())
+            && reservation(candidate).is_none()
+            && !taken(candidate)
     };
     if free(&base) {
         return base;
@@ -196,7 +204,6 @@ const fn phrase(production: Production) -> Option<&'static str> {
         Production::ContractBlock => "a contract block",
         Production::ContractDefine => "a contract definition",
         Production::RequiresClause => "a requires clause",
-        Production::HeldClause => "a held clause",
         Production::EnsuresClause => "an ensures clause",
         Production::ResultRoute => "a routed postcondition's result route",
         Production::InterfaceDecl => "an interface declaration",
@@ -236,12 +243,11 @@ const fn phrase(production: Production) -> Option<&'static str> {
         Production::Atom => "an expression atom",
         Production::Call => "a call",
         Production::Callee => "a callee path",
-        Production::ClauseExpr => "a contract clause expression",
         Production::Pbase => "a place's base",
         Production::RangeClause => "a range clause",
         Production::RangeBinder => "a range clause's binder",
-        Production::RangeRelation => "a range relation",
-        Production::RangeVariant => "a range variant relation",
+        Production::Relation => "a relation",
+        Production::TruthRow => "a truth operation",
         Production::Effects => "an effect row",
         Production::Effect => "an effect row entry",
         _ => return None,
@@ -251,7 +257,7 @@ const fn phrase(production: Production) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{description, occupants, phrase, reservation, reserved_name_fix, writes};
-    use crate::resolution::{MODE_WORDS, OPERATION_FAMILIES};
+        use crate::resolution::{MODE_WORDS, OPERATION_FAMILIES};
     use crate::syntax::grammar::productions;
     use crate::syntax::terminal::ALL_FIXED_TERMINALS;
 
@@ -271,7 +277,7 @@ mod tests {
             .collect()
     }
 
-    /// [FORM-3, OP-1] every reserved spelling has a class and a description
+    /// [FORM-3, OP-7] every reserved spelling has a class and a description
     /// of what occupies it, so no rejection of a name falls back to the bare
     /// expectation list or an index into a set.
     #[test]
@@ -319,19 +325,19 @@ mod tests {
         assert_eq!(
             reserved_name_fix("is", |_| false).as_deref(),
             Some(
-                "`is` is reserved: it is a fixed word of the grammar of a routed postcondition's result route [GRAM-2] and a range variant relation [GRAM-5], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `is_value`"
+                "`is` is reserved: it is a fixed word of the grammar of a routed postcondition's result route [REL-1] and a relation [REL-1], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `is_value`"
             )
         );
         assert_eq!(
             reserved_name_fix("strict", |_| false).as_deref(),
             Some(
-                "`strict` is reserved: it is a mode word, the mode suffix of the operation spellings `fadd.strict`, `fsub.strict`, `fmul.strict`, `fdiv.strict`, `fsqrt.strict` and `ffma.strict`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `strict_value`"
+                "`strict` is reserved: it is a mode word, the mode suffix of the operation spellings `fadd.strict`, `fsub.strict`, `fmul.strict`, `fdiv.strict`, `fsqrt.strict` and `ffma.strict`, and no declaration may use a mode word [OP-7, TYPE-6]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `strict_value`"
             )
         );
         assert_eq!(
             reserved_name_fix("band", |_| false).as_deref(),
             Some(
-                "`band` is reserved: it is the name of the operation family `band`, which an IDENT callee spelled `band` resolves to, and no declaration may use a dotless operation name [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `band_value`"
+                "`band` is reserved: it is a fixed word of the grammar of a truth operation [REL-1], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `band_value`"
             )
         );
     }
@@ -354,8 +360,12 @@ mod tests {
     /// An ordinary IDENT and a retired spelling carry no reservation.
     #[test]
     fn a_free_spelling_has_no_repair() {
-        for free in ["value", "len", "box_new", "Copy"] {
-            assert_eq!(reserved_name_fix(free, |_| false), None, "{free}");
+        for free in ["value", "held", "len", "box_new", "Copy"] {
+            assert_eq!(
+                reserved_name_fix(free, |_| false),
+                None,
+                "{free}"
+            );
         }
     }
 }

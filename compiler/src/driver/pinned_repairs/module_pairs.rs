@@ -61,10 +61,11 @@ pub(super) const MODULE_PAIRS: &[ModulePair] = &[ModulePair {
     case: "type11-neg-writable-public-field",
     rejected: &[],
     library: &[],
-    rule: "TYPE-11",
+    rule: "REL-5",
     sentences: &[
-        "\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n",
-    ],
+            "]: TypeInvariantWritableField\n",
+            "\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n",
+        ],
     repaired: &[
         &[(
             "pairs/module.wfm",
@@ -223,6 +224,7 @@ fn contradictions(case: &str, root: &Path, declared: &[String]) -> Vec<String> {
         &inputs,
         Some(graph.modules()),
         CompilerLimits::default(),
+        crate::VerdictScope::Composition,
         |checked, _| Ok(checked.contradictory_successes(declared)),
     )
     .unwrap_or_else(|failure| panic!("{case}: the accepted program is checked: {failure}"))

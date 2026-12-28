@@ -1,0 +1,39 @@
+struct Size {
+  width: u32;
+  height: u32;
+}
+
+fn area(left: Bool, other: Bool, x: Size, y: Size) -> result: u32 pure {
+  let a = x;
+  let b = y;
+  let q = &a;
+  if left {
+    set q = &b;
+  }
+  let chosen = if other {
+    set q^ = x;
+    let size = q^;
+    if size.width > 100_u32 {
+      return 0_u32;
+    }
+    if size.height > 100_u32 {
+      return 0_u32;
+    }
+    give size;
+  } else {
+    set q^ = y;
+    let size = q^;
+    if size.width > 100_u32 {
+      return 0_u32;
+    }
+    if size.height > 100000000_u32 {
+      return 0_u32;
+    }
+    give size;
+  }
+  return chosen.width * chosen.height;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

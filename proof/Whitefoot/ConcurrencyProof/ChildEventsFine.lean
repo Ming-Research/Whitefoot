@@ -50,7 +50,7 @@ theorem activationEnd_nonAcc (x : Machine P) (act : ActId) :
     ∀ k ∈ activationEnd x act, NonAcc k :=
   fun k hk => (activationEnd_still x act k hk).access
 
-/-! ## The ends a release and an end of life compose -/
+/-! ## The ends a release composes -/
 
 section Operations
 
@@ -80,21 +80,6 @@ theorem addsEndMany {xs : List ObjId} (nonacc : ∀ k, NonAcc k → R k) (h : Ad
     rename_i w' b rest
     cases ok
     exact ih (addsEndOne nonacc h first) rest
-
-/-- The end of life of an object no close receives appends only its record. -/
-theorem addsLife (nonacc : ∀ k, NonAcc k → R k) (h : Adds R m n)
-    (ok : endOfLife n s x none = .ok (u, ps)) : Adds R m u := by
-  simp only [endOfLife] at ok
-  split at ok <;> try contradiction
-  rename_i ob _
-  split at ok <;> try contradiction
-  try simp only at ok
-  split at ok <;> try contradiction
-  cases ok
-  refine (h.obj _ _).emit ?_
-  intro e he
-  obtain rfl := List.mem_singleton.mp he
-  exact nonacc _ (fun _ e => nomatch e)
 
 end Operations
 

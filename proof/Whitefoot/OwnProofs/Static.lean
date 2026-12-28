@@ -228,12 +228,12 @@ def argStep (c : Ctx Ty) (z : Acc Ty) : Arg Ty → Acc Ty
   | .own l => leafStep c z l
   | .ref q => (z.1, z.2 ++ (formationRejection c z.1 q).toList)
 
-theorem checked_args {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
+theorem checked_args {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String}
     (h : (callStep c a args ws d).2 = []) :
     ∀ l, Arg.own l ∈ args → Checked c l := by
   have ok : (args.foldl (argStep c) (a, [])).2 = [] := by
     unfold callStep at h
-    cases d <;> exact (List.append_eq_nil_iff.mp h).1
+    exact (List.append_eq_nil_iff.mp h).1
   have each := clean_fold (argStep c) (fun x => ∀ l, x = .own l → Checked c l)
     (by
       intro z x hx
@@ -258,7 +258,7 @@ theorem from_leaves {ls : List (Leaf Ty)} (ok : (useLeaves c a ls).2 = [])
   obtain ⟨l, hl, h⟩ := List.mem_flatMap.mp hm
   exact checked_siblings hl (checked_leaves ok _ hl) h
 
-theorem from_args {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
+theorem from_args {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String}
     (ok : (callStep c a args ws d).2 = [])
     (hm : lt ∈ args.flatMap fun x => match x with
       | .own l => leafSiblings c l
@@ -308,7 +308,7 @@ theorem temporary (k : Nat) (e : Ev Ty) (ok : (evStep c a e).2 = [])
   case start => exact from_leaves ok hm
   case ret src r =>
     cases r <;> simp only [evStep, List.append_eq_nil_iff, List.cons_ne_nil, and_false] at ok
-    · cases src <;> exact from_leaves ok hm
+    · exact from_leaves ok hm
   case select l v bs cov => exact selection k l (coveredTypes c l (some v)) cov ok hm
   case destructure l bs cov => exact selection k l (coveredTypes c l none) cov ok hm
   case call => exact from_args ok hm
@@ -318,7 +318,7 @@ theorem temporary (k : Nat) (e : Ev Ty) (ok : (evStep c a e).2 = [])
     · contradiction
     split at ok
     · simp at ok
-    · exact from_args ok hm
+    · exact from_args (d := []) ok hm
   case assign p src =>
     have hs : (useLeaves c a src.leaves).2 = [] := by
       simp only [evStep] at ok
@@ -645,17 +645,36 @@ theorem DepsWithin.contribute {ds : List (SelectionDep Ty)} (h : DepsWithin b m 
   rw [List.mem_singleton.mp hx]
   exact ⟨hd.1.summary _ _, hd.2.summary _ _⟩
 
-theorem Fits.covers (hx : Fits b m xs) (j : Nat) (rb : List String) :
-    Fits b m (xs.map (Holder.joinCovers j rb)) := by
+theorem Fits.entering (hx : Fits b m xs) (j : Nat) (rb : List String) :
+    Fits b m (xs.map (Holder.joinEntering j rb)) := by
   apply hx.map
-  · exact fun x _ => Holder.joinCovers_name j rb x
+  · exact fun x _ => Holder.joinEntering_name j rb x
   · intro x h
     have hl := hx.limits x h
-    exact Joins.joinCovers_inv (I := Within b m) j rb x hl (fun l hm => hl l (List.mem_filter.mp hm).1)
+    exact Joins.joinEntering_inv (I := Within b m) j rb x hl (by simp [Within])
       (fun _ ha l hm => ha.contribute _ (hl l hm))
   · intro x h
-    rw [Holder.joinCovers_dependencies]
+    rw [Holder.joinEntering_dependencies]
     exact hx.deps x h
+
+theorem Fits.keys (hx : Fits b m xs) (j : Nat) (rb : List String) :
+    Fits b m (xs.map (Holder.joinKeySets j rb)) := by
+  apply hx.map
+  · exact fun x _ => Holder.joinKeySets_name j rb x
+  · intro x h
+    rw [Holder.joinKeySets_targets]
+    exact hx.limits x h
+  · intro x h
+    unfold Holder.joinKeySets
+    split
+    · intro d hd
+      obtain ⟨hs, u, hu, ht, _⟩ := Joins.joinSelectors_mem hd
+      refine ⟨by rw [ht]; exact (hx.deps x h u hu).1, ?_⟩
+      apply Joins.fold_inv (Within b m) (by simp [Within]) ?_ _ hs
+      intro _ ha l hl
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hl
+      exact ha.contribute _ (hx.deps x h w hw).2
+    · exact hx.deps x h
 
 theorem Fits.enter (hx : Fits b m xs) (hy : Fits b m ys) (j : Nat) (live : List String) :
     Fits b m (enterHolders j live xs ys) := by
@@ -705,9 +724,9 @@ theorem input (c : Ctx Ty) {ps : List (AState Ty)}
       exact ha.join (hp u (List.mem_cons_of_mem _ hu))
   unfold passInput
   split
-  · exact (((entry _ _).header _ _).covers _ _).enter hs _ _
+  · exact ((((entry _ _).header _ _).entering _ _).enter hs _ _).keys _ _
   split
-  · exact ((hj.header _ _).covers _ _).enter hs _ _
+  · exact (((hj.header _ _).entering _ _).enter hs _ _).keys _ _
   · exact hj
 
 /-! ### Growth within a node -/
@@ -758,7 +777,7 @@ theorem Holds.window (ha : Holds b m a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty)
   Joins.fold_inv (Holds b m) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Holds.call (ha : Holds b m a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (d : Option String) : Holds b m (callStep c a args ws d).1 := by
+    (d : List String) : Holds b m (callStep c a args ws d).1 := by
   have h : Holds b m (args.foldl (argStep c) (a, [])).1 := by
     apply Joins.fold_inv (fun z : Acc Ty => Holds b m z.1) ha
     intro z hz arg _
@@ -768,11 +787,8 @@ theorem Holds.call (ha : Holds b m a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : 
   have hw : Holds b m (ws.foldl (writeEffect c) (args.foldl (argStep c) (a, [])).1) :=
     Joins.fold_inv (Holds b m) h (fun _ hs _ _ => hs.write _ _)
   unfold callStep
-  cases d <;> simp only
-  · exact Joins.fold_inv (Holds b m) hw (fun _ hs _ _ => hs.window _ _ _ _)
-  · apply Holds.bind
-    apply Holds.write
-    exact Joins.fold_inv (Holds b m) hw (fun _ hs _ _ => hs.window _ _ _ _)
+  exact Joins.fold_inv (Holds b m) (Joins.fold_inv (Holds b m) hw (fun _ hs _ _ => hs.window _ _ _ _))
+    (fun _ hs _ _ => (hs.write _ _).bind _)
 
 theorem Holds.form (ha : Holds b m a) (c : Ctx Ty) (x : String) (p : RPlace Ty)
     (hx : x ∈ vars b) (hp : p.root ∈ roots b) : Holds b (m + p.steps.length) (formRef c a x p).1 := by
@@ -830,12 +846,15 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     fun _ h => List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, he, h⟩)
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
-  | joinOne | handle => exact (ha.write _ _).bind _
-  | atomicBegin x _ _ =>
-    apply Fits.bindRef ha (vn List.mem_cons_self)
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
+  | atomicBegin x h g =>
+    show Holds b m (a.bindStates (g.named x h))
+    refine AState.bindStates_keeps (I := Holds b m) ha fun s hs y hy => ?_
+    apply Fits.bindRef hs (vn (List.mem_map.mpr ⟨y, hy, rfl⟩))
     intro l hl
     rw [List.mem_singleton.mp hl]
-    exact ⟨vr List.mem_cons_self, Nat.zero_le _⟩
+    exact ⟨vr (List.mem_map.mpr ⟨y, hy, rfl⟩), Nat.zero_le _⟩
   | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
     have h := ha.leaves c s.leaves
@@ -843,13 +862,13 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     split <;> try exact h
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p (vn List.mem_cons_self) (vr List.mem_cons_self)
   | formEntries x p keys i =>
@@ -875,7 +894,7 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     exact Joins.fold_inv (Holds b m) (ha.leaf c l) (fun _ h _ _ => (h.write _ _).bind _)
   | call => exact ha.call _ _ _ _
   | ret s r =>
-    cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+    cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop p _ =>
     simp only [evStep, popStep]
     split
@@ -1105,14 +1124,15 @@ theorem Progress.append {xs ys : List α}
 /-! ### The positions of one holder -/
 
 /-- An absent root contributes zero. The longest possible cover scores
-two, so even replacing an exact path at equal length makes progress. -/
+two, so even replacing an exact path at equal length makes progress. A cover
+that crossed a measure scores one more, so marking it makes progress too. -/
 def locScore (k : Nat) : Loc Ty → Nat
   | .path _ => 1
-  | .cover p _ _ => k + 2 - p.steps.length
+  | .cover p _ _ crossed => k + 2 - p.steps.length + crossed.toNat
 
 def Canonical (t : Nat × String) : Loc Ty → Prop
   | .path _ => True
-  | .cover _ id ss => id = t ∧ ss = []
+  | .cover _ id ss _ => id = t ∧ ss = []
 
 structure Slots (b : Body Ty) (t : Nat × String) (m : Nat) (ls : List (Loc Ty)) : Prop where
   distinct : (ls.map Loc.root).Nodup
@@ -1173,29 +1193,43 @@ theorem Slots.single (h : Slots b t m ls) (r : SRoot) :
 
 /-- The replacement cover has a shorter prefix or replaces an exact
 path. At equal length a prefix is the original sequence, so a canonical
-cover would have triggered the unchanged-list branch. -/
-theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {z : Loc Ty}
+cover with the same mark would have triggered the unchanged-list branch. The
+mark only turns on. -/
+theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {crossed : Bool} {z : Loc Ty}
     (valid : Bounded b n z) (canon : Canonical t z) (root : z.root = p.root)
-    (pre : p.steps <+: z.known.steps) (ne : z ≠ .cover p t []) :
-    locScore k z < locScore k (.cover p t []) := by
+    (pre : p.steps <+: z.known.steps) (keeps : z.throughMeasure = true → crossed = true)
+    (ne : z ≠ .cover p t [] crossed) :
+    locScore k z < locScore k (.cover p t [] crossed) := by
   have h := valid.2
   have le := pre.length_le
   cases z with
   | path q => simp only [locScore]; omega
-  | cover q id ss =>
+  | cover q id ss old =>
     obtain ⟨rfl, rfl⟩ := canon
-    have diff : p.steps ≠ q.steps := by
-      intro he
-      have same : q = p := by
+    have mark : old = true → crossed = true := fun e => keeps (by simp [Loc.throughMeasure, e])
+    have marks : old.toNat ≤ crossed.toNat := by
+      cases old with
+      | false => exact Nat.zero_le _
+      | true => rw [mark rfl]; exact Nat.le_refl _
+    have bound : q.steps.length ≤ n := h
+    by_cases he : p.steps = q.steps
+    · have same : q = p := by
         cases p; cases q
         simp only [Loc.root] at root
         simp_all
-      exact ne (by rw [same])
+      have off : old = false ∧ crossed = true := by
+        cases old <;> cases crossed
+        · exact (ne (by rw [same])).elim
+        · exact ⟨rfl, rfl⟩
+        · cases mark rfl
+        · exact (ne (by rw [same])).elim
+      simp only [locScore, off.1, off.2, he, Bool.toNat_false, Bool.toNat_true]
+      omega
     have lt : p.steps.length < q.steps.length := by
       obtain ⟨s, hs⟩ := pre
       change p.steps ++ s = q.steps at hs
       cases s with
-      | nil => exact (diff (by simpa using hs)).elim
+      | nil => exact (he (by simpa using hs)).elim
       | cons a s => rw [← hs, List.length_append, List.length_cons]; omega
     simp only [locScore]
     omega
@@ -1208,7 +1242,7 @@ theorem contribute_progress [DecidableEq Ty] (hk : n ≤ k) (h : Slots b t n ls)
   let same := ls.filter (·.root == l.root)
   let rest := ls.filter (·.root != l.root)
   let p : RPlace Ty := ⟨l.root, Joins.anchor same l.known.steps⟩
-  let cov := Loc.cover p t []
+  let cov := Loc.cover p t [] (l.throughMeasure || same.any Loc.throughMeasure)
   change Progress _ _ _ _ _ (if same.isEmpty then ls ++ [l.asOwn t] else
     if same == [cov] then ls else rest ++ [cov])
   split
@@ -1253,7 +1287,8 @@ theorem contribute_progress [DecidableEq Ty] (hk : n ≤ k) (h : Slots b t n ls)
     simp only [he, hz, List.length_append, List.length_singleton, Nat.le_refl]
   · have ne : z ≠ cov := by intro e; exact changed (by simp [hz, e])
     have lt : locScore k z < locScore k cov :=
-      replace_score hk (h.bounds _ info.1) (h.form _ info.1) hr pre ne
+      replace_score hk (h.bounds _ info.1) (h.form _ info.1) hr pre
+        (fun m => Joins.measured_of (.inr ⟨z, mem, m⟩)) ne
     have he : total (locScore k) ls = total (locScore k) rest + total (locScore k) same :=
       split_root _ _ _
     rw [he, hz]
@@ -1340,8 +1375,10 @@ theorem summarize_step [DecidableEq Ty] {z : Loc Ty} (hk : n ≤ k)
   have pre := (Joins.common_pre l.known.steps z.known.steps).2
   refine ⟨fun _ h => ⟨root ▸ h.1, Nat.le_trans pre.length_le h.2⟩, ⟨rfl, rfl⟩, ?_⟩
   by_cases eq : z = .cover ⟨l.root, commonPrefix l.known.steps z.known.steps⟩ t []
+      (l.throughMeasure || [z].any Loc.throughMeasure)
   · exact .inl eq
-  · exact .inr (replace_score hk valid canon root pre eq)
+  · exact .inr (replace_score hk valid canon root pre
+      (fun m => Joins.measured_of (.inr ⟨z, List.mem_singleton_self z, m⟩)) eq)
 
 theorem asOwn_info (t : Nat × String) (k : Nat) {z : Loc Ty} (hk : n ≤ k) (h : Bounded b n z) :
     (z.asOwn t).root = z.root ∧ Bounded b n (z.asOwn t) ∧ Canonical t (z.asOwn t) ∧
@@ -1646,7 +1683,7 @@ def grow (b : Body Ty) := growth (b.nodes.flatMap (·.evs))
 def ceiling (b : Body Ty) := grow b * (slots b + 1)
 
 def limit (b : Body Ty) :=
-  3 * b.nodes.length * (vars b).length + slots b * (ceiling b + 2)
+  3 * b.nodes.length * (vars b).length + slots b * (ceiling b + 3)
 
 def depth (b : Body Ty) (ex : Joins.Summaries Ty) := grow b * total filled ex
 
@@ -1721,16 +1758,21 @@ theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
 
 theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
     total (points (ceiling b)) (rows b f) ≤ limit b := by
-  let cap := width b * (ceiling b + 2) + 3
+  let cap := width b * (ceiling b + 3) + 3
   have per : ∀ r ∈ rows b f, points (ceiling b) r ≤ (vars b).length * cap := by
     intro r hr
     have hd : Header b r.1 _ r.2 := h r hr
     refine Nat.le_trans (total_le _ _ ?_) (Nat.mul_le_mul_right _ (holder_count hd))
     intro x hx
-    have unit (l : Loc Ty) : locScore (ceiling b) l ≤ ceiling b + 2 := by
-      cases l <;> simp only [locScore] <;> omega
+    have unit (l : Loc Ty) : locScore (ceiling b) l ≤ ceiling b + 3 := by
+      cases l with
+      | path => simp only [locScore]; omega
+      | cover p _ _ crossed =>
+        have one : crossed.toNat ≤ 1 := Bool.toNat_le crossed
+        simp only [locScore]
+        omega
     have below : total (locScore (ceiling b)) x.targets + total (depScore (ceiling b)) x.dependencies ≤
-        width b * (ceiling b + 2) := by
+        width b * (ceiling b + 3) := by
       apply Nat.le_trans _ (Nat.mul_le_mul_right _ (slot_count (hd.2 x hx)))
       unfold occupied
       rw [Nat.add_mul, Nat.mul_comm 2, Nat.mul_assoc]

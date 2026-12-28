@@ -93,7 +93,7 @@ fn boolean_disjunction_fix_keeps_the_first_illegal_pipe() {
         assert_eq!(issue.span().end().value(), start + 1);
         assert_eq!(
             issue.mechanical_fix(),
-            Some(crate::diagnostic_repairs::BOOLEAN_DISJUNCTION_FIX),
+            Some(crate::diagnostic_repairs::DISJUNCTION_FIX),
             "source={bytes:?}"
         );
     }

@@ -1,5 +1,6 @@
 import Whitefoot.Summaries
 import Whitefoot.Float
+import Whitefoot.Scalars
 
 /-!
 # Value equality (OP-16)
@@ -9,11 +10,6 @@ equality types.
 -/
 
 namespace Kernel
-
-/-- Whether an integer lies in the range of its width and signedness. -/
-def inRange (bits : Nat) (signed : Bool) (x : Int) : Bool :=
-  if signed then decide (-((2 : Int) ^ (bits - 1)) ≤ x ∧ x < (2 : Int) ^ (bits - 1))
-  else decide (0 ≤ x ∧ x < (2 : Int) ^ bits)
 
 mutual
 /-- The values of a type, over the machine's values [EXEC-1]: an integer in

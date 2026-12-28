@@ -1,5 +1,4 @@
-//! A walk over the conformance cases for the tests that record what the
-//! active checker does on each, beside a block of the new checker.
+//! A walk over the conformance cases for the tests that record what the checker does on each.
 
 use std::path::{Path, PathBuf};
 
@@ -75,10 +74,19 @@ pub(super) fn check_case(path: &Path) -> Option<String> {
 }
 
 /// Cases vary in cost. Let each free worker take the next case while
-/// keeping the records in input order.
+/// keeping the records in input order. The calling thread takes cases too, so
+/// it runs on a stack as large as the compiler driver's: a test's own thread
+/// has a quarter of it, less than the deepest case's check takes.
 pub(super) fn over_cases<T: Send>(
     cases: &[PathBuf],
     each: impl Fn(&Path) -> T + Sync,
 ) -> Vec<(PathBuf, T)> {
-    crate::in_parallel(cases, |case| (case.clone(), each(case)))
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(crate::WORKER_STACK_BYTES)
+            .spawn_scoped(scope, || crate::in_parallel(cases, |case| (case.clone(), each(case))))
+            .expect("a thread for the walk")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
 }

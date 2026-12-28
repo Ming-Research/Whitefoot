@@ -2,17 +2,18 @@
 
 How an atomic statement locks, releases, watches and wakes the shared objects it names: the lock units, their order, guard watches and wake tests, reservations, and the shared object's header.
 
-### decision each-shared-object-is-one-lock-unit
-Each shared object is one lock unit: a map object is held by entries or whole, and any other object by its one lock.
-- replaced: Lock units derived from a state's declaration, one for each keyed-table field and one for the other fields, was on main; the owner changed it, because a map is now an object of its own, so a statement's targets are its holds.
-- replaced: A pending hold on a local table was on main; the owner changed it, because [TYPE-9] admits maps only as the states of shared objects.
+### decision each-map-field-is-a-lock-unit-of-its-own
+Each map at a struct field path of a shared object's state is a lock unit of its own, held by entries or whole, and all the rest of the state is one.
+- replaced: one lock unit for each shared object, a map being an object of its own, was on main; the owner changed it, because a map is now a field of a state, and unrelated state must not share a lock.
 
-### decision atomic-locks-follow-type-then-identity-order
-A statement takes its locks in one order: types by a static total order, one type's objects by identity, a map's entries in key order; a group is taken at its first use or before the guard.
+### decision atomic-locks-follow-field-order
+A statement locks its state's units in field order, each at first use or before the guard, and an entry alone only where no path changes or ends its key.
 - rejected: an agent proposed ordering by identity alone, with every target taken when the statement begins; the owner rejected it, because that holds the log through every logged write's whole block.
-- rejected: an agent proposed taking a table with header entries at its first use in the block; the owner rejected it, because a block that wrote or released a key's bytes before that use had the take read what it wrote or released, which an adversarial program met as a fault.
-- replaced: Grant-based acquisition, through header grants, was on main; the owner changed it, because several objects in one statement need one global order of types and identities.
+- rejected: an agent proposed taking a table with header entries at its first use; the owner rejected it, because a block that wrote or released a key's bytes before that use had the take read what it wrote or released.
+- replaced: that rejection holding for an entry whose key never changes was on main; the owner changed it, because an entry is taken alone only when its key never changes, so that fault cannot return, and a branch not taken locks nothing.
+- rejected: an agent proposed taking the draft's entries when the statement begins, as the active rules do; the owner rejected it, because a branch not taken would still hold its entry, through any long computation before it, and the parts before it in field order would be taken early too.
 - replaced: Running a twin of the block before the hold, to collect the keys it reaches, was on main; the owner changed it, because a statement now names its entries in its header, so its keys are values when it begins.
+- replaced: locking by type, then object identity, then key was on main; the owner changed it, because a statement now holds the parts of one object, whose fields give them an order that needs no comparison at run time.
 
 ### decision a-statement-releases-its-objects-when-its-block-ends
 A statement releases every object it took when its block ends by any edge, so every taking comes before every release (two-phase locking).
@@ -68,8 +69,9 @@ An ordinary object's watch links sit in buckets, one per distinct wake test, eac
 A shared object's acquisition queue stores only its tail, whose next link is its head.
 - replaced: A separate head pointer beside the tail was on main; the owner changed it, because one pointer leaves room for the reservation in the fixed shared header, and insertion and removal stay constant-time.
 
-### decision claims-queue-in-the-claimants-stack-records
-The claims' circular queue lives in the claimants' stack records, and its tail shares the header's one reservation slot, told apart by the address's low bit.
+### decision claims-queue-in-the-claimants-contexts
+The claims' circular queue lives in one record of each claimant's context, and its tail shares the header's one reservation slot, told apart by the address's low bit.
+- replaced: Keeping the records on the claimants' stacks was on main; the overseer changed it for the owner, because a waiting statement now gives its thread up, and its native stack with it.
 - rejected: an agent proposed growing the header and moving every object's state; the owner rejected it, because the header already fills the 64 bytes before the state, on which emitted code and the cancellation state's address depend.
 - rejected: an agent proposed a global table of claims keyed by object, behind a lock of its own; the owner rejected it, because the claims and the reservation are read only under the object's lock, so one tag test is all the shared slot adds to an admission.
 
@@ -78,9 +80,8 @@ An entry the statement's guard reads is locked alone, never read beside other re
 - rejected: an agent proposed registering the watch before the guard's first evaluation; the owner rejected it, because every statement with a guard would pay for it, whether it waits or not.
 
 ### decision a-map-swap-exchanges-entries-in-place
-A `swap` of two maps exchanges their entries and leaves each map object where it is, so a handle's object stays the map it named.
+A `swap`, a write or an in-place update of a value with maps at struct field paths exchanges the maps' entries and leaves each map where it is.
 - rejected: an agent proposed exchanging the maps by address, storing the new table's address in place of the old; the owner rejected it, because a statement that read a handle orders and waits by that object's identity, and would then lock entries of a map no handle names.
-- replaced: Writing a map value over a table was on main; the owner changed it, because [TYPE-9] now admits no such expression, so a map swap is the exchange.
 
 ### decision a-whole-hold-reads-an-absent-key-as-shared-none
 Under a whole hold, a read of an absent key reads a shared `None` and allocates nothing; a write makes the key's cell, and a cell left `None` is given back at release.
@@ -93,15 +94,15 @@ A map borrow makes its cell only where its context may write its root and, forme
 - rejected: an agent proposed making table hold descriptors thread-safe for concurrent readers; the owner rejected it, because a read needs only the stable index and the immutable `None`, so the synchronization would cost an operation that needs none.
 - rejected: an agent proposed running no call that selects an entry beside another reader of the map; the architect rejected it for the owner, because a selection for a reading call needs no write, so legal parallelism would be lost.
 
-### decision lazy-type-groups-keep-a-taken-word
-A lazily taken type group keeps its taken state in one naturally aligned word; eager groups and direct single-entry targets need no taken flag.
-- rejected: an agent proposed one Boolean frame slot for each target; the owner rejected it, because under the then rule of uniform alignment, a one-bit address forced the function frame into one aggregate and kept entry copies in LLVM (data: `research/investigations/shared-state/DESIGN.md`).
+### decision lazy-lock-units-keep-a-taken-word
+A lazily taken lock unit keeps its taken state in one naturally aligned word; a unit taken before the guard needs no taken flag.
+- rejected: an agent proposed one Boolean frame slot for each unit; the owner rejected it, because under the then rule of uniform alignment, a one-bit address forced the function frame into one aggregate and kept entry copies in LLVM (data: `research/investigations/shared-state/DESIGN.md`).
 
 ### decision cancellation-state-is-one-ordinary-shared-unit
 Cancellation sources, watches and `SharedRead` views share one ordinary shared unit whose `Bool` it protects, with an atomic mirror for host waits published while it is held.
 - rejected: an agent proposed registering host waits under the cancellation unit; the owner rejected it, because guards need stable state under the lock, while host waits, found when the source fires, must stay outside that lock.
 
-### decision the-lock-ledger-reports-when-groups-are-taken
-`whitefootc --lock-ledger` reports each atomic statement's ordered target groups and whether each is taken before the guard, on every body path, on some, or never, from lowering's own requests.
-- rejected: an agent proposed a warning when a target is used early; the owner rejected it, because early use is often intended.
-- rejected: an agent proposed a separate source analysis; the owner rejected it, because it could disagree with the groups the code actually takes.
+### decision the-lock-ledger-reports-when-units-are-taken
+`whitefootc --lock-ledger` reports each atomic statement's ordered lock units, and whether each is taken before the guard, on every path, on some or never, from lowering's requests.
+- rejected: an agent proposed a warning when a unit is used early; the owner rejected it, because early use is often intended.
+- rejected: an agent proposed a separate source analysis; the owner rejected it, because it could disagree with the units the code actually takes.

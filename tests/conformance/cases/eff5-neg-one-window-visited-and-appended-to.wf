@@ -1,0 +1,18 @@
+fn idle(w: &Slots<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn both<fn visit(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len)>(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit writes(a.filled), writes(a.len), writes(b.len), writes(b.next) contract {
+  requires b^.len < b^.cap;
+} {
+  place_back(window: b, value: 7_u64);
+  visit(w: a);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let s = slots_new::<u64, 4>();
+  place_back(window: &s, value: 2_u64);
+  both::<fn idle>(a: &s, b: &s);
+  return std::process::exit_status(code: 0_u8);
+}

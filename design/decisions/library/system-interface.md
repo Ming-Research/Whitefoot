@@ -3,7 +3,7 @@
 How a program reaches its host: the host modules' values and functions, the invocation's inputs, host order, resource cleanup, host bytes and error text.
 
 ### decision host-access-is-ordinary-values-and-functions
-Host interactions use ordinary values and functions with no source-language exception, and a host function that may suspend its context declares `waits` like any waiting function.
+Host functions follow ordinary call rules, declare `waits` if they may suspend, access program state only through arguments within their effect rows and return handles as ordinary owned values.
 - rejected: an agent proposed raw syscall numbers and integer descriptors in source; the owner rejected it, because they expose forgeable identity and unchecked host access outside the ordinary ownership boundary.
 - rejected: an agent proposed ambient mutable host access absent from a function's parameters; the owner rejected it, because it hides channels of state between functions that the declared effect row cannot describe.
 - rejected: an agent proposed one permanently retained Process object borrowed by every operation; the owner rejected it, because it serializes unrelated state, while an explicit shared operand stands for only the state its operations share.
@@ -11,14 +11,19 @@ Host interactions use ordinary values and functions with no source-language exce
 - replaced: A set of compiler qualification tables, semantic operation identities, target-specific source guarantees and completion-policy classes was on main; the owner changed it, because a linked body must implement its ordinary declaration, and its origin grants no extra rule.
 - rejected: an agent proposed classing a host function's suspension by where the operation is implemented; the owner rejected it, because a special category made to repair one resource interface would become a permanent second ownership and proof model.
 
+### decision host-outcomes-follow-contracts-and-permitted-histories
+Host outcomes and writes through arguments are execution inputs constrained only by the function's contract and the histories appendix B permits.
+- rejected: an agent proposed a type property and a built-in bound for snapshot export; the owner rejected it, because a single host operation would then require its own core typing rule and proof obligations.
+- rejected: an agent proposed a separate snapshot export capability outside the safety guarantee; the owner rejected it, because an accepted program must retain the safety guarantee across host calls.
+
 ### decision generic-host-functions-follow-generic-rules
-Host functions may declare type parameters under the ordinary generic rules; the build supplies one shared definition, or specialized ones where concrete layouts are needed.
-- rejected: an agent proposed that every instance of a generic host function share one implementation; the owner rejected it, because releasing a map reserve needs no traversal of the value type, while a typed encoder needs its concrete owned layout.
-- rejected: an agent proposed another source function kind for generic host functions; the owner rejected it, because the ordinary generic rules already cover both a release that needs no layout and an encoder that needs a concrete one.
+Host functions may declare type parameters under the ordinary generic rules.
+- rejected: an agent proposed another source function kind for generic host functions; the owner rejected it, because ordinary generic parameters and bounds already express the interface of `release_map_reserve`.
 
 ### decision host-order-follows-overlapping-footprints
 Two host operations of one context take effect in order exactly when their footprints overlap with a write; operations with disjoint footprints have no host order.
 - rejected: an agent proposed keeping sequential host order under overlap; the owner rejected it, because host order belongs to the interface through the state its operations share, and statement order would forbid overlapping any two host statements or need a hidden global order.
+- rejected: an agent proposed that the draft permit no overlap for a loop with host effects whose iterations are not proved to finish; the overseer rejected it for the owner, because the language has no proof that code finishes, so almost no loop with output could run in parallel.
 
 ### decision host-resource-owners-close-explicitly
 An owner that must close a native resource is declared linear and closes through an explicit consuming function, while the drop of a fieldless opaque struct is empty.

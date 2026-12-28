@@ -1,5 +1,10 @@
 # Part L5 of the Lean model: the proofs of the operation table's statements
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L5/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 493 (L5) models chapter 8 of `spec/next/kernel-spec.md`, the operation
 table, in the library `Whitefoot` in `proof/`: each row as a function of part
 L1's values (`Whitefoot/OpRows.lean`, `OpRowsFloat.lean`, `OpWindows.lean`,
@@ -138,8 +143,8 @@ graph LR
 | 863 | `Values.lean` | `ResultsInResultType` | none | Proved with no premise. `ResultsInResultType` as first written did not hold at an inventory without the prelude's `Bool` and was restated over a program's inventory ("Fixes to the shared statements"). Row by row (`Values.RowResultsTyped`), one lemma per shape of row: `wrap_mem` for the wrap and bit rows, whose value is `ofTwos`, a wrap; `clampTo`; the exact rows' values under their Domain; each float row's encoding below 2^width, which for a rounded result rests on the rounding's bound (`Values.floorLog_below`, `Values.roundBinary_m_lt`, `Values.roundBits_lt`: `roundBits` encodes below 2^width at any positive numerator and denominator), which item 859 may import; the conversions through `Values.cvtValue_isValueOf`. |
 | 859 | `Rounding.lean` | `RoundIsRounding`, `IntToFloatDerivedDomainSound`, `FloatConversionOutsideDomainFinite` | none | `RoundIsRounding` is the longest of L5; `IsRounding` is at `Float.lean`:431. The other two unfold `cvtDomain` and `exactBits?` by `convClass` |
 | 860 | `Accumulate.lean` | the five `AccumulationIdentity…` statements, `AccumulationIdentityLaws` | none | `Family.ofRow` ties the combination to `row.eval` (`OpTable.lean`:178-185); `wrap_add_wrap` and `wrap_mul_wrap` give the wrap rows' associativity, and the bit rows go through `bitwiseK` (`Numeric.lean`:206) by induction on the bits |
-| 861 | `WindowFacts.lean` | `WindowRowFactsSound`, proved; `Layouts.HeadsFollowShapes` and `Layouts.ReadsBack` of the machine's layout | none | each row's facts from the view its layout reads back after the row stores it (`stored_view`): the stored view keeps the length at most the capacity, the head below a positive capacity and, outside a ring, at 0. The machine's layout reads back what it stores (`machine_readsBack`): the measures are read as written, and the slots `View.slots` lays out from the head are read back as the elements, exactly the length's number of them filled, since the rotation by the head is one to one (`viewCore_slots`, `count_rot`). A measure is the view's by `WindowLayout.measure`'s definition, so `LayoutMeasuresAgree` is not needed, nor `SubscriptInBoundsSelectsFilled`, which no fact reads |
-| 862 | `Windows.lean` | `PagedReplacementCopiesBounded`, `PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `LayoutMeasuresAgree`, `ClearReleasesInOrder`, `FreeEmptyReleasesNoElement` | none | unfolding `pagedGrowthCopies`, `pageLength`, `WindowLayout.view` and the two rows |
+| 861 | `WindowFacts.lean` | `WindowRowFactsSound`, proved; `Layouts.HeadsFollowShapes` and `Layouts.ReadsBack` of the machine's layout | none | each row's facts from the view its layout reads back after the row stores it (`stored_view`): the stored view keeps the length at most the capacity, the head zero or below the capacity and, outside a ring, at 0. The machine's layout reads back what it stores (`machine_readsBack`): the measures are read as written, and the slots `View.slots` lays out from the head are read back as the elements, exactly the length's number of them filled, since the rotation by the head is one to one (`viewCore_slots`, `count_rot`). A measure is the view's by `WindowLayout.measure`'s definition, so `LayoutMeasuresAgree` is not needed, nor `SubscriptInBoundsSelectsFilled`, which no fact reads |
+| 862 | `Windows.lean` | `PagedReplacementCopiesBounded`, `PageLengthBound`, `SubscriptInBoundsSelectsFilled`, `WindowMeasuresBounded`, `EntryOffsetsInjective`, `LayoutMeasuresAgree`, `ClearReleasesInOrder`, `FreeEmptyReleasesNoElement` | none | unfolding `pagedGrowthCopies`, `pageLength`, `WindowLayout.view` and the two rows; for the entries of a key set, that an entry's place holds its whole key and a valid set holds no key twice |
 | 855 | `Compose.lean` | `ResultFactsSoundExact`, `ResultFactsSoundIntOther` and `ResultFactsSound`. This completed the original 35 L5 rows | none | Apply the two integer-group implications to `cornerHullExact` and combine their results with `resultFactsSoundRest` by `rowFactsSound_of_groups`, then add the facts at operands of one value by `Singles.lean`'s `singleFacts_sound` |
 
 `ResultFactsSound` is proved from three statements of
@@ -166,8 +171,11 @@ is one value, the row's integer result there (`ScalarRow.singleFacts`).
 - the operands a row decodes: `ScalarRow.eval_some` (a value only where the
   row decodes its operands and its Domain holds), `int1?_some`,
   `int2?_some`, `sint1?_some`, `intShift?_some`, the operand types that come
-  with them (`OperandsTyped.int1`, `.int2`, `.shift`), and the integer type
-  a step's facts read (`FactCtx.intTy?_of_tys`, `atIntTy_of`);
+  with them (`OperandsTyped.one`, `.int1`, `.int2`, `.shift`), and the integer
+  type a step's facts read (`FactCtx.intTy?_of_tys`, `atIntTy_of`);
+- an integer type's range (`IntTy.lo_of_signed`, `IntTy.lo_le_zero`,
+  `inRange_iff`, ...), and the values that stay in it: `min_mem`, `max_mem`,
+  `clampTo_mem`, `fdivNat_mem` and `mulhi_mem`;
 - what a relation means in an application's environment: `Term.arith`
   gives the value of a term of integer literals, names, `+`, `-` and `*`,
   and `evalVal_arith` that L7's evaluation gives that value;
@@ -179,8 +187,14 @@ is one value, the row's integer result there (`ScalarRow.singleFacts`).
 - wrap_T: `wrap_mem`, `wrap_of_mem`, `wrap_emod`, `wrap_congr`,
   `wrap_add_wrap` and `wrap_mul_wrap` with their right-hand forms;
 - monotonicity: `MonotoneOnParts.of_le` for an expression nondecreasing in
-  each operand, `monotoneOnParts_add`, and operand values drawn from their
-  parts (`inParts1`, `inParts2`, `parts2_nonempty`);
+  each operand, `monotoneOnParts_add`, `monotoneOnParts_one` and
+  `monotoneOnParts_two` for one monotone over each part (`MonoOn`, with
+  `monoOn_mul_left` and its companions for `*`, abs and the shifts), operand
+  values drawn from their parts (`inParts1`, `inParts2`), nonempty parts
+  (`parts2_nonempty`, `splitSigned_nonempty`, `shiftItv_nonempty`), and the
+  bound a hull gives (`hull1_mem`, `hull2_mem`);
+- the prelude's enums without payload fields at a program's inventory
+  (`hasType_tag`, `hasType_bool`);
 - two rows' facts as the pattern: `rowAdd_facts_sound`, with no premise, and
   `rowAddWrap_facts_sound`, with `CornerHullExact` as its premise. Item 858
   started with `+wrap` done.

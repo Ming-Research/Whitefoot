@@ -1,0 +1,23 @@
+fn walk<const cn: u64>(v: &Array<Array<u64, 4>, 8>, out: &u64, more: Bool) -> result: unit writes(out) contract {
+  define next = cn + 1_u64;
+  requires cn < 7_u64;
+  requires forall every(k in 0_u64..4_u64): v^[next][k] <= 18446744073709551615_u64;
+} {
+  set out^ = 1_u64;
+  if more {
+    let stop = False();
+    walk::<5>(v: v, out: out, more: stop);
+  }
+  return unit;
+}
+
+fn top(v: &Array<Array<u64, 4>, 8>) -> result: unit pure {
+  let o = 0_u64;
+  let more = True();
+  walk::<3>(v: v, out: &o, more: more);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

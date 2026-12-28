@@ -4,15 +4,15 @@
 
 mod atomic_groups;
 mod contexts;
-mod held_placement;
 mod merged_parameters;
-mod overlap_storage;
+pub(crate) mod overlap_storage;
+mod overlap_table;
 mod property_layout;
 mod wake;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits,
+    CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits,
     FinalizeOutcome, OverlapLowering, ParseLimits, ParseOutcome, RecursionBudget,
     ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
     TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, parse, resolve,
@@ -660,7 +660,7 @@ pub(crate) fn with_checked<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -680,7 +680,7 @@ pub(crate) fn with_checked<ResultValue>(
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
         panic!("lowering test source must resolve");
     };
-    let outcome = check_semantics(&resolved);
+    let outcome = check_semantics(&resolved, crate::VerdictScope::Bundle);
     let SemanticOutcome::Complete(checked) = outcome else {
         panic!("lowering test source must check: {outcome:?}");
     };
@@ -1673,25 +1673,29 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn source_proof_is_erased_before_typed_ir() {
-    let source = br#"fn plain(left: u64, left_limit: u64, middle: u64, middle_limit: u64, right: u64, right_limit: u64) -> result: unit pure contract {
-  requires left <= left_limit;
-  requires middle <= middle_limit;
-  requires right <= right_limit;
+    // The entering state alone does not order the two products [DER-3], so
+    // the certificate is needed.
+    let source = br#"fn plain(scale: u64, low: u64, high: u64) -> result: u64 pure contract {
+  requires scale <= 1000_u64;
+  requires high <= 1000_u64;
+  requires low <= high;
 } {
-  return unit;
+  let bottom = scale * low;
+  let top = scale * high;
+  return bottom +wrap top;
 }
 
-fn prove_only(left: u64, left_limit: u64, middle: u64, middle_limit: u64, right: u64, right_limit: u64) -> result: unit pure contract {
-  requires left <= left_limit;
-  requires middle <= middle_limit;
-  requires right <= right_limit;
+fn prove_only(scale: u64, low: u64, high: u64) -> result: u64 pure contract {
+  requires scale <= 1000_u64;
+  requires high <= 1000_u64;
+  requires low <= high;
 } {
-  invariant combined: left + middle + right <= left_limit + middle_limit + right_limit {
-    use (left <= left_limit);
-    use (middle <= middle_limit);
-    use (right <= right_limit);
+  let bottom = scale * low;
+  let top = scale * high;
+  invariant ordered: bottom <= top {
+    use scale times (low <= high);
   }
-  return unit;
+  return bottom +wrap top;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -1840,7 +1844,7 @@ fn main() -> status: std::process::ExitStatus pure {
             .expect("impossible declaration");
         assert!(matches!(
             impossible.body_disposition,
-            crate::semantic::CheckedBodyDisposition::Uninhabited { .. }
+            crate::semantic::CheckedBodyDisposition::Uninhabited
         ));
         assert!(impossible.body.iter().flatten().any(|statement| matches!(
             statement,
@@ -1891,7 +1895,7 @@ fn a_buffer_release_retains_its_owned_storage_type() {
 /// and `{STEP}` varied per case.
 pub(crate) fn byte_walk_source(middle: &str, step: &str) -> Vec<u8> {
     format!(
-        "fn main() -> status: std::process::ExitStatus pure {{\n  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);\n  let mark = 88_u8;\n  let seen = 0_u64;\n  let stop = data.inner.len;\n  let cursor = 0_u64;\n  loop @walk {{\n    let done = cursor >= stop;\n    if done {{\n      break @walk;\n    }}\n    let byte = data.inner[cursor];\n{middle}    set cursor = cursor +wrap {step};\n  }}\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        "fn main() -> status: std::process::ExitStatus pure {{\n  let fill = opaque_u8(value: 97_u8);\n  let data = box_array_filled::<u8>(count: 64_u64, value: fill);\n  let mark = 88_u8;\n  let seen = 0_u64;\n  let stop = data.inner.len;\n  let cursor = 0_u64;\n  loop @walk {{\n    let done = cursor >= stop;\n    if done {{\n      break @walk;\n    }}\n    let byte = data.inner[cursor];\n{middle}    set cursor = cursor +wrap {step};\n  }}\n  return std::process::exit_status(code: 0_u8);\n}}\n\nfn opaque_u8(value: u8) -> result: u8 pure {{\n  return value;\n}}\n"
     )
     .into_bytes()
 }
@@ -1919,9 +1923,8 @@ fn probe_needle_counts(program: &IrProgram) -> Vec<usize> {
 
 #[test]
 fn indexed_aliases_select_one_private_family_and_one_block_per_resolved_root() {
-    let source =
-        include_bytes!("../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
-    with_ir_mode(source, OverlapLowering::On, |program| {
+    let source = crate::backend::tests::indexed_reductions::aliased_updates_of_one_operation();
+    with_ir_mode(source.as_bytes(), OverlapLowering::On, |program| {
         for (name, count, blocked) in [
             ("calls", 1, true),
             ("direct", 1, false),
@@ -2132,7 +2135,7 @@ fn nested_indexed_aliases_capture_enclosing_blocks_and_dense_families() {
                     definitions
                         .iter()
                         .find_map(|(result, operation)| {
-                            matches!(operation, IrOperation::SliceFromRun { run } if *run == cells)
+                            matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == cells)
                                 .then_some(*result)
                         })
                         .expect("the indexed range comes from the leaf's cells")
@@ -2339,6 +2342,11 @@ fn keyed_atomic_insertion_flags_follow_resolved_writes() {
   stamp: u64;
 }
 
+struct Stores {
+  counters: ConcurrentHashMap<Counter>;
+  wrappers: ConcurrentHashMap<Option<Counter>>;
+}
+
 const key: Array<u8, 1> =[97_u8];
 
 fn replace(slot: &Option<Counter>) -> result: unit writes(slot) {
@@ -2379,10 +2387,11 @@ fn present(slot: &Option<Counter>) -> result: Bool reads(slot) {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Counter>(capacity: 1_u64);
+  let store_map = map_new::<Counter>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<Counter>>(value: move store_map);
   let k = &key[0_u64..1_u64];
-  atomic t = &store[k] {
-    match t^ {
+  atomic t = &store {
+    match t^[k] {
       Some(value: v) => {
         set v^.stamp = v^.stamp +wrap 1_u64;
       }
@@ -2390,22 +2399,22 @@ fn main() -> status: std::process::ExitStatus pure waits {
       }
     }
   }
-  atomic t = &store[k] {
+  atomic t = &store {
     let value = Counter(stamp: 0_u64);
-    set t^ = Some<Counter>(value: value);
+    set t^[k] = Some<Counter>(value: value);
   }
-  atomic t = &store[k] {
-    set t^ = None<Counter>();
+  atomic t = &store {
+    set t^[k] = None<Counter>();
   }
-  atomic t = &store[k] {
-    replace(slot: t);
+  atomic t = &store {
+    replace(slot: &t^[k]);
   }
-  atomic t = &store[k] {
-    let ref_value = &t^;
+  atomic t = &store {
+    let ref_value = &t^[k];
     set ref_value^ = None<Counter>();
   }
-  atomic t = &store[k] {
-    match t^ {
+  atomic t = &store {
+    match t^[k] {
       Some(value: v) => {
         let stamp = v^.stamp;
       }
@@ -2413,20 +2422,20 @@ fn main() -> status: std::process::ExitStatus pure waits {
       }
     }
   }
-  atomic t = &store[k] {
-    match t^ {
+  atomic t = &store {
+    match t^[k] {
       Some(value: v) => {
         let ref_value = &v^.stamp;
         set ref_value^ = 2_u64;
       }
       None() => {
         let value = Counter(stamp: 0_u64);
-        set t^ = Some<Counter>(value: value);
+        set t^[k] = Some<Counter>(value: value);
       }
     }
   }
-  atomic t = &store[k] {
-    match t^ {
+  atomic t = &store {
+    match t^[k] {
       Some(value: v) => {
         let ref_value = &v^.stamp;
         set ref_value^ = 2_u64;
@@ -2435,8 +2444,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
       }
     }
   }
-  atomic t = &store[k] {
-    match t^ {
+  atomic t = &store {
+    match t^[k] {
       Some(value: v) => {
         payload(value: v);
       }
@@ -2444,45 +2453,60 @@ fn main() -> status: std::process::ExitStatus pure waits {
       }
     }
   }
-  atomic t = &store[k] {
-    bump_through(slot: t);
-  }
-  atomic t = &store[k] when present(slot: t) {
-    let ref_value = &t^;
-  }
-  let wrappers = shared_map_new::<Option<Counter>>(capacity: 1_u64);
-  atomic t = &store[k], u = &wrappers[k] {
-    let value = Counter(stamp: 1_u64);
-    set t^ = Some<Counter>(value: value);
-    match u^ {
-      Some(value: v) => {
-        set t = &v^;
-        set t^ = None<Counter>();
-      }
-      None() => {
-        return std::process::exit_status(code: 0_u8);
-      }
-    }
+  atomic t = &store {
+    bump_through(slot: &t^[k]);
   }
   return std::process::exit_status(code: 0_u8);
 }
+
+fn guarded(store: &Shared<ConcurrentHashMap<Counter>>, k: &[u8]) -> result: unit reads(store), reads(k) waits {
+  atomic t = &store^ when present(slot: &t^[k]) {
+    let ref_value = &t^[k];
+  }
+  return unit;
+}
+
+fn rebound(k: &[u8]) -> result: unit reads(k) waits {
+  let counters = map_new::<Counter>(capacity: 1_u64);
+  let wrappers = map_new::<Option<Counter>>(capacity: 1_u64);
+  let stores = Stores(counters: move counters, wrappers: move wrappers);
+  let both = shared_new::<Stores>(value: move stores);
+  atomic s = &both {
+    let slot = &s^.counters[k];
+    let value = Counter(stamp: 1_u64);
+    set slot^ = Some<Counter>(value: value);
+    match s^.wrappers[k] {
+      Some(value: v) => {
+        set slot = &v^;
+        set slot^ = None<Counter>();
+      }
+      None() => {
+        return unit;
+      }
+    }
+  }
+  return unit;
+}
 "#;
     with_ir(source, |program| {
-        let flags = function(program, "main")
-            .blocks()
-            .iter()
-            .flat_map(|block| block.instructions())
-            .filter_map(|instruction| match instruction {
-                IrInstruction::Define {
-                    operation: IrOperation::TableLockEntry { read, inserts, .. },
-                    ..
-                } => Some((*read, *inserts)),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let (single, rebound) = flags.split_at(11);
+        let flags = |name: &str| {
+            function(program, name)
+                .blocks()
+                .iter()
+                .flat_map(|block| block.instructions())
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Define {
+                        operation: IrOperation::TableLockEntry { read, inserts, .. },
+                        ..
+                    } => Some((*read, *inserts)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        // The statement that matches the entry and inserts one where there is
+        // none selects it twice, and both selections may insert.
         assert_eq!(
-            single,
+            flags("main"),
             [
                 (false, false),
                 (false, true),
@@ -2491,24 +2515,49 @@ fn main() -> status: std::process::ExitStatus pure waits {
                 (false, true),
                 (true, false),
                 (false, true),
-                (false, false),
-                (false, false),
-                (false, false),
                 (false, true),
+                (false, false),
+                (false, false),
+                (false, false),
             ]
         );
-        // A target whose reference the body rebinds keeps the whole-entry
-        // write it made before; the other target's write stays in its payload.
-        let mut rebound = rebound.to_vec();
-        rebound.sort_unstable();
-        assert_eq!(rebound, [(false, false), (false, true)]);
+        // A wait on a key the map does not hold takes the entry's place in it.
+        let guarded = flags("guarded");
+        assert!(!guarded.is_empty() && guarded.iter().all(|flags| *flags == (false, true)), "{guarded:?}");
+        // A map whose entry reference the body rebinds keeps the whole-entry
+        // write made through it before; the other map's write stays in its
+        // entry's payload. The first map's entry is taken where a statement
+        // first reaches it, and the next that does takes it unless it is held.
+        assert_eq!(flags("rebound"), [(false, true), (false, true), (false, false)]);
     });
+}
+
+/// Whether each selection of a map's entry, or of a key set's entries, in
+/// `function` is made to write, in order.
+fn map_selections(function: &IrFunction) -> Vec<bool> {
+    function
+        .blocks()
+        .iter()
+        .flat_map(|block| block.instructions())
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Define {
+                operation: IrOperation::MapOwnEntry { .. } | IrOperation::MapOwnEntries { .. },
+                ..
+            } => Some(true),
+            IrInstruction::Define {
+                operation: IrOperation::TableHeldEntry { write, .. } | IrOperation::TableHeldEntries { write, .. },
+                ..
+            } => Some(*write),
+            _ => None,
+        })
+        .collect()
 }
 
 /// [SHARE-2] in a function that may write a map, a selection formed as the
 /// argument of a call that writes nothing through it makes no cell and notes
-/// no key, for one entry and for a key set's. One handed to a call that
-/// writes, and one bound to a name, select to write.
+/// no key, for one entry and for a key set's, and so does one bound to a name
+/// only calls that read use. One handed to a call that writes, or bound to a
+/// name such a call uses, selects to write.
 #[test]
 fn a_selection_handed_to_a_reading_call_writes_nothing_of_the_map() {
     let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
@@ -2533,12 +2582,20 @@ fn count(entries: &Entries<u8>) -> result: u64 reads(entries) {
   return entries^.len;
 }
 
+fn put_all(entries: &Entries<u8>) -> result: unit writes(entries) {
+  for (i in 0_u64..entries^.len) {
+    set entries^[i] = Some<u8>(value: 2_u8);
+  }
+  return unit;
+}
+
 fn one_entry(map: &ConcurrentHashMap<u8>) -> result: unit writes(map) {
   let key = &names[0_u64..1_u64];
   let first = look(slot: &map^[key]);
   put(slot: &map^[key]);
   let named = &map^[key];
   let second = look(slot: named);
+  put(slot: named);
   return unit;
 }
 
@@ -2546,12 +2603,14 @@ fn key_set(map: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(key
   let read = count(entries: &map^[keys^]);
   let named = &map^[keys^];
   let again = count(entries: named);
+  put_all(entries: named);
   map_clear::<u8>(map: map);
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 2_u64);
   atomic t = &store {
     one_entry(map: t);
@@ -2561,21 +2620,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 "#;
     with_ir(source, |program| {
-        let selections = |name| {
-            function(program, name)
-                .blocks()
-                .iter()
-                .flat_map(|block| block.instructions())
-                .filter_map(|instruction| match instruction {
-                    IrInstruction::Define {
-                        operation:
-                            IrOperation::TableHeldEntry { write, .. } | IrOperation::TableHeldEntries { write, .. },
-                        ..
-                    } => Some(*write),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        };
+        let selections = |name| map_selections(function(program, name));
         assert_eq!(selections("one_entry"), [false, true, true]);
         assert_eq!(selections("key_set"), [false, true]);
     });
@@ -2592,6 +2637,8 @@ fn read(store: &Shared<ConcurrentHashMap<u8>>, keys: &KeySet) -> result: unit re
   atomic t = &store^ {
     let a = &t^[first];
     let b = &t^[second];
+    let through_first = a^;
+    let through_second = b^;
     let copied = t^[first];
     let es = &t^[keys^];
     let unused = es^.len;
@@ -2599,73 +2646,32 @@ fn read(store: &Shared<ConcurrentHashMap<u8>>, keys: &KeySet) -> result: unit re
   return unit;
 }
 
+fn write(map: &ConcurrentHashMap<u8>, key: &[u8]) -> result: unit reads(key), writes(map) {
+  doc "A write of a whole entry through a map reference selects it to write.";
+  set map^[key] = Some<u8>(value: 8_u8);
+  return unit;
+}
+
 fn main() -> status: std::process::ExitStatus pure waits {
-  doc "A whole-entry write retains its materializing selector before the read-only helper.";
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 2_u64);
   let first = &names[0_u64..1_u64];
   key_set_insert(keys: &keys, key: first);
   atomic t = &store {
-    set t^[first] = Some<u8>(value: 8_u8);
+    write(map: t, key: first);
   }
   read(store: &store, keys: &keys);
   return std::process::exit_status(code: 0_u8);
 }
 "#;
     with_ir(source, |program| {
-        let reader = function(program, "read");
-        let selections = reader
-            .blocks()
-            .iter()
-            .flat_map(|block| block.instructions())
-            .filter_map(|instruction| {
-                if let IrInstruction::Define {
-                    operation: IrOperation::TableHeldEntry { write, .. },
-                    ..
-                } = instruction
-                {
-                    Some(*write)
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>();
         assert_eq!(
-            selections,
-            [false, false, false],
-            "whole-map readers must never materialize cells"
+            map_selections(function(program, "read")),
+            [false, false, false, false],
+            "readers of a whole map must never materialize cells"
         );
-        let entries = reader
-            .blocks()
-            .iter()
-            .flat_map(|block| block.instructions())
-            .filter_map(|instruction| match instruction {
-                IrInstruction::Define {
-                    operation: IrOperation::TableHeldEntries { write, .. },
-                    ..
-                } => Some(*write),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            entries,
-            [false],
-            "borrowed entries must be selected to read"
-        );
-        let writer = function(program, "main");
-        assert!(
-            writer
-                .blocks()
-                .iter()
-                .flat_map(|block| block.instructions())
-                .any(|instruction| matches!(
-                    instruction,
-                    IrInstruction::Define {
-                        operation: IrOperation::TableHeldEntry { write: true, .. },
-                        ..
-                    }
-                ))
-        );
+        assert_eq!(map_selections(function(program, "write")), [true]);
     });
 }
 
@@ -2705,7 +2711,8 @@ fn rebound(table: &ConcurrentHashMap<u8>, replacement: &ConcurrentHashMap<u8>, k
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 1_u64);
+  let store_map = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let count = 0_u8;
   let key = &names[0_u64..1_u64];
   atomic t = &store {
@@ -2726,24 +2733,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
             ("rebound", vec![false, true]),
             ("main", vec![true]),
         ] {
-            let selections = function(program, name)
-                .blocks()
-                .iter()
-                .flat_map(|block| block.instructions())
-                .filter_map(|instruction| {
-                    if let IrInstruction::Define {
-                        operation: IrOperation::TableHeldEntry { write, .. },
-                        ..
-                    } = instruction
-                    {
-                        Some(*write)
-                    } else {
-                        None
-                    }
-                })
-                .collect::<Vec<_>>();
             assert_eq!(
-                selections, expected,
+                map_selections(function(program, name)),
+                expected,
                 "{name}: materialization follows the selection root"
             );
         }
@@ -3313,7 +3305,7 @@ fn run_borrows_below_range_elements_keep_the_outer_projection() {
 
 #[test]
 fn indexed_field_families_share_the_root_length_and_keep_distinct_projections() {
-    let source = include_bytes!("../../../tests/conformance/cases/par2-pos-indexed-fields.wf");
+    let source = include_bytes!("../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
     with_ir_mode(source, OverlapLowering::On, |program| {
         for name in ["reduce", "different_maps"] {
             let function = program
@@ -3531,8 +3523,8 @@ fn indexed_helper_calls_share_root_blocks_remap_arguments_and_fill_mark_sentinel
                 fields.sort();
                 assert_eq!(fields, [vec![1], vec![2], vec![3]]);
                 assert!(definitions.iter().any(|(_, operation)| {
-                    matches!(operation, IrOperation::SliceFromBuffer { buffer } if *buffer == block)
-                }), "direct updates project from the same root passed to the helper");
+                    matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == block)
+                }), "direct updates project from the same root passed to the helper: {name}");
                 for (_, operation) in &definitions {
                     if let IrOperation::IndexedAddress { private, .. } = operation {
                         assert!(
@@ -3578,7 +3570,6 @@ fn direct_run_places_emit_the_borrowed_element_address() {
 
 fn borrowed_access(values: &{storage}, item: u64, slot: u64) -> result: u64 writes(values) contract {{
   requires item < {outer_bound};
-  requires slot < {selector}.len;
 }} {{
   doc "Read and replace the same element through its bound range reference.";
   let part = &{selector};

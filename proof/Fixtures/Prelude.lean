@@ -12,6 +12,15 @@ open Kernel
 private def u8 := Ty.int 8 false
 private def slots := Ty.prelude "Slots" [u8] [.lit 2]
 
+/-- Of the types, `footprint` reads the invariants they carry; the prelude's
+types carry none. -/
+local instance : TypeSys Ty where
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads _ _ _ := []
+
 #guard Prelude.functions.length == 47
 #guard Prelude.functions.all fun f => f.block.isSome
 #guard (Prelude.readFunctions ["fn f() -> result: unit pure; extra"]).isNone
@@ -46,7 +55,7 @@ private def flagIs (b : Bool) (name : String) :=
   b.supplied && !fn.host && fn.body.isNone &&
   b.params.map (·.mode) == [.rangeRef, .owned] &&
   b.results == [Ty.prelude "Box" [Ty.prelude "Segments" [u8]]] &&
-  b.row == [⟨.reads, "lengths", []⟩] &&
+  b.row == [{ cat := .reads, root := "lengths", steps := [] }] &&
   match b.ensures[2]?.map RelClause.stated with
   | some (.range c) =>
     c.name == "filled" && c.binders.map (·.var) == ["d", "k"] && c.concl.length == 1
@@ -56,7 +65,8 @@ private def flagIs (b : Bool) (name : String) :=
 #guard (Prelude.instanceOf "array_filled" [Ty.prelude "Shared" [u8]] [.lit 2]).isNone
 #guard (Prelude.direct "clear" [slots] []).any fun fn =>
   let b := fn.boundary
-  b.row == [⟨.writes, "window", [.part .filled]⟩, ⟨.writes, "window", [.measure "len"]⟩] &&
+  b.row == [{ cat := .writes, root := "window", steps := [.part .filled] },
+    { cat := .writes, root := "window", steps := [.measure "len"] }] &&
   match b.ensures[1]?.map RelClause.stated with
   | some (.rel (.cmp .eq (.measure (.deref (.name "window")) "cap")
       (.measure (.deref (.entry (.name "window"))) "cap"))) => true
@@ -114,8 +124,8 @@ private def flagIs (b : Bool) (name : String) :=
   | _ => false
 
 #guard (Prelude.specializationOf "place_back" [slots, u8]).bind Prelude.Specialization.writes ==
-  some [("window", { path := [], selection := .window "next" }),
-        ("window", { path := [], selection := .measure "len" })]
+  some [("window", { path := [], selection := .measure "len" }),
+        ("window", { path := [], selection := .window "next" })]
 
 -- REL-6 gives the same requirement at a call and at a binding with
 -- renamed parameters. The fixture's values has length three.
@@ -123,8 +133,8 @@ private def requiresFull (cap : Nat) : Option Bool := do
   let app ← Prelude.specializationOf "slots_into_array" [Ty.u64] [.lit cap]
   let [.holds .requirement 0 (.rel r) none] := owedAtCall app.contract [.name "values"] | none
   let formal : Contract := { params := ["items"], result := "out", requires := [], ensures := [] }
-  let [.entails [] (.rel (.cmp .eq (.measure (.name "items") "len") (.lit 64 false n)))] :=
-    bindingOwed formal app.contract (fun _ => false) | none
+  let ([.holds .requirement 0 (.rel (.cmp .eq (.measure (.name "items") "len") (.lit 64 false n))) none], []) :=
+    bindingOwed formal app.contract | none
   guard (n == Int.ofNat cap)
   guard (owedAtExit app.contract ⟨none⟩ app.fn.boundary.supplied (fun _ => none)).isEmpty
   evalRel RelProbe.setting RelProbe.fr r
@@ -157,5 +167,50 @@ private def fillFacts (contents : List Int) : Option (List Bool) := do
 #guard fillFacts [7, 7] == some [true, true]
 #guard fillFacts [7] == some [false, true]
 #guard fillFacts [7, 8] == some [true, false]
+
+-- A close gives what the state's type carries, where the result holds Some
+-- and nowhere else, and another supplied function's result gives nothing. `insn`
+-- stands for the option of a `Pair`, whose invariant is `lo <= hi`.
+private def closedVariants : RelProbe.T → Option (List String)
+  | .insn => some ["None", "Some"]
+  | t => RelProbe.tVariants t
+
+private def closedField : RelProbe.T → String → String → Option (Nat × RelProbe.T)
+  | .insn, "Some", "value" => some (0, .pair)
+  | _, _, _ => none
+
+private def closing : StateSetting :=
+  { StateProbe.stSetting with
+    toRelSetting := { RelProbe.setting with
+      variants := closedVariants
+      payloadField := closedField }
+    carriedClause := fun _ => ("it", .rel (.cmp .le (.field (.name "it") "lo") (.field (.name "it") "hi"))) }
+
+private def closedType : MT → Option RelProbe.T
+  | .owned t => if t == Ty.option Ty.u64 then some .insn else some RelProbe.u64
+  | _ => none
+
+/-- For each fact the close adds, its route and whether it holds of a result. -/
+private def closeFacts (returned : Owned) : Option (List (Option (String × String) × Bool)) := do
+  let app ← Prelude.specializationOf "shared_close" [Ty.u64]
+  let decl ← app.declared closing closedType
+  let info : CallInfo closing :=
+    { callee := app.fn.name, contract := decl.contract, values := [("shared", "handle")],
+      result := "closed", resultTy := decl.resultTy, ctx := decl.ctx, site := "close" }
+  let before := ({} : State closing).addValue "handle" .own RelProbe.u64
+  guard (info.formedIn before && info.ctx.supplied && info.carriedPosts.isEmpty)
+  let after := callContinuation closing before info
+  let frame : RelFrame closing.toRelSetting :=
+    { now := RelProbe.atPoint, entry := RelProbe.atEntry, history := ([] : List Root),
+      roots := [{ name := "closed", root := RelProbe.rootOf "closed", ty := RelProbe.T.insn, held := .owned returned }] }
+  return (after.facts.filter (·.source == .call)).map fun f =>
+    (f.route, decideStated closing.toRelSetting frame f.stated)
+
+private def someOf (v : Owned) : Owned := .agg false 1 (Parts.ofList [some v])
+
+#guard closeFacts (someOf (RelProbe.pairV 1 2 0)) == some [(some ("closed", "Some"), true)]
+#guard closeFacts (someOf (RelProbe.pairV 2 1 0)) == some [(some ("closed", "Some"), false)]
+#guard ((Prelude.specializationOf "array_filled" [Ty.u64] [.lit 2]).bind
+  (·.declared closing closedType)).any (·.contract.ensures.all (·.route.isNone))
 
 end PreludeProbe

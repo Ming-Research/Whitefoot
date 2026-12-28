@@ -1,0 +1,14 @@
+fn join(destination: &Slots<u64, 8>, source: &Slots<u64, 8>) -> result: unit writes(destination.free), writes(destination.len), writes(source.filled), writes(source.len) contract {
+  requires destination^.len == 3_u64;
+  requires source^.len == 2_u64;
+  requires source^.len <= destination^.cap - destination^.len;
+} {
+  doc "After the call the destination holds five elements, so a range that ends at 6 reaches past the filled ones.";
+  append(destination: destination, source: source);
+  let joined = &destination^[2_u64..6_u64];
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

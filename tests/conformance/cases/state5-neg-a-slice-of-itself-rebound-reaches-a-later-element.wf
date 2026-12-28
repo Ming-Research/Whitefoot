@@ -1,0 +1,20 @@
+fn probe(v: &[u64], n: u64) -> result: u64 writes(v) contract {
+  requires 4_u64 <= v^.len;
+} {
+  if v^[1_u64] != 2_u64 {
+    return 0_u64;
+  }
+  let x = &v^[0_u64..4_u64];
+  for (i in 0_u64..n) {
+    if 1_u64 <= x^.len {
+      set x^[0_u64] = 0_u64;
+      let end = x^.len;
+      set x = &x^[1_u64..end];
+    }
+  }
+  return 10_u64 / v^[1_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,20 @@
+struct Row<T: copy> {
+  cells: Array<T, 4>;
+  top: T;
+  invariant(row): forall under(k in 0_u64..4_u64): row^.cells[k] <= row^.top;
+}
+
+fn keep(row: Row<Bool>) -> result: unit pure {
+  return unit;
+}
+
+fn make(cell: Bool, top: Bool) -> result: unit pure {
+  let cells = array_filled::<Bool, 4>(value: cell);
+  let row = Row<Bool>(cells: cells, top: top);
+  keep(row: row);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

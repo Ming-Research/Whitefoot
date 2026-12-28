@@ -193,6 +193,22 @@ theorem same_measure (v : SValuation) {st J : State σ} (hw : st.WellFormed = tr
   dsimp only
   rw [hv, hty]
 
+/-- The lengths of two references with one content have one content. -/
+theorem same_extent (v : SValuation) {st J : State σ} (hw : st.WellFormed = true)
+    (hJ : J.WellFormed = true) {y y' e x : String} {t : σ.Ty} (h : Same v st J y y')
+    (he : (⟨e, .val (.extent y), t⟩ : SNode σ) ∈ st.nodes)
+    (hx : (⟨x, .val (.extent y'), t⟩ : SNode σ) ∈ J.nodes) : Same v st J e x := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, hc⟩ := h
+  refine ⟨_, he, _, hx, rfl, rfl, ⟨_, rfl⟩, ⟨_, rfl⟩, rfl, ?_⟩
+  have h1 := Growing.node_content hw v he
+  have h2 := Growing.node_content hJ v hx
+  rw [evalNode_val rfl] at h1 h2
+  dsimp only at h1 h2
+  rw [h1, h2]
+  unfold nodeContent
+  dsimp only
+  rw [hc]
+
 /-- A name's value in a frame with no bound variables that has it. -/
 theorem evalVal_name {τ : RelSetting} {f : RelFrame τ} {x : String} {en : RootEntry τ} (hb : f.bound = [])
     (h : f.lookup x = some en) :
@@ -275,6 +291,24 @@ theorem measureAt_node {st : State σ} {ver e m : String} {p : SPath} (h : st.me
         subst hq
         exact Or.inr ⟨t', h3⟩
       · cases h2
+  · cases hk
+
+/-- What a state names as the length of the run a version's reference refers to
+is the length of the version's whole value. -/
+theorem extentOf_node {st : State σ} {ver e : String} (h : st.extentOf? ver = some e) :
+    ∃ y t, (⟨e, .val (.extent y), t⟩ : SNode σ) ∈ st.nodes ∧ st.valueOf ver = some y ∧
+      σ.sameTy t (σ.int 64 false) = true := by
+  unfold State.extentOf? at h
+  rw [Option.map_eq_some_iff] at h
+  obtain ⟨⟨a, k, t⟩, hf, hy⟩ := h
+  have hm := List.mem_of_find?_eq_some hf
+  have hk := List.find?_some hf
+  dsimp only at hk hy
+  subst hy
+  split at hk
+  · rename_i y
+    rw [Bool.and_eq_true] at hk
+    exact ⟨y, t, hm, by simpa using hk.1, hk.2⟩
   · cases hk
 
 /-- What a listed measure of a version is a measure of. -/

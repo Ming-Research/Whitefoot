@@ -9,7 +9,7 @@ fn deque_new<T, const ceiling: u64>(capacity: u64) -> made: Box<Ring<T>> pure co
   return move storage;
 }
 
-fn deque_push_back<T>(values: &Box<Ring<T>>, value: T) -> length: u64 writes(values.inner.next), writes(values.inner.len) contract {
+fn deque_push_back<T>(values: &Box<Ring<T>>, value: T) -> length: u64 writes(values.inner.len), writes(values.inner.next) contract {
   requires values^.inner.len < values^.inner.cap;
   ensures length == values^.inner.len;
   ensures values^.inner.len == entry(values)^.inner.len + 1_u64;

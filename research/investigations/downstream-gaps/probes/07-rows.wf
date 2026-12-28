@@ -1,0 +1,30 @@
+fn fill(out: &[u64]) -> r: unit writes(out) {
+  for (at in 0_u64..out^.len) {
+    set out^[at] = 1_u64;
+  }
+  return unit;
+}
+
+fn probe(bits: &[u64], words: u64, count: u64) -> r: unit writes(bits) contract {
+  requires words <= 65536_u64;
+  requires count <= 4294967296_u64;
+} {
+  let total = words * count;
+  if bits^.len == total {
+  } else {
+    return unit;
+  }
+  for (i in 0_u64..count) {
+    let start = words * i;
+    let end = start + words;
+    invariant within: end <= total {
+      use words times (i + 1_u64 <= count);
+    }
+    fill(out: &bits^[start..end]);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

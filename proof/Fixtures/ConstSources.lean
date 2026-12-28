@@ -1,4 +1,5 @@
 import Fixtures.Chapter6
+import Fixtures.KernelRfl
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
@@ -397,12 +398,17 @@ private def context (valid : Bool) (d : DeclView) :=
         fullArgument sc (header sc) (.typeParam j) == valid
     | _ => false
 
+private theorem paramRead {sc : Kernel.NameScope} {s : Site}
+    (plain : Kernel.groupTarget sc none s (here "T") = none)
+    (typed : Kernel.shapeTy sc none s (tyN "T") = .ok (.param 0)) :
+    Expands sc none s [tyN "T"] [.typeParam 0] :=
+  .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
+    (by intro q k rest eq; cases eq; exact plain) typed (by intro _ _ _ _ h; cases h) rfl
+
 set_option maxRecDepth 4096 in
 private theorem written (valid : Bool) :
-    ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) := by
-  refine ⟨[.typeParam 0], ?_, List.mem_cons_self ..⟩
-  exact .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
-    (by intro q k rest eq; cases eq; rfl) rfl (by intro _ _ _ _ h; cases h) rfl
+    ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) :=
+  ⟨[.typeParam 0], paramRead (by kernel_rfl) (by kernel_rfl), List.mem_cons_self ..⟩
 
 set_option maxRecDepth 4096 in
 example : MemberUse (context false (caller false)) (caller false).site (.typeParam 1) :=
@@ -687,18 +693,21 @@ private theorem branchFault (name : String) (n : Nat) (s : Site) :
     Kernel.typeApplicationFault (scope (branch name n)) none s (here "Box") [] =
       some (nominalRejection s (.prelude "Box") [.ty] []) := by
   have found : Kernel.lookup (scope (branch name n)) (Kernel.typeNameUse (here "Box") none s) =
-      .ok (.target (.prelude "Box" .typeName) .nominalType) := rfl
+      .ok (.target (.prelude "Box" .typeName) .nominalType) := by kernel_rfl
   have params : Kernel.nominalParams (scope (branch name n)) (here "Box") none =
-      [.ty "" .none] := rfl
+      [.ty "" .none] := by kernel_rfl
   simp only [Kernel.typeApplicationFault, found, params] <;> rfl
 
 set_option maxRecDepth 4096 in
 private theorem branchReport (name : String) (n : Nat) :
     NominalReport (argumentFaults (scope (branch name n))) (pos (branch name n))
       (.prelude "Box") [.ty] [] := by
-  refine NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) rfl
-    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide : (1 : Nat) ≠ 0), rfl, rfl,
-      boxRead (branch name n) (pos (branch name n)).site rfl rfl⟩ (branchFault name n _)
+  have plain (s : Site) : Kernel.groupTarget (scope (branch name n)) none s (here "Box") = none := by
+    kernel_rfl
+  have read := boxRead (branch name n) (pos (branch name n)).site (plain _) (by kernel_rfl)
+  exact NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) (by kernel_rfl)
+    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide : (1 : Nat) ≠ 0), plain _, rfl, read⟩
+    (branchFault name n _)
 
 example : ∀ d ∈ [left, right],
     NominalReport (argumentFaults (scope d)) (pos d) (.prelude "Box") [.ty] [] := by
@@ -888,7 +897,7 @@ private def valueCall := applyCall .constDecl
 private def functionCall := applyCall .func
 
 #guard !(argumentsPass fixtureParams l3Fixture valueCall)
--- PRE-1 declares no named const (spec/next/kernel-appendix.md:7), so the
+-- PRE-1 declares no named const (spec/kernel-appendix.md:7), so the
 -- source value has no prelude class.
 #guard (Kernel.prelClasses fixtureParams l3Fixture "apply").isEmpty
 #guard match resolvePath fixtureParams valueCall Kernel.bundleModule constructedFile .value (here "apply") with
@@ -902,7 +911,7 @@ private def functionCall := applyCall .func
   d.name == "main" && (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
     stage == .resolution && r.rule == "OP-7" && r.site == cat 30 40
 
--- PRE-1 declares no named const (spec/next/kernel-appendix.md:7), and the
+-- PRE-1 declares no named const (spec/kernel-appendix.md:7), and the
 -- fixed inventory advertises no value name. `f::<K>()` with no declaration of
 -- `K` therefore fails CONST-1's lookup, condition 1 in the resolution stage,
 -- and its slot elaborates to nothing. A class here would let `K` stand for a
@@ -1615,9 +1624,9 @@ private def convertThrough (name : String) : Program :=
 #guard VerdictInputs.clean fixtureParams l3Fixture (convertThrough "B")
 #guard (VerdictInputs.atUse fixtureParams l3Fixture (convertThrough "Missing") (cat 50 75)).contains "TYPE-5"
 
-private def noCallResult (p : Program) (l3 := l3Fixture) : Bool :=
+private def noCallResult (p : Program) : Bool :=
   (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
-    let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
     let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 p)
     d.name == "f" && d.writtenCalls.any fun (i, c) =>
       (Id.run ((Kernel.callTy cx (some i) c).run {})).1.1.isNone
@@ -1637,7 +1646,7 @@ private def missingType : Program :=
     (arg := some (cat 60 67)) (argOffset := 2)
 
 #guard onlyLookup missingType "condition 1" "Missing" (cat 60 67)
-#guard noCallResult missingType { l3Fixture with opResult := fun _ _ _ => some .u8 }
+#guard noCallResult missingType
 
 -- The same holds for a source function's and a prelude signature's
 -- written list. The valid forms have no resolution report, so each
@@ -1703,18 +1712,16 @@ private def operandCall (callee : String) (targs : List TyW) (arg : Option Site 
     (arg := some (cat 58 65)))
   [(["condition 1", "Missing"], cat 58 65), lostAt]
 
--- FN-3 supplies both written types of cvt from one binding. The
--- supplier returns a result only for the complete OP-7 row in order.
+-- FN-3 supplies both written types of cvt from one binding. The table
+-- has a result only for the complete OP-7 row in order.
 private def conversionRow (grouped : Bool) : Bool :=
   let args := [tyP "u8", tyP "u64"]
   let group := ifaceView "Types" [] (cat 3 8) [{ name := "S" }, { name := "D" }]
   let b := bindingView "B" "Types" args [] (cat 10 18)
   let p := program { (convert false) with targs := if grouped then [tyN "B"] else args } [] [group, b]
-  let l3 := { l3Fixture with opResult := fun op ts operands =>
-    if op == "cvt" && ts == [.u8, .u64] && operands == [.u8] then some .u64 else none }
-  source p && VerdictInputs.clean fixtureParams l3 p &&
+  source p && VerdictInputs.clean fixtureParams l3Fixture p &&
     (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
-      let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
+      let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
       let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 p)
       d.name == "f" && d.writtenCalls.any fun (i, c) =>
         match (Id.run ((Kernel.callTy cx (some i) c).run {})).1.1 with
@@ -1723,23 +1730,6 @@ private def conversionRow (grouped : Bool) : Bool :=
 
 #guard conversionRow false
 #guard conversionRow true
-
--- The supplier premise reads the list callTy passes. A supplier wrong
--- only at the binding's complete list fails it. One wrong only at a list
--- that no call passes, as the failed expansion's surviving `u8`, does not.
-private def suppliedAt (wrong : List Kernel.Ty) (p : Program) : Kernel.L3Params :=
-  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
-  { l3Fixture with opResult := fun op ts operands =>
-      if op == "cvt" && ts == wrong then some .u8 else Kernel.opRowType inv [] op ts operands }
-
-private def groupedConversion : Program :=
-  program { (convert false) with targs := [tyN "B"] } []
-    [ifaceView "Types" [] (cat 3 8) [{ name := "S" }, { name := "D" }],
-     bindingView "B" "Types" [tyP "u8", tyP "u64"] [] (cat 10 18)]
-
-#guard Kernel.L3.externalResults fixtureParams (suppliedAt [.int 16 false] groupedConversion) groupedConversion
-#guard !Kernel.L3.externalResults fixtureParams (suppliedAt [.u8, .u64] groupedConversion) groupedConversion
-#guard Kernel.L3.externalResults fixtureParams (suppliedAt [.u8] missingType) missingType
 
 -- A bad application has no result, but it still has operands. Their
 -- place lookups precede the semantic rejection of the application.

@@ -36,31 +36,37 @@ structure Definition (P : Type) where
 def Definition.site (d : Definition P) (xs : List (Actual P)) (starts : Bool) : CallSite :=
   { callee := d.fn.name, args := xs.map (·.arg), starts }
 
-/-- Keep parameter order intact. All the extra entry targets follow the
-ordinary arguments. Each copy is the entire captured reference. -/
-private def arguments (starts : Bool) : List (BoundaryParam Ty) → List (Actual P) →
-    (List (String × Held) → List (String × Held) → Row P) → Row P
-  | [], [], k => k [] []
-  | p :: ps, x :: xs, k => x.eval fun h =>
-    let next := fun (ref : Bool) => arguments starts ps xs fun args targets =>
-      k ((p.name, h) :: args) (if ref then (entryName p.name, h) :: targets else targets)
-    match p.mode, x.arg, h with
-    | .owned, .byValue .., .owned _ => next false
-    | .ref, .ref _, .ref .. | .rangeRef, .ref _, .range .. =>
-      if starts then .outside "a start passed a reference" else next true
-    | _, _, _ => .outside "prelude argument mode"
-  | _, _, _ => .outside "prelude argument count"
+/-- The arguments' values, evaluated in order. -/
+def evalActuals : List (Actual P) → (List Held → Row P) → Row P
+  | [], k => k []
+  | x :: xs, k => x.eval fun h => evalActuals xs fun hs => k (h :: hs)
+
+/-- Whether a call site describes an argument as its parameter receives it. -/
+def argFits : PassMode → CallArg → Bool
+  | .owned, .byValue .. => true
+  | .ref, .ref _ => true
+  | .rangeRef, .ref _ => true
+  | _, _ => false
+
+/-- The parameters of a supplied function, as `passArgs` takes them. -/
+def Definition.modes (d : Definition P) : List (String × PassMode) :=
+  d.fn.boundary.params.map fun p => (p.name, p.mode)
 
 -- spec PRE-1 c602848334d30c76
-/-- Each PRE-1 declaration has exactly one result. In a return expression
-the destination is the caller's temporary and the resume point returns it. -/
+/-- A call of a supplied function: its arguments' values, passed as every
+call the table makes passes its own (`passArgs`), then its entry. Each PRE-1
+declaration has exactly one result. In a return expression the destination
+is the caller's temporary and the resume point returns it. A start takes no
+reference [WAIT-3]. -/
 def Definition.invoke (d : Definition P) (xs : List (Actual P)) (dest : Place)
     (next : P) (starts : Bool := false) : Row P :=
   let site := d.site xs starts
-  arguments site.starts d.fn.boundary.params xs fun args targets =>
-    let bound := args ++ targets
-    .finish (if site.starts then .start d.entry bound (some dest) next
-             else .call d.entry bound [dest] next)
+  if starts && d.modes.any (·.2 != .owned) then .outside "a start passed a reference"
+  else if (d.modes.zip xs).all fun (p, x) => argFits p.2 x.arg then
+    evalActuals xs fun hs => withPassed d.modes hs fun bound =>
+      .finish (if site.starts then .start d.entry bound (some dest) next
+               else .call d.entry bound [dest] next)
+  else .outside "prelude argument mode"
 
 structure LinkedCode (P : Type) where
   start : P
@@ -84,7 +90,8 @@ instance : Code (LinkedCode P) (CallPoint P) where
 /-- The same point table supplies the non-host entries and the ownership
 of every internal continuation to L6. -/
 def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
-    (valuation : Machine (CallPoint P) → Frame (CallPoint P) → Valuation) :
+    (valuation : Machine (CallPoint P) → Frame (CallPoint P) → Valuation)
+    (targets : Machine (CallPoint P) → Frame (CallPoint P) → Nat × String → Option Sel := fun _ _ _ => none) :
     Realization Ty (CallPoint P) where
   site
     | .source pt => src.site pt
@@ -99,6 +106,7 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
     | .resume i => c.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name
   states := src.states
   val := valuation
+  targets := targets
   variantOf t v :=
     match t with
     | .named (.prelude owner) .. => do
@@ -109,7 +117,12 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
   okTag := Prelude.okTag
   errTag := Prelude.errTag
 
-def resultPlace (a : ActId) := Place.binding a "%prelude"
+/-- The binding a supplied function keeps its result in, a name the construct
+table gives as it does its other hidden ones: a body of chapter 7 declares it,
+so it is none of the names the machine keeps to itself (`machineName`). -/
+abbrev resultName := "#prelude"
+
+def resultPlace (a : ActId) := Place.binding a resultName
 
 def ret (v : Owned) : Row P := .finish (.ret [v])
 
@@ -133,31 +146,30 @@ def variantResult (name : String) (vs : List Owned) : Row P :=
   | none => .outside "unknown prelude result"
 
 -- spec PRE-1 7b31b400442cb178
-/-- A close's state can itself be None. Only vacancy means that no
-transfer occurred. The interpreter discharges end-of-life work first. -/
-def receive (a : ActId) : Row P :=
-  .consume (resultPlace a) fun h =>
-    match h with
-    | .owned (.agg false 0 (.full v .nil)) => variantResult "Some" [v]
-    | .owned (.agg false 0 (.vacant .nil)) => variantResult "None" []
-    | _ => .outside "invalid close receiver"
-
+/-- A supplied function returns the value its operation left in the result.
+A close writes a whole `None` there before it ends its handle, and the end of
+life replaces it by `Some` of the state (`Held.received`), which can itself be
+a `None`. The interpreter discharges end-of-life work first. -/
 def takeResult (a : ActId) : Row P :=
   .consume (resultPlace a) fun h =>
     match h with
     | .owned v => ret v
     | _ => .outside "the result is a reference"
 
+/-- Take an argument from its parameter's binding: a consumption of a value
+whose type at this instance lacks copy, and a read of a reference or of a
+value that copies, since a consumption denotes a copy there. -/
+def takeArg (tc : TypeCells Ty) (a : ActId) (p : BoundaryParam Ty) (k : Held → Row P) : Row P :=
+  let q := Place.binding a p.name
+  if p.mode == .owned && !tc.copy p.type then .consume q k else .read q k
+
 -- spec PRE-1 0bbb3385d9b39366
 -- spec PRE-1 93ba87aaa1cc22bf
 /-- The binding row and the supplied definition use exactly the same
 operation. Only the supplied path needs a private result and a return. -/
-def objectDefinition (fn : Fn Ty RelClause) (p : BoundaryParam Ty) (op : ObjectOp)
+def objectDefinition (tc : TypeCells Ty) (fn : Fn Ty RelClause) (p : BoundaryParam Ty) (op : ObjectOp)
     (entry next : P) : Definition P :=
-  let first := fun a =>
-    let k := fun h => op.apply h (resultPlace a) next
-    let q := Place.binding a p.name
-    if p.mode == .owned then Row.consume q k else Row.read q k
+  let first := fun a => takeArg tc a p fun h => op.apply h (resultPlace a) next
   { fn, entry, first, after := some takeResult }
 
 -- spec PRE-1 2b2ce4ebf8db95e4
@@ -191,7 +203,7 @@ def frozenInner (handle : Held) (k : Place → Row P) : Row P :=
   | .owned (.handle o) => k ⟨.frozen o, []⟩
   | _ => .outside "expected a frozen handle"
 
--- spec PRE-1 14e413f0394f42ed
+-- spec PRE-1 af5af84bcb982632
 /-- Keep the map allocation at its current place. Only the detached
 contents go to the leaving edge, with the map's derived traversal. -/
 def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) : Row P :=
@@ -200,10 +212,10 @@ def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) :
     match h with
     | .owned (.agg true 0 ps) =>
       match ps with
-      | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed _) .nil))) =>
+      | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed _) (.full (.keyed _) .nil)))) =>
         .write p (.owned (.emptyMap cap.toNat))
           (.write (resultPlace a) (.owned (.agg false 0 ps))
-            (.finish (.scopeExit [(resultPlace a).root] [(resultPlace a, walk)] next)))
+            (.finish (.scopeExit [resultName] [(resultPlace a, walk)] next)))
       | _ => .outside "malformed map contents"
     | _ => .outside "expected a map"
   | _ => .outside "expected a map reference"
@@ -224,12 +236,9 @@ def scan (inputs : Inputs) (map cursor keys : Held) (limit : Option Nat)
 
 /-- The caller has evaluated the arguments. Fetch the installed bindings
 in declaration order. Take ownership of value arguments exactly once. -/
-def takeArgs (a : ActId) : List (BoundaryParam Ty) → (List Held → Row P) → Row P
+def takeArgs (tc : TypeCells Ty) (a : ActId) : List (BoundaryParam Ty) → (List Held → Row P) → Row P
   | [], k => k []
-  | p :: ps, k =>
-    let next := fun h => takeArgs a ps fun rest => k (h :: rest)
-    if p.mode == .owned then .consume (Place.binding a p.name) next
-    else .read (Place.binding a p.name) next
+  | p :: ps, k => takeArg tc a p fun h => takeArgs tc a ps fun rest => k (h :: rest)
 
 -- spec PRE-1 943bb8f8e1b9546e
 -- spec PRE-1 fbf3ec177c793004
@@ -246,8 +255,8 @@ def withReport (inputs : Inputs) (name : String) (args : List Held) (report : He
   | _, _ => .outside "incorrect input arguments"
 
 /-- A definition whose one row takes the arguments and returns. -/
-def once (fn : Fn Ty RelClause) (entry : P) (row : List Held → Row P) : Definition P :=
-  { fn, entry, first := fun a => takeArgs a fn.boundary.params row }
+def once (tc : TypeCells Ty) (fn : Fn Ty RelClause) (entry : P) (row : List Held → Row P) : Definition P :=
+  { fn, entry, first := fun a => takeArgs tc a fn.boundary.params row }
 
 /-- A definition that returns `unit` after its row's control. -/
 def leaving (fn : Fn Ty RelClause) (entry : P) (row : ActId → Row P) : Definition P :=
@@ -258,16 +267,16 @@ def supplyObject (tc : TypeCells Ty) (fn : Fn Ty RelClause) (p : BoundaryParam T
     Option (Definition P) :=
   let walk := releaseWalk tc p.type
   match objectOp fn.name walk with
-  | some op => some (objectDefinition fn p op entry next)
+  | some op => some (objectDefinition tc fn p op entry next)
   | none =>
     if fn.name == "shared_close" then
-      let first := fun a => Row.write (resultPlace a) (.owned (.agg false 0 (.vacant .nil)))
-        (.finish (.close (Place.binding a p.name) ((resultPlace a).below [0]) next))
-      some { fn, entry, first, after := some receive }
+      let first := fun a => Row.write (resultPlace a) (.owned (.agg false 0 .nil))
+        (.finish (.close (Place.binding a p.name) (resultPlace a) next))
+      some { fn, entry, first, after := some takeResult }
     else if fn.name == "release" then
       some (leaving fn entry fun a =>
         let q := Place.binding a p.name
-        .finish (.scopeExit [q.root] [(q, walk)] next))
+        .finish (.scopeExit [p.name] [(q, walk)] next))
     else if fn.name == "map_clear" then
       some (leaving fn entry fun a => .read (Place.binding a p.name) fun h => clearMap a h walk next)
     else none
@@ -280,10 +289,10 @@ def supplyWindow (tc : TypeCells Ty) (fn : Fn Ty RelClause) (types : List Ty) (r
   if row.admits tys == fn.boundary.results.head? && operandTypes fn.name tys == some types then
     if row.consumes then
       match ps with
-      | [p] => some (leaving fn entry fun a => freeEmpty tc p.type (Place.binding a p.name) next)
+      | [p] => some (leaving fn entry fun a => freeEmpty tc p.type a p.name next)
       | _ => none
     else
-      let first := fun a => takeArgs a ps fun args => window tc row tys a args next
+      let first := fun a => takeArgs tc a ps fun args => window tc row tys a args next
       if row.op == .clear then some (leaving fn entry first) else some { fn, entry, first }
   else none
 
@@ -291,7 +300,7 @@ def supplyWindow (tc : TypeCells Ty) (fn : Fn Ty RelClause) (types : List Ty) (r
 def supplyNamed (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (entry next : P) :
     Option (Definition P) :=
   match fn.name with
-  | "swap" => some (once fn entry fun
+  | "swap" => some (once tc fn entry fun
     | [.ref x _, .ref y _] => .exchange x y (ret .unit)
     | _ => .outside "an exchange needs two references")
   | "decision_cell_new" =>
@@ -299,31 +308,31 @@ def supplyNamed (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause) (en
       let walk := releaseWalk tc (Ty.prelude "DecisionState" [])
       let first := fun a => Row.finish (.create .word walk initial (resultPlace a) next)
       { fn, entry, first, after := some takeResult }
-  | "decision_cell_read" => some (once fn entry fun
+  | "decision_cell_read" => some (once tc fn entry fun
     | [h] => decision h none
     | _ => .outside "decision argument count")
-  | "claim_written" => (variantValue "Written" []).map fun wish => once fn entry fun
+  | "claim_written" => (variantValue "Written" []).map fun wish => once tc fn entry fun
     | [h] => decision h (some wish)
     | _ => .outside "decision argument count"
-  | "claim_killed" => (variantValue "Killed" []).map fun wish => once fn entry fun
+  | "claim_killed" => (variantValue "Killed" []).map fun wish => once tc fn entry fun
     | [h] => decision h (some wish)
     | _ => .outside "decision argument count"
-  | "map_new" => some (once fn entry fun
+  | "map_new" => some (once tc fn entry fun
     | [cap] => natArg cap fun n => ret (.emptyMap n)
     | _ => .outside "map_new argument count")
-  | "map_count" => some (once fn entry fun
+  | "map_count" => some (once tc fn entry fun
     | [m] => Row.mapCount m fun n => ret (number n)
     | _ => .outside "map_count argument count")
-  | "key_set_insert" => some (once fn entry fun
+  | "key_set_insert" => some (once tc fn entry fun
     | [ks, bytes] => Row.keySetInsert inputs.maps ks bytes fun n => ret (number n)
     | _ => .outside "key_set_insert argument count")
-  | "key_set_read_key" => some (once fn entry fun
+  | "key_set_read_key" => some (once tc fn entry fun
     | [ks, i, out] => natArg i fun n => Row.keySetReadKey ks n out fun len => ret (number len)
     | _ => .outside "key_set_read_key argument count")
   | "key_set_new" | "key_set_bytes" | "map_scan" | "map_scan_within" =>
     let first := fun a => Row.finish (.input (resultPlace a) next)
     let after : ActId → Row P := fun a => Row.consume (resultPlace a) fun report =>
-      takeArgs a fn.boundary.params fun args => withReport inputs fn.name args report
+      takeArgs tc a fn.boundary.params fun args => withReport inputs fn.name args report
     some { fn, entry, first, after := some after }
   | _ => none
 
@@ -351,7 +360,7 @@ def supply (tc : TypeCells Ty) (inputs : Inputs) (fn : Fn Ty RelClause)
       | none =>
         fn.boundary.results.head?.bind fun result =>
           match construction (P := P) tc fn.name types consts result with
-          | some build => some (once fn entry build)
+          | some build => some (once tc fn entry build)
           | none => supplyNamed tc inputs fn entry next
   else none
 
@@ -371,7 +380,7 @@ def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
     (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)) :
     Option (LinkedCode P) := do
   guard (instances.map (·.id)).Nodup
-  let tc := L3.actualCells inv L3.segmentsLengths
+  let tc := { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
   let definitions ← instances.zipIdx.mapM fun (app, i) => do
     let selected ← specializationOf app.name app.types app.consts inv
     let d ← supply tc inputs selected.fn app.types selected.consts (CallPoint.enter (P := P) i) (.resume i)

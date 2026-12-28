@@ -151,11 +151,11 @@ structure Cut (c : C) (env : Env) (m : Machine P) (b : MemberSite P) (done : Lis
   gone : ∀ z ∈ done, ∀ act : ActId, z <+: act.1 → act ∉ q.store.acts
   positions : ∀ z ∈ done, ∃ key child u, MemberPosition c env m z key child b.start u ∧
     ∀ act : ActId, z <+: act.1 → act ∈ u.store.acts → act = (z, 0)
-  present : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+  present : ∀ cl : CellPart, b.Uses c env cl →
     q.store.placeExists (b.starter.reached cl.cell) = true
 
 theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
-    (began : JoinStarted m y st b ids after) {done rest : List StrandId} {q : Machine P}
+    (began : JoinStarted c env m y st b ids after) {done rest : List StrandId} {q : Machine P}
     (pre : JoinPrefix c env T m st b ids after done rest q) : Cut c env m b done q := by
   have reach : ∀ p, st.reached p = b.starter.reached p := fun p => by
     simp only [Strand.reached, ctx.available.reach]
@@ -163,29 +163,12 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
   have validStart := (PlaceFrame.step (src := .strand s0) (PlaceFrame.reached r0) st0).valid
   have validAfter := (PlaceFrame.step (src := .strand y)
     (PlaceFrame.alone_valid validStart ctx.paused.alone) ctx.launch).valid
-  obtain ⟨siteTargets, contributions⟩ := ctx.facts.sites b ctx.ready.wait.launch
-  obtain ⟨reached, _, _, _, _, _, _, occStep, _⟩ := ctx.ready.wait.launch
-  have invStart : FrameStep.Inv b.start :=
-    FrameStep.inv_reaches (.step _ _ _ (.strand _) occStep (.refl _))
-      (FrameStep.inv_reaches reached (FrameStep.inv_start c))
-  have samples : ∀ (j : Nat) (cl : Cell), b.cells[j]? = some cl →
-      Legal (T cl.cell) cl.family (some (.owned (sample cl.family))) := by
-    intro j cl hj
-    have mem := List.mem_of_getElem? hj
-    have lawful := (ctx.available.targets cl mem).1
-    cases hf : cl.family with
-    | op identity combine =>
-      rw [hf] at lawful
-      exact ⟨lawful.1, .inr ⟨_, rfl, lawful.1⟩⟩
-    | mark w =>
-      have tw := (markTargets siteTargets mem hf).1
-      exact ⟨trivial, .inr ⟨_, rfl, tw⟩⟩
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, indexed⟩ := ctx.launched.stack
+  obtain ⟨_, contributions⟩ := ctx.facts.sites b ctx.ready.wait.launch
   induction pre with
   | launch =>
-    refine ⟨validAfter, fun _ h => (nomatch h), fun _ h => (nomatch h), fun i cl hi => ?_⟩
+    refine ⟨validAfter, fun _ h => (nomatch h), fun _ h => (nomatch h), fun cl hc => ?_⟩
     rw [← reach]
-    exact (began.initial i cl hi).2
+    exact (began.initial cl hc).2
   | extend done rest z q child key u varied v current frames out _ position input contribution
       replayed _ ih =>
     have hz := input.child
@@ -204,30 +187,22 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
       · rw [List.mem_singleton.mp new]
         exact ⟨key, child, u, position, fun act below mem =>
           replayed.isolated act below (by rw [actsEq]; exact mem)⟩
-    · intro i cl hi
-      rw [replayed.present i cl hi]
+    · intro cl hc
+      rw [replayed.present cl hc]
       obtain ⟨tc, hu, _, _⟩ := position.control
       obtain ⟨tc', hv, finished⟩ := input.complete
       have same : tc' = tc := Option.some.inj (hv.symm.trans (contribution.1.trans hu))
       subst same
-      obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hz
-      have hlt : j < b.entries.length := by
-        rw [← ctx.launched.size]
-        exact (List.getElem?_eq_some_iff.mp hj).1
-      obtain ⟨_, _, _, _, _, _, inStart, _⟩ :=
-        indexed j z b.entries[j].1 b.entries[j].2 hj (List.getElem?_eq_getElem hlt)
-      have first := firstKept contributions starts.2.2.2.2.2.2 starts.2.2.2.2.2.1 invStart
-        inStart samples position.alone hu finished hi
+      have actual := (contributions z key starts.2.2.2.2.2.2 starts.2.2.2.2.2.1).2.1
+      have first := firstKept ctx.facts ctx.ready ctx.launched starts actual position.alone hu finished hc
       rw [← actsEq] at first
-      show v.store.placeExists ⟨.binding (z, 0) (copyName i), []⟩ = true
-      rw [exists_root]
-      show v.store.acts.contains (z, 0) = true
-      exact List.contains_iff_mem.mpr first
+      exact partExists ctx.ready.wait.launch contributions starts (startAct ctx.launched starts)
+        input.legal input.isolated hc.1 first
 
 /-- The join keeps whether each target exists: the target's strict ancestors
 are under no target, and its root is no child's first activation. -/
 theorem joinExists (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
-    {cl : Cell} (hc : cl ∈ b.cells) {X : Place} (hX : b.starter.reached cl.cell = X) :
+    {cl : CellPart} (hc : b.Uses c env cl) {X : Place} (hX : b.starter.reached cl.cell = X) :
     m.store.placeExists X = next.store.placeExists X := by
   have reach : ∀ p, st.reached p = b.starter.reached p := fun p => by
     simp only [Strand.reached, ctx.available.reach]
@@ -257,15 +232,14 @@ theorem joinExists (ctx : JoinOrderInputs c env J V den T m y k st b ids n start
       rw [reach] at h
       have big : (b.starter.reached cl'.cell).covers ⟨r, l' ++ [j]⟩ = true :=
         ov_covers_trans h (ov_covers_iff.mpr ⟨rfl, ⟨[j], rfl⟩⟩)
-      rcases pairwise_mem _ apart cl' cl hc' hc with same | sep | sep
+      by_cases same : cl' = cl
       · subst same
         rw [hX] at h
         have len := (ov_covers_iff.mp h).2.length_le
         simp only [List.length_append, List.length_singleton] at len
         omega
-      · simp only [reach, hX] at sep
-        simp [Place.overlaps, big] at sep
-      · simp only [reach, hX] at sep
+      · have sep := apart cl' cl hc' hc same
+        simp only [reach, hX] at sep
         simp [Place.overlaps, big] at sep
 
 /-- On the replay side, a path under no target, outside every child's
@@ -275,7 +249,7 @@ theorem iso (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after 
     (sources : MemberChildSources) {x : Place} (hord : OrdinaryRoot x.root)
     (held : ∀ o, x.root = .state o → o ∈ b.starter.reach.holding)
     (notChild : ∀ z ∈ ids, ∀ act name, x.root = .binding act name → ¬ z <+: act.1)
-    (notTarget : ∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers x = false)
+    (notTarget : ∀ cl : CellPart, b.Uses c env cl → (b.starter.reached cl.cell).covers x = false)
     {done rest : List StrandId} {q : Machine P}
     (pre : JoinPrefix c env T m st b ids after done rest q) :
     ((∀ z ∈ done, ∃ key child u, MemberPosition c env m z key child b.start u ∧
@@ -306,14 +280,14 @@ theorem iso (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after 
           show o ∈ current.reach.holding
           rw [input.running.2.2.2.2]
           exact held o r
-      have clear : ∀ cl ∈ b.cells, x.overlaps (b.starter.reached cl.cell) = false := by
+      have clear : ∀ cl : CellPart, b.Uses c env cl → x.overlaps (b.starter.reached cl.cell) = false := by
         intro cl hc
         unfold Place.overlaps
         rw [notTarget cl hc, Bool.or_false]
         cases h : x.covers (b.starter.reached cl.cell) with
         | false => rfl
         | true =>
-          have bad := sourced.targets a access cl hc
+          have bad := sourced.targets a access cl hc.1
           simp [Place.overlaps, ov_covers_trans ac h] at bad
       have release := objectReleaseAt_congr contribution.2.1 contribution.2.2.2.1 i
       have he' : v.trace[i]? = some e := by
@@ -418,11 +392,10 @@ theorem memberJoinStorage : MemberJoinStorage := by
     fun z hz act name r below => hA ⟨z, hz, act, name, root.symm.trans r, below⟩
   have notChildBinding : ∀ z ∈ ids, ∀ name, x.root ≠ .binding (z, 0) name :=
     fun z hz name r => notChild z hz (z, 0) name r (Lineage.self z)
-  by_cases hT : ∃ cl ∈ b.cells, (b.starter.reached cl.cell).covers x = true
+  by_cases hT : ∃ cl : CellPart, b.Uses c env cl ∧ (b.starter.reached cl.cell).covers x = true
   · -- At or under a target: the targets agree and exist on both sides.
     obtain ⟨cl, hc, cover⟩ := hT
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hc
-    have getT := targets i cl hi
+    have getT := targets cl hc
     rw [reach] at getT
     have mT : m.store.placeExists (b.starter.reached cl.cell) = true := by
       obtain ⟨_, _, _, _, defined⟩ := ctx.available.targets cl hc
@@ -431,8 +404,8 @@ theorem memberJoinStorage : MemberJoinStorage := by
       rw [← reach]
       exact live
     exact JoinStorage.observe_under cover ((JoinStorage.joinExists ctx hc rfl).symm.trans mT)
-      (cut.present i cl hi) getT
-  have notTarget : ∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers x = false :=
+      (cut.present cl hc) getT
+  have notTarget : ∀ cl : CellPart, b.Uses c env cl → (b.starter.reached cl.cell).covers x = false :=
     fun cl hc => Bool.eq_false_iff.mpr fun h => hT ⟨cl, hc, h⟩
   have outsideX : OutsidePreserves c env start next y x :=
     fun u' v' src' path step' rest notY =>
@@ -463,8 +436,8 @@ theorem memberJoinStorage : MemberJoinStorage := by
             e.kind = .access d ∧ d.writes = true ∧ d.place.covers x = true
       · obtain ⟨u', v', src', path, step', rest, inside, e, he, d, kind, dw, dc⟩ := w
         have droot : d.place.root = x.root := (ov_covers_iff.mp dc).1.symm
-        obtain ⟨z, hz, _, starts, _, dcov, _⟩ := JoinProtection.actualWrite ctx.facts ctx.ready
-          path step' rest inside he kind dw (droot ▸ hord) (fun o r => held o (droot ▸ r))
+        obtain ⟨z, hz, _, starts, _, dcov, _⟩ := JoinProtection.actualAccess ctx.facts ctx.ready
+          path step' rest inside he kind (droot ▸ hord) (fun o r => held o (droot ▸ r))
         have outZ := JoinProtection.outsideChild ctx.facts ctx.ready starts
           (JoinProtection.membersAtJoin ctx.ready) dcov dw dc hord held notChild outY
         obtain ⟨_, _, uz, position, nocov⟩ := all z hz

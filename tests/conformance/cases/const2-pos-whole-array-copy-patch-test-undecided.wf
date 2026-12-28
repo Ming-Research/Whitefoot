@@ -1,0 +1,32 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const pattern: Array<u8, 5> = "abcde";
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  let text = pattern;
+  set text[1_u64] = 'Z'_u8;
+  let tested_1 = text[1_u64] != 'Z'_u8;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+    return exit_status(code: 1_u8);
+  }
+  let tested_2 = pattern[1_u64] != 'b'_u8;
+  let outcome_2 = seen_at_run(value: tested_2);
+  if outcome_2 {
+    return exit_status(code: 2_u8);
+  }
+  let tested_3 = text[4_u64] != 'e'_u8;
+  let outcome_3 = seen_at_run(value: tested_3);
+  if outcome_3 {
+    return exit_status(code: 3_u8);
+  }
+  let length = text.len;
+  let code = cvt::<u64, u8>(length);
+  return exit_status(code: code);
+}

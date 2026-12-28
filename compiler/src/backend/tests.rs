@@ -35,7 +35,7 @@ mod frozen;
 mod generics;
 mod heap_alignment;
 mod heap_programs;
-mod indexed_reductions;
+pub(crate) mod indexed_reductions;
 mod integer_absolute;
 mod integer_conversion;
 mod integer_extended;
@@ -50,7 +50,7 @@ mod parallel;
 /// Union-laid-out payload enums (compiler/payload-enum-layout).
 mod payload_enums;
 mod phases;
-/// Range references over the three storage origins [REF-4, STOR-1], and the
+/// Range references over the three storage origins [REF-4, TYPE-12], and the
 /// compute kernels that take a range of work.
 ///
 /// This module was `slices`. `Slice<T>` and `MutSlice<T>` are not types in
@@ -83,13 +83,13 @@ mod resource_enums;
 mod result_abi;
 mod shared_environment;
 mod shared_maps;
-mod snapshot;
 mod stack_ledger;
 mod storage_alias;
 mod system;
 mod tail_calls;
 mod target_frame;
 mod test_clock;
+mod unused_references;
 /// [TYPE-9]'s storage shapes and the cell as the backend emits them: their
 /// construction [OP-13], target qualification [STOR-6, OP-9] and
 /// compiler-derived release [STOR-3, WIN-3].
@@ -113,7 +113,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE,
+    COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE,
     COMPLETION_CONTRACT_HEADER, COMPLETION_FILE_ADAPTER_HEADER, COMPLETION_FILE_ADAPTER_SOURCE,
     COMPLETION_FILE_POSIX_HEADER, COMPLETION_FILE_POSIX_SOURCE, COMPLETION_LINUX_IO_URING_HEADER,
     COMPLETION_LINUX_IO_URING_SOURCE, COMPLETION_RUNTIME_SOURCE, COMPLETION_SOCKET_ADDRESS_HEADER,
@@ -235,7 +235,7 @@ fn emit_lowered(source: &[u8], overlap: OverlapLowering) -> String {
 }
 
 /// [`emit`] through the test-only checker entry that forces the
-/// arithmetic-mode dissolution switch on [OP-2, ENT-6], so the emitted
+/// arithmetic-mode dissolution switch on [OP-17, DER-1], so the emitted
 /// module of the v0.31 candidate judgment can be compared against the
 /// default v0.30 emission of the same source.
 fn emit_arithmetic_obligations(source: &[u8]) -> String {
@@ -246,7 +246,7 @@ fn emit_arithmetic_obligations(source: &[u8]) -> String {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -292,7 +292,7 @@ fn emit_arithmetic_obligations(source: &[u8]) -> String {
 }
 
 /// [`emit`] through the test-only checker entry that forces the division
-/// dissolution switch on [OP-2, ENT-6]. The shipped switch is on too, so this
+/// dissolution switch on [OP-17, DER-1]. The shipped switch is on too, so this
 /// entry emits from the same judgment as [`emit`] and records which judgment
 /// its callers mean.
 fn emit_division_obligations(source: &[u8]) -> String {
@@ -303,7 +303,7 @@ fn emit_division_obligations(source: &[u8]) -> String {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -600,16 +600,6 @@ fn append_runtime_units_with_library_defines(
         ("completion/contract.h", COMPLETION_CONTRACT_HEADER),
         ("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
         ("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-        (
-            "completion/snapshot_export.h",
-            crate::SNAPSHOT_EXPORT_HEADER,
-        ),
-        ("completion/fork_capsule.h", crate::FORK_CAPSULE_HEADER),
-        (
-            "completion/snapshot_export.c",
-            crate::SNAPSHOT_EXPORT_SOURCE,
-        ),
-        ("completion/fork_capsule.c", crate::FORK_CAPSULE_SOURCE),
         ("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
         (
             "completion/socket_address.h",
@@ -664,36 +654,6 @@ fn append_runtime_units_with_library_defines(
             || (name == "heap.c" && !needs_heap)
             || (name == "ordinary_values.c" && custom_library)
         {
-            continue;
-        }
-        if matches!(
-            name,
-            "completion/snapshot_export.c" | "completion/fork_capsule.c"
-        ) {
-            let object = directory.join(name).with_extension("o");
-            #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-            let output = clang()
-                .args(HOST_OPTIMIZATION_ARGUMENTS)
-                .args(crate::RESTRICTED_CHILD_COMPILE_ARGUMENTS)
-                .arg("-std=c11")
-                .arg("-pthread")
-                .arg("-I")
-                .arg(directory)
-                .arg("-I")
-                .arg(directory.join("completion"))
-                .arg("-c")
-                .arg(directory.join(name))
-                .arg("-o")
-                .arg(&object)
-                .output()
-                .expect("compile restricted child unit");
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            command.arg("-x").arg("none").arg(&object);
-            artifacts.push(object);
             continue;
         }
         let object = directory.join(format!("{name}.o"));
@@ -895,7 +855,7 @@ fn build_linked_executable_inner(
 ///
 /// The bytes are passed as raw `OsStr`s so a test can hand the program an
 /// argument that is not valid text [HOST-1].
-fn compile_and_run_with(llvm: &str, arguments: &[&[u8]]) -> std::process::Output {
+pub(crate) fn compile_and_run_with(llvm: &str, arguments: &[&[u8]]) -> std::process::Output {
     compile_link_and_run(llvm, None, arguments)
 }
 
@@ -1613,7 +1573,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(output.stderr.is_empty());
 }
 
-/// [OP-2] bare exact arithmetic is rejected when its domain is refuted; there
+/// [OP-17] bare exact arithmetic is rejected when its domain is refuted; there
 /// is no implicit runtime fallback.
 #[test]
 fn bare_infix_overflow_is_a_static_op2_rejection() {
@@ -1625,7 +1585,7 @@ fn bare_infix_overflow_is_a_static_op2_rejection() {
 }
 "#;
     let failure = compile_rejection(source);
-    assert_eq!(failure.rule_id(), Some("OP-2"));
+    assert_eq!(failure.rule_id(), Some("OP-17"));
     assert!(failure.detail().contains("hi +defined one"));
 }
 
@@ -1787,6 +1747,6 @@ fn integer_overflow_has_no_op2_runtime_record_path() {
 }
 "#;
     let failure = compile_rejection(source);
-    assert_eq!(failure.rule_id(), Some("OP-2"));
+    assert_eq!(failure.rule_id(), Some("OP-17"));
     assert!(failure.detail().contains("hi +defined one"));
 }

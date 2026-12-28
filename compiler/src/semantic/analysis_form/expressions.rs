@@ -1,18 +1,20 @@
 //! Expressions: each checked expression becomes the instructions that
 //! evaluate it, its subscripts and operands first, in source order.
 
+use std::collections::HashMap;
+
 use super::super::model::{
-    CheckedArrayRoot, CheckedBufferRoot, CheckedContainerRoot, CheckedExpression, CheckedMode,
+    CheckedArrayRoot, CheckedBufferRoot, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedMode,
     CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeRoot, CheckedRangeSource,
     CheckedSegmentSelect, CheckedSegmentSource, CheckedType, CheckedValue,
 };
-use super::super::places::{NamingForm, Places, named_place};
+use super::super::places::{NamingForm, PlaceStep, Places, named_place, substituted_steps};
 use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::Builder;
 use super::roots::Parts;
 use crate::ir::{
     IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrNewContent, IrNodeId,
-    IrReference, IrRootKey, IrStep, IrType, IrValueId,
+    IrReference, IrStep, IrType, IrValueId,
 };
 use crate::{IrConstant, IrOperation};
 
@@ -64,7 +66,8 @@ impl Builder<'_> {
                 };
                 self.owe_at_carrier(expression)?;
                 let result = if *consume_root {
-                    self.take(parts, ty, node, false, Vec::new(), Vec::new())?
+                    let emptied = self.reached(CheckedPlaceRoot::Binding(*binding), []);
+                    self.take(parts, ty, node, false, Vec::new(), Vec::new(), emptied)?
                 } else {
                     self.read(parts, ty, node, false)?
                 };
@@ -192,25 +195,11 @@ impl Builder<'_> {
                     },
                 )
             }
-            CheckedExpression::ArrayMeasure { measure, root, .. } => {
-                let parts = self.array_parts(root)?.with(IrStep::Measure(*measure));
-                self.read(parts, ty, node, false)
-            }
-            CheckedExpression::ArrayIndex {
-                root,
-                offset,
-                obligation,
-                target_domain,
-                ..
-            } => {
-                let offset = self.expression(offset, node)?;
-                self.offer(obligation)?;
-                let parts = self.array_parts(root)?.with(IrStep::Index {
-                    offset,
-                    target_domain: Some(*target_domain),
-                });
-                self.owe_at_carrier(expression)?;
-                self.read(parts, ty, node, false)
+            CheckedExpression::ArrayIndex { .. }
+            | CheckedExpression::BufferIndex { .. }
+            | CheckedExpression::RangeIndex { .. } => {
+                let parts = self.element_parts(expression, node)?.ok_or(self.failure)?;
+                self.read(parts, ty, node, names_storage(expression))
             }
             CheckedExpression::BoxTake {
                 binding,
@@ -221,11 +210,11 @@ impl Builder<'_> {
                 let mut parts = self.binding_parts(*binding, None)?;
                 parts.steps.extend(self.steps(path, node)?);
                 self.owe_at_carrier(expression)?;
-                self.take(parts, ty, node, true, Vec::new(), cleanup.clone())
-            }
-            CheckedExpression::BufferMeasure { measure, root } => {
-                let parts = self.buffer_parts(root, node)?.with(IrStep::Measure(*measure));
-                self.read(parts, ty, node, true)
+                let emptied = self.reached(
+                    CheckedPlaceRoot::Binding(*binding),
+                    path.iter().map(CheckedPlaceStep::place_step),
+                );
+                self.take(parts, ty, node, true, Vec::new(), cleanup.clone(), emptied)
             }
             CheckedExpression::RangeOf {
                 source,
@@ -242,7 +231,8 @@ impl Builder<'_> {
                 self.offer(obligation)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = range_source_in_place(source);
-                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Places::default())
+                let reads_place = expression.formation_reads_place();
+                self.borrow(parts, ty, node, in_place, CheckedMode::Range, reads_place, None, Places::default())
             }
             CheckedExpression::RangeMeasure { measure, root } => {
                 let parts = self
@@ -257,16 +247,25 @@ impl Builder<'_> {
                 self.owe_at_carrier(expression)?;
                 self.read(parts, ty, node, place.root.formation.is_some())
             }
-            CheckedExpression::RangeIndex { place, .. } => {
-                let parts = self.range_element_parts(place, node)?;
-                self.owe_at_carrier(expression)?;
-                self.read(parts, ty, node, place.root.formation.is_some())
-            }
-            CheckedExpression::BorrowRangeIndex { place, .. } => {
+            CheckedExpression::BorrowRangeIndex {
+                place,
+                writable,
+                write_places,
+                ..
+            } => {
                 let parts = self.referent_parts(expression, node)?.ok_or(self.failure)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = place.root.formation.is_some();
-                self.borrow(parts, ty, node, in_place, CheckedMode::Reference, None, Places::default())
+                self.borrow(
+                    parts,
+                    ty,
+                    node,
+                    in_place,
+                    CheckedMode::Reference,
+                    expression.formation_reads_place(),
+                    Some(*writable),
+                    write_places.clone(),
+                )
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let parts = self
@@ -286,23 +285,6 @@ impl Builder<'_> {
                 self.owe_at_carrier(expression)?;
                 self.read(parts, ty, node, true)
             }
-            CheckedExpression::BufferIndex {
-                root,
-                offset,
-                obligation,
-                target_domain,
-                ..
-            } => {
-                let parts = self.buffer_parts(root, node)?;
-                let offset = self.expression(offset, node)?;
-                self.offer(obligation)?;
-                let parts = parts.with(IrStep::Index {
-                    offset,
-                    target_domain: Some(*target_domain),
-                });
-                self.owe_at_carrier(expression)?;
-                self.read(parts, ty, node, true)
-            }
             CheckedExpression::BorrowSegment { root, segment, .. } => {
                 let parts = self.segment_parts(root, segment, node)?;
                 self.owe_at_carrier(expression)?;
@@ -310,7 +292,8 @@ impl Builder<'_> {
                     CheckedSegmentSource::Storage(_) => true,
                     CheckedSegmentSource::Element(place) => place.root.formation.is_some(),
                 };
-                self.borrow(parts, ty, node, in_place, CheckedMode::Range, None, Places::default())
+                let reads_place = expression.formation_reads_place();
+                self.borrow(parts, ty, node, in_place, CheckedMode::Range, reads_place, None, Places::default())
             }
             CheckedExpression::BoxDeref { value, .. } => {
                 match self.expression_parts(value, node)? {
@@ -338,6 +321,7 @@ impl Builder<'_> {
                     node,
                     true,
                     CheckedMode::Reference,
+                    expression.formation_reads_place(),
                     Some(*writable),
                     write_places.clone(),
                 )
@@ -375,7 +359,11 @@ impl Builder<'_> {
                 parts.steps.extend(fields.iter().map(|field| IrStep::Field(*field)));
                 self.owe_at_carrier(expression)?;
                 if *consume_root {
-                    self.take(parts, ty, node, false, residual_drops.clone(), Vec::new())
+                    let emptied = self.reached(
+                        CheckedPlaceRoot::Binding(*binding),
+                        fields.iter().copied().map(PlaceStep::Field),
+                    );
+                    self.take(parts, ty, node, false, residual_drops.clone(), Vec::new(), emptied)
                 } else {
                     self.read(parts, ty, node, false)
                 }
@@ -471,8 +459,48 @@ impl Builder<'_> {
                     None => return Ok(None),
                 }
             }
-            _ => return Ok(None),
+            _ => return self.element_parts(expression, node),
         }))
+    }
+
+    /// The place an element read names, its subscripts evaluated and the
+    /// records owed at the read placed; `None` for any other expression.
+    fn element_parts(&mut self, expression: &CheckedExpression, node: IrNodeId) -> Built<Option<Parts>> {
+        let parts = match expression {
+            CheckedExpression::ArrayIndex {
+                root,
+                offset,
+                obligation,
+                target_domain,
+                ..
+            } => {
+                let offset = self.expression(offset, node)?;
+                self.offer(obligation)?;
+                self.array_parts(root)?.with(IrStep::Index {
+                    offset,
+                    target_domain: Some(*target_domain),
+                })
+            }
+            CheckedExpression::BufferIndex {
+                root,
+                offset,
+                obligation,
+                target_domain,
+                ..
+            } => {
+                let parts = self.buffer_parts(root, node)?;
+                let offset = self.expression(offset, node)?;
+                self.offer(obligation)?;
+                parts.with(IrStep::Index {
+                    offset,
+                    target_domain: Some(*target_domain),
+                })
+            }
+            CheckedExpression::RangeIndex { place, .. } => self.range_element_parts(place, node)?,
+            _ => return Ok(None),
+        };
+        self.owe_at_carrier(expression)?;
+        Ok(Some(parts))
     }
 
     fn operands(&mut self, expressions: &[CheckedExpression], at: IrNodeId) -> Built<Vec<IrValueId>> {
@@ -507,7 +535,8 @@ impl Builder<'_> {
             CheckedValue::ConstGeneric { .. }
             | CheckedValue::NumericIdentity { .. }
             | CheckedValue::Array { .. }
-            | CheckedValue::Struct { .. } => None,
+            | CheckedValue::Struct { .. }
+            | CheckedValue::Enum { .. } => None,
         };
         match constant {
             Some(constant) => self.shared(value.ty(), node, IrOperation::Constant(constant)),
@@ -539,6 +568,7 @@ impl Builder<'_> {
         Ok(result)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn take(
         &mut self,
         parts: Parts,
@@ -547,6 +577,7 @@ impl Builder<'_> {
         in_place: bool,
         residual_drops: Vec<super::super::model::CheckedProjectedDrop>,
         cleanup: Vec<super::super::model::CheckedOwnedTakeCleanup>,
+        written_places: Places,
     ) -> Built<IrValueId> {
         let place = self.place(parts)?;
         let result = self.value(ty)?;
@@ -558,6 +589,7 @@ impl Builder<'_> {
                 in_place,
                 residual_drops,
                 cleanup,
+                written_places,
             },
         );
         Ok(result)
@@ -571,6 +603,7 @@ impl Builder<'_> {
         node: IrNodeId,
         in_place: bool,
         mode: CheckedMode,
+        reads_place: bool,
         writable: Option<bool>,
         write_places: super::super::places::Places,
     ) -> Built<IrValueId> {
@@ -585,6 +618,7 @@ impl Builder<'_> {
                 place,
                 in_place,
                 mode,
+                reads_place,
                 writable,
                 write_places,
             },
@@ -782,6 +816,29 @@ impl Builder<'_> {
         }
     }
 
+    /// The places a call writes through the reference actual `argument`: each
+    /// path the callee's row writes, below every place the actual may name
+    /// [EFF-5]. The call's row names a position by a parameter, whose value
+    /// here stays unknown.
+    fn written_through(&self, argument: &CheckedExpression, rows: &[&[CheckedEffectStep]]) -> Places {
+        if rows.is_empty() {
+            return Places::default();
+        }
+        let actual = match (named_place(argument), argument) {
+            (Some(named), _) => self.reached(named.root, named.steps.into_iter().chain(named.suffix)),
+            (
+                None,
+                CheckedExpression::UserCall {
+                    result_borrow: Some(borrow),
+                    ..
+                },
+            ) => self.reached(borrow.root, borrow.path.iter().copied()),
+            (None, _) => Places::default(),
+        };
+        let unknown = HashMap::new();
+        Places::join(rows.iter().map(|steps| actual.below(substituted_steps(steps, &unknown))))
+    }
+
     fn place_reach(
         &mut self,
         root: CheckedPlaceRoot,
@@ -809,9 +866,13 @@ impl Builder<'_> {
     /// the call with a new content for every root a written reference actual
     /// may name [EFF-2, EFF-5].
     fn call(&mut self, expression: &CheckedExpression, node: IrNodeId) -> Built<IrValueId> {
+        let CheckedExpression::UserCall { call: site, .. } = expression else {
+            return Err(self.failure);
+        };
         let call = self.call_parts(expression, node)?;
         let result = self.value(expression.ty())?;
         self.emit(node, IrAnalysisInstruction::Call { result, call });
+        self.separate_after(site)?;
         Ok(result)
     }
 
@@ -843,19 +904,21 @@ impl Builder<'_> {
                 .copied()
                 .ok_or(self.failure)?;
             let reference = if mode.is_reference() {
-                let written = match formal_effects.as_deref() {
+                let rows = match formal_effects.as_deref() {
                     Some(effects) => {
                         let declaration = callee
                             .parameter_declarations
                             .get(position)
                             .ok_or(self.failure)?;
-                        effects.writes.iter().any(|write| write.root == *declaration)
+                        let writes = effects.writes.iter().filter(|write| write.root == *declaration);
+                        writes.map(|write| write.steps.as_slice()).collect::<Vec<_>>()
                     }
-                    None => callee
-                        .parameter_writes
-                        .get(position)
-                        .is_some_and(|writes| !writes.is_empty()),
+                    None => {
+                        let writes = callee.parameter_writes.get(position).into_iter().flatten();
+                        writes.map(Vec::as_slice).collect()
+                    }
                 };
+                let written = !rows.is_empty();
                 let roots = self.reference_roots(argument, written)?;
                 if written {
                     for root in &roots {
@@ -864,7 +927,12 @@ impl Builder<'_> {
                         }
                     }
                 }
-                Some(IrReference { roots, written })
+                let written_places = self.written_through(argument, &rows);
+                Some(IrReference {
+                    roots,
+                    written,
+                    written_places,
+                })
             } else {
                 None
             };
@@ -875,6 +943,7 @@ impl Builder<'_> {
             });
         }
         self.offer(call)?;
+        self.separate_before(call)?;
         let mut new_contents = Vec::with_capacity(written_roots.len());
         for root in written_roots {
             let content = self.content_value(root)?;
@@ -895,22 +964,15 @@ impl Builder<'_> {
             returned_borrow_argument: result_borrow.as_ref().map(|borrow| borrow.argument),
         }))
     }
-
-    /// The root a binding's own storage is, for a holder its path.
-    pub(super) fn binding_root(&mut self, binding: super::super::model::BindingId) -> Built<crate::IrRootId> {
-        if self.is_holder(binding) {
-            self.root(IrRootKey::Holder(binding))
-        } else {
-            self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
-        }
-    }
 }
 
-/// Whether a place expression is a checked storage path, or `Box` content or
-/// a field below one, which the place it names is then reached through.
+/// Whether a place expression is a checked storage path, an element of a
+/// buffer or of a run a segment selection formed over one, or `Box` content
+/// or a field below one, which the place it names is then reached through.
 fn names_storage(expression: &CheckedExpression) -> bool {
     match expression {
-        CheckedExpression::ReadStorage { .. } => true,
+        CheckedExpression::ReadStorage { .. } | CheckedExpression::BufferIndex { .. } => true,
+        CheckedExpression::RangeIndex { place, .. } => place.root.formation.is_some(),
         CheckedExpression::BoxDeref { value, .. } | CheckedExpression::ProjectValue { value, .. } => {
             names_storage(value)
         }

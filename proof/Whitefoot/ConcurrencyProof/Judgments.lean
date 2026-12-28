@@ -63,14 +63,98 @@ theorem steps_hold_of_certificate (J : Judges Q) (l : CertifiedLoop Q)
     exact ⟨_, rels, hj, by simpa using hleft⟩
   all_goals simp at h
 
+theorem accumulatingPair_comm (acc : Nat → Option AccBy) (a b : Use) :
+    accumulatingPair acc a b = accumulatingPair acc b a := by
+  unfold accumulatingPair
+  cases a.cell? <;> cases b.cell? <;> try rfl
+  rename_i c d
+  by_cases h : c = d
+  · subst h
+    rfl
+  · have h' : d ≠ c := fun e => h e.symm
+    simp [beq_false_of_ne h, beq_false_of_ne h']
+
+/-- What the pair judgment gives of two accesses taken in the other order,
+of which one writes and which are no pair of accumulating accesses. -/
+theorem proved_of_pairOk {sep : Q → Q → Derived} {acc : Nat → Option AccBy} {a b : FootAccess Q}
+    {p q : Q} (ha : a.own = false) (hb : b.own = false)
+    (writes : (a.use.writes || b.use.writes) = true)
+    (ordinary : accumulatingPair acc a.use b.use = false)
+    (pa : a.place = some p) (pb : b.place = some q) (h : pairOk sep acc b a = true) :
+    sep q p = .proved := by
+  have writes' : (b.use.writes || a.use.writes) = true := by
+    rw [Bool.or_comm]
+    exact writes
+  rw [accumulatingPair_comm] at ordinary
+  simpa [pairOk, ha, hb, writes', ordinary, pa, pb] using h
+
+/-- Two places of two distinct members are apart where the derivation proves
+the pair in both orders: a certificate's proof is read in the order of the
+two iterations, and one without a certificate in either. -/
+theorem apart_of_proved {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : SeparationSound J V den)
+    {o : StrandId} {n k k' : Nat} {sep : Q → Q → Derived}
+    (valid : sep = J.separate ∨ ∃ l b rels, V o n = .certified l ∧
+      judgeProofSteps (J.steps l) b l.steps = .ok rels ∧ sep = J.separateWith rels)
+    {p q : Q} {x y : Place} (ne : k ≠ k') (hx : den o n k p x) (hy : den o n k' q y)
+    (forth : sep p q = .proved) (back : sep q p = .proved) : x.overlaps y = false := by
+  rcases valid with rfl | ⟨l, b, rels, view, steps, rfl⟩
+  · exact sound o n k k' p q x y ne hx hy (.inl forth)
+  · rcases Nat.lt_or_gt_of_ne ne with lt | gt
+    · exact sound o n k k' p q x y ne hx hy (.inr ⟨lt, l, b, rels, view, steps, forth⟩)
+    · have h := sound o n k' k q p y x ne.symm hy hx (.inr ⟨gt, l, b, rels, view, steps, back⟩)
+      unfold Place.overlaps at h ⊢
+      rw [Bool.or_comm]
+      exact h
+
+/-- What `PositionReadsApart` gives of a word the first member's place is found
+through and a place the second member writes, where the pair is proved apart
+in both orders. -/
+theorem word_of_proved {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : PositionReadsApart J V den)
+    {o : StrandId} {n k k' : Nat} {sep : Q → Q → Derived}
+    (valid : sep = J.separate ∨ ∃ l b rels, V o n = .certified l ∧
+      judgeProofSteps (J.steps l) b l.steps = .ok rels ∧ sep = J.separateWith rels)
+    {p q : Q} {w y : Place} (ne : k ≠ k') (hw : (den o n).words k p w) (hy : den o n k' q y)
+    (writes : ∃ v ∈ ((V o n).member k').accesses, v.own = false ∧ v.place = some q ∧ v.use.writes = true)
+    (forth : sep p q = .proved) (back : sep q p = .proved) : w.overlaps y = false := by
+  rcases valid with rfl | ⟨l, b, rels, view, steps, rfl⟩
+  · exact sound.1 o n k k' p q w y ne hw hy writes (.inl forth)
+  · exact sound.1 o n k k' p q w y ne hw hy writes (.inr ⟨l, b, rels, view, steps, forth, back⟩)
+
+/-- The word a member reads to find a place it reads or writes overlaps no
+place another member's view writes, wherever the judgment permits the pair:
+where the two places are proved apart, and where the two are uses of one
+accumulated cell, whose places `cell` keeps off the word. -/
+theorem word_of_pair {J : Judges Q} {V : Views Q} {den : Denotes Q} (sound : PositionReadsApart J V den)
+    {o : StrandId} {n k k' : Nat} {sep : Q → Q → Derived}
+    (valid : sep = J.separate ∨ ∃ l b rels, V o n = .certified l ∧
+      judgeProofSteps (J.steps l) b l.steps = .ok rels ∧ sep = J.separateWith rels)
+    {acc : Nat → Option AccBy} {u v : FootAccess Q} {p q : Q} {w y : Place} (ne : k ≠ k')
+    (listed : v ∈ ((V o n).member k').accesses) (hu : u.own = false) (hv : v.own = false)
+    (pu : u.place = some p) (pv : v.place = some q) (writes : v.use.writes = true)
+    (hw : (den o n).words k p w) (hy : den o n k' q y)
+    (cell : accumulatingPair acc u.use v.use = true → y.overlaps w = false)
+    (forth : pairOk sep acc u v = true) (back : pairOk sep acc v u = true) : w.overlaps y = false := by
+  have either : (u.use.writes || v.use.writes) = true := by rw [writes, Bool.or_true]
+  cases both : accumulatingPair acc u.use v.use with
+  | true =>
+    have h := cell both
+    simpa only [Place.overlaps, Bool.or_comm] using h
+  | false =>
+    have proved : sep p q = .proved := by
+      simpa [pairOk, hu, hv, either, both, pu, pv] using forth
+    exact word_of_proved sound valid ne hw hy ⟨v, listed, hv, pv, writes⟩ proved
+      (proved_of_pairOk hu hv either both pu pv back)
+
 theorem certificateGivesDisjointness : CertificateGivesDisjointness := by
   intro Q J V den l o n hsound hV hcert k k' a b hkk ha hb hao hbo hw hacc
   obtain ⟨bd, rels, hj, hfirst⟩ := steps_hold_of_certificate J l hcert
   have hpair := pairOk_of_firstOverlapping_none _ _ _ hfirst a b ha hb
+  have hback := pairOk_of_firstOverlapping_none _ _ _ hfirst b a hb ha
   rcases hp : a.place with _ | p <;> rcases hq : b.place with _ | q <;>
     simp [pairOk, hao, hbo, hw, hacc, hp, hq] at hpair
   refine ⟨p, q, ?_, ?_, fun x y hx hy =>
-    hsound o n k k' p q x y hkk hx hy (Or.inr ⟨l, bd, rels, hV, hj, hpair⟩)⟩
+    apart_of_proved (sep := J.separateWith rels) hsound (.inr ⟨l, bd, rels, hV, hj, rfl⟩) hkk hx hy hpair
+      (proved_of_pairOk hao hbo hw hacc hp hq hback)⟩
   · simp
   · simp
 

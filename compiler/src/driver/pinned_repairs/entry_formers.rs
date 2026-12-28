@@ -3,8 +3,8 @@
 use super::RepairPair;
 
 const CURRENT_VALUE: &[&str] = &[
-    "]: InvalidEntryFormer\n",
-    "\n  mechanical_fix: if this expression should read the current value, replace this `entry(...)` former with the place inside its parentheses; entry-state reads belong only in an ensures clause on a reference parameter whose declared row writes it\n",
+    "]: RelationNotFormed\n",
+    "\n  mechanical_fix: write `entry` and `unchanged` only in an `ensures`, over a place below a reference parameter whose effect row writes it\n",
 ];
 
 pub(super) const ENTRY_FORMERS: &[RepairPair] = &[
@@ -13,7 +13,7 @@ pub(super) const ENTRY_FORMERS: &[RepairPair] = &[
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/msr3-neg-entry-bare-type-invariant.wf"
         ),
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: CURRENT_VALUE,
         repaired: &[br#"struct Pair {
   marker: u64;
@@ -31,7 +31,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/msr3-neg-entry-ordinary-type-invariant.wf"
         ),
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: CURRENT_VALUE,
         repaired: &[br#"struct Pair {
   marker: u64;
@@ -49,7 +49,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/msr3-neg-entry-range-type-invariant.wf"
         ),
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: CURRENT_VALUE,
         repaired: &[br#"struct Zeroes {
   marker: u64;
@@ -74,7 +74,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: CURRENT_VALUE,
         repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
   requires values^.len <= 4_u64;
@@ -100,7 +100,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: CURRENT_VALUE,
         repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
   define size = values^.len;
@@ -125,8 +125,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "MSR-3",
-        sentences: CURRENT_VALUE,
+        rule: "REL-5",
+        sentences: &[
+            "]: InvalidEntryFormer\n",
+            "\n  mechanical_fix: if this expression should read the current value, replace this `entry(...)` former with the place inside its parentheses; entry-state reads belong only in an ensures clause on a reference parameter whose declared row writes it\n",
+        ],
         repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) {
   let length = values^.len;
   return length;
@@ -148,7 +151,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: CURRENT_VALUE,
         repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) {
   invariant bounded: values^.len <= 4_u64;
@@ -172,7 +175,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: CURRENT_VALUE,
         repaired: &[br#"interface Measure {
   fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
@@ -197,7 +200,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "MSR-3",
+        rule: "REL-5",
         sentences: CURRENT_VALUE,
         repaired: &[br#"fn apply<fn measure(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
   requires values^.len <= 4_u64;

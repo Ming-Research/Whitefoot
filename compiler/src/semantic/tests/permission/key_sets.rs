@@ -2,15 +2,17 @@
 //! statement tests of the parent module leave out, each beside a write: the
 //! key set held in a field or a box or named under a subscript, consumed or
 //! replaced whole, named by a reference rebound since, selected by an index changed since, or itself an
-//! entry another key set selects; and the entries used in a guarded call,
+//! entry another key set selects; a selection in the state an atomic statement
+//! names, rebound
+//! in a loop; and the entries used in a guarded call,
 //! written, or reached through a payload or a range.
 //!
 //! The expected verdicts are the rules' own: PAR-1 says a statement that
 //! names a reference reads each key set it depends on, and SHARE-2 which sets
 //! those are.
 
-use super::super::super::permission::{Denial, PermissionMetadata, PermissionVerdict};
-use super::{function_table, permission_of};
+use super::super::super::overlap::table::PermissionTable;
+use super::{function_table, left_overlapping, permission_of};
 
 const ITEMS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
 
@@ -58,9 +60,8 @@ fn length_of(part: &[u8]) -> result: u64 reads(part) {
 
 "#;
 
-/// One function, the callee or form that is its pair's first member in the
-/// active checker's report, what the pair's members spell, and whether they
-/// may overlap.
+/// One function, the callee or form that is its pair's first member in the permission report, what
+/// the pair's members spell, and whether they may overlap.
 pub(in super::super) struct Row {
     pub(in super::super) name: &'static str,
     first: &'static str,
@@ -93,7 +94,7 @@ const fn row(
 
 const TOTAL_FILL: (&str, &str) = ("total(", "fill(");
 
-/// The rows both checkers judge alike.
+/// The rows of the tests here and of `kernel_permission/key_sets.rs`.
 pub(in super::super) const ROWS: [Row; 28] = [
     row("field_set", "total", ("total(", "fill_bag("), false, "fn field_set(m: &ConcurrentHashMap<u8>, bag: &Bag) -> result: u64 reads(m), writes(bag) {
   let entries = &m^[bag^.keys];
@@ -348,34 +349,46 @@ pub(in super::super) const ROWS: [Row; 28] = [
   fill(keys: keys);
   return count;
 }"),
-    row("two_targets_own", "total", TOTAL_FILL, false, "fn two_targets_own(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+    row("target_rebound_in_a_loop", "total", TOTAL_FILL, false, "fn target_rebound_in_a_loop(store: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
   let keys = key_set_new(capacity: 2_u64);
   let other = key_set_new(capacity: 2_u64);
+  let third = key_set_new(capacity: 2_u64);
   let sum = 0_u64;
-  atomic a = &store[keys], b = &second[other] {
-    let there = total(entries: b);
-    let count = total(entries: a);
+  atomic m = &store {
+    let a = &m^[keys];
+    let b = &m^[other];
+    let chosen = b;
+    for (i in 0_u64..2_u64) {
+      set chosen = a;
+    }
+    let count = total(entries: chosen);
     fill(keys: &keys);
-    set sum = there +wrap count;
+    set sum = count;
   }
   return sum;
 }"),
-    row("two_targets_other", "total", TOTAL_FILL, true, "fn two_targets_other(store: Shared<ConcurrentHashMap<u8>>, second: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+    row("target_rebound_in_a_loop_other", "total", TOTAL_FILL, true, "fn target_rebound_in_a_loop_other(store: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
   let keys = key_set_new(capacity: 2_u64);
   let other = key_set_new(capacity: 2_u64);
+  let third = key_set_new(capacity: 2_u64);
   let sum = 0_u64;
-  atomic a = &store[keys], b = &second[other] {
-    let there = total(entries: b);
-    let count = total(entries: a);
-    fill(keys: &other);
-    set sum = there +wrap count;
+  atomic m = &store {
+    let a = &m^[keys];
+    let b = &m^[other];
+    let chosen = b;
+    for (i in 0_u64..2_u64) {
+      set chosen = a;
+    }
+    let count = total(entries: chosen);
+    fill(keys: &third);
+    set sum = count;
   }
   return sum;
 }"),
 ];
 
-/// `index_changed_since` with a write of the element the index gives now,
-/// which only the new checker tells from the one it gave at the formation.
+/// `index_changed_since` with a write of the element the index gives now, which only the checker
+/// tells from the one it gave at the formation.
 pub(in super::super) const CHANGED_INDEX: Row = row("index_now", "total", TOTAL_FILL, true, "fn index_now(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) contract {
   requires 2_u64 <= sets^.len;
 } {
@@ -394,17 +407,17 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// The active checker's verdict on the last pair of the row whose first
+/// The verdict on the last pair of the row whose first
 /// member is the row's, which is the one beside the write.
-fn active(table: &PermissionMetadata, row: &Row) -> String {
+fn verdict(table: &PermissionTable, row: &Row) -> String {
     let pairs = &function_table(table, row.name).pairs;
     let pair = pairs.iter().rfind(|pair| {
         pair.first.callee_name == row.first && pair.second.callee_name != "a return statement"
     });
-    match pair.map(|pair| &pair.verdict) {
-        Some(PermissionVerdict::PermittedEligible) => "granted".to_owned(),
-        Some(PermissionVerdict::Denied(Denial::Footprint { .. })) => "overlaps".to_owned(),
-        Some(other) => format!("{other:?}"),
+    match pair {
+        Some(pair) if pair.verdict.is_granted() => "granted".to_owned(),
+        Some(pair) if left_overlapping(pair) => "overlaps".to_owned(),
+        Some(pair) => format!("{:?}", pair.verdict),
         None => format!("no such pair in {pairs:?}"),
     }
 }
@@ -414,7 +427,7 @@ fn every_way_to_a_maps_entries_reads_the_key_sets_they_depend_on() {
     let table = permission_of(format!("{}{ENTRY}", source()).as_bytes());
     let wrong = ROWS
         .iter()
-        .map(|row| (row.name, active(&table, row), if row.overlaps { "granted" } else { "overlaps" }))
+        .map(|row| (row.name, verdict(&table, row), if row.overlaps { "granted" } else { "overlaps" }))
         .filter(|(_, verdict, expected)| verdict != expected)
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "{wrong:#?}");

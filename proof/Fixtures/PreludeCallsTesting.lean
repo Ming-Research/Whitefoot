@@ -2,7 +2,7 @@ import Whitefoot.Prelude.Supplied
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 
-/-! # Supplied storage, key-set and scan calls against the draft's rules
+/-! # Supplied storage, key-set and scan calls against the specification's rules
 
 Each run links one PRE-1 function, calls it from a caller's bindings and
 compares what the call leaves with OP-10, OP-11, OP-13 and PRE-1. A window is
@@ -12,16 +12,16 @@ head fails. A call outside its record's requirement gives no execution. -/
 namespace PreludeCallsTesting
 open Kernel Kernel.Prelude
 
-private abbrev PC := CallPoint Nat
+abbrev PC := CallPoint Nat
 private def u8 : Ty := .int 8 false
 private def byte (n : Nat) := Owned.int 8 false (Int.ofNat n)
-private def word (n : Nat) := Owned.int 64 false (Int.ofNat n)
-private def here := Place.binding ([], 0)
+def word (n : Nat) := Owned.int 64 false (Int.ofNat n)
+def here := Place.binding ([], 0)
 
-private def value (v : Owned) : Actual PC :=
+def value (v : Owned) : Actual PC :=
   ⟨.byValue false none [] "", fun k => k (.owned v)⟩
-private def ref (name : String) (h : Held) : Actual PC := ⟨.ref [⟨.binding name, []⟩], fun k => k h⟩
-private def borrow (name : String) : Actual PC := ref name (.ref (here name))
+def ref (name : String) (h : Held) : Actual PC := ⟨.ref [⟨.binding name, []⟩], fun k => k h⟩
+def borrow (name : String) : Actual PC := ref name (.ref (here name))
 private def moved (name : String) : Actual PC :=
   ⟨.byValue true (some ⟨.binding name, []⟩) [] "", fun k => .consume (here name) k⟩
 private def returned (p : Place) : Row PC :=
@@ -32,7 +32,7 @@ private def returned (p : Place) : Row PC :=
 
 /-- Put values and then references into the caller's bindings, make one call
 and return its result, with the machine it leaves. -/
-private def exec (name : String) (types : List Ty) (roots : List (String × Owned))
+def exec (name : String) (types : List Ty) (roots : List (String × Owned))
     (args : List (Actual PC)) (env : Env := {}) (consts : List CArg := [])
     (form : Row PC → Row PC := id) : Option (Owned × Machine PC) := do
   let c ← LinkedCode.ofInstances (Inventory.of []) env.inputs 0 [{ id := "it", name, types, consts }]
@@ -105,6 +105,7 @@ private def split (at_ : Nat) := exec "split_off" [ringTy 3, slotsTy 3]
   some (.unit, [own (window 3 2 (bytes [1])), own (window 3 0 (bytes [9, 2, 3]))])
 #guard left (split 3) ["s", "d"] ==
   some (.unit, [own (window 3 2 (bytes [1, 2, 3])), own (window 3 0 (bytes [9]))])
+#guard !(writes (split 1) "s").contains []
 #guard (split 0).isNone
 #guard (split 4).isNone
 
@@ -160,7 +161,7 @@ private def swapped (second : String) := exec "swap" [boxU8]
 #guard left (swapped "a") ["a", "b"] == some (.unit, [own (rebox (byte 1)), own (rebox (byte 2))])
 
 private def segments (ns : List Nat) : Option (List Nat × Option Held) := do
-  let from_ := Held.range (here "ns") ((List.range ns.length).map fun i => (here "ns").below (Layout.slotPath i))
+  let from_ := Held.range (here "ns").run ((List.range ns.length).map fun i => (here "ns").below (Layout.slotPath i))
   let (v, m) ← exec "box_segments_filled" [u8] [("ns", .fullArray (ns.map word))] [ref "ns" from_, value (byte 7)]
   let .agg true 0 (.full inner .nil) := v | none
   let some (.agg _ _ slots) := inner.at? [Layout.slots] | none
@@ -216,7 +217,7 @@ private def held97 : KeySet := { keys := [[97]], bytes := 5 }
 
 -- A new key takes the index `len` had; a key the set holds keeps its own.
 private def insertKey (n : Nat) := left (exec "key_set_insert" [] [("ks", held97.owned), ("k", .fullArray [byte n])]
-  [borrow "ks", ref "k" (.range (here "k") [(here "k").below (Layout.slotPath 0)])]
+  [borrow "ks", ref "k" (.range (here "k").run [(here "k").below (Layout.slotPath 0)])]
   { inputs := { maps := { cost := fun _ fresh =>
       if fresh.isEmpty then {} else { required := [2], moves := [.acquire 2] } } } }) ["ks"]
 #guard insertKey 97 == some (word 0, [own held97.owned])

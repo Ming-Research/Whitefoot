@@ -8,7 +8,7 @@ import Whitefoot.FirstCaseState
 Each run is compared with its symbolic code at every step, and the code is
 checked beside it: its transfers are formed, and it goes on from every point a
 run may reach, those of the runs not taken among them (`codeProblems`). What a
-run holds is read off the draft: a call gives its results by position [FN-1],
+run holds is read off the specification: a call gives its results by position [FN-1],
 a propagation binds a success's payload and returns a failure [ERR-3], a
 function joins the calls it started as whole statements before it returns
 [WAIT-3], an exchange writes both of its places [OP-11], an arm labelled by a
@@ -16,10 +16,9 @@ const is selected by its value [GRAM-12, CONST-2], and a call that makes an
 object gives its handle to whatever takes the call's value [EXEC-2].
 
 The programs with shared objects run under the first concurrent case's
-setting, whose types have handles, and the others under the fragment's. The
-stand-in derivation reads no value past a write beside it and no field of a
-call's result (`IntervalTheory.readTerm`), so what a postcondition says of one
-result, and which places an exchange leaves alone, are read from the state. Each
+setting, whose types have handles, and the others under the fragment's. What a
+postcondition says of one result, and which places an exchange leaves alone,
+are read from the state's facts and versions, not asked of the derivation. Each
 control changes one step of the code, or drops one edge of it, and is found.
 -/
 
@@ -225,15 +224,19 @@ private def exchanges : List Trial := [
 
 #eval report "exchanges" exchanges
 
-/-- The places of a root the calls before a statement of `main` give new
-values, a literal subscript as its number. -/
-private def callsWrite (text : String) (pos : SPos) (root : String) : List (List String) :=
+/-- Whether a version is one an exchange writes, by the place, `first` or
+`second`, its name gives (`exchangeActs`). -/
+private def exchangeWrites (which ver : String) : Bool := ver.endsWith s!" {which} written"
+
+/-- The places the exchanges before a statement of `main` write, a literal
+subscript as its number. -/
+private def exchangesWrite (text : String) (pos : SPos) : List (List String) :=
   (treeOf text).toList.flatMap fun tree => (stateAt tree pos).toList.flatMap fun st =>
     st.nodes.filterMap fun n =>
       match n.kind with
-      | .ver (.region _ _ src row) =>
-        if src.root != root || row.selection != .whole then none
-        else (st.singleTarget src.ref).map fun t => pathText ((t.path ++ row.path ++ row.suffix).map fun (s : SStep) =>
+      | .ver (.write _ path (.value _)) =>
+        if !exchangeWrites "first" n.name && !exchangeWrites "second" n.name then none
+        else some <| pathText (path.map fun (s : SStep) =>
           match s with
           | .index i => (match st.termOf i with | .lit _ _ z => .index (toString z) | _ => .index i)
           | s => s)
@@ -242,11 +245,11 @@ private def callsWrite (text : String) (pos : SPos) (root : String) : List (List
 -- An exchange in a straight program writes its two places and no third place
 -- of their root, whose value stays the one it held [OP-11, STATE-3].
 #eval show IO Unit from do
-  let only := fun (what text : String) (pos : SPos) (root : String) (places : List (List String)) =>
-    let got := callsWrite text pos root
+  let only := fun (what text : String) (pos : SPos) (places : List (List String)) =>
+    let got := exchangesWrite text pos
     expect s!"{what}: the exchange writes {got}, not {places}" (got.length == places.length && places.all got.contains)
-  let bad := only "two fields of one struct" fields [2] (binderName "p" [0]) [[".left"], [".right"]] ++
-    only "two elements" elements [4] (binderName "v" [0]) [["[0]"], ["[2]"]]
+  let bad := only "two fields of one struct" fields [2] [[".left"], [".right"]] ++
+    only "two elements" elements [4] [["[0]"], ["[2]"]]
   unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
 
 #eval show IO Unit from do
@@ -298,7 +301,7 @@ private def Made.sym (t : Made) (src : Source) : SrcCode firstCaseStateSetting :
 
 private def Made.run (t : Made) (src : Source) (c : SrcCode firstCaseStateSetting) : List String :=
   runProblemsOf { source := src, params := t.params }
-    ({ src, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding } :
+    ({ src, sym := c, derives := firstCaseDerives, hist := ValidityDigest.ofTrace, referent := referentBinding } :
       FactsSpec firstCaseStateSetting)
 
 private def Made.failures (t : Made) : List String :=
@@ -347,17 +350,12 @@ private def objects : List Made := [
 private def finds (text : String) (change : (d : TypeDecls) → Act (sourceStateSettingOf d) → Act (sourceStateSettingOf d)) : Bool :=
   (treeOf text).any fun tree => !(runProblems tree (changed tree fun a => some (change (typeDeclsOf tree) a))).isEmpty
 
-/-- Whether the comparison finds a run whose exchange writes only the place
-of its operand `kept`, twice. -/
-private def findsExchangeOf (kept text : String) : Bool :=
-  (treeOf text).any fun tree =>
-    let c := symOf tree
-    let c' := { c with table := c.table.map fun (q, i) => (q, match i with
-      | .continuation p before info after =>
-        if info.callee != "swap" then i
-        else .continuation p before { info with refs := info.refs.map fun (x, v) => (x, (info.refs.lookup kept).getD v) } after
-      | i => i) }
-    !(runProblems tree c').isEmpty
+/-- Whether the comparison finds a run whose exchange leaves one of its two
+places, `which`, as it was. -/
+private def findsExchangeWithout (which text : String) : Bool :=
+  (treeOf text).any fun tree => !(runProblems tree (changed tree fun
+    | .write root path w ver => if exchangeWrites which ver then none else some (.write root path w ver)
+    | a => some a)).isEmpty
 
 /-- The points `incompleteFlow` names once the edges of a program that
 `dropped` names, by source and choice, are gone. -/
@@ -397,8 +395,8 @@ private def pickedText := program (tokenDecl ++ fnText "picked(n: u64) -> made: 
         constant := fun src x => if x == "low" then some (.int 64 false 4) else params.constant src x })).isEmpty) ++
     expect "a delivered object in another root is not found" (findsHolder deliveredNew) ++
     expect "an assigned object in another root is not found" (findsHolder setNew) ++
-    expect "an exchange that leaves its second place is not found" (findsExchangeOf "first" fields) ++
-    expect "an exchange that leaves its first place is not found" (findsExchangeOf "second" fields) ++
+    expect "an exchange that leaves its second place is not found" (findsExchangeWithout "second" fields) ++
+    expect "an exchange that leaves its first place is not found" (findsExchangeWithout "first" fields) ++
     (let test : SourcePt := { fn := "attempt", pos := [1], phase := 1 }
      let named := flowWithout (attempted "" 6 (keep :: ofCall)) ["keep"] (test, 1)
      expect s!"a propagation without its failure's edge: {named.map fun p => (p.fn, p.pos, p.phase)}" (named == [test])) ++

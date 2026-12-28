@@ -23,7 +23,7 @@ A definition reads an immutable by-value aggregate parameter through its caller'
 - replaced: Excluding every definition whose result uses a destination was on main; the owner changed it, because Halo's `table_get` kept a 16-byte key copy that reading before the result write removes (data: `research/investigations/in-place-parameters/DESIGN.md`).
 
 ### decision unobserved-join-parameters-are-removed-before-storage-planning
-Before storage planning, internal block parameters that nothing reads, directly or through forwarding, are removed with their incoming arguments.
+Before storage planning, internal block parameters that nothing reads, directly, through forwarding or through a reference formed from them, are removed with their incoming arguments.
 - rejected: an agent proposed weakening interference between live parameters; the owner rejected it, because a continuing match carries every binding, and only an unobserved duplicate destination stands in the way of result-slot coalescing.
 
 ### decision a-by-value-snapshot-is-read-through-its-source

@@ -251,7 +251,7 @@ reference after it, so no built program had the gap (the test
 
 ## Where each item's cases are
 
-"T3" marks a ready line in `../spec-redesign/T3-READY-LINES.jsonl`, which names
+"T3" marks a ready line in `tests/conformance/next/ready/t3.jsonl`, which names
 what it waits for.
 The other cases are in the conformance manifest or, where only the draft gives
 the verdict, in its ledger.

@@ -161,7 +161,7 @@ theorem SelectorsLive.leaves {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty)
   exact SelectorsLive.leaf hs c l
 
 theorem SelectorsLive.call {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (d : Option String) : SelectorsLive (callStep c a args ws d).1 := by
+    (ws : List (RPlace Ty)) (d : List String) : SelectorsLive (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : SelectorsLive z.1 := by
@@ -175,11 +175,9 @@ theorem SelectorsLive.call {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty) (
   | mk s rs =>
     have hw : SelectorsLive (ws.foldl (writeEffect c) s) :=
       fold_inv SelectorsLive (show SelectorsLive s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv SelectorsLive hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply SelectorsLive.bind
-      apply SelectorsLive.write
-      exact fold_inv SelectorsLive hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv SelectorsLive (fold_inv SelectorsLive hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem SelectorsLive.pop {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     SelectorsLive (popStep c a p x).1 := by
@@ -214,7 +212,7 @@ theorem dependencies_live {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {p
   have hnp : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, h] at hok
+    | true => simp [accessRejection, placeRejection, h] at hok
   intro d hmem
   unfold dependenciesOf at hmem
   split at hmem
@@ -228,7 +226,7 @@ theorem dependencies_live {a : AState Ty} (ha : SelectorsLive a) {c : Ctx Ty} {p
         have hv : g.invalid = none := by
           cases hgi : g.invalid with
           | none => rfl
-          | some w => simp [accessRejection, hnp, hh, hg, hgi] at hok
+          | some w => simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
         obtain ⟨d', hd', rfl⟩ := List.mem_map.mp hmem
         exact ha g (List.mem_of_find?_eq_some hg) hv d' hd'
       · have hh : holderOf c p = none := by simp [holderOf, hpr, htail, hrf]
@@ -305,13 +303,13 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer => exact ha
+  | read | test | storeRef | branch => exact ha
   | formRef x p => exact ha.form x hf.referent
   | formRange x p lo hi => exact ha.range x lo hi hf.referent
   | formEntries x m keys i =>
@@ -360,14 +358,15 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
     apply fold_inv SelectorsLive (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
   | start => exact ha.leaves _ _
   | join => exact ha
-  | joinOne | handle => exact (ha.write _ _).bind _
-  | atomicBegin x h g => exact ha.bindRef x _ _ (fun d hd => by simp at hd)
+  | joinOne | input | handle => exact (ha.write _ _).bind _
+  | atomicBegin => exact AState.bindStates_keeps ha fun s hs y _ => hs.bindRef y.1 _ _ (fun d hd => by simp at hd)
   | atomicEnd => exact ha.invalidate _ _ _
 
 theorem SelectorsLive.events {a : AState Ty} (ha : SelectorsLive a) (ht : TargetsLive a) (c : Ctx Ty)
@@ -479,13 +478,24 @@ theorem ValidSelectors.atHeader {Q : SRoot → Prop} (hx : ValidSelectors (fun z
   rw [hr]
   exact hx e he hv u hu
 
-theorem ValidSelectors.covers {Q : SRoot → Prop} (hx : ValidSelectors (fun z => Q z.root) xs) (k : Nat)
-    (rb : List String) : ValidSelectors (fun z => Q z.root) (xs.map (Holder.joinCovers k rb)) := by
+theorem ValidSelectors.entering {Q : SRoot → Prop} (hx : ValidSelectors (fun z => Q z.root) xs) (k : Nat)
+    (rb : List String) : ValidSelectors (fun z => Q z.root) (xs.map (Holder.joinEntering k rb)) := by
   intro x hm hv d hd
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hm
-  rw [Holder.joinCovers_invalid] at hv
-  rw [Holder.joinCovers_dependencies] at hd
+  rw [Holder.joinEntering_invalid] at hv
+  rw [Holder.joinEntering_dependencies] at hd
   exact hx e he hv d hd
+
+/-- A key set a head's joined description holds has the root of one it was
+joined from (`Holder.joinKeySets`). -/
+theorem joinKeySets_selector_mem {k : Nat} {rb : List String} {x : Holder Ty} {d : SelectionDep Ty}
+    (hd : d ∈ (x.joinKeySets k rb).dependencies) :
+    ∃ u ∈ x.dependencies, d.selector.root = u.selector.root := by
+  unfold Holder.joinKeySets at hd
+  split at hd
+  · obtain ⟨_, u, hu, _, hr⟩ := joinSelectors_mem hd
+    exact ⟨u, hu, hr⟩
+  · exact ⟨d, hd, rfl⟩
 
 /-- A holder valid on entry to a loop head depends on what the entering
 edges give it, or on sets its summary contributes, whose roots the header
@@ -549,11 +559,15 @@ theorem entry_input_selectors (c : Ctx Ty) (ps : List (AState Ty)) (summary : Li
     (hc0 : c.node = 0) : SelectorsLive (passInput c ps summary).1 := by
   unfold passInput
   split
-  · intro h hm hv z hz y hy
-    obtain ⟨e, he, _, hd⟩ := enter_selectors hm hv
+  · intro h hm hv z' hz' y hy
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+    rw [Holder.joinKeySets_invalid] at hv
+    obtain ⟨z, hz, hr⟩ := joinKeySets_selector_mem hz'
+    rw [hr] at hy
+    obtain ⟨e, he, _, hd⟩ := enter_selectors hg hv
     rcases hd z hz with h1 | h1
     · obtain ⟨e1, he1, rfl⟩ := List.mem_map.mp he
-      rw [Holder.joinCovers_dependencies] at h1
+      rw [Holder.joinEntering_dependencies] at h1
       obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he1
       obtain ⟨u, hu, _⟩ := atHeader_selector_mem h1
       rw [entry_selectors e0 he0] at hu
@@ -571,10 +585,14 @@ theorem input_selectors (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Ho
     simp [hc0] at h0
   · dsimp only
     split
-    · intro h hm hv z hz y hy
-      obtain ⟨e, he, hev, hd⟩ := enter_selectors hm hv
+    · intro h hm hv z' hz' y hy
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+      rw [Holder.joinKeySets_invalid] at hv
+      obtain ⟨z, hz, hr⟩ := joinKeySets_selector_mem hz'
+      rw [hr] at hy
+      obtain ⟨e, he, hev, hd⟩ := enter_selectors hg hv
       rcases hd z hz with h1 | h1
-      · exact ((hjoin.atHeader c.node (reboundAt c.body c.node)).covers c.node (reboundAt c.body c.node))
+      · exact ((hjoin.atHeader c.node (reboundAt c.body c.node)).entering c.node (reboundAt c.body c.node))
           e he hev z h1 y hy
       · exact h1 y hy
     · exact hjoin

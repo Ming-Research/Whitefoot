@@ -6,7 +6,7 @@
 //! that graph ([`EffectGraph::matches`]). Only a rejection and the active
 //! flow list the paths.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
@@ -66,8 +66,6 @@ impl EffectRow {
 pub(super) struct EffectPaths {
     pub(super) root: DeclarationId,
     paths: PlaceId,
-    /// Each of them lies inside an enum payload.
-    inside_payload: bool,
 }
 
 /// The paths of one category of a body's effects: nodes of the graph, each
@@ -79,8 +77,6 @@ pub(super) type EffectNodes = BTreeSet<(DeclarationId, PlaceId)>;
 pub(super) struct EffectSet {
     pub(super) reads: EffectNodes,
     pub(super) writes: EffectNodes,
-    /// Roots written without a resolved enum payload step (before row truncation).
-    pub(super) variant_writes: BTreeSet<DeclarationId>,
     /// [`EffectRow::allocates`] of the part.
     pub(super) allocates: bool,
 }
@@ -89,14 +85,12 @@ impl EffectSet {
     pub(super) const NONE: Self = Self {
         reads: BTreeSet::new(),
         writes: BTreeSet::new(),
-        variant_writes: BTreeSet::new(),
         allocates: false,
     };
 
     pub(super) fn union(mut self, mut other: Self) -> Self {
         self.reads.append(&mut other.reads);
         self.writes.append(&mut other.writes);
-        self.variant_writes.append(&mut other.variant_writes);
         self.allocates |= other.allocates;
         self
     }
@@ -125,9 +119,6 @@ impl EffectSet {
     }
 
     fn record_write(&mut self, access: EffectPaths) {
-        if !access.inside_payload {
-            self.variant_writes.insert(access.root);
-        }
         self.writes.insert((access.root, access.paths));
     }
 
@@ -155,11 +146,6 @@ pub(super) struct GrowingPaths {
     open: Option<PlaceId>,
     /// The paths that ended at a step no row names.
     ended: Option<PlaceId>,
-    /// Some path has met no payload, and no descendant cover either, below
-    /// which none could be established.
-    outside: bool,
-    /// Some path met a cover before any payload.
-    covered: bool,
 }
 
 impl GrowingPaths {
@@ -353,20 +339,11 @@ impl EffectGraph {
             root,
             open: Some(self.graph().root(root)),
             ended: None,
-            outside: true,
-            covered: false,
         }
     }
 
-    /// The paths one step below `above`; `payload` for a payload step and
-    /// `cover` for a descendant cover.
-    pub(super) fn below(
-        &self,
-        above: GrowingPaths,
-        step: EffectStep,
-        payload: bool,
-        cover: bool,
-    ) -> GrowingPaths {
+    /// The paths one step below `above`.
+    pub(super) fn below(&self, above: GrowingPaths, step: EffectStep) -> GrowingPaths {
         let mut graph = self.graph();
         let (open, ended) = match (above.open, step) {
             (Some(open), EffectStep::Named(step)) => (Some(graph.step(open, step)), above.ended),
@@ -379,8 +356,6 @@ impl EffectGraph {
         GrowingPaths {
             open,
             ended,
-            outside: above.outside && !payload && !cover,
-            covered: above.covered || above.outside && cover,
             ..above
         }
     }
@@ -396,19 +371,13 @@ impl EffectGraph {
             };
             one.open = graph.join(one.open.into_iter().chain(arm.open));
             one.ended = graph.join(one.ended.into_iter().chain(arm.ended));
-            one.outside |= arm.outside;
-            one.covered |= arm.covered;
         }
         joined
     }
 
     pub(super) fn grown(&self, paths: &GrowingPaths) -> Option<EffectPaths> {
         let (root, node) = self.node(paths)?;
-        Some(EffectPaths {
-            root,
-            paths: node,
-            inside_payload: !paths.outside && !paths.covered,
-        })
+        Some(EffectPaths { root, paths: node })
     }
 
     /// The one node of `paths`.
@@ -455,7 +424,6 @@ impl EffectGraph {
         EffectSet {
             reads: nodes(&row.reads),
             writes: nodes(&row.writes),
-            variant_writes: row.writes.iter().map(|path| path.root).collect(),
             allocates: row.allocates,
         }
     }
@@ -470,6 +438,39 @@ impl EffectGraph {
             .collect::<BTreeSet<_>>();
         counted::add(why, paths.len());
         paths.into_iter().collect()
+    }
+
+    /// The struct fields each path of `nodes` starts with, and whether it ends
+    /// there, each pair once.
+    pub(super) fn leading_fields(&self, nodes: &EffectNodes) -> Vec<(Vec<u32>, bool)> {
+        let known = RefCell::new(vec![(Vec::new(), true)]);
+        let numbered = |one: (Vec<u32>, bool)| {
+            let mut known = known.borrow_mut();
+            let at = known.iter().position(|other| *other == one);
+            at.unwrap_or_else(|| {
+                known.push(one);
+                known.len() - 1
+            })
+        };
+        let graph = self.graph();
+        let found = nodes
+            .iter()
+            .flat_map(|(_, node)| {
+                graph.ends(*node, &|_| 0, &|above, step| {
+                    let (mut fields, whole) = known.borrow()[above].clone();
+                    match step {
+                        _ if !whole => above,
+                        CheckedEffectStep::Field(field) => {
+                            fields.push(field);
+                            numbered((fields, true))
+                        }
+                        _ => numbered((fields, false)),
+                    }
+                })
+            })
+            .collect::<BTreeSet<_>>();
+        let known = known.borrow();
+        found.into_iter().map(|at| known[at].clone()).collect()
     }
 
     /// The row that names every path of `effects`.
@@ -570,43 +571,31 @@ pub(super) mod tests {
         }
 
         /// A step as a place has it and as a row names it.
-        fn step(&mut self) -> (EffectStep, bool, bool) {
+        fn step(&mut self) -> EffectStep {
             use CheckedEffectStep as Step;
             let id = DeclarationId::from_index(7 + self.below(2)).expect("a declaration");
             let small = u32::from(self.flag(2));
-            let named = |step| (EffectStep::Named(step), false, false);
+            let named = EffectStep::Named;
             match self.below(12) {
                 0..=3 => named(Step::Field(small)),
-                4 => (
-                    EffectStep::Named(Step::Payload {
-                        variant: small,
-                        field: 0,
-                    }),
-                    true,
-                    false,
-                ),
+                4 => named(Step::Payload {
+                    variant: small,
+                    field: 0,
+                }),
                 5 | 6 => named(Step::Page(id)),
                 7 => named(Step::Part(WindowPart::Filled)),
                 8 => named(Step::Index(id)),
-                9 => (EffectStep::Unnamed(None), false, false),
-                10 => (
-                    EffectStep::Unnamed(Some(Step::Part(WindowPart::Filled))),
-                    false,
-                    false,
-                ),
-                _ => (EffectStep::Unnamed(None), false, true),
+                9 => EffectStep::Unnamed(Some(Step::Part(WindowPart::Filled))),
+                _ => EffectStep::Unnamed(None),
             }
         }
     }
 
-    /// One listed path: its steps, whether a step ended it, and whether it
-    /// met a payload or first a cover.
+    /// One listed path: its steps and whether a step ended it.
     #[derive(Clone)]
     pub(in crate::semantic::check) struct Listed {
         pub(in crate::semantic::check) path: CheckedStatePath,
         ended: bool,
-        payload: bool,
-        cover: bool,
     }
 
     /// An access on the graph beside its listed paths.
@@ -623,8 +612,6 @@ pub(super) mod tests {
                         steps: Vec::new(),
                     },
                     ended: false,
-                    payload: false,
-                    cover: false,
                 };
                 (vec![graph.root(root)], vec![listed])
             })
@@ -638,10 +625,10 @@ pub(super) mod tests {
                             if random.flag(5) {
                                 return (nodes, listed);
                             }
-                            let (step, payload, cover) = random.step();
+                            let step = random.step();
                             let nodes = nodes
                                 .into_iter()
-                                .map(|above| graph.below(above, step, payload, cover))
+                                .map(|above| graph.below(above, step))
                                 .collect();
                             let below = |mut one: Listed| {
                                 if !one.ended {
@@ -653,8 +640,6 @@ pub(super) mod tests {
                                         }
                                     }
                                 }
-                                one.payload |= payload && !one.cover;
-                                one.cover |= cover;
                                 one
                             };
                             (nodes, listed.into_iter().map(below).collect())
@@ -758,15 +743,6 @@ pub(super) mod tests {
                     writes: listed.clone(),
                     allocates: false
                 },
-                "case {case}"
-            );
-            assert_eq!(
-                effects.variant_writes,
-                writes
-                    .iter()
-                    .filter(|one| !one.payload)
-                    .map(|one| one.path.root)
-                    .collect::<BTreeSet<_>>(),
                 "case {case}"
             );
             let either = |one: &[CheckedStatePath], other: &[CheckedStatePath]| {

@@ -1,6 +1,6 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::TerminalPredicate;
@@ -22,7 +22,7 @@ use super::{
 impl<'unit> Checker<'_, 'unit> {
     /// Scratch inventory for selector signatures. Invalid source templates
     /// are unavailable only to signatures that name them; unrelated nominal
-    /// declarations cannot suppress an independently decidable FN-9 verdict.
+    /// declarations cannot suppress an independently decidable REL-3 verdict.
     pub(super) fn declare_nominals_for_postconditions(
         &mut self,
         check_context: &CheckContext<'_>,
@@ -88,7 +88,7 @@ impl<'unit> Checker<'_, 'unit> {
                     &template.region_parameters,
                 )?;
                 self.ensure_source_nominal_instance(check_context, template_index, substitution)?;
-                self.types.reject_recursive_nominal_layouts()
+                self.types.reject_recursive_nominal_layouts(check_context)
             })();
             self.types.select_view(checkpoint);
             match result {
@@ -106,20 +106,27 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(())
     }
 
+    /// `argument` with `regions` substituted below it. `done` holds the
+    /// functions already gone through: one that several others name is
+    /// substituted once.
     fn substitute_function_argument_regions(
         &mut self,
         check_context: &CheckContext<'_>,
         argument: super::behavior::FunctionArgument,
         regions: &[(crate::DeclarationId, crate::DeclarationId)],
+        done: &mut HashMap<super::behavior::FunctionReferenceId, super::behavior::FunctionArgument>,
     ) -> Result<super::behavior::FunctionArgument, CheckStop> {
         use super::generics::GenericArgument;
-        let super::behavior::FunctionArgument::Source { reference, .. } = argument else {
+        let super::behavior::FunctionArgument::Source { reference: id, .. } = argument else {
             return Ok(argument);
         };
         if regions.is_empty() {
             return Ok(argument);
         }
-        let reference = self.types.function_reference(reference)?;
+        if let Some(substituted) = done.get(&id) {
+            return Ok(*substituted);
+        }
+        let reference = self.types.function_reference(id)?;
         let mut bindings = Vec::new();
         for (key, argument) in reference.substitution.entries() {
             let argument =
@@ -128,7 +135,7 @@ impl<'unit> Checker<'_, 'unit> {
                         self.substitute_type_regions(check_context, *ty, regions)?,
                     ),
                     GenericArgument::Function(value) => GenericArgument::Function(
-                        self.substitute_function_argument_regions(check_context, *value, regions)?,
+                        self.substitute_function_argument_regions(check_context, *value, regions, done)?,
                     ),
                     GenericArgument::Const(value) => GenericArgument::Const(*value),
                 };
@@ -141,8 +148,11 @@ impl<'unit> Checker<'_, 'unit> {
             .map(|(formal, actual)| (*formal, Checker::substituted_region(regions, *actual)))
             .collect();
         let substitution = GenericSubstitution::from_bindings(bindings)?.with_regions(axis);
-        self.types
-            .intern_function_reference(reference.declaration, &substitution)
+        let substituted = self
+            .types
+            .intern_function_reference(reference.declaration, &substitution)?;
+        done.insert(id, substituted);
+        Ok(substituted)
     }
 
     pub(super) fn complete_nominals(
@@ -151,7 +161,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         self.types.register_prelude_nominals()?;
         self.complete_pending_source_nominals(check_context)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_nominal_templates(check_context)
     }
 
@@ -168,12 +178,12 @@ impl<'unit> Checker<'_, 'unit> {
             self.ensure_source_constructor_instance(check_context, construct, substitution)?;
         }
         self.ensure_implicit_prelude_nominals(check_context, node, substitution, false)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_object_instances(check_context)
     }
 
     /// Performs the ordinary nominal pre-scan for one function without
-    /// entering its FN-9 clause. Ensures entries use private provisional
+    /// entering its REL-3 clause. Ensures entries use private provisional
     /// links and must first pass the clause subset judgment; they are consumed
     /// only by the postcondition checker after that admission.
     pub(super) fn ensure_nominals_in_function(
@@ -218,12 +228,12 @@ impl<'unit> Checker<'_, 'unit> {
         }
         self.ensure_implicit_prelude_nominals(check_context, function, substitution, true)?;
         self.ensure_result_list_nominal(check_context, function, substitution)?;
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.validate_object_instances(check_context)
     }
 
     /// Interns the compiler-owned result-list nominal of a `fn_decl` that
-    /// writes an ordered result list [GRAM-2, CALL-4].
+    /// writes an ordered result list [GRAM-2, REL-3].
     ///
     /// It is the callable's result type, so every pre-scan that precedes
     /// `build_function_signature` runs this one walk; a single-result
@@ -251,7 +261,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// Interns only nominal instances read by `build_function_signature`.
-    /// The throwaway FN-9 preflight must not inspect requires, ensures, or the
+    /// The throwaway REL-3 preflight must not inspect requires, ensures, or the
     /// executable body before selector admission.
     pub(super) fn ensure_nominals_in_function_signature(
         &mut self,
@@ -269,7 +279,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         // [GRAM-2] a `fn_decl` writes one result or an ordered result list;
         // every ordinal's `rtype` is a signature type, and a list also needs
-        // the compiler-owned nominal that carries the ordinals [CALL-4].
+        // the compiler-owned nominal that carries the ordinals [REL-3].
         let result_bindings = self
             .types
             .declarations
@@ -804,7 +814,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .constructors = constructors;
             }
         }
-        self.types.reject_recursive_nominal_layouts()?;
+        self.types.reject_recursive_nominal_layouts(check_context)?;
         self.types.select_view(checkpoint);
         Ok(())
     }
@@ -868,6 +878,8 @@ impl<'unit> Checker<'_, 'unit> {
             _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
         }
         self.types.nominal_states[id.0 as usize] = 1;
+        #[cfg(test)]
+        super::generics::count_instance();
         let (template_index, substitution) = self
             .types
             .source_nominal_instances
@@ -1149,7 +1161,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// region is reached wherever it occurs: under `Option` and `Result`, in
     /// a source nominal's own instance and in that instance's type arguments,
     /// in a run's element position, and in the compiler-owned result-list
-    /// nominal a multi-result callable hands back [CALL-4]. A run's release
+    /// nominal a multi-result callable hands back [REL-3]. A run's release
     /// class is a function of its region's declaration [PROV-6], so it is
     /// re-read from the substituted region rather than carried across.
     ///
@@ -1255,6 +1267,7 @@ impl<'unit> Checker<'_, 'unit> {
             .source_nominal_instance_entry(id)?
             .map(|(template, instance)| (template, instance.clone()))
         {
+            let mut done = HashMap::new();
             let mut changed = false;
             let mut bindings = Vec::with_capacity(instance.entries().len());
             for (declaration, argument) in instance.entries() {
@@ -1275,6 +1288,7 @@ impl<'unit> Checker<'_, 'unit> {
                                 check_context,
                                 *value,
                                 regions,
+                                &mut done,
                             )?;
                             changed |= substituted != *value;
                             super::generics::GenericArgument::Function(substituted)
@@ -1553,7 +1567,7 @@ impl<'unit> TypeContext<'unit> {
     ///
     /// The same name shape — one source declaration at two regions, one
     /// prelude shape over two region-blind-equal arguments, one result list
-    /// [CALL-4] with the same ordinal names, or one `box`
+    /// [REL-3] with the same ordinal names, or one `box`
     /// [STOR-2] — and the same lowered content: a region names a store for
     /// the proof, so two such nominals are two checked types and one IR
     /// nominal. The content comparison is what keeps a difference the run
@@ -1767,7 +1781,7 @@ impl<'unit> TypeContext<'unit> {
         );
         Ok(matches!((left_list, right_list), (Some(left), Some(right)) if left == right))
     }
-    /// The ordinal names of a compiler-owned result-list nominal [CALL-4],
+    /// The ordinal names of a compiler-owned result-list nominal [REL-3],
     /// absent for every nominal that is not one.
     fn result_list_ordinal_names(&self, id: NominalId) -> Option<Vec<String>> {
         self.result_list_nominals
@@ -2039,7 +2053,6 @@ impl<'unit> TypeContext<'unit> {
             },
             linear: template.linear,
             nocopy: template.nocopy,
-            type_invariant: false,
             result_list: false,
         });
         self.nominals_by_declaration

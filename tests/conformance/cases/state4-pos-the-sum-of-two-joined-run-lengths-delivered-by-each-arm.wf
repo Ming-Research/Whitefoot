@@ -1,0 +1,25 @@
+fn f(ys: &[u64], ps: &[u64], qs: &[u64], c: Bool, d: Bool) -> r: unit reads(ys), reads(ps), reads(qs) contract {
+  requires ys^.len <= ps^.len;
+  requires ys^.len <= qs^.len;
+} {
+  doc "Each arm delivers a reference to a run at least as long as ys.";
+  let a = if c {
+    give ps;
+  } else {
+    give qs;
+  }
+  let b = if d {
+    give ps;
+  } else {
+    give qs;
+  }
+  let one = a^.len;
+  let two = b^.len;
+  let least = ys^.len;
+  invariant both: least + least <= one + two;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,134 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Tables {
+  users: ConcurrentHashMap<u64>;
+  size: u64;
+  groups: ConcurrentHashMap<u64>;
+}
+
+struct State {
+  before: u64;
+  tables: Tables;
+  after: u64;
+}
+
+fn tables(first: u64, second: u64, size: u64) -> made: Tables pure {
+  doc "Tables with first under a in users and second under b in groups, and an entry made and removed again in each.";
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let users = map_new::<u64>(capacity: 1_u64);
+  set users[a] = Some<u64>(value: first);
+  set users[b] = None<u64>();
+  let groups = map_new::<u64>(capacity: 1_u64);
+  set groups[b] = Some<u64>(value: second);
+  set groups[a] = None<u64>();
+  return Tables(users: move users, size: size, groups: move groups);
+}
+
+fn turned(tables: Tables) -> made: Tables pure {
+  doc "The same tables with users and groups exchanged and one more in size.";
+  let Tables(users: users, size: size, groups: groups) = move tables;
+  let more = size +wrap 1_u64;
+  return Tables(users: move groups, size: more, groups: move users);
+}
+
+fn value_of(slot: Option<u64>) -> value: u64 pure {
+  match slot {
+    Some(value: seen) => {
+      return seen;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn judge(tables: &Tables, ua: u64, ub: u64, ga: u64, gb: u64, size: u64) -> right: Bool reads(tables) {
+  doc "Whether the four entries and the size are these, 0 being an absent entry, and each map counts one entry.";
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let one = value_of(slot: tables^.users[a]);
+  if one != ua {
+    return False();
+  }
+  let two = value_of(slot: tables^.users[b]);
+  if two != ub {
+    return False();
+  }
+  let three = value_of(slot: tables^.groups[a]);
+  if three != ga {
+    return False();
+  }
+  let four = value_of(slot: tables^.groups[b]);
+  if four != gb {
+    return False();
+  }
+  let users = map_count::<u64>(map: &tables^.users);
+  if users != 1_u64 {
+    return False();
+  }
+  let groups = map_count::<u64>(map: &tables^.groups);
+  if groups != 1_u64 {
+    return False();
+  }
+  return tables^.size == size;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "The maps of a struct inside a state are exchanged with a local's, with each other and with themselves, updated in place with their places turned, and assigned as part of the struct. The status is 0, or the code of the first wrong observation.";
+  let first = tables(first: 1_u64, second: 2_u64, size: 10_u64);
+  let start = State(before: 1_u64, tables: move first, after: 2_u64);
+  let state = shared_new::<State>(value: move start);
+  let local = tables(first: 3_u64, second: 4_u64, size: 20_u64);
+  let yes = True();
+  let right = False();
+  atomic s = &state {
+    swap(first: &s^.tables, second: &local);
+    set right = judge(tables: &s^.tables, ua: 3_u64, ub: 0_u64, ga: 0_u64, gb: 4_u64, size: 20_u64);
+  }
+  if right != yes {
+    return exit_status(code: 1_u8);
+  }
+  let kept = judge(tables: &local, ua: 1_u64, ub: 0_u64, ga: 0_u64, gb: 2_u64, size: 10_u64);
+  if kept != yes {
+    return exit_status(code: 2_u8);
+  }
+  atomic s = &state {
+    swap(first: &s^.tables.users, second: &s^.tables.groups);
+    set right = judge(tables: &s^.tables, ua: 0_u64, ub: 4_u64, ga: 3_u64, gb: 0_u64, size: 20_u64);
+  }
+  if right != yes {
+    return exit_status(code: 3_u8);
+  }
+  atomic s = &state {
+    swap(first: &s^.tables, second: &s^.tables);
+    set right = judge(tables: &s^.tables, ua: 0_u64, ub: 4_u64, ga: 3_u64, gb: 0_u64, size: 20_u64);
+  }
+  if right != yes {
+    return exit_status(code: 4_u8);
+  }
+  atomic s = &state {
+    set s^.tables = turned(tables: move s^.tables);
+    set right = judge(tables: &s^.tables, ua: 3_u64, ub: 0_u64, ga: 0_u64, gb: 4_u64, size: 21_u64);
+  }
+  if right != yes {
+    return exit_status(code: 5_u8);
+  }
+  atomic s = &state {
+    set s^.tables = move local;
+  }
+  let a = &names[0_u64..1_u64];
+  atomic s = &state {
+    set s^.tables.users[a] = Some<u64>(value: 6_u64);
+  }
+  atomic s = &state {
+    set right = judge(tables: &s^.tables, ua: 6_u64, ub: 0_u64, ga: 0_u64, gb: 2_u64, size: 10_u64);
+  }
+  if right != yes {
+    return exit_status(code: 6_u8);
+  }
+  return exit_status(code: 0_u8);
+}

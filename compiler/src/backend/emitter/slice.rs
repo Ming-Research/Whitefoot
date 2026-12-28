@@ -286,6 +286,34 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         .map_err(|_| BackendFailure::TextEmission)
     }
 
+    /// Emits a reference to no storage: a nonnull pointer, the first field of
+    /// a range, run or entries reference whose other fields are zero.
+    pub(super) fn emit_unused_reference(
+        &mut self,
+        result: IrValueId,
+        ty: IrType,
+    ) -> Result<(), BackendFailure> {
+        const POINTER: &str = "ptr inttoptr (i64 4096 to ptr)";
+        let emitted = self.output.type_name(self.program, ty)?;
+        let result = self.value_name(result);
+        match ty {
+            IrType::Range { .. } | IrType::Run { .. } | IrType::EntriesReference { .. } => {
+                writeln!(
+                    self.output,
+                    "  {result} = insertvalue {emitted} zeroinitializer, {POINTER}, 0"
+                )
+            }
+            _ if emitted == "ptr" => {
+                writeln!(
+                    self.output,
+                    "  {result} = getelementptr i8, {POINTER}, i64 0"
+                )
+            }
+            _ => return Err(BackendFailure::InvalidIr),
+        }
+        .map_err(|_| BackendFailure::TextEmission)
+    }
+
     /// Emits the address of a discharged range element [REF-1, REF-4]. The
     /// range descriptor supplies the base pointer and [OP-4] supplies the
     /// proof that the inbounds step is valid; no element load occurs here.

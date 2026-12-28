@@ -64,6 +64,24 @@ def withLostMember (m : Machine SourcePt) : Machine SourcePt :=
   m.ended.isSome && doneOrInnerStepB overlapCaseCode overlapTaken.unordered m &&
     !doneOrInnerStepB overlapCaseCode overlapTaken.unordered (withLostMember m)
 
+/-- The machine with each strand owing `x` next. -/
+def owing (x : Pending) (m : Machine SourcePt) : Machine SourcePt :=
+  { m with strands := m.strands.map fun st => { st with pending := x :: st.pending } }
+
+-- With a step owed that an ended execution does not take, it does not hold.
+#guard (machinesOf overlapCaseCode overlapTaken).any fun m =>
+  m.ended.isSome && !doneOrInnerStepB overlapCaseCode overlapTaken.unordered (owing (.drop ([], 0)) m)
+
+-- `resourcesB`: the release of the value an assignment displaced passes, and
+-- fails with a walk that lists a handle the value does not hold.
+#guard (machinesOf overlapCaseCode overlapTaken).any fun m =>
+  m.strands.any fun st =>
+    match st.pending with
+    | .release p walk :: _ =>
+      (m.store.get? p).isSome && resourcesB m && resourcesB (owing (.release p walk) m) &&
+        !resourcesB (owing (.release p fun _ => [([], 0)]) m)
+    | _ => false
+
 /-! ## The forms made exact -/
 
 /-- A store that lists the root activation's binding `r` twice: first

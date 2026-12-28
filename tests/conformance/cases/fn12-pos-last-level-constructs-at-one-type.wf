@@ -1,0 +1,65 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Cell<T: drop> {
+  item: Option<T>;
+}
+
+fn level0<T: drop>() -> result: u8 pure {
+  let left = level1::<Option<T>>();
+  let right = level1::<Box<T>>();
+  return left;
+}
+
+fn level1<T: drop>() -> result: u8 pure {
+  let left = level2::<Option<T>>();
+  let right = level2::<Box<T>>();
+  return left;
+}
+
+fn level2<T: drop>() -> result: u8 pure {
+  let left = level3::<Option<T>>();
+  let right = level3::<Box<T>>();
+  return left;
+}
+
+fn level3<T: drop>() -> result: u8 pure {
+  let left = level4::<Option<T>>();
+  let right = level4::<Box<T>>();
+  return left;
+}
+
+fn level4<T: drop>() -> result: u8 pure {
+  let left = level5::<Option<T>>();
+  let right = level5::<Box<T>>();
+  return left;
+}
+
+fn level5<T: drop>() -> result: u8 pure {
+  let left = level6::<Option<T>>();
+  let right = level6::<Box<T>>();
+  return left;
+}
+
+fn level6<T: drop>() -> result: u8 pure {
+  let left = level7::<Option<T>>();
+  let right = level7::<Box<T>>();
+  return left;
+}
+
+fn level7<T: drop>() -> result: u8 pure {
+  let left = level8::<Option<T>>();
+  let right = level8::<Box<T>>();
+  return left;
+}
+
+fn level8<T: drop>() -> result: u8 pure {
+  let item0 = None<Option<T>>();
+  let cell0 = Cell<Option<T>>(item: move item0);
+  return 0_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "level8 constructs Cell at one type, so 256 argument lists arrive there over 17 applications.";
+  return exit_status(code: 0_u8);
+}

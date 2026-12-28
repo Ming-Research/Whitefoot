@@ -7,10 +7,11 @@ Chapter 11's certificates (PRF-1, PRF-2) read the state at a point, the
 derivation's basis and outcome, and the invariants a type declares. The
 state is part L8's, which gives none of these fields yet; the derivation is part L9's,
 which runs on a problem that only L8's map forms from a state and an
-obligation; and a type's declarations are part L3's, whose declarations no
-relation setting is built from yet. So `CertSetting` collects what part L10
-takes from them, over L7's `Derivation`, and `Scope` what a point gives a
-certificate. Each field names the rule that states it and the part that
+obligation; and a type's declarations are part L3's. A relation setting built
+from them (`ChapterInput.relSetting`, `ChapterSetting.lean`) gives a type's
+fields and variants, and `RelSetting` has no field for the invariants a type
+declares. So `CertSetting` collects what part L10 takes from them, over L7's
+`Derivation`, and `Scope` what a point gives a certificate. Each field names the rule that states it and the part that
 fills it. What PRF-1 and PRF-2 state themselves (the lookup of a
 multiplicity and of a named step, the either-order match of a product, the
 order of failures) is computed in `Certificate.lean` and `NamedStep.lean`
@@ -30,6 +31,15 @@ inductive Disposition where
   | redundant
   deriving DecidableEq, Repr
 
+-- spec PRF-2 c07fa44a5fc0ed85
+/-- What a named step's name is found as: a range clause found by the lexical
+lookup, or an invariant the type of the first written value declares over
+its binder, a range clause or a relation. -/
+inductive NamedFact where
+  | range (c : RangeClause)
+  | typeRange (binder : String) (c : RangeClause)
+  | typeRel (name binder : String) (r : Rel)
+
 /-- What part L10 reads from the parts that define the state, the derivation
 and the types, for the derivation `D`. -/
 structure CertSetting (σ : RelSetting) (D : Derivation σ) where
@@ -42,7 +52,12 @@ structure CertSetting (σ : RelSetting) (D : Derivation σ) where
   outcome : D.State → Obligation → Disposition × String
   /-- The applications of the exact multiplication row [OP-17] that the state
   holds on every path to its point with their domain derived: each as its two
-  operands and its result [STATE-3] (L8, L5). -/
+  operands and its result [STATE-3] (L8, L5). At a separation certificate's
+  state they hold, besides, for each application in the loop's body whose
+  operands are the multiplicity and the binder and whose domain is derived
+  where the body begins, that application at each of the two iterations the
+  certificate names [PRF-1, PAR-3]: every iteration then has the product as a
+  value, whichever path it takes. -/
   products : D.State → List (Term × Term × Term)
   /-- Whether two values are one value in the state [STATE-3] (L8). -/
   same : D.State → Term → Term → Bool
@@ -50,11 +65,18 @@ structure CertSetting (σ : RelSetting) (D : Derivation σ) where
   order [REL-3] (L3). An invariant a type carries to a part [INV-2] is not
   among them: it is named through the part. -/
   declared : σ.Ty → List TypeInvariant
+  /-- The instance of a range fact at written values that the state holds
+  without a condition [STATE-3, INV-2], with each read at the version at which
+  the state holds the fact, whatever was written since; `none` where the state
+  holds the fact at no version, or only under a condition (L8). For a type's
+  range invariant it is that of a value the state holds as one with the first
+  written value. -/
+  held : D.State → NamedFact → List Term → Option Stated
 
 /-- What a point gives a certificate written at it: the local invariant's
 place, with its live bindings and the consts in scope [REL-3]; the range
 requirements of the function, with its block's definitions substituted; and
-the header invariants of each loop whose header encloses the step, innermost
+the header invariants of each loop whose body encloses the step, innermost
 first. Parts L6 and L8 fill it. -/
 structure Scope (σ : RelSetting) where
   ctx : PlaceCtx σ

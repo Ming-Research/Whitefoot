@@ -130,10 +130,45 @@ theorem walk_succ {n : Nat} {a : α} {m : Machine P} :
         else (nextMachines c env m).all fun m' => walk c env node carry leaf n (carry a m') m') :=
   rfl
 
+/-- A true walk stays true under a map of the value it carries, where the map
+follows each update and the test at an end gives the test of the image. So one
+walk that carries several values at once gives a walk for each. -/
+theorem walk_map {β : Type} {φ : α → β} {carry' : β → Machine P → β} {leaf' : β → Machine P → Bool}
+    (follows : ∀ a m, φ (carry a m) = carry' (φ a) m)
+    (ends : ∀ a m, leaf a m = true → leaf' (φ a) m = true) :
+    ∀ (n : Nat) (a : α) (m : Machine P), walk c env node carry leaf n a m = true →
+      walk c env node carry' leaf' n (φ a) m = true
+  | 0, _, _, h => by simp [walk_zero] at h
+  | n + 1, a, m, h => by
+    rw [walk_succ] at h ⊢
+    simp only [Bool.and_eq_true] at h ⊢
+    refine ⟨h.1, ?_⟩
+    have rest := h.2
+    split at rest
+    · rename_i last
+      rw [ite_eq_left last]
+      exact ends a m rest
+    · rename_i more
+      rw [ite_eq_right more]
+      refine List.all_eq_true.mpr fun m' mem => ?_
+      show walk c env node carry' leaf' n (carry' (φ a) m') m' = true
+      rw [← follows]
+      exact walk_map follows ends n _ m' (List.all_eq_true.mp rest m' mem)
+
 theorem carryAlong_cons {a : α} {m m' : Machine P} {s : StepSource} {w : List StepSource}
     (hs : stepAt c env m s = some m') :
     carryAlong c env carry a m (s :: w) = carryAlong c env carry (carry a m') m' w := by
   simp [carryAlong, hs]
+
+/-- The value carried along two sequences of steps, one after the other. -/
+theorem carryAlong_append {a : α} {m m' : Machine P} {w w' : List StepSource}
+    (hp : Confluence.Path (stepAt c env) m w m') :
+    carryAlong c env carry a m (w ++ w') = carryAlong c env carry (carryAlong c env carry a m w) m' w' := by
+  induction hp generalizing a with
+  | nil x => rfl
+  | cons x x₁ y src w hs rest ih =>
+    rw [List.cons_append, carryAlong_cons hs, carryAlong_cons hs]
+    exact ih
 
 /-- A strand that steps is a strand of the machine. -/
 theorem strand_of_stepBy {m m' : Machine P} {s : StrandId} (h : stepBy c env m s = some m') :
@@ -358,13 +393,9 @@ theorem carryAlong_append_step {s : StepSource} {m'' : Machine P} :
     ∀ {w : List StepSource} {a : α} {m m' : Machine P},
       Confluence.Path (stepAt c env) m w m' → stepAt c env m' s = some m'' →
       carryAlong c env carry a m (w ++ [s]) = carry (carryAlong c env carry a m w) m''
-  | [], a, m, m', hp, hs => by
-    cases hp
-    simp [carryAlong, hs]
-  | t :: w, a, m, m', hp, hs => by
-    obtain ⟨m₁, ht, hp'⟩ := Confluence.Path.uncons hp
-    rw [List.cons_append, carryAlong_cons ht, carryAlong_cons ht]
-    exact carryAlong_append_step hp' hs
+  | w, a, m, m', hp, hs => by
+    rw [carryAlong_append hp, carryAlong_cons hs]
+    rfl
 
 /-- At each turn of an execution that follows its schedule, the value carried
 along the steps it took stays, or is carried to that turn's machine. -/

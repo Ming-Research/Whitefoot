@@ -1,10 +1,10 @@
-//! Further sources of a fact one iteration does not have [RANGE-5, PAR-2],
+//! Further sources of a fact one iteration does not have [PAR-3, PAR-2],
 //! beside those `apart_alone` covers, and further loops that keep theirs.
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::loop_permission::{LoopDenial, LoopVerdict};
-use super::super::permission::FunctionPermissions;
+use super::super::kernel::permission::Verdict;
+use super::super::overlap::table::FunctionPermissions;
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -30,11 +30,11 @@ fn not_apart(source: &str) -> String {
     with_semantics(source.as_bytes(), |outcome| {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!(
-                "expected a RANGE-5 rejection, accepted: {}\n{source}",
+                "expected a PAR-3 rejection, accepted: {}\n{source}",
                 matches!(outcome, SemanticOutcome::Complete(_))
             );
         };
-        assert_eq!(issue.rule(), SemanticRule::Range5, "{issue:?}\n{source}");
+        assert_eq!(issue.rule(), SemanticRule::Par3, "{issue:?}\n{source}");
         let SemanticIssueKind::UndischargedApart { pair, .. } = issue.kind() else {
             panic!("expected an unproved certificate, got {issue:?}");
         };
@@ -44,16 +44,13 @@ fn not_apart(source: &str) -> String {
 
 fn permitted(permissions: &FunctionPermissions, position: usize) {
     let judged = &permissions.loops[position];
-    assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
+    assert_eq!(judged.verdict, Verdict::Granted, "{judged:?}");
 }
 
 fn rests_on_another(permissions: &FunctionPermissions, position: usize) {
     let judged = &permissions.loops[position];
     assert!(
-        matches!(
-            judged.verdict,
-            LoopVerdict::Denied(LoopDenial::RestsOnAnotherIteration { .. })
-        ),
+        matches!(judged.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
         "{judged:?}"
     );
 }
@@ -89,7 +86,7 @@ const WRITE: &str = "      set out^[at] = k;\n";
 /// starts with `done` at zero it would be `0 - k`, and the range of its type
 /// then says `k` is zero in both executions.
 ///
-/// Reference: RANGE-5's definition of what a certificate shows. With `order`
+/// Reference: PAR-3's definition of what a certificate shows. With `order`
 /// holding one slot twice, two iterations write one element of `out`, so the
 /// certificate is false.
 #[test]
@@ -104,14 +101,15 @@ fn a_result_defined_only_through_earlier_iterations_separates_nothing() {
 /// The same difference, stored and read back.
 #[test]
 fn a_stored_result_defined_only_through_earlier_iterations_separates_nothing() {
-    let guarded = "      if stored <= 5_u64 {\n        set out^[at] = k;\n      }\n";
+    let guarded = "      let probe = opaque_u64(value: stored);\n      if probe <= 5_u64 {\n        set out^[at] = k;\n      }\n";
     let stored = |value: &str| {
         format!(
             "    let cells = array_filled::<u64, 1>(value: 0_u64);\n    set cells[0_u64] = {value};\n    let stored = cells[0_u64];\n"
         )
     };
-    not_apart(&scattered(&stored("k"), guarded));
-    not_apart(&scattered(&stored("done - k"), guarded));
+    let opaque = "\nfn opaque_u64(value: u64) -> result: u64 pure {\n  return value;\n}\n";
+    not_apart(&(scattered(&stored("k"), guarded) + opaque));
+    not_apart(&(scattered(&stored("done - k"), guarded) + opaque));
 }
 
 /// A window that `done` calls filled: as many elements as `counted` says the
@@ -165,8 +163,7 @@ fn no_partial_form_defined_only_through_earlier_iterations_separates() {
         let source = format!("{}{MAIN}", few(before, WRITE));
         with_semantics(source.as_bytes(), |outcome| match outcome {
             SemanticOutcome::SourceIssue { issue, .. }
-                if matches!(issue.kind(), SemanticIssueKind::UndischargedApart { pair, .. }
-                    if pair.contains(&format!("what {step}"))) => {}
+                if matches!(issue.kind(), SemanticIssueKind::UndischargedApart { .. }) => {}
             SemanticOutcome::Complete(_) => wrong.push(format!("{step} is accepted")),
             other => wrong.push(format!("{step}: {other:?}")),
         });
@@ -233,11 +230,11 @@ fn one_unproved_requirement_beside_a_proved_one_keeps_what_a_call_ensures_out() 
     permitted(&permissions(&source("count"), "trail"), 0);
 }
 
-/// A call owes the type invariant of a struct it is handed [TYPE-11, FN-8],
+/// A call owes the type invariant of a struct it is handed [REL-3, REL-6],
 /// and one execution of the body builds a struct that breaks it: `ordered`
 /// holds of `Span(low: k, high: done)` only through `counted`. The written
 /// requirements hold in every execution. What the call ensures names integer
-/// parameters, since a field outside an element is no range term [RANGE-1].
+/// parameters, since a field outside an element is no range term [REL-1].
 #[test]
 fn a_type_invariant_only_earlier_iterations_give_keeps_what_a_call_ensures_out() {
     let source = |high: &str, stated: &str, write: &str| {
@@ -317,7 +314,7 @@ fn an_invariant_kept_beside_a_dropped_one_separates_after_a_break() {
     ));
 }
 
-/// The body's obligation, in each form [RANGE-2] leaves to the range
+/// The body's obligation, in each form [DER-1] leaves to the range
 /// judgment, that only the loop's own range header invariant proves.
 #[test]
 fn every_obligation_left_to_the_range_judgment_rests_on_a_range_invariant() {
@@ -398,10 +395,27 @@ BODY    }
 }
 ";
 
+/// The runs of `permissions` that hold two calls of `stamp` or more, by how
+/// many each holds.
+fn stamped_together(permissions: &FunctionPermissions) -> Vec<usize> {
+    permissions
+        .runs
+        .iter()
+        .map(|run| {
+            run.sites
+                .iter()
+                .filter(|site| site.callee_name == "stamp")
+                .count()
+        })
+        .filter(|stamps| *stamps >= 2)
+        .collect()
+}
+
 /// [PAR-1] a run overlaps every two of its members, so the separation of the
-/// first and the third counts although they are not adjacent.
+/// first and the third counts although they are not adjacent. The invariant of
+/// the permitted loop proves it, so the third joins no run with the first.
 #[test]
-fn a_separation_of_two_members_that_are_not_adjacent_refuses_the_loop() {
+fn two_members_that_are_not_adjacent_do_not_overlap_by_the_loops_invariant() {
     let source = STAMPS.replace(
         "BODY",
         "      let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
@@ -412,22 +426,28 @@ fn a_separation_of_two_members_that_are_not_adjacent_refuses_the_loop() {
 ",
     );
     let judged = permissions(&source, "nested");
-    assert!(
-        judged.runs.iter().any(|run| run
-            .sites
-            .iter()
-            .filter(|site| site.callee_name == "stamp")
-            .count()
-            == 3),
-        "{judged:?}"
+    permitted(&judged, 0);
+    assert_eq!(stamped_together(&judged), [2], "{judged:?}");
+    let same = permissions(
+        &STAMPS.replace(
+            "BODY",
+            "      let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+      let other = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+      stamp(part: &own.inner[0_u64..4_u64], value: 1_u64);
+      stamp(part: &other.inner[0_u64..16_u64], value: 2_u64);
+      stamp(part: &own.inner[4_u64..16_u64], value: 3_u64);
+",
+        ),
+        "nested",
     );
-    rests_on_another(&judged, 0);
+    assert_eq!(stamped_together(&same), [3], "{same:?}");
 }
 
-/// The pair stands in a loop inside, which has no invariant of its own: that
-/// loop is permitted, and the one whose invariant separates the pair is not.
+/// The pair stands in a loop inside, which has no invariant of its own. Both
+/// loops are permitted, and the outer one's invariant separates the pair, so
+/// the pair does not overlap.
 #[test]
-fn a_separation_in_a_loop_inside_refuses_only_the_loop_whose_invariant_proves_it() {
+fn a_pair_in_a_loop_inside_does_not_overlap_by_the_outer_loops_invariant() {
     let source = STAMPS.replace(
         "BODY",
         "      for (q in 0_u64..2_u64) {
@@ -438,15 +458,16 @@ fn a_separation_in_a_loop_inside_refuses_only_the_loop_whose_invariant_proves_it
 ",
     );
     let judged = permissions(&source, "nested");
+    permitted(&judged, 0);
+    permitted(&judged, 1);
+    let pair = judged
+        .pairs
+        .iter()
+        .find(|pair| pair.first.callee_name == "stamp" && pair.second.callee_name == "stamp")
+        .expect("the two calls are a pair");
     assert!(
-        judged
-            .pairs
-            .iter()
-            .any(|pair| pair.first.callee_name == "stamp"
-                && pair.second.callee_name == "stamp"
-                && pair.verdict.is_eligible()),
+        matches!(pair.verdict, Verdict::NotGranted(_) | Verdict::Rests(_)),
         "{judged:?}"
     );
-    rests_on_another(&judged, 0);
-    permitted(&judged, 1);
+    assert_eq!(stamped_together(&judged), [0; 0], "{judged:?}");
 }

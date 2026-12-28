@@ -1,0 +1,10 @@
+fn probe(a: &[Slots<u64, 8>], i: u64) -> r: u64 pure contract {
+  requires i < a^.len;
+  ensures r <= iand(a^[i].len, 1_u64);
+} {
+  return 1_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

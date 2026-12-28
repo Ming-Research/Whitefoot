@@ -28,8 +28,8 @@ its key up in the set at each use, and `&entries^.len` is the set's own word.
 
 The loops `loop-own-set`, `loop-last-set` and `loop-read-own-set` get permission
 from both checkers. `loop-last-set` must not: iteration 0 writes the set every
-iteration reads. None ran, because `--par` stops at each with `InvalidIr`; without
-`--par` they build.
+iteration reads. None ran then, because `--par` stopped at each with `InvalidIr`; without
+`--par` they built.
 
 `spawn-entries` is refused by [SHARE-2]: an entries reference exists only inside an
 atomic statement, which contains no waiting call [WAIT-3].
@@ -47,8 +47,13 @@ Both judgments now count a read of each key set a reference depends on
 program that built. `slot-other-set` keeps its permission.
 
 `loop-last-set` and `loop-own-set` build and run since #1697, which withdrew
-their permission in the active checker. `loop-read-own-set` still stops with
-`InvalidIr` under `--par` and builds without it.
+their permission in the active checker. `loop-read-own-set` kept its permission
+and still stopped with `InvalidIr` under `--par` until #1849 merged: the parts
+of its split loop selected entries with the write flag of a statement that
+writes. CI run 51513506083 built the three with the compiler before that merge
+(f4af5d114), where only `loop-read-own-set` stopped, and with the merge
+(d3e88c211), where all three built and exited 0 with and without `--par`.
+`tests/programs/key_set_window_loops.wf` keeps the three loops.
 
 ## Permissions of Firn and Halo
 

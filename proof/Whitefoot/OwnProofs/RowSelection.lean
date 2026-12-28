@@ -47,7 +47,7 @@ theorem state_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (wr : x.a
       ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty q = true) ∨
     ∃ y ∈ d.b.atomicBinders, RootPoints d.m.store d.f.act y (.state o) := by
   cases WriteSource.write_origin d x wr with
-  | entry e mem _ q selected cover => exact .inl (RowKept.entry_covered d mem selected cover)
+  | entry e mem writes q selected cover => exact .inl (RowKept.entry_covered d mem writes selected cover)
   | own y own => cases root.symm.trans own
   | statement y binder o' here bound =>
     obtain rfl : o = o' := Root.state.inj (root.symm.trans here)
@@ -60,7 +60,7 @@ theorem access_of (d : RowRun C P Ty) {a : Access} (mem : a ∈ RowEvent.accesse
     ∃ x : RowAccess d, x.access = a := by
   unfold RowEvent.accesses at mem
   obtain ⟨ev, hev, eq⟩ := List.mem_filterMap.mp mem
-  obtain ⟨y, hy⟩ := RowInvalidation.record_access d hev
+  obtain ⟨y, hy⟩ := RowBegins.record_access d hev
   have here : a ∈ RowEvent.accesses y.added := by
     unfold RowEvent.accesses
     exact List.mem_filterMap.mpr ⟨ev, hy, eq⟩
@@ -112,43 +112,56 @@ theorem traced_here (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
         · exact unbound ⟨ts', base, a⟩
         · exact free ⟨ts', base, b⟩
       · exact later ⟨ts', base, late⟩
-    exact .inr (.inr (.inr (.inr ⟨h, OuterEntry.valid_before d cut mem valid none, valid, held, init, q,
-      by rw [places]; exact hq, ov_covers_refl q⟩)))
+    exact .inr (.inr (.inr (.inr (.inl ⟨h, OuterEntry.valid_before d cut mem valid none, valid, held, init, q,
+      by rw [places]; exact hq, ov_covers_refl q⟩))))
   · obtain ⟨tail', full⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-    exact OuterEntry.records_traced d h.name ts held.support (by rw [full]; simp [rec])
-      (d.toRowRun.prefix_user cut.1 mem) q hq
+    exact (OuterEntry.records_traced d h.name ts held.support (by rw [full]; simp [rec])
+      (d.toRowRun.prefix_user cut.1 mem)).1 q hq
 
 /-- The row cannot break the fit of a traced place outside the activation
 but at its entry targets: a state such a place is in is the open statement's
 or one an entry target selects (`frameStateOrigins`). -/
 theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) {q : Place}
     (traced : OuterEntry.Traced d q) (out : outsideAct d.f.act q = true) {u : Store} {ty : Ty}
-    (typed : typedAt d.R.tc u (RowKept.startTy d) ty q = true) :
+    (typed : placeTyped d.R.tc u (RowKept.startTy d) ty q = true) :
     RowKept.Guarded (Foreign d) (rowEntryTargets d.m.store d.b d.f.act d.j) q := by
-  rcases traced with inside | const | ⟨z, hz, zc⟩ | ⟨_, begins⟩ | ⟨g, gm, gv, hg, hr, t, ht, tq⟩
-  · rw [out] at inside
-    cases inside
+  have named : (∃ c, q.root = .constant c) ∨ (∃ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers q = true) ∨
+      ∀ o, q.root = .state o → OuterEntry.StateNamed d o := by
+    rcases traced with inside | const | hole | ⟨_, begins⟩ | ⟨g, gm, gv, hg, hr, t, ht, tq⟩ | ⟨_, named⟩
+    · rw [out] at inside
+      cases inside
+    · exact .inl const
+    · exact .inr (.inl hole)
+    · exact .inr (.inr fun _ _ => .inl begins)
+    · refine .inr (.inr fun o root => .inr (.inr ⟨g, gm, gv, hg, hg.targets.getD [], hr, ?_, .inl (.inl ⟨t, ht,
+        (ov_covers_iff.mp tq).1.symm.trans root⟩)⟩))
+      cases hts : hg.targets with
+      | none => simp [hts] at ht
+      | some ts => rfl
+    · exact .inr (.inr named)
+  rcases named with const | ⟨z, hz, zc⟩ | named
   · exact .inl const
   · exact .inr (.inl ⟨z, List.mem_append_left _ hz, zc⟩)
-  · rw [noBegin] at begins
-    cases begins
   cases hqr : q.root with
   | binding a n => exact .inr (.inr (.inl ⟨a, n, hqr, by simpa [outsideAct, hqr] using out⟩))
   | constant c => exact .inl ⟨c, hqr⟩
-  | frozen o => simp [typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
-  | word o => simp [typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+  | frozen o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+  | word o => simp [placeTyped, wordTyped, typedAt, hqr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
   | state o =>
-    have tr : t.root = .state o := (ov_covers_iff.mp tq).1.symm.trans hqr
+    have unbound : ExitFacts.entryRecords d.m.trace d.f.act d.b o →
+        RowKept.Guarded (Foreign d) (rowEntryTargets d.m.store d.b d.f.act d.j) q := fun recorded =>
+      .inr (.inr (.inr ⟨o, hqr, fun y hy pts =>
+        OpenBelow.binder_unnamed d.reached d.running d.point d.body hy pts (.inl recorded)⟩))
+    rcases named o hqr with begins | ⟨x, held, ts, root, targets, used⟩ | ⟨g, gm, gv, held⟩
+    · rw [noBegin] at begins
+      cases begins
+    · obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ held ts root targets
+      exact unbound ⟨x, k, ts, held.support, last, used⟩
     obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
     have top : d.f ∈ d.st.frames := by rw [frames]; exact List.mem_cons_self
-    obtain ⟨ts, places⟩ : ∃ ts, hg.targets = some ts := by
-      cases hts : hg.targets with
-      | none => simp [hts] at ht
-      | some ts => exact ⟨ts, rfl⟩
-    rw [places] at ht
     have origins := frameStateOrigins atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
       d.running.2.2.1 d.f top d.fn d.j d.b d.input d.point d.body d.state
-    rcases origins o (.inl ⟨g, gm, gv, hg, ts, hr, places, .inl (.inl ⟨t, ht, tr⟩)⟩) with
+    rcases origins o ⟨g, gm, gv, held⟩ with
       ⟨x, label, holds⟩ | recorded
     · have stack := (atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
         d.running.2.2.1).1
@@ -156,31 +169,14 @@ theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) 
       obtain ⟨fn', j', b', pt, hb, cases3⟩ := HoldingChanges.stackHolding_cons stack
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans d.point))
       obtain rfl := Option.some.inj (hb.symm.trans d.body)
-      rcases cases3 with ⟨no, _⟩ | ⟨_, closed, _⟩ | ⟨x', o', _, label', holding, bound, _⟩
+      rcases cases3 with ⟨no, _⟩ | ⟨_, closed, _⟩ | ⟨x', _, label', names, _⟩
       · exact absurd label (StateRuns.label_closed no _ x)
       · have bad : some (none : Option String) = some (some x) := closed.symm.trans label
         cases bad
-      · rw [holding] at holds
-        have eqo : o = o' := List.mem_singleton.mp holds
-        subst o'
-        have opened : d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ := by
-          have binder : d.b.openBinder d.j = some x' := by
-            unfold Body.openBinder
-            cases lab : d.b.opensOnEntry[d.j]? with
-            | none => rw [lab] at label'; cases label'
-            | some v =>
-              rw [lab] at label'
-              have eqv : v = some (some x') := label'
-              rw [eqv]
-              rfl
-          unfold Body.openState
-          rw [binder, Option.bind_some]
-          simp [boundState, bound]
-        refine .inr (.inl ⟨⟨.state o, []⟩, List.mem_append_right _ ?_, ov_covers_iff.mpr ⟨hqr, List.nil_prefix⟩⟩)
-        rw [opened]
-        simp
-    · exact .inr (.inr (.inr ⟨o, hqr, fun y hy pts =>
-        OpenBelow.binder_unnamed d.reached d.running d.point d.body hy pts (.inl recorded)⟩))
+      · exact .inr (.inl ⟨⟨.state o, []⟩,
+          List.mem_append_right _ (HoldingChanges.open_state label' names holds),
+          ov_covers_iff.mpr ⟨hqr, List.nil_prefix⟩⟩)
+    · exact unbound recorded
 
 end Targets
 
@@ -217,44 +213,31 @@ theorem types_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.
     exact ⟨known, RowKept.classify x x.matched words, before.typed⟩
   | true =>
     obtain ⟨n, p, g, only⟩ := begin_only d begins
-    have outside := RowInvalidation.begin_not_state only survives free nr before.root before.places
-    have agree : ∀ r, (∀ o, r ≠ .state o) →
-        d.R.rootTy d.st.frames x.after r = d.R.rootTy d.st.frames x.before r :=
-      fun r hr => RowShares.rootTy_off_state d.R d.st.frames x.before x.after hr
-    refine ⟨RowShares.known_moved known nd wf (fun q hq => agree _ (outside q hq))
-      (fun _ _ => rfl) (fun _ => rfl), ?_, ?_⟩
-    · exact .inr (.inl (by rw [(RowShares.begin_write d only x nr).1]; rfl))
-    · refine RowKept.typed_held before.root before.root ?_ before.typed
-      rw [before.places]
-      intro q hq ty tq
-      rw [EntriesTyped.typedAt_root (agree _ (outside q (.inl hq)))]
-      exact tq
+    have agree := RowInvalidation.begin_agree only survives free nr before.root before.places
+    refine ⟨RowShares.known_moved known nd wf agree (fun _ _ => rfl) (fun _ => rfl), ?_, ?_⟩
+    · obtain ⟨_, _, place, _⟩ := RowBegins.begin_record only x nr
+      exact .inr (.inl (by rw [place]; rfl))
+    · refine RowKept.typed_held before.root before.root ?_ ?_ before.typed <;> rw [before.places]
+      · intro q hq ty tq
+        rw [EntriesTyped.typedAt_root (agree q (.inl hq))]
+        exact tq
+      · intro q hq ty tq
+        exact (wordTyped_congr (agree q (.inl hq)) rfl).trans tq
 
 /-- An entry target or the open state is among the places a selection's fit
 exempts. -/
 theorem entry_exempt {name : String} {z : Place} (hz : z ∈ rowEntryTargets d.m.store d.b d.f.act d.j) :
     z ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name := by
-  have more : ∀ (waiting : Option (String × Place)) (holes : List Place), z ∈ holes →
-      z ∈ referentHoles waiting name holes := by
-    intro waiting holes hz
-    cases waiting with
-    | none => exact hz
-    | some pair =>
-      obtain ⟨y, q⟩ := pair
-      show z ∈ (if y == name then q :: holes else holes)
-      split
-      · exact List.mem_cons_of_mem _ hz
-      · exact hz
   rcases List.mem_append.mp hz with hole | opened
   · exact List.mem_append_left _ (List.mem_append_right _ hole)
-  · exact List.mem_append_right _ (more _ _ opened)
+  · exact List.mem_append_right _ (List.mem_append_right _ opened)
 
 /-- The fit outside the activation, but at the places the row may leave
 incomplete. -/
 theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (before : RowSelected d.toRowRun h x.before x.prior w) (nr : x.access.kind ≠ .read)
     (edit : RowKept.Edit x.before x.after x.access.place) (keep : x.Keeps h w)
-    (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true) :
+    (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true) :
     heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held =
       true := by
   have outs : ∀ q ∈ w.targets, outsideAct d.f.act q = true :=
@@ -275,10 +258,10 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
     · exact .inr (.inr foreign)
   | true =>
     obtain ⟨n, p, g, only⟩ := begin_only d begins
-    have place := (RowShares.begin_write d only x nr).1
+    obtain ⟨y0, _, place, _⟩ := RowBegins.begin_record only x nr
     have wr : x.access.writes = true := by simpa [Access.writes] using nr
     have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
-    have elsewhere : ∀ q : Place, q.root ≠ .binding d.f.act n → x.after.get? q = x.before.get? q := by
+    have elsewhere : ∀ q : Place, q.root ≠ .binding d.f.act y0 → x.after.get? q = x.before.get? q := by
       intro q apart
       have uncovered : x.access.place.covers q ≠ true := by
         intro cover
@@ -308,12 +291,12 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
     | ref q ks =>
       rw [hh] at places fit sameKeys
       have eq : [q] = w.targets := Option.some.inj places
-      exact (RowLastBinding.heldFits_congr (sel := .one q) (ks := ks)
+      exact (heldFits_capture_same (sel := .one q) (ks := ks)
         (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys).trans fit
     | range base es ks =>
       rw [hh] at places fit sameKeys
       have eq : es = w.targets := Option.some.inj places
-      exact (RowLastBinding.heldFits_congr (sel := .elems base es) (ks := ks)
+      exact (heldFits_capture_same (sel := .elems base es) (ks := ks)
         (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys).trans fit
 
 end Kept
@@ -349,7 +332,7 @@ theorem rowSelectionKept : RowSelectionKept := by
     intro read
     simp [Access.writes, read] at wr
   have law : LawfulCells d.R.tc := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law
   have resolved : .deref ∉ w.loc.known.steps := by
     obtain ⟨_, _, _, cut, hm, _⟩ := id survives
@@ -367,8 +350,8 @@ theorem rowSelectionKept : RowSelectionKept := by
     (fits_kept survives free before nr edit keep) qualified knownAfter
   · exact List.all_eq_true.mpr fun q m =>
       edit.existsAt (safe q m) (List.all_eq_true.mp before.existsAt q m)
-  · refine RowKept.typed_held before.root root ?_ typed
-    rw [before.places]
-    exact fun q m _ => edit.typed (safe q m)
+  · refine RowKept.typed_held before.root root ?_ ?_ typed <;> rw [before.places]
+    · exact fun q m _ => edit.typed (safe q m)
+    · exact fun q m _ => edit.word (safe q m)
 
 end Kernel

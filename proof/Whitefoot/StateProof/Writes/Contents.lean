@@ -117,133 +117,116 @@ theorem lands_plain {st : State σ} {memo : List (String × Option Held)} {p0 p 
   rw [hc]
   exact h
 
-theorem relative_spec {src : RangeSource} {base : Option Place} {parent : Option Held} {p : Place} {q : Path}
-    (h : src.relative base parent p = some q) :
-    match src.projection with
-    | none => ∃ b, base = some b ∧ p = ⟨b.root, b.path ++ q⟩
-    | some _ => ∃ b es ks i, parent = some (.range b es ks) ∧ es[i]? = some p ∧ q = [i] := by
-  cases hs : src.projection with
-  | none =>
-    dsimp only
-    cases base with
-    | none => simp [RangeSource.relative, hs] at h
-    | some b =>
-      cases hc : b.covers p with
-      | false => simp [RangeSource.relative, hs, hc, guard, option_failure] at h
-      | true =>
-        obtain ⟨r, rfl⟩ := covers_split hc
-        rw [relative_plain hs] at h
-        cases h
-        exact ⟨b, rfl, rfl⟩
-  | some c =>
-    dsimp only
-    cases parent with
-    | none => simp [RangeSource.relative, hs] at h
-    | some x =>
-      cases x with
-      | owned _ => simp [RangeSource.relative, hs] at h
-      | ref _ _ => simp [RangeSource.relative, hs] at h
-      | range b es ks =>
-        by_cases hi : es.idxOf p < es.length
-        · have hm : p ∈ es := List.idxOf_lt_length_iff.1 hi
-          have h' : some [es.idxOf p] = some q := by
-            simpa [RangeSource.relative, hs, hi, hm, guard] using h
-          refine ⟨b, es, ks, es.idxOf p, rfl, ?_, (Option.some.inj h').symm⟩
-          rw [List.getElem?_eq_getElem hi, List.getElem_idxOf hi]
-        · simp [RangeSource.relative, hs, hi, guard, option_failure] at h
-
-/-- The parts of an address a range's source gives. -/
+/-- The parts of an address a source gives. -/
 theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : Option Place} {parent cap : Option Held}
     {ty : Option σ.Ty} {version : Option Owned} {path : SPath} {p : Place} {q : Path}
     (h : src.address σ idx base parent cap ty version path = some (p, q)) :
-    path ≠ [] ∧ ∃ p0 q0 tail w, src.relative base parent p0 = some q0 ∧ version = some w ∧
-      p = ⟨p0.root, p0.path ++ tail⟩ ∧ q = q0 ++ tail ∧ (w.setAt q none).isSome = true := by
-  cases path with
-  | nil => simp [RangeSource.address] at h
-  | cons s rest =>
-    refine ⟨List.cons_ne_nil _ _, ?_⟩
-    cases s with
-    | field _ => simp [RangeSource.address] at h
-    | payload _ _ => simp [RangeSource.address] at h
-    | index x =>
-      cases hz : idx x with
-      | none => simp [RangeSource.address, hz] at h
-      | some z =>
-        by_cases h0 : 0 ≤ z
-        · cases cap with
-          | none => simp [RangeSource.address, hz, guard] at h
-          | some c =>
-            cases hd : derefStep c (.index z.toNat) with
-            | none => simp [RangeSource.address, hz, h0, guard, hd] at h
-            | some o =>
-              cases o with
-              | inr _ => simp [RangeSource.address, hz, h0, guard, hd] at h
-              | inl p0 =>
-                cases hr : src.relative base parent p0 with
-                | none => simp [RangeSource.address, hz, h0, guard, hd, hr] at h
-                | some q0 =>
-                  cases he : (ty.bind σ.referent).bind σ.element with
-                  | none => simp [RangeSource.address, hz, h0, guard, hd, he] at h
-                  | some el =>
-                    cases version with
-                    | none => simp [RangeSource.address, hz, h0, guard, hd, he] at h
-                    | some w =>
-                      cases rest with
-                      | nil =>
-                        cases hg : (w.setAt q0 none).isSome with
-                        | false =>
-                          simp [RangeSource.address, hz, h0, guard, hd, hr, he, hg, option_failure] at h
-                        | true =>
-                          have h' : some (p0, q0) = some (p, q) := by
-                            simpa [RangeSource.address, hz, h0, guard, hd, hr, he, hg] using h
-                          cases h'
-                          exact ⟨_, _, [], w, hr, rfl, by rw [List.append_nil], by rw [List.append_nil],
-                            hg⟩
-                      | cons s' rest =>
-                        cases hc : w.at? q0 with
-                        | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he, hc] at h
-                        | some child =>
-                          cases hw : walkPath σ idx child el (s' :: rest) with
-                          | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he, hc, hw] at h
-                          | some r =>
-                            obtain ⟨tail, t⟩ := r
-                            have h' : some ((⟨p0.root, p0.path ++ tail⟩ : Place), q0 ++ tail) = some (p, q) := by
-                              simpa [RangeSource.address, hz, h0, guard, hd, hr, he, hc, hw] using h
+    ∃ w, LandsFrom src.projection base parent p q ∧ version = some w ∧
+      (q = [] ∨ (w.setAt q none).isSome = true) := by
+  have element : src.elementAddress σ idx base parent cap ty version path = some (p, q) →
+      ∃ w, LandsFrom src.projection base parent p q ∧ version = some w ∧
+        (q = [] ∨ (w.setAt q none).isSome = true) := by
+    clear h
+    intro h
+    cases path with
+    | nil => simp [RangeSource.elementAddress] at h
+    | cons s rest =>
+      cases s with
+      | field _ => simp [RangeSource.elementAddress] at h
+      | payload _ _ => simp [RangeSource.elementAddress] at h
+      | index x =>
+        cases hz : idx x with
+        | none => simp [RangeSource.elementAddress, hz] at h
+        | some z =>
+          by_cases h0 : 0 ≤ z
+          · cases cap with
+            | none => simp [RangeSource.elementAddress, hz, guard] at h
+            | some c =>
+              cases hd : derefStep c (.index z.toNat) with
+              | none => simp [RangeSource.elementAddress, hz, h0, guard, hd] at h
+              | some o =>
+                cases o with
+                | inr _ => simp [RangeSource.elementAddress, hz, h0, guard, hd] at h
+                | inl p0 =>
+                  cases hr : src.versionPath base parent p0 with
+                  | none => simp [RangeSource.elementAddress, hz, h0, guard, hd, hr] at h
+                  | some q0 =>
+                    cases he : (ty.bind σ.referent).bind σ.element with
+                    | none => simp [RangeSource.elementAddress, hz, h0, guard, hd, he] at h
+                    | some el =>
+                      cases version with
+                      | none => simp [RangeSource.elementAddress, hz, h0, guard, hd, he] at h
+                      | some w =>
+                        cases rest with
+                        | nil =>
+                          cases hg : (w.setAt q0 none).isSome with
+                          | false =>
+                            simp [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hg, option_failure] at h
+                          | true =>
+                            have h' : some (p0, q0) = some (p, q) := by
+                              simpa [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hg] using h
                             cases h'
-                            exact ⟨p0, q0, tail, w, hr, rfl, rfl, rfl,
-                              setAt_below hc (walk_part (s' :: rest) child el tail t (List.cons_ne_nil _ _) hw)⟩
-        · simp [RangeSource.address, hz, h0, guard, option_failure] at h
+                            exact ⟨w, versionPath_lands hr, rfl, Or.inr hg⟩
+                        | cons s' rest =>
+                          cases hc : w.at? q0 with
+                          | none => simp [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hc] at h
+                          | some child =>
+                            cases hw : walkPath σ idx child el (s' :: rest) with
+                            | none => simp [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hc, hw] at h
+                            | some r =>
+                              obtain ⟨tail, t⟩ := r
+                              have h' : some ((⟨p0.root, p0.path ++ tail⟩ : Place), q0 ++ tail) = some (p, q) := by
+                                simpa [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hc, hw] using h
+                              cases h'
+                              exact ⟨w, (versionPath_lands hr).append tail, rfl,
+                                Or.inr (setAt_below hc (walk_part (s' :: rest) child el tail t (List.cons_ne_nil _ _) hw))⟩
+          · simp [RangeSource.elementAddress, hz, h0, guard, option_failure] at h
+  unfold RangeSource.address at h
+  split at h
+  · next p1 ks =>
+    unfold RangeSource.placeAddress at h
+    obtain ⟨q1, hq, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨el, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨w, hv, h⟩ := Option.bind_eq_some_iff.1 h
+    split at h
+    · obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
+      have hg' := of_guard_some hg
+      cases h
+      refine ⟨w, versionPath_lands hq, hv, ?_⟩
+      rcases (Bool.or_eq_true _ _).mp hg' with hn | hn
+      · exact Or.inl (List.isEmpty_iff.1 hn)
+      · exact Or.inr hn
+    · next hne =>
+      obtain ⟨child, hc, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨tail, t⟩, hw, h⟩ := Option.bind_eq_some_iff.1 h
+      cases h
+      refine ⟨w, (versionPath_lands hq).append tail, hv, Or.inr (setAt_below hc (walk_part path child el tail t ?_ hw))⟩
+      intro hnil
+      rw [hnil] at hne
+      exact hne rfl
+  · exact element h
 
-theorem rangeAddress_lands {st : State σ} {v : SValuation} {root ref old : String} {path : SPath} {p p0 : Place}
-    {q : Path} (hp0 : v.place root = some p0) (hr : st.rootVer root = some old)
+theorem rangeAddress_lands {st : State σ} {v : SValuation} {root ref : String} {path : SPath} {p p0 : Place}
+    {q : Path} (hp0 : v.place root = some p0)
     (h : rangeAddress σ st v (st.rangeSource root ref) path = some (p, q)) :
-    path ≠ [] ∧ Lands st (evalAll σ v st) p0 root p q ∧
-      ∃ w, contentValue (evalAll σ v st) old = some w ∧ ∀ y, (w.setAt q y).isSome = true := by
-  obtain ⟨ha, hpart⟩ := rangeAddress_spec h
-  obtain ⟨hne, z, q0, tail, w, hrel, hw, rfl, rfl, hset⟩ := address_parts ha
-  rw [hw] at hpart
-  refine ⟨hne, ?_, w, ?_, setAt_any hpart hset⟩
-  · have hs := relative_spec hrel
-    have hproj : (st.rangeSource root ref).projection = st.projectionOf root := rfl
-    rw [hproj] at hs
-    unfold Lands
-    cases hc : st.projectionOf root with
-    | none =>
-      rw [hc] at hs
-      obtain ⟨b, hb, hz⟩ := hs
-      have hb' : v.place root = some b := hb
-      rw [hp0] at hb'
-      cases hb'
-      dsimp only
-      rw [hz, List.append_assoc]
-    | some c =>
-      rw [hc] at hs
-      obtain ⟨b, es, ks, i, hpar, hi, rfl⟩ := hs
-      have hpar' : (some c).bind (contentIn (evalAll σ v st)) = some (.range b es ks) := hpar
-      exact ⟨b, es, ks, i, z, tail, hpar', hi, rfl, rfl⟩
-  · have hw' : (st.rootVer root).bind (contentValue (evalAll σ v st)) = some w := hw
-    rw [hr] at hw'
-    exact hw'
+    Lands st (evalAll σ v st) p0 root p q := by
+  obtain ⟨_, hs, _⟩ := address_parts (rangeAddress_spec h).1
+  have hproj : (st.rangeSource root ref).projection = st.projectionOf root := rfl
+  rw [hproj] at hs
+  unfold Lands
+  cases hc : st.projectionOf root with
+  | none =>
+    rw [hc] at hs
+    obtain ⟨b, hb, hz⟩ := hs
+    have hb' : v.place root = some b := hb
+    rw [hp0] at hb'
+    cases hb'
+    exact hz
+  | some c =>
+    rw [hc] at hs
+    obtain ⟨b, es, ks, i, e, tail, hpar, hi, hq, hp⟩ := hs
+    have hpar' : (some c).bind (contentIn (evalAll σ v st)) = some (.range b es ks) := hpar
+    exact ⟨b, es, ks, i, e, tail, hpar', hi, hq, hp⟩
 
 /-! ## The content of a written version -/
 
@@ -267,20 +250,36 @@ theorem Same.index {st S : State σ} {v u : SValuation} (C : Same st S v u) {y :
 /-- What a write leaves at its place, as the version's node reads it. -/
 def Leaves (u : SValuation) (memo : List (String × Option Held)) (name : String) (h : Option Held) :
     WriteKind → Prop
-  | .value x => h = contentIn memo x
+  | .value x => h = contentIn memo x ∧ h.isSome = true
   | .effect => u.own name = h
   | .consumed => h = none
 
+/-- The locations of a reference name what it holds in the current version of
+the root. -/
+theorem heldWithin_at {st : State σ} {v : SValuation} {t : RefTarget} {ref ver : String}
+    (h : heldWithin σ st v t ref = true) (hr : st.rootVer t.root = some ver) :
+    (st.writeSource (st.locationsOf t) t.root ref).within σ (v.place t.root)
+      ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ v st)))
+      (contentIn (evalAll σ v st) (st.rangeSource t.root ref).ref) (st.tyOf (st.rangeSource t.root ref).ref)
+      (st.tyOf ver) (contentValue (evalAll σ v st) ver) = true := by
+  dsimp only [heldWithin] at h
+  rw [hr] at h
+  exact h
+
 theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {name old root ref : String}
-    {path : SPath} {wk : WriteKind} {ty : σ.Ty} {p : Place} {q : Path} {h : Option Held}
+    {path : SPath} {wk : WriteKind} {ty : σ.Ty} {p : Place} {q : Path} {h : Option Held} {locs : List HeaderLoc}
     (hr : st.rootVer root = some old) (hold : st.has old = true)
     (href : ∀ y ∈ (st.rangeSource root ref).ref :: (st.rangeSource root ref).projection.toList, st.has y = true)
     (hpath : ∀ x ∈ path.subscripts, st.has x = true) (hh : Leaves u (evalAll σ u S) name h wk)
-    (ha : rangeAddress σ st v (st.rangeSource root ref) path = some (p, q)) :
+    (ha : rangeAddress σ st v (st.rangeSource root ref) path = some (p, q))
+    (hin : RangeSource.within { st.rangeSource root ref with locs } σ (v.place root)
+      ((st.rangeSource root ref).projection.bind (contentIn (evalAll σ v st)))
+      (contentIn (evalAll σ v st) (st.rangeSource root ref).ref) (st.tyOf (st.rangeSource root ref).ref)
+      (st.tyOf old) (contentValue (evalAll σ v st) old) = true) :
     Written q h (contentIn (evalAll σ v st) old) (nodeContent σ u (evalAll σ u S) S.tyOf
-      ⟨name, .ver (.slots old (st.rangeSource root ref) path wk), ty⟩) := by
+      ⟨name, .ver (.slots old { st.rangeSource root ref with locs } path wk), ty⟩) := by
   obtain ⟨haddr, hpart⟩ := rangeAddress_spec ha
-  obtain ⟨_, _, _, _, w, _, hw, _, _, hset⟩ := address_parts haddr
+  obtain ⟨w, _, hw, hset⟩ := address_parts haddr
   rw [hw] at hpart
   have hw' : contentValue (evalAll σ v st) old = some w := by
     have h1 : (st.rootVer root).bind (contentValue (evalAll σ v st)) = some w := hw
@@ -297,11 +296,55 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
       parent_congr (memo := evalAll σ u S) (memo' := evalAll σ v st) _
         fun x hx => C.content x (href x (List.mem_cons_of_mem _ hx)), ← hw]
     exact haddr
-  obtain ⟨w', hs⟩ := Option.isSome_iff_exists.1 (setAt_any hpart hset (ownedOf h))
-  have hq : q ≠ [] := by
-    intro he
-    rw [he] at hs
-    cases w <;> simp [Owned.setAt] at hs
+  have hpar : (st.rangeSource root ref).projection.bind (contentIn (evalAll σ u S)) =
+      (st.rangeSource root ref).projection.bind (contentIn (evalAll σ v st)) :=
+    parent_congr (memo := evalAll σ u S) (memo' := evalAll σ v st) _
+      fun x hx => C.content x (href x (List.mem_cons_of_mem _ hx))
+  rw [← C.content _ hrefh, ← C.types _ hrefh, ← C.types _ hold, ← hpar, hw', ← C.place] at hin
+  have taken : nodeContent σ u (evalAll σ u S) S.tyOf
+      ⟨name, .ver (.slots old { st.rangeSource root ref with locs } path wk), ty⟩ =
+      if q.isEmpty then
+        match wk with
+        | .consumed => none
+        | .value x => contentIn (evalAll σ u S) x
+        | .effect => u.own name
+      else (w.setAt q (match wk with
+        | .consumed => none
+        | .value x => contentValue (evalAll σ u S) x
+        | .effect => ownedOf (u.own name))).map Held.owned := by
+    show (if RangeSource.within { st.rangeSource root ref with locs } σ (u.place root)
+        ((st.rangeSource root ref).projection.bind (contentIn (evalAll σ u S)))
+        (contentIn (evalAll σ u S) (st.rangeSource root ref).ref) (S.tyOf (st.rangeSource root ref).ref)
+        (S.tyOf old) (contentValue (evalAll σ u S) old) = true then _ else none) = _
+    rw [hold', ite_eq_left hin]
+    show ((st.rangeSource root ref).address σ (contentIndex (evalAll σ u S)) (u.place (st.rangeSource root ref).root)
+      ((st.rangeSource root ref).projection.bind (contentIn (evalAll σ u S)))
+      (contentIn (evalAll σ u S) (st.rangeSource root ref).ref) (S.tyOf (st.rangeSource root ref).ref) (some w)
+        path).bind _ = _
+    rw [ha']
+    have clear := writeAt_clear (partAt_unmapped (show w.partAt q = true from hpart))
+    cases wk <;>
+      (show (if q.isEmpty = true then _ else (w.writeAt q _).map Held.owned) = _
+       rw [clear])
+  rw [taken]
+  by_cases hq : q = []
+  · subst hq
+    refine Or.inl ⟨rfl, ?_⟩
+    cases wk with
+    | value x =>
+      simp only [List.isEmpty_nil, ↓reduceIte]
+      exact hh.1.symm
+    | effect =>
+      simp only [List.isEmpty_nil, ↓reduceIte]
+      exact show u.own name = h from hh
+    | consumed =>
+      simp only [List.isEmpty_nil, ↓reduceIte]
+      exact (show h = none from hh).symm
+  have hqe : q.isEmpty = false := by
+    cases q with
+    | nil => exact absurd rfl hq
+    | cons _ _ => rfl
+  obtain ⟨w', hs⟩ := Option.isSome_iff_exists.1 (setAt_any hpart (hset.resolve_left hq) (ownedOf h))
   refine Or.inr ⟨w, w', hq, contentValue_some hw', ?_, hs⟩
   have key : ∀ y, y = ownedOf h → (w.setAt q y).map Held.owned = some (.owned w') := by
     rintro _ rfl
@@ -309,14 +352,14 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
     rfl
   cases wk with
   | value x =>
-    simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha']
+    simp only [hqe, Bool.false_eq_true, ↓reduceIte]
     exact key _ ((contentValue_eq _ _).trans
-      (congrArg ownedOf (show h = contentIn (evalAll σ u S) x from hh).symm))
+      (congrArg ownedOf hh.1.symm))
   | effect =>
-    simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha']
+    simp only [hqe, Bool.false_eq_true, ↓reduceIte]
     exact key _ (congrArg ownedOf (show u.own name = h from hh))
   | consumed =>
-    simp only [nodeContent, hold', Option.bind_eq_bind, Option.bind_some, ha']
+    simp only [hqe, Bool.false_eq_true, ↓reduceIte]
     exact key _ (congrArg ownedOf (show h = none from hh).symm)
 
 /-- The version a write of a path of a root makes holds the written content
@@ -354,7 +397,7 @@ theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed
           exact has_of_isVal (wf_known hw (root, d) (known_of_formal hf)).2
     have href : ∀ y ∈ (st.rangeSource root c).ref :: (st.rangeSource root c).projection.toList, st.has y = true :=
       rangeSource_has (wellFormed_iff.1 hw) root (by rw [canon_of_has hw hcap]; exact hcap)
-    exact ⟨q, (rangeAddress_lands hp0 hr ha).2.1, slots_written C hr hold href hpath hh ha⟩
+    exact ⟨q, rangeAddress_lands hp0 ha, slots_written (locs := []) C hr hold href hpath hh ha rfl⟩
   | none =>
     rw [hc] at hp
     dsimp only at hp ⊢
@@ -364,7 +407,7 @@ theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed
       subst hp'
       refine ⟨[], lands_plain hc (by rw [List.append_nil]), Or.inl ⟨rfl, ?_⟩⟩
       · cases wk with
-        | value x => exact (show h = contentIn (evalAll σ u S) x from hh).symm
+        | value x => exact hh.1.symm
         | effect => exact hh
         | consumed => exact (show h = none from hh).symm
     | cons st0 rest =>
@@ -407,21 +450,29 @@ theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed
             exact hwalk
           have hemp : (st0 :: rest).isEmpty = false := rfl
           have key : ∀ y : Option Held, y = h → (match some (q, t'), y with
-              | some (p, _), some (.owned y) => (w.setAt p (some y)).map Held.owned
-              | some (p, _), none => (w.setAt p none).map Held.owned
+              | some (p, _), some (.owned y) => (w.writeAt p (some y)).map Held.owned
+              | some (p, _), none => (w.writeAt p none).map Held.owned
               | _, _ => none) = some (.owned w') := by
             intro y hy
             rw [hy]
             clear hy hh hput
             generalize ownedOf h = z at hown hs
             subst hown
+            have clear := writeAt_clear (partAt_unmapped hpart)
             cases z with
-            | none => exact congrArg (Option.map Held.owned) hs
-            | some z => exact congrArg (Option.map Held.owned) hs
+            | none => exact congrArg (Option.map Held.owned) ((clear _).trans hs)
+            | some z => exact congrArg (Option.map Held.owned) ((clear _).trans hs)
           cases wk with
           | value x =>
             simp only [nodeContent, hold', hty', hwalk', hemp, Bool.false_eq_true, ite_false]
-            exact key _ (show h = contentIn (evalAll σ u S) x from hh).symm
+            obtain ⟨hh, hh2⟩ := hh
+            rw [← hh]
+            obtain ⟨y, rfl⟩ := Option.isSome_iff_exists.1 hh2
+            have hk := key (some y) rfl
+            cases y with
+            | owned y => exact hk
+            | ref _ _ => cases hk
+            | range _ _ _ => cases hk
           | effect =>
             simp only [nodeContent, hold', hty', hwalk', hemp, Bool.false_eq_true, ite_false]
             exact key _ hh
@@ -475,7 +526,7 @@ theorem attributed_part {st : State σ} {a : ArrivalAt σ} {memo : List (String 
           (captureContents a.store c) d.mode.isSome,
         part.support = false ∧ part.typed = true ∧ ∃ z, physicalObservation c part = some z ∧ z.covers p = true := by
   unfold attributedWrite at h
-  simp only [hf, hcap, hr, Option.bind_some, ht, hidx] at h
+  simp only [hf, hcap, hr, Option.bind_some, ht, hidx, ite_true] at h
   obtain ⟨row, hrow, h1⟩ := List.any_eq_true.1 h
   rw [Bool.and_eq_true] at h1
   obtain ⟨hm, h2⟩ := h1

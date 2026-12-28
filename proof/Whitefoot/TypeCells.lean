@@ -1,4 +1,5 @@
 import Whitefoot.Statements
+import Whitefoot.Scalars
 
 /-!
 # The cells of the type property table that chapter 7 reads (TYPE-12)
@@ -56,15 +57,14 @@ row gives both `len` and `cap` [WIN-1]. `handle` says whether a value of
 the type names an object whose state is a root of its own [OWN-15].
 `primitive` says whether a place of the type has no place under it [TYPE-1].
 `releaseAction` says whether the type's own release ends a handle or frees
-an allocation [STOR-3]. `word` is the type of a descriptor
+an allocation [STOR-3], or a parameter may owe a release [TYPE-12]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
 index and the selector `all` go over it [REF-4]; a type is paged, so that a page
-selection goes over it, where its `pageSize` is positive. `state` is the
-state type of a shared object a handle of the type names, and `none` for a
-type that names no shared object [SHARE-1]: the type of the place an atomic
-statement's binding names [SHARE-2]. -/
+selection goes over it, where its `pageSize` is positive. `object` is
+the kind of object a handle of the type names, with the type of its state or
+value, and `none` for a type that names no object [SHARE-1, PRE-1]. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
   dropStatus : Ty → DropStatus
@@ -79,15 +79,61 @@ structure TypeCells (Ty : Type) where
   segmented : Ty → Bool
   handle : Ty → Bool
   primitive : Ty → Bool
+  /-- Whether a scalar is a value of a primitive type: an integer of its
+  width, signedness and range, a float of its format, or `unit` [TYPE-1]. It
+  has no default, so a table cannot leave the check out. -/
+  scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
-  state : Ty → Option Ty := fun _ => none
+  /-- The const argument that a type's `len` or `cap` equals in every state,
+  and none for a type whose storage has no constant measure [TYPE-12]. Like
+  `scalar`, it and `noValue` have no default. -/
+  size : Ty → Option Nat
+  /-- Whether a type has no value of its own: the run a reference to elements
+  names, whose elements are the storage's, and an enum without variants, whose
+  `fields` and `variants` are those of a struct without fields, which has one. -/
+  noValue : Ty → Bool
+  object : Ty → Option (ObjKind × Ty) := fun _ => none
   canHoldElements : Ty → Bool := fun _ => true
   /-- A map owns its keyed slots. An Entries reference reaches the slots of
   the map it was formed from without owning them. -/
   keyed : Ty → Bool := fun _ => false
+  /-- A Box owns its content in a cell [TYPE-12]. An abstract type can owe
+  a release without being known to own a cell. -/
+  cell : Ty → Bool := fun _ => false
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
+  /-- The order in which a release takes the values of a map's entries, an
+  input of the execution (`Prelude.MapInputs.releases`) that linking puts
+  here. Every statement about release walks holds for each such order. -/
+  entryOrder : EntryOrder := {}
+  /-- A handle through which the object's state is only read [SHARE-1]. -/
+  readOnly : Ty → Bool := fun _ => false
+  /-- Whether a reference to the type names a run of elements, whose length
+  the reference holds and no place does [REF-4]. Realization lists no read of
+  that length (`lengthOmitted`), so a type set here whose reference holds one
+  place, such as an array, would let a step leave out the read of its `len`
+  word; one left unset would leave a program that reads the length outside
+  the statements of part L4. -/
+  run : Ty → Bool := fun _ => false
+
+/-- The state type of the shared object a handle of the type names, and `none`
+for a type that names no shared object [SHARE-1]: the type of the place an
+atomic statement's binding names [SHARE-2]. -/
+def TypeCells.state {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Option Ty :=
+  match tc.object t with
+  | some (.shared, u) => some u
+  | _ => none
+
+/-- A handle type's state type is its object's type. -/
+theorem TypeCells.state_type {Ty : Type} {tc : TypeCells Ty} {t u v : Ty} (object : (tc.object t).map (·.2) = some u)
+    (state : tc.state t = some v) : v = u := by
+  unfold TypeCells.state at state
+  split at state
+  · rename_i w found
+    rw [found] at object
+    exact (Option.some.inj state).symm.trans (Option.some.inj object)
+  · cases state
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed
@@ -99,6 +145,11 @@ theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (
     tc.declaredNodrop t = true → tc.drop t = false := by
   unfold TypeCells.declaredNodrop TypeCells.drop
   cases tc.dropStatus t <;> decide
+
+/-- Whether part `i` of a storage of type `t` holds the boundaries of a run of
+segments [OP-13], which a map's storage never has. -/
+def TypeCells.boundsPart {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
+  tc.segmented t && !tc.keyed t && i == Layout.bounds
 
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds
@@ -127,6 +178,12 @@ part before reading lengths, so an edit below it cannot change the
 reader's input. A value without that part already exposes no slots. -/
 def segmentMetadata (v : Owned) : Owned :=
   (v.setAt [Layout.slots] none).getD v
+
+/-- The numbers parts of integer words hold. -/
+def wordsOf : Parts → Option (List Nat)
+  | .nil => some []
+  | .full (.int _ _ z) rest => (wordsOf rest).map (z.toNat :: ·)
+  | _ => none
 
 /-- Read the boundaries only when they account for the whole element run. -/
 def checkedExtent (lengths : Owned → Option (List Nat)) (v : Owned) (i : Nat) :

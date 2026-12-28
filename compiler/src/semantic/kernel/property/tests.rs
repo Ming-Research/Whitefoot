@@ -1,30 +1,30 @@
 use super::source::generate;
 use super::{
-    Capacity, Changes, Declared, Form, Kind, Layout, Measure, Modifiers, Place, PreludeStruct,
-    ReferenceOrigin, Resolver, Subscript, TABLE, Types,
+    Capacity, Changes, Declared, Form, Kind, Layout, Measure, Modifiers, PreludeStruct,
+    ReferenceOrigin, Resolver, Settles, Subscript, TABLE, Types,
 };
 
-const CORE: &str = include_str!("../../../../../spec/next/kernel-spec.md");
-const APPENDIX: &str = include_str!("../../../../../spec/next/kernel-appendix.md");
+const CORE: &str = include_str!("../../../../../spec/kernel-spec.md");
+const APPENDIX: &str = include_str!("../../../../../spec/kernel-appendix.md");
 
-/// The faults `generate` reports for the draft with one text replaced.
+/// The faults `generate` reports for the specification with one text replaced.
 fn faults_with(core: (&str, &str), appendix: (&str, &str)) -> Vec<String> {
     assert!(
         CORE.contains(core.0) && APPENDIX.contains(appendix.0),
-        "the replaced text is in the draft"
+        "the replaced text is in the specification"
     );
     generate(&CORE.replacen(core.0, core.1, 1), &APPENDIX.replacen(appendix.0, appendix.1, 1))
-        .expect_err("the changed draft is refused")
+        .expect_err("the changed specification is refused")
 }
 
-/// [TYPE-12] the build reads the draft's table whole, and refuses a cell
+/// [TYPE-12] the build reads the property table whole, and refuses a cell
 /// holding a value whose meaning the block does not implement, a value the
 /// table of values does not give its column, a row the block does not
 /// resolve, a form left without a row, and a known value the table of values
 /// drops, each named.
 #[test]
 fn the_build_reads_the_table_and_names_each_fault() {
-    generate(CORE, APPENDIX).expect("the draft's table reads");
+    generate(CORE, APPENDIX).expect("the specification's table reads");
     let row = "| `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage |";
     let faults = faults_with(
         (row, &row.replace("| storage |", "| storage, twice |")),
@@ -55,41 +55,59 @@ fn the_build_reads_the_table_and_names_each_fault() {
             && faults.iter().any(|fault| fault.contains("`handle` of column Release does work")),
         "{faults:?}"
     );
-    let faults = faults_with(("", ""), ("| `Clock` | yes |", "| `Clock` | sometimes |"));
-    assert!(
-        faults.iter().any(|fault| fault.contains("Clock")),
-        "{faults:?}"
-    );
+    for row in ["| `Clock` | sometimes | no |", "| `Clock` | yes | sometimes |", "| `Clock` | yes |"] {
+        let faults = faults_with(("", ""), ("| `Clock` | yes | no |", row));
+        assert!(
+            faults.iter().any(|fault| fault.contains("Clock")),
+            "{row}: {faults:?}"
+        );
+    }
 }
 
-/// A Windows checkout ends the draft's lines with CRLF, since `.gitattributes`
-/// leaves Markdown to git's text conversion; the build reads the same table
-/// from it.
+/// A Windows checkout ends the specification's lines with CRLF, since `.gitattributes` leaves
+/// Markdown to git's text conversion; the build reads the same table from it.
 #[test]
-fn a_draft_with_crlf_line_ends_builds_the_same_table() {
+fn a_specification_with_crlf_line_ends_builds_the_same_table() {
     assert_eq!(
         generate(&CORE.replace('\n', "\r\n"), &APPENDIX.replace('\n', "\r\n")),
         generate(CORE, APPENDIX)
     );
 }
 
-/// The built table is the draft's: every form has its row, appendix B's row
+/// The built table is the specification's: every form has its row, appendix B's row
 /// lists the 23 host structs, and its module tables give the four
 /// self-changing ones.
 #[test]
-fn the_built_table_is_the_drafts() {
+fn the_built_table_is_the_specifications() {
     assert_eq!(TABLE.rows.len(), 34);
     assert_eq!(TABLE.host_row_names.len(), 23);
     let changing = TABLE
-        .host_changes
+        .host_cells
         .iter()
-        .filter(|(_, _, cell)| *cell == Changes::Yes)
-        .map(|(module, name, _)| format!("{module}::{name}"))
+        .filter(|cells| cells.changes == Changes::Yes)
+        .map(|cells| format!("{}::{}", cells.module, cells.name))
         .collect::<Vec<_>>();
+    let settling = TABLE
+        .host_cells
+        .iter()
+        .filter(|cells| cells.settles == Settles::Yes)
+        .map(|cells| format!("{}::{}", cells.module, cells.name))
+        .collect::<Vec<_>>();
+    assert_eq!(settling, ["time::CancelState"]);
     assert_eq!(
         changing,
         ["time::Clock", "time::WallClock", "io::HandleFactory", "process::MemoryMeter"]
     );
+    // Each is a fieldless opaque struct its host module's record declares.
+    for handle in &changing {
+        let (module, name) = handle.split_once("::").expect("a module and a name");
+        let path = format!("std/{module}/module.wfm");
+        let (_, text) = crate::library::RECORDS
+            .iter()
+            .find(|(record, _)| *record == path)
+            .expect("every host module is carried");
+        assert!(text.contains(&format!("public opaque nocopy struct {name} {{\n}}\n")), "{path}: {name}");
+    }
     let entries = TABLE.row(Form::Entries).expect("a row");
     assert_eq!(entries.cells.layout, [Layout::Pair(24, 8)]);
     assert_eq!(entries.cells.measures, [Measure::LenExact]);
@@ -219,64 +237,59 @@ fn capabilities_and_release_follow_the_cells() {
         table: &TABLE,
         types: &types,
     };
-    assert_eq!(resolver.copy(2), Some(true));
     assert_eq!(resolver.equality(2), Some(true));
-    assert_eq!(resolver.copy(3), Some(false));
     assert_eq!(resolver.equality(3), Some(false));
-    assert_eq!(resolver.droppable(3), Some(true));
-    assert_eq!(resolver.droppable(4), Some(false));
-    assert_eq!(resolver.copy(11), Some(true));
     // A form of constant capacity zero lacks drop with its element, and
     // holds no element whose release works.
-    assert_eq!(resolver.droppable(5), Some(false));
-    assert_eq!(resolver.release_does_work(5), Some(false));
     // A Slots is declared nocopy, whatever its elements.
-    assert_eq!(resolver.copy(6), Some(false));
-    assert_eq!(resolver.release_does_work(6), Some(false));
     // A handle to a state that lacks drop lacks drop; it releases a handle.
-    assert_eq!(resolver.droppable(7), Some(false));
-    assert_eq!(resolver.release_does_work(7), Some(true));
-    assert_eq!(resolver.release_does_work(8), Some(true));
-    assert_eq!(resolver.release_does_work(9), Some(false));
-    assert_eq!(resolver.droppable(9), Some(true));
     // A parameter's cells are read by its bound.
-    assert_eq!(resolver.copy(12), Some(false));
-    assert_eq!(resolver.droppable(12), Some(true));
     assert_eq!(resolver.equality(12), Some(false));
-    assert_eq!(resolver.release_does_work(12), Some(true));
 }
 
-/// [OWN-1, SHARE-1] a handle's drop is its state's, and a state that holds a
-/// handle to itself is met again by the walk and adds nothing: the walk ends
-/// with the capability the other parts give.
+/// [TYPE-12] a type that contains itself has each property its other parts
+/// give: a list through a cell has drop unless an element lacks it, and a
+/// struct with an array of itself has copy and equality with its other field.
 #[test]
-fn a_state_holding_its_own_handle_has_the_drop_its_other_parts_give() {
+fn a_type_met_again_among_its_parts_adds_no_condition() {
     let types = toy(vec![
-        // 2: struct { next: 3; value: u8 }; 3: Shared<2>.
-        Kind::Struct {
+        // 2: enum { Cons(value: u8, next: 3), Nil }; 3: Box<2>.
+        Kind::Enum {
             declared: declared(false, false),
-            fields: vec![3, U8],
+            variants: 2,
+            payloads: vec![U8, 3],
         },
-        prelude(PreludeStruct::Shared, vec![2], Capacity::Runtime),
-        // 4: the same state with a nodrop struct, 6, beside its handle 5.
-        Kind::Struct {
+        prelude(PreludeStruct::Box, vec![2], Capacity::Runtime),
+        // 4: the same list over a nodrop struct, 6, through its cell 5.
+        Kind::Enum {
             declared: declared(false, false),
-            fields: vec![5, 6],
+            variants: 2,
+            payloads: vec![6, 5],
         },
-        prelude(PreludeStruct::Shared, vec![4], Capacity::Runtime),
+        prelude(PreludeStruct::Box, vec![4], Capacity::Runtime),
         Kind::Struct {
             declared: declared(false, true),
             fields: Vec::new(),
         },
+        // 7: struct { value: u8; inner: 8 }; 8: Array<7, 0>.
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![U8, 8],
+        },
+        prelude(PreludeStruct::Array, vec![7], Capacity::Constant(Some(0))),
+        // 9: the same struct beside a list's cell, 3; 10: Array<9, 0>.
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![3, 10],
+        },
+        prelude(PreludeStruct::Array, vec![9], Capacity::Constant(Some(0))),
     ]);
     let resolver = Resolver {
         table: &TABLE,
         types: &types,
     };
-    assert_eq!(resolver.droppable(3), Some(true));
-    assert_eq!(resolver.droppable(2), Some(true));
-    assert_eq!(resolver.droppable(5), Some(false));
-    assert_eq!(resolver.droppable(4), Some(false));
+    assert_eq!(resolver.equality(7), Some(true));
+    assert_eq!(resolver.equality(9), Some(false));
 }
 
 /// [CONST-2, TYPE-9] a const item over owned parts, and the places a
@@ -306,14 +319,6 @@ fn placements_follow_the_cells() {
     };
     assert_eq!(resolver.const_item(2), Some(true));
     assert_eq!(resolver.const_item(4), Some(false));
-    assert_eq!(resolver.refused_placement(6, Place::Value), Some(None));
-    assert_eq!(
-        resolver.refused_placement(5, Place::Value),
-        Some(Some((5, Place::Value)))
-    );
-    assert_eq!(resolver.heap_storage(6), Some(true));
-    assert_eq!(resolver.heap_storage(5), Some(true));
-    assert_eq!(resolver.heap_storage(U8), Some(false));
 }
 
 /// [PRE-2, SHARE-2, OP-9] a host struct takes appendix B's row only when the
@@ -324,6 +329,8 @@ fn host_structs_take_appendix_b_by_name() {
         host("time", "Clock"),
         host("snapshot", "Reserve"),
         host("process", "ExitStatus"),
+        host("time", "CancelState"),
+        host("snapshot", "CancelState"),
     ]);
     let resolver = Resolver {
         table: &TABLE,
@@ -333,11 +340,11 @@ fn host_structs_take_appendix_b_by_name() {
     assert_eq!(form(2), Form::HostHandle);
     assert_eq!(form(3), Form::FieldlessOpaque);
     assert_eq!(form(4), Form::HostHandle);
-    assert_eq!(resolver.changes_by_itself(2), Some(true));
-    assert_eq!(resolver.changes_by_itself(4), Some(false));
+    assert_eq!(resolver.settles_once(2), Some(false));
+    assert_eq!(resolver.settles_once(5), Some(true));
+    assert_eq!(resolver.settles_once(6), Some(false));
+    assert_eq!(resolver.settles_once(U8), Some(false));
     assert_eq!(resolver.layout_ceiling(2), Some((32, 16)));
-    assert_eq!(resolver.first_filled_shared_access(2), Some(Some(2)));
-    assert_eq!(resolver.first_filled_shared_access(3), Some(None));
 }
 
 /// [SHARE-2, OWN-15] a guard that reaches a place reaches the entries a
@@ -370,9 +377,6 @@ fn a_guard_reaches_entries_below_a_place_and_no_object_state() {
         table: &TABLE,
         types: &types,
     };
-    assert_eq!(resolver.first_changing_part(3), Some(Some(2)));
-    assert_eq!(resolver.first_changing_part(5), Some(Some(2)));
-    assert_eq!(resolver.first_changing_part(6), Some(None));
     // The entries are reached, not owned.
     assert_eq!(resolver.owned_parts(5), Some(vec![5]));
 }

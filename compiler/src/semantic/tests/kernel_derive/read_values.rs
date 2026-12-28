@@ -110,8 +110,8 @@ fn padded(levels: usize) -> String {
 /// [STATE-3, DER-2] where each arm of a choice reads back a place of its own,
 /// the places are counted as the arms are asked: the read is the written
 /// value's part up to the ceiling, and past it the work stops, though the
-/// parts hold two values in all. The rest of the compiler takes about six
-/// times as long on this program at each level more, so it stays at five.
+/// parts hold two values in all. The small ceiling makes both depths
+/// exercise the stop independently of the cost of a whole check.
 #[test]
 fn a_read_back_found_arm_by_arm_stops_at_the_ceiling() {
     let small = Posed::of(&padded(2), "probe");
@@ -138,7 +138,7 @@ fn a_read_back_found_arm_by_arm_stops_at_the_ceiling() {
     assert!(2 * works[1] <= 5 * works[0], "{works:?}");
 }
 
-/// [DER-2] the study's counts (#1751) list a problem over the ceiling,
+/// [DER-2] the counts of a test list a problem over the ceiling,
 /// whether its own atoms or a value's definition puts it there.
 #[test]
 fn the_counts_list_a_problem_over_the_ceiling() {
@@ -150,7 +150,7 @@ fn the_counts_list_a_problem_over_the_ceiling() {
         let judged = judge(&mut state, point, &goal).expect("judged");
         let counts = census::take();
         assert_eq!(judged.outcome == OVER, over == 1, "under a ceiling of {ceiling}");
-        let listed = counts.problems.iter().filter(|problem| problem.over_ceiling).count();
+        let listed = counts.iter().filter(|problem| problem.over_ceiling).count();
         assert_eq!(listed, over, "under a ceiling of {ceiling}: {counts:?}");
     }
 }
@@ -344,7 +344,7 @@ fn a_value_read_back_states_what_the_written_value_does_but_has_no_interval() {
         let mut state = kept.state().expect("the state forms").tried(ATOMS, trial);
         let (sources, _) = kept.judged(&mut state, Shortcuts::On).expect("the sources form");
         // The product's domain is the one obligation the sources answer.
-        let [Slot::Other, Slot::One(answer)] = sources.answers.as_slice() else {
+        let [Slot::Condition(None), Slot::One(answer)] = sources.answers.as_slice() else {
             panic!("{:?}", sources.answers);
         };
         if proved {

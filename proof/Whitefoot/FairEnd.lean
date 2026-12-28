@@ -19,9 +19,10 @@ stops being able to. Two facts of any code connect it with the paths of steps
   the execution that gives each turn to the first strand that can step, so a
   statement over fair executions can be shown to hold of at least one.
 
-A third reads WAIT-2's premise of progress (`ReachesWaits`):
-`reachesWaits_of_ended` says that an execution that follows its schedule and
-ends meets it, so a statement over such fair executions is backed by the
+A third reads WAIT-2's first premise of progress: `reachesWaits_of_ended` says that
+in an execution that follows its schedule and ends no context computes for
+ever (`ReachesWaits`), which gives the premise at every driver count
+(`boundedComputing_of_reachesWaits`), so a statement over such fair executions is backed by the
 runtime's progress promise.
 
 Nothing here formalizes a sentence of the specification: it is proof
@@ -138,14 +139,14 @@ theorem final_of_ended {c : C} {env : Env} {m : Machine P} (h : m.ended.isSome =
   | host s => simp [stepAt, Machine.hostMay, hv]
   | terminate => simp [stepAt, Machine.hostMay, hv]
 
-/-- An execution that follows its schedule and has ended at some turn meets
-WAIT-2's premise (`ReachesWaits`), whatever exhaustion it is read with: from
-that turn on it stays at the ended machine. -/
+/-- In an execution that follows its schedule and has ended at some turn no
+context computes for ever (`ReachesWaits`), whatever exhaustion it is read
+with: from that turn on it stays at the ended machine. -/
 theorem reachesWaits_of_ended {c : C} {env env' : Env} {ms : Nat → Machine P}
     {sched : Nat → StepSource} (hstep : ∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n))
     {N : Nat} (hN : (ms N).ended.isSome = true) : ReachesWaits env' ms := by
   have stays := stays_of_final hstep (final_of_ended (c := c) (env := env) hN)
-  intro n s _ _
+  intro n s _ _ _
   refine ⟨max n N, Nat.le_max_left n N, Or.inl ?_⟩
   rw [stays (max n N) (Nat.le_max_right n N)]
   exact hN

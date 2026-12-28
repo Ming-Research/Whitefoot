@@ -3,7 +3,7 @@ import Fixtures.OwnershipCounterexamples
 /-!
 # Tests of the loop-header summaries of part L4 against REF-1 and REF-2
 
-Each check states what a sentence of `spec/next/kernel-spec.md` gives of a
+Each check states what a sentence of `spec/kernel-spec.md` gives of a
 loop-carried reference, and the build fails where the model gives another
 answer. REF-1: a header's description of a reference variable is seeded with
 the entering paths and joined with what its continuing paths deliver, the
@@ -144,7 +144,7 @@ record list's node does. -/
 
 def hrows : List TRow := [
   { name := "Rec", fields := ["u64", "Slots<u64>", "Box<Rec>"] },
-  { name := "Box<Rec>", fields := ["Rec"], releaseAction := true }]
+  { name := "Box<Rec>", fields := ["Rec"], cell := true, releaseAction := true }]
 
 /-- The row of a type, from `hrows` and the fixtures'. -/
 def hrow (t : T) : TRow := ((hrows ++ rows).find? (·.name == t)).getD { name := t }
@@ -164,8 +164,13 @@ def hcells : TypeCells T where
   segmented t := (hrow t).segmented
   handle t := (hrow t).handle
   primitive t := (hrow t).primitive
+  scalar := scalarOf
+  cell t := (hrow t).cell
   releaseAction t := (hrow t).releaseAction
   word := "u64"
+  size t := (hrow t).size
+  noValue t := (hrow t).run
+  run t := (hrow t).run
 
 /-! ## A cursor descended three loops deep
 
@@ -464,7 +469,7 @@ def bodyOf (L : Lowered) : Body T := L.prog.getD 0 {}
 /-- Whether a location is a cover anchored at the place of binding `root`
 and steps `steps`. -/
 def coverAt (root : String) (steps : List (StepR T)) : Loc T → Bool
-  | .cover a _ _ => a.root == .binding root && a.steps == steps
+  | .cover a _ _ _ => a.root == .binding root && a.steps == steps
   | .path _ => false
 
 #eval expectEq "sharedPosition's identities at its head" (heldSymsAt sharedPosition (0, 2))

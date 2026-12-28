@@ -9,20 +9,18 @@
 //! reference names, recursively [REF-1].
 //!
 //! [OWN-7] is the single relation every consumer asks: the call-site pairwise
-//! comparison [EFF-5], reference invalidation [REF-2], the [ENT-5] kills, and
+//! comparison [EFF-5], reference invalidation [REF-2], the [STATE-3] kills, and
 //! the [PAR-1] adjacency footprints. Two places fail to overlap exactly when
 //! some step of their common prefix provably selects two different storages,
 //! and a pair no admitted family separates is overlapping. Nothing here may
 //! grow a private second copy of that relation.
 //!
-//! Three of the separations [OWN-7] admits are proofs rather than syntax —
-//! two index steps proved distinct by the fixed [ENT-6] families under
-//! [MSR-4]'s disposition, two range steps proved disjoint by the four
-//! non-strict orderings, and an index step proved outside a range step by
-//! three. Those reach the entailment fragment through [`SeparationOracle`]
-//! and nothing else. A path's captured index and endpoint values are immutable
-//! once captured [REF-1, OWN-7], while the proof that separates two such
-//! values is available only along the control-flow edges it dominates.
+//! Three of the separations [OWN-7] admits are proofs rather than syntax — two index steps proved
+//! distinct by the derivation [DER-1], two range steps proved disjoint by the four non-strict
+//! orderings, and an index step proved outside a range step by three. Those reach the derivation
+//! through [`SeparationOracle`] and nothing else. A path's captured index and endpoint values are
+//! immutable once captured [REF-1, OWN-7], while the proof that separates two such values is
+//! available only along the control-flow edges it dominates.
 
 pub(crate) mod compare;
 mod offsets;
@@ -43,6 +41,7 @@ use super::model::{
     BindingId, CheckedConstantId, CheckedExpression, CheckedFunction, CheckedLoopId,
     CheckedMatchArm, CheckedMeasure, CheckedStatement, CheckedType, IntegerType,
 };
+use super::storage_depth::Selected;
 
 /// The generation in which an index expression or range endpoint was
 /// evaluated [REF-1].
@@ -130,7 +129,7 @@ impl HeaderPositions {
 ///
 /// It stands for no source node: a literal and a const denote one value at
 /// every occurrence, so the identity of the place they index is their value
-/// and not where it was written [REF-1, ENT-2].
+/// and not where it was written [REF-1, STATE-1].
 const VALUE_DETERMINED_CAPTURE: CaptureId = CaptureId::ValueDetermined;
 
 /// The nonidentity marker for a value this relation cannot name.
@@ -141,19 +140,18 @@ const UNKNOWN_CAPTURE: CaptureId = CaptureId::Unknown;
 
 /// The occurrence a current-place capture carries in a goal datum.
 ///
-/// ENT-2 compares the offset's proof path, so a projected field and a bare
+/// STATE-1 compares the offset's proof path, so a projected field and a bare
 /// binding each identify their current value independently of the occurrence.
-/// ENT-5 includes that offset's precise support in every enclosing term; a
+/// STATE-3 includes that offset's precise support in every enclosing term; a
 /// write cannot silently retarget facts about that current value.
 const SPELLING_DETERMINED_CAPTURE: CaptureId = CaptureId::SpellingDetermined;
 
-/// How the entailment fragment reads one captured value [ENT-2].
+/// How the derivation reads one captured value [STATE-1].
 ///
-/// A written literal and a named or generic const are values this relation
-/// decides by itself. A tracked place read at formation is a term the
-/// fragment can reason about but this module cannot, and other values are opaque to
-/// both; each of the latter two is decided, if at all, by the fixed [ENT-6]
-/// families through [`SeparationOracle`].
+/// A written literal and a named or generic const are values this relation decides by itself. A
+/// tracked place read at formation is a term the derivation can reason about but this module
+/// cannot, and other values are opaque to both; each of the latter two is decided, if at all, by
+/// the derivation [DER-1] through [`SeparationOracle`].
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CapturedTerm {
     /// A written integer literal.
@@ -281,7 +279,7 @@ impl CapturedValue {
         )
     }
 
-    /// The identity this capture carries inside a goal datum [ENT-2].
+    /// The identity this capture carries inside a goal datum [STATE-1].
     ///
     /// A goal datum is compared structurally, so a place written twice is one
     /// term only when its subscripts are one value there. A written literal
@@ -303,7 +301,7 @@ impl CapturedValue {
                     ..self
                 }
             }
-            // ENT-2 compares a current binding or projected proof path.
+            // STATE-1 compares a current binding or projected proof path.
             // The occurrence is dropped here, not in `provably_same`:
             // term identity under-approximates aliasing while [OWN-7]'s
             // overlap relation over-approximates it, and a binding's two
@@ -353,9 +351,9 @@ impl CapturedValue {
         }
     }
 
-    /// The half of [OWN-7]'s index separation this module settles without a
-    /// proof: two written literals of different value select two slots.
-    /// Every other pair is the fixed [ENT-6] families' question.
+    /// The half of [OWN-7]'s index separation this module settles without a proof: two written
+    /// literals of different value select two slots. Every other pair is the derivation's question
+    /// [DER-1].
     pub(crate) const fn literals_distinct(self, other: Self) -> bool {
         matches!(
             (self.term, other.term),
@@ -364,7 +362,7 @@ impl CapturedValue {
     }
 
     /// The support one captured value contributes to every measure term of
-    /// the place it occurs in [ENT-5]: the binding it read, where the
+    /// the place it occurs in [STATE-3]: the binding it read, where the
     /// binding's spelling still names that value.
     pub(crate) const fn support(self) -> Option<BindingId> {
         match self.term {
@@ -385,22 +383,49 @@ impl CapturedValue {
 pub(crate) struct CapturedRange {
     pub(crate) start: CapturedValue,
     pub(crate) end: CapturedValue,
+    /// Whether the run is `s.all`, the elements of every segment of a
+    /// `Segments` [REF-4]. An element of it lies below a segment, so it is one
+    /// level deeper than an element of another range
+    /// [`ResolvedPlace::storage_depth`].
+    pub(crate) all: bool,
 }
 
 impl CapturedRange {
-    /// The range's one [MSR-1] measure as a mathematical value, where both
-    /// endpoints are value-determined [REF-4]: `hi - lo`.
-    ///
-    /// A binding or computed endpoint denotes no value this relation can
-    /// name, so the length is no constant there and the caller falls back to
-    /// the opaque measure term, which only under-derives [ENT-1].
-    pub(crate) const fn constant_length(self) -> Option<i128> {
-        let (CapturedTerm::Literal(start), CapturedTerm::Literal(end)) =
-            (self.start.term, self.end.term)
-        else {
-            return None;
+    /// The step of one formation of `s.all` [REF-4], written at `carrier` with
+    /// the selector `suffix`. The formation captured its two bounds, so the
+    /// step is the same step wherever that reference is used [OWN-7]. No
+    /// relation names the bounds, so nothing separates the run from another
+    /// formation, a range or a segment.
+    pub(crate) fn every_element(
+        carrier: NodeId,
+        suffix: NodeId,
+    ) -> Result<Self, crate::SemanticCompilerFailure> {
+        let bound = |node: NodeId| {
+            u32::try_from(node.index())
+                .map(|node| CapturedValue::new(CaptureId::source(node), CapturedTerm::Opaque))
+                .map_err(|_| crate::SemanticCompilerFailure::CounterOverflow)
         };
-        (end as i128).checked_sub(start as i128)
+        Ok(Self {
+            start: bound(suffix)?,
+            end: bound(carrier)?,
+            all: true,
+        })
+    }
+
+    /// The identity this range carries inside a goal datum [STATE-1]. A range
+    /// keeps its formation captures, under which its endpoint images are
+    /// filed. `s.all` files none and names one run while `s` is not written,
+    /// so its formation is no part of a term.
+    pub(crate) const fn goal_identity(self) -> Self {
+        if self.all {
+            Self {
+                start: CapturedValue::unknown(),
+                end: CapturedValue::unknown(),
+                all: true,
+            }
+        } else {
+            self
+        }
     }
 
     /// [OWN-7]'s endpoint orderings when written literals settle them.
@@ -479,7 +504,7 @@ pub(crate) enum PlaceStep {
     /// `Box.inner` selection [TYPE-9]. Its position in the path is preserved.
     Deref,
     /// One enum payload step, available under the refinement fact that the
-    /// enum currently holds this variant [REF-1, ENT-3.S15].
+    /// enum currently holds this variant [REF-1, STATE-2].
     Payload { variant: u32, field: u32 },
     /// One [OP-4] subscript. The offset is logical; the slot it selects is
     /// `(r.head + i) mod r.cap`, which is [WIN-1]'s business and no rule of
@@ -559,15 +584,25 @@ impl PlaceStep {
         .flatten()
     }
 
+    /// What this step selects, as its depth counts it.
+    pub(super) const fn selects(self) -> Selected {
+        match self {
+            Self::Range(range) if range.all => Selected::SegmentsRun,
+            Self::Entries(_) | Self::Range(_) | Self::Page(_) => Selected::Run,
+            _ => Selected::Place,
+        }
+    }
+
     /// This step without its captured values: its kind [REF-1].
     const fn kind(self) -> Self {
         match self {
             Self::Index(_) => Self::Index(CapturedValue::unknown()),
             Self::Entries(_) => Self::Entries(CapturedValue::unknown()),
             Self::Page(_) => Self::Page(CapturedValue::unknown()),
-            Self::Range(_) => Self::Range(CapturedRange {
+            Self::Range(range) => Self::Range(CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: range.all,
             }),
             Self::Descendant(_)
             | Self::Field(_)
@@ -578,18 +613,19 @@ impl PlaceStep {
         }
     }
 
-    /// [ENT-2] only a terminal page step can name a page-reference
+    /// [STATE-1] only a terminal page step can name a page-reference
     /// formation's captured extent. Below it the path selects storage, so
     /// the page selector compares by the same rule as an ordinary index.
     fn proof_identity(self, terminal: bool) -> Self {
         match self {
             Self::Index(offset) => Self::Index(offset.goal_identity()),
             Self::Page(offset) if !terminal => Self::Page(offset.goal_identity()),
+            Self::Range(range) => Self::Range(range.goal_identity()),
             other => other,
         }
     }
 
-    /// Projected selector support of a current place [ENT-5]. A bound page's
+    /// Projected selector support of a current place [STATE-3]. A bound page's
     /// captured length does not depend on later values of its selector.
     pub(crate) fn projected_offset_support(&self) -> Option<CapturedPlaceId> {
         match self {
@@ -644,25 +680,21 @@ enum StepSeparation {
 /// [WIN-2]'s conditional answers for an index or a range beside a window
 /// part, and whether [WIN-2]'s fixed answers apply at all.
 ///
-/// [OWN-7] decides two index steps "by the fixed [ENT-6] families under
-/// [MSR-4]'s disposition", two range steps by four named non-strict
-/// orderings and an index beside a range by three, so the relation cannot be
-/// purely syntactic. This trait is the
-/// one seam through which it reaches the entailment fragment; every
-/// implementation answers from the fixed families and from nothing else, and
-/// answering `false` to any of its questions is always sound because a pair no
-/// admitted family discharges is overlapping. [WIN-2]'s fixed answers hold
-/// only between places that read one `r.len`, so whether they apply is a
-/// question every implementation answers for its own consumer rather than a
-/// default this trait assumes.
+/// [OWN-7] decides two index steps by the derivation [DER-1], two range steps by four named
+/// non-strict orderings and an index beside a range by three, so the relation cannot be purely
+/// syntactic. This trait is the one seam through which it reaches the derivation; every
+/// implementation answers from it and from nothing else, and answering `false` to any of its
+/// questions is always sound because a pair no admitted family discharges is overlapping. [WIN-2]'s
+/// fixed answers hold only between places that read one `r.len`, so whether they apply is a
+/// question every implementation answers for its own consumer rather than a default this trait
+/// assumes.
 ///
 /// The caller supplies the proof evidence available at the current program
 /// point. Nothing in a resolved path can move under it: the captured index
 /// and endpoint values are immutable mathematical values [OWN-7, REF-1], but
 /// a proof relating those values is available only on edges it dominates.
 pub(crate) trait SeparationOracle {
-    /// Two index steps of one base whose offsets the fixed [ENT-6] families
-    /// prove distinct.
+    /// Two index steps of one base whose offsets the derivation [DER-1] proves distinct.
     fn indices_distinct(&self, left: CapturedValue, right: CapturedValue) -> bool;
 
     /// Two range steps under containing paths that are identical step for
@@ -684,7 +716,7 @@ pub(crate) trait SeparationOracle {
     /// state discharged its [OP-4] obligation there, and a reference into a
     /// window stays valid only while that bound holds [OP-10], so both are
     /// live; a fact's place is live where the event's entry state derives the
-    /// bound [ENT-5], and an index an effect row takes from another argument
+    /// bound [STATE-3], and an index an effect row takes from another argument
     /// where the call's entry state derives it [EFF-5].
     fn index_is_live(&self, window: &ResolvedPlace, index: CapturedValue) -> bool;
 
@@ -804,12 +836,7 @@ impl ResolvedPlace {
         }
     }
 
-    /// Current-place selectors retained by these formed reference paths.
-    pub(crate) fn spelled_indices(&self) -> impl Iterator<Item = (CaptureId, CapturedTerm)> + '_ {
-        self.path.iter().filter_map(|step| step.spelled_index())
-    }
-
-    /// The [ENT-2] steps shared by term and Goal formation. Resolved storage
+    /// The [STATE-1] steps shared by term and Goal formation. Resolved storage
     /// paths retain their evaluation captures for effects and overlap.
     pub(crate) fn proof_steps(&self) -> impl Iterator<Item = PlaceStep> + '_ {
         self.path
@@ -818,7 +845,7 @@ impl ResolvedPlace {
             .map(|(position, step)| step.proof_identity(position + 1 == self.path.len()))
     }
 
-    /// The identity this place carries as an [ENT-2] term.
+    /// The identity this place carries as a [STATE-1] term.
     ///
     /// A term is interned by its path, so `rows[0_u64].len` written twice is
     /// one measure term only when the two paths are equal there. A written
@@ -933,60 +960,46 @@ impl ResolvedPlace {
         self.path.len() < other.path.len() && self.contains(other)
     }
 
-    /// Whether this place may select the same storage as a prefix of
-    /// `other`, under [OWN-7]'s one overlap relation.
-    ///
-    /// Unlike [`Self::contains`], this is the conservative question used by
-    /// [REF-2]: two indexed positions are one candidate prefix unless the
-    /// supplied oracle proves them distinct. `include_equal` distinguishes a
-    /// write, which preserves a reference to its exact target, from a move or
-    /// release, which removes that target's value as well as its descendants.
-    pub(crate) fn may_be_prefix_of(
-        &self,
-        oracle: &dyn SeparationOracle,
-        other: &Self,
-        include_equal: bool,
-    ) -> bool {
-        if self.has_descendant() || other.has_descendant() {
-            if !places_overlap(oracle, self, other) {
-                return false;
-            }
-            // A write at or below a captured target cannot remove that
-            // target. This is positive target identity, not cover equality.
-            if other.contains(self) {
-                return include_equal && self.contains(other);
-            }
-            return true;
-        }
-        let depth_admitted = if include_equal {
-            self.storage_depth() <= other.storage_depth()
-        } else {
-            self.storage_depth() < other.storage_depth()
-        };
-        depth_admitted && places_overlap(oracle, self, other)
+    /// How far below its root this path's storage lies, in half levels
+    /// [`super::storage_depth`].
+    fn storage_depth(&self) -> i32 {
+        Self::depth_of(&self.path)
     }
 
-    /// How far below its root this path's storage lies, in half levels.
-    ///
-    /// A range selects a run of its base's elements, and the step after it
-    /// selects one of those elements, so `x[a..b][i]` lies at the level of
-    /// `x[k]` although it is one step longer; a run a path ends at lies
-    /// between its base and the base's elements [REF-4]. Counting steps would
-    /// let a write through a range frame miss a reference to the element it
-    /// replaces [REF-2]. The entries a key set selects are such a run of the
-    /// map's entries: `m^[ks]^[i]` lies at the level of `m^[k]` [SHARE-2].
-    fn storage_depth(&self) -> usize {
-        let last = self.path.len().saturating_sub(1);
-        self.path
+    fn depth_of(path: &[PlaceStep]) -> i32 {
+        let (depth, selected) = path
             .iter()
-            .enumerate()
-            .map(|(position, step)| match step {
-                PlaceStep::Entries(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => {
-                    usize::from(position == last)
-                }
-                _ => 2,
-            })
-            .sum()
+            .fold((0, Selected::Place), |(depth, selected), step| {
+                let (more, selected) = selected.then(step.selects());
+                (depth + more, selected)
+            });
+        depth + selected.at_end()
+    }
+
+    /// Where in `other`'s path the step one below this place is, a window
+    /// that `other` may lie in [OP-10]: the step taken where `other` has come
+    /// as deep as this place. A run takes a step and no level, so `other` may
+    /// come there later than this place does. `None` where `other` comes
+    /// there earlier or not at all; below a cover, whose steps have no level,
+    /// the step at this path's length.
+    pub(crate) fn step_below(&self, other: &Self) -> Option<usize> {
+        let cover = |path: &[PlaceStep]| {
+            path.iter()
+                .any(|step| matches!(step, PlaceStep::Descendant(_)))
+        };
+        let depth = self.storage_depth();
+        for at in self.path.len()..other.path.len() {
+            let above = &other.path[..at];
+            if cover(&self.path) || cover(above) {
+                return Some(at);
+            }
+            match Self::depth_of(above).cmp(&depth) {
+                std::cmp::Ordering::Less => {}
+                std::cmp::Ordering::Equal => return Some(at),
+                std::cmp::Ordering::Greater => return None,
+            }
+        }
+        None
     }
 
     pub(crate) fn has_descendant(&self) -> bool {
@@ -996,10 +1009,10 @@ impl ResolvedPlace {
     }
 
     /// Whether this path names one place at every evaluation that reads it
-    /// [REF-1, ENT-2]: no `R.**` cover, and every captured selector is a
+    /// [REF-1, STATE-1]: no `R.**` cover, and every captured selector is a
     /// formation's own evaluation rather than a loop-header target identity,
     /// which stands for a different selection in each iteration, or the
-    /// unknown-offset marker every such offset shares. No [ENT-2] term spells
+    /// unknown-offset marker every such offset shares. No [STATE-1] term spells
     /// a selection of entries, whose length is a term of the reference that
     /// holds it [SHARE-2], so a path through one describes no other term.
     pub(crate) fn is_exact_path(&self) -> bool {
@@ -1012,7 +1025,7 @@ impl ResolvedPlace {
         self.path.iter().all(|step| match step {
             PlaceStep::Descendant(_) | PlaceStep::Entries(_) => false,
             PlaceStep::Index(index) | PlaceStep::Page(index) => {
-                // ENT-2 admits projected offsets as terms without extending
+                // STATE-1 admits projected offsets as terms without extending
                 // its literal/const/binding selectors for exact aliases, and
                 // a computed offset is neither.
                 identified(index)
@@ -1023,31 +1036,16 @@ impl ResolvedPlace {
                             | CapturedTerm::Opaque
                     )
             }
-            PlaceStep::Range(range) => identified(&range.start) && identified(&range.end),
+            // No relation names the bounds of `s.all` [REF-4].
+            PlaceStep::Range(range) => {
+                !range.all && identified(&range.start) && identified(&range.end)
+            }
             PlaceStep::Field(_)
             | PlaceStep::Deref
             | PlaceStep::Payload { .. }
             | PlaceStep::Part(_)
             | PlaceStep::Measure(_) => true,
         })
-    }
-
-    /// Exchange may tolerate equality, never possible proper ancestry.
-    /// Positions in one fixed slot shape are equal or disjoint even when
-    /// their index values are unknown, and so are two entries of one map,
-    /// whichever key sets select them [SHARE-2]. Unknown targets need actual
-    /// identity.
-    pub(crate) fn exchange_safe(&self, oracle: &dyn SeparationOracle, other: &Self) -> bool {
-        !places_overlap(oracle, self, other)
-            || (self.roots_overlap(other)
-                && self.path.len() == other.path.len()
-                && self.path.iter().zip(&other.path).all(|(left, right)| {
-                    matches!(
-                        (left, right),
-                        (PlaceStep::Index(_), PlaceStep::Index(_))
-                            | (PlaceStep::Entries(_), PlaceStep::Entries(_))
-                    ) || steps_provably_same(*left, *right)
-                }))
     }
 
     /// The target of the possible-location cover, when this path is one.
@@ -1299,7 +1297,7 @@ fn separation(
             }
         }
         // Each measure is a distinct descriptor word and overlaps no slot
-        // [WIN-2, MSR-2]. A write of len does not write cap or head.
+        // [WIN-2, STATE-1]. A write of len does not write cap or head.
         (PlaceStep::Measure(left), PlaceStep::Measure(right)) => {
             if left.support_word() == right.support_word() {
                 StepSeparation::Same
@@ -1329,7 +1327,7 @@ fn separation(
     }
 }
 
-/// [SHARE-2, MSR-2] whether one of two paths, which meet at `depth`, ends in
+/// [SHARE-2, STATE-1] whether one of two paths, which meet at `depth`, ends in
 /// the length of the entries a key set selects and the other reaches an entry
 /// of the same map, by one key or below a selection.
 ///
@@ -1465,52 +1463,13 @@ impl SeparationOracle for EveryPositionSeparable {
     }
 }
 
-/// The exact range pair that could separate two otherwise-overlapping paths.
-///
-/// This follows the ordinary [OWN-7] walk with no proof oracle. A candidate
-/// exists only when the first unresolved divergence is two range frames; an
-/// earlier syntactic separation needs no proof, while every other unresolved
-/// divergence and every prefix overlap has no answer in the bounded range
-/// family. Keeping this beside [`separation`] prevents a permission planner
-/// from reimplementing the path relation with subtly different prefix or
-/// nested-frame rules.
-pub(crate) fn range_separation_candidate(
-    left: &ResolvedPlace,
-    right: &ResolvedPlace,
-) -> Option<(CapturedRange, CapturedRange)> {
-    if !left.roots_overlap(right) {
-        return None;
-    }
-    let oracle = UnprovedSeparations;
-    for (depth, (left_step, right_step)) in left.path.iter().zip(&right.path).enumerate() {
-        let window = ResolvedPlace {
-            atomic_aliases: left.atomic_aliases.clone(),
-            root: left.root,
-            path: left.path[..depth].to_vec(),
-        };
-        match separation(&oracle, &window, *left_step, *right_step) {
-            StepSeparation::Separate => return None,
-            StepSeparation::Same => {}
-            StepSeparation::Overlapping => {
-                return match (*left_step, *right_step) {
-                    (PlaceStep::Range(left), PlaceStep::Range(right)) => Some((left, right)),
-                    _ => None,
-                };
-            }
-        }
-    }
-    None
-}
-
 /// The oracle of a consumer that holds no proof state [OWN-7].
 ///
-/// Every proof answer is `false`, which is the relation's own default: a pair
-/// no admitted family discharges overlaps. The bounds by `r.len` are the
-/// exception: every index or range these consumers meet beside a window part
-/// was formed in the compared state under its bound, or is named by a
-/// reference valid only while that bound holds. A consumer that needs the
-/// proved half records the pair for the entailment fragment instead of
-/// guessing here.
+/// Every proof answer is `false`, which is the relation's own default: a pair no admitted family
+/// discharges overlaps. The bounds by `r.len` are the exception: every index or range these
+/// consumers meet beside a window part was formed in the compared state under its bound, or is
+/// named by a reference valid only while that bound holds. A consumer that needs the proved half
+/// records the pair for the derivation instead of guessing here.
 ///
 /// Every consumer compares places of one program state: an [OP-12] target
 /// against its callee's row, a live reference against a write at that
@@ -1561,6 +1520,50 @@ impl SeparationOracle for UnprovedSeparations {
     }
 }
 
+/// [EFF-5] one declared `epsuffix*` as resolved-path steps, with each
+/// index and range position substituted by its own argument's value.
+///
+/// A signature never contains an index expression: an index position
+/// names a value parameter of the same callable [EFF-1], and [EFF-5]
+/// substitutes that parameter's actual at the call, evaluated once.
+/// `offsets` carries the value each such parameter's argument holds. A
+/// position whose argument is no value a place relation can name stays
+/// the unknown offset, which no admitted family separates and which
+/// therefore reaches every element of the indexed base. That is the
+/// conservative direction for a kill.
+pub(crate) fn substituted_steps(
+    steps: &[super::model::CheckedEffectStep],
+    offsets: &HashMap<crate::DeclarationId, CapturedValue>,
+) -> Vec<PlaceStep> {
+    use super::model::CheckedEffectStep as Step;
+    let offset = |declaration: &crate::DeclarationId| {
+        offsets
+            .get(declaration)
+            .copied()
+            .unwrap_or_else(CapturedValue::unknown)
+    };
+    steps
+        .iter()
+        .map(|step| match step {
+            Step::Field(field) => PlaceStep::Field(*field),
+            Step::Deref => PlaceStep::Deref,
+            Step::Payload { variant, field } => PlaceStep::Payload {
+                variant: *variant,
+                field: *field,
+            },
+            Step::Index(declaration) => PlaceStep::Index(offset(declaration)),
+            Step::Page(declaration) => PlaceStep::Page(offset(declaration)),
+            Step::Range { start, end } => PlaceStep::Range(CapturedRange {
+                start: offset(start),
+                end: offset(end),
+                all: false,
+            }),
+            Step::Part(part) => PlaceStep::Part(*part),
+            Step::Measure(measure) => PlaceStep::Measure(*measure),
+        })
+        .collect()
+}
+
 /// What one binding names when it is a reference variable [REF-1].
 ///
 /// Origins are already resolved storage paths, including immutable incoming
@@ -1571,8 +1574,6 @@ pub(crate) struct BindingSummary {
     /// Diagnostic selectors need the range kind whose type is its element.
     /// No proof or acceptance judgment reads this presentation flag.
     pub(crate) range: bool,
-    /// Diagnostic spelling omits an indexed atomic binder's own selector.
-    pub(crate) indexed_atomic: bool,
     /// Every target established for this holder during the final structural
     /// walk. This function-wide inventory is not its target at a particular use.
     pub(crate) reference_paths: Vec<ResolvedPlace>,
@@ -1708,9 +1709,7 @@ pub(crate) fn named_place(expression: &CheckedExpression) -> Option<NamedPlace> 
         | CheckedExpression::Reinterpret { .. }
         | CheckedExpression::BooleanOperation { .. }
         | CheckedExpression::ValueEquality { .. }
-        | CheckedExpression::ArrayMeasure { .. }
         | CheckedExpression::ArrayIndex { .. }
-        | CheckedExpression::BufferMeasure { .. }
         | CheckedExpression::RangeMeasure { .. }
         | CheckedExpression::RangeElementMeasure { .. }
         | CheckedExpression::RangeIndex { .. }
@@ -1809,33 +1808,6 @@ impl PlaceMap {
         })
     }
 
-    /// The binding a use of a reference variable reads besides the path it
-    /// names: the variable holds what its formation captured, the range
-    /// endpoints and index values among them, and the `let` that forms it
-    /// or a `set` that rebinds it writes it [REF-1, PAR-1].
-    ///
-    /// A reference parameter that is never rebound names exactly the place
-    /// its own binding stands for, so it has no separate holder, and neither
-    /// has an owned binding. A rebound parameter's binding is both its holder
-    /// and the entry place it names, so reading it overlaps every access
-    /// through the parameter, which denies more than PAR-1 asks. A reference
-    /// whose inventory is unknown is read as well, failing closed.
-    pub(crate) fn reference_holder(&self, binding: BindingId) -> Option<ResolvedPlace> {
-        let summary = self.summary(binding)?;
-        let holder = ResolvedPlace::binding(binding);
-        (summary.reference && summary.reference_paths.as_slice() != std::slice::from_ref(&holder))
-            .then_some(holder)
-    }
-
-    /// The key sets the reference variable `binding` depends on [SHARE-2],
-    /// which every statement that names it reads [PAR-1]; none for a binding
-    /// that is no reference. An incoming reference has none this function can
-    /// name: its caller compares them with the call's effects [EFF-5].
-    pub(crate) fn reference_key_sets(&self, binding: BindingId) -> &[ResolvedPlace] {
-        self.summary(binding)
-            .map_or(&[], |summary| &summary.reference_key_sets)
-    }
-
     /// Resolves a written holder and suffix through its complete origin inventory.
     ///
     /// Stored paths are already resolved. Looking their roots up again would
@@ -1929,16 +1901,11 @@ impl PlaceMap {
                 CheckedStatement::Atomic { targets, body, .. } => {
                     for target in targets {
                         let binding = &target.binding;
-                        let state = &target.referent;
+                        let state = &target.state;
 
                         let summary = self.summary_mut(*binding);
                         summary.ty = Some(*state);
                         summary.reference = true;
-                        summary.indexed_atomic = matches!(
-                            target.kind,
-                            super::model::CheckedTargetKind::MapEntry(_)
-                                | super::model::CheckedTargetKind::MapSet(_)
-                        );
                         if summary.reference_paths.is_empty() {
                             summary.reference_paths = vec![ResolvedPlace::binding(*binding)];
                         }
@@ -1968,14 +1935,73 @@ impl PlaceMap {
     }
 }
 
+/// The rules a comparison of two sets of places answers on their graph, of two
+/// listed places.
+#[cfg(test)]
+impl ResolvedPlace {
+
+    /// Whether this place may select the same storage as a prefix of
+    /// `other`, under [OWN-7]'s one overlap relation.
+    ///
+    /// Unlike [`Self::contains`], this is the conservative question used by
+    /// [REF-2]: two indexed positions are one candidate prefix unless the
+    /// supplied oracle proves them distinct. `include_equal` distinguishes a
+    /// write, which preserves a reference to its exact target, from a move or
+    /// release, which removes that target's value as well as its descendants.
+    pub(crate) fn may_be_prefix_of(
+        &self,
+        oracle: &dyn SeparationOracle,
+        other: &Self,
+        include_equal: bool,
+    ) -> bool {
+        if self.has_descendant() || other.has_descendant() {
+            if !places_overlap(oracle, self, other) {
+                return false;
+            }
+            // A write at or below a captured target cannot remove that
+            // target. This is positive target identity, not cover equality.
+            if other.contains(self) {
+                return include_equal && self.contains(other);
+            }
+            return true;
+        }
+        let depth_admitted = if include_equal {
+            self.storage_depth() <= other.storage_depth()
+        } else {
+            self.storage_depth() < other.storage_depth()
+        };
+        depth_admitted && places_overlap(oracle, self, other)
+    }
+
+
+    /// Exchange may tolerate equality, never possible proper ancestry.
+    /// Positions in one fixed slot shape are equal or disjoint even when
+    /// their index values are unknown, and so are two entries of one map,
+    /// whichever key sets select them [SHARE-2]. Unknown targets need actual
+    /// identity.
+    pub(crate) fn exchange_safe(&self, oracle: &dyn SeparationOracle, other: &Self) -> bool {
+        !places_overlap(oracle, self, other)
+            || (self.roots_overlap(other)
+                && self.path.len() == other.path.len()
+                && self.path.iter().zip(&other.path).all(|(left, right)| {
+                    matches!(
+                        (left, right),
+                        (PlaceStep::Index(_), PlaceStep::Index(_))
+                            | (PlaceStep::Entries(_), PlaceStep::Entries(_))
+                    ) || steps_provably_same(*left, *right)
+                }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions,
         PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, UnprovedSeparations,
-        WindowPart, overlaps_at_every_position,
+        WindowPart, overlaps_at_every_position, places_overlap,
     };
     use crate::semantic::model::{BindingId, CheckedLoopId, CheckedMeasure, CheckedType};
+    use crate::syntax::NodeId;
 
     #[test]
     fn diagnostic_source_does_not_change_capture_identity() {
@@ -2064,6 +2090,26 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_carried_path_is_still_of_every_segment() {
+        let all = PlaceStep::Range(CapturedRange {
+            start: CapturedValue::unknown(),
+            end: CapturedValue::unknown(),
+            all: true,
+        });
+        let element = place(7, &[all, PlaceStep::Index(literal(11, 0))]);
+        let carried = element
+            .loop_carried(
+                CheckedLoopId(3),
+                BindingId(9),
+                &mut HeaderPositions::default(),
+            )
+            .expect("small carried identity");
+        assert_ne!(carried, element, "the header names its own values");
+        assert_eq!(carried.storage_depth(), element.storage_depth());
+        assert_eq!(element.path[0].kind(), all);
+    }
+
+    #[test]
     fn loop_carried_paths_keep_shape_but_not_source_capture_generation() {
         let original = place(
             7,
@@ -2073,6 +2119,7 @@ mod tests {
                 PlaceStep::Range(CapturedRange {
                     start: binding(12, 4),
                     end: opaque(13),
+                    all: false,
                 }),
             ],
         );
@@ -2163,6 +2210,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: literal(12, 0),
                 end: literal(13, 0),
+                all: false,
             })],
         );
         let PlaceStep::Range(range) = carry(3, 9, &range).path[0] else {
@@ -2171,7 +2219,7 @@ mod tests {
         assert_ne!(range.start.capture, range.end.capture);
     }
 
-    /// [ENT-2] a path is exact only where each evaluation reading it names
+    /// [STATE-1] a path is exact only where each evaluation reading it names
     /// one place: a formation's own captures qualify, while a loop-header
     /// target identity, the shared unknown-offset marker and an `R.**` cover
     /// each stand for more than one place.
@@ -2189,6 +2237,7 @@ mod tests {
                 PlaceStep::Range(CapturedRange {
                     start: literal(12, 0),
                     end: opaque(13),
+                    all: false,
                 }),
             ],
         );
@@ -2211,6 +2260,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: literal(12, 0),
                 end: CapturedValue::unknown(),
+                all: false,
             })],
         );
         assert!(!unknown_end.is_exact_path());
@@ -2297,10 +2347,9 @@ mod tests {
         }
     }
 
-    /// The oracle a consumer with no ProofContext in hand would supply
-    /// [OWN-8] for two places of one state: every proof answer `false`, which
-    /// denies each separation the fixed families might have discharged, so
-    /// the relation degrades to "overlapping" and never to "disjoint".
+    /// The oracle a consumer with no state in hand would supply [OWN-8] for two places of one
+    /// state: every proof answer `false`, which denies each separation the derivation might have
+    /// discharged, so the relation degrades to "overlapping" and never to "disjoint".
     const DENIED: Proves = Proves {
         indices: false,
         ranges: false,
@@ -2362,10 +2411,10 @@ mod tests {
         assert!(map.overlaps(&denied, &one, &other));
     }
 
-    /// [OWN-7] two index steps separate when two written literals differ, and
-    /// otherwise only when the fixed [ENT-6] families discharge it.
+    /// [OWN-7] two index steps separate when two written literals differ, and otherwise only when
+    /// the derivation [DER-1] discharges it.
     #[test]
-    fn index_steps_reach_the_entailment_families() {
+    fn index_steps_reach_the_derivation() {
         let denied = DENIED;
         let proving = Proves {
             indices: true,
@@ -2406,6 +2455,7 @@ mod tests {
             PlaceStep::Range(CapturedRange {
                 start: opaque(capture),
                 end: opaque(capture + 100),
+                all: false,
             })
         };
         let left = place(0, &[frame(0), PlaceStep::Index(literal(1, 0))]);
@@ -2431,6 +2481,7 @@ mod tests {
         let frame = PlaceStep::Range(CapturedRange {
             start: CapturedValue::unknown(),
             end: CapturedValue::unknown(),
+            all: false,
         });
         let left = place(0, &[frame, PlaceStep::Index(literal(0, 0))]);
         let right = place(0, &[frame, PlaceStep::Index(literal(1, 1))]);
@@ -2446,10 +2497,12 @@ mod tests {
         let left_frame = PlaceStep::Range(CapturedRange {
             start: binding(0, 1).goal_identity(),
             end: binding(1, 2).goal_identity(),
+            all: false,
         });
         let right_frame = PlaceStep::Range(CapturedRange {
             start: binding(2, 3).goal_identity(),
             end: binding(3, 4).goal_identity(),
+            all: false,
         });
         let left = place(0, &[left_frame, PlaceStep::Index(literal(4, 0))]);
         let right = place(0, &[right_frame, PlaceStep::Index(literal(5, 1))]);
@@ -2502,6 +2555,7 @@ mod tests {
                 &[PlaceStep::Range(CapturedRange {
                     start: literal(1, start),
                     end: literal(2, end),
+                    all: false,
                 })],
             )
         };
@@ -2523,7 +2577,11 @@ mod tests {
     #[test]
     fn an_index_or_a_part_beside_a_range_is_separated_by_its_bounds() {
         let map = PlaceMap::default();
-        let range = |start, end| PlaceStep::Range(CapturedRange { start, end });
+        let range = |start, end| PlaceStep::Range(CapturedRange {
+            start,
+            end,
+            all: false,
+        });
         let index = place(0, &[PlaceStep::Index(opaque(0))]);
         let span = place(0, &[range(opaque(1), opaque(2))]);
         assert!(map.overlaps(&DENIED, &index, &span));
@@ -2585,6 +2643,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: opaque(1),
                 end: opaque(2),
+                all: false,
             })],
         );
         let index = place(0, &[PlaceStep::Index(opaque(0))]);
@@ -2619,6 +2678,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: opaque(3),
                 end: opaque(4),
+                all: false,
             })],
         );
         assert!(!super::overlaps_at_every_position(&span, &other_span));
@@ -2628,6 +2688,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: literal(5, 2),
                 end: literal(6, 2),
+                all: false,
             })],
         );
         assert!(super::overlaps_at_every_position(&empty_span, &empty_span));
@@ -2706,7 +2767,7 @@ mod tests {
         assert!(overlap(&entries(1, &[]), &entries(4, &[])));
     }
 
-    /// [MSR-2, SHARE-2] the length of a selection is its set's and lies in no
+    /// [STATE-1, SHARE-2] the length of a selection is its set's and lies in no
     /// entry, whichever subscript reaches the entry; a write of the whole map
     /// or of the selection itself still reaches it.
     #[test]
@@ -2816,6 +2877,7 @@ mod tests {
         let frame = PlaceStep::Range(CapturedRange {
             start: literal(0, 0),
             end: literal(1, 2),
+            all: false,
         });
         let through_frame = place(0, &[frame, PlaceStep::Index(literal(2, 1))]);
         let element = place(0, &[PlaceStep::Index(literal(3, 1))]);
@@ -2835,7 +2897,77 @@ mod tests {
         assert!(!element.may_be_prefix_of(&DENIED, &run, true));
     }
 
-    /// [REF-1, ENT-2] after its binding is written, an index a path captured
+    /// [REF-2, REF-4] an element lies as deep taken of `s.all`, or of a range
+    /// of it, as `s[i][j]` does, and each run between a base and its elements.
+    #[test]
+    fn an_element_lies_as_deep_through_all_as_through_its_segment() {
+        let range = |all| {
+            PlaceStep::Range(CapturedRange {
+                start: CapturedValue::unknown(),
+                end: CapturedValue::unknown(),
+                all,
+            })
+        };
+        let (all, part, at) = (range(true), range(false), PlaceStep::Index(literal(0, 0)));
+        let field = PlaceStep::Field(0);
+        for (path, depth) in [
+            (vec![all], 1),
+            (vec![all, part], 1),
+            (vec![all, at], 4),
+            (vec![all, part, at], 4),
+            (vec![all, at, field], 6),
+            (vec![all, at, part, at], 6),
+            (vec![at], 2),
+            (vec![at, part], 3),
+            (vec![at, at], 4),
+            (vec![at, part, at], 4),
+            (vec![field, all, at], 6),
+        ] {
+            assert_eq!(place(0, &path).storage_depth(), depth, "{path:?}");
+        }
+        for (one, other) in [([all, at], [at, at]), ([at, at], [all, at])] {
+            let element = place(0, &one);
+            let same = place(0, &other);
+            let below = place(0, &[&other[..], &[field]].concat());
+            assert!(element.may_be_prefix_of(&DENIED, &below, false));
+            assert!(!element.may_be_prefix_of(&DENIED, &same, false));
+            assert!(element.may_be_prefix_of(&DENIED, &same, true));
+            assert!(!below.may_be_prefix_of(&DENIED, &element, true));
+        }
+    }
+
+    /// [REF-4, OWN-7] one formation of `s.all` is one step wherever its
+    /// reference is used, so the steps below it still tell two places apart.
+    /// Another formation, a range and a segment stay unseparated from it, and
+    /// a term spells the run without its formation.
+    #[test]
+    fn one_formation_of_all_is_one_step() {
+        let node = |index| NodeId::from_index(index).expect("a small node");
+        let formed = |carrier, suffix| {
+            PlaceStep::Range(
+                CapturedRange::every_element(node(carrier), node(suffix)).expect("small nodes"),
+            )
+        };
+        let (one, other) = (formed(1, 2), formed(3, 4));
+        let at = |step, index| place(0, &[step, PlaceStep::Index(literal(9, index))]);
+        let window = at(one, 0);
+        let part = |step| place(0, &[&window.path[..], &[step]].concat());
+        let last = part(PlaceStep::Part(WindowPart::Last));
+        let length = part(PlaceStep::Measure(CheckedMeasure::Length));
+        assert!(!places_overlap(&DENIED, &last, &length));
+        assert!(places_overlap(&DENIED, &last, &window));
+        assert!(!places_overlap(&DENIED, &at(one, 0), &at(one, 1)));
+        assert!(places_overlap(&DENIED, &at(one, 0), &at(other, 1)));
+        assert!(places_overlap(
+            &DENIED,
+            &at(one, 0),
+            &at(PlaceStep::Index(literal(8, 0)), 1),
+        ));
+        assert_eq!(at(one, 0).term_identity(), at(other, 0).term_identity());
+        assert!(!window.is_exact_path());
+    }
+
+    /// [REF-1, STATE-1] after its binding is written, an index a path captured
     /// keeps the evaluation it read and loses the binding's spelling: its goal
     /// identity is its own occurrence, it is still the same value as that
     /// occurrence, and it no longer depends on the binding. An index of
@@ -2850,7 +2982,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            path.spelled_indices().collect::<Vec<_>>(),
+            path.path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
             [
                 (CaptureId::source(0), CapturedTerm::Binding(BindingId(1))),
                 (CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))
@@ -2870,11 +3002,11 @@ mod tests {
         assert_eq!(kept, binding(1, 2));
         assert_ne!(kept.goal_identity(), kept);
         assert_eq!(
-            path.spelled_indices().collect::<Vec<_>>(),
+            path.path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
             [(CaptureId::source(1), CapturedTerm::Binding(BindingId(2)))]
         );
     }
-    /// [ENT-2] only the final page suffix keeps formation identity; every
+    /// [STATE-1] only the final page suffix keeps formation identity; every
     /// enclosing page compares as an index, including above another borrow.
     #[test]
     fn page_proof_identity_distinguishes_terminal_borrows_from_descendants() {
@@ -2897,7 +3029,6 @@ mod tests {
                 root: BindingId(0),
                 projections: vec![GoalProjection::Page(offset)],
                 ty,
-                admission: Default::default(),
             })
         };
         assert_ne!(goal(literal(0, 0)), goal(literal(1, 0)));
@@ -2968,7 +3099,8 @@ mod tests {
                 0,
                 &[PlaceStep::Range(CapturedRange {
                     start: opaque(3),
-                    end: opaque(4)
+                    end: opaque(4),
+                    all: false,
                 })]
             )
         ));

@@ -1,0 +1,7 @@
+fn seal(value: ConcurrentHashMap<Box<Slots<u8>>>) -> result: Frozen<ConcurrentHashMap<Box<Slots<u8>>>> pure {
+  return frozen_new::<ConcurrentHashMap<Box<Slots<u8>>>>(value: move value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

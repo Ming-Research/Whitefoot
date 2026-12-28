@@ -1,0 +1,32 @@
+struct Node {
+  value: u64;
+  next: Option<Box<Node>>;
+}
+
+fn probe(root: &Node) -> result: u64 writes(root) {
+  doc "REF-2, REF-1: The list is cut at the cursor, and the reference names a place below the cursor.";
+  let q = root;
+  for (i in 0_u64..2_u64) {
+    match q^.next {
+      Some(value: child) => {
+        set q = &child^.inner;
+      }
+      None() => {
+        break;
+      }
+    }
+  }
+  match q^.next {
+    Some(value: child) => {
+      set q^.next = None<Box<Node>>();
+      return child^.inner.value;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

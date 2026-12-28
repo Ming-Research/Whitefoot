@@ -12,7 +12,7 @@ const PUT: &str = "fn put(first: &u64, second: &u64) -> result: unit writes(firs
 
 /// The structs of a descent through one of two fields at each level, down to
 /// `leaf`.
-pub(super) fn field_types(levels: usize, leaf: &str) -> String {
+pub(crate) fn field_types(levels: usize, leaf: &str) -> String {
     (1..=levels)
         .map(|level| {
             let below = if level == 1 {
@@ -26,7 +26,7 @@ pub(super) fn field_types(levels: usize, leaf: &str) -> String {
 }
 
 /// The references `name` takes at each level of that descent.
-pub(super) fn field_steps(levels: usize, name: &str) -> String {
+pub(crate) fn field_steps(levels: usize, name: &str) -> String {
     (0..levels)
         .rev()
         .map(|level| {
@@ -41,19 +41,6 @@ fn fields(levels: usize, leaf: &str, body: &str) -> String {
     let (types, steps) = (field_types(levels, leaf), field_steps(levels, "q"));
     format!(
         "{types}fn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}{body}  return unit;\n}}\n"
-    )
-}
-
-/// An observation held through such a reference in an atomic statement whose
-/// block writes beside it.
-fn held(levels: usize) -> String {
-    let types = field_types(levels, "u64");
-    let steps = field_steps(levels, "q")
-        .lines()
-        .map(|line| format!("  {line}\n"))
-        .collect::<String>();
-    format!(
-        "{types}struct State {{\n  top: T{levels};\n  visits: u64;\n}}\n\nfn observe(value: &u64) -> result: u64 reads(value) contract {{\n  requires held(value);\n}} {{\n  return value^;\n}}\n\nfn sample(state: &Shared<State>, n: u64) -> result: u64 reads(state) waits {{\n  atomic current = &state^ {{\n    set current^.visits = 1_u64;\n    let q{levels} = &current^.top;\n{steps}    let seen = observe(value: q0);\n    set current^.visits = 2_u64;\n    return seen;\n  }}\n}}\n"
     )
 }
 
@@ -325,28 +312,6 @@ fn a_joined_reference_used_after_an_append_on_its_window_grows_with_its_levels()
 }
 
 #[test]
-fn an_observation_held_through_a_joined_reference_grows_with_its_levels() {
-    grows_with_the_levels("held", held);
-    asks_nothing("held", held);
-}
-
-#[test]
-fn two_atomic_targets_through_joined_references_grow_with_their_levels() {
-    // [SHARE-2] the statement compares the two handle places, which may agree
-    // down to the leaf, whose two handles differ.
-    let pair = "struct Pair {\n  x: Shared<u64>;\n  y: Shared<u64>;\n}\n\n";
-    let shape = |levels| {
-        let types = field_types(levels, "Pair");
-        let (first, second) = (field_steps(levels, "p"), field_steps(levels, "q"));
-        format!(
-            "{pair}{types}fn pour(root: &T{levels}, n: u64) -> result: unit reads(root) waits {{\n  let p{levels} = root;\n{first}  let q{levels} = root;\n{second}  atomic source = &p0^.x, target = &q0^.y {{\n    set target^ = target^ +wrap source^;\n  }}\n  return unit;\n}}\n"
-        )
-    };
-    grows_with_the_levels("atomic", shape);
-    asks_nothing("atomic", shape);
-}
-
-#[test]
 fn an_update_through_a_joined_reference_grows_with_its_levels() {
     // [OP-12, OWN-1] a later argument is compared with the places the update
     // took its value from.
@@ -357,4 +322,43 @@ fn an_update_through_a_joined_reference_grows_with_its_levels() {
     };
     grows_with_the_levels("update", shape);
     asks_nothing("update", shape);
+}
+
+/// [REF-1] a loop header takes one place for each root from the places a
+/// rebound reference enters with, so it lists one at every depth of a descent.
+#[test]
+fn a_loop_header_lists_one_place_of_a_descent() {
+    let body = "  for (i in 0_u64..n) {\n    set q0^ = i;\n    set q0 = &q1^.a;\n  }\n";
+    for levels in [6, 9] {
+        let source = fields(levels, "u64", body);
+        counted::take();
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(
+                matches!(outcome, SemanticOutcome::Complete(_)),
+                "{source}\n{outcome:?}"
+            );
+        });
+        let work = counted::take();
+        assert_eq!(work.header, 1, "{levels} levels: {work:?}");
+    }
+}
+
+/// [REF-1, REF-2, PRE-1] a loop header that joins two entering places to one
+/// cover ends a reference to a third place below it, for the places a holder
+/// names and for the key sets it follows. The first program is a conformance
+/// case; none states the rule for key sets.
+#[test]
+fn a_third_place_ends_at_a_header_entered_on_two() {
+    let named = include_str!(
+        "../../../../tests/conformance/cases/ref2-neg-loop-entered-on-two-fields-covers-a-third.wf"
+    );
+    let followed = "const names: Array<u8, 2> =[97_u8, 98_u8];\n\nstruct Keys {\n  a: KeySet;\n  b: KeySet;\n  c: KeySet;\n}\n\nfn count(m: &ConcurrentHashMap<u8>, keys: &Keys, pick: Bool) -> result: u64 reads(m), reads(keys.a), reads(keys.b), writes(keys.c) {\n  let chosen = &m^[keys^.a];\n  if pick {\n    set chosen = &m^[keys^.b];\n  }\n  for (i in 0_u64..2_u64) {\n    set chosen = &m^[keys^.a];\n  }\n  key_set_insert(keys: &keys^.c, key: &names[0_u64..1_u64]);\n  return chosen^.len;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    for source in [named, followed] {
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue, .. } = &outcome else {
+                panic!("{source}\n{outcome:?}");
+            };
+            assert_eq!(issue.rule(), SemanticRule::Ref2, "{source}\n{outcome:?}");
+        });
+    }
 }

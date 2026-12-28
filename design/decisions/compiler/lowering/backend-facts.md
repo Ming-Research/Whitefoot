@@ -10,7 +10,7 @@ The backend gives LLVM a checked fact as an attribute, flag, metadata or assumpt
 - rejected: an agent proposed inferring `memory(argmem: read)` from an effect row without writes; the owner rejected it, because the row does not account for constant storage or allocation, and no complete mapping of all other memory effects exists.
 
 ### decision reference-attributes-follow-each-operation-contract
-Reference parameters get `noalias` from EFF-5 disjointness except for `swap`, `dereferenceable` from the target's guaranteed referent size, and only exact arithmetic gets no-wrap flags.
+Reference parameters get `noalias` from EFF-5 except for `swap`, `dereferenceable` from the guaranteed referent size where the row names them, and only exact arithmetic gets no-wrap flags.
 - rejected: an agent proposed the same attributes for every operation; the owner rejected it, because the language layout ceiling is an upper bound, not a guaranteed extent, and wrapping operations admit operands that overflow on purpose.
 
 ### decision a-counted-loops-hidden-increment-is-exact

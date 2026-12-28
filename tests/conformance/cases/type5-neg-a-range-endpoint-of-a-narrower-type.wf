@@ -1,0 +1,10 @@
+fn probe(table: &Array<u8, 4>, stop: u32) -> result: u64 pure contract {
+  requires stop <= 4_u32;
+} {
+  let part = &table^[0_u64..stop];
+  return part^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.Determinism
 
@@ -43,7 +44,7 @@ theorem write_walks {s : StrandId} {holding : List ObjId} {dest : Place} {v : He
     exact emit_walks _ _ _
   · cases h
 
-private theorem writes_walks {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)}
+theorem writes_walks {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)}
     (h : writePairs m s holding pairs = .ok m') : m'.walks = m.walks := by
   induction pairs generalizing m with
   | nil =>
@@ -92,6 +93,14 @@ theorem release_walks {w : Owned → List ObjId} {s : StrandId} {q : Place} {ps 
     | (cases h; exact emit_walks _ _ _)
     | (rw [ends_walks h]; simp [emit_walks])
 
+theorem close_walks {s : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
+    (h : Kernel.close m s hs p d = .ok (m', ps)) : m'.walks = m.walks := by
+  simp only [Kernel.close] at h
+  split at h
+  · rw [end_walks h, emit_walks]
+  · cases h
+  · cases h
+
 theorem life_walks {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : endOfLife m s o r = .ok (m', ps)) : m'.walks = m.walks := by
   simp only [endOfLife] at h
@@ -136,6 +145,10 @@ theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m
     | (cases h; done)
     | (cases h; rw [emit_walks]; rfl)
 
+theorem begins_walks {s : StrandId} {os : List ObjId} (h : beginStatements m s os = .ok m') :
+    m'.walks = m.walks :=
+  beginStatements_keeps (R := fun x => x.walks = m.walks) (fun _ kept one => (begin_walks one).trans kept) rfl h
+
 /-- An atomic statement's completion adds no record. -/
 theorem complete_walks {s : StrandId} :
     ∀ (os : List ObjId) {m₁ m₂ : Machine P} {ps : List Pending},
@@ -156,8 +169,8 @@ theorem complete_walks {s : StrandId} :
         rw [← h.1, complete_walks os h2, end_walks h1, emit_walks]
 
 /-- Reducing a join's cells adds no record. -/
-private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
-    (h : reduceCell m s r acts i c = .ok m') : m'.walks = m.walks := by
+private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {c : CellPart}
+    (h : reduceCell m s r acts c = .ok m') : m'.walks = m.walks := by
   simp only [reduceCell] at h
   repeat' split at h
   all_goals first
@@ -165,16 +178,10 @@ private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} 
     | exact (write_walks h).trans (emit_walks _ _ _)
     | (cases h; exact emit_walks _ _ _)
 
-theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
-      reduceCells m₁ s r acts i cs = .ok m₂ → m₂.walks = m₁.walks
-  | [], _, _, _, h => by simp only [reduceCells] at h; cases h; rfl
-  | c :: cs, i, m₁, m₂, h => by
-    simp only [reduceCells] at h
-    split at h
-    · rename_i m₃ h₃
-      exact (cells_walks cs (i + 1) _ _ h).trans (cell_walks h₃)
-    · cases h
+theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} (cs : List Cell) (i : Nat)
+    (m₁ m₂ : Machine P) (h : reduceCells m₁ s r acts i cs = .ok m₂) : m₂.walks = m₁.walks :=
+  reduceCells_keeps (R := fun n => n.walks = m₁.walks) h (fun _ _ => emit_walks _ _ _)
+    (fun _ _ _ _ g first => (cell_walks first).trans g)
 
 /-- Writing the joined strands' results adds no record. -/
 theorem results_walks {s : StrandId} {r : StrandReach} :
@@ -214,6 +221,14 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     simp [Machine.setStrand]
   case call =>
     simp only [applyControl] at h
+    cases h
+    simp [Machine.setStrand, Machine.setCounts, emit_walks]
+  case tail =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
     cases h
     simp [Machine.setStrand, Machine.setCounts, emit_walks]
   case ret =>
@@ -263,6 +278,13 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
       cases h
       simp [Machine.setStrand, share_walks hs]
     · cases h
+  case close =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i m₂ ps hs
+      cases h
+      simp [Machine.setStrand, close_walks hs]
+    · cases h
   case atomicBegin =>
     simp only [applyControl] at h
     split at h
@@ -270,7 +292,7 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     · split at h
       · rename_i m₂ hs
         cases h
-        simp [Machine.setStrand, begin_walks hs]
+        simp [Machine.setStrand, begins_walks hs]
       · cases h
   case atomicEnd =>
     simp only [applyControl] at h
@@ -279,49 +301,78 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
       cases h
       simp [Machine.setStrand, complete_walks _ hs]
     · cases h
+  case input =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i hw
+      cases h
+      simp [Machine.setStrand, Machine.setCounts, write_walks hw]
+    · cases h
+  case host name args waits dest writes n =>
+    simp only [applyControl] at h
+    cases waits with
+    | true =>
+      simp only [↓reduceIte] at h
+      split at h
+      · cases h
+      · cases h
+        simp [Machine.setStrand, Machine.setCounts, emit_walks]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      · cases h
+      · rename_i hw
+        split at h
+        · rename_i hw'
+          cases h
+          simp [Machine.setStrand, Machine.setCounts, write_walks hw', writes_walks hw, emit_walks]
+        · cases h
+  case endExecution =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      simp [Machine.setCounts, emit_walks]
   all_goals simp [Control.realizable, Control.concurrent] at hc
 
-/-- Each recorded walk comes from a successful creation of this object.
-Retain its declared type even when distinct types have equal walks. -/
-theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+/-- A strand's step adds the walk of the object its row creates to the walks
+recorded, and no other walk. -/
+theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hr : Reaches R.code R.env (Machine.start R.code) m) :
-    ∀ o w, (o, w) ∈ m.walks →
-      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t := by
-  have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := hreal
-    exact h.1
-  refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
-      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
-    (by simp [Machine.start]) ?_ hr
-  intro m m' s hrm ih hstep o w hw
-  have oldRecord (mem : (o, w) ∈ m.walks) :
-      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m' o t ∧ w = releaseWalk R.tc t := by
-    obtain ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
-      run, result, point, hb, hn, share, key, step, tail⟩, eq⟩ := ih o w mem
-    exact ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
-      run, result, point, hb, hn, share, key, step, tail.tail hstep⟩, eq⟩
-  cases s
-  case host => exact (Strands.StrandsShape.no_production (reached_strands hreal hrm) hstep).elim
-  case terminate =>
-    simp only [stepAt, terminateStep] at hstep
-    repeat' split at hstep
-    all_goals cases hstep
-    all_goals exact oldRecord hw
-  rename_i s
-  change stepBy R.code R.env m s = some m' at hstep
-  have taken := hstep
+    (hrm : Reaches R.code R.env (Machine.start R.code) m) {s : StrandId}
+    (hstep : stepBy R.code R.env m s = some m') :
+    (m'.walks = m.walks ∧ ∀ st f store es k w v d n, RunningFrame R.code R.env m s st f →
+      execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] ≠ .ok store es (.create k w v d n)) ∨
+    ∃ st f store es k w v d n, RunningFrame R.code R.env m s st f ∧
+      execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es (.create k w v d n) ∧
+      m'.walks = m.walks ++ [((f.origin, (m.counts f.origin).creations), w)] := by
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
-  unfold stepBy at hstep
-  simp only [hss] at hstep
-  split at hstep <;> cases hstep
-  change (o, w) ∈ m₂.walks at hw
+  have eq : m' = commit m₂ e := by
+    unfold stepBy at hstep
+    simp only [hss] at hstep
+    split at hstep
+    · exact (Option.some.inj hstep).symm
+    · cases hstep
+  have walked : m'.walks = m₂.walks := by rw [eq]; rfl
+  rw [walked]
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
+  have still : m₂.walks = m.walks → (∀ f, ¬ RunningFrame R.code R.env m s st f) →
+      (m₂.walks = m.walks ∧ ∀ st f store es k w v d n, RunningFrame R.code R.env m s st f →
+        execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] ≠ .ok store es (.create k w v d n)) ∨
+      ∃ st f store es k w v d n, RunningFrame R.code R.env m s st f ∧
+        execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es (.create k w v d n) ∧
+        m₂.walks = m.walks ++ [((f.origin, (m.counts f.origin).creations), w)] := by
+    intro same idle
+    refine .inl ⟨same, fun st' f _ _ _ _ _ _ _ run _ => idle f ?_⟩
+    obtain rfl := Option.some.inj (run.2.2.1.symm.trans hs)
+    exact run
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    rw [pending_walks hss] at hw
-    exact oldRecord hw
+    exact still (pending_walks hss) fun f run => by
+      have := run.2.2.2.1
+      rw [hp] at this
+      cases this
   | nil =>
     cases hmode : st.mode with
     | run =>
@@ -339,57 +390,123 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
         | ok store evs ctl =>
           rw [hex] at hrz
           simp only [hfr, hex] at hss
-          rw [control_walks (stepRealizes_controls hrz) hss, claims_walks, emit_walks] at hw
-          rcases List.mem_append.mp hw with old | fresh
-          · exact oldRecord old
-          split at fresh
-          · obtain ⟨fn, j, b, node, x, src, t, point, hb, hn, share, ht⟩ :=
-              creates m s st f store evs _ _ _ _ _ hrun hex
-            obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
-            change o = (f.origin, ((m.afterRow st.id store evs).counts f.origin).creations) at key
-            rw [Machine.afterRow_counts] at key
-            exact ⟨t, ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
-              hrun, hex, point, hb, hn, share, key, taken, .refl _⟩, same.trans ht⟩
-          · contradiction
+          have walks := control_walks (stepRealizes_controls hrz) hss
+          rw [claims_walks, emit_walks] at walks
+          by_cases creates : ∃ k w v d n, ctl = .create k w v d n
+          · obtain ⟨k, w, v, d, n, rfl⟩ := creates
+            refine .inr ⟨st, f, store, evs, k, w, v, d, n, hrun, hex, walks.trans ?_⟩
+            show _ ++ [((f.origin, ((m.afterRow st.id store evs).counts f.origin).creations), w)] = _
+            rw [Machine.afterRow_counts]
+          · refine .inl ⟨?_, fun st' f' _ _ _ _ _ _ _ run other => creates ?_⟩
+            · split at walks
+              · exact (creates ⟨_, _, _, _, _, rfl⟩).elim
+              · rw [List.append_nil] at walks
+                exact walks
+            · obtain rfl := Option.some.inj (run.2.2.1.symm.trans hs)
+              obtain ⟨callers', top⟩ := run.2.2.2.2.2
+              rw [hfr] at top
+              obtain rfl := (List.cons.inj top).1
+              rw [hex] at other
+              cases other
+              exact ⟨_, _, _, _, _, rfl⟩
     | joining ids cells next =>
-      have same : m₂.walks = m.walks := by
+      refine still ?_ fun f run => by
+        have := run.2.2.2.2.1
+        rw [hmode] at this
+        cases this
+      simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
+        ↓reduceIte] at hss
+      split at hss
+      · cases hss
+      split at hss
+      · rename_i m₃ h₃
+        split at hss
+        · rename_i m₄ h₄
+          cases hss
+          simp only [Machine.setStrand, Machine.dropActivations, emit_walks,
+            results_walks ids _ _ h₄, cells_walks cells 0 _ _ h₃]
+        · cases hss
+      · cases hss
+    | host k dest writes next produced =>
+      refine still ?_ fun f run => by
+        have := run.2.2.2.2.1
+        rw [hmode] at this
+        cases this
+      cases produced with
+      | none =>
+        simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
+          ↓reduceIte] at hss
+        all_goals first | cases hss | simp at hss
+      | some v =>
         simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
           ↓reduceIte] at hss
         split at hss
-        · cases hss
-        split at hss
         · rename_i m₃ h₃
-          split at hss
-          · rename_i m₄ h₄
-            cases hss
-            simp only [Machine.setStrand, Machine.dropActivations, emit_walks,
-              results_walks ids _ _ h₄, cells_walks cells 0 _ _ h₃]
-          · cases hss
+          cases hss
+          simp only [Machine.setStrand, emit_walks, write_walks h₃]
         · cases hss
-      rw [same] at hw
-      exact oldRecord hw
-    | host k dest writes next produced =>
-      have same : m₂.walks = m.walks := by
-        cases produced with
-        | none =>
-          simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
-            ↓reduceIte] at hss
-          all_goals first | cases hss | simp at hss
-        | some v =>
-          simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
-            ↓reduceIte] at hss
-          split at hss
-          · rename_i m₃ h₃
-            cases hss
-            simp only [Machine.setStrand, emit_walks, write_walks h₃]
-          · cases hss
-      rw [same] at hw
-      exact oldRecord hw
     | atomic target hd seen next =>
+      refine still ?_ fun f run => by
+        have := run.2.2.2.2.1
+        rw [hmode] at this
+        cases this
       simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
         ↓reduceIte] at hss
-      rw [atomic_walks hss] at hw
-      exact oldRecord hw
+      exact atomic_walks hss
+
+/-- The end of the execution by the host records no walk. -/
+theorem terminate_walks {C : Type} [Code C P] {c : C} {env : Env} (hstep : stepAt c env m .terminate = some m') :
+    m'.walks = m.walks := by
+  simp only [stepAt, terminateStep] at hstep
+  repeat' split at hstep
+  all_goals cases hstep
+  all_goals rfl
+
+/-- Each recorded walk comes from a successful creation of this object.
+Retain its declared type even when distinct types have equal walks. -/
+theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (hr : Reaches R.code R.env (Machine.start R.code) m) :
+    ∀ o w, (o, w) ∈ m.walks →
+      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t := by
+  have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := hreal
+    exact h.1
+  refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
+      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
+    (by
+      intro o w hw
+      obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_walk_mem hw
+      obtain ⟨_, t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
+      exact ⟨t, .inl ⟨i, x, rfl, get, typed⟩, walk⟩) ?_ hr
+  intro m m' s hrm ih hstep o w hw
+  have oldRecord (mem : (o, w) ∈ m.walks) :
+      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m' o t ∧ w = releaseWalk R.tc t := by
+    obtain ⟨t, made, eq⟩ := ih o w mem
+    exact ⟨t, made.later hstep, eq⟩
+  cases s
+  case host =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host hstep
+    obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given
+    refine oldRecord ?_
+    rw [← emit_walks m _ _, ← writes_walks written]
+    exact hw
+  case terminate =>
+    rw [terminate_walks hstep] at hw
+    exact oldRecord hw
+  rename_i s
+  change stepBy R.code R.env m s = some m' at hstep
+  rcases step_walks hreal hrm hstep with ⟨same, _⟩ | ⟨st, f, store, evs, k, walk, v, d, n, hrun, hex, added⟩
+  · rw [same] at hw
+    exact oldRecord hw
+  · rw [added] at hw
+    rcases List.mem_append.mp hw with old | fresh
+    · exact oldRecord old
+    obtain ⟨fn, j, b, node, x, src, t, point, hb, hn, share, ht⟩ :=
+      creates m s st f store evs _ _ _ _ _ hrun hex
+    obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
+    exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
+      hrun, hex, point, hb, hn, share, key, hstep, .refl _⟩, same.trans ht⟩
 
 end WalkOrder
 
@@ -401,7 +518,7 @@ theorem releaseWalkOrder : ReleaseWalkOrder := by
   · intro o w hw
     obtain ⟨t, _, eq⟩ := WalkOrder.objects (R := R) hp.1 hp.2.2.1 o w hw
     exact ⟨t, eq⟩
-  intro st f fn j hr store evs ends rel n hres b node a hb hn ha
-  exact releaseWalkOrder_edges hr hres hb hn ha
+  intro st f fn j hr store evs ctl rel hres hc b node a hb hn ha
+  exact releaseWalkOrder_edges hr hres hc hb hn ha
 
 end Kernel

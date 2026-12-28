@@ -9,8 +9,8 @@ import Whitefoot.OwnProofs.ExitControls
 `HoldInv R m` collects what the proof of `AtomicStackHolds` keeps along a run:
 
 * `sh`: every strand's frames hold what `stackHolding` reads, in the store now;
-* `wr`: the binding of the statement a strand waits to take effect for already
-  references the statement's object;
+* `wr`: the bindings of the statement a strand waits to take effect for already
+  reference the statement's objects;
 * `wl`: the labels at the nodes a waiting strand goes on at;
 * `pn`: no place a strand owes a release of is the binding of an atomic statement;
 * `da`: no destination a frame saves is the binding of an open or awaited statement.
@@ -37,10 +37,14 @@ def PrS (R : Realized C P Ty) (y : Strand P) (a : ActId) (x : String) : Prop :=
 omit [Code C P] [DecidableEq Ty] in
 theorem pr_iff {a : ActId} {x : String} : Pr R m a x ↔ ∃ y ∈ m.strands, PrS R y a x := Iff.rfl
 
-/-- A strand waiting at a statement's begin: the binding already references the object. -/
+/-- A strand waiting at a statement's begin: the statement's bindings already
+reference its objects, the target's its target, and each of its objects is
+one's. -/
 def WRs (R : Realized C P Ty) (store : Store) (y : Strand P) : Prop :=
   ∀ o hd seen next g rest, y.mode = .atomic o hd seen next → y.frames = g :: rest →
-    ∀ x, BeginAt R g x → store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩)
+    (∀ x, BeginTarget R g x → store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩)) ∧
+    (∀ x, BeginAt R g x → ∃ i ∈ hd.held o, store.root? (.binding g.act x) = some (.ref ⟨.state i, []⟩)) ∧
+    ∀ i ∈ hd.held o, ∃ x, BeginAt R g x ∧ store.root? (.binding g.act x) = some (.ref ⟨.state i, []⟩)
 
 /-- The labels at the nodes a waiting strand goes on at: a join keeps the label of
 its node, and the begin of a statement leaves a node closed on entry and goes on
@@ -51,7 +55,7 @@ def WLs (R : Realized C P Ty) (y : Strand P) : Prop :=
       b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id) ∧
   (∀ o hd seen next g rest, y.mode = .atomic o hd seen next → y.frames = g :: rest →
     ∀ fn j k b x, R.nodeOf g.point = some (fn, j) → R.nodeOf next = some (fn, k) → R.prog[fn]? = some b →
-      b.hasAtomic = true → BeginAt R g x →
+      b.hasAtomic = true → BeginTarget R g x →
       (b.opensOnEntry[j]?).bind id = some none ∧ (b.opensOnEntry[k]?).bind id = some (some x))
 
 /-- A release a strand owes is no release of a binding of the frame's body that an
@@ -60,6 +64,25 @@ def PNs (R : Realized C P Ty) (y : Strand P) : Prop :=
   ∀ g rest, y.frames = g :: rest → ∀ p w, Pending.release p w ∈ y.pending →
     ∀ x, p.root = .binding g.act x → ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
       x ∉ b.atomicBinders
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Where the bindings of the statement awaited hold what they held, a waiting
+strand's still reference its objects. -/
+theorem WRs.congr {store store' : Store} {y y' : Strand P} (h : WRs R store y) (hf : y'.frames = y.frames)
+    (hm : ∀ o hd seen next, y'.mode = .atomic o hd seen next → ∃ seen₀, y.mode = .atomic o hd seen₀ next)
+    (same : ∀ g x, Wt R y g x → store'.root? (.binding g.act x) = store.root? (.binding g.act x)) :
+    WRs R store' y' := by
+  intro o hd seen next g rest mode frames
+  obtain ⟨seen₀, mode₀⟩ := hm o hd seen next mode
+  have frames₀ : y.frames = g :: rest := hf.symm.trans frames
+  have at_ : ∀ x, BeginAt R g x → store'.root? (.binding g.act x) = store.root? (.binding g.act x) :=
+    fun x begins => same g x ⟨⟨o, hd, seen₀, next, mode₀⟩, rest, frames₀, begins⟩
+  obtain ⟨target, names, named⟩ := h o hd seen₀ next g rest mode₀ frames₀
+  refine ⟨fun x begins => (at_ x begins.begins).trans (target x begins), fun x begins => ?_, fun i mem => ?_⟩
+  · obtain ⟨i, mem, root⟩ := names x begins
+    exact ⟨i, mem, (at_ x begins).trans root⟩
+  · obtain ⟨x, begins, root⟩ := named i mem
+    exact ⟨x, begins, (at_ x begins).trans root⟩
 
 structure HoldInv (R : Realized C P Ty) (m : Machine P) : Prop where
   sh : ∀ y ∈ m.strands, stackHolding R m.store y.frames y.holding
@@ -72,7 +95,7 @@ structure HoldInv (R : Realized C P Ty) (m : Machine P) : Prop where
 /-! ## The stack of a strand -/
 
 omit [Code C P] [DecidableEq Ty] in
-/-- The roots of the statements open in a stack's frames reference the held object. -/
+/-- The roots of the statements open in a stack's frames reference held objects. -/
 theorem sh_open_root {store : Store} :
     ∀ (fs : List (Frame P)) (objs : List ObjId), stackHolding R store fs objs →
       ∀ g ∈ fs, ∀ x, OpenAt R g x →
@@ -82,12 +105,12 @@ theorem sh_open_root {store : Store} :
     obtain ⟨fn, j, b, h1, h2⟩ := sh_node h
     rcases List.mem_cons.mp hg with hgf | hg'
     · subst hgf
-      obtain ⟨fn', j', b', h1', h2', ha, hl⟩ := hopen
+      obtain ⟨fn', j', b', h1', h2', ha, t, hl, mem⟩ := hopen
       rw [h1] at h1'
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
       rw [h2] at h2'
       obtain rfl := Option.some.inj h2'
-      obtain ⟨o, _, hroot, _⟩ := (sh_cons_open h1 h2 ha hl).mp h
+      obtain ⟨o, _, hroot⟩ := ((sh_cons_open h1 h2 ha hl).mp h).1.each x mem
       exact ⟨o, hroot⟩
     · cases ha : b.hasAtomic with
       | false => exact sh_open_root rest objs ((sh_cons_plain h1 h2 ha).mp h) g hg' x hopen
@@ -98,8 +121,7 @@ theorem sh_open_root {store : Store} :
           cases l with
           | none => exact sh_open_root rest objs ((sh_cons_closed h1 h2 ha hl).mp h) g hg' x hopen
           | some y =>
-            obtain ⟨o, _, _, hrest⟩ := (sh_cons_open h1 h2 ha hl).mp h
-            exact sh_open_root rest [] hrest g hg' x hopen
+            exact sh_open_root rest [] ((sh_cons_open h1 h2 ha hl).mp h).2 g hg' x hopen
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A binding open or awaited at a machine of the invariant references an object's state. -/
@@ -108,10 +130,11 @@ theorem pr_ref (hinv : HoldInv R m) {a : ActId} {x : String} (h : Pr R m a x) :
   obtain ⟨y, hy, g, hg, rfl, hp⟩ := h
   rcases hp with ho | ⟨⟨o, hd, seen, next, hm⟩, rest, hfr, hb⟩
   · exact sh_open_root y.frames y.holding (hinv.sh y hy) g hg x ho
-  · exact ⟨o, hinv.wr y hy o hd seen next g rest hm hfr x hb⟩
+  · obtain ⟨i, _, root⟩ := (hinv.wr y hy o hd seen next g rest hm hfr).2.1 x hb
+    exact ⟨i, root⟩
 
 /-- The frame of an open or awaited binding is the frame of its activation. -/
-theorem pr_frame (reach : R.Reached m) {a : ActId} {x : String} (h : Pr R m a x) {y : Strand P}
+theorem pr_frame {K : Machine P → Prop} (reach : R.ReachedWith K m) {a : ActId} {x : String} (h : Pr R m a x) {y : Strand P}
     (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) (hact : g.act = a) :
     OpenAt R g x ∨ Wt R y g x := by
   obtain ⟨y0, hy0, g0, hg0, rfl, hp⟩ := h
@@ -225,11 +248,9 @@ theorem inv_set {m' : Machine P} {st st' : Strand P} {extra : List (Strand P)}
   · intro y hy
     rcases old y hy with rfl | hy' | hy'
     · exact wr'
-    · intro o hd seen next g rest hm hfr x hb
-      have pr : Pr R m g.act x :=
-        ⟨y, hy', g, by rw [hfr]; exact List.mem_cons_self, rfl, Or.inr ⟨⟨o, hd, seen, next, hm⟩, rest, hfr, hb⟩⟩
-      exact Eq.trans (same g.act x pr : m'.store.root? (.binding g.act x) = m.store.root? (.binding g.act x))
-        (hinv.wr y hy' o hd seen next g rest hm hfr x hb)
+    · refine (hinv.wr y hy').congr rfl (fun _ _ seen _ h => ⟨seen, h⟩) fun g x waits => ?_
+      obtain ⟨_, rest, hfr, _⟩ := id waits
+      exact same g.act x ⟨y, hy', g, by rw [hfr]; exact List.mem_cons_self, rfl, Or.inr waits⟩
     · exact xwr y hy'
   · intro y hy
     rcases old y hy with rfl | hy' | hy'
@@ -255,7 +276,7 @@ theorem mem_strands_set {m' : Machine P} {st' : Strand P} {extra : List (Strand 
     · exact .inr (.inl h)
     · exact .inr (.inr h)
 
-theorem strand_eq_of_id (reach : R.Reached m) {y z : Strand P} (hy : y ∈ m.strands)
+theorem strand_eq_of_id {K : Machine P → Prop} (reach : R.ReachedWith K m) {y z : Strand P} (hy : y ∈ m.strands)
     (hz : z ∈ m.strands) (e : y.id = z.id) : y = z := by
   have ids := (reached_inv1 reach.1 reach.2.2.1).1.1
   have h1 := strand?_of_nodup ids hy
@@ -345,11 +366,9 @@ theorem store_inv {m₂ : Machine P} (hinv : HoldInv R m) (hs : m₂.strands = m
     exact same g.act x ⟨y, hy, g, hg, rfl, Or.inl ho⟩
   · intro y hy
     rw [hs] at hy
-    intro o hd seen next g rest hm hfr x hb
-    have pr : Pr R m g.act x :=
-      ⟨y, hy, g, by rw [hfr]; exact List.mem_cons_self, rfl, Or.inr ⟨⟨o, hd, seen, next, hm⟩, rest, hfr, hb⟩⟩
-    exact Eq.trans (same g.act x pr : m₂.store.root? (.binding g.act x) = m.store.root? (.binding g.act x))
-      (hinv.wr y hy o hd seen next g rest hm hfr x hb)
+    refine (hinv.wr y hy).congr rfl (fun _ _ seen _ h => ⟨seen, h⟩) fun g x waits => ?_
+    obtain ⟨_, rest, hfr, _⟩ := id waits
+    exact same g.act x ⟨y, hy, g, by rw [hfr]; exact List.mem_cons_self, rfl, Or.inr waits⟩
   · intro y hy
     rw [hs] at hy
     exact hinv.wl y hy
@@ -383,15 +402,9 @@ theorem keep_inv {m₂ : Machine P} {st st' : Strand P} (hinv : HoldInv R m) (hm
     intro g hg x ho
     exact same g.act x ⟨st, hmem, g, hg, rfl, Or.inl ho⟩
   have wr' : WRs R m₂.store st' := by
-    intro o hd seen next g rest hmode hfr x hb
-    obtain ⟨seen₀, hm'⟩ := hmA o hd seen next hmode
-    have hfr' : st.frames = g :: rest := hf.symm.trans hfr
-    have pr : Pr R m g.act x :=
-      ⟨st, hmem, g, by rw [hfr']; exact List.mem_cons_self, rfl,
-        Or.inr ⟨⟨o, hd, seen₀, next, hm'⟩, rest, hfr', hb⟩⟩
-    exact Eq.trans (same g.act x pr :
-        m₂.store.root? (.binding g.act x) = m.store.root? (.binding g.act x))
-      (hinv.wr st hmem o hd seen₀ next g rest hm' hfr' x hb)
+    refine (hinv.wr st hmem).congr hf hmA fun g x waits => ?_
+    obtain ⟨_, rest, hfr', _⟩ := id waits
+    exact same g.act x ⟨st, hmem, g, by rw [hfr']; exact List.mem_cons_self, rfl, Or.inr waits⟩
   have wl' : WLs R st' := by
     obtain ⟨w1, w2⟩ := hinv.wl st hmem
     refine ⟨fun ids next g rest hmode hfr => w1 ids next g rest (hmJ ids next hmode) (hf.symm.trans hfr), ?_⟩
@@ -430,7 +443,7 @@ theorem da_head {g g' : Frame P} {rest : List (Frame P)} {st st' : Strand P}
 omit [DecidableEq Ty] in
 /-- A node whose last event begins a statement is in a body with atomic events. -/
 theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String} {h : RPlace Ty}
-    {gd : List (RPlace Ty)} (hn : b.nodes[j]? = some node)
+    {gd : AtomicHead Ty} (hn : b.nodes[j]? = some node)
     (hl : node.evs.getLast? = some (Ev.atomicBegin x h gd)) : b.hasAtomic = true := by
   unfold Body.hasAtomic
   exact List.any_eq_true.mpr ⟨node, List.mem_of_getElem? hn,

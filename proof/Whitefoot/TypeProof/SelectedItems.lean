@@ -164,9 +164,20 @@ private theorem tail_written (h : Written d ts) : Written d ts.tail := by
   | nil => exact h
   | cons => exact h.tail
 
-private theorem type_tail {r : ConstRoot} (h : r ∈ d.writtenTypes) : Written d r.2.1.tail := by
+/-- The tokens of a root come from the declaring record, whole or after a
+head that names one of the record's paths. -/
+private def RootTokens (d : DeclView) (ts : TyW) : Prop :=
+  Written d ts ∨ ∃ t rest, ts = t :: rest ∧ Written d rest ∧ ∀ q, t.path? = some q → q ∈ d.paths
+
+private theorem type_root {r : ConstRoot} (h : r ∈ d.writtenTypes) : RootTokens d r.2.1 := by
   obtain ⟨pt, ts, s⟩ := r
-  exact tail_written (written_type h)
+  exact .inl (written_type h)
+
+private theorem headed {q p : Modules.Path} {t : WTok} (named : t.path? = some q) (h : q ∈ d.paths)
+    (some' : t.path? = some p) : p ∈ d.paths := by
+  rw [named] at some'
+  cases some'
+  exact h
 
 private theorem signature_root {r : Site × Modules.Param × Bool}
     (h : r ∈ d.signatureTypeRoots) : Written d r.2.1.ty := by
@@ -189,8 +200,8 @@ private theorem signature_root {r : Site × Modules.Param × Bool}
   · obtain ⟨m, hm, hr⟩ := List.mem_flatMap.mp hm
     exact written_member hm (part m.site m.sig hr)
 
-private theorem header_tail {r : ConstRoot} (h : r ∈ d.constHeader) :
-    Written d r.2.1.tail := by
+private theorem header_root {r : ConstRoot} (h : r ∈ d.constHeader) :
+    RootTokens d r.2.1 := by
   simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, List.mem_append] at h
   rcases h with (((hb | hp) | hs) | hf) | hc
   · obtain ⟨⟨q, args⟩, ha, rfl⟩ := List.mem_map.mp hb
@@ -200,43 +211,50 @@ private theorem header_tail {r : ConstRoot} (h : r ∈ d.constHeader) :
       | some pair =>
         rw [e] at ha
         exact congrArg some (List.mem_singleton.mp ha).symm
-    exact written_binding bind
-  · apply type_tail
+    refine .inr ⟨_, _, rfl, written_binding bind, fun p => headed rfl ?_⟩
+    simp only [Modules.DeclView.paths, List.mem_append]
+    exact Or.inl (Or.inl (Or.inl (Or.inr (by simp [bind]))))
+  · apply type_root
     unfold Modules.DeclView.writtenTypes
     iterate 5 apply List.mem_append_left
     exact hp
   · obtain ⟨⟨site, p, result⟩, hx, rfl⟩ := List.mem_map.mp hs
-    exact tail_written (signature_root hx)
-  · apply type_tail
+    exact .inl (signature_root hx)
+  · apply type_root
     unfold Modules.DeclView.writtenTypes
     iterate 3 apply List.mem_append_left
     exact List.mem_append_right _ hf
-  · apply type_tail
+  · apply type_root
     unfold Modules.DeclView.writtenTypes
     iterate 2 apply List.mem_append_left
     exact List.mem_append_right _ hc
 
-private theorem application_tail {r : ConstRoot} (h : r ∈ d.applicationRoots) :
-    Written d r.2.1.tail := by
+private theorem application_root {r : ConstRoot} (h : r ∈ d.applicationRoots) :
+    RootTokens d r.2.1 := by
   simp only [Modules.DeclView.applicationRoots, List.mem_append] at h
   rcases h with ((hc | hw) | hd) | he
   · obtain ⟨c, ctor, rfl⟩ := List.mem_map.mp hc
-    exact written_ctor ctor
+    exact .inl (written_raw (pt := none) (s := c.site)
+      (List.mem_append.mpr (Or.inr (List.mem_map.mpr ⟨c, ctor, rfl⟩))))
   · obtain ⟨⟨i, c⟩, hc, hm⟩ := List.mem_flatMap.mp hw
     try dsimp only at hm
     rcases List.mem_append.mp hm with h | h
     · split at h <;> try contradiction
       obtain rfl := List.mem_singleton.mp h
-      exact (written_call hc).2
+      exact .inr ⟨_, _, rfl, (written_call hc).2, fun p => headed rfl (written_callee hc)⟩
     · split at h <;> try contradiction
       obtain rfl := List.mem_singleton.mp h
-      exact (written_call hc).1
+      exact .inr ⟨_, _, rfl, (written_call hc).1, fun p => headed rfl (written_callee hc)⟩
   · obtain ⟨⟨i, st⟩, hi, hr⟩ := List.mem_flatMap.mp hd
     try dsimp only at hr
     split at hr <;> try contradiction
     rename_i q args _ _ _ _ eq
     obtain rfl := List.mem_singleton.mp hr
-    change Written d args.flatten
+    refine .inr ⟨_, _, rfl, ?_, fun p => headed (q := q) rfl ?_⟩
+    rotate_left
+    · simp only [Modules.DeclView.paths, List.mem_append]
+      refine Or.inl (Or.inr (List.mem_filterMap.mpr ⟨st, (List.of_mem_zip hi).2, ?_⟩))
+      simp only [eq]
     apply written_list
     intro w hw
     apply written_type (pt := some i) (s := st.site)
@@ -248,24 +266,45 @@ private theorem application_tail {r : ConstRoot} (h : r ∈ d.applicationRoots) 
     rw [eq]
     exact List.mem_map.mpr ⟨w, hw, rfl⟩
   · obtain ⟨e, entry, rfl⟩ := List.mem_map.mp he
-    exact Written.tail (t := .fnArg e.fn e.targs.length e.qualifier.length) (written_stream entry)
+    exact .inl (written_stream entry)
 
-/-- A const application can start at a synthetic head. Every argument
-following that head still comes from the declaring record's tokens. -/
-theorem written_root_tail {r : ConstRoot} (h : r ∈ d.constRoots) : Written d r.2.1.tail := by
+private theorem written_root {r : ConstRoot} (h : r ∈ d.constRoots) : RootTokens d r.2.1 := by
   simp only [Modules.DeclView.constRoots, List.mem_append] at h
   rcases h with ((hh | ha) | hg) | hs
-  · exact header_tail hh
-  · exact application_tail ha
-  · apply type_tail
+  · exact header_root hh
+  · exact application_root ha
+  · apply type_root
     unfold Modules.DeclView.writtenTypes
     iterate 4 apply List.mem_append_left
     exact List.mem_append_right _ hg
   · obtain ⟨⟨i, st⟩, hi, hr⟩ := List.mem_flatMap.mp hs
-    apply type_tail
+    apply type_root
     unfold Modules.DeclView.writtenTypes
     apply List.mem_append_left
     apply List.mem_append_right
     exact List.mem_flatMap.mpr ⟨(i, st), hi, List.mem_append_left _ hr⟩
+
+/-- A const application can start at a synthetic head. Every argument
+following that head still comes from the declaring record's tokens. -/
+theorem written_root_tail {r : ConstRoot} (h : r ∈ d.constRoots) : Written d r.2.1.tail := by
+  rcases written_root h with whole | ⟨t, rest, eq, tail, _⟩
+  · exact tail_written whole
+  · rw [eq]
+    exact tail
+
+private theorem path_listed {q : Modules.Path} (h : t.path? = some q) : q ∈ t.paths := by
+  cases t <;> cases h
+  · exact List.mem_cons_self
+  · exact List.mem_cons_self
+
+/-- Every name a root writes, its head's included, is a path of the record. -/
+theorem written_root_path {r : ConstRoot} (h : r ∈ d.constRoots) (mem : t ∈ r.2.1) {q : Modules.Path}
+    (name : t.path? = some q) : q ∈ d.paths := by
+  rcases written_root h with whole | ⟨x, rest, eq, tail, head⟩
+  · exact whole t mem q (path_listed name)
+  · rw [eq] at mem
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact head q name
+    · exact tail t later q (path_listed name)
 
 end Kernel.L3.Selection

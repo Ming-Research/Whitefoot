@@ -28,7 +28,7 @@ private theorem module_report {pr : Params} {l3 : L3Params} {p : Program} {m : M
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(sc, d, typeDeclState sc inv), ?_, ?_⟩))))
   · exact List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩
-  · refine List.mem_append_left _ (List.mem_append.mpr ?_)
+  · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append.mpr ?_))
     rcases h with name | slot
     · exact .inl (List.mem_append_right _ name)
     · exact .inr slot

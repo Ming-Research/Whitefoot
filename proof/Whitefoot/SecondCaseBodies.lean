@@ -11,12 +11,13 @@ The program of `SecondCase.lean`, transcribed by hand into the bodies chapter
 (`Fixtures/OwnershipCases.lean`): every binding of the source, by the name
 the construct table and part L8 give it (`binderName`), each place it forms,
 each call with the paths its callee's row writes, and each scope its
-statements leave. Chapter 7 models no operation: a node that computes a
+statements leave. The bodies also give the indexed accesses for
+chapter 8's OP-4 judgment. Chapter 7 models no operation: a node that computes a
 value from operands writes an operation of its result type (`Src.op`), whose
 operands the judgment reads as the node's reads; the value written is the
 run's (`Fixtures/SecondCase.lean` gives it), and realization checks it is of
 the result type. A condition is the Bool binding its
-branch tests, a counted loop's test the Bool `%more` its header branches on,
+branch tests, a counted loop's test the Bool `#more` its header branches on,
 recomputed before each backedge, and `array_filled` the storage value it
 returns, in part L4's layout of a storage [WIN-1].
 
@@ -53,29 +54,24 @@ def cNode (evs : List (Ev String)) (succ : List Nat) (back : Option Nat := none)
 in machine storage [PRE-1, WIN-1]. -/
 def cZeros : Owned := Prelude.arrayFilled 4 (cU64 0)
 
-/-- L4 reserves names beginning with `%` for the machine (`namesFormed`).
-The transcription gives the rows' hidden captures a distinct local name.
-Source bindings keep their names [FORM-3]. -/
-def localName (r : String) : String := if r.startsWith "%" then "local" ++ r else r
-
 /-- `main`'s bindings. -/
 def valuesM : String := binderName "values" [0]
 def sumM : String := binderName "sum" [2]
-def testM : String := localName (binderName "%test" [3])
+def testM : String := hiddenName "test" [3]
 
 /-- `fill`'s bindings. -/
-def lowerF : String := localName (binderName "%lower" [0])
-def upperF : String := localName (binderName "%upper" [0])
+def lowerF : String := hiddenName "lower" [0]
+def upperF : String := hiddenName "upper" [0]
 def iF : String := binderName "i" [0, 0]
-def moreF : String := localName (binderName "%more" [0])
+def moreF : String := hiddenName "more" [0]
 def vF : String := binderName "v" [0, 0, 0]
 
 /-- `total`'s bindings. -/
 def sumT : String := binderName "sum" [0]
-def lowerT : String := localName (binderName "%lower" [1])
-def upperT : String := localName (binderName "%upper" [1])
+def lowerT : String := hiddenName "lower" [1]
+def upperT : String := hiddenName "upper" [1]
 def iT : String := binderName "i" [1, 0]
-def moreT : String := localName (binderName "%more" [1])
+def moreT : String := hiddenName "more" [1]
 def vT : String := binderName "v" [1, 0, 0]
 
 /-- The captured offset of `fill`'s subscript, read from its loop's binder. -/
@@ -88,7 +84,7 @@ end SecondCaseBody
 
 open SecondCaseBody in
 /-- The program as chapter 7 judges it: `main` (0), `fill` (1), `total` (2).
-In `main`, node 3 computes `sum == 18_u64` into `%test`; in `fill`, node 0
+In `main`, node 3 computes `sum == 18_u64` into `#test`; in `fill`, node 0
 binds the loop's captures, its binder and its first test, node 2 computes
 `base +wrap i`, node 3 writes `values^[i]`, node 4 advances `i` and node 5
 tests again before the backedge; `total` is laid out alike, node 4 adding
@@ -97,14 +93,14 @@ def secondCaseProg : OwnProgram String := [
   { locals := [(valuesM, "Array<u64>", .own), (sumM, "u64", .own), (testM, "bool", .own)],
     nodes := [
       cNode [.init valuesM (.leaf (.lit cZeros))] [1],
-      cNode [.call 1 [.ref (cWhole valuesM), .own (.lit (cU64 4)), .own (.lit (cU64 3))] [cWhole valuesM] none false] [2],
-      cNode [.call 2 [.ref (cWhole valuesM)] [] (some sumM) false] [3],
+      cNode [.call 1 [.ref (cWhole valuesM), .own (.lit (cU64 4)), .own (.lit (cU64 3))] [cWhole valuesM] [] false] [2],
+      cNode [.call 2 [.ref (cWhole valuesM)] [] [sumM] false] [3],
       cNode [.init testM (.op "bool" [cUse sumM, .lit (cU64 18)])] [4],
       cNode [.branch (cWhole testM)] [5, 7],
       cNode [.scopeExit [[valuesM, sumM, testM]]] [6],
-      cNode [.ret (some (.leaf (.lit (exitStatusValue 0)))) none] [],
+      cNode [.ret [.leaf (.lit (exitStatusValue 0))] none] [],
       cNode [.scopeExit [[valuesM, sumM, testM]]] [8],
-      cNode [.ret (some (.leaf (.lit (exitStatusValue 1)))) none] []] },
+      cNode [.ret [.leaf (.lit (exitStatusValue 1))] none] []] },
   { params := [("values", "Array<u64>", .ref), ("count", "u64", .own), ("base", "u64", .own)],
     locals := [(lowerF, "u64", .own), (upperF, "u64", .own), (iF, "u64", .own), (moreF, "bool", .own),
       (vF, "u64", .own)],
@@ -119,12 +115,12 @@ def secondCaseProg : OwnProgram String := [
       cNode [.assign (cWhole iF) (.op "u64" [cUse iF]), .scopeExit []] [5],
       cNode [.assign (cWhole moreF) (.op "bool" [cUse iF, cUse upperF]), .scopeExit [[vF]]] [] (some 1),
       cNode [.scopeExit [[lowerF, upperF, iF, moreF, "count", "base"]]] [7],
-      cNode [.ret (some (.leaf (.lit .unit))) none] []] },
+      cNode [.ret [.leaf (.lit .unit)] none] []] },
   { params := [("values", "Array<u64>", .ref)],
     locals := [(sumT, "u64", .own), (lowerT, "u64", .own), (upperT, "u64", .own), (iT, "u64", .own),
       (moreT, "bool", .own), (vT, "u64", .own)],
     syms := [(iSymT, iT)],
-    result := some "u64",
+    results := ["u64"],
     row := [⟨.reads, ⟨"values", []⟩⟩],
     nodes := [
       cNode [.init sumT (.leaf (.lit (cU64 0)))] [1],
@@ -136,7 +132,7 @@ def secondCaseProg : OwnProgram String := [
       cNode [.assign (cWhole iT) (.op "u64" [cUse iT]), .scopeExit []] [6],
       cNode [.assign (cWhole moreT) (.op "bool" [cUse iT, cUse upperT]), .scopeExit [[vT]]] [] (some 2),
       cNode [.scopeExit [[lowerT, upperT, iT, moreT]]] [8],
-      cNode [.ret (some (.leaf (cUse sumT))) none] []] }]
+      cNode [.ret [.leaf (cUse sumT)] none] []] }]
 
 /-- The cells chapter 7 reads of the program's types, standing for chapter
 6's (L3, #762), with the values the fixtures' table gives these types: the
@@ -157,8 +153,14 @@ def secondCaseCells : TypeCells String where
   segmented _ := false
   handle _ := false
   primitive t := t == "u64" || t == "u8" || t == "unit"
+  scalar t v :=
+    if t == "u64" then v.isInt 64 false
+    else if t == "u8" then v.isInt 8 false
+    else t == "unit" && v.isUnit
   releaseAction _ := false
   word := "u64"
+  size _ := none
+  noValue _ := false
 
 /-- Source point on entry to each lowered node [GRAM-13]. The test at the
 backedge and the following branch see the same new header values. -/
@@ -184,14 +186,14 @@ def secondCasePointOf : Nat × Nat → Option SPt
   | (2, 7) | (2, 8) => some { fn := "total", pos := [2] }
   | _ => none
 
-/-- The symbolic code has no join inputs. Read ordinary and referent roots
-in the activation, with the hidden names of the transcription [STATE-1]. -/
+/-- The symbolic code has no join inputs and no atomic statement. Read
+ordinary and referent roots in the activation [STATE-1]. -/
 def secondCaseReading {P : Type} : ArrivalReading secondCaseStateSetting P where
-  history _ := ()
+  history := ValidityDigest.ofTrace
   joinOf _ := none
   preds _ := []
+  opens _ := []
   referent := referentBinding
-  binding := SecondCaseBody.localName
 
 /-- The state on entry to the node. Every return follows a separate
 scope exit in this transcription. Remove its ended source roots while
@@ -209,7 +211,7 @@ def secondCaseStateIn (states : List (SPt × State secondCaseStateSetting)) (fn 
     let [.scopeExit scopes] := prev.evs | none
     let ends := scopes.flatten
     return st.roots.foldl (fun acc e =>
-      if ends.contains (SecondCaseBody.localName e.1) then acc.leave e.1 else acc) st
+      if ends.contains e.1 then acc.leave e.1 else acc) st
   | _ => return st
 
 /-- Every point's state of the program's symbolic code. -/
@@ -290,7 +292,7 @@ def secondCaseIndices : List IndexUse :=
 Each yes is derived from the corresponding source state [OWN-7, OP-4]. -/
 def secondCasePrIn (states : List (SPt × State secondCaseStateSetting)) (fn j : Nat) (q : Query String) : Bool :=
   (secondCaseIndices.any fun u => u.fn == fn && u.node == j && u.questions.contains q) &&
-    prOfStates secondCaseDerives secondCaseProg (secondCaseStateIn states) fn j q
+    prOfStates secondCaseDerives noHeads secondCaseProg (secondCaseStateIn states) fn j q
 
 /-- Chapter 7's answers for W. -/
 def secondCasePr : Nat → Nat → Query String → Bool := secondCasePrIn secondCaseStates

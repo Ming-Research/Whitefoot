@@ -2,7 +2,9 @@ import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
+import Whitefoot.OwnProofs.WrittenRoots
+import Whitefoot.OwnProofs.ArgumentWords
 
 /-!
 # Part L4, block D, part 4d (#1573): typed positions after a row
@@ -12,26 +14,20 @@ replaces one of its proper ancestors, and the declared type of its root
 does not change:
 
 * a write in another activation lies under a `writes` entry's selection
-  (`writesUnderRow`). On the same parameter it is at or below a target,
+  (`RowRun.write_cover`). On the same parameter it is at or below a target,
   whose slots all have one depth. On another parameter the caller's
   comparison (`rowsApartHeld`) excludes a strict ancestor
   (`rowApartFrom_protected`);
 * a write in this activation has another root, since entry targets lie
   outside it (`passedRefsOutside`);
-* a write at a state's place reaches it through a parameter, or comes from a
-  statement of this node, which `atomicSources` excludes when an entry names
-  a state;
+* a write at a state's place reaches it through a parameter, or through a
+  statement's binding, which names no state an entry names
+  (`StatesApart.at_access`);
 * a stack binding's or a constant's declared type does not read the store.
   A state's does, through statement bindings. A row that reaches an entry's
-  state begins no statement (`atomicSources`), and such a row writes no
+  state begins no statement (`RowContext.no_begin_of_state`), and such a row writes no
   statement binding of any frame (`RowShares.access_types`), so the types
   are the entry's at each event boundary.
-
-An argument temporary of a self-tail call has the address type
-`RowTailSelections` gives in the final store. Its fit with no pending
-destination makes its place hold a value, so each parent on the way is
-occupied and the address type is the type read from the root's value. A node
-with no self-tail call leaves no prepared reference (`noPreparedRefs`).
 -/
 
 namespace Kernel
@@ -72,6 +68,13 @@ theorem typedAt_root {tc : TypeCells Ty} {s : Store} {rt rt' : Root → Option T
   unfold typedAt
   revert h
   cases q.root <;> intro h <;> simp only [h]
+
+/-- So do the readings of a descriptor word. -/
+theorem placeTyped_root {tc : TypeCells Ty} {s : Store} {rt rt' : Root → Option Ty}
+    {ty : Ty} {q : Place} (h : rt' q.root = rt q.root) :
+    placeTyped tc s rt' ty q = placeTyped tc s rt ty q := by
+  unfold placeTyped
+  rw [typedAt_root h, wordTyped_congr h rfl]
 
 /-- A value below a place lies in a value held at it. -/
 theorem get_owned_of_below {s : Store} {a : Place} {l : Path} {w : Owned} (hl : l ≠ [])
@@ -179,18 +182,6 @@ theorem elem_of_rangeElem {tc : TypeCells Ty} {t e : Ty} (h : tc.rangeElem? t = 
   · cases h
   · exact h
 
-/-- The temporary of argument `k` is found at index `k`. -/
-theorem find_arg {n k : Nat} (hk : k < n) :
-    (List.range n).find? (fun i => tempName "arg" i == tempName "arg" k) = some k := by
-  cases h : (List.range n).find? (fun i => tempName "arg" i == tempName "arg" k) with
-  | none =>
-    have := List.find?_eq_none.mp h k (List.mem_range.mpr hk)
-    simp at this
-  | some j =>
-    have hj := List.find?_some h
-    simp only [beq_iff_eq] at hj
-    rw [ReleaseOwners.arg_inj hj]
-
 /-- What `bindingTyped` asks of an entry binding, read from its selection. -/
 private def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) : Option Sel → Bool
   | some (.one q) => typedAt tc s rt t q
@@ -209,51 +200,14 @@ private theorem entry_selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Op
   | none => rfl
   | some h => cases h <;> rfl
 
-/-- A prepared temporary of a reference parameter whose selection has the
-parameter's address type is typed, its fit giving the values on the way. -/
-theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
-    {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = some (x, t, .ref))
-    (fit : temporariesFit tc s b act [] = true) {v : Held} {sel : Sel}
-    (stored : s.root? (.binding act (tempName "arg" k)) = some v) (held : v.sel? = some sel)
-    (typed : RowEdit.selectionTyped tc s rt t sel = true) :
-    bindingTyped tc s rt act t (tempName "arg" k) = true := by
-  have idx : k < b.params.length := (List.getElem?_eq_some_iff.mp param).1
-  have mem : Root.binding act (tempName "arg" k) ∈ s.activationRoots act :=
-    List.mem_filterMap.mpr ⟨_, ov_root?_mem stored, by simp⟩
-  have ok := List.all_eq_true.mp fit _ mem
-  simp only [Creation.argument_name, Bool.not_true, Bool.false_or, find_arg idx, stored] at ok
-  unfold bindingTyped
-  rw [stored]
-  cases v with
-  | owned o => simp [Held.sel?] at held
-  | ref q =>
-    simp only [Held.sel?, Option.some.injEq] at held
-    subst held
-    simp only [param, selFitsExcept, Held.sel?, Bool.and_eq_true] at ok
-    simp only [RowEdit.selectionTyped, beq_iff_eq] at typed
-    exact typed_of_address typed (occupied ok.1)
-  | range base es =>
-    simp only [Held.sel?, Option.some.injEq] at held
-    subst held
-    obtain ⟨_, e, _, _, he, _, addr⟩ := RowEdit.range_types typed
-    simp only [param, selFitsExcept, Held.sel?, he, Bool.and_eq_true] at ok
-    simp only [elem_of_rangeElem he]
-    exact List.all_eq_true.mpr fun q hq =>
-      typed_of_address (addr q hq) (occupied (List.all_eq_true.mp ok.1 q hq))
-
-/-- With no prepared reference, an argument temporary selects nothing. -/
-theorem temp_unprepared {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {act : ActId} {t : Ty}
-    {k : Nat} (empty : noPreparedRefs s act = true) :
-    bindingTyped tc s rt act t (tempName "arg" k) = true := by
-  unfold bindingTyped
-  cases hr : s.root? (.binding act (tempName "arg" k)) with
-  | none => rfl
-  | some h =>
-    have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
-    cases h with
-    | owned o => rfl
-    | ref q => simp [Held.targets, Creation.argument_name] at ok
-    | range b es => simp [Held.targets, Creation.argument_name] at ok
+private theorem entry_selWord {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {act : ActId}
+    {t : Ty} {x : String} : bindingWord tc s rt act t (entryName x) = true ↔
+      ∃ q, rootSel s act (.refParam x) = some (.one q) ∧ wordTyped tc s rt t q = true := by
+  unfold bindingWord
+  simp only [rootSel]
+  cases s.root? (.binding act (entryName x)) with
+  | none => simp
+  | some h => cases h <;> simp
 
 end Store
 
@@ -290,7 +244,7 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
   cases hr : z.root with
   | state o =>
     obtain ⟨t, param⟩ := row_param d row
-    have noBegin := (atomicSources_noLocalState d.toRowRun.atomic_sources param saved (.inl hz) hr).1
+    have noBegin := d.no_begin_of_state param saved (.inl (.inl hz)) hr
     exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl
@@ -334,9 +288,8 @@ theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApa
     have h2 := (Bool.or_eq_true_iff.mp h1).resolve_left (by decide)
     have h3 := List.all_eq_true.mp h2 e' he'
     have h4 := (Bool.or_eq_true_iff.mp h3).resolve_left (by rw [hx, beq_iff_eq]; exact fun h => hp h.symm)
-    have h5 := List.all_eq_true.mp h4 (entryName e.path.param, entryName e'.path.param) (by simp)
     have h6 : rowApartFrom r (s.root? (.binding act (entryName e'.path.param))) e'.path = true :=
-      List.all_eq_true.mp h5 r hr
+      List.all_eq_true.mp h4 r hr
     rw [hx, saved] at h6
     exact rowApartFrom_protected h6 cover hz
 
@@ -352,7 +305,7 @@ theorem covered_protected (d : RowContext C P Ty) {x : String} (row : d.b.inRow 
 /-- No write of the row replaces a proper ancestor of an entry target. -/
 theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
-    (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : typedAt d.R.tc d.m.store (RowKept.startTy d) ty z = true)
+    (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : placeTyped d.R.tc d.m.store (RowKept.startTy d) ty z = true)
     (w : RowAccess d.toRowRun) (wr : w.access.writes = true) (nc : ∀ c, w.access.place.root ≠ .constant c) :
     RowKept.Protected w.access.place z := by
   by_cases same : w.access.place.root = z.root
@@ -365,38 +318,63 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
       · subst ha
         exact absurd hr (ov_entry_outside wf.1 x saved z hz n)
       · obtain ⟨e, he, hcat, r, hrr, cover⟩ :=
-          writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
-            d.reached d.running d.point d.body d.state d.agrees d.result w.access mem wr
-            ⟨a, n, same.trans hr, ha⟩
+          d.toRowRun.write_cover mem wr ⟨a, n, same.trans hr, ha⟩
         exact covered_protected d row saved hz he hcat hrr cover
     | state o =>
-      rcases stateWriteSource d.reached.1 d.running d.point d.body d.result mem wr (same.trans hr) with
-        ⟨e, he, hcat, r, hrr, cover⟩ | ⟨c, st0, node, hat, sa, hsa, l, hl, y, hy⟩
+      obtain ⟨⟨pre, ev, sa, at'⟩, facts⟩ := w.positions
+      obtain ⟨_, matched, _, _⟩ := facts pre ev sa at'
+      have static := List.mem_of_getElem? (w.static_at at')
+      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
+      obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, _, _, stored⟩ := matched
+      have nonread : sa.kind ≠ .read := by
+        rw [← kind]
+        intro read
+        simp [Access.writes, read] at wr
+      have stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by rw [kind]; simpa using nonread)
+      obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
+      have under := List.all_eq_true.mp
+        (List.all_eq_true.mp (d.toRowRun.accessesUnderRow rowsCovered) sa static) l loc
+      rw [show (sa.kind != .read) = true by simpa using nonread] at under
+      rcases WriteSource.location_source d.toRowRun under stored
+          (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _) with
+        ⟨e, he, hcat, r, hrr, cover⟩ | ⟨y, _, own⟩ | ⟨y, o', root, proot, ks, bound⟩
       · exact covered_protected d row saved hz he hcat hrr cover
-      · rw [RowEditEvents.node_at d.toRowRun] at hat
-        simp only [Option.some.injEq, Prod.mk.injEq] at hat
-        obtain ⟨rfl, rfl, rfl⟩ := hat
-        obtain ⟨t, param⟩ := row_param d row
-        exact absurd hy ((atomicSources_noLocalState d.toRowRun.atomic_sources param saved
-          (.inl hz) hr).2 sa hsa l hl y)
+      · rw [same, hr] at own
+        cases own
+      · obtain ⟨t, param⟩ := row_param d row
+        obtain ⟨post, left, right, events, inside, _⟩ := at'
+        have binder := WriteSource.written_state d events (show sa ∈ _ by rw [inside]; simp) nonread loc root
+        obtain rfl : o' = o := Root.state.inj (proot.symm.trans (same.trans hr))
+        rw [root] at bound
+        exact absurd hr ((StatesApart.at_access d w).1 x t y o' ks v z param binder bound saved (.inl hz))
     | constant c => exact absurd (same.trans hr) (nc c)
-    | frozen o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
-    | word o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+    | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+    | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
   · exact protect_apart same
+
+/-- What an edit of no proper ancestor of an entry target keeps holds in the
+store the row leaves. -/
+private theorem target_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+    (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
+    (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : placeTyped d.R.tc d.m.store (RowKept.startTy d) ty z = true)
+    (Q : Store → Prop) (keep : ∀ s t p, RowKept.Edit s t p → RowKept.Protected p z → Q s → Q t)
+    (start : Q d.m.store) : Q d.store := by
+  refine execRow_induction d.st.reach d.start d.m.store
+    d.store d.events d.ctl d.result (fun s _ => Q s) start ?_
+  intro row' s acc a added next t path step rest ih
+  rcases RowKept.edit_of_advance step with eq | ⟨wr, edit, nc⟩
+  · rw [← eq]; exact ih
+  · exact keep _ _ _ edit (protected_write d row saved hz typed
+      (⟨row', s, acc, a, added, next, t, path, step, rest⟩ : RowAccess d.toRowRun) wr nc) ih
 
 /-- An entry target's typed position under the incoming root types holds in
 the store the row leaves. -/
 theorem typed_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : typedAt d.R.tc d.m.store (RowKept.startTy d) ty z = true) :
-    typedAt d.R.tc d.store (RowKept.startTy d) ty z = true := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
-    d.store d.events d.ctl d.result (fun s _ => typedAt d.R.tc s (RowKept.startTy d) ty z = true) typed ?_
-  intro row' s acc a added next t path step rest ih
-  rcases RowKept.edit_of_advance step with eq | ⟨wr, edit, nc⟩
-  · rw [← eq]; exact ih
-  · exact edit.typed (protected_write d row saved hz typed
-      (⟨row', s, acc, a, added, next, t, path, step, rest⟩ : RowAccess d.toRowRun) wr nc) ih
+    typedAt d.R.tc d.store (RowKept.startTy d) ty z = true :=
+  target_kept d row saved hz (placeTyped_of_typed typed)
+    (fun s => typedAt d.R.tc s (RowKept.startTy d) ty z = true) (fun _ _ _ edit safe => edit.typed safe) typed
 
 /-- An entry target typed on entry is typed after the row. -/
 theorem transfer (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
@@ -406,15 +384,42 @@ theorem transfer (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true)
   rw [typedAt_root (rootTy_kept d d.finalBoundary row saved hz)]
   exact typed_kept d row saved hz typed
 
+/-- A descriptor word a parameter selects on entry is one after the row. -/
+theorem transfer_word (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+    (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
+    (hz : z ∈ v.targets.getD []) {ty : Ty} (word : wordTyped d.R.tc d.m.store (RowKept.startTy d) ty z = true) :
+    wordTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) ty z = true :=
+  (wordTyped_congr (rootTy_kept d d.finalBoundary row saved hz) rfl).trans
+    (target_kept d row saved hz (placeTyped_of_word word)
+      (fun s => wordTyped d.R.tc s (RowKept.startTy d) ty z = true) (fun _ _ _ edit safe => edit.word safe) word)
+
 /-- A reached entry is typed after the row. -/
 theorem entry_after (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty}
     (param : d.b.params[k]? = some (x, t, .ref)) (row : d.b.inRow x = true) :
-    bindingTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.f.act t (entryName x) = true := by
+    argTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act x t (entryName x) = true := by
   obtain ⟨_, entries, _⟩ := inputFacts d
   have before := List.all_eq_true.mp entries k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp param).1)
-  simp only [param, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at before
-  have b0 := before.1
+  simp only [param, row, Bool.not_true, Bool.false_or] at before
   have same := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1 x
+  rcases Bool.or_eq_true_iff.mp before with b0 | word
+  case inr =>
+    obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
+    obtain ⟨q, sel, word⟩ := entry_selWord.mp word
+    refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr
+      ⟨unwritten, entry_selWord.mpr ⟨q, same.trans sel, ?_⟩⟩))
+    obtain ⟨v, saved, held⟩ := Option.bind_eq_some_iff.mp
+      (show (d.m.store.root? (.binding d.f.act (entryName x))).bind Held.sel? = some (.one q) by
+        rw [← sel]
+        simp only [rootSel]
+        cases d.m.store.root? (.binding d.f.act (entryName x)) with
+        | none => rfl
+        | some h => cases h <;> rfl)
+    have target : q ∈ v.targets.getD [] := by
+      cases v <;> simp [Held.sel?] at held
+      subst held
+      simp [Held.targets]
+    exact transfer_word d row saved target word
+  refine Bool.or_eq_true_iff.mpr (.inl ?_)
   rw [entry_selTyped] at b0 ⊢
   rw [same]
   cases hm : d.m.store.root? (.binding d.f.act (entryName x)) with
@@ -436,44 +441,19 @@ theorem entry_after (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty}
 
 /-- The entry part of `entriesTyped` after the row. -/
 theorem entry_or (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty} (param : d.b.params[k]? = some (x, t, .ref)) :
-    (!d.b.inRow x || bindingTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.f.act t (entryName x)) =
+    (!d.b.inRow x || argTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act x t (entryName x)) =
       true := by
   cases row : d.b.inRow x with
   | false => rfl
   | true => rw [Bool.not_true, Bool.false_or]; exact entry_after d param row
 
-/-- An argument temporary is typed after the row. -/
-theorem temp_after (d : RowContext C P Ty) (tails : RowTailSelections) {k : Nat} {x : String} {t : Ty}
-    (param : d.b.params[k]? = some (x, t, .ref)) :
-    bindingTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.f.act t (tempName "arg" k) = true := by
-  cases tail : d.node.evs.any Ev.isTailCall with
-  | true =>
-    obtain ⟨e, he, isTail⟩ := List.any_eq_true.mp tail
-    obtain ⟨fn, args, writes, dest, rfl⟩ : ∃ fn args writes dest, e = .call fn args writes dest true := by
-      cases e with
-      | call fn args writes dest tl =>
-        cases tl with
-        | true => exact ⟨fn, args, writes, dest, rfl⟩
-        | false => simp [Ev.isTailCall] at isTail
-      | _ => simp [Ev.isTailCall] at isTail
-    obtain ⟨pre, post, split⟩ := List.append_of_mem he
-    obtain ⟨s, prior, cut⟩ := (rowPrefixPositions C P Ty d).1 pre ⟨_, split.symm⟩
-    obtain ⟨fit, typed⟩ := d.tailTypingInput tails split cut
-    obtain ⟨v, sel, stored, held, sty⟩ := typed k x t param
-    exact temp_typed param fit stored held sty
-  | false =>
-    have empty := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
-    rw [tail, Bool.false_or] at empty
-    exact temp_unprepared empty
-
 end Run
 end EntriesTyped
 
-/-- Part 4d (#1573): reached entry references and reference argument
-temporaries select parts of their declared types after the row, given the
-self-call's argument selections (#1572's `RowTailSelections`). The proof
-reads the incoming frame only, never the row's output separation. -/
-theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped := by
+/-- Part 4d (#1573), `RowEntriesTyped`: reached entry references select parts
+of their declared types after the row. The proof reads the incoming frame
+only, never the row's output separation. -/
+theorem rowEntriesTyped : RowEntriesTyped := by
   intro C P Ty _ _ d
   apply List.all_eq_true.mpr
   intro k _
@@ -483,12 +463,6 @@ theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped :
     obtain ⟨x, t, mode⟩ := entry
     cases mode with
     | own => rfl
-    | ref =>
-      refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-      · exact EntriesTyped.entry_or d param
-      · exact EntriesTyped.temp_after d tails param
-
-/-- Part 4d (#1573): `RowEntriesTyped`. -/
-theorem rowEntriesTyped : RowEntriesTyped := rowEntriesTyped_of_tails rowTailSelections
+    | ref => exact EntriesTyped.entry_or d.toRowContext param
 
 end Kernel

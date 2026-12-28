@@ -4,7 +4,8 @@ import Whitefoot.StateProof.Bounds.Join
 /-!
 # Piece 7 of part L8's proofs: the bounds a join records (#900)
 
-`joinBoundsHold_of` proves `JoinBoundsHold` from `TransfersExtend`: each
+`wholeBoundsHold_of` proves the part of `JoinBoundsHold` that `joinWhole`
+gives, from that stage's own extension (`WholeExtends`): each
 bound a join records and each form it carries is true at an arrival that took
 an input the basis keeps, which that input's state covers.
 
@@ -141,31 +142,33 @@ structure Candidate (σ : StateSetting) (fork st : State σ) (g : RelFrame σ.to
 theorem Arrived.raw (h : Arrived st J v entry now history bs) {fork : State σ} {r : Rel} {sources : List Rel}
     (hr : st.readsValues (.rel r) = true) (ht : evalRel σ.toRelSetting fr r = some true)
     (hs : ∀ r ∈ sources, ∃ c ∈ fork.carried, c.rel = r) {barred : List String} {f : Form}
-    (hf : f ∈ (r.asBounds σ.toRelSetting).filterMap fun l =>
+    (hf : f ∈ (r.asBounds σ.toRelSetting).flatMap fun l =>
       let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
       let hits := named.filter (·.2.2 != 0)
-      if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) ||
-          barred.any (fun x => l.coeffOf x != 0) then none
-      else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
-                   state := true, const := -l.k, sources } : Form)) :
+      if hits.any (fun (_, _, c) => c != 1 && c != -1) || barred.any (fun x => l.coeffOf x != 0) then []
+      else (stateChoices hits).map fun choice =>
+        ({ F := Lin.rename (choice.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
+           state := true, const := -l.k, sources } : Form)) :
     f.state = true ∧ Candidate σ fork st frJ bs f := by
-  obtain ⟨l, hl, he⟩ := List.mem_filterMap.1 hf
+  obtain ⟨l, hl, he⟩ := List.mem_flatMap.1 hf
   dsimp only at he
   split at he
   · cases he
   · rename_i hno
-    have hno' : ((hitsOf bs l).isEmpty || (hitsOf bs l).any (fun (_, _, c) => c != 1 && c != -1) ||
+    have hno' : ((hitsOf bs l).any (fun (_, _, c) => c != 1 && c != -1) ||
         barred.any (fun x => l.coeffOf x != 0)) = false := Bool.eq_false_iff.2 hno
-    rw [Bool.or_eq_false_iff, Bool.or_eq_false_iff] at hno'
-    have he' : ({ F := Lin.rename (renOf bs l) { l with k := 0 }, state := true, const := -l.k, sources } : Form) =
-        f := Option.some.inj he
+    rw [Bool.or_eq_false_iff] at hno'
+    obtain ⟨hs', hc, he'⟩ := List.mem_map.1 he
+    replace he' : ({ F := Lin.rename (renOf hs') { l with k := 0 }, state := true, const := -l.k, sources } : Form) =
+        f := he'
+    obtain ⟨hne, hsub⟩ : hs' ≠ [] ∧ ∀ q ∈ hs', q ∈ hitsOf bs l := choice_mem hc
     have hold : ∀ p ∈ l.terms, ∀ y ∈ p.1.names, OldName st y :=
       fun p hp y hy => old_of_reads hr y ((asBounds_shape hl).2 p hp y hy)
     have hstJ : ConstantsInStore σ.toRelSetting frJ := h.stores
     obtain ⟨h1, h2⟩ := raw_good (constants_read h.wfJ hstJ) h.apart (h.move hr ht) hl
-      (fun p hp b hb => h.other (hold p hp) hb) hno'.1.1 (by
+      (fun p hp b hb => h.other (hold p hp) hb) hsub hne (by
         intro q hq
-        have h3 := List.any_eq_false.1 hno'.1.2 q hq
+        have h3 := List.any_eq_false.1 hno'.1 q hq
         obtain ⟨x, w, c⟩ := q
         dsimp only at h3 ⊢
         by_cases e : c = 1
@@ -175,10 +178,10 @@ theorem Arrived.raw (h : Arrived st J v entry now history bs) {fork : State σ} 
           · exact absurd (by simp [e, e']) h3)
     rw [← he']
     refine ⟨rfl, ⟨h1, h2.zero, fun _ => h2⟩, fun p hp => ?_, hs⟩
-    have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (renOf bs l) p.1, p.2) := hp
+    have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (renOf hs') p.1, p.2) := hp
     obtain ⟨q, hq, e⟩ := List.mem_map.1 hp'
     rw [← e]
-    rcases ren_atom bs l q.1 with ⟨_, _, b, hb, _, h3, _⟩ | h3
+    rcases ren_atom hsub q.1 with ⟨_, _, b, hb, _, h3, _⟩ | h3
     · exact Or.inl ⟨b, hb, h3⟩
     · right
       dsimp only
@@ -688,16 +691,44 @@ end
 
 end Bounds
 
+/-- `JoinExtends` of a join before it bounds the parts of its joined values. -/
+def WholeExtends (σ : StateSetting) : Prop :=
+  StateLaws σ →
+    ∀ (j : String) (fork : State σ) (inputs : List (State σ)), joinFormed j fork inputs = true →
+      (∀ s ∈ inputs, s.WellFormed = true) →
+      (joinWhole σ j fork inputs).WellFormed = true ∧
+      ∀ i s, inputs[i]? = some s →
+        (basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) →
+        State.ExtendsWhere (fun v => v.took j = some i) s (joinWhole σ j fork inputs)
+
+/-- `JoinBoundsHold` of a join before it bounds the parts of its joined
+values, whose bounds have no route. -/
+def WholeBoundsHold (σ : StateSetting) : Prop :=
+  ∀ (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
+    (a : ArrivalAt σ) (v : SValuation),
+    StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
+    inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
+    fork.facts ⊆ st.facts → fork.carried ⊆ st.carried → CarriedHold σ st v a.entry a.store a.history →
+    ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
+    basisContradictory σ st = false →
+    (∀ fact ∈ (joinWhole σ j fork inputs).facts, fact.source = .join →
+      (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
+      Holds σ.toRelSetting
+        (frameOf σ (joinWhole σ j fork inputs) (evalAll σ v (joinWhole σ j fork inputs)) a.entry a.store a.history)
+        fact.stated) ∧
+      CarriedHold σ (joinWhole σ j fork inputs) v a.entry a.store a.history
+
 open Bounds in
 open JoinStages (mem_joinRemaining) in
-/-- STATE-4: each bound a join records and each form it carries holds. -/
-theorem joinBoundsHold_of (hT : TransfersExtend) : JoinBoundsHold := by
-  intro σ j fork inputs i st a v laws hjf hin hi htook hcov hff hfc hcar hstores hkept
-  obtain ⟨hJ, hext⟩ := (hT σ (fun _ _ => false) laws).2.2.2.2.2.2 j fork inputs hjf hin
+/-- STATE-4: each bound a join records and each form it carries holds, before
+the bounds of parts. -/
+theorem wholeBoundsHold_of {σ : StateSetting} (hE : WholeExtends σ) : WholeBoundsHold σ := by
+  intro j fork inputs i st a v laws hjf hin hi htook hcov hff hfc hcar hstores hkept
+  obtain ⟨hJ, hext⟩ := hE laws j fork inputs hjf hin
   have F := formed_of laws hjf
   have hst := mem_joinRemaining.2 ⟨hi, hkept⟩
   have hstin := List.mem_of_getElem? hi
-  have hkeep : ∀ i s, (i, s) ∈ joinRemaining σ inputs → ∀ n ∈ s.nodes, n ∈ (join σ j fork inputs).nodes :=
+  have hkeep : ∀ i s, (i, s) ∈ joinRemaining σ inputs → ∀ n ∈ s.nodes, n ∈ (joinWhole σ j fork inputs).nodes :=
     fun i s hs => (hext i s (mem_joinRemaining.1 hs).1 (Or.inl (mem_joinRemaining.1 hs).2)).1
   have hvt : v.took j = some i := by rw [hcov.1]; exact htook
   obtain ⟨T, bs, barred, P⟩ := joinPlaces_of laws F hin hJ hkeep hst hvt
@@ -708,11 +739,11 @@ theorem joinBoundsHold_of (hT : TransfersExtend) : JoinBoundsHold := by
   have hinp : ∀ {i : Nat} {s : State σ}, (i, s) ∈ joinRemaining σ inputs → s ∈ inputs :=
     fun h => List.mem_of_getElem? (mem_joinRemaining.1 h).1
   have hw := hin st hstin
-  have A : Arrived st (join σ j fork inputs) v a.entry a.store a.history bs :=
+  have A : Arrived st (joinWhole σ j fork inputs) v a.entry a.store a.history bs :=
     { wf := hw, wfJ := hJ, sub := hkeep i st hst, facts := hcov.2.2.2.2, carried := hcar, stores := hstores,
       apart := P.apart, joined := P.joined }
   have hcand : ∀ f ∈ joinForms σ fork (joinRemaining σ inputs) bs barred, Bounds.Candidate σ fork st
-      (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history) bs f :=
+      (frameOf σ (joinWhole σ j fork inputs) (evalAll σ v (joinWhole σ j fork inputs)) a.entry a.store a.history) bs f :=
     fun f hf => A.candidate hff hfc (fun _ s hs => hin s (hinp hs)) (fun _ s hs => hforkin s (hinp hs))
       (hforkin st hstin) P.x0 hf
   have key := joinBounds_hold (st := T) (j := j) P.apart (fun f hf => (hcand f hf).ok) fun f hf c hc => by

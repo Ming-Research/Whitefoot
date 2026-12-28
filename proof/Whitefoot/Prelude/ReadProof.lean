@@ -18,15 +18,31 @@ namespace Kernel.Prelude
 set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 
+/-! `parseFence` as its two steps over any lexer and recognizer. Proved of
+`formSegment` and `derive` themselves, the kernel's check of `parse_of` took
+most of this module's time and memory; of variables it cannot unfold them. -/
+
+private def parseWith {α ε ε' : Type} (form : α → Except ε (List Tok))
+    (tree : List Tok → Except ε' Tree) (x : α) : Option Tree := do
+  let ts ← (form x).toOption
+  (tree ts).toOption
+
+private theorem parseWith_eq {α ε ε' : Type} {form : α → Except ε (List Tok)}
+    {tree : List Tok → Except ε' Tree} {x : α} {ts : List Tok} {t : Tree}
+    (forms : form x = .ok ts) (trees : tree ts = .ok t) : parseWith form tree x = some t := by
+  unfold parseWith
+  rw [forms]
+  simp only [Except.toOption, Option.bind_eq_bind, Option.bind_some, trees]
+
 /-- The three steps of `parseFence`, over any text. Stated of variables, the
 proof cannot start evaluating the recognizer on the fence, which exhausts
 the memory. -/
 private theorem parse_of {lines : List String} {bs : Bytes} {ts : List Tok} {t : Tree}
     (bytes : bytesOf ("\n".intercalate lines) = bs) (forms : formSegment 0 bs = .ok ts)
-    (tree : derive "program" ts = .ok t) : parseFence lines = some t := by
-  unfold parseFence
-  rw [bytes, forms]
-  simp only [Except.toOption, Option.bind_eq_bind, Option.bind_some, tree]
+    (tree : derive "program" ts = .ok t) : parseFence lines = some t :=
+  have split : parseFence lines =
+      parseWith (formSegment 0) (derive "program") (bytesOf ("\n".intercalate lines)) := rfl
+  split.trans (bytes ▸ parseWith_eq (bytes.symm ▸ forms) tree)
 
 /-- The recognizer's tree of the fence is that of its items. -/
 theorem fence_parses : parseFence functionLines = some (.node "program" (CTree.toTreeList fenceItems)) :=

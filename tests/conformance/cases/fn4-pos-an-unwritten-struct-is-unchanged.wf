@@ -1,0 +1,22 @@
+struct Two {
+  low: u64;
+  high: u64;
+}
+
+interface Keep {
+  fn keep(pair: &Two) -> result: unit writes(pair) contract {
+    ensures pair^ unchanged;
+  };
+}
+
+fn act(pair: &Two) -> result: unit pure {
+  return unit;
+}
+
+binding Act : Keep {
+  keep = act;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

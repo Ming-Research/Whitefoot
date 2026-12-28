@@ -109,8 +109,8 @@ theorem part_fit_except {n : Nat} {ex : List Path}
     | none => simp [hv, ht] at hb
     | some fields =>
       simp only [partTy, hv, ht, Option.getD_some] at hi
-      simp only [hv, ht] at hb
-      obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb hi (by simpa using kept)
+      simp only [hv, ht, Bool.and_eq_true] at hb
+      obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb.2 hi (by simpa using kept)
       exact ⟨w, by simp [Owned.at?, hget], by simpa using hfit⟩
 
 /-- A map that fits but at the relative paths `ex` has the parts of a map. The
@@ -144,7 +144,7 @@ theorem entry_fit_except {n j : Nat} {holes : List Path} {s : Sparse}
   cases hq : s.find? j with
   | none =>
     have eq : some (Owned.agg false 0 .nil) = some w := by
-      rw [← read]; simp [Sparse.get, hq, Sparse.unpack]
+      rw [← read]; simp [Sparse.get, hq, Sparse.unpack, Sparse.absent, Sparse.fits_numbers s 0 fits]
     rw [← Option.some.inj eq]
     exact fitsF_with_holes tc n e _ _ absent
   | some qs =>
@@ -155,7 +155,8 @@ theorem entry_fit_except {n j : Nat} {holes : List Path} {s : Sparse}
       rw [← read]
       cases qs with
       | nil => exact absurd rfl ne
-      | vacant _ | full _ _ => simp [Sparse.get, hq, Sparse.unpack]
+      | vacant _ | full _ _ =>
+        simp [Sparse.get, hq, Sparse.unpack, Sparse.present, Sparse.fits_numbers s 0 fits]
     rw [← Option.some.inj eq]
     exact fit
 
@@ -174,7 +175,7 @@ theorem storage_fit_except {n : Nat} {ex : List Path}
   · obtain ⟨cap, s, rfl, absent, fits⟩ := keyed_fit_except hf top he keyed
     exact ⟨.inl keyed, fun j w ha kept => entry_fit_except absent fits (map_read.symm.trans ha) kept⟩
   simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, keyed] at hf
-  obtain ⟨hw, hs⟩ := hf.2
+  obtain ⟨hw, hs, _⟩ := hf.2
   refine ⟨.inr hw, ?_⟩
   intro j w ha kept
   split at hs

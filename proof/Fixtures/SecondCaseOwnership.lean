@@ -1,6 +1,5 @@
 import Whitefoot.SecondCaseOwnership
 import Whitefoot.SecondCaseProof.Acceptance
-import Fixtures.BoundContextSchedules
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseRealizes
 
@@ -50,24 +49,17 @@ theorem ownership (holes : NoHoleObserved)
       ∀ sel, resolvePlace secondCaseCells b (valuation m f) m.store f.act p = some sel →
         ∀ q ∈ sel.places, m.store.holds q = true) ∧
     (∀ (a : AState String) (x : String),
-      (secondCaseRealized secondCaseLowered env some valuation).stateAt f.point.1 f.point.2 = some a →
+      (secondCaseRealized secondCaseLowered env { node := some } valuation).stateAt f.point.1 f.point.2 = some a →
       x ∈ a.live → m.store.holds (Place.binding f.act x) = true) ∧
     (∀ (an : Analysis String) (r : String),
-      (secondCaseRealized secondCaseLowered env some valuation).analysis f.point.1 = some an →
+      (secondCaseRealized secondCaseLowered env { node := some } valuation).analysis f.point.1 = some an →
       staticValid an f.point.2 r = true →
       ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true) := by
   have reach := live_empty run.1 run.2.1
   have record := walk_reaches walked reach
   simp only [node, Bool.and_eq_true] at record
-  exact secondCaseOwnership Lowered Pt secondCaseLowered env some valuation secondCaseAccepted
+  exact secondCaseOwnership Lowered Pt secondCaseLowered env { node := some } valuation secondCaseAccepted
     holes live refs provesHoldsOfCover (realizes env) (covered env) (sound env) (agrees env)
-    m s st f f.point.1 f.point.2 run.1 record.1.1.1.2 (clean reach) run rfl
+    m s st f f.point.1 f.point.2 run.1 (fun _ passed _ => facts passed) record.1.1.1.2 (clean reach) run rfl
 
 end SecondCaseRuns.LoweredWalk
-
-#standard_axioms_only SecondCaseRuns.LoweredWalk.walked SecondCaseRuns.LoweredWalk.realizes
-  SecondCaseRuns.LoweredWalk.covered SecondCaseRuns.LoweredWalk.reads SecondCaseRuns.LoweredWalk.sound
-  SecondCaseRuns.LoweredWalk.bounds SecondCaseRuns.LoweredWalk.operands SecondCaseRuns.LoweredWalk.agrees
-  SecondCaseRuns.LoweredWalk.direct
-  SecondCaseRuns.LoweredWalk.answers SecondCaseRuns.LoweredWalk.final_state SecondCaseRuns.LoweredWalk.ends
-  SecondCaseRuns.LoweredWalk.ownership

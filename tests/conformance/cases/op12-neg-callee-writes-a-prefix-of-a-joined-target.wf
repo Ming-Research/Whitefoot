@@ -1,0 +1,26 @@
+struct Counter {
+  value: u64;
+}
+
+fn recomputed(current: u64, holder: &Box<Counter>) -> result: u64 writes(holder) {
+  set holder^.inner = Counter(value: 0_u64);
+  return current;
+}
+
+fn turn(c: Bool) -> result: unit pure {
+  doc "The updated place is in either cell, and the callee writes one of them whole, a proper prefix of the place the update may write.";
+  let first = Counter(value: 1_u64);
+  let x = box_new::<Counter>(value: first);
+  let second = Counter(value: 2_u64);
+  let w = box_new::<Counter>(value: second);
+  let r = &x.inner.value;
+  if c {
+    set r = &w.inner.value;
+  }
+  set r^ = recomputed(current: r^, holder: &x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

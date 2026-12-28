@@ -8,7 +8,8 @@ import Whitefoot.OwnProofs.ReleaseWalks
 # Part L4, block H, part 3 (#1038) — the handles a store holds
 
 How a write, a dropped activation, the arguments of a new activation and the
-end of a handle change the number of handles a machine's store holds.
+end of a handle change the number of handles a machine's store holds, and
+where the end of a handle and a release are defined.
 `StrandCount.lean` joins these into the count of a run's machines.
 -/
 
@@ -25,11 +26,11 @@ theorem HandlesCountedIn.terminate {C P : Type} [Code C P] {c : C} {env : Env}
   exact hc o ob (by simpa only [Machine.obj?, hobjs] using ho) hl
 
 /-- A pointwise proof at reached machines supplies the count throughout
-the execution. Only reachability changes when taking a prefix. -/
+the execution, each machine passed being reached (`Realized.ReachedWith.earlier`). -/
 theorem counted_of_reached {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (h : ∀ m, R.Reached m → HandlesCountedIn m) {m : Machine P} (hr : R.Reached m) :
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=
-  fun m₀ hp => h m₀ ⟨hr.1, hr.2.1, hp.1, hr.2.2.2⟩
+  fun m₀ hp => h m₀ (hr.earlier hp.1 hp.2)
 
 namespace HandleCount
 
@@ -46,7 +47,8 @@ def heldCount (o : ObjId) : Option Held → Nat
   | none => 0
   | some h => h.handleList.count o
 
-private def valueCount (o : ObjId) (v : Option Owned) : Nat :=
+/-- How often a part of a value holds a handle of `o`. -/
+def valueCount (o : ObjId) (v : Option Owned) : Nat :=
   heldCount o (v.map Held.owned)
 
 private theorem part_set {ps qs : Parts} {i : Nat} {w : Option Owned}
@@ -71,11 +73,20 @@ private theorem part_set {ps qs : Parts} {i : Nat} {w : Option Owned}
       simp only [Parts.get?, Parts.handles, List.count_append]
       omega
 
-private theorem sparse_count (o : ObjId) (x : Option Parts) :
-    valueCount o (Sparse.unpack x) = Sparse.count o x := by
+private theorem sparse_count (o : ObjId) (k : EntryDefault) (i : Nat) (x : Option Parts) :
+    valueCount o (Sparse.unpack k i x) = Sparse.count o x := by
   cases x with
-  | none => rfl
-  | some ps => cases ps <;> rfl
+  | none =>
+    show (Sparse.absent k i).handles.count o = 0
+    rw [Sparse.absent_handles]
+    rfl
+  | some ps =>
+    by_cases empty : ps = .nil
+    · subst empty
+      rfl
+    rw [Sparse.unpack_present empty]
+    show (Sparse.present k ps).handles.count o = ps.handles.count o
+    rw [Sparse.present_handles]
 
 private theorem keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned}
     (h : s.set? i w = some v) (o : ObjId) :
@@ -85,7 +96,8 @@ private theorem keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned}
   rw [Sparse.get, ← Sparse.unpack_pack hu, sparse_count, sparse_count]
   exact Sparse.put_count o s i u
 
-private theorem value_set {v v' : Owned} {w : Option Owned} {path : Path}
+/-- A path's write changes the handles of the whole by those of the part. -/
+theorem value_set {v v' : Owned} {w : Option Owned} {path : Path}
     (h : v.setAt path w = some v') (o : ObjId) :
     v'.handles.count o + valueCount o (v.at? path) =
       v.handles.count o + valueCount o w := by
@@ -284,23 +296,63 @@ theorem kinds_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
   · simp [h, ho, hk]
   · cases m.obj? q <;> simp [h]
 
+/-- Whether the life of a recorded object goes on. -/
+def life (m : Machine P) (o : ObjId) : Option Bool := (m.obj? o).map Obj.live
+
+theorem life_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (q : ObjId) :
+    life (m.setObj o v) q = if q = o then some v.live else life m q := by
+  have he : (m.setObj o v).obj? q = (m.obj? q).map (fun x => if q = o then v else x) :=
+    ReleaseTrace.lookup_set m.objects o q v
+  unfold life
+  rw [he]
+  by_cases h : q = o
+  · simp [h, ho]
+  · cases m.obj? q <;> simp [h]
+
+theorem life_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (q : ObjId) :
+    life (m.emit y ks) q = life m q := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem life_keep {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (same : v.live = ob.live) (q : ObjId) :
+    life (m.setObj o v) q = life m q := by
+  rw [life_set ho]
+  split
+  · rename_i eq
+    rw [eq, same]
+    simp [life, ho]
+  · rfl
+
 /-- A machine after the handles `os` have ended, `ps` the ends of life owed
-for the objects whose last handle was among them. -/
-structure Ends (m m' : Machine P) (os : List ObjId) (ps : List Pending) : Prop where
+for the objects whose last handle was among them; that of a shared one names
+the receiver `r`, which the end of a close gives. -/
+structure Ends (m m' : Machine P) (os : List ObjId) (ps : List Pending) (r : Option Place := none) : Prop where
   balance : ∀ o, m'.outstanding o + os.count o = m.outstanding o
   kinds : SameKinds m m'
+  lives : ∀ o, life m' o = life m o
   store : m'.store = m.store
   walks : m'.walks = m.walks
   strands : m'.strands = m.strands
   ended : m'.ended = m.ended
   source : m'.endedByHost = m.endedByHost
-  due : ∀ o, m'.outstanding o = 0 → m.outstanding o ≠ 0 → Pending.endOfLife o none ∈ ps
-  only : ∀ p ∈ ps, ∃ o, p = Pending.endOfLife o none
+  due : ∀ o, m'.outstanding o = 0 → m.outstanding o ≠ 0 → ∃ r, Pending.endOfLife o r ∈ ps
+  only : ∀ p ∈ ps, ∃ o ∈ os, p = Pending.endOfLife o none ∨
+    p = Pending.endOfLife o r ∧ ∃ ob, m'.obj? o = some ob ∧ ob.kind = .shared
   done : ∀ o r, Pending.endOfLife o r ∈ ps → (m'.obj? o).isSome = true ∧ m'.outstanding o = 0
 
 theorem Ends.empty (m : Machine P) : Ends m m [] [] :=
-  ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne, fun _ h => (nomatch h),
+  ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne, fun _ h => (nomatch h),
     fun _ _ h => (nomatch h)⟩
+
+/-- What the ends of handles no close receives owe names no receiver. -/
+theorem Ends.unreceived {os : List ObjId} {ps : List Pending} (h : Ends m m' os ps) :
+    ∀ p ∈ ps, ∃ o, p = Pending.endOfLife o none := fun p hp =>
+  (h.only p hp).imp fun _ is => is.2.elim id And.left
+
+/-- What the ends of handles owe are ends of life. -/
+theorem Ends.lifes {os : List ObjId} {ps : List Pending} {r : Option Place} (h : Ends m m' os ps r) :
+    ∀ p ∈ ps, ∃ o r, p = Pending.endOfLife o r := fun p hp =>
+  (h.only p hp).imp fun _ is => is.2.elim (fun eq => ⟨_, eq⟩) fun is => ⟨_, is.1⟩
 
 private theorem one_balance {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
     (hn : ob.handles ≠ 0) (s : StrandId) (q : ObjId) :
@@ -317,8 +369,8 @@ private theorem one_balance {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
     omega
   · simp [h, Ne.symm h]
 
-theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
-    (h : endHandle m s o none = .ok (m', p)) : Ends m m' [o] p := by
+theorem one_end {s : StrandId} {o : ObjId} {p : List Pending} {r : Option Place}
+    (h : endHandle m s o r = .ok (m', p)) : Ends m m' [o] p r := by
   simp only [endHandle] at h
   split at h
   · cases h
@@ -334,16 +386,16 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
         have one : [o].count o = 1 := by simp
         rw [was, one] at sum
         exact Nat.eq_sub_of_add_eq sum
-      have base : ∀ ps, (ob.handles - 1 = 0 → Pending.endOfLife o none ∈ ps) →
-          (∀ p ∈ ps, ∃ o, p = Pending.endOfLife o none) →
+      have base : ∀ ps, (ob.handles - 1 = 0 → ∃ r, Pending.endOfLife o r ∈ ps) →
+          (∀ p ∈ ps, p = .endOfLife o (if ob.kind == .shared then r else none)) →
           (∀ q r, Pending.endOfLife q r ∈ ps → q = o ∧ ob.handles - 1 = 0) →
-          Ends m ((m.setObj o v).emit s [.handleEnd o]) [o] ps := by
+          Ends m ((m.setObj o v).emit s [.handleEnd o]) [o] ps r := by
         intro ps due only done
         have kinds : SameKinds m ((m.setObj o v).emit s [.handleEnd o]) := by
           have hk := kinds_set ho v rfl
           unfold Machine.emit
           split <;> exact hk
-        refine ⟨one_balance ho some_ s, kinds, ?_, ?_, ?_, ?_, ?_, fun q zero ne => ?_, only, fun q r hp => ?_⟩
+        refine ⟨one_balance ho some_ s, kinds, fun q => (life_emit _ _ _ q).trans (life_keep ho v rfl q), ?_, ?_, ?_, ?_, ?_, fun q zero ne => ?_, fun p hp => ⟨o, List.mem_singleton_self o, ?_⟩, fun q r hp => ?_⟩
         · unfold Machine.emit; split <;> rfl
         · unfold Machine.emit; split <;> rfl
         · unfold Machine.emit; split <;> rfl
@@ -356,6 +408,15 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
             have none_ : [o].count q = 0 := by simp [Ne.symm eq]
             rw [none_] at sum
             exact absurd (sum.symm.trans zero) ne
+        · have eq := only p hp
+          by_cases shared : ob.kind = .shared
+          · rw [show (if ob.kind == .shared then r else none) = r by simp [shared]] at eq
+            have same := kinds o
+            rw [ho] at same
+            obtain ⟨ob', here, kind⟩ := Option.map_eq_some_iff.mp same
+            exact .inr ⟨eq, ob', here, kind.trans shared⟩
+          · rw [show (if ob.kind == .shared then r else none) = none by simp [shared]] at eq
+            exact .inl eq
         · obtain ⟨rfl, zero⟩ := done q r hp
           have here := congrArg Option.isSome (kinds q)
           rw [Option.isSome_map, Option.isSome_map, ho] at here
@@ -363,12 +424,49 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
       split at h
       · rename_i zero
         cases h
-        exact base _ (fun _ => by simp) (fun p hp => ⟨o, by simpa using hp⟩)
+        exact base _ (fun _ => ⟨_, List.mem_cons_self⟩) (fun p hp => List.mem_singleton.mp hp)
           (fun q r hp => ⟨(Pending.endOfLife.inj (List.mem_singleton.mp hp)).1, by simpa using zero⟩)
       · rename_i more
         cases h
         exact base _ (fun zero => absurd zero (by simpa using more)) (fun p hp => by cases hp)
           (fun q r hp => by cases hp)
+
+/-- What ends the handles `os` and then the handles `os'` ends them all. -/
+theorem Ends.trans {m₁ : Machine P} {os os' : List ObjId} {ps qs : List Pending} (a : Ends m m₁ os ps)
+    (b : Ends m₁ m' os' qs) : Ends m m' (os ++ os') (ps ++ qs) := by
+  refine ⟨?_, fun q => (b.kinds q).trans (a.kinds q),
+    fun q => (b.lives q).trans (a.lives q), b.store.trans a.store,
+    b.walks.trans a.walks, b.strands.trans a.strands, b.ended.trans a.ended,
+    b.source.trans a.source, ?_, ?_, ?_⟩
+  · intro q
+    rw [← a.balance q, ← b.balance q, List.count_append]
+    omega
+  · intro q zero ne
+    by_cases mid : m₁.outstanding q = 0
+    · exact (a.due q mid ne).imp fun _ => List.mem_append_left _
+    · exact (b.due q zero mid).imp fun _ => List.mem_append_right _
+  · intro x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · obtain ⟨q, mem, is⟩ := a.only x hx
+      exact ⟨q, List.mem_append_left _ mem, .inl (is.elim id And.left)⟩
+    · obtain ⟨q, mem, is⟩ := b.only x hx
+      exact ⟨q, List.mem_append_right _ mem, .inl (is.elim id And.left)⟩
+  · intro q r hq
+    rcases List.mem_append.mp hq with hq | hq
+    · obtain ⟨here, zero⟩ := a.done q r hq
+      have same := congrArg Option.isSome (b.kinds q)
+      rw [Option.isSome_map, Option.isSome_map] at same
+      have sum := b.balance q
+      rw [zero] at sum
+      exact ⟨same.trans here, Nat.eq_zero_of_add_eq_zero_right sum⟩
+    · exact b.done q r hq
+
+/-- What a strand records ends no handle. -/
+theorem Ends.emit (m : Machine P) (y : StrandId) (ks : List EvKind) : Ends m (m.emit y ks) [] [] := by
+  unfold Machine.emit
+  split
+  all_goals exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne,
+    fun _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
 
 theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
     (h : endHandles m s os = .ok (m', p)) : Ends m m' os p := by
@@ -385,33 +483,148 @@ theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
         obtain ⟨m2, p2⟩ := r
         simp only [endHandles, h1, h2] at h
         cases h
-        have a := one_end h1
-        have b := ih h2
-        refine ⟨?_, fun q => (b.kinds q).trans (a.kinds q), b.store.trans a.store,
-          b.walks.trans a.walks, b.strands.trans a.strands, b.ended.trans a.ended,
-          b.source.trans a.source, ?_, ?_, ?_⟩
-        · intro q
-          rw [← a.balance q, ← b.balance q]
-          change m'.outstanding q + ([o] ++ os).count q = _
-          rw [List.count_append]
-          omega
-        · intro q zero ne
-          by_cases mid : m1.outstanding q = 0
-          · exact List.mem_append_left _ (a.due q mid ne)
-          · exact List.mem_append_right _ (b.due q zero mid)
-        · intro x hx
-          rcases List.mem_append.mp hx with hx | hx
-          · exact a.only x hx
-          · exact b.only x hx
-        · intro q r hq
-          rcases List.mem_append.mp hq with hq | hq
-          · obtain ⟨here, zero⟩ := a.done q r hq
-            have same := congrArg Option.isSome (b.kinds q)
-            rw [Option.isSome_map, Option.isSome_map] at same
-            have sum := b.balance q
-            rw [zero] at sum
-            exact ⟨same.trans here, Nat.eq_zero_of_add_eq_zero_right sum⟩
-          · exact b.done q r hq
+        exact (one_end h1).trans (ih h2)
+
+/-- The completion of an atomic statement ends a handle of each object it
+holds. -/
+theorem complete_ends {s : StrandId} {os : List ObjId} {ps : List Pending}
+    (h : completeStatement m s os = .ok (m', ps)) : Ends m m' os ps := by
+  induction os generalizing m m' ps with
+  | nil => cases h; exact Ends.empty _
+  | cons o os ih =>
+    simp only [completeStatement] at h
+    split at h
+    · cases h
+    · rename_i first
+      split at h
+      · cases h
+      · rename_i rest
+        cases h
+        exact ((Ends.emit m s [.atomicEnd o]).trans (one_end first)).trans (ih rest)
+
+theorem outstanding_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (o : ObjId) :
+    (m.emit y ks).outstanding o = m.outstanding o := by
+  unfold Machine.emit
+  split <;> rfl
+
+/-! ## Ends that are defined -/
+
+/-- An object with a handle that has not ended is one the machine made. -/
+theorem counted_object {o : ObjId} (h : m.outstanding o ≠ 0) :
+    ∃ ob, m.obj? o = some ob ∧ ob.handles ≠ 0 := by
+  unfold Machine.outstanding at h
+  cases ho : m.obj? o with
+  | none =>
+    rw [ho] at h
+    exact (h rfl).elim
+  | some ob =>
+    rw [ho] at h
+    exact ⟨ob, rfl, h⟩
+
+/-- A handle ends where its object has one. -/
+theorem endHandleOk (s : StrandId) {o : ObjId} (h : m.outstanding o ≠ 0) (r : Option Place := none) :
+    ∃ n pend, endHandle m s o r = .ok (n, pend) := by
+  obtain ⟨ob, ho, pos⟩ := counted_object h
+  have more : (ob.handles == 0) = false := beq_eq_false_iff_ne.mpr pos
+  simp only [endHandle, ho, more, Bool.false_eq_true, ↓reduceIte]
+  split <;> exact ⟨_, _, rfl⟩
+
+/-- A statement completes where each object it holds has a handle that has not
+ended. -/
+theorem completeStatementOk {s : StrandId} {os : List ObjId} (once : os.Nodup) (h : ∀ o ∈ os, m.outstanding o ≠ 0) :
+    ∃ r, completeStatement m s os = .ok r := by
+  induction os generalizing m with
+  | nil => exact ⟨_, rfl⟩
+  | cons o os ih =>
+    obtain ⟨here, once⟩ := List.nodup_cons.mp once
+    obtain ⟨n, p, first⟩ := endHandleOk (m := m.emit s [.atomicEnd o]) s (o := o)
+      (by rw [outstanding_emit]; exact h o List.mem_cons_self)
+    obtain ⟨⟨n', q⟩, rest⟩ := ih (m := n) once fun q hq => by
+      have sum := (one_end first).balance q
+      have ne : o ≠ q := fun eq => here (eq ▸ hq)
+      have zero : [o].count q = 0 := by simp [ne]
+      rw [zero, outstanding_emit, Nat.add_zero] at sum
+      rw [sum]
+      exact h q (List.mem_cons_of_mem _ hq)
+    exact ⟨(n', p ++ q), by simp only [completeStatement, first, rest]⟩
+
+/-- A statement begins where each object it names has a handle that has not
+ended. -/
+theorem beginStatementsOk {s : StrandId} {os : List ObjId} (h : ∀ o ∈ os, m.outstanding o ≠ 0) :
+    ∃ n, beginStatements m s os = .ok n := by
+  induction os generalizing m with
+  | nil => exact ⟨_, rfl⟩
+  | cons o os ih =>
+    obtain ⟨ob, found, pos⟩ := counted_object (h o List.mem_cons_self)
+    have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
+    simp only [beginStatements, beginStatement, found, more, ↓reduceIte]
+    refine ih fun q hq => ?_
+    rw [outstanding_emit, ReleaseTrace.outstanding_set found]
+    split
+    · exact Nat.succ_ne_zero _
+    · exact h q (List.mem_cons_of_mem _ hq)
+
+/-- A list without repetition holds each member once. -/
+theorem nodup_count {l : List ObjId} (once : l.Nodup) (q : ObjId) :
+    l.count q = if l.contains q then 1 else 0 := by
+  induction l with
+  | nil => rfl
+  | cons o l ih =>
+    obtain ⟨new, once⟩ := List.nodup_cons.mp once
+    have rest := ih once
+    by_cases same : o = q
+    · subst same
+      have none_ : l.count o = 0 := List.count_eq_zero.mpr new
+      simp [none_]
+    · have other : ¬ q = o := fun eq => same eq.symm
+      rw [List.count_cons_of_ne same, rest]
+      simp [other]
+
+/-- Handles end one by one where each object counts as many as the list
+names. -/
+theorem endHandlesOk (s : StrandId) :
+    ∀ (os : List ObjId) (m : Machine P), (∀ o, os.count o ≤ m.outstanding o) →
+      ∃ n pend, endHandles m s os = .ok (n, pend)
+  | [], m, _ => ⟨m, [], rfl⟩
+  | o :: os, m, bound => by
+    have here := bound o
+    rw [List.count_cons_self] at here
+    obtain ⟨m₁, p₁, first⟩ := endHandleOk (m := m) (o := o) s (by omega)
+    have balance := (one_end first).balance
+    obtain ⟨n, p₂, rest⟩ := endHandlesOk s os m₁ fun x => by
+      have b := bound x
+      have e := balance x
+      rw [show o :: os = [o] ++ os from rfl, List.count_append] at b
+      omega
+    exact ⟨n, p₁ ++ p₂, by simp only [endHandles, first, rest]⟩
+
+/-- A walk that visits the handles of the value at a place names no object more
+often than the store does. -/
+theorem walk_count {s t : Store} {p : Place} {walk : Owned → List ObjId} {v : Owned} (unique : Unique s)
+    (get : s.get? p = some (.owned v)) (put : s.put p none = some t) (visits : Visits (walk v) v) (o : ObjId) :
+    (walk v).count o ≤ (storeHandles s).count o := by
+  rw [visits.count_eq]
+  have c := put_count unique put o
+  rw [get] at c
+  change (storeHandles t).count o + v.handles.count o = (storeHandles s).count o + 0 at c
+  omega
+
+/-- A release whose place holds a value and can be cleared is defined where
+its walk's handles are counted. -/
+theorem releaseRuns {st : Strand P} {p : Place} {walk : Owned → List ObjId} {held : Held}
+    {store : Store} (get : m.store.get? p = some held) (put : m.store.put p none = some store)
+    (count : ∀ v, held = .owned v → ∀ o, (walk v).count o ≤ m.outstanding o) :
+    ∃ n e, pendingStep m st (.release p walk) = .next n e := by
+  obtain ⟨m', pend, rel⟩ : ∃ m' pend, release walk m st.id p = .ok (m', pend) := by
+    simp only [release, get, put]
+    cases held with
+    | ref r => exact ⟨_, _, rfl⟩
+    | range r q => exact ⟨_, _, rfl⟩
+    | owned v =>
+      refine endHandlesOk st.id _ _ fun o => Nat.le_trans (count v rfl o) (Nat.le_of_eq ?_)
+      split <;> simp only [outstanding_emit] <;> rfl
+  simp only [pendingStep, rel]
+  exact ⟨_, _, rfl⟩
 
 /-! ## The activations a store holds bindings of -/
 

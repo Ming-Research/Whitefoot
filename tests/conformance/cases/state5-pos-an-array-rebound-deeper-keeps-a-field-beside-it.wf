@@ -1,0 +1,31 @@
+struct Leaf {
+  low: Array<u64, 2>;
+  high: Array<u64, 2>;
+  one: u64;
+}
+
+struct Box1 {
+  pair: Leaf;
+}
+
+struct Shelf {
+  pair: Leaf;
+  box1: Box1;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let low = array_filled::<u64, 2>(value: 2_u64);
+  let c = Leaf(low: low, high: low, one: 2_u64);
+  let b = Box1(pair: c);
+  let s = Shelf(pair: c, box1: b);
+  let x = &s.pair.low;
+  for (i in 0_u64..n) {
+    set x^[0_u64] = 0_u64;
+    set x = &s.box1.pair.low;
+  }
+  return 10_u64 / s.pair.one;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

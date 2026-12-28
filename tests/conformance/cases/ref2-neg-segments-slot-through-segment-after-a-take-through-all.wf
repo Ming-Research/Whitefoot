@@ -1,0 +1,27 @@
+fn probe(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  doc "REF-2, OP-10: take_back removes from the window reached through all, and the slot reference was formed under the same window reached through its segment.";
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let one = &outer^[0_u64];
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if all^[0_u64].len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &one^[0_u64][0_u64];
+  let got = take_back(window: &all^[0_u64]);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

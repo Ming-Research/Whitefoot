@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.ExitPending
+import Whitefoot.OwnProofs.ExitScopeOwn
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
 
 /-!
@@ -197,6 +198,8 @@ private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → 
     (ok : (ctl.realizable || ctl.concurrent) = true)
     (exit : ∀ ends rs next, ctl = .scopeExit ends rs next →
       QueueEnded D (queued rs))
+    (tail : ∀ entry args rs, ctl = .tail entry args rs →
+      QueueEnded D (queued rs ++ [.drop f.act]))
     (hc : applyControl env m st f callers ctl accs eff = .next n e) : Dead D n.strands := by
   cases ctl
   case goto => rw [goto_strands hc]; apply h.empty; exact empty
@@ -205,7 +208,8 @@ private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → 
     split at hc
     · cases hc
       rw [setStrand_strands]
-      have same : (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]).strands = m.strands := by
+      have same : (if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]).strands = m.strands := by
         split
         · rfl
         · exact Machine.emit_strands ..
@@ -245,6 +249,31 @@ private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → 
       exact QueueEnded.append
         (QueueEnded.of_entries (hD y rfl) (OtherStep.complete_ended he).2) base
     · cases hc
+  case close handle dest next =>
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i y ys he
+      cases hc
+      rw [setStrand_strands, OwnStep.close_strands he]
+      apply h.set
+      have base : QueueEnded D st.pending := by
+        rw [empty]
+        exact QueueEnded.nil
+      exact QueueEnded.append
+        (QueueEnded.of_entries (hD y rfl) (OtherStep.close_ended he).2) base
+    · cases hc
+  case input => rw [ctlInput_strands hc]; apply h.empty; exact empty
+  case host =>
+    obtain ⟨_, same, _⟩ := ctlHost_strands hc
+    rw [same]
+    apply h.empty
+    exact empty
+  case endExecution => rw [ctlEnd_strands hc]; exact h
+  case tail entry args rel =>
+    rw [tail_strands hc]
+    apply h.set
+    simp only [empty, List.nil_append, List.map_map, Function.comp_def, Strand.reached_nil red]
+    exact tail entry args rel rfl
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 variable [Code C P]
@@ -267,7 +296,8 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
       (st := { st with steps := st.steps + 1, pending := ps }) hp hD h old.tail step
   | nil =>
     rcases shape.mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩
+        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, mode⟩
     · rw [stepStrand_row hend hs hc hex hp mode] at step
       unfold rowStep at step
       have hr : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
@@ -289,12 +319,19 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
             rw [Machine.afterRow_strands]
             exact h
           refine Dead.control hD post (st := { st with steps := st.steps + 1, frames := f :: callers })
-            hp shape.redirect (controlMatches_realizable acts.2) ?_ step
-          intro ends rs next eq
-          subst ctl
-          refine QueueEnded.of_exit fun pw hpw => ?_
-          obtain ⟨x, hx⟩ := scope_places reach run res pw hpw
-          exact ⟨f.act, x, hx⟩
+            hp shape.redirect (controlMatches_realizable acts.2) ?_ ?_ step
+          · intro ends rs next eq
+            subst ctl
+            refine QueueEnded.of_exit fun pw hpw => ?_
+            obtain ⟨x, hx⟩ := ScopeOwn.exit_places reach run res rfl pw hpw
+            exact ⟨f.act, x, hx⟩
+          · intro entry args rs eq
+            subst ctl
+            refine QueueEnded.append (QueueEnded.of_exit fun pw hpw => ?_) (QueueEnded.of_binding ?_)
+            · obtain ⟨x, hx⟩ := ScopeOwn.exit_places reach run res rfl pw hpw
+              exact ⟨f.act, x, hx⟩
+            · intro p w mem
+              cases List.mem_singleton.mp mem
     · simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte] at step
       split at step
       · cases step
@@ -318,6 +355,9 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
            simp only [setStrand_strands, Machine.emit_strands]
            apply h.empty
            simp [Strand.goto, hfr])
+    · rw [resumed_strands hend hs hc hex hp hfr mode step]
+      apply h.empty
+      exact hp
 
 /-- The release of the root of an object that a strand's queue holds, at a
 machine an execution reaches, is of one whose life has ended. -/
@@ -329,12 +369,13 @@ ended. A scope exit queues only releases of bindings, and an end of life ends
 the life of its object before it queues the release of its root. -/
 theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
     (reach : R.Reached m) : PendingObjectsEnded m := by
-  refine reaches_invariant (fun m => PendingObjectsEnded m) ?_ ?_ reach.2.2.1
+  refine reach.invariant (fun m => PendingObjectsEnded m) ?_ ?_
   · intro x hx p w k o hm
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     simp at hm
-  intro x y src path h step
+  intro x y src hr _ h step
+  have path := hr.2.2.1
   have ds := OtherStep.deadStays_step path step
   have lifted : Dead (EndedAt y) x.strands := fun t ht => QueueEnded.lift (h t ht) ds
   have hD : ∀ z : Machine P, z.objects = y.objects → ∀ o, EndedAt z o → EndedAt y o := by
@@ -344,7 +385,12 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     rw [← hz]
     exact hb
   cases src with
-  | host => exact (StrandsShape.no_production (reached_strands reach.1 path) step).elim
+  | host =>
+    obtain ⟨_, _, _, _, _, _, _, mem, _, _, mode, same⟩ := HostCalls.produced_strands step
+    have idle := HostCalls.idle reach.1 path mem ⟨_, _, _, _, _, mode⟩
+    unfold PendingObjectsEnded
+    rw [same]
+    exact Dead.empty lifted idle
   | terminate =>
     obtain ⟨_, _, _, same, _⟩ := stepAt_terminate step
     unfold PendingObjectsEnded
@@ -357,7 +403,6 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     simp only [hs] at step
     split at step
     · obtain rfl := Option.some.inj step
-      have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
       exact Dead.strand (R := R) (n := z) lifted hr hD hs
     · cases step
 

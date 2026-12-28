@@ -372,6 +372,14 @@ servers and the client pinned as in the suite:
 
 ### Bounded waits
 
+This section records the waits as they were first built, spinning. The
+patience, its bound and the whole map as the way out are still in use. Since
+then a statement that waits at the map's lock, for the map's other statements
+to leave or for a later object parks with what it holds; the map's lock hands
+itself on in the order of asking, in place of tickets; and no statement
+borrows a hold any more. See
+[Statements that wait while they hold something](../driver-handoff/DESIGN.md#statements-that-wait-while-they-hold-something).
+
 The owner asked whether `atomic e = &map[key] { … atomic m = &meta { … } }`
 lets a program deadlock. It does not: entries and maps are always taken
 before objects, an object's block takes nothing, and no holder's block

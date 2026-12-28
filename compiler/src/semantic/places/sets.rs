@@ -13,7 +13,7 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting};
+use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting, Reached};
 use super::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
 };
@@ -23,8 +23,7 @@ use crate::semantic::place_graph::{Chain, Fold, OrderedSteps, Pairing, PlaceGrap
 /// Why a reader lists the paths of a set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Listing {
-    /// A loop header describes each location of a rebound holder on its own
-    /// [REF-1].
+    /// A loop header describes a rebound holder [REF-1]: by one location for each root.
     LoopHeader,
     /// A rejection names the places it is about.
     Rejection,
@@ -102,6 +101,7 @@ impl Kept {
                     PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
                         start: one_value(range.start),
                         end: one_value(range.end),
+                        all: range.all,
                     }),
                     step => step,
                 },
@@ -161,6 +161,16 @@ pub(crate) struct PlaceSets {
     kept: Mutex<Kept>,
 }
 
+/// A set is told by its node ([`Places`]), so the graph that holds it tells
+/// two functions no more apart.
+impl PartialEq for PlaceSets {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for PlaceSets {}
+
 impl std::fmt::Debug for PlaceSets {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("PlaceSets")
@@ -217,6 +227,19 @@ impl PlaceSets {
         }
         Some(format!("join {arms:?}"))
     }
+}
+
+/// What the places of a set below one root are to a loop header [REF-1].
+#[derive(Clone, Debug)]
+pub(crate) struct Described {
+    /// The one shape of the places, or their longest common prefix by step
+    /// kinds, with the captured values of one of them.
+    pub(crate) path: ResolvedPlace,
+    /// Whether the path is each of the places whole.
+    pub(crate) whole: bool,
+    /// Places of the set below this root that together pass each step any of
+    /// its places below this root passes.
+    pub(crate) crossed: Vec<ResolvedPlace>,
 }
 
 /// A set of places; the default is the empty set.
@@ -337,6 +360,11 @@ impl Places {
 
     /// Each place without its last step where that is an index.
     pub(crate) fn above_last_index(&self) -> Self {
+        self.above_last(|step| matches!(step, PlaceStep::Index(_)))
+    }
+
+    /// Each place without its last step where `ends` holds of it.
+    pub(crate) fn above_last(&self, ends: impl Fn(PlaceStep) -> bool) -> Self {
         let Some((sets, id)) = &self.0 else {
             return Self::default();
         };
@@ -346,7 +374,7 @@ impl Places {
             .arms(*id)
             .into_iter()
             .map(|arm| match kept.graph.last(arm) {
-                Some((above, last)) if matches!(last.step, PlaceStep::Index(_)) => above,
+                Some((above, last)) if ends(last.step) => above,
                 _ => arm,
             })
             .collect::<Vec<_>>();
@@ -505,6 +533,19 @@ impl Places {
         })
     }
 
+    /// What the reading of each place from its root down ends in, each value
+    /// once: `root` reads the root and `step` one step below a value.
+    pub(crate) fn endings<T: Copy + Eq + std::hash::Hash>(
+        &self,
+        root: &dyn Fn(PlaceRoot) -> T,
+        step: &dyn Fn(T, PlaceStep) -> T,
+    ) -> Vec<T> {
+        self.read(Vec::new(), |kept, id| {
+            kept.graph
+                .ends(id, &|kept| root(kept.root), &|above, kept| step(above, kept.step))
+        })
+    }
+
     /// The first place in the set's order, and where it stands there, whose
     /// reading from its root down ends in a value `asked` holds of: `root`
     /// reads the root and `step` one step below a value. No place is listed.
@@ -583,6 +624,46 @@ impl Places {
         places
     }
 
+    /// The one description of the places below each root [REF-1], in the
+    /// order the set first names the roots. No place is listed.
+    pub(crate) fn described(&self) -> Vec<Described> {
+        let described = self.read(Vec::new(), |kept, id| {
+            // Another holder's unknown steps end the known prefix.
+            let kind = |kept: KeptStep| {
+                (!matches!(kept.step, PlaceStep::Descendant(_))).then(|| kept.step.kind())
+            };
+            let mut shared = kept
+                .graph
+                .shared(id, kind)
+                .into_iter()
+                .map(|shared| (shared.root, shared))
+                .collect::<HashMap<_, _>>();
+            // The set's covering places pass a step that two roots share for
+            // the first of them alone, so each root is asked for its own.
+            kept.graph
+                .covering(id)
+                .into_iter()
+                .filter_map(|path| shared.remove(&path.root))
+                .map(|shared| {
+                    let steps = shared
+                        .steps
+                        .iter()
+                        .filter_map(|steps| steps.first().copied())
+                        .collect::<Vec<_>>();
+                    let crossed = kept.graph.covering_below(id, shared.root).into_iter();
+                    let crossed = crossed.map(|path| kept.place(path.root, &path.steps).place).collect();
+                    Described {
+                        path: kept.place(shared.root, &steps).place,
+                        whole: shared.whole,
+                        crossed,
+                    }
+                })
+                .collect()
+        });
+        counted::add(Listing::LoopHeader, described.len());
+        described
+    }
+
     /// The set as a graph another graph can be built from, from the roots
     /// down: `root` gives what a root becomes, `step` what a step below
     /// becomes, and `join` what the arms of a join become together.
@@ -654,6 +735,26 @@ impl Places {
     /// Whether some place of this set may overlap one of `other` [OWN-7].
     pub(crate) fn overlaps(&self, other: &Self, comparison: &Comparison<'_>) -> bool {
         self.any(other, comparison, |_| true)
+    }
+
+    /// Whether each place of this set below a root `asked` holds of overlaps
+    /// some place of `other` [OWN-7], both sets of one state. No place is
+    /// listed; [`PlaceGraph::each_meets`] says what it costs.
+    pub(crate) fn each_overlaps(&self, other: &Self, asked: &dyn Fn(PlaceRoot) -> bool) -> bool {
+        let Some((sets, left)) = &self.0 else {
+            return true;
+        };
+        let Some((_, right)) = &other.0 else {
+            return !self.roots().into_iter().any(asked);
+        };
+        let kept = sets.kept();
+        let reached = Reached {
+            asked,
+            aliases: &kept.aliases,
+        };
+        let (each, compared) = kept.graph.each_meets(&reached, *left, *right);
+        counted::pairs(compared);
+        each
     }
 
     /// Whether some place of this set contains one of `other`
@@ -868,11 +969,14 @@ pub(crate) mod counted {
             pub(crate) written: usize,
             /// Listed by the structural checker itself.
             pub(crate) own: usize,
+            /// The most a loop header's description of one set listed at one
+            /// visit.
+            pub(crate) header: usize,
         }
 
         thread_local! {
             static WORK: Cell<Work> = const {
-                Cell::new(Work { pairs: 0, records: 0, key: 0, questions: 0, handed_over: 0, written: 0, own: 0 })
+                Cell::new(Work { pairs: 0, records: 0, key: 0, questions: 0, handed_over: 0, written: 0, own: 0, header: 0 })
             };
         }
 
@@ -889,7 +993,11 @@ pub(crate) mod counted {
                 Listing::Questions => work.questions += paths,
                 Listing::HandOver => work.handed_over += paths,
                 Listing::WrittenPaths => work.written += paths,
-                Listing::LoopHeader | Listing::Rejection => work.own += paths,
+                Listing::LoopHeader => {
+                    work.own += paths;
+                    work.header = work.header.max(paths);
+                }
+                Listing::Rejection => work.own += paths,
             });
         }
 

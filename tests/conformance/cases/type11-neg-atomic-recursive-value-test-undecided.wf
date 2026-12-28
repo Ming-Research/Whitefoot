@@ -1,0 +1,31 @@
+struct Link {
+  v: u64;
+  next: Option<Box<Link>>;
+  invariant small(link): link.v < 16_u64;
+}
+
+struct Chain {
+  head: Link;
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn inspect(link: &Link) -> result: u64 reads(link.v) {
+  let got = link^.v;
+  return got;
+}
+
+fn peek(chain: Shared<Chain>) -> result: u64 pure waits {
+  let got = 0_u64;
+  atomic s = &chain {
+    let tested_1 = s^.head.v < 16_u64;
+    let outcome_1 = seen_at_run(value: tested_1);
+    if outcome_1 {
+      set got = inspect(link: &s^.head);
+    }
+  }
+  return got;
+}

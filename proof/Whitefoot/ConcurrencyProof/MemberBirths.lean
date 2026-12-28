@@ -417,8 +417,8 @@ end
 section
 variable {reach : StrandReach} {acts : List ActId} {i : Nat}
 
-private theorem reduce_index {cell : Cell}
-    (e : reduceCell m s reach acts i cell = .ok n) : index n = index m := by
+private theorem reduce_index {cell : CellPart}
+    (e : reduceCell m s reach acts cell = .ok n) : index n = index m := by
   simp only [reduceCell] at e
   repeat' split at e
   all_goals first
@@ -427,14 +427,9 @@ private theorem reduce_index {cell : Cell}
     | (rw [write_index e, index_emit])
 
 private theorem reductions_index {cells : List Cell}
-    (e : reduceCells m s reach acts i cells = .ok n) : index n = index m := by
-  induction cells generalizing m i with
-  | nil => cases e; rfl
-  | cons cell cells ih =>
-    simp only [reduceCells] at e
-    split at e
-    · exact (ih e).trans (reduce_index (by assumption))
-    · cases e
+    (e : reduceCells m s reach acts i cells = .ok n) : index n = index m :=
+  reduceCells_keeps (R := fun n => index n = index m) e (fun _ _ => index_emit _ _ _)
+    (fun _ _ _ _ g first => (reduce_index first).trans g)
 
 private theorem results_index {children : List StrandId}
     (e : joinResults m s reach children = .ok n) : index n = index m := by
@@ -481,28 +476,29 @@ variable [Code C P] {c : C} {env : Env}
 /-- `Kept` is closed under every operation a strand's step composes. -/
 private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept (P := P)) where
   pending := fun h hs ok hid _ _ _ _ _ => h.pending (by rw [hid]; exact present hs) ok
-  row := fun h _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
-  set := fun h hs hid _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
-  emit := fun h _ => h.emit _ _
+  row := fun h _ _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
+  set := fun h hs hid _ _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same (by rfl)
-  drop := fun h _ => h.same (by rfl)
-  write := fun h ok => h.same (write_index ok)
-  counts := fun h _ _ le _ => h.counts _ _ le
+  drop := fun h _ _ => h.same (by rfl)
+  write := fun h ok _ => h.same (write_index ok)
+  counts := fun h _ _ same _ => h.counts _ _ (Nat.le_of_eq same.symm)
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
     (by rw [StepWalk.counts_emit]; exact Nat.le_refl _)
   start := fun h _ _ _ => (h.child _ _ _ (by rfl)).emit _ _
   launch := fun h _ _ => Kept.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Kept.inOrder _ _ _ _ _ h
-  create := fun h _ ok _ => (h.same (create_index ok)).counts _ _
+  create := fun h _ ok _ _ _ => (h.same (create_index ok)).counts _ _
     (by rw [StepWalk.create_counts ok]; exact Nat.le_refl _)
-  share := fun h ok => h.same (share_index ok)
-  close := fun h ok hs hid _ _ _ _ _ => (h.same (close_index ok)).set (by rw [hid]; exact present hs)
-  begin := fun h ok => h.same (begin_index ok)
-  complete := fun h ok hs hid _ _ _ _ _ =>
+  share := fun h ok _ _ => h.same (share_index ok)
+  close := fun h ok hs hid _ _ _ _ _ _ _ _ => (h.same (close_index ok)).set (by rw [hid]; exact present hs)
+  begin := fun h ok _ => h.same (begin_index ok)
+  complete := fun h ok hs hid _ _ _ _ _ _ =>
     (h.same (complete_index ok)).set (by rw [hid]; exact present hs)
-  reduce := fun h ok => h.same (reductions_index ok)
-  results := fun h ok => h.same (results_index ok)
+  reduce := fun h ok _ => h.same (reductions_index ok)
+  results := fun h ok _ => h.same (results_index ok)
   commit := fun h => h.same (by rfl)
+  note := fun h => h.same (by rfl)
 
 /-- `Kept` is closed under what the host's steps compose. -/
 private theorem hostWalk (s : StrandId) : HostWalk s (Kept (P := P)) where
@@ -516,7 +512,7 @@ private theorem source {src : StepSource} (h : Bounded m) (ok : stepAt c env m s
   StepWalk.source (walk c env src.concerns) (hostWalk src.concerns) (Kept.refl h) ok
 
 /-- The host's production adds no key. -/
-private theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = some n) :
+theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = some n) :
     n.members = m.members := by
   simp only [stepAt] at ok
   split at ok
@@ -532,7 +528,7 @@ private theorem host_members {t : StrandId} (ok : stepAt c env m (.host t) = som
   · cases ok
 
 /-- The host's termination adds no key. -/
-private theorem terminate_members (ok : stepAt c env m .terminate = some n) :
+theorem terminate_members (ok : stepAt c env m .terminate = some n) :
     n.members = m.members := by
   simp only [stepAt] at ok
   split at ok
@@ -709,6 +705,31 @@ theorem Birth.bornFree {C P : Type} [Code C P] {c : C} {env : Env} {m next : Mac
   exact ⟨st, lookup, running, pending, mode, holding⟩
 
 open Birth in
+/-- Each taken member of a machine the execution reaches names a strand. -/
+theorem Birth.listed {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
+    (reached : Reaches c env (Machine.start c) m) :
+    ∀ y k, (y, k) ∈ m.members → k.taken = true → ∃ st, m.strand? y = some st := by
+  refine reaches_invariant
+    (fun x => ∀ y k, (y, k) ∈ x.members → k.taken = true → ∃ st, x.strand? y = some st) ?_ ?_ reached
+  · intro y k mem
+    simp [Machine.start, Machine.startAt] at mem
+  · intro a b src before ih step y k mem taken
+    have bound : Bounded a := by
+      intro w hw
+      obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+      exact (reachableWellFormed C P c env a before).2.2.2.1 st inside
+    have result := source bound step
+    by_cases old : (y, k) ∈ a.members
+    · obtain ⟨st, look⟩ := ih y k old taken
+      have here := result.grow y (present look)
+      cases found : b.strand? y with
+      | some x => exact ⟨x, rfl⟩
+      | none =>
+        obtain ⟨x, inside, id⟩ := List.mem_map.mp here
+        exact (List.find?_eq_none.mp found x inside (beq_iff_eq.mpr id)).elim
+    · obtain ⟨_, st, look, _⟩ := result.added y k mem old taken
+      exact ⟨st, look⟩
+
 /-- A taken member that a step of a reachable machine adds begins in one
 frame, the first activation of its own origin, owing no step. -/
 theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
@@ -724,5 +745,19 @@ theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Ma
   obtain ⟨_, st, lookup, _, _, pending, _, member, _, _, frame⟩ :=
     (source bound e).added y k mem new taken
   exact ⟨st, lookup, member, pending, frame⟩
+
+open Birth in
+/-- A taken member that a step of a reachable machine adds had no strand
+before it. -/
+theorem Birth.bornAbsent {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    m.strand? y = none := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  exact absent ((source bound e).added y k mem new taken).1
 
 end Kernel

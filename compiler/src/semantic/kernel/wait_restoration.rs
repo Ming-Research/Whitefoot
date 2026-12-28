@@ -20,13 +20,14 @@ use super::state::{Point, State, StateFailure};
 /// admitted atomic body's entry. Use only facts the derivation can justify.
 pub(crate) fn prepared_state(form: &KeptForm) -> Result<State<'_>, StateFailure> {
     let mut state = form.state()?;
-    sources::form_for_wait_restoration(
+    sources::form(
         &mut state,
         &mut Proofs,
         &Context {
             function: &form.function,
             contracts: &form.contracts,
             names: &form.names,
+            taken: None,
             vacuity: Vacuity::Unasked,
             alone: None,
         },
@@ -57,8 +58,8 @@ impl Derivation for Proofs {
         Ok(Some(Judged { outcome: result.outcome, residual: result.residual, endpoint: None, conclusion: None }))
     }
 
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
-        Ok(derive::contradictory_with_no_split(state, point)?.0)
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        Ok(derive::contradictory_with_no_case(state, point)?.0)
     }
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {

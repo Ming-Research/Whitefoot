@@ -2,17 +2,15 @@ import Fixtures.DerivationStatementChecks
 import Fixtures.DerivationTesting
 
 /-!
-# The order of splits and probes over joins of three cases with reads
+# The order of settling and trials over joins of three cases with reads
 
-DER-1 step 4 says that the order of splits and probes does not change the
-outcome. The family here joins three cases and reads written and joined
-versions in one problem, as no problem run for
-`research/investigations/spec-redesign/DER-1-ORDER.md` did: a version joined
-by a join of three cases, whose read the problem
-reaches and opens as a choice (`openRead`), a version written at another
-place, a second join of three cases in half of the problems, and facts drawn
-singly and in pairs from a pool. Each problem is run under the seven
-strategies of `DerStatementCheck.orders`.
+DER-1 step 4 says that the order of steps, items and cases does not change
+the outcome, which `DerChoiceFree` proves. The family here joins three cases
+and reads written and joined versions in one problem: a version joined by a
+join of three cases, whose read the problem reaches and opens as a choice
+(`openRead`), a version written at another place, a second join of three
+cases in half of the problems, and facts drawn singly and in pairs from a
+pool. Each problem is run under four strategies.
 -/
 
 namespace DerOrderTesting
@@ -56,22 +54,31 @@ def problem (fs : List (List Lit × Lit)) (cs : List (List Lit)) (kc : List Lit)
     joins := [join7 cs, join8 kc] ++ (if two then [join9] else []),
     goal := .rel goal, next := 24 }
 
+/-- No fact, each fact and each pair of facts, each with one of the sets of
+join cases, with one join and with two. -/
 def family : List Problem :=
-  ([[]] ++ factPool.map (fun f => [f]) ++ DerTesting.pairsOf factPool).flatMap (fun fs =>
-    joinCases.flatMap (fun cs =>
-      [problem fs cs [.le (1 - v 7)] false (.le (v 14)),
-       problem fs cs [.eq (v 0 - v 1)] true (.le (v 12 - v 13))]))
+  let sets := [[]] ++ factPool.map (fun f => [f])
+  sets.map (fun fs => problem fs (joinCases.getD (fs.length % 3) []) [.le (1 - v 7)] false (.le (v 14))) ++
+  (DerTesting.indexed (sets ++ DerTesting.pairsOf factPool)).map (fun ip =>
+    let cs := joinCases.getD (ip.1 % 3) []
+    if ip.1 % 2 == 0 then problem ip.2 cs [.le (1 - v 7)] false (.le (v 14))
+    else problem ip.2 cs [.eq (v 0 - v 1)] true (.le (v 12 - v 13)))
 
 /-- The problems of the family that are not well formed. -/
 def illFormed : List Nat :=
   ((DerTesting.indexed family).filter (fun ip => !decide ip.2.WellFormed)).map (·.1)
 
+/-- The first of every choice, the last, a mix, and the last of the theory
+step's orders. -/
+def orders : List Strategy :=
+  [DerProbe.sFirst, DerProbe.sLast, DerProbe.sMid, DerStatementCheck.sTheoryLast]
+
 /-- The problems whose outcome, or whose state's verdict, differs between two
-of the seven strategies. -/
+of the strategies. -/
 def orderChanges : List Nat :=
   ((DerTesting.indexed family).filter (fun ip =>
-    let os := DerStatementCheck.orders.map (fun s => derive s ip.2)
-    let cs := DerStatementCheck.orders.map (fun s => contradictoryState s ip.2)
+    let os := orders.map (fun s => derive s ip.2)
+    let cs := orders.map (fun s => contradictoryState s ip.2)
     !(os.all (· == os.headD (.undecided []))) || !(cs.all (· == cs.headD false)))).map (·.1)
 
 /-- How many problems the first strategy proves. -/

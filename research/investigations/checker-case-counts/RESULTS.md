@@ -4,8 +4,9 @@ Counted on 2026-12-23; see [README.md](README.md) for what each number means.
 The counts in the tables were taken at commit ead9659bd (run 51307955991) and,
 for what that run cut short or did not finish, at 20d124af7 (run
 51318035342), both on main before #1664 merged. They are preliminary: two
-cases did not finish, and the final k is to be counted on #1749's branch and
-the final K by #1750. "Corpus" is `conformance`, `next` and `programs`;
+cases did not finish; the final count of k, with both finished, is in
+[bounded-case-trials](../bounded-case-trials/README.md#levels-and-work-under-the-rule-as-built),
+and the final K is to be counted by #1750. "Corpus" is `conformance`, `next` and `programs`;
 "downstream" is Firn, Halo and Snowghost.
 
 ## Recommendation
@@ -85,10 +86,13 @@ description). It listed none in the corpus or in Firn, Halo or Snowghost, so
 no reference was left out of these numbers, and the downstream programs, which
 have no rows, carry no reference through a loop's header that they rebind.
 
-At ordinary joins, two references have places the checker does not know and
-are in no count: `probe` of `fn8-neg-guard-through-rebound-atomic-binder` and
-`sample` of `hold-pos-joined-held-alias`, both bound to shared state by an
-`atomic` statement (run 51364519684).
+At ordinary joins, two references had places the checker did not know when
+this was counted, and are in no count: `probe` of
+`fn8-neg-guard-through-rebound-atomic-binder` and `sample` of
+`hold-pos-joined-held-alias`, both bound to shared state by an `atomic`
+statement (run 51364519684). Since #1704 gave the state an `atomic` holds a
+place, `sample`'s reference is counted, with one place at each of its two
+roots.
 
 | | conformance | next | programs | distribution (root:places) |
 | --- | --- | --- | --- | --- |

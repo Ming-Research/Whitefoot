@@ -1,8 +1,8 @@
 use crate::SpecHash;
 use crate::lexer::{LexedBundle, Lexeme, Token, TokenKind};
 use crate::syntax::terminal::{
-    FixedTerminal, TERMINAL_CONTRACT_SPEC_HASH, TerminalPredicate, TerminalSet, is_digits,
-    is_identifier, is_label, is_literal, is_operation_name, is_string, is_type_identifier,
+    FixedTerminal, TerminalPredicate, TerminalSet, is_digits, is_identifier, is_label, is_literal,
+    is_operation_name, is_string, is_type_identifier,
 };
 
 use crate::syntax::outcome::{
@@ -163,10 +163,11 @@ fn invalid_token(token: Token) -> TerminalCompilerFailure {
     }
 }
 
-/// Applies every approved active-specification terminal predicate to every formed token.
+/// Applies every terminal predicate of the grammar to
+/// every formed token.
 ///
-/// The caller names the exact specification contract; any other identity fails
-/// closed. Classification is context-free and failure-atomic. It never
+/// The caller names that grammar's exact specification; any other identity
+/// fails closed. Classification is context-free and failure-atomic. It never
 /// consults a parser position, another token, name lookup, or the operation
 /// table, and it retains all matching predicates rather than choosing one by
 /// priority.
@@ -176,10 +177,10 @@ pub fn classify_terminals(
     specification: SpecHash,
     limits: TerminalLimits,
 ) -> TerminalOutcome {
-    if specification != TERMINAL_CONTRACT_SPEC_HASH {
+    if specification != crate::ACTIVE_KERNEL_SPEC_HASH {
         return TerminalOutcome::InvocationFailure(
             TerminalInvocationFailure::SpecificationMismatch {
-                expected: TERMINAL_CONTRACT_SPEC_HASH,
+                expected: crate::ACTIVE_KERNEL_SPEC_HASH,
                 actual: specification,
             },
         );

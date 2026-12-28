@@ -1,0 +1,40 @@
+const naughts: Array<u64, 2> =[0_u64, 0_u64];
+
+struct Cell {
+  cells: Array<u64, 2>;
+  second: u64;
+}
+
+fn probe(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {
+  requires pos^.len == out^.len;
+  requires twin^.len == order^.len;
+  requires mirror^.len == twin^.len;
+  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];
+  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];
+  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;
+} {
+  doc "The loop's body writes the whole struct, so from the second iteration on the reference into it is invalid, and the certificate's comparison step that reads through it is refused.";
+  let zeros = array_filled::<u64, 2>(value: 0_u64);
+  let x = Cell(cells: zeros, second: 2_u64);
+  let r = &x.cells;
+  let count = mirror^.len;
+  for (
+    k in 0_u64..count,
+    apart(i, j) {
+      use inv(i);
+      use inv(j);
+      use (r^[0_u64] <= r^[0_u64]);
+    }
+  ) {
+    let e = mirror^[k];
+    if e < out^.len {
+      set out^[e] = k;
+    }
+    set x = Cell(cells: naughts, second: 2_u64);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

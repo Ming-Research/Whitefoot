@@ -1,0 +1,70 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 4> =[97_u8, 98_u8, 99_u8, 100_u8];
+
+fn weigh(slot: &Option<u64>) -> value: u64 reads(slot) {
+  doc "Reads the entry many times and adds its value, or 1 when it is None.";
+  let sum = 0_u64;
+  for (i in 0_u64..20000_u64) {
+    match slot^ {
+      Some(value: seen) => {
+        set sum = sum +wrap seen^;
+      }
+      None() => {
+        set sum = sum +wrap 1_u64;
+      }
+    }
+  }
+  return sum;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Reads entries of an owned map, absent ones included, by calls and by a loop that may run in parts at the same time. No read adds an entry or changes another's result. The status is 0, or the code of the first wrong observation.";
+  let map = map_new::<u64>(capacity: 1_u64);
+  let a = &names[0_u64..1_u64];
+  let b = &names[1_u64..2_u64];
+  let c = &names[2_u64..3_u64];
+  let d = &names[3_u64..4_u64];
+  set map[d] = Some<u64>(value: 3_u64);
+  for @rounds (round in 0_u64..50_u64) {
+    let one = weigh(slot: &map[a]);
+    let two = weigh(slot: &map[b]);
+    let three = weigh(slot: &map[c]);
+    let four = weigh(slot: &map[d]);
+    if one != 20000_u64 {
+      return exit_status(code: 1_u8);
+    }
+    if two != 20000_u64 {
+      return exit_status(code: 2_u8);
+    }
+    if three != 20000_u64 {
+      return exit_status(code: 3_u8);
+    }
+    if four != 60000_u64 {
+      return exit_status(code: 4_u8);
+    }
+  }
+  let sum = 0_u64;
+  for (i in 0_u64..1000000_u64) {
+    let slot = &map[a];
+    let v = 0_u64;
+    match slot^ {
+      Some(value: seen) => {
+        set v = 9_u64;
+      }
+      None() => {
+        set v = 2_u64;
+      }
+    }
+    set sum = sum +wrap v;
+  }
+  if sum != 2000000_u64 {
+    return exit_status(code: 5_u8);
+  }
+  let counted = map_count::<u64>(map: &map);
+  if counted != 1_u64 {
+    return exit_status(code: 6_u8);
+  }
+  return exit_status(code: 0_u8);
+}

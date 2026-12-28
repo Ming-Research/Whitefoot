@@ -77,12 +77,10 @@ concrete with its nominals requested, and every supplied const is a literal. -/
 theorem Facts.supply (facts : Facts e) (applications : UnitApplications e.pr e.l3 e.p) :
     Supply e.pr e.l3 e.p e.r (Closed e) Constant where
   passed := e.modules
-  inputs := e.inputs
   arguments := facts.args
   applications := applications
   decls := facts.decls
   fields := facts.fields
-  types := facts.types
   entry := e.entry
   literal := fun reach => (e.view e.r e.entry _ reach).1
   applied := fun reach => (e.view e.r e.entry _ reach).2.2.2.2.2.1
@@ -116,10 +114,8 @@ namespace Kernel
 open L3
 
 /-- Every value of a reachable instance has a concrete type. The value
-induction runs at the final typing table with the supplied results at
-their uses, and the instance substitution then closes each type. -/
+induction runs at the final typing table, and the instance substitution then closes each type. -/
 theorem rootValuesConcrete_of (traced : ConstsTraced) (boundary : BoundaryConstsQuiet)
-    (types : BoundaryConstTypes) (_ : ConstApplicationSources)
     (verdicts : ModuleVerdictSources) (ea : ExpandedArguments)
     (projection : ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → FieldProjection pr l3 p) :
     RootValuesConcrete := by
@@ -127,7 +123,7 @@ theorem rootValuesConcrete_of (traced : ConstsTraced) (boundary : BoundaryConsts
   obtain ⟨sel, u, passed⟩ := e.modules
   obtain ⟨decls, args, _⟩ := (verdicts _ _ sel _ u passed).1
   have facts : RootValues.Facts e := ⟨checks, evals, lits, traced, boundary,
-    inventoryConditionsGiveOnce, args, decls, projection _ _ sel _ u passed, types⟩
+    inventoryConditionsGiveOnce, args, decls, projection _ _ sel _ u passed⟩
   have supply := facts.supply fun m hm file d hd =>
     (ea.1 _ _ _ m hm (moduleReportSources _ _ sel _ u passed m hm).2.inventory).2 file d hd
   obtain ⟨sc, w, body, value, rfl⟩ := root
@@ -138,10 +134,9 @@ theorem rootValuesConcrete_of (traced : ConstsTraced) (boundary : BoundaryConsts
 /-- The successful-root composition with this part's proof. -/
 example (instances : RootInstanceChecks) (written : WrittenConstsEvaluate)
     (arguments : RootArgumentsLiteral) (traced : ConstsTraced) (boundary : BoundaryConstsQuiet)
-    (types : BoundaryConstTypes) (applications : ConstApplicationSources)
     (verdicts : ModuleVerdictSources) (ea : ExpandedArguments) (fields : RootFieldsConcrete)
     (cycles : RootCycleTransfer) : SuccessfulRootsHold :=
   successfulRootsHold_of_parts instances written arguments
-    (rootValuesConcrete_of traced boundary types applications verdicts ea fields.1) fields cycles
+    (rootValuesConcrete_of traced boundary verdicts ea fields.1) fields cycles
 
 end Kernel

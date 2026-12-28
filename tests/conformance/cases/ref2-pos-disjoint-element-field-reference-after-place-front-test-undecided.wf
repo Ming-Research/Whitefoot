@@ -1,0 +1,24 @@
+struct Item {
+  value: u64;
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let item = Item(value: 1_u64);
+  let source = array_filled::<Item, 4>(value: item);
+  let element = &source[0_u64].value;
+  let ring = ring_new::<Item, 4>();
+  place_front(window: &ring, value: source[0_u64]);
+  let observed = element^;
+  let tested = observed == 1_u64;
+  let outcome = seen_at_run(value: tested);
+  if outcome {
+  } else {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

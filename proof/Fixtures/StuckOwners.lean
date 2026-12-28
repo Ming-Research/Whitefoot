@@ -19,7 +19,8 @@ def sources : List String :=
   [include_str "../Whitefoot/Interpreter.lean", include_str "../Whitefoot/Step.lean",
    include_str "../Whitefoot/Objects.lean", include_str "../Whitefoot/Rows.lean",
    include_str "../Whitefoot/Forward.lean", include_str "../Whitefoot/SourceSites.lean",
-   include_str "../Whitefoot/OpTable.lean", include_str "../Whitefoot/ArrayRows.lean"]
+   include_str "../Whitefoot/MemberRows.lean", include_str "../Whitefoot/OpTable.lean",
+   include_str "../Whitefoot/ArrayRows.lean"]
 
 /-- The literal a text begins with, after white space and parentheses: its
 characters, each interpolated part replaced by `x`. -/
@@ -79,13 +80,15 @@ def textOf : ReasonText → String
 -- The name of a domain failure is its operation's, whatever it is.
 #guard stuckOwner (domainFailureText "/") == some .operations
 #guard stuckOwner "no function main" == some .form
-#guard stuckOwner "no function of the site" == some .contexts
+#guard stuckOwner "a site in no function of the source" == some .contexts
 
 -- A form the document admits and no row runs is no chapter's to exclude: a
--- tail transfer, an object made as a whole statement, a reference argument
--- of a supplied function, and the name of a constant.
+-- call in a guard, a supplied definition the code does not link, and the
+-- name of a constant.
 #guard ["a function call outside a call position",
-    "an object's creation or share whose handle no binding, assignment, delivery or return takes",
-    "an operation on a reference", "the name LIMIT is not in scope"].all (stuckOwner · == some .unmodeled)
+    whyUnlinked, "the name LIMIT is not in scope",
+    "an atomic statement that may write a settled state beside its target"].all (stuckOwner · == some .unmodeled)
+-- Two objects that may change more than once are SHARE-2's to refuse.
+#guard stuckOwner "an atomic statement naming two objects that may change more than once" == some .contexts
 
 end Kernel.StuckOwnersTest

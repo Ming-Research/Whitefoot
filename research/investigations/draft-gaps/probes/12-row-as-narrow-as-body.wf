@@ -1,0 +1,21 @@
+struct Cell {
+  sum: u64;
+  product: u64;
+}
+
+fn add(cell: &Cell) -> result: unit writes(cell.sum) {
+  set cell^.sum = cell^.sum +wrap 1_u64;
+  return unit;
+}
+
+fn probe(cell: &Cell, n: u64) -> result: unit writes(cell) {
+  for (i in 0_u64..n) {
+    add(cell: cell);
+    set cell^.product = cell^.product *wrap 2_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,4 +1,5 @@
 import Whitefoot.OpProof.Common
+import Whitefoot.Sparse
 
 /-!
 # The proofs of part L5: the facts of the window rows
@@ -207,20 +208,25 @@ theorem setAt_one_agg {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Option 
   obtain ⟨ps', hs, he⟩ := map_some h
   exact ⟨ps', hs, he.symm⟩
 
-/-- A descriptor word can only be installed in an ordinary aggregate.
-A sparse slot accepts exactly an entry or a vacancy. -/
-theorem setAt_word {w w' : Owned} {i : Nat} {n : Int} (h : w.setAt [i] (some (.int 64 false n)) = some w') :
-    ∃ hp tg ps ps', w = .agg hp tg ps ∧ ps.set? i (some (.int 64 false n)) = some ps' ∧
-      w' = .agg hp tg ps' := by
+/-- A write of one part leaves its content there and every other part as it was. -/
+theorem setAt_one {w w' : Owned} {i : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') :
+    w'.at? [i] = x ∧ ∀ j, j ≠ i → w'.at? [j] = w.at? [j] := by
   cases w
   case agg hp tg ps =>
-    obtain ⟨ps', hs, he⟩ := setAt_one_agg h
-    exact ⟨hp, tg, ps, ps', rfl, hs, he⟩
-  case keyed s => cases h
-  all_goals
-    first
-    | (simp [Owned.setAt] at h; done)
-    | (unfold Owned.setAt at h; simp at h)
+    obtain ⟨ps', hs, rfl⟩ := setAt_one_agg h
+    constructor
+    · rw [Owned.at?, get?_set?_self ps i x ps' hs]
+      cases x <;> rfl
+    · intro j ne
+      simp only [Owned.at?, get?_set?_ne ps i x ps' j hs ne]
+  case keyed s =>
+    obtain ⟨s', rfl, same⟩ := Sparse.set_spec (s := s) (i := i) (w := x) h
+    constructor
+    · rw [Owned.at?, same, ite_eq_left rfl]
+      cases x <;> rfl
+    · intro j ne
+      simp only [Owned.at?, same, ite_eq_right ne]
+  all_goals simp [Owned.setAt] at h
 
 theorem at?_one_of {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Owned}
     (h : ps.get? i = some (some x)) : (Owned.agg hp tg ps).at? [i] = some x := by
@@ -309,7 +315,7 @@ theorem count_rot {c h n : Nat} (hh : h < c) (hn : n ≤ c) :
 /-- What `WindowLayout.view` gives once it has read the length `n`, the
 capacity `c`, the head `h` and the slots `ss`. -/
 def viewCore (n c h : Nat) (ss : List (Option Owned)) : Option View :=
-  if decide (n ≤ c) && ss.length == c && (c == 0 || decide (h < c)) then
+  if decide (n ≤ c) && ss.length == c && (h == 0 || decide (h < c)) then
     if ((List.range n).filterMap fun k => (ss[(h + k) % (max c 1)]?).join).length == n &&
         ((List.range c).filter fun j => (ss[j]?).join.isSome).length == n then
       some ⟨(List.range n).filterMap fun k => (ss[(h + k) % (max c 1)]?).join, c, h⟩
@@ -346,7 +352,7 @@ theorem view_split (L : WindowLayout) (w : Owned) :
     | some x => cases x <;> first | rfl | (dsimp only; rfl)
 
 theorem viewCore_wf {n c h : Nat} {ss : List (Option Owned)} {v : View} (hv : viewCore n c h ss = some v) :
-    v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) ∧ v.head = h := by
+    v.len ≤ v.cap ∧ (v.head = 0 ∨ v.head < v.cap) ∧ v.head = h := by
   unfold viewCore at hv
   split at hv
   next hc =>
@@ -362,9 +368,9 @@ theorem viewCore_wf {n c h : Nat} {ss : List (Option Owned)} {v : View} (hv : vi
   next => simp at hv
 
 /-- A window a layout reads has its length at most its capacity, its head
-below a positive capacity, and its head 0 where the layout has none. -/
+zero or below the capacity, and its head 0 where the layout has none. -/
 theorem view_wf {L : WindowLayout} {w : Owned} {v : View} (h : L.view w = some v) :
-    v.len ≤ v.cap ∧ (v.cap = 0 ∨ v.head < v.cap) ∧ (L.head = none → v.head = 0) := by
+    v.len ≤ v.cap ∧ (v.head = 0 ∨ v.head < v.cap) ∧ (L.head = none → v.head = 0) := by
   rw [view_split] at h
   obtain ⟨n, _, h⟩ := bind_some h
   obtain ⟨c, _, h⟩ := bind_some h
@@ -384,9 +390,9 @@ theorem slots_get {v : View} {j : Nat} (hh : v.head < v.cap) (hj : j < v.cap) :
   have hhm : v.head % v.cap = v.head := Nat.mod_eq_of_lt hh
   simp [View.slots, hmax, hhm, hj]
 
-/-- A window whose length is at most its capacity and whose head is below a
-positive capacity is read back from its measures and its slots. -/
-theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.cap = 0 ∨ v.head < v.cap) :
+/-- A window whose length is at most its capacity and whose head is zero or
+below the capacity is read back from its measures and its slots. -/
+theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.head = 0 ∨ v.head < v.cap) :
     viewCore v.len v.cap v.head v.slots = some v := by
   have hle' : v.elems.length ≤ v.cap := hle
   have hlen : v.slots.length = v.cap := by simp [View.slots]
@@ -420,7 +426,7 @@ theorem viewCore_slots {v : View} (hle : v.len ≤ v.cap) (hcap : v.cap = 0 ∨ 
       rw [e]
       exact count_rot hh hle'
   have hc1 : (decide (v.len ≤ v.cap) && v.slots.length == v.cap &&
-      (v.cap == 0 || decide (v.head < v.cap))) = true := by
+      (v.head == 0 || decide (v.head < v.cap))) = true := by
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.or_eq_true]
     exact ⟨⟨hle, hlen⟩, hcap⟩
   have hc2 : (((List.range v.len).filterMap fun k => (v.slots[(v.head + k) % (max v.cap 1)]?).join).length ==
@@ -501,34 +507,24 @@ theorem machine_store {ring : Bool} {w w' : Owned} {v : View}
         | exact ⟨heap, tag, ps, rfl, h4''⟩
         | exact ⟨heap, tag, ps, hs, h4''⟩
       all_goals simp [hs] at h4''
-  obtain ⟨hp, tg, ps0, ps1, rfl, hs1, rfl⟩ := setAt_word h1'
-  obtain ⟨ps2, hs2, rfl⟩ := setAt_one_agg h2'
+  obtain ⟨a1, _⟩ := setAt_one h1'
+  obtain ⟨a2, b2⟩ := setAt_one h2'
+  obtain ⟨heap, tag, _, _, h5⟩ := h4'
+  obtain ⟨a4, b4⟩ := setAt_one h5
   cases ring with
   | true =>
-    have h3' : (Owned.agg hp tg ps2).setAt [2] (some (u64V v.head)) = some w3 := h3
-    obtain ⟨ps3, hs3, rfl⟩ := setAt_one_agg h3'
-    obtain ⟨heap, tag, _, _, h5⟩ := h4'
-    obtain ⟨ps4, hs4, rfl⟩ := setAt_one_agg h5
-    refine ⟨at?_one_of ?_, at?_one_of ?_, fun _ => at?_one_of ?_, heap, tag, at?_one_of ?_⟩
-    · rw [get?_set?_ne ps3 3 _ ps4 0 hs4 (by decide), get?_set?_ne ps2 2 _ ps3 0 hs3 (by decide),
-        get?_set?_ne ps1 1 _ ps2 0 hs2 (by decide)]
-      exact get?_set?_self ps0 0 _ ps1 hs1
-    · rw [get?_set?_ne ps3 3 _ ps4 1 hs4 (by decide), get?_set?_ne ps2 2 _ ps3 1 hs3 (by decide)]
-      exact get?_set?_self ps1 1 _ ps2 hs2
-    · rw [get?_set?_ne ps3 3 _ ps4 2 hs4 (by decide)]
-      exact get?_set?_self ps2 2 _ ps3 hs3
-    · exact get?_set?_self ps3 3 _ ps4 hs4
+    have h3' : w2.setAt [2] (some (u64V v.head)) = some w3 := h3
+    obtain ⟨a3, b3⟩ := setAt_one h3'
+    refine ⟨?_, ?_, fun _ => ?_, heap, tag, a4⟩
+    · rw [b4 0 (by decide), b3 0 (by decide), b2 0 (by decide), a1]
+    · rw [b4 1 (by decide), b3 1 (by decide), a2]
+    · rw [b4 2 (by decide), a3]
   | false =>
-    have h3' : some (Owned.agg hp tg ps2) = some w3 := h3
+    have h3' : some w2 = some w3 := h3
     obtain rfl := Option.some.inj h3'
-    obtain ⟨heap, tag, _, _, h5⟩ := h4'
-    obtain ⟨ps4, hs4, rfl⟩ := setAt_one_agg h5
-    refine ⟨at?_one_of ?_, at?_one_of ?_, fun hr => absurd hr (by decide), heap, tag, at?_one_of ?_⟩
-    · rw [get?_set?_ne ps2 3 _ ps4 0 hs4 (by decide), get?_set?_ne ps1 1 _ ps2 0 hs2 (by decide)]
-      exact get?_set?_self ps0 0 _ ps1 hs1
-    · rw [get?_set?_ne ps2 3 _ ps4 1 hs4 (by decide)]
-      exact get?_set?_self ps1 1 _ ps2 hs2
-    · exact get?_set?_self ps2 3 _ ps4 hs4
+    refine ⟨?_, ?_, fun hr => absurd hr (by decide), heap, tag, a4⟩
+    · rw [b4 0 (by decide), b2 0 (by decide), a1]
+    · rw [b4 1 (by decide), a2]
 
 end WinFacts
 
@@ -740,7 +736,7 @@ it is well formed. -/
 theorem stored_view {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hrb : Layouts.ReadsBack lay)
     {t : Ty} {L : WindowLayout} {w w' : Owned} {v v' : View}
     (hL : lay t = some L) (hv : L.view w = some v) (hle : v'.len ≤ v'.cap)
-    (hcap : v'.cap = 0 ∨ v'.head < v'.cap) (hhead : isRingTy t = false → v'.head = 0)
+    (hcap : v'.head = 0 ∨ v'.head < v'.cap) (hhead : isRingTy t = false → v'.head = 0)
     (hs : L.store w v' = some w') : L.view w' = some v' := by
   refine hrb t L w w' v v' hL hv hle hcap (fun hn => hhead ?_) hs
   have h1 := hh t L hL
@@ -1559,7 +1555,7 @@ theorem grow_facts {row : WindowRow} (he : row.eval = winGrow.eval) (hf : row.fa
   have hc : c = u64V k := u64Of?_some hk
   subst hc
   have hview' : L.view w' = some { elems := v.elems, cap := k, head := 0 } :=
-    stored_view hh hrb hL hview (by show v.elems.length ≤ k; omega) (by show k = 0 ∨ 0 < k; omega)
+    stored_view hh hrb hL hview (by show v.elems.length ≤ k; omega) (Or.inl rfl)
       (fun _ => rfl) hst
   have henv := env_grow row t u b (u64V k) w w' inner res hb hn hbx hub rfl hres
   have lw : List.lookup "w" (winEnv row [t, u] [b, u64V k] res) = some (w, inner) := by

@@ -31,6 +31,8 @@ location.
 
 namespace Kernel.RowInvalidation
 
+variable {kw : ReadWidths}
+
 open RowShares
 
 section
@@ -38,21 +40,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-! ## The records of the row -/
 
-/-- Every record of the row belongs to one of its accesses. -/
-theorem record_access (d : RowRun C P Ty) {ev : RowEvent} (mem : ev ∈ d.events) :
-    ∃ y : RowAccess d, ev ∈ y.added := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
-    d.store d.events d.ctl d.result
-    (fun _ es => ∀ ev ∈ es, ∃ y : RowAccess d, ev ∈ y.added) (by simp) ?_ ev mem
-  intro row s prior a added next t path step rest ih ev hm
-  rcases List.mem_append.mp hm with old | here
-  · exact ih ev old
-  · exact ⟨⟨row, s, prior, a, added, next, t, path, step, rest⟩, here⟩
-
 /-- At a node whose only event is an atomic begin, an event boundary after
 an access of the row is the node's end, holding every access of the row. -/
 theorem begin_boundary {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {n : String} {q : RPlace Ty}
-    {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n q g]) {pre : List (Ev Ty)} {s : Store}
+    {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g]) {pre : List (Ev Ty)} {s : Store}
     {prior tail : List RowEvent} (cut : d.toRowRun.boundary pre s prior)
     (htail : prior = (x.prior ++ x.added) ++ tail) :
     pre = d.node.evs ∧ (RowEvent.accesses prior).length = (RowEvent.accesses d.events).length := by
@@ -80,70 +71,115 @@ theorem begin_boundary {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {n : S
   rw [hpre] at counted
   exact counted.trans d.finalBoundary.2.1.symm
 
-/-- The binder of an atomic begin is no reference that survives the begin's
-binder write unbound by it: the begin records the binder's binding at its
-last access [SHARE-2]. -/
-theorem begin_binder_named {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    {n : String} {q : RPlace Ty} {g : List (RPlace Ty)}
+/-- A begin's write unbound by it leaves alone the reference that survives it:
+the write is of another binding the begin names. -/
+theorem begin_other {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+    {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
+    (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (read : x.access.kind ≠ .read) :
+    ∃ y ∈ (Ev.atomicBegin n q g).begun, x.access.place = .binding d.f.act y ∧ y ≠ h.name := by
+  obtain ⟨y, begun, place, record⟩ := RowBegins.begin_record only x read
+  exact ⟨y, begun, place, fun eq => free (eq ▸ record)⟩
+
+/-- The binding of a reference that a begin names and that survives an access
+of its row unbound by it was written before that access, for the begin records
+each of its bindings [SHARE-2]: around the access it holds what it holds at
+the row's end, a reference to a whole state. -/
+theorem begin_held {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+    {n : String} {q : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n q g]) (survives : x.SurvivesTo h)
-    (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) : n ≠ h.name := by
-  intro eq
+    (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (begun : h.name ∈ (Ev.atomicBegin n q g).begun) :
+    ∃ o, x.before.root? (.binding d.f.act h.name) = some (.ref ⟨.state o, []⟩) ∧
+      x.after.root? (.binding d.f.act h.name) = some (.ref ⟨.state o, []⟩) := by
   obtain ⟨_, _, _, cut, _, _, tail, htail, unbound⟩ := survives
   have full := (begin_boundary only cut htail).2
-  have mem : n ∈ d.node.evs.flatMap refWrites := by rw [only]; simp [refWrites, Ev.boundRefs]
-  obtain ⟨ts, base, record⟩ := d.toRowRun.binds_of_refWrites mem
-  obtain ⟨v, inV⟩ := record_access d.toRowRun record
-  have last := v.atomic_last v.matched only inV
-  have xCount : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses d.events).length := by
-    have total := accesses_length_append (x.prior ++ x.added) tail
-    rw [← htail] at total
-    have := added_count x
-    omega
-  rcases Nat.lt_or_ge (RowEvent.accesses x.prior).length (RowEvent.accesses v.prior).length with lt | ge
-  · apply unbound
-    rw [← eq]
-    exact RowAccess.later_binds_to x v cut lt (by omega) htail ⟨ts, base, inV⟩
-  · have same : (RowEvent.accesses x.prior).length = (RowEvent.accesses v.prior).length := by omega
-    apply free
-    rw [← eq]
-    exact ⟨ts, base, by rw [(RowAccess.same_records x v same).2]; exact inV⟩
+  obtain ⟨v, kind, place, binds⟩ := RowBegins.begin_access only begun
+  have inside := RowBegins.access_lt x
+  have earlier : (RowEvent.accesses v.prior).length < (RowEvent.accesses x.prior).length := by
+    rcases Nat.lt_trichotomy (RowEvent.accesses v.prior).length (RowEvent.accesses x.prior).length with
+      lt | same | gt
+    · exact lt
+    · obtain ⟨ts, base, inV⟩ := binds
+      exact (free ⟨ts, base, by rw [(RowAccess.same_records x v same.symm).2]; exact inV⟩).elim
+    · exact (unbound (RowAccess.later_binds_to x v cut gt (by
+        have := RowBegins.access_lt v
+        omega) htail binds)).elim
+  obtain ⟨o, _, state⟩ := (RowBegins.begin_waits only).2 h.name begun
+  exact ⟨o, (RowBegins.begin_late only kind place earlier (Nat.le_of_lt inside) x.path.storeBefore).trans state,
+    (RowBegins.begin_late only kind place (Nat.lt_succ_of_lt earlier) inside x.snapshot_after).trans state⟩
 
-/-- What a reference that survives an atomic begin's binder write unbound by
-it selects is no object's state: the reference was valid when the row
-started, and a begin has no other statement's state to use
+/-- A holder of a begin's row that survives one of its accesses is one the
+row's end has. -/
+theorem begin_output {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+    {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
+    (survives : x.SurvivesTo h) :
+    h ∈ (evStep d.context d.input (.atomicBegin n q g)).1.holders ∧ h.invalid = none := by
+  obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := survives
+  rw [(begin_boundary only cut htail).1, only, (d.capturePositions [Ev.atomicBegin n q g]).2.2.1] at member'
+  exact ⟨member', valid⟩
+
+/-- A reference that a begin does not name and that survives one of its
+accesses was held when the row started. -/
+theorem begin_input {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+    {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
+    (survives : x.SurvivesTo h) (fresh : h.name ∉ (Ev.atomicBegin n q g).begun) : h ∈ d.input.holders := by
+  obtain ⟨mem, valid⟩ := begin_output only survives
+  exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
+    (by simpa [refWrites, Ev.boundRefs, Ev.begun] using fresh) valid mem
+
+/-- What a reference that survives an atomic begin's binding write and that
+the begin does not name selects is no object's state: the reference was valid
+when the row started, and a begin has no other statement's state to use
 (`atomicSources`). -/
 theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    {n : String} {q : RPlace Ty} {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n q g])
+    {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
+    (survives : x.SurvivesTo h) (fresh : h.name ∉ (Ev.atomicBegin n q g).begun)
+    (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
+    (root : x.before.root? (.binding d.f.act h.name) = some held) (places : held.targets = some ts) :
+    ∀ z, (z ∈ ts ∨ held.basePlace = some z) → ∀ o, z.root ≠ .state o := by
+  intro z hz o
+  have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
+  exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins
+    (begin_input only survives fresh) (begin_output only survives).2
+    (((begin_write d only x read).2 _ fresh).symm.trans root) (by rw [places]; exact hz) o
+
+/-- A begin's binding write keeps the root types of what a reference that
+survives it unbound by it selects: no state, or the state its own binding
+names, whose type is the one that binding declares (`RowBegins.begin_types`). -/
+theorem begin_agree {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+    {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
     (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
     (root : x.before.root? (.binding d.f.act h.name) = some held) (places : held.targets = some ts) :
-    ∀ z, (z ∈ ts ∨ held.base = some z) → ∀ o, z.root ≠ .state o := by
-  have named := begin_binder_named only survives free
-  obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := survives
-  have memberIn : h ∈ d.input.holders := by
-    have out : d.output = (d.captures d.node.evs).input :=
-      ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
-    have mem : h ∈ d.output.holders := by
-      rw [out, ← (begin_boundary only cut htail).1]
-      exact member'
-    rw [d.output_after, only] at mem
-    exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
-      (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
-  intro z hz o
-  exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) memberIn
-    valid (((begin_write d only x read).2 _).symm.trans root) (by rw [places]; exact hz) o
+    ∀ z, (z ∈ ts ∨ held.basePlace = some z) →
+      d.R.rootTy d.st.frames x.after z.root = d.R.rootTy d.st.frames x.before z.root := by
+  intro z hz
+  by_cases begun : h.name ∈ (Ev.atomicBegin n q g).begun
+  · obtain ⟨o, before, after⟩ := begin_held only survives free begun
+    obtain rfl := Option.some.inj (before.symm.trans root)
+    obtain rfl : z = ⟨.state o, []⟩ := by
+      rcases hz with mem | base
+      · rw [← Option.some.inj places] at mem
+        exact List.mem_singleton.mp mem
+      · cases base
+    have binder := binder_mem (d := d.toRowRun) only begun
+    have inside := RowBegins.access_lt x
+    obtain ⟨t, decl, now⟩ := RowBegins.begin_types only (Nat.le_of_lt inside) x.path.storeBefore binder before
+    obtain ⟨t', decl', next⟩ := RowBegins.begin_types only inside x.snapshot_after binder after
+    rw [now, next, ← (Prod.mk.inj (Option.some.inj (decl.symm.trans decl'))).1]
+  · exact rootTy_off_state d.R d.st.frames x.before x.after
+      (begin_not_state only survives begun read root places z hz)
 
 /-! ## The accesses of an event that binds references -/
 
 /-- The write of a whole binding, the access an event that binds references
 makes for each name it binds. -/
-def bindWrite (y : String) : SAccess Ty := ⟨.write, [bindingLoc y], false, none⟩
+def bindWrite (y : String) : SAccess Ty := ⟨.write, [bindingLoc y], false, none, none⟩
 
 /-- An event that binds references reads, then writes the binding of each
 name it binds, in order. -/
 theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : e.boundRefs ≠ [])
-    (nonempty : evAccesses c st k e ≠ []) :
-    ∃ lead, evAccesses c st k e = lead ++ e.boundRefs.map bindWrite ∧ ∀ y ∈ lead, y.kind = .read := by
+    (nonempty : evAccesses kw c st k e ≠ []) :
+    ∃ lead, evAccesses kw c st k e = lead ++ e.boundRefs.map bindWrite ∧ ∀ y ∈ lead, y.kind = .read := by
   cases e with
   | formRef r q => exact ⟨_, rfl, RowEditEvents.allRead_resolveAccesses c st q⟩
   | formRange r b lo hi =>
@@ -151,13 +187,13 @@ theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : 
     | none => exact (nonempty (by simp [evAccesses, ht])).elim
     | some t =>
       exact ⟨_, by simp [evAccesses, ht, Ev.boundRefs, bindWrite],
-        RowEditEvents.allRead_resolveAccesses c st (b.extend [.range t lo hi])⟩
+        RowEditEvents.allRead_resolveAccesses (kw := kw) c st (b.extend [.range t lo hi])⟩
   | selectRef q v bs =>
     exact ⟨_, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindWrite],
-      RowEditEvents.allRead_resolveAccesses c st q⟩
+      RowEditEvents.allRead_resolveAccesses (kw := kw) c st q⟩
   | formEntries r m keys i =>
-    refine ⟨resolveAccesses c st m ++ resolveAccesses c st keys ++
-        [⟨.read, resolve st keys, false, some keys⟩],
+    refine ⟨resolveAccesses kw c st m ++ resolveAccesses kw c st keys ++
+        [⟨.read, resolve st keys, false, some keys, none⟩],
       by simp [evAccesses, Ev.boundRefs, bindWrite], ?_⟩
     intro y hy
     simp only [List.mem_append, List.mem_singleton] at hy
@@ -170,10 +206,10 @@ theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : 
 /-- A non-read access of an event that binds references writes the binding
 of the name at its offset among the event's last accesses. -/
 theorem bound_write_at (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : e.boundRefs ≠ [])
-    {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses c st k e = left ++ sa :: right)
+    {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses kw c st k e = left ++ sa :: right)
     (nonread : sa.kind ≠ .read) :
     ∃ i y0, e.boundRefs[i]? = some y0 ∧ sa = bindWrite y0 ∧
-      left.length + e.boundRefs.length = (evAccesses c st k e).length + i := by
+      left.length + e.boundRefs.length = (evAccesses kw c st k e).length + i := by
   obtain ⟨lead, shape, reads⟩ := bound_lead c st k e bound (by rw [inside]; simp)
   have get : (lead ++ e.boundRefs.map bindWrite)[left.length]? = some sa := by
     rw [← shape, inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
@@ -277,7 +313,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     by_cases nowhere : sa.place = none
     · exact .inr nowhere
     · exact absurd ⟨p, dest, he, nonread, nowhere⟩ pop
-  have le : left.length ≤ (evAccesses d.context (d.captures pre).input pre.length e).length := by
+  have le : left.length ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
     rw [inside, List.length_append, List.length_cons]
     omega
   have snap : d.snapshot ((d.captures pre).accesses + left.length) = some x.before := by
@@ -286,21 +322,25 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   have carried : ∀ h, Passes d pre e left.length h → ∃ w, WitnessIn d G x.before h w :=
     walk (begin_obligations d G) events boundary atBoundary left.length le x.before snap
   obtain ⟨w', hw'⟩ := carried h (passes_of_carried events hc _)
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by rw [inside]; simp
+  have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
   exact RowEditAccess.Case.keeps_selected (d := d)
     ⟨pre, e, s, prior, G, x, sa, h, w', boundary, (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary,
       atEvent, facts, popOnly, compare_at d facts, select_at events inside count read popOnly carried,
-      (fun n q g he => by rw [he] at writes; simp [refWrites] at writes), shared, hc.1,
+      (fun n q g he => by
+        have named : n ∈ refWrites (Ev.atomicBegin n q g) := List.mem_append_right _ (Ev.target_begun n q g)
+        rw [← he, writes] at named
+        exact (List.not_mem_nil named).elim), shared, hc.1,
       RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1,
       hc.2.1, (fun m => hc.2.2.2 (List.mem_append_left _ m)), hw'⟩
     read known hd
 
 /-- An access of an event that writes a reference keeps every selection of a
 reference that survives it unbound by it: such an access is the write of a
-whole binding with no root type, the binding of a name the event binds or an
-atomic begin's binder, and not the reference's own. A location rooted at a
-statement's state is at a statement binder, which no event binds, and at a
-begin no surviving reference selects state (`atomicSources`). -/
+whole binding with no root type, the binding of a name the event binds, and
+not the reference's own. A location rooted at a statement's state is at a
+statement binder, which only a begin binds, and at a begin a surviving
+reference selects no state (`atomicSources`) or is a binding the begin wrote
+before, whose location is at its own state. -/
 theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {w : RowSelection Ty} (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (selected : RowSelected d.toRowRun h x.before x.prior w) (read : x.access.kind ≠ .read)
@@ -322,12 +362,19 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
   by_cases opens : ∃ n q g, e = .atomicBegin n q g
   · obtain ⟨n, q, g, rfl⟩ := opens
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
-    have named := begin_binder_named only survives free
-    have place := (begin_write d only x read).1
-    have binders := binder_mem (d := d.toRowRun) only
+    obtain ⟨y0, begun, place, named⟩ := begin_other only free read
+    have binders := binder_mem (d := d.toRowRun) only begun
     obtain ⟨t, hdecl⟩ := RowEditEvents.atomic_ref d.toRowRun binders
-    have outside := begin_not_state only survives free read known.1 known.2.1
-    obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.base = some z := by
+    by_cases own : h.name ∈ (Ev.atomicBegin n q g).begun
+    · refine keeps_binding_write known hd wf place (binder_untyped binders x.before) named (entries_of hdecl)
+        fun z hr eq => named (eq.trans ?_)
+      have mem := selected.member
+      rw [(RowBegins.begin_holder d.context d.input n q g).1 h (begin_output only survives).1 own,
+        List.mem_singleton] at mem
+      rw [mem] at hr
+      exact (SRoot.state.inj hr).symm
+    have outside := begin_not_state only survives own read known.1 known.2.1
+    obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.basePlace = some z := by
       have places := known.2.1
       cases hh : w.held with
       | owned v => rw [hh] at places; cases places

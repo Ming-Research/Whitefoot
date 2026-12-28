@@ -110,7 +110,7 @@ LEGACY_BUDGET_ROWS = {"proof-build-cached-wide": "proof-build"}
 # build's earlier class, `proof-build-cached-wide`, is the scaled row's samples
 # where the table has no row of that name.
 ESTIMATE = re.compile(r"proof-check: estimated rebuild (\d+\.\d+) s of ")
-ESTIMATED_LABELS = ("proof-build", "proof-build-cached", "proof-build-cached-wide")
+ESTIMATED_LABELS = ("proof-build", "proof-build-cached", "proof-build-cached-wide", "proof-build-part")
 FOLDED_LABELS = {"proof-build-cached-wide": "proof-build-cached"}
 
 
@@ -1410,6 +1410,12 @@ def scaled_self_test():
     ])
     cpu, stages = parse_log(log)
     assert [(r["label"], r.get("estimate")) for r in stages] == [("proof-build-cached", 70.0), ("proof-runs", None)], stages
+    # One machine's part of a divided build prints its estimate in the same words.
+    part_stages = parse_log("\n".join([
+        stamp % 0 + " model name\t: Big CPU",
+        stamp % 1 + " proof-check: estimated rebuild 312.500 s of 312.500 s for this part",
+        stamp % 2 + " == END proof-build-part: 380.00 s, exit 0 =="]))[1]
+    assert [(r["label"], r.get("estimate")) for r in part_stages] == [("proof-build-part", 312.5)], part_stages
     text = "\n".join([
         "cpu big-1  Big CPU", "scale proof-build-cached 30 100", "",
         "label               big-1  macos  windows",

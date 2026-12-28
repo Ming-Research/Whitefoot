@@ -1,0 +1,38 @@
+struct Counter {
+  count: u8;
+}
+
+fn make(start: u8) -> result: Box<Counter> pure contract {
+  requires start <= 100_u8;
+  ensures result.inner.count <= 100_u8;
+} {
+  let counter = Counter(count: start);
+  let boxed = box_new::<Counter>(value: counter);
+  set boxed.inner.count = start;
+  return move boxed;
+}
+
+fn probe(flag: Bool, other: Bool) -> result: Box<Counter> pure contract {
+  ensures result.inner.count <= 100_u8;
+} {
+  let selected = if other {
+    let inner = if flag {
+      give make(start: 1_u8);
+    } else {
+      give make(start: 2_u8);
+    }
+    give move inner;
+  } else {
+    let inner = if flag {
+      give make(start: 3_u8);
+    } else {
+      give make(start: 4_u8);
+    }
+    give move inner;
+  }
+  return move selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

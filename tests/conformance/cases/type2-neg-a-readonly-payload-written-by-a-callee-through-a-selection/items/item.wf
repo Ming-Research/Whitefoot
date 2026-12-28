@@ -1,0 +1,4 @@
+fn make(size: u64) -> item: Item pure {
+  let status = Status::Ready(count: size);
+  return Item(size: size, status: status);
+}

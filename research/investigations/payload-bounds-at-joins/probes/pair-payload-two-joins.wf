@@ -1,0 +1,42 @@
+struct Span {
+  low: u64;
+  high: u64;
+}
+
+enum Choice {
+  Held(span: Span);
+  Absent();
+}
+
+fn enclose(low: u64, high: u64) -> result: Choice pure contract {
+  requires low <= high;
+  ensures when Held(span: s): s.low <= s.high;
+} {
+  let made = Span(low: low, high: high);
+  return Choice::Held(span: made);
+}
+
+fn probe(flag: Bool, other: Bool) -> result: Choice pure contract {
+  ensures when Held(span: s): s.low <= s.high;
+} {
+  let first = if flag {
+    give enclose(low: 1_u64, high: 9_u64);
+  } else {
+    give enclose(low: 2_u64, high: 9_u64);
+  }
+  let second = if flag {
+    give enclose(low: 3_u64, high: 9_u64);
+  } else {
+    give enclose(low: 4_u64, high: 9_u64);
+  }
+  let selected = if other {
+    give first;
+  } else {
+    give second;
+  }
+  return selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

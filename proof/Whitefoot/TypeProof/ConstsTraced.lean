@@ -940,7 +940,7 @@ structure Shaped (d : DeclView) : Prop where
   bindsTo : ∀ q xs, d.bindsTo = some (q, xs) → SourceRecord.items xs = true
   entries : ∀ e ∈ d.entries, SourceRecord.items (e.qualifier ++ e.targs) = true
   calls : ∀ i c, (i, c) ∈ d.writtenCalls → SourceRecord.items c.bare = true ∧ SourceRecord.items c.targs = true
-  literals : ∀ st ∈ d.stmts, ∀ text sfx site, Modules.AtomW.lit text sfx site ∈ st.exprs.flatMap Modules.ExprW.atoms →
+  literals : ∀ st ∈ d.stmts, ∀ text sfx site, Modules.AtomW.lit text sfx site ∈ st.literalAtoms →
     SourceRecord.literal text sfx = true
   destructures : ∀ st ∈ d.stmts, ∀ q xs a b c e, st.kind = .letDestr q xs a b c e → xs = []
 

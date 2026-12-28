@@ -1,0 +1,32 @@
+fn pop_if(window: &Slots<u64, 4>) -> result: u64 writes(window.last), writes(window.len) {
+  if 0_u64 < window^.len {
+    let taken = take_back(window: window);
+    return taken;
+  }
+  return 0_u64;
+}
+
+fn probe(s: &Segments<Slots<u64, 4>>) -> result: u64 writes(s) {
+  doc "OP-10, REF-2: the call may take the slot kept names, reached through all, out of the window one^[0].";
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  if all^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64][0_u64];
+  let got = pop_if(window: &one^[0_u64]);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

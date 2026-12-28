@@ -1,0 +1,23 @@
+struct Pos {
+  k: u64;
+}
+
+fn note(v: &Array<Slots<u64, 4>, 8>, pos: Pos, out: &u64) -> result: unit writes(out) contract {
+  requires pos.k < 4_u64;
+  requires v^[pos.k].len <= 9_u64;
+} {
+  set out^ = 1_u64;
+  return unit;
+}
+
+fn outer(v: &Array<Slots<u64, 4>, 8>, pos: Pos, out: &u64) -> result: unit writes(out) contract {
+  requires pos.k < 4_u64;
+  requires v^[pos.k].len <= 9_u64;
+} {
+  note(v: v, pos: pos, out: out);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

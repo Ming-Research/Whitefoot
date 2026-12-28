@@ -1,0 +1,39 @@
+struct Items {
+  values: Box<Array<u32>>;
+  at: u64;
+}
+
+fn make(count: u64) -> result: Items pure contract {
+  requires count <= 7_u64;
+  requires count >= 1_u64;
+  ensures result.values.inner.len <= 7_u64;
+  ensures result.at <= result.values.inner.len;
+} {
+  let values = box_array_filled::<u32>(count: count, value: 0_u32);
+  return Items(values: move values, at: 0_u64);
+}
+
+fn probe(flag: Bool, other: Bool) -> result: Items pure contract {
+  ensures result.at < result.values.inner.len;
+} {
+  let selected = if other {
+    let inner = if flag {
+      give make(count: 1_u64);
+    } else {
+      give make(count: 2_u64);
+    }
+    give move inner;
+  } else {
+    let inner = if flag {
+      give make(count: 3_u64);
+    } else {
+      give make(count: 4_u64);
+    }
+    give move inner;
+  }
+  return move selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

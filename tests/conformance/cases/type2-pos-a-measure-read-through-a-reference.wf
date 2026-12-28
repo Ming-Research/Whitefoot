@@ -1,0 +1,14 @@
+fn read(word: &u64) -> result: u64 reads(word) {
+  return word^;
+}
+
+fn probe() -> result: u64 pure {
+  let slots = slots_new::<u8, 4>();
+  let word = &slots.len;
+  let own = word^;
+  return read(word: word);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

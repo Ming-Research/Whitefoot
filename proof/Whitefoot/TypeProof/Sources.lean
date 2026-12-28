@@ -25,80 +25,6 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
           | _ => false
     | x => primTy x.text == some x
 
-/-- Read the results in the signature's own scope, where `callTy` and
-`resultTemplates` read them. -/
-def preludeResults (cx : TCtx) (n : String) (sig : Modules.Sig) : Bool :=
-  let sc := preludeScope n sig
-  sig.results.all fun x =>
-    x.kind != "&" && (elabTy sc none default x.ty).toOption.any
-      (resultTemplate cx.inv (typeBinders sig.generics).length (constBinders sig.generics).length)
-
-/-- Check the inputs at the same uses as callTy and exprTy, each at the
-operand list they pass: both infix operands, or every operand of an
-operation call (`operandTypes`). A table disagreement is a failed premise
-about the supplier, never a diagnostic. -/
-def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
-  let pt := some i
-  let operand := fun a => (Id.run ((atomTy cx pt a).run {})).1.bind MT.ownedTy?
-  let agrees := fun name args ts =>
-    cx.sc.l3.opResult name args ts == opRowType cx.inv cx.bounds name args ts
-  match e with
-  | .atom _ => true
-  | .infix op l r _ =>
-    match operand l, operand r with
-    | some x, some y => agrees op [] [x, y]
-    | _, _ => true
-  | .call c =>
-    match (Id.run ((resolveCallee cx pt c).run {})).1 with
-    | some (.op n) =>
-      -- callTy asks the supplier only for the list a complete expansion
-      -- gives once it agrees with the family's arity.
-      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes n), operandTypes cx pt c with
-      | some args, some tys => agrees n args tys
-      | _, _ => true
-    | some (.prelude n) =>
-      match cx.sc.l3.prelSig n with
-      | some sig => preludeResults cx n sig
-      | none => true
-    | _ => true
-
-/-- CONST-1 reads the receiving header independently of the result
-template. A literal has no name whose type could expose a noninteger
-receiver. Include raw function arguments and introduced interfaces. -/
-def integerReceivers (sc : NameScope) : Bool :=
-  (sc.d.constSlots sc).all fun slot =>
-    match slot.receiver with
-    | some ty => ty.intRange?.isSome
-    | none => true
-
-def externalResults (pr : Params) (l3 : L3Params) (p : Program) : Bool :=
-  let inv := Inventory.ofProgram pr l3 p
-  p.unitModules.all fun m => (moduleDecls p m).all fun (f, d) =>
-    let sc := NameScope.of pr l3 p m f d
-    let cx := (typeDecl sc inv).2
-    integerReceivers sc && (d.header.generics.all fun g =>
-      g.kind != "interface" || (groupScope sc g).toList.all fun (_, src) => integerReceivers src) &&
-    (Modules.indexed d.stmts).all fun (i, s) => s.exprs.all (externalAt cx i)
-
-def ExternalResults (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
-  externalResults pr l3 p = true
-
-/-- The receivers of a unit declaration's const slots, and of each
-interface it introduces, are integer types. -/
-theorem ExternalResults.receivers {pr : Params} {l3 : L3Params} {p : Program}
-    (h : ExternalResults pr l3 p) {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
-    integerReceivers (NameScope.of pr l3 p m f d) = true ∧
-      ∀ g ∈ d.header.generics, g.kind = "interface" → ∀ r src,
-        groupScope (NameScope.of pr l3 p m f d) g = some (r, src) → integerReceivers src = true := by
-  unfold ExternalResults externalResults at h
-  have each := List.all_eq_true.mp (List.all_eq_true.mp h m hm) (f, d) hd
-  simp only [Bool.and_eq_true, List.all_eq_true] at each
-  obtain ⟨⟨own, groups⟩, _⟩ := each
-  refine ⟨own, fun g hg kind r src get => ?_⟩
-  have one := groups g hg
-  simp [kind, get] at one
-  exact one
-
 def OwnHeap (inv : Inventory) (t : Ty) : Prop :=
   let storage := (rowOf inv t).storage
   .cell ∈ storage ∨ .inACell ∈ storage ∨ .inACellWithPages ∈ storage
@@ -472,16 +398,6 @@ def SignatureTypes (inv : Inventory) (n : String) (sig : Modules.Sig) : Prop :=
   (∀ x ∈ sig.params ++ sig.results, SignatureType inv sc (x.kind == "&") x.ty) ∧
   ∀ g ∈ sig.generics, g.kind = "const" → SignatureType inv sc false g.ty
 
-/-- Chapter 6 does not supply operation rows or prelude signatures.
-The former preserve the domain of the caller, the latter introduce
-their own binders before actual arguments are substituted. The prelude
-half reads PRE-1 alone (`PreludeSignatureTypes`). -/
-def RowsInDomain (l3 : L3Params) : Prop :=
-  ∀ inv, ProgramInventory inv →
-    (∀ ctx nc op ts us t, l3.opResult op ts us = some t →
-      (∀ u ∈ ts ++ us, ArgumentType inv ctx nc u) → ArgumentType inv ctx nc t) ∧
-    ∀ n sig, l3.prelSig n = some sig → SignatureTypes inv n sig
-
 def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   let cx := (typeDecl sc inv).2
   let ctx := boundsOf sc sc.d
@@ -585,8 +501,8 @@ def BoundaryConstsQuiet : Prop :=
 /-- #1658. Under MOD-15 a defined function's interface declaration, whose
 header a caller's const arguments are checked against, has at each position a
 const parameter of an integer type exactly when its definition has one of the
-same type. It says nothing of any other type: `Supply.constInteger` reads the
-integer case, the only one a supplied argument admits [CONST-1].
+same type. It says nothing of any other type, which no accepted const
+parameter has [CONST-1].
 `TypeProof/BoundaryTypes.lean` proves it. -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
@@ -684,12 +600,10 @@ def ModuleVerdictSources : Prop :=
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []
 
-/-- #1270. Given the external results of the typed view and external rows
-that keep types in their domain, module acceptance gives each declaration's
-value types, placement questions and written const arguments within its
-scope (`ScopeTypes`). The proof reads only the rows. -/
+/-- #1270. Module acceptance gives each declaration's value types, placement
+questions and written const arguments within its scope (`ScopeTypes`). -/
 def ScopeTypeSources : Prop :=
-  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p → L3.RowsInDomain l3 →
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     let inv := Inventory.ofProgram pr l3 p
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv
@@ -698,14 +612,14 @@ def ScopeTypeSources : Prop :=
 accepted program to its instances (`ViewOf`). -/
 def ViewSources : Prop :=
   ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-    L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p
+    L3.ViewOf enc pr l3 p
 
 /-- #1272. Under a faithful encoder that relates an accepted program's typed
 view to its instances, each type root of a successful entry is stored,
 concrete and on no layout cycle. -/
 def SuccessfulRootsHold : Prop :=
   ∀ enc, L3.EncodingFaithful enc → ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-    L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p → L3.SuccessfulRoots enc pr l3 p
+    L3.ViewOf enc pr l3 p → L3.SuccessfulRoots enc pr l3 p
 
 /-- In particular, module acceptance supplies the FN-6 premise at
 the original records. The instance encoder is common to all programs and
@@ -718,9 +632,9 @@ def TypedViewSources : Prop :=
     (∀ e, L3.Selected pr l3 p e →
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []) ∧
-    (L3.ExternalResults pr l3 p → L3.RowsInDomain l3 → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+    (∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv)) ∧
   ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-    L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p
+    L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p
 
 end Kernel

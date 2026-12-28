@@ -1,0 +1,14 @@
+fn probe(rows: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  define at = 10_u64 - i;
+  requires i <= 10_u64;
+  requires 11_u64 <= rows^.len;
+  requires rows^[at].len == 1_u64;
+  requires 1_u64 <= rows^[at].len;
+} {
+  doc "The subscript is the value of 10_u64 - i, which the requirements bound.";
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

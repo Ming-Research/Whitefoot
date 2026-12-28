@@ -1,0 +1,36 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Stamp {
+  bytes: Array<u8, 2>;
+  tag: u64;
+}
+
+const original: Stamp = Stamp(bytes: "ab", tag: 7_u64);
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  let duplicate = original;
+  set duplicate.tag = 9_u64;
+  set duplicate.bytes[1_u64] = 'Z'_u8;
+  let tested_1 = duplicate.bytes[1_u64] != 'Z'_u8;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+    return exit_status(code: 2_u8);
+  }
+  let tested_2 = original.bytes[1_u64] != 'b'_u8;
+  let outcome_2 = seen_at_run(value: tested_2);
+  if outcome_2 {
+    return exit_status(code: 4_u8);
+  }
+  let copied_tag = duplicate.tag;
+  let static_tag = original.tag;
+  let tens = copied_tag * 10_u64;
+  let combined = tens + static_tag;
+  let code = cvt::<u64, u8>(combined);
+  return exit_status(code: code);
+}

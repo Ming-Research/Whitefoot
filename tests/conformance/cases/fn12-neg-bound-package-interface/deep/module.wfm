@@ -1,0 +1,48 @@
+public struct S0<T: drop> {
+  public left: Option<Box<S1<Option<T>>>>;
+  public right: Option<Box<S1<Box<T>>>>;
+}
+
+public struct S1<T: drop> {
+  public left: Option<Box<S2<Option<T>>>>;
+  public right: Option<Box<S2<Box<T>>>>;
+}
+
+public struct S2<T: drop> {
+  public left: Option<Box<S3<Option<T>>>>;
+  public right: Option<Box<S3<Box<T>>>>;
+}
+
+public struct S3<T: drop> {
+  public left: Option<Box<S4<Option<T>>>>;
+  public right: Option<Box<S4<Box<T>>>>;
+}
+
+public struct S4<T: drop> {
+  public left: Option<Box<S5<Option<T>>>>;
+  public right: Option<Box<S5<Box<T>>>>;
+}
+
+public struct S5<T: drop> {
+  public left: Option<Box<S6<Option<T>>>>;
+  public right: Option<Box<S6<Box<T>>>>;
+}
+
+public struct S6<T: drop> {
+  public left: Option<Box<S7<Option<T>>>>;
+  public right: Option<Box<S7<Box<T>>>>;
+}
+
+public struct S7<T: drop> {
+  public left: Option<Box<S8<Option<T>>>>;
+  public right: Option<Box<S8<Box<T>>>>;
+}
+
+public struct S8<T: drop> {
+  public left: Option<Box<S9<Option<T>>>>;
+  public right: Option<Box<S9<Box<T>>>>;
+}
+
+public struct S9<T: drop> {
+  public item: T;
+}

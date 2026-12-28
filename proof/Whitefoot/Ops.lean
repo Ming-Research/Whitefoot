@@ -37,7 +37,7 @@ inductive Op where
   | cvt | cvtChecked | cvtDefined | cvtWrap | cvtNearest
   deriving DecidableEq, Repr
 
--- spec OP-10 60a42952cc6d0426
+-- spec OP-10 67f35452d02f0f37
 /-- The window rows, each called through its record [PRE-1]. Writing one
 element is no window row: it is the ordinary assignment [SET-1], so no
 constructor here writes an element in place. -/

@@ -25,12 +25,12 @@ def Plain (n : Nat) (l : Loc Ty) : Prop :=
   (∀ i ∈ l.syms, i.keyed = false) ∧
     match l with
     | .path _ => True
-    | .cover _ t _ => machineName t.2 = false ∧ t.1 < n
+    | .cover _ t _ _ => machineName t.2 = false ∧ t.1 < n
 
 /-- A location as a reference depends on it. -/
 def KeyLoc (n : Nat) : Loc Ty → Prop
   | .path _ => True
-  | .cover _ t suf => (machineName t.2 = true ∧ suf = []) ∨ (machineName t.2 = false ∧ t.1 < n)
+  | .cover _ t suf _ => (machineName t.2 = true ∧ suf = []) ∨ (machineName t.2 = false ∧ t.1 < n)
 
 /-- A description whose targets have identities of heads before `n` and whose
 key sets, where they are a target's location, of heads before `m`. -/
@@ -119,7 +119,7 @@ theorem Plain.extend (h : Plain n l) {ss : List (StepR Ty)}
     rcases List.mem_append.mp hi with g | g
     · exact h.1 i g
     · exact hs i g
-  | cover p t suf =>
+  | cover p t suf _ =>
     refine ⟨?_, h.2⟩
     intro i hi
     simp only [Loc.extend, Loc.syms, List.flatMap_append] at hi
@@ -233,7 +233,7 @@ theorem AllSeparate.window (ha : AllSeparate n m a.holders) (c : Ctx Ty) (p : RP
   exact fold_inv (fun s : AState Ty => AllSeparate n m s.holders) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem AllSeparate.call (ha : AllSeparate n m a.holders) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (d : Option String) : AllSeparate n m (callStep c a args ws d).1.holders := by
+    (ws : List (RPlace Ty)) (d : List String) : AllSeparate n m (callStep c a args ws d).1.holders := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : AllSeparate n m z.1.holders := by
@@ -248,11 +248,9 @@ theorem AllSeparate.call (ha : AllSeparate n m a.holders) (c : Ctx Ty) (args : L
     have hw : AllSeparate n m (ws.foldl (writeEffect c) s).holders :=
       fold_inv (fun s : AState Ty => AllSeparate n m s.holders) (show AllSeparate n m s.holders from hz)
         (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (fun s : AState Ty => AllSeparate n m s.holders) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply AllSeparate.bind
-      apply AllSeparate.write
-      exact fold_inv (fun s : AState Ty => AllSeparate n m s.holders) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (fun s : AState Ty => AllSeparate n m s.holders) (fold_inv (fun s : AState Ty => AllSeparate n m s.holders) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem AllSeparate.pop (ha : AllSeparate n m a.holders) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     AllSeparate n m (popStep c a p x).1.holders := by
@@ -276,10 +274,11 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     AllSeparate n n (evStep c a e).1.holders := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
-    show AllSeparate n n (a.bindRef x [.path ⟨.state x, []⟩]).holders
-    exact ha.bindRef (he.1 x (by simp [Ev.names]))
+    refine AState.bindStates_keeps (I := fun s => AllSeparate n n s.holders) ha fun s hs y hy => ?_
+    exact hs.bindRef (he.1 y.1 (Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)))
       (by intro l hl; rw [List.mem_singleton.mp hl]; exact ⟨by simp [Loc.syms], trivial⟩) {} (by simp)
   | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
@@ -288,13 +287,13 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c (he.1 x (by simp [Ev.names])) (headName_place he (by simp [Ev.places]))
   | formEntries x p keys i =>
@@ -366,7 +365,7 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     apply fold_inv (fun s : AState Ty => AllSeparate n n s.holders) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | scopeExit => exact (ha.invalidate _ _ _).exit _
 
@@ -424,7 +423,7 @@ theorem Plain.atHeader (l : Loc Ty) {g : String} (hg : machineName g = false) (j
     Plain (j + 1) (l.atHeader j g) := by
   cases l with
   | path p => exact ⟨fun i hi => (header_syms j g p.root [] p.steps i hi).trans hg, trivial⟩
-  | cover p t suf =>
+  | cover p t suf _ =>
     refine ⟨fun i hi => ?_, hg, Nat.lt_succ_self j⟩
     simp only [Loc.atHeader, Loc.syms, List.flatMap_nil, List.append_nil] at hi
     exact (header_syms j g p.root [] p.steps i hi).trans hg
@@ -453,13 +452,14 @@ path, or a cover of the holder's own whose anchor the incoming location's
 known path extends. -/
 theorem contribute_cases (t : Nat × String) (ls : List (Loc Ty)) (l : Loc Ty) :
     ∀ u ∈ contribute t ls l, u ∈ ls ∨ (u = l ∧ ∃ p, l = .path p) ∨
-      ∃ p, u = .cover p t [] ∧ p.steps <+: l.known.steps := by
+      ∃ p crossed, u = .cover p t [] crossed ∧ p.steps <+: l.known.steps := by
   intro u hu
   unfold contribute at hu
   split at hu
   · exact .inl hu
   let same := ls.filter (·.root == l.root)
   let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
+    (l.throughMeasure || same.any Loc.throughMeasure)
   change u ∈ (if same.isEmpty then ls ++ [l.asOwn t] else
     if same == [cov] then ls else ls.filter (·.root != l.root) ++ [cov]) at hu
   split at hu
@@ -468,20 +468,20 @@ theorem contribute_cases (t : Nat × String) (ls : List (Loc Ty)) (l : Loc Ty) :
     · rw [List.mem_singleton.mp hm]
       cases l with
       | path p => exact .inr (.inl ⟨rfl, p, rfl⟩)
-      | cover p s suf => exact .inr (.inr ⟨p, rfl, List.prefix_refl _⟩)
+      | cover p s suf _ => exact .inr (.inr ⟨p, _, rfl, List.prefix_refl _⟩)
   split at hu
   · exact .inl hu
   · rcases List.mem_append.mp hu with hm | hm
     · exact .inl (List.mem_filter.mp hm).1
     · rw [List.mem_singleton.mp hm]
-      exact .inr (.inr ⟨_, rfl, (anchor_pre same l.known.steps).1⟩)
+      exact .inr (.inr ⟨_, _, rfl, (anchor_pre same l.known.steps).1⟩)
 
 /-- Every symbol of every location names no key set's identity. -/
 def SymsPlain (ls : List (Loc Ty)) : Prop := ∀ l ∈ ls, ∀ i ∈ l.syms, i.keyed = false
 
 omit [DecidableEq Ty] in
-theorem anchored {p : RPlace Ty} {t : Nat × String} {l : Loc Ty} (hp : p.steps <+: l.known.steps)
-    (hl : ∀ i ∈ l.syms, i.keyed = false) : ∀ i ∈ (Loc.cover p t []).syms, i.keyed = false := by
+theorem anchored {p : RPlace Ty} {t : Nat × String} {crossed : Bool} {l : Loc Ty} (hp : p.steps <+: l.known.steps)
+    (hl : ∀ i ∈ l.syms, i.keyed = false) : ∀ i ∈ (Loc.cover p t [] crossed).syms, i.keyed = false := by
   intro i hi
   have hi' : i ∈ p.steps.flatMap StepR.syms := by
     simpa only [Loc.syms, List.flatMap_nil, List.append_nil] using hi
@@ -494,7 +494,7 @@ theorem anchored {p : RPlace Ty} {t : Nat × String} {l : Loc Ty} (hp : p.steps 
 theorem SymsPlain.contribute (t : Nat × String) {ls : List (Loc Ty)} (h : SymsPlain ls) {l : Loc Ty}
     (hl : ∀ i ∈ l.syms, i.keyed = false) : SymsPlain (Kernel.contribute t ls l) := by
   intro u hu
-  rcases contribute_cases t ls l u hu with old | ⟨rfl, _⟩ | ⟨p, rfl, hp⟩
+  rcases contribute_cases t ls l u hu with old | ⟨rfl, _⟩ | ⟨p, _, rfl, hp⟩
   · exact h u old
   · exact hl
   · exact anchored hp hl
@@ -503,7 +503,7 @@ theorem plain_contribute {j : Nat} {g : String} (hg : machineName g = false) {ls
     (h : ∀ l ∈ ls, Plain (j + 1) l) (l : Loc Ty) (hl : ∀ i ∈ l.syms, i.keyed = false) :
     ∀ u ∈ contribute (j, g) ls l, Plain (j + 1) u := by
   intro u hu
-  rcases contribute_cases (j, g) ls l u hu with old | ⟨rfl, p, rfl⟩ | ⟨p, rfl, hp⟩
+  rcases contribute_cases (j, g) ls l u hu with old | ⟨rfl, p, rfl⟩ | ⟨p, _, rfl, hp⟩
   · exact h u old
   · exact ⟨hl, trivial⟩
   · exact ⟨anchored hp hl, hg, Nat.lt_succ_self j⟩
@@ -549,18 +549,18 @@ locations, which name no identity of a key set. -/
 def SummaryPlain (xs : List (Holder Ty)) : Prop :=
   ∀ x ∈ xs, SymsPlain x.targets
 
-theorem AllSeparate.covers {j : Nat} (h : AllSeparate (j + 1) j xs) (rb : List String) :
-    AllSeparate (j + 1) j (xs.map (Holder.joinCovers j rb)) := by
+theorem AllSeparate.entering {j : Nat} (h : AllSeparate (j + 1) j xs) (rb : List String) :
+    AllSeparate (j + 1) j (xs.map (Holder.joinEntering j rb)) := by
   intro x hx
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
   have old := h e he
   refine ⟨?_, ?_, ?_⟩
-  · rw [Holder.joinCovers_name]
+  · rw [Holder.joinEntering_name]
     exact old.name
-  · exact joinCovers_inv (I := fun ls : List (Loc Ty) => ∀ l ∈ ls, Plain (j + 1) l) j rb e old.targets
-      (fun l hl => old.targets l (List.mem_filter.mp hl).1)
+  · exact joinEntering_inv (I := fun ls : List (Loc Ty) => ∀ l ∈ ls, Plain (j + 1) l) j rb e old.targets
+      (by simp)
       (fun _ hls l hl => plain_contribute old.name hls l (old.targets l hl).1)
-  · rw [Holder.joinCovers_dependencies]
+  · rw [Holder.joinEntering_dependencies]
     exact old.selectors
 
 theorem enter {j : Nat} (h : AllSeparate (j + 1) j xs) (live : List String) {summary : List (Holder Ty)}
@@ -581,6 +581,27 @@ theorem enter {j : Nat} (h : AllSeparate (j + 1) j xs) (live : List String) {sum
         (fun _ hls l hl => plain_contribute old.name hls l (hs g (List.mem_of_find?_eq_some hf) l hl))
     · exact fold_inv (fun ds : List (SelectionDep Ty) => ∀ d ∈ ds, KeyLoc j d.selector) old.selectors
         (fun _ hds d _ => keyLoc_contribute _ hds d)
+
+theorem AllSeparate.keys {j : Nat} (h : AllSeparate n j xs) (rb : List String) :
+    AllSeparate n j (xs.map (Holder.joinKeySets j rb)) := by
+  intro x hx
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+  have old := h e he
+  refine ⟨?_, ?_, ?_⟩
+  · rw [Holder.joinKeySets_name]
+    exact old.name
+  · rw [Holder.joinKeySets_targets]
+    exact old.targets
+  · unfold Holder.joinKeySets
+    split
+    · intro d hd
+      apply fold_inv (fun ls : List (Loc Ty) => ∀ l ∈ ls, KeyLoc j l) (by simp) ?_ _ (joinSelectors_mem hd).1
+      intro ls hls l _ u hu
+      rcases contribute_cases _ ls l u hu with old | ⟨rfl, p, rfl⟩ | ⟨p, _, rfl, _⟩
+      · exact hls u old
+      · trivial
+      · exact Or.inl ⟨keys_machine _, rfl⟩
+    · exact old.selectors
 
 omit [DecidableEq Ty] in
 theorem SummaryPlain.keep {old new : List (Holder Ty)} (ho : SummaryPlain old) (hn : SummaryPlain new) :
@@ -658,14 +679,14 @@ theorem input_separate (c : Ctx Ty) (hb : BodyNamed c.body) {ps : List (AState T
     AllSeparate (c.node + 1) c.node (passInput c ps summary).1.holders := by
   unfold passInput
   split
-  · exact enter (((entry c.body hb.params c.node c.node).atHeader _).covers _) _ hs
+  · exact (enter (((entry c.body hb.params c.node c.node).atHeader _).entering _) _ hs).keys _
   · have hj : AllSeparate c.node c.node (joinEdges (ps.map (·.holders))) := by
       apply joined
       intro hs' hm
       obtain ⟨s, hs', rfl⟩ := List.mem_map.mp hm
       exact h s hs'
     split
-    · exact enter ((hj.atHeader _).covers _) _ hs
+    · exact (enter ((hj.atHeader _).entering _) _ hs).keys _
     · exact fun x hx => (hj x hx).weaken (Nat.le_succ _) (Nat.le_refl _)
 
 theorem pass_separate (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) {b : Body Ty} (hb : BodyNamed b)

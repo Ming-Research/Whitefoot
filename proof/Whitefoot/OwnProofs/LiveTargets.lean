@@ -73,39 +73,6 @@ theorem TrackedLive.bindRef {a : AState Ty} (ha : TrackedLive track a) (x : Stri
 section
 variable [DecidableEq Ty]
 
-theorem contribute_root (t : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) :
-    ∀ z ∈ contribute t cur l, z ∈ cur ∨ z.root = l.root := by
-  intro z hz
-  unfold contribute at hz
-  split at hz
-  · exact .inl hz
-  let same := cur.filter (·.root == l.root)
-  let cov : Loc Ty := .cover ⟨l.root, anchor same l.known.steps⟩ t []
-  change z ∈ (if same.isEmpty then cur ++ [l.asOwn t] else
-    if same == [cov] then cur else cur.filter (·.root != l.root) ++ [cov]) at hz
-  split at hz
-  · rcases List.mem_append.mp hz with h | h
-    · exact .inl h
-    · exact .inr (by rw [List.mem_singleton.mp h]; cases l <;> rfl)
-  split at hz
-  · exact .inl hz
-  · rcases List.mem_append.mp hz with h | h
-    · exact .inl (List.mem_filter.mp h).1
-    · rw [List.mem_singleton.mp h]
-      exact .inr rfl
-
-theorem fold_root (t : Nat × String) (rs : List (Loc Ty)) :
-    ∀ (ls : List (Loc Ty)) (z : Loc Ty), z ∈ rs.foldl (contribute t) ls → z ∈ ls ∨ ∃ l ∈ rs, z.root = l.root := by
-  induction rs with
-  | nil => exact fun _ _ hz => .inl hz
-  | cons r rs ih =>
-    intro ls z hz
-    rcases ih _ z hz with h | ⟨l, hl, he⟩
-    · rcases contribute_root t ls r z h with h' | h'
-      · exact .inl h'
-      · exact .inr ⟨r, List.mem_cons_self, h'⟩
-    · exact .inr ⟨l, List.mem_cons_of_mem _ hl, he⟩
-
 omit [DecidableEq Ty] in
 theorem live_of_names {live : List String} {ls : List (Loc Ty)} (h : namesDeadLocal live ls = false)
     {l : Loc Ty} (hl : l ∈ ls) : LiveRoot live l.root := by
@@ -156,7 +123,7 @@ theorem whole_hits (c : Ctx Ty) (x : String) {t : Loc Ty} (ht : t.root = .bindin
     simp only [invalidates, staticRel, mayPrefixOrSelf, wholeOf, depthsUnknown_self, Bool.false_eq_true,
       ↓reduceIte, hz, Nat.zero_le, decide_true, Bool.true_or, Bool.true_and, bne_iff_ne, ne_eq]
     exact hj _
-  | cover a tgt s =>
+  | cover a tgt s _ =>
     change a.root = _ at ht
     simp [invalidates, staticRel, mayPrefixOrSelf, judgeLoc, separatedBefore, wholeOf, RPlace.take,
       judge, ht, judgeSteps]
@@ -228,7 +195,7 @@ theorem TrackedLive.leaves {a : AState Ty} (ha : TrackedLive track a) (c : Ctx T
   exact TrackedLive.leaf hs c l
 
 theorem TrackedLive.call {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (d : Option String) : TrackedLive track (callStep c a args ws d).1 := by
+    (ws : List (RPlace Ty)) (d : List String) : TrackedLive track (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : TrackedLive track z.1 := by
@@ -242,11 +209,9 @@ theorem TrackedLive.call {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
   | mk s rs =>
     have hw : TrackedLive track (ws.foldl (writeEffect c) s) :=
       fold_inv (TrackedLive track) (show TrackedLive track s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply TrackedLive.bind
-      apply TrackedLive.write
-      exact fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (TrackedLive track) (fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem TrackedLive.pop {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     TrackedLive track (popStep c a p x).1 := by
@@ -269,7 +234,7 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
   have hnp : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, h] at hok
+    | true => simp [accessRejection, placeRejection, h] at hok
   unfold Kernel.resolve
   split
   · rename_i r rest hr he
@@ -280,13 +245,13 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
         have hv : g.invalid = none := by
           cases hgi : g.invalid with
           | none => rfl
-          | some w => simp [accessRejection, hnp, hh, hg, hgi] at hok
+          | some w => simp [accessRejection, placeRejection, hnp, hh, hg, hgi] at hok
         intro l hl
         obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hl
         rw [root_extend]
         exact ha g (List.mem_of_find?_eq_some hg) hv t ht
       · rename_i hg
-        simp [accessRejection, hnp, hh, hg] at hok
+        simp [accessRejection, placeRejection, hnp, hh, hg] at hok
     · have hh : holderOf c p = none := by simp [holderOf, hr, he, hrf]
       simp [writtenSteps, hh, he] at hd
   · rename_i other
@@ -305,7 +270,7 @@ theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p 
         rw [List.contains_iff_mem.mpr hm] at hnd
         cases hnd
       have ho : ownRoot c p = some y := by simp [ownRoot, hy, hown, hnm]
-      simpa [accessRejection, hnp, hh, deadUseRejection, ho] using hok
+      simpa [placeRejection, hnp, hh, deadUseRejection, ho] using access_placed hok
     · exfalso
       cases hs : p.steps with
       | nil => simp [hs] at hhead
@@ -423,7 +388,7 @@ def FormedFor (track : String → Prop) (c : Ctx Ty) (e : Ev Ty) : Prop :=
 theorem formedFor_own {c : Ctx Ty} {e : Ev Ty} (hd : e.referentFormed c = true) :
     FormedFor (fun y => c.body.isOwn y = true) c e := by
   refine ⟨hd, ?_⟩
-  cases e <;> first | exact True.intro | exact fun _ _ h => .inl h
+  cases e <;> first | exact True.intro | exact fun _ _ h => .inl h | exact fun _ _ _ eq => nomatch eq
 
 theorem EvFormed.forAll {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     (hf : EvFormed c prog fn e) : FormedFor (fun _ => True) c e := by
@@ -456,7 +421,7 @@ theorem EvFormed.forAll {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev T
     · rename_i t hp
       exact decl p hp
     · contradiction
-  | atomicBegin => intro y hy; cases hy
+  | atomicBegin => exact fun _ _ _ eq => nomatch eq
   | _ => exact True.intro
 
 theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
@@ -469,13 +434,13 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer => exact ha
+  | read | test | storeRef | branch => exact ha
   | formRef x p =>
     apply ha.form x hf.1
     intro y hy ht
@@ -538,19 +503,18 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
     apply fold_inv (TrackedLive track) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
   | start => exact ha.leaves _ _
   | join => exact ha
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
-    apply ha.bindRef x
-    intro l hl y hy _
-    simp only [List.mem_singleton] at hl
-    subst hl
-    cases hy
+    refine AState.bindStates_keeps ha fun s hs y _ => hs.bindRef y.1 fun l hl z hz _ => ?_
+    rw [List.mem_singleton.mp hl] at hz
+    cases hz
   | atomicEnd => exact ha.invalidate _ _ _
 
 theorem TrackedLive.events {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
@@ -634,22 +598,22 @@ theorem ValidTargets.atHeader {Q : SRoot → Prop} (hx : ValidTargets (fun z => 
   exact hx e he hv u hu
 
 /-- A location a variable enters a loop head with has the root of one it held
-before its covers were joined (`Holder.joinCovers`) [REF-1]. -/
-theorem joinCovers_root_mem {h : Nat} {rb : List String} {x : Holder Ty} {l : Loc Ty}
-    (hl : l ∈ (x.joinCovers h rb).targets) : ∃ u ∈ x.targets, l.root = u.root := by
-  unfold Holder.joinCovers at hl
+before they were joined (`Holder.joinEntering`) [REF-1]. -/
+theorem joinEntering_root_mem {h : Nat} {rb : List String} {x : Holder Ty} {l : Loc Ty}
+    (hl : l ∈ (x.joinEntering h rb).targets) : ∃ u ∈ x.targets, l.root = u.root := by
+  unfold Holder.joinEntering at hl
   split at hl
   · rcases fold_root _ _ _ l hl with hm | ⟨u, hu, hr⟩
-    · exact ⟨l, (List.mem_filter.mp hm).1, rfl⟩
-    · exact ⟨u, (List.mem_filter.mp hu).1, hr⟩
+    · cases hm
+    · exact ⟨u, hu, hr⟩
   · exact ⟨l, hl, rfl⟩
 
-theorem ValidTargets.covers {Q : SRoot → Prop} (hx : ValidTargets (fun z => Q z.root) xs) (h : Nat)
-    (rb : List String) : ValidTargets (fun z => Q z.root) (xs.map (Holder.joinCovers h rb)) := by
+theorem ValidTargets.entering {Q : SRoot → Prop} (hx : ValidTargets (fun z => Q z.root) xs) (h : Nat)
+    (rb : List String) : ValidTargets (fun z => Q z.root) (xs.map (Holder.joinEntering h rb)) := by
   intro x hm hv z hz
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hm
-  rw [Holder.joinCovers_invalid] at hv
-  obtain ⟨u, hu, hr⟩ := joinCovers_root_mem hz
+  rw [Holder.joinEntering_invalid] at hv
+  obtain ⟨u, hu, hr⟩ := joinEntering_root_mem hz
   show Q z.root
   rw [hr]
   exact hx e he hv u hu
@@ -719,10 +683,13 @@ theorem entry_input_live (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (H
   unfold passInput
   split
   · intro h hm hv z hz y hy _
-    obtain ⟨e, he, _, ht⟩ := enter_live hm hv
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+    rw [Holder.joinKeySets_invalid] at hv
+    rw [Holder.joinKeySets_targets] at hz
+    obtain ⟨e, he, _, ht⟩ := enter_live hg hv
     rcases ht z hz with h1 | h1
     · obtain ⟨e1, he1, rfl⟩ := List.mem_map.mp he
-      obtain ⟨v, hv1, hr1⟩ := joinCovers_root_mem h1
+      obtain ⟨v, hv1, hr1⟩ := joinEntering_root_mem h1
       obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he1
       obtain ⟨u, hu, hr0⟩ := atHeader_root_mem hv1
       have hr := hr1.trans hr0
@@ -749,9 +716,12 @@ theorem input_live (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder 
   · dsimp only
     split
     · intro h hm hv z hz y hy htrack
-      obtain ⟨e, he, hev, ht⟩ := enter_live hm hv
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+      rw [Holder.joinKeySets_invalid] at hv
+      rw [Holder.joinKeySets_targets] at hz
+      obtain ⟨e, he, hev, ht⟩ := enter_live hg hv
       rcases ht z hz with h1 | h1
-      · exact ((hjoin.atHeader c.node (reboundAt c.body c.node)).covers c.node (reboundAt c.body c.node))
+      · exact ((hjoin.atHeader c.node (reboundAt c.body c.node)).entering c.node (reboundAt c.body c.node))
           e he hev z h1 y hy htrack
       · exact h1 y hy
     · exact hjoin

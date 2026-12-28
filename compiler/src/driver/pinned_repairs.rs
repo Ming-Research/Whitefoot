@@ -12,38 +12,48 @@
 //! of kinds that no repair family above reaches. Constructor, ownership,
 //! placement and linear-exit repairs are pinned in `remaining_repairs`, and
 //! the rejections of a module program in `module_pairs` and
-//! `module_kind_pairs`. The repairs the draft's shared-state rules print are
-//! pinned in `draft_shared_state`, and those of its relation formation in
-//! `draft_relations`; both are judged under the draft's rules by a run of
-//! their own, which covers only the kinds the draft's rules alone print.
+//! `module_kind_pairs`. The repairs of shared state are pinned in
+//! `shared_state`, those of relation formation in `relations` and
+//! that of a type that contains itself in `types`; those of places not
+//! proved apart are in `place_separations`, those of a loop's separation
+//! certificate in `certificates`, and those that put back what a goal
+//! lost on the way to it in `lost_facts`.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
 
 mod apart_facts;
+mod bindings;
 mod call_separations;
+mod callee_proofs;
 mod captured_indices;
+mod carried_limit;
 mod cell_consumption;
+mod certificates;
 mod clause_requirements;
 mod collisions_and_killed_facts;
 mod common_syntax;
 mod content_moves;
+mod contract_places;
+mod contradictory_contracts;
 mod derived_measures;
-mod draft_carried_limit;
-mod draft_relations;
-mod draft_shared_state;
-mod draft_sources;
 mod effect_row_categories;
-mod enum_routed_ensures;
 mod entry_formers;
+mod enum_routed_ensures;
+mod equalities;
+mod expansion;
 mod floats;
 mod harness;
 mod interface_applications;
 mod kind_coverage;
 mod lexical_syntax;
+mod loop_headers;
+mod lost_facts;
 mod lost_header_relations;
 mod module_kind_pairs;
 mod module_pairs;
+mod oversized;
+mod place_separations;
 mod postcondition_places;
 mod prelude_opaque;
 mod proof_place_spellings;
@@ -51,13 +61,17 @@ mod qualified_constants;
 mod qualified_names;
 mod recursive_effects;
 mod redundant_conditions;
+mod relations;
 mod remaining_repairs;
 mod reserved_names;
 mod rewritten_effect_indices;
 mod selector_scope;
 mod shared_maps;
+mod shared_state;
+mod sources;
 mod storage_destructuring;
-mod unavailable_summaries;
+mod type_invariants;
+mod types;
 mod writer_operations;
 mod writer_ownership;
 mod writer_references;
@@ -108,7 +122,7 @@ const REPAIRS: &[RepairPair] = &[
             "\n  mechanical_fix: swap the owning `Box` values instead of their contents\n",
         ],
         repaired: &[include_bytes!(
-            "../../../tests/conformance/cases/type9-pos-runtime-box-swap.wf"
+            "../../../tests/conformance/cases/type9-pos-runtime-box-swap-test-undecided.wf"
         )],
     },
     // [TYPE-9, FN-2] a generic instance is refused at its complete written targ.
@@ -144,7 +158,7 @@ const REPAIRS: &[RepairPair] = &[
     RepairPair {
         name: "const2-neg-whole-nocopy-struct.wf",
         rejected: include_bytes!("../../../tests/conformance/cases/const2-neg-whole-nocopy-struct.wf"),
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "]: BareAffineUse\n",
             "\n  mechanical_fix: read the const through a field, subscript or measure supported by its type, or take a `&` reference\n",
@@ -167,7 +181,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "]: InvalidEqualityType\n",
             "\n  mechanical_fix: operand type, field `value` has non-equality type `f64`; replace this comparison with an explicit comparison of the intended observable values using operations admitted for their types, or, if the data model permits it, change this part to an equality type [OP-16]\n",
@@ -397,7 +411,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [FN-8] an ordinary call's requirement.
+    // [REL-3] an ordinary call's requirement.
     // -------------------------------------------------------------------
     RepairPair {
         name: "call-requirement-refuted.wf",
@@ -412,10 +426,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `20_u64 < 10_u64` is false for the values that reach this call, so no fact can establish it here: pass arguments that satisfy it, or change the statements or requirements that fix those values\n",
+            "\n  mechanical_fix: change what reaches `small(x: 20_u64)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `20_u64 <= 9_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn small(x: u64) -> result: u64 pure contract {
   requires x < 10_u64;
@@ -447,10 +462,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires y < 10_u64;` to the `contract` of `caller`, which each caller then establishes; or guard the call with `if y < 10_u64` where skipping it is the intended behavior\n",
+            "\n  mechanical_fix: add `requires y <= 9_u64;` to the function, so that each caller establishes it; or guard `small(x: y)` with `if y <= 9_u64 { ... }`, so that it is reached only where `y <= 9_u64` holds\n",
         ],
         repaired: &[
             br#"fn small(x: u64) -> result: u64 pure contract {
@@ -518,10 +534,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `z < 10_u64` is not proved before this call: when facts that reach the call imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); when the callee whose result it reads can prove the bound, state it in that callee's `ensures`; or guard the call with `if z < 10_u64` where skipping it is the intended behavior\n",
+            "\n  mechanical_fix: add an `ensures` to `clamp` that gives what `z <= 9_u64` needs of its result; or guard `small(x: z)` with `if z <= 9_u64 { ... }`, so that it is reached only where `z <= 9_u64` holds\n",
         ],
         repaired: &[
             br#"fn small(x: u64) -> result: u64 pure contract {
@@ -581,7 +598,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         // A field of an element read through a range reference is no admitted
-        // value [ENT-3], so the goal keeps the argument's occurrence-local
+        // value [STATE-2], so the goal keeps the argument's occurrence-local
         // value, which DIAG-1 spells for the payload.
         name: "call-requirement-over-an-argument-evaluated-in-the-call.wf",
         rejected: br#"struct Stats {
@@ -605,10 +622,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
-            "\n  instantiated_goal: argument #0 pre-transfer value < 10_u64\n",
-            "\n  mechanical_fix: argument #0 is evaluated inside the call, where no fact names its value: bind it with one preceding `let`, establish the requirement over that binding, and pass the binding, borrowing it when the parameter is a reference\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires view^[0_u64].count <= 9_u64;` to the function, so that each caller establishes it; or guard `small(x: view^[0_u64].count)` with `if view^[0_u64].count <= 9_u64 { ... }`, so that it is reached only where `view^[0_u64].count <= 9_u64` holds\n",
         ],
         repaired: &[br#"struct Stats {
   count: u64;
@@ -658,10 +676,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `values[0_u64..k].len` is `k` [REF-4], so this call needs `2_u64 <= k`: guard the call with `if 2_u64 <= k` where skipping it is the intended behavior; or bind the range with one preceding `let`, use the binding in the call, and establish the relation over the binding\n",
+            "\n  mechanical_fix: guard `need(v: &values[0_u64..k])` with `if 2_u64 <= k { ... }`, so that it is reached only where `2_u64 <= k` holds\n",
         ],
         repaired: &[
             br#"fn need(v: &[u64]) -> result: u64 pure contract {
@@ -735,10 +754,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `values[start..end].len` is `end - start` [REF-4], so this call needs `end - start <= 2_u64`: where `start <= end` holds, bind the difference with the exact `-`, `let width = end - start;` (a `-wrap` difference carries no relation to the range's length), and guard the call with `if width <= 2_u64` where skipping it is the intended behavior; or bind the range with one preceding `let`, use the binding in the call, and establish the relation over the binding\n",
+            "\n  mechanical_fix: guard `need(v: &values[start..end])` with `if (end - start) <= 2_u64 { ... }`, so that it is reached only where `(end - start) <= 2_u64` holds\n",
         ],
         repaired: &[
             br#"fn need(v: &[u64]) -> result: u64 reads(v.len) contract {
@@ -823,11 +843,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  instantiated_goal: values[span.start..span.end].len <= 2_u64\n",
-            "\n  mechanical_fix: `values[span.start..span.end].len` is the difference of its endpoints [REF-4], and its endpoints `span.start` and `span.end` are not bindings, so no fact names that difference: copy each into a `let` binding before the call and form the range from the bindings, then, where the start is at most the end, bind the difference of the bindings with the exact `-` (a `-wrap` difference carries no relation to the range's length) and establish the requirement over it\n",
+            "\n  mechanical_fix: guard `need(v: &values[span.start..span.end])` with `if (span.end - span.start) <= 2_u64 { ... }`, so that it is reached only where `(span.end - span.start) <= 2_u64` holds\n",
         ],
         repaired: &[br#"struct Span {
   start: u64;
@@ -892,10 +912,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `a[s..e].len` is `e - s` and `b[t..u].len` is `u - t` [REF-4], so this call needs `e - s == u - t`, and an equality over the difference of two distinct endpoints has no difference-bound form [ENT-4]: where the start is at most the end, bind each such difference with the exact `-`, as `let width = e - s;` (a `-wrap` difference carries no relation to the range's length), bind its range with one preceding `let`, as `let part = &a[s..e];`, and pass `&part^[0_u64..width]` in its place, whose length is `width` itself; then establish the requirement over those bindings\n",
+            "\n  mechanical_fix: guard `pair(left: &a[s..e], right: &b[t..u])` with `if (e - s) == (u - t) { ... }`, so that it is reached only where `(e - s) == (u - t)` holds\n",
         ],
         repaired: &[br#"fn pair(left: &[u64], right: &[u64]) -> result: u64 reads(left.len) contract {
   requires left^.len == right^.len;
@@ -932,7 +953,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     // -------------------------------------------------------------------
-    // [FN-9] a normal-result relation at one selected return.
+    // [REL-3] a normal-result relation at one selected return.
     // -------------------------------------------------------------------
     RepairPair {
         name: "postcondition-refuted.wf",
@@ -947,10 +968,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: the value this `return` delivers makes the postcondition false: return a value that satisfies it, state a postcondition this return satisfies, or change the requirements that fix the returned value\n",
+            "\n  mechanical_fix: change what reaches `return 20_u64;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `20_u64 <= 9_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
             br#"fn f() -> result: u64 pure contract {
@@ -990,12 +1012,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            // The returned value is a parameter and no call returns anything
-            // here, so no callee's `ensures` is offered.
-            "\n  mechanical_fix: the postcondition is not proved where this `return` delivers its value: add a `requires` over the parameters the value is computed from, prove the bound before the return with an `invariant` whose `use` steps name the facts it follows from, or state a postcondition the body proves\n",
+            "\n  mechanical_fix: add `requires x <= 9_u64;` to the function, so that each caller establishes it; or guard `return x;` with `if x <= 9_u64 { ... }`, so that it is reached only where `x <= 9_u64` holds\n",
         ],
         repaired: &[br#"fn f(x: u64) -> result: u64 pure contract {
   requires x < 10_u64;
@@ -1033,10 +1054,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: the postcondition is not proved where this `return` delivers its value: add a `requires` over the parameters the value is computed from, prove the bound before the return with an `invariant` whose `use` steps name the facts it follows from, state it in the `ensures` of the callee whose result the value reads when that callee can prove it, or state a postcondition the body proves\n",
+            "\n  mechanical_fix: add an `ensures` to `clamp` that gives what `z <= 9_u64` needs of its result; or guard `return z;` with `if z <= 9_u64 { ... }`, so that it is reached only where `z <= 9_u64` holds\n",
         ],
         repaired: &[br#"fn clamp(y: u64) -> result: u64 pure contract {
   ensures result < 10_u64;
@@ -1072,9 +1094,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
+        rule: "REL-5",
         sentences: &[
-            "\n  residual: no selected normal exit\n  mechanical_fix: no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause\n",
+            "]: NoSelectedNormalExit\n",
+            "\n  mechanical_fix: no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause\n",
         ],
         repaired: &[
             br#"fn only_error(value: i32) -> out: Result<i32, i32> pure contract {
@@ -1098,7 +1121,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [OP-2] an exact integer operation's `.defined` domain.
+    // [OP-17] an exact integer operation's `.defined` domain.
     // -------------------------------------------------------------------
     RepairPair {
         name: "integer-domain-refuted.wf",
@@ -1107,10 +1130,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: y);
 }
 "#,
-        rule: "OP-2",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: the operands that reach this operation make `255_u8 +defined 1_u8` false, so the exact operation cannot execute here: change the operands or their type, or write the `+wrap`, `+checked` or `+sat` form for the result the program intends\n",
+            "\n  mechanical_fix: change what reaches `255_u8 + 1_u8`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `255_u8 +defined 1_u8` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
             br#"fn main() -> status: std::process::ExitStatus pure {
@@ -1137,10 +1161,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: r);
 }
 "#,
-        rule: "OP-2",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires x +defined 1_u8;` to the `contract` of `bump`, which each caller then establishes; or guard the operation with `if x +defined 1_u8` where skipping it is the intended behavior; or write the `+wrap`, `+checked` or `+sat` form\n",
+            "\n  mechanical_fix: add `requires x +defined 1_u8;` to the function, so that each caller establishes it; or guard `x + 1_u8` with `if x +defined 1_u8 { ... }`, so that it is reached only where `x +defined 1_u8` holds\n",
         ],
         repaired: &[
             br#"fn bump(x: u8) -> result: u8 pure contract {
@@ -1181,7 +1206,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        // [ENT-5] a write kills facts on its own path only: the arm that
+        // [STATE-3] a write kills facts on its own path only: the arm that
         // writes `p^` comes first, and the goal in its sibling still
         // reads the entry value, which a requirement describes.
         name: "integer-domain-in-the-arm-after-a-sibling-write.wf",
@@ -1199,10 +1224,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-2",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires p^ +defined 1_u64;` to the `contract` of `bump`, which each caller then establishes; or guard the operation with `if p^ +defined 1_u64` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare; or write the `+wrap`, `+checked` or `+sat` form\n",
+            "\n  mechanical_fix: add `requires p^ +defined 1_u64;` to the function, so that each caller establishes it; or guard `p^ + 1_u64` with `if p^ +defined 1_u64 { ... }`, so that it is reached only where `p^ +defined 1_u64` holds\n",
         ],
         repaired: &[br#"fn bump(p: &u64, flag: Bool) -> result: u64 writes(p) contract {
   requires p^ +defined 1_u64;
@@ -1239,10 +1265,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-2",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires p^ +defined 1_u64;` to the `contract` of `bump`, which each caller then establishes; or guard the operation with `if p^ +defined 1_u64` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare; or write the `+wrap`, `+checked` or `+sat` form\n",
+            "\n  mechanical_fix: add `requires p^ +defined 1_u64;` to the function, so that each caller establishes it; or guard `p^ + 1_u64` with `if p^ +defined 1_u64 { ... }`, so that it is reached only where `p^ +defined 1_u64` holds\n",
         ],
         repaired: &[br#"fn bump(p: &u64, flag: Bool) -> result: u64 writes(p) contract {
   requires p^ +defined 1_u64;
@@ -1276,10 +1303,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-2",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `sum +defined i` is not proved here: when facts that reach the operation imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); or guard the operation with `if sum +defined i` where skipping it is the intended behavior; or write the `+wrap`, `+checked` or `+sat` form\n",
+            "\n  mechanical_fix: add an invariant that gives `sum +defined i` to the enclosing loop, so that each iteration establishes it; or guard `sum + i` with `if sum +defined i { ... }`, so that it is reached only where `sum +defined i` holds\n",
         ],
         repaired: &[
             br#"fn total() -> result: u64 pure {
@@ -1329,9 +1357,9 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
-        // An element read is no term [ENT-2], but it is part of the goal's
+        // An element read is no term [STATE-1], but it is part of the goal's
         // identity, which a condition naming the same expression establishes
-        // [ENT-3].
+        // [STATE-2].
         name: "integer-domain-over-an-element.wf",
         rejected: br#"fn bump(values: &Array<u8, 2>) -> result: u8 reads(values) {
   let y = values^[0_u64] + 1_u8;
@@ -1342,10 +1370,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-2",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `values^[0_u64] +defined 1_u8` is not proved here: when facts that reach the operation imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); or guard the operation with `if values^[0_u64] +defined 1_u8` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare; or write the `+wrap`, `+checked` or `+sat` form\n",
+            "\n  mechanical_fix: add `requires values^[0_u64] +defined 1_u8;` to the function, so that each caller establishes it; or guard `values^[0_u64] + 1_u8` with `if values^[0_u64] +defined 1_u8 { ... }`, so that it is reached only where `values^[0_u64] +defined 1_u8` holds\n",
         ],
         repaired: &[br#"fn bump(values: &Array<u8, 2>) -> result: u8 reads(values) {
   if values^[0_u64] +defined 1_u8 {
@@ -1361,7 +1390,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     // -------------------------------------------------------------------
-    // [OP-6] a bare conversion's domain.
+    // [OP-17] a bare conversion's domain.
     // -------------------------------------------------------------------
     RepairPair {
         name: "conversion-domain-refuted.wf",
@@ -1370,10 +1399,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: b);
 }
 "#,
-        rule: "OP-6",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: the value that reaches this conversion is outside `u8`: convert a value `u8` holds, choose a destination type that holds this one, or use `cvt.checked::<u32, u8>` and handle its `Err`\n",
+            "\n  mechanical_fix: change what reaches `cvt::<u32, u8>(256_u32)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `cvt.defined::<u32, u8>(256_u32)` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
             br#"fn main() -> status: std::process::ExitStatus pure {
@@ -1406,10 +1436,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: r);
 }
 "#,
-        rule: "OP-6",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires cvt.defined::<u32, u8>(x);` to the `contract` of `narrow`, which each caller then establishes; or guard the conversion with `if cvt.defined::<u32, u8>(x)` where skipping it is the intended behavior; or use `cvt.checked::<u32, u8>` and handle its `Err`\n",
+            "\n  mechanical_fix: add `requires cvt.defined::<u32, u8>(x);` to the function, so that each caller establishes it; or guard `cvt::<u32, u8>(x)` with `if cvt.defined::<u32, u8>(x) { ... }`, so that it is reached only where `cvt.defined::<u32, u8>(x)` holds\n",
         ],
         repaired: &[
             br#"fn narrow(x: u32) -> result: u8 pure contract {
@@ -1470,10 +1501,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: r);
 }
 "#,
-        rule: "OP-6",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `cvt.defined::<u32, u8>(v)` is not proved here: when facts that reach the conversion imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); when the callee whose result it reads can prove the bound, state it in that callee's `ensures`; or guard the conversion with `if cvt.defined::<u32, u8>(v)` where skipping it is the intended behavior; or use `cvt.checked::<u32, u8>` and handle its `Err`\n",
+            "\n  mechanical_fix: add an `ensures` to `widen` that gives what `cvt.defined::<u32, u8>(v)` needs of its result; or guard `cvt::<u32, u8>(v)` with `if cvt.defined::<u32, u8>(v) { ... }`, so that it is reached only where `cvt.defined::<u32, u8>(v)` holds\n",
         ],
         repaired: &[br#"fn widen(x: u32) -> result: u32 pure {
   return x;
@@ -1508,10 +1540,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-6",
+        rule: "OP-17",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `cvt.defined::<f64, i32>(v)` is not proved here, and no fact bounds a float operand: guard the conversion with `if cvt.defined::<f64, i32>(v)` where skipping it is the intended behavior, or use `cvt.checked::<f64, i32>` and handle its `Err`\n",
+            "\n  mechanical_fix: add an `ensures` to `pick` that gives what `cvt.defined::<f64, i32>(v)` needs of its result; or guard `cvt::<f64, i32>(v)` with `if cvt.defined::<f64, i32>(v) { ... }`, so that it is reached only where `cvt.defined::<f64, i32>(v)` holds\n",
         ],
         repaired: &[br#"fn pick(a: f64) -> result: f64 pure {
   return a;
@@ -1543,8 +1576,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "OP-4",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `5_u64 < values.len` is false where this access executes: index within the storage, or give the storage a length that holds this index\n",
+            "\n  mechanical_fix: change what reaches `values[5_u64]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `5_u64 < values.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
             br#"fn main() -> status: std::process::ExitStatus pure {
@@ -1575,8 +1609,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "OP-4",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `k < values.len` is false where this access executes: index within the storage, or change the statements or requirements that fix the index\n",
+            "\n  mechanical_fix: change what reaches `values[k]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that ‹a relation that never holds› holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let values = array_filled::<u8, 4>(value: 0_u8);
@@ -1612,8 +1647,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "OP-4",
         sentences: &[
-            "\n  residual: i < h^.Some.value.items.len\n",
-            "\n  mechanical_fix: `i < h^.Some.value.items.len` is not proved here: when facts that reach the access imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); or guard the access with `if i < h^.Some.value.items.len` where skipping it is the intended behavior\n",
+            "]: UnprovedObligation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: guard `v^.items[i]` with `if i < v^.items.len { ... }`, so that it is reached only where `i < v^.items.len` holds\n",
         ],
         repaired: &[
             br#"struct Holder {
@@ -1654,8 +1690,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "OP-4",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires i < b^.len;` to the `contract` of `get`, which each caller then establishes; or guard the access with `if i < b^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare\n",
+            "\n  mechanical_fix: add `requires i < b^.len;` to the function, so that each caller establishes it; or guard `b^[i]` with `if i < b^.len { ... }`, so that it is reached only where `i < b^.len` holds\n",
         ],
         repaired: &[
             br#"fn get(b: &[u8], i: u64) -> result: u8 reads(b) contract {
@@ -1698,8 +1735,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "OP-4",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `k < b^.len` is not proved here: when facts that reach the access imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); when the callee whose result it reads can prove the bound, state it in that callee's `ensures`; or guard the access with `if k < b^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare\n",
+            "\n  mechanical_fix: add an `ensures` to `widen` that gives what `k < b^.len` needs of its result; or guard `b^[k]` with `if k < b^.len { ... }`, so that it is reached only where `k < b^.len` holds\n",
         ],
         repaired: &[br#"fn widen(x: u64) -> result: u64 pure {
   return x;
@@ -1719,7 +1757,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        // An offset that is itself an element is no term [ENT-2], and a
+        // An offset that is itself an element is no term [STATE-1], and a
         // bound names terms alone, so no condition over it establishes one.
         name: "bounds-over-an-element-offset.wf",
         rejected: br#"fn pick(order: &[u64], lens: &[u8], j: u64) -> result: u8 reads(order), reads(lens) contract {
@@ -1734,8 +1772,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "OP-4",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `order^[j] < lens^.len` reads a value no fact can name until a `let` binds it: bind that value with one preceding `let`, use the binding in the access, and establish the relation over the binding\n",
+            "\n  mechanical_fix: add `requires order^[j] < lens^.len;` to the function, so that each caller establishes it; or guard `lens^[order^[j]]` with `if order^[j] < lens^.len { ... }`, so that it is reached only where `order^[j] < lens^.len` holds\n",
         ],
         repaired: &[br#"fn pick(order: &[u64], lens: &[u8], j: u64) -> result: u8 reads(order), reads(lens) contract {
   requires j < order^.len;
@@ -1753,7 +1792,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        // [ENT-2, FN-8] a requirement forms its places at body entry, in the
+        // [STATE-1, REL-3] a requirement forms its places at body entry, in the
         // state the requirements written before it build, and evaluates
         // nothing: the bound comes from an earlier requirement, and no guard
         // can skip a clause.
@@ -1768,10 +1807,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < rows^.len\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires i < rows^.len;` to the `contract` of `pick` ahead of the requirement that forms this place, which each caller then establishes\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires i < rows^.len;` to the contract ahead of the requirement that reads `rows^[i]`, so that each caller establishes it\n",
         ],
         repaired: &[br#"fn pick(rows: &Slots<Slots<u8, 8>, 4>, i: u64, k: u64) -> value: u8 reads(rows) contract {
   requires i < rows^.len;
@@ -1801,10 +1841,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < rows^.len\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `i < rows^.len` is false where this place is formed: index within the storage, or change the requirements before this one that fix the index\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `rows^[i]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `i < rows^.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn pick(rows: &Slots<Slots<u8, 8>, 4>, i: u64, k: u64) -> value: u8 reads(rows) contract {
   requires i < rows^.len;
@@ -1831,8 +1872,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REF-4",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `5_u64 <= values.len` is false where this range is formed: choose endpoints that satisfy it\n",
+            "\n  mechanical_fix: change what reaches `[0_u64..5_u64]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `5_u64 <= values.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let values = array_filled::<u64, 4>(value: 0_u64);
@@ -1854,8 +1896,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REF-4",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires hi <= values^.len;` to the `contract` of `part`, which each caller then establishes; or guard the range with `if hi <= values^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare\n",
+            "\n  mechanical_fix: add `requires hi <= values^.len;` to the function, so that each caller establishes it; or guard `[0_u64..hi]` with `if hi <= values^.len { ... }`, so that it is reached only where `hi <= values^.len` holds\n",
         ],
         repaired: &[
             br#"fn part(values: &[u64], hi: u64) -> result: u64 pure contract {
@@ -1900,8 +1943,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REF-4",
         sentences: &[
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `h <= values^.len` is not proved here: when facts that reach the range imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); when the callee whose result it reads can prove the bound, state it in that callee's `ensures`; or guard the range with `if h <= values^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare\n",
+            "\n  mechanical_fix: add an `ensures` to `widen` that gives what `h <= values^.len` needs of its result; or guard `[0_u64..h]` with `if h <= values^.len { ... }`, so that it is reached only where `h <= values^.len` holds\n",
         ],
         repaired: &[br#"fn widen(x: u64) -> result: u64 pure {
   return x;
@@ -1937,10 +1981,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-14",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: the window still holds elements here: take every element out and consume it before `free_empty`\n",
+            "\n  mechanical_fix: change what reaches `free_empty(window: move r)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `r.len == 0_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"nodrop struct Token {
   value: u64;
@@ -1968,10 +2013,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-14",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: add `requires window.inner.len == 0_u64;` to the `contract` of `finish`, which each caller then establishes, or take every element out and consume it before this call, so that its zero length is established here\n",
+            "\n  mechanical_fix: add `requires window.inner.len == 0_u64;` to the function, so that each caller establishes it; or guard `free_empty(window: move window)` with `if window.inner.len == 0_u64 { ... }`, so that it is reached only where `window.inner.len == 0_u64` holds\n",
         ],
         repaired: &[br#"fn finish(window: Box<Slots<u8>>) -> result: unit pure contract {
   requires window.inner.len == 0_u64;
@@ -1986,80 +2032,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     // -------------------------------------------------------------------
-    // [INV-1] local and loop invariants: refuted when the state derives the
-    // negation of one of the target's bounds [MSR-4].
+    // [REL-3] local and loop invariants: refuted when the state derives the
+    // negation of one of the target's bounds [DER-1].
     // -------------------------------------------------------------------
-    RepairPair {
-        name: "len-field-in-header-factor.wf",
-        rejected: include_bytes!("../../../tests/conformance/cases/inv1-neg-len-field-factor.wf"),
-        rule: "INV-1",
-        sentences: &[
-            "\n  reason: an affine factor selects a field or an element of a place\n",
-            "\n  mechanical_fix: bind the integer value with a `let` and use that binding\n",
-        ],
-        repaired: &[br#"struct Bounds {
-  len: u64;
-}
-
-const limits: Bounds = Bounds(len: 4_u64);
-
-fn main() -> status: std::process::ExitStatus pure {
-  let length = limits.len;
-  for (
-    i in 0_u64..4_u64,
-    invariant bounded: 0_u64 <= length
-  ) {
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        name: "count-field-through-box-content-factor.wf",
-        rejected: include_bytes!(
-            "../../../tests/conformance/cases/inv1-neg-box-content-field-factor.wf"
-        ),
-        rule: "INV-1",
-        sentences: &[
-            "\n  reason: an affine factor selects a field or an element of a place\n",
-            "\n  mechanical_fix: bind the integer value with a `let` and use that binding\n",
-        ],
-        repaired: &[br#"struct Counter {
-  count: u32;
-}
-
-fn inspect(made: Box<Counter>) -> result: u32 pure {
-  let count = made.inner.count;
-  invariant bounded: 0_u32 <= count;
-  return count;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        name: "head-field-in-indexed-factor.wf",
-        rejected: include_bytes!("../../../tests/conformance/cases/inv1-neg-head-field-factor.wf"),
-        rule: "INV-1",
-        sentences: &[
-            "\n  reason: an affine factor selects a field or an element of a place\n",
-            "\n  mechanical_fix: bind the integer value with a `let` and use that binding\n",
-        ],
-        repaired: &[br#"struct Bounds {
-  head: u8;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  let initial = Bounds(head: 4_u8);
-  let limits = array_filled::<Bounds, 2>(value: initial);
-  let head = limits[1_u64].head;
-  invariant bounded: head <= 255_u8;
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
     RepairPair {
         name: "measure-named-field-through-box-content-in-proof-source.wf",
         rejected: include_bytes!(
@@ -2067,8 +2042,9 @@ fn main() -> status: std::process::ExitStatus pure {
         ),
         rule: "PRF-1",
         sentences: &[
-            "\n  reason: an affine factor selects a field or an element of a place\n",
-            "\n  mechanical_fix: bind the integer value with a `let` and use that binding\n",
+            "]: RejectedCertificate\n",
+            "\n  disposition: Redundant\n",
+            "\n  mechanical_fix: delete the certificate's steps, and a local invariant's braces with them, ending the invariant with `;`: the entering state decides the target without them\n",
         ],
         repaired: &[br#"struct Bounds {
   len: u64;
@@ -2080,11 +2056,7 @@ fn combine(first: u64, second: u64, third: u64, limits: Box<Bounds>, first_limit
   requires third <= third_limit;
 } {
   let length = limits.inner.len;
-  invariant combined: length + first + second + third <= length + first_limit + second_limit + third_limit {
-    use (first <= first_limit);
-    use (second <= second_limit);
-    use (third <= third_limit);
-  }
+  invariant combined: length + first + second + third <= length + first_limit + second_limit + third_limit;
   return 0_u8;
 }
 
@@ -2139,10 +2111,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: y);
 }
 "#,
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `fits` is false where it is stated: correct the relation, or state one that the facts reaching it imply\n",
+            "\n  mechanical_fix: change what reaches `invariant fits: x <= 254_u8;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `255_u8 <= 254_u8` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let x = 255_u8;
@@ -2163,10 +2136,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `fits` is not proved from the facts that reach it: establish them before it, add `use` steps naming the facts it follows from, or weaken it\n",
+            "\n  mechanical_fix: add `requires x <= 254_u8;` to the function, so that each caller establishes it; or guard `invariant fits: x <= 254_u8;` with `if x <= 254_u8 { ... }`, so that it is reached only where `x <= 254_u8` holds\n",
         ],
         repaired: &[
             br#"fn check(x: u8) -> result: u8 pure contract {
@@ -2203,11 +2177,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
-            "\n  obligation: Base\n",
+            "]: UndischargedRelation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `low` is false on entry to the loop: correct it, or change the values the loop starts from\n",
+            "\n  mechanical_fix: change what reaches `invariant low: sum <= 5_u64`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `10_u64 <= 5_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
             br#"fn main() -> status: std::process::ExitStatus pure {
@@ -2248,11 +2222,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
-            "\n  obligation: Base\n",
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `low` is not proved on entry to the loop: establish before the loop the facts it follows from, or weaken or correct it\n",
+            "\n  mechanical_fix: add `requires start <= 5_u64;` to the function, so that each caller establishes it; or guard `invariant low: sum <= 5_u64` with `if start <= 5_u64 { ... }`, so that it is reached only where `start <= 5_u64` holds\n",
         ],
         repaired: &[br#"fn run(start: u64) -> result: u64 pure contract {
   requires start <= 5_u64;
@@ -2284,11 +2258,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
-            "\n  obligation: Backedge\n",
+            "]: UndischargedRelation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: an iteration makes `fixed` false at the next loop header: correct it, or change the body so that every iteration preserves it\n",
+            "\n  mechanical_fix: change what reaches `invariant fixed: sum <= 0_u64`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `sum <= 0_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let sum = 0_u64;
@@ -2319,11 +2293,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
-            "\n  obligation: Backedge\n",
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: `bounded` is not proved preserved at the next loop header: strengthen the invariant prefix, weaken or correct it, or establish in the body the facts from which every reachable fallthrough preserves it\n",
+            "\n  mechanical_fix: add an invariant that gives `sum <= i + 1_u64` to the enclosing loop, so that each iteration establishes it; or guard `invariant bounded: sum <= i` with `if sum <= i + 1_u64 { ... }`, so that it is reached only where `sum <= i + 1_u64` holds\n",
         ],
         repaired: &[br#"fn run(step: u64) -> result: u64 pure contract {
   requires step <= 1_u64;
@@ -2343,9 +2317,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
-    // [OP-4, INV-1] a counted loop's header invariant read at its binder:
+    // [OP-4, REL-3] a counted loop's header invariant read at its binder:
     // the element need not exist at the empty run's entry or the last
-    // backedge, so the per-element fact moves to a range clause [RANGE-1].
+    // backedge, so the per-element fact moves to a range clause [REL-1].
     RepairPair {
         name: "loop-invariant-element-at-the-binder.wf",
         rejected: br#"fn total(rows: &Slots<Slots<u8, 8>, 8>, table: &Array<u64, 5>) -> result: u64 reads(rows), reads(table) {
@@ -2370,9 +2344,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "\n  residual: i < rows^.len\n",
+            "]: UndischargedRelation\n",
             "\n  disposition: Unproved\n",
             "\n  mechanical_fix: `fits` reads the element at `i`, which need not exist at every loop header: when the body establishes it for each element it processes, state it over the processed elements, `invariant forall fits(k in 0_u64..i): rows^[k].len <= 4_u64`; when the input guarantees it, require it of every element, `requires forall fits_all(k in 0_u64..rows^.len): rows^[k].len <= 4_u64;`\n",
         ],
@@ -3115,7 +3089,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "SET-1",
+        rule: "TYPE-5",
         sentences: &[
             "]: UndeclaredSetTarget\n",
             "\n  spelling: total\n  mechanical_fix: no binding `total` is in scope, so this `set` declares nothing: write it as `let total = ...;`, keeping its right-hand side, to declare the binding here, or name a binding that is in scope\n",
@@ -3194,7 +3168,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "SHARE-2",
         sentences: &[
             "]: AtomicTargetNotShared\n",
-            "\n  mechanical_fix: name a place of type `Shared<T>` or `SharedRead<T>`: create the object with `shared_new`, or with `shared_map_new` for a map, and give each context its own handle made with `shared_share`\n",
+            "\n  mechanical_fix: name a place of type `Shared<T>` or `SharedRead<T>`: create the object with `shared_new` and give each context its own handle made with `shared_share`\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure waits {
   let plain = shared_new::<u8>(value: 0_u8);
@@ -3259,7 +3233,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         rule: "SHARE-2",
         sentences: &[
             "]: WaitInsideAtomic\n",
-            "\n  mechanical_fix: name both handles as targets of one statement, `atomic outer = &first, inner = &second`, followed by the block, or end the outer statement before starting the inner one\n",
+            "\n  mechanical_fix: end the outer statement before starting the inner one, or keep both parts in the state of one shared object and update them in one statement\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure waits {
   let first = shared_new::<u8>(value: 0_u8);
@@ -3270,14 +3244,6 @@ fn main() -> status: std::process::ExitStatus pure waits {
   }
   atomic inner = &second {
     set inner^ = carried;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#, br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let first = shared_new::<u8>(value: 0_u8);
-  let second = shared_new::<u8>(value: 0_u8);
-  atomic outer = &first, inner = &second {
-    set inner^ = outer^;
   }
   return std::process::exit_status(code: 0_u8);
 }
@@ -3319,38 +3285,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#],
     },
     // -------------------------------------------------------------------
-    // [TYPE-11] a struct's type invariants: their formation, a construction
+    // [REL-3] a struct's type invariants: their formation, a construction
     // that does not establish one, and an atomic block that leaves one
     // unproved.
     // -------------------------------------------------------------------
-    RepairPair {
-        name: "type-invariant-on-a-generic-struct.wf",
-        rejected: br#"struct Pair<T> {
-  first: u64;
-  second: u64;
-  invariant ordered(pair): pair.first <= pair.second;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "TYPE-11",
-        sentences: &[
-            "]: InvalidTypeInvariant\n",
-            "\n  mechanical_fix: declare the invariant on a struct without generics, or state the relation as a `requires` and `ensures` pair on each function that takes the value\n",
-        ],
-        repaired: &[br#"struct Pair {
-  first: u64;
-  second: u64;
-  invariant ordered(pair): pair.first <= pair.second;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
     RepairPair {
         name: "propagation-leaves-a-type-invariant-false.wf",
         rejected: br#"struct Table {
@@ -3388,10 +3326,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: code);
 }
 "#,
-        rule: "FN-9",
+        rule: "REL-6",
         sentences: &[
-            "]: UndischargedPostcondition\n",
-            "\n  mechanical_fix: the state this `propagate` leaves the function with makes the postcondition false: restore the places it relates before the `propagate`, or state a postcondition every exit satisfies\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `let inner = propagate outcome;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `t^.next < t^.slots.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"struct Table {
   slots: Slots<u64, 8>;
@@ -3441,7 +3380,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-11",
+        rule: "REL-5",
         sentences: &[
             "]: InvalidTypeInvariant\n",
             "\n  mechanical_fix: declare the invariant on a struct that is not `opaque`\n",
@@ -3470,7 +3409,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-11",
+        rule: "REL-5",
         sentences: &[
             "]: InvalidTypeInvariant\n",
             "\n  mechanical_fix: give each type invariant of the struct its own name\n",
@@ -3480,62 +3419,6 @@ fn main() -> status: std::process::ExitStatus pure {
   second: u64;
   invariant ordered(pair): pair.first <= pair.second;
   invariant small(pair): pair.first <= 10_u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        name: "type-invariant-is-not-a-comparison.wf",
-        rejected: br#"struct Pair {
-  first: u64;
-  second: u64;
-  invariant sums(pair): pair.first +defined pair.second;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "TYPE-11",
-        sentences: &[
-            "]: InvalidTypeInvariant\n",
-            "\n  mechanical_fix: state the invariant as one comparison between two sides, such as `table.next < table.slots.len`; write two invariants for a conjunction\n",
-        ],
-        repaired: &[br#"struct Pair {
-  first: u64;
-  second: u64;
-  invariant ordered(pair): pair.first <= pair.second;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        name: "type-invariant-with-two-datums-on-a-side.wf",
-        rejected: br#"struct Pair {
-  first: u64;
-  second: u64;
-  invariant bounded(pair): pair.first + pair.second <= 10_u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "TYPE-11",
-        sentences: &[
-            "]: InvalidTypeInvariant\n",
-            "\n  mechanical_fix: keep one field or measure of the binder on each side, displaced by a constant, such as `table.next + 1_u64 <= table.slots.len`\n",
-        ],
-        repaired: &[br#"struct Pair {
-  first: u64;
-  second: u64;
-  invariant bounded(pair): pair.first + 1_u64 <= pair.second;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -3555,10 +3438,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-11",
+        rule: "REL-5",
         sentences: &[
-            "]: InvalidTypeInvariant\n",
-            "\n  mechanical_fix: relate at least one field or measure of the binder, such as `table.next`\n",
+            "]: RelationNotFormed\n",
+            "\n  mechanical_fix: read the invariant's binder in its relation, such as a field of it, or delete an invariant that states nothing about the type's values\n",
         ],
         repaired: &[br#"struct Pair {
   first: u64;
@@ -3585,10 +3468,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "TYPE-11",
+        rule: "REL-6",
         sentences: &[
-            "]: UndischargedTypeInvariant\n",
-            "\n  mechanical_fix: `0_u64 < slots.len` is false for the operands this construction receives: construct the value from operands that satisfy it, or change the statements that fix those operands\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `Table(slots: move slots, next: 0_u64)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `0_u64 < slots.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"struct Table {
   slots: Slots<u64, 8>;
@@ -3638,10 +3522,11 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: code);
 }
 "#,
-        rule: "TYPE-11",
+        rule: "REL-6",
         sentences: &[
-            "]: UndischargedTypeInvariant\n",
-            "\n  mechanical_fix: `t^.next < t^.slots.len` is not proved where the block leaves the object's state: restore it before this edge, writing the fields it relates so the block shows it holds, or prove it with an `invariant` whose `use` steps name the facts it follows from\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: change what the block writes to the state it holds, so that `t^.next < t^.slots.len` holds again before the block ends, or change the invariant\n",
         ],
         repaired: &[br#"struct Table {
   slots: Slots<u64, 8>;
@@ -3735,8 +3620,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "CALL-4",
+        rule: "REL-5",
         sentences: &[
+            "]: AmbiguousResultRoute\n",
             "\n  mechanical_fix: more than one result can carry this route: name the one it applies to, writing `when r is` before its variant with `r` one of `outcome`, `other`\n",
         ],
         repaired: &[br#"fn probe(taken: Slots<u8, 8>) -> (outcome: Result<u64, Overflow>, other: Result<u64, Overflow>) pure contract {
@@ -3756,9 +3642,9 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!("../../../tests/conformance/cases/ref4-neg-range-below-range-element-bound.wf"),
         rule: "REF-4",
         sentences: &[
-            "\n  residual: 5_u64 <= strip^[i].len\n",
+            "]: UnprovedObligation\n",
             "\n  disposition: Refuted\n",
-            "\n  mechanical_fix: `5_u64 <= strip^[i].len` is false where this range is formed: choose endpoints that satisfy it\n",
+            "\n  mechanical_fix: change what reaches `[1_u64..5_u64]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `5_u64 <= strip^[i].len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -3840,14 +3726,7 @@ fn every_rejection_kind_has_a_repair_pair() {
     harness::assert_every_kind_has_a_pair();
 }
 
-/// Each draft pair is carried out by its programs under the draft's rules
-/// [DIAG-1]; one that pins the absence of a repair has its control accepted.
-#[test]
-fn each_draft_repair_is_carried_out_by_its_programs() {
-    harness::assert_draft_pairs_carry_out_their_repairs();
-}
-
-/// Every reason a relation is not formed [REL-5] has a draft pair that
+/// Every reason a relation is not formed [REL-5] has a pair that
 /// prints it and carries out its repair, or pins that it has none.
 #[test]
 fn every_relation_reason_has_a_repair_pair() {

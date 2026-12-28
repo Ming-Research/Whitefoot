@@ -1,0 +1,23 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+fn spend(value: Own) -> result: u64 pure {
+  return value.n;
+}
+
+fn probe(start: Own, other: Own) -> result: u64 pure {
+  doc "REF-2, GRAM-13: The right side takes w before the target is evaluated, and the target names a copy through a reference into w.";
+  let w = move start;
+  let o = move other;
+  let r = &w.n;
+  set r^ = spend(value: move w);
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

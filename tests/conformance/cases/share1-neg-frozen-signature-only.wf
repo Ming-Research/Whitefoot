@@ -1,0 +1,11 @@
+struct MutablePart {
+  state: Shared<u8>;
+}
+
+fn pass(part: Frozen<MutablePart>) -> result: Frozen<MutablePart> pure {
+  return move part;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

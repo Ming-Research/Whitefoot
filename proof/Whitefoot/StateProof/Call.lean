@@ -114,7 +114,7 @@ theorem isV_name_same {τ : RelSetting} {f g : RelFrame τ} {x y : String} {e e'
     simp only [readAt, hfb, List.lookup, hf]
   have hrg : readAt τ g false (.name y) = some (.held e'.root e'.held, e'.ty, false) := by
     simp only [readAt, hgb, List.lookup, hg]
-  rw [RelSubst.evalRel_isV, RelSubst.evalRel_isV, hrf, hrg]
+  rw [RelSubst.evalRel_isV f (.name x) neg vr rfl, RelSubst.evalRel_isV g (.name y) neg vr rfl, hrf, hrg]
   show RelSubst.isVOf τ neg vr (.held e.root e.held, e.ty, false) =
     RelSubst.isVOf τ neg vr (.held e'.root e'.held, e'.ty, false)
   unfold RelSubst.isVOf
@@ -172,12 +172,47 @@ theorem mapSource_of_mem_carriedPosts {info : CallInfo σ} (hf : info.clausesFor
         exact ⟨(σ.carriedClause c).1, ty, (σ.carriedClause c).2, .deref (.name x),
           Option.isNone_iff_eq_none.mp hform, Or.inr ⟨x, rty, rfl, hp, ht⟩, rfl⟩
 
-theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
-    (hreads : CallReadMapAgrees) : CallContinuationCovered := by
-  intro σ st info a a' v params result hl hwf hf hc hret hargs hres hpost hinv
-  obtain ⟨w, hcw, hkw, hiw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
-  obtain ⟨w', hc', hk', hcontent, how, ⟨er, her, herh, hert⟩, hag⟩ :=
-    hreads σ st info a a' v w params result hl hwf hf hc hret hargs hres hcw hkw hnw
+/-- The values a table row gives keep the nodes of the call's writes. -/
+theorem callValued_nodes (st : State σ) (info : CallInfo σ) :
+    ∀ n ∈ (callWritten σ st info).nodes, n ∈ (callValued σ st info).nodes := by
+  unfold callValued
+  split
+  · have fold : ∀ (l : List (Nat × TableTarget)) (c : TableCall) (t : State σ),
+        ∀ n ∈ t.nodes, n ∈ (l.foldl (storedStep info.site c) t).nodes := by
+      intro l c
+      induction l with
+      | nil => exact fun _ _ hn => hn
+      | cons x l ih =>
+        intro t n hn
+        refine ih _ n ?_
+        unfold storedStep
+        split
+        · split
+          · exact addNode_keeps _ _ _ _ n hn
+          · exact hn
+        · exact hn
+    exact fold _ _ _
+  · exact fun _ h => h
+
+/-- Adding the selected clauses changes no value of the state that
+read them. Keep the supplied valuation visible to the caller. -/
+theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo σ}
+    {a a' : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {w' : SValuation} (hl : StateLaws σ) (hf : info.formedIn st = true)
+    (hres : ResultEntry σ info result)
+    (hpost : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (hinv : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (hc' : CoversUnder σ (callReadMap σ st info).1 a' w')
+    (lookup : let s := (callReadMap σ st info).1
+              let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
+              ∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty)
+    (hag : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ (callReadMap σ st info).2
+      (returnFrame σ params result a.store a'.store a'.history)
+      (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
+        a'.entry a'.store a'.history) info.contract.result c) :
+    (callContinuation σ st info).nodes = (callReadMap σ st info).1.nodes ∧
+      CoversUnder σ (callContinuation σ st info) a' w' := by
+  obtain ⟨er, her, herh, hert⟩ := lookup
   have hrn : result.name = info.contract.result := hres.1
   have hfl : (returnFrame σ params result a.store a'.store a'.history).lookup info.contract.result =
       some result := by
@@ -185,7 +220,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
     exact returnFrame_lookup_result σ params result a.store a'.store a'.history
   have hformed : info.clausesFormed = true := by
     simp only [CallInfo.formedIn, Bool.and_eq_true] at hf
-    exact hf.2
+    exact hf.2.1
   have hclauses := hformed
   simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at hformed
   have hP : ∀ e ∈ info.contract.ensures, ∀ body,
@@ -229,9 +264,17 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
     exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl (mapSource_of_mem_carriedPosts hclauses hs) hb
       (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
         (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
-  obtain ⟨hcont, hcov⟩ := coversUnder_callContinuation hc' hP hI
+  exact coversUnder_callContinuation hc' hP hI
+
+theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
+    (hreads : CallReadMapAgrees) : CallContinuationCovered := by
+  intro σ st info a a' v params result hl hwf hf hc hret hargs hres hpost hinv
+  obtain ⟨w, hcw, hkw, hiw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
+  obtain ⟨w', hc', hk', hcontent, how, lookup, hag⟩ :=
+    hreads σ st info a a' v w params result hl hwf hf hc hret hargs hres hcw hkw hnw
+  obtain ⟨hcont, hcov⟩ := continuation_at (a := a) hmap hl hf hres hpost hinv hc' lookup hag
   refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_, fun n hn hnew old before src row hk =>
-    (how n hn).trans (hiw n hn hnew old before src row hk)⟩
+    (how n (callValued_nodes st info n hn)).trans (hiw n hn hnew old before src row hk)⟩
   rw [evalAll_of_nodes w' hcont]
   exact hcontent
 
