@@ -1593,6 +1593,7 @@ import Whitefoot.DescribeProof.SavedPlaces.Quiet
 import Whitefoot.DescribeProof.SavedPlaces.Read
 import Whitefoot.DescribeProof.SavedPlaces.Settle
 import Whitefoot.DescribeProof.SavedPlaces.Slice
+import Whitefoot.DescribeProof.SavedPlaces.Slots
 import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.HeldReferences.Join
 import Whitefoot.DescribeProof.HeldReferences.Continuation
