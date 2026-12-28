@@ -121,3 +121,7 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b c : Arriva
   exact ⟨w, done, after, read⟩
 
 end MeasureCuts
+
+#print axioms Kernel.StateProof.direct_write_at
+#print axioms Kernel.StateProof.physical_through_at
+#print axioms Kernel.DescribeProof.traced_return_inputs
