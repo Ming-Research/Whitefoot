@@ -86,9 +86,9 @@ theorem completed_origin (live : edge ∈ Formed.liveEdges prm sp src fn)
   have eq := (EntryCalls.stage_facts stageAt).2.1.trans exprs
   subst xs
   have bound : j < es.length := by
-    by_contra bad
-    simp only [listEdges, List.getElem?_eq_none (Nat.le_of_not_gt bad)] at member
-    cases member
+    cases found : es[j]? with
+    | none => simp [listEdges, found] at member
+    | some value => exact (List.getElem?_eq_some_iff.mp found).1
   have same : i = j := by
     rcases target with done | hold
     · have counts := congrArg (count es.length) (phase.symm.trans done)
