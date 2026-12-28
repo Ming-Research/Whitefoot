@@ -18,7 +18,7 @@ namespace Kernel
 /-- An access told as one of cell `i` is of a listed binding, whole. -/
 def CellTold (cells : List String) (a : FootAccess SitePlace) : Prop :=
   ∀ i, a.use.cell? = some i →
-    ∃ r q, cells[i]? = some r ∧ a.place = some q ∧ q.place = ⟨.binding r, []⟩ ∧ q.offsets = []
+    ∃ r q, cells[i]? = some r ∧ a.place = some q ∧ q.place = ⟨.binding r, []⟩ ∧ q.offsets = [] ∧ q.current = none
 
 /-- Each access of a list told as one of a cell is of the binding listed. -/
 def CellsTold (cells : List String) (l : List (FootAccess SitePlace)) : Prop := ∀ a ∈ l, CellTold cells a
@@ -201,11 +201,10 @@ theorem access (p : SPos) {u : Use} (plain : u.cell? = none) (q : ResolvedPlace)
     rw [otherUse_cell] at hi
     cases hi
     obtain ⟨r, listed, root⟩ := cellOf_listed c of
-    refine ⟨r, _, listed, rfl, ?_, ?_⟩
+    refine ⟨r, _, listed, rfl, ?_, rfl, rfl⟩
     · show (c.name p { q with place := ⟨q.place.root, []⟩, offsets := [], current := none }).place = _
       rw [root]
       rfl
-    · rfl
 
 theorem holds : EachAccess.Holds c (CellTold c.cells) :=
   ⟨fun _ h => of_none h, fun p _ q _ plain => access c p plain q⟩

@@ -46,7 +46,7 @@ theorem site_cellsAtLaunch {c : Started SiteCode} {env : Env}
     (derived : c.code = siteCodeOf c.code.base)
     (names : ∀ pt s, c.code.siteAt pt = some s →
       ∀ cl ∈ s.cells c.code.base.params c.code.base.source, machineName cl.root = false) :
-    CellsAtLaunch c env (siteReading c.code env) := by
+    CellsAtLaunch c env (siteReading c env) := by
   intro m st g members cells next _ _ site _ i cl at_ k u hu cell q placed x seen
   obtain ⟨_, _, _, _, _, _, row⟩ := site
   obtain ⟨s, here, _, listed, _⟩ := SiteCode.launch_row (c := c.code) row
@@ -55,13 +55,13 @@ theorem site_cellsAtLaunch {c : Started SiteCode} {env : Env}
   have source := names _ _ here b (List.mem_of_getElem? hb)
   change u ∈ ((c.code.launchView g.point).member k).accesses at hu
   rw [derived] at here hu
-  obtain ⟨n, q', named, place, whole, _⟩ := siteCode_viewTold here _ (in_feet hu) u hu i cell
+  obtain ⟨n, q', named, place, whole, _, bare⟩ := siteCode_viewTold here _ (in_feet hu) u hu i cell
   rw [List.getElem?_map, hb, Option.map_some] at named
   obtain rfl := Option.some.inj named
   obtain rfl := Option.some.inj (place.symm.trans placed)
   obtain ⟨_, l, v, loc, _, _, sel, selected, z, hz, rfl⟩ := seen
-  change some (Loc.path q'.place) = some l at loc
-  rw [whole] at loc
+  change some q'.loc = some l at loc
+  simp only [SitePlace.loc, bare, whole] at loc
   obtain rfl := Option.some.inj loc
   change some (Sel.one (Place.binding g.act b.root)) = some sel at selected
   obtain rfl := Option.some.inj selected

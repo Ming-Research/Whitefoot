@@ -26,13 +26,13 @@ section
 variable {m : Machine P} {fr : Frame P} {S : Store} {fn : String} {i : Nat}
   {b : BodyView T} {write : Bool}
 
-omit [TypeSys T] [Code C P] in
+omit [TypeSys T] [ContractReads K] [Code C P] in
 theorem FullNode.anchor (h : FullNode prog r m fr S fn i b write d) :
     NodePath prog r m fr S fn i b write d := by
   obtain ⟨bound, X, mem, root, wr, cov, _⟩ := h
   exact ⟨bound, X, mem, root, wr, cov⟩
 
-omit [TypeSys T] [Code C P] in
+omit [TypeSys T] [ContractReads K] [Code C P] in
 theorem FullNode.of_covers (bound : i < b.nodes.length) {X : PathAccess}
     (mem : X ∈ nodeContributes prog b i) (root : ∃ z, X.path.root = .refParam z)
     (wr : write = true → X.write = true)
@@ -43,7 +43,7 @@ theorem FullNode.of_covers (bound : i < b.nodes.length) {X : PathAccess}
   rw [show X.path.upTo X.path.steps.length = X.path by simp [CodePath.upTo]] at last
   exact last
 
-omit [TypeSys T] [Code C P] in
+omit [TypeSys T] [ContractReads K] [Code C P] in
 theorem FullNode.route (h : FullNode prog r m fr S fn i b write d) :
     ∃ X ∈ nodeContributes prog b i, (∃ z, X.path.root = .refParam z) ∧
       (write = true → X.write = true) ∧
