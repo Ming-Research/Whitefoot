@@ -98,14 +98,12 @@ theorem summary_prior (laws : StateLaws σ) (A : Arrived E I h) (formed : h.form
 
 /-- The counter cannot supply a reference. Facts and measure reads
 after adding the counter preserve every version. -/
-theorem header_prior (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+theorem header_reference_mem (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     (A : Arrived E I h) (formed : h.formedIn E nexts = true)
     (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
-    (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
     {r x : String} {t ty : σ.Ty} (mem : (r, x) ∈ (header σ derives E h).readMeasures.roots)
-    (typed : (header σ derives E h).readMeasures.tyOf x = some t) (ref : σ.referent t = some ty)
-    (known : (header σ derives E h).readMeasures.placesKnown x = true) :
-    ∃ y, (r, y) ∈ I.roots ∧ I.tyOf y = some t ∧ I.placesKnown y = true := by
+    (typed : (header σ derives E h).readMeasures.tyOf x = some t) (ref : σ.referent t = some ty) :
+    (r, x) ∈ (headerSummaries E h).roots := by
   have H := headerReads laws derives A.wE formed
   have final := FormsProof.header_made laws derives A.wE formed
   have quiet := FormsProof.header_quiet laws derives (wellFormed_iff.1 H.wf)
@@ -123,8 +121,20 @@ theorem header_prior (laws : StateLaws σ) (derives : State σ → Obligation �
     obtain rfl := Option.some.inj typed
     rw [counter_plain A.wE own hc ok] at ref
     cases ref
-  have old := ((FormsProof.headerValues_kept laws derives (wellFormed_iff.1 H.wfs)
+  exact ((FormsProof.headerValues_kept laws derives (wellFormed_iff.1 H.wfs)
     (other := True) fun _ => apart).2 trivial x).1 mem
+
+theorem header_prior (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
+    (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
+    {r x : String} {t ty : σ.Ty} (mem : (r, x) ∈ (header σ derives E h).readMeasures.roots)
+    (typed : (header σ derives E h).readMeasures.tyOf x = some t) (ref : σ.referent t = some ty)
+    (known : (header σ derives E h).readMeasures.placesKnown x = true) :
+    ∃ y, (r, y) ∈ I.roots ∧ I.tyOf y = some t ∧ I.placesKnown y = true := by
+  have old := header_reference_mem laws derives A formed own mem typed ref
+  have H := headerReads laws derives A.wE formed
+  have final := FormsProof.header_made laws derives A.wE formed
   have has := has_of_isVer (wf_rootVer H.wfs (r, x) old)
   rw [tyOf_cases H.wfs final.wf final.sub (.inl has)] at typed
   rw [known_in H.wfs final.wf final.sub has] at known

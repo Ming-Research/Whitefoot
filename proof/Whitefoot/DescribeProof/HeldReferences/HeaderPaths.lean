@@ -390,7 +390,93 @@ theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
   have input := (targetAt_iff (tg := tg) (h := g) (ty := ty) (s := a.store) pi hi (wf_rootVer A.wI _ (mem_of_lookup _ hi)) it fromI).1 old.at_
   refine fixed_prefix laws si sh proj ?_ path same input output old.fixed
   intro par way
-  simp only [new, HeaderInfo.target]
+  simp only [HeaderInfo.target]
   split <;> simp
+
+variable {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+
+/-- A summarized root reads the actual binding through its summary
+value. Other roots retain the entering version or have no targets. -/
+theorem tracked_summaries (laws : StateLaws σ) (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
+    {v w : SValuation} {a : ArrivalAt σ} {P : Place → σ.Ty → Prop}
+    (cover : CoversUnder σ I a v) (al : Alive σ I v a P) (keeps : KeepsInputs E v w)
+    (took : w.took = v.took) (place : w.place = v.place) (from_ : SummaryFrom σ E I h v w a)
+    {r x : String} {p : Place} (mem : (r, x) ∈ (headerSummaries E h).roots)
+    (at_ : a.place r = some p) (valid : σ.refValid a.history p.root = true) :
+    Tracked σ (headerSummaries E h) w a.store P x := by
+  cases hs : h.summaries.any (·.1 == r) with
+  | false => exact tracked_unchanged laws A formed retained keeps took place al mem hs at_ valid
+  | true =>
+    obtain ⟨⟨r', ls⟩, hr, he⟩ := List.any_eq_true.1 hs
+    have eq : r' = r := beq_iff_eq.1 he
+    subst r'
+    have wf := (headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)).wf.wellFormed
+    obtain ⟨_, _, D⟩ := (HeaderSummary.summariesShape (HeaderSummary.headerFormed_of formed)).done r ls hr
+    have name : x = HeaderSummary.versionName h r := D.root (r, x) mem rfl
+    subst x
+    have content : contentIn (evalAll σ w (headerSummaries E h)) (HeaderSummary.versionName h r) =
+        contentIn (evalAll σ w (headerSummaries E h)) (h.summaryName r) :=
+      node_content wf w (node?_mem D.version).1
+    obtain ⟨q, g, hq, hg, value⟩ := HeaderSummary.summary_stored from_.1 hr
+    obtain rfl := Option.some.inj (at_.symm.trans hq)
+    intro held t ty actual typed ref _
+    obtain rfl := Option.some.inj (actual.symm.trans (content.trans value))
+    obtain ⟨l, _, tg, fits, old, selected, good⟩ :=
+      summary_pair laws A formed described from_ cover al hr mem at_ valid hg typed ref
+    exact ⟨_, selected, settled_summary laws A formed keeps place fits old good
+      (fixed_summary laws A formed cover keeps place fits old good)⟩
+
+/-- A root used by a summary keeps its type through the binder, the
+invariants and the measure reads. A counted binder can reuse the name
+of a root only at the same type. -/
+theorem header_target_root (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
+    {r x : String} {t : σ.Ty} (root : (headerSummaries E h).rootVer r = some x)
+    (typed : (headerSummaries E h).tyOf x = some t) :
+    ∃ z, (header σ derives E h).readMeasures.rootVer r = some z ∧
+      (header σ derives E h).readMeasures.tyOf z = some t := by
+  have H := headerReads laws derives wf formed
+  have quiet := FormsProof.header_quiet laws derives (wellFormed_iff.1 H.wf)
+  have more := readMeasures_more laws (header_wf laws derives (wellFormed_iff.1 H.wf)).2
+  have prior : ∃ z, (headerValues σ derives E h).rootVer r = some z ∧
+      (headerValues σ derives E h).tyOf z = some t := by
+    rcases Classical.em (∃ b, h.counted = some b ∧ r = b.root) with ⟨b, hc, eq⟩ | no
+    · obtain ⟨tl, C, _, _, _, _, ok⟩ := H.counter b hc
+      subst r
+      obtain ⟨ev, u, he, hu, ht⟩ := summary_root laws wf formed root
+      have same : u = tl := ok.root _ (HeaderBinder.type_of_version (wellFormed_iff.1 wf) he hu)
+      exact ⟨b.ver, C.root, C.type.trans ((congrArg some same.symm).trans (ht.symm.trans typed))⟩
+    · exact ⟨x, (H.roots r fun b hc eq => no ⟨b, hc, eq⟩).trans root,
+        (tyOf_cases H.wfs H.wf H.sub (.inl (has_of_tyOf typed))).trans typed⟩
+  obtain ⟨z, hz, ht⟩ := prior
+  have q := quiet.trans more.quiet
+  exact ⟨z, (q.rootVer r).trans hz,
+    (tyOf_cases H.wf more.wf.wellFormed q.adds.nodes (.inl (has_of_tyOf ht))).trans ht⟩
+
+/-- Both entering and returning to a loop preserve the unique selection
+and the location facts of each live binding at the full header. -/
+theorem tracked_header (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
+    (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
+    {v w : SValuation} {a : ArrivalAt σ} {P : Place → σ.Ty → Prop}
+    (cover : CoversUnder σ I a v) (al : Alive σ I v a P) (keeps : KeepsInputs E v w)
+    (from_ : SummaryFrom σ E I h v w a) (after : CoversUnder σ (header σ derives E h).readMeasures a w)
+    {r x : String} {p : Place} (mem : (r, x) ∈ (header σ derives E h).readMeasures.roots)
+    (at_ : a.place r = some p) (valid : σ.refValid a.history p.root = true) :
+    Tracked σ (header σ derives E h).readMeasures w a.store P x := by
+  intro g t ty actual typed ref known
+  have old := header_reference_mem laws derives A formed own mem typed ref
+  have H := headerReads laws derives A.wE formed
+  have final := FormsProof.header_made laws derives A.wE formed
+  have tracked := tracked_summaries laws A formed described retained cover al keeps
+    (after.1.trans cover.1.symm) (after.2.1.trans cover.2.1.symm) from_ old at_ valid
+  have has := has_of_isVer (wf_rootVer H.wfs (r, x) old)
+  exact tracked_move H.wfs final.wf final.sub
+    (JoinCovered.formal_same H.wfs final.wf (final.known.trans H.knowns.symm))
+    (fun _ _ => rfl) rfl (fun _ _ => rfl) has
+    (fun _ _ _ _ _ _ _ hr ht => header_target_root laws derives A.wE formed hr ht)
+    tracked g t ty actual typed ref known
 
 end Kernel.DescribeProof.HeldReferences
