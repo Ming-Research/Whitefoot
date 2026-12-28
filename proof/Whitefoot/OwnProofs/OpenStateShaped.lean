@@ -1207,6 +1207,7 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
     {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m')
     (goes : R.Goes m (.strand s) m') (after : R.Reached m')
     (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive)
     (call : ∀ st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       R.Running m s st f → st.frames = f :: callers →
       R.result m st f = .ok store evs (.host name args waits d ws n) → OpenFit R m₂)
