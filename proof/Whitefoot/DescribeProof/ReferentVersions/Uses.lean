@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.RowEnd
+import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.ReferentVersions.Validity
 import Whitefoot.DescribeProof.Forms.Simple
 
@@ -26,10 +27,30 @@ structure FixedUse (R : Reader) (src : SourceProgram) (f : Frame SourcePt)
   source : ∃ fn ∈ (R.source src).fns, (SPt.of f.point).fn = fn.name ∧
     referentAt fn (SPt.of f.point).pos d.parameter = some r
   own : referentBinding d.parameter = none
-  unplaced : ∀ act ∈ pre, placed act ≠ some d.parameter
   roots : ∀ before act after, pre = before ++ act :: after →
     (st.applyAll before).formal? r = some d ∧ (∃ ver, (st.applyAll before).rootVer r = some ver) ∧
     ParameterRoot (st.applyAll before) d
+
+private theorem placed_fresh {σ : StateSetting} {S : State σ} {act : Act σ} {x : String}
+    (formed : act.formedIn S = true) (at_ : placed act = some x) : S.rootVer x = none := by
+  refine (StateProof.placementFresh_parts (st := S) (root := x) ?_).1
+  cases act <;> simp only [placed, Option.some.injEq, reduceCtorEq] at at_ <;> try contradiction
+  all_goals
+    subst x
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    first | exact formed.1.2 | exact formed.1.1.1.2
+
+/-- Both declarations and opening an atomic object require a fresh root.
+At every such act the parameter already has a version. -/
+theorem FixedUse.unplaced (use : FixedUse R src f st pre r d) (formed : st.actsFormed pre = true) :
+    ∀ act ∈ pre, placed act ≠ some d.parameter := by
+  intro act mem at_
+  obtain ⟨before, after, eq⟩ := List.append_of_mem mem
+  obtain ⟨_, _, ⟨⟨_, member⟩, _⟩⟩ := use.roots before act after eq
+  rw [eq, actsFormed_append, Bool.and_eq_true] at formed
+  have rest := formed.2
+  rw [State.actsFormed, Bool.and_eq_true] at rest
+  exact StateProof.lookup_ne_none _ member (placed_fresh rest.1 at_)
 
 /-- The physical event at a prefix cannot destroy the entry capture.
 The comparison concerns no other reference stored in the frame. -/
@@ -56,7 +77,10 @@ theorem FixedUse.valid (use : FixedUse R src f st pre r d)
     rcases locations d.parameter with same | ⟨ne, _⟩
     · exact same.trans (reading_place use.own)
     · exact absurd use.own ne
-  have initial := ((acts_back taken possible).2.2.2 d.parameter use.unplaced).symm.trans here
+  have formed := DescribeProof.transfers_formed R src accepts reads _ _ _ listed
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have away := use.unplaced formed.1
+  have initial := ((acts_back taken possible).2.2.2 d.parameter away).symm.trans here
   simp only [formalValid, formal, Option.all_some, here, Option.any_some]
   refine valid_prefix (q := Place.binding f.readAct d.parameter) taken possible live ?_
   intro before act after eq c e prior earlier u given cover batch one
@@ -66,7 +90,7 @@ theorem FixedUse.valid (use : FixedUse R src f st pre r d)
   obtain ⟨at_, ⟨ver, root⟩, param⟩ := use.roots before act after eq
   obtain ⟨q, h, binding, cap⟩ := binding_at laws cover known at_ root fixed param
   obtain ⟨_, entry, _, loc⟩ := acts_back earlier ⟨u, given, cover⟩
-  have same := loc d.parameter fun x mem => use.unplaced x (by rw [eq]; exact List.mem_append_left _ mem)
+  have same := loc d.parameter fun x mem => away x (by rw [eq]; exact List.mem_append_left _ mem)
   have whereAt := Option.some.inj (binding.place.symm.trans (same.trans initial))
   subst q
   unfold ArrivalAt.capture at cap
