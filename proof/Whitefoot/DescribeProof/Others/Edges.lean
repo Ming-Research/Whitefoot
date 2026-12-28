@@ -335,10 +335,11 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     · exact inner_nil
   have hListed : ∀ acts, listed = some acts → Opening.Closed acts := by
     intro acts h
-    suffices Gives listed Opening.Closed from this _ h
-    simp only [listed]
-    refine gives_bind (gives_any _) fun _ _ => gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-    refine gives_bind (gives_any _) fun _ _ => gives_some ?_
+    simp only [listed] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, h⟩ := RootTypes.guarded h
+    cases h
     refine closed_cons (opening_binder _ _ _ _ _) (closed_append (closed_flat fun ⟨_, _⟩ _ => ?_)
       (closed_cons rfl closed_nil))
     exact closed_cons rfl (closed_cons (opening_binder _ _ _ _ _) closed_nil)
@@ -374,6 +375,13 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       have := hDiscarding c
       rw [eq] at this
       exact this
+  have hAlone : ∀ dc c, Aims f pt (alone dc c) := by
+    intro dc c
+    simp only [alone]
+    split
+    · exact hOr _
+    · exact aims_own rfl
+    · exact hNext
   clear_value callEdgeWith callEdge onEdge branches armSteps armEdges ending returning returningCall objectEdge
     startEdge edge apart site listed discarding alone succeeded failed returned
   by_cases leaving : leavePhase 0 ≤ pt.phase
@@ -405,6 +413,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | with_reducible exact hResume
       | with_reducible exact hAgain
       | with_reducible exact hOnEdge _ _
+      | with_reducible exact hAlone _ _
       | with_reducible exact hOr _
       | with_reducible exact aims_none
       | with_reducible exact aims_follow _
@@ -444,17 +453,21 @@ theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     Inner f pt (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, Inner f pt (value rd e leaves) := by
-    intro rd e leaves
+  have hValue : ∀ rd e leaves, Opening.Closed leaves → Inner f pt (value rd e leaves) := by
+    intro rd e leaves closed
+    have dest : Aims f pt (some ((pt.pos, afterListed es.length i), [])) := aims_own (by
+      unfold afterListed
+      split
+      · simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne]; omega
+      · rfl)
     have made : ∀ acts owns, Inner f pt
         (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns) :=
-      fun acts owns => mkEdge_inner flat (aims_own (by
-        unfold afterListed
-        split
-        · simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne]; omega
-        · rfl)) fun _ => no_call
+      fun acts owns => mkEdge_inner flat dest fun _ => no_call
     simp only [value]
     split
+    · split
+      · exact mkEdge_inner flat dest fun _ eq => by cases eq; exact closed
+      · exact inner_nil
     · split
       · exact inner_map (fun _ => ⟨rfl, rfl, rfl⟩) (made _ _)
       · exact inner_nil
@@ -465,9 +478,9 @@ theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
   split
   · exact inner_nil
   · split
-    · exact hValue _ _ _
+    · exact hValue _ _ _ closed_nil
     · split
-      · exact hValue _ _ _
+      · exact hValue _ _ _ (closed_map fun _ => rfl)
       · split
         · exact mkEdge_inner flat (aims_own (by simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne]; omega))
             fun _ => no_call

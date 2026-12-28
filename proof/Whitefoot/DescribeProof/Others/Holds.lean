@@ -297,7 +297,7 @@ theorem control_keeps {st : Strand SourcePt} {ctl : Control SourcePt} {accs : Li
     · exact one e (keeps_running run .nil fun _ _ _ eq => nomatch eq)
     · exact one e (keeps_running run tops.drop fun _ _ _ _ _ => .inl ⟨alive, owes, going⟩)
   | tail entry args rel =>
-    refine one (ReplaySteps.tail_strands ok) (keeps_running run ?_ fun g rest b eq o => ?_)
+    refine one (Strands.tail_strands ok) (keeps_running run ?_ fun g rest b eq o => ?_)
     · show Tops src K st.holding (targets .run (_ :: fs))
       rw [targets_run]
       exact Tops.above (L := [_]) tops.drop fun x mem => by
@@ -577,8 +577,6 @@ end Step
 
 section Execution
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
-
 /-- An activation is not at the first row of a statement that is open where it goes
 on. -/
 theorem open_away {m : Machine SourcePt} {z : Strand SourcePt} {x : ActId × SourcePt} {b : SPos} {S : Source}
@@ -600,6 +598,60 @@ theorem open_away {m : Machine SourcePt} {z : Strand SourcePt} {x : ActId × Sou
   · exact around.2.2 pos.symm
   · exact absurd (phase.symm.trans seven) (by decide)
 
+/-- Preparing a site changes no enclosing atomic statement. -/
+private theorem preparation_turns {q : SourcePt} (name : q.fn = p.fn)
+    (stage : Staged src q) (kept : ∀ b, OpenAt src b q → OpenAt src b p) :
+    Turns src p (.goto q) where
+  name n mem := by
+    obtain rfl := List.mem_singleton.mp mem
+    exact name
+  goes n mem := by
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨stage, fun b open_ => .inl ⟨kept b open_, by intro _ eq; cases eq⟩⟩
+  ends _ eq := by cases eq
+  waits := by rintro _ (eq | ⟨_, eq⟩ | ⟨_, _, eq⟩) <;> cases eq
+  begins _ mem := nomatch mem
+  first _ _ _ eq := by cases eq
+
+private theorem header_turns (staged : Staged src p) (phase : p.phase = 2) (fn : SourceFn) (act : ActId) :
+    RowFinishes (Turns src p) (loopHeaderRow fn p act) := by
+  have moves : ∀ q : SourcePt, q.fn = p.fn → q.pos = p.pos → q.phase ≠ 7 → q.phase ≠ 12 → q.phase ≠ 13 →
+      Turns src p (.goto q) := by
+    intro q name pos seven twelve thirteen
+    refine preparation_turns name ?_ ?_
+    · intro f found
+      rw [name] at found
+      rw [pos]
+      refine ⟨fun atomic => ?_, fun eq => (seven eq).elim, fun eq => (eq.elim twelve thirteen).elim⟩
+      have first := (staged f found).own atomic
+      omega
+    · rintro b ⟨f, found, _, around | ⟨_, eq, _⟩⟩
+      · rw [name] at found
+        rw [pos] at around
+        exact ⟨f, found, by rw [phase]; rfl, .inl around⟩
+      · exact (seven eq).elim
+  unfold loopHeaderRow
+  split
+  · exact .outside _
+  · refine .read _ _ fun _ => .read _ _ fun _ => ?_
+    split
+    · split
+      · refine readRefs_finishes _ ?_ _ _
+        intro refs
+        refine .finish _ ?_
+        refine moves _ ?_ ?_ ?_ ?_ ?_
+        · rfl
+        · rfl
+        all_goals change loopLaunchPhase ≠ _; decide
+      · refine .finish _ ?_
+        refine moves _ ?_ ?_ ?_ ?_ ?_
+        · rfl
+        · rfl
+        all_goals change leavePhase 1 ≠ _; decide
+    · exact .outside _
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+
 /-- Where the controls of the row a strand executes next lead. -/
 theorem ready_turns {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
@@ -607,14 +659,17 @@ theorem ready_turns {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (staged : Staged (R.source src) g.point) (ctl : Control SourcePt) (ends : Ends (R.code src) g ctl) :
     Turns (R.source src) g.point ctl := by
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
   obtain ⟨reach, before, after, evs, ran⟩ := ends
-  rcases H.row with row | row
+  have source := SiteCode.has_of_ran h.contexts.sites (ready_home h free (newest_reached so.execution) ready).2 ran
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready source
+  rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
   · rw [row] at ran
     exact (own_execRow_finishes reach (sourceRow_leads h.rows.texts H.fn_ H.caller (not_nested h.accepts.contexts H.mem)
       (staged fn H.fn_)) ran).turns H.fn_
+  · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ ran
+    exact preparation_turns rfl staged (fun _ open_ => open_)
   · rw [row] at ran
-    cases ran
+    exact own_execRow_finishes reach (header_turns staged phase fn _) ran
 
 theorem first_shut : Shut (R.source src) (R.source src).entryPt := by
   unfold Source.entryPt
@@ -887,6 +942,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     · exact later n' rest' shorter longer k same there
   have there : ∃ s1, stmtAt fn.body g.point.pos = some s1 := by
     obtain ⟨_, fn1, s1, _, _, H⟩ := FormsProof.here_of h covered free (soFar_before so sub) (so.before _ sub) ready
+      (Option.isSome_iff_exists.2 ⟨fn, by rw [name]; exact found⟩)
     have eq := H.fn_
     rw [name, found] at eq
     obtain rfl := Option.some.inj eq

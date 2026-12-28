@@ -164,10 +164,11 @@ variable {w : Witness R} {permits : HostPermits}
 /-- `given` at any machine: the step that ends an execution keeps the strands. -/
 theorem given_here (h : DescribePremises w permits src env entryStart received) (free : RaceFreeRuns (R.started src entryStart received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (m :: prior))
+    (noTail : EntryRecords.NoTransfer R src entryStart received prior)
     {y : Strand SourcePt} (mem : y ∈ m.strands) {g : Frame SourcePt} {rest : List (Frame SourcePt)}
     (sub : (g :: rest) <:+ y.frames) : Parameters.Given R src (m :: prior) (w.realized src env entryStart received) y.holding g rest := by
   by_cases live : m.ended = none
-  · exact given h free prior m ex live y mem g rest sub
+  · exact given h free prior m ex noTail live y mem g rest sub
   cases prior with
   | nil =>
     have start : m = Machine.start (R.started src entryStart received) := ex
@@ -177,7 +178,8 @@ theorem given_here (h : DescribePremises w permits src env entryStart received) 
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have live0 := running_of_stepAt step
     rw [ending_strands step live0 live] at mem
-    obtain ⟨r, record, facts, objects⟩ := given h free before m0 earlier live0 y mem g rest sub
+    obtain ⟨r, record, facts, objects⟩ := given h free before m0 earlier
+      (fun n l sub => noTail n l (sub.trans (List.suffix_cons _ _))) live0 y mem g rest sub
     obtain ⟨r', record', entry⟩ := Parameters.record_kept m m0 before record
     exact ⟨r', record', by rw [entry]; exact facts, by rw [entry]; exact objects⟩
 
@@ -202,8 +204,9 @@ theorem placed_at (h : DescribePremises w permits src env entryStart received) (
     ∃ q, PlacedAt R src (w.realized src env entryStart received) m prior s y.holding f rest q := by
   have mem := List.mem_of_find?_eq_some look
   have top : f ∈ y.frames := by rw [frames]; exact List.mem_cons_self
-  obtain ⟨own, plain⟩ := at_home h free (newest_reached so.execution) look top
-  obtain ⟨q, record, facts, _⟩ := given_here h free so.execution mem (g := f) (rest := rest)
+  obtain ⟨own, point⟩ := at_home h free (newest_reached so.execution) look top
+  obtain ⟨q, record, facts, _⟩ := given_here h free so.execution
+    (EntryRows.noTransfer_before h covered free so) mem (g := f) (rest := rest)
     (by rw [frames]; exact List.suffix_refl _)
   have origin : f.act.1 = s := (act_own h free so mem f top).trans (ExitOthers.strand_id look)
   rw [origin] at record
@@ -219,14 +222,16 @@ theorem placed_at (h : DescribePremises w permits src env entryStart received) (
   | some z =>
     rw [ref] at at_
     dsimp only at at_
-    rw [plain] at at'
-    have caller : ({ f.point with caller := none } : SourcePt).caller = none := rfl
-    obtain ⟨fn, hf, named, s0, stands, _⟩ := Formed.point_edge h.accepts h.reads caller at'
+    rw [point] at at'
+    have plain : ({ f.point with caller := none } : SourcePt).caller = none := rfl
+    obtain ⟨fn, hf, named, s0, stands, _⟩ := Formed.point_edge h.accepts h.reads plain at'
+    change f.point.fn = fn.name at named
     have found : (R.source src).fn? f.point.fn = some fn := by
       rw [named]
       exact Formed.found_fn h.reads hf
     obtain ⟨ver, has⟩ := rooted xmem
-    rcases root_open R src h.accepts h.reads h.laws hf named caller at' has (by rw [ref]; exact fun no => by cases no) with
+    rcases root_open R src h.accepts h.reads h.laws hf (pt := { f.point with caller := none })
+        named plain at' has (by rw [ref]; exact fun no => by cases no) with
       ⟨a, param, eq⟩ | ⟨b, ⟨t, a, target, stands', _, targets, eq⟩, o⟩
     · obtain rfl : z = a := by
         rw [eq, referentBinding_referentName] at ref
