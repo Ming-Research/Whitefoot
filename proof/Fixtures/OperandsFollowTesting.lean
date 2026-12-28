@@ -110,6 +110,13 @@ def ring (n : Nat) : Lowered :=
 #eval expectEq "another element of the ring"
   (both (ring 0) (0, 3) instance_ "let got = g(a: &w[1_u64], b: 0_u64);" "Ring<u64>") no
 
+def paged (n : Nat) : Lowered :=
+  borrowing "w" "Paged<u64>" (storage 2 4 0 [some (u 5), some (u 6), none, none]) (at_ "w" [.index "Paged<u64>" n])
+    [.ltLen 0 (B "w"), .ltLen 1 (B "w")]
+#eval expectEq "an element of paged storage"
+  ([1, 0].map fun n => compared (paged n) (0, 3) instance_ "let got = g(a: &w[1_u64], b: 0_u64);" "Paged<u64>")
+  [some [true], some [false]]
+
 /-- `v = &c[0..2]`, then a call that borrows `p`. -/
 def range (p : RPlace T) : Lowered :=
   let L := program [.formRange "v" (B "c") 0 2, .call 1 [.ref p, n0] [] ["got"] false] [("v", "Range<u64>", .ref)]
@@ -260,6 +267,22 @@ def firstAt (phase : Nat) : Option String := do
   | .read p _ => if p == Place.binding ([], 0) "a" then some "reads a" else some "reads"
   | .outside why => some why
   | _ => none
+
+/-! A constant is in no scope that the table's walk reads, so the row of a call
+that borrows one stops there and gives no reference to compare. -/
+
+def constantText : String :=
+  "const limit: u64 = 2_u64;\nfn g(a: &u64, b: u64) -> result: u64 reads(a) {\n  return b;\n}\n" ++
+  "fn f(b: u64) -> result: u64 pure {\n  return g(a: &limit, b: b);\n}\n"
+
+#eval expectEq "a borrow of a constant"
+  (match judgeRecord .source (bytesOf constantText) with
+    | .derived tree _ =>
+      match sourceRowOf prm (readSource tree) posInfo { fn := "f", pos := [0], phase := 0 } ([], 0) with
+      | .outside why => some why
+      | _ => none
+    | _ => none)
+  (some "the name limit is not in scope")
 
 #eval expectEq "the return's first row" (firstAt 0) (some "joins, then phase 16")
 #eval expectEq "the return's row after the join" (firstAt 16) (some "reads a")

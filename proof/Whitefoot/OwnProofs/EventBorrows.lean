@@ -419,7 +419,7 @@ theorem consumed_since (I : Inside d pre post e) (some_ : e.argPlaces d.context 
     by_cases read : a.kind = .read
     · rw [move.read_store read]
       exact ⟨K, J⟩
-    obtain ⟨_, sa, index, _, held, same, _⟩ := CutRow.access_at d path move
+    obtain ⟨sa, _, index, _, held, same, _⟩ := CutRow.access_at d path move
     obtain ⟨n, count⟩ : ∃ n, (RowEvent.accesses acc).length =
         (nodeAccesses d.widths d.context d.input pre).length + n :=
       ⟨(RowEvent.accesses acc).length - (nodeAccesses d.widths d.context d.input pre).length, by omega⟩
@@ -658,7 +658,7 @@ theorem reads_since (I : Inside d pre post e) {n : Nat} (inside : n ≤ (accs d 
     · exact (RowPrefix.same_cut d.f.point (.step path move) I.path₁ here).1
     rw [I.count₁] at here
     rw [AttemptsRealized.count_step acc move] at le small here
-    obtain ⟨_, sa, index, _, _, same, _⟩ := CutRow.access_at d path move
+    obtain ⟨sa, _, index, _, _, same, _⟩ := CutRow.access_at d path move
     obtain ⟨k, count⟩ : ∃ k, (RowEvent.accesses acc).length =
         (nodeAccesses d.widths d.context d.input pre).length + k :=
       ⟨(RowEvent.accesses acc).length - (nodeAccesses d.widths d.context d.input pre).length, by omega⟩
@@ -672,7 +672,7 @@ theorem reads_since (I : Inside d pre post e) {n : Nat} (inside : n ≤ (accs d 
 theorem made_le (d : RowPart C P Ty) : d.made ≤ (nodeAccesses d.widths d.context d.input d.node.evs).length := by
   refine Nat.le_of_not_lt fun lt => ?_
   obtain ⟨_, _, _, _, _, _, _, _, path₁, move, count, _⟩ := CutRow.cut_at d.path lt
-  obtain ⟨_, sa, index, _⟩ := CutRow.access_at d path₁ move
+  obtain ⟨sa, _, index, _⟩ := CutRow.access_at d path₁ move
   rw [count, List.getElem?_eq_none (Nat.le_refl _)] at index
   cases index
 
