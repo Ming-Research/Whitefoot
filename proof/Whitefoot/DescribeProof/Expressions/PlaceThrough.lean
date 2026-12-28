@@ -30,7 +30,7 @@ theorem run_holds_run (wf : st.WellFormed = true) {refTy ty : σ.Ty} (run : Root
     leads (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
   have single := source.ref_kind
   obtain ⟨_, ts, _, node, _, all⟩ := run
-  have targets : st.targetsOf st.nodes.length ref = ts := targetsOf_node wf (node?_mem node).1
+  have targets : st.targetsOf st.nodes.length ref = ts := ReadKey.targetsOf_node wf (node?_mem node).1
   rw [targets] at mem
   rw [all t mem] at single
   cases single
@@ -180,7 +180,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
       have leads : (pathTy (R.setting src) el tail).isSome = true := by
         rw [split_] at after
         exact StepsSelected.leads prem.laws measured counts.slotted after typed (row w (ownedAt_get here)) settled
-      refine ⟨⟨e, List.mem_of_getElem? at_e, owned_root here⟩, ?_, fun _ _ _ no => by cases no,
+      refine ⟨⟨e, List.mem_of_getElem? at_e, owned_root here⟩, ?_, fun _ _ _ no => (by cases no),
         fun rb' es' ks' el' i' tail' z' e' w' same element' path' index' at_e' here' => ?_⟩
       · rw [path]
         simp only [pathTy, element, Option.bind_some]
