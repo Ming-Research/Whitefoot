@@ -103,6 +103,7 @@ theorem targetAt_same {A B : State σ} {u w : SValuation} {s : Store} {t : RefTa
       fun _ _ => selectedPlace_congr fun y hy => idx y (taken y (List.mem_append_left _ hy)).1
     simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver, h1.1, h1.2, h2, projected]
     simp only [RangeSource.number, RangeSource.stored, State.rangeSource, proj]
+    rfl
   | _ => simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver, projected]
 
 /-- A reference selects one target in two states that have the nodes of a third,

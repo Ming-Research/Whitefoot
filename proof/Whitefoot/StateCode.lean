@@ -206,7 +206,7 @@ def heldWithin (σ : StateSetting) (st : State σ) (v : SValuation) (t : RefTarg
     src.within σ (v.place root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref)
       (st.tyOf ver) (contentValue memo ver)
 
-theorem heldWithin_ordinary {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store}
+theorem heldWithin_ordinary {σ : StateSetting} {st : State σ} {v : SValuation}
     {t : RefTarget} {ref : String} (h : heldWithin σ st v t ref = true) : t.entriesLength = false :=
   by simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
 

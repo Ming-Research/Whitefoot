@@ -115,12 +115,12 @@ private def loopCode (observes : Bool) : FnCode (ctx observes) :=
       info, holders := ["r"], scope := ["es", "r"],
       written := [.known "r" { path := [] }], anywhere := [] })] }
 
-private def valuation (ks : Prelude.KeySet) (h : HeaderInfo) (word : Held) : SValuation :=
+private def valuation (ks : Prelude.KeySet) : SValuation :=
   let sel := Sel.entries m ks
   { base := fun x => if x == entryVerName "es^" then some (projectRange store sel.places) else none
     own := fun x => if x == "&es" then some (sel.capture [first])
-      else if x == h.choiceName "r" "es^" || x == h.summaryName "r" then some word else none
-    place := fun x => if x == "es^" then some m else none
+      else none
+    place := fun x => if x == "es^" then some m else some (.binding ([], 0) x)
     took := fun _ => none }
 
 private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String := do
@@ -140,26 +140,49 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
   let ts := st.targetsOf st.nodes.length root
   let [t] := ts | none
   let word := Held.ref (m.below [Layout.lengths, ks.keys.length]) [first]
-  let v := valuation ks h word
-  let memo := evalAll (ctx observes) v st
-  if !activeChoice v memo ts || activeChoice v memo [t, t] then return "choice"
-  if contentIn memo root != some word then return "saved reference"
-  if !targetAt (ctx observes) st v store t word (.owned Ty.u64) then return "target"
-  for wrong in [Held.ref (other.below [Layout.lengths, ks.keys.length]) [first],
-                .ref (m.below [Layout.slots, ks.keys.length]) [first],
-                .ref (m.below [Layout.lengths, ks.keys.length + 1]) [first],
-                .ref (m.below [Layout.lengths, ks.keys.length]) [other]] do
-    if targetAt (ctx observes) st v store t wrong (.owned Ty.u64) ||
-        t.fits (ctx observes) v memo st.tyOf wrong then return "wrong target"
-  if st.versionRead "es^" [] then return "whole"
-  let read := st.perform (.read "held" "r" [])
-  let act : Act (ctx observes) := .readThrough "count" "held" []
-  if act.formedIn read != observes then return "observation"
-  if (throughPlace (ctx observes) read v store "held" t []).isSome then return "write"
-  if observes then
-    let after := read.perform act
-    if contentIn (evalAll (ctx observes) v after) (after.canon "count") !=
-        some (.owned (.int 64 false ks.keys.length)) then return "value"
+  let holder := Place.binding ([], 0) "r"
+  let binding : LastBinding := ⟨holder.root, word.targets.getD [], word.support, true⟩
+  if !ValidityDigest.ends (.write first) binding || !ValidityDigest.ends (.write m) binding ||
+      ValidityDigest.ends (.write other) binding || ValidityDigest.ends (.write (m.entry [])) binding then
+    return "validity"
+  let initial := valuation ks
+  let a : ArrivalAt (ctx observes) :=
+    { store := { store with roots := (holder.root, word) :: store.roots }
+      entry := store, history := [binding], place := initial.place, took := initial.took }
+  let mut incoming := initial
+  for input in [enter, back] do
+    let some ver := input.rootVer "r" | return "missing holder"
+    if contentIn (evalAll (ctx observes) incoming input) ver != some word then return "input value"
+    let v := h.atArrival enter input a incoming (h.indexValues input incoming)
+    incoming := v
+    let memo := evalAll (ctx observes) v st
+    let S := headerSummaries enter h
+    let saved := h.target (headerBases enter h) "r" loc
+    let values := evalAll (ctx observes) v S
+    if !saved.selected v values then return "inactive"
+    if !saved.placed (ctx observes) loc (v.place saved.root) (saved.projection.bind (contentIn values))
+        (S.tyOf saved.ver) (contentValue values saved.ver) ((saved.choice.bind S.tyOf).bind (ctx observes).referent)
+        (m.below [Layout.lengths, ks.keys.length]) then return "placement"
+    if !activeChoice v memo ts || activeChoice v memo [t, t] then return "choice"
+    if contentIn memo root != some word then return "saved reference"
+    if !targetAt (ctx observes) st v store t word (.owned Ty.u64) then return "target"
+    for wrong in [Held.ref (other.below [Layout.lengths, ks.keys.length]) [first],
+                  .ref (m.below [Layout.slots, ks.keys.length]) [first],
+                  .ref (m.below [Layout.lengths, ks.keys.length + 1]) [first],
+                  .ref (m.below [Layout.lengths, ks.keys.length]) [other]] do
+      if targetAt (ctx observes) st v store t wrong (.owned Ty.u64) ||
+          t.fits (ctx observes) v memo st.tyOf wrong then return "wrong target"
+    if st.versionRead "es^" [] then return "whole"
+    let read := st.perform (.read "held" "r" [])
+    let act : Act (ctx observes) := .readThrough "count" "held" []
+    if act.formedIn read != observes then return "observation"
+    if (throughPlace (ctx observes) read v store "held" t []).isSome then return "write"
+    if observes then
+      if throughReadPlace (ctx observes) read v store "held" t [] !=
+          some (m.below [Layout.lengths, ks.keys.length]) then return "read address"
+      let after := read.perform act
+      if contentIn (evalAll (ctx observes) v after) (after.canon "count") !=
+          some (.owned (.int 64 false ks.keys.length)) then return "value"
   return "ok"
 
 #guard (signature true).formed
