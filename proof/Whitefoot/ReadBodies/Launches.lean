@@ -77,34 +77,43 @@ def leaveRun (prm : RowParams) (src : Source) (f : SourceFn) (s : SourceSite) (d
       let last := ((ds.zipIdx.filter fun x => inside x.1).getLast?.map (·.2 + 1)).getD ds.length
       ds.take last ++ leave :: ds.drop last
 
+/-- An edge that goes on where another point's edge goes, and passes what both
+pass. -/
+def Next.through (passed : List Passed) : Next → Next
+  | .point q ph more => .point q ph (passed ++ more)
+  | .part i => .part i
+
+/-- Where the header's edge into its loop goes, and the points without the one
+that enters a block that runs no statement. A member with nothing to execute
+ends where it starts, so that point of the loop's own rows is no member's. -/
+def intoLoop (entry : BodyPt) (ds : Drafts Ty) : Next → Next × Drafts Ty
+  | .part i => (.part i, ds)
+  | .point q ph passed =>
+    match ds.lookup entry with
+    | some [d] => match d.next with
+      | [e] => if (q, ph) == entry && d.evs.isEmpty then (e.through passed, ds.filter fun x => x.1 != entry)
+          else (.point q ph passed, ds)
+      | _ => (.point q ph passed, ds)
+    | _ => (.point q ph passed, ds)
+
+/-- Whether an edge goes to a point. -/
+def Next.goesTo (p : BodyPt) : Next → Bool
+  | .point q ph _ => (q, ph) == p
+  | .part _ => false
+
 /-- Put the launch of a counted loop between its header and its body, or its
-update where the body runs no statement: a member then ends where it starts,
-and the point that enters the body of the loop's own rows is no member's. -/
+update where the body runs no statement. -/
 def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Drafts Ty) :=
   let header : BodyPt := (s.first, 2)
+  let exit : BodyPt := (s.first, leavePhase 1)
   match ds.lookup header with
   | none => .ok ds
   | some hs =>
-    let enters := (hs.flatMap (·.next)).filter fun
-      | .point q ph _ => (q, ph) != (s.first, leavePhase 1)
-      | .part _ => false
-    let entry : BodyPt := (s.first, leavePhase 0)
-    let (enters, ds) : List Next × Drafts Ty := match enters, ds.lookup entry with
-      | [.point q ph passed], some [d] =>
-        if (q, ph) == entry && d.evs.isEmpty then
-          let on : Next → Next := fun
-            | .point q ph more => Next.point q ph (passed ++ more)
-            | .part i => .part i
-          (d.next.map on, ds.filter fun x => x.1 != entry)
-        else (enters, ds)
-      | _, _ => (enters, ds)
-    match enters with
+    match (hs.flatMap (·.next)).filter fun e => !e.goesTo exit with
     | [e] =>
+      let (e, ds) := intoLoop (s.first, leavePhase 0) ds e
       let start : Next := .point s.first loopLaunchPhase
-      let to : Next → Next := fun
-        | .point q ph passed => if (q, ph) == (s.first, leavePhase 1) then .point q ph passed else start
-        | .part i => .part i
-      let led := fun (d : Draft Ty) => { d with next := d.next.map to }
+      let led := fun (d : Draft Ty) => { d with next := d.next.map fun e => if e.goesTo exit then e else start }
       let launch : BodyPt × List (Draft Ty) := ((s.first, loopLaunchPhase), [{ next := [e] }])
       .ok (ds.flatMap fun x => if x.1 == header then [(header, x.2.map led), launch] else [x])
     | _ => .error (header, .form "a counted loop whose header does not choose between its body and its exit")
