@@ -27,7 +27,7 @@ theorem projected_inside (laws : StateLaws σ) {st : State σ} {memo : List (Str
     (mode : d.mode.isSome = true) (typed : st.tyOf ver = some ty)
     (based : ReadBase σ ty (some V) true) (value : contentValue memo ver = some V)
     (content : contentIn memo d.capture = some parent) (refers : (st.tyOf d.capture).bind σ.referent = some ty)
-    (address : (⟨root, d.capture, some d.capture⟩ : RangeSource).address σ (contentIndex memo) base
+    (address : (⟨root, d.capture, some d.capture, []⟩ : RangeSource).address σ (contentIndex memo) base
       (some parent) (some parent) (st.tyOf d.capture) (some V) path = some (q, k))
     (part : V.at? k = some u) : V.partAt k = true := by
   obtain ⟨_, es, _, el, _, captured, _, element, value', _⟩ := versionOf_projected holds formal mode typed
@@ -36,7 +36,7 @@ theorem projected_inside (laws : StateLaws σ) {st : State σ} {memo : List (Str
   rw [captured] at content
   cases content
   obtain ⟨_, rest, z, _, c, r, _, _, _, _, inRun, first, walk, _, atPath, _⟩ :=
-    address_slot (src := ⟨root, d.capture, some d.capture⟩) rfl (versionOf_apart holds formal captured)
+    address_slot (src := ⟨root, d.capture, some d.capture, []⟩) rfl (versionOf_apart holds formal captured)
       refers element address part
   rw [atPath]
   have room : z.toNat < V.partCount := by
@@ -102,7 +102,7 @@ theorem placed_of_version_read (laws : StateLaws σ) {st : State σ} (well : st.
       well holds typed formal mode rfl (.inr known) canon isParent refers whole owned
     rw [value] at based
     have inside := projected_inside laws holds formal mode typed based value isParent refers address part
-    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+    have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
       unfold State.rangeSource
       rw [projection, canon_of_has well has_]
     have captured : contentIn (evalAll σ v st) d.capture = some parent := isParent

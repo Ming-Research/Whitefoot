@@ -147,14 +147,14 @@ theorem projected_path (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     cases eq
     exact len
   obtain ⟨_, _, _, _, store⟩ := there _ actual
-  have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
+  have source : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture, []⟩ := by
     unfold State.rangeSource
     rw [projection, canon_of_has well has_]
   unfold placeUnder placeAtPath formalPlace
   rw [placed, at_, formal]
   simp only [projection, source, rangeAddress, at_, Option.bind_eq_bind, Option.bind_some, value, saved,
     Option.any_some, typed, actual]
-  apply run_selection (src := ⟨root, d.capture, some d.capture⟩) (ref := d.capture)
+  apply run_selection (src := ⟨root, d.capture, some d.capture, []⟩) (ref := d.capture)
     (i := st.canon i) (rest := rest.canonical st.canon) laws rfl apart refers element count store
   intro z q offset nonneg picked more X held fitsX
   have steps : rest ≠ [] := by
