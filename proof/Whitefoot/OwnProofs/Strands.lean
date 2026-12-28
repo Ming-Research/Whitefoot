@@ -1693,8 +1693,8 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
               exact lastFn_head (fst_eq stays hfn)
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
-              · show (nodeOf entry).isSome = true
-                simp [show nodeOf entry = some (fn, 0) from stays]
+              · show (R.nodeOf entry).isSome = true
+                simp [show R.nodeOf entry = some (fn, 0) from stays]
               · exact atf g (List.mem_cons_of_mem _ hg)
             · intro g hg i hi
               rcases List.mem_cons.mp hg with rfl | hg
