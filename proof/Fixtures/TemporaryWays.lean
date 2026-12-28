@@ -69,7 +69,8 @@ def idle : Owned := .agg false 0 (Parts.ofList [some (u 5), some (u 6)])
 def start : Cx :=
   (((({} : Cx).applyAll [.lit "b" (branch 1 2) T.insn, .declare "op" "op" "b" "op0", .lit "other" (branch 3 4) T.insn,
       .lit "idle" idle T.insn, .lit "w" (u 9) u64]).addNode "choice" (.val .own) (T.ref u64)).addNode "h"
-    (.val (.summary [{ cond := [], root := "op", ver := "op0", path := [], choice := some "choice",
+    (.val (.summary [{
+      cond := [], root := "op", ver := "op0", path := [], choice := some "choice"
       capture := .saved { root := "op", steps := [], cover := true } }])) (T.ref u64)).perform
     (.declare "r" "r" "h" "r0")
 
