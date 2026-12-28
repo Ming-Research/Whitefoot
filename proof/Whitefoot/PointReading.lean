@@ -16,10 +16,19 @@ namespace Kernel
 
 /-- For the points of a code: the activation whose arrival a frame at a point
 is, given the frame's own, and the point of the statement a member's point
-belongs to. A code whose sites have no members has the defaults. -/
+belongs to. `plain` marks points read in the frame's own activation whichever
+that is, by a test a walk can run. A code whose sites have no members has the
+defaults. -/
 class PointReading (P : Type) where
   act : P → ActId → ActId := fun _ own => own
   statement : P → P := id
+  plain : P → Bool := fun _ => true
+  plain_act : ∀ p a, plain p = true → act p a = a := by intros; rfl
+
+/-- Each point read in its frame's own activation, as code whose sites have no
+members reads it. A statement that speaks of the machine's activations one by
+one, a member's among them, is of this reading. -/
+@[reducible] def PointReading.own (P : Type) : PointReading P := {}
 
 /-- The activation a frame's arrival is read in: the one its statement
 belongs to. -/

@@ -439,9 +439,11 @@ theorem RanRow.realized {w : Witness R} {permits : HostPermits}
         (rowStoreBefore (R.started src entryStart received) m st f) st.frames (.ok store events ctl) = true := by
   obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
   obtain rfl := Option.some.inj (found'.symm.trans row.found)
-  obtain ⟨fn, j, node, real⟩ := RealizesProgram.running (codeRealizes h.accepts h.ownership free)
-    (show RunningFrame (R.started src entryStart received) env m s st' f from
+  obtain ⟨fn, j, node, real⟩ := realizes_at (R := (w.realized src env entryStart received).run)
+    (Others.owned_reached h free reach).1.1 (Realized.run_running.mpr <| show RunningFrame (R.started src entryStart received) env m s st' f from
       ⟨reach, live, row.found, owes, mode, callers, row.frames⟩)
+  change stepRealizes _ _ _ _ _ _ _ _ _ _ _ (execRow st'.reach
+    (Code.rowAt (R.started src entryStart received) f.point f.act) m.store []) = true at real
   rw [row.ran] at real
   exact ⟨fn, j, node, real⟩
 

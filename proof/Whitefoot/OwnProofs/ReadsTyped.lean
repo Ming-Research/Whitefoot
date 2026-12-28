@@ -392,8 +392,8 @@ open ReadsTyped in
 their nodes do, each read of a row and of a guard gives a value of the kind
 chapter 7's view gives its place, once each event's reads do from the facts
 before it. -/
-theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P]
-    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool}
+theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P] [PointReading P]
+    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool} (free : R.MemberFree)
     (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m) (attempts : RowsAttemptTheirNode R)
     (headers : HeadersMatchTheirStatements R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R runs) :
@@ -402,7 +402,7 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
   refine ⟨fun run => ?_, fun o h seen next waits all others => ?_⟩
   · have running : R.run.Running m s x f := Realized.run_running.mpr ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
-    let d := RowPart.ofPrefix (reached m reach) (Realized.run_attempts.mpr attempts) running point body atNode state .entry
+    let d := RowPart.ofPrefix (reached m reach) (Realized.run_attempts free attempts) running point body atNode state .entry
     obtain ⟨_, along⟩ := refs m s x f fs fn j b reach live look none_ frames point body
     exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers d boundaries named
       (fun pre post e row u acc split path count =>
@@ -428,7 +428,8 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
       constants := here.2.2.1.constantsHeld here.2.2.2.1
       agrees := agree
       shared := ⟨G, shared⟩ }
-    have header := headers m s x f fs o h seen next fn j _ a node reach live look none_ waits words others frames point
+    have header := Realized.run_headers free headers m s x f fs o h seen next fn j _ a node (Realized.run_at.mpr reach)
+      Realized.run_calm live look none_ waits words others frames point
       found
     refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, (keyWidths (R.val m f)).key, point, found,
       by simp [Node.beginsAtomic, only], ?_⟩

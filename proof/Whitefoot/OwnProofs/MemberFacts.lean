@@ -1,5 +1,4 @@
 import Whitefoot.OwnProofs.MemberSource
-import Whitefoot.OwnProofs.ReadRelation
 import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
 
 /-!
@@ -447,7 +446,7 @@ theorem delivered_view (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : 
 /-- The states of the objects fit at a machine of the run read of one where they
 do. -/
 theorem Ordered.statesFit (h : Ordered R sizes last) (p : Passed R sizes last u)
-    (fit : Reading.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).StatesFitAt (view u) where
+    (fit : StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).StatesFitAt (view u) where
   guardFit live _ x mem := by
     obtain ⟨st, there, rfl⟩ := List.mem_map.mp mem
     exact (guard_view (h.stood p) there).trans (fit.guardFit live st there)
@@ -460,7 +459,7 @@ theorem Ordered.statesFit (h : Ordered R sizes last) (p : Passed R sizes last u)
     exact delivered_view (h.stood p) there (fit.closeFit live st there)
 
 theorem Ordered.contentsFit (h : Ordered R sizes last) (p : Passed R sizes last u)
-    (fit : Reading.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).ContentsFit (view u) where
+    (fit : ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).ContentsFit (view u) where
   toStatesFitAt := h.statesFit p fit.toStatesFit
   beginType live calm x mem g after os begins o ho := by
     obtain ⟨pending, md, ⟨gs, frames⟩, evs, o₀, hd, q, rfl, ran⟩ := beginCapture_some begins
@@ -478,13 +477,13 @@ theorem Ordered.contentsFit (h : Ordered R sizes last) (p : Passed R sizes last 
     exact ⟨real.1, fun t made => (k.beginAt after o t).trans (real.2 t (h.created_of_view made))⟩
 
 theorem Ordered.outsideState (h : Ordered R sizes last)
-    (outside : Reading.OutsideState R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).outsideState (view u) := by
+    (outside : OutsideState R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).outsideState (view u) := by
   intro s t g fn j running at_
   obtain ⟨u', st, f, rest, gs, eq, _, k⟩ := h.source running
   obtain rfl := view_injective eq
   exact (k.outside (last := last) _ _).trans (outside s st f fn j k.running (k.node.symm.trans at_))
 
-theorem Ordered.namesAlike (h : Ordered R sizes last) (facts : Reading.MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf u)
+theorem Ordered.namesAlike (h : Ordered R sizes last) (facts : MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf u)
     {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)} {fn j : Nat} (running : (S).Running (view u) s t g)
     (at_ : (S).nodeOf g.point = some (fn, j)) :
     rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) u.store g.act ((S).result (view u) t g) = true := by
@@ -517,7 +516,7 @@ theorem mid_live {t : Strand P} {b : Machine (Point P)} (mid : Mid R sizes u t b
 /-- The facts about the objects of an execution hold at the machines of the
 run that reads it. -/
 theorem Ordered.passedFacts (h : Ordered R sizes last)
-    (facts : Reading.PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) (v : Machine (Point P)) :
+    (facts : PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) (v : Machine (Point P)) :
     (S).passedFacts v := by
   intro b at_ _
   have at_start : Passed R sizes last (Machine.start R.code) := ⟨.refl _, originalPath R sizes h.path⟩
@@ -550,7 +549,7 @@ theorem Ordered.passedFacts (h : Ordered R sizes last)
   · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
     exact h.namesAlike (facts u p.reach p.finish) running at'
 
-theorem Ordered.stateContents (h : Ordered R sizes last) (fit : Reading.StateContentsFit R) :
+theorem Ordered.stateContents (h : Ordered R sizes last) (fit : StateContentsFit R) :
     (S).StateContentsFit := by
   intro b at_
   have here : ∀ {u}, Passed R sizes last u → (S).StatesFitAt (view u) := fun p =>
@@ -566,7 +565,7 @@ theorem Ordered.stateContents (h : Ordered R sizes last) (fit : Reading.StateCon
 /-! ## The premises that take such facts -/
 
 /-- A header is of the frame's own activation, which its strand waits in. -/
-theorem Ordered.headers (h : Ordered R sizes last) (headers : Reading.HeadersMatchTheirStatements R) :
+theorem Ordered.headers (h : Ordered R sizes last) (headers : HeadersMatchTheirStatements R) :
     (S).HeadersMatchTheirStatements := by
   intro v s x g callers o hd seen next fn j c a node at_ calm live found pending md due free frames at' inBody
   obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
@@ -620,12 +619,12 @@ theorem Ordered.headers (h : Ordered R sizes last) (headers : Reading.HeadersMat
 
 /-- The premises of the relation at a machine of the run. -/
 theorem Ordered.runs (h : Ordered R sizes last)
-    (real : Reading.RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : Reading.ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
-    (facts : Reading.PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) {v : Machine (Point P)}
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (facts : PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) {v : Machine (Point P)}
     {t : Strand (Point P)} {g : Frame (Point P)} {fn j : Nat} (runs : (S).runs v t g fn j) :
     ∃ u s st f rest gs, v = view u ∧ Passed R sizes last u ∧ Faces R sizes u s t g gs st f rest ∧
-      Reading.Runs R u st f fn j := by
+      R.runs u st f fn j := by
   obtain ⟨⟨_, _, _, record, race, constants, _⟩, ⟨s, running⟩, at_⟩ := runs
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   exact ⟨u, s, st, f, rest, gs, rfl, p, k,
@@ -634,9 +633,9 @@ theorem Ordered.runs (h : Ordered R sizes last)
 
 /-- A row moves on its edges what its node does. -/
 theorem Ordered.edges (h : Ordered R sizes last)
-    (real : Reading.RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : Reading.ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
-    (facts : Reading.PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) (edges : Reading.EdgeInputs R) :
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (facts : PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) (edges : EdgeInputs R) :
     (S).EdgeInputs := by
   refine ⟨edges.1, fun v t g fn j runs b node body atBody scopes store evs ctl ran => ?_⟩
   obtain ⟨u, s, st, f, rest, gs, rfl, p, k, there⟩ := h.runs real holds facts runs
@@ -670,10 +669,10 @@ that machine. -/
 theorem facts_of_runs
     (rows : ∀ {sizes : Extra}, StepPath (Timed R.code R.env sizes) (Machine.start R.code) last → Ordered R sizes last)
     (reach : Reaches R.code R.env (Machine.start R.code) last) (limit : NoneTaken last)
-    (states : Reading.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf last)
+    (states : StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf last)
     (facts : ∀ sizes, Ordered R sizes last →
       (inOrder R sizes last).MachineFacts (project (ofExtra sizes) R.nodeOf last)) :
-    Reading.MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf last := by
+    MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf last := by
   obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
   have h := rows path
   have known := facts sizes h

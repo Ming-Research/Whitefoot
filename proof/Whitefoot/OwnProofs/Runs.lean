@@ -534,6 +534,10 @@ def premises (R : SeqRun C P Ty) (m : Machine P) : Prop :=
 def runs (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat) : Prop :=
   R.premises m ∧ (∃ s, R.Running m s st f) ∧ R.nodeOf f.point = some (fn, j)
 
+/-- `Realized.places` at a machine of the run. -/
+def places (R : SeqRun C P Ty) (m : Machine P) (f : Frame P) (p : RPlace Ty) : List Place :=
+  selPlaces R.tc (R.val m f) m.store f.act p
+
 /-- `Kernel.EdgeInputs` at the machines of the run. -/
 def EdgeInputs (R : SeqRun C P Ty) : Prop :=
   releaseInputsFormed R.prog = true ∧

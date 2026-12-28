@@ -4,6 +4,9 @@ import Whitefoot.CallProof.MemberResults
 
 namespace Kernel.CallProof
 
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 open Joins RowComparison StrandLocal
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]

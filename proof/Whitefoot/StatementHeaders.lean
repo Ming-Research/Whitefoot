@@ -42,7 +42,7 @@ def HeadersReadOnly {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C 
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId)
     (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty),
-    Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st →
+    OrderedAt R.code R.env m → m.ended = none → m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
     (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
     st.frames = f :: callers →

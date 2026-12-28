@@ -260,7 +260,7 @@ theorem failure_at_sink {T : Type} {copy : T → Bool} {ty : T} {s : StrandId} {
 
 /-- ERR-3, FN-1, STOR-3: `ForwardedFailureReturned`. -/
 theorem forwardedFailureReturned : ForwardedFailureReturned := by
-  intro T K C P _ _ _ _ prog c r env m m₁ s st fr fn f b i mode ty ev onOk onErr w v accepted _ _ _ frame step _
+  intro T K C P _ _ _ _ _ prog c r env m m₁ s st fr fn f b i mode ty ev onOk onErr w v accepted _ _ _ frame step _
     hf hb _ _ node row passes outcome
   obtain ⟨reach, _, here, owes, run, rest, frames⟩ := frame
   obtain ⟨shape, _, _, ret, fails, returns⟩ := row

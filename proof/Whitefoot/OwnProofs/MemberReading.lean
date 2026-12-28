@@ -15,29 +15,6 @@ namespace Kernel
 section
 variable {P Ty : Type} [PointReading P]
 
-/-- Frame `f` above frames already read. A member takes the place of the
-frame of the activation it is a statement of, at its own point or, where it has
-ended, at the point of the frame its return exposes. -/
-def readOver (n : NodeMap P Ty) (f : Frame P) : List (Frame P) → List (Frame P)
-  | [] => [f]
-  | g :: rest =>
-    if f.act != f.readAct && f.readAct == g.act then
-      { g with point := if (n.memberEnd f.point).isSome then g.point else f.point, origin := f.origin } :: rest
-    else f :: g :: rest
-
-/-- A strand's frames with its members read as statements of the activation
-that reached their group: one frame for each activation, at the point whose
-input state its bindings have. -/
-def readFrames (n : NodeMap P Ty) (fs : List (Frame P)) : List (Frame P) := fs.foldr (readOver n) []
-
-/-- The frames of a strand that speak for the activations they are read in:
-of those read in one, the topmost. -/
-def speakers (fs : List (Frame P)) : List (Frame P) :=
-  fs.foldr (fun f gs =>
-    match gs with
-    | [] => [f]
-    | g :: rest => if f.act != f.readAct && f.readAct == g.readAct then f :: rest else f :: g :: rest) []
-
 omit [PointReading P] in
 private theorem first_of (gs : List (Frame P)) : gs = [] ∨ ∃ g rest, gs = g :: rest := by
   cases gs with

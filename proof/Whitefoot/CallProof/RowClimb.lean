@@ -22,6 +22,9 @@ for the statements of `RowCover.lean`.
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison StrandLocal

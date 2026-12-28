@@ -80,7 +80,7 @@ def MadeBy (R : Realized C P Ty) (n : Machine P) (s : StrandId) (o : ObjId) : Pr
     o = (f.origin, (n.counts f.origin).creations)
 
 /-- The step at which an object first appears is its creating strand's step. -/
-theorem first_step (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {o : ObjId}
+theorem first_step (real : R.run.realizes) {o : ObjId}
     {m0 m : Machine P} {from_ : StepSource} (reach0 : Reaches R.code R.env (Machine.start R.code) m0)
     (step : stepAt R.code R.env m0 from_ = some m) (was : m0.obj? o = none) (there : m.obj? o ≠ none) :
     ∃ s, from_ = .strand s ∧ stepBy R.code R.env m0 s = some m ∧ MadeBy R m0 s o := by
@@ -99,7 +99,7 @@ theorem first_step (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeO
     exact (kept ((WalkOrder.writes_walks written).trans (WalkOrder.emit_walks m0 _ _))).elim
   | terminate => exact (kept (WalkOrder.terminate_walks step)).elim
   | strand s =>
-    rcases WalkOrder.step_walks (Realized.run_realizes.mpr real) (Realized.run_at.mpr reach0) step with ⟨same, _⟩ |
+    rcases WalkOrder.step_walks real (Realized.run_at.mpr reach0) step with ⟨same, _⟩ |
         ⟨st, f, store, es, k, w, v, d, n, run, row, added⟩
     · exact (kept same).elim
     · refine ⟨s, rfl, step, st, f, store, es, k, w, v, d, n, Realized.run_running.mp run, row,
@@ -109,7 +109,7 @@ theorem first_step (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeO
 
 /-- An object the newest machine of an execution records is one of the start, or a
 row of the execution made it. -/
-theorem born (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {o : ObjId} :
+theorem born (real : R.run.realizes) {o : ObjId} :
     ∀ (before : List (Machine P)) (m : Machine P), Execution R.code R.env (m :: before) → m.obj? o ≠ none →
       (Machine.start R.code : Machine P).obj? o ≠ none ∨
         ∃ n n' later s, (n' :: n :: later) <:+ (m :: before) ∧ n.obj? o = none ∧ n'.obj? o ≠ none ∧

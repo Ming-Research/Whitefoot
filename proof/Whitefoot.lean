@@ -1540,7 +1540,6 @@ import Whitefoot.OwnProofs.MemberQuiet
 import Whitefoot.OwnProofs.MemberStops
 import Whitefoot.OwnProofs.MemberConclusions
 import Whitefoot.OwnProofs.MemberRelation
-import Whitefoot.OwnProofs.ReadRelation
 import Whitefoot.OwnProofs.MemberSource
 import Whitefoot.OwnProofs.MemberStanding
 import Whitefoot.OwnProofs.CloseStep

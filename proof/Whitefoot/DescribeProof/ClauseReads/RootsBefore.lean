@@ -84,7 +84,7 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨_, run⟩ := Others.owned_reached h free reach
   obtain ⟨fn, k, b', a, node', point', body', state, here'⟩ :=
-    stateAt_running (R := (w.realized src env start received).run) (Realized.run_realizes.mpr (codeRealizes h.accepts h.ownership free))
+    stateAt_running (R := (w.realized src env start received).run) (Others.owned_reached h free reach).1.1
       (Realized.run_running.mpr running)
   have same : some (i, j) = some (fn, k) := point.symm.trans point'
   cases same

@@ -142,7 +142,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
   {env : Env}
 
 /-- The premises of the statements about points. -/
-structure Laid (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) : Prop where
+structure Laid [PointReading P] (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) : Prop where
   accepted : Accepted prog r.states
   realized : RealizesCalls c env prog r
   structural : ControlCellsStructural c prog r
@@ -151,14 +151,14 @@ structure Laid (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) : Pro
 
 /-- A node an accepted body's entry reaches is no normal exit, and it passes
 the judgment of its kind. -/
-theorem Laid.node (h : Laid prog c r env) {fn : String} {f : Fn T K} {b : BodyView T} {i : Nat}
+theorem Laid.node [PointReading P] (h : Laid prog c r env) {fn : String} {f : Fn T K} {b : BodyView T} {i : Nat}
     (hf : prog.fn? fn = some f) (hb : f.body = some b) (hi : i ∈ reachableVertices b) :
     i ≠ b.normalExit ∧ nodeCheck prog f.boundary (r.states f.name i) i (b.node i) = none := by
   obtain ⟨exits, nodes⟩ := accepted_body h.accepted hf hb
   exact ⟨fun e => exit_unreachable exits (e ▸ hi), nodes i⟩
 
 /-- How a frame's row ends at a node. -/
-theorem Laid.ends (h : Laid prog c r env) {fn : String} {f : Fn T K} {b : BodyView T} {i : Nat} {pt : P}
+theorem Laid.ends [PointReading P] (h : Laid prog c r env) {fn : String} {f : Fn T K} {b : BodyView T} {i : Nat} {pt : P}
     (act : ActId) (hf : prog.fn? fn = some f) (hb : f.body = some b) (hs : r.site pt = some (fn, i))
     (hi : i ∈ reachableVertices b) :
     RowEnds (NodeCtl prog r f (b.node i)) (NodeOut (b.node i)) (Code.rowAt c pt act) := by
@@ -169,13 +169,13 @@ theorem Laid.ends (h : Laid prog c r env) {fn : String} {f : Fn T K} {b : BodyVi
 
 /-- The entry of a function of the program that no host module declares is a
 point of it. -/
-theorem Laid.entry (h : Laid prog c r env) {fn : String} {f : Fn T K} {e : P} (hf : prog.fn? fn = some f)
+theorem Laid.entry [PointReading P] (h : Laid prog c r env) {fn : String} {f : Fn T K} {e : P} (hf : prog.fn? fn = some f)
     (host : f.host = false) (he : r.entry fn = some e) : At prog r e fn := by
   cases body : f.body with
   | some b => exact .node hf body (h.structural.2.1 fn f b e hf body he) (entry_reachable b)
   | none => exact .supplied hf body host ((h.supplied.2 fn f hf body host).1 e he)
 
-theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Control P} (at_ : At prog r f.point fn)
+theorem Laid.goes [PointReading P] (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Control P} (at_ : At prog r f.point fn)
     (ends : Ends c f ctl) : Goes prog r fn ctl := by
   obtain ⟨reach, s, s', evs, ran⟩ := ends
   cases at_ with
@@ -242,7 +242,7 @@ theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Con
     · exact .quiet (fun n hn => .supplied hf hb host (on n hn)) (fun n hn => by rw [none_] at hn; cases hn) (.inl kind)
     · exact .quiet (fun _ hn => by cases hn) (fun _ hn => by cases hn) (.inr ⟨_, rfl⟩)
 
-theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mode P} {new : ActId → Prop}
+theorem Laid.move [PointReading P] (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mode P} {new : ActId → Prop}
     (move : Move c new fs md gs md') (old : Chained prog r md fs) : Chained prog r md' gs := by
   cases move with
   | still next host head =>
@@ -288,7 +288,7 @@ theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mod
     obtain ⟨fn, at_, _, _, _, rest⟩ := old
     exact chained_run ((h.goes at_ ends).tail _ _ _ rfl) rest
 
-theorem Laid.born (h : Laid prog c r env) {fs : List (Frame P)} {md : Mode P} {y : Strand P} {new : ActId → Prop}
+theorem Laid.born [PointReading P] (h : Laid prog c r env) {fs : List (Frame P)} {md : Mode P} {y : Strand P} {new : ActId → Prop}
     (born : Born c new fs y) (old : Chained prog r md fs) : Chained prog r y.mode y.frames := by
   obtain ⟨mode, f, rest, g, rfl, frames, _, _, how⟩ := born
   obtain ⟨fn, at_, _⟩ := old
@@ -301,7 +301,7 @@ theorem Laid.born (h : Laid prog c r env) {fs : List (Frame P)} {md : Mode P} {y
 /-- In every execution of an accepted program's code, each strand's frames
 are at points of functions, each waiting where the one above it does, and a
 strand that waits for a host is in a waiting function [WAIT-1]. -/
-theorem Laid.chained (h : Laid prog c r env) {m : Machine P} (reach : Reaches c env (Machine.start c) m) :
+theorem Laid.chained [PointReading P] (h : Laid prog c r env) {m : Machine P} (reach : Reaches c env (Machine.start c) m) :
     ∀ st ∈ m.strands, Chained prog r st.mode st.frames := by
   refine reaches_invariant (fun m => ∀ st ∈ m.strands, Chained prog r st.mode st.frames) ?_ ?_ reach
   · intro st mem
@@ -334,7 +334,7 @@ theorem Laid.at_site (h : Laid prog c r env) {pt : P} {gn fn : String} {i : Nat}
 end
 
 section
-variable [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {st : Strand P}
+variable [Code C P] [PointReading P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {st : Strand P}
 
 theorem control_calm {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access} {eff : List Effect} :
     applyControl env m st f fs ctl accs eff ≠ .stop (.waits .host) := by
@@ -387,7 +387,7 @@ end
 
 /-- FN-11: `CompletesByReturn`. -/
 theorem completesByReturn : CompletesByReturn := by
-  intro T K C P _ _ _ _ prog c r env m st fr fn f b accepted realized structural members supplied reach mem frame
+  intro T K C P _ _ _ _ _ prog c r env m st fr fn f b accepted realized structural members supplied reach mem frame
     hf hb site
   have h : Laid prog c r env := ⟨accepted, realized, structural, members, supplied⟩
   obtain ⟨gn, at_, _⟩ := chained_all (h.chained reach st mem) fr frame
@@ -398,7 +398,7 @@ theorem completesByReturn : CompletesByReturn := by
 
 /-- WAIT-1: `WaitingOnlyUnderWaiting`. -/
 theorem waitingOnlyUnderWaiting : WaitingOnlyUnderWaiting := by
-  intro T K C P _ _ _ _ prog c r env m s st accepted realized structural members supplied reach stop here fr frame
+  intro T K C P _ _ _ _ _ prog c r env m s st accepted realized structural members supplied reach stop here fr frame
     fn i f site hf
   have h : Laid prog c r env := ⟨accepted, realized, structural, members, supplied⟩
   obtain ⟨gn, at_, waits⟩ := chained_all (h.chained reach st (List.mem_of_find?_eq_some here)) fr frame

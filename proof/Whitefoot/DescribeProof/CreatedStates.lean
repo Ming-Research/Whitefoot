@@ -72,7 +72,7 @@ theorem Birth.row (birth : Birth R src env m m' s f o) (h : DescribePremises w p
       o = (f.origin, (m.counts f.origin).creations) := by
   have step := (stepBy_started (R.started src start received) env m s).trans birth.step
   obtain ⟨s', eq, _, st, g, store, evs, k, walk, v, d, next, run, row, id⟩ :=
-    first_step (R := w.realized src env start received) (from_ := .strand s) (Realized.run_realizes.mp (owned_reached h free reach).1.1)
+    first_step (R := w.realized src env start received) (from_ := .strand s) (owned_reached h free reach).1.1
       reach step birth.absent birth.present
   cases eq
   obtain ⟨_, y, look, _, _, _, _, frames⟩ := birth.ready

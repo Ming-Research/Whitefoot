@@ -25,6 +25,9 @@ for the statements of `RowCover.lean`.
 
 namespace Kernel.CallProof
 
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 section
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
 

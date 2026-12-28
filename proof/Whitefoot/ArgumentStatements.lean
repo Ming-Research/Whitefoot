@@ -27,6 +27,9 @@ judgment of the run keeps their accesses apart (`SiblingsKeepArguments`).
 
 namespace Kernel
 
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 variable {T K C P : Type}
 
 /-- Whether a step reads the storage it steps from: a descriptor, the slot

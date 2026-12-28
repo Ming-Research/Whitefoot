@@ -36,7 +36,7 @@ realizes an accepted program, given the premises the other parts owe, no
 strand is stuck for a reason chapter 9's judgments exclude (`L6Stuck`). This
 is the form the first safety theorem (part L14) takes it in. -/
 def CallStepsProgress : Prop :=
-  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (tc : TypeCells T) (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (why : String),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
@@ -48,7 +48,7 @@ def CallStepsProgress : Prop :=
 /-- FN-11: a function of an accepted program completes only by a return: no
 execution of code that realizes it reaches its body's normal exit. -/
 def CompletesByReturn : Prop :=
-  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K) (b : BodyView T),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
@@ -81,7 +81,7 @@ The cells an overlap site's join writes are not spoken of [PAR-4] (#2118). The
 reads of a waiting guard are not a step of a running frame:
 `GuardReadsDeclared` speaks of them. -/
 def CallRowComposes : Prop :=
-  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
     (f : Fn T K) (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
@@ -89,10 +89,10 @@ def CallRowComposes : Prop :=
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
-      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).openedNames now fr.act a.place →
+      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).openedNames now fr.readAct a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
-    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).openedNames m.store fr.act d →
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).openedNames m.store fr.readAct d →
       ∃ e ∈ f.boundary.row, e.cat = .writes ∧
         ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
 
@@ -100,44 +100,45 @@ def CallRowComposes : Prop :=
 machine `m`: at every running frame there, two resolved places `rowApart`
 holds apart at the node are apart in the machine's store, as a call reaches them
 too (`RowApartOn`). -/
-def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
+def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] (c : C) (env : Env)
     (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    RowApartOn (fun _ => True) f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+    RowApartOn (fun _ => True) f.boundary (r.states fn i) (r.val m fr) m.store fr.readAct
 
 /-- `RowApartHoldsAt` of the parameters whose arguments are kept up to machine
 `m` (`ParamKept`): of two reference parameters, both. Beside a named constant
 or the state an atomic statement opens it speaks of every one. -/
-def KeptRowApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
+def KeptRowApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] (c : C) (env : Env)
     (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    RowApartOn (ParamKept m f.boundary) f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+    RowApartOn (ParamKept m f.boundary) f.boundary (r.states fn i) (r.val m fr) m.store fr.readAct
 
 /-- Where no permission was taken, that is all of `RowApartHoldsAt`. -/
-theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {c : C} {env : Env}
+theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] {c : C} {env : Env}
     {prog : Prog T K} {r : Realization T P} {m : Machine P} (h : KeptRowApartAt c env prog r m) (inOrder : NoneTaken m) :
     RowApartHoldsAt c env prog r m :=
   fun s st fr fn i f run site hf p q ps qs y _ => h s st fr fn i f run site hf p q ps qs y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
 
 /-- The same of a range whose upper end the length of its window may have
 passed (`RowRangesApartOn`), at every running frame of machine `m`. -/
-def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
+def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] (c : C) (env : Env)
     (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    RowRangesApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+    RowRangesApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.readAct
 
 /-- The entries of a function's row at one parameter that EFF-5 compares are
 apart at every running frame of machine `m` (`OwnEntriesApart`).
 `CallProof.ownEntriesApart` proves it from the premises of `RowApartSound`. -/
-def OwnEntriesApartHoldsAt {T K C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env)
+def OwnEntriesApartHoldsAt {T K C P : Type} [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env)
     (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    OwnEntriesApart f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+    OwnEntriesApart f.boundary (r.states fn i) (r.val m fr) m.store fr.readAct
 
+attribute [local instance] PointReading.own in
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
 function's row and contract hold apart (`rowApart`) are apart at any running
 frame of it, in an execution of code that realizes an accepted program
@@ -194,7 +195,7 @@ which one writes:
 - what one selects clears the storage at which a part of the other's path ends
   (`Sel.clears`), where the one path and that part meet them. -/
 def ArgumentsDoNotInterfere : Prop :=
-  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (site : CallSite) (callee : Boundary T K) (x y : CallEffect),
@@ -251,7 +252,7 @@ waiting functions: in an execution of code that realizes an accepted
 program, every activation of a strand stopped at a host wait is of a
 function that waits. -/
 def WaitingOnlyUnderWaiting : Prop :=
-  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
@@ -390,7 +391,7 @@ the same failure immediately or saves it and queues the exit's releases.
 In the latter case, whenever the strand next executes a row, it returns
 the saved failure under `ResultUntouched`. No progress premise is needed. -/
 def ForwardedFailureReturned : Prop :=
-  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m m₁ : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P)
     (fn : String) (f : Fn T K) (b : BodyView T) (i : Nat) (mode : PassMode) (ty : T)
@@ -591,7 +592,7 @@ chosen anew: the trusted base's exhaustion is keyed by a strand's count of
 steps, and the implementation's choice at each overlap site by an origin's
 count of sites. -/
 def PureLicenceSound : Prop :=
-  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (prog : Prog T K) (c c' : C) (r : Realization T P) (env : Env) (fn : String) (i j : Nat)
     (site : CallSite) (d d' : Nat) (f : Fn T K) (b : BodyView T) (callee : Boundary T K)
     (V : Place → Owned → Prop),

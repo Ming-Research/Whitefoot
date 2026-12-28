@@ -6,7 +6,7 @@ import Whitefoot.SafetyProof
 import Whitefoot.StateProof.Untouched
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.OwnProofs.WholeRuns
+import Whitefoot.OwnProofs.MemberConclusions
 import Whitefoot.OwnProofs.OtherStrands
 
 /-!
@@ -707,6 +707,11 @@ theorem arrival_kept {m m' : Machine SourcePt} {prior prior' : List (Machine Sou
 
 /-! ## The machines of an accepted program's execution -/
 
+/-- An execution of a described program runs no member. -/
+theorem member_free {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received) :
+    (w.realized src env start received).MemberFree :=
+  memberFree h.accepts h.contexts.sites h.rows.texts h.rows.once h.unlaunched
+
 /-- Part L4's premises hold at every machine of an execution of an accepted
 program that no execution races in. -/
 theorem owned_reached {w : Witness R} {permits : HostPermits}
@@ -714,7 +719,7 @@ theorem owned_reached {w : Witness R} {permits : HostPermits}
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     (w.realized src env start received).run.Reached m ∧ (w.realized src env start received).run.AgreedRun m := by
-  have all := reached_of_realizes (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free)
+  have all := reached_of_realizes (R := w.realized src env start received) (member_free h) (codeRealizes h.accepts h.ownership free)
     (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free)
     (h.ownership.walks free) (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.types free)
     h.ownership.literals m reach

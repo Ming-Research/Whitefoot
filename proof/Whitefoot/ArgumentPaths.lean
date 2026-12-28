@@ -343,7 +343,7 @@ one of them may end an answer another's state still gives [PAR-1], and only
 the answers that separate the arguments are asked for. #1967 owes it of a
 machine at which no permission was taken (`NoneTaken`), and #2118 of every
 machine of an execution that took one, after the members' join too. -/
-def CallsJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def CallsJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
     (site : CallSite) (callee : Boundary T K) (x y : CallEffect) (l l' : Loc T),
@@ -353,7 +353,13 @@ def CallsJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] 
     (x.access.write || y.access.write) = true →
     (r.states fn i).resolve x.access.path = some l → (r.states fn i).resolve y.access.path = some l' →
     judgeLoc (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr l l' = .disjoint →
-    SeparatedByTrue (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.act l l'
+    SeparatedByTrue (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.readAct l l'
+
+/-! From here on the activations are the machine's, each frame's own: a call, a
+start and a launch each begin one, and what it was passed is read from there. -/
+
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
 
 /-- The step of strand `s` at machine `m₀` runs a row of frame `g` and gives
 machine `m₁`, in which activation `act` has begun: no frame of `m₀` is of it

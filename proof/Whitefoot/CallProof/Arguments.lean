@@ -75,7 +75,7 @@ theorem compared_locations {T K : Type} [DecidableEq T] [TypeSys T] [ContractRea
 /-- What a range one compared effect names holds below the present length is
 apart from what the other effect selects, a range below the length too, and
 covers no storage a part of the other's path ends at. -/
-theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {m : Machine P} (accepted : Accepted prog r.states)
     (paths : PathsResolveByStep prog r) (cells : ∀ fn i, LawfulCells (r.states fn i).tc)
     (written : ∀ f ∈ prog, f.boundary.NamesNoSummary) (answers : AnswersHoldAt c env r m)
@@ -107,13 +107,13 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
     rcases pair with h | h
     · exact (compared_mem h).2
     · exact (compared_mem h).1
-  have says : RowSays (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.act :=
+  have says : RowSays (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.readAct :=
     ⟨fun p q y h hq => rows s st fr fn i f run at_ hf p q p.steps q.steps y
         (fun _ _ _ _ => ⟨trivial, trivial⟩) h (.inl rfl) (.inl rfl) hq,
       fun p q x h hp => ranges s st fr fn i f run at_ hf p q p.steps q.steps x h (.inl rfl) (.inl rfl) hp⟩
   have here : ∀ {a : CodePath} {l : Loc T} {X : Sel}, (r.states fn i).resolve a = some l →
       r.standsAt m fr fn i a = true → r.selectedAt m fr fn i a = some X →
-      LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l X := by
+      LocStands (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) l X := by
     intro a l X res sa ha
     unfold Realization.standsAt at sa
     unfold Realization.selectedAt OverlapAt.selected at ha
@@ -121,7 +121,7 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
     exact ⟨(Bool.and_eq_true_iff.mp sa).1, (Bool.and_eq_true_iff.mp sa).2, ha⟩
   have short : ∀ {a : CodePath} {l : Loc T} {X : Sel}, (r.states fn i).resolve a = some l →
       r.belowAt m fr fn i a = some X →
-      l.belowLength (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = some X := by
+      l.belowLength (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = some X := by
     intro a l X res ha
     unfold Realization.belowAt at ha
     rw [res] at ha
@@ -141,7 +141,7 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
       (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary memY hy) (here res sz hz)
 
 theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
-  intro T K C P _ _ _ _ prog c r env m s st fr fn i f b site callee x y accepted paths cells written answers held
+  intro T K C P _ _ _ _ _ prog c r env m s st fr fn i f b site callee x y accepted paths cells written answers held
     targets rows run at_ hf hb call resolved pair writes sy Y hY
   have passes := (accepted_body accepted hf hb).2 i
   rw [fn_name hf] at passes
@@ -163,15 +163,15 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
     · exact (compared_mem h).1
     · exact (compared_mem h).2
   have stands : ∀ {a : CodePath} {l : Loc T}, (r.states fn i).resolve a = some l → r.standsAt m fr fn i a = true →
-      l.heldAt (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true ∧
-        l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true := by
+      l.heldAt (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = true ∧
+        l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = true := by
     intro a l res h
     unfold Realization.standsAt at h
     rw [res] at h
     exact Bool.and_eq_true_iff.mp h
   have selects : ∀ {a : CodePath} {l : Loc T} {X : Sel}, (r.states fn i).resolve a = some l →
       r.selectedAt m fr fn i a = some X →
-      l.select (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = some X := by
+      l.select (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = some X := by
     intro a l X res h
     unfold Realization.selectedAt OverlapAt.selected at h
     rw [res] at h
@@ -200,7 +200,7 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
 
 /-- EFF-5's judgment of an accepted call in the store of the machine that
 makes it, and the integers it passes by value. -/
-theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K}
+theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] {prog : Prog T K}
     {c : C} {r : Realization T P} {env : Env} {m : Machine P} (accepted : Accepted prog r.states)
     (realized : RealizesCalls c env prog r) (paths : PathsResolveByStep prog r)
     (cells : ∀ fn i, LawfulCells (r.states fn i).tc) (written : ∀ f ∈ prog, f.boundary.NamesNoSummary)

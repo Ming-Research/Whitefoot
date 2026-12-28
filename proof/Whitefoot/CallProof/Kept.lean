@@ -24,6 +24,9 @@ passing values alone [WAIT-3], and a state is held by one strand at a time
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Lineage StrandOrder StrandTrace HeldLive

@@ -16,6 +16,9 @@ call that starts the execution at the entry (`entry_apart`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 variable {T K C P : Type}

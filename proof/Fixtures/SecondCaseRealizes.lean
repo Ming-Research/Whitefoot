@@ -116,7 +116,7 @@ private theorem row_ok {env : Env} {m : M} {s : StrandId} {st : Strand Pt} {f : 
 
 private theorem no_create (env : Env) :
     CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg { node := some } := by
-  intro m s st f store evs k w v d n run h
+  intro m s st f store evs k w v d n ⟨run, _⟩ h
   have hc := (row_ok run).2.1
   unfold rowResult at hc
   rw [h] at hc

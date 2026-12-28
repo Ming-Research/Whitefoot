@@ -298,7 +298,7 @@ theorem makes_recorded (K : DescribePremises w permits src env start received) (
     have logged := ExitHistory.recordedCut good s path fun a v mem claim => by
       have made_ : a ∈ RowEvent.accesses (acc ++ changeRecords p h) := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
       rw [CutRow.made_claimless
-        (d := RowPart.ofPrefix good (Realized.run_attempts.mpr (K.ownership.attempts free))
+        (d := RowPart.ofPrefix good (Realized.run_attempts (Others.member_free K) (K.ownership.attempts free))
           run point body atNode state path) made_] at claim
       cases claim
     obtain ⟨i, _, last, _⟩ := logged r x ts there targets

@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.Ownership
+import Whitefoot.ConcurrencyProof.PlainPoints
 
 namespace Kernel
 
@@ -92,29 +93,44 @@ theorem noMemberWaits
 theorem sourceJudged (accepts : R.Accepts src) :
     sourceRejections (R.code src).base.params (R.code src).base.source (R.typing src) = [] := accepts.contexts
 
+/-- An execution of an accepted source that launches no parallel group runs no
+member. -/
+theorem memberFree (accepts : R.Accepts src) (sites : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (never : LaunchesNone (R.started src start received) env) : (w.realized src env start received).MemberFree :=
+  ⟨fun _ reach => plainPoints (c := R.started src start received) (sourceJudged accepts) sites
+    (sitesFollow_of_formed sites) texts once never reach, never⟩
+
 /-- SHARE-2: each atomic statement of an accepted source begins outside every
 other, on an object with a handle that has not ended. -/
 theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
     (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source) :
-    StatementsAreDefined (P := SourcePt) (R.started src start received) env := fun free _ _ _ reach stuck =>
-  StatementStops.statementStops_never (R := w.realized src env start received)
-    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
-    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+    StatementsAreDefined (P := SourcePt) (R.started src start received) env := fun free m s why reach stuck => by
+  by_cases never : LaunchesNone (R.started src start received) env
+  · exact StatementStops.statementStops_never (R := w.realized src env start received)
+      (memberFree accepts h.sites texts once never)
+      (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
+      (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+      (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+  · exact (own.launched free never).statements free m s why reach stuck
 
 /-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
 reads one-word cells only before the statement's point. -/
 theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
     (h : ContextPremises w src env start received) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source) :
-    GuardsAreDefined (P := SourcePt) (R.started src start received) env := fun free _ _ _ reach stuck =>
-  StatementStops.guardStops_never (R := w.realized src env start received)
-    (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
-    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
-    own.named
-    (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
+    GuardsAreDefined (P := SourcePt) (R.started src start received) env := fun free m s why reach stuck => by
+  by_cases never : LaunchesNone (R.started src start received) env
+  · exact StatementStops.guardStops_never (R := w.realized src env start received)
+      (memberFree accepts h.sites texts once never)
+      (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
+      (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+      (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
+      own.named
+      (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
+  · exact (own.launched free never).guards free m s why reach stuck
 
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
 code is, for what acceptance judges (`siteCode_contextStops`), and where an

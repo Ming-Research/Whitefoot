@@ -29,6 +29,9 @@ and no row names it [EXEC-2, EXEC-6].
 
 namespace Kernel
 
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 variable {T K C P : Type}
 
 /-! ## The accesses of an execution -/

@@ -24,6 +24,11 @@ lies at a binding, a constant or a root a reference may select
 (`guardReadsDefined`). So none of the three reasons of a guard is one a strand
 is stuck for (`guardStops_never`).
 
+Both are said of an execution that launches no parallel group
+(`Realized.MemberFree`). #2253 owes them where members run in order, and #2118
+after a launch takes a site's permission
+(`OwnershipPremises.afterLaunch`).
+
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine and part L4's relation.
 -/
@@ -122,27 +127,27 @@ theorem begins {R : SeqRun C P Ty} (keeps : R.RowsKeepHandles) (bare : R.HostVal
 section Runs
 open Realized
 
-variable {R : Realized C P Ty} {G : P → Prop} (rows : RowsSettle R.code G)
+variable [PointReading P] {R : Realized C P Ty} {G : P → Prop} (free : R.MemberFree) (rows : RowsSettle R.code G)
   (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-  (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
+  (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
   (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
   (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
   (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
   (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
   (types : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
-include rows real holds constants keeps bare exits starts waiting contents types plain
+include free rows real holds constants keeps bare exits starts waiting contents types plain
 
 /-- SHARE-2: no strand is stuck where an atomic statement begins. -/
 theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ statementStops := by
   obtain ⟨here, unheld, run, _⟩ :=
-    reached_of_realizes real holds constants keeps bare exits starts waiting contents types plain m reach
+    reached_of_realizes free real holds constants keeps bare exits starts waiting contents types plain m reach
   rcases SourceStops.stopped rows reach h with fine | stop
   · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_left _ mem))
   · cases stop with
     | beginning running frames ran at_ _ =>
-      obtain ⟨none_, runs⟩ := begins (R := R.run) (run_rowsKeepHandles.mpr keeps) (run_hostValues.mpr bare)
-        (run_exits.mpr exits) (run_starts.mpr starts) here run unheld (run_running.mpr running) frames ran
+      obtain ⟨none_, runs⟩ := begins (R := R.run) (run_rowsKeepHandles free keeps) (run_hostValues free bare)
+        (run_exits free exits) (run_starts free starts) here run unheld (run_running.mpr running) frames ran
       exact fun _ => at_.elim (fun held => held none_) (runs _)
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
     | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
@@ -163,7 +168,7 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ guardStops := by
   obtain ⟨here, _⟩ :=
-    reached_of_realizes real holds constants keeps bare exits starts waiting contents types plain m reach
+    reached_of_realizes free real holds constants keeps bare exits starts waiting contents types plain m reach
   rcases SourceStops.stopped rows reach h with fine | stop
   · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_right _ mem))
   · cases stop with
@@ -182,7 +187,7 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
         StepHistory.beganAt reach s st o hd seen next found mode
       have only : ∀ vs, (hd.test vs).OnlyReads := own_execRow_finishes _ (guards f.point f.act) ran.row
       exact reads_only _ (only _) (guardReadsDefined C P Ty R.run m s st f callers o hd seen next here
-        (run_headers.mpr headers) named live run_calm found due mode (by simp [words]) alone frames) test
+        (run_headers free headers) named live run_calm found due mode (by simp [words]) alone frames) test
 
 end Runs
 

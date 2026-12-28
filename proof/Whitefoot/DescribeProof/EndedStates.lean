@@ -56,9 +56,9 @@ theorem counted {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (live : m.ended = none) : StrandCount.Count (w.realized src env start received).run (fun _ => 0) m := by
   obtain ⟨reached, run⟩ := owned_reached h free reach
-  refine (CountSteps.counted (Realized.run_rowsKeepHandles.mpr (h.ownership.handles free))
-    (Realized.run_hostValues.mpr (h.ownership.quiet free)) (Realized.run_exits.mpr (h.ownership.walks free))
-    (Realized.run_starts.mpr (h.ownership.starts free)) reached run).resolve_right fun ended => ?_
+  refine (CountSteps.counted (Realized.run_rowsKeepHandles (Others.member_free h) (h.ownership.handles free))
+    (Realized.run_hostValues (Others.member_free h) (h.ownership.quiet free)) (Realized.run_exits (Others.member_free h) (h.ownership.walks free))
+    (Realized.run_starts (Others.member_free h) (h.ownership.starts free)) reached run).resolve_right fun ended => ?_
   have ended := ended.1
   rw [live] at ended
   cases ended

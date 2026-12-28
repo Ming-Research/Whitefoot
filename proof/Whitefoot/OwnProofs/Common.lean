@@ -819,18 +819,44 @@ theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation}
       rw [hce] at this
       cases this
 
-/-- The step clause of `RealizesProgram` at a running frame. -/
-theorem RealizesProgram.running {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+/-- The step clause of `RealizesProgram` at a running frame that is at a node, with
+the row as the activation the frame is read in sees it. -/
+theorem RealizesProgram.running {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
-    ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
-        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
-  unfold RealizesProgram at hreal
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  obtain ⟨fn, j, hn, hz, _⟩ := hsteps m s st f hrun
-  exact ⟨fn, j, hn, hz⟩
+    {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : OrderedFrame c env m s st f)
+    (point : nodeOf f.point = some (fn, j)) :
+    ∃ at_ seen, nodeAt? tc prog pr fn j = some at_ ∧
+      (∃ started, seenResult at_.1.body fn nodeOf f (st.frames.drop 1) started at_.2.2
+        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = some seen) ∧
+      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.readAct (rowStoreBefore c m st f)
+        (readFrames nodeOf st.frames) seen = true := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, ⟨rows, _⟩, _⟩ := hreal
+  obtain ⟨rest, frames⟩ := hrun.1.2.2.2.2.2
+  rcases (rows m hrun.2 s st f rest hrun.1 frames).2 with ⟨fn', j', at', ok, _⟩ | ⟨below, tail, _, ends⟩
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'))
+    unfold frameRealizes frameRealizesAt at ok
+    obtain ⟨at_, found, ok⟩ := (Option.any_eq_true _ _).mp ok
+    obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok
+    refine ⟨at_, seen, found, ⟨_, by rw [frames]; exact saw⟩, ?_⟩
+    unfold stepRealizes
+    rw [found, frames]
+    exact acts
+  · unfold MemberControl.ends at ends
+    split at ends
+    · simp only [MemberControl.resumes, Bool.and_eq_true, Option.isNone_iff_eq_none] at ends
+      rw [point] at ends
+      exact nomatch ends.1.1.1
+    · cases ends
+
+omit [DecidableEq Ty] in
+/-- What a completed row's control reads as keeps its store and events. -/
+theorem seenResult_ok {P : Type} [PointReading P] {b : Body Ty} {fn started : Nat} {nodeOf : NodeMap P Ty} {f : Frame P}
+    {rest : List (Frame P)} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {seen : RowResult P} (saw : seenResult b fn nodeOf f rest started node (.ok store evs ctl) = some seen) :
+    ∃ ctl', MemberControl.read b fn nodeOf f rest started node ctl = some ctl' ∧ seen = .ok store evs ctl' := by
+  obtain ⟨ctl', read, eq⟩ := Option.map_eq_some_iff.mp saw
+  exact ⟨ctl', read, eq.symm⟩
 
 /-- The step clause of `SeqRun.realizes` at a running frame. -/
 theorem realizes_at {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}

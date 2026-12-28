@@ -72,7 +72,7 @@ theorem nodeRow_of (h : DescribePremises w permits src env start received) (free
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨i, j, body, _, node, point, hb, _, hn⟩ :=
     stateAt_running (R := (w.realized src env start received).run)
-      (Realized.run_realizes.mpr (codeRealizes h.accepts h.ownership free)) (Realized.run_running.mpr running)
+      (Others.owned_reached h free reach).1.1 (Realized.run_running.mpr running)
   have point : w.nodeOf f.point = some (i, j) := point
   have hb : (R.bodies src)[i]? = some body := hb
   have views := h.ownership.views.agree

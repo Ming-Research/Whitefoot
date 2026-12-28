@@ -15,6 +15,9 @@ and the caller's row separates neither from the other (`separated_alone`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison RowOperands StateProof.ComparedCalls

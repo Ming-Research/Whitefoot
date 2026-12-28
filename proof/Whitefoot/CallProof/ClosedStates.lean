@@ -14,6 +14,9 @@ state open (`calleesOpenNoState`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 variable {T K C P Q : Type}

@@ -136,16 +136,16 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
 omit [TypeSys T] [ContractReads K] [Code C P] in
 /-- A place a call's control writes, passed to the calling activation, is a
 place of a path the node contributes as written, one of `controlWritten`. -/
-theorem written_named {prog : Prog T K} {r : Realization T P} {m : Machine P} {fr : Frame P} {fn : String}
+theorem written_named [PointReading P] {prog : Prog T K} {r : Realization T P} {m : Machine P} {fr : Frame P} {fn : String}
     {i : Nat} {b : BodyView T} {ctl : Control P} {site : CallSite} {x : Nat} {callee : Fn T K}
     (node : b.node i = .call site x) (found : prog.fn? site.callee = some callee)
     (ends : (callee.host = true ∧ hostCallEnds callee ctl) ∨
       (callee.host = false ∧ sourceCallEnds r callee site ctl))
-    (real : CallControlRealized prog (r.placesAt m fr fn i) fr.act (.call site x) (b.contributes i) ctl)
-    {binders : List String} {d : Place} (hd : d ∈ ctl.callWrites) (passed : PassedIn binders m.store fr.act d) :
+    (real : CallControlRealized prog (r.placesAt m fr fn i) fr.readAct (.call site x) (b.contributes i) ctl)
+    {binders : List String} {d : Place} (hd : d ∈ ctl.callWrites) (passed : PassedIn binders m.store fr.readAct d) :
     ∃ y ∈ nodeContributes prog b i, y.write = true ∧ y.path ∈ controlWritten prog b i ∧
       d ∈ r.placesAt m fr fn i y.path := by
-  have own : ∀ ds, ResultsTo (r.placesAt m fr fn i) fr.act (b.contributes i) ds → d ∈ ds →
+  have own : ∀ ds, ResultsTo (r.placesAt m fr fn i) fr.readAct (b.contributes i) ds → d ∈ ds →
       ∃ y ∈ nodeContributes prog b i, y.write = true ∧ y.path ∈ controlWritten prog b i ∧
         d ∈ r.placesAt m fr fn i y.path := by
     intro ds goes hd
@@ -167,13 +167,13 @@ theorem written_named {prog : Prog T K} {r : Realization T P} {m : Machine P} {f
         exact List.mem_append_left _ (List.mem_map.mpr ⟨t, target, rfl⟩)
   cases ctl with
   | call e args dests resume =>
-    have real : ResultsTo (r.placesAt m fr fn i) fr.act (b.contributes i) dests ∧ _ := real
+    have real : ResultsTo (r.placesAt m fr fn i) fr.readAct (b.contributes i) dests ∧ _ := real
     exact own dests real.1 hd
   | start e args dest next walk =>
-    have real : ResultsTo (r.placesAt m fr fn i) fr.act (b.contributes i) dest.toList ∧ _ := real
+    have real : ResultsTo (r.placesAt m fr fn i) fr.readAct (b.contributes i) dest.toList ∧ _ := real
     exact own dest.toList real.1 hd
   | host name args waits dest writes next =>
-    have real : ResultsTo (r.placesAt m fr fn i) fr.act (b.contributes i) [dest] ∧
+    have real : ResultsTo (r.placesAt m fr fn i) fr.readAct (b.contributes i) [dest] ∧
       ∀ g, prog.fn? site.callee = some g →
         writes = hostWritePlaces (r.placesAt m fr fn i) ((g.boundary.substRow site.args).map (·.access)) := real
     rcases List.mem_cons.mp hd with here | there
@@ -210,14 +210,14 @@ theorem written_named {prog : Prog T K} {r : Realization T P} {m : Machine P} {f
 /-- A place a call's control writes after its row, of those the frame's
 activation was passed, lies under each cut of a path that the call's node
 contributes as written, up to an unknown descendant [EFF-2, OP-12, HOST-3]. -/
-theorem written_by_node {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
+theorem written_by_node [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
     (accepts : Accepted prog r.states) (real : RealizesCalls c env prog r)
     (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {store : Store}
     {evs : List RowEvent} {ctl : Control P} (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
     (hf : prog.fn? fn = some f) (hb : f.body = some b)
     (result : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl) {d : Place}
-    (hd : d ∈ ctl.callWrites) (passed : PassedIn (r.states fn i).openedNames m.store fr.act d) :
+    (hd : d ∈ ctl.callWrites) (passed : PassedIn (r.states fn i).openedNames m.store fr.readAct d) :
     i < b.nodes.length ∧ ∃ y ∈ nodeContributes prog b i, y.write = true ∧ (∃ x, y.path.root = .refParam x) ∧
       d ∈ r.placesAt m fr fn i y.path ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ q ∈ r.placesAt m fr fn i (y.path.upTo n), q.covers d = true := by
@@ -290,7 +290,7 @@ theorem written_by_node {c : C} {env : Env} {prog : Prog T K} {r : Realization T
 
 /-- The places a call's control writes after its row lie under what the
 calling body exhibits [EFF-2, OP-12, HOST-3]. -/
-theorem writtenBackCovered {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
+theorem writtenBackCovered [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
     (accepts : Accepted prog r.states) (real : RealizesCalls c env prog r)
     (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) :
     WrittenBackCoveredAt c env prog r m := by
@@ -305,7 +305,7 @@ theorem writtenBackCovered {c : C} {env : Env} {prog : Prog T K} {r : Realizatio
 
 /-- EFF-2, EFF-5 and HOST-3: rows compose. -/
 theorem callRowComposes : CallRowComposes := by
-  intro T K C P _ _ _ _ prog c r env m s st fr fn i f b store evs ctl accepts cover back run site hf hb result
+  intro T K C P _ _ _ _ _ prog c r env m s st fr fn i f b store evs ctl accepts cover back run site hf hb result
   refine ⟨ViewsProof.access_declared accepts cover run site hf hb result, fun d hd passed => ?_⟩
   obtain ⟨e, member, write, cuts⟩ := back s st fr fn i f b store evs ctl run site hf hb result d hd passed
   obtain ⟨w, hw, cat, states⟩ := ViewsProof.entry_of_cuts accepts hf hb member

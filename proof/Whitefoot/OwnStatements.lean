@@ -43,12 +43,12 @@ def ctxAt (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (j 
 namespace Realized
 
 /-- The premises of every statement about a run of the code (`RunPremises`). -/
-def premises (R : Realized C P Ty) (m : Machine P) : Prop :=
+def premises [PointReading P] (R : Realized C P Ty) (m : Machine P) : Prop :=
   RunPremises R.code R.env R.tc R.pr R.prog R.nodeOf R.val m
 
 /-- Machine `m` of a realized run has strand `st` about to run the row of its
 frame `f`, which realizes node `j` of function `fn`. -/
-def runs (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat) : Prop :=
+def runs [PointReading P] (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat) : Prop :=
   R.premises m ∧ (∃ s, RunningFrame R.code R.env m s st f) ∧ R.nodeOf f.point = some (fn, j)
 
 /-- What the row of frame `f` gives when it executes in `m`. -/
@@ -64,8 +64,8 @@ def stateAt (R : Realized C P Ty) (fn j : Nat) : Option (AState Ty) :=
   (R.analysis fn).bind fun an => (an.pass.ins[j]?).bind id
 
 /-- The machine places a resolved place selects at frame `f` of `m`. -/
-def places (R : Realized C P Ty) (m : Machine P) (f : Frame P) (p : RPlace Ty) : List Place :=
-  selPlaces R.tc (R.val m f) m.store f.act p
+def places [PointReading P] (R : Realized C P Ty) (m : Machine P) (f : Frame P) (p : RPlace Ty) : List Place :=
+  selPlaces R.tc (R.val m f) m.store f.readAct p
 
 end Realized
 
@@ -205,11 +205,11 @@ are lawful (`LawfulCells`, which `RealizesProgram` holds). A subscript past
 `len` selects, through a ring's slot map `(head + i) mod cap`, a slot an
 offset below it selects. -/
 def OverlapSound : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.readAct = true →
     ∀ p q : RPlace Ty, judge R.tc (R.pr fn j) p q = .disjoint →
-      boundsHold R.tc (R.val m f) m.store f.act p = true → boundsHold R.tc (R.val m f) m.store f.act q = true →
-      shapedAlong R.tc (R.val m f) m.store f.act p = true → shapedAlong R.tc (R.val m f) m.store f.act q = true →
+      boundsHold R.tc (R.val m f) m.store f.readAct p = true → boundsHold R.tc (R.val m f) m.store f.readAct q = true →
+      shapedAlong R.tc (R.val m f) m.store f.readAct p = true → shapedAlong R.tc (R.val m f) m.store f.readAct q = true →
       ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a.overlaps b = false
 
 /-- OWN-7, lines 4 and 11: where the judgment says one place, the two select
@@ -218,8 +218,8 @@ two are equal or disjoint as the exchange reads it (`equalOrDisjoint`)
 [OP-11], every pair of them is equal or does not overlap, in a store whose
 references the frame agrees with (`heldWellFormed`). -/
 def SameOrDisjointSound : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
-    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.act = true →
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat), R.runs m st f fn j → heldWellFormed m.store f.readAct = true →
     ∀ p q : RPlace Ty,
       (judge R.tc (R.pr fn j) p q = .same → R.places m f p = R.places m f q) ∧
       (judge R.tc (R.pr fn j) p q = .sameOrDisjoint →
@@ -260,22 +260,22 @@ selects holds a value, where the state proves the subscript below its base's
 step names its storage's type (`stepsTyped`), and the place names no window
 part [TYPE-10]: no program point observes a slot inside a window as empty. -/
 def NoHoleObserved : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
     ∀ e ∈ node.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace Ty) (t : Ty) (i : Sym),
       p = base.extend [.index t i] → boundedIn (R.pr fn j) p = true → variantsProved (R.pr fn j) p = true →
       stepsTyped R.tc b p = true → namesPart p = false →
-      ∀ sel, resolvePlace R.tc b (R.val m f) m.store f.act p = some sel → ∀ q ∈ sel.places, m.store.holds q = true
+      ∀ sel, resolvePlace R.tc b (R.val m f) m.store f.readAct p = some sel → ∀ q ∈ sel.places, m.store.holds q = true
 
 /-- OWN-1 and OWN-17: in a realized run, every binding the judgment holds
 live on entry to a node holds a value there, so no use the judgments admit
 reads or consumes a place a consumption left holding no value. -/
 def ConsumedNotReused : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (a : AState Ty) (x : String), R.stateAt fn j = some a → x ∈ a.live →
-      m.store.holds (Place.binding f.act x) = true
+      m.store.holds (Place.binding f.readAct x) = true
 
 /-! ## Inputs the construct table supplies for the releases on one edge -/
 
@@ -363,13 +363,13 @@ end
 /-- The extra facts about construction and execution needed for STOR-3
 on an edge. A control that ends its own step other than a scope exit has
 no releases by `nodeFormed`. These facts read no release list. -/
-def EdgeInputs {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+def EdgeInputs {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
   releaseInputsFormed R.prog = true ∧
   ∀ (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
     (∀ e ∈ node.evs, e.endsStep = true → ∃ scopes, e = .scopeExit scopes) →
     ∀ store evs ctl, R.result m st f = .ok store evs ctl →
-      edgeMovesFit R.tc b f.act st.reach (Code.rowAt R.code f.point f.act) f.point m.store
+      edgeMovesFit R.tc b f.readAct st.reach (Code.rowAt R.code f.point f.act) f.point m.store
         node.evs (RowEvent.accesses evs) = true
 
 /-- The releases a control leaves to its strand on the edge its node leaves by:
@@ -383,7 +383,7 @@ def Control.exitReleases {P : Type} : Control P → Option (List (Place × (Owne
 a scope exit or a self-tail transfer, before the pending releases. Part L2
 supplies `EdgeInputs`. -/
 def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → Prop) : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → EdgeInputs R →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P) (rel : List (Place × (Owned → List ObjId))),
       R.result m st f = .ok store evs ctl → ctl.exitReleases = some rel → post store rel
@@ -549,13 +549,13 @@ shape of that release's type. -/
 def RowsKeepHandles (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
-    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
     R.result m st f = .ok store evs ctl →
     (storeHandles store ++ ctl.carriedHandles).Perm (storeHandles m.store) ∧
     ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
       R.stateAt fn j = some a →
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
-        b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
+        b.decl? x = none → ∀ v, store.root? (.binding f.readAct x) = some (.owned v) → fitsTy R.tc t v = true
 
 /-- No value that passes between the program and the host holds a handle of an
 object (`Control.hostHandles`): the count of handles knows of the store, the
@@ -568,7 +568,7 @@ functions of `std::time` that do have bodies and make no host call
 (`Prelude/Cancellation.lean`). -/
 def HostValuesHoldNoHandle (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
-    (ctl : Control P), RunningFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
+    (ctl : Control P), OrderedFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
     ctl.hostHandles R.env f.origin (m.counts f.origin) store = []
 
 /-- Every row step of a running frame hands on only handles its events' own
@@ -585,7 +585,7 @@ in #1225. -/
 def RowsKeepHandleTypes (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
-    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     R.result m st f = .ok store evs ctl →
     handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
@@ -609,7 +609,7 @@ def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
     (a : AState Ty) (store : Store) (evs : List RowEvent) (ctl : Control P)
     (rel : List (Place × (Owned → List ObjId))),
-    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     b.nodes[j]? = some node → R.stateAt fn j = some a →
     R.result m st f = .ok store evs ctl → ctl.exitReleases = some rel →
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
@@ -625,7 +625,7 @@ nothing of what the value owns [OWN-1, OWN-16]. -/
 def ReturnedCopiesOwnNothing (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (store : Store)
     (evs : List RowEvent) (h : List Owned),
-    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
+    OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     R.result m st f = .ok store evs (.ret h) →
     ∀ (x : String) (t : Ty) (v : Owned), b.decl? x = some (t, .own) →
       store.root? (.binding f.act x) = some (.owned v) → copyOwnsNothing R.tc t v = true
@@ -637,7 +637,7 @@ started context releases a result no binding receives by its derived walk
 that the walk is there, since no value of the result exists at the start. -/
 def StartsWalkTheirType (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
-    (ctl : Control P), RunningFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
+    (ctl : Control P), OrderedFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
     StartWalkAgrees R.tc R.prog R.nodeOf ctl
 
 end
@@ -709,7 +709,7 @@ def HandlesEndedOrKept {P : Type} (start : EntryStart) (m : Machine P) : Prop :=
 
 /-- Clauses 4 and 5 concern the store left by the row, even when its control
 cannot take the next step in the input order. -/
-def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
+def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty]
     (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
@@ -759,7 +759,7 @@ owner and no control's write overwrites one is the program's form
 consumed (`targetConsumed`) or holds a copy that owns nothing (`pendingFit`).
 `R.premises` and realization carry these. -/
 def ReleasedExactlyOnce : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m → RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
     programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
@@ -774,7 +774,7 @@ self-tail transfer carries walks the value by the derived walk of the type of th
 node releases, and each object's end of life walks its state by the walk of
 its state's type. -/
 def ReleaseWalkOrder : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m →
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t) ∧
     ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
@@ -834,19 +834,19 @@ header lies under a location of that description. A reference the loop's body
 ended still holds the place it was formed with, which its location may no
 longer select, and no use of it is accepted. -/
 def HeaderSummaryCovers : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn h : Nat), R.runs m st f fn h →
     ∀ (b : Body Ty) (a : AState Ty), R.prog[fn]? = some b → h ∈ heads b → R.stateAt fn h = some a →
-      ∀ hd ∈ a.holders, hd.invalid = none → ∀ q ∈ heldTargets m.store (.binding f.act hd.name),
-        ∃ l ∈ hd.targets, concretizesB R.tc (R.val m f) m.store f.act l q = true
+      ∀ hd ∈ a.holders, hd.invalid = none → ∀ q ∈ heldTargets m.store (.binding f.readAct hd.name),
+        ∃ l ∈ hd.targets, concretizesB R.tc (R.val m f) m.store f.readAct l q = true
 
 /-- REF-2, line 3: in a realized run, every place a reference the judgment
 holds valid on entry to a node selects exists there. -/
 def ValidReferenceExists : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (an : Analysis Ty) (r : String), R.analysis fn = some an → staticValid an j r = true →
-      ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true
+      ∀ q ∈ heldTargets m.store (.binding f.readAct r), m.store.placeExists q = true
 
 /-- REF-2, line 4: a write at a reference's path or below it, on the same
 root, ends nothing, judged over the static paths and over the machine's
@@ -862,11 +862,11 @@ def ContentWriteKeepsValidity : Prop :=
 is a binding of the step's own activation, so no reference leaves the
 function that formed or received it. -/
 def NoReferenceInValues : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       ∀ (r : Root) (ts : List Place) (base : RefSupport), RowEvent.refBind r ts base ∈ evs →
-        ∃ x, r = .binding f.act x
+        ∃ x, r = .binding f.readAct x
 
 /-- Resolve the base and read its length in the same store, just before
 the final page formation [REF-4]. -/
@@ -884,16 +884,16 @@ binds holds `hi - lo` elements, and a page reference the elements of its
 captured extent `[k * B, min((k + 1) * B, len))`. The page's base is the
 one selected after the preceding bindings and descriptor writes of the node. -/
 def RangeLenIsDifference : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       (∀ r base lo hi, node.evs.getLast? = some (.formRange r base lo hi) →
-        ∃ q es ks, store.root? (.binding f.act r) = some (.range q es ks) ∧ es.length = R.val m f hi - R.val m f lo) ∧
+        ∃ q es ks, store.root? (.binding f.readAct r) = some (.range q es ks) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
-        ∃ q es n ks, store.root? (.binding f.act r) = some (.range q es ks) ∧
+        ∃ q es n ks, store.root? (.binding f.readAct r) = some (.range q es ks) ∧
           ((R.stateAt fn j).bind fun input =>
-            pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
+            pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.readAct
               (rowStoreBefore R.code m st f) input node.evs base) = some (q.toPlace, n) ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 
@@ -901,22 +901,22 @@ def RangeLenIsDifference : Prop :=
 valid on entry to a node is valid there by the trace (`refValid`), the
 relation language's reading of the same rule. -/
 def StaticValidityIsRefValid : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (an : Analysis Ty) (r : String), R.analysis fn = some an → staticValid an j r = true →
-      refValid m.trace (.binding f.act r) = true
+      refValid m.trace (.binding f.readAct r) = true
 
 /-- REF-1, line 6: in a realized run, the run-time resolution of a place the
 first event of a node names (`resolvePlace`) selects only machine places one
 of its static locations selects. -/
 def ResolveAgreesWithConcretize : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
       R.stateAt fn j = some a →
       ∀ e ∈ node.evs.head?.toList, ∀ p ∈ e.places, ∀ sel,
-        resolvePlace R.tc b (R.val m f) m.store f.act p = some sel →
-        ∀ q ∈ sel.places, ∃ l ∈ resolve a p, concretizesB R.tc (R.val m f) m.store f.act l q = true
+        resolvePlace R.tc b (R.val m f) m.store f.readAct p = some sel →
+        ∀ q ∈ sel.places, ∃ l ∈ resolve a p, concretizesB R.tc (R.val m f) m.store f.readAct l q = true
 
 -- spec OWN-9 31d9bc4c6e01176b
 /-- OWN-9: in a realized run, for the duration of a call, an atomic update's
@@ -935,7 +935,7 @@ places in the store the calling row leaves, under the caller's valuation
 there: EFF-5 gives each index of a substituted path its value once, at the
 call. -/
 def CallAliasing : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m₀ m₁ m : Machine P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m₀ m₁ m : Machine P)
     (s : StrandId) (st₀ st : Strand P) (g₀ f : Frame P) (fn' j' fn j : Nat) (store₀ : Store)
     (evs₀ : List RowEvent) (entry resume : P) (args : List (String × Held)) (dests : List Place)
     (b' : Body Ty) (node' : Node Ty) (e : Ev Ty) (callee : Nat) (writes : List (RPlace Ty)),
@@ -958,10 +958,10 @@ an object's state is not among these. The `rowsCover` premise of
 two views of the program agree. The same
 selected place gives the cover below an entry target in `WritesUnderRow`. -/
 def EffectCover : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-      ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
+      ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.readAct a.place →
         ∃ e ∈ b.row, e.cat = .writes ∧ ∃ q ∈ R.places m f e.path.place, q.covers a.place = true
 
 end Kernel

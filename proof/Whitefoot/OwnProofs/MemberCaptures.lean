@@ -1,11 +1,10 @@
 import Whitefoot.OwnProofs.MemberSource
-import Whitefoot.OwnProofs.ReadRelation
 
 /-!
 # The captured symbols of an execution read in order
 
 The relation keeps the values of captured symbols between the frames that speak
-for one activation before and after a step (`Reading.CapturesKept`). A step of
+for one activation before and after a step (`CapturesKept`). A step of
 the run that reads one step of the execution keeps them by that. The steps
 beside a machine between two boundaries (`Mid`) read one machine of the
 execution, and the last of them carries what its whole step does.
@@ -152,7 +151,7 @@ theorem Shows.reads {u : Machine P} {a : Machine (Point P)} (shows_ : Shows R si
 /-- What a step of the execution carries, for the run's reading of the machine
 it leaves and of the one it comes to. -/
 theorem carried_view {u w : Machine P} {src : StepSource}
-    (kept : Reading.CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (kept : CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (stoodU : Stood R.nodeOf R.prog u) (stoodW : Stood R.nodeOf R.prog w)
     (reach : Reaches R.code R.env (Machine.start R.code) u) (limit : NoneTaken w) (ne : src ≠ .terminate)
     (step : stepAt R.code R.env u src = some w) {a : Machine (Point P)} {t t' : StrandId} {st : Strand (Point P)}
@@ -226,7 +225,7 @@ theorem moving_idle {q : Point P} (moves : moving R q = true) : idle R q = true 
 /-- The steps of the run keep the values of the captured symbols, as those of
 the execution do. -/
 theorem Ordered.captures (h : Ordered R sizes last)
-    (kept : Reading.CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : (S).capturesKept := by
+    (kept : CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : (S).capturesKept := by
   intro a b src t t' st st' g g' _ ne goes found mem found' act
   have goes : schedule R sizes last (Piece R sizes last) a src b := goes
   rcases goes with ⟨u, w, start, timed, finish, rfl, rfl, _⟩ |

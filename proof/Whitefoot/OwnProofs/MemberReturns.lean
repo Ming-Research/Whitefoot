@@ -115,12 +115,6 @@ theorem same_ret (results : List Owned) (here : f.readAct = f.act) :
     · simp only [project_last, projectStep, project_set]
       rfl
 
-
-/-- Entries of fresh activations interpret names in that activation. -/
-def EntryReadsOwn : Control P → Prop
-  | .call p .. | .tail p .. | .start p .. => ∀ a, PointReading.act p a = a
-  | _ => True
-
 /-- Every checked control except a launch takes a single projected step.
 A member can only make a call. Its resume point is checked by the member
 relation itself, while ordinary continuations stay in their own frame. -/

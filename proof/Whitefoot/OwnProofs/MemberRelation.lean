@@ -1,11 +1,10 @@
-import Whitefoot.OwnProofs.ReadRelation
 import Whitefoot.OwnProofs.MemberSource
 
 /-!
 # The relation read in order gives the relation of the run
 
 The relation reads a member as a statement of the activation that reached its
-group (`Reading.RealizesProgram`). The check the simulation asks of a row
+group (`RealizesProgram`). The check the simulation asks of a row
 (`RowsAt`) follows from it, and with it that the run reads the execution
 (`Ordered`). The parts of the relation then pass to the machines of the run.
 -/
@@ -23,7 +22,7 @@ variable {tc : TypeCells Ty} {prog : OwnProgram Ty} {n : NodeMap P Ty} {pr : Nat
 
 omit [Code C P] in
 /-- A row that realizes a node is at one. -/
-theorem reads_node (ok : Reading.frameRealizes tc val prog n pr fn j st before f rest k res = true) :
+theorem reads_node (ok : frameRealizes tc val prog n pr fn j st before f rest k res = true) :
     ∃ c a node, nodeAt? tc prog pr fn j = some (c, a, node) := by
   obtain ⟨⟨c, a, node⟩, at_, _⟩ := (Option.any_eq_true _ _).mp ok
   exact ⟨c, a, node, at_⟩
@@ -32,9 +31,9 @@ theorem reads_node (ok : Reading.frameRealizes tc val prog n pr fn j st before f
 simulation asks. -/
 theorem checked_of_read (code : C) (stand : Standing n prog s (f :: rest))
     (inBody : nodeAt? tc prog pr fn j = some (c, a, node))
-    (ok : Reading.frameRealizes tc val prog n pr fn j st before f rest k res = true) :
+    (ok : frameRealizes tc val prog n pr fn j st before f rest k res = true) :
     checkedRow c fn prog n val a node st before f rest k res = true := by
-  unfold Reading.frameRealizes at ok
+  unfold frameRealizes frameRealizesAt at ok
   rw [inBody, Option.any_some] at ok
   obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok
   cases res with
@@ -78,7 +77,7 @@ variable {R : Realized C P Ty}
 
 /-- A machine's rows as the relation reads them are as the simulation asks. -/
 theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
-    (rows : Reading.RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u := by
+    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u := by
   intro s st f rest running frames
   rcases (rows s st f rest running frames).2 with ⟨fn, j, at_, ok, _⟩ | ends
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
@@ -88,7 +87,7 @@ theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
   · exact .inr ends
 
 theorem points_of_read {u : Machine P}
-    (rows : Reading.RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : PointsRead R u := by
+    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : PointsRead R u := by
   intro s st f rest running frames store events ctl ran
   have stay := (rows s st f rest running frames).1
   rw [show execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store events ctl from ran] at stay
@@ -99,7 +98,7 @@ reads. -/
 theorem ordered_of_read {sizes : Extra} {last : Machine P}
     (path : StepPath (Timed R.code R.env sizes) (Machine.start R.code) last) (limit : NoneTaken last)
     (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
-    (rows : ∀ u, NoneTaken u → Reading.RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) :
+    (rows : ∀ u, NoneTaken u → RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) :
     Ordered R sizes last := by
   have points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → PointsRead R u :=
     fun u _ none_ => points_of_read (rows u none_)
@@ -155,7 +154,8 @@ end
 
 /-- Each frame the run executes realizes its node. -/
 theorem Ordered.rows_realize (h : Ordered R sizes last)
-    (rows : ∀ u, NoneTaken u → Reading.RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
+    (rows : ∀ u, NoneTaken u → RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
+    (grounds : AnswersGrounded R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
     (running : (S).Running v s t g) :
     ∃ fn j, (S).nodeOf g.point = some (fn, j) ∧
@@ -166,7 +166,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
         apartGround R.tc (R.pr fn j) b ((S).val v g) v.store g.act p q = true := by
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   rcases (rows u (h.untaken p) s st f rest k.running k.frames).2 with
-    ⟨fn, j, at_, ok, joins, ground⟩ | ⟨below, tail, eq, ends⟩
+    ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, eq, ends⟩
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have check := checked_of_read R.code k.stand inBody ok
     refine ⟨fn, j, k.node.trans at_, ?_, k.joins ?_ joins, ?_⟩
@@ -186,7 +186,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
       simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
     · intro x y apart
       rw [k.val_eq, k.act]
-      exact ground x y apart
+      exact grounds u s st f fn j ⟨k.running, h.untaken p⟩ at_ x y apart
   · subst eq
     exact (ends_silent k.top ends).elim
 
@@ -208,7 +208,7 @@ theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
     exact args
 
 theorem Ordered.creations (h : Ordered R sizes last)
-    (walks : Reading.CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf) : (S).creationsWalk := by
+    (walks : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf) : (S).creationsWalk := by
   intro v s t g store evs kind w x d q running ran
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, eq⟩ := k.ran (store := store) (evs := evs) (ctl := .create kind w x d q) ran
@@ -240,7 +240,7 @@ theorem controlValues_control (clock : Numbering) (env : Env) (c : Ctx Ty) (val 
   | _ => rfl
 
 theorem Ordered.hostValues (h : Ordered R sizes last)
-    (host : Reading.HostValuesFit R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : (S).hostValuesFit := by
+    (host : HostValuesFit R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : (S).hostValuesFit := by
   intro v s t g store evs ctl fn j b node running active ran at_ body atBody
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, rfl⟩ := k.ran (store := store) (evs := evs) (ctl := ctl) ran
@@ -252,7 +252,7 @@ theorem Ordered.hostValues (h : Ordered R sizes last)
   exact active
 
 theorem Ordered.answers (h : Ordered R sizes last)
-    (holds : Reading.ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) : (S).provesHolds := by
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) : (S).provesHolds := by
   intro v s t g fn j running at_ w keys q yes
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   rw [k.val_eq] at keys
@@ -262,10 +262,10 @@ theorem Ordered.answers (h : Ordered R sizes last)
 /-- The relation of the run, given what its steps keep of the captured
 symbols. -/
 theorem Ordered.realizes (h : Ordered R sizes last)
-    (real : Reading.RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (kept : (S).capturesKept) :
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (kept : (S).capturesKept) :
     (S).realizes := by
-  obtain ⟨a, b, c, d, e, f, g, i, k, ⟨entry, _⟩, ⟨start, one⟩, rows, ⟨walks, host⟩, _, lawful⟩ := real
-  exact ⟨a, b, c, d, e, f, g, i, k, entry, ⟨entry_read start, one⟩, fun _ _ _ _ running => h.rows_realize rows running,
+  obtain ⟨a, b, c, d, e, f, g, i, k, ⟨entry, _⟩, ⟨start, one⟩, ⟨rows, grounds⟩, ⟨walks, host⟩, _, lawful⟩ := real
+  exact ⟨a, b, c, d, e, f, g, i, k, entry, ⟨entry_read start, one⟩, fun _ _ _ _ running => h.rows_realize rows grounds running,
     ⟨h.creations walks, h.hostValues host⟩, kept, lawful⟩
 
 /-! ## The premises about rows -/
@@ -312,7 +312,7 @@ omit [PointReading P] in
 theorem attempt_row (k : Control P → Control (Point P)) (r : StrandReach) (x : Row P) :
     (row k x).attempt r = x.attempt r := by cases x <;> rfl
 
-theorem Ordered.attempts (h : Ordered R sizes last) (attempt : Reading.RowsAttemptTheirNode R) :
+theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirNode R) :
     (S).RowsAttemptTheirNode := by
   intro v s t g fn j c a node running at_ inBody
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
@@ -327,7 +327,7 @@ theorem Ordered.attempts (h : Ordered R sizes last) (attempt : Reading.RowsAttem
   rw [attempt_row, k.val_eq, k.act, k.before_eq, types]
   rfl
 
-theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : Reading.RowsKeepHandles R) :
+theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles R) :
     (S).RowsKeepHandles := by
   intro v s t g fn j store evs ctl running at_ ran
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
@@ -336,7 +336,7 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : Reading.RowsKeep
   rw [← carriedHandles_shape, control_shape, carriedHandles_shape, k.act]
   exact both
 
-theorem Ordered.keepsHandleTypes (h : Ordered R sizes last) (keep : Reading.RowsKeepHandleTypes R) :
+theorem Ordered.keepsHandleTypes (h : Ordered R sizes last) (keep : RowsKeepHandleTypes R) :
     (S).RowsKeepHandleTypes := by
   intro v s t g fn j c a node store evs ctl running at_ inBody ran
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
@@ -345,7 +345,7 @@ theorem Ordered.keepsHandleTypes (h : Ordered R sizes last) (keep : Reading.Rows
   rw [← handleTypesKept_shape, control_shape, handleTypesKept_shape, k.val_eq, k.before_eq]
   exact both
 
-theorem Ordered.quietHosts (h : Ordered R sizes last) (quiet : Reading.HostValuesHoldNoHandle R) :
+theorem Ordered.quietHosts (h : Ordered R sizes last) (quiet : HostValuesHoldNoHandle R) :
     (S).HostValuesHoldNoHandle := by
   intro v s t g store evs ctl running ran
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
@@ -354,7 +354,7 @@ theorem Ordered.quietHosts (h : Ordered R sizes last) (quiet : Reading.HostValue
   rw [← hostHandles_shape, control_shape, hostHandles_shape, k.origin_eq, ← none_]
   cases ctl <;> rfl
 
-theorem Ordered.exits (h : Ordered R sizes last) (walks : Reading.ExitsWalkTheirType R) :
+theorem Ordered.exits (h : Ordered R sizes last) (walks : ExitsWalkTheirType R) :
     (S).ExitsWalkTheirType := by
   intro v s t g fn j b node a store evs ctl rel running at_ body atBody state ran exits
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
@@ -365,7 +365,7 @@ theorem Ordered.exits (h : Ordered R sizes last) (walks : Reading.ExitsWalkTheir
 
 /-- A return the run executes is one of the frame's own activation: a member
 at its end does not speak. -/
-theorem Ordered.copies (h : Ordered R sizes last) (copies : Reading.ReturnedCopiesOwnNothing R) :
+theorem Ordered.copies (h : Ordered R sizes last) (copies : ReturnedCopiesOwnNothing R) :
     (S).ReturnedCopiesOwnNothing := by
   intro v s t g fn j b store evs rs running at_ body ran x ty value decl held
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
@@ -384,7 +384,7 @@ theorem Ordered.copies (h : Ordered R sizes last) (copies : Reading.ReturnedCopi
   rw [k.act, here] at held
   exact copies u s st f fn j b store evs rs ⟨k.running, h.untaken p⟩ at' body row x ty value decl held
 
-theorem Ordered.starts (h : Ordered R sizes last) (starts : Reading.StartsWalkTheirType R) :
+theorem Ordered.starts (h : Ordered R sizes last) (starts : StartsWalkTheirType R) :
     (S).StartsWalkTheirType := by
   intro v s t g store evs ctl running ran
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running

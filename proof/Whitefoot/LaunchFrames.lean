@@ -12,7 +12,7 @@ requires the launching frame to be running. -/
 namespace Kernel
 
 theorem launchesJudgedTruly {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-    [Code C P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
+    [Code C P] [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
     {J : Judges Q} {R : RunReading P Q T} (answers : AnswersHoldAt c env r m) :
     LaunchesJudgedTrulyAt c env prog r J R m := by
   intro s st g members cells next fn i f b l l' run _ _ node _ sep

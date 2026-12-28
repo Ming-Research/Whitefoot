@@ -14,6 +14,9 @@ judgment of the run separated (`Setting.members_apart`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison

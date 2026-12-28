@@ -57,7 +57,17 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     · exact h.ownership.afterOverlap free m s why reach taken
   have ctx : StopsExcluded (R.started src start received) env .contexts :=
     contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts h.rows.once free
-  have reads := readsOfRuns accepts h free
+  -- Chapter 7 types the reads of an execution that launches no parallel group.
+  -- Of the others `launched` says what follows from them.
+  have typings : StopsExcluded (R.started src start received) env .typing ∧
+      ValuesWellTyped (R.cells src) (R.started src start received) (R.functions src) (w.realization src) env := by
+    by_cases never : LaunchesNone (R.started src start received) env
+    · have reads := readsOfRuns accepts h free never
+      letI := R.bodyTypes src
+      exact ⟨typingStopsExcluded typedRows h.rows.typed reads,
+        valuesWellTyped_of typedRows h.rows.typed reads (h.calls.realizes free) rfl⟩
+    · have rest := h.ownership.launched free never
+      exact ⟨rest.typing, rest.values⟩
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
@@ -66,7 +76,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
   | some o =>
     cases o with
     | form => exact formStopsExcluded formedRows env h.rows.formed m s why reach stuck owner
-    | typing => exact typingStopsExcluded typedRows h.rows.typed reads m s why reach stuck owner
+    | typing => exact typings.1 m s why reach stuck owner
     | unmodeled => exact h.rows.modeled m s why reach stuck owner
     | ownership => exact own m s why reach stuck owner
     | contexts => exact ctx m s why reach stuck owner
@@ -85,7 +95,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
         (R.started src start received) (w.realization src) env
         m s why accepts.calls (h.calls.realizes free) h.calls.structural h.calls.members
         (suppliedCodeConfined w supplied)
-        (valuesWellTyped_of typedRows h.rows.typed reads (h.calls.realizes free) rfl)
+        typings.2
         h.calls.cells.exact
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 

@@ -3642,7 +3642,7 @@ theorem SeqRun.sameOrDisjointSound : SeqRun.SameOrDisjointSound := by
     have e₁ : (⟨p.root, [] ++ p.steps⟩ : RPlace Ty) = p := rfl
     have e₂ : (⟨p.root, [] ++ q.steps⟩ : RPlace Ty) = q := by rw [hr] <;> rfl
     rw [e₁, e₂] at hw
-    simp only [Realized.places, ov_selPlaces] at ha hb
+    simp only [SeqRun.places, ov_selPlaces] at ha hb
     exact hw a ha b hb
   refine ⟨?_, ?_, ?_⟩
   · intro hj

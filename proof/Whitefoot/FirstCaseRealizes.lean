@@ -1,6 +1,6 @@
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseProof.Fixed
-import Whitefoot.OwnProofs.WholeRuns
+import Whitefoot.OwnProofs.MemberConclusions
 
 /-!
 # The first case's generated code realizes its program
@@ -85,11 +85,12 @@ theorem firstCase_creationTypes : firstCaseBodies.creationTypes = ["u64"] := by
 node shares. -/
 theorem firstCase_creationsWalk (env : Env) :
     CreationsWalkTheirType firstCaseCode env firstCaseCells firstCaseBodies firstCaseNodeOf := by
-  intro m s st f store evs k w v d n run ok
+  intro m s st f store evs k w v d n ⟨run, _⟩ ok
   have hx := walk_live_node firstCase_walk (fun x h => (firstCaseNode_realized x h).1)
     (reaches_unordered run.1) run.2.1
-  obtain ⟨fn, j, hp, hstep, _⟩ := realizedAt_running firstCaseIns_eq (firstCaseNode_realized m hx).2.2 run
-  rw [ok] at hstep
+  obtain ⟨rest, frames⟩ := run.2.2.2.2.2
+  obtain ⟨fn, j, hp, hstep⟩ := stepRealizes_of_creation ok
+    (realizedAt_running firstCaseIns_eq (firstCaseNode_realized m hx).2.2 run frames)
   obtain ⟨b, node, x, src, t, hb, hn, he⟩ := share_of_created hstep
   have walk : w = firstCaseWalk :=
     own_execRow_finishes st.reach (sourceRowsFixed firstCaseCode (firstCase_walks _) f.point f.act) ok

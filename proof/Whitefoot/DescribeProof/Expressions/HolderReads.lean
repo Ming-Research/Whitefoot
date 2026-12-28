@@ -46,8 +46,8 @@ theorem row_goes (h : DescribePremises w permits src env start received) (free :
   obtain ⟨good, run⟩ := row_runs h free reach ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   exact RowStops.part_goes partBoundariesHold laterAccessesDefined
-    (RowPart.ofPrefix good (Realized.run_attempts.mpr (h.ownership.attempts free)) run point body atNode state path)
-    (Realized.run_headers.mpr (h.ownership.headers free)) h.ownership.named h.ownership.states
+    (RowPart.ofPrefix good (Realized.run_attempts (Others.member_free h) (h.ownership.attempts free)) run point body atNode state path)
+    (Realized.run_headers (Others.member_free h) (h.ownership.headers free)) h.ownership.named h.ownership.states
 
 /-- Where a row reads a place, the read finds a value, and the row goes on with
 it. -/
@@ -98,8 +98,8 @@ theorem row_reads_valid (h : DescribePremises w permits src env start received) 
   obtain ⟨good, run⟩ := row_runs h free reach ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   have valid := EventCut.read_valid
-    (RowPart.ofPrefix good (Realized.run_attempts.mpr (h.ownership.attempts free)) run point body atNode state path)
-    (Realized.run_headers.mpr (h.ownership.headers free)) h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
+    (RowPart.ofPrefix good (Realized.run_attempts (Others.member_free h) (h.ownership.attempts free)) run point body atNode state path)
+    (Realized.run_headers (Others.member_free h) (h.ownership.headers free)) h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
   refine valid.imp_right fun now => ?_
   have record : m.record = true := ExitHistory.recording good
   have trace : (m.emit s (acc.map RowEvent.toEvKind)).trace =

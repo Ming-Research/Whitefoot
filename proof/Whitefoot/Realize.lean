@@ -57,18 +57,18 @@ variable {T K C P : Type}
 
 /-- What path `a` selects at frame `fr` of machine `m`, at node `i` of function
 `fn` (`OverlapAt.selected`), a range with the base it starts from. -/
-def Realization.selectedAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+def Realization.selectedAt [PointReading P] [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
     (i : Nat) (a : CodePath) : Option Sel :=
-  (r.states fn i).selected (r.val m fr) m.store fr.act (r.targets m fr) a
+  (r.states fn i).selected (r.val m fr) m.store fr.readAct (r.targets m fr) a
 
 /-- The machine places path `a` names at frame `fr` of machine `m`, at node
 `i` of function `fn`: the places of its resolution at the node
 (`OverlapAt.places`), none for a path with no resolution. It is read at each
 step, so a path whose positions or referent change between two steps of one
 activation names each step's places. -/
-def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+def Realization.placesAt [PointReading P] [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
     (i : Nat) (a : CodePath) : List Place :=
-  (r.states fn i).places (r.val m fr) m.store fr.act (r.targets m fr) a
+  (r.states fn i).places (r.val m fr) m.store fr.readAct (r.targets m fr) a
 
 /-- The machine places an access of a step reaches through path `a`
 (`OverlapAt.reached`), at frame `fr` of machine `m` and node `i` of function
@@ -76,10 +76,10 @@ def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (
 reference parameter's root naming the target the step started with
 (`formationStore`), a read of the number of selected entries included
 (`Sel.accessed`). -/
-def Realization.reachedAt [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
+def Realization.reachedAt [PointReading P] [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
     (fn : String) (i : Nat) (write : Bool) (a : CodePath) : List Place :=
   ((r.states fn i).reached write a).flatMap fun l =>
-    ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.act l.root) fr.act
+    ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.readAct l.root) fr.readAct
       (r.targets m fr)).map (Sel.accessed write)).getD []
 
 /-- Whether place `q` lies, for an access in the store `now`, under a place that
@@ -88,7 +88,7 @@ bare root included. An entry of a row states an access by such a cut of its
 path [EFF-2]. That the whole path reaches a place over `q` does not give it of
 a shorter one: the number of a map's selected entries lies under none of the
 entries (`Layout.lengths`). -/
-def Realization.underEachCut [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
+def Realization.underEachCut [PointReading P] [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
     (fn : String) (i : Nat) (write : Bool) (a : CodePath) (q : Place) : Prop :=
   ∀ n ≤ a.steps.length, ∃ z ∈ r.reachedAt m now fr fn i write { a with steps := a.steps.take n }, z.covers q = true
 
@@ -99,11 +99,11 @@ the machine's store (`Loc.heldAt`), and, where it names a loop-header summary,
 the summary's current target is one (`Loc.targetHeld`). `comparedTargetsHeld`
 (`ViewsProof/Targets.lean`) gives the last of every path a call compares, from
 `CoverTargetsHeldAt`. -/
-def Realization.standsAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+def Realization.standsAt [PointReading P] [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
     (i : Nat) (a : CodePath) : Bool :=
   ((r.states fn i).resolve a).any fun l =>
-    l.heldAt (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) &&
-      l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr)
+    l.heldAt (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) &&
+      l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr)
 
 /-- The reasons a step is not defined that chapter 9's judgments exclude,
 each defined once beside the machine's other reasons (`Interpreter.lean`) and
@@ -488,13 +488,13 @@ under the frame's places (`Realization.placesAt`). It is read at each step,
 as part L4's `stepRealizes` is, so a host call in a loop whose range
 endpoints change writes each iteration's places, and a range names the places
 its endpoints select there. -/
-def DestinationsRealized [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def DestinationsRealized [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    CallControlRealized prog (r.placesAt m fr fn i) fr.act (b.node i) (b.contributes i) ctl
+    CallControlRealized prog (r.placesAt m fr fn i) fr.readAct (b.node i) (b.contributes i) ctl
 
 -- spec WAIT-1 0b523a8cf6344faa
 /-- Code `c` realizes program `prog`'s calls under layout `r` in executions
@@ -519,7 +519,7 @@ member's last statement is no return node, and `NodeRealized` admits a return
 only at a return node, at the return sink and in the forwarding construct's
 failure continuation. So a member ends at a point placed at no node
 (`Realization.memberEnd`), whose row `MembersRealized` gives. -/
-def RealizesCalls [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+def RealizesCalls [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
@@ -576,41 +576,16 @@ theorem RowEnds.exec {ctl : Control P → Prop} {out : String → Prop} {row : R
 
 /-- `DestinationsRealized` of code each of whose rows at a placed point ends,
 for every places function, in a control `CallControlRealized` admits there. -/
-theorem destinationsRealized_of [DecidableEq T] [Code C P] {c : C} {env : Env} {prog : Prog T K}
+theorem destinationsRealized_of [DecidableEq T] [Code C P] [PointReading P] {c : C} {env : Env} {prog : Prog T K}
     {r : Realization T P}
     (h : ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
       r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
       ∀ places : CodePath → List Place,
-        RowEnds (CallControlRealized prog places act (b.node i) (b.contributes i)) (fun _ => True)
+        RowEnds (CallControlRealized prog places (PointReading.act pt act) (b.node i) (b.contributes i)) (fun _ => True)
           (Code.rowAt c pt act)) :
     DestinationsRealized c env prog r := by
   intro m s st fr fn i f b store evs ctl _ hs hf hb hx
   exact RowEnds.exec (h fr.point fr.act fn i f b hs hf hb _) hx
-
-/-- The points a control goes on at in the same activation: each `next` and
-`resume`. A call, a start and a self-tail transfer also name an entry, which
-`NodeRealized` ties to the callee's (`Realization.entry`), and an overlapped
-run its members' entries (`memberEntries`); a return and the end of the
-execution go on nowhere. Each constructor of `Control` has its case, so a
-new one does not build without one. -/
-def Control.continuations : Control P → List P
-  | .goto next => [next]
-  | .call _ _ _ resume => [resume]
-  | .ret _ => []
-  | .tail _ _ _ => []
-  | .start _ _ _ next _ => [next]
-  | .join next => [next]
-  | .joinOne _ next => [next]
-  | .overlap _ _ next => [next]
-  | .create _ _ _ _ next => [next]
-  | .share _ _ next => [next]
-  | .close _ _ next => [next]
-  | .scopeExit _ _ next => [next]
-  | .atomicBegin _ _ next => [next]
-  | .atomicEnd next => [next]
-  | .host _ _ _ _ _ next => [next]
-  | .input _ next => [next]
-  | .endExecution _ _ _ _ => []
 
 /-- The entries of an overlapped run's members; no other control has one. -/
 def Control.memberEntries : Control P → List P
@@ -817,7 +792,7 @@ true at each machine before it; so the induction that proves the answers of
 `rowApart` true takes this statement of one machine, not of all.
 L4 supplies the frame invariant through the first taken launch.
 For later machines #2118 owes its reference and target facts. -/
-def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) :
+def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) :
     Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
@@ -826,17 +801,17 @@ def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : R
 
 /-- The state's own answers at a running frame's node are true in the
 machine's store (`Query.holds`), parts L8 and L9. -/
-def AnswersHoldAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) : Prop :=
+def AnswersHoldAt [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (q : Query T),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).pr q = true →
-    q.holds (r.states fn i).tc (r.val m fr) m.store fr.act = true
+    q.holds (r.states fn i).tc (r.val m fr) m.store fr.readAct = true
 
 /-- Owed by part L4's frame invariant (#814): at each running frame, the
 references the store holds are well formed for its activation
 (`heldWellFormed`). After the first taken launch #2118 owes this fact. -/
-def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
+def ReferencesHeldAt [Code C P] [PointReading P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P), RunningFrame c env m s st fr →
-    heldWellFormed m.store fr.act = true
+    heldWellFormed m.store fr.readAct = true
 
 /-- A range's element count is a `u64` [REF-4, MSR-1]. -/
 def Held.counted : Held → Prop
@@ -859,13 +834,13 @@ reference variable's own locations. `comparedTargetsHeld`
 (`ViewsProof/Targets.lean`) carries it to the paths a call compares, its
 callee's row and contract substituted. After the first taken launch
 #2118 owes the target facts from L4. -/
-def CoverTargetsHeldAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+def CoverTargetsHeldAt [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (a : CodePath) (l : Loc T),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     a ∈ b.pathsAt i → (r.states fn i).resolve a = some l →
-    l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true
+    l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = true
 
 /-- Whether each access of one kind at machine `m` that the row of a running frame at a node
 of a function's body executes (`RowEvent.accesses` of `execRow`), at a place
@@ -876,7 +851,7 @@ place that each cut of a path the body exhibits (`exhibited`) reaches in the sto
 store before the step would not do: a node that takes twice from a window
 takes the second element from below the place `last` names there
 (`Fixtures/ReadCover.lean`). -/
-def RowKindCoveredAt [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
+def RowKindCoveredAt [DecidableEq T] [Code C P] [PointReading P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
@@ -884,24 +859,24 @@ def RowKindCoveredAt [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : En
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
       rowStoreBefore c m st fr n = some now → a.writes = write →
-        PassedIn (r.states fn i).openedNames now fr.act a.place →
+        PassedIn (r.states fn i).openedNames now fr.readAct a.place →
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
         r.underEachCut m now fr fn i write e.path a.place
 
 /-- The cover at every machine, including those reached after taking a site. -/
-def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
+def RowKindCovered [DecidableEq T] [Code C P] [PointReading P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) : Prop :=
   ∀ m, RowKindCoveredAt write c env prog r m
 
 /-- The write half of the effect-cover lemma [EFF-2] over chapter 9's view. -/
-def RowWritesCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+def RowWritesCovered [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowKindCovered true c env prog r
 
 /-- The read half. A read of a descriptor word that says which place a position
 of the path selects lies under the path (`Loc.positionReads`): no row names it
 [EFF-2]. -/
-def RowReadsCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+def RowReadsCovered [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowKindCovered false c env prog r
 
@@ -912,7 +887,7 @@ a call's control writes after its row are in neither half:
 `WrittenBackCoveredAt` speaks of them. Both halves are needed throughout the
 execution. `rowCover_of_views` gives them up to and including the first launch
 that takes a site's permission. #2118 owes them after that launch. -/
-def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
+def RowCoverHyp [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowWritesCovered c env prog r ∧ RowReadsCovered c env prog r
 
@@ -924,13 +899,13 @@ a written path the body exhibits names at the calling step
 has another value when the callee returns, or when the host produces its
 outcome, names another. `writtenBackCovered` (`CallProof/RowComposes.lean`)
 proves it from chapter 9's judgment. -/
-def WrittenBackCoveredAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+def WrittenBackCoveredAt [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
     (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).openedNames m.store fr.act d →
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).openedNames m.store fr.readAct d →
       ∃ e ∈ exhibited prog f.boundary b, e.write = true ∧ ∀ n ≤ e.path.steps.length,
         ∃ q ∈ r.placesAt m fr fn i { e.path with steps := e.path.steps.take n }, q.covers d = true
 

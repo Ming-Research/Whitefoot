@@ -437,8 +437,9 @@ every machine a realized run reaches and before every event of its rows, where
 the table passes the check of the program's formations and arguments
 (`referencesFormed`, #762) and the length of each run is a word
 (`RangesCounted`, #814). -/
-theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    {runs : Nat → String → Option Bool} (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m)
+theorem referencesKinded {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty}
+    {runs : Nat → String → Option Bool} (free : R.MemberFree)
+    (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m)
     (attempts : RowsAttemptTheirNode R) (named : programPlacesNamed R.tc R.pr R.prog = true)
     (counted : RangesCounted R.code R.env)
     (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true) : ReferencesKinded R runs := by
@@ -485,7 +486,7 @@ theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realiz
     have same : b = b' := Option.some.inj (body.symm.trans body')
     subst same
     have run : RunningFrame R.code R.env m s st f := ⟨Realized.run_at.mp reach.2.2.1, live, found, idle, mode, callers, stack⟩
-    let d : RowPart C P Ty := RowPart.ofPrefix reach (Realized.run_attempts.mpr attempts)
+    let d : RowPart C P Ty := RowPart.ofPrefix reach (Realized.run_attempts free attempts)
       (Realized.run_running.mpr run) point body atNode (Realized.stateAt_of body ins) path
     obtain ⟨h⟩ := standing_at (d := d) (e := e) split ⟨⟨e :: post, split.symm⟩, count⟩
     have last : EndShaped h.row := by

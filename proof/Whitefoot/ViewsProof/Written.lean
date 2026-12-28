@@ -56,10 +56,10 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
     (steps : ∀ y ∈ contributed, ∀ x, y.path.root = .refParam x →
       (r.states (vm.name k) (vm.node k j)).stepwise y.path = true)
     {m : Machine P} {now : Store} {fr : Frame P} {q : Place}
-    (selects : concretizesB tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act l q = true)
+    (selects : concretizesB tc (r.val m fr) (formationStore m.store now fr.readAct l.known.root) fr.readAct l q = true)
     (stored : write = true →
-      l.stored tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act q = true)
-    (passed : PassedIn (r.states (vm.name k) (vm.node k j)).openedNames now fr.act q) :
+      l.stored tc (r.val m fr) (formationStore m.store now fr.readAct l.known.root) fr.readAct q = true)
+    (passed : PassedIn (r.states (vm.name k) (vm.node k j)).openedNames now fr.readAct q) :
     ∃ y ∈ contributed, (write = true → y.write = true) ∧ ∃ x, y.path.root = .refParam x ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write
         { y.path with steps := y.path.steps.take n }, z.covers q = true := by
@@ -94,13 +94,13 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
       simp only [OverlapAt.reached, cut]
     have selected : ∀ p : RPlace T, Loc.path p ∈ (r.states (vm.name k) (vm.node k j)).reached write
           { y.path with steps := y.path.steps.take n } →
-        ∀ z ∈ ((concretize tc (r.val m fr) (formationStore m.store now fr.act p.root) fr.act p).map
+        ∀ z ∈ ((concretize tc (r.val m fr) (formationStore m.store now fr.readAct p.root) fr.readAct p).map
             (Sel.accessed write)).getD [],
           z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write { y.path with steps := y.path.steps.take n } := by
       intro p hp z hz
       refine List.mem_flatMap.mpr ⟨.path p, hp, ?_⟩
       show z ∈ ((concretize (r.states (vm.name k) (vm.node k j)).tc (r.val m fr)
-        (formationStore m.store now fr.act p.root) fr.act p).map (Sel.accessed write)).getD []
+        (formationStore m.store now fr.readAct p.root) fr.readAct p).map (Sel.accessed write)).getD []
       rw [va.cells k j]
       exact hz
     -- the cut is one of the location's own cuts
@@ -124,7 +124,7 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
           rw [reaches]
           exact List.mem_cons_of_mem _ (by simpa using inside)
 
-variable {C P : Type} [Code C P]
+variable {C P : Type} [Code C P] [PointReading P]
 
 omit [TypeSys T] in
 /-- An access that is one a node contributes is one also where a storage's `len`
@@ -177,7 +177,7 @@ theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → B
 /-- Each access of a step at a place the activation was passed lies, in the store it
 is made in, under a place each cut of some path the node contributes reaches,
 a write under a written path. -/
-theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
+theorem access_covered [PointReading P] {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {m : Machine P} {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {v : BodyView T} {store : Store}
@@ -186,7 +186,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
     (result : execRow st.reach (Code.rowAt R.code fr.point fr.act) m.store [] = .ok store evs ctl) {n : Nat}
     {a : Access} {now : Store} (at_ : (RowEvent.accesses evs)[n]? = some a)
     (before : rowStoreBefore R.code m st fr n = some now)
-    (passed : PassedIn (r.states fn i).openedNames now fr.act a.place) :
+    (passed : PassedIn (r.states fn i).openedNames now fr.readAct a.place) :
     i < v.nodes.length ∧ ∃ y ∈ nodeContributes prog v i, (a.writes = true → y.write = true) ∧
       ∃ x, y.path.root = .refParam x ∧ ∀ n ≤ (anchorSteps y.path.steps).length,
         ∃ q ∈ r.reachedAt m now fr fn i a.writes { y.path with steps := y.path.steps.take n },
@@ -264,7 +264,7 @@ theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {
   simp only [steps, root]
 
 /-- One half of `RowCoverHyp` at a machine reached without taking a site. -/
-theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
+theorem rowKind_of_views [PointReading P] (write : Bool) {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     ∀ m, NoneTaken m → RowKindCoveredAt write R.code R.env prog r m := by
@@ -305,7 +305,7 @@ theorem entry_states {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (e
   · rw [← List.prefix_iff_eq_take.mp pre, root]
 
 /-- Both halves of the effect cover up to the first taken launch. -/
-theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
+theorem rowCover_of_views [PointReading P] {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (m : Machine P) (none_ : NoneTaken m) :
     RowKindCoveredAt true R.code R.env prog r m ∧ RowKindCoveredAt false R.code R.env prog r m :=
@@ -327,7 +327,7 @@ theorem entry_of_cuts {prog : Prog T K} {states : String → Nat → OverlapAt T
 frame of an accepted program makes at a place its activation was passed lies, in
 the store it is made in, under a place an entry of the function's declared row
 reaches, a write under one of a `writes` entry. -/
-theorem access_declared {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
+theorem access_declared [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
     (accepts : Accepted prog r.states) (cover : RowCoverHyp c env prog r)
     {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K}
     {v : BodyView T} {store : Store} {evs : List RowEvent} {ctl : Control P}
@@ -335,7 +335,7 @@ theorem access_declared {c : C} {env : Env} {prog : Prog T K} {r : Realization T
     (hf : prog.fn? fn = some f) (hv : f.body = some v)
     (result : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl) :
     ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
-      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).openedNames now fr.act a.place →
+      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).openedNames now fr.readAct a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true := by
   intro n a now at_ before passed

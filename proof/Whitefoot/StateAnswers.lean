@@ -372,7 +372,8 @@ def LocalDerivationSound {C P : Type} [Code C P] [BEq P] [PointReading P] (r : A
 /-- Translation preserves truth from this very arrival's named frame to
 the ownership question in its machine store [OWN-7, OP-4], whatever values
 the identities of a loop head's key sets take (`KeyVals`): the frame names
-none. The question is chapter 7's, of the running frame's own activation. -/
+none. The question is chapter 7's, of the activation the running frame's statement
+is read in: a parallel member's is the one that launched its group. -/
 def QueryAgrees {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T)
@@ -381,7 +382,7 @@ def QueryAgrees {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T]
     ∀ (b : Body T) (q : Query T) (o : Obligation),
       prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = some o →
       ObligationHolds σ.toRelSetting (a.frameOf st) o →
-        ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.act = true
+        ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.readAct = true
 
 /-- Soundness for the clauses over a state's values that support an
 affirmative answer: a clause derived there holds of the values under each
@@ -412,7 +413,7 @@ def HeadersAgree {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T
       q.toValues (heads fn) b j st = some s →
       ∃ u, CoversUnder σ st a u ∧
         (Holds σ.toRelSetting (Kernel.frameOf σ st (evalAll σ u st) a.entry a.store a.history) s →
-          ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.act = true)
+          ∀ v, KeyVals (val m f) v → q.holds tc v m.store f.readAct = true)
 
 /-- A clause over a state's values that holds makes the question it stands
 for hold in a store, where the question's symbols have the integers of their

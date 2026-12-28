@@ -206,7 +206,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
   have inv : ∀ n later, (n :: later) <:+ (m :: prior) → OtherStep.Inv n := fun n later sub =>
     OtherStep.Inv.path (newest_reached (execution_suffix _ n later so.execution sub)) (OtherStep.Inv.start _)
   have there : m.obj? o ≠ none := stays (reaches_between prior m so.execution sub) (inv made earlier sub) one.there
-  rcases born (R := w.realized src env start received) (Realized.run_realizes.mp owned.1) prior m so.execution there with began |
+  rcases born (R := w.realized src env start received) owned.1 prior m so.execution there with began |
       ⟨n, n', later, s, within, absent, here, step, st, f, store, es, k, walk, v, d, next, run, row, _⟩
   · -- One of the start.
     obtain ⟨ob, found⟩ := Option.ne_none_iff_exists'.1 began
@@ -249,9 +249,10 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
       (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached (soFar_before so before).execution) ready) row)
     obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
     have creates : CreationsWalkTheirType (R.started src start received) env (R.cells src) (R.bodies src) w.nodeOf := by
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := owned.1
-      exact Realized.run_creationsWalk.mp all.1
-    obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ := creates n s st f store es k walk v d next run row
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := codeRealizes h.accepts h.ownership free
+      exact all.1
+    obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ := creates n s st f store es k walk v d next
+      ⟨run, noneTaken_of_launchesNone h.unlaunched run.1⟩ row
     have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
       rcases Nat.lt_or_ge later.length earlier.length with lt | le
