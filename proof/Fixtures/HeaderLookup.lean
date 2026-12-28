@@ -28,7 +28,7 @@ def inspect {σ : StateSetting} (E I : State σ) (h : HeaderInfo) (v : SValuatio
     guard (l.plain && (S.formal? l.root).isSome)
     let t := h.target (headerBases E h) r l
     if !t.selected w memo then
-      return if (a.place r).any fun p => σ.refValid a.history p.root then .unselected else .invalid
+      return if (a.place r).any (fun (p : Place) => σ.refValid a.history p.root) then .unselected else .invalid
     let g ← (a.place r).bind a.store.get?
     let expected := match control, g with
       | .selectors, .ref p ks => Held.ref p (p :: ks)
@@ -56,7 +56,7 @@ theorem checked {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {v : SValu
   change (do
     guard (l.plain && (S.formal? l.root).isSome)
     if !t.selected w (evalAll σ w S) then
-      return if (a.place r).any fun p => σ.refValid a.history p.root then Result.unselected else .invalid
+      return if (a.place r).any (fun (p : Place) => σ.refValid a.history p.root) then Result.unselected else .invalid
     let actual ← (a.place r).bind a.store.get?
     return Result.selected further t.projection.isSome
       (decide (t.given σ w (evalAll σ w S) S.tyOf (h.summaryName r) = some actual))) = _
