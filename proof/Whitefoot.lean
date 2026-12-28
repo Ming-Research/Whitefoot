@@ -1765,6 +1765,7 @@ import Whitefoot.DescribeProof.BindingSteps
 import Whitefoot.DescribeProof.BoundStates
 import Whitefoot.DescribeProof.JoinDeclaration
 import Whitefoot.DescribeProof.JoinDelivery
+import Whitefoot.DescribeProof.ReturnsOnward
 import Whitefoot.DescribeProof.RootTypes.Kept
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.RootTypes.Code

@@ -18,16 +18,6 @@ open FormsProof StrandLocal Arrivals _root_.Kernel.DescribeProof.Formed
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
-/-- The placement conclusion of `OthersKeep.placed` (#2021) at a ready
-frame. A root in this activation, or one that holds a reference, is
-placed at its own binding. -/
-def PlacedAtRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s f, Ready m s f → ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ r ∈ state.roots, ∀ p,
-    (R.reading src m prior s f).place r.1 = some p →
-      (∃ x, p.root = .binding f.readAct x) ∨ (∃ v, m.store.get? p = some v ∧ v.targets.isNone = false) →
-      p = Place.binding f.readAct r.1
-
 /-- At a ready row, even a reference known valid only from the trace
 can select states only of objects the strand holds. -/
 theorem ready_held (h : DescribePremises w permits src env start received)
@@ -54,10 +44,9 @@ theorem join_places (h : DescribePremises w permits src env start received)
     (keep : OthersKeep R src env m prior) {s : StrandId} {g : Frame SourcePt} {strand : Strand SourcePt}
     (ready : Ready m s g) (running : m.strand? s = some strand)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st)
-    {root : String}
-    (locate : PlacedAtRow R src m prior) :
+    {root : String} :
     JoinPlaces R src m prior s g (Readable s strand.holding) st root := by
-  have locates := locate s g ready st state
+  have locates := keep.placed s g ready st state
   have reach := newest_reached so.execution
   have mine : g.readAct.1 = s := by
     rw [Others.read_ready h free reach ready]
@@ -89,8 +78,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
     (entries : JoinStore.JoinedEntries R src env start prior)
     (joins : JoinReachesStart R src env start m prior) (gives : JoinGives R src m prior)
-    (keeps : ∀ n later, (n :: later) <:+ prior → OthersKeep R src env n later)
-    (places : ∀ n later, (n :: later) <:+ prior → PlacedAtRow R src n later) :
+    (keeps : ∀ n later, (n :: later) <:+ prior → OthersKeep R src env n later) :
     JoinGoesOn R src m prior := by
   intro s f ready arrives made earlier g strand store events dest next row _
   obtain ⟨closed, storedAtRow, noEvents, phases, fn, hf, e, live, source, dst, acts, _, c, x, ver, st, inputs,
@@ -125,8 +113,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
   obtain ⟨b, out, taken, alike, landed⟩ := join_declaration (prior := prior) h.accepts h.reads known h.validity
     logged row.own mine decl follows refs given.typed kept.returned stored write
     (Others.ready_plain h free reach ready) phases
-    (join_places h free (soFar_before so row.before) (keeps _ _ row.before) row.ready row.running at_.state
-      (places _ _ row.before))
+    (join_places h free (soFar_before so row.before) (keeps _ _ row.before) row.ready row.running at_.state)
   have walk : walkLeaves e c.after = ([], c.after) := by rw [after]; rfl
   have way := call_way h free known parts so.execution ready arrives row closed moment hf live source dst called
     (st := st) (inputs := inputs) (args := inputs) (a1 := a) (a2 := a) (b := b) (out := out) (result := result)
