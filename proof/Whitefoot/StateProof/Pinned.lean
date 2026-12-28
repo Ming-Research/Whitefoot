@@ -342,7 +342,8 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
       exact keys
   | refPart name ref path ty =>
     obtain ⟨same, nodes, valid, t, p, one, at_, keys⟩ := taken
-    refine ⟨same, fresh nodes, (h.reference _ _).symm.trans valid, t, p, ?_, (h.throughPlace _ _ _ _).symm.trans at_, ?_⟩
+    refine ⟨same, fresh nodes, (h.reference _ _).symm.trans valid, t, p, ?_, (h.throughPlace _ _ _
+      _).symm.trans at_, ?_⟩
     · rw [← h.selected, ← h.same]
       exact one
     · rw [← next.same, ← h.same]
