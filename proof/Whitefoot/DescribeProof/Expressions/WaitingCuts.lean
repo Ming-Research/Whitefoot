@@ -41,7 +41,7 @@ private theorem bare_direct {p : Tree} (direct : Direct (σ := σ) p) (bare : ba
       rw [placeActs, kids] at found
       have cut : [s].takeWhile (fun k => !hasNode k.kids "range_tail") = [s] := by
         rw [List.takeWhile_cons, step]; rfl
-      simp only [cut, List.length_singleton, List.drop_succ_cons, List.drop_zero, bare, if_true] at found
+      simp only [cut, List.length_singleton, List.drop_succ_cons, List.drop_zero, bare, ite_true] at found
       obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp found
       obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp mapped
       cases eq
