@@ -707,7 +707,9 @@ theorem caller_live (reach : R.Reached m) (run : R.AgreedRun m) {a : ActId} (len
           have due := ExitHistory.due_at was found first.length (.drop a) last (by rw [queue]; simp)
           have own : R.order.home a.1 = x.id := due.2.1
           rw [lent.1] at own
-          exact (framed x mem (own.symm.trans root) due.1).elim
+          rcases due.1 with gone | replaced
+          · exact (framed x mem (own.symm.trans root) gone).elim
+          · exact (StackOrder.callerAct_not_replaced was mem (StrandOrigins.mem_dropsOf held) replaced lent).elim
       · have named : z.id = i := StepWalk.found_id there
         have none_ : i = [] := congrArg Prod.fst (eq.symm.trans lent.1)
         have mem := List.mem_of_find?_eq_some there

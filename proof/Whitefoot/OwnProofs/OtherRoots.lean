@@ -263,7 +263,8 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
           | tail entry args rel => exact ControlSame.tail_same hss fun x => off _ x origin
           | overlap | close => exact False.elim rf.edge
-    · obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
+    · have waitedHome := hjoin.home reach.2.2.1
+      obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
       have waited := Hold.joining_done hend hs hcomp hexh hp hmode hss
       refine Hold.joining_same hend hs hcomp hexh hp hmode red ?_ ?_ hss
       · intro i hi x hx hxi d hd
