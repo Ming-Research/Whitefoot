@@ -82,12 +82,15 @@ def pointsTo (m : M) (a : A) (body : Body String) (act : ActId) (result : Option
       (edgesTo (witnessValuation secondCaseSource a act q w) body act m result
         (route x.1.point 8 (SPt.of q)) x.1).bind fun z => pointsTo m a body act result qs (z, w)
 
+/-- A function's entry in the source's symbolic code. -/
+def entryOf (fn : String) : SPt := { fn, pos := [], tag := "entry" }
+
 /-- The trail of an activation that has just been entered. -/
 def newTrail (m : M) (a : A) (f : F) (pt : SourcePt) : Option Trail :=
   let later := witnessValuation secondCaseSource a f.act pt { last := pt }
   let history := ValidityDigest.ofTrace m.trace
   (secondCaseProg[f.point.1]?).bind fun body =>
-    (entryTo later secondCaseSym secondCaseDerives f.act { fn := pt.fn, pos := [] } m.store history).bind fun z =>
+    (entryTo later secondCaseSym secondCaseDerives f.act (entryOf pt.fn) m.store history).bind fun z =>
       (edgesTo later body f.act m none (route z.point 8 (SPt.of pt)) z).bind fun z =>
         (readsTo secondCaseSym secondCaseDerives z m.store history).map fun z =>
           { fn := f.point.1, body, act := f.act, store := m.store, history, stand := z, wit := { last := pt } }

@@ -314,6 +314,7 @@ theorem actsFrom_sound (constants : ∀ x, σ.constant x = none) (laws : StateLa
       pinActs_sound constants laws wf formed pinned h⟩
   · cases h
 
+omit [DecidableEq σ.Ty] in
 /-- A header's edge, entering or not, gives a stand there from its path. -/
 private theorem header_stands (rules : CodeRules c derive) {t enter input : State σ} {h : HeaderInfo}
     {a : ArrivalAt σ} {v : SValuation}
@@ -345,6 +346,7 @@ variable (constants : ∀ x, σ.constant x = none) (rules : CodeRules c derive)
   (own : ∀ q p acts h, SymCode.into c q = .header p acts h → HeaderCounters.OwnCounter h)
 include constants rules
 
+omit [DecidableEq σ.Ty] in
 theorem readsTo_sound {s : Store} {h : σ.History} (at_ : Stands c derive body.row id base z)
     (ok : readsTo c derive z s h = some y) : Stands c derive body.row id base y := by
   obtain ⟨inside, prior, st, r⟩ := at_
@@ -359,6 +361,7 @@ theorem readsTo_sound {s : Store} {h : σ.History} (at_ : Stands c derive body.r
         r.separate rfl rfl rfl same
     exact ⟨inside, prior, st, path, r.state, pinned, separate, r.shares, r.visit⟩
 
+omit [DecidableEq σ.Ty] in
 theorem entryTo_sound {s : Store} {h : σ.History} (ok : entryTo later c derive id q s h = some y) :
     Stands c derive body.row id (entryArrival id s h) y := by
   unfold entryTo at ok

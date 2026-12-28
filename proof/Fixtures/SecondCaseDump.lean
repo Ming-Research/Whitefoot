@@ -137,12 +137,12 @@ def why (prev m : M) (records : ArrivalState Pt) (old : List Trail) : String :=
       | none, some body =>
         let later := witnessValuation secondCaseSource a f.act p { last := p }
         let history := ValidityDigest.ofTrace m.trace
-        match entryTo later secondCaseSym secondCaseDerives f.act { fn := p.fn, pos := [] } m.store history with
+        match entryTo later secondCaseSym secondCaseDerives f.act (entryOf p.fn) m.store history with
         | some z => edgesWhy later body f.act m none (route z.point 8 (SPt.of p)) z
         | none =>
           let e : A := entryArrival f.act m.store history
-          match SymCode.into secondCaseSym { fn := p.fn, pos := [] },
-              stateAt secondCaseSym secondCaseDerives { fn := p.fn, pos := [] } with
+          match SymCode.into secondCaseSym (entryOf p.fn),
+              stateAt secondCaseSym secondCaseDerives (entryOf p.fn) with
           | .entry sig, some t => s!" entry {entryB sig e} outside {outsideB m.store f.act} params {sig.params.map (·.1)} unsettled {unsettled t {} e (placed later e) (fun _ => false) []} formed {sig.formed} apart {comparedApart T sig e.entry (entryFrame T sig e).roots} each {sig.params.map fun (x, ty, isRef) => paramB sig e x ty isRef} requires {sig.contract.requires.map (decideStated T.toRelSetting (entryFrame T sig e))} names {namesRead (entryFrame T sig e) (entryUses T sig)}"
           | _, _ => " no entry"
       | _, _ => " no body"
