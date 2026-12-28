@@ -75,7 +75,7 @@ theorem rowApart_same {self : Boundary T K} {o : OverlapAt T} {p q : RPlace T} (
   obtain ⟨rq, qs⟩ := q
   obtain rfl : rp = rq := h
   unfold rowApart coversApart
-  cases rp <;> simp
+  cases rp <;> simp [statesApart]
 
 /-- Two locations of one root are separated by answers other than the row's. -/
 theorem separated_alone {self : Boundary T K} {o : OverlapAt T} {val : Valuation} {entry : Store} {act : ActId}

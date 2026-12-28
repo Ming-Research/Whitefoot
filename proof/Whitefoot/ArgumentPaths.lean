@@ -428,7 +428,7 @@ structure PathsResolveByStep [DecidableEq T] [TypeSys T] [ContractReads K] (prog
     PlainSteps l.allSteps
   opened : ∀ gn g gb k site paths a s, prog.fn? gn = some g → g.body = some gb → k ∈ reachableVertices gb →
     (gb.node k).callSite? = some site → .ref paths ∈ site.args → a ∈ paths → a.root = .state s →
-    (r.states gn k).opened.contains s = true
+    (r.states gn k).openedNames.contains s = true
   selfTail : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
     facts.directSelf = true → site.callee = gn
 
@@ -643,6 +643,7 @@ establish what any caller must; each clause names the rule it is of.
   argument, within its bounds, and selects its storage [REF-1, REF-4].
 - `owned`: the caller passes storage of its own bindings, or a named constant
   for a parameter the row does not write [CONST-2].
+- `unopened`: the caller is no code of the program, so it opens no state.
 - `plain`: a reference is formed of no window part and no measure [WIN-2,
   TYPE-10].
 - `cells`, `rooted`, `steps`: the caller and the callee read one table of cells
@@ -657,6 +658,7 @@ structure EntryCall.Made [DecidableEq T] [TypeSys T] [ContractReads K] (e : Entr
   selects : e.Selects (fun _ => True) callee start act start
   owned : ∀ y, (∃ x, (e.passed y).root = .binding x) ∨
     (∃ k, (e.passed y).root = .constant k) ∧ ∀ w ∈ callee.row, w.root = y → w.cat ≠ .writes
+  unopened : e.state.opened = []
   plain : ∀ y l, e.state.resolve (e.passed y) = some l → PlainSteps l.allSteps
   cells : o.tc = e.state.tc
   rooted : ∀ a l, e.state.resolve a = some l → l.known.root = a.root
@@ -708,8 +710,22 @@ def ParametersMissOpenedStatesAt [Code C P] (c : C) (env : Env) (prog : Prog T K
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (x a : String) (u v : Sel),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    f.boundary.refParams.contains x = true → (r.states fn i).opened.contains a = true →
+    f.boundary.refParams.contains x = true → (r.states fn i).openedNames.contains a = true →
     rootSel m.store fr.act (.refParam x) = some u → rootSel m.store fr.act (.state a) = some v →
+    u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
+
+/-- Owed by #1225, from the reading of a body (#762) and part L4 [SHARE-1,
+SHARE-2]: at a running frame of machine `m`, two states of different declared
+types that atomic statements of the function open have different roots, since an
+object keeps the type it was created with. Two states of one type may be one
+object. Part L4's `apartGround` accepts the same pairs in chapter 7's view of
+the same program. `RowApartSound` takes it for the case of two opened states
+(`statesApart`), which no call compared. -/
+def OpenedStatesApartAt [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a a' : String) (t t' : T) (u v : Sel),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
+    (a, t) ∈ (r.states fn i).opened → (a', t') ∈ (r.states fn i).opened → t ≠ t' →
+    rootSel m.store fr.act (.state a) = some u → rootSel m.store fr.act (.state a') = some v →
     u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
 
 end Kernel

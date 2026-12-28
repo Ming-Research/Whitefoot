@@ -404,14 +404,17 @@ makes its access (`pairMerged`), which the runs of the symbolic code describe
 the two runs stands where its access is made (`SiteValue`). The second is what
 those states say of values that [STATE-3] makes one; `SiteValue.same` proves it
 of an offset the launch itself gives. -/
-def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
-  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
+def SiteAnswersHoldAt (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Prop :=
+  ∀ p q ask l l' v v',
     (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
       (∀ x : Query String, x.isApart = false →
         siteAnswers (memberReads c.code.base.params c.code.base.source) ask p q x = true →
           (siteReading c env).Holds m₀ f (joinSides v v') x) ∧
       (∀ i j, (c.code.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)) ∧
       siteNever (memberReads c.code.base.params c.code.base.source) ask p q = false
+
+def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → SiteAnswersHoldAt c env m₀ f
 
 /-- An offset that two places both have, where neither member reads it, has one
 number for two members of one launch. -/
@@ -426,9 +429,9 @@ function's row names, one by a write (`rowSeparates`), are apart where they
 stand. Every caller proved it of the paths [EFF-5, OWN-7]. `RowApartHoldsAt`
 says it at every running frame of every machine, the launching one among them,
 for the values of one frame; here the two members have values of their own.
-#1967 proves it from there. -/
-def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
-  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
+The comparison at the field prefixes suffices (LaunchRows.lean). -/
+def SiteParametersApartAt (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Prop :=
+  ∀ p q ask l l' v v',
     (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
       rowSeparates c.code.base.source p q = true →
       (siteReading c env).Stands m₀ f v l.duringCall → (siteReading c env).Stands m₀ f v' l'.duringCall →
@@ -436,22 +439,31 @@ def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
         (l'.mapSyms (siteSide (c.code.same p q) true))
       (siteReading c env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
 
+def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → SiteParametersApartAt c env m₀ f
+
 /-- The references a launching frame names are well formed (#814). -/
 def SiteReferencesHold (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c env).store m₀ f) f.act = true
+
+theorem siteCode_launchFactsAt {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt}
+    (answers : SiteAnswersHoldAt c env m₀ f) (parameters : SiteParametersApartAt c env m₀ f)
+    (references : heldWellFormed (launchStore m₀ f) f.act = true) :
+    LaunchFactsHoldAt c.code.judges (siteReading c env) m₀ f := by
+  refine ⟨siteCells_lawful, fun p q ask l l' v v' compared =>
+      ⟨fun s _ => joinSides_first _ v v' s,
+        fun s _ => joinSides_second (answers p q ask l l' v v' compared).2.1 s⟩,
+    fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).1,
+    fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).2.2, ?_,
+    references⟩
+  intro p q ask l l' v v' compared _ _ answered stands stands'
+  exact parameters p q ask l l' v v' compared answered.answer stands stands'
 
 theorem siteCode_launchFacts {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
     LaunchFactsHold c env c.code.judges (siteReading c env) := by
   intro m₀ f launching
-  refine ⟨siteCells_lawful, fun p q ask l l' v v' compared =>
-      ⟨fun s _ => joinSides_first _ v v' s,
-        fun s _ => joinSides_second (answers m₀ f launching p q ask l l' v v' compared).2.1 s⟩,
-    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).1,
-    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).2.2, ?_,
-    references m₀ f launching⟩
-  intro p q ask l l' v v' compared _ _ answered stands stands'
-  exact parameters m₀ f launching p q ask l l' v v' compared answered.answer stands stands'
+  exact siteCode_launchFactsAt (answers m₀ f launching) (parameters m₀ f launching) (references m₀ f launching)
 
 /-- What the judges of a source's sites separate at a launch is apart, for a
 run, a counted loop and one with a certificate, where the derivation's answers
@@ -590,7 +602,7 @@ theorem concretize_kept {v : Valuation} {st st' : Store} {act : ActId} {p : RPla
 the value it reads of the offset: the element an access reaches is the one the
 view names where the offset has that value (`OffsetsSeen`). -/
 theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
-    {fuel : Nat} {b : Place} {s a : Tree} {o e : Tok} {rest : List Tree} {k : Place → Row Q}
+    {fuel : Nat} {b : KeyedPlace} {s a : Tree} {o e : Tok} {rest : List Tree} {k : KeyedPlace → Row Q}
     (form : s.kids = [.leaf o, a, .leaf e]) (cell : prm.subscript src s = some directSubscript) :
     withSteps prm src act scope (fuel + 1) b (s :: rest) k =
       withAtom prm src act scope fuel a fun h =>

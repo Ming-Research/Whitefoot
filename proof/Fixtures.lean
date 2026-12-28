@@ -66,6 +66,7 @@ import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
 import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
+import Fixtures.FirstPlainMeasure
 import Fixtures.SecondCaseWalk
 import Fixtures.StatementInstances
 import Fixtures.EntryReturnInstances
@@ -86,6 +87,7 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.MemberCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
@@ -227,6 +229,7 @@ import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.StatesBeside
 import Fixtures.TwoStateTypes
 import Fixtures.TwoStateTypesWalk1
 import Fixtures.TwoStateTypesWalk2
@@ -246,6 +249,7 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
 import Fixtures.CancellationBesideTesting
+import Fixtures.CancellationBesideRealizes
 import Fixtures.CancellationBesideCornersTesting
 import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
@@ -316,6 +320,7 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
+import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
 import Fixtures.InPlaceResults
 import Fixtures.InPlaceResultsTesting
@@ -402,6 +407,7 @@ import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
+import Fixtures.ReferenceKeys
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
@@ -413,6 +419,7 @@ import Fixtures.UnreachedReads
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.GuardEntry
 import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
@@ -446,6 +453,7 @@ import Fixtures.ReadRecordsRoundTesting
 import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.MeasureContents
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
