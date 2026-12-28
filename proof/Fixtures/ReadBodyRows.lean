@@ -123,6 +123,9 @@ def programs : List (String × String) := [
   ("calls", withMain ("fn g(a: u64) -> result: u64 pure { return a; } " ++
       "fn f(a: u64) -> result: u64 pure { let b = g(a: a); g(a: b); return g(a: b); }")
     "let x = f(a: 1_u64);"),
+  ("a call of two bindings", withMain ("fn g(a: u64, b: u64) -> result: u64 pure { return b; } " ++
+      "fn f(a: u64) -> result: u64 pure { let b = 2_u64; let c = g(a: a, b: b); return c; }")
+    "let x = f(a: 1_u64);"),
   ("a call in a test", withMain ("fn g(a: u64) -> result: Bool pure { return a < 1_u64; } " ++
       "fn f(a: u64) -> result: u64 pure { if g(a: a) { return 1_u64; } return a; }")
     "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
@@ -215,7 +218,7 @@ def differs (what : String) (change : Ev Ty → List (Ev Ty)) : Bool :=
 
 #guard !differs "arithmetic" fun e => [e]
 -- the arguments of a call in the other order
-#guard differs "arithmetic" fun
+#guard differs "a call of two bindings" fun
   | .call f args ws dests t => [.call f args.reverse ws dests t]
   | e => [e]
 -- a scope exit left out

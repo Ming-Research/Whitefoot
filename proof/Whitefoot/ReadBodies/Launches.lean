@@ -89,12 +89,13 @@ def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Dr
       | .point q ph _ => (q, ph) != (s.first, leavePhase 1)
       | .part _ => false
     let entry : BodyPt := (s.first, leavePhase 0)
-    let (enters, ds) := match enters, ds.lookup entry with
+    let (enters, ds) : List Next × Drafts Ty := match enters, ds.lookup entry with
       | [.point q ph passed], some [d] =>
         if (q, ph) == entry && d.evs.isEmpty then
-          (d.next.map fun
-            | .point q ph more => .point q ph (passed ++ more)
-            | .part i => .part i, ds.filter (·.1 != entry))
+          let on := fun
+            | .point q ph more => Next.point q ph (passed ++ more)
+            | .part i => .part i
+          (d.next.map on, ds.filter fun x => x.1 != entry)
         else (enters, ds)
       | _, _ => (enters, ds)
     match enters with
