@@ -407,4 +407,30 @@ def ctlText : Control SourcePt → String
      problem (atomicMatches handleM 8 x) s!"the binding's scope exit does not match: {ctlText x.2.2}"
    | _, _, _, _ => ["no row at a point"])
 
+/-! ## Two names for one cancellation before the target [SHARE-2]
+
+Holding an object once still requires a read per handle and a binding
+record per name, even if the store already contains the right references. -/
+
+private def targetLast : Ev T :=
+  .atomicBegin "v" (B "h") { beside := [("c", B "k"), ("d", B "k")], before := 2 }
+
+#guard targetLast.places.map (·.root) == [.binding "k", .binding "k", .binding "h"]
+#guard targetLast.refBounds.1 == ["c", "d", "v"]
+
+#eval expectNone "records of repeated cancellation bindings" (
+  let act : ActId := ([], 0)
+  let state := fun (i : Nat) => (⟨.state ([], i), []⟩ : Place)
+  let record := fun (x : String) (i : Nat) =>
+    RowEvent.refBind (.binding act x) [state i] ⟨none, []⟩
+  let store : Store := { acts := [act], roots := [
+    (.binding act "v", .ref (state 0)), (.binding act "c", .ref (state 1)), (.binding act "d", .ref (state 1))] }
+  let matchesRecords := atomicBindingRecorded act [targetLast] store
+  let c := record "c" 1
+  let d := record "d" 1
+  let v := record "v" 0
+  problem (matchesRecords [c, d, v]) "complete records refused" ++
+    problem (!matchesRecords [c, c, v]) "a second record of c counted for d" ++
+    problem (!matchesRecords [c, record "d" 0, v]) "d recorded the target instead of the cancellation")
+
 end OwnFixture
