@@ -411,6 +411,7 @@ import Fixtures.RunSlots
 import Fixtures.SavedPlaces
 import Fixtures.SavedStorage
 import Fixtures.OlderVersionRuns
+import Fixtures.InsertedElements
 import Fixtures.SavedWindow
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
