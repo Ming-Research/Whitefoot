@@ -430,7 +430,7 @@ theorem production_own (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId
     R.StackAgrees m' X.awaited (pendingPlaces X.pending) X.frames ∧
       ∀ g ∈ X.frames, R.SharesAt m' X.frames g := by
   obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, before, _, owes, stands, level, store, trace, _, after⟩ :=
-    production reach run step
+    production reach run (reach.2.2.1.host goes)
   obtain rfl := Option.some.inj (after.symm.trans found)
   have arrived := level.arrives stands reach (src := .host s) (fun h => nomatch h) goes before after rfl store
     (fun r ok => by rw [trace]; exact ok)
