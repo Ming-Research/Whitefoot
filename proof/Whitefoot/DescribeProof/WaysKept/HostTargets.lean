@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.ConcurrencyProof.SerialApart
 import Whitefoot.DescribeProof.WaysKept.HostPresence
 import Whitefoot.DescribeProof.WaysKept.Occupancy
@@ -81,5 +82,85 @@ theorem host_off_hole (h : DescribePremises w permits src env start received)
     exact apart
   · rw [same, value] at empty
     cases empty
+
+theorem host_signature (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {made : Machine SourcePt}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st)
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    (declared : R.declaration src fn = some (sig, ty, written)) :
+    sig.fn = fn ∧ ∀ x ∈ (R.setting src).rowWrites fn, x.2 = { path := [] } := by
+  have plain := ready_plain h free reach row.ready
+  have ran := EntryRows.source_begins (R := R) (src := src) (ph := 0) plain (by exact fun no => no) row.row
+  obtain ⟨f, _, _, _, _, fired⟩ := EntryCalls.row_fired h.accepts h.reads plain state ran
+  obtain ⟨_, ⟨_, _, target, ws, ends, _, _, _, instance_, kind⟩, _⟩ := fired
+  unfold instanceAt at instance_
+  obtain ⟨token, _, resolved⟩ := Option.bind_eq_some_iff.mp instance_
+  obtain ⟨sig', ty', written', d, found, _, agrees⟩ := h.declarations f.name token.start target resolved
+  obtain ⟨name, _, whole, _⟩ := agrees.host fn ws ends kind
+  rw [← name, declared] at found
+  cases found
+  rw [name]
+  exact ⟨agrees.name, whole⟩
+
+open DescribeProof.Formed StateProof.Extend
+
+/-- Every written row place comes from a parameter of this very host
+call. Its declared target is disjoint from any empty destination, so
+we can start the occupancy proof in the store left by the row. -/
+theorem host_present (h : DescribePremises w permits src env start received)
+    (know : FormalsApart.RunsKnown R src)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
+    {inputs args : SValuation → Prop}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
+    (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
+    (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
+    (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
+    (host : HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v)
+    (z : Place) (hz : z ∈ heldPlaces held) (present : (ownedAt a1.store z).isSome = true) :
+    (ownedAt a2.store z).isSome = true := by
+  obtain ⟨now, prior, made, earlier, g, strand, store, events, fn, actual, waits, dest, writes, next,
+    sent, value, values, last, within, row, rfl, rfl, given, wrote, arguments, leaves, same, name⟩ := host
+  have sub := (List.suffix_cons now prior).trans within
+  have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+  obtain ⟨_, acts, well, _⟩ := call_continues know h.accepts into state
+  have atRoot : made.store.root? (.binding act root) = some held :=
+    (binding_before h.laws taken (wellFormed_iff.mp (know.states _ _ state)) acts
+      (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds
+      (held_targets (h := held) (List.mem_append_left _ hz)) valid1).1
+  have still : refValid last.trace (.binding act root) = true := by
+    rw [← (h.validity last.trace _).1, ← leaves.1]
+    exact valid2
+  refine returned_present (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state)
+    returned arguments (leaves.2 _ _ _ _ into state v admits covers) ?_ present
+  intro e he written p hp over _
+  have listed : p ∈ writes := by
+    obtain ⟨sig, _, _, _, declared, passed, _⟩ := given
+    refine host_listed passed (List.nodup_cons.mp arguments.2.1).2 he ?_ hp
+    rw [(host_signature h free reach row state declared).1, name]
+    exact written
+  have initial : (ownedAt store z).isSome = true := by
+    unfold ownedAt
+    rw [← get_below (same p (host_off_hole h free reach row listed)) over]
+    exact present
+  have final := host_write_present h free ex within row given wrote atRoot still hz initial listed over
+  cases get : last.store.get? z with
+  | none => simp [ownedAt, get] at final
+  | some val =>
+    cases val with
+    | owned u => exact ⟨u, rfl⟩
+    | _ => simp [ownedAt, get] at final
 
 end Kernel.WaysKept

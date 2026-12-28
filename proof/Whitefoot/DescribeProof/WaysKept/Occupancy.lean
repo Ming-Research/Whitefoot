@@ -91,18 +91,20 @@ theorem returned_present {σ : StateSetting} {st : State σ} {info : CallInfo σ
     (wf : StateProof.Extend.WF st) (formed : info.formedIn st = true)
     (returned : CallReturned σ st info v a a' params result) (args : ReturnArgs σ st info v sent)
     {t : Store} (written : ∀ x ∈ callPlaces σ st info v a.store, a'.store.get? x.2 = t.get? x.2)
-    {q : Place} (kept : ∀ e ∈ sent, ∀ p ∈ heldPlaces e.held, p.covers q = true →
+    {q : Place} (kept : ∀ e ∈ sent, e.name ∈ (σ.rowWrites info.callee).map (·.1) →
+      ∀ p ∈ heldPlaces e.held, p.covers q = true →
       a.store.holds q = true → ∃ u, t.get? q = some (.owned u))
     (present : (ownedAt a.store q).isSome = true) : (ownedAt a'.store q).isSome = true := by
   by_cases covered : ∃ x ∈ callPlaces σ st info v a.store, x.2.covers q = true
   · obtain ⟨⟨name, z⟩, hz, over⟩ := covered
-    obtain ⟨e, he, _, _, p, hp, above⟩ := written_argument wf formed args hz
+    obtain ⟨e, he, region, writes, p, hp, above⟩ := written_argument wf formed args hz
     have holds : a.store.holds q = true := by
       unfold Store.holds
       cases here : a.store.get? q with
       | some => rfl
       | none => simp [ownedAt, here] at present
-    obtain ⟨u, atEnd⟩ := kept e he p hp (ov_covers_trans above over) holds
+    obtain ⟨u, atEnd⟩ := kept e he (List.mem_map.mpr ⟨(e.name, region), writes, rfl⟩) p hp
+      (ov_covers_trans above over) holds
     unfold ownedAt
     rw [get_below (written _ hz) over, atEnd]
     rfl
@@ -152,7 +154,7 @@ theorem body_present (h : DescribePremises w permits src env start received)
   obtain ⟨sent, given, passedAt⟩ := actual.2 _ _ _ _ into state v admits covers
   refine returned_present (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state)
     returned given (leaves.2 _ _ _ _ into state v admits covers) ?_
-  intro e he p hp over
+  intro e he _ p hp over
   exact body_occupied h free ex direct row ends atRoot refers still actual.1 (passedAt e he)
     (held_targets (h := e.held) (List.mem_append_left _ hp)) hp over hz
 
