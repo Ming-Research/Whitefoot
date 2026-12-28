@@ -218,7 +218,8 @@ theorem set_through {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {t star : Tok}
     show ¬ leavePhase 0 ≤ 0 from by decide, show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
   refine congrArg (withExpr prm src act pi.scope pi.fuel e) (funext fun h => ?_)
   rw [fuel]
-  refine Eq.trans ?_ (withPlace_through n found whole (assignedAt prm src info mk pt act f pi h))
+  refine Eq.trans ?_ (withPlace_through (prm := prm) (src := src) n found whole
+    (assignedAt prm src info mk pt act f pi h))
   refine congrArg (withPlace prm src act pi.scope (n + 3) (referent t step)) (funext fun q => ?_)
   unfold assignedAt
   rw [first]
