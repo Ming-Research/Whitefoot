@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.FrameSteps
 import Whitefoot.DescribeProof.Forms.Carrying
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.RowEnd
@@ -47,49 +48,59 @@ theorem history_left_at_return {x : String}
       rw [off]
       rfl
 
-/-- A call can bind references in its own activation and in nested
-calls. Only a new binding at the caller's root would prevent reading
-the last binding there back at the end of argument evaluation. -/
+/-- If the last binding still has an index in the earlier trace, it
+was already the last binding there. Its validity goes back with it. -/
 theorem caller_binding_before {r : Root} {t : History} {new : List Event}
-    (apart : ∀ e ∈ new, ∀ q ts base, e.kind = .refBind q ts base → q ≠ r)
     {i : Nat} {ts : List Place} {base : RefSupport}
+    (old : i < t.size)
     (last : lastBind (t ++ new.toArray) r = some (i, ts, base))
     (valid : refValid (t ++ new.toArray) r = true) :
     lastBind t r = some (i, ts, base) ∧ refValid t r = true := by
-  refine ⟨?_, (valid_since new t apart valid).1⟩
-  suffices same : lastBind (t ++ new.toArray) r = lastBind t r from same.symm.trans last
-  clear last valid
   induction new generalizing t with
-  | nil => simp
+  | nil => simpa using And.intro last valid
   | cons e new ih =>
-    rw [ConsumeKeeps.append_cons_toArray,
-      ih (t := t.push e) (fun a mem => apart a (List.mem_cons_of_mem _ mem))]
-    by_cases quiet : OtherSteps.Unbinding e
-    · exact OtherSteps.last_unbinding quiet
-    · obtain ⟨q, us, path, kind⟩ : ∃ q us path, e.kind = .refBind q us path :=
-        Classical.byContradiction fun no => quiet fun q us path eq => no ⟨q, us, path, eq⟩
-      have ne := apart e List.mem_cons_self q us path kind
-      rw [Creation.last_push, kind]
-      simp [ne]
+    rw [ConsumeKeeps.append_cons_toArray] at last valid
+    have older : i < (t.push e).size := by rw [Array.size_push]; exact Nat.lt_succ_of_lt old
+    obtain ⟨before, was⟩ := ih older last valid
+    have same : lastBind (t.push e) r = lastBind t r := by
+      by_cases bound : ∃ us path, e.kind = .refBind r us path
+      · obtain ⟨us, path, kind⟩ := bound
+        rw [Creation.last_push, kind] at before
+        simp only [beq_self_eq_true, if_true] at before
+        exact absurd (congrArg Prod.fst (Option.some.inj before)) (Nat.ne_of_gt old)
+      · rw [Creation.last_push]
+        cases kind : e.kind with
+        | refBind q us path =>
+          have ne : q ≠ r := fun eq => bound ⟨us, path, by rw [kind, eq]⟩
+          simp [ne]
+        | _ => rfl
+    exact ⟨same.symm.trans before, valid_before same was⟩
 
 /-- A held operand consumed by the argument row can leave after the
 call. Its absence from valid targets and supports need only be checked
 on the trace just after the row, before entering the callee. -/
 theorem held_history_after_call {hist : History → σ.History} (reads : ReadsTrace σ hist)
     {act : ActId} {x : String} (placed : b.place x = some (.binding act x))
-    {t endTrace : History} (history : b.history = hist endTrace)
+    {P : Type} {made : Machine P} {s : StrandId} {events : List RowEvent} {endTrace : History}
+    (history : b.history = hist endTrace)
     (refs : RefsLast S act endTrace b)
-    (spent : ∀ r i ts base, lastBind t r = some (i, ts, base) → refValid t r = true →
+    (quiet : FrameSteps.Quiet act made.trace endTrace)
+    (spent : ∀ r i ts base, lastBind (made.emit s (events.map RowEvent.toEvKind)).trace r = some (i, ts, base) →
+      refValid (made.emit s (events.map RowEvent.toEvKind)).trace r = true →
       ∀ q : Place, q ∈ ts ∨ q ∈ base.places → q.root ≠ .binding act x)
-    {new : List Event} (trace : endTrace = t ++ new.toArray)
-    (apart : ∀ y, y ≠ x → ∀ e ∈ new, ∀ q ts base, e.kind = .refBind q ts base → q ≠ .binding act y) :
+    {new : List Event} (trace : endTrace = (made.emit s (events.map RowEvent.toEvKind)).trace ++ new.toArray) :
     historyLeft S b b x = true := by
   subst endTrace
-  refine history_left_at_return fun r mem other p at_ h get ref valid q sel => ?_
+  refine history_left_at_return fun r mem _ p at_ h get ref valid q sel => ?_
   obtain ⟨rfl, bound⟩ := refs r mem p at_ h get ref
   rw [history, (reads _ _).1] at valid
   obtain ⟨i, last⟩ := bound valid
-  obtain ⟨before, old⟩ := caller_binding_before (apart r.1 other) last valid
+  have earlier := OtherSteps.last_below ((quiet r.1).symm.trans last)
+  have below : i < (made.emit s (events.map RowEvent.toEvKind)).trace.size := by
+    obtain ⟨es, appended, _⟩ := OtherSteps.emit_appends made s (events.map RowEvent.toEvKind)
+    rw [appended, Array.size_append]
+    exact Nat.lt_of_lt_of_le earlier (Nat.le_add_right _ _)
+  obtain ⟨before, old⟩ := caller_binding_before below last valid
   have leaving : b.leaving x = [.binding act x] := by
     unfold ArrivalAt.leaving
     rw [placed]
