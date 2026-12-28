@@ -946,7 +946,8 @@ def CallAliasing : Prop :=
     e.callee = some (callee, writes) →
     stepBy R.code R.env m₀ s = some m₁ → ReachesAbove R.code R.env s st₀.frames.length m₁ m →
     R.runs m st f fn j → RunningFrame R.code R.env m s st f →
-    (∃ above h below, st.frames = above ++ h :: below ∧ below.length = st₀.frames.length ∧ h.act = f.readAct) →
+    (∃ (above : List (Frame P)) (h : Frame P) (below : List (Frame P)), st.frames = above ++ h :: below ∧
+      below.length = st₀.frames.length ∧ h.act = f.readAct) →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.readAct a.place →
         ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.readAct w, q.covers a.place = true
