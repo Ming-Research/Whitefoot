@@ -74,8 +74,8 @@ private theorem list_second (stage : listStage? prm source name s0.stmt 0 = some
       refine ⟨eq_of_beq ret, stage, ?_, ?_⟩
       · rw [stage] at len
         unfold afterListed
-        rw [if_pos (by omega)]
-      · rw [if_pos ret, if_pos many, stage]
+        rw [ite_eq_left (by omega)]
+      · rw [ite_eq_left ret, ite_eq_left many, stage]
         rfl
     · cases stage
   · cases stage
@@ -86,7 +86,7 @@ private theorem list_quiet (stands : stmtAt fn.body pos = some s0) (kind : s0.st
   unfold leavingRootsBy
   refine List.filter_eq_nil_iff.2 fun b mem => ?_
   simp [pointScopeBy, posInfo, stands, leavePhase, value, kind] at mem ⊢
-  exact .inr mem
+  exact fun _ => mem
 
 private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads src)
     (fn_ : (R.source src).fn? name = some fn) (stands : stmtAt fn.body pos = some s0)
@@ -125,7 +125,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
           y ∉ (if p = Place.binding act (hiddenName "result" pos) then
             [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option Nat))] else []) := by
         intro p ne
-        rw [if_neg (fun eq => ne (congrArg Place.root eq))]
+        rw [ite_eq_right (fun eq => ne (congrArg Place.root eq))]
         exact List.not_mem_nil
       cases row <;> first | exact absurd read List.not_mem_nil | exact absurd read (empty _ begins)
     · simp at returned
@@ -170,5 +170,70 @@ private theorem list_object_row {σ : StateSetting} (sp : SourceStateParams σ)
   obtain ⟨call, _, _, target, _⟩ := object_alone (sp := sp) object
   simp only [sourceRowOf, sourceRowWith, caller, fn_, info, listed, listRow, List.getElem?_cons_zero, scope, whole,
     call, target, object, later, listSlot]
+  rfl
+
+/-- The first handle is kept in its own result slot as execution goes on
+to the second expression. The return itself comes after all the expressions. -/
+theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    {st0 : State (R.setting src)} {inputs : SValuation → Prop}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env start m prior)
+    (writes : WritesTake R src env start m prior)
+    (H : Here R src m prior s f strand fn s0 st0 inputs) (first : f.point.phase = 0)
+    (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt 0 = some (e :: rest, 0, false))
+    (whole : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none)
+    (object : objectOf (R.params src) (R.source src) e = some (op, args)) :
+    SharingRow R src env m prior s f strand := by
+  have reach := newest_reached so.execution
+  rcases H.shape with row | ⟨_, prep⟩ | ⟨header, _⟩
+  rotate_left
+  · exact sharing_prepares h free reach H prep
+  · omega
+  obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info (pt := f.point) H.stands
+  obtain ⟨some_, _, here⟩ := H.listed h.accepts h.reads
+  have edges := list_object_edges (sp := R.stateParams src) H.named H.stands first stage whole object
+  rw [edges] at some_
+  obtain ⟨a, acts, x, ty, q, rfl, gives, typed, there, made⟩ := objectEdges_some object some_
+  obtain rfl := Option.some.inj there
+  obtain ⟨kind, es, _, _⟩ := list_second stage
+  have inside : e ∈ rowExprs s0.stmt := by
+    rw [SourceStarts.return_rows kind, es]
+    exact List.mem_cons_self
+  obtain ⟨named, other⟩ := row_named inside
+  obtain ⟨position, operands⟩ := object_argument h.reads H.mem here H.stands named other inside object
+  obtain ⟨⟨ak, rfl⟩, argued⟩ := operands a List.mem_cons_self
+  have handles := (h.reads.types.objects fn H.mem _ position op _ ty object typed).1
+  let rd := actReads (R.params src) (R.stateParams src) (R.source src) fn f.point
+  let key := s!"{f.point.pos}.{f.point.phase} {"object"}"
+  have making : Making R src f strand fn pi rd (s0.stmt.tokens.length * 4 + 8) id ak op
+      s!"{f.point.pos}.{f.point.phase} {"argument"}" x key acts ty (Place.binding f.readAct "#list0")
+      ((f.point.pos, 22), []) [] [(key, "#list0")] [] := by
+    refine ⟨?_, ?_, argued, gives, handle_typed h.laws handles, ?_, plain_nil,
+      fun _ mem => nomatch mem, fun _ mem => nomatch mem⟩
+    · rw [stmt, rowReads, H.stands]
+      exact List.mem_cons_self
+    · rw [row, ← H.own, list_object_row (R.stateParams src) H.caller H.fn_ info first stmt scope stage whole object,
+        fuels]
+      rfl
+    · have quiet : leavingRootsBy posInfo fn f.point.pos f.point.phase f.point.pos 22 [] = [] := by
+        rw [first]
+        exact list_quiet H.stands kind
+      have same : opening f.point = f.point := by
+        unfold opening
+        rw [← first]
+      rw [edges, made, handle_edges (pt := f.point) (q := ((f.point.pos, 22), [])) (stays_here H.stands) quiet,
+        same]
+      simp [leaving, handleEdge]
+  refine making.sharing h H expressions ?_
+  intro t events c m1 st1 g ran step found on
+  refine kept_goes h H making free reach others expressions writes (machine_plain h free reach)
+    first_slot_reserved (first_slot_apart H h.accepts h.reads h.laws) ?_ ran step found on
+  unfold key
+  rw [H.own, first]
+  exact list_slots h.reads H.fn_ H.stands stage whole object f.act
 
 end Kernel.FormsProof
