@@ -244,7 +244,7 @@ theorem formal_base (P : ThroughPremises R src m prior s f fn rd q written)
   obtain ⟨act, mem, place⟩ := goes_to
   obtain ⟨typeR, _⟩ := P.known thr root v holds covers h refTy ty content base.type base.refers
   obtain ⟨ver, at_ver, _⟩ := Option.bind_eq_some_iff.1 typeR
-  obtain ⟨selected, u, got⟩ := base.found laws (kp := kp) (by
+  obtain ⟨selected, _⟩ := base.found laws (kp := kp) (by
     rcases reached with ⟨_, none_, _⟩ | ⟨ref', goes', ⟨p0, ks, content', says⟩ | ⟨rb, es, ks, content', says⟩⟩
     · rw [goes] at none_
       cases none_
