@@ -28,7 +28,7 @@ def bodyOf (src name : String) : List Tree :=
 
 def typesOf (src : String) (i : Inst) (name : String) : Option (BodyTypes Ty) :=
   let p := programOf src
-  .ofRecords fixtureParams l3Fixture p (cellsOf p) i (bodyOf src name)
+  BodyTypes.ofRecords fixtureParams l3Fixture p (cellsOf p) i (bodyOf src name)
 
 def text : String :=
   "struct Pair<T> { left: T; right: u64; } enum Shape { Dot(); Rect(w: u16, h: u64); } " ++
