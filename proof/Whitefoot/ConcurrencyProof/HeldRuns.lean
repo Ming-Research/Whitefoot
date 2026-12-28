@@ -26,6 +26,20 @@ structure Kept (cells : CellMap) (temps : Temps) (start : ι → Root → Option
   alike : ∀ i, ∃ ks ls, Vary (differs cells temps) ks ls m (n i)
   holds : Holding cells temps start fun i r => (n i).store.root? r
 
+/-- Before any temporary is kept, every comparison of cells supplies
+the initial relation for runs with temporaries. -/
+theorem Kept.of_level {cells : CellMap} {start : ι → Root → Option Held} {m : Machine P}
+    {n : ι → Machine P} (h : Level cells start m n) : Kept cells (fun _ => none) start m n := by
+  refine ⟨fun i => ?_, h.shared, fun _ _ no => nomatch no⟩
+  obtain ⟨_, _, al⟩ := h.alike i
+  have eq : differs cells (fun _ => none) = cells.varied := by
+    funext r
+    simp [differs, CellMap.varied]
+  rw [eq]
+  refine ⟨_, _, al.rest, alikeOf al.store.same ?_⟩
+  unfold order
+  rw [al.store.same]
+
 section Step
 
 variable [Code C P] {c : C} {env : Env} {cells : CellMap} {temps temps' : Temps} {start : ι → Root → Option Held}

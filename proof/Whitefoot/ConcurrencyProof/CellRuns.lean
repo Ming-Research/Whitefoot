@@ -83,6 +83,16 @@ structure Level (cells : CellMap) (start : ι → Root → Option Held) (m : Mac
   alike : ∀ i, ∃ ks ls, Vary cells.varied ks ls m (n i)
   shared : ∀ r F T, cells r = some (F, T) → Shared T F (fun i => start i r) fun i => (n i).store.root? r
 
+/-- Any stores agreeing off the cells suffice, even if a mark is absent
+from one store or the cells were written in different orders. -/
+theorem Level.of_stores {cells : CellMap} {start : ι → Root → Option Held} {m : Machine P}
+    {n : ι → Machine P} (rest : ∀ i, n i = { m with store := (n i).store })
+    (same : ∀ i, m.store.without cells.varied = (n i).store.without cells.varied)
+    (shared : ∀ r F T, cells r = some (F, T) → Shared T F (fun i => start i r) fun i => (n i).store.root? r) :
+    Level cells start m n := by
+  refine ⟨fun i => ⟨_, _, rest i, alikeOf (same i) ?_⟩, shared⟩
+  simp [order, Store.without]
+
 /-- The machines between an accumulating row and the release it owes: each holds
 its own old value in the temporary as well. -/
 structure Owing (cells : CellMap) (start : ι → Root → Option Held) (s : StrandId) (m : Machine P)
