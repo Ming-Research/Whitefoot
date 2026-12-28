@@ -1,3 +1,4 @@
+import Whitefoot.Realize
 import Whitefoot.OwnProofs.MemberObjects
 
 /-!
@@ -58,7 +59,6 @@ theorem same_start (entry : P) (args : List (String × Held)) (dest : Option Pla
   simp only [control, applyControl, own, show (projected m).counts = m.counts from rfl,
     show (projected m).store = m.store from rfl, projectStep, project_set, ← project_emit,
     project_counts, spawned, strand, new]
-  rfl
 
 theorem same_ret (results : List Owned) (here : f.readAct = f.act) :
     SameControl clock n env m st f rest (.ret results) accs eff := by
@@ -96,7 +96,6 @@ theorem same_ret (results : List Owned) (here : f.readAct = f.act) :
       | error => rfl
       | ok u =>
         simp only [Except.map, projectStep, project_set, strand, tail]
-        rfl
   | nil =>
     rw [show stack n [] = [] from rfl]
     apply project_if
@@ -115,5 +114,74 @@ theorem same_ret (results : List Owned) (here : f.readAct = f.act) :
       · rfl
     · simp only [project_last, projectStep, project_set]
       rfl
+
+
+/-- Entries of fresh activations interpret names in that activation. -/
+def EntryReadsOwn : Control P → Prop
+  | .call p .. | .tail p .. | .start p .. => ∀ a, PointReading.act p a = a
+  | _ => True
+
+/-- Every checked control except a launch takes a single projected step.
+A member can only make a call. Its resume point is checked by the member
+relation itself, while ordinary continuations stay in their own frame. -/
+theorem same_checked {ctl seen : Control P} {b : Body Ty} {fn k : Nat} {node : Node Ty}
+    (top : speaks n f rest)
+    (read : MemberControl.read b fn n f rest k node ctl = some seen)
+    (single : ∀ ms cells next, ctl ≠ .overlap ms cells next)
+    (entry : EntryReadsOwn ctl)
+    (continues : f.readAct = f.act → ∀ p ∈ ctl.continuations,
+      ({ f with point := p } : Frame P).readAct = f.act) :
+    SameControl clock n env m st f rest ctl accs eff := by
+  have here : match ctl with
+      | .call .. | .overlap .. => True
+      | _ => f.readAct = f.act := by
+    by_cases eq : f.readAct = f.act
+    · cases ctl <;> first | exact eq | trivial
+    · have different := beq_eq_false_iff_ne.mpr eq
+      cases ctl <;> first | exact True.intro | simp [MemberControl.read, different] at read
+  cases ctl with
+  | overlap ms cells next => exact (single ms cells next rfl).elim
+  | call p args dests resume =>
+    exact same_call clock n env m st f rest p args dests resume accs eff top read
+      (fun here => continues here resume (by simp [Control.continuations])) (entry _)
+  | goto next =>
+    exact same_goto clock n env m st f rest next accs eff here
+      (continues here next (by simp [Control.continuations]))
+  | ret results =>
+    exact same_ret clock n env m st f rest accs eff results here
+  | tail p args rel =>
+    exact same_tail clock n env m st f rest accs eff p args rel here (entry _)
+  | start p args dest next walk =>
+    exact same_start clock n env m st f rest accs eff p args dest next walk here
+      (continues here next (by simp [Control.continuations])) (fun s => entry (s, 0))
+  | join next =>
+    exact same_join clock n env m st f rest accs eff next here
+  | joinOne dest next =>
+    exact same_joinOne clock n env m st f rest accs eff dest next here
+  | create kind walk value dest next =>
+    exact same_create clock n env m st f rest accs eff kind walk value dest next here
+      (continues here next (by simp [Control.continuations]))
+  | share o dest next =>
+    exact same_share clock n env m st f rest accs eff o dest next here
+      (continues here next (by simp [Control.continuations]))
+  | close handle dest next =>
+    exact same_close clock n env m st f rest accs eff handle dest next here
+      (continues here next (by simp [Control.continuations]))
+  | scopeExit ends rel next =>
+    exact same_scopeExit clock n env m st f rest accs eff ends rel next here
+      (continues here next (by simp [Control.continuations]))
+  | atomicBegin o h next =>
+    exact same_atomicBegin clock n env m st f rest accs eff o h next here
+  | atomicEnd next =>
+    exact same_atomicEnd clock n env m st f rest accs eff next here
+      (continues here next (by simp [Control.continuations]))
+  | host fn args waits dest writes next =>
+    exact same_host clock n env m st f rest accs eff fn args waits dest writes next here
+      (continues here next (by simp [Control.continuations]))
+  | input dest next =>
+    exact same_input clock n env m st f rest accs eff dest next here
+      (continues here next (by simp [Control.continuations]))
+  | endExecution fn args status dest =>
+    exact same_endExecution clock n env m st f rest accs eff fn args status dest here
 
 end Kernel.InOrder
