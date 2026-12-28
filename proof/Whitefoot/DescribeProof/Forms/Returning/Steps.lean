@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Group
 import Whitefoot.DescribeProof.Forms.Returning.ListComplete
 import Whitefoot.DescribeProof.Forms.Returning.ListRows
 import Whitefoot.DescribeProof.Forms.Returning.Resuming
+import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
 import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
 import Whitefoot.DescribeProof.Forms.Returning.Waiting
 
@@ -27,8 +28,8 @@ variable (R src env start received m prior) in
 
 - `calls`: the one expression of a return or a propagation is a call.
 - `first`: the first item of a list is a call, and its row stops.
-- `moved`: the row reads what an earlier row moved out of a part, and it
-  propagates or the one expression of its return is a call.
+- `moved`: the row reads what an earlier row moved out of a part, and the one
+  expression it returns or propagates is a call.
 - `spent`: no valid reference goes into what a return of several values held,
   once its row ends.
 - `items`: what the rows of a list leave in its slots. -/
@@ -50,14 +51,15 @@ structure RowsLeft : Prop where
     declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
     ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
       stuckOwner why = some .operations → R.SiteReached src
-  moved : ∀ {s f strand fn s0 st0 inputs move},
+  moved : ∀ {s f strand fn s0 st0 inputs move e},
     Here R src m prior s f strand fn s0 st0 inputs →
     listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none →
     partMove? (scopeAt fn f.point.pos) s0.stmt = some move → f.point.phase = afterPartMove →
     openingGroup (R.params src) (R.stateParams src) (R.source src) f.point.fn move.stmt = .returning →
-    ¬ (move.stmt.prod = "return_stmt" ∧ ∀ e, move.stmt.kids.filter (·.prod == "expr") = [e] →
-      callOf (R.params src) (R.source src) e = none ∧
-        declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none) →
+    move.stmt.prod = "return_stmt" ∧ move.stmt.kids.filter (·.prod == "expr") = [e] ∨
+      propagated? move.stmt = some e →
+    ¬ (callOf (R.params src) (R.source src) e = none ∧
+      declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none) →
     PlainJump R src m f strand → ReturningStep R src m prior s f strand fn st0 inputs
   spent : ∀ {s f strand fn s0 st0 inputs move},
     Here R src m prior s f strand fn s0 st0 inputs →
@@ -124,23 +126,33 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
       (by obtain ⟨_, _, _⟩ := x; exact values (ListStage.stage (pt := f.point) (s0 := s0) stage).1) jumps
     intro es e dc eq item whole declared
     exact left.first h first (stage.trans (congrArg some eq)) item whole declared
-  · by_cases plain : move.stmt.prod = "return_stmt" ∧ ∀ e, move.stmt.kids.filter (·.prod == "expr") = [e] →
-        callOf (R.params src) (R.source src) e = none ∧
+  · have opening' : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name move.stmt = .returning := by
+      rw [← h.named]
+      exact opening
+    rcases (returning_opening opening').2 with ret | passes
+    · have kind := (partMove_prod moves).symm.trans ret
+      by_cases single : (move.stmt.kids.filter (·.prod == "expr")).length = 1
+      · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
+        by_cases plain : callOf (R.params src) (R.source src) e = none ∧
+            declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none
+        · have spent : HeldSpent R src m s f strand move :=
+            h.spent_return premises free (newest_reached ex) expressions writes none_ moves at_ kind only plain.1
+              plain.2 ((returning_opening opening').1 e (by simp [rowExprs, ret, only])).1 jumps
+          refine h.second_return premises free ex others expressions writes none_ moves at_ kind opening' ?_
+            (values kind) spent jumps
+          intro e' only'
+          obtain rfl : e = e' := (List.cons.inj (only.symm.trans only')).1
+          exact plain
+        · exact left.moved h none_ moves at_ opening (.inl ⟨ret, only⟩) plain jumps
+      · exact h.second_return premises free ex others expressions writes none_ moves at_ kind opening'
+          (fun e only => (single (by rw [only]; rfl)).elim) (values kind)
+          (left.spent h none_ moves at_ opening kind single) jumps
+    · obtain ⟨e, passed⟩ := Option.isSome_iff_exists.1 passes
+      by_cases plain : callOf (R.params src) (R.source src) e = none ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none
-    · have kind := (partMove_prod moves).symm.trans plain.1
-      have opening' : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name move.stmt = .returning := by
-        rw [← h.named]
-        exact opening
-      have spent : HeldSpent R src m s f strand move := by
-        by_cases single : (move.stmt.kids.filter (·.prod == "expr")).length = 1
-        · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
-          exact h.spent_return premises free (newest_reached ex) expressions writes none_ moves at_ kind only
-            (plain.2 e only).1 (plain.2 e only).2
-            (((returning_opening opening').1 e (by simp [rowExprs, plain.1, only])).1) jumps
-        · exact left.spent h none_ moves at_ opening kind single
-      exact h.second_return premises free ex others expressions writes none_ moves at_ kind opening' plain.2
-        (values kind) spent jumps
-    · exact left.moved h none_ moves at_ opening plain jumps
+      · exact h.second_outcome premises free ex others expressions writes none_ moves at_ opening' passed plain.1
+          plain.2 jumps
+      · exact left.moved h none_ moves at_ opening (.inr passed) plain jumps
 
 /-- The group takes the acts of its edges once `RowsLeft` holds. -/
 theorem returning_takes (premises : DescribePremises w permits src env start received) (covered : StepStaysCovered)

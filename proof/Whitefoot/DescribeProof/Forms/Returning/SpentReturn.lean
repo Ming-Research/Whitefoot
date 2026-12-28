@@ -95,6 +95,55 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop} {move : PartMove}
 
+/-- Of a second row that evaluates its one expression and then binds nothing, or
+closes with a write, no valid reference goes into a held binding. -/
+theorem Here.spent_value (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) {e : Tree}
+    (kids : RowKids (move.written e) s0.stmt) (exprs : rowExprs move.stmt = [e]) {fuel : Nat} {tag : String}
+    {found : List (Act (R.setting src)) × String}
+    (gives : exprActs (R.params src) (R.stateParams src) (R.source src) (secondReads R src fn f.point move)
+      (R.setting src).truth fuel tag e = some found) {k : Held → Row SourcePt}
+    (holds : Code.rowAt (R.code src) f.point f.act =
+      withExpr (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names fuel e k)
+    (rest : ∀ X, (∀ h, Quiet strand.reach (k h)) ∨
+      (∀ h, ClosesOff strand.reach X (k h)) ∧ ∀ v, Quiet strand.reach (k (.owned v)))
+    {t : Store} {events : List RowEvent} {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c) :
+    ∀ x ∈ heldNames move f.point.pos, Unselected (m.afterRow s t events).trace (.binding f.readAct x) := by
+  intro x mem
+  have written : DescribeProof.RootTypes.Written (move.written e) :=
+    row_written (root_of (stmt_derived premises.reads h.mem h.stands))
+      (by rw [kids.rows]; exact List.mem_singleton.2 rfl)
+  have first : (rowExprs move.stmt).headD (move.written e) = e := by
+    rw [exprs]
+    rfl
+  obtain ⟨z, there, rfl⟩ := held_name mem
+  rw [after_trace]
+  have gives' := gives
+  rw [← first] at gives'
+  obtain ⟨used, noExchange⟩ := second_value moves kids written gives'
+  rw [first] at used noExchange
+  have named : (secondReads R src fn f.point move).names.lookup z.1 = some (binderName z.1 f.point.pos) :=
+    held_lookup _ there
+  rcases rest (.binding f.readAct (binderName z.1 f.point.pos)) with quiet | ⟨closes, quiet⟩
+  · have spends : Spends strand.reach (.binding f.readAct (binderName z.1 f.point.pos))
+        (withExpr (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names fuel e k) := by
+      refine spends_expression h.reach_plain named (used z there) noExchange (fun v => quiet _) fun ak atom => ?_
+      have operands : operandsOf e = [.node "atom" ak] := by simp only [operandsOf, atom]
+      obtain ⟨a, inside, uses⟩ := used z there
+      rw [operands] at inside
+      rw [List.mem_singleton.1 inside] at uses
+      exact spends_slot h.reach_plain named uses quiet
+    have ran' := ran
+    rw [holds] at ran'
+    obtain ⟨pre, v, more, rfl, silent⟩ := spends _ _ _ _ _ ran'
+    exact unselected_emit (ExitHistory.recording (row_runs premises free reach h.ready h.at_).1) rfl rfl rfl silent
+  · exact spent_expression premises free reach h.ready h.at_ h.reach_plain named (used z there) noExchange quiet
+      closes holds ran
+
 /-- **A return of one expression over held values, which is no call, leaves no
 valid reference into a held binding.** -/
 theorem Here.spent_return (h : Here R src m prior s f strand fn s0 st0 inputs)
@@ -109,16 +158,15 @@ theorem Here.spent_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (object : objectOf (R.params src) (R.source src) e = none) (jumps : PlainJump R src m f strand) :
     HeldSpent R src m s f strand move := by
-  intro t events c ran x mem
+  intro t events c ran
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [second]
     decide
   have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
     ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
   obtain ⟨pi, fuel, stmt, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
-  have ret : pi.stmt.prod = "return_stmt" := by
-    rw [stmt]
-    exact (partMove_prod moves).trans kind
+  have prod : move.stmt.prod = "return_stmt" := (partMove_prod moves).trans kind
+  have ret : pi.stmt.prod = "return_stmt" := by rw [stmt, prod]
   have only : pi.stmt.kids.filter (·.prod == "expr") = [e] := by rw [stmt, one]
   have root := root_of (stmt_derived premises.reads h.mem h.stands)
   have restored := second_exprs moves (fun e he => row_written root he) kind one
@@ -126,18 +174,6 @@ theorem Here.spent_return (h : Here R src m prior s f strand fn s0 st0 inputs)
   have kids : RowKids (move.written e) s0.stmt := by
     rw [shape] at restored ⊢
     exact .returns ks restored.symm
-  have written : DescribeProof.RootTypes.Written (move.written e) := by
-    have rows : rowExprs s0.stmt = s0.stmt.kids.filter (·.prod == "expr") := by simp [rowExprs, kind]
-    refine row_written root ?_
-    rw [rows, ← restored]
-    exact List.mem_singleton.2 rfl
-  have first : (rowExprs move.stmt).headD (move.written e) = e := by
-    have prod : move.stmt.prod = "return_stmt" := (partMove_prod moves).trans kind
-    have rows : rowExprs move.stmt = [e] := by simp [rowExprs, prod, one]
-    rw [rows]
-    rfl
-  obtain ⟨z, there, rfl⟩ := held_name mem
-  rw [after_trace]
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) (secondReads R src fn f.point move)
       (R.setting src).truth fuel s!"{f.point.pos}.{0} {"value"}" e with
   | none =>
@@ -145,33 +181,11 @@ theorem Here.spent_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     refine absurd ?_ row.some_
     simp only [stmtEdges, early0, test, ret, only, declared, object, gives, Option.getD_none, ↓reduceIte]
   | some found =>
-    have holds : Code.rowAt (R.code src) f.point f.act =
-        withExpr (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names fuel e fun h =>
-          returningRow (R.params src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ f.readAct pi.stmt [h] := by
-      rw [source, rowEq f.act, ← h.own,
-        one_row ret only (no_tail gives fn) call object (no_instance gives fn.name none), row.scope, row.fuels]
-    have gives' := gives
-    rw [← first] at gives'
-    obtain ⟨used, noExchange⟩ := second_value moves kids written gives'
-    rw [first] at used noExchange
-    have named : (secondReads R src fn f.point move).names.lookup z.1 = some (binderName z.1 f.point.pos) :=
-      held_lookup _ there
-    rcases returning_closes (X := .binding f.readAct (binderName z.1 f.point.pos)) h.reach_plain (R.params src)
-        (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ f.readAct pi.stmt with quiet | ⟨closes, quiet⟩
-    · have spends : Spends strand.reach (.binding f.readAct (binderName z.1 f.point.pos))
-          (withExpr (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names fuel e fun h =>
-            returningRow (R.params src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ f.readAct pi.stmt [h]) := by
-        refine spends_expression h.reach_plain named (used z there) noExchange (fun v => quiet _) fun ak atom => ?_
-        have operands : operandsOf e = [.node "atom" ak] := by simp only [operandsOf, atom]
-        obtain ⟨a, inside, uses⟩ := used z there
-        rw [operands] at inside
-        rw [List.mem_singleton.1 inside] at uses
-        exact spends_slot h.reach_plain named uses quiet
-      have ran' := ran
-      rw [holds] at ran'
-      obtain ⟨pre, v, more, rfl, silent⟩ := spends _ _ _ _ _ ran'
-      exact unselected_emit (ExitHistory.recording (row_runs premises free reach h.ready h.at_).1) rfl rfl rfl silent
-    · exact spent_expression premises free reach h.ready h.at_ h.reach_plain named (used z there) noExchange quiet
-        closes holds ran
+    refine h.spent_value premises free reach moves kids (by simp [rowExprs, prod, one]) gives
+      (k := fun h =>
+        returningRow (R.params src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ f.readAct pi.stmt [h]) ?_
+      (fun _ => returning_closes h.reach_plain _ _ _ _ _ _) ran
+    rw [source, rowEq f.act, ← h.own,
+      one_row ret only (no_tail gives fn) call object (no_instance gives fn.name none), row.scope, row.fuels]
 
 end Kernel.FormsProof

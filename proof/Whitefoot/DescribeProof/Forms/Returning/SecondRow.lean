@@ -304,6 +304,19 @@ theorem second_plain (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) {pos
         exact h.symm.trans (outright_back (a := .node "atom" [.node "borrow_expr" [o, q]]) reads hf atoms inside value)
       · cases shape
 
+/-- What a second row holds stands for the atoms of the source. -/
+theorem Here.held_atoms (h : Here R src m prior s f strand fn s0 st0 inputs) (reads : R.Reads src)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) : HeldAtoms move.held := by
+  have mem : move ∈ heldMoves (R.params src) (R.source src) fn f.point.pos f.point.phase := by
+    unfold heldMoves
+    rw [h.stands]
+    dsimp only
+    rw [← h.named, none_]
+    exact Option.mem_toList.2 moves
+  have held := held_reads (body_derived reads h.mem) h.stands mem
+  exact fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩
+
 /-- **A return of values that a part move held**, none of which is given by a
 call. -/
 theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
@@ -328,15 +341,7 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     refine h.return_typed premises.accepts premises.reads kind ?_
     rw [← written]
     exact List.mem_map_of_mem mem
-  have atoms : HeldAtoms move.held := by
-    have mem : move ∈ heldMoves (R.params src) (R.source src) fn f.point.pos f.point.phase := by
-      unfold heldMoves
-      rw [h.stands]
-      dsimp only
-      rw [← h.named, none_]
-      exact Option.mem_toList.2 moves
-    have held := held_reads (body_derived premises.reads h.mem) h.stands mem
-    exact fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩
+  have atoms := h.held_atoms premises.reads none_ moves
   have plain : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none := by
     intro e mem
     refine second_plain premises.reads h.mem atoms (by simpa using (List.mem_filter.1 mem).2) (inside e mem)
