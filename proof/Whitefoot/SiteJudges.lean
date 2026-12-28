@@ -864,11 +864,11 @@ def ctx : MemberCtx :=
   let cells := cellsOf prm src l.f l.outer .certificate [.iteration l.loop]
   .of prm src l.f l.outer (.iteration l.loop) (cells.map (·.root)) (withheld := l.withheld)
 
-/-- The certified loop as the judgment reads it. An iteration that binds a
-reference variable of the code around it has no view (`memberOf`). -/
+/-- The certified loop as the judgment reads it. Its iteration must pass
+the same binding check as in `memberOf`. -/
 def view : Option (CertifiedLoop SitePlace) := do
   let steps ← l.steps
-  if (l.ctx prm src).bindsReference then none
+  if (l.ctx prm src).bindsUnread then none
   else return { iteration := (l.ctx prm src).view, steps, location := l.location }
 
 /-- The certified loop with what its iteration withholds: what rests on an
