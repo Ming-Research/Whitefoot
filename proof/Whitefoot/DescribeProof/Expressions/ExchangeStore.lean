@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.ExchangeRecords
-import Whitefoot.DescribeProof.Forms.Writing
+import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
 
 /-!
 # Writing the two saved values and returning unit [OP-11]
@@ -39,7 +39,8 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
       (acc ++ changeRecords p (some y)) q (some x) v)
     (kept' : KeepsReferences ((st.perform i).perform j) f.readAct v last)
     (first : ∀ z, held z → CoversUnder (R.setting src) st a z → l.Is st a z p)
-    (second : ∀ b out, ActsTaken (R.setting src) st [i] a b held out → b.store = mid → b.place = a.place →
+    (other : ∀ z, held z → CoversUnder (R.setting src) st a z → r.Is st a z q)
+    (second : (r.through ≠ none ∨ r.path ≠ []) → ∀ b out, ActsTaken (R.setting src) st [i] a b held out → b.store = mid → b.place = a.place →
       InRow R src m prior s f (acc ++ changeRecords p (some y)) [j, .lit result .unit ty] (st.perform i) b out →
       ∀ z, out z → CoversUnder (R.setting src) (st.perform i) b z → r.Is (st.perform i) b z q) :
     let acts := [i, j, Act.lit result .unit ty]
@@ -55,9 +56,20 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
     Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp formed).1, rfl⟩
   have saved : Saved (st.perform i) b after left x :=
     FormsProof.valued_kept h.laws taken wf fi (rootless_one (writing_rootless _ _ _ _ wi)) sx
+  have target : ∀ z, after z → CoversUnder (R.setting src) (st.perform i) b z → r.Is (st.perform i) b z q := by
+    by_cases simple : r.through = none ∧ r.path = []
+    · intro z hz covers
+      obtain ⟨v, hv, before, _, same, _, _, _, _, _, _, change⟩ :=
+        exchange_wrote h.laws wf wi (RootTypes.formed_one fi) taken places (p := p) (y := y) (by rw [store]; exact one)
+          (fun u hu cu => (FormsProof.writing_written wi (first u hu cu) (sy u hu cu)).1) hz covers
+      exact exchange_whole h.laws wf before same change simple.1 simple.2 (other v hv before)
+    · refine second ?_ b after taken store places next
+      by_cases direct : r.through = none
+      · exact .inr fun whole => simple ⟨direct, whole⟩
+      · exact .inl direct
   obtain ⟨c, out, written, final, placed, valid', done⟩ :=
     exchange_write writes ready found next tj (fun z hz covers =>
-      FormsProof.writing_written wj (second b after taken store places next z hz covers) (saved z hz covers))
+      FormsProof.writing_written wj (target z hz covers) (saved z hz covers))
       made' kept' (by rw [store]; exact two)
   let S := (st.perform i).perform j
   obtain ⟨well, lit⟩ := done.1.formed h.accepts h.reads h.laws
