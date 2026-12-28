@@ -134,6 +134,20 @@ def NamedInstanceSound : Prop :=
     (∀ v ∈ vals, ∃ z, evalInt σ f v = some z) →
     holdsRange σ f c → Holds σ f (rangeInstance c [] vals)
 
+/-- Substitution into a formed range, including a carried type range
+whose receiver has already been replaced with its captured name. A
+postcondition may distinguish the entry version and is excluded. -/
+def FormedRangeInstanceSound : Prop :=
+  ∀ (σ : RelSetting) (f : RelFrame σ) (ctx : PlaceCtx σ) (k : PlaceKind) (c : RangeClause)
+    (vals : List Term),
+    k ≠ .postcondition →
+    rangeFailure σ ctx k [] c = none →
+    σ.IntsHaveNoParts →
+    (c.binders.map (·.var)).Nodup →
+    vals.length = c.binders.length →
+    (∀ v ∈ vals, ∃ z, evalInt σ f v = some z) →
+    holdsRange σ f c → Holds σ f (rangeInstance c [] vals)
+
 /-! ## Proofs -/
 
 section Proofs
