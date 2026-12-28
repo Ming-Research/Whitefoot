@@ -77,7 +77,10 @@ def instanceStop (short : Bool) : Option (Nat × Nat × String × String) := do
   let (src, rd, s, q) ← reading false "f(a: c, b: p^[i][q^]);"
   let (_, a, _) ← third 5 false q
   let call ← s.stmt.own.find? (·.prod == "call")
-  let t : CallTarget := { name := "f", copy := true, kind := .host "f" [] false,
+  let t : CallTarget := {
+    name := "f"
+    copy := true
+    kind := .host "f" [] false
     params := if short then [("a", .owned)] else [("a", .owned), ("b", .owned)] }
   let prm := { Fixture.params with callee := fun _ _ => .external "f", target := fun _ _ => some t }
   let (target, actual) ← instanceOf? prm src "pick" none (.node "expr" [call])
