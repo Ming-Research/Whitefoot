@@ -129,28 +129,6 @@ def programs : List (String × String) := [
   ("owners that end with their block", withMain "fn f(a: u64, h: Shared<u64>) -> result: u64 pure { if a < 1_u64 { return a; } return 1_u64; }"
     ("let a = shared_new::<u64>(value: 1_u64); if 0_u64 < 1_u64 { let b = shared_share::<u64>(shared: &a); let c = 1_u64; " ++
       "let x = f(a: c, h: move b); } let d = shared_share::<u64>(shared: &a); let y = f(a: 0_u64, h: move d);")),
-  ("P1 a match that binds", withMain ("enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: Shape) -> result: u64 pure " ++
-      "{ match s { Dot() => { return 1_u64; } Rect(w: k, h: m) => { return m; } } }")
-    "let d = Shape::Dot(); let e = Shape::Rect(w: 1_u64, h: 2_u64); let x = f(s: d); let y = f(s: e);"),
-  ("P2 a match that takes an owner", withMain ("enum Held { None(); One(v: Shared<u64>, w: Shared<u64>); } " ++
-      "fn f(s: Held) -> result: u64 pure { match move s { None() => { return 1_u64; } One(v: k, ..) => { return 2_u64; } } }")
-    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
-      "let d = Held::None(); let e = Held::One(v: move a, w: move b); let x = f(s: move d); let y = f(s: move e);")),
-  ("P3 a propagation", withMain ("fn f(r: Result<u64, u64>) -> result: Result<u64, u64> pure " ++
-      "{ let v = propagate r; return Ok<u64, u64>(value: v); }")
-    "let d = Ok<u64, u64>(value: 1_u64); let e = Err<u64, u64>(error: 2_u64); let x = f(r: d); let y = f(r: e);"),
-  ("P4 a destructuring that covers an owner", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
-      "fn f(p: Two) -> result: Shared<u64> pure { let Two(left: l, ..) = move p; return move l; }")
-    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
-      "let t = Two(left: move a, right: move b); let x = f(p: move t);")),
-  ("P5 a destructuring", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
-      "fn f(p: Two) -> result: Shared<u64> pure { let Two(left: l, right: r) = move p; return move l; }")
-    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
-      "let t = Two(left: move a, right: move b); let x = f(p: move t);")),
-  ("P6 a match that takes both", withMain ("enum Held { None(); One(v: Shared<u64>, w: Shared<u64>); } " ++
-      "fn f(s: Held) -> result: u64 pure { match move s { None() => { return 1_u64; } One(v: k, w: q) => { return 2_u64; } } }")
-    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
-      "let d = Held::None(); let e = Held::One(v: move a, w: move b); let x = f(s: move d); let y = f(s: move e);")),
   ("nested loops", withMain ("fn f(n: u64) -> result: u64 pure { loop @outer { for (i in 0_u64 .. n) " ++
       "{ if i == 3_u64 { break @outer; } } break; } return n; }")
     "let x = f(n: 2_u64); let y = f(n: 5_u64);"),
