@@ -65,9 +65,9 @@ theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs)
     | some ts => exact ⟨ts, rfl⟩
   obtain ⟨running, strand', found, _, owes, mode, callers, frames⟩ := h.ready
   obtain rfl := Option.some.inj (h.at_.symm.trans found)
-  rcases CallScope.row_reference (R := w.realized src env entryStart received)
+  rcases CallScope.row_reference (R := (w.realized src env entryStart received).run)
       (Others.owned_reached premises free reach).1
-      ⟨reach, running, h.at_, owes, mode, callers, frames⟩ row root targets with before | ⟨⟨y, name⟩, _⟩
+      (Realized.run_running.mpr ⟨reach, running, h.at_, owes, mode, callers, frames⟩) row root targets with before | ⟨⟨y, name⟩, _⟩
   · refine kept.placed s f h.ready st0 h.state r' mem' q at_ (.inr ⟨held, ?_, refers⟩)
     have same : a.store.root? q.root = m.store.root? q.root := (reference_whole there refers).trans before.symm
     unfold Store.get? at there ⊢
@@ -93,11 +93,14 @@ theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain rfl := Option.some.inj (h.at_.symm.trans found)
   have run : RunningFrame (R.started src entryStart received) env m s strand f :=
       ⟨reach, running, h.at_, owes, mode, callers, frames⟩
-  obtain ⟨_, _, node, _⟩ := realizes_at (codeRealizes premises.accepts premises.ownership free) run
-  have none_ := (noPercent (R := w.realized src env entryStart received)
+  have owned := (Others.owned_reached premises free reach).1
+  have runningRow : (w.realized src env entryStart received).run.Running m s strand f :=
+    Realized.run_running.mpr run
+  obtain ⟨_, _, node, _⟩ := realizes_at owned.1 runningRow
+  have none_ := (noPercent (R := (w.realized src env entryStart received).run)
     (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
     (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree)
-    (Others.owned_reached premises free reach).1 run node row start).2
+    owned runningRow node row start).2
   rw [h.own]
   rcases DescribeProof.RootsLive.emptied_or (.binding f.act x) ((RowEvent.accesses owed).map (·.place)) t with
     empty | alike
