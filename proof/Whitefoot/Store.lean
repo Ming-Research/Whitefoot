@@ -471,6 +471,13 @@ def placeExists (s : Store) (p : Place) : Bool :=
        | some (.owned (.keyed _)) => true
        | _ => false)
 
+/-- Whether a reference can be formed to a place [REF-1]: it exists and its
+root holds a value, complete or not. A place below its root exists only where
+the root holds one, so this asks more than `placeExists` of a whole root
+alone. -/
+def borrowedThere (s : Store) (p : Place) : Bool :=
+  s.placeExists p && s.holds ⟨p.root, []⟩
+
 /-- The store with a root holding `h`, or nothing. -/
 def setRoot (s : Store) (r : Root) (h : Option Held) : Store :=
   let rest := s.roots.filter (·.1 != r)

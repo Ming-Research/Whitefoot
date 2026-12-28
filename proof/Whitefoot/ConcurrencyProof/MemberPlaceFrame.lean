@@ -773,6 +773,29 @@ theorem exists_iff (s : Store) (p : Place) :
     have dl : (l ++ [j]).dropLast = l := by simp
     change hasPart s ⟨r, (l ++ [j]).dropLast⟩ j = true ↔ _
     rw [dl]
+
+/-- `Store.borrowedThere` asks that the place exists, and of a whole root that
+it holds a value. -/
+theorem borrowed_iff (s : Store) (p : Place) :
+    s.borrowedThere p = true ↔ s.placeExists p = true ∧ (p.path = [] → s.holds p = true) := by
+  unfold Store.borrowedThere
+  rw [Bool.and_eq_true]
+  refine and_congr_right fun here => ⟨fun whole empty => ?_, fun whole => ?_⟩
+  · obtain ⟨r, path⟩ := p
+    obtain rfl : path = [] := empty
+    exact whole
+  · by_cases empty : p.path = []
+    · obtain ⟨r, path⟩ := p
+      obtain rfl : path = [] := empty
+      exact whole rfl
+    · have held := ((exists_iff s p).mp here).2.1 0 (List.length_pos_iff.mpr empty)
+      rwa [List.take_zero] at held
+
+/-- Below a root a reference can be formed wherever the place exists. -/
+theorem borrowed_of_steps {s : Store} {p : Place} (steps : p.path ≠ []) :
+    s.borrowedThere p = s.placeExists p :=
+  Bool.eq_iff_iff.mpr ⟨fun h => ((borrowed_iff s p).mp h).1,
+    fun h => (borrowed_iff s p).mpr ⟨h, fun empty => absurd empty steps⟩⟩
     exact ⟨fun h l' j' e => by obtain ⟨rfl, rfl⟩ := snoc_inj e; exact h, fun h => h l j rfl⟩
 
 /-- The place one step below another exists where that one exists and holds
