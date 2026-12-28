@@ -575,9 +575,9 @@ theorem sourceAt_saved (hl : StateLaws σ) (hpar : ParentAt proj p parent) (hin 
         cases he : t.path.isEmpty with
         | true => rw [he] at hn; exact hn
         | false =>
-          rw [he, Bool.false_eq_true, ite_false] at hn
+          rw [he, ite_eq_right (by decide : ¬ false = true)] at hn
           obtain ⟨m, hm, ok⟩ := (Option.any_eq_true _ _).1 hn
-          rw [ite_eq_right (by decide : ¬ false = true), same_selected same S baseTy parent hm]
+          rw [ite_eq_right (by decide : ¬ false = true), same_selected same S baseTy _ hm]
           exact ok
       · rw [num] at hn; cases hn
     have ordinary : t.entriesLength = false := by simpa using num
