@@ -1783,6 +1783,7 @@ import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
+import Whitefoot.DescribeProof.WaysKept.Addresses
 import Whitefoot.DescribeProof.WaysKept.Arguments
 import Whitefoot.DescribeProof.WaysKept.BelowArgument
 import Whitefoot.DescribeProof.WaysKept.Bridge
