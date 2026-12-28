@@ -29,6 +29,18 @@ def counts (prm : RowParams) (text : String) : Option (List (SPos × Bool)) :=
     (headerInputs c (stateAt c ObligationProblem.derives)).filterMap fun (q, _, h, entering, input) =>
       if h.counted.isSome then some (q.pos, h.countsIn entering input) else none
 
+/-- Whether each place other than a counter a loop's header lists, taken from the list, is
+one some next input shows as written. -/
+def missesNone (prm : RowParams) (text : String) : Bool :=
+  (treeOf text).any fun tree =>
+    let σ := tracedOf (typeDeclsOf tree)
+    let c : SrcCode σ := Kernel.srcCode prm (tracedParams tree) (readSource tree)
+    let rows := headerInputs c (stateAt c ObligationProblem.derives)
+    let short := rows.flatMap fun (q, _, h, entering, input) =>
+      ((withoutPlace h).filter fun w => (h.counted.map (·.root)) != some w.1).map fun (r, _, less) =>
+        (q, r, (less.unlisted entering input).contains r)
+    !short.isEmpty && short.all fun (q, r, _) => short.any fun (q', r', shown) => q' == q && r' == r && shown
+
 def allCount (prm : RowParams) (text : String) : Bool :=
   (counts prm text).any fun cs => !cs.isEmpty && cs.all (·.2)
 
@@ -98,6 +110,19 @@ def writtenInside : String := program ""
 #guard allCount DeclaredPlaces.params writtenInside
 #eval expectRun "writtenInside" (fun bs => keptAt [3] 2 bs && keptAt [3, 0, 2] 4 bs)
   (visitsAlong DeclaredPlaces.params writtenInside)
+
+/-- An inner loop that writes through a reference its own body binds, to one of two
+bindings. The states say which, so the inner header does not list the outer counter. -/
+def joinedInside : String := program ""
+  ["  let k = 1_u64;", "  let m = 5_u64;", "  let n = 6_u64;", "  for (i in 0_u64..2_u64) {",
+   "    for (j in 0_u64..2_u64) {", "      let w = &k;", "      if j == 1_u64 {", "        set w = &n;",
+   "      } else {", "        set w = &k;", "      }", "      set w^ = i;", "    }", "  }",
+   "  let e = k;", "  let g = m;"]
+
+#guard allCount DeclaredPlaces.params joinedInside
+#guard missesNone DeclaredPlaces.params joinedInside
+#eval expectRun "joinedInside" (fun bs => keptAt [3] 2 bs && keptAt [3, 0, 0] 4 bs)
+  (visitsAlong DeclaredPlaces.params joinedInside)
 
 /-- A part taken out through a reference and put back. -/
 def renewed : String := program ("nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
