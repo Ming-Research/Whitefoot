@@ -325,7 +325,7 @@ example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List 
     (listed : (SPt.of f.point, some T, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (origin : EdgeFrom R src m prior s f T a held)
     (taken : ActsTaken (R.setting src) T pre a b held out)
-    {w : SValuation} (given : out w) (cover : CoversUnder (R.setting src) (T.applyAll pre) b w) :
+    {w : SValuation} (output : out w) (cover : CoversUnder (R.setting src) (T.applyAll pre) b w) :
     let S := T.applyAll pre
     ∃ made, ∀ (ref : String) (t : RefTarget) (g : Held),
       (heldReferenceValid S b w ref = true ∧ S.holdersOf ref ≠ []) ∨ S.canon ref ∈ madeAfter T made pre →
@@ -337,7 +337,7 @@ example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List 
       t.capture ≠ .plain →
       heldWithin (R.setting src) S w t (t.capture.source (S.canon ref)) = true := by
   obtain ⟨made, _, within_⟩ :=
-    source_within_prefix know accepts types trace point step listed origin taken given cover
+    source_within_prefix know accepts types trace point step listed origin taken output cover
   exact ⟨made, fun _ _ _ available known refer one content _ => within_ available known refer one content⟩
 
 end Kernel.DescribeProof.SavedPlaces
