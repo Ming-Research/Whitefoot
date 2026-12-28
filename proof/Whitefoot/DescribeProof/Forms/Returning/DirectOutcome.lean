@@ -29,10 +29,7 @@ theorem Here.direct_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
     {e : Tree} (passed : propagated? pi.stmt = some e)
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
-    (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts →
-      Along R src m prior s f st0 inputs acts b out →
-      ∀ next acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next b.store acc →
-        Spares (st0.applyAll acts) f.readAct b (outcomeName f.point.pos))
+    (others : OthersKeep R src env m prior)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := row_propagation premises.reads h.mem h.stands
     (by rw [statement]; exact Option.isSome_iff_exists.2 ⟨e, passed⟩)
@@ -74,6 +71,7 @@ theorem Here.direct_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
     (by rw [written_eq]; exact inside) call declared object (ty := ty) (by rw [first]; exact type)
     (premises.reads.places.outcomes fn h.mem (f.point.pos, s0)
       (List.mem_filterMap.2 ⟨f.point.pos, here, by rw [h.stands]; rfl⟩) _ _ prop type)
-    spares (machine_before premises.reads h.mem ⟨"%outcome", by decide, f.point.pos, rfl⟩) fresh begun
+    (h.outcome_spared others (machine_plain premises free (newest_reached ex)))
+    (machine_before premises.reads h.mem ⟨"%outcome", by decide, f.point.pos, rfl⟩) fresh begun
 
 end Kernel.FormsProof

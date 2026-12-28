@@ -1559,6 +1559,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Single
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.Forms.Returning.Several
 import Whitefoot.DescribeProof.Forms.Returning.Filled
+import Whitefoot.DescribeProof.Forms.Returning.OutcomeActs
 import Whitefoot.DescribeProof.Forms.Returning.Propagating
 import Whitefoot.DescribeProof.Forms.Returning.After
 import Whitefoot.DescribeProof.Forms.Returning.Lists

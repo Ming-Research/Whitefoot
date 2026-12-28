@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Forms.Returning.Aside
+import Whitefoot.DescribeProof.Forms.Returning.OutcomeActs
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.Forms.Returning.Single
 
@@ -755,9 +755,7 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     {ty : (R.setting src).Ty} (type : rd.exprTy e = some ty)
     (read : ∀ w, (R.setting src).typed w ty = true → OutcomeRead (R.setting src) (R.params src) (R.source src) ty
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
-    (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
-      (∀ next acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next b.store acc →
-        Spares (st0.applyAll acts) f.readAct b (outcomeName pos)))
+    (spares : Spares st0 f.readAct (R.reading src m prior s f) (outcomeName pos))
     (late : ∀ pos', outcomeName pos ∉ rootsBefore fn pos')
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x.text pos ∧ y ≠ outcomeName pos)
@@ -804,15 +802,17 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
       gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type
     cases o with
     | owned w =>
-      have fits : typedHeld (R.setting src) (.owned w) ty = true := by
-        obtain ⟨after, there⟩ := edge
-        obtain ⟨_, u, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed
-          (row.formed _ after there) along.admits
-        exact (says u holds covers).2 ty type
+      obtain ⟨after, there⟩ := edge
+      have formed := row.formed _ after there
+      obtain ⟨_, u, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed along.admits
+      have fits : typedHeld (R.setting src) (.owned w) ty = true := (says u holds covers).2 ty type
+      have outcome := read w (Bool.and_eq_true_iff.1 fits).2
+      have eating := outcome_eats row.laws row.wellFormed gives formed (says u holds covers).1 outcome
+      have edge : OnEdge R src f st0 acts := ⟨after, there⟩
       exact settles h row (.inl rfl) kind (by rw [passed]; rfl) edges rootless edge along (aside := []) (fun _ mem => by cases mem) stood.path
         (.refl _) stood.valid typed
-        (fun u holds covers => (says u holds covers).1) fits (read w (Bool.and_eq_true_iff.1 fits).2)
-        (spares acts b out edge rootless along _ _ stood.path) late
+        (fun u holds covers => (says u holds covers).1) fits outcome
+        (spares.after_eating row.laws along.taken row.wellFormed formed along.admits eating) late
         (fun _ mem => by cases mem) fresh
     | _ => exact does_outside fun owner => absurd owner forwarded_apart
 
