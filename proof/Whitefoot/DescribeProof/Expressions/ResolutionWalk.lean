@@ -14,6 +14,15 @@ namespace Kernel.DescribeProof
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- Remove the fetch and the binder write by their positions, even if
+the fetch is of a place already encountered during resolution. -/
+theorem resolution_count (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+    (only : d.node.evs = [.atomicBegin n p guard]) {es : List RowEvent} {fetch bind : Access}
+    (events : RowEvent.accesses d.events = RowEvent.accesses es ++ [fetch, bind]) :
+    (RowEvent.accesses es).length = (resolveAccesses d.widths d.context d.input p).length := by
+  have count := d.access_count
+  simpa [events, only, nodeAccesses, nodeAccessesFrom, evAccesses] using count
+
 theorem resolution_prefix (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
@@ -76,7 +85,7 @@ theorem resolution_again {r : StrandReach} {start row : Row SourcePt} {s u : Sto
 /-- The entry row and the walk with the stopping continuation have
 the same records. Recover validity at the waiting frame from the
 holder at each cut of the entry row. -/
-theorem resolution_walk (d : RowPart C SourcePt Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty) (headers : HeadersMatchTheirStatements d.R)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n p guard])
