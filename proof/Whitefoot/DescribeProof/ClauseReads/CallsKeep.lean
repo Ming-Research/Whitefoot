@@ -64,7 +64,7 @@ theorem call_step (at' : w.At m) (h : R.run.StepFrom m s st m') (direct : Direct
   subst same
   have deep := call_deep at' st found
   obtain ⟨above, g, shape, _⟩ := at'.parts found
-  obtain ⟨X, now, move⟩ := own_move h direct
+  obtain ⟨X, now, move⟩ := own_move h (direct.onRun R)
   have stays : st.frames.length ≤ X.frames.length →
       ∀ x, m'.strand? w.call.strand = some x → w.call.depth < x.frames.length := fun le x there => by
     obtain rfl := Option.some.inj (now.symm.trans there)
@@ -144,7 +144,7 @@ theorem call_lasts (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
     have straight := direct m0 before (List.suffix_refl _)
     have path := ih m0 older shorter (fun i rest sub' => direct i rest (sub'.trans (List.suffix_cons _ _))) fun i rest sub' => idle i rest (sub'.trans (List.suffix_cons _ _))
     have reach := newest_reached older
-    have now := (at'.steps start path (good m0 reach) fun empty => by rw [below] at empty; cases empty).1
+    have now := (at'.steps start (path.onRun R) (good m0 reach) fun empty => by rw [below] at empty; cases empty).1
     rcases call_goes good now reach step straight with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
     · exact above_snoc path step straight deep
     · rw [below] at frames
@@ -175,9 +175,9 @@ theorem call_returns (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
     have path := call_lasts good at' below start later m older shorter
       (fun i rest sub' => direct i rest (sub'.trans (List.suffix_cons _ _))) idle
     have goes : w.below = [] → m.ended = none := fun empty => by rw [below] at empty; cases empty
-    have now := (at'.steps start path (good m reach) goes).1
+    have now := (at'.steps start (path.onRun R) (good m reach) goes).1
     rcases call_goes good now reach step straight with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
-    · have still := (at'.steps start (above_snoc path step straight deep) last fun empty => by
+    · have still := (at'.steps start ((above_snoc path step straight deep).onRun R) last fun empty => by
         rw [below] at empty; cases empty).1
       exact absurd acts (caller_waits last still below)
     · rw [below] at frames
@@ -254,7 +254,7 @@ theorem callsKeepReads : CallsKeepReads := by
     subst strand
     obtain ⟨m, st', g', store', evs', out₁, reached, path, back, pending', mode', frames', res'⟩ :=
       call_returns good tracked.during below ex' direct sub acts quiet
-    have still := tracked.steps fixed reach₁.2.2.1 path reached fun empty => by rw [below] at empty; cases empty
+    have still := tracked.steps fixed reach₁.2.2.1 (path.onRun Q) reached fun empty => by rw [below] at empty; cases empty
     obtain ⟨held, valid'⟩ := still.returned fixed back pending' mode' frames' below res'
     exact .inr ⟨ref, v, ts, held, fixed.targets, valid'⟩
 

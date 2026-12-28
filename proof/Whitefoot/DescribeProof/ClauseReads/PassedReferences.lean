@@ -20,6 +20,21 @@ A frame ready to execute a row is read in its own activation
 
 namespace Kernel
 
+namespace CallWrites
+
+variable {C P Ty : Type} [Code C P] {m n : Machine P}
+
+theorem Direct.onRun (R : Realized C P Ty) (h : Direct R.code R.env m) : RunDirect R.run m :=
+  ⟨fun _ _ _ _ _ _ _ _ run => h.rows (Realized.run_running.mp run), h.drops⟩
+
+theorem DirectPath.onRun (R : Realized C P Ty) {s : StrandId} {d : Nat}
+    (path : DirectPath R.code R.env s d m n) : RunDirectPath R.run s d m n := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ src step deep direct _ ih => exact .step _ _ _ src step deep (direct.onRun R) ih
+
+end CallWrites
+
 namespace ClauseReads
 
 open DescribeProof ReadyArrivalsProof
@@ -180,6 +195,7 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   have running := (Realized.run_running (R := w.realized src env start received)
     (m := n) (s := s) (st := under) (f := k)).mpr
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+  have path := CallWrites.DirectPath.onRun (w.realized src env start received) path
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames waits
   have kept := CallWrites.passed_kept from_ pending mode stack row.row point caller atNode last called body

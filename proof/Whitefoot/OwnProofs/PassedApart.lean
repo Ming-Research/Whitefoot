@@ -306,7 +306,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
     {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : b.params[j + callOffset e]? = some (x, t, .ref)) (passed : (entryName x, v) ∈ args)

@@ -115,7 +115,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
       Fixed ⟨s, st₀.frames.length, f₁.act, callee⟩ R
         (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b) b m₁ := by
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, _, bound, fresh, stacks, selected⟩ :=
-    entry_places_selected after.1 run₀ point₀ row hb' hn' last called step
+    entry_places_selected after.1 run₀ point₀ row hb' hn' last called (SeqRun.At.ran run₀ step)
   have pos : 0 < f₁.act.2 := by
     rw [fresh]
     exact run₀.1.1.inv.first _

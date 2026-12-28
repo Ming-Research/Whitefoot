@@ -202,7 +202,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
       obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
       obtain ⟨_, ⟨st, here, _⟩, _⟩ := stepStrand_next_shape taken
       have from_ : R.run.StepFrom m t st n := ⟨reach, run.agree, here, byStep, run.share, run, next.2.2.2.2, step⟩
-      obtain ⟨⟨X, now, move⟩, starts⟩ := CallWrites.step_strands from_ (direct m before (List.suffix_refl _))
+      obtain ⟨⟨X, now, move⟩, starts⟩ := CallWrites.step_strands from_ ((direct m before (List.suffix_refl _)).onRun R)
       by_cases same : s = t
       · subst same
         obtain rfl : x = X := Option.some.inj (found.symm.trans now)

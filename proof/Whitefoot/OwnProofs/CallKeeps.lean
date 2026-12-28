@@ -424,7 +424,7 @@ private theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w 
 /-- The places frames of the call save stay off the reference: a step saves a new
 one only where the running row makes a call. -/
 private theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m) :
+    (direct : RunDirect R m) :
     ∀ y, m'.strand? w.call.strand = some y → ∀ up, y.frames = up ++ w.below → ∀ k ∈ up, ∀ d ∈ k.dests,
       d.root ≠ r₀ ∧ ∀ z, Names v z → Protected d z := by
   intro y there up shape k hk d hd
@@ -550,7 +550,7 @@ private theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ 
 /-- A step of any strand that leaves the callee on its stack leaves the reference
 as it was. -/
 theorem Tracked.step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m)
+    (direct : RunDirect R m)
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
     (goes : w.below = [] → m'.ended = none) : Tracked w S r₀ v m' := by
   obtain ⟨next, new, grows, all⟩ := t.during.step h direct stays goes
@@ -619,7 +619,7 @@ theorem Tracked.produce (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (
 /-- So does the call as far as it goes. -/
 theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
     (start : R.At m)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (path : RunDirectPath R w.call.strand w.call.depth m n) (reach : R.Reached n)
     (goes : w.below = [] → n.ended = none) : Tracked w S r₀ v n := by
   induction path with
   | refl => exact t
@@ -636,8 +636,8 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
       refine t.after fixed here sh.live (allAgree_of_agreeing returnAgrees R m here) now grows
         (fun e he => .of_apart (apart e he).1) ((SeqRun.Steps.shift sh).rel start.inv)
         (fun r old there => ?_) ?_ ?_ ?_
-      · exact (t.during.moves start (.step _ _ _ _ goesStep deep (.refl _)) next
-          (fun empty => goes_before next.2.2.1 rest (goes empty)) old there).imp_right And.left
+      · exact (t.during.moves start (.step _ _ _ _ goesStep deep direct (.refl _)) next
+          (fun empty => goes_before next.2.2.1 rest.above (goes empty)) old there).imp_right And.left
       · exact (CallScope.shiftFixed start ⟨t.within, t.during.live.2⟩ sh (fun y hy => .inl (deep y hy))).1
       · intro y hy up shape k hk d hd
         by_cases same : w.call.strand = sid
@@ -667,12 +667,12 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
         obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
         obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
         have run := allAgree_of_agreeing returnAgrees R m here
-        exact t.step fixed ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2, goesStep⟩ deep
-          fun empty => goes_before next.2.2.1 rest (goes empty)
+        exact t.step fixed ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2, goesStep⟩ direct deep
+          fun empty => goes_before next.2.2.1 rest.above (goes empty)
       | host s => exact t.produce fixed here (allAgree_of_agreeing returnAgrees R m here) step
       | terminate =>
-        have now := (t.during.steps start (.step _ _ _ .terminate goesStep deep (.refl _)) next
-          fun empty => goes_before next.2.2.1 rest (goes empty)).1
+        have now := (t.during.steps start (.step _ _ _ .terminate goesStep deep direct (.refl _)) next
+          fun empty => goes_before next.2.2.1 rest.above (goes empty)).1
         obtain ⟨status, _, _, strands, _, _, store, trace⟩ := stepAt_terminate step
         have found : ∀ y, m'.strand? w.call.strand = some y → m.strand? w.call.strand = some y := fun y hy => by
           rw [← hy]

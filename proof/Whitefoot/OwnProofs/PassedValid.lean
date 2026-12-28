@@ -98,7 +98,7 @@ theorem callee_act {callers others : List (Frame P)} {fn' j' : Nat} {store₀ : 
     (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
-    (called : e.callee = some (callee, writes)) (path : DirectPath R.code R.env s st₀.frames.length m₁ n)
+    (called : e.callee = some (callee, writes)) (path : RunDirectPath R s st₀.frames.length m₁ n)
     (reach : R.Reached n) (found : n.strand? s = some under) (frames : under.frames = k :: below :: others)
     (waits : below.act = g₀.act) : k.act = (g₀.origin, (m₀.counts g₀.origin).acts) := by
   have run₀ := SharesKept.running_of made pending mode stack
@@ -123,7 +123,7 @@ theorem callee_act {callers others : List (Frame P)} {fn' j' : Nat} {store₀ : 
 /-- From the machine in which an activation begins to the end of its last row,
 the call is under way and each event spares the roots there before it. -/
 theorem Ongoing.At.through {w : Ongoing R} {store : Store} {evs : List RowEvent} {ctl : Control P} (at₁ : w.At m₁)
-    (after : R.Reached m₁) (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (after : R.Reached m₁) (path : RunDirectPath R w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) :
     w.At n ∧ ∃ events : List Event, (n.afterRow w.call.strand store evs).trace = m₁.trace ++ events.toArray ∧
       ∀ e ∈ events, w.Spares e := by
@@ -160,7 +160,7 @@ no place its written paths select lies strictly above what the reference
 selects, or at or above its range's base or a key set it depends on. -/
 theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
     {ctl : Control P} (h : Begun w m₁ before args)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : RunDirectPath R w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
@@ -230,7 +230,7 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (targets : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ ts,

@@ -264,7 +264,7 @@ private theorem occupied_of {tc : TypeCells Ty} {store : Store} {rt : Root → O
 
 /-- The frame of the activation's last row is at a point of its body. -/
 theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
-    {ctl : Control P} (h : Begun w m₁ before args) (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n)
+    {ctl : Control P} (h : Begun w m₁ before args) (path : RunDirectPath R w.call.strand w.call.depth m₁ n)
     (reach : R.Reached n) (run : R.Running n w.call.strand st f)
     (res : R.result n st f = .ok store evs ctl) (ours : f.act = w.call.act) :
     ∃ j, R.nodeOf f.point = some (w.call.fn, j) := by
@@ -280,7 +280,7 @@ theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String 
 type**, as the activation begins and once its last row has run. -/
 theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
     {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : RunDirectPath R w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
@@ -413,7 +413,7 @@ returns**, and a place it names holds a value as the activation begins and at
 its return, where no written place is above what the reference needs. -/
 theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
     {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : RunDirectPath R w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} (param : (x, t, BindMode.ref) ∈ w.body.params)
     (held : m₁.store.root? (.binding w.call.act x) = some v)
@@ -529,7 +529,7 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : R.Running n s st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}

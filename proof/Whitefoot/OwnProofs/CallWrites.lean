@@ -83,6 +83,26 @@ theorem DirectPath.above {c : C} {env : Env} {s : StrandId} {d : Nat} {m n : Mac
   | refl => exact .refl _
   | step _ _ _ src step deep _ _ ih => exact .step _ _ _ src step deep ih
 
+/-- The same restrictions on the rows and pending drops of a sequential run.
+Its path can also cross a shift between members. -/
+structure RunDirect (R : SeqRun C P Ty) (m : Machine P) : Prop where
+  rows : ∀ {s st f store evs entry args rel}, R.Running m s st f →
+    R.result m st f ≠ .ok store evs (.tail entry args rel)
+  drops : ∀ st ∈ m.strands, ∀ a, Pending.drop a ∈ st.pending → st.frames = []
+
+inductive RunDirectPath (R : SeqRun C P Ty) (s : StrandId) (d : Nat) : Machine P → Machine P → Prop where
+  | refl (m : Machine P) : RunDirectPath R s d m m
+  | step (m m' n : Machine P) (src : StepSource) : R.Goes m src m' →
+      (∀ st, m'.strand? s = some st → d < st.frames.length) →
+      RunDirect R m → RunDirectPath R s d m' n → RunDirectPath R s d m n
+
+omit [DecidableEq Ty] in
+theorem RunDirectPath.above {R : SeqRun C P Ty} {s : StrandId} {d : Nat} {m n : Machine P}
+    (path : RunDirectPath R s d m n) : R.PassesAbove s d m n := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ src step deep _ _ ih => exact .step _ _ _ src step deep ih
+
 /-! ## The roots there before the call -/
 
 /-- A call under way: the callee's activation at its depth in its strand
@@ -529,7 +549,7 @@ def Starts (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) : Prop :=
 /-- A step of a strand moves its stack so (`Move`), and gives a strand that was
 not there only by a row that starts one. -/
 theorem step_strands (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m) : (∃ X, m'.strand? s = some X ∧ Move R m st X) ∧
+    (direct : RunDirect R m) : (∃ X, m'.strand? s = some X ∧ Move R m st X) ∧
     ∀ t x, m.strand? t = none → m'.strand? t = some x → Starts R m st := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
@@ -694,7 +714,7 @@ theorem step_strands (h : R.StepFrom m s st m')
 
 /-- A step of a strand moves its stack so (`Move`). -/
 theorem own_move (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m) : ∃ X, m'.strand? s = some X ∧ Move R m st X :=
+    (direct : RunDirect R m) : ∃ X, m'.strand? s = some X ∧ Move R m st X :=
   (step_strands h direct).1
 
 /-- A step of a strand leaves the record of every other strand there. -/
@@ -731,7 +751,7 @@ private theorem step_hosts (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
 /-- The call is under way still after a step of a strand that leaves the callee
 on its stack. -/
 private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m)
+    (direct : RunDirect R m)
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) : w.At m' := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   suffices stack' : w.Stack m' by
@@ -838,7 +858,7 @@ private theorem kept_readable (at' : w.At m) (reach : R.Reached m) (live : m.end
 object's life, releases the state of an object whose life has ended or a binding
 of its running frame, or retires the last activation of a strand with no frame. -/
 private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m) {p : Pending} {tail : List Pending}
+    (direct : RunDirect R m) {p : Pending} {tail : List Pending}
     (pending : st.pending = p :: tail) :
     ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m m' e := by
   obtain ⟨reach, agree, found, step, _⟩ := id h
@@ -1292,7 +1312,7 @@ under way, and spares what was there before it. Where no frame waits below the
 callee, as below a strand's first, its return would end the strand or the
 execution, which goes on (`goes`). -/
 theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m)
+    (direct : RunDirect R m)
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
     (goes : w.below = [] → m'.ended = none) :
     w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m m' e := by
@@ -1428,7 +1448,7 @@ theorem Ongoing.At.shift (at' : w.At m) (reach : R.Reached m) (sh : R.Shift m s 
 /-- At each machine from one of the call to one of the call, the call is under
 way, and each event between them spares what was there before the call. -/
 theorem Ongoing.At.steps (at' : w.At m) (start : R.At m)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (path : RunDirectPath R w.call.strand w.call.depth m n) (reach : R.Reached n)
     (goes : w.below = [] → n.ended = none) :
     w.At n ∧ ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
   induction path with
@@ -1448,8 +1468,8 @@ theorem Ongoing.At.steps (at' : w.At m) (start : R.At m)
           obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
           have run := allAgree_of_agreeing returnAgrees R m here
           obtain ⟨now, new, grows, all⟩ :=
-            at'.step ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2, goesStep⟩ deep
-              fun empty => goes_before next.2.2.1 rest (goes empty)
+            at'.step ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2, goesStep⟩ direct deep
+              fun empty => goes_before next.2.2.1 rest.above (goes empty)
           exact ⟨now, new, grows, fun e he => (all e he).spares⟩
         | host s =>
           obtain ⟨now, new, grows, all⟩ := at'.production here step
