@@ -145,6 +145,7 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
         refine .inr ⟨HostCalls.waiting strand g rest j dest writes next none, j, dest, none, rest,
           set_ ?_ sid, done, idle, rfl, rfl, ?_⟩
         · rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
+          rfl
         · rw [same]
           exact fun _ _ _ => rfl
     · have kept := record_kept (good made reach).1 found mine

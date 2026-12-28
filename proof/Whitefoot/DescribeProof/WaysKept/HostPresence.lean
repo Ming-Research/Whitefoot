@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.WaysKept.HostWait
 import Whitefoot.DescribeProof.WaysKept.HostEvents
 
 /-!
@@ -88,5 +89,35 @@ theorem host_production_present (h : DescribePremises w permits src env start re
     · rw [Machine.afterRow_store]
       exact present
     · exact waiting before later st suffix lt delayed running mode origin
+
+/-- A target below a declared host write stays occupied through both
+the wait and production, even if the answer omits that write. -/
+theorem host_write_present (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {now : Machine SourcePt} (within : (now :: prior) <:+ ms)
+    {s : StrandId} {act : ActId} {made last : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt} {v : Held} {values : List Held}
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (given : HostGives R src made g strand store fn args writes params v values)
+    (ok : HostWrote (now :: prior) s made earlier g strand store events fn args waits dest writes next v values last)
+    {x : String} {held : Held} (root : made.store.root? (.binding act x) = some held)
+    (valid : refValid last.trace (.binding act x) = true)
+    {z : Place} (mem : z ∈ heldPlaces held) (present : (ownedAt store z).isSome = true)
+    {p : Place} (listed : p ∈ writes) (over : p.covers z = true) :
+    (ownedAt last.store z).isSome = true := by
+  refine host_production_present h free ex within row given ok root valid mem present ?_
+  intro before later st suffix lt delayed running mode _
+  subst waits
+  have sub := (List.suffix_cons now prior).trans within
+  obtain ⟨⟨_, step⟩, _⟩ := execution_tail (execution_suffix ms last (before :: later) ex (suffix.trans sub))
+  have same := host_wait_store h free ex sub row ((List.suffix_cons last (before :: later)).trans suffix)
+    lt (running_of_stepAt step) running mode p listed
+  unfold ownedAt
+  rw [get_below same over]
+  exact present
 
 end Kernel.WaysKept
