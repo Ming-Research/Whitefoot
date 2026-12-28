@@ -355,7 +355,7 @@ theorem returning_onEdge_any {k : Nat} {exit : Option SymExit}
         · obtain ⟨⟨⟨_, _⟩, _⟩, there, rfl⟩ := List.mem_map.1 mem
           exact ⟨through _ _ there, _, List.append_assoc _ _ _⟩
   obtain ⟨passed, more, acts⟩ := begins
-  obtain ⟨acts', starts, there⟩ := listed e mem
+  obtain ⟨acts', starts, _, there⟩ := listed e mem
   obtain ⟨after, same⟩ := starts.2 passed
   rw [same, acts, List.append_assoc] at there
   exact ⟨more ++ after, there⟩

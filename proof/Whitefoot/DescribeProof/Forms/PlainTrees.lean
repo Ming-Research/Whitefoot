@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Forms.Grown
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.RootTypes.Referents
 import Whitefoot.SyntaxProof.DeliveryTrees
 
 /-!
@@ -10,7 +11,8 @@ expression: which they are (`set_kids`, `give_kids`, `call_kids`, `let_kids`,
 `tested_kids`), and that none is the word `when`, so that the statement has no
 guard (`unguarded`). So its expression and its place are typed at its position
 (`kid_typed`, `place_walked`), and the condition of a conditional has the truth
-type there (`condition_typed`).
+type there (`condition_typed`). The source gives a delivered value a type, that of
+the binding it goes to (`delivered_given`).
 -/
 
 namespace Kernel
@@ -367,6 +369,20 @@ theorem condition_typed {σ : StateSetting} {src : Source} {prm : RowParams} {sp
     (conditionOf pos s0.stmt).toList.map fun (at_, c) => (some σ.truth, sp.exprTy f at_ c)
   rw [tested]
   exact List.mem_singleton.2 rfl
+
+omit whole in
+/-- A delivered value has the type the source gives the binding it goes to. -/
+theorem delivered_given {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    (kind : s0.stmt.prod = "give_stmt") {q : SPos} {x : String} (init : enclosingInit f.body pos = some (q, x))
+    {e : Tree} (expr : s0.stmt.kids.find? (·.prod == "expr") = some e) : (sp.exprTy f pos e).isSome = true := by
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
+  obtain ⟨_, typed, _⟩ := map.toMapGiven.binding here stands (b := binderName x q) (ty := sp.exprTy f pos e) (by
+    unfold introduced
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
+    simp [kind, init, expr])
+  rw [typed]
+  rfl
 
 end Typed
 

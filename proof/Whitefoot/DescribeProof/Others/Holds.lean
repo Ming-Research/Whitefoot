@@ -662,7 +662,7 @@ theorem ready_turns {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨reach, before, after, evs, ran⟩ := ends
   have source := SiteCode.has_of_ran h.contexts.sites (ready_home h free (newest_reached so.execution) ready).2 ran
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready source
-  rcases H.shape h free so with row | ⟨_, prep⟩ | ⟨phase, row⟩
+  rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
   · rw [row] at ran
     exact (own_execRow_finishes reach (sourceRow_leads h.rows.texts H.fn_ H.caller (not_nested h.accepts.contexts H.mem)
       (staged fn H.fn_)) ran).turns H.fn_

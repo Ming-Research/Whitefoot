@@ -70,7 +70,7 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
   obtain ⟨x, z, target, running, holds, stack, _, _, phase, kind, targets, kept, new, trace, binds⟩ :=
     begun h free so.execution sub ready look mode frames idle H.fn_ H.caller H.stands
       (fun r _ _ _ _ _ ran => by
-        rcases H.shape h free before with sourceRow | ⟨_, prep⟩ | ⟨_, header⟩
+        rcases H.shape with sourceRow | ⟨_, prep⟩ | ⟨_, header⟩
         · exact sourceRow
         · obtain ⟨_, eq⟩ := (prep _ _).1 _ _ _ ran
           cases eq

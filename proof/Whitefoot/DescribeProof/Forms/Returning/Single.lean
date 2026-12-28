@@ -245,7 +245,7 @@ theorem returning_onEdge {done : List (Act (R.setting src))} {exit : Option SymE
         · obtain ⟨⟨⟨_, _⟩, _⟩, _, rfl⟩ := List.mem_map.1 mem
           exact ⟨_, List.append_assoc _ _ _⟩
   obtain ⟨more, acts⟩ := begins
-  obtain ⟨acts', starts, there⟩ := listed e mem
+  obtain ⟨acts', starts, _, there⟩ := listed e mem
   obtain ⟨after, eq⟩ := starts.1 done more acts rootless.plain
   exact ⟨after, eq ▸ there⟩
 
