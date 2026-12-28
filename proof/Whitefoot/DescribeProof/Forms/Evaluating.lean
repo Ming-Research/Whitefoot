@@ -462,22 +462,6 @@ theorem walks_rootless (rd : ActReads σ) (fuel : Nat) : WalksRootless rd fuel :
     fun name p x hx => (h.place name p x hx).rootless,
     fun name j ss x hx => (h.steps name j ss x hx).rootless⟩
 
-/-- The walks within `fuel` also have only the extents a source form gives. -/
-structure WalksEvaluated (rd : ActReads σ) (fuel : Nat) : Prop where
-  atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Evaluated x.1
-  run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Evaluated x.1
-  measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) Evaluated
-  place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Evaluated x.1
-  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Evaluated x.1
-
-theorem walks_evaluated (rd : ActReads σ) (fuel : Nat) : WalksEvaluated rd fuel := by
-  have h := operand_walks rd fuel
-  exact ⟨fun name a x hx => (h.atom name a x hx).evaluated,
-    fun name run e x hx => (h.run name run e x hx).evaluated,
-    fun name p b how x hx => (h.measure name p b how x hx).evaluated,
-    fun name p x hx => (h.place name p x hx).evaluated,
-    fun name j ss x hx => (h.steps name j ss x hx).evaluated⟩
-
 theorem place_evaluated {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
     (h : placeActs rd name fuel p = some (acts, q)) : Evaluated acts :=
   (walks_evaluated rd fuel).place name p _ h
