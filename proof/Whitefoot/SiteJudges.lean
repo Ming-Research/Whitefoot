@@ -668,6 +668,8 @@ def siteCells : TypeCells String where
   scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"
+  size _ := none
+  noValue _ := false
 
 /-- The location a view's place names. -/
 def SitePlace.loc (p : SitePlace) : Loc String := .path p.place
