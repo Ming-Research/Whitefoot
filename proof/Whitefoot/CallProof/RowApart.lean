@@ -75,7 +75,7 @@ starts. -/
 structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P)
     (p : Nat) : Prop where
   run : RunTo c env ms p
-  laid : Laid prog c r env
+  laid : Laid prog c r
   consts : ConstArgsUnwritten prog
   paths : PathsResolveByStep prog r
   cells : ∀ fn i, LawfulCells (r.states fn i).tc
@@ -280,6 +280,22 @@ theorem Setting.coversAt {e : EntryCall T} (H : Setting prog c r env e ms p)
       fun _ _ _ _ _ _ hu => ⟨by rw [rootSel_recall]; exact hu,
         fun _ _ => (recall_self _).symm, fun _ _ => (recall_self _).symm⟩
 
+/-- Where the covers are apart under a valuation, so are the places a node's
+answers across parameters separate. -/
+theorem Setting.rowsUnder {e : EntryCall T} (H : Setting prog c r env e ms p) {v : Valuation} {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} (running : RunningFrame c env (ms p) s st fr)
+    (site : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f)
+    (now : CoversApart (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) v (ms p).store fr.act) :
+    RowApartOn (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) v (ms p).store fr.act :=
+  rowApartOn now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
+    (fun x a u v param opened hu hv =>
+      (H.kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
+    fun a t a' t' u v one two ne hu hv =>
+      (H.kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv
+
+theorem Setting.rows {e : EntryCall T} (H : Setting prog c r env e ms p) : KeptRowApartAt c env prog r (ms p) :=
+  fun _ _ _ _ _ _ running site hf => H.rowsUnder running site hf (H.coversAt running site hf)
+
 /-- The original row may specify a longer interval than the one left. -/
 theorem Setting.ranges {e : EntryCall T} (H : Setting prog c r env e ms p) (ordered : NoneTaken (ms p)) :
     RowRangesApartHoldsAt c env prog r (ms p) := by
@@ -302,15 +318,9 @@ end
 
 theorem rowApartSound : RowApartSound := by
   intro T K C P _ _ _ _ prog c r env e ms p accepted realized structural members supplied consts paths cells run kept
-    answers made passed s st fr fn i f running site hf
-  have H : Setting prog c r env e ms p :=
-    ⟨run, ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, kept, answers, made, passed⟩
-  have now := H.coversAt running site hf
-  exact rowApartOn now (fun _ _ _ _ _ root res => (paths.rooted _ _ _ _ res).trans root)
-    (fun x a u v param opened hu hv =>
-      (kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
-    fun a t a' t' u v one two ne hu hv =>
-      (kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv
+    answers made passed
+  exact (show Setting prog c r env e ms p from
+    ⟨run, ⟨accepted, realized.1, structural, members, supplied⟩, consts, paths, cells, kept, answers, made, passed⟩).rows
 
 end CallProof
 end Kernel
