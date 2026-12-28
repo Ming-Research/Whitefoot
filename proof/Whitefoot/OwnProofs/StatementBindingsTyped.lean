@@ -672,7 +672,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       exact tail_store hss
     have hA : (f.origin, (M1.counts f.origin).acts) ∉ m.store.acts := by
       intro hin
-      have hb := (PlaceFrame.reached reach.2.2.1).2.2.number _ hin
+      have hb := reach.2.2.1.placed.2.2.number _ hin
       rw [hM1c] at hb
       exact Nat.lt_irrefl _ hb
     refine back_of (frames_set h2 fun c hc => ?_) fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
