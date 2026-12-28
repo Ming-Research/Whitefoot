@@ -253,7 +253,8 @@ theorem past_prefix (laws : StateLaws σ) {I H : State σ} {v w : SValuation} {s
     obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 projected
     unfold pastAt RefTarget.past RefTarget.start at past
     rw [proj, hc, nil] at past
-    cases (some c : Option String).bind (contentIn (evalAll σ w H)) with
+    generalize (some c : Option String).bind (contentIn (evalAll σ w H)) = parent at past
+    cases parent with
     | none => cases past
     | some val => cases val <;> cases past)
   have noRun : old.path = [] → (I.projectionOf old.root).isSome = true → False := by
@@ -279,8 +280,7 @@ theorem past_prefix (laws : StateLaws σ) {I H : State σ} {v w : SValuation} {s
     cases ht
     obtain ⟨d, rfl⟩ := covers_split ha
     rw [each] at past
-    cases past
-    exact .inl (before d)
+    exact .inl ((before d).trans past)
   | cons step rest =>
     have nonempty : P ≠ [] ∨ ∃ y ks, g = .ref y ks := by
       by_cases e : P = []
@@ -308,5 +308,89 @@ theorem past_prefix (laws : StateLaws σ) {I H : State σ} {v w : SValuation} {s
     rw [← List.append_assoc] at now
     cases Option.some.inj (now.symm.trans past)
     exact .inr ⟨fun empty => ne (List.append_eq_nil_iff.1 empty).1, slot e⟩
+
+/-- A run's base anchors the path. For the slot condition we continue
+from that base to each element. -/
+theorem fixed_prefix (laws : StateLaws σ) {I H : State σ} {v w : SValuation} {s : Store}
+    {old new : RefTarget} {p : Place} {ty t : σ.Ty} {parent g : Held} {P Q : SPath}
+    (si : Stand σ I v old.root p ty parent) (sh : Stand σ H w new.root p ty parent)
+    (proj : new.projection = H.projectionOf new.root)
+    (capture : ∀ par way, new.capture ≠ .element par way)
+    (path : old.path = P ++ Q) (shape : SamePath (fun _ => none) (fun _ => none) new.path P)
+    (input : WayTo σ I v s old p ty parent t g) (output : WayTo σ H w s new p ty parent t g)
+    (was : Fixed σ I v old g t) : Fixed σ H w new g t := by
+  obtain ⟨a, first, left⟩ := way_above si input
+  obtain ⟨b, last, right⟩ := way_above sh output
+  have prior : old.projection = I.projectionOf old.root ∨
+      (old.path = [] ∧ (I.projectionOf old.root).isSome = true) :=
+    was.proj.elim (fun h => .inr h.2) Or.inl
+  refine ⟨.inr proj, was.proper, was.apart, fun par way _ _ _ eq => (capture par way eq).elim, ?_, ?_⟩
+  · intro base es ks eq e mem el r past
+    subst g
+    have over := (output.2.each e mem).1
+    have l := covers_through (left base.toPlace List.mem_cons_self) over
+    have h := covers_through (right base.toPlace List.mem_cons_self) over
+    exact (past_prefix laws si sh proj prior path shape first last l h past).elim
+      (was.slots base es ks rfl e mem el r) id
+  · intro q ks eq el r past
+    subst g
+    exact (past_prefix laws si sh proj prior path shape first last (left q List.mem_cons_self)
+      (right q List.mem_cons_self) past).elim (was.sunk q ks rfl el r) Or.inr
+
+open StateProof.Growing StateProof.Extend ClauseReads
+
+/-- The two paths begin at the same parent. In particular a projected
+root still takes its elements from the capture made on entry. -/
+theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+    (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    {v w : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ I a v)
+    (keeps : KeepsInputs E v w) (place : w.place = v.place)
+    {l : HeaderLoc} {tg : RefTarget} (fits : l.describes tg = true)
+    {P : Place → σ.Ty → Prop} {g : Held} {ty : σ.Ty} (old : Settled σ I v a.store P tg g ty)
+    {r : String} (good : targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r l) g ty = true) :
+    Fixed σ (headerSummaries E h) w (h.target (headerBases E h) r l) g ty := by
+  have made := headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)
+  have bases := headerBases_made (wellFormed_iff.1 A.wE) (headerOk_of formed)
+  have wf := made.wf.wellFormed
+  obtain ⟨root, p1, p2, path, same, _⟩ := described_path
+    (i := fun _ => none) (j := fun _ => none) fits (nameBase h r l.root) fun _ _ _ => rfl
+  rw [← indexPath_named] at same
+  let new := h.target (headerBases E h) r l
+  have eq : new.root = tg.root := root
+  have proj : new.projection = (headerSummaries E h).projectionOf new.root :=
+    (HeaderArrived.projection_known A.wE bases.wf.wellFormed bases.rooted.known l.root).trans
+      (HeaderArrived.projection_known A.wE wf made.rooted.known l.root).symm
+  obtain ⟨p, ver, baseTy, parent, hp, hv, _, ht, hb, output⟩ := targetAt_open good
+  have heq : (headerSummaries E h).projectionOf new.root = I.projectionOf tg.root := by
+    rw [eq, HeaderArrived.projection_known A.wI wf (made.rooted.known.trans A.known.symm)]
+  obtain ⟨ev, t, he, et, st⟩ := summary_root laws A.wE formed hv
+  have sameTy : baseTy = t := Option.some.inj (ht.symm.trans st)
+  subst t
+  obtain ⟨iv, hi, it⟩ := A.typed _ _ _ he et
+  change I.rootVer new.root = some iv at hi
+  change w.place new.root = some p at hp
+  rw [eq] at hi
+  have pi : v.place tg.root = some p := by rw [← eq, ← place]; exact hp
+  have fromI : parentIn (evalAll σ v I) (I.projectionOf tg.root) p = some parent := by
+    change parentIn _ ((headerSummaries E h).projectionOf new.root) p = some parent at hb
+    rw [heq] at hb
+    rw [HeaderArrived.projection_known A.wE A.wI A.known] at hb ⊢
+    cases hc : E.projectionOf tg.root with
+    | none => rw [hc] at hb; exact hb
+    | some c =>
+      rw [hc] at hb
+      obtain ⟨d, formal, _, rfl⟩ := projection_formal hc
+      have has := has_of_isVal (wf_known A.wE _ (known_of_formal formal)).2
+      exact (content_shared A.wE A.wI wf A.sub made.rooted.adds.nodes keeps has).symm.trans hb
+  have si := stand_of cover pi hi it fromI
+  have sh : Stand σ (headerSummaries E h) w new.root p baseTy parent := by
+    refine ⟨hp, by rw [hv, Option.bind_some, st], hb, ?_⟩
+    rw [heq]
+    exact si.kind
+  have input := (targetAt_iff (tg := tg) (h := g) (ty := ty) (s := a.store) pi hi (wf_rootVer A.wI _ (mem_of_lookup _ hi)) it fromI).1 old.at_
+  refine fixed_prefix laws si sh proj ?_ path same input output old.fixed
+  intro par way
+  simp only [new, HeaderInfo.target]
+  split <;> simp
 
 end Kernel.DescribeProof.HeldReferences
