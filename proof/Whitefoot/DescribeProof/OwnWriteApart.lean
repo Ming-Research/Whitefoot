@@ -473,7 +473,7 @@ theorem placed_off {v : SValuation} {act : Act σ} {b : ArrivalAt σ} (taken : A
   cases act with
   | declare x r y ver =>
     cases put
-    obtain ⟨p, place, stored, _, _, _, _, fresh, _, _, whole⟩ := taken
+    obtain ⟨p, place, stored, _, _, _, _, fresh, _, _, whole, _⟩ := taken
     refine ⟨p, place, fun q ne => ?_, fun z ⟨u, mem⟩ q hq same => ?_⟩
     · obtain ⟨g, eq, _⟩ := SerialJoins.put_like rfl stored
       rw [eq, Store.root?_setRoot_other _ _ ne]
