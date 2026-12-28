@@ -963,6 +963,68 @@ each item. Keep the parsed declaration trees, including function bodies. -/
 def declarationTree (decls : List Tree) : Tree :=
   .node "program" (decls.map fun d => .node "item" [d])
 
+/-- Reuse the exact programs that exercise reference rebinding. A missing
+fixture is a failure, as is reaching only an unrelated declaration group. -/
+def scheduledReferences : List (String × Target) := [
+  ("a loop over a parameter that is a part of an array", loopAt "pour" [0]),
+  ("the original prefix and rebound suffix of a slice at a nonzero offset", runAt "paint" [2]),
+  ("a declaration by a conditional", runAt "main" [2]),
+  ("a loop through a reference that an assignment has rebound", loopAt "main" [4]),
+  ("a loop through a reference that a branch has rebound", loopAt "main" [5]),
+  ("a copy of a reference rebound since beside the element that one leads to", runAt "main" [5]),
+  ("a loop through a reference that each round rebinds alike",
+    { loopAt "main" [3, 0, 0, 0, 0] with repeats := 2 }),
+  ("a loop through a reference that each round rebinds to another shape",
+    { loopAt "main" [4, 0, 0, 0, 0] with repeats := 2 })]
+
+open DerivedSites in
+/-- Additional permission examples. Supply a caller only for a standalone
+function. Run both choices where a branch selects a reference. -/
+def selectedReferences : List (String × List String × Target) :=
+  let pick := fun (c : Nat) => [s!"  pick(c: {c}_u64);"]
+  let grid := [array "v" 4, "  let a = array_filled::<Array<u64, 4>, 2>(value: v);", "  pour(r: &a[0_u64..2_u64]);"]
+  let slice := [array "a" 6, "  pour(r: &a[2_u64..5_u64]);"]
+  let choices := [0, 1].flatMap fun c => [
+    ("a reference that a branch has rebound", pick c, loopAt "pick" [5]),
+    ("its elements from an array it never leads to", pick c, loopAt "pick" [5]),
+    ("a reference that a selection gives", pick c, loopAt "pick" [3]),
+    ("one of two parts beside the elements between them", pick c, runAt "pick" [3, 0, 0]),
+    ("one of two parts beside a run between them", pick c, runAt "pick" [4, 0, 0]),
+    ("each element of two parts that share none", pick c, loopAt "pick" [3, 0, 0] [0, 1])]
+  choices ++ [
+    ("two elements after an invariant, which is no member", [], runAt "main" [4]),
+    ("an element through it beside the array it led to before", [], runAt "main" [4]),
+    ("a parameter rebound to a local", [array "a" 3, array "b" 3, "  pour(a: &a, b: &b);"], loopAt "pour" [2]),
+    ("two parts of the one run a reference leads to", [], runAt "main" [5]),
+    ("the copy of one rebound to another array since, beside that array", [], runAt "main" [5]),
+    ("a part of a run whose reference is rebound since", [], runAt "main" [4]),
+    ("the element the round before formed it for beside this round's of another array", [],
+      runAt "main" [3, 0, 0] none 2 2),
+    ("a copy of it, the reference rebound since", [], { loopAt "main" [4, 0, 2, 0, 0] with repeats := 2 }),
+    ("an element through it beside another array", [], runAt "main" [4, 0, 0, 0, 0] none 2 2),
+    ("a reference that each of two loops, one in the other, rebinds to another shape", [],
+      { loopAt "main" [4, 0, 0, 0, 0, 0, 0] with repeats := 4 }),
+    ("what it led to in the outer loop's round beside another array", [], runAt "main" [4, 0, 1, 0, 0, 0, 0] none 2 4),
+    ("the elements of a parameter that is a run", slice, loopAt "pour" [0]),
+    ("the elements of a parameter whose run may cross pages", slice, loopAt "pour" [0]),
+    ("the elements of a run of arrays, each written whole", grid, loopAt "pour" [0] [0, 1]),
+    ("an element of it through a reference beside another", grid, runAt "pour" [1]),
+    ("the elements of one such parameter from another's first",
+      [array "a" 6, array "b" 6, "  pour(a: &a[1_u64..4_u64], b: &b[2_u64..5_u64]);"], loopAt "pour" [0])]
+
+#eval show IO Unit from do
+  let runs := scheduledReferences.flatMap fun (what, target) =>
+    match MemberProbe.programs.find? (·.name == what) with
+    | none => [s!"missing schedule fixture: {what}"]
+    | some p => checkTargets what (declarationTree p.source.decls) [target]
+  let cases := selectedReferences.flatMap fun (what, body, target) =>
+    match DerivedSites.expected.find? (·.1 == what) with
+    | none => [s!"missing permission fixture: {what}"]
+    | some (_, src, _) =>
+      let extra := if body.isEmpty then [] else (DerivedSites.mainOf body).decls
+      checkTargets (what ++ " " ++ String.join body) (declarationTree (src.decls ++ extra)) [target]
+  unless (runs ++ cases).isEmpty do throw (IO.userError ("\n".intercalate (runs ++ cases)))
+
 open DerivedSites in
 /-- Use the declarations parsed by the schedule and permission fixtures.
 For a function without a main, append its caller's declarations. -/
