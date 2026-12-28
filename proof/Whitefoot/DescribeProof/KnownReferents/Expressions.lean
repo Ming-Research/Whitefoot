@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.KnownReferents.Evaluation
 import Whitefoot.DescribeProof.RootTypes.Names
 
@@ -147,22 +148,53 @@ theorem call_args (ok : Args A e) {g : SourceFn} {args : List (String × Tree)}
 
 variable {dc : DeclaredCall σ} {nm : String → String} {result site : String} {info : CallInfo σ}
 
-theorem declared_args (ok : Args A e) (decl : declaredCall? prm sp src e = some dc) : Arguments A dc.args := by
+theorem instance_args {caller : String} {mark : Option String} {t : CallTarget} {ts : List Tree}
+    (h : instanceOf? prm src caller mark e = some (t, ts)) :
+    ∃ ck, e.kids = [.node "call" ck] ∧ ts = (callArgs ck).map (·.2) := by
+  unfold instanceOf? at h
+  split at h
+  · next ck hk =>
+    split at h
+    · cases h
+    · split at h
+      · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
+        cases eq
+        exact ⟨ck, hk, rfl⟩
+      · cases h
+  · cases h
+
+theorem target_args (ok : Args A e) {caller : String} {mark : Option String} {t : CallTarget} {ts : List Tree}
+    (h : instanceOf? prm src caller mark e = some (t, ts)) : Arguments A ((t.params.map (·.1)).zip ts) := by
+  obtain ⟨ck, hk, rfl⟩ := instance_args h
+  exact fun _ mem => args_call ok hk _ (List.of_mem_zip mem).2
+
+theorem declared_args (ok : Args A e) {caller : String}
+    (decl : declaredCall? prm sp src caller e = some dc) : Arguments A dc.args := by
   unfold declaredCall? at decl
-  split at decl
-  · next g args called =>
+  cases called : callOf prm src e with
+  | some pair =>
+    obtain ⟨g, as⟩ := pair
+    simp only [called] at decl
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 decl
     exact call_args ok called
-  · split at decl
-    · next ck hk =>
+  | none =>
+    cases inst : instanceOf? prm src caller none e with
+    | some pair =>
+      obtain ⟨t, ts⟩ := pair
+      simp only [called, inst] at decl
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 decl
+      exact target_args ok inst
+    | none =>
+      simp only [called, inst] at decl
       split at decl
-      · cases decl
-      · dsimp only at decl
+      · next ck hk =>
         split at decl
-        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 decl
-          exact paired_args ok hk _
         · cases decl
-    · cases decl
+        · split at decl
+          · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 decl
+            exact paired_args ok hk _
+          · cases decl
+      · cases decl
 
 theorem info_walks {value : String → Tree → Option (List (Act σ) × String)}
     (each : ∀ name a, A a → Gives (value name a) fun x => Walks F x.1) (args : Arguments A dc.args)
@@ -179,8 +211,8 @@ theorem call_walks (I : Inputs F rd A) (args : Arguments A dc.args)
     (h : callInfoOf rd fuel dc nm result site = some (as, info)) : Walks F as :=
   info_walks (evaluations I fuel).atom args h
 
-theorem start_walks (I : Inputs F rd A) (ok : Args A e)
-    (h : startCall prm sp src rd fuel e nm result site = some (as, info)) : Walks F as := by
+theorem start_walks {caller : String} (I : Inputs F rd A) (ok : Args A e)
+    (h : startCall prm sp src caller rd fuel e nm result site = some (as, info)) : Walks F as := by
   unfold startCall at h
   obtain ⟨⟨g, args⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨d, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -188,28 +220,32 @@ theorem start_walks (I : Inputs F rd A) (ok : Args A e)
   obtain ⟨_, h⟩ := RootTypes.guarded h
   cases h
   refine call_walks I ?_ made
-  unfold spawnOf at called
-  split at called
-  · next ck spawned =>
-    have hk : e.kids = [.node "call" ck] := by
-      unfold spawnCall? at spawned
-      split at spawned
-      · next hk =>
-        split at spawned
-        · cases spawned
-          exact hk
-        · cases spawned
-      · cases spawned
+  rcases started_cases called with ⟨_, spawned, _⟩ | ⟨_, _, _, inst, _, rfl⟩
+  · clear called
+    have called := spawned
+    unfold spawnOf at called
     split at called
-    · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 called
-      cases eq
-      exact paired_args ok hk _
+    · next ck spawned =>
+      have hk : e.kids = [.node "call" ck] := by
+        unfold spawnCall? at spawned
+        split at spawned
+        · next hk =>
+          split at spawned
+          · cases spawned
+            exact hk
+          · cases spawned
+        · cases spawned
+      split at called
+      · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 called
+        cases eq
+        exact paired_args ok hk _
+      · cases called
     · cases called
-  · cases called
+  · exact target_args ok inst
 
-theorem update_walks (I : Inputs F rd A) (args : Arguments A dc.args) {u : UpdateCall}
-    (path : PathInput F rd A false u.place) {ver : String} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (as, info, put)) : Walks F as ∧ Calm F put := by
+theorem update_walks (I : Inputs F rd A) (args : Arguments A dc.args) {param : String} {place : Tree}
+    (path : PathInput F rd A false place) {ver : String} {put : Act σ}
+    (h : updateActs rd fuel dc param place nm result site ver = some (as, info, put)) : Walks F as ∧ Calm F put := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨acts, q⟩, got, h⟩ := Option.bind_eq_some_iff.1 h

@@ -72,27 +72,31 @@ def readyArrivals {P : Type} [BEq P] [PointReading P] (σ : StateSetting) (hist 
     | some m => (readyOf m).map fun (s, f) => (f.point, arrivalRead σ hist referent records[i]? s f m)
     | none => []
 
-/-- Each ready strand of each machine of one execution `ms` is covered by the
-state the symbolic code `sym` derives at its point, `pointOf` naming the
-symbolic point of a machine point; a point with no state covers nothing
-[STATE-1]. -/
+/-- Each ready strand of each machine of one execution `ms` whose point is one
+of the symbolic code's `own` is covered by the state the symbolic code `sym`
+derives there, `pointOf` naming the symbolic point of a machine point; a point
+with no state covers nothing [STATE-1]. A point of a definition the build
+supplies is no point of the source, so no state is derived there. -/
 def ArrivalsCoveredIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P'] (sym : C)
     (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
-    (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P) (ms : List (Machine P')) : Prop :=
-  ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
+    (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P)
+    (own : P' → Prop) (ms : List (Machine P')) : Prop :=
+  ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
     ∃ st, stateAt sym derives (pointOf x.1) = some st ∧ Covers σ st x.2
 
-/-- Every execution of `code` under `env` has its ready strands covered. -/
+/-- Every execution of `code` under `env` has its ready strands covered, the
+symbolic code having every point. -/
 def CoveredRuns {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
-  ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms
+  ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf
+    (fun _ => True) ms
 
 -- spec STATE-1 59f4085a10290ab4
 /-- A symbolic code describes one execution `ms` when, at every machine of it,
-each strand that executes a row next, read as an arrival, is reached by a
-symbolic run at the point `pointOf` names: the arrival's activation, its store,
+each strand that executes a row next at a point of the code's `own`, read as an
+arrival, is reached by a symbolic run at the point `pointOf` names: the arrival's activation, its store,
 the iteration of each enclosing loop and the edges it took are what the run
 gives. STATE-1 asks it of the executions that overlap no members, which
 SAFE-2's composition takes as a premise (`StatePremises.inOrder`,
@@ -104,8 +108,9 @@ run's continuation its callee's postconditions, so this is a conclusion of its
 own, by induction on the execution. -/
 def ArrivalsDescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P'] (sym : C)
     (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
-    (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P) (ms : List (Machine P')) : Prop :=
-  ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
+    (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P)
+    (own : P' → Prop) (ms : List (Machine P')) : Prop :=
+  ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
     ∃ inputs, SymRun σ sym derives (pointOf x.1) x.2 inputs
 
 /-- A symbolic code describes a program's code when it describes every
@@ -114,7 +119,8 @@ def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [C
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
-  ∀ ms, Execution code env ms → ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms
+  ∀ ms, Execution code env ms → ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf
+    (fun _ => True) ms
 
 /-- Each arrival of an execution is a ready strand of the machine it arrives
 in, at the frame it arrives in. -/
@@ -131,15 +137,15 @@ def ReadySinceArrival : Prop :=
       ∃ j, j ≤ i ∧ (∃ a ∈ arrivalsAt (fromStart ms) j, a.strand = s ∧ a.frame = f) ∧
         ∀ k, j ≤ k → k ≤ i → ((fromStart ms)[k]?).bind (·.strand? s) = m.strand? s
 
-/-- Where every ready strand of an execution is covered, so is every arrival
-`arrivalsOf` reads of it. -/
+/-- Where every ready strand of an execution at a point of the code's `own` is
+covered, so is every arrival there that `arrivalsOf` reads of it. -/
 def ArrivalsCovered : Prop :=
   ∀ (C P C' P' : Type) (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History)
     (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String)
-    (pointOf : P' → P),
-    ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms →
-      ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms),
+    (pointOf : P' → P) (own : P' → Prop),
+    ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms →
+      ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms), own x.1 →
       ∃ st, stateAt sym derives (pointOf x.1) = some st ∧ Covers σ st x.2
 
 end Kernel
