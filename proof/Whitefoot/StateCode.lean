@@ -2323,8 +2323,9 @@ def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : Sta
     (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
       (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
 
-/-- Read every alternative, taking a saved location from the target itself. -/
-def State.savedLocations {σ : StateSetting} (st : State σ) (x : String) : List HeaderLoc :=
+/-- Every location of an incoming reference, including alternatives a particular
+write does not select. A saved reference carries its location. -/
+def State.allLocations {σ : StateSetting} (st : State σ) (x : String) : List HeaderLoc :=
   (st.locationsIn (fun _ => true) (fun _ l => some l) (st.nodes.length + 1) x []).1
 
 /-- Whether a header's summaries describe what an input brings [REF-1]: each
@@ -2339,7 +2340,7 @@ def HeaderInfo.describesInput {σ : StateSetting} (h : HeaderInfo) (input : Stat
   h.summaries.all fun (r, ls) => (input.rootVer r).any fun ver =>
     input.placesKnown ver && input.readsTarget ver &&
       ((input.targetsOf input.nodes.length ver).all fun t => ls.any (·.describes t)) &&
-      (input.savedLocations ver).all fun d => ls.any (·.takesIn d)
+      (input.allLocations ver).all fun d => ls.any (·.takesIn d)
 
 /-- Whether the counted binder's root is its own: no name the invariants read
 but the binder's names it in the state on entering the loop. The binder is a

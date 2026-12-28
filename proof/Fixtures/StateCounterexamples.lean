@@ -574,11 +574,11 @@ def elementOf (r : String) : HeaderLoc := { root := r, steps := [.place (.index 
 /-- The locations of the reference the root `x` holds, one for each root it
 names. -/
 def locationsOf (st : Cx) (x : String) : List HeaderLoc :=
-  ((st.rootVer x).toList.flatMap st.savedLocations).foldl joinLoc []
+  ((st.rootVer x).toList.flatMap st.allLocations).foldl joinLoc []
 
 /-- Whether a next input adds nothing to the locations a header has. -/
 def settledAt (h : HeaderInfo) (input : Cx) : Bool :=
-  h.summaries.all fun (x, ls) => ((input.rootVer x).toList.flatMap input.savedLocations).foldl joinLoc ls == ls
+  h.summaries.all fun (x, ls) => ((input.rootVer x).toList.flatMap input.allLocations).foldl joinLoc ls == ls
 
 namespace Summary
 
@@ -7886,7 +7886,7 @@ def acts : List (Act cx) :=
    cut "deeper" (childOf "viaP"), .declare "r" "r" "p" "r0"]
 def seed := operands.applyAll acts
 def locs (names : List String) : List HeaderLoc :=
-  (names.flatMap seed.savedLocations).foldl joinLoc []
+  (names.flatMap seed.allLocations).foldl joinLoc []
 def info (names : List String) : HeaderInfo :=
   { name := "H", writes := [("r", { path := [] })], summaries := [("r", locs names)] }
 def runs (n : Nat) : HeaderLoc := { runOf "xs" with steps := List.replicate n (.run .range) }
@@ -8163,7 +8163,7 @@ def seen := (st.locationsIn (fun _ => true) (fun _ _ => none) (st.nodes.length +
 -- once.
 #guard noRepeat (seen.map (·.1)) && seen.map (·.2.length) == seen.map fun _ => 1
 #guard ["A r", "B r", "C r", "last"].zipIdx.all fun (x, i) =>
-  st.savedLocations x == [SlicePositions.runs (i + 2)]
+  st.allLocations x == [SlicePositions.runs (i + 2)]
 
 end SharedParents
 

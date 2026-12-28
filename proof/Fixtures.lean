@@ -386,6 +386,7 @@ import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
 import Fixtures.SummaryCover
+import Fixtures.SummaryCoverTesting
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting

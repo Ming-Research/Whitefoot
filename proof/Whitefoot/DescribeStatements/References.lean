@@ -169,12 +169,13 @@ def SubscriptsCounted (σ : StateSetting) (st : State σ) (v : SValuation) (s : 
       contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
       typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
 
-/-- What `S` says of each live reference whose places the state knows, at a
-point and after some of the acts of one of its edges. Every path has to give the reference a known place
-(`placesKnown`): after a join that only one arm bound a root before, the state
-has that arm's target alone, while the run may have come by the other, and a copy
-of the root's reference has that target too. Each act and each clause through a
-reference asks this of it already.
+/-- Along a run of an activation, what `S` says of each live reference whose places
+the state knows, at the store and with what the reference holds and its referent's
+type: at a point, and after some of the acts of one of its edges. Every path has to give
+the reference a known place (`placesKnown`): after a join that only one arm bound a
+root before, the state has that arm's target alone, while the run may have come by the
+other, and a copy of the root's reference has that target too. Each act and each clause
+through a reference asks this of it already.
 
 - The first clause is of a reference value (`LiveReference`).
 - The second is of the version a root has there, which no binding holds as a
