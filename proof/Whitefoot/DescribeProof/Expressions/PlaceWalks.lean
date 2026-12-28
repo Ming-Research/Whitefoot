@@ -339,6 +339,9 @@ theorem left_alike {x y : Held} (alike : Alike E x y) (fuel : Nat) : leftBelow f
     | ref => cases alike.leaf rfl
     | range => cases alike.leaf rfl
 
+theorem left_below (fuel : Nat) (h : Held) : leftBelow fuel h ≤ fuel := by
+  cases h <;> first | exact Nat.le_refl _ | exact Nat.sub_le _ _
+
 /-- The walk of what a run is taken of. Where a step takes an element past the run the
 binding refers to, `past` says of the acts what the stop asks. -/
 theorem base_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
@@ -361,7 +364,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
       acc st b) :
     Evaluated K (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) fuel above) J acts
       (fun st b v h => BaseSays (R.params src) (R.source src) f.readAct at_ above st b v h.1)
-      (fun x y => Alike E x.1 y.1 ∧ x.2 = y.2) target acc st b held := by
+      (fun x y => Alike E x.1 y.1 ∧ x.2 = y.2 ∧ x.2 ≤ fuel) target acc st b held := by
   obtain ⟨w, permits, prem⟩ := given.premises
   cases fuel with
   | zero =>
@@ -387,7 +390,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
       have walk : (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) (fuel + 1) [] :
           (Held × Nat → Row Q) → Row Q) = fun J => J (.ref (Place.binding f.readAct r) [], fuel) := rfl
       rw [walk] at stands ⊢
-      exact .here stands ⟨.refl _, rfl⟩ (.nil _ _ _) rfl fun v _ _ =>
+      exact .here stands ⟨.refl _, rfl, Nat.le_succ _⟩ (.nil _ _ _) rfl fun v _ _ =>
         .inr ⟨{ place := Place.binding f.readAct r }, rfl, .inl ⟨r, direct, root, rfl, [],
           by rw [List.append_nil], fun _ _ => ⟨path, rfl⟩⟩⟩
     | cons k mid =>
@@ -408,7 +411,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
         rw [below]
         exact says
       · subst same
-        exact ⟨.refl _, rfl⟩
+        exact ⟨.refl _, rfl, by show fuel - mid.length - 1 ≤ fuel + 1; omega⟩
   · have is : isReferentStep k = true := by
       unfold isReferentStep
       rw [kids]
@@ -436,7 +439,8 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
       rw [walk] at stands ⊢
       refine (binding_read given scope edge_ placed stands).bind (V := fun h J => J (h, leftBelow fuel h)) ?_
       intro evs y y' c out taken left value alike stands1
-      exact .here (x := (y, leftBelow fuel y)) (y := (y', leftBelow fuel y')) stands1 ⟨alike, left_alike alike fuel⟩
+      exact .here (x := (y, leftBelow fuel y)) (y := (y', leftBelow fuel y')) stands1 ⟨alike, left_alike alike fuel,
+        Nat.le_succ_of_le (left_below fuel y)⟩
         (.nil _ _ _) rfl fun v holds covers => .inl ⟨_, below, through, path, value v holds covers⟩
     | cons t1 ts =>
       have each := steps_shapes gives
@@ -476,7 +480,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
           · rw [below]
             exact says
         · subst same
-          exact ⟨.refl _, rfl⟩
+          exact ⟨.refl _, rfl, by show fuel - ts.length - 1 - 1 ≤ fuel + 1; omega⟩
       | range base es ks =>
         cases alike.leaf rfl
         have plain : ¬ hasNode t1.kids "range_tail" = true := by
@@ -497,7 +501,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
           · rw [below]
             exact says
         · subst same
-          exact ⟨.refl _, rfl⟩
+          exact ⟨.refl _, rfl, by show fuel - ts.length - 1 - 1 ≤ fuel + 1; omega⟩
 
 end Walk
 
