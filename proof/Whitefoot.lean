@@ -1581,6 +1581,7 @@ import Whitefoot.DescribeProof.HeldReferences.Known
 import Whitefoot.DescribeProof.HeldReferences.Alive
 import Whitefoot.DescribeProof.HeldReferences.Apart
 import Whitefoot.DescribeProof.HeldReferences.Next
+import Whitefoot.DescribeProof.HeldReferences.Retained
 import Whitefoot.DescribeProof.HeldReferences.Put
 import Whitefoot.DescribeProof.HeldReferences.Access
 import Whitefoot.DescribeProof.HeldReferences.Written
