@@ -33,7 +33,7 @@ theorem during_nil : During ([] : List (Act σ)) := fun _ h => by cases h
 theorem During.append {xs ys : List (Act σ)} (h : During xs) (g : During ys) : During (xs ++ ys) :=
   fun a ha => (List.mem_append.1 ha).elim (h a) (g a)
 
-theorem During.plain (h : During acts) : Plain acts := by
+theorem During.plain (h : During acts) : Formed.Plain acts := by
   intro a ha
   have ok := h a ha
   cases a <;> first | rfl | cases ok
@@ -58,7 +58,7 @@ and all preceding acts stay together. -/
 theorem Binds.partition (h : Binds r acts) {keep : Act σ → Bool}
     (off : ∀ a, lets a = false → keep a = false) : Binds r (acts.partition keep).2 := by
   obtain ⟨body, exits, rfl, opens, leaves⟩ := h
-  have plain : Plain body := by
+  have plain : Formed.Plain body := by
     obtain ⟨_, _, _, _, _, _, first, rfl, rest⟩ := opens
     exact plain_append first.plain (plain_cons rfl (plain_cons rfl rest.plain))
   have same : body.filter (not ∘ keep) = body :=

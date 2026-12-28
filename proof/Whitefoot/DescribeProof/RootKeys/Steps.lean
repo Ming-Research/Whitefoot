@@ -98,7 +98,7 @@ theorem first {sig : EntrySig (R.setting src)} (into : SymCode.into (R.symbolic 
   simp only [transferRule, Option.some.injEq] at made
   subst made
   subst eq
-  obtain ⟨wf, g⟩ := good_entry D.laws arrival.1 (show Enters (G f) sig from I)
+  obtain ⟨wf, g⟩ := good_entry D.laws arrival.1 (show KnownReferents.Enters (G f) sig from I)
   exact measures D.laws (D.sound f hf) wf g (fun v _ _ => entry D.laws (D.sound f hf) arrival.1 I v)
 
 theorem acted {acts : List (Act (R.setting src))} (before : Here R src G p a prior)
