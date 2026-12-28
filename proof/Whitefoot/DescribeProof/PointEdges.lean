@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.SourceForms
 
 /-!
 # A point the program reaches has an edge (part L8, #1992)
@@ -119,7 +118,6 @@ theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     rw [stands] at flow
     exact absurd rfl flow
   | some s0 =>
-    have arms := SourceForms.match_arms (RootTypes.stmt_derived reads hf stands)
     refine ⟨s0, rfl, Classical.byContradiction fun none_ => ?_⟩
     have off : ∀ g ∈ (R.source src).fns, ∀ e,
         (e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g ∨
@@ -165,21 +163,21 @@ theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     refine flow (wants _ fun eq => ?_)
     cases passes : propagated? s0.stmt with
     | none =>
-      simp only [passes, Option.bind_none] at eq
+      simp only [neededEdges, passes, Option.bind_none] at eq
       repeat' split at eq
       all_goals first
         | (cases eq; done)
         | (simp at eq; done)
         | (simp only [Option.some.injEq, Prod.mk.injEq, List.range_eq_nil, List.length_eq_zero_iff] at eq
-           exact arms (by assumption) eq.1)
+           exact absurd eq.1 (by omega))
     | some e =>
-      simp only [passes, Option.bind_some] at eq
+      simp only [neededEdges, passes, Option.bind_some] at eq
       repeat' split at eq
       all_goals first
         | (cases eq; done)
         | (simp at eq; done)
         | (simp only [Option.some.injEq, Prod.mk.injEq, List.range_eq_nil, List.length_eq_zero_iff] at eq
-           exact arms (by assumption) eq.1)
+           exact absurd eq.1 (by omega))
 
 end Source
 
