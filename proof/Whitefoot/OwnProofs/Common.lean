@@ -77,6 +77,32 @@ theorem reaches_invariant [Code C P] {c : C} {env : Env} (Q : Machine P → Prop
     | step m m' m'' s hs _ ih => exact fun hr0 hq => ih (hr0.tail hs) (hstep m m' s hr0 hq hs)
   exact key h (Reaches.refl m₀) h0
 
+theorem Reaches.trans [Code C P] {c : C} {env : Env} {a b d : Machine P} (first : Reaches c env a b)
+    (rest : Reaches c env b d) : Reaches c env a d := by
+  induction first with
+  | refl => exact rest
+  | step x y z src step _ ih => exact .step x y d src step (ih rest)
+
+/-- An invariant whose step reads only the rows of the machines passed. Each
+source is before the machine reached, so realization there suffices. -/
+theorem reaches_invariant_past {C P : Type} [Code C P] {c : C} {env : Env} {on : Machine P → Prop}
+    (Q : Machine P → Prop) {m : Machine P} (h0 : Q (Machine.start c))
+    (hstep : ∀ m₁ m₂ src, Reaches c env (Machine.start c) m₁ →
+      (Reaches c env (Machine.start c) m₁ → on m₁) → (∀ u, StrictlyBefore c env m₁ u → on u) →
+      Q m₁ → stepAt c env m₁ src = some m₂ → Q m₂)
+    (h : Reaches c env (Machine.start c) m) (past : ∀ u, StrictlyBefore c env m u → on u) : Q m := by
+  have key : ∀ {m₁ m₂ : Machine P}, Reaches c env m₁ m₂ → Reaches c env (Machine.start c) m₁ →
+      (∀ u, StrictlyBefore c env m₂ u → on u) → Q m₁ → Q m₂ := by
+    intro m₁ m₂ path
+    induction path with
+    | refl => exact fun _ _ holds => holds
+    | step a b d src step rest ih =>
+      intro reach past holds
+      refine ih (reach.tail step) past (hstep a b src reach (fun _ => past a ⟨reach, b, src, step, rest⟩) ?_ holds step)
+      rintro u ⟨start, v, src', first, path⟩
+      exact past u ⟨start, v, src', first, path.trans (.step a b d src step rest)⟩
+  exact key h (.refl _) past h0
+
 /-- A run ends where it starts or in a last step. -/
 theorem Reaches.last [Code C P] {c : C} {env : Env} {a m : Machine P} (path : Reaches c env a m) :
     m = a ∨ ∃ (u : Machine P) (src : StepSource), Reaches c env a u ∧ stepAt c env u src = some m := by
@@ -522,29 +548,33 @@ theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation}
       rw [hce] at this
       cases this
 
-/-- The step clause of `RealizesProgram` at a running frame. -/
-theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+/-- The step clause of `RealizesOn` at a running frame. -/
+theorem realizes_at {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f)
+    (here : Reaches c env (Machine.start c) m → on m := by realized_here) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
-  unfold RealizesProgram at hreal
+  unfold RealizesOn at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  obtain ⟨fn, j, hn, hz, _⟩ := hsteps m s st f hrun
+  obtain ⟨fn, j, hn, hz, _⟩ := hsteps m (here hrun.1) s st f hrun
   exact ⟨fn, j, hn, hz⟩
 
 /-- A step of a running frame that joins every strand the frame started joins
 none a binding statement started (`joinsTakeUnboundStarts`). -/
-theorem joins_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+theorem joins_at {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f)
+    (here : Reaches c env (Machine.start c) m → on m := by realized_here) :
     joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
-  unfold RealizesProgram at hreal
+  unfold RealizesOn at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  obtain ⟨_, _, _, _, hj, _⟩ := hsteps m s st f hrun
+  obtain ⟨_, _, _, _, hj, _⟩ := hsteps m (here hrun.1) s st f hrun
   exact hj
 
 /-! ## The shape of the machines of a realized run -/
@@ -1002,15 +1032,17 @@ theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
   simpa [nodeCaptures, capturesThrough, List.map_reverse] using
     captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
 
-/-- The conjunct of `RealizesProgram` that carries the captured symbols the
-frames' valid references name across a step (`CapturesKept`). -/
-theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+/-- The conjunct of `RealizesOn` that carries the captured symbols the
+frames' valid references name across a step (`CapturesKeptOn`). -/
+theorem capturesKept_of_realizes {C P : Type} [Code C P] {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop} {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
-    CapturesKept c env tc pr prog nodeOf val := by
-  unfold RealizesProgram at h
+    {val : Machine P → Frame P → Valuation} (h : RealizesOn on over c env tc pr prog nodeOf val)
+    {m m' : Machine P} {src : StepSource} (cross : over m src m') :
+    CapturesKeptOn c env tc pr prog nodeOf val m m' src := by
+  unfold RealizesOn at h
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
-  exact hk
+  exact hk m m' src cross
 
 /-- Transport on the selected strand edge. -/
 theorem capturesKept_step {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}

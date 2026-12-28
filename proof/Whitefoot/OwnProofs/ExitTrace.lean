@@ -290,8 +290,8 @@ private theorem Kept.release (h : Kept m) {p : Place} {walk : Owned → List Obj
       | exact ha.endMany he
   · cases he
 
-private theorem Kept.life [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {o : ObjId} {recv : Option Place}
+private theorem Kept.life {now : Prop} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedOver now K m) {o : ObjId} {recv : Option Place}
     (he : endOfLife m s o recv = .ok (n, ps)) : Kept n := by
   simp only [endOfLife] at he
   split at he
@@ -614,7 +614,7 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
     · obtain ⟨_, _, _, written, rfl⟩ := HostCalls.resume_step hend hs hc hex hp mode step
       exact ((h.emit _ _ (by simp)).lifecycle written).install _
 
-private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept m := by
+private theorem kept {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) : Kept m := by
   refine reach.invariant Kept ?_ ?_
   · refine ⟨rfl, ?_⟩
     have plain : Logged (StartState.before (P := P) R.code) (StartState.prepared (P := P) R.code).trace := by
@@ -659,9 +659,9 @@ private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept
     subst eq
     exact h.strand (n := z) hr hs
 
-theorem recording {K : Machine P → Prop} (reach : R.ReachedWith K m) : m.record = true := (kept reach).1
+theorem recording {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) : m.record = true := (kept reach).1
 
-theorem recordedAt {K : Machine P → Prop} (reach : R.ReachedWith K m) : Logged m.store m.trace := (kept reach).2
+theorem recordedAt {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) : Logged m.store m.trace := (kept reach).2
 
 theorem recordedAfter {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P}
     {es : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m s st f)
@@ -681,7 +681,7 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
 
 /-- The same after the records of a row that is still to run on and has made no
 claim that writes a reference. -/
-theorem recordedCut {K : Machine P → Prop} (reach : R.ReachedWith K m) (s : StrandId) {r : StrandReach}
+theorem recordedCut {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (s : StrandId) {r : StrandReach}
     {start row : Row P} {u : Store} {es : List RowEvent} (path : RowPrefix r start m.store row u es)
     (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
     Logged u (m.afterRow s u es).trace := by

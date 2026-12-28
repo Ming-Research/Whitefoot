@@ -656,9 +656,9 @@ private theorem resultOutput {c : Ctx Ty} {input : AState Ty} {events : List (Ev
 
 /-- A binding a call returns to is live where its caller resumes: the call
 binds its names last, and the settled pass preserves their liveness. -/
-theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
+theorem Realized.ReachedOver.result_live {now : Prop} {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
     {names : List String} {name : String} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {K : Machine P → Prop}
-    (h : R.ReachedWith K m) (hb : R.prog[fi]? = some b)
+    (h : R.ReachedOver now K m) (hb : R.prog[fi]? = some b)
     (hn : b.nodes[j]? = some node) (hed : k ∈ node.succ ∨ node.back = some k)
     (he : node.evs.getLast? = some (.call fn args ws names false)) (mem : name ∈ names) (ha : R.stateAt fi k = some a) :
     name ∈ a.live := by
@@ -679,9 +679,9 @@ theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b :
   exact live
 
 /-- Read the destination at the actual successor, including a backedge. -/
-theorem Realized.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
+theorem Realized.ReachedOver.receiver {now : Prop} {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
     {a : AState Ty} {names : List String} {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    {K : Machine P → Prop} (h : R.ReachedWith K m) (point : R.nodeOf g.point = some (fi, k))
+    {K : Machine P → Prop} (h : R.ReachedOver now K m) (point : R.nodeOf g.point = some (fi, k))
     (hb : R.prog[fi]? = some b) (hn : b.nodes[j]? = some node)
     (hed : k ∈ node.succ ∨ node.back = some k)
     (he : node.evs.getLast? = some (.call fn args ws names false)) (mem : name ∈ names)

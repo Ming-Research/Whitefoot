@@ -299,9 +299,9 @@ theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCo
     rw [no_held_handles (h v hv)]
     rfl
 
-theorem cells_lawful {K : Machine P → Prop} (reach : R.ReachedWith K m) : LawfulCells R.tc := by
+theorem cells_lawful {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) : LawfulCells R.tc := by
   have all := reach.1
-  unfold RealizesProgram at all
+  unfold RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-- A creation gives a walk that visits its state or value exactly. -/

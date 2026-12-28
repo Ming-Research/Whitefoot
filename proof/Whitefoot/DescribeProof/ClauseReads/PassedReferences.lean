@@ -171,7 +171,7 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
   have ownedₙ := (Others.owned_reached h free reachₙ).1
   have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge⟩
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready

@@ -296,19 +296,19 @@ theorem stepsKeepStates : StepsKeepStates := by
         exact HostSites.production_lent reach history step
 
 theorem hostStepsAgree : HostStepsAgree := by
-  intro C P Ty _ _ R m m' src reach history hsrc hstep
+  intro C P Ty _ _ R m m' src reach history carries hsrc hstep
   cases src with
   | strand s => exact absurd rfl (hsrc s)
-  | host s => exact HostSites.production_agrees reach history hstep
+  | host s => exact HostSites.production_agrees reach history carries hstep
   | terminate =>
     obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate hstep
     exact ⟨hrec.trans history.agree.1, fun h => by simp [hend] at h⟩
 
 theorem hostStepsShare : HostStepsShare := by
-  intro C P Ty _ _ R m m' src reach history hsrc hstep
+  intro C P Ty _ _ R m m' src reach history carries hsrc hstep
   cases src with
   | strand s => exact absurd rfl (hsrc s)
-  | host s => exact HostSites.production_shares reach history hstep
+  | host s => exact HostSites.production_shares reach history carries hstep
   | terminate =>
     obtain ⟨_, hend, _, _, _, _⟩ := stepAt_terminate hstep
     exact fun h => by simp [hend] at h

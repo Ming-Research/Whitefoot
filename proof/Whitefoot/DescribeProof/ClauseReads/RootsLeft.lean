@@ -38,7 +38,7 @@ theorem step_from (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n �
     (step : stepBy R.code R.env m s = some m') : R.StepFrom m s st m' := by
   obtain ⟨owned, run⟩ := good m reach
   have next := (good m' (Reaches.tail (s := .strand s) reach step)).1
-  exact ⟨owned, run.agree, found, step, run.share, run, next.edge⟩
+  exact ⟨owned, run.agree, found, step, run.share, run, next.edge reach step⟩
 
 /-! ## A strand that waits at the node it executed, or for the host -/
 

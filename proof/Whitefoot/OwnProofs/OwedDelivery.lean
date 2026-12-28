@@ -390,7 +390,7 @@ theorem delivery_agrees {d : Place} {tail : List Pending} (h : R.StepFrom m s st
       have wf : rangesWellFormed m.store = true :=
         ranges_at L.live agree before (g := g) (by rw [frames]; exact List.mem_cons_self)
       rw [← frames]
-      refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach L.live step before hy rfl
+      refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach h.carries L.live step before hy rfl
         (OtherStrands.other_reads_kept h ne before (by rw [frames]; simp)) wf ((L.ranges wf).trans wf.symm)
         ⟨evs, [⟨s, Creation.written (Place.binding f.act x), a, false⟩], ?_, fun e he => ?_, fun e he => ?_⟩ old
       · rw [L.trace]
@@ -415,13 +415,13 @@ theorem delivery_shares {d : Place} {tail : List Pending} (h : R.StepFrom m s st
     ranges_at L.live agree found (g := f) (by rw [L.frames]; exact List.mem_cons_self)
   rcases strand_after L.strands (show st.id = s from ExitOthers.strand_id found) hy with ⟨rfl, rfl⟩ | ⟨ne, before⟩
   · refine (L.stack_shares h g mem).land reach (L.ranges wf)
-      (SharesKept.carried reach step found hy L.frames L.frames rfl ?_)
+      (SharesKept.carried reach h.carries step found hy L.frames L.frames rfl ?_)
     have mem : g ∈ st.frames := mem
     rw [L.frames] at mem
     rcases List.mem_cons.mp mem with rfl | hg
     · exact .inl ⟨rfl, rfl⟩
     · exact .inr ⟨hg, hg⟩
-  · exact others_keep reach step L.live agree shares before hy rfl (L.ranges wf)
+  · exact others_keep reach h.carries step L.live agree shares before hy rfl (L.ranges wf)
       (OtherStrands.other_reads_kept h ne before (List.ne_nil_of_mem mem)).root g mem
 
 end Delivery

@@ -479,7 +479,7 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
       binds_writes plain (atomicRow_binds found caller stands kind phase) row' alone
     exact ⟨z, target, targets, written⟩
   have hfrom : (w.realized src env entryStart received).StepFrom made' s x n1 :=
-    ⟨owned, run.agree, running, step, run.share, run, (good n1 reach1).1.2.2.2.2⟩
+    ⟨owned, run.agree, running, step, run.share, run, (good n1 reach1).1.edge owned.2.2.1 step⟩
   obtain ⟨kept, binds⟩ := begin_keeps hfrom ran.owes ran.mode ran.frames row written
   obtain ⟨holds, ⟨st1, found1, holds1⟩, new, trace, refs⟩ :=
     begins_added (ExitHistory.recording owned) ready running row step

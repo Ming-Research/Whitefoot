@@ -981,7 +981,7 @@ theorem step (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exit
 
 /-- The handles a run starts with name objects of its start, at the types of
 their states. -/
-theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
+theorem typed_start {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) :
     Typed R (startCreations R) (Machine.start R.code : Machine P) := by
   have entry := StartState.realized reach.1
   have apart : ∀ {x : String} {v : Owned}, (x, v) ∈ (Code.entryStart (P := P) R.code).caller →
@@ -1006,7 +1006,7 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
         have first : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
         obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (first.symm.trans point))
         rcases held.binding rfl with ⟨_, arg⟩ | ⟨eq, _, _, lent⟩
-        · exact passed_good reach (StartState.names reach.1)
+        · exact passed_good reach (StartState.names reach.1 reach.2.2.2.2.2)
             (fun p mem => mem_startCreations.mpr (entry.heldByArgs p.1 p.2 mem)) arg named
         · exact absurd (act.trans eq) (apart lent)
       · simp only [NodeMap.callerTy] at outer
@@ -1029,7 +1029,7 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
     cases result
 
 /-- The start of a run keeps the count of its handles, and their types. -/
-theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ H, hist = some H → H = startCreations R) :
+theorem start {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (first : ∀ H, hist = some H → H = startCreations R) :
     Count R (fun _ => 0) (Machine.start R.code : Machine P) hist := by
   have entry := StartState.realized reach.1
   have state : ∀ {k : ObjKind} {o v}, (Machine.start R.code : Machine P).store.root? (k.root o) = some v →
@@ -1138,10 +1138,10 @@ theorem strand_step (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R
 /-- A machine that has not ended, each before it reached, holds its handles at
 the types of the creations on each path to it, in a run some machine of which
 is reached (`base`), which says what the start is. -/
-theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
+theorem trailed {now : Prop} (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (runs : ∀ m, R.Reached m → R.AgreedRun m) {z : Machine P} {K : Machine P → Prop}
-    (base : R.ReachedWith K z) {H : List (ObjId × Ty)} (trail : Trail R m H) :
+    (base : R.ReachedOver now K z) {H : List (ObjId × Ty)} (trail : Trail R m H) :
     (∀ u src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some m → R.Reached u) →
       m.ended = none → Count R (fun _ => 0) m (some H) := by
   have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × Ty)}, R.Reached m → Grows R H H' m s →

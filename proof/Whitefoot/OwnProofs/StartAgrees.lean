@@ -81,8 +81,10 @@ namespace Realized.EntryChecks
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
-theorem of_realizes (h : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : R.EntryChecks :=
-  ⟨bodyChecks_of_realizes h, h.2.2.2.2.2.2.2.2.2.1, realized h, entry_body h⟩
+theorem of_realizes {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (h : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (here : on (Machine.start R.code)) : R.EntryChecks :=
+  ⟨bodyChecks_of_realizes h, h.2.2.2.2.2.2.2.2.2.1, realized h, entryBody_of_realizes h here⟩
 
 theorem agrees (real : R.EntryChecks) : R.AllAgree (Machine.start R.code) := by
   have point := real.point
@@ -170,17 +172,17 @@ theorem Realized.realization_iff {C P Ty : Type} [Code C P] [DecidableEq Ty] {R 
       R.Static ∧ (∀ m, R.RealizesAt m) ∧ ∀ m src n, R.Carries m src n := by
   constructor
   · intro h
-    have entry := Realized.EntryChecks.of_realizes h
+    have entry := Realized.EntryChecks.of_realizes h trivial
     obtain ⟨_, _, apart, calls, tails, cover, writes, refs, _, _, ⟨_, results⟩, rows, ⟨walks, values⟩, edges, cells⟩ := h
     exact ⟨⟨entry, apart, calls, tails, cover, writes, refs, results, cells⟩,
-      fun m => ⟨rows m, walks m, values m⟩, fun m src n => edges m n src⟩
+      fun m => ⟨rows m trivial, walks m trivial, values m trivial⟩, fun m src n => edges m n src trivial⟩
   · rintro ⟨checks, rows, edges⟩
     exact checks.realizes rows edges
 
 theorem startAgrees : StartAgrees := fun _ _ _ _ _ _ reach =>
-  (Realized.EntryChecks.of_realizes reach.1).agrees
+  (Realized.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)).agrees
 
 theorem startShares : StartShares := fun _ _ _ _ _ _ reach =>
-  (Realized.EntryChecks.of_realizes reach.1).shares
+  (Realized.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)).shares
 
 end Kernel

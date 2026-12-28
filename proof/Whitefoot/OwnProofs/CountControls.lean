@@ -764,8 +764,7 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
       · obtain ⟨x, root⟩ := places pw hpw
         exact ⟨f.act, x, root, T.act⟩
       · obtain ⟨frames, inputs, free, _⟩ := back.early edge
-        have runs : R.runs m st f fn' j' := ⟨⟨T.reach.1, T.reach.2.1, T.reach.2.2.1, ExitHistory.recording T.reach,
-          free, T.reach.2.2.2⟩, ⟨st.id, T.running⟩, J.point⟩
+        have runs : R.runs m st f fn' j' := ⟨T.reach.premises (ExitHistory.recording T.reach) free, ⟨st.id, T.running⟩, J.point⟩
         exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl,
           releasesOrdered C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl⟩
       · exact (exits m st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
@@ -1011,7 +1010,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
   obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
   have ready : StrandCount.Ready (Edged R m₂) st.id u ((rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act]) := by
     have runs : Edged R m₂ → R.runs m st f fn' j' := fun edge =>
-      ⟨⟨T.reach.1, T.reach.2.1, T.reach.2.2.1, ExitHistory.recording T.reach, (back.early edge).2.2.1, T.reach.2.2.2⟩,
+      ⟨T.reach.premises (ExitHistory.recording T.reach) (back.early edge).2.2.1,
         ⟨st.id, T.running⟩, J.point⟩
     refine ready_tail T.act (fun pw hpw => ?_) (fun edge => ?_) (fun k q w hk v hv => ?_) fun edge x v root owns => ?_
     · obtain ⟨x, root⟩ := places pw hpw

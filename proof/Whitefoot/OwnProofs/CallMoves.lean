@@ -362,7 +362,7 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
         obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
         have run := allAgree_of_agreeing returnAgrees R m here
-        exact at'.move ⟨here, run.agree, found, byStep, run.share, run, next.edge⟩ direct deep
+        exact at'.move ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 byStep⟩ direct deep
           (fun empty => goes_before rest (goes empty)) old there
       | host s => exact at'.produce here step old there
       | terminate =>

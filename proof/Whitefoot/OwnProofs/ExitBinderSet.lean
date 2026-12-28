@@ -41,7 +41,7 @@ def BR (R : Realized C P Ty) (m : Machine P) (r : Root) : Prop :=
 
 /-- The stack gives the root of an atomic statement's binding no type, whichever
 strand's frames it searches. -/
-theorem rootTy_none {K : Machine P → Prop} (reach : R.ReachedWith K m) {r : Root} (hr : BR R m r) {st : Strand P}
+theorem rootTy_none {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {r : Root} (hr : BR R m r) {st : Strand P}
     (hst : st ∈ m.strands) (s' : Store) : R.rootTy st.frames s' r = none := by
   obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, hpt, hb, hx⟩, rfl⟩ := hr
   cases hf : st.frames.find? (·.act == g.act) with

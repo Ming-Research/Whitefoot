@@ -333,8 +333,10 @@ end
 to the frame's node: the step clause of `RealizesProgram` holds there, and
 `stepRealizes` is false where `nodeAt?` gives nothing. -/
 theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} (hrun : RunningFrame R.code R.env m s st f) :
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} (hrun : RunningFrame R.code R.env m s st f)
+    (here : Reaches R.code R.env (Machine.start R.code) m → on m := by realized_here) :
     ∃ fn j b a node, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
       b.nodes[j]? = some node := by
   obtain ⟨fn, j, hn, hrz⟩ := realizes_at hreal hrun

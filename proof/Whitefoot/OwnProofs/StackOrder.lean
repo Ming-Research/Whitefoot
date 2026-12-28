@@ -1155,7 +1155,8 @@ private theorem tail_args {c : Ctx Ty} {val : Valuation} {store : Store} {act a 
 /-- What a program's form says of the arguments of a node's self-tail
 call. -/
 theorem tail_params [Code C P] {R : Realized C P Ty}
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {fn j : Nat} {c : Ctx Ty}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {fn j : Nat} {c : Ctx Ty}
     {st0 : AState Ty} {node : Node Ty} (hat : nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node))
     {st : AState Ty} {written : List (Arg Ty)} (first : tailCallArgs c st0 node.evs = some (st, written)) :
     ∀ p, Arg.ref p ∈ written → (resolve st p).all Loc.fromRefParam = true ∧
@@ -2476,7 +2477,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
 
-private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) :
+private theorem reached {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) :
     Inv (Code.entryStart (P := P) R.code).act.2 m := by
   refine h.invariant (Inv (Code.entryStart (P := P) R.code).act.2)
     (inv_start R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_
@@ -2509,7 +2510,7 @@ private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
       rw [Strands.setStrand_strands, Strands.produce_strands hn]
     exact inv_set strands rfl
       (inv.1.after (Plain.production .refl step fun x k d w n hx mode =>
-        (HostCalls.supplied_waiting h.1 hrm (List.mem_of_find?_eq_some hx) mode).1)) old
+        (HostCalls.supplied_waiting hr.1 hrm (List.mem_of_find?_eq_some hx) mode).1)) old
       ((old st hmem).congr rfl rfl fun _ mem => mem)
       fun a g rest mem frames => ⟨st, hmem, g, rest, frames, rfl, mem⟩
   | terminate =>
@@ -2520,17 +2521,17 @@ private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
 
 /-- Moving an object's contents at the end of its life cannot install a
 reference without a binding event. -/
-theorem object_owned {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {k : ObjKind} {o : ObjId} {v : Held}
+theorem object_owned {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {k : ObjKind} {o : ObjId} {v : Held}
     (hg : m.store.get? ⟨k.root o, []⟩ = some v) : v.targets = none :=
   (reached h).1.object hg
 
 /-- The activation numbers strictly decrease along a strand's stack. -/
-theorem activationOrder {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
+theorem activationOrder {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (mem : st ∈ m.strands) :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
 
 /-- No frame runs an activation numbered below the entry's. -/
-theorem entryFirst {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
+theorem entryFirst {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.act.1 = [] → (Code.entryStart (P := P) R.code).act.2 ≤ g.act.2 :=
   ((reached h).2 st mem).floor
 
@@ -2552,20 +2553,20 @@ private theorem caller_below {a : ActId} (caller : CallerAct R a)
   rw [act] at low
   exact absurd low (by decide)
 
-theorem callerAct_apart {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands)
+theorem callerAct_apart {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (mem : st ∈ m.strands)
     {g : Frame P} (hg : g ∈ st.frames) : ¬ CallerAct R g.act := by
   exact fun caller => caller_below caller (entryFirst h mem g hg)
 
 /-- Nor is it an activation a self-tail transfer replaced, while its end is
 owed. -/
-theorem callerAct_not_replaced {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+theorem callerAct_not_replaced {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m)
     (mem : st ∈ m.strands) {a : ActId} (owed : Pending.drop a ∈ st.pending)
     (left : ExitFacts.replaced st.frames a) : ¬ CallerAct R a := by
   obtain ⟨g, rest, frames, _⟩ := left
   exact fun caller => caller_below caller (((reached h).2 st mem).replaced a g rest owed frames).2
 
 /-- A root the entry's caller types is a binding of its activation. -/
-theorem callerAct_of_typed {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {a : ActId} {x : String} {t : Ty}
+theorem callerAct_of_typed {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {a : ActId} {x : String} {t : Ty}
     (typed : R.nodeOf.callerTy (.binding a x) = some t) : CallerAct R a := by
   simp only [NodeMap.callerTy] at typed
   split at typed
@@ -2577,20 +2578,20 @@ theorem callerAct_of_typed {m : Machine P} {K : Machine P → Prop} (h : R.Reach
   · cases typed
 
 /-- A binding of a frame is none of the entry's caller's. -/
-theorem callerTy_none {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands)
+theorem callerTy_none {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (mem : st ∈ m.strands)
     {g : Frame P} (hg : g ∈ st.frames) (x : String) : R.nodeOf.callerTy (.binding g.act x) = none := by
   cases typed : R.nodeOf.callerTy (.binding g.act x) with
   | none => rfl
   | some t => exact absurd (callerAct_of_typed h typed) (callerAct_apart h mem hg)
 
 /-- A frame's origin is its activation's. -/
-theorem frameOrigin {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
+theorem frameOrigin {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.origin = g.act.1 :=
   ((reached h).2 st mem).frames.origins
 
 /-- The places a frame saves for its return lie strictly below its
 activation: they are reachable from it and no binding of it. -/
-theorem destsBelow {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
+theorem destsBelow {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, ∀ d ∈ g.dests,
       ExitFacts.accessible g.act d.root ∧ ∀ x, d.root ≠ .binding g.act x :=
   fun g hg d hd => ((reached h).2 st mem).frames.dests g hg d hd
@@ -2604,7 +2605,7 @@ private theorem Refs.accessible {s : Store} (refs : Refs old s) {a : ActId} {x :
 
 /-- The bound includes a range's base even if the range is empty, and the
 key sets the reference depends on. -/
-theorem targetsAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {a : ActId} {x : String}
+theorem targetsAt {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : m.store.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
@@ -2618,14 +2619,14 @@ theorem refsIn {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : Lis
   exact ⟨a, x, eq, lim.roots⟩
 
 /-- Only bindings hold references. -/
-theorem refsAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {r : Root} {v : Held} {ts : List Place}
+theorem refsAt {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {r : Root} {v : Held} {ts : List Place}
     (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
   obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
   exact ⟨b, x, e⟩
 
 /-- Even a location referring to an entry copy by name, without the
 parameter's position, reads a selection outside this activation. -/
-theorem passedOutsideAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) :
+theorem passedOutsideAt {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (act : ActId) :
     passedRefsOutside m.store act = true := (reached h).1.passed act
 
 omit [DecidableEq Ty] in
@@ -2646,7 +2647,7 @@ private theorem Refs.parameterRoots {s : Store} (refs : Refs old s) (act : ActId
   intro q hq
   exact ⟨roots.2 q hq, apart q (List.all_eq_true.mp sup q hq)⟩
 
-theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
+theorem parameterRoots {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (act : ActId) (b : Body Ty) :
     ExitFacts.parameterRoots m.store act b := (reached h).1.parameterRoots act b
 
 /-- So of the store a row leaves. -/
@@ -2678,7 +2679,7 @@ theorem hostPlaces {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P
 
 /-- The places the call a strand waits for the host at names are ones its
 first frame's activation reaches. -/
-theorem waitingPlaces {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+theorem waitingPlaces {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m)
     (mem : st ∈ m.strands) {k : Nat}
     {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
     (mode : st.mode = .host k dest writes next produced) :
@@ -2689,11 +2690,11 @@ theorem waitingPlaces {m : Machine P} {st : Strand P} {K : Machine P → Prop} (
   have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
     mode
   cases same
-  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f) (h.earlier made.running.1 (.step _ _ _ (.strand _) step path)) made.running made.row⟩
+  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f) (h.passed made.running.1 step path) made.running made.row⟩
 
 /-- The place a strand waits for the host's outcome at is one its first
 frame's activation reaches. -/
-theorem awaitsReach {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
+theorem awaitsReach {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (mem : st ∈ m.strands) :
     ∀ q ∈ st.awaited, ∃ f ∈ st.frames, ExitFacts.accessible f.act q.root := by
   intro q hq
   cases mode : st.mode with
@@ -2719,7 +2720,7 @@ theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fr
 
 /-- A frame with the next activation of a strand's first frame's origin replaces
 that first frame. -/
-theorem replaces {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {x : Strand P}
+theorem replaces {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {x : Strand P}
     (hx : x ∈ m.strands) {f g : Frame P} {callers : List (Frame P)} (frames : x.frames = f :: callers)
     (act : g.act = (f.origin, (m.counts f.origin).acts)) : ExitFacts.replaced (g :: callers) f.act := by
   have top : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
@@ -2733,7 +2734,7 @@ theorem replaces {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m
 /-- While a strand owes the end of an activation a self-tail transfer
 replaced, that activation lies between its first frame's and the ones below,
 and its first frame returns to places below it [FN-10]. -/
-theorem replacedOrder {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {x : Strand P}
+theorem replacedOrder {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {x : Strand P}
     (hx : x ∈ m.strands) {a : ActId} {g : Frame P} {rest : List (Frame P)}
     (owed : Pending.drop a ∈ x.pending) (frames : x.frames = g :: rest) :
     (a.1 = g.act.1 ∧ a.2 < g.act.2 ∧ ∀ k ∈ rest, k.act.2 < a.2) ∧
@@ -2744,7 +2745,7 @@ theorem replacedOrder {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWit
 /-- Meanwhile its first frame's references name only what lies below that
 activation, since the transfer passed references formed from its parameters
 alone (`tailArgsFromParams`). -/
-theorem replacedRefs {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {x : Strand P}
+theorem replacedRefs {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {x : Strand P}
     (hx : x ∈ m.strands) {a : ActId} {g : Frame P} {rest : List (Frame P)}
     (owed : Pending.drop a ∈ x.pending) (frames : x.frames = g :: rest) {y : String} {v : Held}
     {ts : List Place} (hv : m.store.root? (.binding g.act y) = some v) (ht : v.targets = some ts) :
@@ -2754,7 +2755,7 @@ theorem replacedRefs {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith
   exact bound a ⟨x, hx, g, rest, frames, rfl, owed⟩
 
 /-- So do the references of the frames below, which began before it. -/
-theorem replacedBelow {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {x : Strand P}
+theorem replacedBelow {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {x : Strand P}
     (hx : x ∈ m.strands) {a : ActId} (owed : Pending.drop a ∈ x.pending) (left : ExitFacts.replaced x.frames a)
     {k : Frame P} (hk : k ∈ x.frames) {y : String} {v : Held} {ts : List Place}
     (hv : m.store.root? (.binding k.act y) = some v) (ht : v.targets = some ts) :
@@ -2846,21 +2847,21 @@ theorem refsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame
 
 /-- A call allocates the current count of its origin, above all frames
 that already have this origin, including frames on other strands. -/
-theorem counted {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {x : Strand P} (hx : x ∈ m.strands)
+theorem counted {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) {x : Strand P} (hx : x ∈ m.strands)
     {f : Frame P} (hf : f ∈ x.frames) : f.act.2 < (m.counts f.act.1).acts :=
   ((reached h).2 x hx).counted f hf
 
-theorem result_plain {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) :
+theorem result_plain {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) :
     ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none :=
   fun x hx => ((reached h).2 x hx).result
 
-theorem life_plain {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
-    {sid : StrandId} {K : Machine P → Prop} (h : R.ReachedWith K m)
+theorem life_plain {now : Prop} {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
+    {sid : StrandId} {K : Machine P → Prop} (h : R.ReachedOver now K m)
     (he : endOfLife m sid o recv = .ok (u, pend)) : Plain m.store u.store :=
   (reached h).1.life he
 
 /-- The frames of a strand of a reached machine are in stack order. -/
-theorem atStrand {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
+theorem atStrand {now : Prop} {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedOver now K m) (mem : st ∈ m.strands) :
     StackOrdered m.store st.frames :=
   ((reached h).2 st mem).frames.ordered (reached h).1
 

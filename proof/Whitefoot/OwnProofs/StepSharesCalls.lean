@@ -24,7 +24,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-- A root a lower part of a reached stack types has that type in the whole
 stack. -/
-theorem taller_types {K : Machine P → Prop} (reach : R.ReachedWith K m)
+theorem taller_types {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
     (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames) {r : Root}
     (typed : ∃ T, R.rootTy frames m.store r = some T) :
     R.rootTy st.frames m.store r = R.rootTy frames m.store r := by
@@ -33,7 +33,7 @@ theorem taller_types {K : Machine P → Prop} (reach : R.ReachedWith K m)
   exact WaitingKept.root_suffix_of_typed reach binders mem suf typed
 
 /-- A frame keeps its shared targets in a taller reached stack. -/
-theorem taller {K : Machine P → Prop} (reach : R.ReachedWith K m)
+theorem taller {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
     (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames)
     (wf : rangesWellFormed m.store = true) (keeps : Keeps R v m.store frames g) :
     Keeps R v m.store st.frames g :=
@@ -185,7 +185,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   rcases List.mem_cons.mp mem with eq | hg
   · -- the caller, at the node it resumes at
     rw [eq]
-    refine edge_lands (G := G) reach hfrom.2.2.2.1 hs own hfr
+    refine edge_lands (G := G) reach hfrom.carries hfrom.2.2.2.1 hs own hfr
       (.inr ⟨callee, _, stack, List.mem_cons_self⟩) callerAct at'.body at'.atNode at'.left callerPoint edge wf
       (fun a' state y hy valid kept => ?_) apart
     exact (tops y hy valid ⟨a', state, kept⟩).kept (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)

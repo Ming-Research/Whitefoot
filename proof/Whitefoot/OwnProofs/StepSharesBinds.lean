@@ -458,7 +458,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       apart keeps g gmem
   · have old : t ≠ S.id := fun eq => fresh o (List.mem_of_find?_eq_some before)
       ((ExitOthers.strand_id before).trans eq)
-    refine others_keep reach hfrom.2.2.2.1 live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
+    refine others_keep reach hfrom.carries hfrom.2.2.2.1 live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
     rw [same t old o.holding r reads]
     exact (row_unread reach hfrom.2.1 run hfr hres other before).root r reads
   · -- the started strand's one frame is at its function's entry, with no reference parameter

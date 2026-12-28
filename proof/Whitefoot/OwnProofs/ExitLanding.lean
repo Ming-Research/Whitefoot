@@ -81,7 +81,7 @@ def Entry (R : Realized C P Ty) (entry : P) (args : List (String × Held)) : Pro
 
 variable [Code C P] {m : Machine P} {s : StrandId} {st : Strand P}
 
-private theorem aligned_entry {fn : Nat} {K : Machine P → Prop} (reach : R.ReachedWith K m) (point : R.nodeOf f.point = some (fn, 0))
+private theorem aligned_entry {now : Prop} {fn : Nat} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (point : R.nodeOf f.point = some (fn, 0))
     (outside : ∀ b, R.prog[fn]? = some b → ∀ x t, (x, t, BindMode.ref) ∈ b.params →
       ∀ y, ¬ Points u f.act x y) : RootAligned R u f := by
   intro g j b a pt body state
@@ -103,7 +103,7 @@ private theorem aligned_entry {fn : Nat} {K : Machine P → Prop} (reach : R.Rea
   subst eq
   exact outside b body h.name t ref y p
 
-theorem Entry.aligned (d : Entry R f.point args) {K : Machine P → Prop} (reach : R.ReachedWith K m)
+theorem Entry.aligned {now : Prop} (d : Entry R f.point args) {K : Machine P → Prop} (reach : R.ReachedOver now K m)
     (outside : StackOrder.ArgumentsOutside f.act args) : RootAligned R (bindArgs u f.act args) f := by
   obtain ⟨fn, pt, names⟩ := d
   apply aligned_entry reach pt

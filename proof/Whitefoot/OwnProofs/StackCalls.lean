@@ -252,7 +252,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
 started with. -/
 private theorem call_entries_recorded {entry n : P} {args : List (String × Held)} {dests : List Place}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok u es (.call entry args dests n)) (after : R.Reached N)
+    (res : R.result m st f = .ok u es (.call entry args dests n)) (after : R.ReachedOver False R.SourceFacts N)
     (store : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
     EntriesRecorded N.store N.trace m.store f.act := by
   rintro x k ts support r last ⟨w, us, get, ht, _⟩
@@ -302,7 +302,7 @@ private theorem start_values {entry n : P} {args : List (String × Held)} {dest 
 
 /-- What the entry is passed reaches, of what its row may write, bindings of
 its caller only. -/
-private theorem start_lent (reach : R.Reached (Machine.start R.code)) :
+private theorem start_lent {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K (Machine.start R.code)) :
     WritesLent R (Machine.start R.code : Machine P).store (Code.entryStart (P := P) R.code).act
       ((R.nodeOf (Code.entry R.code)).map Prod.fst) := by
   intro i b eq body q hq

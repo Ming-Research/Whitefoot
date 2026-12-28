@@ -262,7 +262,7 @@ theorem pr_set_head {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {cal
 
 /-- A binding a frame's saved destination names is an earlier activation of the frame's
 own origin. -/
-theorem destsBelowAct {K : Machine P → Prop} (h : R.ReachedWith K m) {st : Strand P} (mem : st ∈ m.strands)
+theorem destsBelowAct {now : Prop} {K : Machine P → Prop} (h : R.ReachedOver now K m) {st : Strand P} (mem : st ∈ m.strands)
     {f : Frame P} (hf : f ∈ st.frames) {d : Place} (hd : d ∈ f.dests) {a : ActId} {x : String}
     (hr : d.root = .binding a x) : a.1 = f.act.1 ∧ a.2 < f.act.2 := by
   obtain ⟨hbef, hne⟩ := StackOrder.destsBelow h mem f hf d hd
@@ -278,7 +278,7 @@ theorem destsBelowAct {K : Machine P → Prop} (h : R.ReachedWith K m) {st : Str
 
 /-- No place that any strand's frame saves as a destination is the root of a binding of
 the running frame's activation: a frame saves only bindings of strictly older activations. -/
-theorem new_root_fresh {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+theorem new_root_fresh {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers) {y : Strand P} (hy : y ∈ m.strands)
     {f2 : Frame P} (hf2 : f2 ∈ y.frames) {d : Place} (hd : d ∈ f2.dests) {x : String}
     (hroot : d.root = .binding f.act x) : False := by
@@ -301,7 +301,7 @@ theorem new_root_fresh {K : Machine P → Prop} (reach : R.ReachedWith K m) {st 
 /-- No place a frame saves is the root of an open or awaited binding, where the bindings
 that are new are of the running frame's activation and the destinations saved are those
 of the frames before. -/
-theorem da_new {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {m₂ : Machine P} {st : Strand P}
+theorem da_new {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (hinv : HoldInv R m) {m₂ : Machine P} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers)
     (hnew : ∀ a x, Pr R m₂ a x → Pr R m a x ∨ a = f.act)
     (hdest : ∀ y ∈ m₂.strands, ∀ f2 ∈ y.frames, ∀ d ∈ f2.dests,

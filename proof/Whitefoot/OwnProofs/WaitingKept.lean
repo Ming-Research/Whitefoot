@@ -256,7 +256,7 @@ theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.fram
 
 /-- A declared type the lower frames of a stack give a root is the one the
 whole stack gives it. -/
-theorem root_suffix_of_typed {K : Machine P → Prop} (reach : R.ReachedWith K m)
+theorem root_suffix_of_typed {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
     (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {r : Root} {u : Ty}
     (h : R.rootTy gs m.store r = some u) : R.rootTy st.frames m.store r = some u := by
   obtain ⟨pre, eq⟩ := suf
@@ -455,8 +455,8 @@ theorem end_types {x : Root} (state : ∀ o, x = .state o → d.node.beginsAtomi
 
 /-- The locations of the state on entry to a node have no referent step in
 their known paths or below their targets. -/
-theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
+theorem state_paths {now : Prop} {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    {K : Machine P → Prop} (reach : R.ReachedOver now K m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
     ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have ins := Realized.ins_of_stateAt body state

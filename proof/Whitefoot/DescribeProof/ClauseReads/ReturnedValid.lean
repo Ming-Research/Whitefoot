@@ -189,7 +189,7 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
     subst strand
     rw [depth] at path
     have reach₀ := (Others.owned_reached h free (.refl _)).1
-    obtain ⟨b, body, _⟩ := StartState.entry_body reach₀.1
+    obtain ⟨b, body, _⟩ := reach₀.2.2.2.2.2
     exact returned_of h code (CallWrites.start_begun reach₀ body) (CallWrites.start_checked reach₀ body) path ownedₙ
       running res act hf name entered owed ht through param apart
       (fun boundary of_name _ p _ _ rd hrd eq u ts given targets place chosen =>
