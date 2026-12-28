@@ -90,7 +90,10 @@ theorem RunStep.ranged {s lo hi : Tree} (h : RunStep s lo hi) : hasNode s.kids "
 theorem take_drop_while (P : Tree → Bool) : ∀ l : List Tree,
     l = l.takeWhile P ++ l.drop (l.takeWhile P).length ∧ (∀ s ∈ l.takeWhile P, P s = true) ∧
       ∀ s rest, l.drop (l.takeWhile P).length = s :: rest → P s = false
-  | [] => ⟨rfl, fun _ mem => by cases mem, fun _ _ e => by cases e⟩
+  | [] => by
+    refine ⟨rfl, fun s mem => ?_, fun s rest e => ?_⟩
+    · cases mem
+    · cases e
   | x :: l => by
     obtain ⟨whole, each, next⟩ := take_drop_while P l
     cases here : P x with
@@ -171,10 +174,16 @@ theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel
       simpa using this
     · have := next_ s rest after
       simpa using this
-  · split at found
-    · next s rest =>
-      split at found
-      · next referent =>
+  · cases steps with
+    | nil =>
+      change some _ = some _ at found
+      cases found
+      refine .inl ⟨1, ?_, rfl, rfl, rfl⟩
+      show stepsActs rd name (0 + 1) 0 [] = _
+      rw [stepsActs]
+    | cons s rest =>
+      by_cases referent : isReferentStep s = true
+      · have found := (ite_eq_left referent).symm.trans found
         obtain ⟨⟨as, path⟩, more, found⟩ := Option.map_eq_some_iff.1 found
         cases found
         refine .inr (.inl ?_)
@@ -182,13 +191,10 @@ theorem place_cases {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel
         split at referent
         · next t one => exact ⟨t, s, rest, as, rfl, one, more, rfl, rfl, rfl, rfl⟩
         · cases referent
-      · obtain ⟨⟨as, path⟩, more, found⟩ := Option.map_eq_some_iff.1 found
+      · have found := (ite_eq_right referent).symm.trans found
+        obtain ⟨⟨as, path⟩, more, found⟩ := Option.map_eq_some_iff.1 found
         cases found
         exact .inl ⟨fuel, more, rfl, rfl, rfl⟩
-    · cases found
-      refine .inl ⟨1, ?_, rfl, rfl, rfl⟩
-      show stepsActs rd name (0 + 1) 0 [] = _
-      rw [stepsActs]
 
 /-! ## The row's walk of the steps -/
 
@@ -258,7 +264,6 @@ theorem withSteps_append : ∀ (xs ys : List Tree) (fuel : Nat) (base : KeyedPla
       by_cases word : ∃ z, h = .owned (.int 64 false z)
       · obtain ⟨z, rfl⟩ := word
         unfold afterOffset
-        dsimp only
         cases prm.subscript source s with
         | none => rfl
         | some sub =>
@@ -288,7 +293,6 @@ theorem withElement_append (s : Tree) (xs ys : List Tree) (fuel : Nat) (run : He
       by_cases word : ∃ z, h = .owned (.int 64 false z)
       · obtain ⟨z, rfl⟩ := word
         unfold afterElement
-        dsimp only
         rcases derefStep run (.index z.toNat) with _ | q | n
         · rfl
         · exact withSteps_append xs ys fuel _ k fun s mem => each s (List.mem_cons_of_mem _ mem)
@@ -335,7 +339,7 @@ theorem withSteps_referent {s : Tree} {t : Tok} (kids : s.kids = [.leaf t]) (fue
     (rest : List Tree) (k : KeyedPlace → Row Q) : withSteps prm source act names (fuel + 1) base (s :: rest) k =
       .read base.place fun h => afterReferent prm source act names fuel rest h k := by
   rw [withSteps, kids]
-  refine congrArg _ (funext fun h => ?_)
+  refine congrArg (Row.read base.place) (funext fun h => ?_)
   cases h with
   | owned => rfl
   | ref => rfl
@@ -360,6 +364,21 @@ def withBase (prm : RowParams) (source : Source) (act : ActId) (names : List (St
         | t :: ts => afterReferent prm source act names fuel (t :: ts) h fun q => J (q.borrowed, fuel - ts.length - 1 - 1)
     else withSteps prm source act names (fuel + 1) { place := b } (s :: mid) fun q => J (q.borrowed, fuel - mid.length - 1)
 
+theorem withBase_referent {a : Tree} (is : isReferentStep a = true) {b : Place} {fuel : Nat} {mid : List Tree}
+    {J : Held × Nat → Row Q} : withBase prm source act names b (fuel + 1) (a :: mid) J =
+      .read b fun h =>
+        match mid with
+        | [] => J (h, leftBelow fuel h)
+        | t :: ts =>
+          afterReferent prm source act names fuel (t :: ts) h fun q => J (q.borrowed, fuel - ts.length - 1 - 1) :=
+  ite_eq_left is
+
+theorem withBase_steps {a : Tree} (no : ¬ isReferentStep a = true) {b : Place} {fuel : Nat} {mid : List Tree}
+    {J : Held × Nat → Row Q} : withBase prm source act names b (fuel + 1) (a :: mid) J =
+      withSteps prm source act names (fuel + 1) { place := b } (a :: mid) fun q =>
+        J (q.borrowed, fuel - mid.length - 1) :=
+  ite_eq_right no
+
 /-- The row goes on from the base of a range step. -/
 def withRanged (prm : RowParams) (source : Source) (act : ActId) (names : List (String × String)) (s : Tree)
     (rest : List Tree) (k : KeyedPlace → Row Q) (h : Held × Nat) : Row Q :=
@@ -383,9 +402,8 @@ theorem withSteps_ranged {above : List Tree} (base : BaseSteps above) {s lo hi :
           rw [kids]
         show withSteps prm source act names (fuel + 1) { place := b } (a :: (mid ++ s :: rest)) k = _
         rw [withSteps_referent kids]
-        unfold withBase
-        rw [ite_eq_left is]
-        refine congrArg _ (funext fun h => ?_)
+        refine Eq.trans ?_ (withBase_referent is).symm
+        refine congrArg (Row.read b) (funext fun h => ?_)
         cases mid with
         | nil =>
           show afterReferent prm source act names fuel (s :: rest) h k = _
@@ -412,8 +430,7 @@ theorem withSteps_ranged {above : List Tree} (base : BaseSteps above) {s lo hi :
       · have no : ¬ isReferentStep a = true := by
           rw [first.not_referent]
           decide
-        unfold withBase
-        rw [ite_eq_right no]
+        refine Eq.trans ?_ (withBase_steps no).symm
         refine (withSteps_append (a :: mid) (s :: rest) (fuel + 1) _ k fun x mem => ?_).trans ?_
         · rcases List.mem_cons.1 mem with rfl | mem
           · exact first
@@ -428,7 +445,6 @@ theorem withPlace_steps {p : Tree} {x : Tok} {steps : List Tree} {r : String}
     (k : KeyedPlace → Row Q) : withPlace prm source act names (fuel + 1) p k =
       withSteps prm source act names fuel { place := Place.binding act r } steps k := by
   rw [withPlace, kids]
-  dsimp only
   rw [scope] <;> rfl
 
 theorem withPlace_zero (p : Tree) (k : KeyedPlace → Row Q) :
@@ -493,8 +509,7 @@ theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {r
         | zero => rw [withSteps_zero]; rfl
         | succ fuel =>
           rw [withSteps_nil]
-          unfold withBase
-          rw [ite_eq_left step] <;> rfl
+          exact (withBase_referent step).symm
       | cons m ms =>
         have none_ : run.holder = none := by
           rw [holds]
@@ -510,8 +525,7 @@ theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {r
         | zero => rw [withSteps_zero]; rfl
         | succ fuel =>
           rw [withSteps_referent kids]
-          unfold withBase
-          rw [ite_eq_left step] <;> rfl
+          exact (withBase_referent step).symm
     · have none_ : run.holder = none := by
         rw [holds]
         refine ite_eq_right ?_
@@ -528,8 +542,7 @@ theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {r
       cases fuel with
       | zero => rw [withSteps_zero]; rfl
       | succ fuel =>
-        unfold withBase
-        rw [ite_eq_right (by rw [first.not_referent]; decide)] <;> rfl
+        exact (withBase_steps (by rw [first.not_referent]; decide)).symm
 
 end Rows
 
