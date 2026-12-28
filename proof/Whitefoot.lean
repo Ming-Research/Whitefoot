@@ -1665,6 +1665,7 @@ import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.DescribeProof.SiteOnward
+import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.AlikeOverlay
@@ -1787,6 +1788,7 @@ import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.MeasureSources
 import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
@@ -1825,5 +1827,3 @@ file only imports its modules; each module's header says what it holds.
 `Whitefoot/coverage.txt` lists what each part covers, and `lake exe theorems`
 says which statements are proved.
 -/
-import Whitefoot.DescribeProof.TransfersFormed
-import Whitefoot.ChapterSettingProof.MeasureSources

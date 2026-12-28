@@ -9,9 +9,9 @@ state reads becomes a value of the state, and each relation that compares it
 is stated of that value too. `measuresCover` says this keeps the state well
 formed and keeps each arrival it covers covered under the same valuation. A
 relation that holds has a value for each read it makes, so the value measured
-has a content; that the content has the value's type is the premise
-`MeasuresTyped`, which a step that reads a measure has as part of
-`NewNodesTaken`.
+has a content. `measuresTypedForward` preserves its typing under the same
+valuation when the cell facts only measure the original source.
+`measuresCoverOfRaw` therefore needs coverage and typing only before the read.
 -/
 
 namespace Kernel
@@ -147,9 +147,8 @@ theorem measureNode_content {T : State σ} (w : WF T) {v : SValuation} {k y m : 
 /-! ## The premise, and what the closure keeps -/
 
 /-- Each value whose measure a fact with no condition reads has a content of
-its type, where it has one. It is part of what `NewNodesTaken` asks of a step
-that reads the measure, and the induction along a run (#1967) supplies it
-from the stores' types. -/
+its type, where it has one. For a new node this can follow from `NewNodesTaken`.
+An older node needs its own typing evidence from the execution prefix. -/
 def MeasuresTyped (σ : StateSetting) (st : State σ) (v : SValuation) : Prop :=
   ∀ p, PlainlyRead st p → ∀ n ∈ st.nodes, n.name = p.1 → ∀ c,
     contentIn (evalAll σ v st) n.name = some (.owned c) → σ.typed c n.ty = true

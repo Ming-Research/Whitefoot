@@ -4,6 +4,8 @@ import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.Measures
 
+/-! # The value measured at entry and after a write through the reference -/
+
 namespace MeasureArrival
 open Kernel
 
@@ -39,11 +41,11 @@ private structure Sample where
   name : String
   first : Owned
 
-
 private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : FactsCarry) :
     Option Sample := do
   let (s, f) ← (readyOf k.prev).find? fun sf => sf.2.point.fn == "fill"
   let p := SPt.of f.point
+  -- The machine points after the symbolic entry and header transfers.
   guard (p.pos == [0] && (p.phase == 0 || p.phase == 2))
   let st ← stateAt sym secondCaseDerives p
   let [(name, "len")] := demanded st | none
@@ -118,5 +120,9 @@ example {st : State secondCaseStateSetting} {v : SValuation} (laws : StateLaws s
     (wf : st.WellFormed = true) (raw : StateProof.Extend.MeasuresTyped secondCaseStateSetting st v) :
     StateProof.Extend.MeasuresTyped secondCaseStateSetting st.readMeasures v :=
   StateProof.measuresTypedForward laws secondCaseMeasureSources wf raw
+
+#print axioms DescribeProof.acceptedTransfersFormed
+#print axioms StateProof.measuresTypedForward
+#print axioms StateProof.measuresCoverOfRaw
 
 end MeasureArrival
