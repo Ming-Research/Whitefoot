@@ -46,8 +46,9 @@ theorem reached_prefix {x : Place} (same : TagsAbove s t x)
     have first : LedFrom σ s u tu (u.below p) mid := by
       refine ⟨p, rfl, ?_⟩
       have start : TypeStep σ (tagsAt s u []) tu p mid := by
+        have nil : u.below [] = u := by simp [Place.below]
         rw [eq] at step
-        simpa [tagsAt, Place.below, tag] using step
+        simpa only [tagsAt, nil, tag] using step
       simpa using (TypeLeads.cons (tags := tagsAt s u) p [] mid mid start (.nil _ _))
     obtain ⟨z, tz, tail, hz⟩ := ih (u.below p) (by rw [eq, tagsAt_below])
       (by simpa [Place.below, List.append_assoc] using above)
@@ -72,7 +73,7 @@ theorem settled_return {S : State σ} {v : SValuation} {tg : RefTarget} {h : Hel
     (held : ∀ x ∈ heldPlaces h, TagsAbove s t x)
     (anchor : ∀ x ∈ anchors h, TagsAbove s t x) :
     Settled σ S v t (UnchangedAbove s t A) tg h ty := by
-  have keep := fun x hx => placed_return (held _ (places_held hx)) (was.places x hx)
+  have keep := fun (x : Place × σ.Ty) (hx : x ∈ h.typedPlaces ty) => placed_return (held _ (places_held hx)) (was.places x hx)
   refine ⟨now, fun x hx => (keep x hx).1, fun x hx w => was.word x hx ((keep x hx).2 w), ?_, ?_, was.fixed⟩
   · rintro ne p ver baseTy parent hp hr ht hb y hy ⟨x, mem, over⟩
     exact (placed_return ((anchor x mem).upper over)
