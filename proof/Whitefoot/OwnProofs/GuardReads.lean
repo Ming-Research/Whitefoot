@@ -119,26 +119,20 @@ end Frame
 end GuardReads
 
 open GuardReads in
-/-- What a strand's frame has where it evaluates the guard of an atomic
-statement: its node begins the statement and does nothing else, the frame
-agrees with the state on entry to the node, and the statement's binding names
-the state of the object, of the type it declares, which holds a value. -/
-theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
+/-- The frame still agrees at the beginning of the statement, even
+when another strand holds the object and the guard cannot be tested. -/
+theorem GuardReads.waiting_frame {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
-    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (calm : R.Calm m)
-    (hs : m.strand? s = some st) (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
-    (others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) (hf : st.frames = f :: callers) :
-    ∃ fn j b node a G x p guard t, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (hf : st.frames = f :: callers) :
+    ∃ fn j b node a G x p guard, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
       frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
-      frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a ∧
-      m.store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩ []) ∧ b.decl? x = some (t, .ref) ∧
-      R.rootTy st.frames m.store (.state o) = some t ∧ holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
+      frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
-  have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
   -- the node the strand waits at begins the statement, and nothing else
   obtain ⟨free, wait⟩ : st.holding = [] ∧ Strands.AtomicWait R.prog R.nodeOf f next := by
     rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩ |
@@ -172,6 +166,30 @@ theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : S
   obtain rfl := Option.some.inj body'
   rw [state] at state'
   obtain rfl := Option.some.inj state'
+  rw [hp] at agree
+  exact ⟨fn, j, b, node, a, G, x, p, guard, free, point, body, atNode, state, only, agree, shared⟩
+
+open GuardReads in
+/-- What a strand's frame has where it evaluates the guard of an atomic
+statement: its node begins the statement and does nothing else, the frame
+agrees with the state on entry to the node, and the statement's binding names
+the state of the object, of the type it declares, which holds a value. -/
+theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (calm : R.Calm m)
+    (hs : m.strand? s = some st) (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
+    (others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) (hf : st.frames = f :: callers) :
+    ∃ fn j b node a G x p guard t, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+      b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
+      frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a ∧
+      m.store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩ []) ∧ b.decl? x = some (t, .ref) ∧
+      R.rootTy st.frames m.store (.state o) = some t ∧ holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
+  obtain ⟨fn, j, b, node, a, G, x, p, guard, free, point, body, atNode, state, only, agree, shared⟩ :=
+    waiting_frame reach live hs hp hm hf
+  have last : node.evs.getLast? = some (.atomicBegin x p guard) := by rw [only]; rfl
   -- its binding names the object's state, which fits the type it declares
   have begins : Pr.BeginAt R f x := ⟨fn, j, b, node, point, body, atNode, p, guard, last⟩
   have binder : x ∈ b.atomicBinders := by
@@ -188,7 +206,6 @@ theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : S
     simp only [hp, hm, words, Option.isSome_none, alone, List.any_cons, List.any_nil, others, Bool.or_false,
       Bool.false_or, hf, List.head?_cons, Option.bind_some, statement, decl] at fit
     exact fit
-  rw [hp] at agree
   exact ⟨fn, j, b, node, a, G, x, p, guard, t, free, point, body, atNode, state, only, agree, shared, saved, decl,
     stateTy, fit⟩
 
