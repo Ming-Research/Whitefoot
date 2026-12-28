@@ -13,22 +13,8 @@ open StateProof StateProof.Growing StateProof.Extend
 
 variable {R : Reader} {src : SourceProgram}
 
-/-- The roots present together at a join, for each input taken. -/
-def JoinRoots (R : Reader) (src : SourceProgram) : Prop :=
-  ∀ q j f ins, SymCode.into (R.symbolic src) q = .join j f ins →
-    ∀ sts, ins.mapM (fun (p, acts) => (R.stateAt src p).map (·.applyAll acts)) = some sts →
-    ∀ s ∈ sts, basisContradictory (R.setting src) s = false →
-      ∀ r ver, (r, ver) ∈ s.roots → ∀ t ∈ liveInputs (R.setting src) sts, (t.2.rootVer r).isSome = true
-
-/-- Whole bindings at loop entry use value versions for direct assignments. -/
-def HeaderVersions (R : Reader) (src : SourceProgram) : Prop :=
-  ∀ q e acts h, SymCode.into (R.symbolic src) q = .header e acts h →
-    ∀ S, R.stateAt src e = some S → S.actsFormed acts = true →
-    ∀ r ver n old y, (r, ver) ∈ (S.applyAll acts).roots →
-      (S.applyAll acts).node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))
-
 theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (types : P → TypesStep R src) (common : JoinRoots R src) (plain : HeaderVersions R src)
+    (types : P → TypesStep R src)
     {p q : SPt} {a b : ArrivalAt (R.setting src)} {prior after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a prior q b after)
     (apart : ∀ st, R.stateAt src p = some st → FormalsApart.Separate st a)
@@ -61,8 +47,10 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : joinFormed j fs sts = true :=
-        (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 joined).1).1
+      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
+        sts.all (·.sameRoots (join _ j fs sts))) = true := joined
+      obtain ⟨joined, same⟩ := Bool.and_eq_true_iff.1 joined
+      replace joined : joinFormed j fs sts = true := (Bool.and_eq_true_iff.1 joined).1
       rw [Option.some.injEq] at made
       subst made
       have wfs : ∀ s ∈ sts, s.WellFormed = true := by
@@ -77,10 +65,16 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
       replace eq : (stateAt (R.symbolic src) (R.derives src) p).map (·.applyAll acts) = some t := eq
       rw [at_, Option.map_some, Option.some.injEq] at eq
       subst eq
-      have possible := FormsProof.input_possible laws joined wfs place covers (by simp)
       obtain ⟨u, hu, prev, rfl⟩ := from_
       have old := incoming_points know accepts types (q := q) (.join j fork inputs i into input) at_ taken start u hu prev
-      have roots := common q j fork inputs into sts hs _ (List.mem_of_getElem? place) possible
+      have roots : ∀ r ver, (r, ver) ∈ (st.applyAll acts).roots →
+          ∀ t ∈ liveInputs (R.setting src) sts, (t.2.rootVer r).isSome = true := by
+        intro r ver mem t live
+        have each := List.all_eq_true.1 same
+        have here := (Bool.and_eq_true_iff.1 (each _ (List.mem_of_getElem? place))).2
+        obtain ⟨x, at_⟩ := Option.isSome_iff_exists.1 (List.all_eq_true.1 here (r, ver) mem)
+        exact List.all_eq_true.1 (Bool.and_eq_true_iff.1
+          (each _ (List.mem_of_getElem? (JoinStages.mem_liveInputs live)))).1 (r, x) (mem_of_lookup _ at_)
       obtain ⟨A, al, _⟩ := lasts_join laws joined wfs place roots prev old.lasts covers
       exact ⟨⟨A, al⟩, fun hp => typed_join laws joined wfs place (old.2 hp) covers⟩
   | headerEnter _ _ acts info st _ _ _ out into at_ taken =>
@@ -111,7 +105,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     have origin := (point_entry know e est entering).acts laws ok
     have grown := (Identities.acts_ok laws acts st (wf _ _ at_) good).2
     exact returning_header laws (R.derives src) origin grown formedH own mem (List.all_eq_true.1 kept _ mem)
-      (List.all_eq_true.1 describes _ (List.mem_cons_of_mem _ mem)) stay (plain q e eacts info into est entering ok)
+      (List.all_eq_true.1 describes _ (List.mem_cons_of_mem _ mem)) stay
       sep (incoming_points know accepts types (q := q) (.headerNext e eacts info into next) at_ taken start) from_ covers
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     rw [into] at made formedIn

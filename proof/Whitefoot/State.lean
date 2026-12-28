@@ -878,12 +878,13 @@ def inTypeRange (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
   | _, _ => true
 
 /-- Whether a content is a value of a type [TYPE-12]: it lies in the type's
-range, and where it is an owned value it is a value of the type (L3). -/
+range, where it is an owned value it is a value of the type (L3), and where it is a
+reference or a run the type is a reference's [REF-1]. -/
 def typedHeld (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
   inTypeRange σ h ty &&
     match h with
     | .owned w => σ.typed w ty
-    | _ => true
+    | _ => (σ.referent ty).isSome
 
 /-- The content the frame of a state's values binds a value with no content
 to: the least value of its type's range, or a value holding its type's first

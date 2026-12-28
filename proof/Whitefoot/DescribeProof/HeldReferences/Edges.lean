@@ -28,13 +28,16 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true) : Code
   | write root place w ver =>
     cases w with
     | effect => exact (Bool.false_ne_true h).elim
-    | value _ => exact fun e => nomatch e
-    | consumed => exact fun e => nomatch e
+    | value _ => exact ⟨fun e => nomatch e, fun e => nomatch e⟩
+    | consumed =>
+      have h : (place.isEmpty && (S.formal? root).isNone) = true := h
+      obtain ⟨empty, own⟩ := Bool.and_eq_true_iff.1 h
+      exact ⟨fun e => nomatch e, fun _ => ⟨List.isEmpty_iff.1 empty, Option.isNone_iff_eq_none.1 own⟩⟩
   | through ref place w ver =>
     cases w with
     | effect => exact (Bool.false_ne_true h).elim
-    | value _ => exact fun e => nomatch e
-    | consumed => exact fun e => nomatch e
+    | value _ => exact ⟨fun e => nomatch e, fun e => nomatch e⟩
+    | consumed => exact (Bool.false_ne_true h).elim
   | constant name c => exact (Bool.false_ne_true h).elim
   | leave root => exact Option.isNone_iff_eq_none.1 h
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h

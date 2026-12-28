@@ -4,8 +4,8 @@ import Fixtures.EmptyBlocks
 /-!
 # Roots at joins and headers of source programs (#2026)
 
-`Into.formedIn` asks that every input of a join has each root the join's state
-has, an input the basis leaves out among them [STATE-4], and that the state on
+`Into.formedIn` asks that every input of a join has the roots the join's state
+has and no other, an input the basis leaves out among them [STATE-4], and that the state on
 entering a counted loop has its binder's root. A program refused by either is
 one no theorem speaks of, and no proof would show it. The cases exercise
 the specification's rules. Every way to a join agrees on what is live [LIV-1], a body
@@ -269,6 +269,13 @@ def endingK {σ : StateSetting} (out : List (SPt × List Nat)) (q : SPt) : Into 
       (p, if (out.lookup q).any (·.contains k) then acts ++ [.leave (binderName "k" [1])] else acts))
   | i => i
 
+/-- A join whose other inputs have not the root of `k`: the join has it not
+either, and an input left out has one more. -/
+def endingKBeside {σ : StateSetting} (out : List (SPt × List Nat)) (q : SPt) : Into σ SPt → Into σ SPt
+  | .join j f ins => .join j f (ins.zipIdx.map fun ((p, acts), k) =>
+      (p, if (out.lookup q).any (!·.contains k) then acts ++ [.leave (binderName "k" [1])] else acts))
+  | i => i
+
 /-- A header entered without the root of its binder. -/
 def unbound {σ : StateSetting} (_ : List (SPt × List Nat)) (_ : SPt) : Into σ SPt → Into σ SPt
   | .header e acts h => .header e (acts.filter fun
@@ -284,9 +291,11 @@ def countedOnce : Trial where
 #eval show IO Unit from do
   let same := [lostInArm, countedOnce].map fun t => unformed t asIs
   let ended := unformed lostInArm endingK
+  let beside := unformed lostInArm endingKBeside
   let without := unformed countedOnce unbound
   unless same == [some ([], true), some ([], true)] && ended == some ([([4], 0)], false) &&
+      beside.any (fun pair => pair.1.contains ([4], 0) && pair.2) &&
       without.any (fun pair => pair.1.contains ([3], 0)) do
-    throw (IO.userError s!"unchanged {repr same}, ended {repr ended}, without its binder {repr without}")
+    throw (IO.userError s!"unchanged {repr same}, ended {repr ended}, beside {repr beside}, without its binder {repr without}")
 
 end JoinRootsTesting

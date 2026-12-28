@@ -22,7 +22,7 @@ variable {R : Reader} {src : SourceProgram}
 
 /-- The first transfer and the call itself are formed. The second
 transfer uses the latter fact at its own starting state. -/
-theorem call_transfer_of_reads (accepts : R.Accepts src) (reads : R.Reads src) {q p : SPt}
+theorem call_transfer_of_reads (reads : R.Reads src) (accepts : R.Accepts src) {q p : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after) (state : R.stateAt src p = some S) :
     (p, some S, before) ∈ (R.symbolic src).transfers (R.derives src) ∧ S.actsFormed before = true ∧
@@ -46,12 +46,14 @@ theorem call_transfer_of_reads (accepts : R.Accepts src) (reads : R.Reads src) {
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, mem, List.mem_cons_self⟩))
   exact ⟨edge, formedBefore, formedCall⟩
 
+/-- The first transfer and the call itself are formed. The second
+transfer uses the latter fact at its own starting state. -/
 theorem call_transfer (know : RunsKnown R src) (accepts : R.Accepts src) {q p : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after) (state : R.stateAt src p = some S) :
     (p, some S, before) ∈ (R.symbolic src).transfers (R.derives src) ∧ S.actsFormed before = true ∧
       info.formedIn (S.applyAll before) = true :=
-  call_transfer_of_reads accepts know.reads into state
+  call_transfer_of_reads know.reads accepts into state
 
 /-- Around a call of an accepted program: the acts before it are those of a transfer
 and are formed, the states before and after it are well formed, and the one after has
@@ -64,7 +66,7 @@ theorem call_continues_of_reads (accepts : R.Accepts src) (reads : R.Reads src) 
       (S.applyAll before).WellFormed = true ∧
       (callContinuation (R.setting src) (S.applyAll before) info).WellFormed = true ∧
       RootsFrom (S.applyAll before) (callContinuation (R.setting src) (S.applyAll before) info) := by
-  obtain ⟨edge, formedBefore, formedCall⟩ := call_transfer_of_reads accepts reads into state
+  obtain ⟨edge, formedBefore, formedCall⟩ := call_transfer_of_reads reads accepts into state
   have well := Formed.accepted_wellFormed R src accepts reads laws _ _ state
   have grown := (Identities.acts_ok laws before S well formedBefore).2
   have called :=

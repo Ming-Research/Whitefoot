@@ -89,10 +89,8 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     obtain ⟨callBack, given⟩ := returned v hv cv
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
     refine ⟨?_, captured_call laws grown call keeps saved.captured callBack.1.1 callBack.1.2.1,
-      typed_call laws grown call keeps (kept.typed al callBack.1.2.1 valid trivial), ?_⟩
-    · by_cases refs : info.refs = []
-      · exact ⟨A, resume_values laws grown call refs callBack cv al valid keeps cu⟩
-      have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken refs valid
+      typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid trivial), ?_⟩
+    · have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
         params result v u A hv callBack given entry cv al keeps hu cu
       have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
         (fun r x z g root place before still content =>
@@ -159,11 +157,11 @@ transfer, before choosing any valuation for the new header. -/
 theorem inputs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (types : TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
-    (windows : WindowNames R src) (common : JoinRoots R src) (growth : GrowthInputs R src (m :: prior))
+    (windows : WindowNames R src) (growth : GrowthInputs R src (m :: prior))
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :
     NamedInputs R src m prior := by
   have keep := actsKeep_of know accepts types live step
-  refine namedInputs_of keep fun s act => run_named know keep (live s act) common (header_names know accepts types growth live) ?_
+  refine namedInputs_of keep fun s act => run_named know keep (live s act) (header_names know accepts types growth live) ?_
   exact return_named know accepts ways types step validity resume windows (live s act)
 
 end Kernel.DescribeProof.SavedPlaces

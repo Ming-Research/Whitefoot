@@ -202,7 +202,7 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
   have he := FollowsProof.evalAll_kept well output.1
   have coverW := FollowsProof.coversUnder_same he took place cover
   obtain ⟨_, ty, _, _, W⟩ :=
-    Writes.write_wrote laws wf coverW formed he place under gives (fun e => absurd e coded) put
+    Writes.write_wrote laws wf coverW formed he place under gives (fun e => absurd e coded.1) put
   have formals := formal?_of_eq W.rooted.known W.rooted.names
   have step : ∀ x t g el, S.has x = true → Spares p y (some g) → targetAt σ S v a.store t g el = true →
       ReferentThere σ b.store el g → NamedReference S v a x t.root g (S.locationsOf t x) →
@@ -268,7 +268,7 @@ theorem write_names (laws : StateLaws σ) (root : String) (path : SPath) (wk : W
           exact spares_apart (outside g el content refer known)
     · exact Bool.noConfusion (known.symm.trans (unknown_of_kind wt (node?_mem node).1 nothing))
   · exact .inl ⟨before, formals r, by rw [same.2.1], fun _ _ plain at_ held refers still =>
-      valid_beside apart (gone_of_gives coded gives) hist before off plain at_ held refers still⟩
+      valid_beside apart (gone_of_gives coded.1 gives) hist before off plain at_ held refers still⟩
 
 /-- Each version a write through a reference makes chooses between two
 others, so no place is known of it. -/
@@ -290,7 +290,7 @@ theorem through_names (laws : StateLaws σ) (ref : String) (path : SPath) (k : W
   have coverW := FollowsProof.coversUnder_same he took place cover
   obtain ⟨pre, post, split, others⟩ := Writes.selected_split one
   obtain ⟨_, _, _, _, W⟩ := Writes.through_wrote wf coverW formed split chosen others he place holds under gives
-    (fun e => absurd e coded) put
+    (fun e => absurd e coded.1) put
   have formals := formal?_of_eq W.rooted.known W.rooted.names
   obtain ⟨all, passed, past⟩ := past_through (place := path) (wk := k) well (Writes.through_formed well formed)
   refine ⟨PlacesNamed.moved (fun g => Spares p y (some g)) wf wt adds.nodes output.1 cover after took al typed.1
@@ -299,7 +299,7 @@ theorem through_names (laws : StateLaws σ) (ref : String) (path : SPath) (k : W
   intro r name mem
   rcases past.mem (r, name) mem with ⟨before, off⟩ | ⟨_, _, _, _, _, _, _, node, _⟩
   · exact .inl ⟨before, formals r, by rw [same.2.1], fun _ _ plain at_ held refers still =>
-      valid_beside apart (gone_of_gives coded gives) hist before (off t (passed t among)) plain at_ held refers still⟩
+      valid_beside apart (gone_of_gives coded.1 gives) hist before (off t (passed t among)) plain at_ held refers still⟩
   · refine .inr fun known _ => ?_
     exact Bool.noConfusion (known.symm.trans (unknown_of_kind wt (node?_mem node).1 trivial))
 

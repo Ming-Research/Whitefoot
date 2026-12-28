@@ -26,7 +26,7 @@ theorem incoming_named (keep : ActsKeep R src ms) (trace : R.Traced src s act ms
     exact was st state
   exact keep s act p st acts a b before out mem state trace taken was
 
-theorem joined_holds (know : FormalsApart.RunsKnown R src) (common : JoinRoots R src)
+theorem joined_holds (know : FormalsApart.RunsKnown R src)
     {j : String} {fork : SPt} {inputs : List (SPt × List (Act (R.setting src)))} {i : Nat}
     (into : SymCode.into (R.symbolic src) q = .join j fork inputs) (input : inputs[i]? = some (p, acts))
     (at_ : stateAt (R.symbolic src) (R.derives src) p = some st)
@@ -48,8 +48,10 @@ theorem joined_holds (know : FormalsApart.RunsKnown R src) (common : JoinRoots R
   case h_2 => cases made
   case h_1 fs sts hf hs =>
     rw [hf, hs] at joined
-    replace joined : joinFormed j fs sts = true :=
-      (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 joined).1).1
+    replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
+      sts.all (·.sameRoots (join _ j fs sts))) = true := joined
+    obtain ⟨joined, same⟩ := Bool.and_eq_true_iff.1 joined
+    replace joined : joinFormed j fs sts = true := (Bool.and_eq_true_iff.1 joined).1
     rw [Option.some.injEq] at made
     subst made
     have wfs : ∀ s ∈ sts, s.WellFormed = true := by
@@ -64,9 +66,15 @@ theorem joined_holds (know : FormalsApart.RunsKnown R src) (common : JoinRoots R
     replace eq : (stateAt (R.symbolic src) (R.derives src) p).map (·.applyAll acts) = some t := eq
     rw [at_, Option.map_some, Option.some.injEq] at eq
     subst eq
-    have possible := FormsProof.input_possible laws joined wfs place covers (by simp)
     obtain ⟨u, hu, prev, rfl⟩ := from_
-    have roots := common q j fork inputs into sts hs _ (List.mem_of_getElem? place) possible
+    have roots : ∀ r ver, (r, ver) ∈ (st.applyAll acts).roots →
+        ∀ t ∈ liveInputs (R.setting src) sts, (t.2.rootVer r).isSome = true := by
+      intro r ver mem t live
+      have each := List.all_eq_true.1 same
+      have here := (Bool.and_eq_true_iff.1 (each _ (List.mem_of_getElem? place))).2
+      obtain ⟨x, found⟩ := Option.isSome_iff_exists.1 (List.all_eq_true.1 here (r, ver) mem)
+      exact List.all_eq_true.1 (Bool.and_eq_true_iff.1
+        (each _ (List.mem_of_getElem? (JoinStages.mem_liveInputs live)))).1 (r, x) (mem_of_lookup _ found)
     exact PlacesNamed.joined laws joined wfs place roots (named u hu prev) covers
 
 /-- Transport from the selected input across a header that already
@@ -81,7 +89,7 @@ def HeaderNames (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)
 
 theorem run_named {P : Prop} (know : FormalsApart.RunsKnown R src) (keep : ActsKeep R src ms)
     (live : RunKeeps R src s act ms (fun _ => AtActivation act P))
-    (common : JoinRoots R src) (headers : HeaderNames R src ms)
+    (headers : HeaderNames R src ms)
     (returns : ∀ p q (a b a1 a2 : ArrivalAt (R.setting src)) before args after,
       R.Traced src s act ms p a before →
       SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 q b after →
@@ -96,7 +104,7 @@ theorem run_named {P : Prop} (know : FormalsApart.RunsKnown R src) (keep : ActsK
     | step _ _ _ _ _ _ _ _ into at_ taken => exact step_holds know keep trace into at_ taken was
     | invariant _ _ _ _ _ _ _ _ _ _ into at_ taken => exact invariant_holds know keep trace into at_ taken was
     | join _ j fork inputs i _ _ _ _ _ _ _ into input at_ taken =>
-      exact joined_holds know common into input at_
+      exact joined_holds know into input at_
         (incoming_named keep trace (q := q) (.join j fork inputs i into input) at_ taken was)
     | headerEnter _ _ acts h st _ _ _ _ into at_ taken =>
       exact headers s act q p acts h st p acts st a _ before _ into at_ (.inl rfl) at_ trace taken

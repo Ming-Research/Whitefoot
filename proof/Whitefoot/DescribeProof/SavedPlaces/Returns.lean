@@ -92,9 +92,9 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
     | none => rfl
     | some => rw [clean (.inr (by rw [eq]; rfl)) typed (by rw [refer]; rfl)] at known; cases known
   have posA : a.place r = some p := by rw [← place]; exact at_
-  have live := valid r x p old localRoot posA still
   have content := ((ordinary_held after mem ((formal r).trans plain) at_).1.symm.trans held)
   rw [content_kept wf wt sub keeps hx] at content
+  have live := valid.known cover al old localRoot posA content typed refer known still
   rw [selected_shared wf wt sub keeps (after.1.trans (took.trans cover.1.symm)) hx] at one
   have was := n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)
   obtain ⟨_, there, tags⟩ := kept r x p g u ty old posA live still content typed refer known

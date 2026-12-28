@@ -130,6 +130,9 @@ theorem reference_typed (laws : StateLaws σ) {rty : σ.Ty} (refers : σ.referen
     rw [(laws.referent_plain ty rty refers).1, (laws.referent_plain ty rty refers).2]
   unfold typedHeld
   rw [inRange, Bool.true_and]
+  show (σ.referent ty).isSome = true
+  rw [refers]
+  rfl
 
 end Forming
 

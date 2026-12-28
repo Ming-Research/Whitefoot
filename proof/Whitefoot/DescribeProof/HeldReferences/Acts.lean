@@ -22,11 +22,12 @@ variable {σ : StateSetting}
 /-! ## One act -/
 
 /-- What the code of an edge says of an act beside what `Act.formedIn` asks: no act writes
-an effect or reads a constant, none has a parameter's root leave, and none declares a root
-of a referent's name. -/
+an effect or reads a constant, one that consumes takes a whole binding that is no
+parameter's referent, none has a parameter's root leave, and none declares a root of a
+referent's name. -/
 def Coded (S : State σ) : Act σ → Prop
-  | .write _ _ w _ => w ≠ .effect
-  | .through _ _ w _ => w ≠ .effect
+  | .write root path w _ => w ≠ .effect ∧ (w = .consumed → path = [] ∧ S.formal? root = none)
+  | .through _ _ w _ => w ≠ .effect ∧ w ≠ .consumed
   | .constant .. => False
   | .leave root => S.formal? root = none
   | .declare _ root .. => referentBinding root = none
@@ -105,10 +106,10 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
     exact follows
   cases act with
   | write root place wk ver =>
-    refine none_ rfl (alive_write laws wS formed coded cover al taken output coverT fun x t eq typed refers => ?_)
+    refine none_ rfl (alive_write laws wS formed coded.1 cover al taken output coverT fun x t eq typed refers => ?_)
     subst eq
     exact kept.puts tracked typed refers
-  | through ref place wk ver => exact none_ rfl (alive_through laws wS formed coded cover al taken output coverT)
+  | through ref place wk ver => exact none_ rfl (alive_through laws wS formed coded.1 cover al taken output coverT)
   | declare x root y ver =>
     exact none_ rfl (alive_declare laws wS formed cover al taken output coverT
       (fun t typed refers => tracked _ (kept.binds y rfl (by rw [typed]; exact refers))) coded).1

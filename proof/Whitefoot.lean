@@ -1634,10 +1634,12 @@ import Whitefoot.StateProof.Header.SummaryPlaces
 import Whitefoot.DescribeProof.SavedPlaces.Runs
 import Whitefoot.DescribeProof.SavedPlaces.Settle
 import Whitefoot.DescribeProof.SavedPlaces.Steps
+import Whitefoot.DescribeProof.SavedPlaces.Whole
 import Whitefoot.DescribeProof.SavedPlaces.Slice
 import Whitefoot.DescribeProof.SavedPlaces.Slots
 import Whitefoot.DescribeProof.SavedPlaces.Intervals
 import Whitefoot.DescribeProof.HeldReferences.Entry
+import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
 import Whitefoot.DescribeProof.HeldReferences.Join
 import Whitefoot.DescribeProof.HeldReferences.Header
 import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
@@ -1645,6 +1647,7 @@ import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
 import Whitefoot.DescribeProof.HeldReferences.Continuation
 import Whitefoot.DescribeProof.HeldReferences.Typed
 import Whitefoot.DescribeProof.HeldReferences.TypedRuns
+import Whitefoot.DescribeProof.HeldReferences.WriteTyped
 import Whitefoot.DescribeProof.HeldReferences.TypedOpen
 import Whitefoot.DescribeProof.HeldReferences.Parameters
 import Whitefoot.DescribeProof.HeldReferences.Points
@@ -1652,7 +1655,14 @@ import Whitefoot.DescribeProof.HeldReferences.Steps
 import Whitefoot.DescribeProof.HeldReferences.Standing
 import Whitefoot.DescribeProof.HeldReferences.ReturnTags
 import Whitefoot.DescribeProof.HeldReferences.CallVersions
+import Whitefoot.DescribeProof.PassedLive
+import Whitefoot.DescribeProof.HeldReferences.Arguments
 import Whitefoot.DescribeProof.HeldReferences.Returns
+import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+import Whitefoot.DescribeProof.HeldReferences.CallTakes
+import Whitefoot.DescribeProof.HeldReferences.Consumed
+import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
+import Whitefoot.DescribeProof.HeldReferences.WritePaths
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain
@@ -1950,6 +1960,17 @@ import Whitefoot.ReadRecords.ItemsProof
 import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.SourceCallRows
+import Whitefoot.DescribeProof.WaysKept.CallActs
+import Whitefoot.DescribeProof.WaysKept.Callers
+import Whitefoot.DescribeProof.WaysKept.Heads
+import Whitefoot.DescribeProof.WaysKept.HostEvents
+import Whitefoot.DescribeProof.WaysKept.Operands
+import Whitefoot.DescribeProof.WaysKept.Paths
+import Whitefoot.DescribeProof.WaysKept.Returned
+import Whitefoot.DescribeProof.WaysKept.Returns
+import Whitefoot.DescribeProof.WaysKept.Stack
+import Whitefoot.DescribeProof.WaysKept.Waiting
 
 /-!
 The model of the specification
