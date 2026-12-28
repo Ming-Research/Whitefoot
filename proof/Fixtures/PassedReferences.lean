@@ -44,7 +44,7 @@ def takeAll {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ) (la
     State σ → List (Act σ) → ArrivalAt σ → SValuation → Option (List (Taken σ) × State σ × ArrivalAt σ × SValuation)
   | st, [], a, v => some ([], st, a, v)
   | st, act :: acts, a, v => do
-    let (b, w) ← TemporaryBases.takeOne history later st act a v
+    let (b, w) ← StatementInstances.takeActsWith history later st [act] a v
     let (steps, last) ← takeAll history later (st.perform act) acts b w
     return (⟨st, a, v, act⟩ :: steps, last)
 
