@@ -128,11 +128,11 @@ private def path (written atJoin : Nat) : List Seen :=
 #guard composed 3 false == some (path 3 9)
 
 open StateProof StateProof.Extend in
--- Only facts of edges already taken are supplied for the trace up to the cut.
+-- The owners' conclusions at each turn are supplied for the walk up to the cut.
 example {R : Reader} {src : SourceProgram} {x : MeasureHistory R src} {row : List RowEntry} {p : SPt}
     {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (steps : MeasureSteps x row)
     (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
-    (trace : R.Traced src x.strand x.act x.turns p a prior) :
+    (trace : Walked R src x.strand x.act x.turns p a prior) :
     NoneTaken (x.ms x.n) ∧ ∃ st v, stateAt (R.symbolic src) (R.derives src) p = some st ∧ prior v ∧
       CoversUnder (R.setting src) st a v ∧ MeasuresTyped (R.setting src) st v := by
   obtain ⟨_, _, run⟩ := steps.measured rules sound trace
@@ -147,6 +147,7 @@ example {σ : StateSetting} {fork st : State σ} {remaining : List (Nat × State
   selectedPartSup hb hi (by simp [partInput, plain])
 
 #print axioms StateProof.MeasureSteps.measured
+#print axioms StateProof.MeasureSteps.arrival
 #print axioms StateProof.MeasuredPoint.entry
 #print axioms StateProof.MeasuredPoint.joinEdge
 #print axioms StateProof.MeasuredPoint.returned
