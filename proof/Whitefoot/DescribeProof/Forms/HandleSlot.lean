@@ -143,7 +143,7 @@ theorem created_kept {k : ObjKind} {w : Witness R} {permits : HostPermits}
   obtain ⟨_, after, _, put, kept, trace, found⟩ := create_leaves hfrom run frames row
   have absent := made_absent (f := f) hfrom
   refine ⟨(f.origin, (m.counts f.origin).creations), ?_, ?_, ends_created (afterRow_events ..).symm trace⟩
-  · have before := object_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
+  · have before := created_root_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
       along.state)
     have placed : ∀ r ∈ (st0.applyAll done).roots, ∀ p, a.place r.1 = some p →
         p.root ≠ k.root (f.origin, (m.counts f.origin).creations) := by
