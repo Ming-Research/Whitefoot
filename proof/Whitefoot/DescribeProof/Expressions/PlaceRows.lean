@@ -292,7 +292,12 @@ theorem withElement_append (s : Tree) (xs ys : List Tree) (fuel : Nat) (run : He
       refine congrArg _ (funext fun h => ?_)
       by_cases word : ∃ z, h = .owned (.int 64 false z)
       · obtain ⟨z, rfl⟩ := word
-        unfold afterElement
+        have word (rest : List Tree) (k : KeyedPlace → Row Q) :
+            afterElement prm source act names fuel run rest (.owned (.int 64 false z)) k =
+              match derefStep run (.index z.toNat) with
+              | some (.inl q) => withSteps prm source act names fuel { place := q, keys := run.selectors } rest k
+              | _ => .outside "a subscript past the elements of a range reference" := rfl
+        rw [word, word]
         rcases derefStep run (.index z.toNat) with _ | q | n
         · rfl
         · exact withSteps_append xs ys fuel _ k fun s mem => each s (List.mem_cons_of_mem _ mem)
@@ -445,7 +450,10 @@ theorem withPlace_steps {p : Tree} {x : Tok} {steps : List Tree} {r : String}
     (k : KeyedPlace → Row Q) : withPlace prm source act names (fuel + 1) p k =
       withSteps prm source act names fuel { place := Place.binding act r } steps k := by
   rw [withPlace, kids]
-  rw [scope] <;> rfl
+  show (match List.lookup x.text names with
+    | some r => withSteps prm source act names fuel { place := Place.binding act r } steps k
+    | none => .outside s!"the name {x.text} is not in scope") = _
+  rw [scope]
 
 theorem withPlace_zero (p : Tree) (k : KeyedPlace → Row Q) :
     withPlace prm source act names 0 p k = .outside "a place nested deeper than its tokens" := by
@@ -509,7 +517,8 @@ theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {r
         | zero => rw [withSteps_zero]; rfl
         | succ fuel =>
           rw [withSteps_nil]
-          exact (withBase_referent step).symm
+          refine Eq.trans ?_ (withBase_referent step).symm
+          rfl
       | cons m ms =>
         have none_ : run.holder = none := by
           rw [holds]
@@ -525,7 +534,8 @@ theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {r
         | zero => rw [withSteps_zero]; rfl
         | succ fuel =>
           rw [withSteps_referent kids]
-          exact (withBase_referent step).symm
+          refine Eq.trans ?_ (withBase_referent step).symm
+          rfl
     · have none_ : run.holder = none := by
         rw [holds]
         refine ite_eq_right ?_
@@ -542,7 +552,8 @@ theorem withRunOf_base {pr : String} {x : Tok} {above : List Tree} {s : Tree} {r
       cases fuel with
       | zero => rw [withSteps_zero]; rfl
       | succ fuel =>
-        exact (withBase_steps (by rw [first.not_referent]; decide)).symm
+        refine Eq.trans ?_ (withBase_steps (by rw [first.not_referent]; decide)).symm
+        rfl
 
 end Rows
 
