@@ -121,18 +121,19 @@ theorem second {m : M} {xs : List M} (ex : Execution secondCaseLowered inputs (m
     follows m xs := by
   refine prefixes follows ?_ ex none
   intro z zs run _ ih
+  have history := indexed run
   cases zs with
   | nil =>
     have eq : z = start := run
     subst z
-    exact ⟨128, initial, walked, rfl, indexed run⟩
+    exact ⟨128, initial, walked, rfl, history⟩
   | cons u us =>
     obtain ⟨⟨s, step⟩, past⟩ : (∃ s, stepAt secondCaseLowered inputs u s = some z) ∧
         Execution secondCaseLowered inputs (u :: us) := run
     obtain ⟨n, k, ok, _⟩ := ih u z s step (.refl _) us past
     cases n with
     | zero => rw [walk_zero] at ok; cases ok
-    | succ n => exact ⟨n, advance k z, walk_step ok step, rfl, indexed run⟩
+    | succ n => exact ⟨n, advance k z, walk_step ok step, rfl, history⟩
 
 def visits (ms : List M) : Option (List Pt) := do
   let points ← ms.zipIdx.mapM fun (m, i) => do
@@ -145,6 +146,11 @@ def visits (ms : List M) : Option (List Pt) := do
   pure (points.flatten.filter fun p => p.2 == 0 || p == (0, 2) || p == (0, 3) || p == (0, 6))
 
 #guard visits loweredMachines == some [(0, 0), (1, 0), (0, 2), (2, 0), (0, 3), (0, 6)]
-#eval (loweredMachines.length, secondMachines.length)
+#guard (visits (loweredMachines.reverse)).isNone
+
+#print axioms prefixes
+#print axioms actual
+#print axioms orderStep
+#print axioms second
 
 end PrefixInduction
