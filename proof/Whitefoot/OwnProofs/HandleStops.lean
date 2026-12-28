@@ -127,7 +127,7 @@ theorem delivery_runs (reach : R.Reached m) (count : Count R (fun _ => 0) m) (li
     ∃ n pend, endOfLife m st.id o (some d) = .ok (n, pend) := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have first_ : .endOfLife o (some d) ∈ st.pending := by rw [due]; exact List.mem_cons_self
-  obtain ⟨ob, look, _, alive⟩ := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.2.2.2.2.2 st mem o _ first_
+  obtain ⟨ob, look, _, alive⟩ := reach.2.2.1.wellFormed.2.2.2.2.2.2 st mem o _ first_
   have spent : HandleMoves.Spent m o := ((count.queue st mem).items _ first_).2
   obtain ⟨k, there⟩ := count.live o (by simp [life, look, alive]) (count.free spent.2)
   obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp there
