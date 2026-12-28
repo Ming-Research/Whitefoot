@@ -64,7 +64,7 @@ theorem valid_created_apart {o : ObjId} {d : Place} (far : ∀ i ts b, lastBind 
   have wrote : Unbinding (⟨s, Creation.written ⟨.state o, []⟩, g, false⟩ : Event) := fun _ _ _ h => nomatch h
   have last2 : lastBind ((t.push ⟨s, .create o, g, false⟩).push ⟨s, Creation.written ⟨.state o, []⟩, g, false⟩) r =
       lastBind t r := (last_unbinding wrote).trans last1
-  simp only [Creation.createdTrace, Creation.append_cons, Creation.append_nil]
+  simp only [Creation.createdTrace, ObjKind.root, Creation.append_cons, Creation.append_nil]
   rw [valid_write_apart (p := d) fun i ts b last q mem => (far i ts b (last2.symm.trans last) q mem).2,
     valid_write_apart (p := ⟨.state o, []⟩) fun i ts b last q mem => (far i ts b (last1.symm.trans last) q mem).1, made]
 

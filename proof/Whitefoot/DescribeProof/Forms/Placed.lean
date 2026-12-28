@@ -75,7 +75,7 @@ theorem valid_created {o : ObjId} {d : Place} (s g : StrandId)
   have state := valid_after_change last1 (written_kind s g ⟨.state o, []⟩) (written_quiet s g _) rfl
   have last2 := last_kept (written_quiet s g ⟨.state o, []⟩) last1
   have handle := valid_after_change last2 (written_kind s g d) (written_quiet s g d) rfl
-  simp only [Creation.createdTrace, Creation.append_cons, Creation.append_nil]
+  simp only [Creation.createdTrace, ObjKind.root, Creation.append_cons, Creation.append_nil]
   rw [handle, state, made, state_spares apart, Bool.not_false, Bool.and_true]
 
 /-- The events of a share end the references that the write of the handle ends,

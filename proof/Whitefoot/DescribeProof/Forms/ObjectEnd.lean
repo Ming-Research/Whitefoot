@@ -185,7 +185,7 @@ theorem ends_created {evs : List RowEvent} {u : History} {g : StrandId} {o : Obj
     (eq : (m.emit s (evs.map RowEvent.toEvKind)).trace = u) (trace : m1.trace = Creation.createdTrace u s g .shared o d) :
     EndsQuiet m m1 s evs := by
   subst eq
-  simp only [Creation.createdTrace, Creation.append_cons, Creation.append_nil] at trace
+  simp only [Creation.createdTrace, ObjKind.root, Creation.append_cons, Creation.append_nil] at trace
   refine ⟨[⟨s, .create o, g, false⟩, ⟨s, Creation.written ⟨.state o, []⟩, g, false⟩, ⟨s, Creation.written d, g, false⟩],
     by rw [trace]; apply Array.ext'; simp, fun e mem r ts b h => ?_⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
