@@ -191,7 +191,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
     simp only [captureContents, ownedAt, hz p (covers_self p)]
   | range b es =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
-    have hb : p = b := ht.1.1.2
+    have hb : p = b := ht.1.1.1.2
     subst hb
     have hall : ∀ q ∈ es, b.covers q = true := by
       have hel := ht.2
@@ -857,7 +857,7 @@ theorem captured_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option
     simp only [physicalObservation, hs']
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at hct
-    have hm : mode.isSome = true := hct.1.1.1
+    have hm : mode.isSome = true := hct.1.1.1.1
     rw [hm] at H ⊢
     cases he : σ.element ty with
     | none =>
@@ -1963,22 +1963,18 @@ theorem readInto_new {st : State σ} {root ver name : String} {ty : σ.Ty} {k : 
     exact hnone m hm hr
   · rfl
 
-theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
-    {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {ty : σ.Ty} {site : String}
-    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
-    (hact : ActTaken σ st v a a' (.atomic root ver ty site)) :
-    ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
-      ActOutput st (.atomic root ver ty site) v w := by
-  have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
-  have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
-      (st.aliases.lookup (versionReadName ver [])).isNone &&
-      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
-  simp only [Bool.and_eq_true] at hform'
-  obtain ⟨⟨⟨⟨hver, hpl⟩, hread⟩, _⟩, _⟩ := hform'
-  obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
+/-- The first read of the freshly installed atomic version cannot reuse
+an older node. Expose its exact shape before adding the carried clauses. -/
+theorem atomic_read_new {st : State σ} (hw : st.WellFormed = true)
+    {root ver : String} {ty : σ.Ty}
+    (hver : st.fresh ver = true) (hreadNew : st.has (versionReadName ver []) = false) :
+    let s1 := { (st.addNode ver (.ver .base) ty).setRoot root ver with
+      known := (st.addNode ver (.ver .base) ty).known.filter (·.1 != root) }
+    let x := versionReadName ver []
+    s1.nodes = { name := ver, kind := .ver .base, ty } :: st.nodes ∧
+    s1.has x = false ∧ s1.formal? root = none ∧
+    s1.readInto x root [] = (s1.addNode x (.val (.read ver [])) ty).addTypeFacts x x ty := by
   have hhas := (fresh_parts hver).1
-  have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
   have hneRead : versionReadName ver [] ≠ ver := by
     intro he
     have hm := read_madeByTransfer ver []
@@ -2018,6 +2014,28 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
   have hreadInto := readInto_new (st := s1) (root := root) (ver := ver) (name := versionReadName ver []) (ty := ty)
     (k := .base) (setRoot_rootVer_self _ root ver) hs1form
     (by rw [hs1node]; exact addNode_node?_self st ver _ ty hhas) (fun _ h => by cases h) hsub1 hs1has
+  exact ⟨hs1nodes, hs1has, hs1form, hreadInto⟩
+
+theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
+    {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {ty : σ.Ty} {site : String}
+    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
+    (hact : ActTaken σ st v a a' (.atomic root ver ty site)) :
+    ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
+      ActOutput st (.atomic root ver ty site) v w := by
+  have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
+  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
+  have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
+      (st.aliases.lookup (versionReadName ver [])).isNone &&
+      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
+  simp only [Bool.and_eq_true] at hform'
+  obtain ⟨⟨⟨⟨hver, hpl⟩, hread⟩, _⟩, _⟩ := hform'
+  obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
+  have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
+  let s1 : State σ := { (st.addNode ver (.ver .base) ty).setRoot root ver with
+    known := (st.addNode ver (.ver .base) ty).known.filter (·.1 != root) }
+  let s0 : State σ := s1.addNode (versionReadName ver []) (.val (.read ver [])) ty
+  obtain ⟨hs1nodes, hs1has, hs1form, hreadInto⟩ :=
+    atomic_read_new (root := root) (ty := ty) hw hver hreadNew
   let P : Fact → Prop := fun f => f.source = .type → ∀ y ∈ f.stated.names, y = versionReadName ver []
   have hadd : AddsFacts P s0 (st.perform (.atomic root ver ty site)) := by
     show AddsFacts P s0 (st.atomicEntry root ver ty site)

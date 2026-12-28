@@ -97,17 +97,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 variable {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)} {sa : SAccess Ty}
   {acc : Access} {value : Option Held}
 
-/-- Reads alone leave every root as it was. -/
-theorem reads_roots (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
-    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
-    (reads : ∀ s ∈ left, s.kind = .read) (R : Root) : d.store.root? R = I.s₁.root? R := by
-  have le : (RowEvent.accesses I.acc₁).length ≤ (RowEvent.accesses d.events).length := by
-    have : (RowEvent.accesses d.events).length = _ := count
-    rw [this, I.count₁]
-    exact Nat.le_add_right _ _
-  exact roots_since (gone := []) (N := d.made) I.path₁ (fun i s low high at_ nonread =>
-    absurd (reads s (I.since eq count low high at_)) nonread) d.path le (Nat.le_refl _) R fun _ h => by cases h
-
 /-- The selection `x` is that of a location of the place `p`, resolved in the
 state before the event, in the store there.
 Where `p` goes through a reference variable, `x` lies at or below what that
@@ -290,7 +279,7 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
 
 /-- The type at the address of a write or a consumption of a place itself. -/
 theorem access_address {p : RPlace Ty} (nonread : acc.kind ≠ .read) (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty}
-    (ty : d.b.placeTy d.R.tc p = some t) {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    (ty : d.b.placeTy d.R.tc p = some t) {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) :
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
@@ -314,7 +303,7 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
       d.input = true) (same : ∀ R, d.store.root? R = I.s₁.root? R) {p : RPlace Ty}
     (named : Named d.context (d.after pre) p)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
-    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) : ∃ x, Chosen I G p x ∧ acc.place ∈ x.places := by
   simp only [accessHeld] at held

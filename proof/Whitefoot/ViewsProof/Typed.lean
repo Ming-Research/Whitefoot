@@ -170,7 +170,7 @@ theorem name_inj (h : functionsAgree bodies prog vm = true) {f g : Nat} (hf : f 
     exact hf
   exact (List.Nodup.getElem?_inj lt nodup).mp (by rw [at' f hf, at' g hg, same])
 
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- Each node of chapter 7's program is one of chapter 9's. -/
 theorem view_exists (functions : functionsAgree bodies prog vm = true)
     (numbered : bodiesAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}

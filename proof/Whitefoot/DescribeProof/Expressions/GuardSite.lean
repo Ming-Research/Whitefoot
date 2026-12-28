@@ -56,7 +56,8 @@ theorem waiting_site {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       have srcRow := no_header c.base.params c.base.source f.point act missing hdr
       refine c.rowAt_cases f.point act (fun _ _ => ?_) srcRow
         (fun _ => c.plainRow_finishes _ _ srcRow (fun _ => trivial) (fun _ _ _ _ => fun _ _ => trivial))
-        (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+        (.finish _ True.intro) (fun w => w.handBack_finishes act True.intro)
+        (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
         fun w role _ => absurd role (plain w)
       unfold siteRow
       dsimp only

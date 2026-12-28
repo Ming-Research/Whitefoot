@@ -297,13 +297,13 @@ theorem counted_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {B : St
   exact ⟨(declare_wanted hy c1).1, (declare_wanted (k1.value hz) c2).1,
     (declare_wanted (k2.value (k1.value hy)) c3).1, trivial⟩
 
-/-- The reads of an atomic statement's handles make no root. -/
-theorem reads_rootless {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
-    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel nm l = some acts → Rootless acts
+/-- The reads of an atomic statement's handles cannot replace a value. -/
+theorem reads_operands {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel nm l = some acts → Formed.OperandActs acts
   | [], _, h => by
     rw [handleReads] at h
     obtain rfl := Option.some.inj h
-    exact rootless_nil
+    exact Formed.operand_nil
   | (target, i) :: rest, _, h => by
     rw [handleReads] at h
     obtain ⟨⟨hacts, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
@@ -311,8 +311,14 @@ theorem reads_rootless {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → 
     split at h
     · obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
       obtain rfl := Option.some.inj h
-      exact rootless_append (place_rootless hp) (rootless_cons rfl (reads_rootless rest hr))
+      exact Formed.operand_append ((Formed.operand_walks rd fuel).place _ _ _ hp)
+        (Formed.operand_cons rfl (reads_operands rest hr))
     · cases h
+
+/-- The reads of an atomic statement's handles make no root. -/
+theorem reads_rootless {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ (l : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel nm l = some acts → Rootless acts :=
+  fun l _ h => (reads_operands l h).rootless
 
 /-- The states an atomic statement takes as roots of its own and the
 references to them. -/

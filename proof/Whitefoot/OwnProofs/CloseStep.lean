@@ -157,7 +157,7 @@ the frames that wait. -/
 theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {y : String}
     (pending : d.ctl.pendingDest = []) (released : d.ctl.releasedPlaces = [Place.binding d.f.act y])
-    (binder : d.ctl.waitingBinder d.node = none) (entry : ∀ z, y ≠ entryName z)
+    (binder : d.ctl.waitingBinder d.node = []) (entry : ∀ z, y ≠ entryName z)
     (dead : y ∉ d.output.live) (noRef : ConsumeKeeps.NoRef (.binding d.f.act y) d.store)
     (put : d.store.put (Place.binding d.f.act y) none = some m'.store)
     (events : ∃ evs : List Event, m'.trace = (rowMachine d).trace ++ evs.toArray ∧

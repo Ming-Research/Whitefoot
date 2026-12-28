@@ -1,5 +1,5 @@
 import Whitefoot.FirstCaseRealizes
-import Whitefoot.OwnProofs.Arrivals
+import Fixtures.CountedRows
 import Whitefoot.OwnProofs.CountedRuns
 
 /-!
@@ -201,8 +201,8 @@ private theorem creationFacts : creation.SourceFacts (Machine.start firstCaseCod
   have only : ∀ st ∈ (Machine.start firstCaseCode : Machine SourcePt).strands, st = entryStrand :=
     fun _ mem => List.mem_singleton.mp mem
   refine ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), ?_,
-    ⟨⟨fun _ st mem => ?_, ?_, fun _ st mem => ?_⟩, fun _ st mem f after o capture => ?_⟩⟩,
-    noAnswers _ _ _⟩
+    ⟨⟨fun _ st mem => ?_, ?_, fun _ st mem => ?_⟩, fun _ st mem f after os capture o _ => ?_⟩,
+    fun live => wordsThere_of_wordless firstCase_wordless _ live, ?_⟩, noAnswers _ _ _⟩
   · intro s st f fn j run point
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     exact (frameFactsB_spec firstCaseIns_eq point rows).1
@@ -210,11 +210,14 @@ private theorem creationFacts : creation.SourceFacts (Machine.start firstCaseCod
     exact guards
   · intro s st f fn j run point
     obtain ⟨rfl, rfl⟩ := runningAtStart run
-    exact (frameFactsB_spec firstCaseIns_eq point rows).2
+    exact (frameFactsB_spec firstCaseIns_eq point rows).2.1
   · obtain rfl := only st mem
     exact closes
   · obtain rfl := only st mem
     cases quiet.symm.trans capture
+  · intro s st f fn j run point
+    obtain ⟨rfl, rfl⟩ := runningAtStart run
+    exact (frameFactsB_spec firstCaseIns_eq point rows).2.2
 
 private theorem carries (last : Nat) (m : Machine SourcePt) (src : StepSource) (n : Machine SourcePt) :
     (throughNode last).Carries m src n := by
@@ -337,92 +340,16 @@ example : ¬ creation.RealizesAt afterCreation := by
       exact Bool.false_ne_true (no.symm.trans (frameRealizedB_of point step joins))
     · cases fails
 
-/-- What the count reads of a row at the entry: it keeps the handles, ends in
-no exit, no start and nothing for the host, and hands handles on at the types
-it found them at. -/
-private def entryRowKept (row : RowResult SourcePt) : Bool :=
-  match row with
-  | .stuck _ => true
-  | .ok store evs ctl =>
-    decide ((storeHandles store ++ ctl.carriedHandles).Perm
-      (storeHandles (Machine.start firstCaseCode : Machine SourcePt).store)) &&
-    ctl.exitReleases.isNone &&
-    (ctl.hostHandles creation.env entryFrame.origin
-      ((Machine.start firstCaseCode : Machine SourcePt).counts entryFrame.origin) store).isEmpty &&
-    (match ctl with | .start .. => false | _ => true) &&
-    (match nodeAt? creation.tc creation.prog creation.pr 0 0 with
-      | none => true
-      | some (c, a, node) =>
-        handleTypesKeptFrom (keyWidths (creation.val (Machine.start firstCaseCode) entryFrame)) c creation.prog
-          (rowStoreBefore creation.code (Machine.start firstCaseCode) entryStrand entryFrame) (RowEvent.accesses evs)
-          ctl 0 0 a node.evs)
-
-private def entryReleasesNothing : Bool :=
-  match creation.prog[0]? with
-  | none => true
-  | some b =>
-    match b.nodes[0]?, creation.stateAt 0 0 with
-    | some node, some a => (nodeReleases (ctxAt creation.tc (creation.pr 0) b 0) a node.evs).1.isEmpty
-    | _, _ => true
-
-private theorem entryKept {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
-    (ok : creation.result (Machine.start firstCaseCode) entryStrand entryFrame = .ok store evs ctl) :
-    entryRowKept (.ok store evs ctl) = true := by
-  rw [← ok]
-  decide +kernel
-
-private theorem entryNode {fn j : Nat} (point : creation.nodeOf entryFrame.point = some (fn, j)) : fn = 0 ∧ j = 0 := by
-  have here : creation.nodeOf entryFrame.point = some (0, 0) := by decide +kernel
-  exact Prod.mk.inj (Option.some.inj (point.symm.trans here))
-
-private theorem creationTypes : RowsKeepHandleTypesAt creation (Machine.start firstCaseCode) := by
-  intro s st f fn j c a node store evs ctl run point at_ ok
-  obtain ⟨rfl, rfl⟩ := runningAtStart run
-  obtain ⟨rfl, rfl⟩ := entryNode point
-  have kept := entryKept ok
-  unfold entryRowKept at kept
-  have types := (Bool.and_eq_true_iff.mp kept).2
-  rw [at_] at types
-  exact types
-
 /-- The creation's row and history, all the count of the next machine reads. -/
-private theorem creationEvidence : CountSteps.SourceEvidence creation (Machine.start firstCaseCode) := by
-  refine ⟨creationSource, (entryChecks 1).initial, ?_, ?_, ?_, ?_⟩
-  · intro s st f fn j store evs ctl run point ok
+private theorem creationEvidence : CountSteps.SourceEvidence creation (Machine.start firstCaseCode) ∧
+    RowsKeepHandleTypesAt creation (Machine.start firstCaseCode) :=
+  evidence_of_rows creationSource (entryChecks 1).initial fun s st f run => by
     obtain ⟨rfl, rfl⟩ := runningAtStart run
-    obtain ⟨rfl, rfl⟩ := entryNode point
-    have kept := entryKept ok
-    simp only [entryRowKept, Bool.and_eq_true, decide_eq_true_eq] at kept
-    refine ⟨kept.1.1.1.1, fun b node a body at_ state x t mem => ?_⟩
-    have none_ : entryReleasesNothing = true := by decide +kernel
-    unfold entryReleasesNothing at none_
-    rw [body] at none_
-    dsimp only at none_
-    rw [at_, state] at none_
-    rw [List.isEmpty_iff.mp none_] at mem
-    cases mem
-  · intro s st f fn j b node a store evs ctl rel run _ _ _ _ ok exits
-    obtain ⟨rfl, rfl⟩ := runningAtStart run
-    have kept := entryKept ok
-    simp only [entryRowKept, Bool.and_eq_true] at kept
-    rw [exits] at kept
-    exact (Bool.false_ne_true kept.1.1.1.2).elim
-  · intro s st f store evs ctl run ok
-    obtain ⟨rfl, rfl⟩ := runningAtStart run
-    have kept := entryKept ok
-    simp only [entryRowKept, Bool.and_eq_true] at kept
-    exact List.isEmpty_iff.mp kept.1.1.2
-  · intro s st f store evs ctl run ok
-    obtain ⟨rfl, rfl⟩ := runningAtStart run
-    have kept := entryKept ok
-    simp only [entryRowKept, Bool.and_eq_true] at kept
-    cases ctl with
-    | start => exact (Bool.false_ne_true kept.1.2).elim
-    | _ => trivial
+    decide +kernel
 
 private theorem creationPast : CountSteps.EvidenceBefore creation afterCreation := fun u v src reach step rest => by
   rw [beforeOnly ⟨reach, v, src, step, rest⟩]
-  exact creationEvidence
+  exact creationEvidence.1
 
 /-- The preheader's arrival has the frames and the count of the creation's one
 step, although its own row does not realize its node. -/
@@ -430,14 +357,16 @@ private theorem creationCounted : creation.Arrival afterCreation :=
   Realized.Arrival.step (Realized.Arrival.initial (entryChecks 1) firstCaseCells_lawful) creationPast
     creationEdge.arrived creationEdge.captures creationEdge.entries creationStep
 
-example : afterCreation.statementsLive ∧ HandlesCountedIn afterCreation := ⟨creationCounted.live, creationCounted.counted⟩
+-- The two counts the order of the creation's step reads.
+example : afterCreation.statementsLive ∧ creation.Before HandlesCountedIn afterCreation ∧ HandlesCountedIn afterCreation :=
+  ⟨creationCounted.live, creationPast.counts, creationCounted.counted⟩
 
 -- On every path of creations to it, the handle it holds is of the type the
 -- object was created with.
-example {H : List (ObjId × String)} (trail : HandleTypes.Trail creation afterCreation H) :
+example {H : List (ObjId × ObjKind × String)} (trail : HandleTypes.Trail creation afterCreation H) :
     StrandCount.Count creation (fun _ => 0) afterCreation (some H) :=
   CountSteps.trailed (show literalsWithoutHandles firstCaseBodies = true by decide +kernel) trail creationEdge.arrived
-    creationPast (fun u v src reach step rest => by rw [beforeOnly ⟨reach, v, src, step, rest⟩]; exact creationTypes)
+    creationPast (fun u v src reach step rest => by rw [beforeOnly ⟨reach, v, src, step, rest⟩]; exact creationEvidence.2)
     (Option.isNone_iff_eq_none.mp (by decide +kernel))
 
 private abbrev beforeStart := atStep 4
@@ -486,17 +415,23 @@ private theorem startArrives : full.AgreedRun beforeBegin ∧
   exact ⟨run, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
 
 -- Only the step from the begin takes where its strand names state, the fit of
--- what is open and the type the object was created with. With them and the
--- begin's row, the arrival is a source.
+-- what is open, the types the objects were created with and that the bindings
+-- naming one object are declared alike. With them and the begin's row, the
+-- arrival is a source.
 example (arrived : full.Arrived beforeBegin)
     (outside : OutsideState full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin)
     (contents : ContentsFit full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin)
+    (alike : ∀ (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (fn j : Nat),
+      RunningFrame full.code full.env beforeBegin s st f → full.nodeOf f.point = some (fn, j) →
+        rowNamesAlike (nodeAt? full.tc full.prog full.pr fn j) beforeBegin.store f.act
+          (execRow st.reach (Code.rowAt full.code f.point f.act) beforeBegin.store []) = true)
     (row : full.RealizesAt beforeBegin) (answers : full.AnswersAt beforeBegin)
     (past : full.Before full.SourceFacts beforeBegin) :
     full.Reached beforeBegin ∧
       PassedFacts full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin := by
   have source := arrived.source row
-    ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), outside, contents⟩, answers⟩ past
+    ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), outside, contents,
+      wordsThere_of_wordless firstCase_wordless _, alike⟩, answers⟩ past
   exact ⟨source, Realized.ReachedWith.passedFacts source⟩
 
 example : full.Reached beforeBegin := by

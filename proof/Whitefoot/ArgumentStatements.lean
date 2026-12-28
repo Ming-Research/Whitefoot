@@ -64,7 +64,7 @@ def OverlapAt.ReachesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation)
 an atomic statement of the function opened there. -/
 def OverlapAt.NamesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) (a : CodePath) (w : Place) : Prop :=
-  (∀ s, a.root = .state s → o.opened.contains s = true) ∧ o.ReachesStorage val st act targets a w
+  (∀ s, a.root = .state s → o.openedNames.contains s = true) ∧ o.ReachesStorage val st act targets a w
 
 /-- Some write that node `i` of function `fn` contributes, that of the
 operation, the host function or the function it calls included
@@ -182,7 +182,7 @@ def PassedStatesHeldAt [Code C P] (c : C) (env : Env) (r : Realization T P) (ms 
       ((∀ z, z ≠ [] → IsContext (ms p) z → z <+: y.id → z <+: act.1) →
         u.RootsIn fun R => ∀ o, R = .state o → o ∈ y.reach.holding) ∧
       ∀ s fn i a v, RunningFrame c env (ms p) s y h → r.site h.point = some (fn, i) →
-        (r.states fn i).opened.contains a = true → rootSel (ms p).store h.act (.state a) = some v →
+        (r.states fn i).openedNames.contains a = true → rootSel (ms p).store h.act (.state a) = some v →
         u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
 
 /-- A step under one taken member of a run, however deep, keeps the paths passed
@@ -243,7 +243,8 @@ def ArgumentsStillSelect : Prop :=
     (∀ q, q ≤ p → PassedStatesHeldAt c env r ms q) → (∀ q, q < p → StorageChangesNamedAt c env prog r e ms q) →
     (∀ q, q ≤ p → FramesHoldReferencesAt (ms q)) →
     (∀ n, Reaches c env n (ms p) →
-      CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
+      CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧
+        OpenedStatesApartAt c env r n) →
     (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n) →
     ArgumentsStillSelectAt c env prog r e ms p
 

@@ -120,7 +120,7 @@ theorem closes_premises (env : Env) (m : Machine Pt) (hr : Reaches closes env (M
     RunPremises closes env cells closes.pr closes.prog { node := some } (fun _ _ => Sym.own) m :=
   runPremises_of_walk (n := 16) closes_realizes (insOf_eq closes (by decide +kernel)) (by decide +kernel)
     (realizedTest_parts closes) (realizedTest_live closes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
-    (by decide +kernel) env m hr
+    (by decide +kernel) (realizedTest_words closes) env m hr
 
 /-- info: 'OwnFixture.closes_realizes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -207,7 +207,7 @@ def beginsOn (handle content : T) (v : Owned) : OwnProgram T := [
     locals := [("h", handle, .own), ("x", content, .ref)]
     nodes := [
       nd [.share "h" (.leaf (lit v)) content] [1],
-      nd [.atomicBegin "x" (B "h") []] [2],
+      nd [.atomicBegin "x" (B "h") {}] [2],
       nd [.atomicEnd "x"] [3],
       nd [.scopeExit [["x"]]] [4],
       nd [.scopeExit [["h"]]] [5],
@@ -266,7 +266,7 @@ def further (handle : Ty) : Bool :=
   typed [("h", handle, .own), ("g", handle, .own)] (.handle "g" ⟨.binding "h", []⟩)
 
 def begun (handle content : Ty) : Bool :=
-  typed [("h", handle, .own), ("x", content, .ref)] (.atomicBegin "x" ⟨.binding "h", []⟩ [])
+  typed [("h", handle, .own), ("x", content, .ref)] (.atomicBegin "x" ⟨.binding "h", []⟩ {})
 
 def closed (handle result : Ty) : Bool :=
   typed [("h", handle, .own), ("got", result, .own)] (.close "got" "h")

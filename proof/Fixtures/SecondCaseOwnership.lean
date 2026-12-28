@@ -2,8 +2,10 @@ import Whitefoot.SecondCaseOwnership
 import Whitefoot.SecondCaseProof.Acceptance
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.CountedRuns
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseRealizes
+import Fixtures.CountedRows
 
 /-!
 # Ownership of the second whole program's lowered code
@@ -112,23 +114,71 @@ private theorem callStep : stepAt secondCaseLowered {} atCall (.strand []) = som
   | none => rw [h] at some_; cases some_
   | some _ => rfl
 
+private theorem reachedAt {m : M} (reach : Reaches secondCaseLowered {} start m) : (lowered {}).Reached m :=
+  Realized.ReachedWith.of_all ((realizes {}).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach rfl
+    fun u first _ => ⟨facts first, answers {} u⟩
+
+private theorem callReached : Reaches secondCaseLowered {} start atCall := untilCall_reaches 16 start
+
 /-- The callee agrees with the state on entry to its body and shares its
 target identities, from the caller's row and the edge alone: of the callee the
 edge gives a first node, and no row. -/
+private theorem enteredEdge : (lowered {}).Carries atCall (.strand []) entered ∧ (lowered {}).Arrived entered ∧
+    (lowered {}).EntryNodes entered := by
+  have after : Reaches secondCaseLowered {} start entered := callReached.tail (s := .strand []) callStep
+  have parts := Realized.realization_iff (R := lowered {}) |>.mp (realizes {})
+  exact ⟨parts.2.2 _ _ _, .of_past parts.1 after rfl (fun u _ => parts.2.1 u) fun u src v _ => parts.2.2 u src v,
+    Realized.EntryNodes.of_bodies (R := lowered {}) (by decide +kernel) _⟩
+
 example : (lowered {}).AgreedRun entered ∧ (lowered {}).AllShare entered ∧
     ∀ s st f rest, RunningFrame secondCaseLowered {} entered s st f → st.frames = f :: rest →
       (lowered {}).FrameAgreesAt entered st.frames f [] [] := by
-  have reach : Reaches secondCaseLowered {} start atCall := untilCall_reaches 16 start
-  have after : Reaches secondCaseLowered {} start entered := reach.tail (s := .strand []) callStep
-  have parts := Realized.realization_iff (R := lowered {}) |>.mp (realizes {})
-  have source : (lowered {}).Reached atCall := Realized.ReachedWith.of_all
-    ((realizes {}).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach rfl
-    fun u first _ => ⟨facts first, answers {} u⟩
-  have arrived : (lowered {}).Arrived entered :=
-    .of_past parts.1 after rfl (fun u _ => parts.2.1 u) fun u src v _ => parts.2.2 u src v
+  have source := reachedAt callReached
   have run := agreedRun_step returnAgrees (lowered {}) _ _ _ source
-    ⟨parts.2.2 _ _ _, arrived, Realized.EntryNodes.of_bodies (R := lowered {}) (by decide +kernel) _, statements_live {} _ after⟩
+    ⟨enteredEdge.1, enteredEdge.2.1, enteredEdge.2.2, statements_live {} _ (callReached.tail (s := .strand []) callStep)⟩
     (allAgree_of_agreeing returnAgrees _ _ source) callStep
   exact ⟨run, run.share, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
+
+/-! ## The handles counted across that call
+
+Only the rows of the caller up to its call are tested. The callee's first row is
+none of them. -/
+
+private def callerCounted (m : M) : Bool :=
+  Nat.ble 2 m.taken || runningAll m (rowCounted (lowered {}) m)
+
+private theorem callerWalked :
+    walk secondCaseLowered inputs callerCounted (fun _ _ => ()) (fun _ _ => true) 128 () start = true := by
+  decide +kernel
+
+private theorem beforeCall {u : M} (before : StrictlyBefore secondCaseLowered {} entered u) :
+    CountSteps.SourceEvidence (lowered {}) u ∧ RowsKeepHandleTypesAt (lowered {}) u := by
+  have less : u.taken < 2 :=
+    Nat.lt_of_lt_of_le (CountedRuns.before_taken (R := lowered {}) before) (by decide +kernel)
+  have source := reachedAt before.1
+  refine evidence_of_rows source (allAgree_of_agreeing returnAgrees _ _ source) fun s st f run => ?_
+  have tested := walk_reaches callerWalked (live_empty before.1 run.2.1)
+  exact runningAll_at ((Bool.or_eq_true_iff.mp tested).resolve_left fun late =>
+    Nat.not_le_of_lt less (Nat.le_of_ble_eq_true late)) run
+
+private theorem callPast : CountSteps.EvidenceBefore (lowered {}) entered :=
+  fun _ v src reach step rest => (beforeCall ⟨reach, v, src, step, rest⟩).1
+
+/-- Both frames agree, and the caller's and the callee's handles are counted,
+where the callee has only been entered. -/
+private theorem enteredCounted : (lowered {}).Arrival entered :=
+  have source := reachedAt callReached
+  have run := allAgree_of_agreeing returnAgrees _ _ source
+  have here : (lowered {}).Arrival atCall :=
+    ⟨OtherStep.Inv.path callReached (OtherStep.Inv.start _), statements_live {} _ callReached, run,
+      CountSteps.balanced run (Realized.ReachedOver.arrived source) (callPast.source (src := .strand []) callStep)⟩
+  here.step callPast enteredEdge.2.1 enteredEdge.1 enteredEdge.2.2 callStep
+
+example : HandlesCountedIn entered ∧ (lowered {}).Before HandlesCountedIn entered ∧
+    ∀ H, HandleTypes.Trail (lowered {}) entered H → StrandCount.Count (lowered {}) (fun _ => 0) entered (some H) :=
+  ⟨enteredCounted.counted, callPast.counts, fun _ trail =>
+    CountSteps.trailed (show literalsWithoutHandles secondCaseProg = true by decide +kernel) trail enteredEdge.2.1 callPast
+      (fun _ v src reach step rest => (beforeCall ⟨reach, v, src, step, rest⟩).2)
+      (Option.isNone_iff_eq_none.mp (by decide +kernel))⟩
 
 end SecondCaseRuns.LoweredWalk

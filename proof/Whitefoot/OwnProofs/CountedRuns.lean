@@ -16,9 +16,12 @@ facts of `MachineFacts` hold (`reached_of_realizes`): each object a strand's
 atomic statement holds or has begun on lives, a statement begins where its
 strand holds nothing and names no state (`beginsUnheld_of_waits`,
 `outsideState_of_unheld`), from which functions the program lets wait, a
-begin names an object at the type it was created with (`HandleTypes.begin_typed`),
-and the states of the objects fit their types where a guard or a row reads
-them, which is a premise (`StateContentsFit`). The type of a begin's object at
+begin names each object at the type it was created with (`HandleTypes.begin_typed`),
+bindings of one frame that name one object are declared alike
+(`HandleTypes.names_alike`),
+the word of each cell with a handle in the store is there
+(`HandleTypes.words_there`), and the states of the objects fit their types where
+a guard or a row reads them, which is a premise (`StateContentsFit`). The type of a begin's object at
 a machine rests on the types of the handles the machine holds, which the count
 carries from the machines before it (`CountSteps.trailed`, `begins_typed`). The count and the life of the objects need one
 induction. Each of these two facts at a machine rests on the
@@ -49,18 +52,10 @@ open Strands
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 omit [DecidableEq Ty] in
-theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
-    (reach : Reaches R.code R.env (Machine.start R.code) u) : u.taken ≤ v.taken := by
-  induction path with
-  | refl => exact Nat.le_refl _
-  | step a b d src first _ ih =>
-    exact Nat.le_trans (Nat.le_of_lt (StrandSteps.taken_lt reach first)) (ih (reach.tail first))
-
-omit [DecidableEq Ty] in
 /-- A machine stepped from before another is reached has taken fewer steps. -/
 theorem before_taken {u m : Machine P} (h : StrictlyBefore R.code R.env m u) : u.taken < m.taken := by
   obtain ⟨reach, v, src, step, rest⟩ := h
-  exact Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (grows rest (reach.tail step))
+  exact Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (StrandSteps.taken_le (reach.tail step) rest)
 
 /-- What `Realized.Reached` of a machine gives there: both invariants and the
 count. -/
@@ -92,12 +87,14 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
         have less : u.taken < n := Nat.lt_of_lt_of_le (before_taken ⟨start, v, src, step, rest⟩) (Nat.le_of_lt_succ below)
         ⟨less, Realized.ReachedWith.of_all
           (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) start constants fun w first path =>
-          ⟨ih w first (Nat.lt_of_le_of_lt (grows path first) less), holds w⟩⟩
+          ⟨ih w first (Nat.lt_of_le_of_lt (StrandSteps.taken_le first path) less), holds w⟩⟩
     have past : CountSteps.EvidenceBefore R m := fun u v src start step rest =>
       have here := (passed u v src start step rest).2
       ⟨here, allAgree_of_agreeing returnAgrees R u here, keeps u, exits u, quiet u, starts u⟩
-    refine ⟨?_, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare, contents m reach,
-      begins_typed plain past (fun u _ _ _ _ _ => rows u) (rows m) bare⟩
+    have types : R.Before (RowsKeepHandleTypesAt R) m := fun u _ _ _ _ _ => rows u
+    refine ⟨?_, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare,
+      ⟨contents m reach, begins_typed plain past types (rows m) bare⟩,
+      words_on_arrival plain past types (Realized.ReachedOver.arrived bare), bindings_alike plain past types (rows m) bare⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u m src before last (.refl _)
@@ -117,7 +114,7 @@ wait, the states of the objects fit their types where a statement reads them,
 the rows keep the types of the handles and no literal of the program holds one.
 Its other facts about the machines passed are proved, not assumed: that the
 objects atomic statements hold live, with the count, and that a statement
-begins where its strand holds nothing, on an object of its type. -/
+begins where its strand holds nothing, on objects of its bindings' types. -/
 theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)

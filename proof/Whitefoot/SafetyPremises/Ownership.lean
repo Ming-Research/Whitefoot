@@ -33,14 +33,12 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation excludes overlapped runs (#1890)
-  and atomic statements that name a state beside their target (#2125).
+  range base. The relation excludes overlapped runs (#1890).
   It is false of a program that reaches any of them. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
-  7's descriptions and the state's summaries have the same targets (#2088),
-  the state at each head covers its arrivals (`StepStaysCovered`, open, #893)
+  7's descriptions and the state's summaries have the same targets (#2088)
   and the holder holds one place. It is still owed for the symbols a formation
   captures (`Sym.at`), which need that the lowering gives each formation its
   own (#1225); for the paths a summary holds no separate offsets of, a run's

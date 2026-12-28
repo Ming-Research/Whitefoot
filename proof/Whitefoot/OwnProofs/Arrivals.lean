@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.WaitingAbove
+import Whitefoot.OwnProofs.WordsThere
 
 /-!
 # What holds on reaching a machine
@@ -18,7 +19,9 @@ the objects alive, the edge with their life gives the agreement of the frames
 What reads the machine's own row comes after. `Arrival.facts` completes
 `MachineFacts` from the types the row hands its handles on at, which functions
 wait and the fit of the objects' states there, with the count of each path to
-the machine (`CountSteps.trailed`).
+the machine (`CountSteps.trailed`). One of these facts reads no row of the
+machine: the word of a cell is there for as long as a handle of it is
+(`words_on_arrival`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
@@ -62,38 +65,69 @@ theorem step {src : StepSource} (h : R.Arrival m) (past : EvidenceBefore R m') (
 
 end Realized.Arrival
 
+section
+variable (plain : literalsWithoutHandles R.prog = true) (past : EvidenceBefore R m)
+  (types : R.Before (RowsKeepHandleTypesAt R) m)
+include plain past types
+
 /-- At a machine whose strict predecessors have their evidence, a begin names
-an object some creation made, at each type a creation on a path to the machine
-made it with. Of the machine's own row it reads the handle types alone. -/
-theorem begins_typed (plain : literalsWithoutHandles R.prog = true) (past : EvidenceBefore R m)
-    (types : R.Before (RowsKeepHandleTypesAt R) m)
-    (rows : RowsKeepHandleTypesAt R m) (bare : R.ReachedWith (fun _ => True) m) (live : m.ended = none)
-    (st : Strand P) (mem : st ∈ m.strands) (f : Frame P) (after : Store) (o : ObjId)
-    (cap : beginCapture R.code m st = some (f, after, o)) :
+objects some creation made, each at each type a creation on a path to the
+machine made it with. Of the machine's own row it reads the handle types
+alone. -/
+theorem begins_typed (rows : RowsKeepHandleTypesAt R m) (bare : R.ReachedWith (fun _ => True) m) (live : m.ended = none)
+    (st : Strand P) (mem : st ∈ m.strands) (f : Frame P) (after : Store) (os : List ObjId)
+    (cap : beginCapture R.code m st = some (f, after, os)) (o : ObjId) (ho : o ∈ os) :
     m.walks.any (·.1 == o) = true ∧ ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
       beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true := by
-  have once : ∀ {H : List (ObjId × Ty)}, Trail R m H → ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t' :=
-    fun trail _ _ _ a b => trail.once bare.1 _ _ _ a b
-  have typed : ∀ {H : List (ObjId × Ty)}, Trail R m H →
-      ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
+  have typed : ∀ {H : List (ObjId × ObjKind × Ty)}, Trail R m H →
+      ∃ u, (o, .shared, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
     have count := trailed plain trail (Realized.ReachedOver.arrived bare) past types live
-    begin_typed rows bare count.registry (once trail) (count.typed _ rfl) mem live cap
+    begin_typed rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl) mem live cap ho
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := Trail.of_reaches bare.2.2.1
     obtain ⟨u, listed, _⟩ := typed trail
-    obtain ⟨w, walk⟩ := (trail.walked bare.1).1 o u listed
+    obtain ⟨w, walk⟩ := (trail.walked bare.1).1 o _ listed
     exact List.any_eq_true.mpr ⟨_, walk, beq_self_eq_true o⟩
-  · obtain ⟨H, trail, listed⟩ := Trail.of_created bare.2.2.1 created
+  · obtain ⟨H, k, trail, listed⟩ := Trail.of_created bare.2.2.1 created
     obtain ⟨u, listed', fits⟩ := typed trail
-    rw [once trail o t u listed listed']
+    rw [(Prod.mk.inj (trail.once bare.1 o _ _ listed listed')).2]
     exact fits
 
+/-- At such a machine the statement bindings of a running frame that name one
+object are declared alike. Of its own row this too reads the handle types. -/
+theorem bindings_alike (rows : RowsKeepHandleTypesAt R m) (bare : R.ReachedWith (fun _ => True) m) (s : StrandId)
+    (st : Strand P) (f : Frame P) (fn j : Nat) (running : RunningFrame R.code R.env m s st f)
+    (point : R.nodeOf f.point = some (fn, j)) :
+    rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
+  obtain ⟨H, trail⟩ := Trail.of_reaches bare.2.2.1
+  have count := trailed plain trail (Realized.ReachedOver.arrived bare) past types running.2.1
+  exact names_alike rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl)
+    running point
+
+/-- The word of each cell a stored handle names is there on arrival, whatever
+the machine's own row is. -/
+theorem words_on_arrival (arrived : R.Arrived m) : WordsThere R.tc R.prog R.nodeOf m := by
+  intro live
+  obtain ⟨H, trail⟩ := Trail.of_reaches arrived.2.2.1
+  exact words_there arrived trail (trailed plain trail arrived past types live) live
+
 /-- The facts of the machine, once its own row is there to read. -/
-theorem Realized.Arrival.facts (h : R.Arrival m) (bare : R.ReachedWith (fun _ => True) m)
-    (waiting : ∃ waits, WaitsFormed waits R.prog) (states : StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m)
-    (plain : literalsWithoutHandles R.prog = true) (past : EvidenceBefore R m)
-    (types : R.Before (RowsKeepHandleTypesAt R) m) (rows : RowsKeepHandleTypesAt R m) : R.facts m :=
-  ⟨h.live, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare, states,
-    begins_typed plain past types rows bare⟩
+theorem Realized.Arrival.facts (h : R.Arrival m) (rows : RowsKeepHandleTypesAt R m)
+    (bare : R.ReachedWith (fun _ => True) m) (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (states : StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m) : R.facts m :=
+  ⟨h.live, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare,
+    ⟨states, begins_typed plain past types rows bare⟩,
+    words_on_arrival plain past types (Realized.ReachedOver.arrived bare), bindings_alike plain past types rows bare⟩
+
+/-- With the facts of its strict predecessors these are the facts of every
+machine on every path to it. -/
+theorem Realized.Arrival.passedFacts (h : R.Arrival m) (rows : RowsKeepHandleTypesAt R m)
+    (bare : R.ReachedWith (fun _ => True) m) (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (states : StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m) (before : R.Before R.facts m) :
+    PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m :=
+  before.inclusive (h.facts plain past types rows bare waiting states)
+
+end
 
 end Kernel

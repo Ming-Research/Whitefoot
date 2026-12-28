@@ -142,7 +142,7 @@ open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountR
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' M1 m₂ : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
   {evs : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-  {accs : List Access} {eff e : List Effect} {hist hist' : Option (List (ObjId × Ty))} {xs : List (Strand P)}
+  {accs : List Access} {eff e : List Effect} {hist hist' : Option (List (ObjId × ObjKind × Ty))} {xs : List (Strand P)}
 
 /-! ## Writes that move no handle -/
 

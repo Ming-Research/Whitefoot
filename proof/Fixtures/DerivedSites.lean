@@ -112,6 +112,15 @@ def nestedAtZero (index : String) : Source :=
 /-- An array of six, then the lines `body`. -/
 def six (body : List String) : Source := mainOf (array "a" 6 :: body)
 
+/-- Copy three elements through two reference parameters. -/
+def copyParameters : Source :=
+  programOf (["alias exit_status = std::process::exit_status;",
+    "fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit reads(b), writes(a) {"] ++
+    times 3 ["    let x = b^[i];", "    set a^[i] = x;"] ++
+    ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3,
+      "  let b = array_filled::<u64, 3>(value: 5_u64);", "  pour(a: &a, b: &b);",
+      "  return exit_status(code: 0_u8);", "}"])
+
 /-- `pour` has the lines `body` over two reference parameters. -/
 def pour (row : String) (body : List String) : Source :=
   programOf ([s!"fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
