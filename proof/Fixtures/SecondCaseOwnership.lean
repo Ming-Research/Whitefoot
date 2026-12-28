@@ -127,7 +127,7 @@ example : (lowered {}).AgreedRun entered ∧ (lowered {}).AllShare entered ∧
   have arrived : (lowered {}).Arrived entered :=
     .of_past parts.1 after rfl (fun u _ => parts.2.1 u) fun u src v _ => parts.2.2 u src v
   have run := agreedRun_step returnAgrees (lowered {}) _ _ _ source
-    ⟨parts.2.2 _ _ _, arrived, .of_bodies (by decide +kernel) _, statements_live {} _ after⟩
+    ⟨parts.2.2 _ _ _, arrived, Realized.EntryNodes.of_bodies (R := lowered {}) (by decide +kernel) _, statements_live {} _ after⟩
     (allAgree_of_agreeing returnAgrees _ _ source) callStep
   exact ⟨run, run.share, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
 
