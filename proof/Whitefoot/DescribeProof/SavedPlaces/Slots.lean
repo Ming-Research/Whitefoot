@@ -81,6 +81,50 @@ theorem ordinary_content (cover : CoversUnder σ S a v) (ver : S.rootVer root = 
   | none => rfl
   | some g => cases g <;> rfl
 
+/-- Finding a value bounds every index along an aggregate path. A
+sparse map would instead return a default even for an absent key. -/
+theorem stands_of_present {o : Option Owned} {path : Path}
+    (clear : ∀ w, o = some w → w.unmapped path = true)
+    (present : (o.bind (·.at? path)).isSome = true) : Stands o path := by
+  intro r i s eq
+  cases o with
+  | none => cases present
+  | some w =>
+    have noMap := unmapped_iff.1 (clear w rfl) r (i :: s) eq (List.cons_ne_nil _ _)
+    rw [Option.bind_some, eq, rel_at?_append] at present
+    rw [Option.bind_some]
+    cases part : w.at? r with
+    | none => rw [part] at present; cases present
+    | some u =>
+      rw [part, Option.bind_some] at present
+      cases u with
+      | keyed m => exact absurd part (noMap m)
+      | agg hp t ps =>
+        refine ⟨hp, t, ps, rfl, ?_⟩
+        rw [Owned.at?] at present
+        cases get : ps.get? i with
+        | none => rw [get] at present; cases present
+        | some y => exact get?_lt ps i y get
+      | _ => cases present
+
+/-- Capture checks supply the occupied slots of the store. They do
+not read a parameter's older version. -/
+theorem physical_slots {base : RunBase} {es ks : List Place} {ty target : σ.Ty}
+    {s : Store} {mode : RangeMode}
+    (typed : captureTyped σ target (some mode) s base.toPlace (.range base es ks) = true)
+    (clear : ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
+      ∀ w, ownedAt s base.toPlace = some w → w.unmapped (σ.toRelSetting.slotPath ty k) = true) :
+    ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
+      Stands (ownedAt s base.toPlace) (σ.toRelSetting.slotPath ty k) := by
+  intro k mem
+  refine stands_of_present (clear k mem) ?_
+  simp only [captureTyped, Bool.and_eq_true] at typed
+  obtain ⟨_, _, slots⟩ := (Option.any_eq_true _ _).1 typed.2
+  have held := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 slots _ mem)).2
+  obtain ⟨y, value, _⟩ := (Option.any_eq_true _ _).1 held
+  rw [← ownedAt_suffix, value]
+  rfl
+
 theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
     {base : RunBase} {es : List Place} {ty : σ.Ty}
     (physical : ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
