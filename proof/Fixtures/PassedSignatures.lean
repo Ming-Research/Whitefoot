@@ -40,6 +40,40 @@ structure SourceOnly (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] ≠
       .ok store events (.host fn args waits dest writes next)
 
+/-- The arguments a row evaluates do not depend on the changed table. -/
+theorem phase_of {fn x : String} {g : SourceFn} {pt : SourcePt} {tree : Tree} {entry u : Store} {args : List Tree}
+    {acc : List RowEvent} (h : ArgumentPhase (shadow R fn x) src g pt tree entry args u acc) :
+    ArgumentPhase R src g pt tree entry args u acc := by
+  have same : ArgumentSource (shadow R fn x) src g pt.fn tree entry args u acc →
+      ArgumentSource R src g pt.fn tree entry args u acc := by
+    intro source
+    cases source with
+    | call site called => exact .call site called
+    | start site started => exact .start site started
+    | startTarget site started => exact .startTarget site started
+    | tail site kind called => exact .tail site kind called
+    | update kind updated => exact .update kind updated
+    | targetUpdate kind updated => exact .targetUpdate kind updated
+  obtain ⟨pi, info, rest⟩ := h
+  refine ⟨pi, info, ?_⟩
+  split at rest
+  · next none_ =>
+    have stage : listStage? (R.params src) (R.source src) pt.fn pi.stmt pt.phase = none := none_
+    rw [stage]
+    exact ⟨rest.1, same rest.2⟩
+  · next es i second some_ =>
+    have stage : listStage? (R.params src) (R.source src) pt.fn pi.stmt pt.phase = some (es, i, second) := some_
+    rw [stage]
+    exact rest
+
+theorem borrows_of {fn x : String} {D : Realized (Started SiteCode) SourcePt R.BodyTy}
+    (h : BorrowsFollowTheirNode (R := R) src D) : BorrowsFollowTheirNode (R := shadow R fn x) src D := by
+  intro m s st f i j c a node run own point body
+  obtain ⟨arguments, held⟩ := h m s st f i j c a node run own point body
+  refine ⟨fun names fuel args k u acc source => ?_, held⟩
+  obtain ⟨g, tree, found, read, phase⟩ := source
+  exact arguments names fuel args k u acc ⟨g, tree, found, read, phase_of phase⟩
+
 theorem premises (h : DescribePremises w permits src env start received) (only : SourceOnly R src env start)
     (fn x : String) : DescribePremises (copied w fn x) permits src env start received where
   accepts := ⟨h.accepts.binds, h.accepts.records, h.accepts.modules, h.accepts.ownership, h.accepts.calls,
@@ -64,7 +98,8 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   sound := h.sound
   validity := h.validity
   ownership := ⟨h.ownership.views, h.ownership.realizes, h.ownership.holds, h.ownership.counted,
-    h.ownership.constants, h.ownership.attempts, h.ownership.headers, h.ownership.named, h.ownership.invariantReads,
+    h.ownership.constants, h.ownership.attempts, fun free => borrows_of (h.ownership.borrows free),
+    h.ownership.headers, h.ownership.named, h.ownership.invariantReads,
     h.ownership.certifiedSteps, h.ownership.states, h.ownership.results, h.ownership.owners, h.ownership.copies,
     h.ownership.handles, h.ownership.quiet, h.ownership.walks, h.ownership.starts, h.ownership.edges,
     h.ownership.waits, h.ownership.contents, h.ownership.types, h.ownership.literals⟩
