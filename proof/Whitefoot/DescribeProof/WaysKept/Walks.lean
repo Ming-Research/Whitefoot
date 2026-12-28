@@ -423,14 +423,5 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
             runs _ _ _ (fun q0 above => reach q0 (ov_covers_trans above (ov_covers_trans inside cover))) h3, h4⟩
       | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
 
-theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
-    (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
-      selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → LiesAlong h q →
-        selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
-    (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
-    (ordinary : r.entriesLength = false)
-    (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
-  exact target_moves_from (fun baseTy parent path q _ => selected baseTy parent path q) owned ordinary at_
-
 end WaysKept
 end Kernel

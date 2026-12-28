@@ -9,7 +9,7 @@ A target can lead to a place above the one selected, or to a range's
 base, even when the range is empty. At all the strict ancestors of
 such a place the history keeps the head. At a base it keeps the head
 too. This leaves only the slot lookups along the path and the presence
-of values at the selected places for `target_moves`.
+of values at the selected places for `target_moves_from`.
 -/
 
 namespace Kernel.WaysKept
@@ -92,16 +92,6 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
   unfold Place.below at full
   rw [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some] at full
   exact full old
-
-/-- The unrestricted slot comparison is sufficient too. -/
-theorem HeadsKept.target (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
-    (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
-    (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
-      ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
-      walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
-    (ordinary : tg.entriesLength = false)
-    (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
-  exact heads.target_from present (fun p a b el tp path r _ => slots p a b el tp path r) ordinary at_
 
 /-- It suffices to keep the type at each selected place. The order and
 distinctness of a range belong to the capture itself. #2136 uses it for
