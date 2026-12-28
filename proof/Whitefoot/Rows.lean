@@ -95,11 +95,11 @@ def leafTexts (kids : List Tree) : List String :=
     | .node _ _ => none
 
 /-- Whether a `param` node writes a range-reference kind [TYPE-8]: a run of
-elements in brackets, or the prelude's `Run`, the one form whose reference is
-a run that may cross page boundaries. -/
+elements in brackets, or the prelude's `Run`, which may cross pages, or the keyed
+selection whose elements need not be contiguous. -/
 def writesRange (p : Tree) : Bool :=
   hasLeaf p.kids "&" &&
-    (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (·.text == "Run"))
+    (hasLeaf p.kids "[" || ((p.kids.find? (·.prod == "type")).bind fun t => t.tokens.head?).any (fun t => t.text == "Run" || t.text == "Entries"))
 
 /-- The function a `fn_decl` node declares. -/
 def readFn (n : Tree) : SourceFn :=
@@ -212,14 +212,17 @@ abbrev SPos := List Nat
 
 /-- Where a member of an overlap site stands that runs its own rows: the
 function, the statement it is or the loop body it is one iteration of, and the
-activation each binding declared outside it belongs to, and those of them that
-are reference variables whose value the launch gave the member, which it reads
-in its own activation. -/
+activation each binding declared outside it belongs to, those of them that are
+reference variables whose value the launch gave the member (`given`), and those
+whose binding the member may write (`bound`). It has both in its own
+activation. Its last step writes back each binding in `bound` unless the
+reference names a place in that activation (`MemberAt.handBack`). -/
 structure MemberAt where
   fn : String
   region : SPos
   outer : List (String × ActId)
   given : List String
+  bound : List String
   deriving DecidableEq, Repr, Inhabited
 
 /-- For messages: the places a held reference names, or that it is a value. -/
@@ -668,6 +671,32 @@ def scopeIn (keeps : Tree → SPos → List (String × String)) :
 what the enclosing blocks bind before it. -/
 def scopeAt (f : SourceFn) (pos : SPos) : List (String × String) :=
   scopeIn (fun _ _ => []) f.body [] pos (f.params.reverse.map fun p => (p, p))
+
+/-- A whole binding made at an evaluation point. An initializer records its
+declaration position, including when a nested delivery supplies its value.
+An assignment has no declaration here. An unread expression still has a
+destination [GIVE-1, REF-1]. -/
+structure SourceBinding where
+  name : String
+  declaration : Option SPos
+  value : Option Tree
+
+def sourceBindingAt (f : SourceFn) (p : SPos) : Option SourceBinding :=
+  (stmtAt f.body p).bind fun s0 =>
+    let s := s0.stmt
+    let expr := s.kids.find? (·.prod == "expr")
+    if s.prod == "let_stmt" then
+      match bindsAfter s0, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr") with
+      | [x], some e => some ⟨binderName x p, some p, some e⟩
+      | _, _ => none
+    else if s.prod == "set_stmt" then
+      match s.kids.find? (·.prod == "place") with
+      | some (.node _ [.node "pbase" [.leaf x]]) =>
+        ((scopeAt f p).lookup x.text).map fun n => ⟨n, none, expr⟩
+      | _ => none
+    else if s.prod == "give_stmt" then
+      (enclosingInit f.body p).map fun (q, x) => ⟨binderName x q, some q, expr⟩
+    else none
 
 /-- The hidden bindings written once by a counted loop's preheader, newest
 first [GRAM-13]. -/

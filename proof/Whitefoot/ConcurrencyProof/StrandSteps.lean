@@ -382,5 +382,13 @@ theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Ma
     · exact ending open_ done
     · exact rising open_ look found (taken_of_steps count)
 
+/-- The step count never decreases along a reachable path. -/
+theorem taken_le {u v : Machine P} (reach : Reaches c env (Machine.start c) u)
+    (path : Reaches c env u v) : u.taken ≤ v.taken := by
+  induction path with
+  | refl => exact Nat.le_refl _
+  | step _ _ _ _ step _ ih =>
+    exact Nat.le_trans (Nat.le_of_lt (taken_lt reach step)) (ih (reach.tail step))
+
 end StrandSteps
 end Kernel
