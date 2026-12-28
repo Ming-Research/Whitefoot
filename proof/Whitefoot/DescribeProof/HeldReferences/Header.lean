@@ -211,7 +211,7 @@ theorem choice_root (formed : h.formedIn E nexts = true)
     HeaderArrived.Arrived.choice_taken one live] at selected
   by_cases eq : tg.root = l.root
   · exact eq.symm
-  rw [if_neg eq] at selected
+  rw [ite_eq_right eq] at selected
   cases selected
 
 /-- Pair the unique target selected by the summary with the settled
@@ -275,5 +275,57 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
   have equal := SavedPaths.one_location ok hr hl' hl (root'.trans root.symm)
   subst l'
   exact ⟨l, hl, tg, fits, settled, selected, good⟩
+
+/-- Shortening a path never introduces a step. A nonempty path in the
+summary therefore has the same parent location in the input. -/
+theorem settled_summary (laws : StateLaws σ) (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    {v w : SValuation} (keeps : KeepsInputs E v w) (place : w.place = v.place)
+    {l : HeaderLoc} {tg : RefTarget} (fits : l.describes tg = true) {s : Store}
+    {P : Place → σ.Ty → Prop} {g : Held} {ty : σ.Ty} (old : Settled σ I v s P tg g ty)
+    {r : String} (good : targetAt σ (headerSummaries E h) w s (h.target (headerBases E h) r l) g ty = true)
+    (fixed : Fixed σ (headerSummaries E h) w (h.target (headerBases E h) r l) g ty) :
+    Settled σ (headerSummaries E h) w s P (h.target (headerBases E h) r l) g ty := by
+  have made := headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)
+  have wf := made.wf.wellFormed
+  obtain ⟨root, p1, p2, path, same, _⟩ := SavedPaths.described_path
+    (i := fun _ => none) (j := fun _ => none) fits (SavedPaths.nameBase h r l.root) fun _ _ _ => rfl
+  rw [← SavedPaths.indexPath_named] at same
+  refine ⟨good, old.places, ?_, ?_, ?_, fixed⟩
+  · intro x mem word
+    obtain ⟨d, formal, writes⟩ := old.word x mem word
+    refine ⟨d, ?_, writes⟩
+    change (headerSummaries E h).formal? l.root = some d
+    rw [root, JoinCovered.formal_same A.wI wf (made.rooted.known.trans A.known.symm)]
+    exact formal
+  · intro nonempty p ver baseTy parent hp hv ht hp'
+    have before : tg.path ≠ [] := by
+      intro empty
+      rw [empty] at path
+      have nil := (List.append_eq_nil_iff.mp path.symm).1
+      apply nonempty
+      have length := SavedPaths.same_length same
+      rw [nil] at length
+      exact List.length_eq_zero_iff.mp length
+    change w.place l.root = some p at hp
+    change (headerSummaries E h).rootVer l.root = some ver at hv
+    change parentIn _ ((headerSummaries E h).projectionOf l.root) p = some parent at hp'
+    rw [root, place] at hp
+    rw [root] at hv
+    obtain ⟨ev, t, he, et, st⟩ := summary_root laws A.wE formed hv
+    obtain rfl := Option.some.inj (ht.symm.trans st)
+    obtain ⟨iv, hi, it⟩ := A.typed _ _ _ he et
+    refine old.base before p iv _ parent hp hi it ?_
+    rw [root, HeaderArrived.projection_known A.wE wf made.rooted.known] at hp'
+    rw [HeaderArrived.projection_known A.wE A.wI A.known]
+    cases hc : E.projectionOf tg.root with
+    | none => rw [hc] at hp'; exact hp'
+    | some c =>
+      rw [hc] at hp'
+      obtain ⟨d, formal, _, rfl⟩ := projection_formal hc
+      have has := has_of_isVal (wf_known A.wE _ (known_of_formal formal)).2
+      exact (content_shared A.wE A.wI wf A.sub made.rooted.adds.nodes keeps has).symm.trans hp'
+  · intro par way sourceTy source capture
+    simp only [HeaderInfo.target] at capture
+    split at capture <;> cases capture
 
 end Kernel.DescribeProof.HeldReferences
