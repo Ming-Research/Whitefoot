@@ -71,9 +71,10 @@ theorem supplied_steps : ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act 
         · next step notIndex _ =>
           obtain ⟨⟨_, _⟩, steps, eq⟩ := Option.map_eq_some_iff.1 h
           cases eq
+          have later := supplied_steps fuel _ _ _ _ steps
           cases step with
           | index x => exact False.elim (notIndex x rfl)
-          | field _ | payload _ _ => exact supplied_steps fuel _ _ _ _ steps
+          | field _ | payload _ _ => exact later
     · cases h
 
 theorem supplied_place {fuel : Nat} {p : Tree} {q : PlaceAt}
@@ -126,17 +127,27 @@ theorem producer (laws : StateLaws σ) {a : Act σ} {st : State σ} (wf : WF st)
     cases out
     obtain ⟨_, _, ty⟩ := value_readThrough laws wf formed
     exact ⟨by simp [Act.gives], _, ty⟩
-  | lit | measureAt | measureThrough | lengthOf | refPart | formRange | slice =>
+  | lit =>
     cases out
-    refine ⟨by simp [Act.gives], ?_⟩
-    first
-      | exact ⟨_, value_lit formed⟩
-      | exact ⟨_, value_measureAt laws wf formed⟩
-      | exact ⟨_, value_measureThrough laws wf formed⟩
-      | exact ⟨_, value_lengthOf laws wf formed⟩
-      | exact ⟨_, value_refPart formed⟩
-      | exact ⟨_, value_formRange formed⟩
-      | exact ⟨_, value_slice formed⟩
+    exact ⟨by simp [Act.gives], _, value_lit formed⟩
+  | measureAt =>
+    cases out
+    exact ⟨by simp [Act.gives], _, value_measureAt laws wf formed⟩
+  | measureThrough =>
+    cases out
+    exact ⟨by simp [Act.gives], _, value_measureThrough laws wf formed⟩
+  | lengthOf =>
+    cases out
+    exact ⟨by simp [Act.gives], _, value_lengthOf laws wf formed⟩
+  | refPart =>
+    cases out
+    exact ⟨by simp [Act.gives], _, value_refPart formed⟩
+  | formRange =>
+    cases out
+    exact ⟨by simp [Act.gives], _, value_formRange formed⟩
+  | slice =>
+    cases out
+    exact ⟨by simp [Act.gives], _, value_slice formed⟩
   | _ => cases out
 
 theorem Supplied.made (supplied : Supplied acts i) (laws : StateLaws σ) {st : State σ}
