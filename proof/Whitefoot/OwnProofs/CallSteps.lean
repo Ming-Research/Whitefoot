@@ -581,7 +581,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have names : args.map Prod.fst = cb.boundNames := by
     rw [hcb] at hnames
     exact hnames
-  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
+  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho
   have values := ctx.ordinaryValues row selected he rfl (pendingDest_of_call ctrl he) hcb bind call
   have head := h.calleeFrame hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb names hag values
     bind outside (CheckedCall.entryApart (d := ctx) call he hc hcb sub bind)
@@ -647,7 +647,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have names : args.map Prod.fst = cb.boundNames := by
     rw [hcb] at hnames
     exact hnames
-  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
+  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hp hm hs hr
   obtain ⟨t, _, old, type, layout, result, _, _, fit, matched⟩ :=
     update_old_value (c := ctx.context) (fn := fn) he hcb (typed_last_event h.1.1.2.2.2.1 hb hn he) hargs

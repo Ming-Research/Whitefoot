@@ -17,8 +17,7 @@ A step keeps the fact of every frame it leaves alone: a state a reference of
 the frame selects in the later store it selected in the earlier one, and the
 entry records read only the last bindings of the frame's activation. A call
 binds a reference parameter and its entry copy to the same reference, which
-the trace records; it binds no argument temporary of the new activation,
-which has no binding before the call. A start passes only values. A frame
+the trace records. A start passes only values. A frame
 whose statement is not open reads no holding, so a strand that ends or
 begins an atomic statement leaves the facts of its other frames as they were:
 `AtomicStackHolds` leaves no statement open below the top while the strand
@@ -45,9 +44,8 @@ theorem stateOrigin_keep (q : Quiet act t t') : stateOrigin held t act b j o →
 
 theorem tracked_keep (k : FrameSteps.Holds u t v t' act) (h : trackedAt u t held act b j a) :
     trackedAt v t' held act b j a := by
-  obtain ⟨holders, temps, binders, targets⟩ := h
-  refine ⟨fun g hg valid o sel => ?_, fun i x ty par o sel =>
-    stateOrigin_keep k.2 (temps i x ty par o (k.1 _ (.state o) sel)), binders, fun g hg valid o sel => ?_⟩
+  obtain ⟨holders, binders, targets⟩ := h
+  refine ⟨fun g hg valid o sel => ?_, binders, fun g hg valid o sel => ?_⟩
   · rcases holders g hg valid o (k.1 g.name (.state o) sel) with e | right
     · exact .inl (entryRecords_keep k.2 e)
     · exact .inr right
@@ -59,22 +57,13 @@ theorem tracked_keep (k : FrameSteps.Holds u t v t' act) (h : trackedAt u t held
 
 theorem origins_keep (k : FrameSteps.Holds u t v t' act) (h : originsAt u t held act b j a) :
     originsAt v t' held act b j a := by
-  intro o sel
-  refine stateOrigin_keep k.2 (h o ?_)
-  rcases sel with ⟨g, hg, valid, sel⟩ | ⟨i, x, ty, par, sel⟩
-  · exact .inl ⟨g, hg, valid, k.1 g.name (.state o) sel⟩
-  · exact .inr ⟨i, x, ty, par, k.1 _ (.state o) sel⟩
-
-theorem origin_reheld (c : ∀ x, labelAt b j ≠ some (some x)) :
-    stateOrigin held t act b j o → stateOrigin held' t act b j o
-  | .inl ⟨x, l, _⟩ => (c x l).elim
-  | .inr e => .inr e
+  intro o ⟨g, hg, valid, sel⟩
+  exact stateOrigin_keep k.2 (h o ⟨g, hg, valid, k.1 g.name (.state o) sel⟩)
 
 theorem tracked_reheld (c : ∀ x, labelAt b j ≠ some (some x)) (h : trackedAt u t held act b j a) :
     trackedAt u t held' act b j a := by
-  obtain ⟨holders, temps, binders, targets⟩ := h
-  refine ⟨fun g hg valid o sel => ?_, fun i x ty par o sel => origin_reheld c (temps i x ty par o sel),
-    binders, fun g hg valid o sel => ?_⟩
+  obtain ⟨holders, binders, targets⟩ := h
+  refine ⟨fun g hg valid o sel => ?_, binders, fun g hg valid o sel => ?_⟩
   · rcases holders g hg valid o sel with e | ⟨x, l, _, _⟩
     · exact .inl e
     · exact (c x l).elim
@@ -112,7 +101,9 @@ private theorem no_atomic (h : b.hasAtomic = false) {node : Node Ty} (hn : node 
   have h2 := h' node hn
   rw [Bool.not_eq_true, List.any_eq_false] at h2
   have h3 := h2 e he
-  cases e <;> simp [Ev.openAfter] at h3 ⊢
+  cases e
+  case call _ _ _ _ tail => cases tail <;> rfl
+  all_goals simp [Ev.openAfter] at h3 ⊢
 
 private theorem node_closed (h : b.hasAtomic = false) {node : Node Ty} (hn : node ∈ b.nodes) :
     node.openAfter none = some none := by
@@ -292,7 +283,7 @@ private theorem entry_params {fn : Nat} {b : Body Ty} {a : AState Ty} {K : Machi
   obtain ⟨y, hy, eq, _, _⟩ := tr.refs h hh valid
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
   rw [Holder.atHeader_name] at eq
-  obtain ⟨t, ref, _⟩ := SelfTransfer.entry_holder b z hz
+  obtain ⟨t, ref, _⟩ := NodeEntry.entry_holder b z hz
   exact ⟨t, eq ▸ ref⟩
 
 /-- An atomic statement's binding is no parameter. -/
@@ -322,28 +313,23 @@ private theorem binders_closed {fn : Nat} {b : Body Ty} {a : AState Ty} {K : Mac
   rw [hname] at par
   exact (binder_param reach body hx par).elim
 
-/-- The frame a call begins has the tracked facts at its entry: each
-reference parameter's entry copy records what the parameter selects. -/
-theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Place}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok u es (.call entry args dests n)) (reachN : R.ReachedWith K N)
-    (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) (held : List ObjId) :
-    trackedFrame R N.store N.trace held
-      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } := by
+/-- The frame of an activation that binds a function's names, each reference
+parameter's entry copy with it, has the tracked facts at its entry. -/
+private theorem enters {o : StrandId} {entry : P} {args : List (String × Held)} {dests : List Place}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) {act : ActId}
+    (entries : ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
+      args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
+      ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
+        ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true)
+    (reachN : R.ReachedWith K N) (hN : N.store = bindArgs u act args) (held : List ObjId) :
+    trackedFrame R N.store N.trace held { point := entry, act, dests, origin := o } := by
   intro fn j b a pt hb ha
-  obtain ⟨callee, cb, hcb, hentry, names, nodup, copies⟩ := call_entries reach.1 run res
+  obtain ⟨callee, cb, hcb, hentry, _, nodup, copies⟩ := entries
   change R.nodeOf entry = some (fn, j) at pt
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
   obtain rfl : cb = b := Option.some.inj (hcb.symm.trans hb)
-  have top := top_frame reach run
-  have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
-    intro eq
-    have lt := top.2.2
-    rw [← eq] at lt
-    exact Nat.lt_irrefl _ lt
   have origin : ∀ h ∈ a.holders, h.invalid = none → ∀ o,
-      selectsState N.store (f.origin, (m.counts f.origin).acts) h.name o →
-        entryRecords N.trace (f.origin, (m.counts f.origin).acts) cb o := by
+      selectsState N.store act h.name o → entryRecords N.trace act cb o := by
     intro h hh valid o sel
     obtain ⟨t, par⟩ := entry_params reach hb ha h hh valid
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp par
@@ -351,7 +337,7 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
     obtain ⟨w, ts, get, ht, selts⟩ := sel
     rw [hN, Kernel.bindArgs_root nodup memx] at get
     cases get
-    have gety : N.store.root? (.binding (f.origin, (m.counts f.origin).acts) (entryName h.name)) = some hy := by
+    have gety : N.store.root? (.binding act (entryName h.name)) = some hy := by
       rw [hN]
       exact Kernel.bindArgs_root nodup memy
     simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at same
@@ -359,14 +345,28 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
     obtain ⟨i, _, last, _⟩ := recordedAt reachN _ _ _ gety (tseq.trans ht)
     refine ⟨h.name, i, ts, hy.support, last, ?_⟩
     simpa only [Held.support, keyseq, baseeq] using selts
-  refine ⟨fun h hh valid o sel => .inl (origin h hh valid o sel), ?_, binders_closed reach hb ha,
+  exact ⟨fun h hh valid o sel => .inl (origin h hh valid o sel), binders_closed reach hb ha,
     fun h hh valid o sel => .inl (origin h hh valid o sel.1)⟩
-  · intro i x t par o sel
-    rw [hN] at sel
-    have noarg := ReleaseOwners.no_argument (by
-        obtain ⟨_, _, _, _, _, _, _, _, nm, _⟩ := reach.1
-        exact nm) hentry (by rw [hcb]; exact names) i
-    exact (unbound reach run res ne (fresh_call reach f.origin) noarg sel).elim
+
+/-- The frame a call begins has the tracked facts at its entry: each
+reference parameter's entry copy records what the parameter selects. -/
+theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Place}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es (.call entry args dests n)) (reachN : R.ReachedWith K N)
+    (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) (held : List ObjId) :
+    trackedFrame R N.store N.trace held
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } :=
+  enters reach (call_entries reach.1 run res) reachN hN held
+
+/-- The frame a self-tail transfer begins has them too [FN-10]. -/
+theorem tail_entry {entry : P} {args : List (String × Held)} {dests : List Place}
+    {rel : List (Place × (Owned → List ObjId))}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es (.tail entry args rel)) (reachN : R.ReachedWith K N)
+    (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) (held : List ObjId) :
+    trackedFrame R N.store N.trace held
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } :=
+  enters reach (tail_entries reach.1 run res) reachN hN held
 
 /-- The frame a start begins has the tracked facts at its entry: it binds
 only values. -/
@@ -410,14 +410,8 @@ theorem start_entry {entry n : P} {args : List (String × Held)} {dest : Option 
     cases get
     rw [show w.targets = none from passed _ hw] at ht
     cases ht
-  refine ⟨fun h hh valid o sel => (empty h hh valid o sel).elim, ?_, binders_closed reach hb ha,
+  refine ⟨fun h hh valid o sel => (empty h hh valid o sel).elim, binders_closed reach hb ha,
     fun h hh valid o sel => (empty h hh valid o sel.1).elim⟩
-  · intro i x t par o sel
-    rw [hN] at sel
-    have noarg := ReleaseOwners.no_argument (by
-        obtain ⟨_, _, _, _, _, _, _, _, nm, _⟩ := reach.1
-        exact nm) hentry (by rw [hb]; exact names) i
-    exact (unbound reach run res ne (fresh_child reach f.origin) noarg sel).elim
 
 end
 
@@ -465,7 +459,7 @@ def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOrig
   At := Tracked R
   Wait := Waiting R
   Closed := Closed R
-  keep hk _ k := fun fn j b a pt hb ha => tracked_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
+  keep hk k := fun fn j b a pt hb ha => tracked_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   keepWait hk k := fun fn j b a pt hb ha => origins_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   children _ k := k
   childrenWait _ k := k
@@ -483,19 +477,18 @@ def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOrig
     have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
-    refine ⟨fun h _ _ o sel => ?_, fun _ _ _ _ o sel => ?_, binders_closed reach hb ha,
-      fun h _ _ o sel => ?_⟩
-    rotate_left 2
+    refine ⟨fun h _ _ o sel => ?_, binders_closed reach hb ha, fun h _ _ o sel => ?_⟩
+    rotate_left
     · obtain ⟨⟨held, ts, get, ht, uses⟩, _⟩ := sel
       exact absurd uses (start_uses_none get ht o)
-    all_goals
-      obtain ⟨held, ts, get, ht, uses⟩ := sel
+    · obtain ⟨held, ts, get, ht, uses⟩ := sel
       exact absurd uses (start_uses_none get ht o)
   landing reach run stack res _ input := by
     obtain ⟨fn, j, b, a, pt, hb, ha⟩ := frame_at reach run res
     exact lands_of pt hb ha (L H _ _ _ R _ _ _ _ _ fn j b a _ _ _ reach run stack pt hb ha
       (input fn j b a pt hb ha) res)
   call reach run _ res _ reachN hN _ := call_entry reach run res reachN hN _
+  tail reach run _ res _ reachN hN _ _ := tail_entry reach run res reachN hN _
   start reach run _ res _ _ hN _ := start_entry reach run res hN _
 
 end Kernel.StateRuns

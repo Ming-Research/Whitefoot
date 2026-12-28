@@ -159,13 +159,13 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (callee.symm.trans callee'))
   obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
   have bind : EntryBindings cb d.store act bindings :=
-    ⟨fresh, bound.distinct, bound.names, bound.copies, bound.noArgs⟩
+    ⟨fresh, bound.distinct, bound.names, bound.copies⟩
   obtain ⟨v', hm, i, a, eq, actual, typed, arg, _⟩ := call.atParam bind param
   obtain rfl : j = i := by omega
   obtain ⟨w, one, two, _⟩ := entry_pair bind.names bind.copies (List.mem_of_getElem? param)
   obtain rfl : v = w := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
   obtain rfl : v = v' := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup hm))
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d ctl
+  obtain ⟨_, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d ctl
   obtain ⟨G, u, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast last
   obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
   obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
@@ -252,7 +252,7 @@ theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
   obtain rfl : dest = dest' := List.singleton_inj.mp one
   obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
   have bind : EntryBindings cb d.store act bindings :=
-    ⟨fresh, bound.distinct, bound.names, bound.copies, bound.noArgs⟩
+    ⟨fresh, bound.distinct, bound.names, bound.copies⟩
   obtain ⟨v', hm, i, a, eq, actual', typed, arg, _⟩ := call.atParam bind param
   obtain rfl : j = i := by omega
   obtain ⟨w, one', two, _⟩ := entry_pair bind.names bind.copies (List.mem_of_getElem? param)
@@ -306,8 +306,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (plain : ∀ node ∈ b.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n s st f) (res : R.result n st f = .ok store evs ctl)
     {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : b.params[j + callOffset e]? = some (x, t, .ref)) (passed : (entryName x, v) ∈ args)
@@ -324,11 +323,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
   obtain rfl := Option.some.inj (caller.symm.trans at'.body)
   obtain rfl := Option.some.inj (node.symm.trans at'.atNode)
-  have ordinary := SharesKept.ordinary_of made.1 at' fun callee i eq => by
-    rw [last] at eq
-    rw [Option.some.inj eq] at called
-    simp [Ev.callee] at called
-  let d : RowDone C P Ty := SharesKept.contextOf made.1 made.2.2.2.2.2.1 run₀ stack row at' ordinary
+  let d : RowDone C P Ty := SharesKept.contextOf made.1 made.2.2.2.2.2.1 run₀ stack row at'
   have outside : StackOrder.ArgumentsOutside (g₀.origin, (m₀.counts g₀.origin).acts) args :=
     StackOrder.arguments d.toRowWhole
   have free : ∀ y u, (Root.binding (g₀.origin, (m₀.counts g₀.origin).acts) y, u) ∉ store₀.roots := by
@@ -340,7 +335,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
     simp at no
   have apart := passed_apart d rfl last called body free outside param passed ht (read a at'.state)
-  exact passed_valid made pending mode stack row point caller node last called body plain path reach run res passed
+  exact passed_valid made pending mode stack row point caller node last called body path reach run res passed
     ht (fun c hc => (apart c hc).1) fun c hc => (apart c hc).2
 
 end CallWrites
