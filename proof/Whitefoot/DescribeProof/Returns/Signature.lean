@@ -156,7 +156,7 @@ theorem source_compared {R : Reader} {src : SourceProgram} {env : Env} {start : 
   obtain ⟨arrived, kept⟩ := EntryRows.passed_arrived h free ex bound passed gives ready arrives first entry
     hv cov given (at_entry (info := info) (passed := args) f.act).2
   have checked := compared_from_entry h passed.mem entry passed.given passed.callee given arrived
-    (apart (by simp) s f ready arrives first fn passed.mem point sig entry)
+    (apart (by simp) s f ready arrives first sig (.inl ⟨fn, passed.mem, point, entry⟩))
   have same : ∀ x ty k, (R.setting src).constant x = some (ty, k) →
       a1.store.get? ⟨.constant x, []⟩ = made.store.get? ⟨.constant x, []⟩ :=
     fun x ty k hk => ((acts_keepConstants passed.taken.1 hv).2.2 x ty k hk).symm

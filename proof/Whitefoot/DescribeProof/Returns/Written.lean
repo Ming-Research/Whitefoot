@@ -127,6 +127,7 @@ private theorem physical_places {t : RefTarget} {ref : String} {row : RowRegion}
   obtain ⟨qs, places, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
   exact places.trans (congrArg some (show qs = ps from Option.some.inj found))
 
 /-- Every place resolved at a writes entry of the boundary belongs to
@@ -229,6 +230,7 @@ theorem resolve_write {t : RefTarget} {h : Held} {ty : σ.Ty} {w stored target :
     (places :
       let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
       x.2.places σ idx ty h (captureContents s h) = some ps ∧ x.2.places σ idx ty h (some target) = some ps)
+    (within : heldWithin σ st v t x.1 = true)
     (room : ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
       ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y) :
     rowPlaces σ st v s x.1 t x.2 = some ps := by
@@ -250,6 +252,7 @@ theorem resolve_write {t : RefTarget} {h : Held} {ty : σ.Ty} {w stored target :
   refine Option.bind_eq_some_iff.mpr ⟨target, select, ?_⟩
   refine Option.bind_eq_some_iff.mpr ⟨ps, places.1, ?_⟩
   refine Option.bind_eq_some_iff.mpr ⟨(), checked places.2, ?_⟩
-  exact Option.bind_eq_some_iff.mpr ⟨(), checked ok, rfl⟩
+  refine Option.bind_eq_some_iff.mpr ⟨(), checked ok, ?_⟩
+  exact Option.bind_eq_some_iff.mpr ⟨(), checked within, rfl⟩
 
 end Kernel.DescribeProof.Returns

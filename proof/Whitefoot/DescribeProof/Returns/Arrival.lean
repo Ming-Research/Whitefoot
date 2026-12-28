@@ -47,7 +47,7 @@ structure Restored (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 destination. Restore once, then compare with the writes listed by each
 valuation separately. The parameter entries and history both refer to
 the activation that executed the last row. -/
-theorem arrival {under : Strand SourcePt} {D : Place → Prop}
+theorem arrival {m : Machine SourcePt} {under : Strand SourcePt} {D : Place → Prop}
     (ends : CalleeEnds R src prior s g.act earlier h rs atEnd)
     (strand : atEnd.strand? s = some under)
     (inside : ∀ d, D d → KeptRoot s under.holding h.act d.root)
@@ -66,7 +66,7 @@ theorem arrival {under : Strand SourcePt} {D : Place → Prop}
     (listed : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
       ListedAt D st info a1 v) :
     (∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false) ∧
-    ∃ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
+    ∃ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       h.act D st info passed args a1 a2 atEnd := by
   have away : ∀ d, D d → ∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false := by
     obtain ⟨v, hv, cov⟩ := value

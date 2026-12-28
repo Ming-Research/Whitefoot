@@ -55,7 +55,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
     (listed : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ListedAt D (st.applyAll before) info a1 v)
-    (typed : ∀ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
+    (typed : ∀ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       StoreTyped (R.setting src) (st.applyAll before) a2)
     (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -68,12 +68,12 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
           ((st.applyAll before).tyOf ((st.applyAll before).rangeSource t.root x.1).ref).bind
             (R.setting src).referent = some ty →
           ∃ qs, rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs)
-    (shown : ∀ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
+    (shown : ∀ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       PartialObservations (st.applyAll before) v a1 a2
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store))
-    (layout : ∀ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
+    (layout : ∀ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ e ∈ parameters k.act info passed, info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
@@ -96,14 +96,14 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
               (∀ path ∈ (R.setting src).layoutSupport storage c (.slot z), c.at? path = d.at? path) ∧
               WaysKept.LengthChange (R.setting src) atEnd.trace i
                 (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
-    (table : ∀ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
+    (table : ∀ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ op, (R.setting src).rowOp info.callee = some op →
         rowExecuted (R.setting src) info.callee (parameters k.act info passed)
           (bodyResult info k.act rs) a1.store a2.store = true ∧
         rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true) :
-    ∃ a2, BodyKept R src prior s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
+    ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
   obtain ⟨gives, ⟨fn, mem, name⟩, roots, distinct, compared⟩ :=
     source_row_compared h covered free so passes row at_ given ends entries
@@ -149,7 +149,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     have auth := (apart s f ready arrived made earlier g strand store events _ row q before info after st
       inputs a1 args at_ v hv cov).1
     exact covering_at_call (f := f) h frames reach covered free so row at_ hv cov fun z hz => (auth z hz).1
-  obtain ⟨away, a2, restored⟩ := arrival (made := made) (events := events) (g := g) (args := args)
+  obtain ⟨away, a2, restored⟩ := arrival (m := m) (made := made) (events := events) (g := g) (args := args)
     (st := st.applyAll before) (a1 := a1) (info := info) (entry := entry) (resume := resume) (passed := passed)
     (dests := dests) (store := store) ends running inside mutableRoot
     ⟨u, hu, cu⟩ edits separate parents listed

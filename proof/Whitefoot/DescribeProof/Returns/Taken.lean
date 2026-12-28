@@ -111,7 +111,7 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
     (table : ∀ op, (R.setting src).rowOp info.callee = some op →
       rowExecuted (R.setting src) info.callee params result a1.store a2.store = true ∧
       rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 params = true)
-    (taken : TakenAfter R src prior s made earlier g store events c
+    (taken : TakenAfter R src (m :: prior) s made earlier g store events c
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd)
     (compared : callCompared (R.setting src) (st.applyAll before) info v a1.store params = true)
     (one : ∀ w ∈ callWrites (R.setting src) info (st.applyAll before).canon,
