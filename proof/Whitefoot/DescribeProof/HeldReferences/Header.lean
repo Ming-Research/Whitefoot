@@ -283,7 +283,6 @@ theorem summary_counts {st : State σ} {h : HeaderInfo} {w : SValuation} {a : Ar
     have all := of_not_not_true ok
     intro y mem
     have each := List.all_eq_true.1 all y mem
-    dsimp only at each
     split at each
     · next z eq => exact ⟨z, eq, each⟩
     · cases each
