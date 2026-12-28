@@ -1670,6 +1670,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Acts
 import Whitefoot.DescribeProof.ReferentVersions.Settles
 import Whitefoot.DescribeProof.ReferentVersions.Steps
 import Whitefoot.DescribeProof.ReferentVersions.Trace
+import Whitefoot.DescribeProof.ReferentVersions.Origins
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews
