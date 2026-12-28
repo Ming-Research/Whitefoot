@@ -68,7 +68,7 @@ private theorem take_return_leaves (gone : List (Act σ)) (wf : S.WellFormed = t
     rw [known] at absent
     cases absent
 
-theorem return_leaves (laws : StateLaws σ) (wf : S.WellFormed = true) (named : FormalsNamed S)
+theorem held_operands_leave (laws : StateLaws σ) (wf : S.WellFormed = true) (named : FormalsNamed S)
     {gone : List (Act σ)}
     (each : ∀ a ∈ gone, ∃ x pos, a = .leave (binderName x pos) ∧ historyLeft S b b (binderName x pos) = true)
     {inputs : SValuation → Prop}
