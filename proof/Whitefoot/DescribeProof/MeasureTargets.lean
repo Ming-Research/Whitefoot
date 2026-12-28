@@ -248,7 +248,7 @@ theorem address_leads (laws : StateLaws σ) {src : RangeSource} {locs : List Hea
     have at_ : src.elementAddress σ idx base parent (some (.range b es ks)) refTy (some w) path = some (p, q) := at_
     unfold RangeSource.elementAddress at at_
     split at at_
-    · next x rest =>
+    · next x rest _ =>
       obtain ⟨z, _, at_⟩ := Option.bind_eq_some_iff.1 at_
       obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
       obtain ⟨h', eq, at_⟩ := Option.bind_eq_some_iff.1 at_
