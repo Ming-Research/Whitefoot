@@ -96,7 +96,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
   {env : Env}
 
 /-- A call or a start goes to the function its node calls. -/
-theorem Laid.calls (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Control P} {e : P}
+theorem Laid.calls (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Control P} {e : P}
     (at_ : At prog r f.point fn) (ends : Ends c f ctl) (eq : entered ctl = some e) :
     ∃ k gf gb site, AtNode prog r f.point fn k gf gb ∧ k ∈ reachableVertices gb ∧
       (gb.node k).callSite? = some site ∧ At prog r e site.callee := by
@@ -129,7 +129,7 @@ theorem Laid.calls (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Co
     · simp [entered] at eq
 
 /-- A self-tail transfer goes to its own function, at a call node of it. -/
-theorem Laid.transfers (h : Laid prog c r env)
+theorem Laid.transfers (h : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
     {f : Frame P} {fn : String} {e : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
@@ -167,7 +167,7 @@ theorem Laid.transfers (h : Laid prog c r env)
 
 /-- An overlapped run starts its members at a node that calls nothing, each at
 a point of its own function. -/
-theorem Laid.overlaps (h : Laid prog c r env) {f : Frame P} {fn : String} {members : List (P × List (String × Held))}
+theorem Laid.overlaps (h : Laid prog c r) {f : Frame P} {fn : String} {members : List (P × List (String × Held))}
     {cells : List Cell} {next p : P} (at_ : At prog r f.point fn) (ends : Ends c f (.overlap members cells next))
     (mem : p ∈ members.map (·.1)) :
     ∃ k gf gb, AtNode prog r f.point fn k gf gb ∧ k ∈ reachableVertices gb ∧ (gb.node k).callSite? = none ∧
@@ -197,14 +197,14 @@ theorem Laid.overlaps (h : Laid prog c r env) {f : Frame P} {fn : String} {membe
 variable {ms : Nat → Machine P} {n : Nat}
 
 /-- The activations a step of frame `f` begins at a control are known. -/
-theorem Laid.entered_known (h : Laid prog c r env) {f : Frame P} {ctl : Control P} {e : P} {act : ActId} {s : StrandId}
+theorem Laid.entered_known (h : Laid prog c r) {f : Frame P} {ctl : Control P} {e : P} {act : ActId} {s : StrandId}
     {x : Strand P} (known : Known prog r c env ms n f.point f.act) (ends : Ends c f ctl) (eq : entered ctl = some e)
     (begins : BeginsAt c env (ms n) s x f (ms (n + 1)) act) : Known prog r c env ms (n + 1) e act := by
   obtain ⟨fn, at_, began⟩ := known
   obtain ⟨k, gf, gb, site, node, reached, call, there⟩ := h.calls at_ ends eq
   exact ⟨site.callee, there, .call began begins node reached call (Nat.lt_succ_self _)⟩
 
-theorem Laid.member_known (h : Laid prog c r env) {f : Frame P} {members : List (P × List (String × Held))}
+theorem Laid.member_known (h : Laid prog c r) {f : Frame P} {members : List (P × List (String × Held))}
     {cells : List Cell} {next p : P} {act : ActId} {s : StrandId} {x : Strand P}
     (known : Known prog r c env ms n f.point f.act) (ends : Ends c f (.overlap members cells next))
     (mem : p ∈ members.map (·.1)) (begins : BeginsAt c env (ms n) s x f (ms (n + 1)) act) :
@@ -214,13 +214,13 @@ theorem Laid.member_known (h : Laid prog c r env) {f : Frame P} {members : List 
   exact ⟨fn, there, .member began begins node reached call (Nat.lt_succ_self _)⟩
 
 /-- A frame that goes on stays in its activation's function. -/
-theorem Laid.goes_known (h : Laid prog c r env) {f : Frame P} {ctl : Control P} {p : P}
+theorem Laid.goes_known (h : Laid prog c r) {f : Frame P} {ctl : Control P} {p : P}
     (known : Known prog r c env ms n f.point f.act) (ends : Ends c f ctl) (mem : p ∈ ctl.continuations) :
     Known prog r c env ms n p f.act := by
   obtain ⟨fn, at_, began⟩ := known
   exact ⟨fn, (h.goes at_ ends).on p mem, began⟩
 
-theorem Laid.move_known (h : Laid prog c r env)
+theorem Laid.move_known (h : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
     {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : Mode P}
@@ -291,7 +291,7 @@ theorem Laid.move_known (h : Laid prog c r env)
 /-- In every execution of an accepted program's code, each frame is at a point
 of the function its activation is of, and that activation began by a chain of
 steps from the start. -/
-theorem Laid.frames_known (h : Laid prog c r env)
+theorem Laid.frames_known (h : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
     {p : Nat} (run : RunTo c env ms p) :
@@ -339,7 +339,7 @@ theorem Laid.frames_known (h : Laid prog c r env)
       · exact h.member_known known ends at_ b
 
 /-- The chain from a running frame at a node back to the start. -/
-theorem Laid.began (h : Laid prog c r env)
+theorem Laid.began (h : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn)
     {n : Nat} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} (upto : RunTo c env ms n)

@@ -1077,6 +1077,7 @@ import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
 import Whitefoot.CallProof.Widened
 import Whitefoot.CallProof.Covers
+import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
 import Whitefoot.CallProof.Named
@@ -1549,6 +1550,7 @@ import Whitefoot.SafetyPremises.Composition
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
+import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
@@ -1711,6 +1713,9 @@ import Whitefoot.DescribeProof.Others.Open
 import Whitefoot.DescribeProof.Others.Nesting
 import Whitefoot.DescribeProof.Others.Stages
 import Whitefoot.DescribeProof.Forms.Began
+import Whitefoot.DescribeProof.Forms.BeginApart
+import Whitefoot.DescribeProof.Forms.BeginBinding
+import Whitefoot.DescribeProof.Forms.BeginReads
 import Whitefoot.DescribeProof.Forms.Came
 import Whitefoot.DescribeProof.Others.LastBegan
 import Whitefoot.DescribeProof.Forms.Inside
@@ -1869,7 +1874,20 @@ import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.DescribeProof.Expressions.Taken
 import Whitefoot.DescribeProof.Expressions.GuardSite
 import Whitefoot.DescribeProof.Expressions.Guards
+import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Whitefoot.DescribeProof.Expressions.Handles
+import Whitefoot.DescribeProof.Expressions.BeginResolution
+import Whitefoot.DescribeProof.Expressions.ResolutionWalk
+import Whitefoot.DescribeProof.Expressions.WaitingEdge
+import Whitefoot.DescribeProof.Expressions.WaitingHandles
+import Whitefoot.DescribeProof.Expressions.WaitingLookup
+import Whitefoot.DescribeProof.Expressions.WaitingMachine
+import Whitefoot.DescribeProof.Expressions.WaitingOperands
+import Whitefoot.DescribeProof.Expressions.WaitingPrefix
+import Whitefoot.DescribeProof.Expressions.WaitingRecords
+import Whitefoot.DescribeProof.Expressions.WaitingStore
+import Whitefoot.DescribeProof.Expressions.WaitingTransfer
+import Whitefoot.DescribeProof.Expressions.WaitingCuts
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.StateProof.ValueFrames
 import Whitefoot.StateProof.NamedClauses
