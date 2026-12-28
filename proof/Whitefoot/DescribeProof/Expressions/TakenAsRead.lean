@@ -36,7 +36,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- What a row takes as the target of an in-place update is an owned value. -/
 theorem taken_owned (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
-    (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {acc : Access} {value : Option Held}
     (starts : d.row.attempt d.st.reach = .access acc value) (kind : acc.kind = .consume)
     (mark : acc.updateTarget = true) : ∃ w, d.store.get? acc.place = some (.owned w) := by
@@ -46,64 +46,47 @@ theorem taken_owned (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements 
   simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at marks
   have kind' : sa.kind = .consume := marks.1.1.1.symm.trans kind
   have mark' : sa.updateTarget = true := marks.1.1.2.symm.trans mark
-  cases ordinary : d.node.transfers with
-  | true =>
-    -- a transfer marks nothing
-    exfalso
-    have mem := List.mem_of_getElem? index
-    rw [RowPart.transfer_accesses d ordinary] at mem
-    obtain ⟨j, _, mem⟩ := List.mem_flatMap.mp mem
-    unfold AttemptsRealized.passAccesses at mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · cases mark'
-    · split at mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-      · rcases mem with rfl | rfl <;> cases mark'
-      · subst mem
-        cases mark'
-      · subst mem
-        cases mark'
-  | false =>
-    obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
-      nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
-    rw [Nat.zero_add] at inside
-    have eq : accs d pre e = left ++ sa :: right := inside
-    have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
-    obtain ⟨I⟩ := inside_at d headers transfers named states ordinary
-      (partBoundariesHold C P Ty d transfers named ordinary) split (by omega)
-    have mem : sa ∈ accs d pre e := by rw [eq]; simp
-    obtain ⟨p, f, args, ws, rfl⟩ := marked_update (e := e) (c := d.context) (st := d.after pre) (k := pre.length)
-      (kw := d.widths) (s := sa) mem kind' mark'
-    have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p ::
-        args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
-      rw [← eq]
-      exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
-    rcases split_append _ _ whole with ⟨r, first⟩ | ⟨l, before, rest⟩
-    · have read := resolveAccesses_read (show sa ∈ resolveAccesses d.widths d.context (d.after pre) p by
-        rw [first]; simp)
-      rw [kind'] at read
-      cases read
-    · cases l with
-      | cons x l =>
-        -- no operand's access is marked
-        exfalso
-        rw [List.cons_append, List.cons.injEq] at rest
-        have inside : sa ∈ args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) := by
-          rw [rest.2]
-          simp
-        obtain ⟨y, _, inside⟩ := List.mem_flatMap.mp inside
-        have plain := (operand_takes inside (by rw [kind']; simp)).2
-        rw [mark'] at plain
-        cases plain
-      | nil =>
-        rw [List.nil_append, List.cons.injEq] at rest
-        obtain ⟨rfl, _⟩ := rest
-        have ok := RowShares.update_checked (d.clean I.split)
-        have quiet : ∀ s ∈ left, s.kind = .read := by
-          intro s hs
-          rw [before, List.append_nil] at hs
-          exact resolveAccesses_read hs
-        have U := bare_usable I eq count quiet (FirstEvent.access ok) (no_part ok) (I.typed.2 p List.mem_cons_self)
-        exact (U.itself (I.under mem) T.matched T.held (by simp)).2.1
+  obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
+    nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+  rw [Nat.zero_add] at inside
+  have eq : accs d pre e = left ++ sa :: right := inside
+  have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
+  obtain ⟨I⟩ := inside_at d headers named states
+    (partBoundariesHold C P Ty d named) split (by omega)
+  have mem : sa ∈ accs d pre e := by rw [eq]; simp
+  obtain ⟨p, f, args, ws, rfl⟩ := marked_update (e := e) (c := d.context) (st := d.after pre) (k := pre.length)
+    (kw := d.widths) (s := sa) mem kind' mark'
+  have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p ::
+      args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
+    rw [← eq]
+    exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
+  rcases split_append _ _ whole with ⟨r, first⟩ | ⟨l, before, rest⟩
+  · have read := resolveAccesses_read (show sa ∈ resolveAccesses d.widths d.context (d.after pre) p by
+      rw [first]; simp)
+    rw [kind'] at read
+    cases read
+  · cases l with
+    | cons x l =>
+      -- no operand's access is marked
+      exfalso
+      rw [List.cons_append, List.cons.injEq] at rest
+      have inside : sa ∈ args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) := by
+        rw [rest.2]
+        simp
+      obtain ⟨y, _, inside⟩ := List.mem_flatMap.mp inside
+      have plain := (operand_takes inside (by rw [kind']; simp)).2
+      rw [mark'] at plain
+      cases plain
+    | nil =>
+      rw [List.nil_append, List.cons.injEq] at rest
+      obtain ⟨rfl, _⟩ := rest
+      have ok := RowShares.update_checked (d.clean I.split)
+      have quiet : ∀ s ∈ left, s.kind = .read := by
+        intro s hs
+        rw [before, List.append_nil] at hs
+        exact resolveAccesses_read hs
+      have U := bare_usable I eq count quiet (FirstEvent.access ok) (no_part ok) (I.typed.2 p List.mem_cons_self)
+      exact (U.itself (I.under mem) T.matched T.held (by simp)).2.1
 
 end EventCut
 
@@ -328,7 +311,7 @@ theorem row_takes_owned (h : DescribePremises w permits src env start received)
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   obtain ⟨v, owned⟩ := EventCut.taken_owned
     (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.transfers h.ownership.named h.ownership.states
+    (h.ownership.headers free) h.ownership.named h.ownership.states
     (acc := { kind := .consume, place := p.redirectBy strand.reach.redirect, updateTarget := true }) (value := none)
     rfl rfl rfl
   have owned : u.get? (p.redirectBy strand.reach.redirect) = some (.owned v) := owned

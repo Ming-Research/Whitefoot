@@ -37,7 +37,7 @@ in-place update. -/
 theorem marked_update (mem : s ∈ evAccesses kw c st k e) (kind : s.kind = .consume) (mark : s.updateTarget = true) :
     ∃ p f args ws, e = .update p f args ws := by
   have nonread : s.kind ≠ .read := by rw [kind]; simp
-  have operand : ∀ x : Arg Ty, s ∉ RowTail.argAccesses kw c st x := fun x h => by
+  have operand : ∀ x : Arg Ty, s ∉ RowOperands.argAccesses kw c st x := fun x h => by
     have plain := (operand_takes h nonread).2
     rw [mark] at plain
     cases plain
@@ -59,7 +59,7 @@ theorem marked_update (mem : s ∈ evAccesses kw c st k e) (kind : s.kind = .con
       cases tail with
       | true => simp [Ev.endsStep] at goes
       | false =>
-        simp only [evAccesses, Bool.false_eq_true, ↓reduceIte, List.append_nil] at mem
+        simp only [evAccesses] at mem
         obtain ⟨x, _, mem⟩ := List.mem_flatMap.mp mem
         cases x with
         | own l => exact leaf l mem
@@ -76,15 +76,6 @@ theorem marked_update (mem : s ∈ evAccesses kw c st k e) (kind : s.kind = .con
       exfalso
       obtain ⟨l, _, mem⟩ := List.mem_flatMap.mp mem
       exact leaf l mem
-    | transfer f n =>
-      exfalso
-      obtain ⟨i, _, mem⟩ := List.mem_flatMap.mp mem
-      rcases List.mem_cons.mp mem with eq | mem
-      · exact other _ _ _ _ eq
-      · split at mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-        · rcases mem with eq | eq <;> exact other _ _ _ _ eq
-        · exact other _ _ _ _ mem
-        · exact other _ _ _ _ mem
     | test p v =>
       exfalso
       rcases List.mem_append.mp mem with mem | mem
@@ -115,7 +106,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- After a row took the target of an in-place update, each access it attempts
 is a read or takes a value, at a place apart from the target. -/
 theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
-    (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {acc : Access} {value : Option Held}
     (starts : d.row.attempt d.st.reach = .access acc value) {a : Access} (mem : a ∈ RowEvent.accesses d.events)
     (kind : a.kind = .consume) (mark : a.updateTarget = true) :
@@ -134,76 +125,59 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
     obtain ⟨_, sb, index, _, _, kinds, marks, _⟩ := CutRow.access_at d path₂ move
     rw [size] at index
     exact ⟨sb, index, kinds ▸ kind, marks ▸ mark⟩
-  cases ordinary : d.node.transfers with
-  | true =>
-    -- a transfer marks nothing
-    exfalso
-    have mem := List.mem_of_getElem? at_
-    rw [RowPart.transfer_accesses d ordinary] at mem
-    obtain ⟨j, _, mem⟩ := List.mem_flatMap.mp mem
-    unfold AttemptsRealized.passAccesses at mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · cases mark'
-    · split at mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-      · rcases mem with rfl | rfl <;> cases mark'
-      · subst mem
-        cases mark'
-      · subst mem
-        cases mark'
-  | false =>
-    obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
-      nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
-    rw [Nat.zero_add] at inside
-    have eq : accs d pre e = left ++ sa :: right := inside
-    have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
-    obtain ⟨I⟩ := inside_at d headers transfers named states ordinary
-      (partBoundariesHold C P Ty d transfers named ordinary) split (by omega)
-    have low : (RowEvent.accesses I.acc₁).length ≤ i := by
-      -- no event before this one ends the row's step, as an update does
-      refine Nat.le_of_not_lt fun before => ?_
-      rw [I.count₁] at before
-      have there : s ∈ nodeAccessesFrom d.widths d.context 0 d.input pre := by
-        have at_ := at_
-        rw [split] at at_
-        unfold nodeAccesses at at_ before
-        rw [nodeAccessesFrom_append, List.getElem?_append_left before] at at_
-        exact List.mem_of_getElem? at_
-      obtain ⟨x, hx, k, st, of_⟩ := BinderSet.mem_nodeAccessesFrom d.context pre 0 d.input s there
-      obtain ⟨p, f, args, ws, rfl⟩ := marked_update of_ kind' mark'
-      have goes := I.S.goes hx
-      simp [Ev.endsStep] at goes
-    have inLeft : s ∈ left := I.since eq count low lt at_
-    obtain ⟨p, f, args, ws, rfl⟩ := marked_update (e := e) (c := d.context) (st := d.after pre) (k := pre.length)
-      (kw := d.widths) (s := s) (by
-        show s ∈ accs d pre e
-        rw [eq]
-        exact List.mem_append_left _ inLeft) kind' mark'
-    have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p ::
-        args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
-      rw [← eq]
-      exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
-    have unread : s ∉ resolveAccesses d.widths d.context (d.after pre) p := fun h => by
-      have read := resolveAccesses_read h
-      rw [kind'] at read
-      cases read
-    rcases split_append _ _ whole with ⟨r, first⟩ | ⟨l, before, rest⟩
-    · exact absurd (by rw [first]; exact List.mem_append_left _ inLeft) unread
-    · cases l with
-      | nil =>
-        rw [List.append_nil] at before
-        exact absurd (before ▸ inLeft) unread
-      | cons x l =>
-        rw [List.cons_append, List.cons.injEq] at rest
-        obtain ⟨rfl, rest⟩ := rest
-        refine ⟨update_apart I eq count before rest T low made (by rw [kind]; simp), fun write => ?_⟩
-        have mem : sa ∈ args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) := by
-          rw [rest]
-          simp
-        obtain ⟨y, _, mem⟩ := List.mem_flatMap.mp mem
-        have write : sa.kind = .write := (RowOwners.match_loc matched).1.symm.trans write
-        have takes_ := (operand_takes mem (by rw [write]; simp)).1
-        rw [write] at takes_
-        cases takes_
+  obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
+    nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+  rw [Nat.zero_add] at inside
+  have eq : accs d pre e = left ++ sa :: right := inside
+  have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
+  obtain ⟨I⟩ := inside_at d headers named states
+    (partBoundariesHold C P Ty d named) split (by omega)
+  have low : (RowEvent.accesses I.acc₁).length ≤ i := by
+    -- no event before this one ends the row's step, as an update does
+    refine Nat.le_of_not_lt fun before => ?_
+    rw [I.count₁] at before
+    have there : s ∈ nodeAccessesFrom d.widths d.context 0 d.input pre := by
+      have at_ := at_
+      rw [split] at at_
+      unfold nodeAccesses at at_ before
+      rw [nodeAccessesFrom_append, List.getElem?_append_left before] at at_
+      exact List.mem_of_getElem? at_
+    obtain ⟨x, hx, k, st, of_⟩ := BinderSet.mem_nodeAccessesFrom d.context pre 0 d.input s there
+    obtain ⟨p, f, args, ws, rfl⟩ := marked_update of_ kind' mark'
+    have goes := I.S.goes hx
+    simp [Ev.endsStep] at goes
+  have inLeft : s ∈ left := I.since eq count low lt at_
+  obtain ⟨p, f, args, ws, rfl⟩ := marked_update (e := e) (c := d.context) (st := d.after pre) (k := pre.length)
+    (kw := d.widths) (s := s) (by
+      show s ∈ accs d pre e
+      rw [eq]
+      exact List.mem_append_left _ inLeft) kind' mark'
+  have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p ::
+      args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
+    rw [← eq]
+    exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
+  have unread : s ∉ resolveAccesses d.widths d.context (d.after pre) p := fun h => by
+    have read := resolveAccesses_read h
+    rw [kind'] at read
+    cases read
+  rcases split_append _ _ whole with ⟨r, first⟩ | ⟨l, before, rest⟩
+  · exact absurd (by rw [first]; exact List.mem_append_left _ inLeft) unread
+  · cases l with
+    | nil =>
+      rw [List.append_nil] at before
+      exact absurd (before ▸ inLeft) unread
+    | cons x l =>
+      rw [List.cons_append, List.cons.injEq] at rest
+      obtain ⟨rfl, rest⟩ := rest
+      refine ⟨update_apart I eq count before rest T low made (by rw [kind]; simp), fun write => ?_⟩
+      have mem : sa ∈ args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) := by
+        rw [rest]
+        simp
+      obtain ⟨y, _, mem⟩ := List.mem_flatMap.mp mem
+      have write : sa.kind = .write := (RowOwners.match_loc matched).1.symm.trans write
+      have takes_ := (operand_takes mem (by rw [write]; simp)).1
+      rw [write] at takes_
+      cases takes_
 
 end EventCut
 
@@ -415,7 +389,7 @@ theorem takes_apart (h : DescribePremises w permits src env start received)
   obtain ⟨good, run⟩ := row_runs h free reach ready found
   obtain ⟨fn, j, b', node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   exact EventCut.marked_apart (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.transfers h.ownership.named h.ownership.states starts mem kind mark
+    (h.ownership.headers free) h.ownership.named h.ownership.states starts mem kind mark
 
 end Rows
 
