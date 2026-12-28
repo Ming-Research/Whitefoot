@@ -242,7 +242,7 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
   have cut := RowPrefix.step path step
   unfold read at step
   cases step with
-  | read _ _ _ =>
+  | read ha hd hg =>
     rename_i o
     obtain ⟨saved, row, u, move⟩ : ∃ saved row u, RowAdvance strand.reach (.write old o last) t
         { kind := .write, place := old.redirectBy strand.reach.redirect } saved row u := bindings.goes cut
@@ -479,16 +479,10 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
           exact .inr (does_outside fun owner => absurd owner (by decide +kernel))
         rw [if_neg short] at cut ⊢
         split at cut
-        · rename_i mode
-          rw [mode]
-          exact .inr (does_outside fun owner => absurd owner (by decide +kernel))
-        · rename_i mode
-          rw [mode]
-          exact (bindings.written x place keys _ t es binding_edge cut).imp
+        · exact .inr (does_outside fun owner => absurd owner (by decide +kernel))
+        · exact (bindings.written x place keys _ t es binding_edge cut).imp
             DescribeProof.BoundBorrow.present (fun done => done _ _)
-        · rename_i mode
-          rw [mode]
-          exact replace_borrow bindings row.plain spare binding_edge cut
+        · exact replace_borrow bindings row.plain spare binding_edge cut
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
         edge_.before stood present ?_
       intro h b out acc along _ stood value

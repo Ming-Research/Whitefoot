@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Forms.Taken
@@ -108,7 +109,7 @@ theorem atomic_edge (stands : stmtAt fn.body pt.pos = some stmt) (phase : pt.pha
   simp only [stmtEdges, Formed.early0, test, kind, Option.getD_none, ↓reduceIte] at edge
   split at edge
   · rename_i b bs handles binds gs entry _ read _ _ _
-    refine ⟨CallEdges.quiet_mk e edge, fun x p mem => ?_⟩
+    refine ⟨Formed.quiet_mk e edge, fun x p mem => ?_⟩
     have target : p ∈ (atomicTargets stmt.stmt).map Prod.snd := List.mem_map.mpr ⟨(x, p), mem, rfl⟩
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp target
     exact direct_of_reads read (p, i) (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
@@ -125,11 +126,11 @@ theorem at_point (reads : R.Reads prog) (caller : pt.caller = none)
       e ∈ Formed.exitEdges (R.params prog) (R.stateParams prog) (R.source prog) g)
     (same : SPt.of pt = SPt.of e.src) :
     e ∈ symEdgesOf (R.params prog) (R.stateParams prog) (R.source prog) fn pt := by
-  obtain ⟨here, name, plain⟩ := CallEdges.edge_from edge
+  obtain ⟨here, name, plain⟩ := Formed.edge_from edge
   rw [SPt.of_plain caller, SPt.of_plain plain] at same
   have eq : pt = e.src := RootTypes.source_same (congrArg SPt.fn same) (congrArg SPt.pos same)
     (congrArg SPt.phase same) (caller.trans plain.symm)
-  rw [eq, name, CallEdges.found_fn reads mem] at found
+  rw [eq, name, Formed.found_fn reads mem] at found
   cases found
   rwa [eq]
 
@@ -140,7 +141,7 @@ theorem direct_at (accepts : R.Accepts prog) (reads : R.Reads prog) (caller : pt
     (phase : pt.phase = 0) (kind : stmt.stmt.prod = "atomic_stmt") {st : State (R.setting prog)}
     (state : R.stateAt prog (SPt.of pt) = some st) {x : String} {p : Tree}
     (target : (x, p) ∈ atomicTargets stmt.stmt) : Direct (σ := R.setting prog) p := by
-  obtain ⟨g, mem, _, _, _, e, edge, same⟩ := CallEdges.point_edge accepts reads caller state
+  obtain ⟨g, mem, _, _, _, e, edge, same⟩ := Formed.point_edge accepts reads caller state
   have here := at_point reads caller found mem edge (congrArg SPt.of same.symm)
   exact (atomic_edge stands phase kind here).2 x p target
 
