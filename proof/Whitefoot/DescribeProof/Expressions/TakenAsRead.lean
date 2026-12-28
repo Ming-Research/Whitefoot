@@ -293,17 +293,16 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {f : Frame SourcePt} {strand : Strand SourcePt}
 
 /-- What a row takes as an update's target is no reference. -/
-theorem row_takes_owned (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+theorem row_takes_owned (h : RunsAt w permits src env start received m)
+    (tries : AttemptsMatch w src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt} {u : Store}
     {acc : List RowEvent} (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.consume p k true) u acc) {x : Held}
     (there : u.get? (p.redirectBy strand.reach.redirect) = some x) : x.targets = none := by
-  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  obtain ⟨good, run⟩ := row_runs h ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   obtain ⟨v, owned⟩ := EventCut.taken_owned
-    (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.named h.ownership.states
+    (RowPart.ofPrefix good tries.attempts run point body atNode state path)
+    tries.headers h.ownership.named h.ownership.states
     (acc := { kind := .consume, place := p.redirectBy strand.reach.redirect, updateTarget := true }) (value := none)
     rfl rfl rfl
   have owned : u.get? (p.redirectBy strand.reach.redirect) = some (.owned v) := owned
@@ -352,9 +351,8 @@ structure TakingAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
   row : row = .outside "" ∨ ∃ real, Seen real row ∧ RowAt R src m s f strand True real acc st a
 
 /-- The walk of an atom that reads the target a row takes. -/
-def takingWalk (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+def takingWalk (h : RunsAt w permits src env start received m)
+    (tries : AttemptsMatch w src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     (writes : WritesTake R src env start m prior) :
     Walking (R.setting src) SourcePt f.readAct True where
@@ -363,31 +361,31 @@ def takingWalk (h : DescribePremises w permits src env start received)
   Left := fun acc evs st a st1 a1 => ValidOn m s f.readAct acc evs st a st1 a1
   Edge := EdgeOf R src m prior s f
   where_ := fun p => p.redirectBy strand.reach.redirect
-  here := (rowWalking h free reach ready found plain writes True).here
-  outside := (rowWalking h free reach ready found plain writes True).outside
-  bind := (rowWalking h free reach ready found plain writes True).bind
-  bind_stops := (rowWalking h free reach ready found plain writes True).bind_stops
+  here := (rowWalking h tries ready found plain writes True).here
+  outside := (rowWalking h tries ready found plain writes True).outside
+  bind := (rowWalking h tries ready found plain writes True).bind
+  bind_stops := (rowWalking h tries ready found plain writes True).bind_stops
   stands_kept := fun row roots => ⟨validWith_kept row.valid roots,
     row.row.imp_right fun ⟨real, seen, at_⟩ => ⟨real, seen, at_.stands, validWith_kept at_.valid roots⟩⟩
   left_kept := fun row roots => validOn_reads (fun _ mem => by cases mem) row.valid roots rfl
   left_after := validOn_after
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := (rowWalking h free reach ready found plain writes True).own
+  own := (rowWalking h tries ready found plain writes True).own
   read := by
     intro p k acc st a row
     obtain ⟨real, seen, at_⟩ := row.row.resolve_left fun eq => by cases eq
     cases seen with
     | read _ rest =>
-      rcases (rowWalking h free reach ready found plain writes True).read at_ with
+      rcases (rowWalking h tries ready found plain writes True).read at_ with
         stop | ⟨evs, x, y, there, walk, alike, next, left, valid⟩
       · exact .inl stop
       · exact .inr ⟨evs, x, y, there, walk, alike, ⟨next.valid, .inr ⟨_, rest y, next⟩⟩, left, valid⟩
     | taken _ real =>
       obtain ⟨u, path, _, same⟩ := at_.stands
       obtain rfl := same trivial
-      obtain ⟨x, t, there, _, step⟩ := row_consumes h free reach ready found path
-      have owned := row_takes_owned h free reach ready found path there
+      obtain ⟨x, t, there, _, step⟩ := row_consumes h tries ready found path
+      have owned := row_takes_owned h tries ready found path there
       have reads : ∀ e ∈ [RowEvent.access { kind := .read, place := p.redirectBy strand.reach.redirect } none],
           e.IsRead := fun e mem => by
         rw [List.mem_singleton] at mem
@@ -420,7 +418,7 @@ def takingWalk (h : DescribePremises w permits src env start received)
     obtain ⟨real, seen, at_⟩ := row.row.resolve_left fun eq => by cases eq
     cases seen with
     | consume _ _ rest =>
-      rcases (rowWalking h free reach ready found plain writes True).consume at_ with
+      rcases (rowWalking h tries ready found plain writes True).consume at_ with
         stop | ⟨evs, x, y, t, there, walk, alike, valid, makes⟩
       · exact .inl stop
       · refine .inr ⟨evs, x, y, t, there, walk, alike, valid, fun st1 held taken roots edge typed written => ?_⟩
@@ -431,9 +429,8 @@ variable {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos} {written : T
 
 /-- At the last access both ways of passing the old value perform the
 same read for the acts. A move also empties the target in the row. -/
-private theorem target_step (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+private theorem target_step (h : RunsAt w permits src env start received m)
+    (tries : AttemptsMatch w src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     {moves : Bool} {p : Place} {k : Held → Row SourcePt} {u : Store} {acc : List RowEvent}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
@@ -446,7 +443,7 @@ private theorem target_step (h : DescribePremises w permits src env start receiv
   | false =>
     obtain ⟨added, next, t, step⟩ : ∃ added next t, RowAdvance strand.reach (.read p k) u
         { kind := .read, place := p.redirectBy strand.reach.redirect } added next t :=
-      row_goes h free reach ready found (row := .read p k) path
+      row_goes h tries ready found (row := .read p k) path
     cases step with
     | read _ defined holds =>
       refine ⟨_, u, _, none, ?_, .step path (.read rfl defined holds), FormsProof.keepsComplete_refl _, .inl rfl⟩
@@ -454,8 +451,8 @@ private theorem target_step (h : DescribePremises w permits src env start receiv
       simp [execRow, defined, holds]
   | true =>
     have path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.consume p k true) u acc := path
-    obtain ⟨y, t, there, put, step⟩ := row_consumes h free reach ready found path
-    have owned := row_takes_owned h free reach ready found path there
+    obtain ⟨y, t, there, put, step⟩ := row_consumes h tries ready found path
+    have owned := row_takes_owned h tries ready found path there
     refine ⟨y, t, _, some y, read_where_takes step there, .step path step,
       KeepsComplete.of_consume put fun v get => ?_, .inr ⟨?_, ?_⟩⟩
     · obtain rfl := Option.some.inj (there.symm.trans get)
@@ -474,12 +471,11 @@ private theorem target_step (h : DescribePremises w permits src env start receiv
 /-- A row stops while finding the target, or passes the value its read
 names. The remaining row starts at a cut that records whether it took the
 target and how its store compares to the arrival's. -/
-theorem target_read {h : DescribePremises w permits src env start received}
-    {free : RaceFreeRuns (R.started src start received) env}
-    {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
+theorem target_read {h : RunsAt w permits src env start received m}
+    {tries : AttemptsMatch w src env start received}
     {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
     {writes : WritesTake R src env start m prior}
-    (reads : ∀ n, PlacesTo (takingWalk h free reach ready found plain writes) fn rd q written n) {fuel fuel' : Nat}
+    (reads : ∀ n, PlacesTo (takingWalk h tries ready found plain writes) fn rd q written n) {fuel fuel' : Nat}
     {p : Tree} (is : p.prod = "place") (unmeasured : measured? (R.params src) (R.source src) p = none)
     (typed : (q, written (placeExpr p)) ∈ typedExprs fn) {name x : String} {acts : List (Act (R.setting src))}
     (gives : atomActs rd name fuel' (.node "atom" [p]) = some (acts, x)) {later : List (Act (R.setting src))}
@@ -515,7 +511,7 @@ theorem target_read {h : DescribePremises w permits src env start received}
   have here := here.resolve_left fun missing => missing.1 rfl
   rw [walkEq] at here
   have asWalk : ∀ {e : WalkEnd Held} {W : (Held → Row SourcePt) → Row SourcePt},
-      (takingWalk h free reach ready found plain writes).Ends b.store W e → Walks strand.reach b.store W e :=
+      (takingWalk h tries ready found plain writes).Ends b.store W e → Walks strand.reach b.store W e :=
     fun walk => walk
   obtain ⟨u, path, _, same⟩ := row.stands
   obtain rfl := same trivial
@@ -535,7 +531,7 @@ theorem target_read {h : DescribePremises w permits src env start received}
   | gives s1 evs z =>
     have path := FormsProof.prefix_after path (pass _)
     obtain ⟨y, t, a, v, read, rest, keeps, off⟩ :=
-      target_step h free reach ready found plain (moves := moves) (p := z.place) (k := enter z.place) path
+      target_step h tries ready found plain (moves := moves) (p := z.place) (k := enter z.place) path
     have whole := Walks.bind (V := fun (z : KeyedPlace) (k : Held → Row SourcePt) => .read z.place k) one read
     cases here with
     | stops _ walk _ =>

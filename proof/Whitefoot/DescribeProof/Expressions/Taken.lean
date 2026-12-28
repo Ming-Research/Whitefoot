@@ -32,8 +32,7 @@ theorem at_reading (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (t
     (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
     (valid : ∀ {row acc st a}, K.Stands row acc st a → ∃ recorded, ValidWith m s f.readAct recorded st a) :
     OperandPremises env start received m prior s f K fn rd q written where
-  premises := ⟨w, permits, h⟩
-  free := free
+  premises := ⟨w, permits, h.static⟩
   so := so
   covered := covered
   formed := formed
@@ -72,7 +71,7 @@ def RowExchanges (R : Reader) (src : SourceProgram) (env : Env) (start : EntrySt
         WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
           (fun _ v h => StandsFor rd (st.applyAll acts) e x v h) [] fin
 
-theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm)
+theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
@@ -81,11 +80,11 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm)
     reads e inside name acts x gives st a held acc row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩
   rintro ⟨k, u, prefix_, kept⟩ fin walk target
-  have reach := newest_reached so.execution
-  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  have runs := h.runsAt free (newest_reached so.execution)
+  obtain ⟨good, run⟩ := row_runs runs ready found
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good run.2.1 found).1
   have takes := writes R w permits src env start received h free m prior so
-  let K := rowWalking h free reach ready found plain takes False
+  let K := rowWalking runs (h.tries free) ready found plain takes False
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
     K fn_ reads (.inl ready) (fun edge => edge) (fun stands => ⟨_, RowAt.valid stands⟩)
   have stands : RowAt R src m s f strand False
@@ -97,7 +96,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm)
   have present : BorrowPresent K e (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) a.store :=
     fun borrow t es p ks other => target borrow t es p ks (Walks.unique walk other)
   obtain ⟨_, actual, taken⟩ := expression_taken (k := k) (fuel := fuel) (later := []) given
-    (fun n => (operands_taken places forms given n).2) inside gives edge (given.namesPlaced row) stands present
+    (fun n => (operands_taken places forms entries given n).2) inside gives edge (given.namesPlaced row) stands present
     (fun ck kids swaps => exchange R w permits src env start received h free m prior so s f strand ready found
       plain fn fn_ tree rd fuel q written reads e inside ck kids swaps name acts x gives st a held acc row k stands takes)
   rw [Walks.unique walk actual]

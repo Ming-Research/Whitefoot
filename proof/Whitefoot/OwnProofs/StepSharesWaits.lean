@@ -431,7 +431,7 @@ theorem joinResults_result {r : StrandReach} {i : StrandId} {n w : Machine P} {y
   | none => simp [joinResults, hy, to, result] at h
 
 /-- The state a node's events leave, from its state on entry. -/
-theorem out_of (reach : R.Reached m) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+theorem out_of {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some a) :
     R.outAt fn j = some (passEvents (ctxAt R.tc (R.pr fn) b j) a node.evs).1 ∧
       nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true := by

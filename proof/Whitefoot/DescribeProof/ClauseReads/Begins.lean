@@ -304,15 +304,14 @@ private theorem entry_kept {s : StrandId} {a : ActId} {n₁ : Machine SourcePt} 
 
 /-- **The entry store of an activation** is that of the machine it began
 in. -/
-theorem entry_begins (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {n : Machine SourcePt} {later : List (Machine SourcePt)}
+theorem entry_begins {n : Machine SourcePt} (h : LandsAt w permits src env start received n) {later : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (n :: later)) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready n s f) {n₁ : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (begins : Begins (n :: later) s f.act n₁ earlier) : (R.reading src n later s f).entry = n₁.store := by
   obtain ⟨sub, ⟨g, now, act⟩, fresh⟩ := begins
   have ex₁ := execution_suffix _ n₁ earlier ex sub
-  have own : f.readAct = f.act := Others.read_ready h free (newest_reached ex) ready
-  have own₁ : g.readAct = f.act := (Others.read_ready h free (newest_reached ex₁) now).trans act
+  have own : f.readAct = f.act := Others.read_ready h ready
+  have own₁ : g.readAct = f.act := (Others.read_ready (h.suffix ex sub) now).trans act
   have nd := strandIds_nodup (newest_reached ex₁)
   obtain ⟨_, st, found, _, _, _, rest, frames⟩ := id now
   have first : ∃ r, (R.recordsOf src (n₁ :: earlier)).bind (·.get (s, f.act)) = some r ∧ r.entry = n₁.store := by
@@ -351,7 +350,7 @@ theorem entry_begins (h : DescribePremises w permits src env start received)
               (opens := (R.symbolic src).opens) older made ex₀ s f.act r (by rw [hw]; exact got)
           have reach' := newest_reached (execution_suffix _ made' earlier' ex₀ sub')
           have there := ready_there reach' ready'
-          rw [← Others.read_ready h free reach' ready', own'] at there
+          rw [← Others.read_ready ((h.suffix ex sub).suffix ex₁ (sub'.trans (List.suffix_cons _ _))) ready', own'] at there
           exact new (there_from older made ex₀ sub' there)
       have e : R.recordsOf src (n₁ :: made :: older) = _ := recordsAt_cons (m := n₁) hw
       rw [← own₁, ← strand, ← frame] at none_ ⊢

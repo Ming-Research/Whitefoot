@@ -131,8 +131,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {permits : HostPermits} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {prior : List (Machine SourcePt)} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
-  {h : DescribePremises w permits src env start received} {free : RaceFreeRuns (R.started src start received) env}
-  {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
+  {h : RunsAt w permits src env start received m} {tries : AttemptsMatch w src env start received}
   {ready : Ready m s f} {found : m.strand? s = some strand} {plain : strand.reach.redirect = []}
   {writes : WritesTake R src env start m prior}
 
@@ -174,7 +173,7 @@ structure Done (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
 at one: for a reason of an operation's only where the edge has an undefined
 site there. -/
 theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
-    (is : K = rowWalking h free reach ready found plain writes True)
+    (is : K = rowWalking h tries ready found plain writes True)
     (given : OperandPremises env start received m prior s f K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
     {ps : List (Part (R.setting src))} (made : PartsOf rd fuel' (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
