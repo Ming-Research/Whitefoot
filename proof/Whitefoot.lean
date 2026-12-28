@@ -1767,6 +1767,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Headers
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
 import Whitefoot.DescribeProof.ReferentVersions.Regions
 import Whitefoot.DescribeProof.ReferentVersions.CallSeparation
+import Whitefoot.DescribeProof.ReferentVersions.SourceRows
 import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
 import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges

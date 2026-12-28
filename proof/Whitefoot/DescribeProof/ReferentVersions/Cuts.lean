@@ -76,7 +76,7 @@ theorem CutAt.under {ty : σ.Ty} {o : ObservationPath} {steps : List RowStep}
 def CutSelects (σ : StateSetting) (ty : σ.Ty) (h : Held) (o : ObservationPath) (path : RowPath) : Prop :=
   match h with
   | .ref .. => CutAt σ ty o path.steps
-  | .range .. => path.steps = []
+  | .range .. => path.steps = [] ∨ ∃ m rest, o = .measure m :: rest
   | .owned .. => False
 
 theorem under_entry {s : Store} {act : ActId} {e : RowEntry} {ty : σ.Ty} {h : Held}
@@ -91,7 +91,13 @@ theorem under_entry {s : Store} {act : ActId} {e : RowEntry} {ty : σ.Ty} {h : H
   cases h with
   | owned => exact False.elim cut
   | range b es ks =>
-    have steps : e.path.steps = [] := cut
+    change e.path.steps = [] ∨ ∃ m rest, o = .measure m :: rest at cut
+    rcases cut with steps | ⟨m, rest, rfl⟩
+    case inr =>
+      change part ∈ observePath σ idx (.measure m :: rest) [] ty w true at mem
+      rw [step_length, List.mem_singleton] at mem
+      subst part
+      cases terminal
     rw [heldRowPlaces_range, steps]
     obtain ⟨q, member, above⟩ := FollowsProof.physical_held physical
     exact ⟨q, member, ov_covers_trans above covers⟩
