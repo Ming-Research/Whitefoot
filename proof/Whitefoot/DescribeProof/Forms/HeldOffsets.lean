@@ -463,7 +463,7 @@ theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExpr
         generalize holdOperand scope (owner :: owners) held a = next
         obtain ⟨arg, saved⟩ := next
         intro prod uses
-        refine ⟨by simp only [List.length_append, len], ?_, ?_⟩
+        refine ⟨by simp [len], ?_, ?_⟩
         · intro b mem
           rcases List.mem_append.1 mem with old | last
           · exact atoms b old
