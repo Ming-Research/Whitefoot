@@ -1495,6 +1495,7 @@ import Whitefoot.DescribeProof.LedMatches
 import Whitefoot.DescribeProof.LedLengths
 import Whitefoot.DescribeProof.LedCuts
 import Whitefoot.DescribeProof.LedPositions
+import Whitefoot.DescribeProof.LedChecked
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Runs

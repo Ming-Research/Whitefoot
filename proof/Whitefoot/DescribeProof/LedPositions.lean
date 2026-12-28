@@ -251,7 +251,7 @@ theorem find_parameter {τ : RelSetting} (make : String → Option (RootEntry τ
     · have rest := ih ((List.mem_cons.1 mem).resolve_left (Ne.symm eq))
       cases h : make y with
       | none => simp [h, rest]
-      | some r => simp [h, List.find?_cons, named _ _ h, eq, rest]
+      | some r => simp [h, named _ _ h, eq, rest]
 
 theorem frozen_of_content {st : State σ} {v : SValuation} {d : FormalReads} {x : String}
     {b : Nat} {g : Bool} {z : Int} (entry : Store) (param : x ∈ d.params)
@@ -290,10 +290,12 @@ theorem entry_reads {st later : State σ} {v w : SValuation} (entry : Store)
   rw [fixed, node?_of_mem (wf_parts well).1 mem] at same
   have kind : n.kind = .val (.read (entryVerName x) []) := by
     split at same
-    · next eq =>
-      rw [beq_iff_eq.1 (Bool.and_eq_true _ _ ▸ same).1] at eq
-      cases eq
-      rfl
+    · contradiction
+    · next node term =>
+      cases term
+      cases node
+      simp only [Bool.and_eq_true, beq_iff_eq] at same
+      simp [same.1]
     · cases same
   obtain ⟨h, value, fits⟩ := typed n mem x param kind range
   obtain ⟨b, g, z, rfl⟩ := HeaderBinder.int_of_range range fits
