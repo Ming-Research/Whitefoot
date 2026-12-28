@@ -346,7 +346,7 @@ private theorem within_unmapped {src : RangeSource} {p : Place} {ks : List Place
     | nil => exact absurd h locs
     | cons => rfl
   rw [RangeSource.within, nonempty, Bool.false_or, Option.any_some] at within
-  have check := (Bool.and_eq_true.mp (List.all_eq_true.mp within p List.mem_cons_self)).2
+  have check := (Bool.and_eq_true_iff.1 (List.all_eq_true.mp within p List.mem_cons_self)).2
   rw [path] at check
   exact check
 
