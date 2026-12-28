@@ -147,19 +147,19 @@ theorem unobservedKept : UnwrittenKept cx (entering false) h before after := by
   · obtain ⟨d, known⟩ := formal_q false
     rw [known]
     refine ⟨_, _, capture_q known, type_q false, ?_⟩
+    have whole : ({ path := [] } : ChangedPlace) ∈ (h.writes.filter (·.1 == "q^")).map (·.2) := by decide +kernel
     have over : ∀ o o', headerOverlay cx ((entering false).projectionOf "q^").isSome o o' ty
         ((h.writes.filter (·.1 == "q^")).map (·.2)) = o' := fun o o' =>
-      StateProof.headerOverlay_of_nil_mem _ o o' ty _ (by decide +kernel)
-    dsimp only
+      StateProof.headerOverlay_of_nil_mem _ o o' ty _ whole
+    try dsimp only
     rw [object_before, object_after]
-    dsimp only
+    try dsimp only
     refine ⟨.inl rfl, ?_, fun o o' o0 _ _ _ => ?_⟩
     · rw [over]
     · rw [over]
   · obtain ⟨d, known⟩ := formal_p false
     rw [known]
     refine ⟨_, _, capture_p known, type_p false, ?_⟩
-    dsimp only
     rw [pair_before, pair_after, not_replaced]
     exact ⟨.inr (.inr (unseen known).2), (unseen known).1.trans (unseen known).2.symm, fun _ _ _ _ gone => by cases gone⟩
 
