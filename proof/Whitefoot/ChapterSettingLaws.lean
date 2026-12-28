@@ -170,7 +170,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   range_ordered := ChapterInput.range_ordered
   variants_distinct := ChapterInput.variants_distinct L
   layout_stable := ChapterInput.layout_stable
-  len_path := ChapterInput.len_path
+  measure_path := ChapterInput.measure_path
   slot_admitted := ChapterInput.slot_admitted
   segment_admitted := ChapterInput.segment_admitted
   layout_apart := ChapterInput.layout_apart
@@ -181,8 +181,11 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   lookup_reads := ChapterInput.lookup_reads
   slots_beside := ChapterInput.slots_beside
   part_slots := ChapterInput.part_slots
+  part_no_referent := ChapterInput.part_no_referent
   projection_row_slots := projectionRowSlots I L
   projection_slots := ChapterInput.projection_slots
+  referent_no_value := ChapterInput.referent_no_value
+  referent_single := ChapterInput.referent_single
   int_no_referent := ChapterInput.int_no_referent
   int_no_element := ChapterInput.int_no_element
   int_no_field := ChapterInput.int_no_field
@@ -200,6 +203,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slot_within_both := ChapterInput.slot_within_both
   window_parts := ChapterInput.window_parts
   row_keeps := L.rowKeeps
+  row_changes := L.rowChanges
   measure_present := measurePresent I L
   equal_values := equalValues I L
   same_ty := ChapterInput.same_ty

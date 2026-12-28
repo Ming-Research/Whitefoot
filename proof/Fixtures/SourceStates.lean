@@ -110,12 +110,19 @@ def arrayCells : TypeCells Whitefoot.Ty where
   segmentExtent _ _ _ := none
   segmented _ := false
   handle _ := false
-  primitive _ := false
+  primitive ty := match ty with
+    | .int _ => true
+    | _ => false
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .int .u64
   size _ := none
   noValue _ := false
+
+theorem arrayCells_lawful : LawfulCells arrayCells :=
+  ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
+    fun _ h => absurd h (Nat.lt_irrefl 0), fun _ h => absurd h Bool.false_ne_true, fun _ _ => ⟨rfl, rfl⟩, rfl,
+    fun _ h => absurd h Bool.false_ne_true, fun _ => rfl⟩
 
 /-- What chapter 11 reads of the fragment and of the types a source declares,
 beside part L7's `fragmentSettingOf`. -/
@@ -255,22 +262,53 @@ def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (
 /-- What fails of the headers' summaries in the final states [REF-1]: each
 holder of a header whose reference, in the entering input or a next-header
 input that is not contradictory, has no location, or one that would change
-the header's. The locations below a header's own reference are those the
-headers of its function give. A function whose headers' summaries did not
+the header's. A function whose headers' summaries did not
 settle is reported too. -/
 def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
   let headers := c.table.filterMap fun (q, i) => match i with
     | .header e acts h => some (q, (e, acts), h)
     | _ => none
   c.unsettled.map (s!"{·}: its headers' summaries do not settle") ++ headers.flatMap fun (q, entering, h) =>
-    let known := fun choice => headers.findSome? fun (p, _, g) => if p.fn == q.fn then g.locOf choice else none
     let inputs := (entering :: (c.nexts.lookup q).getD []).filterMap fun (p, acts) =>
       (states p).map (·.applyAll acts)
     (inputs.filter fun st => !basisContradictory σ st).flatMap fun st =>
       h.summaries.filterMap fun (r, ls) =>
-        let given := (st.rootVer r).toList.flatMap (st.locations known)
+        let given := (st.rootVer r).toList.flatMap st.allLocations
         if !given.isEmpty && given.foldl joinLoc ls == ls then none
         else some s!"{q.fn} at {q.pos}: the header does not describe an input's {r}"
+
+/-- Each loop header with one of its next-header inputs: the points, and the
+states on entering the loop and over the back edge. -/
+def headerInputs {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) :
+    List (SPt × SPt × HeaderInfo × State σ × State σ) :=
+  c.table.flatMap fun (q, i) => match i with
+    | .header e acts h => ((c.nexts.lookup q).getD []).filterMap fun (p, back) => do
+        return (q, p, h, (← states e).applyAll acts, (← states p).applyAll back)
+    | _ => []
+
+/-- The roots of which a header does not list every place that an input
+writes [STATE-5]. -/
+def listGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
+  (headerInputs c states).flatMap fun (q, p, h, entering, input) => (h.unlisted entering input).map fun r =>
+    s!"{q.fn} at {q.pos}: the header does not list every place of {r} that the input from {p.pos} writes"
+
+/-- Omit each place no other entry covers. Test the shortened header:
+when the original lists a root whole, removing that entry makes the root
+one whose version must now be accounted for. -/
+def withoutPlace (h : HeaderInfo) : List (String × ChangedPlace × HeaderInfo) :=
+  h.writes.eraseDups.filterMap fun (r, c) =>
+    let less := { h with writes := h.writes.filter (· != (r, c)) }
+    if less.takesPart r && !(less.placesOf r).any (·.takesIn c) then some (r, c, less) else none
+
+/-- Replay the body from each header. Using an input built with the original
+list would test the header node itself, even if the body did nothing. -/
+def listsExactly {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (body : State σ → State σ) : Bool :=
+  let build := header σ (fun _ _ => false) entering
+  let omissions := withoutPlace h
+  (h.unlisted entering (body (build h))).isEmpty && !omissions.isEmpty &&
+    omissions.all fun (r, _, less) =>
+      let base := build less
+      (less.unlisted entering base).isEmpty && (less.unlisted entering (body base)).contains r
 
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
 

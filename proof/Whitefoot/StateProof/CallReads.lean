@@ -329,7 +329,7 @@ theorem foldl_indexed {α β : Type} (P : Nat → β → Prop) (g : β → α ×
 
 theorem writeThrough_wrote {site : String} {i : Nat} {st t : State σ} (h : Wrote site i 0 st t)
     (hst : ∀ n ∈ st.nodes, ¬ Prefixed site n.name) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : Option (RowRegion × List (String × String))) :
+    (w : WriteKind) {ver : String} (hv : ver = site ++ " write " ++ toString i) (region : State.ThroughSource) :
     Wrote site (i + 1) 0 st (t.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine Wrote.mono (foldl_indexed (fun j t => Wrote site i j st t) _ ?_ targets 0 t h)
@@ -1630,6 +1630,7 @@ theorem result_content {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ
       unfold rowAgrees at hrow
       rw [ho, Option.all_some] at hrow
       dsimp only at hrow
+      replace hrow := (Bool.and_eq_true_iff.1 hrow).2
       rw [hgv, Option.all_some] at hrow
       dsimp only at hrow
       unfold rowExecuted at hran
@@ -1649,6 +1650,24 @@ theorem result_content {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ
         have h3 : W = r := Option.some.inj h2
         rw [h1, h3]
 
+/-- The nodes added by writes and window updates have the site's prefix,
+which the name of the call result cannot have. -/
+theorem result_fresh {st : State σ} {info : CallInfo σ} (Fm : Formed info st)
+    (hW : Versions info.site st (callValued σ st info)) :
+    (callValued σ st info).has info.result = false := by
+  have hr1 := (fresh_parts Fm.fresh).1
+  cases hq : (callValued σ st info).has info.result with
+  | false => rfl
+  | true =>
+    obtain ⟨n, hn, he⟩ := node_of_has hq
+    obtain ⟨new, hnew, hnamed⟩ := hW.nodes
+    rw [hnew] at hn
+    rcases List.mem_append.1 hn with hn | hn
+    · exact absurd (he ▸ (hnamed n hn)) Fm.own
+    · have h1 := has_of_mem hn
+      rw [he, hr1] at h1
+      cases h1
+
 /-- **The reads of a call's continuation agree with the frame of its return**
 (`CallReadMapAgrees`), where the transfers keep states well formed. -/
 theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by
@@ -1667,19 +1686,8 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
     obtain ⟨new, he, _⟩ := hW.nodes
     rw [he, List.length_append]
     exact Nat.le_add_left _ _
-  obtain ⟨hr1, hr2, hr3, _⟩ := fresh_parts Fm.fresh
-  have hrb : (callValued σ st info).has info.result = false := by
-    cases hq : (callValued σ st info).has info.result with
-    | false => rfl
-    | true =>
-      obtain ⟨n, hn, he⟩ := node_of_has hq
-      obtain ⟨new, hnew, hnamed⟩ := hW.nodes
-      rw [hnew] at hn
-      rcases List.mem_append.1 hn with hn | hn
-      · exact absurd (he ▸ (hnamed n hn)) Fm.own
-      · have h1 := has_of_mem hn
-        rw [he, hr1] at h1
-        cases h1
+  obtain ⟨_, hr2, hr3, _⟩ := fresh_parts Fm.fresh
+  have hrb := result_fresh Fm hW
   have hfree : NameFree (callValued σ st info) info.result := by
     intro _
     refine ⟨?_, ne_entry_of_made hr3⟩

@@ -9,7 +9,7 @@ where the target puts them: along its path in the root's version, at the
 offsets of the run's selector. This file proves that what `rangeAt`, `sliceAt`
 and `targetAt` establish at an arrival fits, so a reference value keeps its
 content at every arrival a state covers. A step of a path is walked in the
-content it starts from (`walkPath`), and `RefTarget.fits` reads no content: the
+content it starts from (`walkPath`), and `RefTarget.past` reads no content: the
 part a walk finds has the numbers `afterPath` asks for, a subscript's slot being
 its offset in each type a range is formed of (`StateLaws.run_slots`).
 -/
@@ -582,14 +582,17 @@ theorem rangeAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name 
       rootSource st a root = some source ∧
       runBase σ st v a ver p source (path.canonical st.canon) = some b ∧
       selectionAt tc a.store b baseTy (contentIn (evalAll σ v st)) (selector.canonical st.canon) = some g ∧
-      v.own name = some g := by
+      v.own name = some g ∧ ∃ target el, σ.referent ty = some target ∧ σ.element target = some el ∧
+        captureTyped σ target (selector.canonical st.canon).mode? a.store b g = true := by
   unfold rangeAt at h
   dsimp only [Id.run, pure, bind] at h
   split at h
   · next tc hcells =>
     split at h
-    · split at h
-      · split at h
+    · next target htarget =>
+      split at h
+      · next el hel =>
+        split at h
         · next ver hver =>
           split at h
           · next baseTy hbase =>
@@ -607,7 +610,7 @@ theorem rangeAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name 
                         split at h
                         · simp only [Bool.and_eq_true] at h
                           exact ⟨tc, ver, baseTy, p, source, b, g, hcells, hver, hbase, hp, hsource, hb, hg,
-                            sameHeld_eq h.1.2⟩
+                            sameHeld_eq h.1.2, target, el, htarget, hel, h.1.1.2⟩
                         · cases h
                       · cases h
                     · cases h
@@ -652,7 +655,7 @@ theorem rangeAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     ∃ g, v.own name = some g ∧ RefTarget.fits
       ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none⟩
       σ v (evalAll σ v st) st.tyOf g = true := by
-  obtain ⟨tc, ver', baseTy, p, source, b, g, hcells, hver', hbase, hp, hsource, hb, hg, hown⟩ := rangeAt_parts h
+  obtain ⟨tc, ver', baseTy, p, source, b, g, hcells, hver', hbase, hp, hsource, hb, hg, hown, _⟩ := rangeAt_parts h
   rw [hver] at hver'
   cases hver'
   obtain ⟨b', es, ks, rfl, hrun⟩ := selectionAt_run hl hcells (fun hn => hval (canonical_parent hn) _ hbase) hg
@@ -834,14 +837,24 @@ theorem leadsTo_of (hl : StateLaws σ) {memo : List (String × Option Held)} {S 
       rw [hemp]
       exact hbelow hsel (Or.inr ⟨c, b, es, ks, hproj, hcont, rfl⟩)
 
+/-- The type of those places, `ty` being that of what the reference refers
+to. -/
+def savedType (σ : StateSetting) (ty : Option σ.Ty) : Held → Option σ.Ty
+  | .range .. => ty.bind σ.element
+  | _ => ty
+
 /-- What a loop's holder refers to lies at or below the place its target's path
-names, each element of a run it holds among them, where each element of such a
-run lies in a slot of its storage. -/
+names, each element of a run it holds among them, so it lies where the target
+says where each element of such a run lies in a slot of its storage, and each
+place is one the header's location names. -/
 theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : Store} {t : RefTarget} {g : Held}
     {ty : σ.Ty} (hsaved : t.capture.isSaved = true) (hproj : t.projection = st.projectionOf t.root)
     (hty : ∀ ver, st.rootVer t.root = some ver → st.tyOf t.ver = st.tyOf ver)
     (hslot : ∀ b es ks, g = .range b es ks → ∀ q ∈ es, t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root)
       (t.projection.bind (contentIn (evalAll σ v st))) (st.tyOf t.ver) q = true)
+    (hplaced : ∀ l, t.capture = .saved l → ∀ q ∈ heldPlaces g, t.placed σ l (v.place t.root)
+      (t.projection.bind (contentIn (evalAll σ v st))) (st.tyOf t.ver) (contentValue (evalAll σ v st) t.ver)
+      (savedType σ ((t.choice.bind st.tyOf).bind σ.referent) g) q = true)
     (h : targetAt σ st v S t g ty = true) : t.fits σ v (evalAll σ v st) st.tyOf g = true := by
   obtain ⟨p, ver, baseTy, hp, hver, _, hbase, hs⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
     (tyOf := st.tyOf) h (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
@@ -853,6 +866,8 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     | _ => rw [hc] at hsaved; cases hsaved
   obtain ⟨m, hcap⟩ := hcap
   rw [hp, htv] at hslot
+  have hplaced := hplaced m hcap
+  rw [hp, htv] at hplaced
   unfold RefTarget.fits
   dsimp only
   rw [hcap, hp, htv]
@@ -863,17 +878,18 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     rcases hs with ⟨h1, _⟩ | ⟨_, _, parent, hpar, ⟨q0, hk, hcov⟩, hv⟩ | ⟨_, _, _, _, h1, _⟩
     · rw [hcap] at h1
       cases h1
-    · exact leadsTo_of hl hpar hk hcov fun c hc => versionPath_range (src := ⟨t.root, "", t.projection⟩) hc (hv "")
+    · exact Bool.and_eq_true_iff.2 ⟨leadsTo_of hl hpar hk hcov fun c hc =>
+        versionPath_range (src := ⟨t.root, "", t.projection, []⟩) hc (hv ""), hplaced q List.mem_cons_self⟩
     · rw [hcap] at h1
       cases h1
   | range b es ks =>
     dsimp only
     obtain ⟨_, _, _, parent, hpar, ⟨q0, hk, hcov⟩, _, hall⟩ := hs
     refine List.all_eq_true.2 fun q hq => ?_
-    rw [Bool.and_eq_true]
-    refine ⟨?_, hslot b es ks rfl q hq⟩
-    obtain ⟨h1, _, h3⟩ := hall q hq
-    refine leadsTo_of hl hpar hk ?_ fun c hc => versionPath_range (src := ⟨t.root, "", t.projection⟩) hc (h3 "")
+    rw [Bool.and_eq_true, Bool.and_eq_true]
+    refine ⟨⟨?_, hslot b es ks rfl q hq⟩, hplaced q hq⟩
+    obtain ⟨h1, h3⟩ := hall q hq
+    refine leadsTo_of hl hpar hk ?_ fun c hc => versionPath_range (src := ⟨t.root, "", t.projection, []⟩) hc (h3 "")
     obtain ⟨r1, hr1⟩ := covers_split hcov
     obtain ⟨r2, hr2⟩ := covers_split h1
     have h4 := covers_append q0 (r1 ++ r2)

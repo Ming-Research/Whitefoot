@@ -225,7 +225,9 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         have chosen : target.selected v (evalAll σ v st) = true := rfl
         rw [List.find?_cons_of_pos chosen]
         exact given_)
-    exact ⟨⟨rfl, nodes, valid, alike, rfl⟩, ks, content, isVal⟩
+    have extent : extentAt σ st v a root path ty none = true := by
+      simp [extentAt, alike, place]
+    exact ⟨⟨rfl, nodes, valid, extent, rfl⟩, ks, content, isVal⟩
 
 /-! ## Below another reference's referent -/
 
@@ -309,12 +311,14 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       · rw [ite_eq_left own] at place ⊢
         obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
         obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
+        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
         have same : p1 = q := of_guard_some same
         rw [leads, ← same]
         exact place
       · rw [ite_eq_right own] at place ⊢
         obtain ⟨q, leads, place⟩ := Option.bind_eq_some_iff.1 place
         obtain ⟨_, same, place⟩ := Option.bind_eq_some_iff.1 place
+        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
         have same : p1 = q := of_guard_some same
         rw [leads, ← same]
         exact place

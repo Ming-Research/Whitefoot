@@ -1,0 +1,126 @@
+import Fixtures.SavedPlaces
+import Fixtures.StoreWays
+import Fixtures.Calls
+import Fixtures.StateJudgments
+
+/-!
+# A run of slots that a parameter's older version does not have
+
+`f(x: &Array, r: &Array)` is entered with both at one array of two elements, and
+`set x^ = z;` replaces it by one of four, as in `StoreWays.lean`. The store has the
+elements 2 and 3 then, and the version of `r^` does not. Do the acts alone
+admit a run of those slots, directly or through a reference to `r^`?
+
+This is a test of an implication about acts, not of an accepted source
+program. In particular it supplies no proof of the upper bound [REF-4].
+The fixture type `T.arr u64` admits both lengths.
+-/
+
+namespace OlderVersionRuns
+
+open Kernel RelProbe StateProbe StateCounter StatementInstances StoreWays
+
+def arrTy : T := T.ref (T.arr u64)
+def slot (i : Nat) : Place := (pl "obj").below [Layout.slots, i]
+def elements (lo hi : Nat) : Held := .range (pl "obj").run ((List.range (hi - lo)).map fun k => slot (lo + k))
+
+def given (lo hi : Nat) : SValuation :=
+  let more := [("size", u (Int.ofNat (hi - lo)))]
+  { values [5, 6, 7, 8] with
+    base := fun y => (more.lookup y).or ((values [5, 6, 7, 8]).base y)
+    own := fun y => ([("run", elements lo hi), ("a", .ref (pl "obj"))] : List (String × Held)).lookup y }
+
+/-- The write, and the run `r^[lo..hi]`, of the path or of the reference `a` to `r^`, which `s` binds. -/
+def bound (ofReference : Bool) (lo hi : Nat) : List (Act σ) :=
+  replaced [5, 6, 7, 8] ++ [.lit "lo" (u (Int.ofNat lo)) u64, .lit "hi" (u (Int.ofNat hi)) u64] ++
+    (if ofReference then
+      [.form "a" "r^" [] arrTy none, .slice "run" "size" "a" .contiguous "lo" "hi" arrTy (lit (Int.ofNat (hi - lo)))]
+    else [.formRange "run" "size" "r^" [] arrTy (.interval .contiguous "lo" "hi" none) (lit (Int.ofNat (hi - lo)))]) ++
+    [.declare "s" "s" "run" "s0"]
+
+/-- The header of a loop that binds `s` again. -/
+def loop : HeaderInfo :=
+  { name := "H", writes := [("s", { path := [] })], summaries := [("s", [runOf "r^"])] }
+
+def history : HistoryOf σ
+  | .declare _ r .., _, _, old => rootOf r :: old
+  | _, _, _, old => old
+
+/-- Compare what the store and the version name, for the same selected
+target. A missing target, rejected act or uncovered arrival fails the test. -/
+def judged (ofReference : Bool) (lo hi : Nat) : Option (List Bool × List Bool) := do
+  let acts := bound ofReference lo hi
+  let st := start.applyAll acts
+  guard (start.actsFormed acts && start.temporariesKept [] acts && loop.formedIn st [] && loop.describesInput st)
+  let (b, w) ← takeActsWith history (given lo hi) start acts entered (given lo hi)
+  guard (coversB st b w)
+  let [t] := incomingTargets st w "s" | none
+  let some h := b.store.get? (pl "s") | none
+  guard (targetAt σ st w b.store t h (T.arr u64))
+  let some (.owned now) := rootContent st b "r^" | none
+  let l := runOf "r^"
+  let stored := (heldPlaces h).map fun p => l.names σ false now (T.arr u64) u64 p.path
+  return (stored, (SavedPlaces.placesAt st st loop w b).map (·.placed))
+
+-- The first two slots are present in both contents. The last two are
+-- present only in the store, though the very same location was inferred.
+#guard [false, true].all fun parent => judged parent 0 2 == some ([true, true], [true, true])
+#guard [false, true].all fun parent => judged parent 2 4 == some ([true, true], [false, false])
+
+/-! ## The judgments the acts alone do not make -/
+
+/-- Ask REF-4 in exactly the state before taking the run. The fixture
+array type has no fixed length, and the signature has no lower bound on
+it. A direct read gets its own value with no bound on its length.
+Through `a`, the place is outside the region observed by the parameter,
+so `refReadAt` cannot supply the base of the measure. -/
+def missingUpper (via : Bool) : Bool :=
+  let acts := bound via 2 4
+  let before := start.applyAll (acts.dropLast.dropLast)
+  let parent := if via then some "a" else none
+  let faults := judgeRange (ObligationProblem.derives (σ := σ)) before "r^" [] (.interval .contiguous "lo" "hi" parent)
+  faults.any fun fault => match via, fault with
+    | false, .obligation (.entails [] (.rel (.cmp .le _ (.measure _ "len")))) => true
+    | true, .unread "the length a run is formed in" => true
+    | _, _ => false
+
+#guard missingUpper false
+#guard missingUpper true
+
+open DeclaredPlaces Fixture
+
+/-- The source fragment has fixed arrays. Use a run parameter to test a
+length that the type does not fix, also after copying its reference. -/
+def needsLength (via : Bool) (clauses : List String) : String :=
+  let base := if via then "a" else "r"
+  StateJudgmentsProbe.fnProgram "part(r: &[u64]) -> made: u64 reads(r)" clauses
+    ((if via then ["let a = r;"] else []) ++ [s!"let s = &{base}^[2_u64..4_u64];", "return 0_u64;"])
+
+def boundJudged (via assumes : Bool) : Bool :=
+  let clauses := if assumes then ["requires 4_u64 <= r^.len"] else []
+  (treeOf (needsLength via clauses)).any fun tree =>
+    let c := symOf tree
+    let formed := (c.transfers srcDerives).any fun (_, _, acts) => acts.any fun
+      | .formRange .. | .slice .. => true
+      | _ => false
+    formed && match rangeRejections c srcDerives with
+      | [] => assumes
+      | [⟨_, .obligation _⟩] => !assumes
+      | _ => false
+
+#guard boundJudged false false && boundJudged true false
+#guard boundJudged false true && boundJudged true true
+
+open Probe.Calls in
+/-- The comparison at a call whose row writes `x`. Either the row reads
+`r.len`, the contract reads it, or neither does (as in `sharedArray`). -/
+def admitted (other : String) (reads requiresLen : Bool) : Bool :=
+  let row := (if reads then [ent .reads "r" [.measure "len"]] else []) ++ [ent .writes "x" []]
+  let reqs : List Probe.Calls.Clause := if requiresLen then [⟨[⟨"r", [.plain (.measure "len")]⟩]⟩] else []
+  let boundary := bnd [refP "x", refP "r"] row (reqs := reqs)
+  (eff5Check (overlapAt []) boundary { callee := "part", args := [.ref [loc "v"], .ref [loc other]] }).isNone
+
+#guard admitted "v" false false && !admitted "v" true false && !admitted "v" false true
+#guard admitted "w" true false && admitted "w" false true
+
+end OlderVersionRuns

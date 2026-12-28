@@ -183,10 +183,11 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   obtain ⟨a0, from0, last, to_, traced, begins, before, ⟨t, ends, moment, way, kept⟩, settles, follow, slots⟩ := h
   have begun : ∃ start' a0' from0', R.Begins src m prior s f start' a0' from0' ∧
       R.WayIn src f.readAct t ends start' a0' from0' start a0 from0 := ⟨start, a0, from0, begins, .nil start a0 from0⟩
+  have ends_ := way_traced reads joins ready arrives moment way rfl traced begun settles
   have took := joins.took s f ready arrives start from_ a0 from0 last to_ traced before
-    (stepWay_mono (fun _ _ _ => trivial) way) settles
-  refine ⟨to_, .settles m prior f last to_ (way_traced reads joins ready arrives moment way rfl traced begun settles)
-    (.inl ready) rfl settles (since t ends moment last (stepWay_last way)) took, follow, slots, ?_⟩
+    (stepWay_mono (fun _ _ _ => trivial) way) (traced_run ends_) settles
+  refine ⟨to_, .settles m prior f last to_ ends_ (.inl ready) rfl settles (since t ends moment last (stepWay_last way)) took,
+    follow, slots, ?_⟩
   intro n later g args acts info row reach
   obtain ⟨first, near, came⟩ := way_begins ex from_ row reach
   have reached : Reader.startReach (SPt.of g.point) (SPt.of f.point) = true := by
