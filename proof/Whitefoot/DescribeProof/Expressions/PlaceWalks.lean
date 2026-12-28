@@ -396,7 +396,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
       rw [walk] at stands ⊢
       exact .here stands ⟨.refl _, rfl, Nat.le_succ _⟩ (.nil _ _ _) rfl fun v _ _ =>
         .inr ⟨{ place := Place.binding f.readAct r }, rfl, .inl ⟨r, direct, root, rfl, [],
-          by rw [List.append_nil], fun _ _ => ⟨path, rfl⟩⟩⟩
+          by rw [List.append_nil], fun _ => path, fun _ _ => ⟨path, rfl⟩⟩⟩
     | cons k mid =>
       have no : ¬ isReferentStep k = true := by
         rw [(steps_shapes gives k List.mem_cons_self).not_referent]
