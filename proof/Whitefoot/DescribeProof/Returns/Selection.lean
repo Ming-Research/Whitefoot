@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.OwnProofs.ConstantsKept
@@ -62,8 +63,7 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args)
     {next : Machine SourcePt} {f : Frame SourcePt}
-    (ex : Execution (R.started src start received) env (next :: made :: earlier))
-    (apart : EntryComparedApart R src env start next (made :: earlier))
+    (sub : (next :: made :: earlier) <:+ prior) (entries : EveryDescribed EntryComparedApart)
     (bound : EntryRows.Bound next store f.act passed)
     (ready : Ready next s f) (arrives : Reader.Arrives (next :: made :: earlier) s f)
     (first : R.lastPoint src (made :: earlier) s f = none) (point : f.point = entry) :
@@ -71,6 +71,9 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
   letI := R.bodyTypes src
   obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
     continuation_arguments h covered free so passes row at_ given
+  have firstSo := soFar_before so sub
+  have ex := firstSo.execution
+  have apart := entries R w permits src env start received h free next (made :: earlier) firstSo
   have reach := newest_reached (execution_tail ex).2
   have plain := Others.ready_plain h free reach row.ready
   have begins : EntryCalls.Gives R src g.point false entry :=

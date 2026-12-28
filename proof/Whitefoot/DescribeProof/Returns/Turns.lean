@@ -66,6 +66,7 @@ theorem call_turns {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     let ms := turn m prior
     RunTo (R.started src start received) env ms prior.length ∧
     ms earlier.length = made ∧ ms later.length = n ∧ ms prior.length = m ∧ later.length < prior.length ∧
+    (ms (earlier.length + 1) :: made :: earlier) <:+ prior ∧
     stepBy (R.started src start received) env made s = some (ms (earlier.length + 1)) ∧
     CallWrites.DirectPath (R.started src start received) env s strand.frames.length (ms (earlier.length + 1)) n ∧
     ∀ i, earlier.length + 1 < i → i ≤ later.length → FrameReach.Deep (ms i) s strand.frames.length := by
@@ -74,7 +75,9 @@ theorem call_turns {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   have sub := returns.before.trans (List.suffix_cons m prior)
   have next : turn m prior (earlier.length + 1) = first := turn_eq (segment.starts.trans sub)
   refine ⟨turn_run ex, turn_eq (row.before.trans (List.suffix_cons m prior)), turn_eq sub,
-    turn_eq (List.suffix_refl _), last, next.symm ▸ step, next.symm ▸ path, ?_⟩
+    turn_eq (List.suffix_refl _), last, ?_, next.symm ▸ step, next.symm ▸ path, ?_⟩
+  · rw [next]
+    exact segment.starts.trans returns.before
   intro i gt le
   obtain ⟨l, there, len⟩ := turn_suffix m prior (Nat.le_trans le (Nat.le_of_lt last))
   exact segment.deep _ l (List.suffix_of_suffix_length_le there sub
