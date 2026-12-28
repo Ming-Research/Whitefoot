@@ -28,9 +28,9 @@ private def nextFrame (m : Machine SourcePt) : Bool :=
   match m.strand? [] with
   | none => false
   | some st =>
-    match st.frames with
-    | [] => false
-    | f :: _ => m.ended.isNone && st.pending.isEmpty && st.mode == .run && (entryOnly.nodeOf f.point).isNone
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ => m.ended.isNone && (entryOnly.nodeOf f.point).isNone
+    | _, _, _ => false
 
 example : ¬ RealizesProgram entryOnly.code entryOnly.env entryOnly.tc entryOnly.pr entryOnly.prog
     entryOnly.nodeOf entryOnly.val := by
@@ -47,15 +47,15 @@ example : ¬ RealizesProgram entryOnly.code entryOnly.env entryOnly.tc entryOnly
     · cases runs
     · rename_i st found
       split at runs
-      · cases runs
-      · rename_i f rest stack
-        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, List.isEmpty_iff, beq_iff_eq] at runs
-        obtain ⟨⟨⟨live, pending⟩, mode⟩, missing⟩ := runs
+      · rename_i f rest pending mode stack
+        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at runs
+        obtain ⟨live, missing⟩ := runs
         have running : RunningFrame entryOnly.code entryOnly.env m [] st f :=
           ⟨Reaches.tail (s := .strand []) (.refl _) step, live, found, pending, mode, rest, stack⟩
         obtain ⟨_, _, here, _⟩ := realizes_at real running
         rw [missing] at here
         cases here
+      · cases runs
 
 example : entryOnly.AgreedRun (Machine.start entryOnly.code) := by
   apply Realized.AgreedRun.start
