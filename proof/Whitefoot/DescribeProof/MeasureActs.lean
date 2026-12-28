@@ -73,7 +73,7 @@ theorem edit_context_at {α : Type} {body : Body α} {saved : Store} {act : Act 
     have mode := Option.isNone_iff_eq_none.mp held.1.1
     have eq := held.1.2
     subst ref
-    have projection : st.projectionOf r = none := by simp [State.projectionOf, formal, mode]
+    have projection : st.projectionOf r = none := by simp [State.projectionOf, formal, mode, guard, option_failure]
     rw [projection] at lands
     change p = ⟨z.root, z.path ++ q⟩ at lands
     rw [heldRowPlaces_ref] at member
@@ -92,7 +92,7 @@ theorem edit_context_at {α : Type} {body : Body α} {saved : Store} {act : Act 
   | range run es keys =>
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at held
     obtain ⟨⟨⟨mode, _⟩, _⟩, el, element, _⟩ := held
-    have projection : st.projectionOf r = some d.capture := by simp [State.projectionOf, formal, mode]
+    have projection : st.projectionOf r = some d.capture := by simp [State.projectionOf, formal, mode, guard]
     rw [projection] at lands
     obtain ⟨_, _, _, i, z', tail, savedCap, slot, rfl, location⟩ := lands
     cases Option.some.inj (cap.symm.trans savedCap)
@@ -101,6 +101,7 @@ theorem edit_context_at {α : Type} {body : Body α} {saved : Store} {act : Act 
       split at member
       · exact List.isEmpty_iff.mp (by assumption)
       · cases member
+    change p = z'.below tail at location
     exact range_edit_at value mode mem cat param whole slot element
       (range run es keys rfl i z' slot tail location el element) (location ▸ present) fit
 
