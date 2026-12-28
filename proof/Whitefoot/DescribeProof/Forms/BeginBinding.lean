@@ -37,9 +37,9 @@ theorem begin_binding_read (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {gua
     (events : RowEvent.accesses d.events = before ++ [last]) (mem : a ∈ before)
     (root : a.place.root = .binding d.f.act n) :
     ∃ (x : RowAccess d) (sa : SAccess Ty), x.access = a ∧ x.before = d.m.store ∧
-      x.atEvent [] (.atomicBegin n p guard) sa ∧
+      boundSoFar d.f.act x.prior = [] ∧ x.atEvent [] (.atomicBegin n p guard) sa ∧
       sa ∈ resolveAccesses d.widths d.context d.input p ∧ sa.place = none := by
-  obtain ⟨kind, x, sa, rfl, same, at', source⟩ := begin_read_at d only events mem
+  obtain ⟨kind, x, sa, rfl, same, refs, at', source⟩ := begin_read_at d only events mem
   have absent : sa.place = none := by
     cases place : sa.place with
     | none => rfl
@@ -47,7 +47,7 @@ theorem begin_binding_read (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {gua
       obtain ⟨_, typed⟩ := read_root at' kind place
       rw [root, RowShares.binder_untyped (d := d) (RowShares.binder_mem only)] at typed
       cases typed
-  refine ⟨x, sa, rfl, same, at', ?_, absent⟩
+  refine ⟨x, sa, rfl, same, refs, at', ?_, absent⟩
   rcases source with res | rfl
   · exact res
   · cases absent

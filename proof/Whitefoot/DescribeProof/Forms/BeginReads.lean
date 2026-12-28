@@ -20,7 +20,7 @@ theorem begin_read_at (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard : 
     (only : d.node.evs = [.atomicBegin n p guard]) {before : List Access} {last a : Access}
     (events : RowEvent.accesses d.events = before ++ [last]) (mem : a ∈ before) :
     a.kind = .read ∧ ∃ (x : RowAccess d) (sa : SAccess Ty), x.access = a ∧ x.before = d.m.store ∧
-      x.atEvent [] (.atomicBegin n p guard) sa ∧
+      boundSoFar d.f.act x.prior = [] ∧ x.atEvent [] (.atomicBegin n p guard) sa ∧
       (sa ∈ resolveAccesses d.widths d.context d.input p ∨
         sa = ⟨.read, resolve d.input p, false, some p, none⟩) := by
   let reads : List (SAccess Ty) := resolveAccesses d.widths d.context d.input p ++
@@ -47,9 +47,9 @@ theorem begin_read_at (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard : 
     rcases part with res | one
     · exact RowBinding.resolution_reads _ _ _ res
     · rw [one]
-  obtain ⟨_, records, path, count, _⟩ := read_prefix d .entry i allRead i (Nat.le_refl _)
+  obtain ⟨_, records, path, count, refs⟩ := read_prefix d .entry i allRead i (Nat.le_refl _)
   rw [show (RowEvent.accesses []).length = 0 from rfl, Nat.zero_add] at count
-  have unchanged := (x.path.same_cut d.f.point path (index.trans count.symm)).1
+  obtain ⟨unchanged, prior⟩ := x.path.same_cut d.f.point path (index.trans count.symm)
   have actual := x.access_get
   rw [events, index, List.getElem?_append_left lt, hi] at actual
   obtain ⟨pre, e, sa, at'⟩ := x.positions.1
@@ -58,7 +58,7 @@ theorem begin_read_at (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard : 
   have source : sa ∈ reads := List.mem_of_getElem? loc
   simp only [reads, List.mem_append, List.mem_singleton] at source
   have kind := (RowOwners.match_loc (x.positions.2 _ _ _ at').2.1).1
-  refine ⟨?_, x, sa, (Option.some.inj actual).symm, unchanged, ?_, source⟩
+  refine ⟨?_, x, sa, (Option.some.inj actual).symm, unchanged, by rw [prior]; exact refs, ?_, source⟩
   · rw [Option.some.inj actual, kind]
     rcases source with res | rfl
     · exact RowBinding.resolution_reads _ _ _ res
@@ -89,7 +89,7 @@ theorem begin_readable (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard :
     (events : RowEvent.accesses d.events = before ++ [last]) (mem : a ∈ before)
     (unheld : d.st.reach.holding = []) :
     a.kind = .read ∧ StrandLocal.Readable d.f.act.1 [] a.place.root := by
-  obtain ⟨kind, x, sa, rfl, same, at', _⟩ := begin_read_at d only events mem
+  obtain ⟨kind, x, sa, rfl, same, _, at', _⟩ := begin_read_at d only events mem
   have matched := (x.positions.2 _ _ _ at').2.1
   rw [same] at matched
   obtain ⟨_, l, _, hit⟩ := RowOwners.match_loc matched

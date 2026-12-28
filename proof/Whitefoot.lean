@@ -1625,6 +1625,7 @@ import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.FoundHandle
 import Whitefoot.DescribeProof.Forms.BeginReads
 import Whitefoot.DescribeProof.Forms.BeginBinding
+import Whitefoot.DescribeProof.Forms.BeginApart
 import Whitefoot.DescribeProof.Forms.Closed
 import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.Forms.HeldSlots
