@@ -75,7 +75,7 @@ starts. -/
 structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P)
     (p : Nat) : Prop where
   run : RunTo c env ms p
-  laid : Laid prog c r env
+  laid : Laid prog c r
   consts : ConstArgsUnwritten prog
   paths : PathsResolveByStep prog r
   cells : ∀ fn i, LawfulCells (r.states fn i).tc
@@ -263,28 +263,64 @@ theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : N
     exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches path (Nat.le_refl _))).1 s st fr gn i gf gb run at').2.1 _ s₀ st₀ g
       _ k w cv x ts us begins (H.run.reaches after path) at₀ node mem res res'⟩
 
-end
-
-theorem rowApartSound : RowApartSound := by
-  intro T K C P _ _ _ _ prog c r env e ms p accepted realized structural members supplied consts paths cells run kept
-    answers made passed s st fr fn i f running site hf
-  have H : Setting prog c r env e ms p :=
-    ⟨run, ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, kept, answers, made, passed⟩
-  obtain ⟨began, f', b, at_, reached⟩ := H.laid.began paths.selfTail run running site
+/-- Compare the entry call and each call that led to this frame, with
+their arguments recalled in the current store. -/
+theorem Setting.coversAt {e : EntryCall T} (H : Setting prog c r env e ms p)
+    {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K}
+    (running : RunningFrame c env (ms p) s st fr) (site : r.site fr.point = some (fn, i))
+    (hf : prog.fn? fn = some f) :
+    CoversApart (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) (r.val (ms p) fr) (ms p).store fr.act := by
+  obtain ⟨began, f', b, at_, reached⟩ := H.laid.began H.paths.selfTail H.run running site
   obtain rfl := Option.some.inj (hf.symm.trans at_.fn)
   have used : InUse c env ms p fr.act := by
     obtain ⟨_, _, here, _, _, rest, frames⟩ := running
     exact ⟨st, List.mem_of_find?_eq_some here, fr, by rw [frames]; exact List.mem_cons_self, .self⟩
-  have now : CoversApart (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) (r.val (ms p) fr) (ms p).store fr.act :=
-    covers_transfer (H.apart began (Nat.le_refl _) used s st fr i f b running rfl at_ reached) rfl
+  exact covers_transfer (H.apart began (Nat.le_refl _) used s st fr i f b running rfl at_ reached) rfl
       (fun _ _ _ ts _ _ res => ⟨ts, res, rfl, rfl⟩)
       fun _ _ _ _ _ _ hu => ⟨by rw [rootSel_recall]; exact hu,
         fun _ _ => (recall_self _).symm, fun _ _ => (recall_self _).symm⟩
-  exact rowApartOn now (fun _ _ _ _ _ root res => (paths.rooted _ _ _ _ res).trans root)
+
+/-- Where the covers are apart under a valuation, so are the places a node's
+answers across parameters separate. -/
+theorem Setting.rowsUnder {e : EntryCall T} (H : Setting prog c r env e ms p) {v : Valuation} {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} (running : RunningFrame c env (ms p) s st fr)
+    (site : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f)
+    (now : CoversApart (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) v (ms p).store fr.act) :
+    RowApartOn (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) v (ms p).store fr.act :=
+  rowApartOn now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
     (fun x a u v param opened hu hv =>
-      (kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
+      (H.kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
     fun a t a' t' u v one two ne hu hv =>
-      (kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv
+      (H.kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv
+
+theorem Setting.rows {e : EntryCall T} (H : Setting prog c r env e ms p) : KeptRowApartAt c env prog r (ms p) :=
+  fun _ _ _ _ _ _ running site hf => H.rowsUnder running site hf (H.coversAt running site hf)
+
+/-- The original row may specify a longer interval than the one left. -/
+theorem Setting.ranges {e : EntryCall T} (H : Setting prog c r env e ms p) (ordered : NoneTaken (ms p)) :
+    RowRangesApartHoldsAt c env prog r (ms p) := by
+  intro s st fr fn i f running site hf a b as bs X yes ha hb hx
+  have now := H.coversAt running site hf
+  have rows {p q : RPlace T} {ps qs : List (StepR T)} (says : rowApart f.boundary (r.states fn i) p q = true)
+      (hp : StepsReached p.steps ps) (hq : StepsReached q.steps qs) :=
+    separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
+      (fun x a u v param opened hu hv =>
+        (H.kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
+      (fun a t a' t' u v one two ne hu hv =>
+        (H.kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv)
+      (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) says hp hq
+  have pair : SeparateNow (r.states fn i).tc (r.val (ms p) fr) (ms p).store fr.act ⟨b.root, bs⟩ ⟨a.root, as⟩ :=
+    yes.elim (fun yes => (rows yes ha hb).2) (fun yes => (rows yes hb ha).1)
+  obtain ⟨one, two⟩ := pair X (.inr hx)
+  exact ⟨fun y hy => (one y hy).swap, two⟩
+
+end
+
+theorem rowApartSound : RowApartSound := by
+  intro T K C P _ _ _ _ prog c r env e ms p accepted realized structural members supplied consts paths cells run kept
+    answers made passed
+  exact (show Setting prog c r env e ms p from
+    ⟨run, ⟨accepted, realized.1, structural, members, supplied⟩, consts, paths, cells, kept, answers, made, passed⟩).rows
 
 end CallProof
 end Kernel

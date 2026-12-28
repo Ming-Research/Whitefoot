@@ -7,10 +7,11 @@ import Fixtures.CallPlaces
 # `ArgumentsStillSelect` applied to a program
 
 `main` makes a window `a` of four elements and calls `f(v: &a[i], w: &a)` with
-`i` 3. `f`'s first node appends to `w`, once or twice (`twice`), and its second
-reads `v`. Every premise of `ArgumentsStillSelect` is proved of this program at
-the machine after the appends, and the proved statement (`argumentsStillSelect`)
-is applied there: `v` is still what `a[i]` selects.
+`i` 3. `f`'s first node appends to `w`, once or twice (`twice`), its second
+reads `v`, and its third returns to `main`. Every premise of
+`ArgumentsStillSelect` is proved of this program at each machine up to the
+return, and the proved statement (`argumentsStillSelect`) is applied there: after
+the appends, `v` is still what `a[i]` selects.
 
 The code runs in one strand and reads no input, so every machine an execution
 reaches is one of its run (`reaches_nthRoot`), and the kernel decides each
@@ -143,7 +144,7 @@ theorem not_reference : ¬ L6Stuck "not a reference" := by unfold L6Stuck; decid
 /-! ## The run -/
 
 /-- The machine after `k` steps. The call begins `f` at step 2, and the appends
-are step 3. -/
+are step 3. `f` returns in step 5. -/
 abbrev ms (twice : Bool) : Nat → Machine Pt := nthRoot (code twice) {}
 
 /-- The frame at the head of the one strand. -/
@@ -224,29 +225,30 @@ theorem begins_at {twice : Bool} {m₀ m₁ : Machine Pt} {s : StrandId} {st : S
     exact absurd e (fresh z hz f' hf')
   · exact ⟨rfl, rfl, e, rfl⟩
 
-theorem later_longer (twice : Bool) : ∀ k < 9,
-    (ms twice 3).trace.toList.length < (ms twice k).trace.toList.length ∨ k ≤ 3 := by
+theorem later_more (twice : Bool) : ∀ k < 9, (ms twice 5).taken < (ms twice k).taken ∨ k ≤ 5 := by
   cases twice <;> decide +kernel
 
-/-- An execution that reaches machine 3 passes only the machines before it. -/
-theorem turn_of {twice : Bool} {n : Machine Pt} (start : Reaches (code twice) {} (Machine.start (code twice)) n)
-    (on : Reaches (code twice) {} n (ms twice 3)) : ∃ k, k < 4 ∧ n = ms twice k := by
+/-- An execution that reaches a machine up to the return passes only those. -/
+theorem turn_of {twice : Bool} {n : Machine Pt} {N : Nat} (upto : N ≤ 5)
+    (start : Reaches (code twice) {} (Machine.start (code twice)) n)
+    (on : Reaches (code twice) {} n (ms twice N)) : ∃ k, k < 6 ∧ n = ms twice k := by
   obtain ⟨k, le, rfl⟩ := reaches_nthRoot (rooted twice) start 0 (Nat.zero_le _) rfl
-  rcases later_longer twice k (Nat.lt_succ_of_le le) with long | le
-  · exact absurd (prefix_of_reaches start on).length_le (Nat.not_le_of_lt long)
+  rcases later_more twice k (Nat.lt_succ_of_le le) with more | le
+  · exact absurd (StrandSteps.taken_le start (reaches_append on (nthRoot_le (code twice) {} upto)))
+      (Nat.not_le_of_lt more)
   · exact ⟨k, Nat.lt_succ_of_le le, rfl⟩
 
-theorem steps_on (twice : Bool) : ∀ k < 3, (stepBy (code twice) {} (ms twice k) []).isSome = true := by
+theorem steps_on (twice : Bool) : ∀ k < 5, (stepBy (code twice) {} (ms twice k) []).isSome = true := by
   cases twice <;> decide +kernel
 
-theorem steps (twice : Bool) (k : Nat) (lt : k < 3) :
+theorem steps (twice : Bool) (k : Nat) (lt : k < 5) :
     stepBy (code twice) {} (ms twice k) [] = some (ms twice (k + 1)) := by
   obtain ⟨m, step⟩ := Option.isSome_iff_exists.mp (steps_on twice k lt)
   have next : ms twice (k + 1) = m := nextRoot_some step
   rw [next]
   exact step
 
-theorem run_to (twice : Bool) : RunTo (code twice) {} (ms twice) 3 :=
+theorem run_to (twice : Bool) : RunTo (code twice) {} (ms twice) 5 :=
   ⟨rfl, fun k lt => ⟨.strand [], steps twice k lt⟩⟩
 
 theorem acts_of {m : Machine Pt} {act : ActId} (h : m.hasFrame act) : act ∈ acts m := by
@@ -491,29 +493,29 @@ def calm (m : Machine Pt) : Bool := m.strands.all fun st =>
   | .atomic .. => false
   | _ => true
 
-theorem local_rows (twice : Bool) : ∀ k < 4, rowsStayLocalAt (code twice) {} (ms twice k) = true ∧
+theorem local_rows (twice : Bool) : ∀ k < 6, rowsStayLocalAt (code twice) {} (ms twice k) = true ∧
     readsNoInput (code twice) (ms twice k) = true ∧ calm (ms twice k) = true := by
   cases twice <;> decide +kernel
 
-theorem stay_local (twice : Bool) : RowsStayLocalIn (code twice) {} (ms twice 3) := by
+theorem stay_local (twice : Bool) {N : Nat} (upto : N ≤ 5) : RowsStayLocalIn (code twice) {} (ms twice N) := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro m₀ st f callers s' evs ctl took hst hmode hp hf hrow
     obtain ⟨reach, m₁, step, rest⟩ := took
-    obtain ⟨k, lt, rfl⟩ := turn_of reach (.step _ _ _ (.strand st.id) step rest)
+    obtain ⟨k, lt, rfl⟩ := turn_of upto reach (.step _ _ _ (.strand st.id) step rest)
     obtain ⟨loc_, reads, _⟩ := local_rows twice k lt
     have hsrc := rowsStayLocalAt_row loc_ hst hmode hp hf hrow (by simp [step])
     exact rowSources_of_rowSourcesB hsrc (PremisesWalked.readsInputs_ctl reads hst hf hrow)
   · intro m₀ m₁ st k dest writes next reach hstep rest hst hmode
-    obtain ⟨k, lt, rfl⟩ := turn_of reach (.step _ _ _ (.host st.id) hstep rest)
+    obtain ⟨k, lt, rfl⟩ := turn_of upto reach (.step _ _ _ (.host st.id) hstep rest)
     have h1 := List.all_eq_true.mp (local_rows twice k lt).2.1 st (List.mem_of_find?_eq_some hst)
     simp [hmode] at h1
   · intro m₀ st f callers o hd seen next p took hst hmode _ _ _
     obtain ⟨reach, m₁, step, rest⟩ := took
-    obtain ⟨k, lt, rfl⟩ := turn_of reach (.step _ _ _ (.strand st.id) step rest)
+    obtain ⟨k, lt, rfl⟩ := turn_of upto reach (.step _ _ _ (.strand st.id) step rest)
     have h1 := List.all_eq_true.mp (local_rows twice k lt).2.2 st hst
     simp [hmode] at h1
   · intro m₀ st f callers o hd seen next b reads pass hst hmode _ _ _
-    obtain ⟨k, lt, rfl⟩ := turn_of pass.1 pass.2
+    obtain ⟨k, lt, rfl⟩ := turn_of upto pass.1 pass.2
     have h1 := List.all_eq_true.mp (local_rows twice k lt).2.2 st hst
     simp [hmode] at h1
 
@@ -527,7 +529,7 @@ def stays (m m' : Machine Pt) : Bool :=
         decide (m'.store.root? (.binding a x) = m.store.root? (.binding a x))
     | _ => true
 
-theorem all_stay (twice : Bool) : ∀ q < 4, ∀ q' < 4, q ≤ q' → stays (ms twice q) (ms twice q') = true := by
+theorem all_stay (twice : Bool) : ∀ q < 6, ∀ q' < 6, q ≤ q' → stays (ms twice q) (ms twice q') = true := by
   cases twice <;> decide +kernel
 
 theorem root_none {s : Store} {R : Root} (h : ∀ e ∈ s.roots, e.1 ≠ R) : s.root? R = none := by
@@ -555,7 +557,7 @@ def bare (m : Machine Pt) (now : Store) : Bool := m.store.roots.all fun e => mat
       | _ => false
   | _ => true
 
-theorem all_bare (twice : Bool) : ∀ q < 4, ∀ q' < 4, bare (ms twice q) (ms twice q').store = true := by
+theorem all_bare (twice : Bool) : ∀ q < 6, ∀ q' < 6, bare (ms twice q) (ms twice q').store = true := by
   cases twice <;> decide +kernel
 
 theorem referent_bare {m : Machine Pt} {now : Store} (h : bare m now = true) {act : ActId} {x : String} {u : Sel}
@@ -575,21 +577,21 @@ theorem referent_bare {m : Machine Pt} {now : Store} (h : bare m now = true) {ac
     exact ⟨by simpa using two, d, y, rfl⟩
   | _ => simp [e] at two
 
-theorem references (twice : Bool) : ReferencesKept (code twice) {} prog real (ms twice) 3 where
-  entries q q' act x le upto has has' :=
-    entry_kept (all_stay twice q (by omega) q' (by omega) le) (acts_of has) (acts_of has') x
+theorem references (twice : Bool) {N : Nat} (le : N ≤ 5) : ReferencesKept (code twice) {} prog real (ms twice) N where
+  entries q q' act x ordered upto has has' :=
+    entry_kept (all_stay twice q (by omega) q' (by omega) ordered) (acts_of has) (acts_of has') x
   referents q q' act x u hq hq' _ hu :=
     CallProof.roots_imp (referent_bare (all_bare twice q (by omega) q' (by omega)) hu) fun _ h => h.1
   members j s st g act gn k gf gb x u begins _ at₀ node _ := by
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
 
-theorem no_members (twice : Bool) : ∀ q < 4, (ms twice q).members.isEmpty = true := by
+theorem no_members (twice : Bool) : ∀ q < 6, (ms twice q).members.isEmpty = true := by
   cases twice <;> decide +kernel
 
-theorem in_order (twice : Bool) : NoneTaken (ms twice 3) := by
+theorem in_order (twice : Bool) {k : Nat} (le : k ≤ 5) : NoneTaken (ms twice k) := by
   intro y hy
-  rw [List.isEmpty_iff.mp (no_members twice 3 (by decide))] at hy
+  rw [List.isEmpty_iff.mp (no_members twice k (Nat.lt_succ_of_le le))] at hy
   cases hy
 
 /-- A judge and a reading of the program's sites. It has none. -/
@@ -614,25 +616,26 @@ def reading : RunReading Pt Unit FTy where
   val := real.val
   targets := fun _ _ _ => none
 
-theorem no_launch {twice : Bool} {j : Nat} {s : StrandId} {st : Strand Pt} {g : Frame Pt} {y : StrandId}
-    {key : MemberKey} (h : MemberBegins (code twice) {} (ms twice) 3 j s st g y key) : False := by
+theorem no_launch {twice : Bool} {j N : Nat} (upto : N ≤ 5) {s : StrandId} {st : Strand Pt} {g : Frame Pt} {y : StrandId}
+    {key : MemberKey} (h : MemberBegins (code twice) {} (ms twice) N j s st g y key) : False := by
   have mem := h.listed
   have lt := h.lt
   rw [List.isEmpty_iff.mp (no_members twice (j + 1) (by omega))] at mem
   cases mem
 
 /-- The execution takes no permission, so it says nothing of a run. -/
-theorem runs_read (twice : Bool) : RunsRead (code twice) {} prog real judge reading (ms twice) 3 where
+theorem runs_read (twice : Bool) {N : Nat} (le : N ≤ 5) :
+    RunsRead (code twice) {} prog real judge reading (ms twice) N where
   viewed _ _ _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
   separates _ _ _ _ _ _ _ _ _ _ taken := by cases taken
   judged _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
-  listed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
-  calls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
-  waits _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  listed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch le begins).elim
+  calls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch le begins).elim
+  waits _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch le begins).elim
   opens _ _ _ _ _ _ _ _ yes := by cases (show false = true from yes)
-  passes _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  passes _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch le begins).elim
 
-theorem states_held (twice : Bool) : ∀ q, q ≤ 3 → PassedStatesHeldAt (code twice) {} real (ms twice) q := by
+theorem states_held (twice : Bool) : ∀ q, q ≤ 5 → PassedStatesHeldAt (code twice) {} real (ms twice) q := by
   intro p hp q act x u le _ hu y _ h _ _
   refine ⟨fun _ => CallProof.roots_imp (referent_bare (all_bare twice q (by omega) q (by omega)) hu)
     fun R h o e => ?_, fun s fn i a v _ _ opened _ => ?_⟩
@@ -691,7 +694,7 @@ theorem f_boundary : boundaryOf prog callsDirect.callee = some fFn.boundary := b
   rw [show prog.fn? callsDirect.callee = some fFn from f_fn]
   rfl
 
-theorem passed_stand (twice : Bool) : PassedPathsStandAt (code twice) {} prog real (ms twice 3) := by
+theorem passed_stand (twice : Bool) (n : Machine Pt) : PassedPathsStandAt (code twice) {} prog real n := by
   intro m₀ s st g m₁ act gn k gf gb site callee begins _ at₀ node bound
   obtain ⟨rfl, rfl, rfl, rfl⟩ := begins_at begins
   obtain ⟨rfl, rfl, rfl⟩ := call_at at₀ node
@@ -756,7 +759,7 @@ theorem keeps_of {st st' : Store} {w : Place} (h : keepsStorage st st' w = true)
       | _ => cases parts
 
 theorem window_kept (twice : Bool) :
-    ∀ q < 3, keepsStorage (ms twice q).store (ms twice (q + 1)).store (v ([], 0) "a") = true := by
+    ∀ q < 5, keepsStorage (ms twice q).store (ms twice (q + 1)).store (v ([], 0) "a") = true := by
   cases twice <;> decide +kernel
 
 theorem first_step {l : Loc FTy} {step : StepR FTy} {ts ss : List (StepR FTy)} {root : SRoot}
@@ -805,7 +808,7 @@ theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
   rfl
 
 theorem changes (twice : Bool) :
-    ∀ q, q < 3 → StorageChangesNamedAt (code twice) {} prog real entryCall (ms twice) q := by
+    ∀ q, q < 5 → StorageChangesNamedAt (code twice) {} prog real entryCall (ms twice) q := by
   intro q lt act w _ storage
   obtain rfl := storage_at storage
   exact .inl fun _ _ => keeps_of (window_kept twice q lt)
@@ -866,21 +869,23 @@ theorem answers (twice : Bool) (n : Machine Pt) : AnswersHoldAt (code twice) {} 
   obtain ⟨rfl, rfl⟩ := call_turn run (one _ (siteIn_mem layout fr.point ("main", 1) site) rfl)
   exact answered twice
 
-theorem frames_held (twice : Bool) : ∀ q < 4, ∀ y ∈ (ms twice q).strands, ∀ h ∈ y.frames,
+theorem frames_held (twice : Bool) : ∀ q < 6, ∀ y ∈ (ms twice q).strands, ∀ h ∈ y.frames,
     heldWellFormed (ms twice q).store h.act = true := by
   cases twice <;> decide +kernel
 
 /-! ## The statement, applied -/
 
-/-- `ArgumentsStillSelect` at the machine after `f`'s appends, one and two in
-one node: no premise is left. -/
-theorem kept (twice : Bool) :
-    ArgumentsStillSelectAt (code twice) {} prog real entryCall (ms twice) 3 :=
-  CallProof.argumentsStillSelect FTy Clause Rows Pt Unit prog (code twice) real {} entryCall judge reading (ms twice) 3
+/-- `ArgumentsStillSelect` at each machine up to the return, `f`'s appends one
+and two in one node: no premise is left. -/
+theorem kept (twice : Bool) {N : Nat} (le : N ≤ 5) :
+    ArgumentsStillSelectAt (code twice) {} prog real entryCall (ms twice) N :=
+  CallProof.argumentsStillSelect FTy Clause Rows Pt Unit prog (code twice) real {} entryCall judge reading (ms twice) N
     accepted (realizes twice) (structural twice) (members twice) (supplied twice) consts resolved
-    (fun _ _ => lawful) no_summary (values twice) (made twice) (run_to twice) (stay_local twice) (references twice)
-    (fun _ _ taken => by cases taken) (runs_read twice) (passed_stand twice) (states_held twice) (changes twice)
-    (fun q le => frames_held twice q (Nat.lt_succ_of_le le))
+    (fun _ _ => lawful) no_summary (values twice) (made twice) ((run_to twice).before le)
+    (stay_local twice le) (references twice le) (fun _ _ taken => by cases taken) (runs_read twice le)
+    (passed_stand twice _) (fun q upto => states_held twice q (Nat.le_trans upto le))
+    (fun q lt => changes twice q (Nat.lt_of_lt_of_le lt le))
+    (fun q upto => frames_held twice q (Nat.lt_succ_of_le (Nat.le_trans upto le)))
     (fun n _ => ⟨positions_kept twice n, states_missed twice n, states_apart twice n⟩)
     (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers twice n))
 
@@ -944,10 +949,16 @@ theorem element_kept (twice : Bool) : ∃ ch,
     ⟨by rw [head_call]; rfl, main_fn, rfl⟩
   have at_ : AtNode prog real (head (ms twice 3)).point "f" 1 fFn fBody :=
     ⟨by cases twice <;> decide +kernel, f_fn, rfl⟩
-  obtain ⟨_, ch, named, still⟩ := ((kept twice).called _ used 3 [] st (head (ms twice 3)) "f" 1 fFn fBody
-    (Nat.le_refl _) run rfl at_).1 1 [] st₁ (head (ms twice 1)) "main" 1 mainFn mainBody callsDirect begins
+  obtain ⟨_, ch, named, still⟩ := ((kept twice (N := 3) (by decide)).called _ used 3 [] st (head (ms twice 3)) "f" 1
+    fFn fBody (Nat.le_refl _) run rfl at_).1 1 [] st₁ (head (ms twice 1)) "main" 1 mainFn mainBody callsDirect begins
       (by decide) at₀ rfl rfl
   rw [act] at named still
-  exact ⟨ch, named, refers, (still false (par "v") "v" _ (by decide +kernel) rfl refers).2.2 (.inr (in_order twice))⟩
+  exact ⟨ch, named, refers,
+    (still false (par "v") "v" _ (by decide +kernel) rfl refers).2.2 (.inr (in_order twice (by decide)))⟩
+
+-- The return restores the original caller with the extended window.
+#guard (head (ms false 4)).point == (1, 2) && (head (ms false 4)).act == ([], 1) &&
+  (head (ms false 5)).point == (0, 2) && (head (ms false 5)).act == ([], 0) &&
+  descriptor (ms false 5).store (v ([], 0) "a") == some (5, 0, 6)
 
 end ArgumentPathCases.Applied

@@ -69,15 +69,6 @@ theorem entry_holds {u : Sel} (h : rootSel m act (.refParam x) = some u) {R : Ro
     cases none_ _ e
   · cases h
 
-theorem extend_inj {l : Loc T} {us vs : List (StepR T)} (h : l.extend us = l.extend vs) : us = vs := by
-  cases l with
-  | path p =>
-    have h : p.steps ++ us = p.steps ++ vs := congrArg RPlace.steps (Loc.path.inj h)
-    exact List.append_cancel_left h
-  | cover a t s measured =>
-    have h : s ++ us = s ++ vs := (Loc.cover.inj h).2.2.1
-    exact List.append_cancel_left h
-
 theorem held_plain [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel} {l : Loc T}
     (held : l.heldAt tc val m act targets = true) : .deref ∉ l.allSteps := by
   cases l with
@@ -142,7 +133,8 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
 structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
     Prop where
   run : RunTo c env ms p
-  laid : Laid prog c r env
+  laid : Laid prog c r
+  destinations : ∀ q, q < p → DestinationsRealizedAt c env prog r (ms q)
   paths : PathsResolveByStep prog r
   unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
   refs : ReferencesKept c env prog r ms p

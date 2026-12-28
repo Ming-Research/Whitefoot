@@ -74,7 +74,7 @@ theorem Began.launched (run : RunTo c env ms n) {t j : Nat} {act : ActId} {fn gn
     exact (at₀.same at₁).1
 
 /-- A frame that launches a taken run stands at a node that makes no call. -/
-theorem MemberLaunch.node (laid : Laid prog c r env) (paths : PathsResolveByStep prog r) (run : RunTo c env ms n)
+theorem MemberLaunch.node (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (run : RunTo c env ms n)
     {j : Nat} {st : Strand P} {g : Frame P} {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
     {y : StrandId} {key : MemberKey} (h : MemberLaunch c env ms n j st g members cells next y key) :
     ∃ gn k gf gb, AtNode prog r g.point gn k gf gb ∧ k ∈ reachableVertices gb ∧ (gb.node k).callSite? = none := by

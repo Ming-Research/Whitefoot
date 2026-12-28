@@ -115,6 +115,11 @@ theorem running_allocated {s : StrandId} {st : Strand P} {f : Frame P} (run : Ru
   obtain ⟨reach, _, look, _, _, rest, frames⟩ := run
   exact frame_allocated reach (List.mem_of_find?_eq_some look) (head_framed frames)
 
+theorem running_mem {s : StrandId} {st : Strand P} {fr : Frame P} (run : RunningFrame c env m s st fr) :
+    st ∈ m.strands ∧ fr ∈ st.frames := by
+  obtain ⟨_, _, look, _, _, rest, frames⟩ := run
+  exact ⟨List.mem_of_find?_eq_some look, by rw [frames]; exact List.mem_cons_self⟩
+
 theorem running_has {s : StrandId} {st : Strand P} {f : Frame P} (run : RunningFrame c env m s st f) :
     m.hasFrame f.act := by
   obtain ⟨_, _, look, _, _, rest, frames⟩ := run
