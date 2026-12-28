@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.CallLanding
+import Whitefoot.DescribeProof.ListLanding
 import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.Forms.Start
@@ -66,11 +66,20 @@ theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
 
 /-- The position before the call, the statement evaluated there and
 the result places. The machine resumes at the statement's successor. -/
+def StatementDelivery (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (t : Tree)
+    (act : ActId) (dests : List Place) (resume : SourcePt) (ed : SymEdge σ) (c : SymCall σ) : Prop :=
+  ∃ s rd fuel l, Rowed f pt t s ∧ Landed prm src f pt.pos s l ∧ l.Dests act pt.pos s dests ∧
+    l.next.map (pointOf f.name) = some resume ∧ EdgeLands rd fuel f { pt with phase := 0 } s l ed c
+
+/-- A call returns either to a statement continuation or to the next
+stage of a list of return expressions. -/
 def Delivered (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (t : Tree)
     (act : ActId) (dests : List Place) (entry resume : SourcePt) (ed : SymEdge σ) (c : SymCall σ) : Prop :=
   EntryOf prm src f.name entry c.info.callee ∧
-  ∃ s rd fuel l, Rowed f pt t s ∧ Landed prm src f pt.pos s l ∧ l.Dests act pt.pos s dests ∧
-    l.next.map (pointOf f.name) = some resume ∧ EdgeLands rd fuel f { pt with phase := 0 } s l ed c
+    (StatementDelivery prm src f pt t act dests resume ed c ∨
+      ∃ xs i second, listStage? prm src f.name t.stmt pt.phase = some (xs, i, second) ∧
+        dests = [listSlot act i] ∧ resume = { pt with phase := afterListed xs.length i } ∧
+        ListLanding f pt xs i ed c)
 
 private theorem more_leaves {rd : ActReads σ} {fuel : Nat} {l : Landing}
     (h : EdgeLands rd fuel f { pt with phase := 0 } s l ed c) (held : List (String × String))
@@ -94,10 +103,13 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
     (edge : ed ∈ symEdgesOf prm sp src f pt) (called : ed.call = some c) :
     Delivered prm src f pt t act dests entry resume ed c := by
   rcases symEdges_sited stands edge (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨five, _⟩ | ⟨stage, stmt, rowed, _⟩
+    ⟨five, _⟩ | ⟨stage, stmt, rowed, _⟩ | ⟨xs, i, second, stage⟩
   · unfold sourceRowOf at ran
     obtain ⟨_, _, eq⟩ := InPlaceCalls.sourceRow_joins five ran
     cases eq
+  swap
+  · obtain ⟨body, result⟩ := stage_lands found named caller stands ran edge called stage
+    exact ⟨body, .inr ⟨xs, i, second, stage, result⟩⟩
   have one := rowed_side derived rowed
   obtain ⟨pi, info, st, sc, following⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧
       pi.scope = scopeAt f pt.pos ∧ pi.next = followingWith f.body pt.pos := by
@@ -120,7 +132,7 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
     obtain ⟨fn, pos, phase, own⟩ := pt
     dsimp only at zero
     subst phase
-    exact ⟨body, _, _, _, l, .inl ⟨rfl, none_, rfl⟩, landed, places, next, result⟩
+    exact ⟨body, .inl ⟨_, _, _, l, .inl ⟨rfl, none_, rfl⟩, landed, places, next, result⟩⟩
   · have on_ : partMove? pi.scope pi.stmt = some m := by rw [sc, st]; exact moved
     simp only [on_, second, show afterPartMove ≠ 0 by decide, ↓reduceIte] at ran
     simp only [moved, second, show (afterPartMove == 0) = false by decide, beq_self_eq_true,
@@ -137,8 +149,8 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
       obtain ⟨body, l, landed, places, next, result⟩ := statement_lands (pt := { pt with phase := 0 })
         (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })
         named caller rfl following one ran hx cx
-      exact ⟨body, _, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)
-        (fun x mem => ⟨t, m, stands, moved, x.1, mem⟩)⟩
+      exact ⟨body, .inl ⟨_, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)
+        (fun x mem => ⟨t, m, stands, moved, x.1, mem⟩)⟩⟩
 
 private theorem partition_tail {α : Type} (p : α → Bool) (xs ys : List α) (b : Bool)
     (first : ∀ x ∈ xs, p x = false) (last : ∀ y ∈ ys, p y = b) :
@@ -226,7 +238,10 @@ theorem Delivered.destination (named : pt.fn = f.name) (stands : stmtAt f.body p
       followingWith f.body pos = some target ∧
       leavingRootsBy posInfo f pt.pos 0 target.1.1 target.1.2 = [] ∧
       leavesAtomic f.body pt.pos target.1.1 target.1.2 = true := by
-  obtain ⟨s, rd, fuel, l, _, landed, _, next, result⟩ := h.2
+  rcases h.2 with ordinary | ⟨_, _, _, _, _, rfl, list⟩
+  swap
+  · exact .inl list.destination
+  obtain ⟨s, rd, fuel, l, _, landed, _, next, result⟩ := ordinary
   obtain ⟨q, at_, dst, _⟩ := result.goes
   rw [at_, Option.map_some] at next
   have finish (stays : throughCompletion f.body pt.pos 0 q = q) : ed.dst = resume := by
@@ -266,10 +281,10 @@ theorem Delivered.destination (named : pt.fn = f.name) (stands : stmtAt f.body p
 /-- The machine waits for a separate row to release the caller's
 bindings. Even when a result is discarded, the row that discards it
 still runs inside the scope of the call. -/
-theorem Delivered.inside (stands : stmtAt f.body pt.pos = some t)
-    (h : Delivered prm src f pt t act dests entry resume ed c) :
+theorem StatementDelivery.inside (stands : stmtAt f.body pt.pos = some t)
+    (h : StatementDelivery prm src f pt t act dests resume ed c) :
     leavingRootsBy posInfo f pt.pos 0 resume.pos resume.phase [] = [] := by
-  obtain ⟨s, _, _, l, rowed, landed, _, next, _⟩ := h.2
+  obtain ⟨s, _, _, l, rowed, landed, _, next, _⟩ := h
   have same : s.prod = t.stmt.prod := by
     rcases rowed with ⟨_, _, rfl⟩ | ⟨_, _, moved, rfl⟩
     · rfl
@@ -302,7 +317,7 @@ theorem Delivered.inside (stands : stmtAt f.body pt.pos = some t)
     have own : SiteResume.arriving f pt.pos 15 = rootsBefore f pt.pos := by
       obtain ⟨i, info, _, here, header⟩ := SiteResume.call_scope stands expr
       change pointScopeBy posInfo f pt.pos 15 = _
-      simp [pointScopeBy, info, here, header, leavePhase]
+      simp [pointScopeBy, info, header, leavePhase]
     rw [own]
     exact List.filter_eq_nil_iff.mpr fun b hb => by simpa using hb
   | released kind =>
@@ -315,6 +330,18 @@ theorem Delivered.inside (stands : stmtAt f.body pt.pos = some t)
       SiteResume.point_scope stands expr (.inr (.inr rfl))
     rw [own]
     exact List.filter_eq_nil_iff.mpr fun b hb => by simpa using hb
+
+theorem Delivered.properties (h : Delivered prm src f pt t act dests entry resume ed c) :
+    ArgumentActs ed.acts ∧ ed.exit = none ∧ (t.stmt.prod = "atomic_stmt" → pt.phase = 0 → False) := by
+  rcases h.2 with ⟨_, _, _, _, rowed, took, _, _, result⟩ | ⟨_, _, _, stage, _, _, list⟩
+  · refine ⟨result.arguments, result.continues, fun atomic zero => ?_⟩
+    rcases rowed with ⟨_, _, rfl⟩ | ⟨second, _⟩
+    · exact took.not_atomic atomic
+    · rw [zero] at second
+      cases second
+  · refine ⟨list.arguments, list.continues, fun atomic _ => ?_⟩
+    rw [(stage_facts stage).1] at atomic
+    cases atomic
 
 /-- The continuation of a call that enters a body comes from a live
 edge of the caller. An exit's in-place call cannot supply this row. -/
@@ -343,17 +370,14 @@ theorem body_edge {R : Reader} {program : SourceProgram} (accepts : R.Accepts pr
   · rw [row] at ran
     have landed := source_lands here.fn_ here.named here.caller here.stands
       (RootTypes.stmt_derived reads here.mem here.stands) ran at_ called
-    obtain ⟨stmt, rd, fuel, l, rowed, took, _, _, result⟩ := landed.2
-    have live := (edge_live accepts reads here.caller here.state here.fn_ at_ result.continues).2.2
+    obtain ⟨_, continues, plain⟩ := landed.properties
+    have live := (edge_live accepts reads here.caller here.state here.fn_ at_ continues).2.2
     refine ⟨?_, edge, live, source, call, called, landed, ?_⟩
     · rw [(SourcePt.reading_plain here.caller).2.1]
       apply Opening.opens_away reads here.mem here.named
       intro atomic zero
       simp only [prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
-      rcases rowed with ⟨_, _, rfl⟩ | ⟨second, _⟩
-      · exact took.not_atomic atomic
-      · rw [zero] at second
-        cases second
+      exact plain atomic zero
     · have route := (call_route accepts reads here.mem live called).1
       rw [source] at route
       exact route

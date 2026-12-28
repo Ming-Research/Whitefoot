@@ -268,7 +268,7 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
     rw [named] at h
     cases c with
     | call entry args dests resume =>
-      obtain ⟨e, listed, enters⟩ := h
+      obtain ⟨e, listed, enters, _⟩ := h
       rw [sc] at listed
       rw [st, named] at stage
       exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩

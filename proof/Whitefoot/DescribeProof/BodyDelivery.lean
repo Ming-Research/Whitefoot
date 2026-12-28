@@ -70,8 +70,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   have post := gives s f ready arrives made earlier g strand store events entry given dests resume row
     _ _ _ _ st inputs a1 args at_ argued a2 params result atEnd k rs kept
   have returned := (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2.2
-  obtain ⟨_, _, _, _, _, _, _, _, edge⟩ := landed.2
-  have follow := ReturnVersions.arguments_follow h covered formed free so row at_ edge.arguments initial windows
+  have follow := ReturnVersions.arguments_follow h covered formed free so row at_ landed.properties.1 initial windows
     (params := params) (result := result) (a2 := a2) (fun v hv cov => (returned v hv cov).1)
   obtain ⟨frame, _, moment, _⟩ := returned_writes h free so.execution ready arrives row kept.ends
   have dst : e.dst = resume := by

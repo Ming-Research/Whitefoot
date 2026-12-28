@@ -1624,6 +1624,7 @@ import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.CallLanding
+import Whitefoot.DescribeProof.ListLanding
 import Whitefoot.DescribeProof.BodyEdges
 import Whitefoot.DescribeProof.BlockBindings
 import Whitefoot.DescribeProof.DeliveryScope
