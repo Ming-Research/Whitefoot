@@ -110,6 +110,12 @@ theorem traced_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.se
   | [] => h
   | m :: more => .later m (more ++ ms) p a inputs (traced_later h more)
 
+theorem walked_later {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
+    {inputs : SValuation → Prop} {ms : List (Machine SourcePt)} (h : R.Walked src s act ms p a inputs) :
+    ∀ more : List (Machine SourcePt), R.Walked src s act (more ++ ms) p a inputs
+  | [] => h
+  | m :: more => .later m (more ++ ms) p a inputs (walked_later h more)
+
 /-! ## No permission taken before -/
 
 /-- An execution up to a machine took no group's permission where it took none

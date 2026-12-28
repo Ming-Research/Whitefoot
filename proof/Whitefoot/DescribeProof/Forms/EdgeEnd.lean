@@ -151,7 +151,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
   unfold Reader.EdgeTakenBy
   rw [near, dst, same]
   refine ⟨fn, e, st0, made, (extra ++ roots).map Act.leave, a, out, fn_, edge_, rfl, noCall, noExit,
-    going.along.state, going.along.stands, started, closes.gives, going.acts, going.along.taken,
+    going.along.state, going.along.walk, started, closes.gives, going.acts, going.along.taken,
     fun root mem pos => going.early root mem fn fn_ pos, fun root mem o at_ => ?_,
     end_holds left closes.places closes.empty closes.away, fun gone' perm => ?_, fun next state r mem ended => ?_,
     fun r _ => going.places r, fun r mem => ?_, ?_, fun v holds covers => ?_⟩

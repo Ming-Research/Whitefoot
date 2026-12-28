@@ -79,10 +79,10 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
   have reach := newest_reached ex
   have caller := Others.ready_plain h free reach row.ready
   have formed := acceptedCodeFormed R src h.accepts h.reads
-  obtain ⟨inputs, traced, _⟩ := (so.before _ row.before).1 s g row.ready
+  obtain ⟨inputs, walked, _⟩ := (so.before _ row.before).1 s g row.ready
     (SiteCode.has_of_ran h.contexts.sites caller row.row)
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _ inputs h.laws h.sound
-    h.accepts.headers formed (traced_run traced)
+    h.accepts.headers formed (traced_run walked.traced)
   have state : R.stateAt src (SPt.of g.point) = some st := state
   have noSite : ∀ ms cells next, c ≠ .overlap ms cells next := by
     rintro ms cells next rfl

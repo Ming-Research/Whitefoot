@@ -83,11 +83,12 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     (took : (R.reading src made earlier s g).took = R.tookBefore src prior s f.readAct) :
     R.ReachedFrom src m prior s f start := by
   obtain ⟨b, out, last, to_, acts, keeps, way, entry, place, untouched, follow, slots⟩ := goes.goes
-  have traced : R.Traced src s f.readAct (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
+  have walked : R.Walked src s f.readAct (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
     obtain ⟨more, eq⟩ := row.before
-    have h := traced_later at_.traced (m :: more)
+    have h := walked_later at_.walked (m :: more)
     rw [row.own, List.cons_append, eq] at h
     exact h
+  have traced := walked.traced
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
       a1 args a2 start b out := by
     refine .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
@@ -139,7 +140,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
       · rw [row.own]
         exact inReach_within reach whole
   obtain ⟨t, ends, moment, way⟩ := way
-  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ _ _ traced back ended, begins,
+  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ _ _ walked back ended, begins,
     keeps.trans (kept.same.2.2.1.trans (at_.took.trans took)),
     ⟨t, ends, moment, way, fun n later g' args acts info' started reach =>
       .inl (starts n later g' args acts info' started reach)⟩, ⟨?_, ?_, untouched⟩, follow, slots⟩
@@ -201,7 +202,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
         took_left own record same
       have described : R.Described src env entryStart (made :: earlier) := so.before _ sub
       have plain := Others.ready_plain h free (newest_reached (soFar_before so sub).execution) ready0
-      obtain ⟨inputs, traced, _, _, started⟩ :=
+      obtain ⟨inputs, walked, _, _, started⟩ :=
         described.1 s g ready0 (SiteCode.has_of_ran h.contexts.sites plain row)
       have call' : PassesCall (R.symbolic src) (SPt.of g.point) := by rw [here]; exact call
       -- The arguments of a call that evaluates them are taken at the row.
@@ -212,10 +213,10 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
               ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store_ events c a1 args := by
         intro evaluates start before info after into
         have taken := (calls made earlier sub).calls described s g strand ready0 running start before info after
-        obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run traced)
-        obtain ⟨closed, a1, args, given⟩ := taken st inputs into state traced store_ events c row evaluates
+        obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run walked.traced)
+        obtain ⟨closed, a1, args, given⟩ := taken st inputs into state walked.traced store_ events c row evaluates
         rw [here] at closed
-        exact ⟨closed, st, a1, args, ⟨into, state, traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
+        exact ⟨closed, st, a1, args, ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
       -- The part that speaks of the row's control.
       suffices reached : ∃ start before info after,
           SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧

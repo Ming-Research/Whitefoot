@@ -106,10 +106,10 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨place, entry⟩ := places_kept ex arrives point resumed.closed made earlier left fun _ h => h
   have tookBefore := took_left (R := R) (src := src) (g := g) own record record
   -- The run where the member returned.
-  obtain ⟨inputs, traced, follow, _, started⟩ :=
+  obtain ⟨inputs, walked, follow, _, started⟩ :=
     (so.before (made :: earlier) (List.suffix_refl _)).1 s g left.2.1 resumed.source
-  rw [own] at traced
-  have state := run_stated accepts reads (traced_run traced)
+  rw [own] at walked
+  have state := run_stated accepts reads (traced_run walked.traced)
   obtain ⟨st, at_⟩ := state
   -- The arrivals on the way have the machine's bindings and contents, and count
   -- the references valid that it does.
@@ -169,7 +169,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
       exact ⟨x, f, callers, found, mode, frames, rfl⟩
     · simp only [List.length_cons] at hi
       omega
-  refine ⟨R.reading src made earlier s g, inputs, _, to_, .later m _ _ _ _ traced,
+  refine ⟨R.reading src made earlier s g, inputs, _, to_, .later m _ _ _ _ walked,
     .row made earlier g strand store events (.ret []) inputs row, tookBefore,
     ⟨m.view, [], moment, way, fun n later g' args acts info start within => .inl ?_⟩, settles, keeps follows, ?_⟩
   · refine started n later g' args acts info ?_ (by rw [own]; exact inReach_within within (List.suffix_cons _ _))

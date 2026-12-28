@@ -265,7 +265,8 @@ theorem ready_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (ready : Ready made s f) (source : R.InSource src f.point) : ∃ inputs st,
       R.Traced src s f.readAct (made :: earlier) (SPt.of f.point) (R.reading src made earlier s f) inputs ∧
         R.stateAt src (SPt.of f.point) = some st := by
-  obtain ⟨inputs, traced, _⟩ := described.1 s f ready source
+  obtain ⟨inputs, walked, _⟩ := described.1 s f ready source
+  have traced := walked.traced
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
     inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
   exact ⟨inputs, st, traced, state⟩

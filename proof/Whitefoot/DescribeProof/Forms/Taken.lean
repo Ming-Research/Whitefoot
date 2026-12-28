@@ -145,10 +145,14 @@ roots where the row has them. -/
 structure Along (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) :
     Prop where
   state : R.stateAt src (SPt.of f.point) = some st0
-  stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs
+  walk : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs
   taken : ActsTaken (R.setting src) st0 done (R.reading src m prior s f) a inputs held
   admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v
   placed : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v → RootsPlaced R src m prior s f a
+
+theorem Along.stands (h : Along R src m prior s f st0 inputs done a held) :
+    R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
+  h.walk.standing
 
 variable (R src f st0) in
 /-- The acts of an edge from the point begin with `acts`. -/
@@ -161,10 +165,10 @@ theorem OnEdge.before {xs ys : List (Act (R.setting src))} (h : OnEdge R src f s
   exact ⟨ys ++ after, by rw [← List.append_assoc]; exact edge⟩
 
 theorem Along.start (state : R.stateAt src (SPt.of f.point) = some st0)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (walk : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
     Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs :=
-  ⟨state, stands, .nil _ _ _, admits, fun _ _ _ _ => .inl rfl⟩
+  ⟨state, walk, .nil _ _ _, admits, fun _ _ _ _ => .inl rfl⟩
 
 /-- Before any act the arrival is the reading of the newest machine. -/
 theorem Along.begins (h : Along R src m prior s f st0 inputs [] a held) : a = R.reading src m prior s f := by
@@ -176,7 +180,7 @@ theorem Along.step (h : Along R src m prior s f st0 inputs done a held) {acts : 
     (more : ActsTaken (R.setting src) (st0.applyAll done) acts a b held out)
     (stay : (∃ v, out v ∧ CoversUnder (R.setting src) ((st0.applyAll done).applyAll acts) b v) → b.place = a.place) :
     Along R src m prior s f st0 inputs (done ++ acts) b out := by
-  refine ⟨h.state, h.stands, h.taken.append more, h.admits, fun v holds covers => ?_⟩
+  refine ⟨h.state, h.walk, h.taken.append more, h.admits, fun v holds covers => ?_⟩
   rw [State.applyAll_append] at covers
   obtain ⟨⟨u, before, covers'⟩, _⟩ := acts_back more ⟨v, holds, covers⟩
   unfold RootsPlaced
