@@ -472,6 +472,8 @@ def BodyGuarantees (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       ∃ start before info after,
         SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+            (R.reading src made earlier s g) inputs →
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
             (.call entry given dests resume) a1 args →
         ∀ a2 params result atEnd h rs,
@@ -629,6 +631,8 @@ def BodyGoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
     ∃ start before info after,
       SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
       ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+          (R.reading src made earlier s g) inputs →
         ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
           (.call entry given dests resume) a1 args →
       ∀ a2 params result atEnd h rs,
