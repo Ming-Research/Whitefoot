@@ -278,8 +278,7 @@ theorem Here.resumed_match (h : Here R src m prior s f strand fn s0 st0 inputs)
       refine in_word premises.reads h.mem h.stands (k := k) x.2 ?_
       have same : bindsIn s0 k = bindsIn s0.stmt k := by
         unfold bindsIn armsOf
-        dsimp only
-        rw [self0]
+        simp only [self0]
       rw [same, ← binds k, arm_binds self loops holds, at_]
       exact List.mem_map.2 ⟨x, inside, rfl⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem

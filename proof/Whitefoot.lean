@@ -1641,6 +1641,12 @@ import Whitefoot.DescribeProof.Forms.ListValues
 import Whitefoot.DescribeProof.Forms.ConditionOrigin
 import Whitefoot.DescribeProof.Forms.ResumedRows
 import Whitefoot.DescribeProof.Forms.ResumedMatch
+import Whitefoot.DescribeProof.Forms.ResumedSet
+import Whitefoot.DescribeProof.Forms.SetTargets
+import Whitefoot.DescribeProof.Forms.SetHistory
+import Whitefoot.DescribeProof.Forms.SetResult
+import Whitefoot.DescribeProof.Forms.Returning.ListTargets
+import Whitefoot.DescribeProof.Forms.Returning.ListArrived
 import Whitefoot.DescribeProof.Forms.PartsTaken
 import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.Forms.Edges
