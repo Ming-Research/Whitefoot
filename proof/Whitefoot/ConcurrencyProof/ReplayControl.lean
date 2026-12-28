@@ -223,7 +223,7 @@ theorem controlRecord {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Fra
     · subst eqc
       exact line _ eq rfl ⟨ok.member, fun _ => List.cons_ne_nil _ _, below, ok.drops⟩
   case tail entry args rel =>
-    refine line _ (ReplaySteps.tail_strands h) rfl
+    refine line _ (Strands.tail_strands h) rfl
       ⟨ok.member, fun _ => List.cons_ne_nil _ _, push _ _ top.1 rfl below, ?_⟩
     intro a mem
     rcases List.mem_append.mp mem with mem | last

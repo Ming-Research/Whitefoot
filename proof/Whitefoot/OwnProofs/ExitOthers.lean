@@ -1,7 +1,7 @@
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.Reachability
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A stack no root of which a step changes (#1586)
@@ -146,14 +146,13 @@ theorem rangesWellFormed_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {s
   simp only [Bool.and_eq_true] at hE
   exact hE.2
 
-/-- The node of a row whose control is no jump is an ordinary one, and has an
-input and an output state. -/
+/-- The node of a row has an input and an output state. -/
 theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n) {fn j : Nat} {b : Body Ty}
+    (res : R.result m st f = .ok store evs ctl) {fn j : Nat} {b : Body Ty}
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
-    ∃ node a o, b.nodes[j]? = some node ∧ node.transfers = false ∧ R.stateAt fn j = some a ∧
+    ∃ node a o, b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧
       R.outAt fn j = some o := by
   obtain ⟨fn', j', pt, hz⟩ := realizes_at reach.1 run
   obtain ⟨fg, ik⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans hn))
@@ -162,27 +161,12 @@ theorem row_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
-  obtain ⟨c, input, node, hat, acts, leaves⟩ := stepRealizes_ok hz
-  have formed := nodeFormed_of_programFormed reach.1.2.1 hat
+  obtain ⟨c, input, node, hat, _, _⟩ := stepRealizes_ok hz
   obtain ⟨b', hb', hi, hnd, rfl⟩ := nodeAt?_some hat
   obtain rfl := Option.some.inj (hb'.symm.trans hb)
-  have ordinary : node.transfers = false := by
-    cases ht : node.transfers with
-    | false => rfl
-    | true =>
-      have single := SelfTransfer.singleton reach.1.2.2.2.1 hb hnd formed ht
-      simp only [stepActs, Bool.and_eq_true] at acts
-      have control := acts.2
-      unfold controlMatches at control
-      generalize nodeReleases (ctxAt R.tc (R.pr fn') b' j') input node.evs = pair at control
-      obtain ⟨_, _⟩ := pair
-      cases ctl <;> try simp [single] at control
-      case create kind walk value dest n => cases kind <;> simp at control
-      case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
-      case goto n => exact (plain n rfl).elim
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-  exact ⟨node, _, _, hnd, ordinary, Realized.stateAt_of (R := R) hb hi,
+  exact ⟨node, _, _, hnd, Realized.stateAt_of (R := R) hb hi,
     Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
 
 /-- Whether a waiting call can install its result at a place reads the store
@@ -191,7 +175,7 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
     {rt : Root → Option Ty} {t : Ty} {d : Place} (hz : Z d.root) :
     pendingPosition tc s' rt t d = pendingPosition tc s rt t d := by
   have hst : ∀ path, RowEdit.storageAt tc s' rt ⟨d.root, path⟩ = RowEdit.storageAt tc s rt ⟨d.root, path⟩ :=
-    fun _ => RowTail.storageAt_congr (h.root _ hz) rfl
+    fun _ => RowOperands.storageAt_congr (h.root _ hz) rfl
   have hde : ∀ path, descriptor s' ⟨d.root, path⟩ = descriptor s ⟨d.root, path⟩ :=
     fun _ => descriptor_same h (q := ⟨d.root, _⟩) hz
   have hla : lastPart s' d = lastPart s d := by
@@ -200,16 +184,14 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
   simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde, hla]
 
 /-- A waiting frame keeps ready the places the frame above it saved for its
-return, where the store agrees at every root the strand reads, those places'
-among them. -/
-theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
-    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable id holding) m.store m'.store)
-    (hids : ∀ g ∈ frames, g.act.1 = id)
-    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, Readable id holding d.root) :
+return, where the store agrees at the bindings of the frames, and
+at those places. -/
+theorem pendingHeld_roots {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {Z : Root → Prop} (hSame : SameOn Z m.store m'.store)
+    (hframes : ∀ g ∈ frames, ∀ n, Z (.binding g.act n))
+    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, Z d.root) :
     ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
-  have hframes : ∀ g ∈ frames, ∀ n, Readable id holding (.binding g.act n) :=
-    fun g hg _ => hids g hg
   intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend, distinct⟩
   refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [hSame.root _ (hframes g hg z.name)] at hx
@@ -285,14 +267,14 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
     fun g hg _ => hids g hg
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
   have stateF := states C P Ty R m t other reach hend hother
-  have hP := pendingHeld_local (R := { R with val := v }) hSame hids
+  have hP := pendingHeld_roots (R := { R with val := v }) hSame (fun g hg _ => hids g hg)
     (dests_readable states reach hend hother)
   refine stackAgrees_local (R := { R with val := v }) other.frames ?_ ?_ hP old
   · intro g hg holed rel ha
     exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame wf0.2.1 single hwalk
       hframes hg (readable_of_accessible (hids g hg)) hrange (origins g hg) (stateF g hg).2 hnew (hval g hg) ha
   · intro g hg above habove hw
-    exact waitsHeldAt_local (R := { R with val := v }) hSame wf0.2.1 single (hframes g hg) (hframes above habove) hw
+    exact waitsHeldAt_local (R := { R with val := v }) hSame (hframes g hg) (hframes above habove) hw
 
 /-- A step keeps the agreement of a strand `t` whose frames it leaves as they
 were, where the store agrees before and after at every root `t` reads, the
