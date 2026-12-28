@@ -291,7 +291,7 @@ theorem survives_call (ways : KeepsWays R src env start m prior)
   refine ⟨A, al, ?_⟩
   intro r ver x g t ty root place valid still content type ref known
   obtain ⟨tg, one, settled⟩ := al.held r ver x root place valid g t ty content type ref known
-  obtain ⟨target, there, tags⟩ := ways.returns s act p q a a1 a2 b inputs args out trace back ended
+  obtain ⟨target, there, tags⟩ := ways.returned s act p q a a1 a2 b inputs args out trace back ended
     pre info post S into state v hv cv r ver x g root place valid still content
   have mem := List.mem_filter.1 (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ver).filter
     (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by rw [one]; exact List.mem_cons_self)
@@ -375,7 +375,7 @@ theorem return_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
       params result v u A hv callBack given entry cv al keeps hu cu
     have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
       (fun r x z g root place before still content =>
-        (ways.returns s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
+        (ways.returned s act p q a a1 a2 b inputs args out trace actual ended pre info post S into at_
           v hv cv r x z g root place before still content).2.2)
     exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
       (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
