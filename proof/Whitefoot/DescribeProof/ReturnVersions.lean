@@ -141,7 +141,7 @@ theorem other_admitted (laws : StateLaws σ) (hc : CoversUnder σ st a u)
         have auth := ret.attributed e he target ps chosen places p hp
         unfold attributedWrite at auth
         simp [kind, actual written kind, ver, parts.verTy, ws] at auth
-    refine admits_iff.mpr ⟨z, below_of_place place, (target.root, written, held), ?_, ne, writes, y, hy,
+    refine admits_iff.mpr ⟨z, below_of_place place, (target.root, written, held'), ?_, ne, writes, y, hy,
       covers_trans above cov⟩
     exact List.mem_filterMap.mpr ⟨(target.root, old), root, by
       simp only [kind, Option.bind_some, parts.capture, Option.map_some]⟩
@@ -201,7 +201,7 @@ private theorem written_follows (laws : StateLaws σ) (wf : st.WellFormed = true
   have has := has_of_isVal (wf_known wf (r, d) (known_of_formal hf)).2
   rw [rootFollows_formal hf parts.capture] at was
   rw [rootFollows_formal formal ((same.content _ has).trans parts.capture)]
-  refine follow_mono ?_ ?_
+  refine follow_mono (free := admits (capturesOf st (evalAll σ u st)) r h) ?_ ?_
   · intro q hq
     obtain ⟨z, at_, x, there, rest⟩ := admits_iff.mp hq
     exact admits_iff.mpr ⟨z, at_, x, kept x there, rest⟩
