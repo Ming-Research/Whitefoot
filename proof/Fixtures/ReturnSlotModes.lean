@@ -46,14 +46,14 @@ def pairOf (mode : BindMode) : Lowered :=
           nd [kept, .init second (.leaf (lit (u 1))), .scopeExit []] [1],
           nd [.ret [.leaf given, .leaf (mv (B second))] none] []] }] }
 
-/-- The slot's mode, the rejections of chapter 7, whether the run is covered,
+/-- Whether the slot is declared by reference, the rejections of chapter 7, whether the run is covered,
 and the premises that judge a body's returns, results and places. -/
-def judged (mode : BindMode) : Option BindMode × List String × Bool × Bool × Bool × Bool :=
+def judged (mode : BindMode) : Option Bool × List String × Bool × Bool × Bool × Bool :=
   let L := pairOf mode
-  ((L.prog[1]?).bind fun b => (b.decl? first).map (·.2), rejectionsOf L, coveredRun L,
+  ((L.prog[1]?).bind fun b => (b.decl? first).map (·.2 == .ref), rejectionsOf L, coveredRun L,
     programReleasesOwners cells L.pr L.prog, resultsReceived cells L.prog, programPlacesNamed cells L.pr L.prog)
 
-#eval expectEq "own slots" (judged .own) (some .own, [], true, true, true, true)
-#eval expectEq "a slot declared by reference" (judged .ref) (some .ref, [], true, true, true, true)
+#eval expectEq "own slots" (judged .own) (some false, [], true, true, true, true)
+#eval expectEq "a slot declared by reference" (judged .ref) (some true, [], true, true, true, true)
 
 end ReturnSlotModes
