@@ -100,6 +100,14 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 #guard (firstMachines.zip firstMachines.tail).any fun (m, m') => waitsAtZero? firstCaseEnv m m'
 #guard !((firstMachines.zip firstMachines.tail).any fun (m, m') => beginsAtOne? m m')
 
+-- The starter and child each own one handle. The child's unfinished
+-- statement counts from its begin, even while its guard is false [EXEC-2].
+#guard (childStepAfter waitsAtZeroSchedule).any fun (before, after) =>
+  waitsAtZero? firstCaseEnv before after && (atAtomic after [0]).any fun o =>
+    (before.obj? o).any (fun ob => ob.live && ob.handles == 2) &&
+    (after.obj? o).any (fun ob => ob.live && ob.handles == 3) &&
+    handlesHeld before o == 2 && handlesHeld after o == 3
+
 private def invertTest : Test → Test
   | .read p k => .read p fun v => invertTest (k v)
   | .result b => .result (!b)
