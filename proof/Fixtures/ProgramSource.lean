@@ -1,4 +1,5 @@
 import Fixtures.ReadPrograms
+import Whitefoot.ReadProgram.Constants
 import Whitefoot.ReadProgram.Source
 
 /-!
@@ -55,7 +56,7 @@ def fThree : Modules.Inst := ⟨.decl (bundleModuleOf constants) "f", [[.const 3
     instanceName fThree, "(", ")", ";", "return", "unit", ";", "}"]
 #guard functionText constants (instanceName fThree) == some
   ["fn", instanceName fThree, "(", ")", "->", "result", ":", "u64", "pure", "{", "let", "k", "=",
-    constantName (.parameter fThree "n"), ";", "return", "k", ";", "}"]
+    "3_u64", ";", "return", "k", ";", "}"]
 #guard concreteOf given constants (instanceName fThree)
 #guard !concreteOf given constants "main"
 
@@ -78,10 +79,37 @@ def getOf (m : Modules.ModId) : String := instanceName ⟨.decl m "get", [], []�
     "let", "y", "=", getOf moduleB, "(", ")", ";", "let", "s", "=", nominalName (.program moduleA "S"), "(", "p", ":",
     "x", ")", ";", "let", "t", "=", nominalName (.program moduleB "S"), "(", "q", ":", "y", ")", ";", "return", "unit",
     ";", "}"]
-#guard [moduleA, moduleB].all fun m => functionText twice (getOf m) == some
-  ["fn", getOf m, "(", ")", "->", "result", ":", "u64", "pure", "{", "return", constantName (.named (.decl m "size")), ";", "}"]
+#guard [(moduleA, "1_u64"), (moduleB, "2_u64")].all fun (m, value) => functionText twice (getOf m) == some
+  ["fn", getOf m, "(", ")", "->", "result", ":", "u64", "pure", "{", "return", value, ";", "}"]
 #guard (sourceOf given twice).structs ==
   [(nominalName (.program moduleA "S"), ["p"]), (nominalName (.program moduleB "S"), ["q"])]
+
+/-! ## The table of constants -/
+
+def tableOf (src : SourceProgram) : List (ConstId × Ty × Option Int) :=
+  (constantsOf (partsOf given src)).map fun c => (c.id, c.type, c.int?)
+
+-- the parameter `n` and the binding `n` of `main` do not meet
+#guard tableOf constants == [(.parameter fThree "n", .int 64 false, some 3)]
+#guard constantTable (constantsOf (partsOf given constants)) "n" matches none
+-- each module's `size` has its own value
+#guard tableOf twice == [(.named (.decl moduleA "size"), .int 64 false, some 1),
+  (.named (.decl moduleB "size"), .int 64 false, some 2)]
+
+/-- A function at two values of its parameter, read in a clause and by the body;
+and a constant of an array, read at an element. -/
+def reads : SourceProgram := bundle
+  "const table: Array<u8, 2> = [1_u8, 2_u8];\n\nfn at<const n: u64>(x: u64) -> result: u64 pure contract {\n  requires x < n;\n} {\n  let y = x < n;\n  return n;\n}\n\nfn main() -> result: unit pure {\n  let a = at::<3>(1_u64);\n  let b = at::<5>(1_u64);\n  let c = table[0_u64];\n  return unit;\n}\n"
+
+def atOf (n : Nat) : Modules.Inst := ⟨.decl (bundleModuleOf reads) "at", [[.const n]], []⟩
+
+#guard [3, 5].all fun n => functionText reads (instanceName (atOf n)) == some
+  ["fn", instanceName (atOf n), "(", "x", ":", "u64", ")", "->", "result", ":", "u64", "pure", "contract", "{",
+    "requires", "x", "<", constantName (.parameter (atOf n) "n"), ";", "}", "{", "let", "y", "=", "x", "<",
+    s!"{n}_u64", ";", "return", s!"{n}_u64", ";", "}"]
+-- the element of the constant is what the rows cannot read
+#guard formsOf reads == [.constantPlace]
+#eval tableOf reads |>.map (·.2.2)
 
 /-! ## Types, literals and variants at two instances -/
 

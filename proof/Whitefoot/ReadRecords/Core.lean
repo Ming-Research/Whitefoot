@@ -39,6 +39,9 @@ inductive Form where
   | unselectedEntry
   /-- A callee that names no function, operation or construction here. -/
   | unresolvedCallee
+  /-- A constant that a body reads at a place, no whole read of an integer: the
+  rows start each place at a binding [CONST-2]. -/
+  | constantPlace
   /-- A written type that gives no closed type at an instance. -/
   | unreadType
   /-- A declaration whose instance does not derive with the reader's names,

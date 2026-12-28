@@ -165,11 +165,44 @@ def constantAt (e : Setting) (t : Tok) : Option ConstId :=
   | .ok (.target (.decl r _) _) => some (.named r)
   | _ => none
 
-def constantOut (e : Setting) (bound : List String) (t : Tok) : Out :=
-  if bound.contains t.text then { toks := [t] } else
+/-- The type and the value of a constant, where it is an integer: a const
+parameter's are its actual's. -/
+def constantInt (e : Setting) (t : Tok) : Option (Ty × Int) :=
+  let site := ReadRecords.tokSpan e.scope.f t
+  match lookup e.scope (constNameUse t.text none site) with
+  | .ok (.local l) => e.inst.bind fun (_, _, ρ, _) =>
+      match constParamTy e.scope l.name, ρ[constParamIndex e.scope.d l.name]? with
+      | some ty, some (.lit n) => some (ty, n)
+      | _, _ => none
+  | .ok (.target (.decl (.decl m n) d) _) =>
+      (namedConstTy e.scope m n).bind fun ty => (namedConstInt e.scope (.decl m n) d).map (ty, ·)
+  | _ => none
+
+/-- Where the walk stands: the names of the clauses around it, and whether it
+is in a clause, which is erased. -/
+structure Around where
+  bound : List String := []
+  clause : Bool := false
+
+/-- The productions whose names a relation reads. -/
+def clauseProductions : List String :=
+  ["contract_block", "type_invariant", "header_invariant", "invariant_stmt", "apart_clause", "effects"]
+
+/-- A constant's name where it stands. The rows read a place at a binding, so
+one they would read a constant at is reported. -/
+def constantOut (e : Setting) (a : Around) (read : Bool) (t : Tok) : Out :=
+  if a.bound.contains t.text then { toks := [t] } else
     match constantAt e t with
-    | some c => inPlace [t] [(.lower, constantName c)]
+    | some c =>
+      let out := inPlace [t] [(.lower, constantName c)]
+      if read && !a.clause then { out with unread := [{ site := ReadRecords.tokSpan e.scope.f t, form := .constantPlace }] }
+      else out
     | none => { toks := [t] }
+
+/-- The name an atom reads whole. -/
+def wholeRead? : List Tree → Option Tok
+  | [.node "place" [.node "pbase" [.leaf t]]] => some t
+  | _ => none
 
 /-- A name in a `const`, which stands inside a type: its value. A type's own
 parameter keeps its name. -/
@@ -207,14 +240,17 @@ def afterArguments : List Tree → List Tree
   | .leaf t :: list :: rest => if t.text == "::" && list.prod == "targs" then rest else .leaf t :: list :: rest
   | ks => ks
 
-/-- A node of a declaration with its names resolved. `bound` are the names of
-the clauses around it. -/
-def rewrite (e : Setting) : Nat → List String → Tree → Out
+/-- A node of a declaration with its names resolved. An integer constant that a
+body reads whole is its literal: the read copies the value [CONST-2], and no
+row knows a constant's storage. A factor of a relation keeps the name, which
+the table of constants holds. -/
+def rewrite (e : Setting) : Nat → Around → Tree → Out
   | _, _, .leaf t => leafOut e t
   | 0, _, n => e.report .unbuiltDeclaration n
-  | fuel + 1, bound, .node p kids =>
+  | fuel + 1, outer, .node p kids =>
     let n := Tree.node p kids
-    let go := rewrite e fuel bound
+    let a := if clauseProductions.contains p then { outer with clause := true } else outer
+    let go := rewrite e fuel a
     -- the tokens of its own that satisfy `x` as `f` writes them
     let own (x : Terminal) (f : Tok → Out) : Out := Out.join (kids.map fun
       | .leaf t => if satisfies t x then f t else leafOut e t
@@ -232,11 +268,19 @@ def rewrite (e : Setting) : Nat → List String → Tree → Out
     else if p == "type_path" then typeNameOut e (ReadRecords.leaves n)
     else if p == "let_stmt" then own .typeid fun t => typeNameOut e [t]
     else if p == "const" then own .ident (valueOut e)
+    else if p == "atom" && !a.clause && (wholeRead? kids).isSome then
+      match (wholeRead? kids).filter fun t => !a.bound.contains t.text with
+      | some t =>
+        match constantInt e t with
+        | some (ty, z) => inPlace [t] [word s!"{z}_{ty.text}"]
+        | none => Out.join (kids.map go)
+      | none => { toks := n.tokens }
     else if p == "pbase" || p == "arm" || p == "epsuffix" || p == "erange" then
       -- a field's name follows a `.`, and an index is in brackets
-      if p == "epsuffix" && ReadRecords.writes n "." then { toks := n.tokens } else own .ident (constantOut e bound)
+      if p == "epsuffix" && ReadRecords.writes n "." then { toks := n.tokens }
+      else own .ident (constantOut e a (p == "pbase"))
     else if p == "range_clause" || p == "ensures_clause" then
-      let inner := bound ++ ReadRecords.clauseBinders n
+      let inner := { a with bound := a.bound ++ ReadRecords.clauseBinders n }
       Out.join (kids.map (rewrite e fuel inner))
     else if p == "call" then
       let marker := kids.takeWhile (·.prod != "callee")
@@ -281,7 +325,7 @@ def named (e : Setting) (n : Tree) (x : Terminal) (w : Word) : Out :=
   | own :: rest =>
     let rest := if e.inst.isSome then rest.filter (·.prod != "generics") else rest
     { toks := upTo.flatMap Tree.tokens } ++ inPlace own.tokens [w] ++
-      Out.join (rest.map (rewrite e (ReadRecords.steps n) []))
+      Out.join (rest.map (rewrite e (ReadRecords.steps n) {}))
   | [] => e.report .unbuiltDeclaration n
 
 /-- What the source is built from: the program as chapter 6 reads it and as it
