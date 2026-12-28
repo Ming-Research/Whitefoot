@@ -142,3 +142,24 @@ successful reader assertions. A point must satisfy all givens, a case
 of each choice, each rule even without its join condition, and read
 congruence. Failure to verify any of these gives no answer. Check the
 decision separately against the independent reference before adoption.
+
+## Integer point trial
+
+[Run 52196402183](https://github.com/Ming-Research/Whitefoot/actions/runs/52196402183/job/161407793013)
+at `6f5731e3c8` on four EPYC 9V45 vCPUs used one instrumented
+binary, point first then control. All six readers passed in both arms
+over identical lists of 5444 cases. Both test stages exited 0. Compare
+only their 96.97 and 468.38 seconds since only the first build was cold.
+
+| Case | Control s | Point s | Control trials | Point trials | Root hits | Hits after settling |
+|---|---:|---:|---:|---:|---:|---:|
+| Two rounds at ceiling |401.696|12.307|123825|0|650|0|
+| Two rounds past ceiling |400.588|10.712|123840|0|650|0|
+
+Each recorded 650 vacuity calls in both arms. Successful root
+constructions counted on each case thread increased by four (1493 to
+1497 and 1477 to 1481). Test whether nested workers account for the
+difference by including them, comparing both cases' recorded results
+and reversing the run order. Drop the second point check after settling
+as it had no hits on either target. Require the same criteria, matching
+records and passing reference comparisons with the root check alone.

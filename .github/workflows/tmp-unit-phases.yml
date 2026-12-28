@@ -60,19 +60,35 @@ jobs:
                           result
                       }
                   },''',1)
-          s=s.replace("let mut trying = 1;",'''if depth==0 && !self.problem.rules.is_empty() && crate::probe::ENABLED.with(|b| *b) && branch.points.iter().flatten().any(|p|self.problem.satisfied(p)) {
-                      crate::probe::add(3,1);
-                      return Ok(());
-                  }
-                  let mut trying = 1;''',1)
+          p.write_text(s)
+          p=root/"lib.rs"
+          s=p.read_text().replace("let recording = recording.clone();", """let recording = recording.clone();
+                          let parent=crate::probe::NEST.with(|x|x.borrow().clone());""")
+          s=s.replace("let done = take_items();","""crate::probe::NEST.with(|x|x.replace(parent));
+                                  crate::probe::CHILD.set(true);
+                                  let done = take_items();""")
+          s=s.replace("pub static DATA:", """pub static NEST: std::cell::RefCell<std::sync::Arc<std::sync::atomic::AtomicUsize>> = std::cell::RefCell::new(Default::default());
+                  pub static CHILD: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
+                  pub static DATA:""")
+          s=s.replace("DATA.with(|d| {let mut v", """if i==0 && CHILD.get() {NEST.with(|x|x.borrow().fetch_add(1,std::sync::atomic::Ordering::Relaxed));} DATA.with(|d| {let mut v""")
           p.write_text(s)
           p=root/"semantic/kernel/sources.rs"
           p.write_text(p.read_text().replace("Some(derivation.contradictory(state, point)?)","{crate::probe::add(4,1); Some(derivation.contradictory(state, point)?)}"))
           p=root/"driver/tests/kernel_corpus.rs"
           s=p.read_text().replace("let states = States::with_sources_and_forms();",'''crate::probe::DATA.with(|d| d.set([0;5]));
+              crate::probe::CHILD.set(false);
+              crate::probe::NEST.with(|x|x.replace(Default::default()));
               let start=std::time::Instant::now();
               let states = States::with_sources_and_forms();''')
           s=s.replace("    CaseRecords {",'''    {
+                  let nested=crate::probe::NEST.with(|x|x.borrow().load(std::sync::atomic::Ordering::Relaxed));
+                  crate::probe::add(3,nested);
+                  if path.to_string_lossy().contains("instances-of-two-rounds") {
+                      let mut rows=states.iter().map(|r|format!("{r:?}")).collect::<Vec<_>>();
+                      rows.sort();
+                      let file=format!("{}-{}",std::env::var("PROBE").unwrap(),path.file_name().unwrap().to_str().unwrap());
+                      std::fs::write(file,format!("{refusal:?} {rows:?} {permissions:?} {redundancy:?}")).unwrap();
+                  }
                   use std::io::Write;
                   static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
                   let _lock=LOCK.lock().unwrap();
@@ -81,13 +97,22 @@ jobs:
               CaseRecords {''',1)
           p.write_text(s)
           PY
-          for ARM in point base; do
+          for ARM in base point; do
             export ARM PROBE="$RUNNER_TEMP/$ARM.txt"
             make check-group GROUP=unit SHARD=1/5 > "$RUNNER_TEMP/$ARM.log" 2>&1 || { status=$?; tail -80 "$RUNNER_TEMP/$ARM.log"; exit "$status"; }
             grep -E 'exit |test result:' "$RUNNER_TEMP/$ARM.log"
-            echo "$ARM microseconds [decisions, root hits, trials, settled hits, vacuity calls]"
+            echo "$ARM microseconds [decisions, root hits, trials, child decisions, vacuity calls]"
             grep 'instances-of-two-rounds' "$PROBE"
             sort -k2,2rn "$PROBE" | sed -n '1,5p'
             wc -l "$PROBE"
           done
           diff <(cut -d' ' -f1 "$RUNNER_TEMP/base.txt" | sort) <(cut -d' ' -f1 "$RUNNER_TEMP/point.txt" | sort)
+          for file in "$RUNNER_TEMP"/base.txt-*; do
+            cmp "$file" "$RUNNER_TEMP/point.txt-${file##*/base.txt-}"
+          done
+          cd compiler
+          export CARGO_PROFILE_GATE_LTO=off CARGO_PROFILE_GATE_OPT_LEVEL=s
+          perl ../.github/run-check.pl compiler/test-unit-shard cargo test --profile gate --lib --locked --offline -- --exact \
+            semantic::kernel::derive::tests::reference::the_decision_is_the_one_the_specification_s_sentences_give \
+            semantic::kernel::derive::tests::levels::a_refutation_stays_at_higher_levels_and_with_literals_added \
+            semantic::kernel::derive::tests::properties::the_decision_is_not_contradictory_where_a_valuation_satisfies_the_problem
