@@ -25,7 +25,7 @@ namespace CallWrites
 variable {C P Ty : Type} [Code C P] {m n : Machine P}
 
 theorem Direct.onRun (R : Realized C P Ty) (h : Direct R.code R.env m) : RunDirect R.run m :=
-  ⟨fun _ _ _ _ _ _ _ _ run => h.rows (Realized.run_running.mp run), h.drops⟩
+  ⟨fun run => h.rows (Realized.run_running.mp run), h.drops⟩
 
 theorem DirectPath.onRun (R : Realized C P Ty) {s : StrandId} {d : Nat}
     (path : DirectPath R.code R.env s d m n) : RunDirectPath R.run s d m n := by
@@ -199,11 +199,9 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames waits
   have kept := CallWrites.passed_kept from_ pending mode stack row.row point caller atNode last called body
-    path ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ param given ht read
+    path ownedₙ running resₙ param given ht read
   obtain ⟨⟨r, bound⟩, fits⟩ := CallWrites.passed_fits from_ pending mode stack row.row point caller atNode last called
-    body path ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began param given ht read
+    body path ownedₙ running resₙ began param given ht read
   have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨r, []⟩ v
     ((Store.get?_root _ _).trans bound)
   rw [began, Machine.afterRow_store]
