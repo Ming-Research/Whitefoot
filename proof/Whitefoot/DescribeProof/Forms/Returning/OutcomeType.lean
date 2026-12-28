@@ -20,7 +20,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 theorem Here.returned_at (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (one : f.point.phase = 1) :
-    Returned (R.params src) (R.stateParams src) (R.source src) (RootTypes.rowStmt fn f.point.pos s0) f.point.pos st0 := by
+    Returned (R.params src) (R.stateParams src) (R.source src) fn.name (RootTypes.rowStmt fn f.point.pos s0) f.point.pos st0 := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws h.mem
   obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
   have walk := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws h.mem map entry
