@@ -57,7 +57,7 @@ theorem through_reused (laws : StateLaws σ) (well : st.WellFormed = true)
     (content : contentIn (evalAll σ v st) ((st.perform (.readThrough i ref path)).canon i) = some (.owned u))
     (type : st.tyOf ((st.perform (.readThrough i ref path)).canon i) = some ty) :
     typedHeld σ (.owned u) ty = true := by
-  obtain ⟨_, _, _, target, p, h, _, place, stored, read⟩ := taken
+  obtain ⟨_, _, _, target, p, h, _, place, stored, read, _⟩ := taken
   rw [throughPlace_supply fresh] at place
   obtain ⟨held, rty, value, refers⟩ := through_held place
   obtain ⟨t, ht, hr⟩ := Option.bind_eq_some_iff.1 refers

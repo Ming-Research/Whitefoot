@@ -138,11 +138,6 @@ expression `e`, where it gives one. -/
 def TypedAfter (rd : ActReads σ) (st : State σ) (acts : List (Act σ)) (e : Tree) (x : String) : Prop :=
   ∀ t, rd.exprTy e = some t → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t
 
-/-- What the name `x` stands for has a content of its node's type, where it has
-one. -/
-def ValueTyped (st : State σ) (v : SValuation) (x : String) : Prop :=
-  ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
-
 /-- The name `x` stands in the state for `h`, a value of the type the reading
 gives the expression `e`, where it gives one. An operation's operands are typed
 by it, and so is what a return hands on. -/

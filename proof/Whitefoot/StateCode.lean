@@ -363,6 +363,11 @@ def NewNodesTaken (σ : StateSetting) (st : State σ) (v : SValuation) (act : Ac
     (contentIn (evalAll σ v (st.perform act)) n.name).isSome = true ∧
     ∀ h, contentIn (evalAll σ v (st.perform act)) n.name = some h → typedHeld σ h n.ty = true
 
+/-- What the name `x` stands for has a content of its node's type, where it has
+one. -/
+def ValueTyped {σ : StateSetting} (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
+
 /-- The erased expressions retained by STATE-1 can still read constants
 in the store. This includes absence for a folded integer with no place. -/
 def ConstantsKept (τ : RelSetting) (s t : Store) : Prop :=
@@ -860,8 +865,8 @@ references valid before it are valid after it (`historyKept`); a root's
 leaving scope ends the references into it (`historyLeft`) and changes nothing
 else; every other act changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
-defined there; and the value a read names has a content, an older value it
-names again among them, the read being made there, of a root whose binding is
+defined there; and the value a read names has a content of its type, an older
+value it names again among them, the read being made there, of a root whose binding is
 valid where it holds a reference (`holderValid`). -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
@@ -908,7 +913,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       formalValid st a root = true ∧ holderValid a root = true ∧
       (st.versionRead root path || independentRead σ st v a name root path) = true ∧
       (contentIn (evalAll σ v (st.perform (.read name root path)))
-        ((st.perform (.read name root path)).canon name)).isSome = true
+        ((st.perform (.read name root path)).canon name)).isSome = true ∧
+      ValueTyped (st.perform (.read name root path)) v name
   | .readThrough name ref path =>
     let next := st.readThrough name ref path
     a' = a ∧ NewNodesTaken σ st v (.readThrough name ref path) ∧ referenceValid st a v ref = true ∧
@@ -917,7 +923,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       ∃ t p h, ((st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         ∃ c, v.holds c = true ∧ st.selectedReadTargets ref v (evalAll σ v st) = [{ t with cond := c }]) ∧
         throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
-        contentIn (evalAll σ v next) (next.canon name) = some h
+        contentIn (evalAll σ v next) (next.canon name) = some h ∧ ValueTyped next v name
   | .measureAt name root path m =>
     let next := st.perform (.measureAt name root path m)
     a' = a ∧ NewNodesTaken σ st v (.measureAt name root path m) ∧ formalValid st a root = true ∧

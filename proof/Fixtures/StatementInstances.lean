@@ -61,6 +61,27 @@ theorem newNodesB_sound {st : State σ} {v : SValuation} {act : Act σ} (h : new
     cases hy
     simpa [hc] using e
 
+/-- `ValueTyped`, decided. -/
+def valueTypedB (st : State σ) (v : SValuation) (x : String) : Bool :=
+  (contentIn (evalAll σ v st) (st.canon x)).all fun h => (st.tyOf (st.canon x)).all fun t => typedHeld σ h t
+
+theorem valueTypedB_sound {st : State σ} {v : SValuation} {x : String} (h : valueTypedB st v x = true) :
+    ValueTyped st v x := by
+  intro y t content type
+  unfold valueTypedB at h
+  rw [content, type] at h
+  exact h
+
+theorem valueTypedB_iff {st : State σ} {v : SValuation} {x : String} : valueTypedB st v x = true ↔ ValueTyped st v x := by
+  refine ⟨valueTypedB_sound, fun h => ?_⟩
+  unfold valueTypedB
+  cases content : contentIn (evalAll σ v st) (st.canon x) with
+  | none => rfl
+  | some y =>
+    cases type : st.tyOf (st.canon x) with
+    | none => rfl
+    | some t => exact h y t content type
+
 def freshB (st : State σ) (a : ArrivalAt σ) (p : Place) : Bool :=
   st.roots.all fun r => (a.place r.1).all fun q => !q.overlaps p
 
@@ -190,7 +211,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     if newNodesB st v (.read name root path) && formalValid st a root && holderValid a root &&
       (st.versionRead root path || independentRead σ st v a name root path) &&
       (contentIn (evalAll σ v (st.perform (.read name root path)))
-        ((st.perform (.read name root path)).canon name)).isSome
+        ((st.perform (.read name root path)).canon name)).isSome &&
+      valueTypedB (st.perform (.read name root path)) v name
     then some a else none
   | .readThrough name ref path =>
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
@@ -201,7 +223,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
           if v.holds read.cond && decide (read = { t with cond := read.cond }) &&
             newNodesB st v (.readThrough name ref path) && referenceValid st a v ref &&
             sameHeld (contentIn (evalAll σ v (st.readThrough name ref path))
-              ((st.readThrough name ref path).canon name)) (some h)
+              ((st.readThrough name ref path).canon name)) (some h) &&
+            valueTypedB (st.readThrough name ref path) v name
           then some a else none
     | _, _ => none
   | .form name root path ty extent =>
@@ -320,7 +343,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
     · rename_i e
       cases h
       simp only [Bool.and_eq_true] at e
-      exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, e.1.1.2, e.1.2, e.2⟩
+      exact ⟨rfl, newNodesB_sound e.1.1.1.1.1, e.1.1.1.1.2, e.1.1.1.2, e.1.1.2, e.1.2, valueTypedB_sound e.2⟩
     · cases h
   | readThrough name ref path =>
     simp only [takeAct] at h
@@ -332,8 +355,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       · rename_i e
         cases h
         simp only [Bool.and_eq_true] at e
-        obtain ⟨⟨⟨⟨holds, same⟩, nodes⟩, valid⟩, content⟩ := e
-        refine ⟨rfl, newNodesB_sound nodes, valid, t, p, x, ⟨ht, read.cond, holds, ?_⟩, hp, hx, sameHeld_eq content⟩
+        obtain ⟨⟨⟨⟨⟨holds, same⟩, nodes⟩, valid⟩, content⟩, typed⟩ := e
+        refine ⟨rfl, newNodesB_sound nodes, valid, t, p, x, ⟨ht, read.cond, holds, ?_⟩, hp, hx, sameHeld_eq content, valueTypedB_sound typed⟩
         exact hr.trans (congrArg (fun r => [r]) (of_decide_eq_true same))
       · cases h
     · cases h

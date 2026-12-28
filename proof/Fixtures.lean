@@ -469,6 +469,7 @@ import Fixtures.HandleTypes
 import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
+import Fixtures.ReusedReads
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike

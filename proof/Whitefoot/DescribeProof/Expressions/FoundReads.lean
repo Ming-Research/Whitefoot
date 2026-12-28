@@ -152,8 +152,8 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         found_through_read laws well runs covers formed valid held refers selected kept (is_.2 root ref through) got fits
       refine ⟨_, taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all_ v holds covers).1⟩, fun w from_ => ?_⟩
       obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
-      obtain ⟨⟨_, _, _, t, p1, h, ⟨one, _⟩, place, there, content⟩, value, isVal⟩ := all_ v holds covers
-      obtain ⟨_, _, _, t', p2, h', ⟨one', _⟩, place', there', content'⟩ := taken
+      obtain ⟨⟨_, _, _, t, p1, h, ⟨one, _⟩, place, there, content, _⟩, value, isVal⟩ := all_ v holds covers
+      obtain ⟨_, _, _, t', p2, h', ⟨one', _⟩, place', there', content', _⟩ := taken
       have one' : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t'] := by
         rw [evalAll_supply v st batch fresh] at one'
         exact one'

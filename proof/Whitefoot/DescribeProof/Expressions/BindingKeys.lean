@@ -116,7 +116,7 @@ private theorem stored {st : State σ} (laws : StateLaws σ) (wf : st.WellFormed
     rw [ite_eq_left (versionRead_none [] own), version, own]
     rfl
   obtain ⟨ext, wf'⟩ := perform_wf transfersExtend laws wf formed
-  obtain ⟨_, _, _, _, _, value⟩ := taken
+  obtain ⟨_, _, _, _, _, value, _⟩ := taken
   rw [eq] at ext wf' value
   obtain ⟨new, free, _⟩ := fresh_parts fresh
   obtain ⟨ty, type⟩ := FormsProof.version_typed wf version

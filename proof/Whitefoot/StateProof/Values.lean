@@ -679,7 +679,7 @@ theorem read_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} 
     (hf : (Act.read name root path : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
     (htk : ActTaken σ st v a a' (.read name root path)) :
     ∃ u, CoversUnder σ (st.perform (.read name root path)) a' u ∧ ActOutput st (.read name root path) v u := by
-  obtain ⟨rfl, _, _, _, _, hcont⟩ := htk
+  obtain ⟨rfl, _, _, _, _, hcont, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hfr : st.fresh name = true := hf'.1.1
@@ -719,7 +719,7 @@ theorem readThrough_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : Sta
     (htk : ActTaken σ st v a a' (.readThrough name ref path)) :
     ∃ u, CoversUnder σ (st.perform (.readThrough name ref path)) a' u ∧
       ActOutput st (.readThrough name ref path) v u := by
-  obtain ⟨rfl, _, _, t, p, h, _, _, _, hcont⟩ := htk
+  obtain ⟨rfl, _, _, t, p, h, _, _, _, hcont, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hfr : st.fresh name = true := hf'.1.1
@@ -2265,6 +2265,26 @@ theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
   · exact measureAt_covered hT hl hw hf hc htk
   · exact lengthOf_covered hT hl hw hf hc htk
   · exact slice_covered hT hl hw hf hc htk
+
+/-- A name stands for a value of its type where the node it names holds one. -/
+theorem named_typed {T : State σ} {v : SValuation} {name : String} {m : SNode σ} {h : Held}
+    (next : T.WellFormed = true) (mem : m ∈ T.nodes) (called : m.name = T.canon name)
+    (holds : contentIn (evalAll σ v T) m.name = some h) (fits : typedHeld σ h m.ty = true) : ValueTyped T v name := by
+  intro x t content type
+  rw [← called] at content type
+  rw [tyOf_of_mem (wf_parts next).1 mem] at type
+  cases type
+  cases holds.symm.trans content
+  exact fits
+
+theorem named_owned (laws : StateLaws σ) {T : State σ} {v : SValuation} {name : String} {m : SNode σ} {u : Owned}
+    (next : T.WellFormed = true) (mem : m ∈ T.nodes) (called : m.name = T.canon name)
+    (holds : contentIn (evalAll σ v T) m.name = some (.owned u)) (fits : σ.typed u m.ty = true) :
+    ValueTyped T v name := by
+  refine named_typed next mem called holds ?_
+  unfold typedHeld
+  rw [Bool.and_eq_true]
+  exact ⟨inTypeRange_of_typed laws fits, fits⟩
 
 end ValueActs
 end StateProof

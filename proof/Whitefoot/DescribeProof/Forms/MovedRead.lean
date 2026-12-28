@@ -156,7 +156,7 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         have holds := (holdsRead_value laws next mem value reads content' (by
           rw [ofType]
           exact inTypeRange_of_typed laws fits)).content
-        refine ⟨⟨rfl, fun x inside unseen => ?_, ?_, holder, by rw [known]; rfl, ?_⟩, ?_, ?_⟩
+        refine ⟨⟨rfl, fun x inside unseen => ?_, ?_, holder, by rw [known]; rfl, ?_, ?_⟩, ?_, ?_⟩
         · have own : x.name = name := by
             rcases named.nodes x inside with old | own
             · rw [has_of_mem old] at unseen
@@ -178,6 +178,7 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         · show (contentIn (evalAll σ v (st.readPlace name root path)) ((st.readPlace name root path).canon name)).isSome = true
           rw [← called, holds]
           rfl
+        · exact named_owned laws next mem called holds (by rw [ofType]; exact fits)
         · show contentIn (evalAll σ v (st.readPlace name root path)) ((st.readPlace name root path).canon name) = _
           rw [← called]
           exact holds

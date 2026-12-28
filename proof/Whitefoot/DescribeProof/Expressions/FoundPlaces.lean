@@ -223,7 +223,7 @@ theorem root_read_given (laws : StateLaws σ) {st : State σ} (well : st.WellFor
               show (contentIn (evalAll σ v (st.readPlace name root path))
                 ((st.readPlace name root path).canon name)).isSome = true
               rw [content]
-              rfl⟩, content, isVal⟩
+              rfl, named_owned laws next mem called holds fits'⟩, content, isVal⟩
             rw [Bool.or_eq_true]
             refine .inr ?_
             unfold independentRead
@@ -284,7 +284,7 @@ theorem root_read_given (laws : StateLaws σ) {st : State σ} (well : st.WellFor
               show (contentIn (evalAll σ v (st.readPlace name root path))
                 ((st.readPlace name root path).canon name)).isSome = true
               rw [content]
-              rfl⟩, content, isVal⟩
+              rfl, named_owned laws next mem called holds fits'⟩, content, isVal⟩
 
 /-- A read below a root is taken with some value for its own input, and with
 whatever value it is taken, its name has what the store holds. -/
@@ -478,7 +478,8 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
       contentIn (evalAll σ v (st.readThrough name ref path)) m.name = some (.owned u) by
     obtain ⟨m, mem, called, rfl, value, holds⟩ := found
     obtain ⟨nodes, content', isVal⟩ := reading_done laws next named mem called value holds fits
-    exact ⟨⟨rfl, nodes, valid, t, q, _, ⟨full, c, route, one⟩, place, got, content'⟩, content', isVal⟩
+    exact ⟨⟨rfl, nodes, valid, t, q, _, ⟨full, c, route, one⟩, place, got, content',
+      named_owned laws next mem called holds fits⟩, content', isVal⟩
   have many : ∀ T : State σ, st.readThrough name ref path = T → T = st.addValue name (.refRead reads selection) ty →
       ∃ m ∈ T.nodes, m.name = T.canon name ∧ m.ty = ty ∧ (∃ sv, m.kind = .val sv) ∧
         contentIn (evalAll σ v T) m.name = some (.owned u) := by
