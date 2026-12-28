@@ -59,7 +59,7 @@ theorem parameterWritesApart (apart : rowsApartHeld s b act = true) :
 
 theorem ParameterWritesApart.of_frame [DecidableEq T] {tc : TypeCells T} {val : Valuation}
     {trace : History} {rt : Root → Option T} {holes releasing : List Place} {a : AState T}
-    {waiting : Option (String × Place)}
+    {waiting : List (String × Place)}
     (ok : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
     ParameterWritesApart s b act := by
   simp only [frameAgrees, Bool.and_eq_true] at ok
