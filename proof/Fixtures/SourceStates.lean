@@ -116,6 +116,8 @@ def arrayCells : TypeCells Whitefoot.Ty where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .int .u64
+  size _ := none
+  noValue _ := false
 
 theorem arrayCells_lawful : LawfulCells arrayCells :=
   ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
