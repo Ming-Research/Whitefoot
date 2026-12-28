@@ -52,8 +52,8 @@ def suffixNames (s : String) : Bool × List String :=
 
 /-- An entry's steps from a type, each what its name selects there [EFF-1]: a
 measure before a field, since the prelude declares a window's measures as its
-readonly fields, and either before a part of a window [MSR-1, WIN-2]. With them, whether the entry ends at a page count, whose word
-is the length's. -/
+readonly fields, and either before a part of a window [MSR-1, WIN-2]. With
+them, whether the entry ends at a page count, whose word is the length's. -/
 def entrySteps (inv : Inventory) : Ty → List String → Option (List RStep × Bool)
   | _, [] => some ([], false)
   | t, s :: rest =>

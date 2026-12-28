@@ -652,6 +652,7 @@ import Whitefoot.SiteJudges
 import Whitefoot.ReferenceFlow
 import Whitefoot.ReferenceLedger
 import Whitefoot.SiteReading
+import Whitefoot.OperandIntervals
 import Whitefoot.SiteStates
 import Whitefoot.SiteTypes
 import Whitefoot.SiteTypesProof
@@ -1985,6 +1986,7 @@ import Whitefoot.ReadRecords.InstanceNamesProof
 import Whitefoot.ReadBodies.Types
 import Whitefoot.ReadProgram.Applications
 import Whitefoot.ReadProgram.Callables
+import Whitefoot.ReadProgram.Carries
 import Whitefoot.ReadProgram.Constants
 import Whitefoot.ReadProgram.Instances
 import Whitefoot.ReadProgram.InstancesProof
@@ -1993,6 +1995,7 @@ import Whitefoot.ReadProgram.NamesProof
 import Whitefoot.ReadProgram.RowInputs
 import Whitefoot.ReadProgram.Source
 import Whitefoot.ReadProgram.SourceProof
+import Whitefoot.ReadProgram.StateInputs
 
 /-!
 The model of the specification
