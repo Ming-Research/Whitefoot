@@ -145,4 +145,12 @@ theorem Simulation.sound [DecidableEq Ty] (sim : Simulation R extra last goes)
     · exact .inr (between_steps R _ _ extra u v (sim.passes start finish) live s st f rest
         found active top ((idles R (ofExtra extra) (order last) goes).moves _ moves) i lo hi others)
 
+/-- The last machine itself is included, even when its next row
+would launch a group with the permission taken. -/
+theorem Simulation.atLast [DecidableEq Ty] (sim : Simulation R extra last goes)
+    (reach : prefixOf last) (limit : NoneTaken last)
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u) :
+    (S).At (view last) :=
+  ⟨sim.sound reach limit rows, sim.passes reach (.refl _)⟩
+
 end Kernel.InOrder
