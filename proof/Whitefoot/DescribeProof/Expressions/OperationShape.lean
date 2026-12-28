@@ -84,13 +84,23 @@ theorem operation_of {σ : StateSetting} {sp : SourceStateParams σ} {dc : Decla
   · cases runs
   · exact ⟨ck, kids, resolved⟩
 
-private theorem not_entered (kids : e.kids = [.node "call" ck])
+/-- An operation enters no function and calls no host. -/
+theorem not_entered (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall prm src (.node "call" ck) = .operation op)
     {caller : String} {marked : Bool} {entry : SourcePt} (entered : Enters prm src caller marked e entry) : False := by
   obtain ⟨cs, kids', _, call⟩ := entered
   have eq : ck = cs := by simpa using kids.symm.trans kids'
   subst cs
   simp [resolved] at call
+
+theorem not_hosted (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall prm src (.node "call" ck) = .operation op)
+    {caller : String} {fn : HostFn} (host : CallsHost prm src caller e fn) : False := by
+  obtain ⟨cs, _, _, _, _, kids', _, external, _⟩ := host
+  have eq : ck = cs := by simpa using kids.symm.trans kids'
+  subst cs
+  rw [resolved] at external
+  cases external
 
 theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo} {info : PosLookup}
     (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
@@ -106,11 +116,7 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
   have noHost : ∀ fn, (∃ y, RowCall pi.stmt y ∧ CallsHost prm src pt.fn y fn) → False := by
     rintro fn ⟨y, here, host⟩
     obtain rfl := rowCall_same one here at_
-    obtain ⟨cs, _, _, _, _, kids', _, external, _⟩ := host
-    have eq : ck = cs := by simpa using kids.symm.trans kids'
-    subst cs
-    rw [resolved] at external
-    cases external
+    exact not_hosted kids resolved host
   refine ⟨?_, ?_, ?_, ?_⟩
   · rintro entry args dest resume rfl
     obtain ⟨y, here, entered⟩ := ends

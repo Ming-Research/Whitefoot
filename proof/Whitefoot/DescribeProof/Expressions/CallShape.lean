@@ -302,6 +302,166 @@ theorem stmtRow_starts (one : pi.stmt.prod = "let_stmt" → (RootTypes.among let
       simp only [stmtRow, Formed.early0, kind, shape, place, ↓reduceIte]
       stops
 
+/-! ## Instances of library and host functions -/
+
+section Target
+
+variable {t : CallTarget} {ts : List Tree}
+
+/-- An unmarked call of an instance is none of the other forms a row
+distinguishes. -/
+theorem instance_unmarked {who : String} (h : instanceOf? prm src who none e = some (t, ts)) (g : SourceFn) :
+    callOf prm src e = none ∧ spawnOf prm src e = none ∧ objectOf prm src e = none ∧
+      scrutineeThrough? e = none ∧ tailArgs prm src g e = none := by
+  have call := instance_call h
+  unfold instanceOf? at h
+  split at h
+  · next ck kids =>
+    split at h
+    · cases h
+    · next marks =>
+      split at h
+      · next n callee =>
+        have tail : hasLeaf ck "musttail" = false := by
+          cases m : hasLeaf ck "musttail" with
+          | false => rfl
+          | true => exact absurd (by simp [m]) marks
+        have spawn : hasLeaf ck "spawn" = false := by
+          cases m : hasLeaf ck "spawn" with
+          | false => rfl
+          | true => exact absurd (by simp [m]) marks
+        refine ⟨call, ?_, ?_, ?_, ?_⟩
+        · unfold spawnOf spawnCall?
+          simp [kids, spawn]
+        · unfold objectOf
+          simp [kids, tail, spawn, callee]
+        · unfold scrutineeThrough?
+          simp [kids]
+        · unfold tailArgs
+          simp [kids, tail]
+      · cases h
+  · cases h
+
+/-- The row calls the instance `t` with the operands `ts`. -/
+abbrev CallsTarget (mk : SourcePt → List Passed → Q) (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
+    (t : CallTarget) (ts : List Tree) (row : Row Q) : Prop :=
+  Leads (fun row => ∃ dest resume, row = targetRow mk prm src act pi.scope pi.fuel t ts dest resume) row
+
+private theorem bound_target {rhs : Tree} (kind : pi.stmt.prod = "let_stmt") (shape : formOf pi.stmt = none)
+    (form : valueForm? pi.stmt = none) (right : pi.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs)
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) (inst : instanceOf? prm src name none e = some (t, ts)) :
+    CallsTarget mk prm src act pi t ts (stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi) := by
+  obtain ⟨call, spawn, obj, _, _⟩ := instance_unmarked inst f
+  simp only [stmtRow, Formed.early0, kind, shape, form, right, expr, call, spawn, obj, inst, Nat.reduceBEq,
+    Bool.false_eq_true, ↓reduceIte]
+  exact .inl ⟨_, _, rfl⟩
+
+set_option maxHeartbeats 1000000 in
+/-- The first row of an ordinary call of an instance evaluates its operands
+and passes them. The remaining rows of a list are read separately. -/
+theorem stmtRow_calls_target (one : pi.stmt.prod = "let_stmt" → (RootTypes.among letParts pi.stmt.kids).length ≤ 1)
+    (at_ : RowCall pi.stmt e) (inst : instanceOf? prm src name none e = some (t, ts))
+    (plain : pi.stmt.prod = "set_stmt" → targetUpdateOf? prm src name pi.stmt = none) :
+    CallsTarget mk prm src act pi t ts (stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi) := by
+  have same : ∀ y, RowCall pi.stmt y → y = e := fun y aty => rowCall_same one aty at_
+  obtain ⟨call, spawn, obj, through, tail⟩ := instance_unmarked inst f
+  by_cases kind : pi.stmt.prod = "let_stmt"
+  · cases shape : formOf pi.stmt with
+    | some x =>
+      obtain ⟨k, form⟩ := x
+      rcases let_form kind shape with rfl | rfl
+      · cases found : pi.stmt.kids.find? (·.prod == "call") with
+        | none =>
+          simp only [stmtRow, Formed.early0, kind, shape, found, BEq.rfl, ↓reduceIte]
+          stops
+        | some c =>
+          have eq := same _ (.tuple kind (by rw [shape]; rfl) found)
+          rw [← eq] at call inst
+          simp only [stmtRow, Formed.early0, kind, shape, found, call, inst, Option.bind_some, BEq.rfl, ↓reduceIte]
+          exact .inl ⟨_, _, rfl⟩
+      · cases place : pi.stmt.kids.find? (·.prod == "place") with
+        | none =>
+          simp only [stmtRow, Formed.early0, kind, shape, place, ↓reduceIte]
+          stops
+        | some p => exact (no_place kind one place at_).elim
+    | none =>
+      cases at_ with
+      | tuple _ form =>
+        rw [shape] at form
+        cases form
+      | value _ form expr =>
+        simp only [stmtRow, Formed.early0, kind, shape, form, expr, through, call, obj, inst, BEq.rfl, ↓reduceIte]
+        first
+          | exact .inl ⟨_, _, rfl⟩
+          | (split <;> exact .inl ⟨_, _, rfl⟩)
+      | bound _ form right expr => exact bound_target kind shape form right expr inst
+      | passed _ form right expr =>
+        cases ord : pi.stmt.kids.find? (·.prod == "ordinary_let_rhs") with
+        | some other =>
+          cases ex : other.kids.find? (·.prod == "expr") with
+          | none =>
+            simp only [stmtRow, Formed.early0, kind, shape, form, ord, ex, Nat.reduceBEq, Bool.false_eq_true,
+              ↓reduceIte]
+            stops
+          | some y => exact bound_target kind shape form ord ex (by rw [same y (.bound kind form ord ex)]; exact inst)
+        | none =>
+          simp only [stmtRow, Formed.early0, kind, shape, form, ord, right, expr, call, obj, inst, BEq.rfl, ↓reduceIte]
+          exact .inl ⟨_, _, rfl⟩
+      | tested other => rcases other with other | other | other | other <;> simp [kind] at other
+      | assigned other => simp [kind] at other
+      | given other => simp [kind] at other
+      | alone other => simp [kind] at other
+      | returned other => simp [kind] at other
+  · cases at_ with
+    | tuple other => exact absurd other kind
+    | value other => exact absurd other kind
+    | bound other => exact absurd other kind
+    | passed other => exact absurd other kind
+    | tested other expr =>
+      rcases other with other | other | other | other
+      · simp only [stmtRow, Formed.early0, other, expr, call, obj, inst, BEq.rfl, ↓reduceIte]
+        exact .inl ⟨_, _, rfl⟩
+      · simp only [stmtRow, Formed.early0, other, expr, through, call, obj, inst, BEq.rfl, ↓reduceIte]
+        exact .inl ⟨_, _, rfl⟩
+      · simp only [stmtRow, Formed.early0, other, expr, call, obj, inst, BEq.rfl, ↓reduceIte]
+        exact .inl ⟨_, _, rfl⟩
+      · simp only [stmtRow, Formed.early0, other, ↓reduceIte]
+        stops
+    | assigned other expr =>
+      have target := plain other
+      have update : updateOf prm src pi.stmt = none := by
+        unfold updateOf
+        simp only [expr, Option.bind_some, call]
+      simp only [stmtRow, Formed.early0, other, update, target, expr, call, obj, inst, BEq.rfl, ↓reduceIte]
+      exact .inl ⟨_, _, rfl⟩
+    | given other expr =>
+      cases init : enclosingInit f.body pos with
+      | none =>
+        simp only [stmtRow, Formed.early0, other, init, ↓reduceIte]
+        stops
+      | some found =>
+        obtain ⟨q, x⟩ := found
+        simp only [stmtRow, Formed.early0, other, init, expr, call, obj, inst, Nat.reduceBEq, Bool.or_self,
+          Bool.false_eq_true, ↓reduceIte]
+        exact .inl ⟨_, _, rfl⟩
+    | alone other kids =>
+      simp only [stmtRow, Formed.early0, other, kids, call, spawn, obj, inst, ↓reduceIte]
+      exact .inl ⟨_, _, rfl⟩
+    | returned other exprs =>
+      simp only [stmtRow, Formed.early0, other, exprs, tail, call, obj, inst, BEq.rfl, Bool.true_or, ↓reduceIte]
+      exact .inl ⟨_, _, rfl⟩
+
+/-- The first row of an update by an instance takes the old value of its
+target before the other operands. -/
+theorem stmtRow_updates_target {u : TargetUpdate} (kind : pi.stmt.prod = "set_stmt")
+    (none_ : updateOf prm src pi.stmt = none) (update : targetUpdateOf? prm src name pi.stmt = some u) :
+    ∃ resume, stmtRow mk prm src info ⟨name, pos, 0, caller⟩ act f pi =
+      targetUpdateRow mk prm src act pi.scope pi.fuel u resume := by
+  simp only [stmtRow, Formed.early0, kind, none_, update, BEq.rfl, ↓reduceIte]
+  exact ⟨_, rfl⟩
+
+end Target
+
 theorem stmtRow_starts_target {t : CallTarget} {ts : List Tree} (one : pi.stmt.prod = "let_stmt" → (RootTypes.among letParts pi.stmt.kids).length ≤ 1)
     (at_ : RowStart pi.stmt e) (spawn : spawnOf prm src e = none)
     (inst : instanceOf? prm src name (some "spawn") e = some (t, ts))

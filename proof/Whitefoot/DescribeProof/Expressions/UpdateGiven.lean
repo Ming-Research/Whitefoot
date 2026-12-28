@@ -50,8 +50,16 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
   obtain ⟨resume, eq⟩ := CallShape.stmtRow_updates (mk := fun q _ => q) (info := posInfo)
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) kind update
   rw [eq, sc] at row
-  have ends := update_evaluated H ready found at_ state stands listed same.2 read names place source
-    (fun n hn => typed n (sub n (List.mem_cons_of_mem _ hn))) row ran
+  have ends := update_evaluated (Q := Entered u.fn) H ready found at_ state stands listed same.2 read names place source
+    (fun n hn => typed n (sub n (List.mem_cons_of_mem _ hn))) (row.trans updateRow_enters) ran
+    (fun q y args t acc v ended => by
+      obtain ⟨eq, next, is⟩ := entered_update ended
+      exact ⟨eq, _, _, _, is⟩)
+    (fun q y args t acc v ended off _ => by
+      obtain ⟨_, next, is⟩ := entered_update ended
+      rw [is]
+      exact agrees_of_take off)
+    (fun q y initial t acc _ _ v replay same => update_present H ready found ran replay same)
   exact entered_arguments H ready found state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ran ends
 
 end Kernel.DescribeProof.CallTaken

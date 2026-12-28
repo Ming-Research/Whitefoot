@@ -80,12 +80,12 @@ theorem finish_target {R : Reader} {src : SourceProgram} {r : StrandReach}
             · exact FormsProof.does_outside fun owner => absurd owner (by decide +kernel)
   · exact FormsProof.does_outside fun owner => absurd owner FormsProof.normalExit_apart
 
-theorem target_evaluates {R : Reader} {src : SourceProgram} {rd : ActReads (R.setting src)}
-    {r : StrandReach} {act : ActId} {fuel : Nat} {t : CallTarget} {ts : List Tree}
-    {dest : Place} {resume : Option SourcePt} (count : ts.length = t.params.length) :
-    Evaluates R src r rd act ((t.params.map (·.1)).zip ts) (TargetPassed t)
-      (targetRow (fun q _ => q) (R.params src) (R.source src) act rd.names fuel t ts dest resume) := by
-  refine ⟨fuel, finishTarget t dest resume, ?_, finish_target t dest resume⟩
+/-- With one operand for each parameter, the pairs carry the entire walk. -/
+theorem target_walk {prm : RowParams} {source : Source} {act : ActId} {names : List (String × String)}
+    {fuel : Nat} {t : CallTarget} {ts : List Tree} {dest : Place} {resume : Option SourcePt}
+    (count : ts.length = t.params.length) :
+    targetRow (fun q _ => q) prm source act names fuel t ts dest resume =
+      withArgs prm source act names fuel ((t.params.map (·.1)).zip ts) (finishTarget t dest resume) := by
   unfold targetRow withArgs
   rw [List.map_snd_zip (by simp [count]), List.map_fst_zip (by simp [count])]
   apply atoms_continue

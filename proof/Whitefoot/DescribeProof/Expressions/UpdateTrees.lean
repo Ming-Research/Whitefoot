@@ -228,20 +228,21 @@ end Source
 
 open CallPoints
 
-/-- The reading types the target as a place, even if it was passed by move. -/
-theorem target_typed {R : Reader} {src : SourceProgram} {fn : SourceFn} {pt : SourcePt} {s e a : Tree}
-    {rd : ActReads (R.setting src)} {written : Tree → Tree} {fuel : Nat} {u : UpdateCall}
+/-- The reading types the target as a place, even if it was passed by move.
+The first written operand is the same for a source function and an instance. -/
+theorem first_typed {R : Reader} {src : SourceProgram} {fn : SourceFn} {pt : SourcePt} {s e a place : Tree}
+    {rd : ActReads (R.setting src)} {written : Tree → Tree} {fuel : Nat} {moves : Bool}
     (reads : R.Reads src) (at_ : At R src pt fn s rd fuel written)
-    (kind : s.prod = "set_stmt") (update : updateOf (R.params src) (R.source src) s = some u)
+    (kind : s.prod = "set_stmt") (test : isInPlaceUpdate s.kids = true)
     (expr : s.kids.find? (·.prod == "expr") = some e) {ck : List Tree} (kids : e.kids = [.node "call" ck])
-    (call : callOf (R.params src) (R.source src) e = some (u.fn, (u.param, a) :: u.rest))
-    (updated : updatedPlace? a = some (u.place, u.moves))
+    (first : ∀ label b more, callArgs ck = (label, b) :: more → a = b)
+    (updated : updatedPlace? a = some (place, moves))
     (typed : a.prod = "atom" ∧ (pt.pos, written (atomExpr a)) ∈ typedExprs fn)
     {name : String} {acts : List (Act (R.setting src))} {q : PlaceAt}
-    (placed : placeActs rd name fuel u.place = some (acts, q)) :
-    u.place.prod = "place" ∧ (pt.pos, written (placeExpr u.place)) ∈ typedExprs fn := by
+    (placed : placeActs rd name fuel place = some (acts, q)) :
+    place.prod = "place" ∧ (pt.pos, written (placeExpr place)) ∈ typedExprs fn := by
   obtain ⟨m, atoms, back, source⟩ := at_.sourceKids e (.assigned kind expr)
-  obtain ⟨target, b, p, moves, lhs, pick, is, place, words⟩ := target_tokens expr kids (update_test update)
+  obtain ⟨target, b, p, _, lhs, pick, is, taken, words⟩ := target_tokens expr kids test
   obtain ⟨t, rest, starts, plain⟩ := target_word atoms (found_prod lhs) (source _ (List.mem_of_find?_eq_some lhs))
   have d := source e (List.mem_of_find?_eq_some expr)
   have ek := found_prod expr
@@ -252,9 +253,9 @@ theorem target_typed {R : Reader} {src : SourceProgram} {fn : SourceFn} {pt : So
     have callTree := d.kid here
     rwa [written_node (p := "call") (by decide) (by decide)] at callTree
   obtain ⟨_, _, head⟩ := first_passed atoms args pick is
-  have same := call_head kids head call
+  have same := first _ _ _ head
   subst b
-  have eq := (Prod.mk.inj (Option.some.inj (place.symm.trans updated))).1
+  have eq := (Prod.mk.inj (Option.some.inj (taken.symm.trans updated))).1
   rw [eq, starts, List.map_cons] at words
   rw [back] at typed ⊢
   cases fuel with
@@ -267,5 +268,19 @@ theorem target_typed {R : Reader} {src : SourceProgram} {fn : SourceFn} {pt : So
       rw [(List.cons.inj (one.symm.trans words)).1]
       exact plain
     · cases placed
+
+theorem target_typed {R : Reader} {src : SourceProgram} {fn : SourceFn} {pt : SourcePt} {s e a : Tree}
+    {rd : ActReads (R.setting src)} {written : Tree → Tree} {fuel : Nat} {u : UpdateCall}
+    (reads : R.Reads src) (at_ : At R src pt fn s rd fuel written)
+    (kind : s.prod = "set_stmt") (update : updateOf (R.params src) (R.source src) s = some u)
+    (expr : s.kids.find? (·.prod == "expr") = some e) {ck : List Tree} (kids : e.kids = [.node "call" ck])
+    (call : callOf (R.params src) (R.source src) e = some (u.fn, (u.param, a) :: u.rest))
+    (updated : updatedPlace? a = some (u.place, u.moves))
+    (typed : a.prod = "atom" ∧ (pt.pos, written (atomExpr a)) ∈ typedExprs fn)
+    {name : String} {acts : List (Act (R.setting src))} {q : PlaceAt}
+    (placed : placeActs rd name fuel u.place = some (acts, q)) :
+    u.place.prod = "place" ∧ (pt.pos, written (placeExpr u.place)) ∈ typedExprs fn :=
+  first_typed reads at_ kind (update_test update) expr kids (fun _ _ _ head => call_head kids head call)
+    updated typed placed
 
 end Kernel.DescribeProof.CallTaken

@@ -278,6 +278,46 @@ theorem present_of_end (H : Known w permits src env start received m prior) (rea
   obtain ⟨rfl, _, q⟩ := (rest args t acc).ok run
   exact passed args q
 
+/-- A row that starts with the argument walk ends with their values, or stops
+at an undefined site of the edge. The reading may be the statement's own or
+the one of a stage of a result list. -/
+theorem arguments_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
+    {dc : DeclaredCall (R.setting src)}
+    (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
+    {Q : List (String × Held) → Control SourcePt → Prop} {fuel' : Nat} {fin : List (String × Held) → Row SourcePt}
+    (row : Code.rowAt (R.code src) f.point f.act =
+      withArgs (R.params src) (R.source src) f.readAct rd.names fuel' dc.args fin)
+    (rest : ∀ args t acc, FormsProof.Does strand.reach (fun t' events c => t' = t ∧ events = acc ∧ Q args c)
+      (R.SiteReached src) (fin args) t acc)
+    (present : OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True)
+      (R.params src) (R.source src) rd.names fuel' (dc.args.map (·.2)) m.store) :
+    FormsProof.Does strand.reach (Ends R src m prior s f st inputs rd before info dc.args Q)
+      (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  obtain ⟨ps, made, rfl, values, refs⟩ := info_made read
+  have edge : FormsProof.OnEdge R src f st (ps.flatMap (·.2.1)) :=
+    ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
+  have given := H.for_reading (s := s) fn_ reading
+    (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True)
+    ready (fun e => e) (fun stands => RowAt.valid stands)
+  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms given n).2)
+    (made.parts fun _ _ _ h => h) typed (H.begin_walk state stands) edge row
+    present fun b out own args done => ?_
+  obtain ⟨ok, stops⟩ := rest args b.store own
+  refine ⟨fun t' events c eq => ?_, stops⟩
+  obtain ⟨rfl, rfl, q⟩ := ok t' events c eq
+  refine ⟨_, _, ps, b, out, args, made, rfl, values, refs,
+    ⟨done.along, done.entry, done.took, done.place, ?_⟩, stores_same _ _ _, q⟩
+  intro v holds covers
+  obtain ⟨hs, eq, says⟩ := done.stands v holds covers
+  exact ⟨hs, eq, _, says⟩
+
 /-- A row that evaluates a call's arguments first ends with their values, or
 stops: for a reason of an operation's only where the edge has an undefined site
 among the acts of an argument. -/
@@ -296,22 +336,9 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
     FormsProof.Does strand.reach (Ends R src m prior s f st inputs rd before info dc.args Q)
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   rcases leads with ⟨fuel', fin, row, rest⟩ | ⟨why, row, owner⟩
-  · obtain ⟨ps, made, rfl, values, refs⟩ := info_made read
-    have edge : FormsProof.OnEdge R src f st (ps.flatMap (·.2.1)) :=
-      ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
-    have given := H.operands ready found at_
-    have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-    refine arguments_done rfl given (fun n => (operands_taken H.places H.forms given n).2)
-      (made.parts fun _ _ _ h => h) (fun n hn => typed n (sub n hn)) (H.begin_walk state stands) edge row
-      (present fuel' fin row rest) fun b out own args done => ?_
-    obtain ⟨ok, stops⟩ := rest args b.store own
-    refine ⟨fun t' events c eq => ?_, stops⟩
-    obtain ⟨rfl, rfl, q⟩ := ok t' events c eq
-    refine ⟨_, _, ps, b, out, args, made, rfl, values, refs,
-      ⟨done.along, done.entry, done.took, done.place, ?_⟩, stores_same _ _ _, q⟩
-    intro v holds covers
-    obtain ⟨hs, eq, says⟩ := done.stands v holds covers
-    exact ⟨hs, eq, _, says⟩
+  · have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
+    exact arguments_read H ready found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
+      read row rest (present fuel' fin row rest)
   · rw [row]
     exact FormsProof.does_outside fun is => absurd is owner
 
@@ -534,6 +561,20 @@ theorem entered_arguments (H : Known w permits src env start received m prior) (
   exact ⟨fun b hb ref => (kinds b hb).symm.trans ref,
     fun b hb none_ _ => (kinds b hb).symm.trans none_⟩
 
+/-- A call that entered its function found the target of each borrow. -/
+theorem entered_present (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) {as : List (String × Tree)} {g : SourceFn}
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c) :
+    Present H ready found rd as (Entered g) := by
+  refine present_of_end H ready found ran ?_
+  rintro args ⟨entry, dests, resume, rfl⟩ x p keys mem
+  obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
+  obtain rfl := Option.some.inj (found'.symm.trans found)
+  obtain ⟨reach, history⟩ := Others.owned_reached H.base H.free H.reach
+  exact call_targets (A := w.realized src env start received) reach history
+    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (List.mem_append_left _ mem)
+
 /-- What the row of a call into a function of the source takes of the arguments. -/
 theorem entered_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
@@ -558,14 +599,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     exact ⟨rfl, rfl⟩
   have leads := call_leads H ready found at_ (siteless ran evaluates) call is plain
   rw [← same.2] at leads sub
-  have present : Present H ready found rd dc.args (Entered g) := by
-    refine present_of_end H ready found ran ?_
-    rintro args ⟨entry, dests, resume, rfl⟩ x p keys mem
-    obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
-    obtain rfl := Option.some.inj (found'.symm.trans found)
-    obtain ⟨reach, history⟩ := Others.owned_reached H.base H.free H.reach
-    exact call_targets (A := w.realized src env start received) reach history
-      ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (List.mem_append_left _ mem)
+  have present : Present H ready found rd dc.args (Entered g) := entered_present H ready found ran
   have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
   exact entered_arguments H ready found state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ran ends
 

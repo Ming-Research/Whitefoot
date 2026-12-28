@@ -47,37 +47,34 @@ private theorem completed {r : StrandReach} {row : Row SourcePt} {initial : Stor
   does.ok ran
 
 /-- Successful application of an operation gives one result on the same
-operands for every valuation, before the row goes on with the result. -/
-theorem operation_taken (H : Known w permits src env start received m prior) (ready : Ready m s f)
-    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
+operands for every valuation, before the row goes on with the result. The
+reading may be the statement's own or the one of a stage of a result list. -/
+theorem operation_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
+    (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (reading : (tree, rd, fuel, f.point.pos, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
-    {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
+    {stmt e : Tree} {fuel' : Nat} {k : Held → Row SourcePt}
+    (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
+    (first : (rowExprs stmt).head? = some e) (inside : (f.point.pos, written e) ∈ typedExprs fn)
+    {dc : DeclaredCall (R.setting src)}
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
-    (runs : dc.endsRow = false)
+    (runs : dc.endsRow = false) {ck : List Tree} (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation dc.callee)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
-    (evaluates : c.evaluatesArguments = true) :
+    (full : Code.rowAt (R.code src) f.point f.act =
+      withExpr (R.params src) (R.source src) f.readAct rd.names fuel' e k)
+    (ends : (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
+      (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
+      (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
+      (∀ fn args status dest, c ≠ .endExecution fn args status dest))
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
-  obtain ⟨ck, kids, resolved⟩ := CallShape.operation_of declared runs
-  obtain ⟨pi, rfl, scope, stmt, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
-  have ended := ran
-  rw [row] at ended
-  have ends := CallShape.operation_end at_.one call kids resolved ended
-  have first := CallShape.first_expression at_.one call (by
-    intro kind
-    simp [stmtRow, leavePhase, kind, execRow] at ended)
-  obtain ⟨_, _, operands, _⟩ := H.base.reads.rows.inPlace fn at_.mem f.point pi.stmt rd.names pi.fuel e dc ck
-    stmt first declared runs kids
-  have shape := CallShape.stmtRow_operates (mk := fun q _ => q) (info := posInfo)
-    (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) at_.one call kids resolved
-  obtain ⟨k, expr⟩ := shape.resolve_right (by
-    rintro ⟨_, stop, _⟩
-    rw [stop] at ended
-    cases ended)
-  rw [scope] at expr
-  have full := row.trans expr
+  obtain ⟨_, _, operands, _⟩ := H.base.reads.rows.inPlace fn mem f.point stmt rd.names fuel' e dc ck
+    stmtRead first declared runs kids
   have argRow := full.trans (operation_arguments kids resolved operands _ _ _ k)
   have ok := ran
   rw [argRow] at ok
@@ -90,8 +87,10 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
   obtain ⟨ps, made, rfl, values, refs⟩ := info_made read
   have edge : FormsProof.OnEdge R src f st (ps.flatMap (·.2.1)) :=
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
-  have given := H.operands ready found at_
-  have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
+  have given := H.for_reading (s := s) fn_ reading
+    (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes True)
+    ready (fun e => e) (fun stands => RowAt.valid stands)
+  have typed := call_typed H.base.reads mem reading kids inside
   rw [← operands.operands] at typed
   refine completed (site := R.SiteReached src) ran ?_
   refine arguments_done rfl given (fun n => (operands_taken H.places H.forms given n).2)
@@ -116,7 +115,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     case h_2 => cases ok
     rename_i r resultEq
     have walk : Walks (Q := SourcePt) strand.reach m.store
-        (withExpr (R.params src) (R.source src) f.readAct rd.names pi.fuel e) (.gives b.store own (.owned r)) := by
+        (withExpr (R.params src) (R.source src) f.readAct rd.names fuel' e) (.gives b.store own (.owned r)) := by
       intro next acc
       rw [operation_arguments kids resolved operands, done.walk _ acc]
       simp only [operated, owned, resultEq, fromResult]
@@ -124,7 +123,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     rw [full] at ran
     have same := after_walk bound walk (k := k) ran
     have here : CalledInPlace R src m s f info.callee (callTargs ck) b.store own r :=
-      ⟨strand, fn, pi.stmt, rd.names, pi.fuel, e, k, found, at_.found, stmt, first,
+      ⟨strand, fn, stmt, rd.names, fuel', e, k, found, fn_, stmtRead, first,
         ⟨dc, declared, runs, callee.symm, ck, kids, rfl⟩, full, walk⟩
     have result : (R.params src).operation info.callee (callTargs ck) ws = .ok r := by
       rw [callee]
@@ -138,5 +137,36 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
       | exact absurd rfl (ends.2.2.1 _ _ _ _ _ _)
       | exact absurd rfl (ends.2.2.2 _ _ _ _)
       | exact ⟨same, own, r, callTargs ck, ws, here, done.valid, result, each⟩
+
+/-- The first row of a statement that makes a call of an operation. -/
+theorem operation_taken (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
+    {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
+    (runs : dc.endsRow = false)
+    {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (evaluates : c.evaluatesArguments = true) :
+    ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
+  obtain ⟨ck, kids, resolved⟩ := CallShape.operation_of declared runs
+  obtain ⟨pi, rfl, scope, stmt, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
+  have ended := ran
+  rw [row] at ended
+  have ends := CallShape.operation_end at_.one call kids resolved ended
+  have first := CallShape.first_expression at_.one call (by
+    intro kind
+    simp [stmtRow, leavePhase, kind, execRow] at ended)
+  have shape := CallShape.stmtRow_operates (mk := fun q _ => q) (info := posInfo)
+    (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) at_.one call kids resolved
+  obtain ⟨k, expr⟩ := shape.resolve_right (by
+    rintro ⟨_, stop, _⟩
+    rw [stop] at ended
+    cases ended)
+  rw [scope] at expr
+  exact operation_read H ready found at_.mem at_.found at_.listed state stands listed stmt first
+    (at_.inside e ck call kids) declared runs kids resolved read (row.trans expr) ends ran
 
 end Kernel.DescribeProof.CallTaken

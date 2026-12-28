@@ -241,6 +241,8 @@ structure At (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (
     instanceOf? (R.params src) (R.source src) fn.name marked e = some (t, as) → as.length = t.params.length
   listed : (s, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn p
   phase : p.phase = 0 ∨ p.phase = afterPartMove
+  unlisted : ∃ pi, posInfo fn p.pos = some pi ∧
+    listStage? (R.params src) (R.source src) p.fn pi.stmt p.phase = none
   one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1
   row : ∃ pi : PosInfo, pi.stmt = s ∧ pi.scope = rd.names ∧
     statementRead (R.params src) (R.source src) fn p = some (s, rd.names, pi.fuel) ∧ ∀ act,
@@ -301,7 +303,13 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       rw [edgeFn, st, sc, stage]
       exact ⟨s, rowed, form⟩
     exact .inr ⟨s, rd, fuel, written, ⟨hf, found, edgeFn, count, listed (by rw [SPt.of_plain caller]),
-      Or.imp (fun h => h.1) (fun h => h.1) rowed, rowed_side (stmt_derived reads hf stands) rowed,
+      Or.imp (fun h => h.1) (fun h => h.1) rowed,
+      (by
+        obtain ⟨pi, pos, st⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt := by
+          unfold posInfo
+          rw [stands]
+          exact ⟨_, rfl, rfl⟩
+        exact ⟨pi, pos, by rw [edgeFn, st]; exact stage⟩), rowed_side (stmt_derived reads hf stands) rowed,
       row_at caller found edgeFn stands stage rowed named,
       fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,
       (fun _ at_ => by
