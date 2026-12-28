@@ -298,7 +298,7 @@ theorem operation_arguments {σ : StateSetting} {dc : DeclaredCall σ} {ck : Lis
 
 /-- A row that computes an operation uses the values by position. Membership
 by name suffices exactly when the names are distinct and in the same order. -/
-private theorem ordered_values {ρ : RelSetting} {params : List (RootEntry ρ)} {args : List (String × Held)}
+theorem ordered_values {ρ : RelSetting} {params : List (RootEntry ρ)} {args : List (String × Held)}
     (names : params.map (·.name) = args.map (·.1)) (once : (params.map (·.name)).Nodup)
     (passed : ∀ e ∈ params, (e.name, e.held) ∈ args) : params.map (·.held) = args.map (·.2) := by
   induction params generalizing args with

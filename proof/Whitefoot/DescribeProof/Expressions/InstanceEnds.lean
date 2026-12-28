@@ -36,7 +36,7 @@ private theorem zip_parts (args : List (String × Held)) :
     (args.map (·.1)).zip (args.map (·.2)) = args := by
   induction args with
   | nil => rfl
-  | cons a as ih => simp only [List.map_cons, List.zip_cons_cons, ih, Prod.mk.eta]
+  | cons a as ih => cases a; simp only [List.map_cons, List.zip_cons_cons, ih]
 
 /-- Choose the continuation only on the lists the walk actually produces. -/
 def finishTarget (t : CallTarget) (dest : Place) (resume : Option SourcePt)
@@ -73,7 +73,7 @@ theorem finish_target {R : Reader} {src : SourceProgram} {r : StrandReach}
           cases ends with
           | false => exact FormsProof.does_finish ⟨rfl, rfl, passed, .host kind⟩
           | true =>
-            dsimp only [if_true]
+            simp only [↓reduceIte]
             split
             · rename_i status one
               exact FormsProof.does_finish ⟨rfl, rfl, passed, .ends kind one⟩
@@ -91,6 +91,53 @@ theorem target_evaluates {R : Reader} {src : SourceProgram} {rd : ActReads (R.se
   apply atoms_continue
   intro hs len
   simp only [finishTarget, List.map_fst_zip (by simp [len, count] : (t.params.map (·.1)).length ≤ hs.length),
-    List.map_snd_zip (by simp [len, count] : hs.length ≤ (t.params.map (·.1)).length), if_true]
+    List.map_snd_zip (by simp [len, count] : hs.length ≤ (t.params.map (·.1)).length), ↓reduceIte]
+
+/-- The copies added for entry never shadow the binding for a write. -/
+private theorem selected_binding {ρ : RelSetting} {params : List (RootEntry ρ)}
+    {args : List (String × Held)} (extra : List (String × Held)) (x : String)
+    (names : params.map (·.name) = args.map (·.1)) (held : params.map (·.held) = args.map (·.2))
+    (mem : x ∈ args.map (·.1)) :
+    (((args ++ extra).lookup x).bind (·.targets)).getD [] = selectedBy params x := by
+  induction params generalizing args with
+  | nil => cases args <;> first | cases names | cases mem
+  | cons e es ih =>
+    cases args with
+    | nil => cases names
+    | cons a rest =>
+      obtain ⟨head, tail⟩ := List.cons.inj names
+      obtain ⟨value, more⟩ := List.cons.inj held
+      change e.name = a.1 at head
+      change e.held = a.2 at value
+      by_cases same : a.1 = x
+      · simp [selectedBy, List.lookup_cons, head, same, value]
+      · have there : x ∈ rest.map (·.1) := (List.mem_cons.1 mem).resolve_left (Ne.symm same)
+        simpa [selectedBy, List.lookup_cons, head, same, Ne.symm same] using ih tail more there
+
+/-- Both the owned subsequence and the host's written places are in
+declaration order. A range contributes its targets in capture order. -/
+theorem host_delivery {ρ : RelSetting} {params : List (RootEntry ρ)}
+    {args : List (String × Held)} {t : CallTarget}
+    (names : params.map (·.name) = args.map (·.1)) (once : (params.map (·.name)).Nodup)
+    (passed : ∀ e ∈ params, (e.name, e.held) ∈ args)
+    (order : args.map (·.1) = t.params.map (·.1))
+    (writes : List (String × RowRegion)) (rows : ∀ w ∈ writes, w.1 ∈ t.referenceParams) :
+    HostValuesAgree params (hostValues args) ∧
+      hostPlaces t args (writes.map (·.1)) = writes.flatMap (fun w => selectedBy params w.1) := by
+  have held := ordered_values names once passed
+  constructor
+  · unfold HostValuesAgree hostValues
+    rw [← held, List.filterMap_map]
+    rfl
+  · induction writes with
+    | nil => rfl
+    | cons w ws ih =>
+      have mem : w.1 ∈ args.map (·.1) := by
+        rw [order]
+        obtain ⟨p, hp, eq⟩ := List.mem_map.1 (rows w List.mem_cons_self)
+        exact List.mem_map.2 ⟨p, (List.mem_filter.1 hp).1, eq⟩
+      unfold hostPlaces boundArgs
+      rw [List.map_cons, List.flatMap_cons, List.flatMap_cons, selected_binding _ _ names held mem]
+      exact congrArg (_ ++ ·) (ih fun y hy => rows y (List.mem_cons_of_mem _ hy))
 
 end Kernel.DescribeProof.CallTaken
