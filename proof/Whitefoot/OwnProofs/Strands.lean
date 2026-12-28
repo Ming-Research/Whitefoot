@@ -1433,7 +1433,7 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
           unfold stepActs at hacts
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have hct : callsTyped tc prog = true := hreal.2.2.2.1
+          have hct : callsTyped R.tc R.prog = true := hreal.2.2.2.1
           have stays := controlMatches_stays hnd hcm
           -- the running frame re-pointed at `n`, in its own function
           have here : ∀ (n : P) (k : Nat), R.nodeOf n = some (fn, k) →
