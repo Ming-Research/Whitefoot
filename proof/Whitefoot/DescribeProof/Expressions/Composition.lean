@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.Calls
 import Whitefoot.DescribeProof.Expressions.GuardPositions
-import Whitefoot.DescribeProof.Expressions.Handles
+import Whitefoot.DescribeProof.Expressions.WaitingHandles
 
 /-!
 # Expression walks at a described machine (#2154)
@@ -13,17 +13,16 @@ tracks the keys of each projection.
 namespace Kernel.DescribeProof
 
 /-- Compose the five walks given the place step (#2200), formation of
-references (#2226), exchanges (#2224), handle reads (#2225) and the targets
-of the direct borrows passed to a host (#2231). -/
+references (#2226), exchanges (#2224) and the targets of the direct borrows
+passed to a host (#2231). -/
 theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm)
-    (borrows : HostArgumentBorrowsPresent) (exchange : EveryDescribed RowExchanges)
-    (handles : StepStaysCovered → EveryDescribed HandlesRead) : ExpressionsTakeActs := by
+    (borrows : HostArgumentBorrowsPresent) (exchange : EveryDescribed RowExchanges) : ExpressionsTakeActs := by
   intro covered formed typed ways selects refs led keys writes others R w permits src env start received h free m prior so
   refine ⟨values_of_exchange places forms covered formed typed ways selects refs led keys writes others exchange
       R w permits src env start received h free m prior so, ?_,
     guards_of_reads places forms covered formed typed ways selects refs led keys others
       R w permits src env start received h free m prior so,
-    handles_of_reads places forms covered formed typed ways selects refs led keys others (handles covered)
+    handles_of_waiting places forms covered formed typed ways selects refs led keys others
       R w permits src env start received h free m prior so,
     callsTake_of_places places forms borrows covered formed typed ways selects refs led keys writes others
       R w permits src env start received h free m prior so⟩
