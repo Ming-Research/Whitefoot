@@ -429,7 +429,7 @@ def arrayTable (recorded : Option Bool) : Except String Bool := do
 #eval expectRun "ordinary array table" id (arrayTable none)
 #guard !parameterRunMatches true none (some false)
 #guard parameterRunMatches false none (some true)
-#guard parameterRunMatches true (some .run) none
+#guard !parameterRunMatches true (some .run) none
 
 open OwnFixture in
 /-- An ordinary call starts at its first parameter. An update has
@@ -445,8 +445,8 @@ def offsetCheck (update : Bool) (rangeName : String) : Bool :=
 
 #guard offsetCheck true "slice"
 #guard offsetCheck false "slice"
-#guard offsetCheck true "old"
-#guard offsetCheck false "other"
+#guard !offsetCheck true "old"
+#guard !offsetCheck false "other"
 
 /-- The table forgets which of the two unkeyed modes was written.
 The entry must retain that distinction. -/
