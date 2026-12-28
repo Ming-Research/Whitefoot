@@ -1,0 +1,101 @@
+import Whitefoot.DescribeProof.Expressions.ExchangeStore
+import Whitefoot.DescribeProof.Expressions.LaterReads
+import Whitefoot.DescribeProof.RootTypes.Values
+
+/-!
+# Saving an exchange operand before either write [OP-11]
+-/
+
+namespace Kernel.DescribeProof
+
+open StateProof StateProof.Extend StateProof.ValueActs RootTypes
+
+private theorem exchange_read_type {σ : StateSetting} (laws : StateLaws σ)
+    {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation}
+    {q : PlaceAt} {name : String} {act : Act σ} {p : Place} {u : Owned}
+    (read : q.reading name = some act) (formed : act.formedIn st = true)
+    (got : a.store.get? p = some (.owned u)) (covers : CoversUnder σ st a v)
+    (is_ : q.Is st a v p) (reads : FormsProof.ReadsAt st a v q p u) :
+    TypeHolds (st.perform act) name (.owned u) := by
+  cases root : q.root with
+  | some r =>
+    simp only [PlaceAt.reading, root, Option.some.injEq] at read
+    subst act
+    obtain ⟨t, ty, base, path, value⟩ := value_read laws (wellFormed_iff.1 well) formed
+    refine ⟨ty, value, typedHeld_of_typed laws ?_⟩
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    have capture := formed.1.2
+    unfold State.capturePath at capture
+    obtain ⟨el, type⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.mp capture).1
+    obtain ⟨ver, t', at_, typed, leads⟩ := versionType_spec type
+    cases base.symm.trans (rootTyOf_some at_ typed)
+    cases path.symm.trans leads
+    cases formal : st.formal? r with
+    | some d => exact (reads.root r root d formal).fits _ type
+    | none =>
+      exact (FormsProof.version_holds laws covers formal at_ typed
+        (by rw [pathTy_canonical]; exact path) (is_.1 r root).1 got).2.1
+  | none =>
+    cases through : q.through with
+    | none => simp [PlaceAt.reading, root, through] at read
+    | some ref =>
+      simp only [PlaceAt.reading, root, through, Option.map_some, Option.some.injEq] at read
+      subst act
+      obtain ⟨ty, path, value⟩ := value_readThrough laws (wellFormed_iff.1 well) formed
+      obtain ⟨_, _, rty, _, refers, _, _, fits⟩ := reads.through root ref through
+      unfold valueTy at path
+      rw [refers, Option.bind_some] at path
+      exact ⟨ty, value, typedHeld_of_typed laws (fits ty (by rw [pathTy_canonical]; exact path))⟩
+
+/-- Save the old content under the read's own name. Both addresses
+remain available for the next act, including when they coincide. -/
+theorem exchange_read {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {acc : List RowEvent}
+    {prior : List (Machine SourcePt)} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} {act : Act (R.setting src)} {rest : List (Act (R.setting src))}
+    {q : PlaceAt} {name : String} {p : Place} {u : Owned}
+    (h : DescribePremises w permits src env start received)
+    (row : InRow R src m prior s f acc (act :: rest) st a held)
+    (read : q.reading name = some act) (got : a.store.get? p = some (.owned u))
+    (runs : FormsProof.RunsListed (R.setting src) st)
+    (each : ∀ v, held v → CoversUnder (R.setting src) st a v →
+      q.Is st a v p ∧ FormsProof.ReadsAt st a v q p u) :
+    let events := [RowEvent.access { kind := .read, place := p } none]
+    ∃ out, ActsTaken (R.setting src) st [act] a a held out ∧
+      Saved (st.perform act) a out name (.owned u) ∧
+      ValidOn m s f.readAct acc events st a (st.perform act) a ∧
+      InRow R src m prior s f (acc ++ events) rest (st.perform act) a out ∧
+      ∀ z, out z → CoversUnder (R.setting src) (st.perform act) a z →
+        ∃ v, held v ∧ CoversUnder (R.setting src) st a v ∧ FormsProof.Later st (st.perform act) v z := by
+  obtain ⟨well, formed⟩ := row.1.formed h.accepts h.reads h.laws
+  have one : act.formedIn st = true := (Bool.and_eq_true_iff.mp formed).1
+  have steady : FormsProof.steady act = true := by
+    unfold PlaceAt.reading at read
+    split at read
+    · cases read; rfl
+    · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 read
+      subst act
+      rfl
+  obtain ⟨out, taken, content⟩ := FormsProof.place_read h.laws well runs (prior := held) read one got
+    fun v hv c => ⟨(each v hv c).1.names, (each v hv c).2⟩
+  have later := FormsProof.later_of_acts h.laws taken well (Bool.and_eq_true_iff.mpr ⟨one, rfl⟩)
+    (by simp [steady])
+  have roots := (perform_quiet h.laws (wellFormed_iff.1 well) act one (Bool.and_eq_true_iff.mp steady).1).1.roots
+  have valid : ValidOn m s f.readAct acc [.access { kind := .read, place := p } none] st a (st.perform act) a :=
+    validOn_reads (by intro e mem; cases List.mem_singleton.mp mem; rfl) row.2.1 roots rfl
+  have edge : OnEdge R src m prior s f ([act] ++ rest) st a held := row.1
+  refine ⟨out, taken, ?_, valid, ⟨onEdge_after edge taken, valid.1, ?_⟩, later⟩
+  · intro z hz c
+    obtain ⟨v, hv, cv, _⟩ := later z hz c
+    obtain ⟨ty, type, fits⟩ := exchange_read_type h.laws well read one got cv (each v hv cv).1 (each v hv cv).2
+    refine ⟨content z hz, ?_⟩
+    intro x t value node
+    cases (content z hz).symm.trans value
+    cases type.symm.trans node
+    exact fits
+  · intro z hz c
+    obtain ⟨v, hv, cv, _⟩ := later z hz c
+    exact row.2.2 v hv cv
+
+end Kernel.DescribeProof

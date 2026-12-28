@@ -1748,6 +1748,7 @@ import Whitefoot.DescribeProof.Expressions.Values
 import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.DescribeProof.Expressions.Taken
 import Whitefoot.DescribeProof.Expressions.Exchange
+import Whitefoot.DescribeProof.Expressions.ExchangeReads
 import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 import Whitefoot.DescribeProof.Expressions.ExchangeStore
 import Whitefoot.DescribeProof.Expressions.ExchangeStops
