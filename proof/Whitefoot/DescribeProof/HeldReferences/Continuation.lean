@@ -220,7 +220,7 @@ private theorem no_windows (refs : info.refs = []) (op : String) :
     rw [refs] at listed
     cases listed
 
-private theorem callValued_values (refs : info.refs = []) : callValued σ st info = st := by
+theorem callValued_values (refs : info.refs = []) : callValued σ st info = st := by
   have written : callWritten σ st info = st := by
     unfold callWritten
     rw [writes_none refs]

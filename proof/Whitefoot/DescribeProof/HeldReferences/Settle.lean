@@ -215,7 +215,7 @@ theorem cover_places {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (plac
     y ∈ coverPlaces σ st v b ↔ y ∈ coverPlaces σ st v a := by
   rw [cover_mem, cover_mem, place]
 
-theorem alive_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ st a v)
+theorem alive_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ st b v)
     (entry : b.entry = a.entry) (place : b.place = a.place) (same : Shared (coverPlaces σ st v a) a.store b.store)
     (valid : ∀ r ver p, (r, ver) ∈ st.roots → referentBinding r = none → a.place r = some p →
       σ.refValid b.history p.root = true → σ.refValid a.history p.root = true)
@@ -241,7 +241,12 @@ theorem alive_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (cov
       intro h t ty _ typed ref known
       rw [al.clean r ver t mem (.inr (by rw [referent]; rfl)) typed (by rw [ref]; rfl)] at known
       cases known
-    | none => exact tracked_shared cover same al.inside (al.held r ver p mem at_ (valid r ver p mem referent at_ still))
+    | none =>
+      refine tracked_shared cover (fun y hy => same y ((cover_places place).1 hy)) ?_
+        (al.held r ver p mem at_ (valid r ver p mem referent at_ still))
+      intro x tx one
+      obtain ⟨y, hy, over⟩ := al.inside x tx one
+      exact ⟨y, (cover_places place).2 hy, over⟩
 
 /-- What a referent root was captured at is in the arrival. -/
 theorem capture_held {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v)
