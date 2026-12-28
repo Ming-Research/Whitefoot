@@ -189,6 +189,7 @@ theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt
       MapRead (R.params src) (R.stateParams src) (R.source src) fn rootTy pageTy ∧
       WalkTypes (R.params src) (R.stateParams src) (R.source src) fn q mv rd rootTy B ∧
       Rooted rd B st ∧ (∀ t, written t = mv.written t) ∧
+      (∀ a ∈ (callArgs ck).map Prod.snd, a.prod = "atom" ∧ (q, mv.written (atomExpr a)) ∈ typedExprs fn) ∧
       exchangedTy (R.stateParams src) fn q (mv.written l) = exchangedTy (R.stateParams src) fn q (mv.written r) := by
   obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
@@ -212,7 +213,14 @@ theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   have writtenArgs : callArgs (ck.map mv.written) = [(n, mv.written l), (k, mv.written r)] := by
     rw [args_back walk.atoms, args]
     rfl
-  exact reads.types.exchange hf mem rfl ((resolve_written walk.atoms ck).trans swap) writtenArgs
+  refine ⟨?_, reads.types.exchange hf mem rfl ((resolve_written walk.atoms ck).trans swap) writtenArgs⟩
+  intro a ha
+  have there : mv.written a ∈ (callArgs (ck.map mv.written)).map Prod.snd := by
+    obtain ⟨⟨label, arg⟩, present, rfl⟩ := List.mem_map.mp ha
+    rw [args_back walk.atoms]
+    exact List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨(label, arg), present, rfl⟩, rfl⟩
+  obtain ⟨atom, typed⟩ := operands_typed reads hf mem (mv.written a) there
+  exact ⟨(written_prod walk.atoms a).symm.trans atom, by rw [written_expr]; exact typed⟩
 
 end Kernel.DescribeProof
 
@@ -270,4 +278,144 @@ theorem exchange_reference {σ : StateSetting} {src : Source} {prm : RowParams} 
       have impossible : [] = more ++ s :: rest := (List.cons.inj shape).2
       cases more <;> cases impossible
 
+/-- A direct borrow uses the source type of the place itself. Transport
+the source path back through held subscript atoms, including a selection
+from a run. The base of a written place is never a held name. -/
+theorem exchange_direct {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove} {rd : ActReads σ}
+    {rootTy B : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
+    (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) (walk : WalkTypes prm sp src f q m rd rootTy B)
+    {o p : Tree} (mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f)
+    (plain : runBorrow? p = none) :
+    PlaceTyped rd B p (exchangedTy sp f q (m.written (.node "atom" [.node "borrow_expr" [o, p]]))) := by
+  obtain ⟨is, back⟩ := borrow_back reads hf walk.atoms mem
+  obtain ⟨none_, typed⟩ := back plain
+  have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
+    written_node (by decide) (by decide)
+  have direct : borrowedOutright (atomExpr (m.written (.node "atom" [.node "borrow_expr" [o, p]]))) =
+      some (m.written p) := by
+    rw [written_single, inner]
+    change (if (runBorrow? (m.written p)).isSome then none else some (m.written p)) = _
+    rw [none_]
+    rfl
+  unfold exchangedTy
+  rw [direct]
+  have place : (q, placeExpr (m.written p)) ∈ typedExprs f := by
+    change (q, m.written (atomExpr (.node "atom" [p]))) ∈ typedExprs f at typed
+    rw [written_expr, written_single] at typed
+    exact typed
+  have fit : Each Fit (m.written p) :=
+    ((typed_fit reads hf _ place).kid (k := .node "atom" [m.written p]) List.mem_cons_self).kid List.mem_cons_self
+  have walks : WalkReads prm sp src f q noMove (scopeReads prm sp src f q) := scope_walks
+  have srcTy := written_place reads laws hf map walks.types (written_none rfl) rfl
+    ((written_prod walk.atoms p).trans is) place
+  constructor
+  · intro x steps held path t u hk below start last
+    obtain ⟨_, suffixes, shape, word⟩ := place_shape walk.atoms fit hk
+    rw [walk.free _ (not_held walk.atoms word)] at start
+    refine srcTy.below x (steps.map m.written) held path t u (by rw [shape] <;> rfl)
+      (below.written walk.atoms suffixes) ?_ last
+    rw [nameTy_scope (m := noMove) (x := x.text) rfl]
+    exact start
+  · intro x above s rest held path run path' ty t u hk no range reach named forms steps offset borrow refers last
+    obtain ⟨_, suffixes, shape, word⟩ := place_shape walk.atoms fit hk
+    rw [walk.scope (not_held walk.atoms word)] at named
+    have front : ∀ a ∈ above, a.prod = "psuffix" := fun a ha => suffixes a (List.mem_append_left _ ha)
+    have sub := suffixes s (List.mem_append_right _ List.mem_cons_self)
+    have tail : ∀ a ∈ rest, a.prod = "psuffix" := fun a ha =>
+      suffixes a (List.mem_append_right _ (List.mem_cons_of_mem _ ha))
+    rw [is] at forms borrow
+    obtain ⟨run', forms'⟩ := run_written (q' := "place") walk.atoms sub forms
+    have prod := (written_prod walk.atoms p).trans is
+    refine srcTy.run x (above.map m.written) (m.written s) (rest.map m.written) held path run' path' ty t u
+      (by rw [shape, List.map_append] <;> rfl) ?_ ((range_written walk.atoms sub).trans range)
+      (reach.written walk.atoms front) named (by rw [prod]; exact forms') (StepsAs.written walk.atoms tail steps)
+      offset ?_ refers last
+    · intro a ha
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.1 ha
+      exact (range_written walk.atoms (front z hz)).trans (no z hz)
+    · have formed : m.written (.node "place" (.node "pbase" [.leaf x] :: (above ++ [s]))) =
+          .node "place" (.node "pbase" [.leaf x] :: (above.map m.written ++ [m.written s])) := by
+        rw [written_node (p := "place") (by decide) (by decide), List.map_cons, written_base, List.map_append] <;> rfl
+      rw [walk.exprs, written_borrow, formed] at borrow
+      rw [prod]
+      exact borrow
+
+/-- A successful operand refers either to a borrowed place or to the
+referent of a binding. A range value itself cannot be exchanged. -/
+theorem exchange_place_type {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove} {rd : ActReads σ}
+    {rootTy B : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
+    (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) (walk : WalkTypes prm sp src f q m rd rootTy B)
+    {a p : Tree} (typed : a.prod = "atom" ∧ (q, m.written (atomExpr a)) ∈ typedExprs f)
+    (refers : referredPlace? a = some p) (plain : runBorrow? p = none)
+    {fuel : Nat} {name : String} {acts : List (Act σ)} {z : PlaceAt}
+    (made : placeActs rd name fuel p = some (acts, z)) :
+    PlaceTyped rd B p (exchangedTy sp f q (m.written a)) := by
+  obtain ⟨atom, mem⟩ := typed
+  obtain ⟨ks, rfl⟩ := node_of atom (by decide)
+  unfold referredPlace? at refers
+  split at refers
+  · next o t hk =>
+    have shape : ks = [.node "borrow_expr" [o, t]] := hk
+    subst ks
+    cases refers
+    exact exchange_direct reads laws hf map walk mem plain
+  · next b hk =>
+    have shape : ks = [.node "place" [b]] := hk
+    subst ks
+    cases refers
+    cases fuel with
+    | zero => unfold placeActs at made; cases made
+    | succ fuel =>
+      unfold placeActs at made
+      split at made
+      · next x steps kids =>
+        have base : b = .node "pbase" [.leaf x] := (List.cons.inj kids).1
+        subst b
+        rw [written_expr] at mem
+        exact exchange_reference reads laws hf map walk x mem
+      · cases made
+  · cases refers
+
 end Kernel.DescribeProof.RootTypes
+
+namespace Kernel.DescribeProof
+
+open RootTypes StateProof StateProof.Extend
+
+/-- The two write obligations on an edge follow from the source equation
+and formation, with the first write included in the second state. -/
+theorem exchange_writes_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
+    {as bs : List (Act (R.setting src))} {i j c d : Act (R.setting src)} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held)
+    {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
+    (mem : (q, written e) ∈ typedExprs fn) {ck : List Tree}
+    (kids : e.kids = [.node "call" ck]) (swap : resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange)
+    {n k : Option String} {l r : Tree} (args : callArgs ck = [(n, l), (k, r)])
+    {depth : Nat} {p t : Tree} (left : referredPlace? l = some p) (right : referredPlace? r = some t)
+    (lp : runBorrow? p = none) (rp : runBorrow? t = none)
+    {x y v z : String} {u w : PlaceAt}
+    (first : placeActs rd x depth p = some (as, u)) (second : placeActs rd y depth t = some (bs, w))
+    (ri : u.reading x = some i) (rj : w.reading y = some j)
+    (wc : u.writing y v = some c) (wd : w.writing x z = some d) :
+    let before := ((st.applyAll (as ++ bs)).perform i).perform j
+    c.WritesTyped before ∧ d.WritesTyped (before.perform c) := by
+  obtain ⟨_, _, _, _, map, walk, rooted, _, typed, same⟩ :=
+    exchange_source accepts reads laws found edge listed mem kids swap args
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
+  rw [args] at typed
+  have lt := exchange_place_type reads laws hf map walk (typed l List.mem_cons_self) left lp first
+  have rt := exchange_place_type reads laws hf map walk (typed r (List.mem_cons_of_mem _ List.mem_cons_self))
+    right rp second
+  rw [← same] at rt
+  obtain ⟨wf, made⟩ := edge.formed accepts reads laws
+  exact exchange_writes_typed laws first second ri rj wc wd (wellFormed_iff.1 wf) rooted lt rt made
+
+end Kernel.DescribeProof
