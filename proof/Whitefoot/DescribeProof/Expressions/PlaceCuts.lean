@@ -440,7 +440,7 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
         obtain rfl := List.mem_singleton.1 is_ref
         exact (place_made found).2 _ ((paths_path reach).2.2 _ rfl)
     · exact (place_made found).1 y (among y is_offset)
-  have lastName := List.mem_append_right baseNames base last
+  have lastName := List.mem_append_right (baseNames base) last
   have edge' := edge
   obtain ⟨st00, a0, before, after, inputs, transfer, start_, _, _⟩ := edge'
   obtain ⟨done, rest, cutActs, cutIs, quiet⟩ := evaluating_within
