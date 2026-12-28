@@ -1971,6 +1971,7 @@ import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingProof.RangeWords
+import Whitefoot.ChapterSettingProof.CountWords
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 import Whitefoot.ReadRecords.Core
