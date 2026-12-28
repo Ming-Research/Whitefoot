@@ -1472,6 +1472,10 @@ import Whitefoot.SourceSiblings
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
 import Whitefoot.SiteLaunches
+import Whitefoot.LaunchFrames
+import Whitefoot.LaunchRows
+import Whitefoot.LaunchAnswers
+import Whitefoot.LaunchPrefix
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyPremises.Common
 import Whitefoot.SafetyPremises.Ownership
