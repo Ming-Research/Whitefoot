@@ -391,7 +391,8 @@ def claimLeaves (wish : Owned) (second : Bool) : Option Bool := do
 may share one cell [SHARE-1]. For a read, the machine may incorrectly reuse
 a's object. For a claim, the proposed value may have the wrong type. -/
 private def paired (aliasCell reuseFirst : Bool) (wish : Option Owned) (events : List (Ev T)) : Lowered :=
-  { prog := [{ results := ["Status"], locals := [("a", "DecisionCell", .own), ("b", "DecisionCell", .own)],
+  { prog := [
+    { results := ["Status"], locals := [("a", "DecisionCell", .own), ("b", "DecisionCell", .own)],
       nodes := [
         nd [.share "a" (.leaf (lit openState)) "DecisionState"] [1],
         nd [if aliasCell then .handle "b" (B "a") else .share "b" (.leaf (lit openState)) "DecisionState"] [2],
