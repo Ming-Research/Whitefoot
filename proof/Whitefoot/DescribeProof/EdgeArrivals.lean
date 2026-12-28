@@ -504,7 +504,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
         (.inl left.2.1) rfl rfl rfl edge
         (.inr ⟨made, earlier, g, strand, store, events, _, callRow, rfl, n1, sub1, rfl⟩)
         (.row made earlier g strand store events _ inputs callRow) (holds ▸ apart) ?_
-        (.inl (closed (by intros; contradiction)))
+        (.inl (closed (fun _ _ _ eq => by cases eq)))
       rw [owesNone st1 pend1]
       exact same
     | atomicBegin o hd next =>
