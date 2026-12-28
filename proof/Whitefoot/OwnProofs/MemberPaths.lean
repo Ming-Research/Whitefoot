@@ -50,6 +50,8 @@ private theorem originalPath {a b : Machine P} (p : StepPath (Timed R.code R.env
   | refl => exact .refl _
   | step _ _ _ _ h _ ih => exact .step _ _ _ _ h.1 ih
 
+variable {R extra last goes}
+
 theorem Simulation.passes (sim : Simulation R extra last goes) {u : Machine P}
     (p : prefixOf u) (endPath : Reaches R.code R.env u last) :
     (S).Passes (Machine.start (S).code) (view u) := by
@@ -139,7 +141,7 @@ theorem Simulation.sound [DecidableEq Ty] (sim : Simulation R extra last goes)
     exact ⟨u, eq, real, rows u real (limit.before real finish)⟩
   · intro v path
     obtain ⟨u, start, finish, pos⟩ := sim.position reach path
-    refine ⟨⟨homes R extra last start finish pos, ?_⟩, fun src w h => (sim.edge v src w h).1⟩
+    refine ⟨⟨homes start finish pos, ?_⟩, fun src w h => (sim.edge v src w h).1⟩
     rcases pos with rfl | ⟨live, s, st, f, rest, i, _, found, active, top, moves, lo, hi, others⟩
     · exact .inl (calm_project R _ _ _ _)
     · exact .inr (between_steps R _ _ extra u v (sim.passes start finish) live s st f rest
