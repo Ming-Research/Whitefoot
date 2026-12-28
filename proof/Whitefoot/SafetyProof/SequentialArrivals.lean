@@ -1,4 +1,3 @@
-import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.OwnProofs.Arrivals
 
 /-!
@@ -240,15 +239,13 @@ theorem Supplied.counted {m : Machine P} (h : Supplied D Q R m) : HandlesCounted
   obtain ⟨_, _, law, checks, cells, known⟩ := h
   exact (Reading.Stands.along law known law.history (.initial law checks cells) (.refl m)).counted law
 
-/-- The handles are counted at a machine where no permission was taken and at
-each of its strict predecessors, on every path to it. Each has a reading of its
-own, since the steps of a reading are numbered for the execution it reads. -/
-theorem counts {m : Machine P}
-    (supplied : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → Supplied D Q R u)
-    (reach : Reaches R.code R.env (Machine.start R.code) m) (order : NoneTaken m) :
+/-- The handles are counted at a machine and at each of its strict
+predecessors, on every path to it, from the readings of the executions that end
+there. Each has a reading of its own, since the steps of a reading are numbered
+for the execution it reads. No machine after `m` and no row that runs at `m`
+next is asked for. -/
+theorem counts {m : Machine P} (past : R.Before (Supplied D Q R) m) (here : Supplied D Q R m) :
     R.Before HandlesCountedIn m ∧ HandlesCountedIn m :=
-  ⟨fun u v src start step rest => (supplied u start fun x mem =>
-      order x (members_of_reaches start (.step u v m src step rest) mem)).counted,
-    (supplied m reach order).counted⟩
+  ⟨fun u v src start step rest => (past u v src start step rest).counted, here.counted⟩
 
 end Kernel.SequentialArrivals
