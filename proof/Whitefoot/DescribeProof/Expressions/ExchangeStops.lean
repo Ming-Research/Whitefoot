@@ -70,11 +70,11 @@ private theorem reading_path {q : PlaceAt} {x : String} (read : q.reading x = so
   split at read
   · next r hr =>
     cases read
-    exact ⟨⟨⟨.root r, q.path⟩, by simp [PlaceAt.paths, hr], rfl⟩, simple _ rfl (by intros; contradiction)⟩
+    exact ⟨⟨⟨.root r, q.path⟩, by simp [PlaceAt.paths, hr], rfl⟩, simple _ rfl (fun _ _ _ _ eq => nomatch eq)⟩
   · next hr =>
     obtain ⟨ref, through, rfl⟩ := Option.map_eq_some_iff.mp read
     exact ⟨⟨⟨.through ref, q.path⟩, by simp [PlaceAt.paths, hr, through], rfl⟩,
-      simple _ rfl (by intros; contradiction)⟩
+      simple _ rfl (fun _ _ _ _ eq => nomatch eq)⟩
 
 /-- Discharge either place's delayed failure at its own read. -/
 theorem exchange_stopped (hl : StateLaws σ) {xs between post : List (Act σ)} {q : PlaceAt} {x why : String}
@@ -103,5 +103,36 @@ theorem exchange_stopped (hl : StateLaws σ) {xs between post : List (Act σ)} {
   rw [State.applyAll_append] at formed'
   exact operand_keeps hl (applyAll_wf hl (applyAll_wf hl wf start) rest_) formed' inside
     ((keeps_acts hl (applyAll_wf hl wf start) rest_).names.known (past_names past n hn)) b later
+
+/-- A stop in the first place skips the other place's acts. A stop in
+the second skips just the first read and retains the first place's prefix. -/
+theorem exchange_places_stopped (hl : StateLaws σ) {xs ys post : List (Act σ)}
+    {rd : ActReads σ} {fuel : Nat} {p : Tree} {l r : PlaceAt} {x y why : String}
+    {i j : Act σ} {a : ArrivalAt σ} {held : SValuation → Prop}
+    (right : placeActs rd y fuel p = some (ys, r))
+    (ri : l.reading x = some i) (rj : r.reading y = some j)
+    (wf : WF st) (formed : st.actsFormed (xs ++ ys ++ i :: j :: post) = true)
+    (stop : WalkTaken (α := KeyedPlace) st xs a held (fun _ _ => True) (fun _ _ _ => True) l.paths (.stops why) ∨
+      ∃ b out, ActsTaken σ st xs a b held out ∧
+        WalkTaken (α := KeyedPlace) (st.applyAll xs) ys b out (fun _ _ => True) (fun _ _ _ => True)
+          r.paths (.stops why))
+    (leaves : List RowEvent → ArrivalAt σ → Prop) (says : ArrivalAt σ → SValuation → Held → Prop) :
+    WalkTaken st (xs ++ ys ++ i :: j :: post) a held leaves says [] (.stops why) := by
+  rcases stop with first | ⟨b, out, taken, second⟩
+  · exact exchange_stopped hl first ri wf (formed_append formed).1
+      ((Formed.operand_walks rd fuel).place _ _ _ right) leaves says
+  have read : OperandActs [i] := by
+    intro u mem
+    obtain rfl := List.mem_singleton.mp mem
+    unfold PlaceAt.reading at ri
+    split at ri
+    · cases ri; rfl
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp ri
+      rfl
+  have full : st.actsFormed (xs ++ ((ys ++ [i]) ++ j :: post)) = true := by simpa using formed
+  obtain ⟨one, rest⟩ := formed_append full
+  rw [show xs ++ ys ++ i :: j :: post = xs ++ ((ys ++ [i]) ++ j :: post) by simp]
+  exact WalkTaken.after (e := .stops why) [] taken
+    (exchange_stopped hl second rj (applyAll_wf hl wf one) (formed_append rest).1 read _ _)
 
 end Kernel.DescribeProof
