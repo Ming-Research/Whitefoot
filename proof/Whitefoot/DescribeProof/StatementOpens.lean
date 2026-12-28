@@ -199,8 +199,8 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
   have hBranches : ∀ acts c, Closed acts → EdgesClosed (branches acts c) := fun _ _ h =>
     edges_append (hEdge _ _ _ _ _ (closed_append h (closed_one rfl))) (hEdge _ _ _ _ _ (closed_append h (closed_one rfl)))
   have hSteps : ∀ v m steps est, (steps, est) ∈ armSteps v m → ArmStep s pt.pos v m steps := fun v m steps est mem =>
-    arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
-      (N := fun k tag => nm s!"arm {k} {tag}") mem
+    (arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
+      (N := fun k tag => nm s!"arm {k} {tag}") mem).1
   have hArms : ∀ acts after v m, Closed acts → Closed after → HeldClosed m →
       EdgesClosed (armEdges acts after v m) := by
     intro acts after v m h h' held

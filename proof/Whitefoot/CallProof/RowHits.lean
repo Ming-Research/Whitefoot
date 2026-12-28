@@ -19,7 +19,7 @@ for the statements of `RowCover.lean`.
 namespace Kernel
 namespace CallProof
 
-open Joins RowComparison RowTail StrandLocal
+open Joins RowComparison RowOperands StrandLocal
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val v w : Valuation} {st s S E : Store} {d : Place}
 

@@ -30,8 +30,6 @@ open Kernel Kernel.ReadsTyped
 /-- The first case's run with every order open. -/
 def firstRun : Realized SourceCodeK SourcePt String := firstCaseRun ({} : Env).unordered
 
-theorem first_transfers : transfersFollowTailCalls firstCaseBodies = true := by decide +kernel
-
 theorem first_named : programPlacesNamed firstCaseCells firstCaseNoFacts firstCaseBodies = true := by decide +kernel
 
 /-- The header reads the loop's binder, then its upper endpoint. -/
@@ -42,7 +40,7 @@ theorem header_reads_endpoint :
       (rowReadAt firstRun (0, 2) [] 1 4 (.value "u64") false) 8 (Machine.start firstCaseCode) = true := by
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
-  exact ⟨m, reach, row_read (R := firstRun) (Realized.reached_of_premises (firstCase_premises _ m reach)) first_transfers
+  exact ⟨m, reach, row_read (R := firstRun) (Realized.reached_of_premises (firstCase_premises _ m reach))
     first_named test⟩
 
 /-- `main` begins its atomic statement on the handle its binding `cell`
@@ -54,7 +52,7 @@ theorem begin_reads_handle :
       (rowReadAt firstRun (0, 5) [] 0 4 (.value "Shared<u64>") false) 16 (Machine.start firstCaseCode) = true := by
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
-  exact ⟨m, reach, row_read (R := firstRun) (Realized.reached_of_premises (firstCase_premises _ m reach)) first_transfers
+  exact ⟨m, reach, row_read (R := firstRun) (Realized.reached_of_premises (firstCase_premises _ m reach))
     first_named test⟩
 
 /-- The guard reads the statement's binding, then the state. -/
@@ -69,8 +67,8 @@ theorem guard_reads_state :
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
   obtain ⟨binding, state⟩ := Bool.and_eq_true_iff.mp test
   have reached := Realized.reached_of_premises (R := firstRun) (firstCase_premises _ m reach)
-  exact ⟨m, reach, guard_read reached first_transfers first_named binding,
-    guard_read reached first_transfers first_named state⟩
+  exact ⟨m, reach, guard_read reached first_named binding,
+    guard_read reached first_named state⟩
 
 /-! ## A read after a consumption in the same event -/
 
@@ -128,7 +126,7 @@ theorem subscript_after_consumption :
       (Machine.start taken) = true := by
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
-  exact ⟨m, reach, row_read (R := takenRun) (taken_reached reach) (by decide +kernel) (by decide +kernel) test⟩
+  exact ⟨m, reach, row_read (R := takenRun) (taken_reached reach) (by decide +kernel) test⟩
 
 end
 

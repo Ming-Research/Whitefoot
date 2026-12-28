@@ -943,7 +943,7 @@ def accumulatingPrograms : List (String × String × List Target) :=
     "  if value < 4_u64 {", "    return unit;", "  }", "  loop {", "  }", "}",
     "fn example(x: u64, flag: Bool) -> result: unit pure {", "  let one = settled(value: x);",
     "  if flag {", "    let idx = x;", "  }", "  return unit;", "}"]
-    ["  example(x: 1_u64, flag: True());"], [runAt "example" [0]])]
+    ["  let yes = True();", "  example(x: 1_u64, flag: yes);"], [runAt "example" [0]])]
 
 /-- The run must actually enter a member that is no call. A site that is
 never launched, or a run of calls alone, cannot witness the reading. -/
@@ -985,7 +985,7 @@ def fails (what source : String) (targets : List Target) : List String :=
     guard (f.point.phase == 0 && w.given.contains (binderName "r" [1]) &&
       (w.region == [3, 0, 0] || w.region == [3, 0, 1]))
     let h := (m.asStatements S.code).trace
-    let bindings := h.filterMap fun e => match e.kind with
+    let bindings := h.toList.filterMap fun e => match e.kind with
       | .refBind q ts _ => if q == r then some ts else none
       | _ => none
     return (w.region, refValid h r, bindings)

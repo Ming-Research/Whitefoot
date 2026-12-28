@@ -764,7 +764,6 @@ import Whitefoot.OwnProofs.CreationTrail
 import Whitefoot.OwnProofs.TypedRoots
 import Whitefoot.OwnProofs.RowFound
 import Whitefoot.OwnProofs.EventHandles
-import Whitefoot.OwnProofs.TransferHandles
 import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
@@ -775,7 +774,6 @@ import Whitefoot.OwnProofs.ExitWholeNames
 import Whitefoot.OwnProofs.ExitRootKept
 import Whitefoot.OwnProofs.ExitRowKept
 import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.ExitBinderRows
 import Whitefoot.OwnProofs.ExitBinderSet
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.ExitControlSame
@@ -837,7 +835,7 @@ import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.StackWrites
 import Whitefoot.OwnProofs.RowEntries
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
@@ -939,6 +937,9 @@ import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls
+import Whitefoot.OwnProofs.TailArguments
+import Whitefoot.OwnProofs.TailPassed
+import Whitefoot.OwnProofs.TailSteps
 import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.SavedKeys
 import Whitefoot.OwnProofs.CallSpares
@@ -1362,7 +1363,6 @@ import Whitefoot.TypingStatements
 import Whitefoot.EventReads
 import Whitefoot.TypingProof
 import Whitefoot.OwnProofs.AttemptsRealized
-import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
 import Whitefoot.OwnProofs.ReferenceReads

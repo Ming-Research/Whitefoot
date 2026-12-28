@@ -853,7 +853,7 @@ private theorem own {env : Env} (known : Keeps K c env) {a : Machine SourcePt}
            exact set (keep ha (Machine.emit_strands _ _ _)) (hst.fewer rfl same (old_drops rfl) mode))
         | (cases h
            exact set (keep ha (Machine.emit_strands _ _ _))
-             (Stands.goto (hst.fewer rfl same (old_drops rfl) True.intro) rfl mode))
+             (Stands.goto (hst.fewer rfl same (old_drops rfl) True.intro) rfl mode.2))
         | (cases h
            exact set ha (hst.fewer rfl same (old_drops rfl) mode))
 

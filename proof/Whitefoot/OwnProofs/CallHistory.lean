@@ -645,7 +645,7 @@ private theorem bindingWords (tc : TypeCells Ty) (t : Ty) (x : String) :
 
 include ha hr in
 omit [DecidableEq Ty] in
-private theorem fits (hk : KeysBelow n u) {extra : List Place} (outside : Outside n extra)
+private theorem fits {extra : List Place} (outside : Outside n extra)
     {b : Body Ty} {a : AState Ty} {holes : List Place}
     (hf : fitsIn tc u b act (extra ++ holes) a = true) : fitsIn tc v b act holes a = true := by
   have same (x : String) := h.fit outside (q := Place.binding act x) ha tc holes
@@ -654,27 +654,10 @@ private theorem fits (hk : KeysBelow n u) {extra : List Place} (outside : Outsid
         selFitsExcept tc u (extra ++ holes) t (rootSel u act (.refParam x)) := by
     rw [h.rootSelection ha]
     exact h.selected outside (hr.root ha _) tc holes t
-  simp only [fitsIn, temporariesFit, Bool.and_eq_true] at hf ⊢
-  refine ⟨⟨?_, ?_⟩, List.all_eq_true.mpr ?_⟩
-  · simpa only [liveFit, same] using hf.1.1
-  · simpa only [entryTargetsFit, entry] using hf.1.2
-  · intro r hm
-    obtain ⟨x, rfl, hx⟩ := h.activation ha hm
-    have before := List.all_eq_true.mp hf.2 _ hx
-    simp only [h.binding ha]
-    cases hw : u.root? (.binding act x) with
-    | none => simpa only [hw] using before
-    | some w =>
-      have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw) ha
-      have he := h.selected outside hs tc holes
-      have hl := h.keysLive hk (r := .binding act x) ha hw
-      rw [hw] at before
-      cases hi : (List.range b.params.length).find? (tempName "arg" · == x) with
-      | none => simpa only [hi] using before
-      | some i =>
-        cases w with
-        | owned _ => simpa only [hi, same] using before
-        | ref _ | range _ _ => simpa only [hi, he, hl] using before
+  simp only [fitsIn, Bool.and_eq_true] at hf ⊢
+  refine ⟨?_, ?_⟩
+  · simpa only [liveFit, same] using hf.1
+  · simpa only [entryTargetsFit, entry] using hf.2
 
 include ha in
 omit [DecidableEq Ty] in
@@ -708,7 +691,7 @@ theorem frame (hk : KeysBelow n u) {extra : List Place} (outside : Outside n ext
   have old := hag
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at old ⊢
   obtain ⟨⟨⟨hf, ho⟩, ⟨⟨hap, hty⟩, hp, _⟩⟩, _⟩ := old
-  refine ⟨⟨⟨h.fits ha hr hk outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
+  refine ⟨⟨⟨h.fits ha hr outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
     List.all_eq_true.mpr ?_⟩
   · simpa only [rowsApartHeld, h.binding ha] using hap
   · simpa only [refsTyped, entriesTyped, holderTyped, argTyped, h.bindingType ha hr ht,
@@ -738,19 +721,6 @@ theorem writes (b : Body Ty) :
   simp only [writeEntryPlaces, h.binding ha]
 
 include ha in
-theorem prepared (hp : noPreparedRefs u act = true) : noPreparedRefs v act = true := by
-  unfold noPreparedRefs at hp ⊢
-  apply List.all_eq_true.mpr
-  rintro ⟨r, w⟩ hw
-  cases r with
-  | binding a x =>
-    by_cases eq : a = act
-    · subst a
-      exact List.all_eq_true.mp hp _ (h.members act ha x w hw)
-    · simp [eq]
-  | _ => rfl
-
-include ha in
 theorem waits {above : ActId}
     (hab : ∀ b : Body Ty, writeEntryPlaces v b above = writeEntryPlaces u b above)
     {tc : TypeCells Ty} {prog : OwnProgram Ty}
@@ -759,7 +729,7 @@ theorem waits {above : ActId}
     waitsHeld tc prog pr v fn j act fa above dests = true := by
   cases hf : prog[fn]? <;> cases hg : prog[fa]? <;>
     simp only [waitsHeld, hf, hg, Bool.and_eq_true] at hw ⊢ <;> try contradiction
-  refine ⟨⟨hw.1.1, h.prepared ha hw.1.2⟩, ?_⟩
+  refine ⟨hw.1, ?_⟩
   simpa only [waitingRefs, h.writes ha, hab, h.binding ha] using hw.2
 
 end BelowView
@@ -1063,7 +1033,7 @@ private theorem ownerRoot {frames : List (Frame P)} {n : Nat}
             exact Option.some.inj ha
           subst same
           simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at agrees
-          have fitY := agrees.1.1.1.1.1 y live
+          have fitY := agrees.1.1.1.1 y live
           rw [decl] at fitY
           have allClear : ∀ d ∈ holes ++ above.dests, d.covers z = false := by
             intro d hd
@@ -1348,7 +1318,7 @@ theorem RowDone.entryValue (d : RowDone C P Ty) {name : String} {t : Ty} {E : Pl
     (d.m.store.get? E).isSome = true := by
   have ag := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at ag
-  have fit := List.all_eq_true.mp ag.1.1.1.1.2 _ param
+  have fit := List.all_eq_true.mp ag.1.1.1.2 _ param
   have own : (BindMode.ref == BindMode.own) = false := by decide
   simp only [own, inRow, Bool.not_true, Bool.false_or] at fit
   rw [← entrySel] at fit
@@ -1383,11 +1353,11 @@ theorem Realized.StepFrom.rowBound {ctl : Control P}
   rw [Machine.afterRow_counts, StackOrder.frameOrigin h.1 mem f top, ids f top, ← ids g hg]
   exact StackOrder.counted h.1 mem hg
 
-/-- The number used by the call is fresh even after the row has run.
+/-- The number a call or a self-tail transfer would use is fresh even after the row has run.
 No current frame has it and no old binding can survive under it. -/
-theorem Realized.StepFrom.callFresh {entry resume : P} {args : List (String × Held)} {dests : List Place}
+theorem Realized.StepFrom.callFresh {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
-    (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
+    (hr : R.result m st f = .ok store evs ctl) :
     let a : ActId := (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts)
     a ∉ store.acts ∧ (∀ x, store.root? (.binding a x) = none) ∧
       (∀ x v, (.binding a x, v) ∉ store.roots) ∧ (∀ g ∈ st.frames, g.act ≠ a) := by
@@ -1414,6 +1384,19 @@ call begins. -/
 theorem basesOutside (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) (b : Body Ty) :
+    BasesOutside b (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args := by
+  have passed : StackOrder.ArgumentsOutside (f.origin, (m.counts f.origin).acts) args :=
+    (ExitHistory.row_landing reach run hr (StateRuns.top_frame reach run).2.1).2
+  rw [Machine.afterRow_counts]
+  intro x t _ base elems keys mem
+  exact List.all_eq_true.mp (passed _ mem elems rfl).2 base
+    (by simp [Held.support, Held.base, RefSupport.places])
+
+/-- A range the row passes to a self-tail transfer has its base outside the
+activation the transfer begins. -/
+theorem tailBasesOutside (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (hr : R.result m st f = .ok store evs (.tail entry args rel)) (b : Body Ty) :
     BasesOutside b (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args := by
   have passed : StackOrder.ArgumentsOutside (f.origin, (m.counts f.origin).acts) args :=
     (ExitHistory.row_landing reach run hr (StateRuns.top_frame reach run).2.1).2

@@ -25,8 +25,7 @@ variable {C P Ty : Type}
 
 Several nodes may have the same successor. Remember the actual calling
 row, its destination and its resume point. Execution can change the
-callee's current point while preserving its function, including on a
-self transfer. No agreement hypothesis about that earlier row is needed.
+callee's current point while preserving its function. No agreement hypothesis about that earlier row is needed.
 The fact is an instance of the induction over a run in `FrameSteps.lean`, so
 it holds of the frames of every strand. -/
 
@@ -86,27 +85,20 @@ its caller's bindings only: its row writes no named constant
 (`EntryStart.admits`). A self transfer passes the next activation nothing
 wider. -/
 
-/-- The bindings whose references an entry of the row is read from: the
-parameter's entry target and its argument temporary. -/
-private def writeNames (b : Body Ty) (e : RowEntry) : List String :=
-  entryName e.path.param :: ((b.params.findIdx? (·.1 == e.path.param)).map (tempName "arg")).toList
-
 omit [DecidableEq Ty] in
 private theorem writeEntry_held {b : Body Ty} {a : ActId} {q : Place} (hq : q ∈ writeEntryPlaces u b a) :
-    ∃ e ∈ b.row, e.cat = .writes ∧ ∃ n ∈ writeNames b e, ∃ w, u.root? (.binding a n) = some w ∧
+    ∃ e ∈ b.row, e.cat = .writes ∧ ∃ w, u.root? (.binding a (entryName e.path.param)) = some w ∧
       q ∈ heldRowPlaces e.path (some w) := by
   obtain ⟨e, he, hm⟩ := List.mem_flatMap.mp hq
   by_cases hw : e.cat = .writes
   · simp only [hw, beq_self_eq_true, ↓reduceIte] at hm
-    obtain ⟨n, hn, hp⟩ := List.mem_flatMap.mp hm
-    refine ⟨e, he, hw, n, hn, ?_⟩
-    cases get : u.root? (.binding a n) with
+    cases get : u.root? (.binding a (entryName e.path.param)) with
     | none =>
-      rw [get] at hp
-      simp at hp
+      rw [get] at hm
+      simp [heldRowPlaces, rowSels_none] at hm
     | some w =>
-      rw [get] at hp
-      exact ⟨w, rfl, hp⟩
+      rw [get] at hm
+      exact ⟨e, he, hw, w, get, hm⟩
   · simp [hw] at hm
 
 /-- The place lies in a binding of the entry's caller, and `a` is an
@@ -152,28 +144,29 @@ private def WritesLent (R : Realized C P Ty) (u : Store) (a : ActId) (fn : Optio
 
 /-- The same, read from the records of the references. -/
 private def WritesRecorded (R : Realized C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat) : Prop :=
-  ∀ i b, fn = some i → R.prog[i]? = some b → ∀ e ∈ b.row, e.cat = .writes → ∀ n ∈ writeNames b e,
-    ∀ w, LastRef u t a n w → ∀ q ∈ heldRowPlaces e.path (some w), Lent R a q
+  ∀ i b, fn = some i → R.prog[i]? = some b → ∀ e ∈ b.row, e.cat = .writes →
+    ∀ w, LastRef u t a (entryName e.path.param) w → ∀ q ∈ heldRowPlaces e.path (some w), Lent R a q
 
 omit [DecidableEq Ty] in
 private theorem WritesRecorded.keep {a : ActId} {fn : Option Nat} (h : WritesRecorded R u t a fn)
     (hk : FrameSteps.Holds u t v t' a) : WritesRecorded R v t' a fn :=
-  fun i b eq body e he hw n hn w bound => h i b eq body e he hw n hn w (bound.back hk)
+  fun i b eq body e he hw w bound => h i b eq body e he hw w (bound.back hk)
 
 omit [DecidableEq Ty] in
 private theorem WritesRecorded.lent (logged : ExitHistory.Logged u t) {a : ActId} {fn : Option Nat}
     (h : WritesRecorded R u t a fn) : WritesLent R u a fn := by
   intro i b eq body q hq
-  obtain ⟨e, he, hw, n, hn, w, get, places⟩ := writeEntry_held hq
-  exact h i b eq body e he hw n hn w (lastRef_of logged get places) q places
+  obtain ⟨e, he, hw, w, get, places⟩ := writeEntry_held hq
+  exact h i b eq body e he hw w (lastRef_of logged get places) q places
 
 omit [DecidableEq Ty] in
 private theorem WritesLent.recorded (logged : ExitHistory.Logged u t) {a : ActId} {fn : Option Nat}
     (h : WritesLent R u a fn) : WritesRecorded R u t a fn := by
-  intro i b eq body e he hw n hn w bound q hq
+  intro i b eq body e he hw w bound q hq
   refine h i b eq body q (List.mem_flatMap.mpr ⟨e, he, ?_⟩)
   simp only [hw, beq_self_eq_true, ↓reduceIte]
-  exact List.mem_flatMap.mpr ⟨n, hn, by rw [bound.held logged]; exact hq⟩
+  rw [bound.held logged]
+  exact hq
 
 /-- What the calls of a run keep of a frame in activation `a`, of function
 `fn`, over the frames `rest`. -/
@@ -214,11 +207,7 @@ private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : Running
   obtain ⟨b, body, _, hn, rfl⟩ := nodeAt?_some hat
   simp only [stepActs, Bool.and_eq_true] at acts
   refine ⟨fn, j, node, point,
-    Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn ?_ acts.2⟩
-  intro g k last
-  have typed := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? hn) (Ev.mem_of_getLast? last)).1
-  simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at typed
-  exact typed.1
+    Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn acts.2⟩
 
 private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn j : Nat}
     {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
@@ -239,6 +228,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
   case scopeExit n => exact go n stays
   case call n => exact go n stays.2
   case ret => exact True.intro
+  case tail => exact True.intro
   case create kind walk value dest n =>
     cases kind
     · exact go n stays
@@ -279,7 +269,7 @@ private theorem call_entries_recorded {entry n : P} {args : List (String × Held
     exact Nat.lt_irrefl _ lt
   refine ⟨w, ?_, ht, rfl⟩
   rw [store] at get
-  exact CallScope.EntriesFrom.calls reach run res x w _ (CallScope.EntriesFrom.bind ne args x w _ get ht) ht
+  exact CallScope.EntriesFrom.row reach run res _ x w _ (CallScope.EntriesFrom.bind ne args x w _ get ht) ht
 
 /-- The function a start names takes only values [WAIT-2]. -/
 private theorem start_values {entry n : P} {args : List (String × Held)} {dest : Option Place}
@@ -322,7 +312,7 @@ private theorem start_lent (reach : R.Reached (Machine.start R.code)) :
   rw [point] at eq
   obtain rfl : 0 = i := Option.some.inj eq
   have real := StartState.realized reach.1
-  obtain ⟨_, _, _, _, _, w, get, places⟩ := writeEntry_held hq
+  obtain ⟨_, _, _, w, get, places⟩ := writeEntry_held hq
   obtain ⟨x, hx, rfl⟩ := heldRowPlaces_target places
   cases targets : w.targets with
   | none => simp [targets] at hx
@@ -358,26 +348,54 @@ private theorem row_lent {ctl : Control P} (reach : R.Reached m) (run : RunningF
     (h : WritesLent R m.store f.act ((R.nodeOf f.point).map Prod.fst)) :
     WritesLent R u f.act ((R.nodeOf f.point).map Prod.fst) := by
   intro i b eq body q hq
-  have top : f ∈ st.frames := by
-    obtain ⟨_, _, _, _, _, callers, stack⟩ := run
-    rw [stack]
-    exact List.mem_cons_self
   cases point : R.nodeOf f.point with
   | none => simp [point] at eq
   | some place =>
     obtain ⟨fn, j⟩ := place
     have same : fn = i := by simpa [point] using eq
     subst same
-    obtain ⟨p, hp, cover⟩ := row_narrow .whole reach run res top point body q hq
+    obtain ⟨p, hp, cover⟩ := row_narrow b f.act reach run res q hq
     obtain ⟨id, x, root, lent⟩ := h fn b eq body p hp
     exact ⟨id, x, (ov_covers_iff.mp cover).1.trans root, lent⟩
+
+/-- The activation a self-tail transfer begins may write, through what it is
+passed, no more than the one it replaces (`CallScope.Within.tail`). -/
+private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es (.tail entry args rel))
+    (h : WritesLent R m.store f.act ((R.nodeOf f.point).map Prod.fst)) :
+    WritesLent R (bindArgs u (f.origin, (m.counts f.origin).acts) args) (f.origin, (m.counts f.origin).acts)
+      ((R.nodeOf f.point).map Prod.fst) := by
+  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  have ok := res
+  unfold Realized.result at ok
+  rw [ok] at hz
+  obtain ⟨c, input, node, hat, _, _⟩ := stepRealizes_ok hz
+  obtain ⟨body, hb, hi, hnd, rfl⟩ := nodeAt?_some hat
+  intro i b eq here q hq
+  rw [point] at eq
+  obtain rfl : fn = i := Option.some.inj eq
+  obtain rfl : body = b := Option.some.inj (hb.symm.trans here)
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
+  have before : CallScope.Within (Lent R f.act) body f.act m.store := fun e he hw v root p mem =>
+    ⟨p, h fn body (by rw [point]; rfl) hb p (writeEntry_iff.mpr ⟨e, he, hw, v, root, mem⟩), ov_covers_refl p⟩
+  have passed := CallScope.Within.tail (StepRow.whole
+    { R := R, m := m, strand := s, st := st, f := f, fn := fn, j := j, b := body
+      node := node, input := input, output := _, store := u, events := es, ctl := .tail entry args rel
+      runs := reach.bare, running := run, point := point, body := hb, atNode := hnd
+      state := Realized.stateAt_of hb hi
+      out := Realized.outAt_of (R := R) hb (pass.atNode (List.getElem?_eq_some_iff.mp hnd).1).after
+      result := res }) rfl before (f.origin, (m.counts f.origin).acts)
+  obtain ⟨e, he, hw, v, root, mem⟩ := writeEntry_iff.mp hq
+  obtain ⟨p, ⟨id, x, at_, lent⟩, cover⟩ := passed e he hw v root q mem
+  exact ⟨(StateRuns.top_frame reach run).1.symm.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
 
 /-- The saved call as a fact of the induction over a run. -/
 private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
   At u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
-  keep hk _ k := Saved.keep k (hk _ List.mem_cons_self) fun x hx => hk x (List.mem_cons_of_mem _ hx)
+  keep hk k := Saved.keep k (hk _ List.mem_cons_self) fun x hx => hk x (List.mem_cons_of_mem _ hx)
   keepWait hk k := Saved.keep k (hk _ List.mem_cons_self) fun x hx => hk x (List.mem_cons_of_mem _ hx)
   children _ k := k
   childrenWait _ k := k
@@ -397,6 +415,17 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts w
   call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ => by
     have kept := call_entries_recorded reach run res after store
     exact ⟨m, s, st, f, u, es, entry, args, reach, run, rfl, res, rfl, kept⟩
+  tail {m s st f callers u es entry args rel N} reach run _ res input reachN store _ kept := by
+    obtain ⟨fn, _, node, point, stays⟩ := row_stays reach run res
+    have same : (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst := by
+      rw [point, show R.nodeOf entry = some (fn, 0) from stays]
+      rfl
+    change Saved R N.store N.trace (f.origin, (m.counts f.origin).acts) ((R.nodeOf entry).map Prod.fst) f.dests callers
+    rw [same]
+    refine CalledBy.mono input (fun g hg _ old => old.keep (kept g hg)) fun _ old => ?_
+    refine WritesLent.recorded (ExitHistory.recordedAt reachN) ?_
+    rw [store]
+    exact tail_lent reach run res (old.lent (ExitHistory.recordedAt reach))
   start := @fun _ _ _ _ _ _ _ _ _ _ _ _ _ reach run _ res _ _ _ _ => by
     refine ⟨rfl, fun i b eq body e he _ => ?_⟩
     have rows : rowsOnRefParams R.prog = true :=
