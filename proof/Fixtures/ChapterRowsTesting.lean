@@ -2,14 +2,15 @@ import Fixtures.ChapterSetting
 import Fixtures.WindowLaws
 
 /-!
-# The row law at the types a program has (OP-17, PRE-1, #2074)
+# The row laws at the types a program has (OP-17, PRE-1, #2074, #2128)
 
-`ChapterInput.Lawful.rowKeeps` is a premise of the chapters' setting, which the
-parts that fill the operation table's rows owe. `WindowLaws.lean` evaluates the
-law on a fixture's windows. Here it is evaluated on `chapterSetting`, whose slots
+`ChapterInput.Lawful.rowKeeps` and `rowChanges` are premises of the chapters'
+setting, which the parts that fill the operation table's rows owe.
+`WindowLaws.lean` evaluates the laws on a fixture's windows. Here they are
+evaluated on `chapterSetting`, whose slots
 and words come from TYPE-12's table, filled with the table's own rows and the
 effect rows PRE-1 declares, at a value of each window type a record admits.
-A setting in which the law failed would leave the theorems nothing to say of a
+A setting in which a law failed would leave the theorems nothing to say of a
 program.
 -/
 
@@ -67,6 +68,22 @@ def shapes : List (Ty × Nat) :=
 -- A plain window appended to a ring, and the converse.
 #guard [("append", [win ringT [7, 8] 4 3, win slotsT [5] 2]), ("append", [win slotsT [7, 8] 4, win ringT [5, 6] 3 2])].all
   fun (op, os) => holds table op os
+
+-- Each of these rows, a growth and a ring's front rows change what their records list and nothing else.
+def listed (op : String) (os : List (MT × Owned)) : Bool :=
+  os.all (fun o => σ.typed o.2 o.1) && WindowLaws.changesListed table op os
+#guard shapes.all fun (t, h) => (calls t h).all fun (op, os) => listed op os
+#guard [("place_back", [paged [1, 2, 3], (.owned bigT, big 9)]), ("take_back", [paged [1, 2, 3, 4, 5]]), ("clear", [paged [1]])].all
+  fun (op, os) => listed op os
+#guard [("append", [win ringT [7, 8] 4 3, win slotsT [5] 2]), ("append", [win slotsT [7, 8] 4, win ringT [5, 6] 3 2]),
+  ("place_front", [win ringT [7, 8] 4 3, value 9]), ("take_front", [win ringT [7, 8] 4 3])].all
+  fun (op, os) => listed op os
+def boxed (w : MT × Owned) : MT × Owned :=
+  match w.1 with
+  | .owned t => (.owned (StateCounter.HeaderChanges.boxed t), rebox w.2)
+  | _ => w
+#guard listed "grow" [boxed (win slotsT [7, 8] 3), number 5]
+#guard listed "grow_paged" [boxed (paged [1, 2, 3]), number 12]
 
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
