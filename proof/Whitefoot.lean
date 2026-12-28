@@ -564,6 +564,8 @@ import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.PlainPoints
+import Whitefoot.ConcurrencyProof.TraceKinds
+import Whitefoot.ConcurrencyProof.ReferencesOpen
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -1578,6 +1580,8 @@ import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.Forms.Params
+import Whitefoot.DescribeProof.Forms.Grown
 import Whitefoot.DescribeProof.Forms.Following
 import Whitefoot.DescribeProof.Forms.Leaving
 import Whitefoot.DescribeProof.Forms.RowEnd
@@ -1603,6 +1607,17 @@ import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.EdgeEnd
+import Whitefoot.DescribeProof.Forms.EdgeRoots
+import Whitefoot.DescribeProof.Forms.Closing
+import Whitefoot.DescribeProof.Forms.Hidden
+import Whitefoot.DescribeProof.Forms.RootNames
+import Whitefoot.DescribeProof.Forms.PlainTrees
+import Whitefoot.DescribeProof.Forms.Landing
+import Whitefoot.DescribeProof.Forms.PlainRows
+import Whitefoot.DescribeProof.Forms.RootsApart
+import Whitefoot.DescribeProof.Forms.Formals
+import Whitefoot.DescribeProof.Forms.Closed
+import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.PassedArguments
@@ -1730,6 +1745,7 @@ import Whitefoot.DescribeProof.RootTypes.Edges
 import Whitefoot.DescribeProof.RootTypes.Stmt
 import Whitefoot.DescribeProof.RootTypes.Edged
 import Whitefoot.DescribeProof.RootTypes.Slots
+import Whitefoot.DescribeProof.RootTypes.Assigned
 import Whitefoot.DescribeProof.RootTypes.Taken
 import Whitefoot.DescribeProof.RootTypes.Rowed
 import Whitefoot.DescribeProof.RootTypes.Proved
