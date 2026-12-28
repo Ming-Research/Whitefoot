@@ -317,7 +317,7 @@ length, selects it, and the other steps lead on from it. -/
 def ElementSays (prm : RowParams) (source : Source) (es keys : List Place) (steps : List Tree) (path : SPath) :
     Says (R.setting src) KeyedPlace := fun st b v q =>
   ∃ s rest i tail z el, steps = s :: rest ∧ path = .index i :: tail ∧
-    contentIn (evalAll (R.setting src) v st) (st.canon i) = some (.owned (.int 64 false z)) ∧
+    contentIn (evalAll (R.setting src) v st) (st.canon i) = some (.owned (.int 64 false z)) ∧ ValueTyped st v i ∧
     es[z.toNat]? = some el ∧ StepsSay prm source { place := el, keys } rest tail st b v q
 
 /-- The walk of a place's steps after a run. Where the offset is past the run the whole
@@ -412,8 +412,17 @@ theorem element_taken (given : OperandPremises env start received m prior s f K 
           (fun s hs => typed s (List.mem_cons_of_mem _ hs)) _ name (j + 1) fuel' bs tail two later _ _ _ _ k target
           edge1 placed1 stands1).says_of fun e last taken1 v found holds covers says => ?_)
         obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem.accepts prem.reads prem.laws
-        exact ⟨t, rest, i, tail, z, el, rfl, rfl,
-          rootless_kept prem.laws taken1 wf formed rootless' (fun v o c => (value v o c).1) v holds covers, selected, says⟩
+        obtain ⟨tree, top, listed⟩ := given.reads
+        obtain ⟨ty, expr, node⟩ := (given.edge edge_).next.given prem.accepts prem.reads prem.laws given.fn_ listed
+          (e := atomExpr (.node "atom" ak)) (typed t List.mem_cons_self _ (by
+            rw [kids]
+            exact List.mem_cons_of_mem _ List.mem_cons_self) rfl) (exprActs_atom.trans one)
+        have valued := valued_kept prem.laws taken1 wf formed rootless' (fun v o c => ⟨(value v o c).1,
+          fun h' t' content type => by
+            cases (value v o c).1.symm.trans content
+            cases node.symm.trans type
+            exact (value v o c).2 _ expr⟩) v holds covers
+        exact ⟨t, rest, i, tail, z, el, rfl, rfl, valued.1, valued.2, selected, says⟩
     · have out_ : (afterElement (R.params src) (R.source src) f.readAct rd.names fuel (.range base es keys) rest x :
           (KeyedPlace → Row Q) → Row Q) = fun _ => .outside "a subscript offset that is no u64" := by
         funext k

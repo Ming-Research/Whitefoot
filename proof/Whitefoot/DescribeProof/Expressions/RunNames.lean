@@ -104,11 +104,11 @@ theorem main_known (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = t
   obtain ⟨_, typed⟩ := main_typed laws wf main formed
   exact RootTypes.known_of_ty typed
 
-/-- An act that writes through no reference gives no name the state it is formed in knows. -/
+/-- No act gives a name the state it is formed in knows. -/
 theorem gives_fresh {st : State σ} {act : Act σ} (formed : act.formedIn st = true)
-    (still : ∀ ref p w ver, act ≠ .through ref p w ver) {n : String} (gives : act.gives n = true) : ¬ Known st n := by
+    {n : String} (gives : act.gives n = true) : ¬ Known st n := by
   cases act with
-  | through ref p w ver => exact absurd rfl (still ref p w ver)
+  | through => cases gives
   | branch => cases gives
   | arm => cases gives
   | binder => cases gives
@@ -139,27 +139,19 @@ theorem gives_fresh {st : State σ} {act : Act σ} (formed : act.formedIn st = t
       | exact fresh_unknown formed.1.1.1.1
       | exact fresh_unknown formed.1.1.1.1.1
 
-/-- An act of an operand writes through no reference. -/
-theorem Empties.still {names : List (String × String)} {act : Act σ} (h : Empties names act) :
-    ∀ ref p w ver, act ≠ .through ref p w ver := by
-  rintro ref p w ver rfl
-  rcases h.2 with leaves | ⟨_, _, _, _, is⟩
-  · cases leaves
-  · cases is
-
-/-- No later act of an operand gives a name the state knows. -/
-theorem not_given (laws : StateLaws σ) {names : List (String × String)} {n : String} :
-    ∀ {mid : List (Act σ)} {st : State σ}, st.WellFormed = true → st.actsFormed mid = true → EmptiesAll names mid →
+/-- No later act gives a name the state knows. -/
+theorem not_given (laws : StateLaws σ) {n : String} :
+    ∀ {mid : List (Act σ)} {st : State σ}, st.WellFormed = true → st.actsFormed mid = true →
       Known st n → ∀ b ∈ mid, b.gives n = false
-  | [], _, _, _, _, _, b, mem => by cases mem
-  | act :: rest, st, wf, formed, each, known, b, mem => by
+  | [], _, _, _, _, b, mem => by cases mem
+  | act :: rest, st, wf, formed, known, b, mem => by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     rcases List.mem_cons.1 mem with rfl | mem
     · cases gives : b.gives n with
       | false => rfl
-      | true => exact absurd known (gives_fresh formed.1 (each b List.mem_cons_self).still gives)
+      | true => exact absurd known (gives_fresh formed.1 gives)
     · exact not_given laws ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
-        (fun x hx => each x (List.mem_cons_of_mem _ hx)) ((keepsNames_act laws wf formed.1).known known) b mem
+        ((keepsNames_act laws wf formed.1).known known) b mem
 
 /-- One of the acts makes a value of the name. -/
 def Makes (acts : List (Act σ)) (n : String) : Prop := ∃ act ∈ acts, mainName act = some n
@@ -415,6 +407,57 @@ theorem steps_first {rd : ActReads σ} {name : String} {fuel j : Nat} {steps : L
         | field => cases mem
         | payload => cases mem
 
+/-- Each offset of a path is a name one of its acts makes a value of. -/
+theorem steps_made {rd : ActReads σ} {name : String} : ∀ {steps : List Tree} {fuel j : Nat} {acts : List (Act σ)}
+    {path : SPath}, stepsActs rd name fuel j steps = some (acts, path) → ∀ n ∈ SPath.subscripts path, Makes acts n
+  | steps, 0, _, _, _, gives => by
+    unfold stepsActs at gives
+    cases gives
+  | [], fuel + 1, _, _, _, gives => by
+    unfold stepsActs at gives
+    cases gives
+    intro n mem
+    cases mem
+  | s :: rest, fuel + 1, _, _, _, gives => by
+    rcases steps_cons gives with ⟨_, _, _, as, i, bs, tail, _, _, _, one, more, rfl, rfl⟩ | ⟨step, tail, _, no, more, rfl⟩
+    · intro n mem
+      have mem : n ∈ i :: SPath.subscripts tail := mem
+      rcases List.mem_cons.1 mem with rfl | mem
+      · exact (atom_makes one).left
+      · exact (steps_made more n mem).right
+    · intro n mem
+      cases step with
+      | index i => exact absurd rfl (no i)
+      | field => exact steps_made more n mem
+      | payload => exact steps_made more n mem
+
+/-- The acts of a place make a value of each offset of its path and of the reference it goes
+through. -/
+theorem place_made {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)} {at_ : PlaceAt}
+    (found : placeActs rd name fuel p = some (acts, at_)) :
+    (∀ n ∈ SPath.subscripts at_.path, Makes acts n) ∧ ∀ ref, at_.through = some ref → Makes acts ref := by
+  cases fuel with
+  | zero =>
+    unfold placeActs at found
+    cases found
+  | succ fuel =>
+    obtain ⟨x, r, steps, _, _, ⟨_, gives, _, none_, _⟩ | ⟨_, _, _, as, _, _, gives, is, _, goes, _⟩ |
+      ⟨_, _, _, run, as, made, bs, _, _, _, _, ran, gives, is, _, goes, _⟩⟩ := place_cases found
+    · refine ⟨steps_made gives, fun ref through => ?_⟩
+      rw [none_] at through
+      cases through
+    · subst is
+      refine ⟨fun n mem => (steps_made gives n mem).right (xs := [_]), fun ref through => ?_⟩
+      rw [goes] at through
+      cases through
+      exact ⟨_, List.mem_cons_self, rfl⟩
+    · subst is
+      refine ⟨fun n mem => (steps_made gives n mem).right, fun ref through => ?_⟩
+      rw [goes] at through
+      cases through
+      obtain ⟨init, last, rfl, main⟩ := run_last ran
+      exact Makes.left ⟨last, List.mem_append_right _ List.mem_cons_self, main⟩
+
 /-- The paths a reading gives the places its bindings refer to have no offset it knows. -/
 def WildPlaces (rd : ActReads σ) : Prop :=
   ∀ r rp, rd.place r = some rp → ∀ n ∈ SPath.subscripts rp.path, n = "*"
@@ -545,9 +588,7 @@ theorem form_apart (laws : StateLaws σ) {rd : ActReads σ} (wild : WildPlaces r
         · exact names.through _ through
         · rw [below] at hn
           exact names.path n hn
-  have ends : EmptiesAll rd.names (ls ++ us) :=
-    ((operands_empty rd fuel).atom _ _ _ parts.lower).append ((operands_empty rd fuel).atom _ _ _ parts.upper)
-  exact not_given laws (acts_wellFormed laws wf first) mid ends (makes.known laws wf first) b hb
+  exact not_given laws (acts_wellFormed laws wf first) mid (makes.known laws wf first) b hb
 
 end DescribeProof
 end Kernel

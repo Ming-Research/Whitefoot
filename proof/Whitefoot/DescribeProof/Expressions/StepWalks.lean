@@ -241,14 +241,26 @@ end Shapes
 def offsetAt (σ : StateSetting) (st : State σ) (v : SValuation) (x : String) : Option Int :=
   contentIndex (evalAll σ v st) (st.canon x)
 
+/-- The name `x` is of an offset: a `u64` of the type its node has. -/
+def OffsetTyped {σ : StateSetting} (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∃ z : Int, contentIn (evalAll σ v st) (st.canon x) = some (.owned (.int 64 false z)) ∧ ValueTyped st v x
+
+/-- The offsets of a path that begins with another step are those of the rest. -/
+theorem subscripts_other {step : SStep} {tail : SPath} (other : ∀ i, step ≠ .index i) :
+    SPath.subscripts (step :: tail) = SPath.subscripts tail := by
+  cases step with
+  | index i => exact absurd rfl (other i)
+  | field => rfl
+  | payload => rfl
+
 /-- The place found is the base's part that the steps lead to, `path` being the acts'
 steps, where the store has a value at the base. It is the base only where the path has no
-step. It is reached as the base is. -/
+step. It is reached as the base is, by offsets that are values of their types. -/
 def StepsSay {σ : StateSetting} (prm : RowParams) (source : Source) (base : KeyedPlace) (steps : List Tree) (path : SPath) :
     Says σ KeyedPlace := fun st b v q =>
   q.keys = base.keys ∧ ∃ more, q.place = ⟨base.place.root, base.place.path ++ more⟩ ∧
-    (more = [] → path = []) ∧ ∀ w, b.store.get? base.place = some (.owned w) →
-      RowLeads prm source (offsetAt σ st v) w steps path more
+    (more = [] → path = []) ∧ (∀ w, b.store.get? base.place = some (.owned w) →
+      RowLeads prm source (offsetAt σ st v) w steps path more) ∧ ∀ x ∈ SPath.subscripts path, OffsetTyped st v x
 
 theorem get_part {s : Store} {p : Place} {w c : Owned} {d : Path} (here : s.get? p = some (.owned w))
     (part : w.at? d = some c) : s.get? ⟨p.root, p.path ++ d⟩ = some (.owned c) := by
@@ -322,7 +334,7 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
         rw [withSteps]
       rw [walk] at stands ⊢
       exact .here stands rfl (.nil _ _ _) rfl fun v _ _ =>
-        ⟨rfl, [], by rw [List.append_nil], fun _ => rfl, fun w _ => ⟨rfl, rfl⟩⟩
+        ⟨rfl, [], by rw [List.append_nil], fun _ => rfl, fun w _ => ⟨rfl, rfl⟩, fun _ mem => by cases mem⟩
     | cons s rest =>
     have others : ∀ s ∈ rest, ∀ a ∈ s.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn :=
       fun s hs => offsets s (List.mem_cons_of_mem _ hs)
@@ -375,13 +387,28 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
             fuel { place := q, keys := base.keys } rest) stands1 fun h c evs words fixed stands2 => ?_
           refine (ih (by omega) rest others _ name (j + 1) fuel' bs tail two later _ _ _ _ k target edge1 placed1
             stands2).says_of fun e last taken1 v found holds covers says => ?_
-          obtain ⟨keys, below, place, _, leads⟩ := says
-          refine ⟨keys, Layout.slotPath (sub.slot h.toNat c.toNat z.toNat) ++ below,
-            by rw [place, List.append_assoc], fun none_ => absurd none_ (List.cons_ne_nil _ _), fun w here => ?_⟩
-          refine ⟨_, _, _, _, rfl, rfl, ?_, fun part at_ => leads part (get_part here at_)⟩
+          obtain ⟨keys, below, place, _, leads, offsets_⟩ := says
           obtain ⟨w', permits, prem⟩ := given.premises
+          obtain ⟨tree, top, listed⟩ := given.reads
           obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem.accepts prem.reads prem.laws
-          have kept := rootless_kept prem.laws taken1 wf formed rootless' (fun v o c => (value v o c).1) v holds covers
+          obtain ⟨ty, expr, node⟩ := (given.edge edge_).next.given prem.accepts prem.reads prem.laws given.fn_ listed
+            (e := atomExpr (.node "atom" ak)) (offsets s List.mem_cons_self _ (by
+              rw [kids]
+              exact List.mem_cons_of_mem _ List.mem_cons_self) rfl) (exprActs_atom.trans one)
+          have valued := valued_kept prem.laws taken1 wf formed rootless' (fun v o c => ⟨(value v o c).1,
+            fun h' t' content type => by
+              cases (value v o c).1.symm.trans content
+              cases node.symm.trans type
+              exact (value v o c).2 _ expr⟩) v holds covers
+          refine ⟨keys, Layout.slotPath (sub.slot h.toNat c.toNat z.toNat) ++ below,
+            by rw [place, List.append_assoc], fun none_ => absurd none_ (List.cons_ne_nil _ _), fun w here => ?_, fun x mem => ?_⟩
+          rotate_left
+          · have mem : x ∈ i :: SPath.subscripts tail := mem
+            rcases List.mem_cons.1 mem with rfl | mem
+            · exact ⟨z, valued⟩
+            · exact offsets_ x mem
+          refine ⟨_, _, _, _, rfl, rfl, ?_, fun part at_ => leads part (get_part here at_)⟩
+          have kept := valued.1
           have emptied := given.emptied edge1 placed1 taken1
             ((operands_empty rd fuel').steps name (j + 1) rest _ two) ⟨v, holds, covers⟩
           have root : (e.store.root? base.place.root).isSome = true := by
@@ -415,9 +442,10 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
         rw [walk] at stands
         refine (ih (by omega) rest others (base.below [p]) name (j + 1) fuel' acts tail more later st b held acc k target
           edge placed stands).says_of fun e last taken1 v found holds covers says => ?_
-        obtain ⟨keys, below, place, _, leads⟩ := says
+        obtain ⟨keys, below, place, _, leads, offsets_⟩ := says
         refine ⟨keys, [p] ++ below, by rw [place]; simp only [KeyedPlace.below, List.append_assoc],
-          fun none_ => absurd none_ (List.cons_ne_nil _ _), fun w here => ?_⟩
+          fun none_ => absurd none_ (List.cons_ne_nil _ _), fun w here => ?_,
+          by rw [subscripts_other noOffset]; exact offsets_⟩
         refine ⟨_, _, _, _, rfl, rfl, ?_, fun c at_ => leads c (get_part here at_)⟩
         rcases wild_shape wild noOffset with ⟨o, f', kids, rfl⟩ | ⟨o, v', o', f', kids, rfl⟩
         · exact ⟨o, f', p, kids, wild, part, rfl⟩

@@ -66,6 +66,7 @@ structure ReadOn (st : State σ) (s : Store) (u : SValuation) (st' : State σ) (
   emptied : Emptied s t
   contents : ∀ x h, contentIn (evalAll σ u st) (st.canon x) = some h →
     contentIn (evalAll σ v st') (st'.canon x) = some h
+  types : ∀ x t, st.tyOf (st.canon x) = some t → st'.tyOf (st'.canon x) = some t
 
 /-- A valuation after the acts comes from one before them that has the same contents. -/
 theorem contents_back (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
@@ -123,11 +124,22 @@ theorem leads_more {idx idx' : String → Option Int} (more : ∀ x z, idx x = s
     obtain ⟨step, tail, p, others, path, place, one, next⟩ := row
     exact ⟨step, tail, p, others, path, place, takes_more more one, fun c at_ => leads_more more rest (next c at_)⟩
 
+theorem ReadOn.valued (on : ReadOn st b.store u st' c.store v) {x : String} {h : Held}
+    (content : contentIn (evalAll σ u st) (st.canon x) = some h) (typed : ValueTyped st u x) : ValueTyped st' v x := by
+  intro h' t content' type
+  rw [on.contents x h content] at content'
+  cases content'
+  obtain ⟨t', type'⟩ := tyOf_of_node (node_of_content content)
+  cases (on.types x t' type').symm.trans type
+  exact typed h t content type'
+
 theorem StepsSay.later (on : ReadOn st b.store u st' c.store v) {base : KeyedPlace} {steps : List Tree} {path : SPath}
     {q : KeyedPlace} (says : StepsSay prm source base steps path st b u q) :
     StepsSay prm source base steps path st' c v q := by
-  obtain ⟨keys, more, place, whole, leads⟩ := says
-  refine ⟨keys, more, place, whole, fun w here => leads_more (fun x z => on.offsets) steps (leads w ?_)⟩
+  obtain ⟨keys, more, place, whole, leads, offsets⟩ := says
+  refine ⟨keys, more, place, whole, fun w here => leads_more (fun x z => on.offsets) steps (leads w ?_), fun x mem =>
+    let ⟨z, content, typed⟩ := offsets x mem
+    ⟨z, on.contents x _ content, on.valued content typed⟩⟩
   have root : (c.store.root? base.place.root).isSome = true := by
     obtain ⟨_, root, _⟩ := rel_get?_owned (r := base.place.root) (path := base.place.path) here
     rw [root] <;> rfl
@@ -154,8 +166,8 @@ theorem ElementSays.later {prm : RowParams} {source : Source} {st st' : State (R
     {b c : ArrivalAt (R.setting src)} {u v : SValuation} (on : ReadOn st b.store u st' c.store v)
     {es keys : List Place} {steps : List Tree} {path : SPath} {q : KeyedPlace}
     (says : ElementSays prm source es keys steps path st b u q) : ElementSays prm source es keys steps path st' c v q := by
-  obtain ⟨s, rest, i, tail, z, el, split, path_, content, selected, says⟩ := says
-  exact ⟨s, rest, i, tail, z, el, split, path_, on.contents _ _ content, selected, StepsSay.later on says⟩
+  obtain ⟨s, rest, i, tail, z, el, split, path_, content, typed, selected, says⟩ := says
+  exact ⟨s, rest, i, tail, z, el, split, path_, on.contents _ _ content, on.valued content typed, selected, StepsSay.later on says⟩
 
 /-- The place the walk found, `at_` being what the acts say of it and `steps` the steps
 below its binding, below the reference it goes through, or below the run that names. -/
@@ -209,7 +221,8 @@ theorem OperandPremises.read_on (given : OperandPremises env start received m pr
     have rootless := rootless act mem
     revert rootless
     cases act <;> simp [Formed.rooting, naming]) v holds covers
-  exact ⟨u, before, first, given.emptied edge placed taken each ⟨v, holds, covers⟩, contents⟩
+  exact ⟨u, before, first, given.emptied edge placed taken each ⟨v, holds, covers⟩, contents,
+    fun x t => type_kept h.laws wf formed rootless⟩
 
 /-- The offsets of a walked place are typed, and so is the run it goes on from. -/
 theorem walked_steps (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree} {x : Tok}

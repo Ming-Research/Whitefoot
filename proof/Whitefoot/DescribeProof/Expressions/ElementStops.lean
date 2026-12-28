@@ -95,7 +95,7 @@ place starts in, the act that uses the place is undefined at the act that names 
 offset. -/
 theorem offset_past {α : Type} (laws : StateLaws σ) (counts : ∀ (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → 0 ≤ z)
     {rd : ActReads σ} {name i : String} {fuel : Nat} {o : Tree} {as bs : List (Act σ)}
-    (gives : atomActs rd name fuel o = some (as, i)) (empties : EmptiesAll rd.names bs) {st : State σ}
+    (gives : atomActs rd name fuel o = some (as, i)) {st : State σ}
     (wf : st.WellFormed = true) (formed : st.actsFormed (as ++ bs) = true) {a c : ArrivalAt σ}
     {held out : SValuation → Prop} (taken : ActsTaken σ st as a c held out) {t : σ.Ty}
     (type : (st.applyAll as).tyOf ((st.applyAll as).canon i) = some t) {z : Int}
@@ -108,7 +108,6 @@ theorem offset_past {α : Type} (laws : StateLaws σ) (counts : ∀ (z : Int) (t
     WalkTaken st (as ++ bs) a held leaves says target (.stops why) := by
   intro _
   right
-  have each : EmptiesAll rd.names as := (operands_empty rd fuel).atom _ _ _ gives
   have rootless : Formed.Rootless as := (Formed.walks_rootless rd fuel).atom _ _ _ gives
   obtain ⟨init, last, rest, rfl, main, _⟩ := atom_last gives
   obtain ⟨c1, mid, first, second⟩ := taken_split (init ++ [last]) taken
@@ -131,7 +130,6 @@ theorem offset_past {α : Type} (laws : StateLaws σ) (counts : ∀ (z : Int) (t
   rw [State.applyAll_append] at value
   have content := content_before laws second wf1 formed2 rootless2 typed1 fun w o cov => (value w o cov).1
   have offset : Known (st.applyAll (init ++ [last])) i := RootTypes.known_of_ty typed1
-  have after : EmptiesAll rd.names (rest ++ bs) := EmptiesAll.append (fun act mem => each act (List.mem_append_right _ mem)) empties
   have formedAfter : (st.applyAll (init ++ [last])).actsFormed (rest ++ bs) = true := by
     rw [FormsProof.actsFormed_append, Bool.and_eq_true]
     rw [State.applyAll_append] at formed3
@@ -148,7 +146,7 @@ theorem offset_past {α : Type} (laws : StateLaws σ) (counts : ∀ (z : Int) (t
     ⟨content v holds covers, t, typed1, typedZ⟩, by omega⟩, ⟨init, last, rfl, ?_⟩, ?_⟩
   · exact List.any_eq_true.2 ⟨i, index_named path, main_gives main⟩
   · intro b hb n hn
-    exact not_given laws wf1 formedAfter after
+    exact not_given laws wf1 formedAfter
       (namesTo_index path (bases p hp) (keepsNames_acts laws _ wf formed1) offset n hn) b hb
 
 section Walk
@@ -165,7 +163,7 @@ theorem element_past (given : OperandPremises env start received m prior s f K f
     (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
     {es : List Place} {before acts later : List (Act (R.setting src))} {path : SPath} {st : State (R.setting src)}
     {b0 b : ArrivalAt (R.setting src)} {held0 held : SValuation → Prop} {target : List ActPath}
-    (edge : K.Edge (before ++ (acts ++ later)) st b0 held0) (each : EmptiesAll rd.names acts)
+    (edge : K.Edge (before ++ (acts ++ later)) st b0 held0)
     (some_ : target ≠ []) (paths : ∀ p ∈ target, ∃ more, p.path = path ++ more)
     (bases : ∀ p ∈ target, BaseKnown (st.applyAll before) p.base)
     (runs : ∀ p ∈ target, RunsAt (st.applyAll before) acts b held es p.base) :
@@ -179,7 +177,7 @@ theorem element_past (given : OperandPremises env start received m prior s f K f
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append _ (as ++ bs), Bool.and_eq_true, Bool.and_eq_true] at formed
   obtain ⟨t, expr, type⟩ := OnEdge.given_after (pre := before) (acts := as) (later := bs ++ later) h.accepts h.reads h.laws
     given.fn_ (by simpa only [List.append_assoc] using edge1) listed typed (exprActs_atom.trans gives)
-  refine offset_past h.laws counts gives (fun act mem => each act (List.mem_append_right _ mem))
+  refine offset_past h.laws counts gives
     (acts_wellFormed h.laws wf formed.1) formed.2.1 taken type (fun v holds covers => ?_) past some_ (fun p hp => ?_) bases
     (fun p hp pre rest c out same => runs p hp pre (rest ++ bs) c out (by rw [same, List.append_assoc])) _
   · obtain ⟨content, types⟩ := value v holds covers

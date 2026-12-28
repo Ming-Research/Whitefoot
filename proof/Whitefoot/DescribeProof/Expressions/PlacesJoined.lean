@@ -48,16 +48,15 @@ section Cuts
 variable (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
   (f : Frame SourcePt) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree)
 
-/-- A cut on the frame's edge where the place `p`, that the acts reach as `at_`, has been
-found, and operands after it may have been evaluated; `later` is what the edge does next. -/
+/-- A cut on the frame's edge where the place `p`, that the acts reach as `at_`, has just been
+found; `later` is what the edge does next. -/
 structure FoundCut (p : Tree) (at_ : PlaceAt) (later : List (Act (R.setting src))) (st : State (R.setting src))
     (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   is : p.prod = "place"
   walked : WalkedOn fn q written p
-  acts : ∃ name fuel acts mid st0 b held, placeActs rd name fuel p = some (acts, at_) ∧
-    OnEdge R src m prior s f (acts ++ (mid ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
-      EmptiesAll rd.names mid ∧ ActsTaken (R.setting src) st0 (acts ++ mid) b c held out ∧
-        st = st0.applyAll (acts ++ mid)
+  acts : ∃ name fuel acts st0 b held, placeActs rd name fuel p = some (acts, at_) ∧
+    OnEdge R src m prior s f (acts ++ later) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
+      ActsTaken (R.setting src) st0 acts b c held out ∧ st = st0.applyAll acts
   row : ∃ recorded, InRow R src m prior s f recorded later st c out
 
 /-- What the walks of places and runs take of the state and the arrival at their cuts. -/
@@ -243,11 +242,10 @@ theorem elements_past (given : OperandPremises env start received m prior s f K 
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨starts, known⟩ := facts.elements is walked found through makes (given.edge edge) placed taken content path
   obtain ⟨some_, among⟩ := uses ref i tail through path known
-  have whole : EmptiesAll rd.names (before ++ as) := (operands_empty rd fuel).place _ _ _ found
   have edge' := given.edge edge
   obtain ⟨wf, formed⟩ := edge'.formed prem.accepts prem.reads prem.laws
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-  exact element_past given counts edge (fun act mem => whole act (List.mem_append_right _ mem)) some_
+  exact element_past given counts edge some_
     (fun t mem => ⟨[], by rw [(paths_path (among t mem)).1, List.append_nil]⟩)
     (fun t mem => by
       cases base : t.base with
@@ -389,8 +387,7 @@ theorem foundCut_of (given : OperandPremises env start received m prior s f K fn
     FoundCut R src m prior s f fn rd q written p at_ later (st.applyAll acts) c out where
   is := is
   walked := walked
-  acts := ⟨name, fuel, acts, [], st, b, held, found, given.edge edge, placed, fun _ mem => (by cases mem),
-    by rw [List.append_nil]; exact taken, by rw [List.append_nil]⟩
+  acts := ⟨name, fuel, acts, st, b, held, found, given.edge edge, placed, taken, rfl⟩
   row := given.inRow (K.edge_after ((Formed.walks_rootless rd fuel).place _ _ _ found) edge taken) beside
 
 /-- A root that a place's acts reach with no reference is a binding of the activation, and

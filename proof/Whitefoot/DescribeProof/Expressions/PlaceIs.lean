@@ -64,7 +64,7 @@ theorem steps_select (laws : StateLaws σ)
     (holds : StepsHold σ (offsetAt σ st v) w ty path) :
     selectedPlace σ b.store (contentIndex (evalAll σ v st)) ty (.ref base.place ks) (path.canonical st.canon) =
         some kp.place ∧ ∃ c, ownedAt b.store kp.place = some c := by
-  obtain ⟨_, more, place, _, row⟩ := says
+  obtain ⟨_, more, place, _, row, _⟩ := says
   have got := ownedAt_get here
   obtain ⟨t, c, walk, at_, _⟩ := selects.walk laws typed (row w got) leads holds
   rw [place]
@@ -137,7 +137,7 @@ theorem Reached.keys {prm : RowParams} {source : Source} {act : ActId} {at_ : Pl
     (says : Reached prm source act at_ steps st b v kp) : at_.Keys st v kp.keys := by
   unfold PlaceAt.Keys
   rcases says with ⟨r, direct, _, says⟩ | ⟨ref, through, ⟨p, ks, content, says⟩ |
-    ⟨base, es, ks, content, s, rest, i, tail, z, el, _, _, _, _, says⟩⟩
+    ⟨base, es, ks, content, s, rest, i, tail, z, el, _, _, _, _, _, says⟩⟩
   · rw [direct]
     exact says.1
   · rw [through]
@@ -205,11 +205,12 @@ theorem RefBase.found {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams
     (base : RefBase σ prm source at_ ref steps st a v h refTy ty) {kp : KeyedPlace}
     (says : (∃ p ks, h = .ref p ks ∧ StepsSay prm source { place := p, keys := ks } steps at_.path st a v kp) ∨
       ∃ b es ks, h = .range b es ks ∧ ∃ s rest i tail z el, steps = s :: rest ∧ at_.path = .index i :: tail ∧
-        contentIn (evalAll σ v st) (st.canon i) = some (.owned (.int 64 false z)) ∧ es[z.toNat]? = some el ∧
+        contentIn (evalAll σ v st) (st.canon i) = some (.owned (.int 64 false z)) ∧ ValueTyped st v i ∧
+          es[z.toNat]? = some el ∧
           StepsSay prm source { place := el, keys := ks } rest tail st a v kp) :
     selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty h (at_.path.canonical st.canon) = some kp.place ∧
       ∃ c, ownedAt a.store kp.place = some c := by
-  rcases says with ⟨p, ks, rfl, says⟩ | ⟨b, es, ks, rfl, s, rest, i, tail, z, e, split, path, offset, at_e, says⟩
+  rcases says with ⟨p, ks, rfl, says⟩ | ⟨b, es, ks, rfl, s, rest, i, tail, z, e, split, path, offset, _, at_e, says⟩
   · obtain ⟨w, here, typed⟩ := base.there
     have here : ownedAt a.store p = some w := here
     obtain ⟨selects, holds⟩ := base.one p ks w rfl here

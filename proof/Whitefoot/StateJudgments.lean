@@ -192,13 +192,14 @@ def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
     | _ => none
   | _, _ => whole
 
-/-- Whether an act gives a value the name `n`. -/
+/-- Whether an act gives a value or a version the name `n`. A write through a reference
+gives none its own: it names each target's version by that target's number. -/
 def Act.gives (n : String) : Act σ → Bool
   | .lit x .. | .read x .. | .readThrough x .. | .row x .. | .construct x .. | .measureThrough x ..
   | .measureAt x .. | .lengthOf x .. | .constant x .. | .own x .. | .form x .. | .refPart x .. => x == n
   | .formRange x len .. | .slice x len .. => x == n || len == n
-  | .declare _ _ _ ver | .write _ _ _ ver | .through _ _ _ ver | .atomic _ ver .. => ver == n
-  | .branch .. | .arm .. | .binder .. | .leave .. => false
+  | .declare _ _ _ ver | .write _ _ _ ver | .atomic _ ver .. => ver == n
+  | .through .. | .branch .. | .arm .. | .binder .. | .leave .. => false
 
 /-- The acts up to the last that gives one of `names` its value. -/
 def evaluating (names : List String) (acts : List (Act σ)) : List (Act σ) :=
