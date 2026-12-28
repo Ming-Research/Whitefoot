@@ -16,10 +16,10 @@ namespace RowRoots
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A row keeps a root that no event of its node writes whole and the stack gives no
+/-- A row keeps a root that is no cell's word, that no event of its node writes whole and the stack gives no
 type, and none of its writes or consumptions is at it. -/
-theorem root_accesses (d : RowWhole C P Ty) (r0 : Root)
-    (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName d.b e y →
+theorem root_accesses (d : RowWhole C P Ty) (r0 : Root) (off : ∀ o, r0 ≠ .word o)
+    (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName e y →
       r0 ≠ Root.binding d.f.act y)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) :
     RootKept.Same r0 d.m.store d.store ∧
@@ -33,7 +33,7 @@ theorem root_accesses (d : RowWhole C P Ty) (r0 : Root)
   let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
   have hne : a.kind ≠ .read → a.place.root ≠ r0 := by
     intro nr h
-    rcases root_class x nr with ⟨e, he, y, hpl, hy⟩ | hty'
+    rcases root_class x nr (Access.off_word fun o eq => off o (h.symm.trans eq)) with ⟨e, he, y, hpl, hy⟩ | hty'
     · have h1 : a.place.root = Root.binding d.f.act y := congrArg Place.root hpl
       exact hwhole e he y hy (h.symm.trans h1)
     · have h2 : d.R.rootTy d.st.frames s a.place.root = none := by
@@ -71,11 +71,10 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (tr : node.transfers = false)
-    (hnone : ∀ s', R.rootTy st.frames s' r = none)
+    (hn : b.nodes[j]? = some node)
+    (hnone : ∀ s', R.rootTy st.frames s' r = none) (off : ∀ o, r ≠ .word o)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
-    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
-      e ≠ Ev.atomicBegin y h g) :
+    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun) :
     RootKept.Same r m.store u ∧ ∀ a ∈ RowEvent.accesses es, a.kind ≠ .read → a.place.root ≠ r := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
@@ -100,16 +99,15 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   let d : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
-      atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
+      atNode := hn, state := Realized.stateAt_of body hi
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-  refine RowRoots.root_accesses d r ?_ hnone
+  refine RowRoots.root_accesses d r off ?_ hnone
   intro e he y hy heq
   have hyb := hbin y heq
   have own := Guards.own_of_formed formed
   rw [hcb] at own
-  obtain ⟨h1, g1, heq'⟩ := Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
-    (own e he) (List.mem_of_getElem? hn) he hyb hy
-  exact nb y heq e he h1 g1 heq'
+  exact nb y heq e he (Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
+    (own e he) (List.mem_of_getElem? hn) he hyb hy)
 
 end BinderSet
 end Kernel

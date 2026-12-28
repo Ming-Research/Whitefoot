@@ -31,6 +31,7 @@ instance fixtureTypes : TypeSys T where
     | .part _ | .index _ => cells.elem t
     | .range _ _ | .page _ => some t
     | .below _ _ => none
+  invariantReads _ _ _ := []
 
 /-- The names positions take, value parameters, loop binders and the literals
 at calls, each with the symbol it stands for. -/
@@ -110,7 +111,9 @@ def Both.states (x : Both) (name : String) (i : Nat) : OverlapAt T :=
         | .apart _ _ => false
         | q => x.answers k i q
       resolve := resolveIn x.tc ((x.low.prog[k]?).getD {}) ((x.crossed[k]?).getD []),
-      opened := ((x.low.prog[k]?).getD {}).atomicBinders }
+      opened :=
+        let b := (x.low.prog[k]?).getD {}
+        b.atomicBinders.filterMap fun y => (b.decl? y).map fun (t, _) => (y, t) }
   | none => { tc := x.tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }
 
 /-- The answers at a node of chapter 7's, chapter 9's own (`ViewsAgree`). -/
@@ -224,7 +227,7 @@ def twoArrays : Both where
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
         nd [.init "b" (.leaf (lit (full [u 3, u 4])))] [2],
-        nd [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [3],
+        nd [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] [] false] [3],
         nd [.scopeExit [["a", "b"]]] [4],
         nd [retStatus 0] []] }, elementBody],
            facts := [(1, .ltLen (.at 100) (via "v")), (1, .ltLen (.at 101) (via "w"))] }
@@ -263,7 +266,7 @@ def exchanged : Both where
     fn 1 (bnd [valP "more" "bool", refP "src" "Pair", refP "dst" "Pair"] [ent .writes "src" [], ent .writes "dst" []])
       [(.other, [1, 4], []), step 2 [rd (par "src" [.field "0"])], step 3 [wr (par "dst" [.field "0"])],
         (tailTo 1 [litArg, .ref [par "dst"], .ref [par "src"]], [], []), step 5, done]]
-  nodes := [[0, 1, 2, 3, 4], [0, 1, 2, 3, 3, 4, 5]]
+  nodes := [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5]]
 
 def positives : List (String × Both) :=
   [("twoArrays", twoArrays), ("updateParam", updateParam), ("updateCopied", updateCopied), ("exchanged", exchanged)]

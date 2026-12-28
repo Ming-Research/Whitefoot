@@ -27,6 +27,29 @@ namespace Kernel
 
 variable {σ : StateSetting}
 
+/-! ## The row of a statement -/
+
+/-- What the row of a statement evaluates at a point (`sourceRowWith`): the
+statement, restricted to the current expression at a result list's stage
+(`listRow`), over held values where it moved a part first. The scope and fuel
+are those the row gives its walks. -/
+def statementRead (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) :
+    Option (Tree × List (String × String) × Nat) := do
+  let pi ← posInfo f pt.pos
+  let stmt ← match listStage? prm src pt.fn pi.stmt pt.phase with
+    | some (es, i, _) => es[i]?.map fun e => Tree.node "return_stmt" [e]
+    | none => some pi.stmt
+  match partMove? pi.scope stmt with
+  | none => return (stmt, pi.scope, pi.fuel)
+  | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
+
+/-- The signature of a declared function, as a call of it reads it
+(`CallInfo.sig`) and is compared by (`callCompared`): a parameter is a
+reference where its type has a referent. -/
+def DeclaredFn.sig (d : DeclaredFn σ) (fn : String) : EntrySig σ :=
+  { fn, contract := d.contract, ctx := d.ctx,
+    params := d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
+
 /-! ## An effect row -/
 
 /-- The tokens that write a step of an effect path [EFF-1]. -/
@@ -51,6 +74,12 @@ def RowRegion.rowTokens (r : RowRegion) : Option (List String) :=
   r.selection.rowTokens.map fun s => r.path.flatMap SStep.rowTokens ++ s ++ r.suffix.flatMap SStep.rowTokens
 
 /-! ### A region as chapter 9 writes it -/
+
+/-- The number a part of a value holds, as `wordAt` reads it in the store. -/
+def wordIn (a : Owned) (i : Nat) : Option Nat :=
+  match a.at? [i] with
+  | some (.int _ _ n) => some n.toNat
+  | _ => none
 
 /-- The word that writes a window part [WIN-2]. -/
 def partWord : WinPart → String
@@ -131,12 +160,12 @@ def writtenEffects (decl : Tree) (category : String) : List (String × List Stri
   | none => []
 
 /-- The parameters a declaration writes as references to runs, each with its
-kind: `&[T]` a contiguous one, `&Run<T>` one that may cross pages [REF-4]. -/
+kind: `&[T]` a contiguous one, `&Run<T>` one that may cross pages, and keyed selections [REF-4, PRE-1]. -/
 def writtenRanges (decl : Tree) : List (String × RangeMode) :=
   (writtenParams decl).filterMap fun (x, n, kids) =>
     if hasLeaf kids "&" then
       if hasLeaf kids "[" then some (x, .contiguous)
-      else if (n.tokens.head?.map (·.text)) == some "Run" then some (x, .run)
+      else if n.tokens.head?.any (fun t => t.text == "Run" || t.text == "Entries") then some (x, .run)
       else none
     else none
 
@@ -256,7 +285,11 @@ source's.
   referent [REL-3].
 - `supplied`: where the rows carry out a declared function that is no
   function of the source, what its contract and its types promise holds of the
-  result they return, wherever its requirements hold [CALL-6, HOST-1]. -/
+  result they return, wherever its requirements hold [CALL-6, HOST-1].
+- `inPlace`: a declared function whose call a statement's row carries out where
+  it stands is no function of the source, its signature is formed as a source
+  function's is [REL-1], and at operands of its parameters' types the call gives
+  a value of the declared result's type [TYPE-5]. -/
 structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   writes : ∀ d ∈ src.decls, d.prod = "fn_decl" →
     (σ.rowWrites (readFn d).name).map (fun w => (w.1, w.2.rowTokens)) =
@@ -304,5 +337,12 @@ structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) 
       PostconditionsAtReturn σ info (returnFrame σ params result store store history) ∧
         InvariantsAtReturn σ info (returnFrame σ params result store store history) ∧
         rowExecuted σ info.callee params result store store = true
+  inPlace : ∀ f ∈ src.fns, ∀ (pt : SourcePt) (stmt : Tree) (scope : List (String × String)) (fuel : Nat) (e : Tree)
+      (dc : DeclaredCall σ) (ck : List Tree),
+    statementRead prm src f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
+    declaredCall? prm sp src pt.fn e = some dc → dc.endsRow = false → e.kids = [.node "call" ck] →
+    src.fn? dc.callee = none ∧ (dc.decl.sig dc.callee).formed = true ∧
+      ∀ (ws : List Owned) (r : Owned), TypedAs σ (dc.decl.ctx.params.map (·.2)) ws →
+        prm.operation dc.callee (callTargs ck) ws = .ok r → σ.typed r dc.decl.resultTy = true
 
 end Kernel

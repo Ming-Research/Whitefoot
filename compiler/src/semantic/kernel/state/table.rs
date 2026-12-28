@@ -35,6 +35,7 @@ use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
 use super::{Point, State, StateFailure};
+use crate::semantic::calls::Entries;
 use crate::IrOperation;
 use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrParameterOf, IrPlaceId, IrRootId,
@@ -213,6 +214,14 @@ impl State<'_> {
                 value: CheckedValue::ConstGeneric { declaration, ty },
                 ..
             } => self.const_generic(*declaration, *ty),
+            IrAnalysisInstruction::Literal {
+                value: CheckedValue::NumericIdentity { ty: CheckedType::GenericInt(parameter), one },
+                ..
+            } => {
+                let value = self.values.intern(Node::Identity { parameter: *parameter, one: *one });
+                self.values.note_type(value, CheckedType::GenericInt(*parameter))?;
+                Ok(value)
+            }
             IrAnalysisInstruction::Literal { .. } | IrAnalysisInstruction::Borrow { .. } => {
                 Ok(self.values.intern(Node::Opaque(value)))
             }
@@ -1066,7 +1075,7 @@ impl State<'_> {
 
     /// The arguments a call's row may write `root` through, each with the
     /// place it names; `None` where one is not known, or there is none.
-    fn written_arguments(
+    pub(super) fn written_arguments(
         &mut self,
         call: &IrAnalysisCall,
         root: IrRootId,
@@ -1075,7 +1084,7 @@ impl State<'_> {
         let callee = callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        if call.formal_effects.is_some() || call.arguments.len() != callee.parameter_declarations.len() {
+        if call.arguments.len() != callee.parameter_declarations.len() {
             return Ok(None);
         }
         let mut written = Vec::new();
@@ -1113,9 +1122,9 @@ impl State<'_> {
         let callees = self.callees;
         let entries = callees
             .get(call.callee.0 as usize)
-            .and_then(|callee| callee.parameter_writes.get(position))
-            .map_or(&[][..], Vec::as_slice);
-        let Some(paths) = self.row_paths(call, entries, target, previous)? else {
+            .and_then(|callee| call.row(callee, position, Entries::Writes))
+            .unwrap_or_default();
+        let Some(paths) = self.row_paths(call, &entries, target, previous)? else {
             return Ok(None);
         };
         let row = self.storage_row(call)?;
@@ -2074,8 +2083,10 @@ impl State<'_> {
             Node::Opaque(_)
             | Node::Operation { .. }
             | Node::Sum { .. }
+            | Node::Product(_)
             | Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Identity { .. }
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Iteration(_)

@@ -27,6 +27,8 @@ def lastOf : Term := .sub (.measure (.deref (.name "w")) "len") (.lit 64 false 1
 
 def rd : FootRead := ⟨"w", [.position (.index (termKey lastOf)) ⟨[lastOf], false, true, false⟩]⟩
 def clause : Clause := ⟨[rd]⟩
+/-- The read as one of `f`'s contract. -/
+def contractRead : ContractRead := ⟨rd, false⟩
 
 def fBody : BodyView FTy := inOrder [.other, .other, .ret []]
 def f : Fn FTy Clause :=
@@ -127,10 +129,10 @@ theorem passed_paths :
 
 /-- The requirement's read as `f`'s own cover, and as the call compares it. -/
 def own : CodePath :=
-  ⟨.refParam "w", rd.stepsAt true f.boundary (selfArgs f.boundary) [("w", ⟨.refParam "w", []⟩)]⟩
+  ⟨.refParam "w", contractRead.stepsAt true f.boundary (selfArgs f.boundary) [("w", ⟨.refParam "w", []⟩)]⟩
 def compared : CodePath :=
-  ⟨.binding "a", rd.stepsAt false f.boundary site.args
-    (("w", loc "a") :: f.boundary.chosenPaths site.args chosen rd.others)⟩
+  ⟨.binding "a", contractRead.stepsAt false f.boundary site.args
+    (("w", loc "a") :: f.boundary.chosenPaths site.args chosen contractRead.others)⟩
 
 #guard own == ⟨.refParam "w", [.index "(entry(w)^#len - 1u64)"]⟩
 #guard compared == loc "a" [.index "(a#len - 1u64)"]
@@ -138,7 +140,10 @@ def compared : CodePath :=
 #guard ((footprint f.boundary site.args).map (·.access.path)).contains compared
 
 theorem compared_as : ComparedAs f.boundary site.args chosen false own compared :=
-  .read clause rd [] (by simp [f, bnd]) (by simp [ContractReads.reads, clause]) (by decide +kernel) (by decide +kernel)
+  .read contractRead []
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr
+      ⟨rd, List.mem_flatMap.mpr ⟨clause, List.mem_singleton.mpr rfl, List.mem_singleton.mpr rfl⟩, rfl⟩)))
+    (by decide +kernel) (by decide +kernel)
 
 /-- The position moved with the window's length, which the premise refuses. -/
 theorem moved_refused : ¬ CoverPositionsKeptAt script {} prog moving later := by

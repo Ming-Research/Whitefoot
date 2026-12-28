@@ -1,8 +1,7 @@
-//! Adversarial programs of a join that leaves an input out [STATE-4, DER-3],
-//! of a checked row's facts after a join [OP-17] and of the state an atomic
-//! statement holds [STATE-3, SHARE-2]. Each expected answer is read from the
-//! draft's rules and from an execution the program does, or cannot, have: a
-//! goal some execution falsifies is never proved.
+//! Adversarial programs of a join that leaves an input out [STATE-4, DER-3], of a checked row's
+//! facts after a join [OP-17] and of the state an atomic statement holds [STATE-3, SHARE-2]. Each
+//! expected answer is read from the specification's rules and from an execution the program does,
+//! or cannot, have: a goal some execution falsifies is never proved.
 
 use std::fmt::Write as _;
 

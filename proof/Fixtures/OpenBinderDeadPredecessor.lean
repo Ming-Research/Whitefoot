@@ -25,7 +25,7 @@ The function has no own-mode binding, so every node's scope is empty and
 node inside the statement uses no reference, so no use of the invalid
 reference is rejected.
 
-The draft's FN-11 excludes such a predecessor from source programs; the
+The specification's FN-11 excludes such a predecessor from source programs; the
 program form does not.
 -/
 
@@ -39,12 +39,12 @@ predecessor itself (when `reached` is false) or the successor of the begin
 def body (reached : Bool) : Body T :=
   { params := [("p", "Shared", .ref)], locals := [("x", "u64", .ref)],
     nodes := [
-      nd [.atomicBegin "x" (via "p") []] (if reached then [1, 2] else [2]),
+      nd [.atomicBegin "x" (via "p") {}] (if reached then [1, 2] else [2]),
       nd [] [2],
       nd [] [3],
       nd [.atomicEnd "x"] [4],
       nd [.scopeExit [["x"]]] [5],
-      nd [.ret none none] []] }
+      nd [.ret [] none] []] }
 
 def lowered (reached : Bool) : Lowered := { prog := [body reached] }
 

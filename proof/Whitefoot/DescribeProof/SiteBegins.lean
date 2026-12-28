@@ -18,7 +18,7 @@ namespace SiteSteps
 
 open ReadyArrivalsProof SitePlaces Others
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- Two arrivals whose records have one entry store, one opened list and one
 list of edges taken read alike in the activation, whatever their frames. -/
@@ -41,7 +41,7 @@ theorem reading_kept {m m' : Machine SourcePt} {prior prior' : List (Machine Sou
 
 /-- The record of an activation that executes a row next has its point. -/
 theorem newest_last {m : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: before)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (ex : Execution (R.started src start received) env (m :: before)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     {r : ArrivalRecord SourcePt} (record : recordOf R src (m :: before) s f.readAct = some r) : r.last = f.point := by
   obtain ⟨made, earlier, g, ⟨sub, there, _, last⟩, point, _⟩ :=
     left_from (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
@@ -59,7 +59,7 @@ theorem newest_last {m : Machine SourcePt} {before : List (Machine SourcePt)}
 /-- An arrival at a point of the statement the activation stood at, where no
 join is, by a step from a point that opens no state, keeps what its activation's record holds. -/
 theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: m0 :: before)) {arr : StepArrival SourcePt}
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals m0 m) {r : ArrivalRecord SourcePt}
     (record : recordOf R src (m0 :: before) arr.strand arr.frame.readAct = some r)
     (stays : PointReading.statement arr.frame.point = PointReading.statement r.last)
@@ -96,9 +96,9 @@ theorem step_arrival {m m0 : Machine SourcePt} {before : List (Machine SourcePt)
   exact mem
 
 /-- A start's arrival is at no member's point. -/
-theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.code src))
-    (ex : Execution (R.code src) env [m]) (none_ : NoneTaken m) {a : StepArrival SourcePt}
-    (mem : a ∈ arrivalsAt (fromStart [m]) ([m].length - 1)) : a.frame.point.caller = none := by
+theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.started src start received) env)
+    (ex : Execution (R.started src start received) env [m]) (none_ : NoneTaken m) {a : StepArrival SourcePt}
+    (mem : a ∈ arrivalsAt (fromStart [m]) ([m].length - 1)) : a.frame.point.callAct? = none := by
   have reach := newest_reached ex
   have mem : a ∈ startArrivals m := by
     rw [← arrivalsAt_zero (fromStart_last m [])]
@@ -106,11 +106,11 @@ theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.c
   obtain ⟨st, hst, _, rest, frames⟩ := mem_startArrivals mem
   have stack := ((MemberStacks.good known reach none_).stands st hst).stack
   rw [frames] at stack
-  cases called : a.frame.point.caller with
+  cases called : a.frame.point.callAct? with
   | none => rfl
   | some act =>
     obtain ⟨f, below, eq, _⟩ := (MemberStacks.parts stack).1 act called
-    have start : m = Machine.start (R.code src) := ex
+    have start : m = Machine.start (R.started src start received) := ex
     rw [start] at hst
     obtain rfl := List.mem_singleton.mp hst
     have only := (List.cons.inj frames).2
@@ -119,11 +119,11 @@ theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.c
 
 /-- `SiteStepsTake.launches`: a site's launch leaves the activation that
 reached it where it was. -/
-theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code src))
-    (sites : SitesFormed (R.code src)) (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.code src) env last)
+theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.started src start received) env)
+    (sites : SitesFormed (R.code src)) (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last)
     (formed : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (validity : ReadsTrace (R.setting src) (R.history src)) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m)
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (launch : Reader.Launches (m :: prior) s f) :
     ∃ m0 before f0, prior = m0 :: before ∧ Ready m0 s f0 ∧ f0.readAct = f.readAct ∧
       SPt.of f0.point = SPt.of f.point ∧
@@ -147,9 +147,11 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code 
   obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
   have reach0 := newest_reached earlier
   have reach := newest_reached ex
-  obtain ⟨x, f0, callers, site, fn, ms, next, at_⟩ :=
+  obtain ⟨x, f0, callers, site, fn, ms, cells, next, at_⟩ :=
     MemberStacks.launched_at known reach0 step none_ mem enter member
-  obtain ⟨two, placed, g, fn_, each⟩ := sites site (List.mem_of_find?_eq_some at_.at_)
+  obtain ⟨_, _, _, sound⟩ := sites site (List.mem_of_find?_eq_some at_.at_)
+  simp only [at_.form] at sound
+  obtain ⟨two, placed, _⟩ := sound
   obtain ⟨rest, first⟩ := SiteEdges.positions_cons two placed
   -- The strand stands at the first member's entry.
   have point : arr.frame.point = site.entry f0.act site.first := by
@@ -172,45 +174,56 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code 
     show PointReading.act arr.frame.point arr.frame.act = f0.act
     rw [point]
     rfl
-  have own : f0.readAct = f0.act := (SourcePt.reading_plain at_.plain).1 _
+  have own : f0.readAct = f0.act := by
+    show f0.point.callAct?.getD f0.act = f0.act
+    rw [at_.plain]
+    rfl
   have same : f0.readAct = arr.frame.readAct := own.trans act.symm
   have here := List.find?_some at_.at_
-  simp only [at_.plain, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at here
-  obtain ⟨inFn, atPos, phase⟩ := here
+  simp only [Bool.and_eq_true, beq_iff_eq] at here
+  obtain ⟨⟨inFn, atPos⟩, _⟩ := here
+  have phase := SiteCode.siteAt_run at_.at_ at_.form
   have spt : SPt.of f0.point = SPt.of arr.frame.point := by
     have entry : SPt.of (site.entry f0.act site.first) = { fn := site.fn, pos := site.first, phase := 0 } := rfl
-    rw [point, entry, SPt.of_plain at_.plain, inFn, atPos, phase]
-  have stays : PointReading.statement arr.frame.point = f0.point := by
-    have made : ∀ q : SourcePt, site.fn = q.fn → site.first = q.pos → q.phase = 0 → q.caller = none →
-        ({ fn := site.fn, pos := site.first } : SourcePt) = q := by
-      intro ⟨_, _, _, _⟩ sameFn samePos phase plain
-      dsimp only at sameFn samePos phase plain
-      subst sameFn samePos phase plain
+    have plain : SPt.of f0.point = { fn := f0.point.fn, pos := f0.point.pos, phase := f0.point.phase } := by
+      simp [SPt.of, at_.plain]
+    rw [point, entry, plain, inFn, atPos, phase]
+  have reads0 : PointReading.statement f0.point = { f0.point with caller := none } := by
+    simp [PointReading.statement, at_.plain]
+  have stays : PointReading.statement arr.frame.point = PointReading.statement f0.point := by
+    have made : ∀ q : SourcePt, site.fn = q.fn → site.first = q.pos → q.phase = 0 →
+        ({ fn := site.fn, pos := site.first } : SourcePt) = { q with caller := none } := by
+      intro ⟨_, _, _, _⟩ sameFn samePos phase
+      dsimp only at sameFn samePos phase
+      subst sameFn samePos phase
       rfl
-    rw [point]
-    exact made f0.point inFn atPos phase at_.plain
+    rw [point, reads0]
+    exact made f0.point inFn atPos phase
   -- The statement there is a call, whose row opens no state.
-  obtain ⟨e, made⟩ := each f0.act site.first (by rw [first]; exact List.mem_cons_self)
-  obtain ⟨s0, statement⟩ := SiteEdges.member_statement made
-  have closed : (R.symbolic src).opens f0.point = [] := by
+  obtain ⟨g, _, _, _, fn_, made⟩ := at_.made site.first (by rw [first]; exact List.mem_cons_self)
+  obtain ⟨s0, statement⟩ := SiteEdges.member_statement made rfl
+  have closed : (R.symbolic src).opens (PointReading.statement f0.point) = [] := by
+    rw [reads0]
     refine SiteEdges.opens_call (s := site) (f := g) (s0 := s0) reads ?_ (.inl phase) ?_
-    · rw [← inFn]
+    · show (R.source src).fn? f0.point.fn = some g
+      rw [← inFn]
       exact fn_
-    · rw [← atPos]
+    · show SiteEdges.MemberStatement _ _ site g f0.point.pos s0
+      rw [← atPos]
       exact statement
   have ready0 : Ready m0 arr.strand f0 := at_.ready
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
   have last := newest_last earlier ready0 record
   obtain ⟨r', record', entry, took, opened⟩ := arrival_record ex mem (r := r) (by rw [← same]; exact record)
-    (by rw [last, (SourcePt.reading_plain at_.plain).2.1]; exact stays)
-    (by rw [last, (SourcePt.reading_plain at_.plain).2.1]; exact closed) (SiteEdges.joinOf_member reads member)
+    (by rw [last]; exact stays)
+    (by rw [last]; exact closed) (SiteEdges.joinOf_member reads member)
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened
   refine ⟨m0, before, f0, rfl, ready0, same, spt, fun inputs _ => ?_⟩
   obtain ⟨settles, _, follow⟩ := kept_reading (Z := AboveOrigin f0.origin) (c := R.symbolic src)
     (derives := R.derives src) (q := SPt.of f0.point) (a := R.reading src m0 before arr.strand f0)
     (a' := R.reading src m (m0 :: before) arr.strand arr.frame) (inputs := inputs)
     (fun state found => formed _ state found) entry place took at_.store (constants_kept reach0 reach)
-    fun x p found => by
+    fun _ _ _ _ p found => by
       have near := placed_local (R := R) (src := src) (stores_local rows earlier) arr.strand f0 found
       rw [own, at_.home] at near
       exact near
@@ -231,7 +244,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code 
     rw [at_.home, List.length_append, List.length_singleton] at len
     omega
   refine ⟨settles, valid, took, follow, fun _ => ?_, fun started => ?_⟩
-  · have empty : hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+  · have empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) arr.frame.point arr.frame.act) arr.frame.point arr.frame.readAct = [] := by
       refine no_slots (.inl (by rw [point]; exact Nat.zero_lt_succ 3)) ?_
       rw [act]
@@ -257,8 +270,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code 
       obtain rfl := ready_frame ready0 there
       obtain ⟨z, store, events, entry', dest, next', rel, running, ran⟩ := ran
       obtain rfl : x = z := Option.some.inj (at_.running.symm.trans running)
-      rw [at_.row] at ran
-      cases ran
+      cases at_.row.symm.trans ran
     · exact shorter
 
 end SiteSteps

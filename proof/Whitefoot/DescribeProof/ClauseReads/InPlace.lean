@@ -6,9 +6,10 @@ import Whitefoot.Rows
 A row that carries a call out itself applies an operation, and it goes on only
 from operands that are values (`withExpr`): one on a reference stops, for a
 reason of no modeled part (`StuckOwners.lean`). So a return of such a call has
-no reference parameter, and the history it is read in is that of the calling
-row's own events. An item that has a row apply an operation to a reference
-states also which root of that history its parameter is read at.
+no reference parameter, and the history it is read in ends with the records of
+the call's own evaluation, a first part of the calling row's events
+(`CalledInPlace`, `RowWalks.lean`). An item that has a row apply an operation
+to a reference states also which root of that history its parameter is read at.
 -/
 
 namespace Kernel

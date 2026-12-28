@@ -4,10 +4,10 @@
 //! write through another reference parameter only where the enclosing function
 //! names both [EFF-5].
 
-use super::contract_reads::{ContractReadPath, ContractReadStep, range_term_goal};
+use super::contract_reads::{ContractReadPath, ContractReadStep, position_goal};
 use super::*;
 use crate::semantic::{SemanticUnsupported, UnsupportedSemanticFeature};
-use crate::semantic::goal::formal_offset_projections;
+use crate::semantic::goal::{GoalDatum, GoalExpression, GoalProjection, formal_offset_projections};
 use crate::semantic::model::{CheckedEffectStep, CheckedStatePath, IntegerType};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places,
@@ -30,7 +30,7 @@ enum Position {
 #[derive(Clone, Debug, PartialEq)]
 enum NamedStep {
     /// A field, content, payload, window part, or the descriptor word a
-    /// measure reads [MSR-2] (`NamedStep::below`).
+    /// measure reads [STATE-1] (`NamedStep::below`).
     Below(CheckedEffectStep),
     Index(Position),
     Page(Position),
@@ -89,6 +89,15 @@ enum Held {
     /// A value read or computed in the body, which may be the one a kept read
     /// of the contract has at the call.
     Unsettled,
+}
+
+/// The positions inside one position: `positions` gives the goals of those a
+/// call's contract reads select at, and `goals` the ones met so far, over the
+/// enclosing function's parameters.
+#[derive(Default)]
+struct Inside<'p> {
+    positions: &'p [(CapturedValue, GoalExpression)],
+    goals: Vec<GoalExpression>,
 }
 
 /// How far a place read from its root down follows the paths of a boundary.
@@ -313,11 +322,6 @@ impl Checker<'_, '_> {
                     ),
                     step => below(step)?,
                 }),
-                ContractReadStep::FormalPath(place) => {
-                    for step in self.types.captured_places.formal(*place) {
-                        steps.push(below(step)?);
-                    }
-                }
                 ContractReadStep::Projected(projection) => {
                     let (ordinal, place, ty, page) = match *projection {
                         GoalProjection::FormalPlaceSubscript { ordinal, place, ty } => {
@@ -342,13 +346,12 @@ impl Checker<'_, '_> {
                     let at = goal_position(datum, Vec::new());
                     steps.push(if page { NamedStep::Page(at) } else { NamedStep::Index(at) });
                 }
-                ContractReadStep::Computed(term, definitions) => {
+                ContractReadStep::Computed(at) => {
                     // The occurrences of nested positions are numbered from
-                    // zero, so one term gives one goal at every boundary.
+                    // zero, so one position gives one goal at every boundary.
                     let mut inside = Vec::new();
-                    let goal =
-                        range_term_goal(term, signature, definitions, node, &mut 0, &mut inside)
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                    let goal = position_goal(at, signature, node, &mut 0, &mut inside)
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     let inside = inside.into_iter().map(|(_, goal)| goal).collect();
                     steps.push(NamedStep::Index(goal_position(goal, inside)));
                 }
@@ -472,9 +475,6 @@ impl Checker<'_, '_> {
                     }),
                 }),
                 ContractReadStep::Captured(step) => path.push(*step),
-                ContractReadStep::FormalPath(place) => {
-                    path.extend(self.types.captured_places.formal(*place));
-                }
                 ContractReadStep::Projected(
                     projection @ (GoalProjection::FormalPlaceSubscript { ordinal, place, .. }
                     | GoalProjection::FormalPlacePage { ordinal, place, .. }),
@@ -488,7 +488,10 @@ impl Checker<'_, '_> {
                         _ => PlaceStep::Index(at),
                     });
                 }
-                ContractReadStep::Projected(_) | ContractReadStep::Computed(..) => {
+                ContractReadStep::Computed(at) => {
+                    path.push(PlaceStep::Index(self.position_place(at).unwrap_or_else(CapturedValue::unknown)));
+                }
+                ContractReadStep::Projected(_) => {
                     path.push(PlaceStep::Index(CapturedValue::unknown()));
                 }
             }
@@ -617,11 +620,12 @@ impl Checker<'_, '_> {
             let place = self.types.captured_places.get(place);
             return self.held_place(function, &place, bindings);
         }
+        let mut inside = Inside { positions, goals: Vec::new() };
         positions
             .iter()
             .find(|(captured, _)| *captured == at)
-            .and_then(|(_, goal)| self.call_state_goal(function, goal, bindings))
-            .map_or(Held::Unsettled, |goal| Held::Known(goal_position(goal, Vec::new())))
+            .and_then(|(_, goal)| self.call_state_goal(function, goal, &mut inside, bindings))
+            .map_or(Held::Unsettled, |goal| Held::Known(goal_position(goal, inside.goals)))
     }
 
     fn held_place(
@@ -652,6 +656,7 @@ impl Checker<'_, '_> {
                     root,
                     projections,
                     CheckedType::Integer(IntegerType::U64),
+                    &mut Inside::default(),
                     bindings,
                 )
             })
@@ -664,6 +669,7 @@ impl Checker<'_, '_> {
         &self,
         function: &FunctionSignature,
         goal: &GoalExpression,
+        inside: &mut Inside<'_>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<GoalExpression> {
         match goal {
@@ -672,7 +678,7 @@ impl Checker<'_, '_> {
                 projections,
                 ty,
                 ..
-            }) => self.call_state_datum(function, *root, projections.clone(), *ty, bindings),
+            }) => self.call_state_datum(function, *root, projections.clone(), *ty, inside, bindings),
             GoalExpression::Datum(GoalDatum::Literal(_) | GoalDatum::NamedConst { .. }) => {
                 Some(goal.clone())
             }
@@ -690,10 +696,36 @@ impl Checker<'_, '_> {
                 result: *result,
                 arguments: arguments
                     .iter()
-                    .map(|argument| self.call_state_goal(function, argument, bindings))
+                    .map(|argument| self.call_state_goal(function, argument, inside, bindings))
                     .collect::<Option<_>>()?,
             }),
         }
+    }
+
+    /// The position `at` a read inside another position selects at, numbered
+    /// as [`position_goal`] numbers the ones of a boundary's own clause, its
+    /// goal joining those `inside`. A sum is left unsettled: two sums of the
+    /// same values may be written in different orders.
+    fn call_state_position(
+        &self,
+        function: &FunctionSignature,
+        at: CapturedValue,
+        inside: &mut Inside<'_>,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Option<CapturedValue> {
+        let CaptureId::ContractRead { call, .. } = at.capture else {
+            return None;
+        };
+        let positions = inside.positions;
+        let (_, goal) = positions.iter().find(|(captured, _)| *captured == at)?;
+        let GoalExpression::Datum(_) = goal else {
+            return None;
+        };
+        let goal = self.call_state_goal(function, goal, inside, bindings)?;
+        let position = u32::try_from(inside.goals.len()).ok()?;
+        let captured = CapturedValue::new(CaptureId::ContractRead { call, position }, CapturedTerm::Opaque);
+        inside.goals.push(goal);
+        Some(captured)
     }
 
     fn call_state_datum(
@@ -702,6 +734,7 @@ impl Checker<'_, '_> {
         root: BindingId,
         mut projections: Vec<GoalProjection>,
         ty: CheckedType,
+        inside: &mut Inside<'_>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<GoalExpression> {
         let (ordinal, parameter) = function.parameters.iter().enumerate().find(|(_, parameter)| {
@@ -721,11 +754,12 @@ impl Checker<'_, '_> {
                             CaptureId::ValueDetermined,
                             term,
                         ))
-                    } else {
-                        let parameter = self.captured_parameter(*at, bindings)?;
+                    } else if let Some(parameter) = self.captured_parameter(*at, bindings) {
                         GoalProjection::FormalSubscript {
                             ordinal: function.ordinal(parameter).ok()? as u32,
                         }
+                    } else {
+                        GoalProjection::Subscript(self.call_state_position(function, *at, inside, bindings)?)
                     };
                 }
                 _ => return None,

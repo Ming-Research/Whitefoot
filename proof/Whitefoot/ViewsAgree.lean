@@ -19,9 +19,11 @@ its premises on a call's arguments compare a reference argument whole where
 the callee's row does not name it. So two judgments of a call are asked of
 coarser boundaries besides chapter 9's own (`coarseCallsOk`), and a program
 that passes chapter 9 and not these is outside what is proved.
-`Fixtures/TwoViews.lean` shows such calls. #1891 gives chapter 7's rows
-positions, after which neither limit is needed. A program with a function of
-several results is outside too (`signaturesAgree`), until #1891.
+`Fixtures/TwoViews.lean` and `Fixtures/ViewsRefused.lean` show such calls.
+#2018 gives chapter 7's rows positions, after which the first is needed for the
+captured lengths of ranges alone (`Boundary.lengthsNamed`), until #2090, and
+#2047 takes the parameters a row does not name out of the comparison, after
+which the second is not needed.
 -/
 
 namespace Kernel
@@ -50,15 +52,26 @@ none. -/
 def anchorSteps (steps : List RStep) : List RStep := steps.takeWhile fun s => !s.isBelow
 
 /-- The boundary with each row path ended before its first position or window
-part, and no contract: chapter 9's own judgment of the call has compared what
-the contract reads. -/
+part: the row chapter 7 states. -/
 def Boundary.cut (b : Boundary T K) : Boundary T K :=
-  { b with row := b.row.map fun e => { e with steps := staticSteps e.steps }, requires := [], ensures := [] }
+  { b with row := b.row.map fun e => { e with steps := staticSteps e.steps } }
 
-/-- The boundary with a row that reads each reference parameter whole, and no
-contract. -/
+/-- The range parameters whose captured length [REF-4] a contract reads. EFF-5
+compares no such read, since no write changes the length. -/
+def Boundary.lengthsNamed [TypeSys T] [ContractReads K] (b : Boundary T K) : List String :=
+  (b.params.filter fun p => p.mode == .rangeRef && b.contractReads.any fun rd =>
+    rd.read.param == p.name && rd.read.isCapturedLength b.params).map (·.name)
+
+/-- The boundary cut (`Boundary.cut`), with a read of each range the contract
+names the length of. A postcondition is read through the reference the call
+passed, so the reference has to be valid at the return, and a write above what
+it names ends it [REF-2] though it changes no captured length. -/
+def Boundary.cutRead [TypeSys T] [ContractReads K] (b : Boundary T K) : Boundary T K :=
+  { b with row := b.cut.row ++ b.lengthsNamed.map fun x => { cat := .reads, root := x, steps := [] } }
+
+/-- The boundary with a row that reads each reference parameter whole. -/
 def Boundary.wholeRefs (b : Boundary T K) : Boundary T K :=
-  { b with row := b.refParams.map fun x => { cat := .reads, root := x, steps := [] }, requires := [], ensures := [] }
+  { b with row := b.refParams.map fun x => { cat := .reads, root := x, steps := [] } }
 
 /-- An argument without the reads of a copied value, but for the paths of
 `kept`. Chapter 7 compares no copied argument with a callee's writes except
@@ -71,21 +84,27 @@ def CallArg.sparing (kept : List CodePath) : CallArg → CallArg
 def BodyView.written (b : BodyView T) (i : Nat) : List CodePath :=
   ((b.contributes i).filter (·.write)).map (·.path)
 
-/-- EFF-5 of the call with the boundary `Boundary.cut` and copied arguments
-spared. -/
-def cutCallOk [DecidableEq T] [ContractReads K] (callee : Boundary T K) (o : OverlapAt T) (kept : List CodePath)
-    (site : CallSite) : Bool :=
-  (eff5Check o callee.cut { site with args := site.args.map (CallArg.sparing kept) }).isNone
+/-- EFF-5 of the call, its contract's reads included, with the boundary
+`Boundary.cutRead` and copied arguments spared. A place the contract reads that
+chapter 9 holds apart from a written one by a position may lie under what the
+cut row writes. -/
+def cutCallOk [DecidableEq T] [TypeSys T] [ContractReads K] (callee : Boundary T K) (o : OverlapAt T)
+    (kept : List CodePath) (site : CallSite) : Bool :=
+  (eff5Check o callee.cutRead { site with args := site.args.map (CallArg.sparing kept) }).isNone
 
-/-- EFF-5 of the call with the boundary `Boundary.wholeRefs`. -/
-def wholeCallOk [DecidableEq T] [ContractReads K] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) :
-    Bool :=
-  (eff5Check o callee.wholeRefs site).isNone
+/-- EFF-5's comparison of a call's accesses and key sets with no contract
+read: what chapter 9 compares of those its own judgment has compared. -/
+def accessesApart [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) : Bool :=
+  (firstOverlap o (comparedPairs (callAccesses callee site.args) [] (keySetReads site))).isNone
+
+/-- `accessesApart` of the call with the row `Boundary.wholeRefs`. -/
+def wholeCallOk [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) : Bool :=
+  accessesApart callee.wholeRefs o site
 
 /-- Whether `ok` holds of every call of a program, given the callee's
 boundary, the answers at the node with the function's row (`withRow`), the
 paths the node writes and the call. -/
-def callsAll [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T)
+def callsAll [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T)
     (ok : Boundary T K → OverlapAt T → List CodePath → CallSite → Bool) : Bool :=
   prog.all fun f =>
     match f.body with
@@ -100,20 +119,24 @@ def callsAll [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : Strin
 
 /-- The limit of what is proved of a program's calls: EFF-5 accepts each call
 under the two coarser boundaries as well. An array passed twice whose callee
-writes one element and reads another, and a value moved beside a reference
-into it that the callee's row does not name, pass chapter 9 and fail this
-(`Fixtures/TwoViews.lean`). #1891 removes it. -/
-def coarseCallsOk [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
+writes one element and reads another, by its row or by its contract, a range
+whose length the contract names beside a write of the whole array, and a value
+moved beside a reference into it that the callee's row does not name, pass
+chapter 9 and fail this (`Fixtures/TwoViews.lean`, `Fixtures/ViewsRefused.lean`).
+#2018 removes `cutCallOk` but for the lengths ranges captured, which #2090
+does, and #2047 removes `wholeCallOk`. -/
+def coarseCallsOk [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Bool :=
   callsAll prog states fun callee o kept site => cutCallOk callee o kept site && wholeCallOk callee o site
 
 /-- The limit of what is proved of a function's reference parameters: where a
 function's row and contract hold two places apart (`rowApart`), its row alone
-does. Chapter 7's rows state no contract. #1891 removes it. -/
-def RowAloneSeparates [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
+does. Chapter 7's rows state no contract and no invariant of a parameter's
+type. #2018 removes it. -/
+def RowAloneSeparates [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Prop :=
   ∀ f ∈ prog, ∀ i p q, rowApart f.boundary (states f.name i) p q = true →
-    rowApart ({ f.boundary with requires := [], ensures := [] } : Boundary T K) (states f.name i) p q = true
+    coversApart f.boundary.rowCovers f.boundary (states f.name i) p q = true
 
 /-! ## The two views of a path -/
 
@@ -272,7 +295,7 @@ def Ev.formationReads (c : Ctx T) (st : AState T) (e : Ev T) : List (Loc T) :=
 /-! ## What a source reads by name -/
 
 /-- The places an event's source reads the value of, beside its guard's: its
-operands, a tested, selected or plainly read place, a handle, a key set and an
+operands, a tested, selected or plainly read place, each handle, a key set and an
 update's target. The reads that resolve them are not among them
 (`resolveAccesses`). -/
 def Ev.readPlaces (e : Ev T) : List (RPlace T) :=
@@ -280,7 +303,8 @@ def Ev.readPlaces (e : Ev T) : List (RPlace T) :=
     | .use p _ => some p
     | .lit _ => none) ++
     match e with
-    | .read p | .branch p | .test p _ | .handle _ p | .atomicBegin _ p _ | .update p .. => [p]
+    | .read p | .branch p | .test p _ | .handle _ p | .decide p _ | .update p .. => [p]
+    | .atomicBegin x p g => (g.named x p).map (·.2)
     | .formEntries _ _ keys _ => [keys]
     | _ => []
 
@@ -309,18 +333,16 @@ def functionsAll (ok : Nat → Body T → Fn T K → Bool) : Bool :=
     | some b, some f => ok k b f
     | _, _ => true
 
-/-- The parameters, distinct by name, and the result types are the same.
-Chapter 7's body records at most one result (`Body.result`), so a program with
-a function that declares several [FN-1] has no two views that agree and is
-outside what is proved. #1891 removes this limit. -/
+/-- The parameters, distinct by name, and the result types, in order [FN-1],
+are the same. -/
 def signaturesAgree : Bool :=
   functionsAll bodies prog vm fun _ b f =>
     decide (f.boundary.params.map (·.name)).Nodup && decide (b.params = f.boundary.bodyParams) &&
-      decide (f.boundary.results = b.result.toList)
+      decide (f.boundary.results = b.results)
 
 /-- Each body is numbered (`BodyView.numbered`), its entry is node 0's, each
 node's number is one of the body's, and the roots an atomic statement opens
-are those chapter 7's body binds. A function with no body has none in either
+are those chapter 7's body binds, each with the type its declaration gives. A function with no body has none in either
 view. -/
 def bodiesAgree : Bool :=
   functionsAll bodies prog vm fun k b f =>
@@ -329,7 +351,8 @@ def bodiesAgree : Bool :=
     | some v => v.numbered && vm.node k 0 == v.entry &&
       (List.range b.nodes.length).all fun j =>
         decide (vm.node k j < v.nodes.length) &&
-          decide ((states (vm.name k) (vm.node k j)).opened = b.atomicBinders)
+          (decide ((states (vm.name k) (vm.node k j)).openedNames = b.atomicBinders) &&
+            (states (vm.name k) (vm.node k j)).opened.all fun (x, t) => decide (b.decl? x = some (t, .ref)))
 
 /-- The rows are the same at each node (`OverlapAt.sameRow`). -/
 def rowsAgree : Bool :=
@@ -339,14 +362,15 @@ def rowsAgree : Bool :=
 
 /-- Whether node `n` of chapter 9 is one an event of function `fn` makes: a
 call of the same function, begun as a start where the event starts it, with
-the same destination; a marked transfer to the enclosing function; or a
-return that gives a value where chapter 9's writes one. -/
+as many destinations, a marked call to the enclosing function ending in a
+transfer; or a return of as many values as chapter 9's writes, or of at most
+one where that writes none. A failure exit returns one value [ERR-3]. -/
 def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
-  | .call f _ _ dest tail =>
+  | .call f _ _ ds tail =>
     match n with
-    | .call site dests => !tail && site.callee == vm.name f && !site.starts && dests == dest.toList.length
+    | .call site dests => !tail && site.callee == vm.name f && !site.starts && dests == ds.length
     | .tail site facts =>
-      tail && site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && dest.isNone
+      tail && site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && ds.isEmpty
     | _ => false
   | .update _ f _ _ =>
     match n with
@@ -356,21 +380,16 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
     match n with
     | .call site dests => site.callee == vm.name f && site.starts && dests == dest.toList.length
     | _ => false
-  | .transfer f k =>
+  | .ret ss _ =>
     match n with
-    | .tail site facts =>
-      site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && k == site.args.length
-    | _ => false
-  | .ret s _ =>
-    match n with
-    | .ret written => written.isEmpty || s.isSome
-    | .propagate .. => s.isSome
+    | .ret written => (written.isEmpty && decide (ss.length ≤ 1)) || ss.length == written.length
+    | .propagate .. => ss.length == 1
     | _ => false
   | _ => true
 
 /-- The function an event passes control or arguments to. -/
 def Ev.callee? : Ev T → Option Nat
-  | .call f .. | .update _ f .. | .start f .. | .transfer f _ => some f
+  | .call f .. | .update _ f .. | .start f .. => some f
   | _ => none
 
 /-- Each event stands at the node it is one of (`sameNode`), and its callee is
@@ -403,7 +422,7 @@ def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (writ
         (o.reached write a.path).contains l &&
           (total || (o.resolve a.path).all fun w =>
             l.known.lengthBeside != some w.known && l.lengthBeside != some w)
-    | .state x => o.opened.contains x
+    | .state x => o.openedNames.contains x
     | _ => true
 
 /-- Whether a location the source reads by name, under a reference parameter, is
@@ -414,7 +433,7 @@ def OverlapAt.namesRead (o : OverlapAt T) (contributed : List PathAccess) (l : L
   !l.known.hasDeref &&
     match l.root with
     | .refParam _ => o.names (contributed.map (·.path)) l
-    | .state x => o.opened.contains x
+    | .state x => o.openedNames.contains x
     | _ => true
 
 /-- Every access of an event, the reads of an atomic statement's guard
@@ -502,7 +521,7 @@ the map `vm`: the clauses of `viewsAgree`; one table of type cells; and one
 answer to each of OWN-7's questions at a node, the state's with the
 function's row answering whether two roots are apart (`OverlapAt.withRow`),
 which the state itself never answers. -/
-structure ViewsAgree [ContractReads K] : Prop where
+structure ViewsAgree [TypeSys T] [ContractReads K] : Prop where
   program : viewsAgree tc pr bodies prog states vm = true
   cells : ∀ k j, (states (vm.name k) (vm.node k j)).tc = tc
   answers : ∀ k f, k < bodies.length → prog.fn? (vm.name k) = some f → ∀ j q,
@@ -570,7 +589,7 @@ answers hold apart: wherever two entries of chapter 7's row cover them, one a
 `writes` entry, or one covers the first and the second is a constant, both
 paths select and select nothing in common, not even the base of a range
 (`coveringPathsApart`). An entry of chapter 7's row ends before a position, so
-#1891 owes that both select and that neither selects the base of a range the
+#2018 owes that both select and that neither selects the base of a range the
 other selects; #814 owes that their places do not overlap, from part L4's
 `rowsApartHeld`. -/
 def EntriesApartAt (tc : TypeCells T) (pr : Query T → Bool) (b : Body T) (val : Valuation) (st : Store) (act : ActId)

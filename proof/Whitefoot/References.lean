@@ -761,10 +761,10 @@ postconditions or a split's result facts included, as `insert_at`'s are; where
 the call applies another window row itself that removes elements, every
 reference into the window ends, as at an end take (`popStep`); a row that only
 places elements at the end keeps it [OP-10]. `callKeeps` decides this for a
-reference that may lie in the window's slots (`intoWindow`). The result binds
-`dest`, a write of the whole binding. -/
+reference that may lie in the window's slots (`intoWindow`). Each result, in
+order, binds its binding of `dests`, a write of the whole binding. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
-    (dest : Option String) : AState Ty × List OwnRejection :=
+    (dests : List String) : AState Ty × List OwnRejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>
     match a with
     | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
@@ -773,9 +773,7 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
   let st := writes.foldl (writeEffect c) st
   let st := (windowChanges c writes).foldl (fun s (x, w, k) =>
     endWindowRefs c s x w fun xl t => callKeeps c s k xl t) st
-  match dest with
-  | some x => ((writeEffect c st (wholeOf x)).bind x, rs)
-  | none => (st, rs)
+  (dests.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st, rs)
 
 -- spec REF-4 f43cf7e603628def
 /-- A window operation that removes the last element of `b` into `x`, an end
@@ -806,6 +804,22 @@ theorem swapOperandAccess {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
   | none => rfl
   | some r => simp [swapOperandRejection, he] at h
 
+/-- The bindings an event begins an atomic statement with, in written order. -/
+def Ev.begun : Ev Ty → List String
+  | .atomicBegin x h g => (g.named x h).map (·.1)
+  | _ => []
+
+/-- The state after an atomic statement's bindings `ns` are bound, each to its
+object's whole state [SHARE-2]. -/
+def AState.bindStates (a : AState Ty) (ns : List (String × RPlace Ty)) : AState Ty :=
+  ns.foldl (fun s y => s.bindRef y.1 [.path ⟨.state y.1, []⟩]) a
+
+/-- The bindings of the atomic statement whose target's binding is `x`. -/
+def Body.statementBinders (b : Body Ty) (x : String) : List String :=
+  x :: b.nodes.flatMap fun node => node.evs.flatMap fun
+    | .atomicBegin y _ g => if y == x then g.beside.map (·.1) else []
+    | _ => []
+
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
 /-- The judgments and the effect of one event. A binding an event
@@ -832,7 +846,12 @@ handle forms no path to, so nothing the block does with the handle's place
 reaches it; its guard reads through that binding [SHARE-2]. Its completion
 ends every reference rooted at the state, the binding's included: the
 statement's exclusive access ends there [SHARE-3], and the object may end its
-life with it, where the statement was the last of its handles [EXEC-2]. -/
+life with it, where the statement was the last of its handles [EXEC-2]. A close
+consumes the binding that holds the handle and binds its result, as an
+initialization from that binding does; the value its row writes is its own
+(`evWrites`). A read or a claim of a decision cell's word reads the cell's
+handle; the word is a root of its own that the handle forms no path to, so no
+reference ends and no binding changes [SHARE-3]. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
@@ -849,7 +868,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     match accessRejection c st p with
     | some r => (st, [r])
     | none =>
-      let (st, rs) := callStep c st args writes none
+      let (st, rs) := callStep c st args writes []
       match accessRejection c st p with
       | some r => (st, rs ++ [r])
       | none => (writeEffect c st p, rs)
@@ -882,9 +901,9 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     let fieldTys := ((leafTy c l).map c.tc.fields).getD []
     let rs := rs ++ (if l.consumes then (coveredRejection c fieldTys cov).toList else [])
     (bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) st, rs)
-  | .call _ args writes dest _ => callStep c st args writes dest
-  | .ret s r =>
-    let (st, rs) := useLeaves c st ((s.map Src.leaves).getD [])
+  | .call _ args writes dests _ => callStep c st args writes dests
+  | .ret ss r =>
+    let (st, rs) := useLeaves c st (ss.flatMap Src.leaves)
     match r with
     | some _ => (st, rs ++ [escapeRejection c "the result" "returned"])
     | none => (st, rs)
@@ -895,16 +914,20 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     let names := scopes.flatten
     (((st.invalidate c (.scopeEnd names) "its root left scope")).exit names, scopeExitRejections c st names)
   | .branch p => (st, (accessRejection c st p).toList)
-  | .transfer _ _ => (st, [])
   | .start _ args _ => useLeaves c st args
   | .join => (st, [])
   | .joinOne x | .input x _ => ((writeEffect c st (wholeOf x)).bind x, [])
   | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
+  | .close x y =>
+    let (st, rs) := useLeaves c st [.use (wholeOf y) .move]
+    ((writeEffect c st (wholeOf x)).bind x, rs)
   | .atomicBegin x h g =>
-    let st' := st.bindRef x [.path ⟨.state x, []⟩]
-    (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
+    let st' := st.bindStates (g.named x h)
+    (st', (g.named x h).filterMap (fun y => accessRejection c st y.2) ++ g.guard.filterMap (accessRejection c st'))
   | .atomicEnd x =>
-    (st.invalidate c (.other fun t => t.root == .state x) "its atomic statement completed", [])
+    (st.invalidate c (.other fun t => (c.body.statementBinders x).any fun y => t.root == .state y)
+      "its atomic statement completed", [])
+  | .decide h _ => (st, (accessRejection c st h).toList)
 
 /-! ## The pass over a body -/
 
@@ -1371,12 +1394,29 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .select (.use p _) _ _ _ => [p]
   | .destructure (.use p _) _ _ => [p]
   | .call _ args ws _ _ => ws ++ args.filterMap fun | .ref p => some p | .own (.use p _) => some p | _ => none
-  | .ret s r => (s.map Src.places).getD [] ++ r.toList
+  | .ret ss r => ss.flatMap Src.places ++ r.toList
   | .pop p _ => [p]
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
-  | .handle _ h | .atomicBegin _ h _ => [h]
+  | .handle _ h | .decide h _ => [h]
+  | .atomicBegin x h g => (g.named x h).map (·.2)
+  | .close _ y => [wholeOf y]
   | _ => []
+
+omit [DecidableEq Ty] in
+/-- The places of a list of values are those of their operands. -/
+theorem Src.mem_places {ss : List (Src Ty)} {p : RPlace Ty} :
+    p ∈ ss.flatMap Src.places ↔
+      p ∈ (ss.flatMap Src.leaves).filterMap (fun | .use p _ => some p | .lit _ => none) := by
+  constructor
+  · intro h
+    obtain ⟨s, hs, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨l, hl, he⟩ := List.mem_filterMap.mp h
+    exact List.mem_filterMap.mpr ⟨l, List.mem_flatMap.mpr ⟨s, hs, hl⟩, he⟩
+  · intro h
+    obtain ⟨l, hl, he⟩ := List.mem_filterMap.mp h
+    obtain ⟨s, hs, hl⟩ := List.mem_flatMap.mp hl
+    exact List.mem_flatMap.mpr ⟨s, hs, List.mem_filterMap.mpr ⟨l, hl, he⟩⟩
 
 /-- The reference variables an event can bind, the root its locations can
 have besides those of the variables it reads through, and the most steps by
@@ -1388,7 +1428,7 @@ def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
   | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
   | .formEntries r p keys _ => ([r], [p.root, keys.root], p.steps.length + 1 + keys.steps.length)
   | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
-  | .atomicBegin x _ _ => ([x], [.state x], 0)
+  | .atomicBegin x h g => ((g.named x h).map (·.1), (g.named x h).map (.state ·.1), 0)
   | _ => ([], [], 0)
 
 -- spec REF-1 23cf75bd3b605832
@@ -1561,7 +1601,7 @@ def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRe
     if targetConsumed c p then
       let taken := (resolve st p).foldl (fun s l =>
         s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
-      (callStep c taken args [] none).2
+      (callStep c taken args [] []).2
     else []
   | _ => []
 

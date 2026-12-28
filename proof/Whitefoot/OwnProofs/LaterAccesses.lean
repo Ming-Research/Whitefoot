@@ -11,7 +11,7 @@ holds, and each kind of event has its own proof that what its earlier accesses
 emptied or wrote leaves the later ones what they use: an exchange
 (`ExchangeEvents`), an end take (`PopEvents`), an in-place update
 (`UpdateEvents`), an assignment (`PlaceWrites`), and the events that write
-whole bindings only (`BindingEvents`).
+whole bindings only (`EventPlaces`).
 -/
 
 namespace Kernel
@@ -22,8 +22,8 @@ open EventCut
 boundary before it. -/
 theorem EventCut.inside_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
     {pre post : List (Ev Ty)} {e : Ev Ty} (headers : HeadersMatchTheirStatements d.R)
-    (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
-    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) (ordinary : d.node.transfers = false)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (hold : d.BoundariesHold) (split : d.node.evs = pre ++ e :: post)
     (le : (nodeAccesses d.widths d.context d.input pre).length ≤ d.made) : Nonempty (Inside d pre post e) := by
   obtain ⟨row₁, s₁, acc₁, path₁, count₁⟩ : ∃ row₁ s₁ acc₁,
@@ -35,18 +35,18 @@ theorem EventCut.inside_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowP
     · exact ⟨_, _, _, d.path, same.symm⟩
   have at_ : (d.cut path₁).At pre := ⟨⟨_, split.symm⟩, count₁⟩
   obtain ⟨S⟩ := CutRow.standing_at (d := d.cut path₁) split at_
-  exact ⟨{ headers, transfers, named, states, ordinary, split, row₁, s₁, acc₁, path₁, at_, S
+  exact ⟨{ headers, named, states, split, row₁, s₁, acc₁, path₁, at_, S
            B := hold pre e post split _ _ _ path₁ at_ }⟩
 
 theorem laterAccessesDefined : LaterAccessesDefined := by
-  intro C P Ty _ _ d pre post e headers transfers named states ordinary hold split low high
-  obtain ⟨I⟩ := inside_at d headers transfers named states ordinary hold split (Nat.le_of_lt low)
+  intro C P Ty _ _ d pre post e headers named states hold split low high
+  obtain ⟨I⟩ := inside_at d headers named states hold split (Nat.le_of_lt low)
   cases starts : d.row.attempt d.st.reach with
   | finish => simp only [Row.StartsDefined, starts]
   | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
   | access acc value =>
-    obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-    have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+    obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+    have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
     obtain ⟨n, count⟩ := Nat.exists_eq_add_of_le (Nat.le_of_lt low)
     have small : n < (accs d pre e).length := by
       have within : d.made < (nodeAccesses d.widths d.context d.input pre).length + (accs d pre e).length := by
@@ -70,8 +70,8 @@ theorem laterAccessesDefined : LaterAccessesDefined := by
       | pop b x => exact pop_goes I eq count T
       | update p f args ws => exact update_goes I eq count T
       | _ =>
-        exact binding_event I (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
-          (fun _ _ h => by cases h) eq count (T.handles I eq count)
+        exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+          (fun _ _ h => by cases h) eq (T.handles I eq count)
     simpa only [Row.StartsDefined, starts] using goes
 
 end Kernel

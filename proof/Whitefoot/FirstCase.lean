@@ -147,7 +147,10 @@ def firstCaseCells : TypeCells String where
     (t == "u64" && v.isInt 64 false) || (t == "u8" && v.isInt 8 false) || (t == "unit" && v.isUnit)
   releaseAction t := t == "Shared<u64>" || t == "Shared<u8>"
   word := "u64"
-  state t := if t == "Shared<u64>" then some "u64" else if t == "Shared<u8>" then some "u8" else none
+  size _ := none
+  noValue _ := false
+  object t :=
+    if t == "Shared<u64>" then some (.shared, "u64") else if t == "Shared<u8>" then some (.shared, "u8") else none
 
 /-- The derived release's walk of a `u64`, which is the walk of every type of
 `firstCaseCells` without owned parts (`firstCaseWalk_of`). -/
@@ -291,7 +294,7 @@ def eventsInOrder (t : List Event) : List (Event → Bool) → Bool
 effect. -/
 def isAtomicEffectOf (s : StrandId) (e : Event) : Bool :=
   e.strand == s && (match e.kind with
-    | .atomicEffect _ => true
+    | .atomicEffect _ _ => true
     | _ => false)
 
 /-- The events of an execution of the first case in their order: the start
@@ -466,7 +469,7 @@ def guardValue {P : Type} (m : Machine P) (s : StrandId) : Option Bool :=
   | some st =>
     match st.mode with
     | .atomic o h seen _ =>
-      match evalTest [o] (h.test (seen.map (·.1))) m.store [] with
+      match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
       | .ok (b, _) => some b
       | .error _ => none
     | _ => none

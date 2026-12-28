@@ -18,10 +18,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "]: UndischargedBoundsObligation\n",
-            "\n  mechanical_fix: move the existing `requires inside;` and any `define` declarations it needs ahead of the requirement that forms this place, keeping those definitions before their uses; it already states `i < rows^.len`\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: move `requires inside;`, with any `define` it needs, ahead of the requirement that reads `rows^[i]`: it already gives `i < rows^.len`\n",
         ],
         repaired: &[br#"fn inspect(rows: &[Slots<u8, 4>], i: u64) -> result: unit pure contract {
   define bound = i < rows^.len;
@@ -52,10 +53,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-4",
+        rule: "REL-6",
         sentences: &[
-            "]: UndischargedBoundsObligation\n",
-            "\n  mechanical_fix: move the existing `requires first_index < rows^.len;` and any `define` declarations it needs ahead of the requirement that forms this place, keeping those definitions before their uses; it already states `0_u64 < rows^.len`\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: move `requires first_index < rows^.len;`, with any `define` it needs, ahead of the requirement that reads `rows^[0_u64]`: it already gives `0_u64 < rows^.len`\n",
         ],
         repaired: &[br#"const first_index: u64 = 0_u64;
 

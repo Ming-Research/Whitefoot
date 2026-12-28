@@ -243,20 +243,25 @@ theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArri
 
 /-- The entry state covers an entry arrival, given what its roots give the
 reads of its clauses. -/
-theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered)
+theorem entryCovered_at_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered)
     {sig : EntrySig σ} {a : ArrivalAt σ} (hl : StateLaws σ) (ha : EntryArrival σ sig a)
     (hwf : (entryRoots σ sig).WellFormed = true)
     (hev : ∀ r ver, (entryRoots σ sig).rootVer r = some ver →
       ver = entryVerName r ∧ (entryRoots σ sig).isVer ver = true)
     (hap : (entryRoots σ sig).bindingsApart (entryNames σ sig) = true)
     (hh : HeldAt σ (entryRoots σ sig) a (entryNames σ sig))
-    (hcov : ∃ v, CoversUnder σ (entryRoots σ sig) a v)
+    {v : SValuation} (hc : CoversUnder σ (entryRoots σ sig) a v)
     (hsrc : ∀ w, CoversUnder σ (entryRoots σ sig) a w →
       ReadSources σ (entryRoots σ sig) w a (entryUses σ sig))
     (hfr : ∀ w, CoversUnder σ (entryRoots σ sig) a w → ∀ y,
       (entryFrame σ sig a).lookup y = (pointFrame σ (entryRoots σ sig) w a).lookup y) :
-    Covers σ (stateAtEntry σ sig) a := by
-  obtain ⟨v, hc⟩ := hcov
+    let st := entryRoots σ sig
+    let m := (st.valuesFor (entryNames σ sig) st.rootVer (some (entryUses σ sig))).2
+    let w := v.supply (m.batch σ (pointFrame σ st v a))
+    KeepsInputs st v w ∧ CoversUnder σ st a w ∧
+      (∀ x y, (m.batch σ (pointFrame σ st w a)).lookup x = some y → w.own x = y) ∧
+      CoversUnder σ (stateAtEntry σ sig) a w := by
+  dsimp only
   have hTv := (hT σ (fun _ _ => false) hl).2.2.1 (entryRoots σ sig) (entryNames σ sig)
     (entryRoots σ sig).rootVer (some (entryUses σ sig)) hwf (fun r ver h => (hev r ver h).2)
   have hVc := hV σ (entryRoots σ sig) (entryNames σ sig) (entryRoots σ sig).rootVer (entryUses σ sig) a
@@ -284,8 +289,27 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
       (holds_point_of_entry (hfr _ hc1) s (scoped_of_checked hb) hhold)
   have hreq := addClauses_covers (src := .entry) (by decide) (fun i => s!"entry requirement {i}") sig.contract.requires
     (fun s hs => hstep s (List.mem_append_left _ hs)) t ⟨rfl, hct⟩
-  exact ⟨_, (addClauses_covers (src := .entry) (by decide) (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
-    (fun s hs => hstep s (List.mem_append_right _ hs)) _ hreq).2⟩
+  refine ⟨?_, hc1, hown, ?_⟩
+  · intro n _
+    rw [evalAll_supply v _ _ hfresh]
+  exact (addClauses_covers (src := .entry) (by decide) (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
+    (fun s hs => hstep s (List.mem_append_right _ hs)) _ hreq).2
+
+theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered)
+    {sig : EntrySig σ} {a : ArrivalAt σ} (hl : StateLaws σ) (ha : EntryArrival σ sig a)
+    (hwf : (entryRoots σ sig).WellFormed = true)
+    (hev : ∀ r ver, (entryRoots σ sig).rootVer r = some ver →
+      ver = entryVerName r ∧ (entryRoots σ sig).isVer ver = true)
+    (hap : (entryRoots σ sig).bindingsApart (entryNames σ sig) = true)
+    (hh : HeldAt σ (entryRoots σ sig) a (entryNames σ sig))
+    (hcov : ∃ v, CoversUnder σ (entryRoots σ sig) a v)
+    (hsrc : ∀ w, CoversUnder σ (entryRoots σ sig) a w →
+      ReadSources σ (entryRoots σ sig) w a (entryUses σ sig))
+    (hfr : ∀ w, CoversUnder σ (entryRoots σ sig) a w → ∀ y,
+      (entryFrame σ sig a).lookup y = (pointFrame σ (entryRoots σ sig) w a).lookup y) :
+    Covers σ (stateAtEntry σ sig) a := by
+  obtain ⟨v, hc⟩ := hcov
+  exact ⟨_, (entryCovered_at_roots hT hR hV hl ha hwf hev hap hh hc hsrc hfr).2.2.2⟩
 
 /-! ## Names of the entry's nodes -/
 
@@ -1603,14 +1627,14 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
     | owned w' => simp [captureTyped] at hct
   · first | trivial | rfl
 
-theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) : ∃ v, CoversUnder σ (entryRoots σ sig) a v := by
+theorem entryRoots_covered_at (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (ha : EntryArrival σ sig a) : CoversUnder σ (entryRoots σ sig) a (entryValuation σ sig a) := by
   have hf := ha.1
   have sh := entryRoots_shape hf
   have hw := entryRoots_wellFormed hl hf
   have hes := ha.2.1
   have hplaced := ha.2.2.2.1
-  refine ⟨entryValuation σ sig a, rfl, rfl, ?_, ?_, ?_⟩
+  refine ⟨rfl, rfl, ?_, ?_, ?_⟩
   · intro e he
     rw [sh.joins] at he
     simp at he
@@ -1663,6 +1687,10 @@ theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
     obtain ⟨-, q, rty2, hq2, hrty2, hct⟩ := href rfl
     rw [entry_amp_content hl hf hq hrty2 hpl hh hq2 hct hty]
     rfl
+
+theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (ha : EntryArrival σ sig a) : ∃ v, CoversUnder σ (entryRoots σ sig) a v :=
+  ⟨_, entryRoots_covered_at hl ha⟩
 
 /-- Under every valuation that covers the entry's roots a parameter's entry
 version holds what its place holds. -/
@@ -1925,7 +1953,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     simp [hplace, hrv, hiv, htyq, hproj, hmd, parentIn, pathTy, selectedPlace, hl.same_ty_refl]
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
-    obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
+    obtain ⟨⟨⟨⟨hsome, hqq⟩, hnd⟩, -⟩, hel⟩ := hct
     replace hnd := placesApart_nodup hnd
     subst hqq
     obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 hsome

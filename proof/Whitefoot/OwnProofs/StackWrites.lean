@@ -184,13 +184,12 @@ theorem hole_owned {val : Valuation} {b : Body Ty} {a : AState Ty} {L : List Pla
   simpa [root, value] using was
 
 /-- What the agreement of activation `act` of body `b` with its state `a` rests on
-in the store `s`: no argument temporary holds a reference, what is live is an
+in the store `s`: what is live is an
 own-mode binding of its declared type, a reference is held under a name that
 may hold one, and each valid reference selects what a location the
 state gives it selects. -/
 structure Facts (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (b : Body Ty)
     (act : ActId) (a : AState Ty) : Prop where
-  unprepared : noPreparedRefs s act = true
   own : ∀ x ∈ a.live, ∃ u, b.decl? x = some (u, .own)
   machine : ∀ x, machineName x = true → x ∉ a.live
   declared : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u
@@ -216,13 +215,12 @@ variable {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty}
 
 theorem Facts.ref_dead (facts : Facts tc val s rt b act a) {x : String} (ref : ReferenceNames.MayHoldRef b x) :
     x ∉ a.live := by
-  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩
   · intro live
     obtain ⟨v, own⟩ := facts.own _ live
     rw [decl] at own
     cases own
   · exact facts.machine _ (Creation.entry_machine y)
-  · exact facts.machine _ (Creation.argument_machine i)
 
 /-- A valid reference is held by a binding that is not live. -/
 theorem Facts.holder_dead (facts : Facts tc val s rt b act a) {z : Holder Ty} (mem : z ∈ a.holders)
@@ -367,7 +365,6 @@ theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L
   chain := h.chain
   nd := h.nd
   ranges := h.ranges_kept
-  unprepared := facts.unprepared
   own := facts.own
   machine := facts.machine
   declared := facts.declared
@@ -393,21 +390,10 @@ theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L
     exact h.valid known.1 known.2.1 kept base (site.keys z mem valid _ known.1) ref
   fit _ _ kept typed old := h.fits kept typed (holdsFit_mono sub old)
   word _ _ kept word old := h.word_fits kept word (holdsFit_mono sub old)
-  temps n u arg old := by
-    have old := holdsFit_mono sub old
-    have ne : q.root ≠ (Place.binding act n).root := site.dead n (facts.machine n (Creation.arg_reserved arg))
-    have above : (Place.binding act n).covers q = false :=
-      Bool.eq_false_iff.mpr fun cover => ne (ov_covers_iff.mp cover).1
-    have below : q.covers (Place.binding act n) = false :=
-      Bool.eq_false_iff.mpr fun cover => ne (ov_covers_iff.mp cover).1.symm
-    simpa only [holdsFitExcept, exemptUnder, List.filterMap_cons, above, below, Bool.false_eq_true,
-      ↓reduceIte] using old
   quiet := quiet
 
 /-- What the frame's agreement rests on, it rests on after the write. -/
 theorem facts (facts : Facts tc val s rt b act a) (site : Site s b act a q) : Facts tc val t rt b act a where
-  unprepared := unprepared_same (fun x special => h.root_kept (site.dead x (facts.machine x special))) h.nd
-    facts.unprepared
   own := facts.own
   machine := facts.machine
   declared := facts.declared
@@ -509,7 +495,9 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
     have suf : (g :: rest) <:+ full := (List.suffix_cons above _).trans suffix
     simp only [Realized.SuspendedAgree] at old ⊢
     obtain ⟨⟨fn₁, r₁, b₁, a₁, point₁, body₁, state₁, held⟩, waiting,
-      ⟨⟨fn₂, r₂, b₂, a₂, point₂, body₂, state₂, inner⟩, ready⟩, older⟩ := old
+      pending, older⟩ := old
+    have some_ := pending.ready
+    obtain ⟨⟨fn₂, r₂, b₂, a₂, point₂, body₂, state₂, inner⟩, ready, distinct⟩ := pending
     rw [point] at point₁ point₂
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₁)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₂)
@@ -538,9 +526,9 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       intro p hp
       rcases List.mem_append.mp hp with hole | dest
       · exact settled p hole
-      · obtain ⟨_, _, _, u, _, _, _, position⟩ := ready p dest
+      · obtain ⟨_, _, _, u, _, _, _, position⟩ := some_ p dest
         exact (saved p dest u (Bool.and_eq_true_iff.mp position).1).1
-    refine ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_, ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_⟩, ?_⟩
+    refine ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_, ⟨⟨fn, r, b, a, point, body, state, ?_⟩, ?_, distinct⟩, ?_⟩
     · rw [types, vals]
       exact w.frame facts site sub' sup' settled' held
     · obtain ⟨fn₃, r₃, fa, ja, point₃, pointA, waits⟩ := waiting
@@ -550,7 +538,7 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       cases bodyA : R.prog[fa]? with
       | none => simp [waitsHeld, body, bodyA] at waits
       | some ba =>
-        refine waits_same body bodyA (Realized.ins_of_stateAt body state) same' w.nd
+        refine waits_same body bodyA (Realized.ins_of_stateAt body state) same'
           (fun z mem valid => kept z.name (facts.holder_dead mem valid)) ?_ ?_ waits
         · rw [writes_same (b := ba) same]
           exact fun x hx => ⟨x, hx, ov_covers_refl x⟩
@@ -560,13 +548,13 @@ theorem below_write (w : Write R.tc (R.rootTy gs y.store) y.store y'.store y.tra
       rw [kept z.name (facts.holder_dead mem valid)] at root
       have all := List.all_eq_true.mp (inner z mem valid x root)
       exact List.all_eq_true.mpr fun p hp => all p (sup' p hp)
-    · intro p hp
-      obtain ⟨fa, ja, ba, u, pointA, bodyA, result, position⟩ := ready p hp
+    · intro i p hp
+      obtain ⟨fa, ja, ba, u, pointA, bodyA, result, position⟩ := ready i p hp
       refine ⟨fa, ja, ba, u, pointA, bodyA, result, ?_⟩
       rw [low above g rest suffix]
       obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp position
       obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
-      obtain ⟨⟨safe, _⟩, eq⟩ := saved p hp u typed
+      obtain ⟨⟨safe, _⟩, eq⟩ := saved p (List.mem_of_getElem? hp) u typed
       refine Bool.and_eq_true_iff.mpr ⟨w.chain.typed safe typed,
         Bool.and_eq_true_iff.mpr ⟨?_, (w.chain.last safe).trans last⟩⟩
       rw [← filled_root eq, w.chain.filled safe, filled_root eq]

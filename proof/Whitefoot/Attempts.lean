@@ -10,15 +10,13 @@ statements of part L4 on stuck reasons need the comparison for those rows
 too: each access a row attempts is its node's next, whether or not the store
 lets it happen. `RowsAttemptTheirNode` says so, beside `RealizesProgram`,
 and does not say that an attempted access is defined. A completed row that
-makes no claim and realizes its node meets it (`attempts_of_realized`), so it
+claims only words and realizes its node meets it (`attempts_of_realized`), so it
 adds nothing about the rows `RealizesProgram` already judges.
 
 The other premises here are read of what no row shows: whether an atomic
 statement's header is read-only as its handle is, and which place each read of
 its guard names (`HeadersMatchTheirStatements`); that a statement on a
-read-only handle writes nothing of its state (`readOnlyStatesKept`); that a
-transfer is reached only from a self-tail call (`transfersFollowTailCalls`);
-that the roots and subscripts of a program's places, a guard's included, name
+read-only handle writes nothing of its state (`readOnlyStatesKept`); that the roots and subscripts of a program's places, a guard's included, name
 bindings the state holds (`programPlacesNamed`); and that a result no binding
 receives owns nothing (`resultsReceived`).
 -/
@@ -43,6 +41,14 @@ def Row.attempt {P : Type} (r : StrandReach) : Row P → Attempt
   | .claim p _ _ => .access { kind := .write, place := p.redirectBy r.redirect, claim := true } none
   | .outside why => .outside why
   | .finish _ => .finish
+
+/-- What the word a claim is at holds after the claim, made in the store `now`
+[SHARE-3]: the value the claim writes, or the one it found where it writes
+none. `Row.attempt` cannot give it, since the claim computes it from the value
+it finds. -/
+def Row.claimed {P : Type} (r : StrandReach) (now : Store) : Row P → Option Held
+  | .claim p update _ => (now.get? (p.redirectBy r.redirect)).map fun old => (update old).getD old
+  | _ => none
 
 /-- Whether `check` holds at each point an execution of a row reaches, given
 the store and the records there: before each access it attempts, the one it is
@@ -110,10 +116,10 @@ def nodeWriteAt (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (
 
 /-- Whether a write of `v` leaves what `Written` says: a reference where the
 node's event writes one. `Written.leaves` leaves that to the checks on a
-completed row that compare the reference itself (`RefCheck`), which read the
-row's records to its end or its final store. -/
+completed row that compare the reference itself, which read the row's records
+to its end. -/
 def Written.stores (tc : TypeCells Ty) (v : Held) : Written Ty → Bool
-  | .reference _ => v.targets.isSome
+  | .reference => v.targets.isSome
   | w => w.leaves tc (some v)
 
 /-- Whether each reference recorded so far for a binding the node forms is
@@ -165,7 +171,9 @@ access is at a place one of the static access's locations selects
 value of the variant its event names (`variantsHeldTo`), as the branch that
 enters the arm tested: without it the fields the selection binds would hold
 values of another variant's, and a read of a part of one could be stuck. The
-access is no claim: no event of a node is one. An update's first
+access is a claim only where it is the event's access of a cell's word, and then
+exactly where the event claims (`accessMatches`), and leaves there what the
+event says a write leaves (`Row.claimed`) [SHARE-3]. An update's first
 argument is compared with the control's destination only once the row ends
 with a control, so here its own place stands for that. A reason the row gives
 itself is not one of chapter 7's.
@@ -174,7 +182,7 @@ The access is not said to be defined: whether its place exists, holds a value
 and admits it is what the statements on stuck reasons conclude. The read of a
 byte of a map's key is compared with that byte where its place holds a value
 (`keyHeld`). -/
-def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
     (row : Row P) (now : Store) (acc : List RowEvent) : Bool :=
@@ -187,9 +195,11 @@ def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P �
     | .finish => true
     | .outside why => stuckOwner why != some .ownership
     | .access a value =>
-      !a.claim && ((nodeAccesses (keyWidths val) c st0 node.evs)[accs.length]?).any fun sa =>
-        accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
-          value.all fun v =>
+      ((nodeAccesses (keyWidths val) c st0 node.evs)[accs.length]?).any fun sa =>
+        (!a.claim || sa.isWord) && accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
+          (value.all fun v =>
+            (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)) &&
+          (row.claimed r now).all fun v =>
             (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)
 
 end
@@ -243,7 +253,7 @@ read its statement's guard makes, in the store `now`: at a place that read's
 locations select (`accessMatches`), its written place as resolved then
 (`accessHeld`). A reason the test gives itself is not one of chapter 7's. The
 read is not said to be defined. -/
-def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
     (node : Node Ty) (t : Test) (acc : List Access) : Bool :=
   match t with
@@ -261,11 +271,12 @@ section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The header of a begun atomic statement is its statement's: at the point it
-is read-only exactly where the statement's handle is [SHARE-2], and each read
-its guard attempts there, completed or stuck, is the next one the statement's
-guard makes (`guardRealizes`). A guard is evaluated once its strand owes
+is read-only exactly where the handle of the statement's target is [SHARE-2],
+and each read its guard attempts there, completed or stuck, is the next one the
+statement's guard makes (`guardRealizes`). A guard is evaluated once its strand owes
 nothing, has read the one-word cells its header lists (a source's statement
-lists none), and no other statement holds the object (`atomicStep`); every step of the block comes after it.
+lists none), and no other statement holds any object the statement names
+(`atomicStep`); every step of the block comes after it.
 `controlMatches` does not read the header a begin carries, so
 `RealizesProgram` compares neither; part L2's construct table owes this. -/
 def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
@@ -274,9 +285,10 @@ def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
     (node : Node Ty),
     Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
-    h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll [o]
+    h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll (h.held o)
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
 
 theorem HeadersMatchTheirStatements.readOnly {R : Realized C P Ty} (h : HeadersMatchTheirStatements R) :
@@ -286,23 +298,10 @@ theorem HeadersMatchTheirStatements.readOnly {R : Realized C P Ty} (h : HeadersM
 
 end
 
-/-! ## The form of a program's transfers, places, states and results -/
+/-! ## The form of a program's places, states and results -/
 
 section
 variable {Ty : Type}
-
-/-- Whether every edge to a node that transfers leaves a node that ends with a
-self-tail call and the scope exits after it (`tailCallEnds`), and no function
-begins at one: a transfer takes the arguments such a call captured [FN-10].
-`tailCallsTransfer` says that each such call is followed by its transfer, not
-the converse. -/
-def transfersFollowTailCalls (prog : OwnProgram Ty) : Bool :=
-  prog.all fun b =>
-    ((b.nodes[0]?).all fun node => !node.evs.any Ev.isTransfer) &&
-      b.nodes.all fun node =>
-        (node.succ ++ node.back.toList).all fun k =>
-          ((b.nodes[k]?).all fun n => !n.evs.any Ev.isTransfer) ||
-            (node.evs.any Ev.isTailCall && tailCallEnds node.evs)
 
 /-- The captured values an event's places are resolved with, those its guard
 reads included. -/
@@ -384,19 +383,20 @@ def readOnlyStatesKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
      | .update p .. => (resolve st p).all kept
      | _ => true)
 
-/-- Whether each call whose result no binding receives is of a function that
-declares none or one of a primitive type, whose values own nothing; and
+/-- Whether each call whose results no binding receives is of a function whose
+results, if any, are each of a primitive type, whose values own nothing; and
 whether a function that declares no result returns none. An expression
 statement releases its call's results [STOR-3], so the construct table has to
 give a result of another type a binding and its release. The `expr_stmt` row
 of `Rows.lean` gives the call no destination whatever its result's type, so
 this is false of a program that drops such a result there. A return gives
 what the signature declares [FN-1], from which a caller or a start knows what
-it receives. `callsTyped` compares a result only where a binding receives it. -/
+it receives. `callsTyped` compares the results only where bindings receive
+them. -/
 def resultsReceived (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun
-    | .call f _ _ none false => ((prog[f]?).bind Body.result).all tc.primitive
-    | .ret (some _) _ => b.result.isSome
+    | .call f _ _ [] false => (prog[f]?).all fun cb => cb.results.all tc.primitive
+    | .ret ss _ => ss.isEmpty || !b.results.isEmpty
     | _ => true
 
 end

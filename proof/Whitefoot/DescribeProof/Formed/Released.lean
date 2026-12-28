@@ -138,20 +138,20 @@ theorem stmtEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, ThirdTo f pt q → To (Third f.body pt.pos) (edge k q acts call owns) :=
     fun _ _ _ _ _ h => third_mk h
-  have hWith : ∀ est (k : Nat) q dc after holder, ThirdTo f pt q →
-      To (Third f.body pt.pos) (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder h
+  have hWith : ∀ est (k : Nat) q dc after, ThirdTo f pt q →
+      To (Third f.body pt.pos) (callEdgeWith est k q dc after) := by
+    intro est k q dc after h
     simp only [callEdgeWith]
     split
     · exact third_mk h
     · exact to_nil
-  have hCall : ∀ (k : Nat) q dc after holder, ThirdTo f pt q →
-      To (Third f.body pt.pos) (callEdge k q dc after holder) :=
-    fun k q dc after holder h => hWith [] k q dc after holder h
+  have hCall : ∀ (k : Nat) q dc after, ThirdTo f pt q →
+      To (Third f.body pt.pos) (callEdge k q dc after) :=
+    fun k q dc after h => hWith [] k q dc after h
   have hNext : ThirdTo f pt next := third_after
   have hResume : ThirdTo f pt resume := third_resume hNext
   have hAgain : ThirdTo f pt again := third_own
@@ -187,15 +187,15 @@ theorem stmtEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     split
     · exact hEnding _ _ _
     · exact to_flat fun x hx => hEdge _ _ _ _ _ (hReturned x hx)
-  have hReturningCall : ∀ (k : Nat) dc after holder,
-      To (Third f.body pt.pos) (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after,
+      To (Third f.body pt.pos) (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _
       · exact to_nil
-    · exact to_flat fun x hx => hCall _ _ _ _ _ (hReturned x hx)
+    · exact to_flat fun x hx => hCall _ _ _ _ (hReturned x hx)
   have hObject : ∀ q e name holder after, ThirdTo f pt q →
       To (Third f.body pt.pos) (objectEdge q e name holder after) := by
     intro q e name holder after h
@@ -230,8 +230,15 @@ theorem stmtEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
     subst eq
     exact fun _ => .inl rfl
+  have hAlone : ∀ dc c, ThirdTo f pt (alone dc c) := by
+    intro dc c
+    simp only [alone]
+    split
+    · exact third_or (hDiscarding c) hResume
+    · exact third_other (by decide)
+    · exact hNext
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _ _ (hTest _)
@@ -246,20 +253,20 @@ theorem stmtEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | exact to_nil
       | exact hBranches _ _
       | exact hArms _ _ _ _
-      | (refine to_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _ _ (hOnEdge _ _))
+      | (refine to_flat fun ⟨⟨_, _⟩, _⟩ _ => hWith _ _ _ _ _ (hOnEdge _ _))
       | (refine to_append ?_ ?_)
       | exact hEnding _ _ _
       | exact hReturning _ _
-      | exact hReturningCall _ _ _ _
+      | exact hReturningCall _ _ _
       | (refine hEdge _ _ _ _ _ ?_)
-      | (refine hCall _ _ _ _ _ ?_)
+      | (refine hCall _ _ _ _ ?_)
       | (refine hObject _ _ _ _ _ ?_)
       | (refine hStart _ _ ?_)
       | exact hNext
       | exact hResume
       | exact hAgain
       | exact hOnEdge _ _
-      | (refine third_or (hDiscarding _) ?_)
+      | exact hAlone _ _
       | exact third_none
       | exact third_own
       | exact third_other (by decide)
@@ -283,6 +290,9 @@ theorem listEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     intro rd e leaves
     simp only [value]
     split
+    · split
+      · exact third_mk third_own
+      · exact to_nil
     · split
       · exact to_map _ (fun _ => ⟨rfl, rfl⟩) (third_mk third_own)
       · exact to_nil

@@ -7,10 +7,10 @@ use std::fmt::Write;
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::audit::audit;
 use super::super::obligations::{self, RecordKind};
-use super::super::{Slot, separations};
+use super::super::{Slot, Sources, Unsupported, separations};
 use super::{KeptForm, forms_of, kept};
 use crate::semantic::model::{BindingId, CheckedCallAccess, CheckedReferenceHolder, CheckedSeparationJudgment};
-use crate::semantic::place_graph::counted;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 const CELLS: &str = "struct Cell {
   value: u64;
@@ -74,9 +74,9 @@ fn the_audit_reports_a_lost_answer_and_an_unrecorded_judgment() {
     }
 }
 
-/// [EFF-5, REF-2] a judgment the walk reaches that compares a place the
-/// state does not name is listed as such at its site, and is neither proved
-/// nor open: the draft's verdict stops there.
+/// [EFF-5, REF-2] a judgment the walk reaches that compares a place the state does not name is
+/// listed as such at its site, and is neither proved nor open: the specification's verdict stops
+/// there.
 #[test]
 fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
     let forms = forms_of(CELLS, &["probe"]);
@@ -85,7 +85,13 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
         let mut state = form.state().expect("the state forms");
         form.judged(&mut state, Shortcuts::On).expect("the sources are judged").0
     };
-    assert_eq!(separations::unresolved(&judged(whole)), None);
+    let unresolved = |sources: &Sources| {
+        sources.unanswered.iter().find_map(|(_, why)| match why {
+            Unsupported::UnresolvedPlace(site) => Some(site.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(unresolved(&judged(whole)), None);
 
     for (number, separation) in whole.function.separations.iter().enumerate() {
         let mut unnamed = whole.clone();
@@ -96,10 +102,9 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
             CheckedSeparationJudgment::Preserved { holder, .. } => {
                 *holder = CheckedReferenceHolder::Variable(BindingId(u32::MAX));
             },
-            other => panic!("{other:?} is not posed by the program"),
         }
         let sources = judged(&unnamed);
-        assert_eq!(separations::unresolved(&sources), Some(&separation.site));
+        assert_eq!(unresolved(&sources).as_ref(), Some(&separation.site));
         for (record, slot) in unnamed.function.obligations.iter().zip(&sources.answers) {
             let asked = separations::judgments(&unnamed.function, record)
                 .is_some_and(|judgments| judgments.iter().any(|judgment| *judgment as usize == number));
@@ -175,9 +180,9 @@ impl Growing {
         let forms = forms_of(&items, &["probe"]);
         let form = kept(&forms, "probe");
         let mut state = form.state().expect("the state forms");
-        counted::take();
+        let counting = Counting::start();
         let (sources, _) = form.judged(&mut state, Shortcuts::On).expect("the sources are judged");
-        let work = counted::take();
+        let (pairs, problems) = (counting.of(Tally::PlacePair), counting.of(Tally::PlaceProblem));
         let mut questions = 0;
         for (record, slot) in form.function.obligations.iter().zip(&sources.answers) {
             if !obligations::kind(&form.function, record).separation() {
@@ -192,8 +197,8 @@ impl Growing {
         }
         assert!(questions >= 1 << levels, "{}: {questions} pairs of paths at {levels} levels", self.name);
         Counted {
-            pairs: work.pairs,
-            problems: work.problems,
+            pairs: pairs as usize,
+            problems: problems as usize,
             judgments: form.function.separations.len(),
         }
     }

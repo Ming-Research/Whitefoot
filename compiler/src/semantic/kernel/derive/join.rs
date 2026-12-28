@@ -648,6 +648,10 @@ impl AtFork {
                     pending.extend(fields);
                     continue;
                 }
+                Node::Product(factors) => {
+                    pending.extend(factors);
+                    continue;
+                }
                 Node::Cond { conditions, then, otherwise } => {
                     pending.extend([*then, *otherwise]);
                     pending.extend(conditions.iter().flat_map(Condition::operands));
@@ -1178,7 +1182,7 @@ impl<'a> Affine<'a> {
 
     fn compute(&mut self, state: &State<'_>, value: ValueId) -> Option<Rc<Terms>> {
         match state.node(value) {
-            Node::Constant(_) => return Some(Rc::default()),
+            Node::Constant(_) | Node::Identity { .. } => return Some(Rc::default()),
             Node::Operation { row, operands }
                 if operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_))) =>
             {
@@ -1204,9 +1208,11 @@ fn exists_everywhere(state: &State<'_>, value: ValueId) -> bool {
     match state.node(value) {
         Node::Constant(_)
         | Node::ConstGeneric(_)
+        | Node::Identity { .. }
         | Node::DerivedConst(_)
         | Node::NamedConst(_)
         | Node::Entry { .. } => true,
+        Node::Product(factors) => factors.iter().all(|factor| exists_everywhere(state, *factor)),
         Node::Operation { row, operands } => {
             operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_)))
         }

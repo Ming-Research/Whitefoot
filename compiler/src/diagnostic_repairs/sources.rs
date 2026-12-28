@@ -1,11 +1,8 @@
-//! The words of the repairs the new checker's goals carry [DIAG-5]: a
-//! refuted goal's changes what reaches the construct; an unproved goal's
-//! offers the routes what it reads admits (decision
-//! `repair-routes-follow-the-goal`); a goal over a ceiling of the derivation
-//! moves the computation that reaches it out (decision
-//! `over-ceiling-goal-moves-its-computation-out`). The construct and the
-//! goal are spelled by the caller, each value as written or described in
-//! words.
+//! The words of the repairs the checker's goals carry [DIAG-5]: a refuted goal's changes what
+//! reaches the construct; an unproved goal's offers the routes what it reads admits (decision
+//! `repair-routes-follow-the-goal`); a goal over a ceiling of the derivation moves the computation
+//! that reaches it out (decision `over-ceiling-goal-moves-its-computation-out`). The construct and
+//! the goal are spelled by the caller, each value as written or described in words.
 
 /// A refuted goal's repair: what reaches the construct changes.
 pub(crate) fn change_what_reaches(construct: &str, goal: &str) -> String {
@@ -140,6 +137,15 @@ pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
 pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
     format!(
         "move the computation whose values reach `{construct}` into a function of its own whose `ensures` gives only what `{goal}` reads of its result, and call that function in its place, so that fewer facts reach the goal"
+    )
+}
+
+/// A goal over a ceiling that is itself the equality of values of many parts
+/// [REL-1, DER-2]: only the parts relied on are stated and compared, since the
+/// equality of the whole values is over the ceiling wherever it is read.
+pub(crate) fn state_only_the_parts(goal: &str) -> String {
+    format!(
+        "in place of `{goal}`, state only the equality of each part that is relied on, such as one field of the two values, or a range clause over the elements of an array, and compare only those parts where it is proved, since the equality of the whole values takes every goal it reaches over the ceiling; where a type parameter's function states `{goal}`, call one written for this type"
     )
 }
 

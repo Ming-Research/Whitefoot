@@ -78,7 +78,7 @@ private theorem reading {p : Place} {g : Held → Row P} {g' : Held → Row Q}
     apply other
     decide
 
-private theorem runBase {held : Bool} {p : Place} {g : Held → Row P} {g' : Held → Row Q}
+private theorem runBase {held : Bool} {p : KeyedPlace} {g : Held → Row P} {g' : Held → Row Q}
     {k : α → Row P} {l : α → Row Q} (next : ∀ h, Through R keep k l (g h) (g' h)) :
     Through R keep k l (withRunBase held p g) (withRunBase held p g') := by
   cases held with
@@ -145,17 +145,17 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
     (R : StrandReach) (keep : Bool) (fuel : Nat) :
     (∀ a (k : Held → Row P) (l : Held → Row Q), (keep = true → atomKeepsStore fuel a = true) →
       Through R keep k l (withAtom prm src act scope fuel a k) (withAtom prm src act scope fuel a l)) ∧
-    (∀ p (k : Place → Row P) (l : Place → Row Q), (keep = true → placeKeepsStore fuel p = true) →
+    (∀ p (k : KeyedPlace → Row P) (l : KeyedPlace → Row Q), (keep = true → placeKeepsStore fuel p = true) →
       Through R keep k l (withPlace prm src act scope fuel p k) (withPlace prm src act scope fuel p l)) ∧
-    (∀ p ss (k : Place → Row P) (l : Place → Row Q), (keep = true → stepsKeepStore fuel ss = true) →
+    (∀ p ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row Q), (keep = true → stepsKeepStore fuel ss = true) →
       Through R keep k l (withSteps prm src act scope fuel p ss k)
         (withSteps prm src act scope fuel p ss l)) ∧
     (∀ r (k : Held → Row P) (l : Held → Row Q), (keep = true → runKeepsStore fuel r = true) →
       Through R keep k l (withRunOf prm src act scope fuel r k) (withRunOf prm src act scope fuel r l)) ∧
-    (∀ h s ss (k : Place → Row P) (l : Place → Row Q), (keep = true → rangeKeepsStore fuel s ss = true) →
+    (∀ h s ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row Q), (keep = true → rangeKeepsStore fuel s ss = true) →
       Through R keep k l (withRangeStep prm src act scope fuel h s ss k)
         (withRangeStep prm src act scope fuel h s ss l)) ∧
-    (∀ h ss (k : Place → Row P) (l : Place → Row Q), (keep = true → elementKeepsStore fuel ss = true) →
+    (∀ h ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row Q), (keep = true → elementKeepsStore fuel ss = true) →
       Through R keep k l (withElement prm src act scope fuel h ss k)
         (withElement prm src act scope fuel h ss l)) := by
   induction fuel with
@@ -180,36 +180,36 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
         Through R keep k l
           (match measured? prm src p with
           | some (b, .constant m) => withPlace prm src act scope n b fun _ => k (.owned (.int 64 false m))
-          | some (b, .word path) => withPlace prm src act scope n b fun q => .read { q with path := q.path ++ path } k
+          | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place k
           | some (b, .elements) =>
             match runBorrow? b with
             | some run => withRunOf prm src act scope n run (withCount k)
             | none =>
               match referentHolder? b with
-              | some holder => withPlace prm src act scope n holder fun q => .read q (withCount k)
+              | some holder => withPlace prm src act scope n holder fun q => .read q.place (withCount k)
               | none => .outside "a length of a place that is no run"
           | some (b, .entries) =>
             match referentHolder? b with
             | some holder =>
-              withPlace prm src act scope n holder fun q => .read q (withEntriesLength fun p _ => .read p k)
+              withPlace prm src act scope n holder fun q => .read q.place (withEntriesLength fun p _ => .read p k)
             | none => .outside "a length of a place that selects no entries"
-          | none => withPlace prm src act scope n p fun q => .read q k)
+          | none => withPlace prm src act scope n p fun q => .read q.place k)
           (match measured? prm src p with
           | some (b, .constant m) => withPlace prm src act scope n b fun _ => l (.owned (.int 64 false m))
-          | some (b, .word path) => withPlace prm src act scope n b fun q => .read { q with path := q.path ++ path } l
+          | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place l
           | some (b, .elements) =>
             match runBorrow? b with
             | some run => withRunOf prm src act scope n run (withCount l)
             | none =>
               match referentHolder? b with
-              | some holder => withPlace prm src act scope n holder fun q => .read q (withCount l)
+              | some holder => withPlace prm src act scope n holder fun q => .read q.place (withCount l)
               | none => .outside "a length of a place that is no run"
           | some (b, .entries) =>
             match referentHolder? b with
             | some holder =>
-              withPlace prm src act scope n holder fun q => .read q (withEntriesLength fun p _ => .read p l)
+              withPlace prm src act scope n holder fun q => .read q.place (withEntriesLength fun p _ => .read p l)
             | none => .outside "a length of a place that selects no entries"
-          | none => withPlace prm src act scope n p fun q => .read q l) := by
+          | none => withPlace prm src act scope n p fun q => .read q.place l) := by
       rcases found : measured? prm src p with _ | ⟨b, cell⟩
       · exact via (place p _ _ fun h => (ok h).1) fun _ => reading fun v => doneAt v
       have base (h : keep = true) : placeKeepsStore n b = true ∧
@@ -274,8 +274,8 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
             have ok := safe h
             simp only [atomKeepsStore, kids, found] at ok
             exact Bool.and_eq_true_iff.mp ok
-          have whole := via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) fun h => (keeps h).1)
-            (fun q => doneAt (k := k) (l := l) (Held.ref q))
+          have whole := via (place p (fun q => k q.borrowed) (fun q => l q.borrowed) fun h => (keeps h).1)
+            (fun q => doneAt (k := k) (l := l) q.borrowed)
           dsimp only
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
@@ -333,7 +333,7 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           intro held
           cases held with
           | owned => apply outside; decide
-          | ref q => exact steps q rest k l tail
+          | ref q ks => exact steps ⟨q, ks⟩ rest k l tail
           | range base elems =>
             cases rest with
             | nil => apply outside; decide
@@ -454,7 +454,7 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
         rfl
     have plain : withAtom prm src act scope (n + 1) b k =
         withPlace prm src act scope n (.node name [.node "pbase" [.leaf x], suffix])
-          (fun p => .read p k) := by
+          (fun p => .read p.place k) := by
       rw [withAtom, kids]
       split
       · grind
@@ -598,13 +598,13 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Row
 /-- An assignment's write over its target `q`, with the read of the value it
 displaces. -/
 private def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
-    (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) (q : Place) : Row P :=
+    (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) (q : KeyedPlace) : Row P :=
   match prm.displaced src pt act with
   | none => .outside "whether an assignment's target holds a value waits for part L4"
-  | some .vacant => .write q v (jump [])
+  | some .vacant => .write q.place v (jump [])
   | some (.held walk) =>
-    .read q fun o => .write (Place.binding act displacedName) o
-      (.write q v (jump [(Place.binding act displacedName, walk)]))
+    .read q.place fun o => .write (Place.binding act displacedName) o
+      (.write q.place v (jump [(Place.binding act displacedName, walk)]))
 
 /-- The continuation of the right side of an assignment. -/
 private def assign (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
@@ -665,7 +665,7 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
 
 private theorem displace_not_report (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (R : StrandReach) (sp : String) (jump : List (Place × (Owned → List ObjId)) → Row P)
-    (next : ∀ rel s acc, ¬ Reports sp (execRow R (jump rel) s acc)) (v : Held) (q : Place) (s : Store)
+    (next : ∀ rel s acc, ¬ Reports sp (execRow R (jump rel) s acc)) (v : Held) (q : KeyedPlace) (s : Store)
     (acc : List RowEvent) : ¬ Reports sp (execRow R (displace prm src pt act jump v q) s acc) := by
   have write : ∀ (p : Place) (h : Held) (row : Row P), (∀ s acc, ¬ Reports sp (execRow R row s acc)) →
       ∀ s acc, ¬ Reports sp (execRow R (.write p h row) s acc) := by
@@ -693,7 +693,7 @@ private theorem assign_not_report (prm : RowParams) (src : Source) (pt : SourceP
   unfold assign
   split
   · rename_i p _
-    rcases (paths (P := P) (Q := Place) prm src act pi.scope R false pi.fuel).2.1 p
+    rcases (paths (P := P) (Q := KeyedPlace) prm src act pi.scope R false pi.fuel).2.1 p
         (displace prm src pt act jump v) (fun q => .finish (.goto q)) (by simp) s acc with
       stop | ⟨q, u, es, _, eq, _⟩
     · exact other_not_report stop sp

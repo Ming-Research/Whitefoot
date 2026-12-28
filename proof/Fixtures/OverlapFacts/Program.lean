@@ -54,7 +54,7 @@ def stateParams : SourceStateParams setting where
   declared n := (secondCaseDeclared storedSource n).map fun d =>
     { params := d.params, contract := d.contract, resultTy := d.resultTy, ctx := d.ctx }
   litTy := firstCaseLitTy
-  exprTy := secondCaseExprTy storedSource
+  exprTy := secondCaseExprTy params storedSource
   refOf := firstCaseRefOf
   stateOf := fun _ => none
   headerInvariants _ _ := []

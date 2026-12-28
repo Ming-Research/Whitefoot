@@ -182,10 +182,17 @@ theorem rowAbove (h : Mover c env J T L m n os x) (hy : m.strand? x.id = some y)
     intro z same t ctx
     rw [← id]
     exact same t (b.context.mpr ctx)
+  have overAny : ∀ {z : StrandId} {p : Place}, Ordinary.Local m z p → Ordinary.Local n z p :=
+    fun loc act name root t ctx => loc act name root t (b.context.mpr ctx)
   have over : ∀ p, Ordinary.Local m y.id p → Ordinary.Local n x.id p :=
     fun p loc act name root => side (loc act name root)
+  have valid : ∃ s, Ordinary.Refs n s ∧ ∀ e ∈ evs, e.validOrigin s f.act = true := by
+    obtain ⟨s, refs, fine⟩ := locM.valid
+    refine ⟨s, fun r h mem p hp => ?_, fine⟩
+    obtain ⟨act, name, eq, loc⟩ := refs r h mem p hp
+    exact ⟨act, name, eq, overAny loc⟩
   have named : Ordinary.RowLocal n x f evs ctl :=
-    ⟨side locM.frame, locM.valid, fun p hp => over p (locM.places p hp), fun p hp => over p (locM.control p hp),
+    ⟨side locM.frame, valid, fun p hp => over p (locM.places p hp), fun p hp => over p (locM.control p hp),
       fun v hv p hp => over p (locM.passing v hv p hp)⟩
   have away : ∀ a ∈ RowEvent.accesses evs, ∀ o ∈ os, ¬ o.region a.place.root := by
     intro a ha o ho
@@ -251,10 +258,11 @@ theorem strandAbove (h : Mover c env J T L m n os x)
         (b := { x with steps := x.steps + 1 }) h.like (by
           show ({ y with steps := 0 } : Strand P) = { x with steps := 0 }
           exact bare) (fun busy => by
-          obtain ⟨w, hw, test⟩ := List.any_eq_true.mp busy
+          obtain ⟨i, named, taken⟩ := List.any_eq_true.mp busy
+          obtain ⟨w, hw, test⟩ := List.any_eq_true.mp taken
           simp only [Bool.and_eq_true, bne_iff_ne] at test
           obtain ⟨v, hv, id, held⟩ := held_below b hw (List.contains_iff_mem.mp test.2)
-          refine List.any_eq_true.mpr ⟨v, hv, ?_⟩
+          refine List.any_eq_true.mpr ⟨i, named, List.any_eq_true.mpr ⟨v, hv, ?_⟩⟩
           simp only [Bool.and_eq_true, bne_iff_ne]
           exact ⟨by rw [id]; exact test.1, List.contains_iff_mem.mpr held⟩) (h.tested mode) h.live_roots waits
       rw [low] at stop

@@ -90,7 +90,7 @@ def chosen (first : Bool) (last : Ev T) : Lowered :=
 def passedOn : Lowered :=
   { prog := [(lenRead.prog.getD 0 {}),
     { params := [("q", "u64", .ref)], row := [rowReads "q"],
-      nodes := [nd [.call 2 [.ref (via "q")] [] none false] [1], nd [.scopeExit []] [2], nd [retUnit] []] },
+      nodes := [nd [.call 2 [.ref (via "q")] [] [] false] [1], nd [.scopeExit []] [2], nd [retUnit] []] },
     readsParam] }
 
 /-- `f(&w)`, where `f` binds `r = &p^.len` and reads `r^`. -/
@@ -99,7 +99,7 @@ def belowParam : Lowered :=
       locals := [("w", "Ring<u64>", .own)],
       nodes := [
         nd [ring] [1],
-        nd [.call 1 [.ref (B "w")] [] none false] [2],
+        nd [.call 1 [.ref (B "w")] [] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Ring<u64>", .ref)], row := [rowReads "p" [.measure Layout.len]],
@@ -117,14 +117,14 @@ def belowBox : Lowered :=
       locals := [("b", "Box<Slots<u8>>", .own)],
       nodes := [
         nd [.init "b" (.leaf (lit (boxed (empty 4))))] [1],
-        nd [.call 1 [.ref (B "b")] [] none false] [2],
+        nd [.call 1 [.ref (B "b")] [] [] false] [2],
         nd [.scopeExit [["b"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Box<Slots<u8>>", .ref)], row := [rowReads "p" [.field 0, .measure Layout.len]],
       locals := [("r", "u64", .ref)],
       nodes := [
         nd [.formRef "r" (via "p" [.field 0, .measure Layout.len])] [1],
-        nd [.call 2 [.ref (via "r")] [] none false] [2],
+        nd [.call 2 [.ref (via "r")] [] [] false] [2],
         nd [.scopeExit [["r"]]] [3],
         nd [retUnit] []] },
     readsParam] }
@@ -162,8 +162,8 @@ def straight (e : Ev T) (others : List (Body T) := []) : Lowered :=
 
 /-- A function that returns its argument, for an update. -/
 def same : Body T :=
-  { params := [("old", "u64", .own)], result := some "u64",
-    nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }
+  { params := [("old", "u64", .own)], results := ["u64"],
+    nodes := [nd [.ret [.leaf (bare (B "old"))] none] []] }
 
 /-- `r = &x`; an outer loop whose body binds `r = &w.len` and runs an inner
 loop that binds `r = &w.head`; then `r^ = 1`. Only the inner head's cover
@@ -213,7 +213,7 @@ and a write after one loop are `headWrite`, `headSwap`, `lenRef` and
 def written : List (String × Lowered × Nat) :=
   [("assigned", straight writeR, 2), ("updated", straight (.update (via "r") 1 [] []) [same], 2),
    ("exchanged", straight (.swap (B "x") (via "r")), 2),
-   ("passed to a writer", straight (.call 1 [.ref (via "r")] [via "r"] none false) [writesParam], 2),
+   ("passed to a writer", straight (.call 1 [.ref (via "r")] [via "r"] [] false) [writesParam], 2),
    ("written after a choice", chosen true writeR, 4), ("written after nested loops", nested, 7),
    ("written after two loops", twoLoops, 7)]
 

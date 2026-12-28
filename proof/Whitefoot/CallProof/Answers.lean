@@ -90,15 +90,43 @@ end
 
 /-- A state's answer with a row's beside it is the state's own, but for whether
 two places are apart. -/
-theorem own_answer [DecidableEq T] [ContractReads K] {o : OverlapAt T} {self : Boundary T K} {q : Query T}
+theorem own_answer [DecidableEq T] [TypeSys T] [ContractReads K] {o : OverlapAt T} {self : Boundary T K} {q : Query T}
     (no : q.isApart = false) (h : (o.withRow self).pr q = true) : o.pr q = true := by
   cases q <;> first
     | exact h
     | cases no
 
+/-- The row gives the ownership answer wherever the two paths stand.
+For two reference parameters it needs only that both are kept.
+The prefix conclusions of `RowApartOn` remain available separately. -/
+theorem rowAnswer [DecidableEq T] [TypeSys T] [ContractReads K] {self : Boundary T K}
+    {o : OverlapAt T} {val : Valuation} {now : Store} {act : ActId} {p q : RPlace T}
+    {ok : String → Prop} (rows : RowApartOn ok self o val now act)
+    (kept : RootsKept ok p.root q.root) (yes : rowApart self o p q = true) :
+    (Query.apart p q).answerHolds o.tc val now act = true := by
+  apply Bool.or_eq_true_iff.mpr
+  by_cases both : (Loc.boundedAt o.tc val now act (.path p) && Loc.boundedAt o.tc val now act (.path q)) = true
+  · right
+    cases hp : concretize o.tc val now act p with
+    | none => simp [Query.holds, hp]
+    | some x =>
+      cases hq : concretize o.tc val now act q with
+      | none => simp [Query.holds, hp, hq]
+      | some y =>
+        have plain : (!p.hasDeref && !q.hasDeref) = true := (Bool.and_eq_true_iff.mp yes).1
+        obtain ⟨np, nq⟩ := Bool.and_eq_true_iff.mp plain
+        obtain ⟨bp, bq⟩ := Bool.and_eq_true_iff.mp both
+        have held (r : RPlace T) (nd : (!r.hasDeref) = true) (b : Loc.boundedAt o.tc val now act (.path r) = true) :
+            r.heldAt o.tc val now act = true :=
+          Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨nd, (Bool.and_eq_true_iff.mp b).1⟩,
+            (Bool.and_eq_true_iff.mp b).2⟩
+        exact query_of_apart hp hq ((rows p q _ _ y kept
+          (.inl yes) (.inl rfl) (.inl rfl) ⟨held q nq bq, hq⟩).1 x ⟨held p np bp, hp⟩)
+  · exact .inl (by simp only [Bool.eq_false_iff.mpr both, Bool.not_false])
+
 /-- Where every answer of the states is true, those that separate a call's
 arguments are. -/
-theorem callsJudgedTruly [DecidableEq T] [ContractReads K] [Code C P] {c : C} {env : Env} {prog : Prog T K}
+theorem callsJudgedTruly [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {c : C} {env : Env} {prog : Prog T K}
     {r : Realization T P} {m : Machine P} (answers : AnswersHoldAt c env r m) : CallsJudgedTrulyAt c env prog r m :=
   fun s st fr fn i f _ _ _ _ _ _ _ run at_ _ _ _ _ _ _ sep =>
     ⟨((r.states fn i).withRow f.boundary).pr,

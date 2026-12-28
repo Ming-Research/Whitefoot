@@ -5,11 +5,12 @@
 //! reference kind and reads write permission off the declared row [EFF-1], so
 //! the subject here is a contract over a reference parameter whose row carries
 //! `writes`: its entry state through `entry(p)` [MSR-3], its exit facts
-//! [CALL-6, FN-9], and the pairwise refusal two overlapping arguments receive
+//! [CALL-6, REL-3], and the pairwise refusal two overlapping arguments receive
 //! [EFF-5].
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
+use super::judged::accepted;
 use super::with_semantics;
 
 fn assert_rule(source: &[u8], rule: SemanticRule) {
@@ -70,18 +71,18 @@ fn main() -> status: std::process::ExitStatus pure {
                 "ensures values^.len == entry(values)^.len + 1_u64;",
             )
             .as_bytes(),
-        SemanticRule::Fn9,
+        SemanticRule::Rel6,
     );
     // Without the published relation the caller's own `take_back` has no
     // length fact left, and the PRE-1 row's requirement is undischarged at
     // that call. This was v0.59's [BLK-0] kernel-row requirement; a window
     // operation is an ordinary [PRE-1] record now, so its requirement is
-    // [FN-8]'s.
+    // [REL-3]'s.
     assert_rule(
         source
             .replace("  ensures values^.len == entry(values)^.len;\n", "")
             .as_bytes(),
-        SemanticRule::Fn8,
+        SemanticRule::Rel6,
     );
     // Unit is still not an admitted result datum.
     assert_rule(
@@ -91,7 +92,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 "ensures result == unit;",
             )
             .as_bytes(),
-        SemanticRule::Fn9,
+        SemanticRule::Rel5,
     );
 }
 
@@ -118,7 +119,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_written_push_proves_entry_and_exit_and_publishes_without_result() {
     // Guards both selected-type and elaborated-place checking of [MSR-3]'s
-    // entry projection and the ordinary retained call evidence below.
+    // entry projection.
     // Previously the projected forms rejected their pbase children as
     // Unsupported(CompositeValues), including the map_scan_within prelude.
     for (length, capacity) in [
@@ -129,35 +130,7 @@ fn a_written_push_proves_entry_and_exit_and_publishes_without_result() {
         let source = PUSH
             .replace("entry(values)^.len", length)
             .replace("entry(values)^.cap", capacity);
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("{outcome:?}");
-            };
-            for function in &checked.data.functions {
-                super::entailment::validate_derivations(&function.entailment);
-                let mut state_clauses = std::collections::HashSet::new();
-                for root in &function.entailment.derivations.roots {
-                    if matches!(
-                        root.kind,
-                        super::super::entailment::DerivationRootKind::PostconditionState { .. }
-                    ) {
-                        let super::super::entailment::DerivationNode::PostconditionCall { detail } =
-                            &function.entailment.derivations.nodes[root.node.0 as usize]
-                        else {
-                            panic!("a state root retains its call evidence");
-                        };
-                        assert!(
-                            state_clauses.insert((
-                                detail.call.clone(),
-                                detail.summary.clone(),
-                                detail.relation.clone()
-                            )),
-                            "binding a take result must not republish its state clauses"
-                        );
-                    }
-                }
-            }
-        });
+        accepted(source.as_bytes());
     }
 }
 
@@ -173,13 +146,13 @@ fn entry_former_rejects_body_and_read_only_parameter() {
         "return unit;",
         "let size = entry(values)^.len;\n  return unit;",
     );
-    assert_rule(body.as_bytes(), SemanticRule::Msr3);
+    assert_rule(body.as_bytes(), SemanticRule::Rel5);
     // A projected former must retain the same position judgment, rather
     // than acquire an executable-value path while fixing its type walk.
     assert_rule(
         body.replace("entry(values)^.len", "entry(values^.len)")
             .as_bytes(),
-        SemanticRule::Msr3,
+        SemanticRule::Rel5,
     );
     // A reference parameter whose row declares no write of the path has no
     // exit state, so `entry` names nothing it could be distinguished from.
@@ -193,12 +166,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(read_only.as_bytes(), SemanticRule::Msr3);
+    assert_rule(read_only.as_bytes(), SemanticRule::Rel5);
     assert_rule(
         read_only
             .replace("entry(values)^.len", "entry(values^.len)")
             .as_bytes(),
-        SemanticRule::Msr3,
+        SemanticRule::Rel5,
     );
 }
 
@@ -207,7 +180,7 @@ fn a_writing_call_without_ensures_requires_a_runtime_reread() {
     let source = PUSH
         .replace("  ensures values^.len == entry(values)^.len + 1_u64;\n", "")
         .replace("  ensures values^.cap == entry(values)^.cap;\n", "");
-    assert_rule(source.as_bytes(), SemanticRule::Inv1);
+    assert_rule(source.as_bytes(), SemanticRule::Rel6);
     let guarded = source.replace(
         "  invariant upper: values.len <= 1_u64;\n  invariant lower: values.len >= 1_u64;\n  let last = take_back(window: &values);\n  invariant empty: values.len <= 0_u64;",
         "  let size = values.len;\n  if size > 0_u64 {\n    let last = take_back(window: &values);\n  }",
@@ -234,7 +207,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(source.as_bytes(), SemanticRule::Fn8);
+    assert_rule(source.as_bytes(), SemanticRule::Rel6);
 }
 
 #[test]
@@ -347,7 +320,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#
     );
-    assert_rule(source.as_bytes(), SemanticRule::Fn8);
+    assert_rule(source.as_bytes(), SemanticRule::Rel6);
 }
 
 #[test]
@@ -386,7 +359,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ),
     ] {
         let missing_direction = source.replace(header, "").replace(fact, "");
-        assert_rule(missing_direction.as_bytes(), SemanticRule::Fn9);
+        assert_rule(missing_direction.as_bytes(), SemanticRule::Rel6);
     }
 }
 
