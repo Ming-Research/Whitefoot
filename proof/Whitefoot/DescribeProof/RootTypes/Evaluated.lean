@@ -121,7 +121,7 @@ theorem run_offset {st : State σ} (w : WF st) {x : String} {ts : List RefTarget
       have g := of_guard_some g
       rw [run] at g
       simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or] at g
-      have g := g.1.1.1
+      have g := (Bool.and_eq_true_iff.1 g.1.1.1).1
       cases path with
       | nil => exact g
       | cons s path => cases s <;> first | rfl | exact g
@@ -693,8 +693,8 @@ theorem target_written (hl : StateLaws σ) {rd : ActReads σ} {B : String → Op
     have all := List.all_eq_true.1 f.1.1.1.2 t0 (by rw [targets]; exact List.mem_cons_self)
     rw [Bool.and_eq_true] at all
     have starts := (Bool.and_eq_true_iff.1 all.2).1
-    rw [runs t0 List.mem_cons_self] at starts
-    simpa using starts
+    rw [runs t0 List.mem_cons_self, Bool.not_true, Bool.false_or] at starts
+    exact (Bool.and_eq_true_iff.1 starts).1
   · obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.1 writes
     subst eq
     intro ty there

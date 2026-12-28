@@ -57,13 +57,16 @@ private def borrow : Option (Source × SourceFn × Tree) := do
 
 /-- The acts of the borrow, with the root behind each reference known or not. -/
 private def acts (known : Bool) : List (Act σ) :=
-  (do
-    let (_, f, atom) ← borrow
+  match borrow with
+  | none => []
+  | some (_, f, atom) =>
     let rd : ActReads σ :=
       { names := scopeAt f [0], referent := if known then referentAt f [0] else fun _ => none
         place := if known then referentPlaceAt f [0] else fun _ => none
         litTy := fun _ => none, exprTy := typeOf, key := keyOf }
-    (atomActs rd "x" 60 atom).map (·.1)).getD []
+    match atomActs rd "x" 60 atom with
+    | some (made, _) => made
+    | none => []
 
 /-- The act that selects, which ends them. -/
 private abbrev pick : Act σ := .entries "x" "x length" "x map" "x set" view (.name "x count")
@@ -104,7 +107,7 @@ private def store (keys : Owned) (held : List (String × Held)) : Store :=
 
 private def values (keys : Owned) (held : List (String × Held)) (own : List (String × Held) := []) : SValuation :=
   { base := fun x => if x == entryVerName "m^" then some (.emptyMap 0) else if x == entryVerName "first^" then some keys else none
-    own := (held.map (fun (x, h) => ("&" ++ x, h)) ++ own).lookup
+    own := fun x => List.lookup x (held.map (fun e => ("&" ++ e.1, e.2)) ++ own)
     place := fun x => some (if x == "m^" then table else if x == "first^" then chosen else at_ x)
     took := fun _ => none }
 

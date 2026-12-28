@@ -45,13 +45,14 @@ private def walkTypes : List (String × MT) :=
   [("m", one mapT), ("&m^", one mapT), ("m^", .owned mapT), ("spare", .owned keysT), ("movespare", .owned keysT)] ++
   ["first", "second", "chosen"].flatMap (fun x => [(x, one keysT), ("&" ++ x ++ "^", one keysT), (x ++ "^", .owned keysT)]) ++
   ["m^[first^]", "m^[second^]", "m^[chosen^]", "s^.users[first^]", "s^.other[second^]", "es^"].map (·, .owned viewT) ++
-  ["before", "fresh", "es", "&m^[first^]", "&m^[second^]", "&m^[chosen^]"].map (·, one viewT) ++
+  ["before", "fresh", "es", "more", "picked", "&m^[first^]", "&m^[second^]", "&m^[chosen^]"].map (·, one viewT) ++
   ["&s^.users[first^]", "&s^.other[second^]"].map (·, one viewT) ++
-  ["length", "word", "&before^.len", "&fresh^.len"].map (·, one Ty.u64) ++
+  ["length", "word", "&before^.len", "&fresh^.len", "&es^.len"].map (·, one Ty.u64) ++
   ["length^", "word^", "before^.len", "fresh^.len", "es^.len", "seen", "extra", "third", "i", "#lower", "#upper", "0_u64",
-    "1_u64", "2_u64", "5_u64", "size(es:before)", "fetch(word:length)", "total(run:bytes)"].map (·, .owned Ty.u64) ++
-  ["slot", "&before^[0_u64]", "&fresh^[0_u64]"].map (·, one entryT) ++
-  ["slot^", "held", "before^[0_u64]", "fresh^[0_u64]", "None<u8>()"].map (·, .owned entryT) ++
+    "1_u64", "2_u64", "5_u64", "size(es:before)", "fetch(word:length)", "total(run:bytes)",
+    "size(es:picked)", "fill(es:picked)", "fill(es:es)"].map (·, .owned Ty.u64) ++
+  ["slot", "&before^[0_u64]", "&es^[0_u64]", "&more^[0_u64]"].map (·, one entryT) ++
+  ["slot^", "held", "before^[0_u64]", "es^[0_u64]", "None<u8>()"].map (·, .owned entryT) ++
   [("run", bytesT), ("bytes", bytesT), ("s", one stateT), ("s^", .owned stateT)] ++
   ["s^.users", "s^.other"].flatMap fun x => [(x, .owned mapT), ("&" ++ x, one mapT)]
 
@@ -99,11 +100,14 @@ private def selecting (prm : RowParams) : RowParams :=
 
 private def rows : RowParams := selecting { Fixture.params with callee := CallForms.callee }
 
-/-- Each effect row reads its parameters' referents whole. `State` has two maps. -/
+/-- Each effect row reads its parameters' referents whole, and `fill` writes its own.
+`State` has two maps. -/
 private def input : ChapterInput :=
   { ChapterSettingCases.input with
     inv := Inventory.of [("State", { fields := [{ name := "users", ty := mapT }, { name := "other", ty := mapT }] })]
-    rowPaths := fun _ _ => [{ path := [] }] }
+    rowPaths := fun _ _ => [{ path := [] }]
+    rowWrites := fun f => if f == "fill" then [("es", { path := [] })] else [] }
+
 private def σ : StateSetting := input.chapterSetting
 
 private def plain (params : List String) : Contract := { params, result := "result", requires := [], ensures := [] }
@@ -116,7 +120,7 @@ private def declared : String → Option (DeclaredFn σ)
   | "std::process::exit_status" => some ⟨["code"], plain ["code"], .owned exitT, {}⟩
   | "walk" => some ⟨["m", "first", "second"], plain ["m", "first", "second"], .owned Ty.u64, {}⟩
   | "main" => some ⟨[], plain [], .owned exitT, {}⟩
-  | "size" => some ⟨["es"], plain ["es"], .owned Ty.u64, { params := [("es", one viewT)] }⟩
+  | "size" | "fill" => some ⟨["es"], plain ["es"], .owned Ty.u64, { params := [("es", one viewT)] }⟩
   | "fetch" => some ⟨["word"], plain ["word"], .owned Ty.u64, { params := [("word", one Ty.u64)] }⟩
   | "total" => some ⟨["run"], plain ["run"], .owned Ty.u64, { params := [("run", bytesT)] }⟩
   | _ => none
@@ -161,14 +165,16 @@ private def spec (src : Source) : FactsSpec σ :=
 private def lent (x : String) : Place := .binding ([], 0) x
 private def table := lent "table"
 
-/-- The caller holds one empty map, a set `first` of two keys or of the keys given and a
-set of one, a `State` of two empty maps, and two bytes. `spare` is a set it gives away. -/
+/-- The caller holds two empty maps, a set `first` of two keys or of the keys given and a
+set of one, a `State` of two empty maps, and two bytes. `spare` is a set it gives away,
+`es` the entries of `first` in one map and `more` those of the other set in the other. -/
 private def start (f : SourceFn) (first : Prelude.KeySet) : EntryStart :=
-  { caller := [("table", .emptyMap 0), ("two", first.owned), ("single", MapMeasures.oneKey.owned),
+  { caller := [("table", .emptyMap 0), ("far", .emptyMap 0), ("two", first.owned), ("single", MapMeasures.oneKey.owned),
       ("state", .agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0)])),
       ("raw", ChapterSettingCases.storage 2 2 0 (ChapterSettingCases.full [97, 98]))],
     args := ([("m", Held.ref table), ("first", .ref (lent "two")), ("second", .ref (lent "single")),
-      ("spare", .owned MapMeasures.oneKey.owned), ("s", .ref (lent "state")),
+      ("es", (Sel.entries table first).capture [lent "two"]),
+      ("more", (Sel.entries (lent "far") MapMeasures.oneKey).capture [lent "single"]), ("spare", .owned MapMeasures.oneKey.owned), ("s", .ref (lent "state")),
       ("bytes", .range (lent "raw").run ([0, 1].map fun i => (lent "raw").below [Layout.slots, i]) [])]).filter
         fun x => f.params.contains x.1 }
 
@@ -199,7 +205,7 @@ private def shown : Option Held → String
 /-- `seen` and `length` where a round has read the old length and is to borrow
 the new one, in the order of the rounds, and then at the return. -/
 private def readings (ms : List (Machine SourcePt)) : List (String × String) :=
-  [[4, 0, 2], [5]].flatMap fun pos => (ms.filter fun m => (at_ m).any fun p => p.pos == pos && p.phase == 0).map fun m =>
+  [[4, 0, 2], [5]].flatMap fun pos => (ms.filter fun m => !m.ended.isSome && (at_ m).any fun p => p.pos == pos && p.phase == 0).map fun m =>
     (shown (m.store.root? (root "seen" [3])), shown (m.store.root? (root "length" [2])))
 
 private def expected : List (String × String) :=
@@ -324,15 +330,9 @@ private def ends (change : List String) := outcome (opened ++ change ++ ["  retu
 
 #eval OwnFixture.expectEq "binding the set's name again" (ends ["  set chosen = second;"]) (some ((true, true), [], []))
 #eval OwnFixture.expectEq "writing another set" (ends ["  set second^ = move spare;"]) (some ((true, true), [], []))
-#eval OwnFixture.expectEq "writing a selected entry"
-  (ends ["  let slot = &before^[0_u64];", "  set slot^ = None<u8>();"]) (some ((true, true), [], []))
 #eval OwnFixture.expectEq "writing the selecting set" (ends ["  set first^ = move spare;"]) (some ((false, false), [], []))
 
-/-! ## One entry, and a length, that a loop's header saves -/
-
-private def loop (body : List String) : List String :=
-  ["  let before = &m^[first^];", "  let length = &before^.len;", "  let slot = &before^[0_u64];",
-   "  for @each (i in 0_u64..2_u64) {", "    let fresh = &m^[second^];"] ++ body ++ ["  }", "  return 0_u64;"]
+/-! ## One entry of a selection -/
 
 /-- What fails of a program's run and of its code. -/
 private def problemsOf (text : String) : Option (List String × List String) := do
@@ -342,7 +342,7 @@ private def problemsOf (text : String) : Option (List String × List String) := 
   return ((if (ending ms).isSome then [] else ["the run does not end"]) ++
     coverProblems { source := src, params := rows } F ms, codeProblems rows src F.sym F.derives)
 
-/-- What the code of a program that is to be refused lacks. -/
+/-- What the code of a program lacks. -/
 private def refusal (text : String) : List String :=
   match treeOf text with
   | none => ["no program"]
@@ -351,15 +351,48 @@ private def refusal (text : String) : List String :=
     let F := spec src
     codeProblems rows src F.sym F.derives
 
+/-- Whether the code lacks the transfer that follows the statement before `pos`. -/
+private def refusedBefore (pos : SPos) (text : String) : Bool :=
+  (refusal text).contains s!"main at {pos}, phase 0: the transfer into it is not formed in the states before it"
+
+/-- A statement that reads, writes or refers to the first entry of the selection `x`. -/
+private def uses (x : String) : List String :=
+  [s!"  let held = {x}^[0_u64];", s!"  set {x}^[0_u64] = None<u8>();", s!"  let slot = &{x}^[0_u64];"]
+
+private def given (body : List String) : String :=
+  programOf "es: &Entries<u8>, more: &Entries<u8>" "writes(es), writes(more)" (body ++ ["  return 0_u64;"])
+
+-- The write is no change of what the two references name [REF-2].
+#eval OwnFixture.expectEq "the references after a write of an entry"
+  ((outcome (opened ++ ["  let slot = &before^[0_u64];", "  set slot^ = None<u8>();", "  return 0_u64;"])).map (·.1))
+  (some (true, true))
+-- The state has a place for an entry of a parameter's selection, and none for one of a map's.
+#eval OwnFixture.expectEq "an entry of a parameter" ((uses "es").map fun s => problemsOf (given [s]))
+  (List.replicate 3 (some ([], [])))
+#eval OwnFixture.expectEq "an entry selected of a map"
+  ((uses "before").map fun s => refusedBefore [4] (program (opened ++ [s, "  return 0_u64;"]))) [true, true, true]
+
+/-! A loop's header saves the reference to an entry of one of two selections. -/
+
+private def entryLoop (body : List String) : String :=
+  given (["  let slot = &es^[0_u64];", "  for @each (i in 0_u64..2_u64) {"] ++ body ++ ["  }"])
+
 #eval OwnFixture.expectEq "an entry read and rebound"
-  (problemsOf (program (loop ["    let held = slot^;", "    set slot = &fresh^[0_u64];"]))) (some ([], []))
+  (problemsOf (entryLoop ["    let held = slot^;", "    set slot = &more^[0_u64];"])) (some ([], []))
 #eval OwnFixture.expectEq "an entry written through and rebound"
-  (problemsOf (program (loop ["    set slot^ = None<u8>();", "    set slot = &fresh^[0_u64];"]))) (some ([], []))
-#eval OwnFixture.expectEq "a length written through"
-  (refusal (program (loop ["    set length^ = 5_u64;", "    set length = &fresh^.len;"]))) ["?"]
--- An entry is no `u64`, so the header's reference cannot become one to a length.
+  (problemsOf (entryLoop ["    set slot^ = None<u8>();", "    set slot = &more^[0_u64];"])) (some ([], []))
+-- An entry is no `u64`, so its reference cannot become one to a length.
 #eval OwnFixture.expectEq "an entry's reference bound to a length"
-  (refusal (program (loop ["    set slot = &fresh^.len;"]))) ["?"]
+  (refusedBefore [1, 0, 1] (entryLoop ["    set slot = &es^.len;", "    let held = slot^;"])) true
+
+/-! ## A length that a loop's header saves -/
+
+private def lengthLoop (write : List String) : String :=
+  program (["  let before = &m^[first^];", "  let length = &before^.len;", "  for @each (i in 0_u64..2_u64) {",
+    "    let fresh = &m^[second^];"] ++ write ++ ["    set length = &fresh^.len;", "  }", "  return 0_u64;"])
+
+#eval OwnFixture.expectEq "a length rebound" (problemsOf (lengthLoop [])) (some ([], []))
+#eval OwnFixture.expectEq "a length written through" (refusedBefore [2, 0, 2] (lengthLoop ["    set length^ = 5_u64;"])) true
 
 /-! The maps are two fields of one state, so the header describes `length` by the
 prefix they share, which is no single shape [REF-1]. -/
@@ -371,7 +404,8 @@ private def twoMaps (write : List String) : String :=
       ["    set length = &fresh^.len;", "  }", "  return seen;"])
 
 #eval OwnFixture.expectEq "lengths of two maps of one state" (problemsOf (twoMaps [])) (some ([], []))
-#eval OwnFixture.expectEq "one of them written through" (refusal (twoMaps ["    set length^ = 5_u64;"])) ["?"]
+#eval OwnFixture.expectEq "one of them written through"
+  (refusedBefore [3, 0, 3] (twoMaps ["    set length^ = 5_u64;"])) true
 
 /-! ## Selected entries as an argument
 
@@ -381,7 +415,8 @@ set selects. -/
 private def helpers : String :=
   "fn size(es: &Entries<u8>) -> result: u64 reads(es.len) {\n  return es^.len;\n}\n\n" ++
   "fn fetch(word: &u64) -> result: u64 reads(word) {\n  return word^;\n}\n\n" ++
-  "fn total(run: &[u8]) -> result: u64 pure {\n  return 1_u64;\n}\n\n"
+  "fn total(run: &[u8]) -> result: u64 pure {\n  return 1_u64;\n}\n\n" ++
+  "fn fill(es: &Entries<u8>) -> result: u64 writes(es) {\n  return 1_u64;\n}\n\n"
 
 private def calling : String :=
   helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet, bytes: &[u8]" "reads(m), reads(first), reads(bytes)"
@@ -407,6 +442,19 @@ private def arguments (first : Prelude.KeySet) : Option (List Bool × String × 
   (["0", "1", "2"].map fun n => some ([true, true, true], n, []))
 #eval OwnFixture.expectEq "the code of the calls" (refusal calling) []
 
+/-! A selection that a header saved may be read by a callee. One of a map may not be written by
+one, since the state has no place for its entries. -/
+
+private def passing (callee : String) : String :=
+  helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet" "writes(m), reads(first), reads(second)"
+    ["  let picked = &m^[first^];", "  for @each (i in 0_u64..2_u64) {", s!"    let third = {callee}(es: picked);",
+     "    set picked = &m^[second^];", "  }", "  return 0_u64;"]
+
+#eval OwnFixture.expectEq "a saved selection read by a callee" (refusal (passing "size")) []
+#eval OwnFixture.expectEq "a saved selection written by a callee" (refusal (passing "fill")).isEmpty false
+#eval OwnFixture.expectEq "a parameter's selection written by a callee"
+  (refusal (helpers ++ given ["  let third = fill(es: es);"])) []
+
 /-- What each parameter's declaration, the entry signature and the type tables say of a
 range: by the rows and by the state, with the element type the state and part L4 give. -/
 private def declaredRanges : Option (List (List String × Bool × Bool)) := do
@@ -418,7 +466,7 @@ private def declaredRanges : Option (List (List String × Bool × Bool)) := do
     (f.rangeParams, written.map (·.1) == f.rangeParams, signed.any fun ranges => decide (ranges = written))
 
 #eval OwnFixture.expectEq "the ranges the declarations write" declaredRanges
-  (some [(["es"], true, true), ([], true, true), (["run"], true, true)])
+  (some [(["es"], true, true), ([], true, true), (["run"], true, true), (["es"], true, true)])
 
 private def elementIs (t u : MT) : Bool := (σ.element t).any fun e => MT.same e u
 

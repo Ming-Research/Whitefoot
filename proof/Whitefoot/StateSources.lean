@@ -1392,6 +1392,23 @@ def startsAtOffset : SPath → Bool
   | .index _ :: _ => true
   | _ => false
 
+/-- Whether a target selects entries of a map, and not those an `Entries` parameter
+was given, whose version holds the entries themselves [PRE-1, REF-4]. A header's
+target has the type of the value that chose it. -/
+def fromMap (st : State σ) (t : RefTarget) : Bool :=
+  let views := fun (ty : σ.Ty) => (σ.entryElement ty).isSome
+  match t.capture with
+  | .entries .. => true
+  | .saved l => ((t.choice.bind st.tyOf).bind σ.referent).any views &&
+      (l.cover || !t.path.isEmpty || !((st.rootVer t.root).bind st.tyOf).any views)
+  | _ => false
+
+/-- Whether the path begins with the offset of an element the state has a place for.
+No path of a version leads through a map (`Owned.partAt`), so the state has none for
+an entry selected of one, and an act that uses such an entry is not formed. -/
+def offsetHeld (st : State σ) (t : RefTarget) (path : SPath) : Bool :=
+  startsAtOffset path && !st.fromMap t
+
 /-- The read of a value of type `ty` along `suffix` below one target of the
 reference value `ref`, whose targets the node `origin` stores: of the
 version the target's root holds now, along the target's path and the suffix.
@@ -1415,7 +1432,7 @@ def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (orig
     return { target, version, path, origin }
   else
     let path := target.capture.below ++ suffix
-    guard ((!target.capture.isRun || startsAtOffset suffix) && st.isVer version && path.subscripts.all st.isVal &&
+    guard ((!target.capture.isRun || st.offsetHeld target suffix) && st.isVer version && path.subscripts.all st.isVal &&
       (st.versionRead target.root target.path ||
         (suffix.isEmpty && m.isNone && target.projection.isSome && target.path.isEmpty &&
           st.measureKnown target.root target.path "len" && target.entriesLength)))
@@ -1698,7 +1715,8 @@ storage, still has the parameters its referents' observations read
 there, are where the parameter still has what it was passed
 (`State.passedKept`); and a run of a range formal's root itself is a part of
 the run its reference names. A write through a reference has no target that
-may be a length of selected entries (`RefTarget.writable`). No transfer checks the
+may be a length of selected entries (`RefTarget.writable`), and no act reads, writes
+or refers to one entry selected of a map (`State.offsetHeld`). No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
@@ -1740,7 +1758,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && st.placesKnown ref &&
-      targets.all fun t => (!t.capture.isRun || State.startsAtOffset path ||
+      targets.all fun t => (!t.capture.isRun || st.offsetHeld t path ||
         ((st.tyOf (st.canon ref)).bind σ.referent).any (fun ty => σ.entriesLength ty path)) &&
         (st.partTarget (st.canon ref) path t).any fun part => st.placeFormed part ty
   | .slice name len ref mode lo hi ty e =>
@@ -1770,7 +1788,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         (if t.capture == .plain then st.capturePath t.root (t.path ++ place)
          else st.capturePath t.root t.path && (t.capture.below ++ place).subscripts.all st.readsVal &&
           (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)).isSome) &&
-        ((!t.capture.isRun || State.startsAtOffset place) && t.writable)) &&
+        ((!t.capture.isRun || st.offsetHeld t place) && t.writable)) &&
       ((List.range targets.length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
       st.formalsRooted && st.placesKnown ref
