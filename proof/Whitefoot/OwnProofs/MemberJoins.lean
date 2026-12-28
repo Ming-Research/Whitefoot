@@ -154,6 +154,13 @@ theorem running_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Stran
     stepStrand code env u s = rowStep code env u { t with steps := t.steps + 1 } := by
   simp [stepStrand, live, found, active, ready, empty, md]
 
+private theorem stuck_at {Q D : Type} [Code D Q] {code : D} {env : Env} {u : Machine Q}
+    {t : Strand Q} {f : Frame Q} {rest : List (Frame Q)} {why : String}
+    (frames : t.frames = f :: rest)
+    (ran : execRow t.reach (Code.rowAt code f.point f.act) u.store [] = .stuck why) :
+    rowStep code env u t = .stop (.stuck why) := by
+  simp only [rowStep, frames, ran]
+
 section Rows
 
 variable [DecidableEq Ty] (R : Realized C P Ty) (sizes : Extra) (last : Machine P)
@@ -192,10 +199,8 @@ theorem simulateRows (limit : NoneTaken last)
       have runs : RunningFrame R.code R.env u s t f := ⟨reach, live, found, empty, md, rest, frames⟩
       cases ran : R.result u t f with
       | stuck why =>
-        unfold Realized.result at ran
-        have tick : ({ t with steps := t.steps + 1 } : Strand P).reach = t.reach := rfl
-        have stopped : rowStep R.code R.env u { t with steps := t.steps + 1 } = .stop (.stuck why) := by
-          simp only [rowStep, frames, tick, ran]
+        have stopped : rowStep R.code R.env u { t with steps := t.steps + 1 } = .stop (.stuck why) :=
+          stuck_at (t := { t with steps := t.steps + 1 }) (f := f) (rest := rest) frames ran
         rw [stepBy, running_at live found active ready empty md, stopped] at step
         cases step
       | ok store events ctl =>
