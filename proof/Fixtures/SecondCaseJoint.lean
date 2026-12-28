@@ -407,7 +407,7 @@ theorem coveredAt (walked : Enumerated) (ex : Execution secondCaseLowered env (m
     (run : RunningFrame secondCaseLowered env m s strand f) (stays : returns f.point = false) :
     ∃ p a st v, secondCasePointOf f.point = some p ∧ arrivalOf m xs s f = some a ∧
       stateAt secondCaseSym secondCaseDerives p = some st ∧ CoversUnder secondCaseStateSetting st a v ∧
-        MeasuresTyped secondCaseStateSetting st v := by
+        Extend.MeasuresTyped secondCaseStateSetting st v := by
   obtain ⟨p, a, prior, _, stands, point, arrival, _, _⟩ := (joined walked ex).incoming s strand f run stays
   obtain ⟨_, st, v, _, record⟩ := (joined walked ex).arrived s f.point.1 p a prior stands
   exact ⟨p, a, st, v, point, arrival, record.lookup, record.measured.covered, record.measured.typed⟩
