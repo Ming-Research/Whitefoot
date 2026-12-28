@@ -143,6 +143,62 @@ theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
     (reads _ _ _ _ _ lt old named mutable rfl)
   exact ⟨_, ov_covers_refl _, layer _ _ _ _ _ _ _ _ L jt free ys⟩
 
+/-- Mutable reads used to trace handles are reconstructed from the same
+local facts as writes. Neither branch asks for an earlier read in the
+induction hypothesis. -/
+theorem MemberInputs.callStep (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberEndpoint c env J view (ms p))
+    (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (inputs : CallLocal prog c env r view ms p) :
+    CallStep prog c env r view ms p := by
+  have reads : HolderReads prog c env r view ms p := by
+    intro u m w d b lt made named mutable _ history
+    exact I.mutable_step R cut end_ tails lt made named history mutable inputs
+  intro t n s x a lt made named history
+  cases mode : a.place.root.immutableB with
+  | false => exact I.mutable_step R cut end_ tails lt made named history mode inputs
+  | true =>
+    intro j st g members cells next y k L jt free ys _ _ _
+    suffices ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a from
+      ⟨⟨a, ov_covers_refl _, this⟩, fun _ => this⟩
+    rcases end_.classify R L jt lt made named ys with listed | passed | copy |
+        ⟨o, root, _⟩ | ⟨o, root, read, _⟩
+    · exact listed
+    · rcases passed.2 with ⟨_, _, root, _⟩ | ⟨_, root, _⟩ <;> rw [root] at mode <;> cases mode
+    · obtain ⟨_, _, root⟩ := copy
+      rw [root] at mode
+      cases mode
+    · rw [root] at mode
+      cases mode
+    · exact I.frozen_listed R cut end_ reads L jt lt ys made free history root read
+
+theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberEndpoint c env J view (ms p))
+    (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (inputs : CallLocal prog c env r view ms p) :
+    MemberResult prog c env r view ms p :=
+  I.induct R cut (I.callStep R cut end_ tails inputs)
+
+/-- Pick the execution for the endpoint reading before applying the
+joint induction, so the place and its position words share a launch. -/
+theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
+    (localFacts : ∀ ms p, RunTo c env ms p → MemberEndpoint c env J view (ms p) →
+      ∀ before last, TraceCut (ms p) before last →
+      RowPremises prog c r env ms p ∧ MemberInputs c env r J view ms p ∧
+      FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p) ∧
+      CallLocal prog c env r view ms p) :
+    MemberAccessesCovered c env view.views (launchDenotes view) := by
+  apply D.covered
+  intro ms p run end_ before last cut
+  obtain ⟨R, I, tails, inputs⟩ := localFacts ms p run end_ before last cut
+  have joint := I.result R cut end_ tails inputs
+  exact ⟨I.counted, fun t lt n s x a made named =>
+    (joint.accesses t lt n s x a made named).2⟩
+
+#print axioms RedirectInputs.covered_of_local
 #print axioms MemberInputs.frozen_listed
+#print axioms MemberInputs.result
 
 end Kernel.CallProof
