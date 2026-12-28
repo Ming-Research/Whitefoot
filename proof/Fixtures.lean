@@ -149,6 +149,7 @@ import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
 import Fixtures.LaunchPlaces
+import Fixtures.LaunchReferences
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
@@ -269,6 +270,7 @@ import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
+import Fixtures.OwnPlaces
 import Fixtures.ReturnReads
 import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
@@ -348,10 +350,10 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.StatedFormsTesting
 import Fixtures.OwnershipHostTesting
 import Fixtures.OwnershipHostCornersTesting
 import Fixtures.HostCallRealizes
-import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.EntryArguments
@@ -433,6 +435,7 @@ import Fixtures.SeveralResults
 import Fixtures.SeveralResultsTesting
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.ObjectControls
 import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.ReadForms

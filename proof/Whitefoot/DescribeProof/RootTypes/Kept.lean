@@ -305,25 +305,29 @@ theorem addMapped_fold {st : State σ} (w : WF st) (m : ReadMap) (src : FactSour
     QuietWF st (l.zipIdx.foldl (fun st (s, i) => st.addMapped (id i) s m src) st) :=
   (factsWF_foldl w _ fun _ _ ws _ _ => addMapped_wf ws _ _ _ _ none (Or.inl rfl)).quiet
 
+/-- A function's entry state is its roots with values and facts added. -/
+theorem entry_quiet (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) :
+    Quiet (entryRoots σ sig) (stateAtEntry σ sig) := by
+  have w := wellFormed_iff.1 (entryRoots_wellFormed hl hf)
+  unfold stateAtEntry
+  dsimp only
+  have h0 := valuesFor_inv hl w ((entryClauses σ sig).flatMap Stated.names ++ (entryUses σ sig).map (·.root)).eraseDups
+    (entryRoots σ sig).rootVer (some (entryUses σ sig))
+  generalize (entryRoots σ sig).valuesFor
+    ((entryClauses σ sig).flatMap Stated.names ++ (entryUses σ sig).map (·.root)).eraseDups
+    (entryRoots σ sig).rootVer (some (entryUses σ sig)) = p at h0 ⊢
+  obtain ⟨t, m⟩ := p
+  have h1 := addMapped_fold h0.wf m .entry (fun i => s!"entry requirement {i}") sig.contract.requires
+  have h2 := addMapped_fold h1.2 m .entry (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
+  exact (h0.quiet.trans h1.1).trans h2.1
+
 /-- A root of a function's entry state is a parameter, of its type, or a
 reference parameter's referent, of the type it refers to. -/
 theorem rootTyOf_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) {r : String} {ty : σ.Ty}
     (h : (stateAtEntry σ sig).rootTyOf r = some ty) : ∃ p ∈ sig.params,
       r = p.1 ∧ ty = p.2.1 ∨ p.2.2 = true ∧ r = referentName p.1 ∧ σ.referent p.2.1 = some ty := by
   have w := wellFormed_iff.1 (entryRoots_wellFormed hl hf)
-  have q : Quiet (entryRoots σ sig) (stateAtEntry σ sig) := by
-    unfold stateAtEntry
-    dsimp only
-    have h0 := valuesFor_inv hl w ((entryClauses σ sig).flatMap Stated.names ++ (entryUses σ sig).map (·.root)).eraseDups
-      (entryRoots σ sig).rootVer (some (entryUses σ sig))
-    generalize (entryRoots σ sig).valuesFor
-      ((entryClauses σ sig).flatMap Stated.names ++ (entryUses σ sig).map (·.root)).eraseDups
-      (entryRoots σ sig).rootVer (some (entryUses σ sig)) = p at h0 ⊢
-    obtain ⟨t, m⟩ := p
-    have h1 := addMapped_fold h0.wf m .entry (fun i => s!"entry requirement {i}") sig.contract.requires
-    have h2 := addMapped_fold h1.2 m .entry (fun i => s!"entry invariant {i}") (entryInvariants σ sig)
-    exact (h0.quiet.trans h1.1).trans h2.1
-  rw [rootTyOf_quiet w q] at h
+  rw [rootTyOf_quiet w (entry_quiet hl hf)] at h
   obtain ⟨ver, hv, ht⟩ := rootTyOf_ver h
   have hm := mem_of_lookup _ hv
   rw [(entryRoots_shape hf).roots] at hm
