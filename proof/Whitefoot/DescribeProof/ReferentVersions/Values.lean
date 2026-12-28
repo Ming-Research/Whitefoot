@@ -80,12 +80,12 @@ theorem ValueAt.own {s t : Store} (before : ValueAt σ row s root d ty h (ownedO
 the capture's type and the placement of the edit from coverage and the
 actual write. Only the source typing of the replacement and separation
 of other parameters remain to be supplied. -/
-theorem values_written {wk : WriteKind} (laws : StateLaws σ) (well : st.WellFormed = true)
+theorem values_written {wk : WriteKind} {c : Option Held} (laws : StateLaws σ) (well : st.WellFormed = true)
     (cover : CoversUnder σ st a v) (before : AtFormals st v (ValueAt σ row a.store))
-    (keeps : KeepsInputs st v u) (edit : Edit st T a b u wk root p (some (.owned y)))
+    (keeps : KeepsInputs st v u) (edit : Edit st T a b u wk root p c)
     (fits : ∀ d, st.formal? root = some d → ∀ old ty base q,
-      Wrote st T a u root old ty base p q (some (.owned y)) →
-      EditFits σ d ty (contentValue (evalAll σ u st) old) q y)
+      Wrote st T a u root old ty base p q c →
+      ∃ y, c = some (.owned y) ∧ EditFits σ d ty (contentValue (evalAll σ u st) old) q y)
     (apart : ∀ r d, r ≠ root → st.formal? r = some d → ∀ h,
       contentIn (evalAll σ u st) d.capture = some h →
       ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → ∀ path z, CutPath e h path z →
@@ -106,22 +106,22 @@ theorem values_written {wk : WriteKind} (laws : StateLaws σ) (well : st.WellFor
     subst z
     unfold RootAgreement at agree
     rw [formal, ← memo] at agree
-    obtain ⟨c, ct, parts⟩ := Iterations.formalParts_of laws agree
+    obtain ⟨capturedValue, ct, parts⟩ := Iterations.formalParts_of laws agree
     have hc := Option.some.inj (parts.capture.symm.trans cap)
     have ht := Option.some.inj (parts.entryTy.symm.trans entry)
     have hv := Option.some.inj (parts.verTy.symm.trans W.oldTy)
-    subst c
+    subst capturedValue
     subst ct
     subst t
     have whereAt := (FollowsProof.lands_below formal W.lands cap parts.held).1
-    refine prop.own laws edit.put whereAt write ?_ ?_
-    · rw [← contentValue_eq]
-      exact fits d formal old ty base path W
-    · intro b es ks eq
-      have held := parts.held
-      rw [eq] at held
-      simp only [captureTyped, Bool.and_eq_true] at held
-      exact held.1.2
+    obtain ⟨w, rfl, fit⟩ := fits d formal old ty base path W
+    rw [contentValue_eq] at fit
+    refine prop.own laws edit.put whereAt write fit ?_
+    intro b es ks eq
+    have held := parts.held
+    rw [eq] at held
+    simp only [captureTyped, Bool.and_eq_true] at held
+    exact held.1.2
   · intro r d ty h x ne formal cap prop
     refine prop.kept ?_
     intro e mem cat param path z selected

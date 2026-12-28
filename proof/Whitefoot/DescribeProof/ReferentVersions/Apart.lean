@@ -53,9 +53,8 @@ theorem parameterWritesApart (apart : rowsApartHeld s b act = true) :
   simp only [write, bne_self_eq_false, Bool.false_or] at one
   have pair := List.all_eq_true.mp one f hf
   simp only [beq_eq_false_iff_ne.mpr diff, Bool.false_or] at pair
-  have saved := List.all_eq_true.mp pair (entryName e.path.param, entryName f.path.param) (by simp)
   have rows : rowApartFrom x (s.root? (.binding act (entryName f.path.param))) f.path = true :=
-    List.all_eq_true.mp saved x hx
+    List.all_eq_true.mp pair x hx
   exact ov_apart_of_covers (selected_apart rows hy) px qy
 
 theorem ParameterWritesApart.of_frame [DecidableEq T] {tc : TypeCells T} {val : Valuation}
