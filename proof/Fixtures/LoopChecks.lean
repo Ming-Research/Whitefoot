@@ -88,13 +88,15 @@ theorem overlaysB_sound {projected : Bool} {ty : σ.Ty} {pats : List ChangedPlac
       rfl
     exact ⟨eq, fun o0 => .inr ⟨eq, rfl, rfl⟩⟩
 
-/-- `UnwrittenKept` of two visits that read the same places and entry store. -/
+/-- `UnwrittenKept` of two visits that read the same places and entry store. Of a
+referent the state observes nothing of, no content is compared. -/
 def unwrittenB (enter : State σ) (h : HeaderInfo) (a b : ArrivalAt σ) : Bool :=
   enter.roots.all fun r => (a.place r.1).all fun p =>
     match enter.formal? r.1 with
     | some d => (a.capture d).any fun ref => (enter.tyOf r.2).any fun ty =>
         (captureContents a.store ref).any fun o => (captureContents b.store ref).any fun x =>
-          overlaysB σ (enter.projectionOf r.1).isSome ty (h.placesOf r.1) o x
+          (observedEach enter d (a.inputs d) a.entry ty (some x)).isEmpty ||
+            overlaysB σ (enter.projectionOf r.1).isSome ty (h.placesOf r.1) o x
     | none =>
       match a.store.get? p, b.store.get? p, enter.tyOf r.2 with
       | some (.owned o), some (.owned x), some ty =>
@@ -117,9 +119,14 @@ theorem unwrittenB_sound (constants : ∀ x, σ.constant x = none) {enter : Stat
     obtain ⟨ty, type, one⟩ := any_some one
     obtain ⟨o, before, one⟩ := any_some one
     obtain ⟨x, after, one⟩ := any_some one
-    obtain ⟨over, every⟩ := overlaysB_sound one
     refine ⟨ref, ty, cap, type, ?_⟩
     simp only [before, after]
+    rcases Bool.or_eq_true_iff.1 one with unseen | one
+    · have none_ (w w' : Option Owned) : observedEach enter d (a.inputs d) a.entry ty w =
+          observedEach enter d (a.inputs d) a.entry ty w' :=
+        (observedEach_nil (List.isEmpty_iff.1 unseen)).trans (observedEach_nil (List.isEmpty_iff.1 unseen)).symm
+      exact ⟨.inl rfl, none_ _ _, fun _ _ _ _ _ _ => none_ _ _⟩
+    obtain ⟨over, every⟩ := overlaysB_sound one
     refine ⟨.inl rfl, congrArg (fun z => observedEach enter d (a.inputs d) a.entry ty (some z)) over, ?_⟩
     intro _ _ o0 eq eq' old
     cases eq

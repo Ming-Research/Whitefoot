@@ -5,6 +5,83 @@ open Kernel OwnFixture StateProof PathInstances StatementInstances EntryReturnIn
 
 abbrev T := secondCaseStateSetting
 
+/-! The walk without `repeatedB`, to see the edges after a loop's back edge. -/
+
+def repeatLoose (history : HistoryOf T) (later : SValuation) (body : Body String) (id : ActId)
+    (z : Stand T) (q : SPt) : Option (Stand T) :=
+  match SymCode.into secondCaseSym q, z.visit with
+  | .header e eacts h, some (last, prev) =>
+    if last = q then
+      ((SymCode.nextInputs secondCaseSym q).find? fun x => decide (x.1 = z.point)).bind fun input =>
+      (stateAt secondCaseSym secondCaseDerives z.point).bind fun st => (stateAt secondCaseSym secondCaseDerives e).bind fun est => (stateAt secondCaseSym secondCaseDerives q).bind fun t =>
+        (actsFrom history later body id st input.2 z.arrival z.value).bind fun x =>
+          if headerPinned t (est.applyAll eacts) h x.1 x.2 then
+            some ⟨q, x.1, HeaderInfo.pinnedAt h (est.applyAll eacts) x.1 x.2, some (q, x.1)⟩ else none
+    else none
+  | _, _ => none
+
+
+def edgeTo' (later : SValuation) (body : Body String) (act : ActId) (m : M) (result : Option Owned) (z : Stand T)
+    (q : SPt) : Option (Stand T) :=
+  match SymCode.into secondCaseSym q with
+  | .step .. => stepTo (historyAt m) later secondCaseSym secondCaseDerives body act z q
+  | .header .. =>
+    if z.visit.any fun x => decide (x.1 = q) then
+      repeatLoose (historyAt m) later body act z q
+    else enterTo (historyAt m) later secondCaseSym secondCaseDerives body act z q
+  | .continuation .. => result.bind fun w =>
+    returnTo (historyAt m) later secondCaseSym secondCaseDerives body act z q m.store w
+  | _ => none
+
+
+def edgesTo' (later : SValuation) (body : Body String) (act : ActId) (m : M) (result : Option Owned) :
+    List SPt → Stand T → Option (Stand T)
+  | [], z => some z
+  | q :: qs, z => (edgeTo' later body act m result z q).bind (edgesTo' later body act m result qs)
+
+
+def pointsTo' (m : M) (a : A) (body : Body String) (act : ActId) (result : Option Owned) :
+    List SourcePt → Stand T × Wit → Option (Stand T × Wit)
+  | [], x => some x
+  | q :: qs, x =>
+    (edgeWitness a act result x.2 q).bind fun w =>
+      (edgesTo' (witnessValuation secondCaseSource a act q w) body act m result
+        (route x.1.point 8 (SPt.of q)) x.1).bind fun z => pointsTo' m a body act result qs (z, w)
+
+
+def newTrail' (m : M) (a : A) (f : F) (pt : SourcePt) : Option Trail :=
+  let later := witnessValuation secondCaseSource a f.act pt { last := pt }
+  let history := ValidityDigest.ofTrace m.trace
+  (secondCaseProg[f.point.1]?).bind fun body =>
+    (entryTo later secondCaseSym secondCaseDerives f.act (entryOf pt.fn) m.store history).bind fun z =>
+      (edgesTo' later body f.act m none (route z.point 8 (SPt.of pt)) z).bind fun z =>
+        (readsTo secondCaseSym secondCaseDerives z m.store history).map fun z =>
+          { fn := f.point.1, body, act := f.act, store := m.store, history, stand := z, wit := { last := pt } }
+
+
+def moveTrail' (prev m : M) (a : A) (id : StrandId) (pt : SourcePt) (t : Trail) : Option Trail :=
+  (pointsTo' m a t.body t.act (resultAt prev id) (if t.wit.last == pt then [] else sourcePath t.wit.last pt)
+    (t.stand, t.wit)).bind fun x =>
+      (readsTo secondCaseSym secondCaseDerives x.1 m.store (ValidityDigest.ofTrace m.trace)).map fun z =>
+        { t with stand := z, wit := x.2 }
+
+
+def trailOf' (prev m : M) (records : ArrivalState Pt) (old : List Trail) (id : StrandId) (f : F) : Option Trail :=
+  (reading.readAt records id f m).bind fun a => (secondCasePointOf f.point).bind fun pt =>
+    match old.find? fun t => decide (t.act = f.act) with
+    | none => newTrail' m a f (sourcePoint pt)
+    | some t => moveTrail' prev m a id (sourcePoint pt) t
+
+
+def moveTrails' (prev m : M) (records : ArrivalState Pt) :
+    List (StrandId × F) → List Trail → Option (List Trail)
+  | [], ts => some ts
+  | (id, f) :: fs, ts =>
+    if returns f.point then moveTrails' prev m records fs ts else
+      (trailOf' prev m records ts id f).bind fun t =>
+        moveTrails' prev m records fs (t :: ts.filter fun t' => !decide (t'.act = f.act))
+
+
 def path (p : SPath) : String := String.join (p.map fun | .index x => s!"[{x}]" | s => s!".{s.key}")
 def act : Act T → String
   | .lit n .. => s!"lit {n}"
@@ -48,6 +125,15 @@ def supportWhy (h : HistoryOf T) (later : SValuation) (body : Body String) (id :
 def headerWhy (t enter : S) (h : HeaderInfo) (a : A) (v : SValuation) : String :=
   s!" headerPinned {headerPinned t enter h a v} unsettled {unsettled t enter a (HeaderInfo.pinnedAt h enter a v) (fun x => ((h.rootValues enter a).lookup x).isSome) []}"
 
+def unwrittenWhy (enter : S) (h : HeaderInfo) (a b : A) : String :=
+  s!" unwritten roots {enter.roots.map fun r => (r.1, match enter.formal? r.1 with
+    | some d => ((a.capture d).bind fun ref => (enter.tyOf r.2).bind fun ty =>
+        (captureContents a.store ref).bind fun o => (captureContents b.store ref).map fun x =>
+          s!"seen {(observedEach enter d (a.inputs d) a.entry ty (some x)).length} regions {(d.regions T (frozenIndex enter a.entry (a.inputs d) d) false).length} rows {d.rows.length} req {d.requirements.length} post {d.postconditions.length} overlays {overlaysB T (enter.projectionOf r.1).isSome ty (h.placesOf r.1) o x}").getD "absent"
+    | none => match (a.place r.1).bind a.store.get?, (a.place r.1).bind b.store.get? with
+      | some x, some y => s!"same {sameHeld (some x) (some y)}"
+      | x, y => s!"held {x.isSome} {y.isSome}")}"
+
 def edgeWhy (later : SValuation) (body : Body String) (id : ActId) (m : M) (result : Option Owned) (z : Stand T)
     (q : SPt) : String :=
   let h := historyAt m
@@ -70,7 +156,7 @@ def edgeWhy (later : SValuation) (body : Body String) (id : ActId) (m : M) (resu
             let inn := st.applyAll input.2
             s!" entered {enteredB body.row enter i x.1 x.2} binder {binderB i enter x.1 false} ends {endpointsB enter i x.1} cuts {headerCutsB body.row enter inn i x.1 x.2}" ++
             (match z.visit with
-              | some (_, prev) => s!" repeated {repeatedB body.row enter inn i prev x.1 x.2} binder {binderB i enter x.1 true} unwritten {unwrittenB enter i prev x.1} next {nextB enter i prev x.1} ends {endpointsB (nextBatchState inn i) i x.1}"
+              | some (_, prev) => s!" repeated {repeatedB body.row enter inn i prev x.1 x.2} binder {binderB i enter x.1 true} unwritten {unwrittenB enter i prev x.1}{unwrittenWhy enter i prev x.1} next {nextB enter i prev x.1} ends {endpointsB (nextBatchState inn i) i x.1}"
               | none => " no visit") ++ headerWhy t enter i x.1 x.2
           | none => ""
     | _, _, _ => " no state"
@@ -155,6 +241,8 @@ partial def run (m : M) (records : ArrivalState Pt) (ts : List Trail) (n : Nat) 
     let records := arrivalsInto reading.joinOf reading.preds reading.opens records (stepArrivals m x) x
     match moveTrails m x records (readyOf x) ts with
     | some us => run x records us (n + 1)
+    | none => match moveTrails' m x records (readyOf x) ts with
+    | some us => s!"PASSED OVER at {n + 1}{why m x records ts}\n" ++ run x records us (n + 1)
     | none => s!"FAILED at {n + 1}{why m x records ts}"
 
 #eval IO.println (
