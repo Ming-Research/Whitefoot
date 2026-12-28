@@ -484,9 +484,9 @@ theorem edgesReachArrivals
     keep.apart s f stm callersM o foundM framesM no state at_
   by_cases once : GoesAtOnce ctl
   · -- The strand goes on in the activation, and makes the releases it owes.
-    obtain ⟨st1, g1, callers, found1, mode1, frames1, act1⟩ := runs_after left.2.1 running row step once
-    obtain ⟨z, foundZ, _, framesZ, holds, kept⟩ :=
-      store_since (R := w.realized src env entryStart received) good found1 mode1 frames1 prior m ex sub1 live
+    obtain ⟨st1, g1, callers, found1, mode1, frames1, act1, plain⟩ := runs_after left.2.1 running row step once
+    obtain ⟨z, foundZ, _, framesZ, holds, _, kept⟩ :=
+      store_since (R := w.realized src env entryStart received) good found1 mode1 frames1 plain prior m ex sub1 live
         fun n rest sub size there => quiet n rest sub size g1 act1 there
     obtain rfl : stm = z := Option.some.inj (foundM.symm.trans foundZ)
     obtain rfl : f = g1 := (List.cons.inj (framesM.symm.trans framesZ)).1

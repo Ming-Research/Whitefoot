@@ -100,17 +100,13 @@ theorem consumed_operand {k : Nat} {e : Ev Ty} {s : SAccess Ty} (mem : s ∈ evA
       · exact (writes (coverName k) cov h).elim
       · cases h
   | call f args ws x tail =>
-    simp only [evAccesses, List.mem_append] at mem
-    rcases mem with h | h
-    · obtain ⟨y, hy, h⟩ := List.mem_flatMap.mp h
-      cases y with
-      | ref q => exact (res h).elim
-      | own l =>
-        obtain ⟨p, rfl, locs⟩ := leaf l h
-        exact ⟨p, List.mem_filterMap.mpr ⟨_, hy, rfl⟩, locs⟩
-    · split at h
-      · exact (writes (tempName "arg") _ h).elim
-      · cases h
+    simp only [evAccesses] at mem
+    obtain ⟨y, hy, h⟩ := List.mem_flatMap.mp mem
+    cases y with
+    | ref q => exact (res h).elim
+    | own l =>
+      obtain ⟨p, rfl, locs⟩ := leaf l h
+      exact ⟨p, List.mem_filterMap.mpr ⟨_, hy, rfl⟩, locs⟩
   | pop b x => exact absurd rfl (nopop b x)
   | read p =>
     simp only [evAccesses, List.mem_append] at mem
@@ -589,7 +585,7 @@ theorem no_pop {mid : List (Ev Ty)} {b : RPlace Ty} {x : String} (I : Inside d p
   obtain ⟨_, _, _, t, ty, _⟩ := pop_ready I.judged
   have shape := pop_shape (c := d.context) (a := d.after pre) (x := x) ty d.widths pre.length
   have size : (accs d pre (.pop b x)).length = (resolveAccesses d.widths d.context (d.after pre) b).length + 6 := by
-    rw [shape]
+    rw [accs, shape]
     simp
   have more : (nodeAccesses d.widths d.context d.input pre).length + (accs d pre (.pop b x)).length ≤
       (nodeAccesses d.widths d.context d.input (pre ++ .pop b x :: mid)).length := by
@@ -603,7 +599,7 @@ theorem no_pop {mid : List (Ev Ty)} {b : RPlace Ty} {x : String} (I : Inside d p
   obtain ⟨w, at_⟩ : ∃ w, (RowEvent.accesses d.events)[(nodeAccesses d.widths d.context d.input pre).length +
       ((resolveAccesses d.widths d.context (d.after pre) b).length + 4)]? = some w := ⟨_, List.getElem?_eq_getElem lt⟩
   obtain ⟨sb, s, events, index, kind, _, held⟩ := record_at d at_
-  rw [node_at I.split (by omega), shape, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+  rw [node_at I.split (by omega), accs, shape, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
     at index
   obtain rfl : itsAccess (d.after pre) .write (b.extend [.measure Layout.len]) = sb := Option.some.inj index
   obtain ⟨ev, mem, same⟩ := List.mem_filterMap.mp (List.mem_of_getElem? at_)
@@ -627,7 +623,7 @@ theorem no_pop {mid : List (Ev Ty)} {b : RPlace Ty} {x : String} (I : Inside d p
 /-- No read or consumption of a row that writes whole bindings overlaps a part
 of a binding that the row took before. -/
 theorem parts_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
-    (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (whole : ∀ w v, RowEvent.access w v ∈ d.events → w.kind = .write → w.place.path = [])
     (starts : d.row.attempt d.st.reach = .access acc value) (reads : acc.kind ≠ .write) {x : Access} {v : Option Held}
@@ -639,69 +635,51 @@ theorem parts_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements 
     List.mem_filterMap.mpr ⟨_, made, rfl⟩)
   obtain ⟨sb, s₂, _, index₂, kind₂, matched₂, _⟩ := record_at d at_
   have high : i < d.made := (List.getElem?_eq_some_iff.mp at_).1
-  cases ordinary : d.node.transfers with
-  | true =>
-    -- a transfer takes whole temporaries
-    exfalso
-    have mem := List.mem_of_getElem? index₂
-    rw [RowPart.transfer_accesses d ordinary] at mem
-    obtain ⟨j, _, mem⟩ := List.mem_flatMap.mp mem
-    have took : sb.kind = .consume := kind₂.symm.trans kind
-    unfold AttemptsRealized.passAccesses at mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · exact part (by rw [at_binding matched₂ rfl]; rfl)
-    · split at mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-      · rcases mem with rfl | rfl <;> cases took
-      · rw [mem] at took
-        cases took
-      · rw [mem] at took
-        cases took
-  | false =>
-    obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
-      nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
-    rw [Nat.zero_add] at inside
-    have eq : accs d pre e = left ++ sa :: right := inside
-    have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
-    have hold := partBoundariesHold C P Ty d transfers named ordinary
-    obtain ⟨I⟩ := inside_at d headers transfers named states ordinary hold split (by omega)
-    by_cases low : (RowEvent.accesses I.acc₁).length ≤ i
-    · exact event_apart I eq count T reads low at_ (by rw [kind]; simp)
-    rw [I.count₁, Nat.not_le] at low
-    have here : (nodeAccessesFrom d.widths d.context 0 d.input pre)[i]? = some sb := by
-      rw [split] at index₂
-      unfold nodeAccesses at index₂ low
-      rw [nodeAccessesFrom_append, List.getElem?_append_left low] at index₂
-      exact index₂
-    obtain ⟨pre₀, e₀, mid, l₀, r₀, split₀, inside₀, count₀⟩ := nodeAccesses_at d.widths d.context pre 0 d.input _ _ here
-    rw [Nat.zero_add] at inside₀
-    have count₀ : i = (nodeAccesses d.widths d.context d.input pre₀).length + l₀.length := count₀
-    have mem : sb ∈ accs d pre₀ e₀ := by
-      show sb ∈ evAccesses d.widths d.context (d.after pre₀) pre₀.length e₀
-      rw [show evAccesses d.widths d.context (d.after pre₀) pre₀.length e₀ = l₀ ++ sb :: r₀ from inside₀]
-      simp
-    have ends : e₀.endsStep = false := I.S.goes (by rw [split₀]; simp)
-    have split' : d.node.evs = pre₀ ++ e₀ :: (mid ++ e :: post) := by
-      rw [split, split₀]
-      simp
-    obtain ⟨I₀⟩ := inside_at d headers transfers named states ordinary hold split' (by omega)
-    have nopop : ∀ b y, e₀ ≠ .pop b y := by
-      rintro b y rfl
-      exact no_pop I₀ whole (mid := mid) (by rw [← split₀]; omega)
-    obtain ⟨p, moved, locs⟩ := consumed_operand mem (kind₂.symm.trans kind) ends nopop
-    obtain ⟨y, owned⟩ := moves_owned I₀ ends moved
-    have locs : sb.locs = [Loc.path p] := locs.trans (RowEditEvents.resolve_own owned)
-    obtain ⟨root, own, direct⟩ := RowOperands.ownRoot_some owned
-    have steps : p.steps.isEmpty = false := by
-      refine Bool.eq_false_iff.mpr fun empty => part ?_
-      obtain ⟨r, steps⟩ := p
-      obtain rfl : r = .binding y := root
-      obtain rfl : steps = [] := List.isEmpty_iff.mp empty
-      rw [at_binding (x := y) matched₂ locs]
-      rfl
-    have dead := moved_dead I₀.good.liveNodup split' moved steps owned
-    rw [← split₀] at dead
-    have away := event_off I own dead eq count T reads
-    exact ov_overlaps_of_root fun same => away (same.symm.trans (RowShape.path_root matched₂ locs root direct))
+  obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
+    nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+  rw [Nat.zero_add] at inside
+  have eq : accs d pre e = left ++ sa :: right := inside
+  have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
+  have hold := partBoundariesHold C P Ty d named
+  obtain ⟨I⟩ := inside_at d headers named states hold split (by omega)
+  by_cases low : (RowEvent.accesses I.acc₁).length ≤ i
+  · exact event_apart I eq count T reads low at_ (by rw [kind]; simp)
+  rw [I.count₁, Nat.not_le] at low
+  have here : (nodeAccessesFrom d.widths d.context 0 d.input pre)[i]? = some sb := by
+    rw [split] at index₂
+    unfold nodeAccesses at index₂ low
+    rw [nodeAccessesFrom_append, List.getElem?_append_left low] at index₂
+    exact index₂
+  obtain ⟨pre₀, e₀, mid, l₀, r₀, split₀, inside₀, count₀⟩ := nodeAccesses_at d.widths d.context pre 0 d.input _ _ here
+  rw [Nat.zero_add] at inside₀
+  have count₀ : i = (nodeAccesses d.widths d.context d.input pre₀).length + l₀.length := count₀
+  have mem : sb ∈ accs d pre₀ e₀ := by
+    show sb ∈ evAccesses d.widths d.context (d.after pre₀) pre₀.length e₀
+    rw [show evAccesses d.widths d.context (d.after pre₀) pre₀.length e₀ = l₀ ++ sb :: r₀ from inside₀]
+    simp
+  have ends : e₀.endsStep = false := I.S.goes (by rw [split₀]; simp)
+  have split' : d.node.evs = pre₀ ++ e₀ :: (mid ++ e :: post) := by
+    rw [split, split₀]
+    simp
+  obtain ⟨I₀⟩ := inside_at d headers named states hold split' (by omega)
+  have nopop : ∀ b y, e₀ ≠ .pop b y := by
+    rintro b y rfl
+    exact no_pop I₀ whole (mid := mid) (by rw [← split₀]; omega)
+  obtain ⟨p, moved, locs⟩ := consumed_operand mem (kind₂.symm.trans kind) ends nopop
+  obtain ⟨y, owned⟩ := moves_owned I₀ ends moved
+  have locs : sb.locs = [Loc.path p] := locs.trans (RowEditEvents.resolve_own owned)
+  obtain ⟨root, own, direct⟩ := RowOperands.ownRoot_some owned
+  have steps : p.steps.isEmpty = false := by
+    refine Bool.eq_false_iff.mpr fun empty => part ?_
+    obtain ⟨r, steps⟩ := p
+    obtain rfl : r = .binding y := root
+    obtain rfl : steps = [] := List.isEmpty_iff.mp empty
+    rw [at_binding (x := y) matched₂ locs]
+    rfl
+  have dead := moved_dead I₀.good.liveNodup split' moved steps owned
+  rw [← split₀] at dead
+  have away := event_off I own dead eq count T reads
+  exact ov_overlaps_of_root fun same => away (same.symm.trans (RowShape.path_root matched₂ locs root direct))
 
 end EventCut
 
@@ -727,7 +705,7 @@ theorem operands_apart_row (h : DescribePremises w permits src env entryStart re
   obtain ⟨value, starts, _⟩ := move.attempted
   exact EventCut.parts_apart
     (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.transfers h.ownership.named h.ownership.states (whole row u acc path) starts
+    (h.ownership.headers free) h.ownership.named h.ownership.states (whole row u acc path) starts
     reads made kind part
 
 /-! ## A row that writes whole bindings -/

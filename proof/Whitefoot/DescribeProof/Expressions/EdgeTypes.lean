@@ -51,7 +51,7 @@ theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : So
       cases mem
   have here : pos ∈ fnPositions fn := mem_bodyPositions hs
   have all := held_reads (body_derived reads hf) hs mem
-  refine ⟨fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩, fun x hx => Listed.typed_at here hs (all x hx).2.2, ?_⟩
+  refine ⟨fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩, fun x hx => Listed.typed_at here hs (all x hx).2.2.1, ?_⟩
   by_cases none_ : ∀ x ∈ mv.held, st.rootVer (binderName x.1 pos) = none
   · exact .inr none_
   · obtain ⟨x, some_⟩ := Classical.not_forall.1 none_

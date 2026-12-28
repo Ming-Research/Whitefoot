@@ -153,8 +153,9 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         obtain ⟨w, output⟩ := (evaluations I fuel).place _ _ take.path (acts, q) made
         split
         · next bs es hbs hes =>
-          refine hEdge _ _ _ _ following_site ((w.append (walks_flatten ?_)).append ?_)
-          · refine Formed.gives_mapM (P := Walks (sourceFixes sp f)) _ (fun ⟨fld, bd⟩ hx => ?_) bs hbs
+          refine hEdge _ _ _ _ following_site (walks_pairs w ?_ ?_)
+          · refine Formed.gives_mapM (P := fun l : Act σ × Act σ =>
+              Calm (sourceFixes sp f) l.1 ∧ Calm (sourceFixes sp f) l.2) _ (fun ⟨fld, bd⟩ hx => ?_) bs hbs
             obtain ⟨fb, hfb, kids⟩ := List.mem_filterMap.1 hx
             split at kids
             · next tf y tb hk =>
@@ -164,9 +165,9 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
               dsimp only at made'
               split at made'
               · cases made'
-                exact .calm trivial (walks_one clear)
+                exact ⟨trivial, clear⟩
               · cases made'
-                exact .calm trivial (walks_one clear)
+                exact ⟨trivial, clear⟩
               · cases made'
             · cases kids
           · split at hes
