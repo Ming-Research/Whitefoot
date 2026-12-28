@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.Returns.Taken
+import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.Follows
 import Whitefoot.StateProof.Selections
 
 /-!
@@ -34,7 +36,7 @@ private theorem above_path {r : Path}
     ParentAt s ⟨p.root, (p.path ++ r).take i⟩ := by
   rw [List.length_append] at lt
   by_cases h : i < p.path.length
-  · rw [List.take_append_of_le_length h.le]
+  · rw [List.take_append_of_le_length (Nat.le_of_lt h)]
     have present : (ownedAt s p).isSome = true := by
       by_cases nil : r = []
       · exact whole nil
@@ -100,5 +102,114 @@ theorem row_parents {src : RangeSource} {base : Option Place} {parent : Option H
       have shape := stored_shape alike (j + 1) (by simp only [List.length_cons]; omega)
       rw [List.take_succ_cons, projectRange_at, he] at shape
       exact shape
+
+private theorem selected_path {src : RangeSource} {base : Option Place} {parent : Option Held}
+    {w a : Owned} {c : Held} (sel : src.selected base parent c w = some a)
+    (mem : p ∈ heldPlaces c) : ∃ q, src.versionPath base parent p = some q := by
+  cases c with
+  | owned => cases mem
+  | ref b ks =>
+    have same := List.mem_singleton.mp (show p ∈ [b] from mem)
+    subst b
+    obtain ⟨q, hq, _⟩ := Option.bind_eq_some_iff.mp
+      (show (src.versionPath base parent p).bind w.at? = some a from sel)
+    exact ⟨q, hq⟩
+  | range b es ks =>
+    change src.contents base parent (some (.range b es ks)) (some w) = some a at sel
+    unfold RangeSource.contents at sel
+    have hlen : derefStep (.range b es ks) .len = some (.inr es.length) := rfl
+    simp only [Option.bind_eq_bind, Option.bind_some, hlen] at sel
+    obtain ⟨_, paths, _⟩ := Option.bind_eq_some_iff.mp sel
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (show p ∈ es from mem)
+    obtain ⟨q, found⟩ := some_of_mapM _ paths i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
+    exact ⟨q, by simpa only [derefStep, hi, Option.map_some] using found⟩
+
+/-- If the version path is just the number of a projected element, a
+reference through which it is written must name that element itself.
+No nonempty proper prefix of that path can denote a physical place. -/
+private theorem projected_here {src : RangeSource} {base : Option Place}
+    {b : RunBase} {es ks : List Place} {i : Nat} {x : String} {z : Place} {q : Path}
+    (pr : src.projection = some x) (apart : placesApart es = true)
+    (path : src.versionPath base (some (.range b es ks)) p = some [i])
+    (start : src.versionPath base (some (.range b es ks)) z = some q)
+    (covers : z.covers p = true) : z = p := by
+  have sep : Apart (.range b es ks) := by
+    intro b' es' ks' eq
+    cases eq
+    exact apart
+  have hp := path_range pr path
+  have hz := path_range pr start
+  obtain ⟨tail, eq⟩ := placeOf_order sep hz hp covers
+  cases q with
+  | nil => cases hz
+  | cons j r =>
+    have len := congrArg List.length eq
+    simp only [List.length_cons, List.length_nil, List.length_append] at len
+    have nil : tail = [] := List.length_eq_zero_iff.mp (by omega)
+    rw [nil, List.append_nil] at eq
+    rw [eq] at hp
+    exact Option.some.inj (hz.symm.trans hp)
+
+variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {info : CallInfo σ}
+
+private theorem projection_apart (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    {r ver x : String} {b : RunBase} {es ks : List Place} (root : st.rootVer r = some ver)
+    (pr : st.projectionOf r = some x)
+    (parent : (st.projectionOf r).bind (contentIn (evalAll σ v st)) = some (.range b es ks)) :
+    placesApart es = true := by
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, ver) (mem_of_lookup _ root)
+  have proj := pr
+  unfold State.projectionOf at pr
+  cases hf : st.formal? r with
+  | none => rw [hf] at pr; cases pr
+  | some d =>
+    have hx : d.capture = x := by
+      rw [hf] at pr
+      cases hm : d.mode with
+      | none => simp [hm, guard, option_failure] at pr
+      | some _ => simpa [hm, guard] using pr
+    unfold RootAgreement at agree
+    rw [hf] at agree
+    dsimp only at agree
+    obtain ⟨c, _, F⟩ := Iterations.formalParts_of laws agree
+    have cap := F.capture
+    rw [hx] at cap
+    rw [proj, Option.bind_some, cap] at parent
+    cases parent
+    have typed := F.held
+    simp only [captureTyped, Bool.and_eq_true] at typed
+    exact typed.1.2
+
+/-- The argument supplies the initial contents of the places it holds.
+The row itself supplies the rest of the path, including empty slots. -/
+theorem call_parents (laws : StateLaws σ) (cover : CoversUnder σ st a v)
+    (present : ∀ e ∈ callWrites σ info st.canon, ∀ c,
+      contentIn (evalAll σ v st) (st.canon e.1) = some c →
+      ∀ z ∈ heldPlaces c, (ownedAt a.store z).isSome = true) :
+    ∀ w ∈ callPlaces σ st info v a.store, ∀ i < w.2.path.length,
+      ParentAt a.store ⟨w.2.root, w.2.path.take i⟩ := by
+  rintro ⟨r, z⟩ hz
+  obtain ⟨e, he, t, _, rfl, among⟩ := mem_callPlaces.mp hz
+  cases hp : rowPlaces σ st v a.store e.1 t e.2 with
+  | none => rw [hp] at among; cases among
+  | some ps =>
+    rw [hp] at among
+    obtain ⟨c, ty, w, stored, target, hc, _, hw, hs, sel, places, each⟩ := rowPlaces_spec hp
+    obtain ⟨q, path, alike⟩ := each z among
+    refine row_parents hs path alike ?_
+    intro x b es ks i pr parent _ index
+    obtain ⟨ver, root, _⟩ := Option.bind_eq_some_iff.mp hw
+    have apart := projection_apart laws cover root pr parent
+    unfold RowRegion.places at places
+    dsimp only at places
+    obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
+    obtain ⟨part, _, physical⟩ := Extend.mapM_mem _ mapped z among
+    obtain ⟨u, hu, over⟩ := FollowsProof.physical_held physical
+    obtain ⟨l, start⟩ := selected_path sel hu
+    unfold pathOf at path
+    rw [parent, index] at path
+    rw [parent] at start
+    have eq := projected_here pr apart path start over
+    exact eq ▸ present e he c hc u hu
 
 end Kernel.DescribeProof.Returns
