@@ -313,62 +313,83 @@ def windows : StateSetting :=
     measureFacts := fun _ _ _ _ => []
     hasMeasure := fun ty m => source.hasMeasure ty "len" && (m == "len" || m == "pages.len") }
 
+/-- What the function requires of the measure `m` of `r^`: that `i` is below
+it, that it is not zero, which makes it known and does not bound `i`, or
+nothing. -/
+inductive WindowRequirement where
+  | bound
+  | nonempty
+  | nothing
+
+def WindowRequirement.clauses (m : String) : WindowRequirement → List Stated
+  | .bound => [.rel (.cmp .lt (.name "i") (.measure (.deref (.name "r")) m))]
+  | .nonempty => [.rel (.cmp .lt (.lit 64 false 0) (.measure (.deref (.name "r")) m))]
+  | .nothing => []
+
 inductive WindowVerdict where
   | accepted
   | missingBound
+  | unread
   | other
   deriving DecidableEq, Repr
 
 /-- What `judge` finds in the entry state of a function whose row is pure and
-that requires `i < r^.m` or requires nothing, for the measure `m`, with whether
-the state reads the referent's value and whether it knows the measure. The one
-missing bound is a strict bound by `m`. -/
-def windowVerdict (m : String) (judge : State windows → List SiteFault) (required : Bool) :
+that has the requirement, with whether the state reads the referent's value and
+whether it knows the measure. The one missing bound is a strict bound by `m`. -/
+def windowVerdict (m : String) (judge : State windows → List SiteFault) (required : WindowRequirement) :
     Option (Bool × Bool × WindowVerdict) := do
   let ref ← refTy (.array .u64 3)
-  let bound : Stated := .rel (.cmp .lt (.name "i") (.measure (.deref (.name "r")) m))
   let sig : EntrySig windows :=
     { fn := "f", params := [("r", ref, true), ("i", Whitefoot.Ty.int .u64, false)], ctx := {},
       contract := { params := ["r", "i"], result := "result", ensures := [],
-                    requires := if required then [bound] else [] } }
+                    requires := required.clauses m } }
   let st := stateAtEntry windows sig
   let verdict : WindowVerdict := match judge st with
     | [] => .accepted
     | [.obligation (.entails [] (.rel (.cmp .lt _ (.measure _ k))))] => if k == m then .missingBound else .other
+    | [.unread _] => .unread
     | _ => .other
   return (st.versionRead "r^" [], st.measureKnown "r^" [] m, verdict)
 
 /-- The subscript of `r^` by the parameter `i`. -/
-def windowSubscript : Bool → Option (Bool × Bool × WindowVerdict) :=
+def windowSubscript : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
   windowVerdict "len" fun st =>
     judgeSubscripts (ObligationProblem.derives (σ := windows)) st [.read "k" "i" []]
       ⟨.root "r^", [.index "k"]⟩
 
 /-- The same subscript through `p`, a local copy of the reference `r`. -/
-def referenceSubscript : Bool → Option (Bool × Bool × WindowVerdict) :=
+def referenceSubscript : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
   windowVerdict "len" fun st =>
     judgeSubscripts (ObligationProblem.derives (σ := windows)) st [.read "p" "r" [], .read "k" "i" []]
       ⟨.through "p", [.index "k"]⟩
 
 /-- The page of `r^` that the parameter `i` selects. -/
-def pageSelection : Bool → Option (Bool × Bool × WindowVerdict) :=
+def pageSelection : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
   windowVerdict "pages.len" fun st =>
     judgeRange (ObligationProblem.derives (σ := windows)) (st.applyAll [.read "k" "i" []]) "r^" [] (.page "k")
 
-/-- The problems of a use that the requirement makes accepted and that owes
-exactly its bound without it. -/
-def windowProblems (what : String) (use : Bool → Option (Bool × Bool × WindowVerdict)) : List String :=
-  FirstCaseCorners.problem (use true == some (false, true, .accepted))
-    s!"{what}, required: {repr (use true)}" ++
-  FirstCaseCorners.problem (use false == some (false, false, .missingBound))
-    s!"{what}, not required: {repr (use false)}"
+/-- The problems of a use that is accepted where its bound is required, that
+owes exactly this bound where the measure is known and does not bound the
+index, and whose verdict is `unknown` where nothing names the measure. -/
+def windowProblems (what : String) (unknown : WindowVerdict)
+    (use : WindowRequirement → Option (Bool × Bool × WindowVerdict)) : List String :=
+  FirstCaseCorners.problem (use .bound == some (false, true, .accepted))
+    s!"{what}, bound required: {repr (use .bound)}" ++
+  FirstCaseCorners.problem (use .nonempty == some (false, true, .missingBound))
+    s!"{what}, only the measure known: {repr (use .nonempty)}" ++
+  FirstCaseCorners.problem (use .nothing == some (false, false, unknown))
+    s!"{what}, nothing required: {repr (use .nothing)}"
 
-#eval FirstCaseCorners.expectNone "a length only a requirement knows" (windowProblems "a subscript" windowSubscript)
+#eval FirstCaseCorners.expectNone "a length only a requirement knows"
+  (windowProblems "a subscript" .missingBound windowSubscript)
 
+-- A read through a reference has no value where the state knows nothing of the
+-- place it names, so nothing states the bound there and the use is refused as
+-- unread.
 #eval FirstCaseCorners.expectNone "a length only a requirement knows, through a reference"
-  (windowProblems "a subscript through a reference" referenceSubscript)
+  (windowProblems "a subscript through a reference" .unread referenceSubscript)
 
 #eval FirstCaseCorners.expectNone "a page count only a requirement knows"
-  (windowProblems "a page selection" pageSelection)
+  (windowProblems "a page selection" .missingBound pageSelection)
 
 end StateJudgmentsProbe
