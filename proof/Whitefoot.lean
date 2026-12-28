@@ -1071,6 +1071,7 @@ import Whitefoot.CallProof.MemberLengths
 import Whitefoot.CallProof.MemberReleases
 import Whitefoot.CallProof.MemberOrigins
 import Whitefoot.CallProof.MemberLive
+import Whitefoot.CallProof.MemberResults
 import Whitefoot.CallProof.MemberClimb
 import Whitefoot.CallProof.MemberInitial
 import Whitefoot.CallProof.MemberExternal

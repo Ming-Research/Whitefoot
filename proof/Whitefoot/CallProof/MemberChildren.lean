@@ -73,32 +73,4 @@ theorem FullNode.recalled {m : Machine SourcePt} {fn : String} {i : Nat} {b : Bo
   exact ⟨bound, X, mem, root, mode, covers_same (fun R => (recall_self R).symm) cuts,
     l, hl, sel, (select_same (fun R => recall_self R) fr.act _ l.duringCall).trans selected, hits⟩
 
-/-- A result can be located at the turn of the call, without an
-outside-write hypothesis or a surviving child frame. -/
-theorem RowPremises.child_destination (R : RowPremises prog c r env ms p)
-    (L : MemberLaunch c env ms p j st g members cells next y k)
-    (first : fr.act = (y, 0))
-    (begins : BeginsAt c env (ms q) s' z fr (ms (q + 1)) child) (lt : q < p)
-    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
-    (at_ : AtNode prog r fr.point fn i f b) (qt : q ≤ t)
-    {d : Place} (passed : PassedTo c env r ms p (y, 0) t d)
-    (result : InResult (ms (q + 1)) child d) (w : Bool) :
-    FullNode prog r (ms q) fr ((ms q).store.recall (ms q).store fr.act) fn i b w d := by
-  obtain ⟨_, res, cov⟩ := result
-  rcases result_named R.run lt begins res with ⟨ctl, row, dest, mem, rfl⟩ | ⟨dest, mem, rfl⟩
-  · refine (R.node_written_at lt qt row at_ mem cov (first.symm ▸ passed) w
-      (Nat.le_refl q) (running_has row.1) ?_).recalled
-    rintro ⟨u, m, _, _, _, after, pre, _⟩
-    unfold Precedes at pre
-    omega
-  · have qp := Nat.le_of_lt lt
-    have jq : j < q := begun_later R.run L.begins.begins L.begins.lt .self qp
-      (first ▸ running_allocated begins.running)
-    obtain ⟨hy, hh⟩ := running_mem begins.running
-    have start : BeginsAt c env (ms j) st.id st g (ms (j + 1)) fr.act :=
-      first.symm ▸ L.begins.begins
-    have named := (kept R.run q qp z hy).dests fr hh dest mem j st.id st g jq start
-    rw [first] at named
-    exact (L.noResult R.run ⟨_, named, cov⟩).elim
-
 end Kernel.CallProof
