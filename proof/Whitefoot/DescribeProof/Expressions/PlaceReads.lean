@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.ListedRuns
 import Whitefoot.DescribeProof.Expressions.PlacesJoined
 
 /-!
@@ -94,7 +95,8 @@ theorem own_fits (laws : StateLaws σ) {a : ArrivalAt σ} {v : SValuation} (cove
   have content : contentIn (evalAll σ v st) ver = some (.owned V) :=
     (own_version covers own at_ver here).symm.trans (ownedAt_get above)
   have whole : σ.typed V base = true := own_read_base covers own at_ver typed V (contentValue_of content)
-  exact selected_typed laws ⟨V, above, typedHeld_of_typed laws whole⟩ selected
+  have there : ReferentThere σ a.store base (.ref p0) := ⟨V, above, typedHeld_of_typed laws whole⟩
+  exact selected_typed laws there selected
     (by rw [pathTy_canonical]; exact leads) got
 
 /-- A value read at a place its acts name is of the type the read gives its name. -/
@@ -280,7 +282,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
   have cut := foundCut_of given rfl walked found edge_ placed taken beside
   have ordinary : at_.through = none → ∀ r, at_.root = some r → (st.applyAll as).formal? r = none :=
     fun none_ r root => (root_ordinary given found edge_ placed taken none_ root).1
-  have typedAfter : TypedAfter rd (st.applyAll as) [act] (atomExpr (.node "atom" [.node "place" ps])) name := by
+  have typedAfter : TypedAfter rd (st.applyAll as) [act] (atomExpr (.node "atom" [.node "place" ps])) x := by
     intro t is
     have node := typedAfter t is
     rw [State.applyAll_append] at node
@@ -305,14 +307,14 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
     obtain ⟨named, reads⟩ := names v holds covers
     exact read_fits prem.laws well reading formed covers named reads got
   | none =>
-    obtain ⟨taken', named⟩ := named_after (st := st.applyAll as) (act := act) (name := name) (a := c) (prior := out)
+    obtain ⟨taken', named⟩ := named_after (st := st.applyAll as) (act := act) (name := x) (a := c) (prior := out)
       (h := h) fun v ⟨u, holds, before, _⟩ covers => by
         obtain ⟨none_, r, root, path, place⟩ :=
           facts.whole prem.laws cut use holds before (value u holds before).1 there value_
         obtain ⟨own, _, at_place⟩ := root_ordinary given found edge_ placed taken none_ root
         have at_place := at_place u holds before
         obtain ⟨ver, version⟩ := Option.isSome_iff_exists.1 (use.1 none_ r root)
-        have is : act = .read name r [] := by
+        have is : act = .read x r [] := by
           simp only [PlaceAt.reading, root, path, Option.some.injEq] at reading
           exact reading.symm
         rw [is] at formed ⊢
