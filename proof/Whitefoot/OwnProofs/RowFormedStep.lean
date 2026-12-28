@@ -539,6 +539,7 @@ theorem holes_eq (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
   rw [boundaryHoles_nil d split, waiting_none d.toRowRun noBegin]
   rfl
 
+omit [DecidableEq Ty] in
 /-- A place that fits its type under no hole of its own holds an owned value. -/
 theorem owns_of_fit {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place} {L : List Place}
     (h : holdsFitExcept tc s t q L = true) (no : (exemptUnder q L).contains [] = false) : s.ownsValue q = true := by
