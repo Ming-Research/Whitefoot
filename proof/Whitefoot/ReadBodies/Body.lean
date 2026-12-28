@@ -271,7 +271,7 @@ def rowSteps (I : ChapterInput) : MT → List Tree → List RowStep
 and its effect row, from the declaration's record and the row its tree
 writes. -/
 def signatureOf (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (I : ChapterInput) (i : Modules.Inst)
-    (decl : Tree) : Option (Body Ty) := do
+    (decl : Tree) : Option (Body Kernel.Ty) := do
   let (m, f, d) ← Modules.definitionOf p i.fn
   let sc := NameScope.of pr l3 p m f d
   let (σ, ρ) ← instanceArgs I.inv (typeBinders d.header.generics).length i.tys
@@ -292,6 +292,6 @@ def signatureOf (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (I :
       | t => t
     return ({ cat := if hasLeaf e.kids "writes" then .writes else .reads
               path := { param := x.text, steps := rowSteps I below path.kids.tail } } : RowEntry)
-  return { params, results, row }
+  return ({ params, results, row } : Body Kernel.Ty)
 
 end Kernel.ReadBodies

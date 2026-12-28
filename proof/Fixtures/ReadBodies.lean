@@ -1,0 +1,183 @@
+import Fixtures.ReadBodyTypes
+import Fixtures.RowsAgainstRealization
+import Whitefoot.ReadBodies.Body
+
+/-!
+# The bodies read from sources
+
+The first case's bodies, read from its source, are the hand-written ones up to
+the numbers of their nodes. The other programs are small sources whose types
+come from their declaration's records; each is read whole, has the form chapter
+7 asks of a program, and gets the verdict chapter 7 of the specification gives
+it.
+-/
+
+namespace Kernel.ReadBodies.Fixtures
+
+open Kernel
+open Kernel.Modules.Fixtures (fixtureParams l3Fixture rootMod)
+open Kernel.Modules.Fixtures.Forms (programOf itemsOf headText mainText)
+open OwnFixture (expectEq expectNone)
+
+deriving instance BEq, Repr for Leaf, Src, Arg, AtomicHead, Ev, ClauseRead, Node
+
+/-! ## The first case -/
+
+/-- A type for each name of the first case, whose starting calls and atomic
+statements the records do not hold. -/
+def firstTypes : BodyTypes String where
+  binding _ x := names.lookup x
+  place _ p n := (p.tokens.head?.bind fun x => names.lookup x.text).map fun t => if n == 0 then t else (t.1, .own)
+  atom _ a := match a.kids with
+    | [.leaf t] => some (if t.text == "0_u8" then "u8" else "u64", .own)
+    | _ => some ("u64", .own)
+  expr _ _ := some ("std::process::ExitStatus", .own)
+  field _ _ := none
+  variant _ _ := none
+  measure _ _ := none
+where
+  names : List (String × (String × BindMode)) :=
+    [("cell", ("Shared<u64>", .own)), ("index", ("u64", .own)), ("handle", ("Shared<u64>", .own)),
+     ("pending", ("unit", .own)), ("value", ("u64", .ref))]
+
+def firstInputs : Inputs String where
+  prm := firstCaseParams
+  src := firstCaseSource
+  tc := firstCaseCells
+  types _ := some firstTypes
+  sigs := [("main", { results := ["std::process::ExitStatus"] }),
+    ("wait_until_set", { params := [("cell", "Shared<u64>", .own)], results := ["unit"] })]
+
+def showUnread (us : List UnreadPoint) : String :=
+  "; ".intercalate (us.map fun u => s!"{u.fn} {u.pos} {u.phase}: {reprStr u.why}")
+
+/-- An event as the hand-written bodies write it: they hold a host operation's
+result as the value the run gives, which chapter 7 does not know. -/
+def valueWritten : Ev String → Ev String
+  | .init x (.op "std::process::ExitStatus" _) => .init x (.leaf (.lit (exitStatusValue 0)))
+  | e => e
+
+/-- Where the read bodies differ from the hand-written ones, node by node at
+each point. What the relations read is compared apart. -/
+def firstDifferences : List String :=
+  match readBodies firstInputs with
+  | .error us => [showUnread us]
+  | .ok r =>
+    (if (r.prog.map (·.nodes.length)) == firstCaseBodies.map (·.nodes.length) then [] else ["the number of nodes"]) ++
+    ((r.prog.zip firstCaseBodies).flatMap fun (a, b) =>
+      (if a.params == b.params && a.locals == b.locals && a.results == b.results && a.row == b.row &&
+          a.consts == b.consts && a.syms == b.syms && a.rowCalls == b.rowCalls then [] else
+        [s!"the declarations: {reprStr a.locals} {reprStr a.syms}"])) ++
+    firstCaseNodes.flatMap fun (pt, (fn, j)) =>
+      match r.bodyNode pt with
+      | none => [s!"no node at {pt.fn} {pt.pos} {pt.phase}"]
+      | some (fn', j') =>
+        let to := fun (k : Nat) => (firstCaseNodes.find? fun x => x.2 == (fn, k)).bind fun x => (r.bodyNode x.1).map (·.2)
+        match (r.prog[fn']?).bind (·.nodes[j']?), (firstCaseBodies[fn]?).bind (·.nodes[j]?) with
+        | some a, some b =>
+          let edges := b.succ ++ b.back.toList
+          if fn' == fn && a.evs.map valueWritten == b.evs && a.counted == b.counted &&
+              (a.succ ++ a.back.toList).map some == edges.map to && a.back.isSome == b.back.isSome then []
+          else [s!"{pt.fn} {pt.pos} {pt.phase}: {reprStr a}"]
+        | _, _ => ["a node outside its body"]
+
+#eval expectNone "the first case's bodies" firstDifferences
+
+/-- A program's bodies fail none of the forms chapter 7 asks of them. -/
+def unformed {T : Type} [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T) : List String :=
+  let pr := fun _ _ _ => true
+  (if programNodesFormed tc pr prog then [] else ["nodes"]) ++
+  (if prog.all (·.edgesFormed) then [] else ["edges"]) ++
+  (if scopesClosed tc pr prog then [] else ["scopes"]) ++
+  (if resultsLandDead tc pr prog then [] else ["results"]) ++
+  (if rowsOnRefParams prog then [] else ["rows"]) ++
+  (if prog.all (·.atomicsFormed) then [] else ["atomics"]) ++
+  (if hostsFormed prog then [] else ["hosts"]) ++
+  (if writesFromRows prog then [] else ["written paths"])
+
+#eval expectNone "the form of the first case" <| match readBodies firstInputs with
+  | .error us => [showUnread us]
+  | .ok r => unformed firstCaseCells r.prog
+
+/-! ## Programs with their records -/
+
+/-- Resolution for the small programs: their own functions and constructions,
+the exchange and the operation table. -/
+def params : RowParams :=
+  { secondCaseParams with
+    callee := fun src path =>
+      match src.expand path with
+      | [n] =>
+        if (src.fn? n).isSome then .function n
+        else if n == "swap" then .exchange
+        else if let some fs := src.structs.lookup n then .construction 0 fs
+        else if n == "Ok" || n == "Err" then .construction (if n == "Ok" then 0 else 1) [if n == "Ok" then "value" else "error"]
+        else
+          match src.enums.findSome? fun (_, vs) => ((List.range vs.length).zip vs).find? (·.2.1 == n) with
+          | some (k, _, fs) => .construction k fs
+          | none => .operation n
+      | p => .operation ("::".intercalate p)
+    discarded := fun _ g => some (g.results.map fun _ => secondCaseWalk) }
+
+/-- What a source's bodies are read from, `main` first. -/
+def inputsOf (text : String) : Option (Inputs Ty) := do
+  let p := programOf text
+  let I := cellsOf p
+  let items := itemsOf (headText ++ text ++ mainText)
+  let src := readSource (.node "program" items)
+  let inst := fun (n : String) => (⟨.decl rootMod n, [], []⟩ : Modules.Inst)
+  let fns := src.fns.filter (·.name == "main") ++ src.fns.filter (·.name != "main")
+  let sigs ← fns.mapM fun f => do
+    let d ← src.fnDecl? f.name
+    let b ← signatureOf fixtureParams l3Fixture p I (inst f.name) d
+    return (f.name, b)
+  return { prm := params, src, tc := I.cells, sigs
+           types := fun n => (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body }
+
+/-- What reading a program gives: the rules of its rejections, or what keeps
+it from a verdict. -/
+def verdictOf (text : String) : List String :=
+  match inputsOf text with
+  | none => ["no signatures"]
+  | some inp =>
+    match readBodies inp with
+    | .error us => [showUnread us]
+    | .ok r =>
+      let rules := (checkOwnership inp.tc (fun _ _ _ => true) r.prog).map (·.rule)
+      if rules.isEmpty then (unformed inp.tc r.prog).map ("form: " ++ ·) else rules.eraseDups
+
+/-- A program by what it shows, its text and the rules that reject it. -/
+abbrev Program := String × String × List String
+
+/-- One function of each statement and expression form. -/
+def forms : List Program := [
+  ("arithmetic", "fn f(a: u64, b: u64) -> result: u64 pure { let c = a +wrap b; return c; }", []),
+  ("a conditional", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { let b = a; } else { let c = 2_u64; } return a; }", []),
+  ("a chained conditional", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return 1_u64; } else if a < 2_u64 { return 2_u64; } return a; }", []),
+  ("an empty branch", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { } return a; }", []),
+  ("a value conditional", "fn f(a: u64) -> result: u64 pure { let c = if a < 1_u64 { give 1_u64; } else { let d = a; give d; }; return c; }", []),
+  ("assignments", "fn f(a: u64) -> result: u64 pure { let c = a; set c = 3_u64; set c = c +wrap a; return c; }", []),
+  ("a construction and its fields", "struct Pair { left: u64; right: u64; } fn f(a: u64) -> result: u64 pure { let p = Pair(left: a, right: 2_u64); set p.left = p.right; return p.left; }", []),
+  ("a destructuring", "struct Pair { left: u64; right: u64; } fn f(p: Pair) -> result: u64 pure { let Pair(left: l, ..) = move p; return l; }", []),
+  ("a match", "enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: Shape) -> result: u64 pure { match move s { Dot() => { return 1_u64; } Rect(w: k, h: m) => { let z = k; return m; } } }", []),
+  ("a match through a reference", "enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: &Shape) -> result: u64 reads(s) { match s^ { Dot() => { } Rect(w: k, h: m) => { let z = k^; } } return 1_u64; }", []),
+  ("a match on an integer", "fn f(a: u64) -> result: u64 pure { match a { 0_u64 => { return 1_u64; } _ => { } } return a; }", []),
+  ("a counted loop", "fn f(n: u64) -> result: u64 pure { let s = 0_u64; for (i in 0_u64 .. n) { set s = s +wrap i; } return s; }", []),
+  ("an empty counted loop", "fn f(n: u64) -> result: u64 pure { for (i in 0_u64 .. n) { } return n; }", []),
+  ("a loop with a break and a continue", "fn f(n: u64) -> result: u64 pure { let s = 0_u64; loop { if s < n { let t = s; set s = s +wrap 1_u64; continue; } break; } return s; }", []),
+  ("nested loops", "fn f(n: u64) -> result: u64 pure { loop @outer { for (i in 0_u64 .. n) { if i == 3_u64 { break @outer; } } } return n; }", []),
+  ("a loop that does not end", "fn f(n: u64) -> result: u64 pure { loop { } }", []),
+  ("calls", "fn g(a: u64) -> result: u64 pure { return a; } fn f(a: u64) -> result: u64 pure { let b = g(a: a); g(a: b); return g(a: b); }", []),
+  ("a call in a test", "fn g(a: u64) -> result: Bool pure { return a < 1_u64; } fn f(a: u64) -> result: u64 pure { if g(a: a) { return 1_u64; } return a; }", []),
+  ("a result list", "fn g(a: u64) -> (x: u64, y: u64) pure { return a, 2_u64; } fn f(a: u64) -> result: u64 pure { let (b, c) = g(a: a); return b +wrap c; }", []),
+  ("a call through a reference", "fn g(p: &u64) -> result: unit reads(p), writes(p) { set p^ = 1_u64; return unit; } fn f(a: u64) -> result: u64 pure { let b = a; g(p: &b); let r = &b; g(p: r); return b; }", []),
+  ("an exchange", "fn f(a: u64) -> result: u64 pure { let b = a; let c = 2_u64; swap(first: &b, second: &c); return b; }", []),
+  ("array elements", "fn f(xs: &Array<u64, 4>, i: u64) -> result: u64 reads(xs), writes(xs) { set xs^[i] = xs^[0_u64]; return xs^[i]; }", []),
+  ("a self-tail call", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return a; } let b = a -wrap 1_u64; return musttail f(a: b); }", []),
+  ("a rebound reference", "fn f(a: u64) -> result: u64 pure { let b = a; let c = a; let r = &b; if a < 1_u64 { set r = &c; } return r^; }", [])]
+
+#eval expectNone "programs whose reading or verdict is not the specification's" <| forms.filterMap fun (what, text, rules) =>
+  let v := verdictOf text
+  if v == rules then none else some s!"{what}: {v}\n"
+
+end Kernel.ReadBodies.Fixtures

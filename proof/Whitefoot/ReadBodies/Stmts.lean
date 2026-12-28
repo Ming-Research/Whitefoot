@@ -370,7 +370,7 @@ def outcomes (at_ : At Ty) (x : String) (l : Leaf Ty) (t : Ty) (taken : List Str
   finish [.part (n + 1), .part (n + 2)]
   -- The success is the variant whose payload the binding takes.
   let (xt, _) ← need (at_.types.binding at_.pos x) (.untyped s!"the binding {x}")
-  let ok ← need (["Ok", "Some"].findSome? fun v => at_.types.variant t v) (.untyped "a propagation's success")
+  let ok ← need (at_.types.variant t "Ok") (.untyped "a propagation's success")
   declare (binderName x at_.pos) xt .own
   emit (.select l ok.1 [(binderName x at_.pos, 0)] [])
   go at_ at_.next taken
