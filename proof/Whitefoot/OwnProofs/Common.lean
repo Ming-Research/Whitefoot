@@ -1012,11 +1012,12 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
   exact hk
 
-/-- `capturesKept_of_realizes` at a step of a strand. -/
+/-- Transport on the selected strand edge. -/
 theorem capturesKept_step {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
     {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val)
-    (m m' : Machine P) (s t t' : StrandId) (st st' : Strand P) (g g' : Frame P)
+    {val : Machine P → Frame P → Valuation}
+    (m m' : Machine P) (s : StrandId) (h : CapturesKeptOn c env tc pr prog nodeOf val m m' (.strand s))
+    (t t' : StrandId) (st st' : Strand P) (g g' : Frame P)
     (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m')
     (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st') (act : g'.act = g.act) :
     (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
@@ -1030,7 +1031,7 @@ theorem capturesKept_step {C P : Type} [Code C P] {c : C} {env : Env} {tc : Type
       HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
       val m' g' = val m g) :=
-  capturesKept_of_realizes h m m' (.strand s) t t' st st' g g' reach (fun e => by cases e) step hst hg hst' act
+  h t t' st st' g g' reach (fun e => by cases e) step hst hg hst' act
 
 /-! ## Valuations that agree on the symbols read -/
 

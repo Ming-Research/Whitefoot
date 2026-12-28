@@ -535,7 +535,7 @@ end Rows
 and its resume do. -/
 theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R m) {s : StrandId}
     {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m')
-    (after : R.EntryNodes m' ∧ m'.statementsLive) (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (after : R.Edge m (.strand s) m') (hss : stepStrand R.code R.env m s = .next m₂ e)
     (later : m₂.statementsLive)
     (call : ∀ st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       RunningFrame R.code R.env m s st f → st.frames = f :: callers →
@@ -653,8 +653,8 @@ theorem callerFit (reach : R.Reached m) (run : R.AgreedRun m) : CallerFit R m :=
 
 /-- A step keeps the caller's storage, if the steps of a host call do: the
 call, the host's production of its outcome and the resume. -/
-theorem steps_kept (reach : R.Reached m) {m' : Machine P} (after : R.EntryNodes m' ∧ m'.statementsLive) (run : R.AgreedRun m)
-    {src : StepSource} (step : stepAt R.code R.env m src = some m')
+theorem steps_kept (reach : R.Reached m) {m' : Machine P} {src : StepSource} (after : R.Edge m src m') (run : R.AgreedRun m)
+    (step : stepAt R.code R.env m src = some m')
     (call : ∀ s st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       RunningFrame R.code R.env m s st f → st.frames = f :: callers →
       R.result m st f = .ok store evs (.host name args waits d ws n) → CallerFit R m')
@@ -681,7 +681,7 @@ theorem steps_kept (reach : R.Reached m) {m' : Machine P} (after : R.EntryNodes 
       rw [eq] at fit
       exact carry (x := commit u e) rfl rfl fit
     have now := step_kept reach run (callerFit reach run) taken after hu
-      (by rw [eq] at after; exact after.2)
+      (by rw [eq] at after; exact after.live)
       (fun st f callers store evs name args waits d ws n from_ running stack res =>
         back (call s st f callers store evs name args waits d ws n from_ running stack res))
       fun st from_ owes waits => back (resume s st from_ owes waits)

@@ -389,7 +389,7 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
   exact ⟨(StateRuns.top_frame reach run).1.symm.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
 
 /-- The saved call as a fact of the induction over a run. -/
-private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
+private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceFacts where
   At u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True

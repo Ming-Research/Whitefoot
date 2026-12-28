@@ -309,7 +309,7 @@ theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (form
 def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bool)
     (named : programPlacesNamed R.tc R.pr R.prog = true)
     (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true)
-    (counted : RangesCounted R.code R.env) : FrameSteps.Tracking R R.facts where
+    (counted : RangesCounted R.code R.env) : FrameSteps.Tracking R R.SourceFacts where
   At u t _ g _ := RecordedAt R runs u t g
   Wait u t _ g _ := RecordedAt R runs u t g
   Closed _ := True

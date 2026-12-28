@@ -1204,7 +1204,7 @@ end Waits
 /-- A step of a strand keeps the fit of the states strands hold, if the step
 of a host call and its resume do. -/
 theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m) {s : StrandId}
-    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m') (after : R.EntryNodes m' ∧ m'.statementsLive)
+    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m') (after : R.Edge m (.strand s) m')
     (hss : stepStrand R.code R.env m s = .next m₂ e) (later : m₂.statementsLive)
     (call : ∀ st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       RunningFrame R.code R.env m s st f → st.frames = f :: callers →
@@ -1261,8 +1261,7 @@ theorem reaches_of_agreed (run : R.AgreedRun m) : Reaches R.code R.env (Machine.
 
 /-- A step keeps the fit of the states strands hold, if the steps of a host
 call do: the call, the host's production of its outcome and the resume. -/
-theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.EntryNodes m' ∧ m'.statementsLive) (run : R.AgreedRun m)
-    {src : StepSource}
+theorem steps_fit (reach : R.Reached m) {m' : Machine P} {src : StepSource} (after : R.Edge m src m') (run : R.AgreedRun m)
     (step : stepAt R.code R.env m src = some m')
     (call : ∀ s st f callers store evs name args waits d ws n, R.StepFrom m s st m' →
       RunningFrame R.code R.env m s st f → st.frames = f :: callers →
@@ -1289,7 +1288,7 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.EntryNodes m
       rw [eq] at fit
       exact carry (x := commit u e) rfl rfl fit
     have now := step_fit reach run run.fits taken after hu
-      (by rw [eq] at after; exact after.2)
+      (by rw [eq] at after; exact after.live)
       (fun st f callers store evs name args waits d ws n from_ running stack res =>
         back (call s st f callers store evs name args waits d ws n from_ running stack res))
       fun st from_ owes waits => back (resume s st from_ owes waits)

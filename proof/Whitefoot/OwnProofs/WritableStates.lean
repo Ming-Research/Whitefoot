@@ -581,7 +581,7 @@ private theorem tail_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
 /-- The fact as one of the induction over a run. It reads the points of the
 frames below and no holding. -/
 def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) :
-    FrameSteps.Tracking R R.facts where
+    FrameSteps.Tracking R R.SourceFacts where
   At u t _ g rest := Kept R u t g rest
   Wait _ _ _ _ _ := True
   Closed _ := True

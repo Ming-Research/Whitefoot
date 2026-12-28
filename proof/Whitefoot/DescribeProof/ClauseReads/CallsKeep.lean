@@ -39,7 +39,7 @@ theorem stepFrom_of (reach : R.Reached m) (next : R.Reached m') (step : stepBy R
   obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
   have run := allAgree_of_agreeing returnAgrees R m reach
-  exact ⟨st, reach, run.agree, found, step, run.share, run, next.entryNodes, next.statementsLive⟩
+  exact ⟨st, reach, run.agree, found, step, run.share, run, next.edge⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- While a call is under way its strand has more frames than those that wait. -/

@@ -431,8 +431,8 @@ next agrees at the machine reached under its own valuation where it agrees
 there under the valuation the frame `f` of its activation had at the machine
 the step starts from (`CapturesKept`). -/
 theorem frameAgreesAt_of_valued {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {f f' : Frame P} {callers rest : List (Frame P)}
+    (hreal : R.Carries m (.strand s) m')
     (hreach : Reaches R.code R.env (Machine.start R.code) m) (hstep : stepBy R.code R.env m s = some m')
     (hst : m.strand? t = some st) (hfr : st.frames = f :: callers) (hst' : m'.strand? t' = some st')
     (hfr' : st'.frames = f' :: rest) (hact : f'.act = f.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
@@ -450,8 +450,8 @@ with every frame valued as at the machine the step starts from
 (`Realized.valuedAt`): a step keeps every symbol of a frame that waits
 (`CapturesKept`). -/
 theorem suspendedAgree_after {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {f f' : Frame P} {callers : List (Frame P)}
+    (hreal : R.Carries m (.strand s) m')
     (hreach : Reaches R.code R.env (Machine.start R.code) m) (hstep : stepBy R.code R.env m s = some m')
     (hst : m.strand? t = some st) (hfr : st.frames = f :: callers) (hst' : m'.strand? t' = some st')
     (hfr' : st'.frames = f' :: callers) (frames : List (Frame P)) (holes : List Place) :
@@ -459,7 +459,7 @@ theorem suspendedAgree_after {R : Realized C P Ty}
   refine Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') (frames := frames) rfl rfl
     holes f' callers ?_
   intro g hg
-  exact (capturesKept_step hreal m m' s t t' st st' g g hreach hstep hst
+  exact (capturesKept_step m m' s hreal t t' st st' g g hreach hstep hst
     (by rw [hfr]; exact List.mem_cons_of_mem _ hg) hst' rfl).2.2 f callers f' callers hfr hg hfr' hg
 
 end

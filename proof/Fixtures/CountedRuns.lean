@@ -137,7 +137,7 @@ private theorem startArrives (source : full.Reached beforeStart) :
         full.FrameAgreesAt beforeBegin st.frames f [] [] := by
   have live := (statementObjectsLiveB_iff beforeBegin).mp (by decide +kernel)
   have run := agreedRun_step returnAgrees full beforeStart beforeBegin (.strand []) source
-    (firstEntries full rfl _) live (allAgree_of_agreeing returnAgrees full beforeStart source)
+    ⟨capturesKept_of_realizes source.1 _ _ _, firstEntries full rfl _, live⟩ (allAgree_of_agreeing returnAgrees full beforeStart source)
     (rootStep 4 (by decide +kernel))
   exact ⟨run, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
 

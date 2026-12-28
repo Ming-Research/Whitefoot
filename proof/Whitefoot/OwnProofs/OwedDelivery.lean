@@ -290,10 +290,10 @@ theorem stack_agrees (h : R.StepFrom m s st m') : R.StackAgrees m' [] [] st.fram
     exact ⟨i, last⟩
   rw [L.frames] at running types waits ⊢
   refine ⟨?_, ?_⟩
-  · refine frameAgreesAt_of_valued reach.1 reach.2.2.1 step found L.frames (L.own h) L.frames rfl L.point L.body state ?_
+  · refine frameAgreesAt_of_valued h.carries reach.2.2.1 step found L.frames (L.own h) L.frames rfl L.point L.body state ?_
     rw [types]
     exact running
-  · exact (suspendedAgree_after reach.1 reach.2.2.1 step found L.frames (L.own h) L.frames _ _).mp waits
+  · exact (suspendedAgree_after h.carries reach.2.2.1 step found L.frames (L.own h) L.frames _ _).mp waits
 
 /-! ## The shared targets -/
 

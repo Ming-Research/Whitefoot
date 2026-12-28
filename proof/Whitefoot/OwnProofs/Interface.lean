@@ -1260,20 +1260,35 @@ theorem AgreedRun.fits {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m)
     exact ⟨fun _ _ _ _ _ _ _ ho => (by cases ho), fun _ set => (by cases set)⟩
   | step _ _ _ _ _ fits => exact fits.1
 
+/-- Evidence available on crossing this particular edge, before the
+destination supplies a row or answers. -/
+structure Edge (R : Realized C P Ty) (m : Machine P) (src : StepSource) (n : Machine P) : Prop where
+  captures : R.Carries m src n
+  entries : R.EntryNodes n
+  live : n.statementsLive
+
+theorem ReachedWith.edge {R : Realized C P Ty} {m n : Machine P} {src : StepSource}
+    (h : R.Reached n) : R.Edge m src n :=
+  ⟨capturesKept_of_realizes h.1 m n src, h.entryNodes, h.statementsLive⟩
+
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
 invariants hold, as at every machine before it (`AgreedRun`). The destination
 needs only its entry witnesses and liveness, independent of its outgoing row. -/
 def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
-    R.AgreedRun m ∧ R.EntryNodes m' ∧ m'.statementsLive
+    R.AgreedRun m ∧ R.Edge m (.strand s) m'
 
 theorem StepFrom.entryNodes {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : R.EntryNodes m' :=
-  h.2.2.2.2.2.2.1
+  h.2.2.2.2.2.2.entries
+
+theorem StepFrom.carries {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : R.Carries m (.strand s) m' :=
+  h.2.2.2.2.2.2.captures
 
 theorem StepFrom.next_live {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : m'.statementsLive :=
-  h.2.2.2.2.2.2.2
+  h.2.2.2.2.2.2.live
 
 /-- Structural facts do not need the next row's machine facts. -/
 theorem StepFrom.next_reached {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
@@ -1379,8 +1394,8 @@ with the state on entry to its node under the valuation the frame of its
 activation had in the machine the step starts from agrees with it under the
 next machine's valuation (`CapturesKept`, `frameAgrees_of_carried`). -/
 theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     {m m' : Machine P} {s t t' : StrandId} {st st' : Strand P} {g g' : Frame P} {rest : List (Frame P)}
+    (hreal : R.Carries m (.strand s) m')
     (hreach : Reaches R.code R.env (Machine.start R.code) m) (hstep : stepBy R.code R.env m s = some m')
     (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st')
     (hfr : st'.frames = g' :: rest) (hact : g'.act = g.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
@@ -1389,7 +1404,7 @@ theorem frameAgrees_of_capturesKept {R : Realized C P Ty}
     (h : frameAgrees R.tc (R.val m g) m'.store trace rootTy b g'.act holes releasing a = true) :
     frameAgrees R.tc (R.val m' g') m'.store trace rootTy b g'.act holes releasing a = true :=
   frameAgrees_of_carried
-    ((capturesKept_step hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
+    ((capturesKept_step m m' s hreal t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
       fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1 h
 
 namespace Realized
@@ -3313,7 +3328,7 @@ caller with the types it gave (`Realized.CallerFit`). -/
 def StepsKeepStates : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → (R.EntryNodes m' ∧ m'.statementsLive) → R.AgreedRun m → stepAt R.code R.env m src = some m' →
+    R.Reached m → R.Edge m src m' → R.AgreedRun m → stepAt R.code R.env m src = some m' →
     R.OpenFit m' ∧ R.CallerFit m'
 
 /-! ## The obligations of the second invariant, one per kind of step
@@ -3524,7 +3539,7 @@ theorem agreedRun_step_of_obligations (hOwed : OwedStepAgrees)
     (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
     (sResume : HostResumeShares) (hStates : StepsKeepStates)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m₁ m₂ : Machine P) (src : StepSource)
-    (hreached : R.Reached m₁) (hafter : R.EntryNodes m₂ ∧ m₂.statementsLive) (history : R.AgreedRun m₁)
+    (hreached : R.Reached m₁) (hafter : R.Edge m₁ src m₂) (history : R.AgreedRun m₁)
     (hstep : stepAt R.code R.env m₁ src = some m₂) : R.AgreedRun m₂ := by
   have hr := hreached.2.2.1
   have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
@@ -3649,7 +3664,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     hEnd hCallHost hResume sOwed sGoto sExit sCreate sCall
     sTail sRet sOther sStartStep sJoinStep sShareStep sCloseStep sBeginStep
     sEndStep sHost sInput sEnd sCallHost sResume hStates
-    R m₁ m₂ src hreached ⟨hafter.entryNodes, hafter.statementsLive⟩ history hstep
+    R m₁ m₂ src hreached hafter.edge history hstep
 
 /-- The reachable-machine result also gives the statement over runs,
 whose extra trace premises the induction does not need. -/

@@ -739,7 +739,7 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
   obtain ⟨a, state⟩ : ∃ a, R.stateAt fn k = some a :=
     ⟨_, Realized.stateAt_of (R := R) body (pass.atNode inside).before⟩
   have mem : f ∈ o.frames := by rw [before]; exact List.mem_cons_self
-  have kept := capturesKept_step reach.1 m m' s t t' o o' f f' reach.2.2.1 step ho mem ho' act
+  have kept := capturesKept_step m m' s (capturesKept_of_realizes reach.1 m m' (.strand s)) t t' o o' f f' reach.2.2.1 step ho mem ho' act
   have ins := Realized.ins_of_stateAt body state
   obtain ⟨carry, layouts⟩ :
       CapturesCarried R.tc (reboundAt b k) a (R.val m f) (R.val m' f') m'.store f'.act ∧
