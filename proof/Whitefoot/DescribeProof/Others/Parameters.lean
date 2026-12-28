@@ -440,31 +440,31 @@ theorem called_given (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run
 
 /-- What a reference that the entry received points to, and that nothing there holds a
 reference as the execution starts [PROG-3]. -/
-theorem start_pointed (reach : R.run.Reached (Machine.start R.code)) {held : List ObjId} {x : String} {p : Place}
-    (h : PointsTo (Machine.start R.code : Machine P).store (Code.entryStart (P := P) R.code).act x p) :
-    Pointed R held (Code.entryStart (P := P) R.code).act [] p ∧
-      ∀ v, (Machine.start R.code : Machine P).store.get? p = some v → v.targets = none := by
+theorem start_pointed (reach : R.run.Reached (Machine.start R.run.code)) {held : List ObjId} {x : String} {p : Place}
+    (h : PointsTo (Machine.start R.run.code : Machine P).store (Code.entryStart (P := P) R.run.code).act x p) :
+    Pointed R held (Code.entryStart (P := P) R.run.code).act [] p ∧
+      ∀ v, (Machine.start R.run.code : Machine P).store.get? p = some v → v.targets = none := by
   obtain ⟨v, ts, bound, targets, place⟩ := h
   have reaches := StackOrder.targetsAt reach bound targets
   obtain ⟨_, arg, admits⟩ := StartState.reference bound targets
   have admits := admits p (points_place place)
-  have pointed : Pointed R held (Code.entryStart (P := P) R.code).act [] p := by
+  have pointed : Pointed R held (Code.entryStart (P := P) R.run.code).act [] p := by
     refine ⟨?_, fun y => ?_, fun o root => ?_, fun a y root => ?_, fun c root => ?_⟩
     · rcases points_place place with here | here
       · exact reaches.1 p here
       · exact reaches.2 p here
-    · exact StartState.outside R.code arg (by rw [targets]; exact points_place place) y
+    · exact StartState.outside R.run.code arg (by rw [targets]; exact points_place place) y
     · exact absurd root (StartState.no_state bound targets (points_place place) o)
     · obtain ⟨act, lent⟩ := EntryStart.admits_binding admits root
       refine .inl ⟨act, fun none_ => ?_⟩
       rw [none_] at lent
       cases lent
     · have real := reach.1
-      obtain ⟨b, body, _⟩ := StartState.entry_body real
+      obtain ⟨b, body, _⟩ := StartState.entry_body real reach.2.2.1
       have args := (StartState.realized real).args b body
       obtain ⟨y, t, param, is⟩ := StartState.reference_names real body arg (by rw [targets]; rfl)
       obtain ⟨w, one, two, _⟩ := entry_pair args.names args.copies param
-      have nd := (Code.entryStart_formed (P := P) R.code).args
+      have nd := (Code.entryStart_formed (P := P) R.run.code).args
       obtain rfl : v = w := by
         have found := EntryStart.lookup_of_mem nd arg
         rcases is with eq | eq
