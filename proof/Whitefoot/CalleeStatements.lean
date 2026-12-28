@@ -40,29 +40,8 @@ theorem bare_prm : c.bare.prm = c.prm := rfl
 
 theorem bare_src : c.bare.src = c.src := rfl
 
-theorem bare_selectSteps : ∀ (steps : List Tree) (q : ResolvedPlace),
-    c.bare.selectSteps p q steps = c.selectSteps p q steps
-  | [], q => by
-    unfold MemberCtx.selectSteps
-    rfl
-  | s :: rest, q => by
-    have offset : ∀ a, c.bare.offsetOf p a = c.offsetOf p a := fun _ => rfl
-    have field : ∀ t x, c.bare.fieldStep t x = c.fieldStep t x := fun _ _ => rfl
-    unfold MemberCtx.selectSteps
-    simp only [field, offset, bare_selectSteps rest]
-
-theorem bare_readPlace : ∀ (fuel : Nat) (p : SPos) (t : Tree), c.bare.readPlace fuel p t = c.readPlace fuel p t
-  | 0, _, _ => by
-    unfold MemberCtx.readPlace
-    rfl
-  | fuel + 1, p, t => by
-    have f : c.bare.f = c.f := rfl
-    have tys : c.bare.tys = c.tys := rfl
-    have inner : c.bare.inner = c.inner := rfl
-    unfold MemberCtx.readPlace
-    simp only [f, tys, inner, bare_selectSteps, bare_readPlace fuel]
-
-theorem bare_placeAt (t : Tree) : c.bare.placeAt p t = c.placeAt p t := bare_readPlace c _ p t
+/-- Both readings use the same reference flow at each statement. -/
+theorem bare_placesAt (t : Tree) : c.bare.placesAt p t = c.placesAt p t := rfl
 
 theorem bare_cellOf (q : ResolvedPlace) : c.bare.cellOf q = none := rfl
 
@@ -72,9 +51,7 @@ theorem bare_passes (a : Tree) : c.bare.passes p a = false := by
   rw [none_]
   cases c.bare.referredPlace p a <;> rfl
 
-theorem bare_referredPlace (a : Tree) : c.bare.referredPlace p a = c.referredPlace p a := by
-  unfold MemberCtx.referredPlace
-  simp only [bare_placeAt]
+theorem bare_referredPlaces (a : Tree) : c.bare.referredPlaces p a = c.referredPlaces p a := rfl
 
 /-- The shape of a place as a view names it is the place's, but for its type. -/
 theorem name_shape (s : CellShape) (q : ResolvedPlace) : s.meets (c.name p q).shape = s.meets q.shape := rfl
@@ -214,8 +191,9 @@ theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
 
 theorem placeAccess_told (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p u t) (c.placeAccess p u t) := by
   unfold MemberCtx.placeAccess
-  rw [bare_placeAt]
-  cases c.placeAt p t with
+  rw [bare_placesAt]
+  refine Told.flatMap fun target _ => ?_
+  cases target with
   | none =>
     refine Told.same fun a ha => ?_
     rcases List.mem_cons.mp ha with rfl | ha
@@ -274,8 +252,9 @@ theorem throughRead_told (t : Tree) : Told N r (c.bare.throughRead p t) (c.throu
 omit one in
 theorem borrowAccess_told (t : Tree) : Told N r (c.bare.borrowAccess p t) (c.borrowAccess p t) := by
   unfold MemberCtx.borrowAccess
-  rw [bare_placeAt]
-  cases c.placeAt p t with
+  rw [bare_placesAt]
+  refine Told.flatMap fun target _ => ?_
+  cases target with
   | none => exact Told.unplaced rfl rfl
   | some q =>
     dsimp only
@@ -297,7 +276,7 @@ theorem dependencyReads_told (g : SourceFn) (args : List (String × Tree)) :
     Told N r (c.bare.dependencyReads p g args) (c.dependencyReads p g args) := by
   have equal : c.bare.dependencyReads p g args = c.dependencyReads p g args := by
     unfold MemberCtx.dependencyReads
-    simp only [bare_referredPlace]
+    simp only [bare_referredPlaces]
   rw [equal]
   refine Told.same fun a ha => ?_
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
@@ -310,15 +289,10 @@ theorem calleeRow_told (name : String) (args : List (String × Tree)) :
   cases c.src.fnDecl? name with
   | none => exact Told.unresolved
   | some d =>
-    refine Told.map fun e => ?_
-    have refers : c.bare.referredPlace p = c.referredPlace p := funext (bare_referredPlace c p)
-    dsimp only
+    have refers : c.bare.referredPlaces p = c.referredPlaces p := funext (bare_referredPlaces c p)
     rw [refers]
-    by_cases deep : e.below = true
-    · rw [ite_eq_left deep, ite_eq_left deep]
-      exact Told.unplaced rfl rfl
-    rw [ite_eq_right deep, ite_eq_right deep]
-    cases (args.lookup e.param).bind (c.referredPlace p) with
+    refine Told.flatMap fun e _ => Told.map fun target => ?_
+    cases target with
     | none => exact Told.unplaced rfl rfl
     | some q =>
       dsimp only

@@ -310,20 +310,28 @@ inductive TargetKind where
 /-- The parameters that receive a reference, of either kind, in order. -/
 def referencesOf (ps : List (String × PassMode)) : List String := (ps.filter (·.2 != .owned)).map (·.1)
 
-/-- The instance of a function with no source body that a call names: its
-parameters in order with how each receives its argument [FN-1]; whether it
+/-- The instance of a function with no source body that a call names: its name;
+its parameters in order with how each receives its argument [FN-1]; whether it
 declares `waits` [WAIT-1]; whether its result has copy, so that a row takes it
 back out of a hidden binding by a read [OWN-16]; the walk of its result's
 type, the order in which the release of the result ends the handles it holds
 [STOR-3]; what the call does; and the object it makes or shares, for a
-function that does [EXEC-2]. -/
+function that does [EXEC-2].
+
+`name` is the instance's own, which no other instance has: the name linking
+gives a supplied definition, and a host function's. The declaration a caller
+reads and the one the trusted base speaks of are both found by it. `closes`
+marks the function that ends a handle and gives back the object's state where
+that handle was the last. -/
 structure CallTarget where
+  name : String
   params : List (String × PassMode)
   waits : Bool := false
   copy : Bool
   release : Owned → List ObjId := fun _ => []
   kind : TargetKind
   object : Option ObjectOp := none
+  closes : Bool := false
 
 /-- The reference parameters of an instance, those of either range-reference
 kind among them. -/
@@ -2723,14 +2731,12 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       | some b =>
         match b.kids.filter (·.prod == "atom") with
         | [lo, hi] =>
-          withAtom prm src act scope fuel lo fun l =>
-            match l with
-            | .owned (.int 64 false _) => .write lower l (withAtom prm src act scope fuel hi fun u =>
-                match u with
-                | .owned (.int 64 false _) =>
-                  .write upper u (.read lower fun b => .write binder b (.finish (.goto header)))
-                | _ => .outside "a counted loop endpoint that is no u64")
-            | _ => .outside "a counted loop endpoint that is no u64"
+          -- Both endpoints are evaluated before a value is written [GRAM-13].
+          withAtom prm src act scope fuel lo fun l => withAtom prm src act scope fuel hi fun u =>
+            match l, u with
+            | .owned (.int 64 false _), .owned (.int 64 false _) =>
+              .write lower l (.write upper u (.read lower fun b => .write binder b (.finish (.goto header))))
+            | _, _ => .outside "a counted loop endpoint that is no u64"
         | _ => .outside "a counted loop without two endpoints"
       | none => .outside "a counted loop without a binding"
     else if ph == 2 then
@@ -2847,6 +2853,12 @@ def listRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
 /-- The function name of the points that stand for supplied entries. No
 source declares it, since a function's name is an IDENT. -/
 def suppliedFn := "%supplied"
+
+/-- Whether a point stands in a function of the source. A point of a
+definition the build supplies does not (`suppliedFn`). -/
+def Source.has (src : Source) (pt : SourcePt) : Prop := (src.fn? pt.fn).isSome = true
+
+instance (src : Source) (pt : SourcePt) : Decidable (src.has pt) := inferInstanceAs (Decidable (_ = _))
 
 /-- The reason at the entry of a supplied definition in a code that links
 none: `LinkedCode` enters the definition instead. -/

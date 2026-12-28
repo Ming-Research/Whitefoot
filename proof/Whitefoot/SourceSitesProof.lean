@@ -26,12 +26,12 @@ namespace Kernel
 with their accesses of it, whatever a certificate adds. Two members may write one
 binding each under a condition the other's excludes, further in. -/
 theorem siteSeparate_binding {src : Source} (R : SoloReader src) (ask : Option (List Stated)) {p q : SitePlace}
-    {r : String} (dp : p.direct = true) (dq : q.direct = true) (hp : p.place = ⟨.binding r, []⟩)
-    (hq : q.place = ⟨.binding r, []⟩) : siteSeparate R ask p q = .unproved := by
+    {r : String} (dp : p.direct = true) (dq : q.direct = true) (hp : p.place = ⟨.binding r, []⟩ ∧ p.current = none)
+    (hq : q.place = ⟨.binding r, []⟩ ∧ q.current = none) : siteSeparate R ask p q = .unproved := by
   have same : ∀ shared answers, separatedBy shared answers p q = false := by
     intro shared answers
     unfold separatedBy SitePlace.loc
-    rw [hp, hq]
+    rw [hp.1, hp.2, hq.1, hq.2]
     show (judge siteCells answers ⟨.binding r, []⟩ ⟨.binding r, []⟩ == .disjoint) = false
     rw [judge_self]
     rfl
@@ -72,7 +72,7 @@ relates a view's place to. -/
 theorem sitePlaceIn_eq_some_iff (act : ActId) (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
     sitePlaceIn? act o n k q = some x ↔ siteDenotesIn act o n k q x := by
   show sitePlaceIn? act o n k q = some x ↔
-    (o = [] ∧ q.direct = true ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding act r)
+    (o = [] ∧ q.direct = true ∧ ∃ r, (q.place = ⟨.binding r, []⟩ ∧ q.current = none) ∧ x = Place.binding act r)
   unfold sitePlaceIn?
   cases o with
   | cons a o =>
@@ -90,13 +90,14 @@ theorem sitePlaceIn_eq_some_iff (act : ActId) (o : StrandId) (n k : Nat) (q : Si
       · rintro ⟨-, h, _⟩
         cases h
     | true =>
-      obtain ⟨⟨root, steps⟩, offsets, fn, path, depth, here, mayHold, withheld⟩ := q
+      obtain ⟨⟨⟨root, steps⟩, offsets, current⟩, fn, path, depth, here, mayHold, withheld⟩ := q
       constructor
       · intro h
-        cases root <;> cases steps <;> cases h
-        exact ⟨rfl, rfl, _, rfl, rfl⟩
-      · rintro ⟨-, -, r, h, rfl⟩
+        cases root <;> cases steps <;> cases current <;> cases h
+        exact ⟨rfl, rfl, _, ⟨rfl, rfl⟩, rfl⟩
+      · rintro ⟨-, -, r, ⟨h, hc⟩, rfl⟩
         cases h
+        cases hc
         rfl
 
 theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :

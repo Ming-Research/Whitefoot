@@ -97,7 +97,7 @@ def siteRunCells : TypeCells MT where
   elem t := (elementOf? t).map MT.owned
   window _ := false
   subscript _ := directSubscript
-  rangeKind t := (elementOf? t).map fun _ => .contiguous
+  rangeKind t := (elementOf? t).map fun _ => if isPagedRun t then .run else .contiguous
   pageSize _ := 0
   segmentExtent _ _ _ := none
   segmented _ := false
@@ -108,6 +108,8 @@ def siteRunCells : TypeCells MT where
     | _, _ => false
   releaseAction _ := false
   word := .owned (.int 64 false)
+  size t := (arrayOf? t).map Prod.snd
+  noValue t := (runOf? t).isSome
 
 /-- What chapter 11 reads of a source: the second case's types with the
 source's structs, and the effect rows the source's functions declare. -/

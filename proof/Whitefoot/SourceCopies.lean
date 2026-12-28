@@ -1268,99 +1268,23 @@ private theorem readRefs_plain (home : String → ActId) {k : List (String × He
 private def RootPlain : SRoot → Prop
   | .binding x | .refParam x | .constant x | .state x => PlainName x
 
-private theorem selectSteps_root {c : MemberCtx} {p : SPos} : ∀ (steps : List Tree) (q z : ResolvedPlace),
-    c.selectSteps p q steps = some z → z.place.root = q.place.root
-  | [], q, z, h => by
-    unfold MemberCtx.selectSteps at h
-    cases h
-    rfl
-  | s :: rest, q, z, h => by
-    unfold MemberCtx.selectSteps at h
-    split at h
-    · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
-      have same := selectSteps_root rest _ z h
-      exact same
-    · split at h
-      · have same := selectSteps_root rest _ z h
-        exact same
-      · cases h
-    · split at h
-      · split at h
-        · have same := selectSteps_root rest _ z h
-          exact same
-        · cases h
-      · cases h
-
-/-- A place the reading resolves is below a name in scope. -/
-private theorem readPlace_plain {c : MemberCtx} (hf : FnNames c.f) : ∀ (fuel : Nat) (p : SPos) (t : Tree)
-    (z : ResolvedPlace), c.readPlace fuel p t = some z → RootPlain z.place.root
-  | 0, _, _, _, h => by
-    unfold MemberCtx.readPlace at h
-    cases h
-  | fuel + 1, p, t, z, h => by
-    unfold MemberCtx.readPlace at h
-    split at h
-    · split at h
-      · cases h
-      · rename_i r named
-        have plain : PlainName r := (SourceNames.scopeAt hf _).lookup named
-        split at h
-        · cases h
-          exact plain
-        · split at h
-          · split at h
-            · cases h
-            · split at h
-              · rw [selectSteps_root _ _ _ h]
-                exact plain
-              · obtain ⟨⟨q, borrowed⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
-                obtain ⟨from_, got, h⟩ := Option.bind_eq_some_iff.mp h
-                obtain ⟨held, kept, h⟩ := Option.bind_eq_some_iff.mp h
-                rw [selectSteps_root _ _ _ h]
-                have root := readPlace_plain hf fuel _ _ _ got
-                split at kept
-                · cases kept
-                  exact root
-                · unfold ResolvedPlace.heldBy at kept
-                  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp kept
-                  exact root
-          · split at h
-            · cases h
-            · cases h
-            · rw [selectSteps_root _ _ _ h]
-              exact plain
-    · cases h
-
-/-- A place a member may accumulate is below a name of its scope. -/
 private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {s : CellShape} (h : s ∈ c.candidates) :
     RootPlain s.root := by
   unfold MemberCtx.candidates at h
   obtain ⟨⟨p, n⟩, _, h⟩ := List.mem_flatMap.mp h
-  have named := (List.mem_filter.mp h).1
-  have placed : ∀ t q, c.placeAt p t = some q → RootPlain q.place.root := fun t q => readPlace_plain hf _ p t q
-  unfold MemberCtx.mayCell at named
-  split at named
-  · obtain ⟨q, at_, rfl⟩ := List.mem_map.mp (List.mem_filter.mp named).1
-    exact placed _ q (Option.mem_toList.mp at_)
-  · split at named
-    · split at named
-      · cases named
-      · obtain ⟨⟨x, a⟩, _, named⟩ := List.mem_flatMap.mp named
-        obtain ⟨q, at_, named⟩ := List.mem_flatMap.mp named
-        have at_ : c.referredPlace p a = some q := Option.mem_toList.mp at_
-        have plain : RootPlain q.place.root := by
-          unfold MemberCtx.referredPlace at at_
-          split at at_
-          · exact placed _ q at_
-          · exact placed _ q at_
-          · cases at_
-        split at named
-        · rw [List.mem_singleton.mp named]
-          exact plain
-        · obtain ⟨t, _, rfl⟩ := List.mem_map.mp named
-          exact plain
-    · cases named
-  · cases named
+  have scoped : ∀ r, c.inScope p r = true → PlainName r := by
+    intro r yes
+    obtain ⟨e, mem, eq⟩ := List.any_eq_true.mp yes
+    rw [← beq_iff_eq.mp eq]
+    exact SourceNames.scopeAt hf p e mem
+  have eligible : ∀ r, c.eligibleRoot p r = true → RootPlain r := by
+    intro r
+    cases r with
+    | binding x | refParam x =>
+      intro ok
+      exact scoped x (Bool.and_eq_true_iff.mp ok).1
+    | _ => intro ok; cases ok
+  exact eligible _ (List.mem_filter.mp h).2
 
 private theorem add_plain {s : CellShape} (hs : RootPlain s.root) : ∀ {l : List CellShape},
     (∀ t ∈ l, RootPlain t.root) → ∀ t ∈ CellShape.add s l, RootPlain t.root

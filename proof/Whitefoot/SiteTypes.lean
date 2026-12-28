@@ -103,12 +103,7 @@ def siteTyped (src : Source) : Nat → Owned → MT → Bool
 program's, with the fields of the source's structs. -/
 def siteRelSetting (src : Source) : RelSetting :=
   { secondCaseRelSetting with
-    field := fun t f => fieldTy? src t f
-    referent := fun t =>
-      match t with
-      | .ref (.one t) => some (MT.owned t)
-      | .ref (.run _ e) => some (MT.owned (.run false e))
-      | _ => none }
+    field := fun t f => fieldTy? src t f }
 
 /-! ## Typing -/
 
@@ -126,8 +121,10 @@ def siteParamTys (src : Source) (name : String) : List (String × MT × Bool) :=
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
       match p.kids with
       | .leaf x :: rest =>
-        (siteTypeAmong src rest).map fun t =>
-          if hasLeaf rest "&" then (x.text, MT.ref (.one t), true) else (x.text, MT.owned t, false)
+        if hasLeaf rest "&" then
+          ((secondCaseRefTy src rest).orElse fun _ => (siteTypeAmong src rest).map fun t => MT.ref (.one t)).map
+            fun t => (x.text, t, true)
+        else (siteTypeAmong src rest).map fun t => (x.text, MT.owned t, false)
       | _ => none
   | none => []
 
@@ -145,17 +142,14 @@ def sitePlaceTy (src : Source) (env : List (String × MT)) (p : Tree) : Option M
   | .node "pbase" [.leaf x] :: steps =>
     steps.foldl (fun t s =>
       t.bind fun t =>
-        if isReferentStep s then
-          match t with
-          | .ref (.one u) => some (MT.owned u)
-          | .ref (.run paged e) => some (MT.owned (.run paged e))
-          | _ => none
+        if isReferentStep s then secondCaseReferent t
         else
           match s.kids with
           | [.leaf _, .leaf f] => (fieldTy? src t f.text).map (·.2)
           | .leaf _ :: a :: more =>
-            if a.prod != "atom" then none else
-              (elementOf? t).map fun e => if hasNode more "range_tail" then MT.owned (.run false e) else MT.owned e
+            if a.prod != "atom" then none
+            else if hasNode more "range_tail" then sliceOf? t
+            else (elementOf? t).map MT.owned
           | _ => none) (List.lookup x.text env)
   | _ => none
 
@@ -230,6 +224,10 @@ def siteBindings (prm : RowParams) (src : Source) (f : SourceFn) : List (String 
           match siteExprTyIn prm src env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
+        | _, _ => acc
+      else if s.prod == "give_stmt" then
+        match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (siteExprTyIn prm src env) with
+        | some (q, x), some t => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, t) :: acc
         | _, _ => acc
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with

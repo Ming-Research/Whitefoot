@@ -665,16 +665,16 @@ names, where a statement of a run that is its member makes the access itself
 under a condition only, and no place is given for it here. A binding is found
 through no word. -/
 def siteDenotesIn (act : ActId) : Denotes SitePlace := fun o _ =>
-  { place := fun _ q x => o = [] ∧ q.direct = true ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding act r
+  { place := fun _ q x => o = [] ∧ q.direct = true ∧ ∃ r, (q.place = ⟨.binding r, []⟩ ∧ q.current = none) ∧ x = Place.binding act r
     words := fun _ _ _ => False
     found := fun _ _ _ _ => False }
 
 /-- `siteDenotesIn` as a function: the place a view's place stands for, if
 any (`sitePlaceIn_eq_some_iff`). -/
 def sitePlaceIn? (act : ActId) (o : StrandId) (_ _ : Nat) (q : SitePlace) : Option Place :=
-  match o, q.direct, q.place with
-  | [], true, ⟨.binding r, []⟩ => some (Place.binding act r)
-  | _, _, _ => none
+  match o, q.direct, q.place, q.current with
+  | [], true, ⟨.binding r, []⟩, none => some (Place.binding act r)
+  | _, _, _, _ => none
 
 /-- The places a view stands for where the entry receives nothing, so that
 its activation is the root context's first. -/
