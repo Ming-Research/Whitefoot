@@ -17,6 +17,7 @@ private theorem through_carried (st : State σ) (ref : String) (ts : List RefTar
   unfold State.writeThrough
   apply foldl_preserves State.carried
   rintro u ⟨target,i⟩
+  dsimp only
   split
   · split
     · simp only [State.setRoot, addNode_carried]
@@ -28,7 +29,7 @@ private theorem read_carried (st : State σ) (x root : String) (path : SPath) :
   unfold State.readInto
   split
   · split
-    · unfold State.readVer
+    · simp only [State.readVer]
       split
       · rfl
       · split
