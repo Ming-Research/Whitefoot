@@ -11,6 +11,24 @@ namespace Kernel
 
 variable {R : Reader}
 
+/-- The typing of the objects brought at entry agrees with the witness
+on every object present at entry, and the values meet that typing. -/
+def StartedStatesMeet {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (history : σ.History)
+    (store : Store) (start : EntryStart) (object : Nat → Option T) : Prop :=
+  ∃ objectTy : Nat → T, (∀ i x, start.objects[i]? = some x → object i = some (objectTy i)) ∧
+    StatesMeet (σ := σ) ownType history store start objectTy
+
+/-- The state types the value a row hands to the creation event. Even
+when the destination is a hidden slot, the event gives the content type. -/
+def CreationTypesAgree {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T)
+    (st : State σ) (x : String) (node : Node T) : Prop :=
+  ∀ ty y from_ own, st.tyOf (st.canon x) = some ty → node.evs.getLast? = some (.share y from_ own) →
+    ownType ty = some own
+
+/-- No binding in scope hides a named constant used by a type invariant [TYPE-6]. -/
+def ConstantsVisible {σ : StateSetting} (st : State σ) : Prop :=
+  ∀ x, (σ.constant x).isSome = true → st.names.lookup x = none
+
 /-- Chapter 7's callees are the functions the symbolic code names. Each node a
 point of the code stands at is of the point's function, which the source
 declares, by the name chapter 9's view gives it (`functions`); and where the
@@ -110,7 +128,16 @@ postconditions (#1872).
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
-its handles reach the atomic statements through the bindings of both. -/
+its handles reach the atomic statements through the bindings of both.
+`started` says that the state of each such object is a value of the type the
+witness gives it: the trusted base says so under some typing of the start
+(`StartFormed.typed`), and the handle a statement begins on is typed by the
+witness's (`CreatedAs`). `created` says that the value a row makes an object
+with has the type of the event that makes it in chapter 7's body.
+`constantsSeen` says that no state has a binding in scope under the spelling of
+a named constant, which TYPE-6 forbids: a type invariant names the constants it
+reads by their spellings, and a state in which a binding hides one judges the
+invariant of the binding. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
@@ -119,6 +146,15 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
+    (R.startOf src start).store start w.nodeOf.object
+  created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
+    (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
+    (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
+      w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b → b.nodes[n]? = some node →
+      CreationTypesAgree (R.ownType src) (st.applyAll acts) x node
+  constantsSeen : ∀ p st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    acts = pre ++ post → ConstantsVisible (st.applyAll pre)
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
