@@ -388,7 +388,7 @@ theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : St
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨ver, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨word, number, _⟩ := Option.bind_eq_some_iff.1 h
   have whole : t.capture.below = [] ∧ t.capture.source (st.canon ref) = st.canon ref := by
     cases cap : t.capture with
@@ -401,8 +401,7 @@ theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : St
   have none_ := fun rootTy version => number_none (σ := σ) (rootTy := rootTy) (version := version) (src := st.rangeSource t.root (st.canon ref)) (base := v.place t.root)
     (parent := (st.rangeSource t.root (st.canon ref)).projection.bind (contentIn (evalAll σ v st)))
     (capture := contentIn (evalAll σ v st) (st.rangeSource t.root (st.canon ref)).ref)
-    (ty := st.tyOf (st.rangeSource t.root (st.canon ref)).ref) (rootTy := st.tyOf ver)
-    (version := contentValue (evalAll σ v st) ver) (path := path.canonical st.canon) (mapPath := t.path)
+    (ty := st.tyOf (st.rangeSource t.root (st.canon ref)).ref) (path := path.canonical st.canon) (mapPath := t.path)
     (by
       show (((st.tyOf (st.canon (st.canon ref))).bind σ.referent).any fun ty =>
         σ.entriesLength ty (path.canonical st.canon)) = false
