@@ -122,8 +122,8 @@ theorem physical_slots {base : RunBase} {es ks : List Place} {ty target : σ.Ty}
   obtain ⟨_, _, slots⟩ := (Option.any_eq_true _ _).1 typed.2
   have held := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 slots _ mem)).2
   obtain ⟨y, value, _⟩ := (Option.any_eq_true _ _).1 held
-  rw [← ownedAt_suffix, value]
-  rfl
+  rw [← ownedAt_suffix]
+  exact Option.isSome_iff_exists.2 ⟨y, value⟩
 
 theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
     {base : RunBase} {es : List Place} {ty : σ.Ty}
