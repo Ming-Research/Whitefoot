@@ -1012,3 +1012,8 @@ When a loop header keeps any part of a root, the Lean model checks at formation 
 ### decision lean-a-row-that-keeps-parts-must-give-its-window
 In the Lean model, when a table row changes less than its effect row writes and gives no window at the version's operands, the selected window's new version has no content.
 - rejected: an agent proposed carrying a premise that the row gives a window through every step of a run; the architect rejected it for the owner, because the call alone needs to establish it and an arbitrary window would lose the parts the row keeps.
+
+### decision lean-two-members-are-compared-by-their-whole-states
+The Lean model compares members using all values and facts each has at its access, keeping common inputs under shared names and giving each member's own values distinct names.
+- replaced: copying integer values and selected unconditional relations from the points used to compute offsets was on main; the architect changed it for the owner, because branch equalities and call guarantees can determine whether two offsets coincide.
+- rejected: an agent proposed extending the partial copy with a filter for each kind of fact; the architect rejected it for the owner, because each new kind could be missed, even though copying all facts costs more and requires renaming each kind correctly.
