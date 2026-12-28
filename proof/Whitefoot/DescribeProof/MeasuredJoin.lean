@@ -9,7 +9,7 @@ open Extend DescribeProof JoinStages
 
 variable {σ : StateSetting}
 
-private theorem fork_kept {j : String} {fork st : State σ} {inputs : List (State σ)}
+theorem fork_kept {j : String} {fork st : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (mem : st ∈ inputs) :
     fork.facts ⊆ st.facts ∧ fork.carried ⊆ st.carried := by
   simp only [joinFormed, Bool.and_eq_true] at formed

@@ -77,6 +77,52 @@ theorem bounded_not_lawful : ¬ StateLaws bounded := by
   have e := (laws.referent_plain (.ref (.one (.int 8 false))) (MT.owned (.int 8 false)) rfl).1
   cases e
 
+/-! ## The second program's own setting -/
+
+/-- An array whose element type is the sequence a range refers to. -/
+def ofRuns : MT := .owned (arrayTy (.run false (.int 8 false)) 1)
+
+/-- Its elements would be their own slot sequence. -/
+theorem secondCase_runs_not_lawful : ¬ StateLaws secondCaseStateSetting := by
+  intro laws
+  exact laws.part_slots ofRuns (.owned (.run false (.int 8 false))) (.inr (.inr rfl)) rfl rfl
+
+/-- One more element than a `u64` counts. -/
+def tooMany : Nat := 18446744073709551616
+
+def zeros (n : Nat) : Parts := Parts.ofList (List.replicate n (some (.int 8 false 0)))
+
+theorem zeros_length (n : Nat) : (zeros n).length = n := by
+  rw [zeros, StateProof.ofList_length, List.length_replicate]
+
+theorem zeros_typed (n : Nat) : partsTyped (.int 8 false) (zeros n).toList = true := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    show (mtTyped (.int 8 false 0) (.owned (.int 8 false)) && partsTyped (.int 8 false) (zeros n).toList) = true
+    rw [ih]
+    decide +kernel
+
+theorem zeros_value (n : Nat) :
+    secondCaseTyped (.arrayParts n (zeros n)) (.owned (arrayTy (.int 8 false) n)) = true := by
+  have slots : (Owned.arrayParts n (zeros n)).arraySlots = some (zeros n) := by
+    simp [Owned.arrayParts, Owned.arraySlots, zeros_length]
+  show ((Owned.arrayParts n (zeros n)).arraySlots.any fun ps =>
+    ps.length == n && partsTyped (.int 8 false) ps.toList) = true
+  rw [slots]
+  show ((zeros n).length == n && partsTyped (.int 8 false) (zeros n).toList) = true
+  rw [zeros_length, zeros_typed]
+  simp
+
+/-- Its length would be no `u64`. -/
+theorem secondCase_length_not_lawful : ¬ StateLaws secondCaseStateSetting := by
+  intro laws
+  obtain ⟨z, found, fits⟩ := laws.measure_present (.owned (arrayTy (.int 8 false) tooMany)) "len"
+    (.arrayParts tooMany (zeros tooMany)) (zeros_value tooMany) rfl
+  have eq : some (Int.ofNat tooMany) = some z := found
+  rw [← Option.some.inj eq] at fits
+  exact absurd fits (by decide +kernel)
+
 /-! ## The references an entry receives -/
 
 /-- The trace of an entry that receives a reference and a range. -/
