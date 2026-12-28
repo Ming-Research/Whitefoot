@@ -64,6 +64,7 @@ import Fixtures.FirstCase
 import Fixtures.FirstCaseExecution
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
+import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
 import Fixtures.StatementInstances

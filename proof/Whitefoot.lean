@@ -1737,6 +1737,7 @@ import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.DescribeProof.SiteOnward
+import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.AlikeOverlay
@@ -1859,6 +1860,7 @@ import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.MeasureSources
 import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
