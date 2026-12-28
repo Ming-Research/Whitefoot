@@ -487,4 +487,3 @@ import Fixtures.MeasureJoin
 import Fixtures.ReferentVersions
 import Fixtures.ParameterReads
 import Fixtures.ReferentVersionsTesting
-import Fixtures.VisitedPoints
