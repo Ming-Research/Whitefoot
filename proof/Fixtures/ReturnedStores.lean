@@ -358,7 +358,7 @@ theorem supplied_refutes_old_functions {R : Reader} {w : Witness R} {src : Sourc
   obtain ⟨_, mem, _, eq⟩ := old entry fa 0 enter
   obtain ⟨_, _, _, _, _, _, agrees⟩ := decls _ _ _ there
   have missing := (agrees.entered entry kind).2.2
-  rw [eq, CallEdges.found_fn reads mem] at missing
+  rw [eq, Formed.found_fn reads mem] at missing
   cases missing
 
 end Kernel.DescribeProof.Returns

@@ -162,12 +162,11 @@ theorem written_refers {S store : Store} {act : ActId} {args : List (String × H
   · rintro plain ⟨a, i, copy⟩
     have outside := plain _ _ root z (List.mem_append_left _ hz)
     have copy : z.root = .binding a (copyName i) := copy
-    unfold Place.outsideCopies at outside
-    rw [copy] at outside
+    have plainName := (outside.named a (copyName i) copy).plain
     have starts : (copyName i).startsWith copyPrefix = true := by
       rw [copyName, String.startsWith_string_iff, String.toList_append]
       exact List.prefix_append _ _
-    simp [starts] at outside
+    exact Bool.false_ne_true (plainName.symm.trans starts)
 
 /-! ## The writes of a call -/
 

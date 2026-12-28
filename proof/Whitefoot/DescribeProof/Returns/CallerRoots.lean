@@ -6,6 +6,7 @@ import Whitefoot.OwnProofs.ExitHolding
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.OtherRoots
+import Whitefoot.OwnProofs.PassedFits
 
 /-!
 # From the roots of a running call to all the caller's readable roots
@@ -231,6 +232,25 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
         (ms e).store [] store evs (.ret rs) ran finish.bound
       have out' : b ∉ store.acts := by rwa [acts']
       exact .same .refl ((root_absent bound out' x).trans (root_absent start.bound away x).symm)
+
+/-- A written path starts at a target of the reference in the entry
+copy. The machine's reserved list slots cannot be such targets, even
+when the slot belongs to a caller further up the stack. -/
+theorem chosen_away_listSlot {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    (begun : Begun w m before args) (checked : Checked w before args rt)
+    (plain : StorePlain m.store) (caller : ActId) (j : Nat) :
+    ∀ d, w.chosen d → d.overlaps (listSlot caller j) = false := by
+  intro d chosen
+  obtain ⟨e, _, _, h, given, mem⟩ := checked.writes d chosen
+  obtain ⟨z, hz, rfl⟩ := heldRowPlaces_target mem
+  have root := begun.root given
+  have opened := plain _ _ root z (List.mem_append_left _ hz)
+  apply ov_overlaps_of_root
+  intro eq
+  have name := opened.named caller ("#list" ++ toString j) eq
+  apply name.apart "#list" (by decide)
+  rw [String.toList_append]
+  exact List.prefix_append _ _
 
 /-- From the store after argument evaluation up to the end of the
 return row, without symbolic transfers. The root may be absent. -/
