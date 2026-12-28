@@ -30,7 +30,7 @@ theorem listed_argument_site {fn : SourceFn} {pi : PosInfo} {es : List Tree}
     (position : posInfo fn f.point.pos = some pi)
     (stage : listStage? (R.params src) (R.source src) f.point.fn pi.stmt f.point.phase = some (es, i, second))
     (item : listedExpr pi.scope es i second = some e)
-    (called : ArgumentCall (R.params src) (R.source src) f.point.fn e args)
+    (called : ArgumentCall (R.params src) (R.stateParams src) (R.source src) f.point.fn e args)
     (source : statementRead (R.params src) (R.source src) fn f.point = some (tree, names, fuel))
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) m.store [])
@@ -41,6 +41,43 @@ theorem listed_argument_site {fn : SourceFn} {pi : PosInfo} {es : List Tree}
   refine ⟨ready, found, ⟨fn, tree, function, source, pi, position, ?_⟩, path, why, ran, owner⟩
   rw [stage]
   exact ⟨rfl, rfl, e, item, called⟩
+
+/-- The operation evaluates all written arguments, before any comparison
+with the declaration's parameter count. Keep its result continuation. -/
+theorem operation_arguments {Q : Type} {prm : RowParams} {source : Source} {e : Tree}
+    {ck : List Tree} {row : String} (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall prm source (.node "call" ck) = .operation row)
+    (act : ActId) (scope : List (String × String)) (n : Nat) (next : Held → Row Q) :
+    withExpr prm source act scope n e next =
+      withAtoms prm source act scope n ((callArgs ck).map (·.2))
+        (fun hs => operated prm row (callTargs ck) hs next) := by
+  simp only [withExpr, kids, resolved] <;> rfl
+
+/-- A declaration applied by the expression itself can occur at any
+selected stage, including the first item and a rewritten second row. -/
+theorem listed_operation_site {fn : SourceFn} {pi : PosInfo} {es : List Tree}
+    {i : Nat} {second : Bool} {e tree : Tree} {ck : List Tree} {row : String}
+    {dc : DeclaredCall (R.setting src)} {next : Held → Row SourcePt}
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    (function : (R.source src).fn? f.point.fn = some fn)
+    (position : posInfo fn f.point.pos = some pi)
+    (stage : listStage? (R.params src) (R.source src) f.point.fn pi.stmt f.point.phase = some (es, i, second))
+    (item : listedExpr pi.scope es i second = some e)
+    (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation row)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
+    (applies : dc.applies = some (rowKeyOf row (callTargs ck)))
+    (source : statementRead (R.params src) (R.source src) fn f.point = some (tree, names, fuel))
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withExpr (R.params src) (R.source src) f.readAct names fuel e next) m.store [])
+    {why : String} (ran : execRow strand.reach
+      (withExpr (R.params src) (R.source src) f.readAct names fuel e next) m.store [] = .stuck why)
+    (owner : stuckOwner why = some .operations) :
+    Kernel.ArgumentSite R src m s f strand names fuel ((callArgs ck).map (·.2))
+      (fun hs => operated (R.params src) row (callTargs ck) hs next) m.store [] := by
+  rw [operation_arguments kids resolved] at path ran
+  exact listed_argument_site ready found function position stage item
+    (.operation kids resolved declared applies) source path ran owner
 
 /-- Ordinary calls, starts and updates use the same list induction. Only
 a moved target needs replay, and only up to the operation that stopped. -/

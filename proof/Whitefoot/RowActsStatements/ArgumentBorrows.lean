@@ -15,23 +15,26 @@ open DescribeProof FormsProof
 
 /-- Both named and positional calls evaluate a list of atoms. A named
 call pairs the values with parameter names only in its continuation. -/
-inductive ArgumentCall (prm : RowParams) (src : Source) (caller : String) (e : Tree) : List Tree → Prop
+inductive ArgumentCall {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (src : Source) (caller : String) (e : Tree) : List Tree → Prop
   | body {g args} (called : callOf prm src e = some (g, args)) :
-      ArgumentCall prm src caller e (args.map (·.2))
+      ArgumentCall prm sp src caller e (args.map (·.2))
   | target {t args} (ordinary : callOf prm src e = none)
       (called : instanceOf? prm src caller none e = some (t, args)) :
-      ArgumentCall prm src caller e args
+      ArgumentCall prm sp src caller e args
+  | operation {ck row dc} (kids : e.kids = [.node "call" ck])
+      (resolved : resolveCall prm src (.node "call" ck) = .operation row)
+      (declared : declaredCall? prm sp src caller e = some dc)
+      (applies : dc.applies = some (rowKeyOf row (callTargs ck))) :
+      ArgumentCall prm sp src caller e ((callArgs ck).map (·.2))
 
 /-- Arguments of the source statement at a non-list point. Updates
 begin after the target. The other walks start with no records. -/
 inductive ArgumentSource (R : Reader) (src : SourceProgram) (fn : SourceFn) (caller : String)
     (tree : Tree) (entry : Store) : List Tree → Store → List RowEvent → Prop
   | call {e args} (site : RowCall tree e)
-      (called : ArgumentCall (R.params src) (R.source src) caller e args) :
+      (called : ArgumentCall (R.params src) (R.stateParams src) (R.source src) caller e args) :
       ArgumentSource R src fn caller tree entry args entry []
-  | declared {e dc} (site : RowCall tree e)
-      (called : declaredCall? (R.params src) (R.stateParams src) (R.source src) caller e = some dc) :
-      ArgumentSource R src fn caller tree entry (dc.args.map (·.2)) entry []
   | start {e g args} (site : RowStart tree e)
       (started : spawnOf (R.params src) (R.source src) e = some (g, args)) :
       ArgumentSource R src fn caller tree entry (args.map (·.2)) entry []
@@ -58,7 +61,7 @@ def ArgumentPhase (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : Sourc
         ArgumentSource R src fn pt.fn tree entry args u acc
     | some (es, i, second) => u = entry ∧ acc = [] ∧ ∃ e,
         listedExpr pi.scope es i second = some e ∧
-        ArgumentCall (R.params src) (R.source src) pt.fn e args
+        ArgumentCall (R.params src) (R.stateParams src) (R.source src) pt.fn e args
 
 /-- The row actually executing the source statement, at the cut where
 it begins the arguments. The continuation is the one in the row, and
