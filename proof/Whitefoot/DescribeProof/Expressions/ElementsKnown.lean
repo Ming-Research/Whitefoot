@@ -19,7 +19,7 @@ section Starting
 variable {σ : StateSetting} {S T : State σ} {v w : SValuation}
 
 /-- A place that starts in a run still does where names keep their values. -/
-theorem Carried.starts (h : Carried S T v w) {base : PathBase} {es : List Place}
+theorem _root_.Kernel.FormsProof.Carried.starts (h : Carried S T v w) {base : PathBase} {es : List Place}
     (known : ∀ ref, base = .through ref → Known S ref ∧ S.has (S.canon ref) = true)
     (starts : S.startsInRun base = true) (elements : runElements S (evalAll σ v S) base = some es) :
     T.startsInRun base = true ∧ runElements T (evalAll σ w T) base = some es := by
