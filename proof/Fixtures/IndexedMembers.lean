@@ -26,6 +26,12 @@ def addingFirst (offset : Nat) : Source :=
     guarded ["    if k < 3_u64 {", s!"      let j = k + {offset}_u64;",
       "      set h[j] = h[j] +wrap h[0_u64];", "    }"])
 
+/-- Each iteration can assign its own low slot. Extending the assignment
+to index two makes it overlap a possible accumulation by another member. -/
+def ordinaryWrite (limit : Nat) : Source :=
+  histogram ["    if 1_u64 < k {", "      set h[k] = h[k] +wrap 1_u64;", "    }",
+    s!"    if i < {limit}_u64 " ++ "{", "      set h[i] = i;", "    }"]
+
 /-- A second target can put the independently observed key back in
 the family. The first update alone cannot reach it. -/
 def twoTargets (second : Nat) : Source :=
@@ -143,6 +149,7 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
   let call := "mark(flags: &filters, span: 2_u64, bits: 3_u8);"
   let caller ← control helper.name call ("if 0_u64 < filters.inner.len { " ++ call ++ " }")
   let cases : List Accepted := [
+    { name := "ordinary writes below the targets", source := ordinaryWrite 2 },
     { name := "temporary without an intervening write", source := intervening 0 false, first := [1] },
     { name := "temporary across a disjoint write", source := intervening 0, first := [1] },
     { name := "writable field named len", source := namedLength, first := [1],
@@ -158,6 +165,7 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
     { name := "fixed array length", source := histogram ["    if k < h.len {", "  " ++ AccumulatedPlaces.addOne, "    }"] },
     { name := "read before the accumulated range", source := observing 1, first := [6] }]
   let clashes : List Refused := [
+    { name := "ordinary write reaches a target", source := ordinaryWrite 3 },
     { name := "field operand at a possible target", source := separatedField false, first := [6] },
     { name := "second target reaches zero", source := twoTargets 0, first := [6] },
     { name := "temporary across a write of its element", source := intervening 1, first := [1] },
