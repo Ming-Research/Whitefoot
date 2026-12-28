@@ -221,7 +221,7 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
       rw [moved] at read
       have read : some (Tree.node "return_stmt" [e0], scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
       cases read
-      have same : e0 = e := by simpa [rowExprs, Tree.prod, Tree.kids, expr0] using first
+      have same : e0 = e := (by simpa [rowExprs, Tree.prod, Tree.kids, expr0] using first : _ ∧ e0 = e).2
       exact takes.2 es i second stage e _ ⟨e0, there, .inl ⟨moved, same.symm, rfl⟩⟩
     | some m' =>
       rw [moved] at read

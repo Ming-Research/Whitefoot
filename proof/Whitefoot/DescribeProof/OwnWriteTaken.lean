@@ -79,7 +79,7 @@ theorem event_of {st : State σ} {memo : List (String × Option Held)} {h : Opti
     rfl
 
 /-- What a write of the function's own leaves is of the type of its place. -/
-def Act.Leaves (st : State σ) (h : Option Held) : Act σ → Prop
+def _root_.Kernel.Act.Leaves (st : State σ) (h : Option Held) : Act σ → Prop
   | .write root path _ _ => LeavesTyped σ (st.versionType root path) h
   | .through ref path _ _ => LeavesTyped σ (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · path)) h
   | _ => True

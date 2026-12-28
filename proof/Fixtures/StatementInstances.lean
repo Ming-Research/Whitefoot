@@ -325,6 +325,7 @@ theorem resolvesB_complete
 def leavesB (ty : Option σ.Ty) (h : Option Held) : Bool :=
   h.all fun g => ty.any fun t => typedHeld σ g t
 
+omit [DecidableEq σ.Ty] in
 theorem leavesB_sound {ty : Option σ.Ty} {h : Option Held} (holds : leavesB ty h = true) : LeavesTyped σ ty h := by
   rintro g rfl
   cases ty with
