@@ -2,7 +2,7 @@ import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.HeldReferences.TypedRuns
 
 /-!
-# Typing when a new root comes into scope
+# Referent types at entry, after waiting and when a root comes into scope
 
 A declaration can bind a reference supplied by an earlier act. Its
 referent, like those of old bindings, lies outside the new root.
@@ -53,6 +53,48 @@ theorem typed_entry_holds {R : Reader} {src : SourceProgram}
   subst made
   subst eq
   exact typed_entry know.laws arrival cover
+
+/-- A selected place or each element of a selected run is below
+a place whose contents are shared. This includes read-only measures. -/
+theorem referent_shared (cover : CoversUnder σ S a v)
+    (same : Shared (coverPlaces σ S v a) a.store b.store) {tg : RefTarget} {h : Held} {ty : σ.Ty}
+    (at_ : targetAt σ S v a.store tg h ty = true) (there : ReferentThere σ a.store ty h) :
+    ReferentThere σ b.store ty h := by
+  obtain ⟨p, k, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open at_
+  have stand := stand_of cover hp hr ht hb
+  refine referent_move there ?_
+  intro x mem y old typed
+  have held := places_held mem
+  have inside : Inside S tg p parent x.1 := by
+    cases h with
+    | owned => cases held
+    | ref q ks =>
+      rw [List.mem_singleton.1 held]
+      exact way_inside stand way
+    | range => exact (way.2.each x.1 held).2
+  obtain ⟨z, hz, over⟩ := inside_covered hb inside
+  exact ⟨y, (same z (parent_inside cover hr hp hb z hz) x.1 over).trans old, typed⟩
+
+theorem typed_settled {R : Reader} {src : SourceProgram} (know : FormalsApart.RunsKnown R src)
+    {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
+    {a b : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (trace : R.Traced src s act ms p a inputs)
+    (settled : Settles (R.symbolic src) (R.derives src) p inputs a b) (valid : R.ValidFrom src act p a b)
+    (took : b.took = a.took) (read : ∃ m prior f, f.readAct = act ∧ b = R.reading src m prior s f)
+    (alive : HoldsInState R src (fun st v a => ∃ A, Alive (R.setting src) st v a A) p a inputs)
+    (was : HoldsInState R src TypedAt p a inputs) : HoldsInState R src TypedAt p b inputs := by
+  intro st state u holds cover r k q h t ty mem at_ still content typed ref known
+  obtain ⟨before, same, prior⟩ := settled_from know trace settled valid took read state holds cover
+  obtain ⟨A, al⟩ := alive st state u holds before
+  rw [settled.2.1] at at_
+  cases own : referentBinding r with
+  | some x =>
+    rw [al.clean r k t mem (.inr (by rw [own]; rfl)) typed (by rw [ref]; rfl)] at known
+    cases known
+  | none =>
+    have earlier := prior r k q mem own at_ still
+    obtain ⟨_, _, target⟩ := al.held r k q mem at_ earlier h t ty content typed ref known
+    exact referent_shared (b := b) before same target.at_
+      (was st state u holds before r k q h t ty mem at_ earlier content typed ref known)
 
 theorem Opening.there (op : Opening S a T b root ver) (cover : CoversUnder σ S a v)
     {tg : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A tg h ty)
