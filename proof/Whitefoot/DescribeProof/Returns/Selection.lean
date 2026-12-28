@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
@@ -45,6 +46,47 @@ theorem continuation_arguments {R : Reader} {w : Witness R} {permits : HostPermi
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
   exact ⟨declared, owed, gives, well, folds, someValue⟩
 
+open ReadyArrivalsProof Others in
+/-- A newly allocated activation has no earlier record. Its first
+ready frame is an arrival even when the caller resumes at the same point. -/
+theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {next made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (next :: made :: earlier))
+    (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) :
+    Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
+  obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
+  have read := read_ready h free (newest_reached ex) ready
+  have missing : recordOf R src (made :: earlier) s f.readAct = none := by
+    cases found : recordOf R src (made :: earlier) s f.readAct with
+    | none => rfl
+    | some r =>
+      have old := EntryRecords.recorded_numbered h free older found
+      rw [read] at old
+      exact (fresh old).elim
+  have changed : next.strand? s ≠ made.strand? s := by
+    intro same
+    have old := ready_of_same (running_of_stepAt step) ready same
+    have present := ready_recorded (R := R) (src := src) older old
+    rw [missing] at present
+    cases present
+  obtain ⟨a, mem, strand, frame⟩ := stepArrives (newest_reached older) step ready changed
+  have h0 : (fromStart (next :: made :: earlier))[earlier.length]? = some made := by
+    have len : (fromStart (made :: earlier)).length = earlier.length + 1 := by simp [fromStart]
+    rw [fromStart_cons, snoc_get, len, ite_eq_left (Nat.lt_succ_self _)]
+    exact fromStart_last made earlier
+  have h1 : (fromStart (next :: made :: earlier))[earlier.length + 1]? = some next :=
+    fromStart_last next (made :: earlier)
+  refine ⟨⟨a, ?_, strand, frame, ?_⟩, ?_⟩
+  · rw [← arrivalsAt_succ h0 h1] at mem
+    exact mem
+  · simp [SourcePt.callAct?, ready_plain h free (newest_reached ex) ready]
+  · change (recordOf R src (made :: earlier) s f.readAct).map (·.last) = none
+    rw [missing]
+    rfl
+
 /-- Use the actual continuation even if another outgoing edge at this
 point also describes a call. The event names the same callee for both. -/
 theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -65,14 +107,14 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     {next : Machine SourcePt} {f : Frame SourcePt}
     (sub : (next :: made :: earlier) <:+ prior) (entries : EveryDescribed EntryComparedApart)
     (bound : EntryRows.Bound next store f.act passed)
-    (ready : Ready next s f) (arrives : Reader.Arrives (next :: made :: earlier) s f)
-    (first : R.lastPoint src (made :: earlier) s f = none) (point : f.point = entry) :
+    (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) (point : f.point = entry) :
     comparedApart (R.setting src) info.sig store (parameters f.act info passed) = true := by
   letI := R.bodyTypes src
   obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
     continuation_arguments h covered free so passes row at_ given
   have firstSo := soFar_before so sub
   have ex := firstSo.execution
+  obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
   have apart := entries R w permits src env start received h free next (made :: earlier) firstSo
   have reach := newest_reached (execution_tail ex).2
   have plain := Others.ready_plain h free reach row.ready

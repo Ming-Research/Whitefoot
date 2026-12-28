@@ -60,7 +60,7 @@ theorem held_at_return (last : w.At m) (reach : R.Reached m)
     refine Pr.sh_pop stack ?_
     intro x there
     have label := (Hold.openAt_node facts.point facts.body there).2
-    exact (facts.quiet x label (.ret s r) (Ev.mem_of_getLast? ret)).2.2 s r rfl
+    exact (facts.quiet x label (.ret s r) (Ev.mem_of_getLast? ret)).2 s r rfl
   have opened := open_below below mem
   exact ⟨kept opened ▸ mem, opened⟩
 
