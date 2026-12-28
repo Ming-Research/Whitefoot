@@ -19,6 +19,8 @@ over part L2's rows for #2186, which proves of a derived site what
 namespace Kernel
 namespace Varied
 
+variable {mask : Root → Bool}
+
 open MoreHandles FrameStep Operand
 
 /-! ## The varied roots of a store -/
@@ -44,23 +46,6 @@ theorem root?_varied (s : Store) (h : V r = true) :
       · rw [List.filter_cons_of_pos (by exact g), List.find?_cons_of_neg (by exact other)]
       · rw [List.filter_cons_of_neg (by exact g)]
 
-theorem setRoot_varied (s : Store) (h : V r = true) (w : Option Held) :
-    (s.setRoot r w).without V = s.without V := by
-  have rest : (s.roots.filter (·.1 != r)).filter (fun x => !V x.1) = s.roots.filter fun x => !V x.1 := by
-    rw [List.filter_filter]
-    refine List.filter_congr fun x _ => ?_
-    by_cases e : x.1 = r
-    · rw [e, h]
-      rfl
-    · simp [e]
-  cases w with
-  | none => exact congrArg (fun l => ({ s with roots := l } : Store)) rest
-  | some w =>
-    refine congrArg (fun l => ({ s with roots := l } : Store)) ?_
-    show ((r, w) :: s.roots.filter (·.1 != r)).filter (fun x => !V x.1) = _
-    rw [List.filter_cons_of_neg (by simp [h])]
-    exact rest
-
 theorem without_wider (s : Store) (wider : ∀ r, V r = true → W r = true) : (s.without V).without W = s.without W := by
   refine congrArg (fun l => ({ s with roots := l } : Store)) ?_
   show (s.roots.filter fun x => !V x.1).filter (fun x => !W x.1) = _
@@ -71,19 +56,19 @@ theorem without_wider (s : Store) (wider : ∀ r, V r = true → W r = true) : (
   | true => simp [wider _ v]
 
 /-- Two stores that are one apart from `V`. -/
-theorem alikeOf (h : s.without V = t.without V) (ordered : order t = order s) :
-    Alike V (goneRoots V s) (goneRoots V t) s t := ⟨h, rfl, rfl, ordered⟩
+theorem alikeOf (h : s.without V = t.without V) (ordered : order mask t = order mask s) :
+    Alike mask V (goneRoots V s) (goneRoots V t) s t := ⟨h, rfl, rfl, ordered⟩
 
 theorem sameWider (h : s.without V = t.without V) (wider : ∀ r, V r = true → W r = true) :
     s.without W = t.without W := by
   rw [← without_wider s wider, h, without_wider t wider]
 
 /-- What an operation that keeps the varied roots leaves at one. -/
-theorem kept_left {ks ls : List (Root × Held)} {s' t' : Store} (h : Alike V ks ls s t) (h' : Alike V ks ls s' t')
+theorem kept_left {ks ls : List (Root × Held)} {s' t' : Store} (h : Alike mask V ks ls s t) (h' : Alike mask V ks ls s' t')
     (at_ : V r = true) : s'.root? r = s.root? r := by
   rw [root?_varied s' at_, root?_varied s at_, h.left, h'.left]
 
-theorem kept_right {ks ls : List (Root × Held)} {s' t' : Store} (h : Alike V ks ls s t) (h' : Alike V ks ls s' t')
+theorem kept_right {ks ls : List (Root × Held)} {s' t' : Store} (h : Alike mask V ks ls s t) (h' : Alike mask V ks ls s' t')
     (at_ : V r = true) : t'.root? r = t.root? r := by
   rw [root?_varied t' at_, root?_varied t at_, h.right, h'.right]
 
@@ -306,11 +291,11 @@ variable {Q : Type} {V : Root → Bool} {ks ls : List (Root × Held)} {r : Stran
 
 /-- The operand's part of the row leaves the cell's value and gives the operand
 `d`; the rest goes on from the operation's value. -/
-theorem of_accRow {k : Held → Row Q} (al : Alike V ks ls s t) (at_ : T.redirectBy r.redirect = .binding act x)
+theorem of_accRow {k : Held → Row Q} (al : Alike mask V ks ls s t) (at_ : T.redirectBy r.redirect = .binding act x)
     (cell : V (.binding act x) = true) (here : s.root? (.binding act x) = some (.owned u))
     (quiet : ∀ s' evs ctl, execRow r E s [] = .ok s' evs ctl → ∀ a ∈ RowEvent.accesses evs, V a.place.root = false)
     (ok : execRow r (accRow left eval T E k) s acc = .ok s' evs ctl) :
-    ∃ d v s₁ t₁ more, Alike V ks ls s₁ t₁ ∧ s₁.acts.contains act = true ∧ eval (pairOf left u d) = .ok v ∧
+    ∃ d v s₁ t₁ more, Alike mask V ks ls s₁ t₁ ∧ s₁.acts.contains act = true ∧ eval (pairOf left u d) = .ok v ∧
       execRow r (k (.owned v)) s₁ (acc ++ more) = .ok s' evs ctl ∧
       (∃ s₂ mid, execRow r E s [] = .ok s₂ mid (.goto (.owned d))) ∧
       ∀ u' v' : Owned, t.root? (.binding act x) = some (.owned u') → eval (pairOf left u' d) = .ok v' →
@@ -318,7 +303,7 @@ theorem of_accRow {k : Held → Row Q} (al : Alike V ks ls s t) (at_ : T.redirec
   -- The operand from both stores.
   have both : ∀ {acc' : List RowEvent} {s₁ : Store} {mid : List RowEvent} {h : Held},
       execRow r E s acc' = .ok s₁ mid (.goto h) →
-      ∃ t₁ more, mid = acc' ++ more ∧ Alike V ks ls s₁ t₁ ∧
+      ∃ t₁ more, mid = acc' ++ more ∧ Alike mask V ks ls s₁ t₁ ∧
         execRow r E t acc' = .ok t₁ (acc' ++ more) (.goto h) ∧ ∃ s₂ mid, execRow r E s [] = .ok s₂ mid (.goto h) := by
     intro acc' s₁ mid h run
     obtain ⟨more, eq, all⟩ := execRow_after E run
@@ -369,7 +354,7 @@ def withOld (V : Root → Bool) (O : Root) : Root → Bool := fun r => V r || r 
 /-- A row that accumulates a cell by an operation, from two stores that differ at
 the cells alone. -/
 theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : String} {own : ActId}
-    (owned : ∀ v, hold (.owned v) = .owned v) (al : Alike V ks ls s t)
+    (owned : ∀ v, hold (.owned v) = .owned v) (al : Alike mask V ks ls s t)
     (at_ : T.redirectBy r.redirect = .binding act x) (old : O.redirectBy r.redirect = .binding own y)
     (cell : V (.binding act x) = true) (apart : V (.binding own y) = false)
     (here : s.root? (.binding act x) = some (.owned u))
@@ -381,7 +366,7 @@ theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : Str
       (∀ q, V q = true → q ≠ .binding act x → s'.root? q = s.root? q) ∧
       ∀ u' v' : Owned, t.root? (.binding act x) = some (.owned u') → eval (pairOf left u' d) = .ok v' →
         ∃ t', execRow r (accRow left eval T E (displace hold T O C)) t acc = .ok t' evs C ∧
-          s'.without (withOld V (.binding own y)) = t'.without (withOld V (.binding own y)) ∧ order t' = order s' ∧
+          s'.without (withOld V (.binding own y)) = t'.without (withOld V (.binding own y)) ∧ order mask t' = order mask s' ∧
           t'.root? (.binding act x) = some (.owned v') ∧ t'.root? (.binding own y) = some (.owned u') ∧
           ∀ q, V q = true → q ≠ .binding act x → t'.root? q = t.root? q := by
   have ne : (Root.binding own y) ≠ .binding act x := by
@@ -437,13 +422,13 @@ theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : Str
       exact kept_right al al₁ hq
 
 /-- A row that marks a cell writes its one value from either store. -/
-theorem markRow_alike {C : Control Q} {v : Owned} (al : Alike V ks ls s t)
+theorem markRow_alike {C : Control Q} {v : Owned} (al : Alike mask V ks ls s t)
     (at_ : T.redirectBy r.redirect = .binding act x) (cell : V (.binding act x) = true)
     (ok : execRow r (.write T (.owned v) (.finish C)) s acc = .ok s' evs ctl) :
     ctl = C ∧ s'.root? (.binding act x) = some (.owned v) ∧
       (∀ q, V q = true → q ≠ .binding act x → s'.root? q = s.root? q) ∧
       ∃ t', execRow r (.write T (.owned v) (.finish C)) t acc = .ok t' evs C ∧ s'.without V = t'.without V ∧
-        order t' = order s' ∧ t'.root? (.binding act x) = some (.owned v) ∧
+        order mask t' = order mask s' ∧ t'.root? (.binding act x) = some (.owned v) ∧
         ∀ q, V q = true → q ≠ .binding act x → t'.root? q = t.root? q := by
   have begun := of_write at_ ok
   rw [run_write at_ begun] at ok

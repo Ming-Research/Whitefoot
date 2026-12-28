@@ -9,8 +9,11 @@ accumulates whatever they start from. The runs compared are of one program from
 two stores that differ only at some whole bindings: the cells, or a member's
 copies of them, and the place a write of one keeps the value it displaced in.
 
-`Alike V ks ls s t` says that the stores `s` and `t` are one store but for the
-bindings `V`, where `s` holds `ks` and `t` holds `ls`. Every operation on a
+`Alike mask V ks ls s t` says that the stores `s` and `t` are one store but for the
+bindings `V`, where `s` holds `ks` and `t` holds `ls`. The mask omits roots from
+the order comparison alone. The cell comparison omits all roots there. The
+temporary comparison omits cells so it can recover the order of a returning
+activation's bindings even when the caller's copies differ. Every operation on a
 store that names no root of `V` gives the same from both and keeps the two
 lists; one that ends an activation asks that `V` has no binding of it.
 
@@ -26,6 +29,8 @@ over part L1's machine for #2186, which proves of a derived site what
 namespace Kernel
 namespace Varied
 
+variable {mask : Root → Bool}
+
 open MoreHandles FrameStep
 
 variable {C P : Type} {V : Root → Bool} {ks ls : List (Root × Held)} {s s' t t' : Store}
@@ -33,15 +38,39 @@ variable {C P : Type} {V : Root → Bool} {ks ls : List (Root × Held)} {s s' t 
 /-- `V` has no binding of an activation. -/
 def Away (V : Root → Bool) (act : ActId) : Prop := ∀ n, V (.binding act n) = false
 
-/-- The roots of a store, in the order it lists them. -/
-def order (s : Store) : List Root := s.roots.map (·.1)
+theorem setRoot_varied {r : Root} (s : Store) (h : V r = true) (w : Option Held) :
+    (s.setRoot r w).without V = s.without V := by
+  have rest : (s.roots.filter (·.1 != r)).filter (fun x => !V x.1) = s.roots.filter fun x => !V x.1 := by
+    rw [List.filter_filter]
+    refine List.filter_congr fun x _ => ?_
+    by_cases e : x.1 = r
+    · rw [e, h]
+      rfl
+    · simp [e]
+  cases w with
+  | none => exact congrArg (fun l => ({ s with roots := l } : Store)) rest
+  | some w =>
+    refine congrArg (fun l => ({ s with roots := l } : Store)) ?_
+    show ((r, w) :: s.roots.filter (·.1 != r)).filter (fun x => !V x.1) = _
+    rw [List.filter_cons_of_neg (by simp [h])]
+    exact rest
+
+/-- Order after omitting the roots whose presence or position can differ
+at launch. For runs with temporaries these are the cells. -/
+def order (mask : Root → Bool) (s : Store) : List Root := (s.without mask).roots.map (·.1)
 
 theorem order_setRoot (s : Store) (r : Root) (w : Option Held) :
-    order (s.setRoot r w) = (if w.isSome then [r] else []) ++ (order s).filter (· != r) := by
-  cases w <;> simp [order, Store.setRoot, List.filter_map, Function.comp_def]
+    order mask (s.setRoot r w) = if mask r then order mask s else
+      (if w.isSome then [r] else []) ++ (order mask s).filter (· != r) := by
+  unfold order
+  cases e : mask r with
+  | true => simp only [setRoot_varied s e, ↓reduceIte]
+  | false =>
+    rw [← setRoot_without s e]
+    cases w <;> simp [Store.setRoot, List.filter_map, Function.comp_def]
 
-theorem order_put {p : Place} {w : Option Held} (h : order t = order s) (left : s.put p w = some s')
-    (right : t.put p w = some t') : order t' = order s' := by
+theorem order_put {p : Place} {w : Option Held} (h : order mask t = order mask s) (left : s.put p w = some s')
+    (right : t.put p w = some t') : order mask t' = order mask s' := by
   have kind : ∀ {u u' : Store}, u.put p w = some u' →
       ∃ v, u' = u.setRoot p.root v ∧ v.isSome = (!p.path.isEmpty || w.isSome) := by
     intro u u' put
@@ -64,49 +93,51 @@ theorem order_put {p : Place} {w : Option Held} (h : order t = order s) (left : 
   rw [order_setRoot, order_setRoot, h, some_, some']
 
 theorem order_drop (s : Store) (act : ActId) :
-    order (s.dropActivation act) = (order s).filter fun
+    order mask (s.dropActivation act) = (order mask s).filter fun
       | .binding a _ => a != act
       | _ => true := by
-  unfold order Store.dropActivation
+  unfold order
+  rw [← drop_without]
+  unfold Store.dropActivation
   rw [List.filter_map]
   refine congrArg (List.map _) (List.filter_congr fun x _ => ?_)
   obtain ⟨r, v⟩ := x
   cases r <;> rfl
 
-/-- Two stores list the same roots in one order and hold the same but at the
-roots `V`, where they hold `ks` and `ls`. -/
-structure Alike (V : Root → Bool) (ks ls : List (Root × Held)) (s t : Store) : Prop where
+/-- Two stores agree outside `V`, where they hold `ks` and `ls`. Their lists of
+roots agree after omitting `mask`. -/
+structure Alike (mask V : Root → Bool) (ks ls : List (Root × Held)) (s t : Store) : Prop where
   same : s.without V = t.without V
   left : goneRoots V s = ks
   right : goneRoots V t = ls
-  ordered : order t = order s
+  ordered : order mask t = order mask s
 
 namespace Alike
 
-theorem acts (h : Alike V ks ls s t) : t.acts = s.acts := (congrArg Store.acts h.same).symm
+theorem acts (h : Alike mask V ks ls s t) : t.acts = s.acts := (congrArg Store.acts h.same).symm
 
-theorem root (h : Alike V ks ls s t) {r : Root} (free : V r = false) : t.root? r = s.root? r := by
+theorem root (h : Alike mask V ks ls s t) {r : Root} (free : V r = false) : t.root? r = s.root? r := by
   rw [← root?_without t free, ← h.same, root?_without s free]
 
-theorem get (h : Alike V ks ls s t) {p : Place} (free : V p.root = false) : t.get? p = s.get? p := by
+theorem get (h : Alike mask V ks ls s t) {p : Place} (free : V p.root = false) : t.get? p = s.get? p := by
   rw [← get?_without t free, ← h.same, get?_without s free]
 
-theorem exist (h : Alike V ks ls s t) {p : Place} (free : V p.root = false) : t.placeExists p = s.placeExists p := by
+theorem exist (h : Alike mask V ks ls s t) {p : Place} (free : V p.root = false) : t.placeExists p = s.placeExists p := by
   rw [← exists_without t free, ← h.same, exists_without s free]
 
-theorem defined (h : Alike V ks ls s t) {a : Access} (hs : List ObjId) (free : V a.place.root = false) :
+theorem defined (h : Alike mask V ks ls s t) {a : Access} (hs : List ObjId) (free : V a.place.root = false) :
     a.defined t hs = a.defined s hs := by
   rw [← defined_without t hs free, ← h.same, defined_without s hs free]
 
-theorem setRoot (h : Alike V ks ls s t) {r : Root} (free : V r = false) (w : Option Held) :
-    Alike V ks ls (s.setRoot r w) (t.setRoot r w) where
+theorem setRoot (h : Alike mask V ks ls s t) {r : Root} (free : V r = false) (w : Option Held) :
+    Alike mask V ks ls (s.setRoot r w) (t.setRoot r w) where
   same := by rw [← setRoot_without s free, ← setRoot_without t free, h.same]
   left := (goneRoots_setRoot free w).trans h.left
   right := (goneRoots_setRoot free w).trans h.right
   ordered := by rw [order_setRoot, order_setRoot, h.ordered]
 
-theorem put (h : Alike V ks ls s t) {p : Place} {w : Option Held} (free : V p.root = false)
-    (ok : s.put p w = some s') : ∃ t', t.put p w = some t' ∧ Alike V ks ls s' t' := by
+theorem put (h : Alike mask V ks ls s t) {p : Place} {w : Option Held} (free : V p.root = false)
+    (ok : s.put p w = some s') : ∃ t', t.put p w = some t' ∧ Alike mask V ks ls s' t' := by
   have hs := put_without s free w
   have ht := put_without t free w
   rw [ok] at hs
@@ -135,31 +166,31 @@ private theorem gone_drop {act : ActId} (away : Away V act) (s : Store) :
     · simp [e]
   | _ => simp
 
-theorem drop (h : Alike V ks ls s t) {act : ActId} (away : Away V act) :
-    Alike V ks ls (s.dropActivation act) (t.dropActivation act) where
+theorem drop (h : Alike mask V ks ls s t) {act : ActId} (away : Away V act) :
+    Alike mask V ks ls (s.dropActivation act) (t.dropActivation act) where
   same := by rw [← drop_without, ← drop_without, h.same]
   left := (gone_drop away s).trans h.left
   right := (gone_drop away t).trans h.right
   ordered := by rw [order_drop, order_drop, h.ordered]
 
-theorem drops {acts : List ActId} (h : Alike V ks ls s t) (away : ∀ act ∈ acts, Away V act) :
-    Alike V ks ls (acts.foldl Store.dropActivation s) (acts.foldl Store.dropActivation t) := by
+theorem drops {acts : List ActId} (h : Alike mask V ks ls s t) (away : ∀ act ∈ acts, Away V act) :
+    Alike mask V ks ls (acts.foldl Store.dropActivation s) (acts.foldl Store.dropActivation t) := by
   induction acts generalizing s t with
   | nil => exact h
   | cons act acts ih =>
     exact ih (h.drop (away act List.mem_cons_self)) fun x hx => away x (List.mem_cons_of_mem _ hx)
 
-theorem begins (h : Alike V ks ls s t) (act : ActId) :
-    Alike V ks ls (s.beginActivation act) (t.beginActivation act) where
+theorem begins (h : Alike mask V ks ls s t) (act : ActId) :
+    Alike mask V ks ls (s.beginActivation act) (t.beginActivation act) where
   same := congrArg (fun x : Store => x.beginActivation act) h.same
   left := h.left
   right := h.right
   ordered := h.ordered
 
-theorem bind (h : Alike V ks ls s t) {act : ActId} (away : Away V act) (args : List (String × Held)) :
-    Alike V ks ls (bindArgs s act args) (bindArgs t act args) := by
-  have fold : ∀ (l : List (String × Held)) {s t : Store}, Alike V ks ls s t →
-      Alike V ks ls (l.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) s)
+theorem bind (h : Alike mask V ks ls s t) {act : ActId} (away : Away V act) (args : List (String × Held)) :
+    Alike mask V ks ls (bindArgs s act args) (bindArgs t act args) := by
+  have fold : ∀ (l : List (String × Held)) {s t : Store}, Alike mask V ks ls s t →
+      Alike mask V ks ls (l.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) s)
         (l.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) t) := by
     intro l
     induction l with
@@ -179,20 +210,40 @@ private theorem filterMap_skip {α : Type} (f : Root × Held → Option α) (non
     · rw [List.filter_cons_of_pos (by exact g), List.filterMap_cons, List.filterMap_cons, ih]
     · rw [List.filter_cons_of_neg (by exact g), List.filterMap_cons, none x (by simpa using g), ih]
 
-theorem activationRoots (h : Alike V ks ls s t) (act : ActId) : t.activationRoots act = s.activationRoots act := by
-  have listed : ∀ u : Store, u.activationRoots act = (order u).filterMap fun r =>
+private theorem roots_without {act : ActId} (away : Away V act) (u : Store) :
+    (u.without V).activationRoots act = u.activationRoots act := by
+  refine filterMap_skip _ (fun x g => ?_) u.roots
+  obtain ⟨r, v⟩ := x
+  cases r with
+  | binding a n =>
+    by_cases e : a = act
+    · subst e
+      rw [away n] at g
+      cases g
+    · simp [e]
+  | _ => rfl
+
+theorem activationRoots (h : Alike mask V ks ls s t) {act : ActId} (away : Away V act) :
+    t.activationRoots act = s.activationRoots act := by
+  rw [← roots_without away t, ← h.same, roots_without away s]
+
+theorem orderedRoots (h : Alike mask V ks ls s t) {act : ActId} (away : Away mask act) :
+    t.activationRoots act = s.activationRoots act := by
+  have listed : ∀ u : Store, u.activationRoots act = (u.roots.map Prod.fst).filterMap fun r =>
       match r with
       | .binding a _ => if a == act then some r else none
       | _ => none := by
     intro u
-    unfold Store.activationRoots order
+    unfold Store.activationRoots
     rw [List.filterMap_map]
     refine congrArg (fun f => u.roots.filterMap f) (funext fun x => ?_)
     obtain ⟨r, v⟩ := x
     cases r <;> rfl
-  rw [listed, listed, h.ordered]
+  have eq := h.ordered
+  unfold order at eq
+  rw [← roots_without away t, ← roots_without away s, listed, listed, eq]
 
-theorem activation (h : Alike V ks ls s t) {act : ActId} (away : Away V act) :
+theorem activation (h : Alike mask V ks ls s t) {act : ActId} (away : Away V act) :
     t.activation act = s.activation act := by
   have skip : ∀ u : Store, (u.without V).activation act = u.activation act := by
     intro u
@@ -210,7 +261,7 @@ theorem activation (h : Alike V ks ls s t) {act : ActId} (away : Away V act) :
 
 /-- The values an activation holds beside the copies `copies` are the same
 where the bindings of it in `V` are such copies. -/
-theorem held (h : Alike V ks ls s t) {act : ActId} {copies : List Place}
+theorem held (h : Alike mask V ks ls s t) {act : ActId} {copies : List Place}
     (copied : ∀ n, V (.binding act n) = true → copies.any (fun p => p.root == .binding act n) = true) :
     t.held act copies = s.held act copies := by
   have skip : ∀ u : Store, (u.without V).held act copies = u.held act copies := by
@@ -233,7 +284,7 @@ theorem held (h : Alike V ks ls s t) {act : ActId} {copies : List Place}
 /-- Whether an activation holds a value that has something to release, beside the
 copies `copies`, is the same where each of its bindings in `V` is such a copy or
 holds a value with nothing to release. -/
-theorem held_work (h : Alike V ks ls s t) {act : ActId} {copies : List Place}
+theorem held_work (h : Alike mask V ks ls s t) {act : ActId} {copies : List Place}
     (loose : ∀ x v, (Root.binding act x, v) ∈ ks ++ ls →
       copies.any (fun p => p.root == .binding act x) = true ∨ v.releaseWork = false) :
     (t.held act copies).any Held.releaseWork = (s.held act copies).any Held.releaseWork := by
@@ -273,9 +324,9 @@ theorem held_work (h : Alike V ks ls s t) {act : ActId} {copies : List Place}
 
 /-- A row that accesses no place under `V` makes the same events and ends with
 the same control from both stores. -/
-theorem row {r : StrandReach} (code : Row P) {acc evs : List RowEvent} {ctl : Control P} (h : Alike V ks ls s t)
+theorem row {r : StrandReach} (code : Row P) {acc evs : List RowEvent} {ctl : Control P} (h : Alike mask V ks ls s t)
     (ok : execRow r code s acc = .ok s' evs ctl) (free : ∀ z ∈ RowEvent.accesses evs, V z.place.root = false) :
-    ∃ t', execRow r code t acc = .ok t' evs ctl ∧ Alike V ks ls s' t' := by
+    ∃ t', execRow r code t acc = .ok t' evs ctl ∧ Alike mask V ks ls s' t' := by
   induction code generalizing s t acc with
   | read p k ih =>
     simp only [execRow] at ok
@@ -342,7 +393,7 @@ theorem row {r : StrandReach} (code : Row P) {acc evs : List RowEvent} {ctl : Co
     exact ⟨t, rfl, h⟩
 
 /-- A guard's test that reads no place under `V` gives the same. -/
-theorem test {hs : List ObjId} (T : Test) {acc reads : List Access} {b : Bool} (h : Alike V ks ls s t)
+theorem test {hs : List ObjId} (T : Test) {acc reads : List Access} {b : Bool} (h : Alike mask V ks ls s t)
     (e : evalTest hs T s acc = .ok (b, reads)) (free : ∀ a ∈ reads, V a.place.root = false) :
     evalTest hs T t acc = .ok (b, reads) := by
   induction T generalizing acc with

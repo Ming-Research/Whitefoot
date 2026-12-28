@@ -61,20 +61,31 @@ deriving instance DecidableEq for Member
 
 /-- A place a site's view names: a root and its steps, a binding by the name
 its binder has on the machine (`binderName`). The symbol `Sym.at i` in its
-steps is its offset number `i`. A place below a reference parameter says its
-function, and one with offsets says too whose they are: the function, and the
-member that makes the access, after the members it lies in. `mayHold` says that
-a value of the place may hold a shared handle. -/
+steps is its offset number `i`. It says too where the access is made, since two
+members' places are compared in what each has established there [PAR-1]: the
+function, the position `here` of the statement, and the members the statement
+lies in, the outermost first, of which the first `depth` are those the site lies
+in, the next is the site's own and the rest are of sites granted inside it.
+`withheld` is what the site's own member does not know, where it is judged though
+some obligation of it is not proved [PAR-3]. `mayHold` says that a value of the place may
+hold a shared handle. -/
 structure SitePlace where
   place : RPlace String
   offsets : List SiteOffset := []
   fn : String := ""
   path : List SoloMember := []
+  depth : Nat := 0
+  here : SPos := []
   mayHold : Bool := false
   /-- For an accumulating call through a container, the actual argument
   the declared row names, before selecting the part accumulated. -/
   argument : Option (RPlace String × List SiteOffset) := none
+  withheld : Withheld := {}
   deriving DecidableEq, Repr
+
+/-- What a place names, whoever accesses it: its root and steps, its offsets and
+the function they are of. -/
+def SitePlace.storage (p : SitePlace) : RPlace String × List SiteOffset × String := (p.place, p.offsets, p.fn)
 
 /-- A binding as a place, of a type that holds no shared handle. -/
 def SitePlace.binding (r : String) : SitePlace := { place := ⟨.binding r, []⟩ }
@@ -113,10 +124,11 @@ def arrayCell : String := "array"
 /-- Bounds for one occurrence of an offset. The states are those of the
 member alone, at the original evaluation of the subscript. In particular
 there is no assumption that two uses are by distinct iterations. -/
-def siteBounds (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) :
+def siteBounds (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) (w : Withheld) :
     SiteOffset → Option Itv :=
   let bounds := Thunk.mk fun _ =>
-    (statesOf (soloCode prm src f path) (siteDerives src)).map fun (pt, st) =>
+    let code := withheldCode prm src f path w
+    (statesOf code (siteDerivationFor src code)).map fun (pt, st) =>
       (pt, Thunk.mk fun _ => st.roots.map fun (r, ver) =>
         (r, Thunk.mk fun _ => (st.valueOf ver).bind fun v =>
           match st.litIndex v with
@@ -148,7 +160,10 @@ members may accumulate, each by its number, no two of which meet. `lent` are
 the bindings the member borrows, any of which a write through the reference may
 change unseen. `kept` are the member's temporaries whose values are followed,
 and `held` what they hold of each cell at each of the member's statements
-(`heldOf`), none for a cell whose temporaries this file does not follow. -/
+(`heldOf`), none for a cell whose temporaries this file does not follow.
+`within` lists the paths of granted members inside it, through which their
+accesses are read [PAR-1]. `withheld` is what the member does not know
+of itself (`SitePlace.withheld`). -/
 structure MemberCtx where
   prm : RowParams
   src : Source
@@ -157,11 +172,13 @@ structure MemberCtx where
   member : SoloMember
   tys : List (String × MT)
   inner : List String
+  within : List (List SoloMember) := []
+  withheld : Withheld := {}
   cells : List CellShape := []
   lent : List String := []
   kept : List String := []
   held : List (Option HeldStates) := []
-  bound : SiteOffset → Option Itv := siteBounds prm src f (outer ++ [member])
+  bound : SiteOffset → Option Itv := siteBounds prm src f (outer ++ [member]) withheld
 
 /-- What the statement at a position declares for the statements after it. -/
 def declaredBy (f : SourceFn) (p : SPos) : List String :=
@@ -186,6 +203,13 @@ def declaredInside (m : SoloMember) (f : SourceFn) : List String :=
       match stmtAt f.body p with
       | some s => (List.range (blocksOf s).length).flatMap fun k => (bindsIn s k).map (binderName · (p ++ [k]))
       | none => []
+
+/-- The members the statement at a position lies in, the outermost first: the
+longest of the paths granted inside the member that lead to it, and the member's
+own where none does. -/
+def MemberCtx.pathAt (c : MemberCtx) (p : SPos) : List SoloMember :=
+  (c.within.filter fun path => path.getLast?.any fun m => m.region.isPrefixOf p).foldl
+    (fun best path => if best.length < path.length then path else best) (c.outer ++ [c.member])
 
 /-- Whether a type is known to hold no shared handle. -/
 def handleFree : MT → Bool
@@ -419,14 +443,11 @@ def readPlace : Nat → SPos → Tree → Option ResolvedPlace
 /-- `readPlace` with fuel for as many references as the function declares. -/
 def placeAt (p : SPos) (t : Tree) : Option ResolvedPlace := c.readPlace ((fnPositions c.f).length + 1) p t
 
-/-- A resolved place as a view names it. -/
-def name (q : ResolvedPlace) : SitePlace :=
-  let mayHold := !q.ty.any handleFree
-  let fn := match q.place.root with
-    | .refParam _ => c.f.name
-    | _ => ""
-  if q.offsets.isEmpty then { place := q.place, fn, mayHold }
-  else { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.outer ++ [c.member], mayHold }
+/-- A resolved place as a view names it, for an access of the statement at a
+position. -/
+def name (p : SPos) (q : ResolvedPlace) : SitePlace :=
+  { place := q.place, offsets := q.offsets, fn := c.f.name, path := c.pathAt p, depth := c.outer.length,
+    here := p, mayHold := !q.ty.any handleFree, withheld := c.withheld }
 
 /-- An access stays ordinary only if every possible selection is outside
 every region. Prefixes and unclassified offsets still meet the cell. -/
@@ -462,10 +483,10 @@ def ofWhole (q : ResolvedPlace) : Bool := ((c.cellOf q).bind (c.cells[·]?)).any
 
 /-- An access of a resolved place, the member's own where its root is a
 binding declared inside the member. One of a cell is told as an access that
-does not accumulate it. -/
-def access (u : Use) (q : ResolvedPlace) : FootAccess SitePlace :=
+does not accumulate it, at the place it names. -/
+def access (p : SPos) (u : Use) (q : ResolvedPlace) : FootAccess SitePlace :=
   { use := ((c.cellOf q).map fun i => otherUse i u).getD u,
-    place := some (if c.ofWhole q then c.name { q with place := ⟨q.place.root, []⟩, offsets := [] } else c.name q),
+    place := some (if c.ofWhole q then c.name p { q with place := ⟨q.place.root, []⟩, offsets := [] } else c.name p q),
     own := match q.place.root with
       | .binding r => c.inner.contains r
       | _ => false }
@@ -601,7 +622,7 @@ file does not resolve has no place, and the evaluation of its steps, which
 may read, adds a read with no place. -/
 def placeAccess (p : SPos) (u : Use) (t : Tree) : List (FootAccess SitePlace) :=
   match c.placeAt p t with
-  | some q => [c.access u q]
+  | some q => [c.access p u q]
   | none => [{ use := u, place := none }, { use := .read, place := none }]
 
 /-- The variable a place is reached through, a place of its own that each use
@@ -611,7 +632,7 @@ def throughRead (p : SPos) (t : Tree) : List (FootAccess SitePlace) :=
   | .node "pbase" [.leaf x] :: s :: _ =>
     if isReferentStep s then
       match List.lookup x.text (scopeAt c.f p) with
-      | some r => [c.access .read { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }]
+      | some r => [c.access p .read { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }]
       | none => [{ use := .read, place := none }]
     else []
   | _ => []
@@ -623,7 +644,7 @@ reference reaches is not followed; one that a call passes on directly is not
 asked for here (`evaluatedKids`). -/
 def borrowAccess (p : SPos) (t : Tree) : List (FootAccess SitePlace) :=
   match c.placeAt p t with
-  | some q => if (c.cellOf q).isSome && !c.formsFollowed p then [c.access .read q] else []
+  | some q => if (c.cellOf q).isSome && !c.formsFollowed p then [c.access p .read q] else []
   | none => [{ use := .read, place := none }]
 
 /-- The place an argument atom refers to: the one it borrows, or the one the
@@ -695,8 +716,8 @@ def projectArgument (q : SitePlace) (steps : List CellStep) : SitePlace :=
 
 /-- Mark the write with the part of the parameter it accumulates [PAR-4].
 When the argument is itself the cell the call needs no projection. -/
-def callAccess (u : Use) (q : ResolvedPlace) (i : Nat) (g : String) (x : ParamPart) : FootAccess SitePlace :=
-  let a := c.access u q
+def callAccess (p : SPos) (u : Use) (q : ResolvedPlace) (i : Nat) (g : String) (x : ParamPart) : FootAccess SitePlace :=
+  let a := c.access p u q
   { a with
     use := .callWrite i g x
     place := if c.ofWhole q || x.steps.isEmpty then a.place else a.place.map (projectArgument · x.steps) }
@@ -720,9 +741,9 @@ def calleeRow (p : SPos) (name : String) (args : List (String × Tree)) : List (
           match c.cellOf q with
           | some i =>
             if e.writes && (args.lookup e.param).any (c.passes p) then
-              c.callAccess u q i name ⟨e.param, ((c.holdsCell q).map (·.2)).getD []⟩
-            else c.access u q
-          | none => c.access u q
+              c.callAccess p u q i name ⟨e.param, ((c.holdsCell q).map (·.2)).getD []⟩
+            else c.access p u q
+          | none => c.access p u q
         | none => { use := u, place := none }
 
 -- spec PAR-1 6fac68b2e90805a0
@@ -739,7 +760,7 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
   match declaredBy c.f p with
   | [] => unplaced k
   | rs => rs.map fun r =>
-    { c.access (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
+    { c.access p (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
       defines := !c.inner.contains r }
 
 /-- The accesses of the nodes of a statement's tree that no statement it nests
@@ -754,7 +775,7 @@ declares (`declares`). A call takes the row its callee's class selects and,
 when it calls a function of the source, that function's effect row at its
 actuals [EFF-5] and the reads of the key sets its reference arguments depend on
 (`dependencyReads`). A call of a function with no source body gives a write with
-no place, though its declared row names what it writes (#2149). Any other node
+no place, though its declared row names what it writes (#2166). Any other node
 takes its own row's accesses, which have no place (`unplaced`), and its
 children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth. -/
 def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)
@@ -1081,8 +1102,9 @@ def withCells (cells : List CellShape) : MemberCtx :=
 
 /-- The reading of a member of a site, whose members may accumulate `cells`. -/
 def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List CellShape := []) : MemberCtx :=
-  withCells { prm, src, f, outer, member := m, tys := siteBindings prm src f, inner := declaredInside m f } cells
+    (cells : List CellShape := []) (within : List (List SoloMember) := []) (withheld : Withheld := {}) : MemberCtx :=
+  let tys := siteBindings prm src f
+  withCells { prm, src, f, outer, member := m, tys, inner := declaredInside m f, within, withheld } cells
 
 /-- The reading of a function's whole body, whose cell is the part `x` of what a
 reference parameter leads to. -/
@@ -1177,7 +1199,7 @@ def Accumulation.tell (x : Accumulation) (a : FootAccess SitePlace) : FootAccess
 /-- A read of cell `i`, whose shape is `s`, at every place of it, whose value may
 reach anything. -/
 def otherRead (i : Nat) (s : CellShape) : FootAccess SitePlace :=
-  { use := .cellRead i false, place := some (c.name s.whole),
+  { use := .cellRead i false, place := some (c.name c.member.region s.whole),
     own := match s.root with
       | .binding r => c.inner.contains r
       | _ => false }
@@ -1242,14 +1264,21 @@ def leaves : Bool :=
 
 end MemberCtx
 
-/-- The types a function declaration writes for its parameters and results,
-each as its tokens, a reference's `&` left out. -/
+/-- The tokens of each parameter and result type, without a leading `&`.
+Keep even the declarations whose type cannot be read. -/
 def declTypes (d : Tree) : List (List String) :=
-  let typeText : Tree → List String := fun n => ((n.tokens.drop 2).map (·.text)).filter (· != "&")
+  let typeTokens := fun (n : Tree) =>
+    match (n.tokens.drop 2).map (·.text) with
+    | "&" :: ts => ts
+    | ts => ts
   let params : List Tree := match d.kids.find? (·.prod == "param_list") with
     | some pl => pl.kids.filter (·.prod == "param")
     | none => []
-  (params ++ d.kids.filter (·.prod == "result_binding")).map typeText
+  (params ++ d.kids.filter (·.prod == "result_binding")).map typeTokens
+
+/-- Only a fully read type with no shared component clears the boundary. -/
+def boundaryFree (src : Source) (ts : List String) : Bool :=
+  (plainTyOf src (typeFuel src) ts).isSome
 
 /-- The boundary nodes of a call of function `name` that part L3's
 shared-access cell would judge [TYPE-12], standing in: one type node unless
@@ -1257,7 +1286,7 @@ every parameter and result type of its declaration is one whose values hold
 no shared handle or one-word cell (`plainTyOf`). -/
 def boundaryNodesOf (src : Source) (name : String) : List BNode :=
   match src.fnDecl? name with
-  | some d => if (declTypes d).all fun ts => (plainTyOf src (typeFuel src) ts).isSome then [] else [.type 0]
+  | some d => if (declTypes d).all (boundaryFree src) then [] else [.type 0]
   | none => [.type 0]
 
 namespace MemberCtx
@@ -1296,7 +1325,9 @@ def owesNothing : Bool :=
         | _ => false)
 
 /-- Whether every obligation of the member is proved: it owes none, or the one
-derivation derives each in the state [PAR-1] and [PAR-2] give it. -/
+derivation derives each in the state [PAR-1] and [PAR-2] give it. An obligation
+inside a site granted in the member is asked again of that site's own member,
+which knows less there. -/
 def proved : Bool :=
   c.owesNothing || c.member.owesNothing c.prm c.src c.f (soloCode c.prm c.src c.f (c.outer ++ [c.member]))
 
@@ -1305,7 +1336,7 @@ it declares one, or assigns one declared outside, or a variable whose type is
 not known. The machine takes a reference a member forms to be of its own
 activation (`RowEvent.validOrigin`), so such a statement is no member here;
 #2116 admits it. The type of a declaration by a conditional or a `match` is not
-read, so it is none either (#2167). A reference declared inside the member is its own. -/
+read, so it is none either. A reference declared inside the member is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with
@@ -1399,10 +1430,11 @@ end MemberCtx
 its obligations are proved, where the members may accumulate `cells`. A
 statement of a run that moves a part out of a
 binding (`partMove?`), whose owner the machine ends in a row of its own [WIN-3],
-or that binds a reference variable (`MemberCtx.bindsReference`) has none. -/
+or that binds a reference variable (`MemberCtx.bindsReference`) has none.
+`within` are the members of the sites granted inside it (`MemberCtx.within`). -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List CellShape := []) : Option (Member SitePlace × Bool) :=
-  let c := MemberCtx.of prm src f outer m cells
+    (cells : List CellShape := []) (within : List (List SoloMember) := []) : Option (Member SitePlace × Bool) :=
+  let c := MemberCtx.of prm src f outer m cells within
   match m with
   | .statement _ p =>
     match posInfo f p with

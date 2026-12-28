@@ -75,7 +75,7 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
   let some [(member, false)] := s.members prm a.source | return false
   let m := SoloMember.iteration a.first
   let code := soloCode prm a.source f [m]
-  let failures := (subscriptRejections code (siteDerives a.source)).filter fun x => m.holds f.name x.point
+  let failures := (subscriptRejections code (siteDerivationFor a.source code)).filter fun x => m.holds f.name x.point
   let bounds := failures.filterMap fun x => match x.fault with
     | .obligation _ => some x.point.pos
     | _ => none
@@ -118,7 +118,7 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
   let loop : SourceSite := { fn := "reduce", first := [1], form := .loop }
   let boundRefused := (unguarded.fn? "reduce").any fun f =>
     let code := soloCode DerivedSites.params unguarded f [.iteration [1]]
-    (subscriptRejections code (siteDerives unguarded)).any fun x =>
+    (subscriptRejections code (siteDerivationFor unguarded code)).any fun x =>
       x.point.pos == [1, 0, 0] && match x.fault with
         | .obligation _ => true
         | _ => false

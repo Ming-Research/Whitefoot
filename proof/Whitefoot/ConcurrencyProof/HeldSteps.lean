@@ -96,7 +96,7 @@ variable {C P : Type} {cells : CellMap} {temps temps' : Temps} {start : ι → R
   {m m' : Machine P} {n : ι → Machine P} {es : List Effect}
 
 theorem Kept.stores (h : Kept cells temps start m n) (i : ι) :
-    ∃ ks ls, Alike (differs cells temps) ks ls m.store (n i).store := by
+    ∃ ks ls, Alike cells.varied (differs cells temps) ks ls m.store (n i).store := by
   obtain ⟨ks, ls, al⟩ := h.alike i
   exact ⟨ks, ls, al.store⟩
 
@@ -105,7 +105,7 @@ theorem Yields.gives {Q : Type} {r : StrandReach} {whole : Row Q} {k : Held → 
     (yields : Yields r cells temps m.store whole k kind) (h : Kept cells temps start m n) (laws : cells.Lawful)
     {base : ι} (here : n base = m) {s' : Store} {evs : List RowEvent} {ctl : Control Q}
     (ok : execRow r whole m.store [] = .ok s' evs ctl) :
-    ∃ v : ι → Owned, Gives r (differs cells temps) m.store (fun i => (n i).store) whole k (v base) v s' evs ctl ∧
+    ∃ v : ι → Owned, Gives cells.varied r (differs cells temps) m.store (fun i => (n i).store) whole k (v base) v s' evs ctl ∧
       Computes cells (fun i r => (n i).store.root? r) kind v := by
   induction yields generalizing s' evs ctl with
   | copy row at_ tracks =>
@@ -238,13 +238,18 @@ variable [Code C P] {c : C} {env : Env}
 no cell hold a value with nothing to release. -/
 theorem Kept.plain (h : Kept cells temps start m n) (laws : cells.Lawful) (plain : cells.Plain) {base : ι}
     (here : n base = m) (one : HandleCount.Unique m.store) {i : ι} {ks ls : List (Root × Held)}
-    (al : Vary (differs cells temps) ks ls m (n i)) {r : Root} {v : Held} (mem : (r, v) ∈ ks ++ ls)
+    (al : Vary cells.varied (differs cells temps) ks ls m (n i)) {r : Root} {v : Held} (mem : (r, v) ∈ ks ++ ls)
     (free : cells r = none) : v.releaseWork = false := by
-  have each : ∀ (j : ι), HandleCount.Unique (n j).store → (r, v) ∈ goneRoots (differs cells temps) (n j).store →
+  have uniqueBase : (order cells.varied m.store).Nodup :=
+    List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) one
+  have each : ∀ (j : ι), (order cells.varied (n j).store).Nodup → (r, v) ∈ goneRoots (differs cells temps) (n j).store →
       v.releaseWork = false := by
     intro j unique mem
     obtain ⟨among, varied⟩ := List.mem_filter.mp mem
-    have now : (n j).store.root? r = some v := Store.root?_of_mem unique among
+    have visible : cells.varied r = false := by simp [CellMap.varied, free]
+    have now : (n j).store.root? r = some v := by
+      rw [← root?_without _ visible]
+      exact Store.root?_of_mem unique (List.mem_filter.mpr ⟨among, by simp [visible]⟩)
     have temp : (temps r).isSome = true := by
       have varied : ((cells r).isSome || (temps r).isSome) = true := varied
       rw [free] at varied
@@ -257,20 +262,20 @@ theorem Kept.plain (h : Kept cells temps start m n) (laws : cells.Lawful) (plain
     cases at_
     exact plain _ _ _ _ cell u tu
   rcases List.mem_append.mp mem with mem | mem
-  · refine each base (by rw [here]; exact one) ?_
+  · refine each base (by rw [here]; exact uniqueBase) ?_
     rw [here, al.store.left]
     exact mem
   · refine each i ?_ ?_
-    · show (order (n i).store).Nodup
+    · show (order cells.varied (n i).store).Nodup
       rw [al.store.ordered]
-      exact one
+      exact uniqueBase
     · rw [al.store.right]
       exact mem
 
 /-- The runs' stores after a step, where each says how it differs and what it
 keeps there. -/
 theorem Kept.gather {V : Root → Bool} (is : differs cells temps' = V)
-    (each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧ (∃ ks ls, Vary V ks ls m' n₁) ∧
+    (each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧ (∃ ks ls, Vary cells.varied V ks ls m' n₁) ∧
       ∀ r, V r = true → n₁.store.root? r = (n i).store.root? r)
     (holds : Holding cells temps' start fun i r => (n i).store.root? r) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Kept cells temps' start m' n' := by
@@ -348,7 +353,8 @@ theorem held_step (h : Kept cells temps start m n) {base : ι} (here : n base = 
       · cases temp
     refine Kept.gather (differs_leave none_) (fun i => ?_) holds
     obtain ⟨ks, ls, al⟩ := h.alike i
-    exact endsAlike al raw inv ending still fun x v mem => h.plain laws plain here one al mem (none_ x)
+    have away : Away cells.varied act := fun x => by simp [CellMap.varied, none_ x]
+    exact endsAlike al raw away inv ending still fun x v mem => h.plain laws plain here one al mem (none_ x)
 
 end Step
 
@@ -382,7 +388,7 @@ theorem follow_held {At : Temps → Machine P → Prop} {a : Machine P} (laws : 
     ∃ (m' : Machine P) (n' : ι → Machine P), StepsAlone c open_ s (fun _ => True) a m' ∧
       (∀ i, StepsAlone c env s inside (n i) (n' i)) ∧ n' j = u ∧ n' base = m' ∧
       ∃ temps', At temps' m' ∧ Kept cells temps' start m' n' :=
-  follow (T := fun x k => ∃ temps, At temps x ∧ Kept cells temps start x k) turns same strands
+  follow (mask := cells.varied) (T := fun x k => ∃ temps, At temps x ∧ Kept cells temps start x k) turns same strands
     (fun x path => (free x path).2)
     (fun _ _ ⟨_, _, kept⟩ i => ⟨_, kept.alike i⟩)
     (fun _ _ es ⟨temps, holds, kept⟩ => ⟨temps, commits _ _ es holds, kept.commit es⟩)

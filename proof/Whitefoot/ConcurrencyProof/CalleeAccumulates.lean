@@ -346,8 +346,9 @@ theorem CalleePoint.accumulates_through {c : SiteCode} {pt : SourcePt} {f : Sour
 reference parameter leads to is one of `HeldStep`: it writes the cell the result
 over its present value, and keeps that value in the function's own temporary. The
 row does not write the parameter (`leaves`), and its operand touches no place at
-which the runs differ (`still`), which `CalleeStatementsCovered` says of a derived
-site's calls (#2185). -/
+which the runs differ (`still`). Operand cover (#2185) allows the activation's
+own bindings. To establish `still`, #2186 must also relate the checked states
+of those temporaries to the actual run. -/
 theorem callee_accumulates {c : SiteCode} {env : Env} {cells : CellMap} {temps : Temps} {s : StrandId}
     {m m' : Machine SourcePt} {es : List Effect} {st : Strand SourcePt} {h : Frame SourcePt}
     {fs : List (Frame SourcePt)} (raw : stepStrand c env m s = .next m' es) (found : m.strand? s = some st)
