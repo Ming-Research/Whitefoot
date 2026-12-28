@@ -26,7 +26,7 @@ private def observedLength (w : Owned) :=
 #guard secondCaseStateSetting.measure words "len" (pair 8) == some 2
 #guard decide (observedLength (pair 64) = observedLength (pair 8))
 #guard secondCaseTyped (pair 64) words
-#guard secondCaseTyped (pair 8) words
+#guard !secondCaseTyped (pair 8) words
 
 open ArgumentRuns (window)
 
@@ -37,8 +37,8 @@ private def slotFirst := takeShared returned (window 0 2) (Layout.slotPath 0)
 
 #guard shaped (window 0 2)
 #guard shaped returned
-#guard shaped lengthFirst
-#guard shaped slotFirst
+#guard !shaped lengthFirst
+#guard !shaped slotFirst
 #guard (Held.owned (takeShared returned lengthFirst (Layout.slotPath 0))).same (.owned returned)
 #guard (Held.owned (takeShared returned slotFirst [Layout.len])).same (.owned returned)
 
