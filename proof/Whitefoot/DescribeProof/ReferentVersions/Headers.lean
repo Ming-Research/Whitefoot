@@ -69,6 +69,27 @@ theorem FilledSlots.mixed (before : FilledSlots h (some w))
 variable {σ : StateSetting} {row : List RowEntry} {root : String} {d : FormalReads}
   {ty : σ.Ty} {s t : Store} {cuts : List Path}
 
+theorem ValueAt.assembled (laws : StateLaws σ)
+    (before : ValueAt σ row s root d ty h (some w))
+    (actual : captureContents t h = some x) (there : ReferentThere σ t ty h)
+    (closed : ∀ r s, N r → N (r ++ s))
+    (laid : DiffersAt N R w m) (mix : Mix w x m)
+    (plan : CallCuts σ row d ty h (HeaderChange N R w m) w t cuts)
+    (agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
+      AgreesAt t e h (some m)) : ValueAt σ row t root d ty h (some m) := by
+  have full := filled_there there
+  rw [actual] at full
+  refine ⟨plan.rebuild laws before.base ?_ ?_ there agree, rfl, before.filled.mixed full mix, agree⟩
+  · intro p off
+    rcases unchanged_node laid closed p (fun h => off p h (List.prefix_refl _)) with eq | shape
+    · rw [shapeAt_some, shapeAt_some, eq]
+    exact shape.1
+  · intro p off
+    apply content_ext
+    intro r
+    simp only [shapeAt, ← rel_at?_append]
+    exact unchanged_node laid closed (p ++ r) (fun h => (off _ h).2 (List.prefix_append p r))
+
 /-- The selected symbolic input y agrees with the physical input x
 at row cuts. Elsewhere the overlay can retain the entering version w. -/
 theorem ValueAt.header (laws : StateLaws σ)
@@ -90,17 +111,6 @@ theorem ValueAt.header (laws : StateLaws σ)
     change x.at? cut = ownedAt t z at part
     obtain ⟨left, right⟩ := reach e mem cat param cut z path
     exact (incoming.agrees e mem cat param).header_cut path part closed change laid takes room mix left right
-  have full := filled_there there
-  rw [actual] at full
-  refine ⟨plan.rebuild laws before.base ?_ ?_ there agree, rfl, before.filled.mixed full mix, agree⟩
-  · intro p off
-    rcases unchanged_node laid closed p (fun h => off p h (List.prefix_refl _)) with eq | shape
-    · rw [shapeAt_some, shapeAt_some, eq]
-    exact shape.1
-  · intro p off
-    apply content_ext
-    intro r
-    simp only [shapeAt, ← rel_at?_append]
-    exact unchanged_node laid closed (p ++ r) (fun h => (off _ h).2 (List.prefix_append p r))
+  exact before.assembled laws actual there closed laid mix plan agree
 
 end Kernel.ReferentVersions

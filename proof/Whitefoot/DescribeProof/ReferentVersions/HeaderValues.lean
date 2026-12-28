@@ -134,7 +134,8 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
     (overlay : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (patterns h r).any (·.whole) = false → ∀ ev ty c prev,
       entering.rootVer r = some ev → entering.tyOf ev = some ty →
-      input.rootVer r = some prev → contentIn (evalAll σ v input) d.capture = some c →
+      input.rootVer r = some prev → input.tyOf (entryVerName r) = some ty →
+      contentIn (evalAll σ v input) d.capture = some c →
       ValueAt σ row a.store r d ty c (contentValue (evalAll σ v input) prev) →
       ReferentThere σ a.store ty c →
       (d.mode.isSome = true → ∃ base es ks, c = .range base es ks) →
@@ -222,7 +223,7 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
       rw [actual]
       exact ValueAt.whole (a := a) F.held there
     | false =>
-      have applyOverlay := overlay r d formalE written whole ev t c' prev root typed prevRoot cap before
+      have applyOverlay := overlay r d formalE written whole ev t c' prev root typed prevRoot entryTy cap before
         there (range_of_capture (d := d) F.held)
       obtain ⟨x, now, _⟩ := there
       obtain ⟨o, old, done_⟩ := applyOverlay x now

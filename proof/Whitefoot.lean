@@ -1773,6 +1773,7 @@ import Whitefoot.DescribeProof.MeasureCalls
 import Whitefoot.DescribeProof.ReferentVersions.Calls
 import Whitefoot.DescribeProof.ReferentVersions.Headers
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
+import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 import Whitefoot.DescribeProof.ReferentVersions.Outer
 import Whitefoot.DescribeProof.ReferentVersions.Stored
 import Whitefoot.DescribeProof.ReferentVersions.Separation
