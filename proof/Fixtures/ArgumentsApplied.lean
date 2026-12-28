@@ -472,6 +472,7 @@ theorem made (twice : Bool) : EntryCallMade (code twice) prog real entryCall := 
       chosen := fun y paths given => by cases (show (none : Option CallArg) = some (.ref paths) from given)
       selects := ⟨by cases twice <;> decide +kernel, fun _ _ _ _ mem => (none_ mem).elim⟩
       owned := fun _ => .inl ⟨"a", rfl⟩
+      unopened := rfl
       plain := fun y l h => by
         rw [(exact_some (p := loc "a") h).2]
         exact fun t mem => by cases (show t ∈ ([] : List (StepR FTy)) from mem)
@@ -606,7 +607,7 @@ def judge : Judges Unit where
   nodes := []
   holdsHandle := fun _ => false
 
-def reading : LaunchReading Pt Unit FTy where
+def reading : RunReading Pt Unit FTy where
   views := fun _ => .run []
   states := fun _ => real.states "main" 0
   loc := fun _ _ => none
@@ -627,7 +628,9 @@ theorem runs_read (twice : Bool) : RunsRead (code twice) {} prog real judge read
   judged _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ taken := by cases taken
   listed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
   calls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
-  opened _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  waits _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
+  opens _ _ _ _ _ _ _ _ yes := by cases (show false = true from yes)
+  passes _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins := (no_launch begins).elim
 
 theorem states_held (twice : Bool) : ∀ q, q ≤ 3 → PassedStatesHeldAt (code twice) {} real (ms twice) q := by
   intro p hp q act x u le _ hu y _ h _ _
@@ -843,6 +846,10 @@ theorem states_missed (twice : Bool) (n : Machine Pt) :
   intro s st fr fn i f x a u v _ _ _ _ opened
   cases (show false = true from opened)
 
+theorem states_apart (twice : Bool) (n : Machine Pt) : OpenedStatesApartAt (code twice) {} real n := by
+  intro s st fr fn i a a' t t' u v _ _ opened
+  exact (List.not_mem_nil (show (a, t) ∈ ([] : List (String × FTy)) from opened)).elim
+
 theorem answered (twice : Bool) : (Query.ltLen (symIx "i") ⟨.binding "a", []⟩).holds cells (fun _ => 3)
     (ms twice 1).store (head (ms twice 1)).act = true := by
   cases twice <;> decide +kernel
@@ -874,7 +881,7 @@ theorem kept (twice : Bool) :
     (fun _ _ => lawful) no_summary (values twice) (made twice) (run_to twice) (stay_local twice) (references twice)
     (fun _ _ taken => by cases taken) (runs_read twice) (passed_stand twice) (states_held twice) (changes twice)
     (fun q le => frames_held twice q (Nat.lt_succ_of_le le))
-    (fun n _ => ⟨positions_kept twice n, states_missed twice n⟩)
+    (fun n _ => ⟨positions_kept twice n, states_missed twice n, states_apart twice n⟩)
     (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers twice n))
 
 /-- Whether the head frame of the one strand runs a row. -/

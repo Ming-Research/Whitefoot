@@ -7,8 +7,8 @@ Symbolic validation, selector preflight and concrete checking use views over one
 - replaced: a scratch inventory discarded after validation, with bodies replayed to rebuild its identities, was on main; the owner changed it, because its rollback and structural type mirror forced repeated construction.
 - rejected: an agent proposed reusing an analysis because its function id is unchanged; the owner rejected it, because the symbolic context and the consumed callee claims can differ even for a shared declaration or instance.
 
-### decision symbolic-entailment-covers-postcondition-components
-Symbolic entailment analyzes only the postcondition components of canonical generic bodies and, transitively, the callee components that contain a postcondition.
+### decision symbolic-validation-judges-each-canonical-instance
+Symbolic validation judges each canonical generic instance on its own, using only its callees' signatures, rows and contracts.
 - replaced: analyzing every body in symbolic validation was on main; the owner changed it, because judged bodies read other analyses only through callee summaries, and the concrete phase analyzes the rest again (data: `research/investigations/proof-certificate-architecture/CHECKING-COST.md`).
 - replaced: analyzing every component the canonical bodies reach was on main; the owner changed it, because a component without a postcondition publishes no summary, and leaving them out removed 315 of 1227 analyses of Halo's `pkg::vm` (data: `research/investigations/compile-speed/DESIGN.md`).
 - rejected: an agent proposed leaving every nongeneric function out of validation; the owner rejected it, because a judged generic body can discharge an obligation only through a reachable callee's published postcondition.
@@ -32,7 +32,7 @@ Written TYPE-9 placement is checked apart from inline storage after substitution
 - rejected: an agent proposed enforcing both boundaries from the written syntax alone, or from the formed types alone; the owner rejected it, because generic indirection can bring in a forbidden representation without writing that shape at the storage site.
 
 ### decision contract-implication-reuses-ordinary-queries
-A binding is judged apart from callable bodies: under the active rules by S4/MSR-4/AUTO queries with identities of their own, under the draft by the new derivation in one body that calls the actual.
+The derivation judges a binding in a body that calls the actual, independently of either callable's body.
 - rejected: an agent proposed a second solver for declaration-contract implication; the owner rejected it, because S4/MSR-4/AUTO already fixes the admitted proof family.
 - rejected: an agent proposed sharing identities between the independent queries; the owner rejected it, because the hypothetical premises of an implication must not become facts of callable bodies.
 

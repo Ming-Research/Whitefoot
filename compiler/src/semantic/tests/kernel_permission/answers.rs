@@ -1,7 +1,6 @@
-//! [PAR-1, PAR-4] what the new checker answers beside its verdicts, for
-//! lowering: which accumulated cells two iterations may share, and whether
-//! two statements of a run may be handed out together for the storage one
-//! releases and the other borrows.
+//! [PAR-1, PAR-4] what the checker answers beside its verdicts, for lowering: which accumulated
+//! cells two iterations may share, and whether two statements of a run may be handed out together
+//! for the storage one releases and the other borrows.
 
 use super::{Apart, BOUNDED_APART, FunctionRecord, MAIN, concrete, concrete_of, function, judged, kind, only_loop, report};
 use crate::OverlapLowering;
@@ -56,7 +55,7 @@ fn a_certified_loop_shares_the_cells_its_certificate_does_not_separate() {
             "      set out^[e] = k;\n    }\n",
             "      set out^[e] = k;\n      if e < sums^.len {\n        set sums^[e] = sums^[e] +wrap k;\n      }\n    }\n    let x = h^[k];\n    if x < hist^.len {\n      set hist^[x] = hist^[x] +wrap 1_u64;\n    }\n",
         );
-    // The active checker's own verdict on it is no concern here.
+    // The checker's verdict on it is no concern here.
     let functions = judged(&format!("{source}{MAIN}")).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     assert_eq!(only_loop(&functions, "scatter_bounded").apart, Some(Apart::Holds), "{}", report(&functions, "scatter_bounded"));
     assert_eq!(shared(&functions, "scatter_bounded", 0), [false, true], "{}", report(&functions, "scatter_bounded"));
@@ -80,8 +79,8 @@ fn each_argument_a_call_accumulates_through_is_answered_apart() {
         let counted = only_loop(&functions, "count");
         assert_eq!(kind(&counted.verdict), "granted", "{total}: {shown}");
         assert_eq!(counted.shared.iter().map(|write| write.argument).collect::<Vec<_>>(), arguments, "{total}: {shown}");
-        let [_, new] = function(&functions, "count").0.overlaps.as_ref().expect("both tables of the function");
-        let split = &new.loops[0].split;
+        let table = function(&functions, "count").0.overlap.as_ref().expect("the function's table");
+        let split = &table.loops[0].split;
         assert_eq!((*split != Split::Undescribed).then(|| split.indexed().len()), families, "{total}: {split:?}");
     }
 }
@@ -137,32 +136,25 @@ fn an_answer_rests_on_no_loop_inside_that_is_overlapped_too() {
 }
 
 /// The boundaries of the runs of `name`, by the names of their two
-/// statements, and whether each is a conflict: the new checker's, which the
-/// active checker's agree with, every end having a place in the state.
+/// statements, and whether each is a conflict, every end having a place in
+/// the state.
 fn boundaries(source: &str, name: &str) -> Vec<(String, String, bool)> {
     let (outcome, groups) = judged(source);
     assert_eq!(outcome, "accepted");
     let functions = concrete_of(groups);
     let (record, permissions) = function(&functions, name);
     assert_eq!(permissions.unplaced, 0, "{name}");
-    let [active, new] = record.overlaps.as_ref().expect("both tables of the function");
-    let read = |table: &crate::semantic::overlap::FunctionOverlap| {
-        table
-            .storage
-            .iter()
-            .map(|pair| (pair.first_name.clone(), pair.second_name.clone(), pair.conflict.is_some()))
-            .collect::<Vec<_>>()
-    };
-    let new = read(new);
-    for boundary in &new {
-        assert!(read(active).contains(boundary), "{name}: {boundary:?} against {:?}", read(active));
-    }
-    new
+    let table = record.overlap.as_ref().expect("the function's table");
+    table
+        .storage
+        .iter()
+        .map(|pair| (pair.first_name.clone(), pair.second_name.clone(), pair.conflict.is_some()))
+        .collect()
 }
 
-/// [PAR-1, OWN-7] the new checker answers whether two ends are apart for each
-/// kind of end: owning ranges by what bounds them, a range only borrowed, the
-/// old owner a `set` displaces, and an owner slot loaded on the way.
+/// [PAR-1, OWN-7] the checker answers whether two ends are apart for each kind of end: owning
+/// ranges by what bounds them, a range only borrowed, the old owner a `set` displaces, and an owner
+/// slot loaded on the way.
 #[test]
 fn storage_ends_are_apart_where_the_state_shows_it() {
     let found = |source: &str, name: &str| {
@@ -316,9 +308,8 @@ fn last_alone(cases: &[LastAlone]) -> String {
     )
 }
 
-/// The exit status of the program of `cases` lowered by the table the new
-/// checker's permission of its loops gives, or why it does not lower, with how
-/// each loop splits.
+/// The exit status of the program of `cases` lowered by the table the checker's permission of its
+/// loops gives, or why it does not lower, with how each loop splits.
 fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<Split>) {
     let source = last_alone(cases);
     let functions = judged(&source).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();

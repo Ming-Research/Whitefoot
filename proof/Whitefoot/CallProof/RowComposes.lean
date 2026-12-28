@@ -207,13 +207,20 @@ theorem written_named {prog : Prog T K} {r : Realization T P} {m : Machine P} {f
         exact List.mem_append_right _ (List.mem_map.mpr ⟨y, hy, rfl⟩)
   | _ => cases hd
 
-/-- The places a call's control writes after its row lie under what the
-calling body exhibits [EFF-2, OP-12, HOST-3]. -/
-theorem writtenBackCovered {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
+/-- A place a call's control writes after its row, of those the frame's
+activation was passed, lies under each cut of a path that the call's node
+contributes as written, up to an unknown descendant [EFF-2, OP-12, HOST-3]. -/
+theorem written_by_node {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
     (accepts : Accepted prog r.states) (real : RealizesCalls c env prog r)
-    (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) :
-    WrittenBackCoveredAt c env prog r m := by
-  intro s st fr fn i f b store evs ctl run site hf hb result d hd passed
+    (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
+    (hf : prog.fn? fn = some f) (hb : f.body = some b)
+    (result : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl) {d : Place}
+    (hd : d ∈ ctl.callWrites) (passed : PassedIn (r.states fn i).openedNames m.store fr.act d) :
+    i < b.nodes.length ∧ ∃ y ∈ nodeContributes prog b i, y.write = true ∧ (∃ x, y.path.root = .refParam x) ∧
+      d ∈ r.placesAt m fr fn i y.path ∧
+      ∀ n ≤ (anchorSteps y.path.steps).length, ∃ q ∈ r.placesAt m fr fn i (y.path.upTo n), q.covers d = true := by
   obtain ⟨_, nodes⟩ := accepted_body accepts hf hb
   have realized := real.1 fr.point fr.act fn i f b site hf hb
   have ni : i ≠ b.normalExit := by
@@ -252,6 +259,7 @@ theorem writtenBackCovered {c : C} {env : Env} {prog : Prog T K} {r : Realizatio
       rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none ge] at node
       have node : NodeView.other = .call site' x := node
       cases node
+  have full := named
   unfold Realization.placesAt OverlapAt.places OverlapAt.selected at named
   cases res : (r.states fn i).resolve y.path with
   | none =>
@@ -278,12 +286,22 @@ theorem writtenBackCovered {c : C} {env : Env} {prog : Prog T K} {r : Realizatio
     obtain ⟨z, root⟩ := written_param resolved selects (fun z e => by
       rw [yroot, e] at opened
       exact List.contains_iff_mem.mp opened) passed
-    obtain ⟨e, member, same, cuts⟩ :=
-      ViewsProof.exhibited_cut (self := f.boundary) bound contributed (yroot.trans root)
-    refine ⟨e, member, same.trans write, fun n len => ?_⟩
-    obtain ⟨anchored, path'⟩ := cuts n len
-    rw [path']
-    exact written_cuts steps res stored selects n anchored
+    exact ⟨bound, y, contributed, write, ⟨z, yroot.trans root⟩, full, written_cuts steps res stored selects⟩
+
+/-- The places a call's control writes after its row lie under what the
+calling body exhibits [EFF-2, OP-12, HOST-3]. -/
+theorem writtenBackCovered {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
+    (accepts : Accepted prog r.states) (real : RealizesCalls c env prog r)
+    (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) :
+    WrittenBackCoveredAt c env prog r m := by
+  intro s st fr fn i f b store evs ctl run site hf hb result d hd passed
+  obtain ⟨bound, y, contributed, write, ⟨z, root⟩, _, over⟩ :=
+    written_by_node accepts real paths targets run site hf hb result hd passed
+  obtain ⟨e, member, same, cuts⟩ := ViewsProof.exhibited_cut (self := f.boundary) bound contributed root
+  refine ⟨e, member, same.trans write, fun n len => ?_⟩
+  obtain ⟨anchored, path'⟩ := cuts n len
+  rw [path']
+  exact over n anchored
 
 /-- EFF-2, EFF-5 and HOST-3: rows compose. -/
 theorem callRowComposes : CallRowComposes := by

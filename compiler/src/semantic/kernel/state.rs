@@ -18,8 +18,7 @@
 //! another is a new value, which is always sound, so the state answers every
 //! form.
 //!
-//! The new checker is built beside the active one; until it reads the state,
-//! the compiler's tests are its only consumer.
+//! The checker reads the state to judge.
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
@@ -29,6 +28,7 @@ mod dependencies;
 pub(crate) mod fact_chain;
 pub(crate) mod facts;
 mod graph;
+mod killed;
 pub(crate) mod loops;
 mod point;
 mod products;
@@ -53,7 +53,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) use point::{Below, Evaluated, ReadBase, SumOf};
+pub(crate) use point::{Below, Evaluated, Member, Members, ReadBase, SumOf};
 #[cfg(test)]
 pub(crate) use reading::Trial;
 pub(crate) use rows::{GivenResult, StorageRow};
@@ -64,7 +64,7 @@ use facts::Fact;
 use values::{Node, Path, Step, ValueId};
 
 use super::truth::Stated;
-use super::super::entailment::EntailmentCallee;
+use super::super::calls::EntailmentCallee;
 use super::super::model::{
     CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId,
     FloatType, FunctionId, IntegerType,
@@ -483,7 +483,6 @@ impl<'f> State<'f> {
     /// The backedges into the loop header `block`, from reachable blocks,
     /// in the order of `block`'s incoming edges. A counted loop's shared
     /// update has one such edge for all its next-header inputs.
-    #[cfg(test)]
     pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
         self.graph
             .incoming
@@ -915,6 +914,12 @@ impl<'f> State<'f> {
     /// Whether `dominator` dominates `block`, both reached.
     pub(crate) fn dominates(&self, dominator: IrBlockId, block: IrBlockId) -> bool {
         self.graph.dominates(dominator.index(), block.index())
+    }
+
+    /// The last block every path to `block` passes before it; `None` for the
+    /// entry and for a block no path reaches.
+    pub(crate) fn immediate_dominator(&self, block: IrBlockId) -> Option<IrBlockId> {
+        self.graph.idom_of(block.index()).and_then(IrBlockId::from_index)
     }
 
     /// The source block of each arm of the join at `block`, in arm order.

@@ -1,9 +1,9 @@
 import Fixtures.MeasureReferences
 
 /-!
-# The length of selected entries against the draft's own rules and cases
+# The length of selected entries against the specification's own rules and cases
 
-The references are the draft (`spec/next/`) and its conformance cases, named
+The references are the specification and its conformance cases, named
 at each program. A reference to `entries^.len` ends as any reference to a
 place below `entries^` does [REF-2], is an argument like any other [EFF-5,
 FN-10], carries the key sets that selected the entries [PRE-1], and is never
@@ -203,10 +203,9 @@ def tail : Body T :=
   { params := [("es", entriesTy, .ref), ("length", "u64", .ref), ("more", "bool", .own)],
     row := [rowReads "es", rowReads "length"], results := ["u64"],
     nodes := [
-      nd [.branch (B "more")] [1, 3],
+      nd [.branch (B "more")] [1, 2],
       nd [.call 1 [.ref (via "es"), .ref (lenOf "es"), .own (lit (bool false))] [] [] true,
-        .scopeExit [["es", "length", "more"]]] [2],
-      nd [.transfer 1 3] [],
+        .scopeExit [["es", "length", "more"]]] [],
       nd [.ret [.leaf (bare (via "length"))] none] []] }
 
 /-- `share2-pos-entries-length-reference-across-loop-rounds-one-object`,
@@ -358,7 +357,7 @@ def inState (late : Bool) : Lowered :=
       nodes := [
         nd [.share "h" (.leaf (lit (.emptyMap 0))) "Map<u8>"] [1],
         nd [.init "keys" (.leaf (lit twoKeys.owned))] [2],
-        nd [.atomicBegin "t" (B "h") []] [3],
+        nd [.atomicBegin "t" (B "h") {}] [3],
         nd [.formEntries "picked" (via "t") (B "keys") 9] [4],
         nd [borrow (lenOf "picked")] [5],
         nd [.assign (entryOf "picked") some7, .scopeExit []] [6]] ++
@@ -411,7 +410,7 @@ def nested (e : List (Ev T)) (p : RPlace T := via "r") : Lowered :=
 /-! ## A run a call writes and what lies beside or below it [REF-2, REF-4]
 
 The place a run names lies above its elements, and only what may lie among
-those ends: the draft judges prefix and overlap by OWN-7. The compiler gives
+those ends: the specification judges prefix and overlap by OWN-7. The compiler gives
 the same verdicts on the same programs. -/
 
 /-- `fn(run) writes(run) { }` over a run of the type `t`. -/

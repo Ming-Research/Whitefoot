@@ -183,6 +183,9 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
             rintro ⟨_, _, _, _, _, h⟩
             cases h
           | share o dest n => exact .inl (quiet (ctlShare_strands hss) rfl (here rfl) keep)
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+            exact .inl (quiet h2 rfl (here rfl) keep)
           | atomicBegin o hd n =>
             refine .inl (quiet (ctlAtomicBegin_strands hss).2 rfl ?_ keep)
             rintro ⟨_, _, _, _, _, h⟩
@@ -209,6 +212,7 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
             rw [e, hs] at found
             rw [← Option.some.inj found] at hh
             exact running hmode hh
+          | tail entry args rel => exact .inl (quiet (tail_strands hss) rfl (here rfl) keep)
           | _ => simp [Control.realizable, Control.concurrent] at ok
     · obtain ⟨st', h2, id', _, _, _, _, _, _, hmd, _⟩ := joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact .inl (quiet h2 id' (running hmd) same)

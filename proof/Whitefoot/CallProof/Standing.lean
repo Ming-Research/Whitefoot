@@ -225,6 +225,42 @@ theorem begun_back (run : RunTo c env ms (p + 1)) {a b : ActId} (h : BegunFrom c
       (frame_allocated begins.running.1 (List.mem_of_find?_eq_some begins.running.2.2.1)
         (mem_framed.mpr ⟨g, by rw [frames]; exact List.mem_cons_self, rfl⟩)))) begins less
 
+/-- Frames cannot reappear once their activation has been allocated. -/
+theorem framed_back (run : RunTo c env ms (p + 1)) {y : Strand P} (hy : y ∈ (ms (p + 1)).strands)
+    (ha : act ∈ framed y) (al : FrameStep.Allocated (ms p) act) :
+    ∃ z ∈ (ms p).strands, act ∈ framed z := by
+  apply Classical.byContradiction
+  intro was
+  have reach := run.started (Nat.le_succ p)
+  obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
+  have w := FrameReach.struct_reaches reach
+  rcases FrameReach.taken w.inv w.nd w.org step with ⟨same, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
+  · rw [same] at hy
+    exact was ⟨y, hy, ha⟩
+  · rcases moved.strands y hy with eq | ⟨old, _⟩ | born
+    · exact turn_new moved.turn (eq ▸ ha) (fun mem => was ⟨x, List.mem_of_find?_eq_some look, mem⟩) al
+    · exact was ⟨y, old, ha⟩
+    · have bn := FrameReach.Struct.moved_born moved y born
+      unfold framed at ha
+      rw [bn.keys] at ha
+      rw [List.mem_singleton.mp ha] at al
+      exact bn.fresh al.2
+
+theorem frame_between (run : RunTo c env ms p) {e i q : Nat} (lo : e ≤ i) (hi : i ≤ q) (upto : q ≤ p)
+    (first : (ms e).hasFrame act) (last : (ms q).hasFrame act) : (ms i).hasFrame act := by
+  obtain ⟨x, hx, f, hf, eq⟩ := first
+  induction hi with
+  | refl => exact last
+  | @step q le ih =>
+    have bound : q ≤ p := Nat.le_of_succ_le upto
+    have early := Nat.le_trans lo (show i ≤ q from le)
+    have start := run.started (Nat.le_trans early bound)
+    have al := allocated_along start (run.reaches early bound)
+      (frame_allocated start hx (mem_framed.mpr ⟨f, hf, eq⟩))
+    obtain ⟨y, hy, h, hh, same⟩ := last
+    obtain ⟨z, hz, mem⟩ := framed_back (run.before upto) hy (mem_framed.mpr ⟨h, hh, same⟩) al
+    exact ih bound ⟨z, hz, mem_framed.mp mem⟩
+
 /-- An activation with a number, in use after a step, was in use before it. -/
 theorem used_back (run : RunTo c env ms (p + 1)) (used : InUse c env ms (p + 1) act)
     (al : FrameStep.Allocated (ms p) act) : InUse c env ms p act := by
@@ -240,21 +276,7 @@ theorem used_back (run : RunTo c env ms (p + 1)) (used : InUse c env ms (p + 1) 
   · generalize last : h.act = b at from_ ha was
     cases from_ with
     | self =>
-      -- A frame of an activation the step gave no number was there before.
-      exfalso
-      obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
-      have w := FrameReach.struct_reaches reach
-      rcases FrameReach.taken w.inv w.nd w.org step with ⟨same, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
-      · rw [same] at hy
-        exact was ⟨y, hy, ha⟩
-      · rcases moved.strands y hy with eq | ⟨old, _⟩ | born
-        · exact turn_new moved.turn (eq ▸ ha) (fun mem => was ⟨x, List.mem_of_find?_eq_some look, mem⟩) al
-        · exact was ⟨y, old, ha⟩
-        · have bn := FrameReach.Struct.moved_born moved y born
-          unfold framed at ha
-          rw [bn.keys] at ha
-          rw [List.mem_singleton.mp ha] at al
-          exact bn.fresh al.2
+      exact (was (framed_back run hy ha al)).elim
     | @step j s st g _ before begins lt =>
       by_cases eq : j = p
       · subst eq
@@ -269,19 +291,7 @@ theorem used_back (run : RunTo c env ms (p + 1)) (used : InUse c env ms (p + 1) 
           obtain ⟨z, hz, f, hf, e⟩ := begins.begun
           exact allocated_along (run.started (Nat.le_succ_of_le less)) (run.reaches less (Nat.le_succ _))
             (frame_allocated (run.started (Nat.le_succ_of_le less)) hz (mem_framed.mpr ⟨f, hf, e⟩))
-        obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
-        have w := FrameReach.struct_reaches reach
-        rcases FrameReach.taken w.inv w.nd w.org step with ⟨same, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
-        · rw [same] at hy
-          exact was ⟨y, hy, ha⟩
-        · rcases moved.strands y hy with eq | ⟨old, _⟩ | born
-          · exact turn_new moved.turn (eq ▸ ha) (fun mem => was ⟨x, List.mem_of_find?_eq_some look, mem⟩) al'
-          · exact was ⟨y, old, ha⟩
-          · have bn := FrameReach.Struct.moved_born moved y born
-            unfold framed at ha
-            rw [bn.keys] at ha
-            rw [List.mem_singleton.mp ha] at al'
-            exact bn.fresh al'.2
+        exact was (framed_back run hy ha al')
 
 /-! ## The strand of each activation -/
 
@@ -401,6 +411,38 @@ theorem nest_push {a : ActId} {new old : List ActId} (nodup : new.Nodup)
     · exact .inl (up b hb)
     · exact ((List.pairwise_cons.mp nest).1 d below).trans (up b hb)
 
+/-- A step that begins an activation is one of the running frame. -/
+theorem begins_head {src : StepSource} (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (live : src ≠ .terminate) {x : Strand P} (look : m.strand? src.concerns = some x) {a a' : ActId}
+    {ks : List StrandId} {A : List FrameReach.Key} (mode : x.mode = .run) (pending : x.pending = [])
+    (hk : FrameReach.keys x = (a, ks) :: A) (fresh : ¬ FrameStep.Allocated m a') (z : Strand P) (hz : z ∈ n.strands)
+    (ha : a' ∈ framed z) : ∃ f, f.act = a ∧ BeginsAt c env m src.concerns x f n a' := by
+  have took : stepBy c env m src.concerns = some n := by
+    cases src with
+    | strand s => exact step
+    | host s =>
+      exfalso
+      obtain ⟨x₀, _, _, _, _, _, _, _, here, _, _, _, _, _, _, _, _, host⟩ := StepQueue.host_shape step
+      obtain rfl := Option.some.inj (look.symm.trans here)
+      rw [mode] at host
+      cases host
+    | terminate => exact absurd rfl live
+  obtain ⟨_, _, raw⟩ := stepBy_next took
+  obtain ⟨going, _, _⟩ := stepStrand_next_shape raw
+  cases frames : x.frames with
+  | nil =>
+    unfold FrameReach.keys at hk
+    rw [frames] at hk
+    cases hk
+  | cons f fs =>
+    refine ⟨f, ?_, ⟨reach, going, look, pending, mode, fs, frames⟩, took, fun u hu h hh e => fresh ?_, ?_⟩
+    · unfold FrameReach.keys at hk
+      rw [frames] at hk
+      exact congrArg Prod.fst (List.cons.inj hk).1
+    · exact frame_allocated reach hu (mem_framed.mpr ⟨h, hh, e⟩)
+    · obtain ⟨h, hh, e⟩ := mem_framed.mp ha
+      exact ⟨z, hz, h, hh, e⟩
+
 theorem placed (run : RunTo c env ms p) : ∀ n, n ≤ p → ∀ y ∈ (ms n).strands, Placed c env ms n y := by
   intro n
   induction n with
@@ -467,37 +509,10 @@ theorem placed (run : RunTo c env ms p) : ∀ n, n ≤ p → ∀ y ∈ (ms n).st
       rw [moved.id, idx] at found
       exact Option.some.inj (found.symm.trans mv.here)
     have was := old x hx
-    -- A step that begins an activation is one of the running frame.
     have begins : ∀ {a a' : ActId} {ks : List StrandId} {A : List FrameReach.Key}, x.mode = .run →
         x.pending = [] → FrameReach.keys x = (a, ks) :: A → ¬ FrameStep.Allocated (ms n) a' →
         ∀ z ∈ (ms (n + 1)).strands, a' ∈ framed z →
-        ∃ f, f.act = a ∧ BeginsAt c env (ms n) src.concerns x f (ms (n + 1)) a' := by
-      intro a a' ks A mode pending hk fresh z hz ha
-      have took : stepBy c env (ms n) src.concerns = some (ms (n + 1)) := by
-        cases src with
-        | strand s => exact step
-        | host s =>
-          exfalso
-          obtain ⟨x₀, _, _, _, _, _, _, _, here, _, _, _, _, _, _, _, _, host⟩ := StepQueue.host_shape step
-          obtain rfl := Option.some.inj (look.symm.trans here)
-          rw [mode] at host
-          cases host
-        | terminate => exact absurd rfl live
-      obtain ⟨_, _, raw⟩ := stepBy_next took
-      obtain ⟨going, _, _⟩ := stepStrand_next_shape raw
-      cases frames : x.frames with
-      | nil =>
-        unfold FrameReach.keys at hk
-        rw [frames] at hk
-        cases hk
-      | cons f fs =>
-        refine ⟨f, ?_, ⟨reach, going, look, pending, mode, fs, frames⟩, took, fun u hu h hh e => fresh ?_, ?_⟩
-        · unfold FrameReach.keys at hk
-          rw [frames] at hk
-          exact congrArg Prod.fst (List.cons.inj hk).1
-        · exact frame_allocated reach hu (mem_framed.mpr ⟨h, hh, e⟩)
-        · obtain ⟨h, hh, e⟩ := mem_framed.mp ha
-          exact ⟨z, hz, h, hh, e⟩
+        ∃ f, f.act = a ∧ BeginsAt c env (ms n) src.concerns x f (ms (n + 1)) a' := begins_head reach step live look
     rcases moved.strands y mem with eq | ⟨was', _⟩ | born
     · -- The strand that steps.
       have id : y.id = x.id := by rw [eq, moved.id]
@@ -756,18 +771,44 @@ theorem under_active {m : Machine P} (tree : Invariants.Tree m) {w t : StrandId}
     obtain ⟨q, link⟩ := (tree st (List.mem_of_find?_eq_some look)).2 is live
     exact ih q link.look link.active
 
-/-- Where a step finds an activation in use, begun alone on its strand `t`: the
-running frame of the strand that steps was begun from it, or the two strands
+omit run in
+/-- Each new activation belongs to the origin of its caller or an origin
+directly below it, including the origins of members run in order. -/
+theorem begun_prefix {a b : ActId} (h : BegunFrom c env ms p a b) : a.1 <+: b.1 := by
+  induction h with
+  | self => exact List.prefix_refl _
+  | @step j s st g b _ begins _ ih =>
+    obtain ⟨reach, _, look, _, _, rest, stack⟩ := begins.running
+    have w := FrameReach.struct_reaches reach
+    have org : (ms j).originOf s = g.act.1 := by
+      rw [w.org st (List.mem_of_find?_eq_some look) g (by rw [stack]; exact List.mem_cons_self)]
+      simp [Machine.originOf, look, Strand.origin, stack]
+    obtain ⟨fresh, y, mem, framed', _⟩ := begun_fresh begins
+    have step : stepAt c env (ms j) (.strand s) = some (ms (j + 1)) := begins.step
+    have new := (FrameReach.struct_reaches (reach.tail step)).alive y mem b (List.mem_append_left _ framed')
+    have was : b ∉ (ms j).store.acts := fun old => fresh (w.inv.acts b old)
+    have next := StrandOrder.begun_origin reach step was new
+    change b.1 = (ms j).originOf s ∨ ∃ q, b.1 = (ms j).originOf s ++ [q] ∧ ¬ Present (ms j) b.1 at next
+    rw [org] at next
+    rcases next with eq | ⟨q, eq, _⟩
+    · rwa [eq]
+    · exact chain ih ⟨[q], eq.symm⟩
+
+/-- Where a step finds an activation in use, whose strand `t` runs a frame begun
+from it: the step is made for an activation begun from it, or the two strands
 are under two members of one taken run, one of which began each frame of the
 strand and the other the activation, or a started context contains one of them
 and not the other. -/
-theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms p g act) {src : StepSource}
-    (live : src ≠ .terminate) (step : stepAt c env (ms p) src = some n) {st : Strand P} {fr : Frame P}
-    {rest : List (Frame P)} (look : (ms p).strand? src.concerns = some st) (frames : st.frames = fr :: rest) :
-    BegunFrom c env ms p act fr.act ∨
+theorem standing_of (used : InUse c env ms p act)
+    (runs : ∀ t ∈ (ms p).strands, ∀ f rest, t.frames = f :: rest → ∀ b ∈ framed t, BegunFrom c env ms p act b →
+      BegunFrom c env ms p act f.act) {src : StepSource}
+    (live : src ≠ .terminate) (step : stepAt c env (ms p) src = some n) {st : Strand P}
+    (look : (ms p).strand? src.concerns = some st) {a : ActId} (made : Ran c env ms p src.concerns a)
+    (own : ∀ b ∈ framed st, BegunFrom c env ms p act b → BegunFrom c env ms p act a) :
+    BegunFrom c env ms p act a ∨
       ∃ t y h, (ms p).strand? t = some y ∧ y.completed = false ∧ h ∈ y.frames ∧ BegunFrom c env ms p act h.act ∧
         Ran c env ms p t act ∧
-        ((∃ v v', v ≠ v' ∧ Siblings (ms p) v v' ∧
+        ((∃ v v', v ≠ v' ∧ Siblings (ms p) v v' ∧ Under (ms p) v src.concerns ∧ Under (ms p) v' t ∧
           (∀ a ∈ framed st, BegunFrom c env ms p (firstAct (P := P) c v) a) ∧
           BegunFrom c env ms p (firstAct (P := P) c v') act) ∨
           ∃ x, x ≠ [] ∧ IsContext (ms p) x ∧ ¬ (x <+: src.concerns ↔ x <+: t)) := by
@@ -795,17 +836,15 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
     rw [top] at hh'
     cases hh'
   | cons f₀ rest₀ =>
-  have head := head_begun run alone ht top bt begun
-  have active : st.completed = false :=
-    going st (List.mem_of_find?_eq_some look) (by rw [frames]; exact List.cons_ne_nil _ _)
+  have head := runs t ht f₀ rest₀ top b bt begun
+  have active : st.completed = false := by
+    obtain ⟨_, _, mv⟩ := StrandTrace.moves reach step live
+    exact mv.adds.active _ _ rfl look
   have active' : t.completed = false := going t ht (by rw [top]; exact List.cons_ne_nil _ _)
-  have mine : fr.act ∈ framed st := mem_framed.mpr ⟨fr, by rw [frames]; exact List.mem_cons_self, rfl⟩
   by_cases one : src.concerns = t.id
   · rw [one] at look
     obtain rfl := Option.some.inj (look.symm.trans found)
-    rw [top] at frames
-    obtain ⟨rfl, _⟩ := List.cons.inj frames
-    exact .inl head
+    exact .inl (own b bt begun)
   obtain ⟨d, context, above⟩ := StrandOrder.top log _ src.concerns (Nat.le_refl _) ⟨st, look⟩
   obtain ⟨d', context', above'⟩ := StrandOrder.top log _ t.id (Nat.le_refl _) ⟨t, found⟩
   by_cases same : d = d'
@@ -838,7 +877,7 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
         have first := BegunFrom.step head begins lt
         have ne := started_ne_root begins
         rw [foundId look₁] at first ne
-        have on := under_begun run under st look active _ mine
+        have on := (under_first run under st look active).trans made.begun
         rw [firstAct_of_ne ne] at on
         exact first.trans on
     · refine .inr ⟨t.id, t, f₀, found, active', by rw [top]; exact List.mem_cons_self, head, ran, .inl ?_⟩
@@ -855,7 +894,7 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
       · rcases after is₁ b₁ less b₂.here ((b₂.starter is₂).trans starter.symm) with beside | ⟨done, _⟩
         · rcases beside.2 v' b₂.kind with eq | siblings
           · exact absurd eq.symm ne
-          · exact ⟨v, v', ne, siblings_symm siblings, under_begun run under st look active,
+          · exact ⟨v, v', ne, siblings_symm siblings, under, under', under_begun run under st look active,
               (under_first run under' t found active').trans ran.begun⟩
         · exact absurd done (unfinished under look active look₁)
       · subst eq
@@ -866,7 +905,7 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
       · rcases after is₂ b₂ more b₁.here ((b₁.starter is₁).trans starter) with beside | ⟨done, _⟩
         · rcases beside.2 v b₁.kind with eq | siblings
           · exact absurd eq ne
-          · exact ⟨v, v', ne, siblings, under_begun run under st look active,
+          · exact ⟨v, v', ne, siblings, under, under', under_begun run under st look active,
               (under_first run under' t found active').trans ran.begun⟩
         · exact absurd done (unfinished under' found active' look₂)
   · refine .inr ⟨t.id, t, f₀, found, active', by rw [top]; exact List.mem_cons_self, head, ran, .inr ?_⟩
@@ -879,6 +918,31 @@ theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms 
     · refine ⟨d, ?_, context, fun iff => pre (iff.mp (above.pre log))⟩
       rintro rfl
       exact pre ⟨_, List.nil_append _⟩
+
+/-- `standing_of` for an activation begun alone on its strand, and the running
+frame of the strand that steps. -/
+theorem standing (used : InUse c env ms p act) (alone : ∀ g, ¬ Twin c env ms p g act) {src : StepSource}
+    (live : src ≠ .terminate) (step : stepAt c env (ms p) src = some n) {st : Strand P} {fr : Frame P}
+    {rest : List (Frame P)} (look : (ms p).strand? src.concerns = some st) (frames : st.frames = fr :: rest) :
+    BegunFrom c env ms p act fr.act ∨
+      ∃ t y h, (ms p).strand? t = some y ∧ y.completed = false ∧ h ∈ y.frames ∧ BegunFrom c env ms p act h.act ∧
+        Ran c env ms p t act ∧
+        ((∃ v v', v ≠ v' ∧ Siblings (ms p) v v' ∧
+          (∀ a ∈ framed st, BegunFrom c env ms p (firstAct (P := P) c v) a) ∧
+          BegunFrom c env ms p (firstAct (P := P) c v') act) ∨
+          ∃ x, x ≠ [] ∧ IsContext (ms p) x ∧ ¬ (x <+: src.concerns ↔ x <+: t)) := by
+  have hs := List.mem_of_find?_eq_some look
+  have made : Ran c env ms p src.concerns fr.act := by
+    rw [← foundId look]
+    exact (placed run p (Nat.le_refl _) st hs).ran _ (mem_framed.mpr ⟨fr, by rw [frames]; exact List.mem_cons_self, rfl⟩)
+  rcases standing_of run used (fun t ht f rest frames b hb from_ => head_begun run alone ht frames hb from_) live step
+    look made (fun b hb from_ => head_begun run alone hs frames hb from_) with own |
+      ⟨t, y, h, found, active, mem, below, ran, split⟩
+  · exact .inl own
+  refine .inr ⟨t, y, h, found, active, mem, below, ran, split.imp_left ?_⟩
+  rintro ⟨v, v', ne, siblings, _, _, rest⟩
+  exact ⟨v, v', ne, siblings, rest⟩
+
 
 end
 

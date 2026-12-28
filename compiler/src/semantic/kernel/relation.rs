@@ -2,16 +2,14 @@
 //! relation is written, `requires`, `ensures`, a type invariant, a loop
 //! header or local `invariant`, and a range clause.
 //!
-//! A formed relation is a Boolean combination of atoms. An atom is a
-//! comparison of an affine integer expression with zero, built only by
-//! [`compare`], or a domain atom: one row of the operation table at the types
-//! its selection fixed, its operands in order, and a polarity. A range clause
-//! adds one bounded `forall` outside. The place a relation is written
-//! supplies only an environment, [`Env`]: which names resolve, whether an
-//! entry version exists, whether a result is bound, and the binder a type
-//! invariant reads. No site selects the shapes it admits. A form that fails
-//! a condition of [REL-5] is refused at the smallest node that fails it,
-//! with the [`Refusal`] a rejection under the draft's rules prints.
+//! A formed relation is a Boolean combination of atoms. An atom is a comparison of an affine
+//! integer expression with zero, built only by [`compare`], or a domain atom: one row of the
+//! operation table at the types its selection fixed, its operands in order, and a polarity. A range
+//! clause adds one bounded `forall` outside. The place a relation is written supplies only an
+//! environment, [`Env`]: which names resolve, whether an entry version exists, whether a result is
+//! bound, and the binder a type invariant reads. No site selects the shapes it admits. A form that
+//! fails a condition of [REL-5] is refused at the smallest node that fails it, with the [`Refusal`]
+//! a rejection prints.
 //!
 //! The atoms are generic over their term key. Formation keys them by
 //! [`Read`]: a read of the state, or the result of one pure and total row
@@ -23,13 +21,7 @@
 
 mod equality;
 mod form;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the recording serves the corpus test, and the checker records only while a test records"
-    )
-)]
+#[cfg(test)]
 pub(crate) mod recording;
 mod shared;
 #[cfg(test)]
@@ -50,7 +42,17 @@ pub(crate) use form::{
     Arguments, CallForm, Conjoined, Env, Literal, Name, Operand, Oversized, PayloadRead, Selected, Selection, StepForm, Subscript,
     Unanswered, Untyped, WrittenText, computed, form_atoms, form_with_text, selections, value_failure, written_comparison,
 };
-pub(crate) use shared::Shared;
+pub(crate) use shared::{Shared, written_whole};
+
+/// The place a relation is written.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Site {
+    Requires,
+    Ensures,
+    TypeInvariant,
+    HeaderInvariant,
+    LocalInvariant,
+}
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -198,7 +200,7 @@ pub(crate) struct DomainAtom<K> {
     pub(crate) positive: bool,
 }
 
-/// One operation-table row at the types its selection fixed [OP-2]: the
+/// One operation-table row at the types its selection fixed [OP-17]: the
 /// row's spelling, and the operand type of an integer or float row or the
 /// source and destination of a conversion. The row's two spellings, such as
 /// `iadd.sat` and `+sat`, are one row.
@@ -804,13 +806,11 @@ pub(crate) enum FormationFailure {
     /// The written form fails a condition of [REL-5]: the smallest node
     /// whose condition fails, and how it fails it.
     Refused { node: NodePath, reason: Refusal },
-    /// The written form is one a rule the draft defines before [REL-5]
-    /// rejects at the node REL-5 would cite, so that rule is the one
-    /// rejection there [DIAG-4] and REL-5 cites nothing: a reference not
-    /// followed by `^`, or a run or a window's pages read whole rather than
-    /// by an element or a measure, which TYPE-7 rejects at the complete
-    /// place. `whole` says which of them it is.
-    Preceded { node: NodePath, rule: &'static str, whole: ReadWhole },
+    /// A reference not followed by `^`, or a run or a window's pages read
+    /// whole rather than by an element or a measure, which TYPE-7 rejects at
+    /// the complete place: it is defined before [REL-5], so its rejection is
+    /// the one there [DIAG-4]. `whole` says which of them it is.
+    Preceded { node: NodePath, whole: ReadWhole },
     /// An operation's operands or written type arguments meet no row of its
     /// family [OP-7]: at the operation, or at the operand whose type is not
     /// the row's, with the type the row takes there and the operand's.
@@ -818,17 +818,17 @@ pub(crate) enum FormationFailure {
         node: NodePath,
         operand: Option<(CheckedType, CheckedType)>,
     },
-    /// A range step over a base whose type gives no range kind, which REF-4
-    /// rejects at the step and the draft defines before [REL-5].
-    Rangeless { node: NodePath, base: CheckedType },
+    /// A step at `node` that the value `base` its place has selected does not
+    /// have, which the rule of the step's form rejects before [REL-5]
+    /// [DIAG-4].
+    Stepless { node: NodePath, base: Selected },
     /// The canonical tree or the environment broke an invariant: a compiler
     /// failure, never a source verdict.
     Malformed { node: NodePath },
 }
 
-/// How a written form fails a condition of [REL-5]; [`Refusal::condition`]
-/// gives the condition's ordinal. A rejection under the draft's rules
-/// prints the reason by its name.
+/// How a written form fails a condition of [REL-5]; [`Refusal::condition`] gives the condition's
+/// ordinal. A rejection prints the reason by its name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
     /// A product of two factors neither of which is a constant expression,
@@ -857,10 +857,10 @@ pub enum Refusal {
     /// clause, of more than 4096 expression nodes once its definitions are
     /// substituted [REL-2].
     TooManyNodes,
-    /// A step the selected value does not have: a field or payload its
-    /// type does not declare, a subscript of a value with no elements, a
-    /// range step, a step after a measure, or a step on a range binder, a
-    /// constant or a definition that is not a read [REL-2].
+    /// A step no read of a relation takes, where no rule defined before
+    /// [REL-5] rejects it: a range step over a base with a range kind, a step
+    /// after a measure, or a step on a range binder, a constant or a
+    /// definition that is not a read [REL-2].
     NoSuchStep,
     /// A root the place's row does not admit: a result outside a
     /// postcondition or in place of its route's field binders, or a
@@ -932,44 +932,5 @@ impl Refusal {
             Self::BinderUnread => 4,
             Self::ManyBinders | Self::ConflictingVariants => 5,
         }
-    }
-
-    /// The rules the draft defines before [REL-5] whose own text rejects
-    /// some form of this reason at the node REL-5 would cite: where the
-    /// active checker rejects that node, or one containing it, by one of
-    /// them, that rejection is the one there [DIAG-4]. TYPE-5 rejects a field
-    /// or measure its base's type lacks, an operand whose type its position
-    /// does not fix and a place base whose lookup fails; TYPE-7 a borrow or
-    /// move of a run referent and a referent step after no reference; REF-4
-    /// a range step over a base with no range kind; OP-4 a subscript of a
-    /// base whose cell admits none.
-    #[must_use]
-    pub const fn earlier_rules(self) -> &'static [&'static str] {
-        match self {
-            Self::NotAValue => &["TYPE-5", "TYPE-7"],
-            Self::NotAnInteger | Self::UnboundRoot => &["TYPE-5"],
-            Self::NoSuchStep => &["TYPE-5", "TYPE-7", "REF-4", "OP-4"],
-            Self::Product
-            | Self::PendingSpawnResult
-            | Self::NotARelation
-            | Self::BareTruth
-            | Self::RelationAsValue
-            | Self::TooManyNodes
-            | Self::NoTwoVersions
-            | Self::NotAVariant
-            | Self::NotAnEqualityType
-            | Self::BinderOperand
-            | Self::BinderUnread
-            | Self::ManyBinders
-            | Self::ConflictingVariants => &[],
-        }
-    }
-
-    /// Whether the refusal follows from the place's environment: a root or a
-    /// version it does not bind, or a binder it requires. The same relation
-    /// under another place's environment may form.
-    #[cfg(test)]
-    pub(crate) const fn follows_from_place(self) -> bool {
-        matches!(self, Self::UnboundRoot | Self::PendingSpawnResult | Self::NoTwoVersions | Self::BinderUnread)
     }
 }

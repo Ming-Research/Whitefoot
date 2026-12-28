@@ -192,6 +192,10 @@ theorem no_later_runnable {body : List Tree} (none' : firstRunnable body 0 = non
     rw [none'] at found
     cases found
 
+theorem entry_phase (g : SourceFn) : (entryOf g).phase = 0 := by
+  unfold entryOf entryWith
+  split <;> rfl
+
 theorem entry_cases (f : SourceFn) :
     Runnable f.body (entryOf f).pos ∨ (firstRunnable f.body 0 = none ∧ (entryOf f).pos = [0]) := by
   unfold entryOf entryWith
@@ -1545,7 +1549,9 @@ theorem states_induction {c : SrcCode σ} {derives : State σ → Obligation →
               simp only [Option.some.injEq] at result
               rw [hf, hs] at into2
               have both : joinFormed j fs sts = true ∧ sts.all (·.knownRooted) = true := by
-                simpa only [Bool.and_eq_true] using into2
+                have three : (joinFormed j fs sts && sts.all (·.knownRooted) &&
+                  sts.all (·.hasRootsOf (Kernel.join σ j fs sts))) = true := into2
+                exact (Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp three).1
               refine result ▸ join q here' j fork ins fs sts kind (forkLook.symm.trans hf) (wf fork fs hf) both.1
                 fun s hs' => ?_
               have members : ∀ (l : List (SPt × List (Act σ))) (out : List (State σ)),

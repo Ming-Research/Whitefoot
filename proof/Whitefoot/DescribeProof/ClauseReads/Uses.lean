@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.ReadMap.Norm
 import Whitefoot.StateProof.ReadMap.Source
 
 /-!
@@ -481,12 +482,6 @@ variable {A D : String → Prop}
 reads what the root names. -/
 def RootUse (A D : String → Prop) (u : ReadUse) : Prop :=
   A u.root ∧ (u.selection.isSome = true → D u.root)
-
-private theorem bareName_norm : ∀ (t : Term) (e : Bool), bareName (t.normAt e) = bareName t
-  | .name _, e => by cases e <;> rfl
-  | .entry t, _ => bareName_norm t true
-  | .lit .., _ | .flt .., _ | .field .., _ | .payload .., _ | .deref _, _ | .index .., _ | .measure .., _
-  | .row .., _ | .add .., _ | .sub .., _ | .mul .., _ => rfl
 
 private theorem rooted_bare {V : List String} : ∀ (t : Term) (x : String), bareName t = some x → Rooted A D V t →
     x ∈ V ∨ A x

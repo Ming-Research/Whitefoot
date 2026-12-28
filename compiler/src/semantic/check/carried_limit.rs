@@ -6,24 +6,22 @@
 use std::sync::PoisonError;
 
 use super::{CheckStop, TypeContext};
+use crate::semantic::analysis_form::FormStop;
 use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess, Owner};
 use crate::semantic::kernel::invariant::positions::{LimitSite, OverLimit};
 use crate::semantic::kernel::relation::Step;
 use crate::semantic::kernel::state::Types;
-use crate::semantic::model::{CheckedMode, CheckedNominalKind, CheckedType};
+use crate::semantic::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId};
 use crate::semantic::{SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticRule};
 use crate::syntax::NodeId;
-use crate::{Production, RuleSet};
+use crate::Production;
 
 impl TypeContext<'_> {
     /// [INV-2, REL-3] a construction a `const` initializer writes at `node`
     /// forms a value of `carrying` with no function around it, so the limit is
-    /// judged here under the draft's rules. A function's positions are
+    /// judged here. A function's positions are
     /// `over_limit`'s.
     pub(super) fn judge_constant_limit(&self, node: NodeId, carrying: CheckedType) -> Result<(), CheckStop> {
-        if self.declarations.rule_set() != RuleSet::Draft {
-            return Ok(());
-        }
         let types = Types {
             nominals: &self.nominals,
             elements: &self.elements,
@@ -42,11 +40,37 @@ impl TypeContext<'_> {
         Err(CheckStop::source_issue(self.over_limit_issue(&OverLimit { site, carrying: carrying.into(), mode: CheckedMode::Own, set })?))
     }
 
+    /// The verdict of a judgment the checker stopped for `stop`: the rejection of a type over the
+    /// limit, at the instance of a callee the call that requested it is named with, or the
+    /// compiler's failure.
+    pub(super) fn form_stop(&self, stop: &FormStop) -> CheckStop {
+        let over = match stop {
+            FormStop::State(failure) => return (*failure).into(),
+            FormStop::OverLimit(over) => over,
+        };
+        let stop = self.over_limit_issue(over).map_or_else(|stop| stop, CheckStop::source_issue);
+        match over.site {
+            LimitSite::CalleeParameter { callee, .. } | LimitSite::CalleeResult { callee, .. } => {
+                self.attribute_to_request(callee, stop)
+            }
+            LimitSite::Parameter(_) | LimitSite::Result(_) | LimitSite::Construct(_) => stop,
+        }
+    }
+
     pub(super) fn over_limit_issue(&self, over: &OverLimit) -> Result<SemanticIssue, CheckStop> {
         let excess = over.excess().ok_or(SemanticCompilerFailure::ObligationContract)?;
-        let site = match &over.site {
-            LimitSite::Parameter(parameter) => {
-                let tree = &self.declarations.tree;
+        let missing = SemanticCompilerFailure::ObligationContract;
+        let signature = |callee: FunctionId| self.signatures.get(callee.0 as usize).ok_or(missing);
+        let tree = &self.declarations.tree;
+        let parameter = match &over.site {
+            LimitSite::Parameter(parameter) => Some(parameter),
+            LimitSite::CalleeParameter { callee, ordinal } => {
+                Some(&signature(*callee)?.parameters.get(*ordinal as usize).ok_or(missing)?.node_path)
+            }
+            _ => None,
+        };
+        let site = match (&over.site, parameter) {
+            (_, Some(parameter)) => {
                 let node = tree
                     .node_with_path(parameter)
                     .ok_or(SemanticCompilerFailure::ObligationContract)?;
@@ -55,7 +79,11 @@ impl TypeContext<'_> {
                     None => parameter,
                 }
             }
-            LimitSite::Result(node) | LimitSite::Construct(node) => node,
+            (LimitSite::CalleeResult { callee, ordinal }, _) => {
+                tree.path(signature(*callee)?.results.get(*ordinal as usize).ok_or(missing)?.rtype)?
+            }
+            (LimitSite::Result(node) | LimitSite::Construct(node), _) => node,
+            (LimitSite::Parameter(_) | LimitSite::CalleeParameter { .. }, None) => return Err(missing.into()),
         };
         let count = |count: usize| u64::try_from(count).map_err(|_| SemanticCompilerFailure::CounterOverflow);
         let declaring = self.checked_type_name(CheckedType::Nominal(excess.item.declaring))?;
@@ -82,6 +110,7 @@ impl TypeContext<'_> {
                 allowed_paths: count(excess.allowance())?,
             },
             request: None,
+            further: Vec::new(),
             unformed: None,
         })
     }

@@ -133,6 +133,10 @@ theorem Only.begun {y : StrandId} {o : ObjId} (h : Only K m.store) (ok : beginSt
   rw [StackOrder.begin_store ok]
   exact h
 
+theorem Only.begins {y : StrandId} {os : List ObjId} (h : Only K m.store) (ok : beginStatements m y os = .ok n) :
+    Only K n.store :=
+  beginStatements_keeps (R := fun u => Only K u.store) (fun _ kept one => kept.begun one) h ok
+
 theorem write_obj {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : ObjId) : n.obj? o = m.obj? o := by
   simp only [lifecycleWrite] at ok
@@ -216,7 +220,9 @@ theorem Only.life {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pendi
               rw [Machine.emit_store]
               refine Only.put (h.set (ob.kind.root o) (w := none) fun _ e => by cases e) put fun v e => ?_
               cases e
-              exact h.get get
+              intro z has
+              rw [Held.received_handleList] at has
+              exact h.get get z has
 
 theorem Only.close {y : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
     (h : Only K m.store) (ok : close m y hs p d = .ok (n, ps)) : Only K n.store := by
@@ -304,14 +310,16 @@ theorem Only.launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : Stran
     · obtain ⟨⟨i, cl⟩, mem, eq⟩ := List.mem_filterMap.mp copy
       have lawful := clean cl (List.of_mem_zip mem).2
       obtain ⟨h₀, first, rfl⟩ := Option.map_eq_some_iff.mp eq
-      cases hf : cl.family with
-      | op identity combine =>
-        rw [hf] at lawful first
-        cases first
-        exact Fine.none_ lawful.1
-      | mark constant =>
-        rw [hf] at first
-        cases first
+      rcases Cell.initial_cases first with own | ⟨w, rfl⟩
+      · cases hf : cl.family with
+        | op identity combine =>
+          rw [hf] at lawful own
+          cases own
+          exact Fine.none_ lawful.1
+        | mark constant =>
+          rw [hf] at own
+          cases own
+      · exact Fine.none_ rfl
 
 theorem Only.inOrder {o : StrandId} {site : Nat} :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat),
@@ -332,8 +340,8 @@ theorem folded {combine : Owned → Owned → Owned}
       (fun o mem => Or.elim (clean v w o mem) (h o) (hs w List.mem_cons_self o))
       fun x hx => hs x (List.mem_cons_of_mem _ hx)
 
-theorem Only.reduce {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (clean : cl.family.MakesNoHandle) (h : Only K m.store) (ok : reduceCell m y r acts i cl = .ok n) :
+theorem Only.reduce {y : StrandId} {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (clean : cl.family.MakesNoHandle) (h : Only K m.store) (ok : reduceCell m y r acts cl = .ok n) :
     Only K n.store := by
   simp only [reduceCell] at ok
   cases hf : cl.family with
@@ -362,19 +370,13 @@ theorem Only.reduce {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Na
       rw [Machine.emit_store]
       exact h
 
-theorem Only.reduces {y : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ (cells : List Cell) {m n : Machine P} {i : Nat}, (∀ cl ∈ cells, cl.family.MakesNoHandle) →
-      Only K m.store → reduceCells m y r acts i cells = .ok n → Only K n.store
-  | [], _, _, _, _, h, ok => by
-    cases ok
-    exact h
-  | cl :: cs, m, n, i, clean, h, ok => by
-    simp only [reduceCells] at ok
-    split at ok
-    · rename_i m₁ first
-      exact Only.reduces cs (fun c hc => clean c (List.mem_cons_of_mem _ hc))
-        (h.reduce (clean cl List.mem_cons_self) first) ok
-    · cases ok
+theorem Only.reduces {y : StrandId} {r : StrandReach} {acts : List ActId}
+    (cells : List Cell) {m n : Machine P} {i : Nat} (clean : ∀ cl ∈ cells, cl.family.MakesNoHandle)
+    (h : Only K m.store) (ok : reduceCells m y r acts i cells = .ok n) : Only K n.store := by
+  refine reduceCells_keeps (R := fun n => Only K n.store) ok
+    (fun _ _ => by rw [Machine.emit_store]; exact h) fun _ _ x part g first => ?_
+  obtain ⟨j, c, at_, of_⟩ := part
+  exact g.reduce (by rw [of_.2.1]; exact clean c (List.mem_of_getElem? at_)) first
 
 /-- The handles a strand's result holds. -/
 def left_ (t : Strand P) : List ObjId := t.result.toList.flatMap Held.handleList
@@ -783,7 +785,7 @@ theorem Only.control (h : Only K M.store) (sup : Supplied K env M f ctl)
     · split at ok
       · rename_i begun
         cases ok
-        have next := h.begun begun
+        have next := h.begins begun
         exact next
       · cases ok
   | atomicEnd next =>
@@ -882,7 +884,7 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
       obtain ⟨g', hg, has⟩ := named
       exact ⟨g', List.mem_cons_of_mem _ (eq ▸ hg), has⟩
   | tail entry args rel =>
-    refine plain (ReplaySteps.tail_strands ok) (.row frames mode rfl rfl rfl fun i named => ?_)
+    refine plain (Strands.tail_strands ok) (.row frames mode rfl rfl rfl fun i named => ?_)
     obtain ⟨g, hg, has⟩ := named
     rcases List.mem_cons.mp hg with rfl | old
     · cases has

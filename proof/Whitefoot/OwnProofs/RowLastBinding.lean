@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowBegins
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.ExitTrace
@@ -53,7 +54,7 @@ theorem RowRun.prefix_ref (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+:
         (callsTyped_at typed d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole (hp.subset he))).1
   exact declared g mem
 
-/-- So its name is no machine name and no argument temporary. -/
+/-- So its name is no machine name. -/
 theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
     {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : machineName g.name = false := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
@@ -63,7 +64,7 @@ theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+
   exact declared_user names (List.mem_of_getElem? d.body) decl
 
 /-- A holder of the state a node leaves is a reference variable the program
-declares, so its name is no machine name and no argument temporary. -/
+declares, so its name is no machine name. -/
 theorem RowRun.output_user (d : RowRun C P Ty) {g : Holder Ty} (mem : g ∈ d.output.holders) :
     machineName g.name = false :=
   d.prefix_user (List.prefix_refl d.node.evs) (by
@@ -168,109 +169,6 @@ theorem RowAccess.valid_at_bind {d : RowRun C P Ty} (x : RowAccess d) {r : Root}
   simp only [List.map_cons, List.map_nil, RowEvent.toEvKind, Creation.append_cons,
     Creation.append_nil]
   exact refValid_push_bind _ _ rfl
-
-omit [DecidableEq Ty] in
-/-- The access that writes the binder of an atomic begin is the last access of the row. -/
-theorem atomic_right_nil {L : List (SAccess Ty)} {r w sa : SAccess Ty} {left right : List (SAccess Ty)}
-    (inside : L ++ [r, w] = left ++ sa :: right)
-    (reads : ∀ y ∈ L ++ [r], y.kind = .read) (_wk : w.kind = .write) (hs : sa.kind = .write) :
-    right = [] := by
-  cases right with
-  | nil => rfl
-  | cons y ys =>
-    exfalso
-    have eq : (L ++ [r]) ++ [w] = (left ++ [sa]) ++ (y :: ys) := by
-      simpa [List.append_assoc] using inside
-    have mem : sa ∈ L ++ [r] := by
-      rcases List.append_eq_append_iff.mp eq with ⟨a', h1, h2⟩ | ⟨c', h1, h2⟩
-      · cases a' with
-        | nil =>
-          have : sa ∈ left ++ [sa] := by simp
-          rw [h1] at this
-          simpa using this
-        | cons u us => simp at h2
-      · rw [h1]
-        simp
-    have := reads sa mem
-    rw [hs] at this
-    cases this
-
-theorem RowAccess.atomic_last {d : RowRun C P Ty} (x : RowAccess d) (matched : x.Matched)
-    {z : String} {q : RPlace Ty} {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin z q g])
-    {ts : List Place} {base : RefSupport}
-    (record : RowEvent.refBind (.binding d.f.act z) ts base ∈ x.added) :
-    (RowEvent.accesses x.prior).length + 1 = (RowEvent.accesses d.events).length := by
-  obtain ⟨pre, e, post, left, sa, right, hsplit, inside, count, matchedAcc, _⟩ := matched
-  rw [only] at hsplit
-  have hpre : pre = [] := by
-    cases pre with
-    | nil => rfl
-    | cons p ps => simp at hsplit
-  subst hpre
-  simp only [List.nil_append] at hsplit
-  have hse : Ev.atomicBegin z q g = e ∧ ([] : List (Ev Ty)) = post := List.cons.inj hsplit
-  obtain ⟨rfl, rfl⟩ := hse
-  have kind : sa.kind = .write := by
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matchedAcc
-    exact matchedAcc.1.1.1.symm.trans (x.advance.binding_write record).1
-  have inside2 : evAccesses d.widths d.context d.input 0 (.atomicBegin z q g) = left ++ sa :: right := inside
-  have shape : evAccesses d.widths d.context d.input 0 (.atomicBegin z q g) =
-      resolveAccesses d.widths d.context d.input q ++
-        [⟨.read, resolve d.input q, false, some q, none⟩, ⟨.write, [bindingLoc z], false, none, none⟩] := rfl
-  have hright : right = [] := by
-    refine atomic_right_nil (shape.symm.trans inside2) ?_ rfl kind
-    intro y hy
-    rcases List.mem_append.mp hy with hh | hh
-    · exact RowBinding.resolution_reads _ _ _ hh
-    · rw [List.mem_singleton] at hh
-      subst hh
-      rfl
-  subst hright
-  have total := d.access_count
-  rw [only] at total
-  simp only [nodeAccesses, nodeAccessesFrom, List.append_nil] at total
-  rw [inside2] at total
-  simp [nodeAccesses, nodeAccessesFrom] at count
-  simp at total
-  omega
-
-/-- After the last access of a row nothing more is stored. -/
-theorem RowAccess.end_store {d : RowRun C P Ty} (x : RowAccess d)
-    (last : (RowEvent.accesses x.prior).length + 1 = (RowEvent.accesses d.events).length) :
-    x.after = d.store := by
-  rcases remaining_records d.st.reach x.next x.rest with ⟨_, same⟩ | ⟨a, value, tail, more⟩
-  · exact same.symm
-  · exfalso
-    have c2 : (RowEvent.accesses d.events).length =
-        (RowEvent.accesses x.prior).length + (RowEvent.accesses x.added).length +
-          ((RowEvent.accesses tail).length + 1) := by
-      simp only [more, accesses_length_append, accesses_length_cons]
-    have c3 : (RowEvent.accesses x.added).length = 1 := by
-      rw [x.advance.one_access]
-      rfl
-    omega
-
-/-- The control of an atomic begin names the state it waits for and the binder holds a
-reference to it. -/
-theorem atomic_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
-    {store : Store} {act : ActId} {ctl : Control P}
-    (hc : controlMatches c fn prog nodeOf val st0 node.evs store act ctl = true) {x : String}
-    {h : RPlace Ty} {g : List (RPlace Ty)} (hl : node.evs = [.atomicBegin x h g]) :
-    ∃ o, ctl.waitingBinder node = some (x, ⟨.state o, []⟩) ∧
-      store.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by
-  have hl' : node.evs.getLast? = some (.atomicBegin x h g) := by rw [hl]; rfl
-  unfold controlMatches at hc
-  generalize nodeReleases c st0 node.evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
-  cases ctl
-  case atomicBegin o _ n =>
-    simp only [hl', Bool.and_eq_true, beq_iff_eq] at hc
-    refine ⟨o, ?_, hc.2.1.1⟩
-    simp [Control.waitingBinder, hl]
-  case create k w v dest n =>
-    cases k <;> simp [hl'] at hc
-  all_goals simp [hl', Ev.goesOn, Ev.endsStep] at hc
 
 end Records
 
@@ -623,7 +521,7 @@ selects at that access (`FormedPlacesPresentAt`), which a boundary induction
 supplies access by access. -/
 theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : RowSharingInduction)
     (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (h : Holder Ty)
-    (present : FormedPlacesPresentAt d x) (matched : x.Matched) (survives : x.SurvivesTo h)
+    (present : FormedPlacesPresentAt d x) (_ : x.Matched) (survives : x.SurvivesTo h)
     (binds : BindsRoot (.binding d.f.act h.name) x.added) :
     ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   obtain ⟨pre', s', prior', cut', hmem', hvalid, tail, htail, notBound⟩ := survives
@@ -646,20 +544,12 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     rw [(d.capturePositions pre').2.1]
     exact cut'.2.1
   have records := d.toRowRun.source_records
-  rcases records.2 x _ ts base record with transfer | atomic | ⟨pre, e, post, i, name, split, slot, root, source⟩
-  · exfalso
-    have no := d.toRowRun.nonargument_not_transfer (x := h.name) (fun i he => by
-      rw [he, Creation.argument_machine] at user
-      contradiction) ts base
-    simp [no] at transfer
-  · obtain ⟨z, q, g, last, rootEq⟩ := atomicBindMatches_root atomic
-    have hname : h.name = z := by simpa using rootEq
-    subst hname
-    have he : Ev.atomicBegin h.name q g ∈ d.node.evs := Ev.mem_of_getLast? last
-    have only := d.toRowRun.atomic_only he
-    have lastAcc := x.atomic_last matched only record
-    have xend : x.after = d.store := x.end_store lastAcc
-    have hpre : pre' = [Ev.atomicBegin h.name q g] := by
+  rcases records.2 x _ ts base record with atomic | ⟨pre, e, post, i, name, split, slot, root, source⟩
+  · obtain ⟨z, e, last, begun, rootEq⟩ := atomicBindMatches_root atomic
+    obtain rfl : h.name = z := (Root.binding.inj rootEq).2
+    obtain ⟨n, q, g, _, rfl, _⟩ := Ev.begin_of_begun begun
+    have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
+    have hpre : pre' = [Ev.atomicBegin n q g] := by
       obtain ⟨t', ht'⟩ := cut'.1
       rw [only] at ht'
       cases pre' with
@@ -676,36 +566,21 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
           rw [ht'.1]
         | cons b rest' => simp at ht'
     subst hpre
-    obtain ⟨G, shares⟩ := d.shares
-    have boundaries := (induct framesDistinct rowComparisonSound rowPrefixCorrespondence
-      RowBinding.rowBindingShares RowEditAccess.rowEditShares RowPop.rowPopShares).1 C P Ty d G shares
-    obtain ⟨w, wit⟩ := boundaries [Ev.atomicBegin h.name q g] s' prior' cut' h hmem' hvalid
-    have hs : s' = d.store := by
-      obtain ⟨_, count, row, _, rest⟩ := cut'
-      have total : (RowEvent.accesses d.events).length = (RowEvent.accesses prior').length := by
-        rw [d.toRowRun.access_count, only]
-        exact count.symm
-      rcases remaining_records d.st.reach row rest with ⟨_, same⟩ | ⟨a', v', tail', more⟩
-      · exact same.symm
-      · exfalso
-        have c2 : (RowEvent.accesses d.events).length =
-            (RowEvent.accesses prior').length + ((RowEvent.accesses tail').length + 1) := by
-          simp only [more, accesses_length_append, accesses_length_cons]
-        omega
-    have hsx : s' = x.after := hs.trans xend.symm
-    subst hsx
-    have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
-    have acts := (d.toRowRun.asWhole begins).stepChecks.1
-    simp only [stepActs, Bool.and_eq_true] at acts
-    obtain ⟨o, waiting, state⟩ := atomic_control acts.2 only
-    have wroot := wit.1.1
-    rw [xend, state] at wroot
-    have hheld : w.held = .ref ⟨.state o, []⟩ := (Option.some.inj wroot).symm
-    have htargets : w.targets = [⟨.state o, []⟩] := by
-      have hp := wit.1.2.1
-      rw [hheld] at hp
-      simp only [Held.targets, Option.some.injEq] at hp
-      exact hp.symm
+    have holder : h.targets = [.path ⟨.state h.name, []⟩] := by
+      rw [(d.capturePositions [Ev.atomicBegin n q g]).2.2.1] at hmem'
+      exact (RowBegins.begin_holder d.context d.input n q g).1 h hmem' begun
+    obtain ⟨kind, place, _⟩ := x.advance.binding_write record
+    obtain ⟨o, waits, state⟩ := (RowBegins.begin_waits (d := d) only).2 h.name begun
+    have le := Nat.succ_le_of_lt (RowBegins.access_lt x)
+    have stored : x.after.root? (.binding d.f.act h.name) = some (.ref ⟨.state o, []⟩) :=
+      (RowBegins.begin_late only (by rw [kind]; exact fun h => by cases h) place (Nat.lt_succ_self _) le
+        x.snapshot_after).trans state
+    obtain ⟨t, decl, stateTy⟩ := RowBegins.begin_types only le x.snapshot_after
+      (RowBegins.binder_of_begun d.toRowRun (Ev.mem_of_getLast? last) begun) stored
+    obtain ⟨w, hheld, htargets, wit⟩ : ∃ w : RowSelection Ty, w.held = .ref ⟨.state o, []⟩ ∧
+        w.targets = [⟨.state o, []⟩] ∧ w.Witness d.R.tc (d.R.val d.m d.f) d.f.act (fun _ => none) x.after
+          (d.R.rootTy d.st.frames x.after) d.b h :=
+      ⟨_, rfl, rfl, RowBegins.begin_witness holder stored decl stateTy⟩
     have exist : w.targets.all x.after.placeExists = true := by
       rw [htargets]
       first
@@ -717,12 +592,9 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     refine ⟨w, RowSelected.intro (d := d.toRowRun) wit.1.1 wit.1.2.1 wit.1.2.2.1 wit.1.2.2.2.1
       exist (x.valid_at_bind record) typed ?_ hqual wit.1.2.2.2.2.2⟩
     intro _
-    obtain ⟨t, sel, decl, hsel, _⟩ := qualified_placed hqual
     have mem : (⟨.state o, []⟩ : Place) ∈
-        selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name := by
-      unfold selectionHoles
-      rw [waiting]
-      simp [referentHoles]
+        selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name :=
+      List.mem_append_right _ (List.mem_append_left _ (List.mem_filterMap.mpr ⟨_, waits, by simp⟩))
     have ex := RowKept.exempt (q := (⟨.state o, []⟩ : Place)) mem
       (ov_covers_iff.mpr ⟨rfl, [], rfl⟩)
     rw [hheld]
@@ -793,7 +665,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
         have early : (RowEvent.accesses w.prior).length < (RowEvent.accesses prior').length := by omega
         exact notBound (RowAccess.later_binds_to x w cut' lt early htail ⟨ts', base', recordW⟩)
       · have hat : ∃ y p g, e' = .atomicBegin y p g := by
-          cases e' <;> first | exact ⟨_, _, _, rfl⟩ | (simp at atom)
+          cases e' <;> first | exact ⟨_, _, _, rfl⟩ | (simp [Ev.begun] at atom)
         obtain ⟨y, p, g, rfl⟩ := hat
         have only := d.toRowRun.atomic_only he'node
         have eIn : e ∈ [Ev.atomicBegin y p g] := by rw [← only]; exact he

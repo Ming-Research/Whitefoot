@@ -52,7 +52,8 @@ theorem input_lawful : input.Lawful := by
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
   refine ⟨⟨own.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
     fun id d h => (found id d h).2, fun x h => ?_,
-    fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)⟩
+    (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)),
+    (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h))⟩
   by_cases name : x = "limit"
   · subst name
     decide +kernel
@@ -206,7 +207,7 @@ def paged : Owned := storage 5 8 0 []
 /-! ## What a state derives of two measures of one value
 
 A cell's bound by a constant capacity is a fact of each state. Its relation to
-another measure of the value is not yet: `limit` marks an obligation the draft
+another measure of the value is not yet: `limit` marks an obligation the specification
 derives [TYPE-12, STATE-2] and this setting does not
 (`research/investigations/spec-redesign/LEAN-L8/1880.md`). -/
 

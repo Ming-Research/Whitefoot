@@ -68,7 +68,10 @@ theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal 
 theorem envOf_same (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
     (goal : Stated) : Same { st, typed, made } (envOf st typed made facts held shown goal) := by
   unfold envOf
-  exact ((fill_same facts held shown goal _).trans (fill_same facts held shown goal _)).trans (fill_same facts held shown goal _)
+  refine Same.trans ?_ (fill_same facts held shown goal _)
+  refine Same.trans ?_ (fill_same facts held shown goal _)
+  refine Same.trans ?_ (fill_same facts held shown goal _)
+  exact ⟨rfl, rfl, rfl⟩
 
 /-! ## Members of a problem's lists -/
 
@@ -373,7 +376,8 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
           (((facts.filterMap fun f => (schemaTr E f).toOption) ++
-            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs))) E.links i k).toOption).join) from hj)
+            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
+          (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
   truths := by
     intro t ht
@@ -387,8 +391,9 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
           (((facts.filterMap fun f => (schemaTr E f).toOption) ++
-            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs))) E.links i k).toOption).join) from hj)
-    exact B.join_holds hJ (B.link_holds hJ fun _ => reached_mem) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
+            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
+          (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
+    exact B.join_holds hJ (B.problem_facts hJ hfacts hmore) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
 
 /-! ## The goal -/
 

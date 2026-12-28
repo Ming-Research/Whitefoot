@@ -274,10 +274,11 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     AllSeparate n n (evStep c a e).1.holders := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
-    show AllSeparate n n (a.bindRef x [.path ⟨.state x, []⟩]).holders
-    exact ha.bindRef (he.1 x (by simp [Ev.names]))
+    refine AState.bindStates_keeps (I := fun s => AllSeparate n n s.holders) ha fun s hs y hy => ?_
+    exact hs.bindRef (he.1 y.1 (Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)))
       (by intro l hl; rw [List.mem_singleton.mp hl]; exact ⟨by simp [Loc.syms], trivial⟩) {} (by simp)
   | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
@@ -292,7 +293,7 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c (he.1 x (by simp [Ev.names])) (headName_place he (by simp [Ev.places]))
   | formEntries x p keys i =>

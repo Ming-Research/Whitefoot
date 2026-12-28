@@ -74,10 +74,10 @@ section Operands
 
 variable {P : Type} {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)} {fuel : Nat}
 
-private theorem reads_runBase {held : Bool} {p : Place} {k : Held → Row P} (hk : ∀ h, OnlyReads (k h)) :
+private theorem reads_runBase {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hk : ∀ h, OnlyReads (k h)) :
     OnlyReads (withRunBase held p k) := by
   cases held with
-  | true => exact .read p k hk
+  | true => exact .read p.place k hk
   | false => exact hk _
 
 private theorem reads_run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P}
@@ -109,15 +109,15 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
     (fuel : Nat) :
     (∀ n (k : Held → Row P), atomKeepsStore fuel n = true → (∀ h, OnlyReads (k h)) →
       OnlyReads (withAtom prm src act scope fuel n k)) ∧
-    (∀ n (k : Place → Row P), placeKeepsStore fuel n = true → (∀ q, OnlyReads (k q)) →
+    (∀ n (k : KeyedPlace → Row P), placeKeepsStore fuel n = true → (∀ q, OnlyReads (k q)) →
       OnlyReads (withPlace prm src act scope fuel n k)) ∧
-    (∀ p ss (k : Place → Row P), stepsKeepStore fuel ss = true → (∀ q, OnlyReads (k q)) →
+    (∀ p ss (k : KeyedPlace → Row P), stepsKeepStore fuel ss = true → (∀ q, OnlyReads (k q)) →
       OnlyReads (withSteps prm src act scope fuel p ss k)) ∧
     (∀ r (k : Held → Row P), runKeepsStore fuel r = true → (∀ h, OnlyReads (k h)) →
       OnlyReads (withRunOf prm src act scope fuel r k)) ∧
-    (∀ h s ss (k : Place → Row P), rangeKeepsStore fuel s ss = true → (∀ q, OnlyReads (k q)) →
+    (∀ h s ss (k : KeyedPlace → Row P), rangeKeepsStore fuel s ss = true → (∀ q, OnlyReads (k q)) →
       OnlyReads (withRangeStep prm src act scope fuel h s ss k)) ∧
-    (∀ h ss (k : Place → Row P), elementKeepsStore fuel ss = true → (∀ q, OnlyReads (k q)) →
+    (∀ h ss (k : KeyedPlace → Row P), elementKeepsStore fuel ss = true → (∀ q, OnlyReads (k q)) →
       OnlyReads (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
@@ -141,22 +141,22 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
         OnlyReads
           (match measured? prm src p with
           | some (b, .constant m) => withPlace prm src act scope n b fun _ => k (.owned (.int 64 false m))
-          | some (b, .word path) => withPlace prm src act scope n b fun q => .read { q with path := q.path ++ path } k
+          | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place k
           | some (b, .elements) =>
             match runBorrow? b with
             | some run => withRunOf prm src act scope n run (withCount k)
             | none =>
               match referentHolder? b with
-              | some holder => withPlace prm src act scope n holder fun q => .read q (withCount k)
+              | some holder => withPlace prm src act scope n holder fun q => .read q.place (withCount k)
               | none => .outside "a length of a place that is no run"
           | some (b, .entries) =>
             match referentHolder? b with
             | some holder =>
-              withPlace prm src act scope n holder fun q => .read q (withEntriesLength fun p _ => .read p k)
+              withPlace prm src act scope n holder fun q => .read q.place (withEntriesLength fun p _ => .read p k)
             | none => .outside "a length of a place that selects no entries"
-          | none => withPlace prm src act scope n p fun q => .read q k) := by
+          | none => withPlace prm src act scope n p fun q => .read q.place k) := by
       rcases found : measured? prm src p with _ | ⟨b, cell⟩
-      · exact place p _ ok.1 fun q => .read q k hk
+      · exact place p _ ok.1 fun q => .read q.place k hk
       have base : placeKeepsStore n b = true ∧
           (match runBorrow? b with
           | some run => runKeepsStore n run
@@ -180,14 +180,14 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           dsimp only
           cases holds : referentHolder? b with
           | some holder =>
-            exact place holder _ (by simpa only [holds] using base.2.2) fun q => .read q _ (reads_count hk)
+            exact place holder _ (by simpa only [holds] using base.2.2) fun q => .read q.place _ (reads_count hk)
           | none => exact .outside _ (by decide +kernel)
       | entries =>
         dsimp only
         cases holds : referentHolder? b with
         | some holder =>
           exact place holder _ (by simpa only [holds] using base.2.2) fun q =>
-            .read q _ (reads_entries fun p _ => .read p k hk)
+            .read q.place _ (reads_entries fun p _ => .read p k hk)
         | none => exact .outside _ (by decide +kernel)
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro a k safe hk
@@ -206,7 +206,7 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           have ok := safe
           simp only [atomKeepsStore, kids, found] at ok
           have keeps := Bool.and_eq_true_iff.mp ok
-          have whole := place p (fun q => k (.ref q)) keeps.1 fun q => hk (.ref q)
+          have whole := place p (fun q => k q.borrowed) keeps.1 fun q => hk q.borrowed
           dsimp only
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
@@ -217,7 +217,7 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
             cases holds : referentHolder? b with
             | none => exact .outside _ (by decide +kernel)
             | some holder =>
-              refine place holder _ ?_ fun q => .read q _ (reads_entries fun p ks => hk (.ref p ks))
+              refine place holder _ ?_ fun q => .read q.place _ (reads_entries fun p ks => hk (.ref p ks))
               obtain ⟨step, last⟩ := ReferentOperand.measured_last cell
               have kept := keeps.2
               rw [last] at kept
@@ -256,7 +256,7 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           refine .read _ _ fun held => ?_
           cases held with
           | owned => exact .outside _ (by decide +kernel)
-          | ref q => exact steps q rest k tail hk
+          | ref q ks => exact steps ⟨q, ks⟩ rest k tail hk
           | range base elems =>
             cases rest with
             | nil => exact .outside _ (by decide +kernel)
@@ -408,12 +408,11 @@ theorem rowTest_onlyReads {row : Row Bool} (h : OnlyReads row) : (rowTest row).O
   | goto b => exact True.intro
 
 /-- So does the test of a statement whose guard only reads. -/
-theorem atomicHeader_onlyReads (texts : ReaderTexts prm src) {pt : SourcePt} {pi : PosInfo} {x : String}
-    {readOnly : Bool}
+theorem atomicHeader_onlyReads (texts : ReaderTexts prm src) {pt : SourcePt} {pi : PosInfo} {readOnly : Bool}
     (keeps : ∀ g, atomicGuard? pi.stmt = some g → ∀ a ∈ operandsOf g, atomKeepsStore pi.fuel a = true)
     (ordinary : ∀ g, atomicGuard? pi.stmt = some g → ∀ ck, g.kids = [.node "call" ck] →
       resolveCall prm src (.node "call" ck) ≠ .exchange) (vs : List Held) :
-    ((atomicHeader prm src pt act pi x readOnly).test vs).OnlyReads := by
+    ((atomicHeader prm src pt act pi readOnly).test vs).OnlyReads := by
   simp only [atomicHeader]
   split
   · rename_i g guard
@@ -525,8 +524,7 @@ theorem atomicHeaderBy_onlyReads {prm : RowParams} {src : Source} {ty : SourceTy
   obtain ⟨f, pi, fn, info, kind⟩ := stands
   simp only [atomicHeaderBy, fn, info]
   split
-  · rename_i x target ro _ access
-    have read := info
+  · have read := info
     unfold posInfo at read
     obtain ⟨s, found, same⟩ := Option.map_eq_some_iff.mp read
     have stmt : pi.stmt = s.stmt := by subst same; rfl
@@ -545,24 +543,46 @@ def Control.GuardReads {P : Type} : Control P → Prop
   | .atomicBegin _ h _ => ∀ vs, (h.test vs).OnlyReads
   | _ => True
 
+private theorem test_onlyReads (w : MemberAt) (own : ActId) : ∀ {t : Test}, t.OnlyReads → (w.test own t).OnlyReads
+  | .read _ _, h => fun v => test_onlyReads w own (h v)
+  | .result _, _ => True.intro
+  | .outside _, h => h
+
+/-- A member's guard reads what the source's does, in the activations its names
+belong to. -/
+theorem MemberAt.control_guardReads (w : MemberAt) (own : ActId) {ctl : Control SourcePt} (h : ctl.GuardReads) :
+    (w.control own ctl).GuardReads := by
+  cases ctl with
+  | atomicBegin _ header _ => exact fun vs => test_onlyReads w own (h vs)
+  | _ => exact True.intro
+
 /-- Each row of an accepted source's code begins atomic statements whose
 guards only read. -/
 theorem SiteCode.rowAt_guardReads {c : SiteCode} {ty : SourceTyping}
     (accepted : sourceRejections c.base.params c.base.source ty = [])
     (texts : ReaderTexts c.base.params c.base.source) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.GuardReads (Code.rowAt c pt act) := by
-  change RowFinishes Control.GuardReads (c.rowAt pt act)
-  unfold SiteCode.rowAt siteRow memberCallRow
-  repeat' first
-    | exact .outside _
-    | exact .finish _ True.intro
-    | (refine (sourceRowWith_fromSource _ _ _ _ _ _).mono fun ctl h => ?_
-       cases ctl
-       case atomicBegin =>
-         obtain ⟨rfl, stands⟩ := h
-         exact atomicHeaderBy_onlyReads accepted texts stands
-       all_goals exact True.intro)
-    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
-    | split
+  have source : ∀ (prm : RowParams), ReaderTexts prm c.base.source →
+      sourceRejections prm c.base.source ty = [] → ∀ q,
+        RowFinishes Control.GuardReads (sourceRowOf prm c.base.source posInfo q act) := by
+    intro prm texts accepted q
+    refine (sourceRowWith_fromSource _ _ _ _ _ _).mono fun ctl h => ?_
+    cases ctl
+    case atomicBegin =>
+      obtain ⟨eq, stands⟩ := h
+      intro vs
+      rw [congrArg Atomic.test eq]
+      exact atomicHeaderBy_onlyReads accepted texts stands vs
+    all_goals exact True.intro
+  have plain : ∀ q, RowFinishes Control.GuardReads (c.plainRow q act) := fun q =>
+    c.plainRow_finishes q act (source _ texts accepted q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  have marked : ∀ q, RowFinishes Control.GuardReads (c.marking.plainRow q act) := fun q =>
+    c.marking.plainRow_finishes q act (source _ (RowReasons.marking_texts texts) accepted q) (fun _ => True.intro)
+      fun _ _ _ _ => True.intro
+  refine c.rowAt_cases pt act (fun s site => ?_) (source _ texts accepted pt) (fun _ => plain pt) (.finish _ True.intro)
+    (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    fun w _ _ => w.row_finishes act (fun _ => w.control_guardReads act) (marked _)
+  refine (RowReasons.siteRow_controls site act).mono fun ctl h => ?_
+  rcases h with ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩ <;> exact True.intro
 
 end Kernel

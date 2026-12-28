@@ -103,25 +103,72 @@ theorem holds_apart {s t : Store} {p q : Place} (put : s.put p none = some t) (o
 
 /-- The releases of a scope exit at bindings of the strand, each of whose
 walks fits the value it meets, can be taken in their order. Each meets a value
-where all hold one at the exit and none is of a place an earlier one covers. -/
-theorem ready_exit {full : Prop} {i : StrandId} : ∀ {rel : List (Place × (Owned → List ObjId))} {s : Store},
+where all hold one at the exit and none is of a place an earlier one covers.
+The steps `rest` follow them where `Left`, which each release passes on, says
+of the store they leave what those steps ask. -/
+theorem ready_then {full : Prop} {i : StrandId} {rest : List Pending}
+    {Left : Store → List (Place × (Owned → List ObjId)) → Prop}
+    (next : ∀ {s t : Store} {q : Place} {w : Owned → List ObjId} {rel : List (Place × (Owned → List ObjId))},
+      Left s ((q, w) :: rel) → s.put q none = some t → Left t rel)
+    (last : ∀ {s : Store}, Left s [] → StrandCount.Ready full i s rest) :
+    ∀ {rel : List (Place × (Owned → List ObjId))} {s : Store},
     (∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i) →
     (full → (∀ pw ∈ rel, s.holds pw.1 = true) ∧ rel.Pairwise fun x y => x.1.covers y.1 = false) →
     (∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles) →
-    StrandCount.Ready full i s (rel.map fun (q, w) => Pending.release q w)
-  | [], _, _, _, _ => trivial
-  | (q, w) :: rel, s, roots, there, fits => by
+    Left s rel → StrandCount.Ready full i s ((rel.map fun (q, w) => Pending.release q w) ++ rest)
+  | [], _, _, _, _, left => last left
+  | (q, w) :: rel, s, roots, there, fits, left => by
+    show StrandCount.Ready full i s
+      (.release q w :: ((rel.map fun (q, w) => Pending.release q w) ++ rest))
     obtain ⟨b, y, root, own⟩ := roots (q, w) List.mem_cons_self
     refine ⟨fun a x eq => ?_, fun away => absurd root (away b y)⟩
     obtain ⟨rfl, _⟩ := Root.binding.inj (root.symm.trans eq)
     refine ⟨own, fun edge => (there edge).1 (q, w) List.mem_cons_self, fits 0 q w rfl, fun h t _ put => ?_⟩
-    refine ready_exit (fun pw mem => roots pw (List.mem_cons_of_mem _ mem)) (fun edge => ?_) fun k p u hk v hg => ?_
+    refine ready_then next last (fun pw mem => roots pw (List.mem_cons_of_mem _ mem)) (fun edge => ?_)
+      (fun k p u hk v hg => ?_) (next left put)
     · obtain ⟨held, order⟩ := there edge
       obtain ⟨first, rest⟩ := List.pairwise_cons.mp order
       exact ⟨fun pw mem => holds_apart put (first pw mem) (held pw (List.mem_cons_of_mem _ mem)), rest⟩
     refine fits (k + 1) p u hk v ?_
     simpa [Store.releasedBefore, put] using hg
+
+/-- Those of a scope exit, with nothing after them. -/
+theorem ready_exit {full : Prop} {i : StrandId} {rel : List (Place × (Owned → List ObjId))} {s : Store}
+    (roots : ∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i)
+    (there : full → (∀ pw ∈ rel, s.holds pw.1 = true) ∧ rel.Pairwise fun x y => x.1.covers y.1 = false)
+    (fits : ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+      ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles) :
+    StrandCount.Ready full i s (rel.map fun (q, w) => Pending.release q w) := by
+  have all := ready_then (rest := []) (Left := fun _ _ => True) (fun _ _ => trivial)
+    (fun {s} _ => (trivial : StrandCount.Ready full i s [])) roots there fits trivial
+  rwa [List.append_nil] at all
+
+/-- Those of a self-tail transfer, before the drop of the activation it
+replaces: that activation owns nothing by then where each of its bindings that
+owns something at the transfer is among the places released [FN-10]. -/
+theorem ready_tail {full : Prop} {i : StrandId} {b : ActId} (own : b.1 = i)
+    {rel : List (Place × (Owned → List ObjId))} {s : Store}
+    (roots : ∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i)
+    (there : full → (∀ pw ∈ rel, s.holds pw.1 = true) ∧ rel.Pairwise fun x y => x.1.covers y.1 = false)
+    (fits : ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+      ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles)
+    (named : full → ∀ x v, s.root? (.binding b x) = some v → v.releaseWork = true →
+      Place.binding b x ∈ rel.map (·.1)) :
+    StrandCount.Ready full i s ((rel.map fun (q, w) => Pending.release q w) ++ [.drop b]) := by
+  refine ready_then (rest := [.drop b])
+    (Left := fun s rel => full → ∀ x v, s.root? (.binding b x) = some v → v.releaseWork = true →
+      Place.binding b x ∈ rel.map (·.1)) ?_ ?_ roots there fits named
+  · intro s t q w rel left put edge x v root owns
+    obtain ⟨ne, u, was, owned⟩ := RowOwners.owned_before put root owns
+    rcases List.mem_cons.mp (left edge x u was owned) with eq | mem
+    · exact absurd eq.symm ne
+    · exact mem
+  · intro s left
+    refine ⟨own, fun edge x v root => ?_, trivial⟩
+    cases owns : v.releaseWork with
+    | false => rfl
+    | true => exact absurd (left edge x v root owns) (by simp)
 
 end Stores
 
@@ -152,10 +199,12 @@ theorem judged (reach : R.Reached m) (running : RunningFrame R.code R.env m s st
   obtain ⟨b, hb, hi, hj, rfl⟩ := nodeAt?_some atNode
   exact ⟨fn, j, b, node, a, point, hb, hj, Realized.stateAt_of (R := R) hb hi, control, returns⟩
 
-/-- The names a call or a start binds its arguments to are distinct. -/
+/-- The names a call, a start or a self-tail transfer binds its arguments to
+are distinct. -/
 theorem argument_names (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store evs ctl) {args : List (String × Held)}
-    (is : (∃ entry dests n, ctl = .call entry args dests n) ∨ ∃ entry dest n w, ctl = .start entry args dest n w) :
+    (is : (∃ entry dests n, ctl = .call entry args dests n) ∨ (∃ entry dest n w, ctl = .start entry args dest n w) ∨
+      ∃ entry rel, ctl = .tail entry args rel) :
     (args.map Prod.fst).Nodup := by
   have names : ∀ k : Nat, ((R.prog[k]?).map Body.boundNames |>.getD []).Nodup := by
     intro k
@@ -167,10 +216,17 @@ theorem argument_names (reach : R.Reached m) (running : RunningFrame R.code R.en
       exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
   obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
   have hc := J.control
-  unfold controlMatches at hc
-  generalize nodeReleases _ a node.evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
-  rcases is with ⟨entry, dests, n, rfl⟩ | ⟨entry, dest, n, w, rfl⟩
+  rcases is with ⟨entry, dests, n, rfl⟩ | ⟨entry, dest, n, w, rfl⟩ | ⟨entry, rel, rfl⟩
+  rotate_right
+  · have same : args.map Prod.fst = b.boundNames := (controlMatches_tail hc).2.2.1
+    have distinct := names fn
+    rw [J.body] at distinct
+    rw [same]
+    exact distinct
+  all_goals
+    unfold controlMatches at hc
+    generalize nodeReleases _ a node.evs = pair at hc
+    obtain ⟨rels, ends⟩ := pair
   · have hk := (Bool.and_eq_true_iff.mp hc).2
     split at hk
     · simp only [Bool.and_eq_true, beq_iff_eq] at hk
@@ -248,10 +304,10 @@ theorem cells_lawful {K : Machine P → Prop} (reach : R.ReachedWith K m) : Lawf
   unfold RealizesProgram at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
-/-- A creation gives a walk that visits its state exactly. -/
-theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
+/-- A creation gives a walk that visits its state or value exactly. -/
+theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
     (running : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.create .shared w v d n)) : Visits (w v) v := by
+    (res : R.result m st f = .ok store evs (.create k w v d n)) : Visits (w v) v := by
   obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
   have hc := J.control
   unfold controlMatches at hc
@@ -260,7 +316,7 @@ theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : 
   have hk := (Bool.and_eq_true_iff.mp hc).2
   split at hk
   · simp only [Bool.and_eq_true, beq_iff_eq] at hk
-    rw [hk.1.1.1]
+    rw [hk.1.1.1.2]
     exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
   · contradiction
 
@@ -278,27 +334,21 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {q : Place}
     (hq : q ∈ ctl.pendingDest) {x : String} (root : q.root = .binding f.act x) : Quiet store q := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨_, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
-    rw [empty] at hq
-    cases hq
-  | false =>
-    obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
-    obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    exact context_quiet d hq root
+  obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
+  obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  exact context_quiet d hq root
 
 omit [Code C P] in
 private theorem hole_quiet {tc : TypeCells Ty} {val : Valuation} {t : Store} {trace : History}
@@ -401,12 +451,21 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
       have adm := row_admitted exec c hc write
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
+  have untyped : ∀ r, (∀ s', R.rootTy st.frames s' r = none) → (∀ y, r ≠ .binding f.act y) →
+      RootKept.Same r m.store store := fun r none_ away =>
+    BinderSet.row_keeps reach running res rf.point rf.body rf.hn none_ (fun y eq => (away y eq).elim)
+      fun y eq => (away y eq).elim
+  have value : ∀ (k : ObjKind) o, k ≠ .shared → RootKept.Same (k.root o) m.store store := by
+    intro k o ne
+    cases k with
+    | shared => exact (ne rfl).elim
+    | frozen => exact untyped (.frozen o) (fun _ => rfl) fun _ eq => nomatch eq
+    | word => exact untyped (.word o) (fun _ => rfl) fun _ eq => nomatch eq
   have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       ({ m with store := store } : Machine P) Θ := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
       (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => Eq.trans (outside a x ne) root)
-      (fun o v root => ?_) (fun o away _ root => (congrArg Option.isSome (apart o away)).trans root)
-      (fun r v root => ?_) (count.out mem still) typed
+      (fun k o v root => ?_) (fun o away _ => Home.same fun k => ?_) (fun r v root => ?_) (count.out mem still) typed
     · have eq := perm.count_eq o
       rw [List.count_append] at eq
       show (storeHandles m.store).count o + 0 = (storeHandles store).count o + ctl.carriedHandles.count o
@@ -414,18 +473,22 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
     · have ha : a ∈ store.acts := ha
       rw [kept.acts] at ha
       exact .inl ha
-    · by_cases ho : o ∈ st.holding
-      · exact .inr ho
-      · exact .inl ((apart o ho).symm.trans root)
-    · have untyped : (∀ s', R.rootTy st.frames s' r = none) → (∀ y, r ≠ .binding f.act y) →
-          store.root? r = some v → m.store.root? r = some v := fun none_ away root =>
-        (BinderSet.row_keeps reach running res rf.point rf.body rf.hn none_ (fun y eq => (away y eq).elim)
-          fun y eq => (away y eq).elim).symm.trans root
-      cases r with
+    · by_cases state : k = .shared
+      · subst state
+        by_cases ho : o ∈ st.holding
+        · exact .inr ⟨rfl, ho⟩
+        · exact .inl ((apart o ho).symm.trans root)
+      · exact .inl ((value k o state).symm.trans root)
+    · by_cases state : k = .shared
+      · subst state
+        exact apart o away
+      · exact value k o state
+    · cases r with
       | binding a x => exact .inr (.inl ⟨a, x, rfl⟩)
-      | state o => exact .inr (.inr ⟨o, rfl⟩)
+      | state o => exact .inr (.inr ⟨.shared, o, rfl⟩)
       | constant c => exact .inl ((ConstantsKept.execRow_consts _ _ exec c).symm.trans root)
-      | _ => exact .inl (untyped (fun _ => rfl) (fun _ eq => nomatch eq) root)
+      | frozen o => exact .inl ((untyped (.frozen o) (fun _ => rfl) fun _ eq => nomatch eq).symm.trans root)
+      | word o => exact .inl ((untyped (.word o) (fun _ => rfl) fun _ eq => nomatch eq).symm.trans root)
   exact ((base.trans (.emit _ _ _)).trans (.claims _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
 
 end CountRows

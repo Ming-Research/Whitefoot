@@ -93,6 +93,14 @@ theorem release_walks {w : Owned → List ObjId} {s : StrandId} {q : Place} {ps 
     | (cases h; exact emit_walks _ _ _)
     | (rw [ends_walks h]; simp [emit_walks])
 
+theorem close_walks {s : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
+    (h : Kernel.close m s hs p d = .ok (m', ps)) : m'.walks = m.walks := by
+  simp only [Kernel.close] at h
+  split at h
+  · rw [end_walks h, emit_walks]
+  · cases h
+  · cases h
+
 theorem life_walks {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : endOfLife m s o r = .ok (m', ps)) : m'.walks = m.walks := by
   simp only [endOfLife] at h
@@ -137,6 +145,10 @@ theorem begin_walks {s : StrandId} {o : ObjId} (h : beginStatement m s o = .ok m
     | (cases h; done)
     | (cases h; rw [emit_walks]; rfl)
 
+theorem begins_walks {s : StrandId} {os : List ObjId} (h : beginStatements m s os = .ok m') :
+    m'.walks = m.walks :=
+  beginStatements_keeps (R := fun x => x.walks = m.walks) (fun _ kept one => (begin_walks one).trans kept) rfl h
+
 /-- An atomic statement's completion adds no record. -/
 theorem complete_walks {s : StrandId} :
     ∀ (os : List ObjId) {m₁ m₂ : Machine P} {ps : List Pending},
@@ -157,8 +169,8 @@ theorem complete_walks {s : StrandId} :
         rw [← h.1, complete_walks os h2, end_walks h1, emit_walks]
 
 /-- Reducing a join's cells adds no record. -/
-private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
-    (h : reduceCell m s r acts i c = .ok m') : m'.walks = m.walks := by
+private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} {c : CellPart}
+    (h : reduceCell m s r acts c = .ok m') : m'.walks = m.walks := by
   simp only [reduceCell] at h
   repeat' split at h
   all_goals first
@@ -166,16 +178,10 @@ private theorem cell_walks {s : StrandId} {r : StrandReach} {acts : List ActId} 
     | exact (write_walks h).trans (emit_walks _ _ _)
     | (cases h; exact emit_walks _ _ _)
 
-theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
-      reduceCells m₁ s r acts i cs = .ok m₂ → m₂.walks = m₁.walks
-  | [], _, _, _, h => by simp only [reduceCells] at h; cases h; rfl
-  | c :: cs, i, m₁, m₂, h => by
-    simp only [reduceCells] at h
-    split at h
-    · rename_i m₃ h₃
-      exact (cells_walks cs (i + 1) _ _ h).trans (cell_walks h₃)
-    · cases h
+theorem cells_walks {s : StrandId} {r : StrandReach} {acts : List ActId} (cs : List Cell) (i : Nat)
+    (m₁ m₂ : Machine P) (h : reduceCells m₁ s r acts i cs = .ok m₂) : m₂.walks = m₁.walks :=
+  reduceCells_keeps (R := fun n => n.walks = m₁.walks) h (fun _ _ => emit_walks _ _ _)
+    (fun _ _ _ _ g first => (cell_walks first).trans g)
 
 /-- Writing the joined strands' results adds no record. -/
 theorem results_walks {s : StrandId} {r : StrandReach} :
@@ -215,6 +221,14 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     simp [Machine.setStrand]
   case call =>
     simp only [applyControl] at h
+    cases h
+    simp [Machine.setStrand, Machine.setCounts, emit_walks]
+  case tail =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
     cases h
     simp [Machine.setStrand, Machine.setCounts, emit_walks]
   case ret =>
@@ -264,6 +278,13 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
       cases h
       simp [Machine.setStrand, share_walks hs]
     · cases h
+  case close =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i m₂ ps hs
+      cases h
+      simp [Machine.setStrand, close_walks hs]
+    · cases h
   case atomicBegin =>
     simp only [applyControl] at h
     split at h
@@ -271,7 +292,7 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     · split at h
       · rename_i m₂ hs
         cases h
-        simp [Machine.setStrand, begin_walks hs]
+        simp [Machine.setStrand, begins_walks hs]
       · cases h
   case atomicEnd =>
     simp only [applyControl] at h
@@ -497,7 +518,7 @@ theorem releaseWalkOrder : ReleaseWalkOrder := by
   · intro o w hw
     obtain ⟨t, _, eq⟩ := WalkOrder.objects (R := R) hp.1 hp.2.2.1 o w hw
     exact ⟨t, eq⟩
-  intro st f fn j hr store evs ends rel n hres b node a hb hn ha
-  exact releaseWalkOrder_edges hr hres hb hn ha
+  intro st f fn j hr store evs ctl rel hres hc b node a hb hn ha
+  exact releaseWalkOrder_edges hr hres hc hb hn ha
 
 end Kernel

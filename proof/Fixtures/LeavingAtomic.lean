@@ -10,7 +10,7 @@ A `break`, a `continue`, a delivery or a `return` out of an atomic block
 evaluates its value and ends the block's bindings, completes the statement,
 then ends the statement's binding and the scopes around it (`Rows.lean`,
 phases 12 to 14). Each program here runs to the status its text gives by the
-draft, and the symbolic code covers every machine of the run, under the
+specification, and the symbolic code covers every machine of the run, under the
 first case's typing. A failure propagated out of the block, a call's or a
 binding's, runs under the fragment's typing, which has the enum it takes
 apart. Where the function starts a call as a whole statement, the return joins
@@ -196,7 +196,7 @@ private def isAtomicEnd : Event → Bool
   | _ => false
 
 private def isAtomicEffect : Event → Bool
-  | { kind := .atomicEffect _, .. } => true
+  | { kind := .atomicEffect _ _, .. } => true
   | _ => false
 
 private def waited : Option Coded :=

@@ -166,7 +166,7 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
   have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)
+    CallScope.EntriesFrom.row d.reached d.running d.ran _
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root
@@ -194,10 +194,10 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
     have binder : y ∈ d.b.atomicBinders :=
       good.resolve_root (p := p) (fun z eq =>
-        (RowTail.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (by simp [Ev.places]) z eq).elim) hl y
+        (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (by simp [Ev.places]) z eq).elim) hl y
         ((Joins.known_root l).symm.trans known)
-    have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
-      intro p' g mem
+    have noBegin : ∀ (z : String) (p : RPlace Ty) (g : AtomicHead Ty), Ev.atomicBegin z p g ∉ d.node.evs := by
+      intro z p' g mem
       rw [d.toRowRun.atomic_only mem] at last
       cases last
     exact away.1.statement y binder o' ks (WriteSource.binder_start d.toRowRun binder noBegin d.finalBoundary bound)
@@ -220,59 +220,44 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant R m
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
   have exec := res
   unfold Realized.result at exec
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨whole, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
-    refine ⟨vacant_same (fun k _ q _ out => ?_) old, ?_⟩
-    · refine RootKept.execRow_same _ _ exec q.root fun a ha write root => ?_
-      obtain ⟨y, place, _⟩ := whole a ha write
-      rw [place] at root
-      exact outer_binding reach (List.mem_of_find?_eq_some running.2.2.1)
-        (by rw [stack]; exact List.mem_cons_self) out y root.symm
-    · intro entry args dests resume eq d hd
-      subst eq
-      have empty : dests = [] := empty
-      rw [empty] at hd
-      cases hd
-  | false =>
-    obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
-    obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    have away : ∀ k ∈ st.frames, ∀ q ∈ k.dests, Outer R q.root → (WaitingKept.limits d).apart q := by
-      intro k hk q hq out
-      obtain ⟨younger, g, rest, split⟩ := caller_of old hk hq
-      exact (outer_apart d stack split hq out).1
-    refine ⟨⟨fun k hk q hq out => ?_, old.apart, old.bottom⟩, ?_⟩
-    · intro v value
-      have value : d.store.get? q = some v := value
-      rw [(WaitingKept.chain d).value (away k hk q hq out)] at value
-      exact old.quiet k hk q hq out v value
-    · intro entry args dests resume eq z hz
-      refine ⟨fun out v value => ?_, fun k hk q hq out => call_apart d eq hz (away k hk q hq out) out⟩
-      have hz' : z ∈ d.ctl.pendingDest := by
-        show z ∈ ctl.pendingDest
-        rw [eq]
-        exact hz
-      have value : d.store.get? z = some v := value
-      rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
-      · exact (outer_binding reach (List.mem_of_find?_eq_some running.2.2.1)
-          (by rw [stack]; exact List.mem_cons_self) out y (congrArg Place.root own)).elim
-      · rw [empty] at value
-        cases value
-      · cases v with
-        | ref | range => rfl
-        | owned v => exact (copied.value v value).2
+  obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
+  obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  have away : ∀ k ∈ st.frames, ∀ q ∈ k.dests, Outer R q.root → (WaitingKept.limits d).apart q := by
+    intro k hk q hq out
+    obtain ⟨younger, g, rest, split⟩ := caller_of old hk hq
+    exact (outer_apart d stack split hq out).1
+  refine ⟨⟨fun k hk q hq out => ?_, old.apart, old.bottom⟩, ?_⟩
+  · intro v value
+    have value : d.store.get? q = some v := value
+    rw [(WaitingKept.chain d).value (away k hk q hq out)] at value
+    exact old.quiet k hk q hq out v value
+  · intro entry args dests resume eq z hz
+    refine ⟨fun out v value => ?_, fun k hk q hq out => call_apart d eq hz (away k hk q hq out) out⟩
+    have hz' : z ∈ d.ctl.pendingDest := by
+      show z ∈ ctl.pendingDest
+      rw [eq]
+      exact hz
+    have value : d.store.get? z = some v := value
+    rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
+    · exact (outer_binding reach (List.mem_of_find?_eq_some running.2.2.1)
+        (by rw [stack]; exact List.mem_cons_self) out y (congrArg Place.root own)).elim
+    · rw [empty] at value
+      cases value
+    · cases v with
+      | ref | range => rfl
+      | owned v => exact (copied.value v value).2
 
 /-- A strand reads each place a frame of it writes on its return. -/
 theorem dest_read (reach : R.Reached m) (live : m.ended = none) {y : Strand P} (hy : y ∈ m.strands) {k : Frame P}
@@ -533,15 +518,17 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      have h2 := ctlCreate_strands hss
-      rw [S.hM1s] at h2
-      exact set_vacant_one (st := st) reach live old h2 rfl others
-        (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
-    | _ => exact False.elim S.rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | share o dest n =>
     have h2 := ctlShare_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
     rw [S.hM1s] at h2
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
@@ -637,6 +624,13 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     · rw [strand_eq_of_id reach hy S.hmem same, stack]
       exact kept fun _ h => nomatch h
     · exact vacant_same (fun k hk q hq out => others y hy same (List.ne_nil_of_mem hk) q.root (dest_read reach live hy hk hq) out) (old y hy)
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' :=
+        { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl
+        (kept fun _ h => nomatch h))
   | _ => exact False.elim S.rf.edge
 
 end Controls
@@ -674,7 +668,8 @@ theorem production_vacant {m' : Machine P} {s : StrandId} (reach : R.Reached m) 
 
 /-- A step of a strand keeps the places the frames of each strand return to. -/
 theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m) {s : StrandId}
-    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : AllVacant R m₂ := by
+    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive) : AllVacant R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
@@ -691,7 +686,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    obtain ⟨⟨st', strands, id, frames, _⟩, states⟩ := pending_states reach hend hs hp hss
+    obtain ⟨⟨st', strands, id, frames, _⟩, states⟩ := pending_states reach hend hs hp hss later
     have same : ∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable y.id y.holding r →
         Outer R r → RootKept.Same r m.store m₂.store := by
       intro y hy far r read out
@@ -745,7 +740,8 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
         (by rw [frames]; exact vacant_head (f := g) (f' := { g with point := next }) rfl own)
     · have store := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
       have own := mine fun _ _ _ _ _ _ => .of_eq store
-      obtain ⟨st', strands, id, _, cases_⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', strands, id, _, cases_⟩ :=
+        atomic_out hend hs hcomp hexh hp hmode hfr hss
       refine still strands id (fun _ _ _ _ _ _ => .of_eq store) ?_
       rcases cases_ with ⟨_, frames, _⟩ | ⟨_, _, frames, _⟩
       · rw [frames]
@@ -785,8 +781,8 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant R m
         split at next
         · exact (Option.some.inj next).symm
         · cases next
-      rw [eq]
-      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu)
+      rw [eq] at reach ⊢
+      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu reach.statementsLive)
     | host s => exact production_vacant here run (old here) step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step

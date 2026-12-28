@@ -35,7 +35,7 @@ use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
 use super::{Point, State, StateFailure};
-use crate::semantic::entailment::Entries;
+use crate::semantic::calls::Entries;
 use crate::IrOperation;
 use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrParameterOf, IrPlaceId, IrRootId,
@@ -214,6 +214,14 @@ impl State<'_> {
                 value: CheckedValue::ConstGeneric { declaration, ty },
                 ..
             } => self.const_generic(*declaration, *ty),
+            IrAnalysisInstruction::Literal {
+                value: CheckedValue::NumericIdentity { ty: CheckedType::GenericInt(parameter), one },
+                ..
+            } => {
+                let value = self.values.intern(Node::Identity { parameter: *parameter, one: *one });
+                self.values.note_type(value, CheckedType::GenericInt(*parameter))?;
+                Ok(value)
+            }
             IrAnalysisInstruction::Literal { .. } | IrAnalysisInstruction::Borrow { .. } => {
                 Ok(self.values.intern(Node::Opaque(value)))
             }
@@ -1067,7 +1075,7 @@ impl State<'_> {
 
     /// The arguments a call's row may write `root` through, each with the
     /// place it names; `None` where one is not known, or there is none.
-    fn written_arguments(
+    pub(super) fn written_arguments(
         &mut self,
         call: &IrAnalysisCall,
         root: IrRootId,
@@ -2078,6 +2086,7 @@ impl State<'_> {
             | Node::Product(_)
             | Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Identity { .. }
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Iteration(_)

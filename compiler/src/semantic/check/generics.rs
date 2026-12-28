@@ -19,21 +19,19 @@ use crate::{
     SemanticRule,
 };
 
-use super::super::entailment::{EntailmentCallee, finalize_function_entailment};
 use super::super::model::{
-    CheckedConst, CheckedGenericRequirement, CheckedNominalKind, CheckedType, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,
 };
-use super::super::places::CapturedTerm;
 use super::{
-    CheckStop, CheckedFunctionInventory, Checker, FunctionSignature, FunctionTemplate, PreludeType,
+    CheckStop, Checker, FunctionSignature, FunctionTemplate, PreludeType,
 };
 
 /// [FN-2, PROV-6] the at most one bound a type parameter carries.
 ///
 /// A bound is a closed filter on the argument, derived from the language's
 /// existing classifications, and never a user trait: `Int` and `Float` are
-/// [OP-1]'s numeric rows, `Eq` admits [OP-16] equality, each implies copy,
+/// [OP-17]'s numeric rows, `Eq` admits [OP-16] equality, each implies copy,
 /// and `Class` is the class the capability bound grants the body --
 /// copy for `T: copy`, affine for
 /// `T: drop`, and linear for a parameter written with no bound. It selects no
@@ -199,19 +197,6 @@ impl GenericSubstitution {
             })
     }
 
-    /// [FN-2, MSR-6] the value a position written as the const generic
-    /// `declaration` has at this instance: the argument's value, or the
-    /// caller's own const parameter where that was the argument. A const
-    /// generic with no argument here, and one whose argument is an operation
-    /// over symbolic consts, stays the declaration, as a read of it does.
-    pub(super) fn captured_const(&self, declaration: DeclarationId) -> CapturedTerm {
-        match self.const_argument(declaration) {
-            Some(CheckedConst::Value(value)) => CapturedTerm::Literal(value),
-            Some(CheckedConst::Parameter(supplied)) => CapturedTerm::Const(supplied),
-            Some(CheckedConst::Derived(_)) | None => CapturedTerm::Const(declaration),
-        }
-    }
-
     /// Whether this is the symbolic validation substitution of its own
     /// template: every parameter stands for itself, which is the shape
     /// [`Checker::validate_generic_templates`] builds to check a written
@@ -266,7 +251,7 @@ impl GenericSubstitution {
     }
 }
 
-/// [OP-13, OP-10] the [PRE-1] records that take from the heap [STOR-1].
+/// [OP-13, OP-10] the [PRE-1] records that take from the heap [TYPE-12].
 ///
 /// [EFF-3]'s licence excepts a call that allocates from deduplication and
 /// reordering, on the ground that the heap is finite and a duplicated take is
@@ -331,7 +316,7 @@ impl<'unit> Checker<'_, 'unit> {
         self.collect_concrete_function_signatures_with(check_context, false)
     }
 
-    /// Availability-limited counterpart used by the FN-9 selector preflight.
+    /// Availability-limited counterpart used by the REL-3 selector preflight.
     ///
     /// A source-side call that has not completed FN-2 establishes no selector
     /// instance. The preflight view may therefore skip that edge while it
@@ -1059,7 +1044,7 @@ impl<'unit> Checker<'_, 'unit> {
         // [GRAM-2] the declaration writes one result or an ordered result
         // list. Every ordinal is judged by the ordinary result rules below;
         // a list additionally hands its caller one value of the compiler-owned
-        // result-list nominal, which is this callable's result [CALL-4].
+        // result-list nominal, which is this callable's result [REL-3].
         let result_bindings = self
             .types
             .declarations
@@ -1165,9 +1150,6 @@ impl<'unit> Checker<'_, 'unit> {
             template.node,
             crate::TerminalPredicate::Fixed(crate::FixedTerminal::Waits),
         )?.is_some();
-        let held_parameters = self.form_held_parameters(
-            template.node, &parameters, waits, &declared_effects,
-        )?;
         // [MOD-3] functions of different modules may share a name, so a
         // module other than the root prefixes its path; a source bundle's
         // root-module symbols keep their plain names.
@@ -1202,9 +1184,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return Err(SemanticCompilerFailure::UnsupportedGenericHostAbi.into());
         }
-        let symbol = if host {
-            crate::library::host_symbol(base, self.types.declarations.rule_set())
-        } else if template.generic_parameters.is_empty() {
+        let symbol = if host || template.generic_parameters.is_empty() {
             base
         } else {
             // An instance's symbol names its template and a digest of its
@@ -1242,7 +1222,6 @@ impl<'unit> Checker<'_, 'unit> {
             declared_effects,
             contract_reads: None,
             waits,
-            held_parameters,
             formal_parameter: None,
             substitution,
         })
@@ -1252,9 +1231,6 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<Option<CheckStop>, CheckStop> {
-        if !self.analysis.generic_requirements.is_empty() {
-            return Err(SemanticCompilerFailure::InvalidResolution.into());
-        }
         // A closed unit with no generic function declaration has no source
         // schema to validate.  Rechecking every concrete function through a
         // temporary symbolic inventory would duplicate the ordinary ENT and
@@ -1314,7 +1290,7 @@ impl<'unit> Checker<'_, 'unit> {
         //
         // This pass checks every generic template's own body, and no
         // nongeneric signature reaches those bodies, so the canonical
-        // symbolic instances seed the reachable-instance walk [FN-9]. Without
+        // symbolic instances seed the reachable-instance walk [REL-3]. Without
         // them a call a generic body makes — `slots_new` and every other
         // [PRE-1] record among them — contributed no selector here and its
         // declared `ensures` was published to no generic body.
@@ -1352,31 +1328,15 @@ impl<'unit> Checker<'_, 'unit> {
         self.analysis.symbolic_canonical.clear();
         self.analysis.symbolic_const_types.clear();
         self.analysis.symbolic_type_bounds.clear();
-        self.analysis.symbolic_admitted.clear();
+        self.analysis.symbolic_checked.clear();
         let mut phase_a = phase_a?;
         self.types.close_allocation_metadata(&mut phase_a)?;
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-            self.check_supplied_functions(check_context)?;
-        }
-        for (canonical, declaration) in &canonical_generic_signatures {
-            let checked = phase_a
-                .get(*canonical)
-                .filter(|checked| checked.function.declaration == *declaration)
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            for requirement in &checked.function.requirements {
-                self.analysis
-                    .generic_requirements
-                    .push(CheckedGenericRequirement {
-                        declaration: *declaration,
-                        requirement: requirement.clone(),
-                    });
-            }
-        }
+        self.check_supplied_functions(check_context)?;
         self.form_generic_invariants(check_context)?;
-        self.install_call_requirements(check_context, &mut phase_a)?;
+        self.install_call_requirements(&mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
-        let callees = self.types.entailment_callees(&phase_a)?;
-        let range_stop = self.validate_generic_body_entailment(
+        let callees = self.types.entailment_callees()?;
+        let range_stop = self.judge_symbolic(
             &mut phase_a,
             &canonical_generic_signatures,
             &callees,
@@ -1392,116 +1352,6 @@ impl<'unit> Checker<'_, 'unit> {
         self.analysis.postcondition_selectors.clear();
         self.admit_postcondition_selectors_including(check_context, &retained_concrete)?;
         Ok(range_stop)
-    }
-
-    /// Checks every source-generic body once with symbolic arguments, even when
-    /// no concrete instantiation is reachable from the executable program.
-    /// The ordinary entailment engine is the only acceptance path: generic
-    /// bodies do not receive a separate proof language or an assertion-based
-    /// exception.
-    fn validate_generic_body_entailment(
-        &mut self,
-        functions: &mut [CheckedFunctionInventory],
-        canonical: &[(usize, DeclarationId)],
-        callees: &[EntailmentCallee],
-    ) -> Result<Option<CheckStop>, CheckStop> {
-        let optimistic_batch = functions.iter().any(|checked| {
-            !checked.function.postconditions.is_empty()
-                || !checked.function.range_facts.postconditions.is_empty()
-                || Checker::statements_contain_value_if(
-                    checked.function.body.as_deref().unwrap_or_default(),
-                )
-        });
-        // Only the canonical instances are judged below, and a judged body
-        // reads another function's analysis solely through the postcondition
-        // summaries of its callees. Every other body of this symbolic view —
-        // every nongeneric function among them — is analyzed only when its
-        // component can publish a summary such a body reads; the concrete
-        // phase analyzes the nongeneric ones again, so analyzing the rest
-        // here would repeat that cost for a result nothing reads.
-        let analyzed = Checker::generic_validation_scope(functions, canonical)?;
-        let mut judged = vec![false; functions.len()];
-        for (index, _) in canonical {
-            judged[*index] = true;
-        }
-        self.analyze_function_inventory(
-            functions,
-            callees,
-            optimistic_batch,
-            Some(&analyzed),
-            false,
-            Some(&judged),
-        )?;
-        if optimistic_batch {
-            for (index, (checked, analyzed)) in functions.iter_mut().zip(&analyzed).enumerate() {
-                if *analyzed && !self.analysis.renamed_summaries[index] {
-                    finalize_function_entailment(&mut checked.function.entailment);
-                }
-            }
-        }
-        if !self.reject_entailment {
-            return Ok(None);
-        }
-        for checked in functions.iter_mut() {
-            checked.function.body_disposition = checked.function.entailment.body_disposition;
-        }
-        let range_functions = functions
-            .iter()
-            .map(|checked| &checked.function)
-            .collect::<Vec<_>>();
-        let mut ranges = super::super::range_judgment::judge_program(
-            &range_functions,
-            &self.types.nominals,
-            &self.types.elements,
-            &judged,
-            &self.types.checked_constants,
-            super::super::range_judgment::JudgmentScope::Symbolic,
-            self.types.declarations.resolved,
-        );
-        self.types.drop_decided_range_issues(&range_functions, &mut ranges);
-        for (index, declaration) in canonical {
-            let checked = functions
-                .get(*index)
-                .filter(|checked| checked.function.declaration == *declaration)
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            self.types
-                .entailment_rejection_after_range(
-                    &checked.function,
-                    &range_functions,
-                    &ranges[*index],
-                )
-                .map_err(|stop| {
-                    self.types.explain_unavailable_summary(
-                        stop,
-                        &checked.function,
-                        &range_functions,
-                        &super::summary_repairs::SummaryRepairInputs {
-                            callees,
-                            contract_queries: &self.analysis.contract_queries,
-                            binding_names: &checked.binding_names,
-                            judge_conditions: true,
-                        },
-                    )
-                })?;
-        }
-        if let Some(issue) = ranges.iter().flat_map(|range| &range.issues).find(|issue| {
-            matches!(
-                issue,
-                super::super::range_judgment::RangeIssue::Unsupported { .. }
-                    | super::super::range_judgment::RangeIssue::Undischarged {
-                        capacity: Some(_),
-                        ..
-                    }
-            )
-        }) {
-            return Ok(Some(self.range_issue(issue)));
-        }
-        for (index, _) in canonical {
-            if let Some(issue) = ranges[*index].issues.first() {
-                return Err(self.range_issue(issue));
-            }
-        }
-        Ok(None)
     }
 
     /// The symbolic discovery walk already found every written source call.
@@ -1637,10 +1487,9 @@ impl<'unit> Checker<'_, 'unit> {
         caller: &GenericSubstitution,
     ) -> Result<GenericSubstitution, CheckStop> {
         let written_list = self.types.declarations.tree.argument_list(node)?;
-        // The draft's [FN-2] condition 4 refuses the written list itself at
+        // [FN-2] condition 4 refuses the written list itself at
         // the callee, whatever number of arguments it expands to.
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft
-            && template.generic_parameters.is_empty()
+        if template.generic_parameters.is_empty()
             && written_list.is_some()
         {
             let callee = self
@@ -1829,14 +1678,13 @@ impl<'unit> Checker<'_, 'unit> {
                 ),
             );
         }
-        // The active rules locate a kind or bound mismatch at the argument, the
-        // draft's at the call, type or construction that writes the list.
-        let rules = self.types.declarations.rule_set();
+        // A kind or bound mismatch is located at the call, type or
+        // construction that writes the list.
         let mut bindings = Vec::with_capacity(parameters.len());
         let mut binding_sites = Vec::new();
         for (parameter, argument) in parameters.iter().copied().zip(arguments) {
             let source = argument.source();
-            let site = rules.select(source, node);
+            let site = node;
             let value = match argument {
                 super::behavior::WrittenArgument::Expanded { value, .. } => value,
                 super::behavior::WrittenArgument::Source(source) => match parameter {
@@ -1877,7 +1725,7 @@ impl<'unit> Checker<'_, 'unit> {
                         self.parse_function_argument(
                             check_context,
                             source,
-                            (rules.select(SemanticRule::Fn2, argument_rule), site),
+                            (argument_rule, site),
                             caller,
                         )?,
                     ),
@@ -1910,7 +1758,7 @@ impl<'unit> Checker<'_, 'unit> {
                     };
                     if let Some(required) = requirement {
                         return self.types.declarations.issue_node(
-                            rules.select(SemanticRule::Fn3, SemanticRule::Fn2),
+                            SemanticRule::Fn2,
                             site,
                             SemanticIssueKind::type_mismatch(
                                 required,
@@ -1941,7 +1789,7 @@ impl<'unit> Checker<'_, 'unit> {
                             required,
                             ty,
                             (
-                                self.types.declarations.cited(SemanticRule::Prov6, SemanticRule::Fn2),
+                                SemanticRule::Fn2,
                                 bound_site,
                             ),
                         )?;
@@ -2042,7 +1890,7 @@ impl<'unit> TypeContext<'unit> {
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
     /// The declared type of each const parameter. [CONST-1] forwards it only
-    /// to a formal or storage extent of that same type, and ENT-2's symbolic
+    /// to a formal or storage extent of that same type, and STATE-1's symbolic
     /// constant identity remains its declaration in each use.
     pub(super) fn const_generic_types(
         &self,
@@ -2053,25 +1901,8 @@ impl<'unit> TypeContext<'unit> {
                 _ => None,
             })
     }
-    /// Copy bounds remain available to symbolic proof origins, including
-    /// Eq parameters nested inside instantiated nominal fields.
-    pub(super) fn copy_type_parameters(&self) -> Vec<DeclarationId> {
-        self.generic_parameters()
-            .filter_map(|parameter| match parameter {
-                GenericParameter::Type {
-                    declaration,
-                    bound:
-                        GenericBound::Int
-                        | GenericBound::Float
-                        | GenericBound::Eq
-                        | GenericBound::Class(super::linearity::LinearityClass::Copy),
-                } => Some(*declaration),
-                _ => None,
-            })
-            .collect()
-    }
 
-    fn generic_parameters(&self) -> impl Iterator<Item = &GenericParameter> {
+    pub(super) fn generic_parameters(&self) -> impl Iterator<Item = &GenericParameter> {
         self.function_templates
             .iter()
             .flat_map(|template| template.generic_parameters.iter())
@@ -2758,31 +2589,11 @@ pub(super) fn renames_canonical_parameters(
         })
 }
 
-/// What a symbolic instance's callers read of another instance's analysis:
-/// its body disposition, invariant outcomes and postcondition proofs, with
-/// no published summary until this instance's own component publishes one.
-pub(super) fn summary_entailment(
-    entailment: &super::super::entailment::FunctionEntailment,
-) -> super::super::entailment::FunctionEntailment {
-    let mut postconditions = entailment.postconditions.clone();
-    for proof in &mut postconditions {
-        proof.summary = None;
-    }
-    super::super::entailment::FunctionEntailment {
-        body_disposition: entailment.body_disposition,
-        operation_intervals: entailment.operation_intervals.clone(),
-        loop_invariants: entailment.loop_invariants.clone(),
-        postconditions,
-        ..super::super::entailment::FunctionEntailment::default()
-    }
-}
-
 /// The supported part of a generic linked boundary has one ABI even at its
 /// symbolic instance. Nominal references are pointer slots irrespective of
 /// their fields or type arguments; owned aggregates and generic bare types
 /// need a representation protocol that the host boundary does not yet carry.
-pub(super) fn generic_host_abi_type(mode: super::super::model::CheckedMode, ty: CheckedType) -> bool {
-    use super::super::model::CheckedMode;
+pub(super) fn generic_host_abi_type(mode: CheckedMode, ty: CheckedType) -> bool {
     match mode {
         CheckedMode::Own => matches!(
             ty,
@@ -2799,6 +2610,40 @@ pub(super) fn generic_host_abi_type(mode: super::super::model::CheckedMode, ty: 
                 | CheckedType::KeySet
         ),
         CheckedMode::Range | CheckedMode::Run => false,
+    }
+}
+
+impl Checker<'_, '_> {
+    /// A linked generic boundary can own an aggregate whose representation
+    /// is fixed independently of its symbolic parameters. Pointer slots
+    /// remain fixed; inline generic payloads do not.
+    pub(super) fn fixed_host_abi_type(&self, mode: CheckedMode, ty: CheckedType) -> Result<bool, CheckStop> {
+        if generic_host_abi_type(mode, ty) { return Ok(true); }
+        if mode != CheckedMode::Own { return Ok(false); }
+        self.fixed_host_layout(ty, &mut HashSet::new())
+    }
+
+    fn fixed_host_layout(&self, ty: CheckedType, seen: &mut HashSet<CheckedType>) -> Result<bool, CheckStop> {
+        if !seen.insert(ty) { return Ok(true); }
+        Ok(match ty {
+            CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => false,
+            CheckedType::Nominal(id) => match &self.types.nominal(id)?.kind {
+                CheckedNominalKind::Struct { fields } => {
+                    for field in fields { if !self.fixed_host_layout(field.ty, seen)? { return Ok(false); } }
+                    true
+                }
+                CheckedNominalKind::Enum { variants } => {
+                    for variant in variants { for field in &variant.fields { if !self.fixed_host_layout(field.ty, seen)? { return Ok(false); } } }
+                    true
+                }
+                CheckedNominalKind::Box { .. } | CheckedNominalKind::Shared { .. } | CheckedNominalKind::Opaque => true,
+            },
+            CheckedType::Array { element, length } => length.is_concrete() && self.fixed_host_layout(self.types.element_type(element)?, seen)?,
+            CheckedType::Window { element, capacity: Some(capacity), .. } => capacity.is_concrete() && self.fixed_host_layout(self.types.element_type(element)?, seen)?,
+            // Runtime storage owns descriptors, independently of slot layout.
+            CheckedType::Buffer { .. } | CheckedType::Window { capacity: None, .. } | CheckedType::Segments { .. } | CheckedType::Entries { .. } | CheckedType::KeySet => true,
+            CheckedType::Unit | CheckedType::Bool | CheckedType::Integer(_) | CheckedType::Float(_) => true,
+        })
     }
 }
 

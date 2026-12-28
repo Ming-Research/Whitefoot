@@ -44,10 +44,12 @@ private theorem ascii_cons (b : Nat) (bs : Bytes) :
   rw [ascii_append]
   simp
 
-private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
+/-- A word token starts with a byte of its case. -/
+theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
     (h : formAt pos (b :: rest) = .token sh n) :
     (sh = .upper → isUpperByte b = true ∧ ∃ k, n = k + 1) ∧
-      (sh = .lower → isLowerByte b = true ∧ ∃ k, n = k + 1) := by
+      (sh = .lower → isLowerByte b = true ∧ n = spanWhile isLowerCont rest + 1) ∧
+      (sh = .opname → isLowerByte b = true ∧ ∃ k, n = k + 1) := by
   simp only [formAt] at h
   cases len : utf8Length (b :: rest) with
   | none => rw [len] at h; cases h
@@ -72,13 +74,13 @@ private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
     by_cases c6 : isLowerByte b = true
     · rw [ite_eq_left c6] at h
       cases mode : modeSuffix ((b :: rest).drop (spanWhile isLowerCont rest + 1)) with
-      | some j => rw [mode] at h; cases h; exact ⟨nofun, nofun⟩
-      | none => rw [mode] at h; cases h; exact ⟨nofun, fun _ => ⟨c6, _, rfl⟩⟩
+      | some j => rw [mode] at h; cases h; exact ⟨nofun, nofun, fun _ => ⟨c6, _, Nat.add_right_comm _ 1 j⟩⟩
+      | none => rw [mode] at h; cases h; exact ⟨nofun, fun _ => ⟨c6, rfl⟩, nofun⟩
     rw [ite_eq_right c6] at h
     by_cases c7 : isUpperByte b = true
     · rw [ite_eq_left c7] at h
       cases h
-      exact ⟨fun _ => ⟨c7, _, rfl⟩, nofun⟩
+      exact ⟨fun _ => ⟨c7, _, rfl⟩, nofun, nofun⟩
     rw [ite_eq_right c7] at h
     by_cases c8 : (b == 0x40) = true
     · rw [ite_eq_left c8] at h
@@ -87,19 +89,19 @@ private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
       | cons x xs =>
         dsimp only at h
         by_cases y : isLowerByte x = true
-        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun⟩
+        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun, nofun⟩
         · rw [ite_eq_right y] at h; cases h
     rw [ite_eq_right c8] at h
     by_cases c9 : isDigitByte b = true
-    · rw [ite_eq_left c9] at h; cases h; exact ⟨nofun, nofun⟩
+    · rw [ite_eq_left c9] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c9] at h
     by_cases c10 : (b == 0x2D && (rest.head?.map isDigitByte |>.getD false)) = true
     · rw [ite_eq_left c10] at h
-      cases rest <;> cases h <;> exact ⟨nofun, nofun⟩
+      cases rest <;> cases h <;> exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c10] at h
     by_cases c11 : (b == 0x2B || b == 0x2A || b == 0x2F || b == 0x25 ||
         (b == 0x2D && rest.head? != some 0x3E)) = true
-    · rw [ite_eq_left c11] at h; cases h; exact ⟨nofun, nofun⟩
+    · rw [ite_eq_left c11] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c11] at h
     by_cases c12 : (b == 0x27 || b == 0x22) = true
     · rw [ite_eq_left c12] at h
@@ -109,23 +111,37 @@ private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
         rw [quoted] at h
         dsimp only at h
         by_cases y : (b == 0x27) = true
-        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun⟩
-        · rw [ite_eq_right y] at h; cases h; exact ⟨nofun, nofun⟩
+        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun, nofun⟩
+        · rw [ite_eq_right y] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c12] at h
     by_cases c13 : compoundPunct.contains (asciiText ((b :: rest).take 2)) = true
-    · rw [ite_eq_left c13] at h; cases h; exact ⟨nofun, nofun⟩
+    · rw [ite_eq_left c13] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c13] at h
     by_cases c14 : (b == 0x21) = true
     · rw [ite_eq_left c14] at h; cases h
     rw [ite_eq_right c14] at h
     by_cases c15 : singlePunct.contains (asciiText [b]) = true
-    · rw [ite_eq_left c15] at h; cases h; exact ⟨nofun, nofun⟩
+    · rw [ite_eq_left c15] at h; cases h; exact ⟨nofun, nofun, nofun⟩
     rw [ite_eq_right c15] at h
     cases h
 
+private theorem span_all (p : Nat → Bool) : ∀ bs : Bytes, ∀ x ∈ bs.take (spanWhile p bs), p x = true
+  | [], x, h => by simp at h
+  | b :: bs, x, h => by
+    unfold spanWhile at h
+    by_cases hb : p b = true
+    · rw [ite_eq_left hb, List.take_succ_cons] at h
+      rcases List.mem_cons.mp h with rfl | h
+      · exact hb
+      · exact span_all p bs x h
+    · rw [ite_eq_right hb] at h
+      simp at h
+
 private theorem word_start : ∀ (fuel pos : Nat) (bs : Bytes) (ts : List Tok), formTokens fuel pos bs = .ok ts →
-    ∀ t ∈ ts, ∀ _ : t.shape = .upper ∨ t.shape = .lower, ∃ b rest, t.text = asciiText (b :: rest) ∧
-      (t.shape = .upper → isUpperByte b = true) ∧ (t.shape = .lower → isLowerByte b = true)
+    ∀ t ∈ ts, ∀ _ : t.shape = .upper ∨ t.shape = .lower ∨ t.shape = .opname, ∃ b rest, t.text = asciiText (b :: rest) ∧
+      (t.shape = .upper → isUpperByte b = true) ∧
+      (t.shape = .lower → isLowerByte b = true ∧ ∀ x ∈ rest, isLowerCont x = true) ∧
+      (t.shape = .opname → isLowerByte b = true)
   | _, _, [], ts, h => by
     intro t ht
     simp only [formTokens] at h
@@ -148,11 +164,16 @@ private theorem word_start : ∀ (fuel pos : Nat) (bs : Bytes) (ts : List Tok), 
         rcases List.mem_cons.mp ht with rfl | later
         · have word := form_word form
           have pos' : ∃ k, n = k + 1 := by
-            rcases sh with e | e
+            rcases sh with e | e | e
             · exact (word.1 e).2
-            · exact (word.2 e).2
+            · exact ⟨_, (word.2.1 e).2⟩
+            · exact (word.2.2 e).2
           obtain ⟨k, rfl⟩ := pos'
-          exact ⟨b, bs.take k, by simp [List.take_succ_cons], fun e => (word.1 e).1, fun e => (word.2 e).1⟩
+          refine ⟨b, bs.take k, by simp [List.take_succ_cons], fun e => (word.1 e).1,
+            fun e => ⟨(word.2.1 e).1, ?_⟩, fun e => (word.2.2 e).1⟩
+          have : k = spanWhile isLowerCont bs := Nat.succ.inj (word.2.1 e).2
+          rw [this]
+          exact span_all _ bs
         · exact word_start fuel _ _ rest hr t later sh
       · cases h
 
@@ -164,8 +185,10 @@ private theorem lower_char : ∀ b, b < 128 → isLowerByte b = true → Char.of
 
 private theorem token_word {roles : List Terminal} {n : String} (h : SourceRecord.token roles n = true) :
     ∃ t : Tok, t.text = n ∧ roles.any (satisfies t) = true ∧
-      (t.shape = .upper ∨ t.shape = .lower → ∃ b rest, n = asciiText (b :: rest) ∧
-        (t.shape = .upper → isUpperByte b = true) ∧ (t.shape = .lower → isLowerByte b = true)) := by
+      (t.shape = .upper ∨ t.shape = .lower ∨ t.shape = .opname → ∃ b rest, n = asciiText (b :: rest) ∧
+        (t.shape = .upper → isUpperByte b = true) ∧
+        (t.shape = .lower → isLowerByte b = true ∧ ∀ x ∈ rest, isLowerCont x = true) ∧
+        (t.shape = .opname → isLowerByte b = true)) := by
   unfold SourceRecord.token at h
   split at h
   · rename_i t form
@@ -196,12 +219,92 @@ theorem ident_start {n : String} (h : SourceRecord.token [.ident] n = true) :
   have sh : t.shape = .lower := by
     simp [satisfies] at role
     exact role.1
-  obtain ⟨b, rest, text, _, low⟩ := start (.inr sh)
-  have hb := low sh
+  obtain ⟨b, rest, text, _, low, _⟩ := start (.inr (.inl sh))
+  have hb := (low sh).1
   have lt : b < 128 := by
     simp only [isLowerByte, Bool.and_eq_true, decide_eq_true_eq] at hb
     omega
   exact ⟨_, _, by rw [text, ascii_cons], lower_char b lt hb⟩
+
+private theorem cont_char : ∀ b, b < 128 → isLowerCont b = true → Char.ofNat b ≠ ':' := by
+  decide +kernel
+
+private theorem letter_char : ∀ b, b < 128 → (isUpperByte b || isLowerByte b) = true → Char.ofNat b ≠ '@' := by
+  decide +kernel
+
+/-- A written name starts with a letter. -/
+theorem name_start {n : String} (h : SourceRecord.token [.ident, .typeid, .opname] n = true) :
+    n.toList.head? ≠ some '@' := by
+  obtain ⟨t, _, role, start⟩ := token_word h
+  have sh : t.shape = .upper ∨ t.shape = .lower ∨ t.shape = .opname := by
+    simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, satisfies, Bool.and_eq_true,
+      beq_iff_eq] at role
+    rcases role with e | e | e
+    · exact .inr (.inl e.1)
+    · exact .inl e
+    · exact .inr (.inr e)
+  obtain ⟨b, rest, text, up, low, op⟩ := start sh
+  have hb : (isUpperByte b || isLowerByte b) = true := by
+    rcases sh with e | e | e
+    · rw [up e]; rfl
+    · rw [(low e).1, Bool.or_true]
+    · rw [op e, Bool.or_true]
+  have lt : b < 128 := by
+    simp only [isUpperByte, isLowerByte, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hb
+    omega
+  rw [text, ascii_cons]
+  intro e
+  exact letter_char b lt hb (Option.some.inj e)
+
+/-- An IDENT has no colon. -/
+theorem ident_colon {n : String} (h : SourceRecord.token [.ident] n = true) : ':' ∉ n.toList := by
+  obtain ⟨t, _, role, start⟩ := token_word h
+  have sh : t.shape = .lower := by
+    simp [satisfies] at role
+    exact role.1
+  obtain ⟨b, rest, text, _, low, _⟩ := start (.inr (.inl sh))
+  obtain ⟨hb, hr⟩ := low sh
+  have no : ∀ x, isLowerCont x = true → Char.ofNat x ≠ ':' := by
+    intro x hx
+    refine cont_char x ?_ hx
+    simp only [isLowerCont, isLowerByte, isDigitByte, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+      beq_iff_eq] at hx
+    omega
+  rw [text, ascii_cons]
+  intro m
+  rcases List.mem_cons.mp m with e | m
+  · exact no b (by simp [isLowerCont, hb]) e.symm
+  · obtain ⟨x, hx, e⟩ := List.mem_map.mp m
+    exact no x (hr x hx) e
+
+private theorem low_kind : ∀ b, b < 128 → isLowerByte b = true → (Char.ofNat b).isUpper = false := by
+  decide +kernel
+
+/-- A name token that starts with an uppercase letter is a TYPEID. -/
+theorem typeid_of {n : String} (h : SourceRecord.token [.ident, .typeid, .opname] n = true)
+    (up : Modules.isTypeId n = true) : SourceRecord.token [.typeid] n = true := by
+  unfold SourceRecord.token at h ⊢
+  split at h
+  · rename_i u form
+    obtain ⟨text, role⟩ := Bool.and_eq_true_iff.mp h
+    have shu : u.shape = .upper := by
+      have low : ∀ {b rest}, u.text = asciiText (b :: rest) → isLowerByte b = true → False := by
+        intro b rest text' hb
+        have lt : b < 128 := by
+          simp only [isLowerByte, Bool.and_eq_true, decide_eq_true_eq] at hb
+          omega
+        rw [← eq_of_beq text] at up
+        simp [Modules.isTypeId, text', ascii_cons, low_kind b lt hb] at up
+      simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, satisfies, Bool.and_eq_true, beq_iff_eq] at role
+      have first := word_start _ _ _ _ form u (List.mem_singleton.mpr rfl)
+      rcases role with role | role | role
+      · obtain ⟨b, rest, text', _, l, _⟩ := first (.inr (.inl role.1))
+        exact (low text' (l role.1).1).elim
+      · exact role
+      · obtain ⟨b, rest, text', _, _, l⟩ := first (.inr (.inr role))
+        exact (low text' (l role)).elim
+    simp [text, satisfies, shu]
+  · cases h
 
 /-- A spelling that is no `functionBinder`. -/
 def Unmarked (n : String) : Prop := n.toList.head? ≠ some '#'
@@ -345,7 +448,7 @@ theorem generic_token {g : Generic} (h : SourceRecord.genericParam g = true) :
   · simp only [Bool.and_eq_true, and_assoc] at h
     refine .inr (.inr (.inr ⟨by assumption, ?_⟩))
     intro b hb
-    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h.2.2 b (by simp_all)) with t | t
+    rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h.2.2.1 b (by simp_all)) with t | t
     · exact name_unmarked t
     · exact concrete_unmarked t
   · cases h

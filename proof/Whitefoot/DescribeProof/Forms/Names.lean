@@ -154,7 +154,7 @@ theorem write_aliases (st : State σ) (root : String) (place : SPath) (w : Write
   · rfl
 
 theorem writeThrough_aliases (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (w : WriteKind)
-    (ver : String) : (st.writeThrough ref targets place w ver).aliases = st.aliases := by
+    (ver : String) (region : State.ThroughSource) : (st.writeThrough ref targets place w ver region).aliases = st.aliases := by
   unfold State.writeThrough
   refine aliases_facts ?_ _ _
   rintro T ⟨t, i⟩
@@ -280,7 +280,7 @@ theorem act_names (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
     · exact addNode_aliases _ _ _ _
     · rfl
   | write root place w ver => exact same (write_aliases _ _ _ _ _)
-  | through ref place w ver => exact same (writeThrough_aliases _ _ _ _ _ _)
+  | through ref place w ver => exact same (writeThrough_aliases _ _ _ _ _ _ _)
   | branch c truth site => exact same (addFact_aliases _ _ _ _ _)
   | arm s arms k site => exact same (arm_aliases _ _ _ _ _)
   | leave root => exact same rfl
@@ -358,6 +358,28 @@ theorem type_kept (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State
       rw [act_names laws wf formed.1 names known]
     rw [canon, ← name]
     exact tyOf_of_mem (wf_parts wf').1 (extends_.1.1 n mem)
+
+/-- So a name of a value of its type is one still. -/
+theorem valued_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (rootless : DescribeProof.Formed.Rootless acts) {x : String} {h : Held}
+    (value : ∀ v, prior v → CoversUnder σ st a v →
+      contentIn (evalAll σ v st) (st.canon x) = some h ∧ ValueTyped st v x) :
+    ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
+      contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h ∧
+        ValueTyped (st.applyAll acts) w x := by
+  intro w holds covers
+  have after := rootless_kept laws taken wf formed rootless (fun v o c => (value v o c).1) w holds covers
+  refine ⟨after, fun h' t content type => ?_⟩
+  rw [after] at content
+  cases content
+  obtain ⟨⟨v, before, covers'⟩, _⟩ := acts_back taken ⟨w, holds, covers⟩
+  obtain ⟨here, typed⟩ := value v before covers'
+  obtain ⟨t', type'⟩ := tyOf_of_node (node_of_content here)
+  have kept := type_kept laws wf formed rootless type'
+  rw [type] at kept
+  cases kept
+  exact typed h t here type'
 
 end FormsProof
 

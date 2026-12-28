@@ -25,7 +25,9 @@ def sourceOf (text : String) : Option Source :=
   | _ => none
 
 /-- The parameters of the fragment, with the first case's reading of an object
-operation and of an atomic statement's handle. -/
+operation. Of an atomic statement's handles the first may write and names a
+state that may change more than once, and each other is read-only and names
+one that settles. -/
 def prm : RowParams :=
   { Fixture.params with
     callee := fun src path =>
@@ -35,7 +37,8 @@ def prm : RowParams :=
         | some op => .object op
         | none => Fixture.params.callee src path
       | _ => Fixture.params.callee src path
-    readOnlyTarget := fun _ _ _ => some false }
+    settles := fun _ _ k => some (k != 0)
+    readOnlyTarget := fun _ _ k => some (k != 0) }
 
 def codeOf (src : Source) : SiteCode := ⟨{ source := src, params := prm }, []⟩
 
@@ -115,6 +118,19 @@ def byteGuard : String :=
   mainOf ["let cell = shared_new::<u64>(value: 0_u64);", "atomic state = &cell when state^ {",
     "  set state^ = 1_u64;", "}"]
 #guard stopsFor byteGuard "a guard that is no Bool" (.guard [some .ref, value Ty.u64])
+
+-- The guard may read the state of each object the statement names.
+def besideGuard : String :=
+  mainOf ["let cell = shared_new::<u64>(value: 0_u64);", "let gate = shared_new::<u64>(value: 0_u64);",
+    "atomic state = &cell, beside = &gate when beside^ {", "  set state^ = 1_u64;", "}"]
+#guard stopsFor besideGuard "a guard that is no Bool" (.guard [some .ref, value Ty.u64])
+
+-- Each of an atomic statement's places holds a handle, the second too.
+def besideValue : String :=
+  mainOf ["let cell = shared_new::<u64>(value: 0_u64);", "let plain = 1_u64;",
+    "atomic state = &cell, beside = &plain {", "  set state^ = 1_u64;", "}"]
+#guard stopsFor besideValue "an atomic statement's handle place that holds no handle"
+  (.row [value (.prelude "Shared" [Ty.u64]), value Ty.u64])
 
 -- A subscript's offset is a `u64`: at a `u8` the check of a shape alone found
 -- no difference, and the row stops.

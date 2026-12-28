@@ -19,8 +19,8 @@ namespace Kernel.DescribeProof.RootTypes
 
 open StateProof StateProof.Growing StateProof.ValueActs
 open StateProof.Extend hiding Plain
-open _root_.Kernel.DescribeProof.Formed (liveEdges exitEdges live_edge exit_edge fnPoints edge_at symEdges_fine
-  buildFn_table same_of_nodup_map tagClass_empty)
+open _root_.Kernel.DescribeProof.Formed (entry_phase liveEdges exitEdges live_edge exit_edge fnPoints edge_at
+  symEdges_fine buildFn_table same_of_nodup_map tagClass_empty)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {bound : List (String × Owned)} {f : SourceFn}
@@ -81,21 +81,27 @@ theorem one_source (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
 
 /-! ## What each edge does -/
 
+/-- What the row of an edge's source does to the types of the roots, from a state
+there. -/
+theorem row_at (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) {e : SymEdge σ} (mem : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f))
+    {st : State σ} (h : At (Want prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
+    RowGood (Want prm sp src f e.src.pos e.src.phase) (goneAt prm src f e.src.pos e.src.phase) st e :=
+  row_good reads laws hf map (at_position mem) h.wf h.typed h.res e (edge_at prm sp src f mem).1
+
 /-- What the edges of a function do to the types of its roots. -/
 theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) (entry : sp.entry f = some sig) (formed : sig.formed = true)
     (counts : AllCount f settled) :
-    WalkOk prm sp src f settled sig c derives (Want prm sp src f) (Clean prm sp src f) (Reached prm sp src f)
-      (fun e => goneAt prm src f e.src.pos e.src.phase) := by
+    WalkOk prm sp src f settled sig c derives (Want prm sp src f) (Want prm sp src f) (fun _ => Clean prm sp src f)
+      (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase) := by
   have second : ∀ e ∈ liveEdges prm sp src f, leavingSlots prm src f e.dst.pos e.dst.phase = true →
       ∀ m ∈ heldMoves prm src f e.dst.pos e.dst.phase, MovesParts σ prm src f e.dst.pos m := fun e he leaves => by
     obtain ⟨mem, none_⟩ := live_edge he
     exact ((symEdges_land prm sp src e (edge_at prm sp src f mem).1 none_).second leaves).2
-  have row : ∀ e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f), ∀ st,
-      At (Want prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st →
-      RowGood (Want prm sp src f e.src.pos e.src.phase) (goneAt prm src f e.src.pos e.src.phase) st e :=
-    fun e mem st h => row_good reads laws hf map (at_position mem) h.wf h.typed h.res e (edge_at prm sp src f mem).1
-  refine { cleanWant := fun pos phase r ty h => h.want pos phase
+  refine { cleanEntry := fun r ty h => h.want _ _
+           cleanHead := fun e _ q _ r ty h => h.want _ _
+           wantWay := fun _ _ _ _ h => h
            stable := fun _ _ => reached_stable
            entry := fun r ty h => want_entry reads laws hf entry formed h
            resFirst := fun st => ?_
@@ -103,8 +109,6 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
            resJoin := fun e he e' he' same apart st => ⟨second e he, fun one s0 hs taking => ?_⟩
            edge := fun e he st _ h => ?_
            left := fun e he r ty want off => ?_
-           exit := fun e he st _ h => ⟨fun hf' => ?_, fun c called s => ?_⟩
-           start := fun e he x hx st _ h _ => (row e (live_edge he).1 st h).start x hx
            binder := fun e he q o b own headed opened counted => ?_ }
   · rw [entry_phase]
     exact ⟨fun leaves => absurd ((leaving_first prm src f _).symm.trans leaves) (by decide),
@@ -116,7 +120,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
   · exact absurd (one_source reads hf he he' same one hs taking) apart
   · obtain ⟨mem, none_⟩ := live_edge he
     have at_ := (edge_at prm sp src f mem).1
-    have R := row e mem st h
+    have R := row_at reads laws hf map mem h
     refine ⟨fun called => ?_, fun c called _ => R.before c called, fun c called f1 f2 => ?_⟩
     · obtain ⟨core, rest, acts, plain, all, off⟩ := R.acts called
       refine ⟨core, rest, acts, plain, fun f1 => ⟨all f1, fun r hr => .inl (off r hr), second e he,
@@ -133,18 +137,12 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       rw [name] at val
       exact gives _ ((keeps_acts laws w f3).value val)
   · rcases want_left want off with clean | ⟨stays, some_⟩
-    · exact .inl clean
+    · exact ⟨clean.want _ _, fun _ _ => clean⟩
     · obtain ⟨passed, here, slots⟩ := slots_carried (edge_at prm sp src f (live_edge he).1).1 stays some_
-      refine .inr ⟨passed, ?_⟩
+      refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
       rw [here]
       exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s⟩
-  · have R := row e (exit_edge he).1 st h
-    cases called : e.call with
-    | none => exact (R.acts called).wanted hf'
-    | some c => exact R.before c called
-  · have mem := (exit_edge he).1
-    exact (row e mem st h).exit (exit_edge he).2 c called s
-  · obtain ⟨s0, x, hs, is, one, root⟩ := headerInfo_counts counts opened b counted
+  · obtain ⟨s0, x, hs, is, one, root, _⟩ := headerInfo_counts counts opened b counted
     unfold entersOwn at own
     rw [Bool.and_eq_true] at own
     have here : e.src.pos = q := eq_of_beq own.1
@@ -155,6 +153,18 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
     refine ⟨B.1, ⟨[], B.2.1⟩, fun st _ h formed' => ?_⟩
     rw [root]
     exact B.typed laws h.wf formed'
+
+/-- What the lists of acts of a function's code owe beside. -/
+theorem lists_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) : ListsOk prm sp src f c derives (Want prm sp src f)
+      (fun _ => Clean prm sp src f) (Reached prm sp src f) := by
+  refine ⟨fun _ _ _ h => h.want _ _, fun e he st _ h => ⟨fun hf' => ?_, fun c called s => ?_⟩,
+    fun e he x hx st _ h _ => (row_at reads laws hf map (live_edge he).1 h).start x hx⟩
+  · have R := row_at reads laws hf map (exit_edge he).1 h
+    cases called : e.call with
+    | none => exact (R.acts called).wanted hf'
+    | some c => exact R.before c called
+  · exact (row_at reads laws hf map (exit_edge he).1 h).exit (exit_edge he).2 c called s
 
 theorem entry_formed (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig) :
     sig.formed = true := by
@@ -188,7 +198,7 @@ theorem part_coded (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) 
   obtain ⟨settled, sig, entry, counts, P, tables, nexts, starts⟩ := part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := map_read reads hf
   have O := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry (entry_formed P entry) counts
-  obtain ⟨inTable, inNexts, inStarts⟩ := lists_typed laws P entry O
+  obtain ⟨inTable, inNexts, inStarts⟩ := lists_typed laws P entry O (lists_ok reads laws hf map)
   refine ⟨fun pt fn st h own => ?_, ?_⟩
   · rw [SPt.of_plain own] at h
     have at_ := (base_all laws P entry O _ st h fn).1 (.inl tagClass_empty) st h

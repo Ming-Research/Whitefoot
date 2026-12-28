@@ -30,7 +30,7 @@ namespace Kernel
 namespace HostLands
 
 open HostPlaces HostWrites HostSites RowKept WaitingWrites WaitingKept WritableStates
-open Realized (OpenAs StackStatesFit)
+open Realized (OpenIn)
 open ExitFacts (labelAt)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {T : Frames P Ty} {N m m₀ : Machine P}
@@ -75,7 +75,7 @@ theorem next_below {above g : Frame P} : ∀ {younger older : List (Frame P)}, a
 the object under a handle that is not read-only, and a frame has a statement
 open on it; for a binding of the entry's caller, it is the entry's. -/
 def Enters (R : Realized C P Ty) (T : Frames P Ty) (hs : List ObjId) (q : Place) : Prop :=
-  (∀ o, q.root = .state o → o ∈ hs ∧ o ∈ T.objects ∧ ∃ g ∈ T.all, ∃ t, OpenAs R g t) ∧
+  (∀ o, q.root = .state o → o ∈ hs ∧ o ∈ T.objects ∧ ∃ g ∈ T.all, ∃ b x, OpenIn R g b x) ∧
     ∀ x, q.root = callerRoot x → T.top
 
 /-- The activations whose bindings the frames may write exist: their own, and
@@ -96,7 +96,7 @@ theorem live_fits {tc : TypeCells Ty} {val : Valuation} {u : Store} {tr : Histor
     (agree : frameAgrees tc val u tr rt b act holes releasing a = true) (live : x ∈ a.live)
     (decl : b.decl? x = some (t, .own)) : holdsFitExcept tc u t (Place.binding act x) holes = true := by
   simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at agree
-  have fits := agree.1.1.1.1.1 x live
+  have fits := agree.1.1.1.1 x live
   rw [decl] at fits
   exact fits
 
@@ -119,12 +119,13 @@ theorem root_fits (at' : Level R T N L) (place : Lands R T N.store q ty)
     rw [root] at declared
     cases declared
   | state o =>
-    obtain ⟨held, inside, g, hg, t, opened⟩ := enters.1 o root
-    have typed := at'.rests.opened g hg t opened o inside
+    obtain ⟨held, inside, g, hg, opened⟩ := enters.1 o root
+    obtain ⟨younger, older, split⟩ := List.append_of_mem hg
+    obtain ⟨t, named, fit⟩ := at'.fits younger g older split opened o inside
+    have typed := at'.rests.opened g hg opened o inside t named
     rw [root, typed] at declared
     obtain rfl := Option.some.inj declared
-    obtain ⟨younger, older, split⟩ := List.append_of_mem hg
-    refine ⟨t, _, by rw [← root]; exact walk, at'.fits younger g older split t opened o inside, fun p hp => ?_, rfl, ?_⟩
+    refine ⟨t, _, by rw [← root]; exact walk, fit, fun p hp => ?_, rfl, ?_⟩
     · rcases List.mem_append.mp hp with h | h
       · exact .inl h
       · obtain ⟨above, ha, h⟩ := List.mem_flatMap.mp h
@@ -317,12 +318,12 @@ section Row
 variable {d : RowDone C P Ty} {callers : List (Frame P)}
 
 /-- A place a host call names in a state is one that the row's own entries
-write, or lies in the state of the statement open at the call, whose handle is
-not read-only. -/
+write, or lies in the state of the target of the statement open at the call,
+whose handle is not read-only. -/
 theorem host_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (stack : d.st.frames = d.f :: callers) (h : HostCall d dest writes) {S : Prop}
+    (stack : d.st.frames = d.f :: callers) (h : HostCall d dest writes) {S : ObjId → Prop}
     (input : Records S d.m.store d.m.trace d.f.act d.b) (mem : q ∈ dest :: writes) {o : ObjId}
-    (root : q.root = .state o) : S ∨ ∃ x, labelAt d.b d.j = some (some x) ∧ d.b.readsOnly d.R.tc x = false := by
+    (root : q.root = .state o) : S o ∨ WritableAt d.R d.m.trace d.f o := by
   have same : CallScope.EntriesFrom d.m.store d.store d.f.act := fun x w ts saved _ =>
     (KeySetCalls.entries_same d x).symm.trans saved
   have plain : ∀ y p g, Ev.atomicBegin y p g ∉ d.node.evs := fun y p g begins => by
@@ -359,24 +360,27 @@ theorem host_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
       rw [sel, rowSels_none] at chosen
       exact absurd chosen ov_mem_none
     | some z =>
-      exact argument_source d.toRowWhole readOnly stack same plain input h.last h.callee h.called sub arg targets hl
-        holds (d.passedStorage h.last h.callee h.body actual.actual param
+      have here : l ∈ resolve (d.captures d.node.evs.dropLast).input p := by
+        rw [(d.capturePositions _).2.2.1]
+        exact hl
+      exact argument_source d.toRowWhole readOnly stack same plain input (StructuralRow.split_last h.last)
+        (.of_callee h.callee) (call_quiet h.callee) h.called sub arg targets here holds (d.passedStorage h.last h.callee h.body actual.actual param
           (List.any_eq_true.mpr ⟨r, inRow, by simp [cat]⟩) hl) sel (actual.selection.formed.trans sel) _ chosen o root
 
 /-- So a frame of the strand has a statement open whose handle is not
-read-only. -/
+read-only and whose target has the state. -/
 theorem row_writable (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (stack : d.st.frames = d.f :: callers) (h : HostCall d dest writes) (mem : q ∈ dest :: writes) {o : ObjId}
-    (root : q.root = .state o) : Writable d.R d.f ∨ ∃ g ∈ callers, Writable d.R g := by
+    (root : q.root = .state o) : ∃ g ∈ d.f :: callers, WritableAt d.R d.m.trace g o := by
   have ready := FrameSteps.ready (writableTracking d.R readOnly) d.reached d.running.2.1
     (List.mem_of_find?_eq_some d.running.2.2.1)
   have all := ready.running d.running.2.2.2.2.1
   rw [stack] at all
   simp only [FrameSteps.Stack] at all
   have kept : Kept d.R d.m.store d.m.trace d.f callers := all.1.2.2
-  rcases host_source readOnly stack h (kept.1 _ _ _ d.point d.body) mem root with below | ⟨x, label, write⟩
-  · exact .inr below
-  · exact .inl ⟨d.fn, d.j, d.b, x, d.point, d.body, label, write⟩
+  rcases host_source readOnly stack h (kept.1 _ _ _ d.point d.body) mem root with ⟨g, hg, write⟩ | write
+  · exact ⟨g, List.mem_cons_of_mem _ hg, write⟩
+  · exact ⟨_, List.mem_cons_self, write⟩
 
 /-- The calling frame is inside the same statement where the call goes on. -/
 theorem onward_writable (stack : d.st.frames = d.f :: callers) {name : String} {args : List Owned} {waits : Bool}
@@ -392,30 +396,17 @@ theorem onward_writable (stack : d.st.frames = d.f :: callers) {name : String} {
 
 end Row
 
-omit [Code C P] in
-/-- A strand that is not read-only writes under each object it holds. -/
-theorem writes_held {x : Strand P} {o : ObjId} (held : o ∈ x.holding) (open_ : x.readOnly = false) : o ∈ x.writes := by
-  have some_ : x.holding.isEmpty = false := by
-    cases eq : x.holding with
-    | nil =>
-      rw [eq] at held
-      cases held
-    | cons => rfl
-  simp [Strand.writes, Strand.reach, StrandReach.writeHolding, some_, open_, held]
-
-/-- A frame inside a statement on a writable handle lets its strand write each
-state the strand holds. -/
+/-- A frame inside a statement on a writable handle lets its strand write the
+first state the strand holds. -/
 theorem enters_state (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) {x : Strand P}
-    (mem : x ∈ m.strands) {o : ObjId} (held : o ∈ x.holding) {g : Frame P} (hg : g ∈ x.frames) (write : Writable R g) :
-    o ∈ x.writes ∧ ∃ t, OpenAs R g t := by
+    (mem : x ∈ m.strands) {o : ObjId} (first : x.holding.head? = some o) {g : Frame P} (hg : g ∈ x.frames)
+    (write : Writable R g) : o ∈ x.writes ∧ ∃ b y, OpenIn R g b y := by
   have open_ : x.readOnly = false := by
     cases read : x.readOnly with
     | false => rfl
     | true => exact (readOnly_closed headers reach x mem read g hg write).elim
   obtain ⟨fn, j, b, y, point, body, label, _⟩ := write
-  obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 body
-    (BinderSet.label_binder j (Pr.label_lt label) y label)
-  exact ⟨writes_held held open_, t, fn, j, b, y, point, body, atomic_of_label label, label, decl⟩
+  exact ⟨first_written first open_, b, y, fn, j, point, body, atomic_of_label label, label⟩
 
 /-- The activation of each frame of a strand's stack exists. -/
 theorem frames_live (reach : R.Reached m) {x : Strand P} (mem : x ∈ m.strands) : ∀ g ∈ x.frames, g.act ∈ m.store.acts :=
@@ -458,13 +449,11 @@ theorem now_lands {d : RowDone C P Ty} {callers : List (Frame P)} (headers : Hea
       have := held q mem
       rw [root] at this
       exact this
-    obtain ⟨g, hg, write⟩ : ∃ g ∈ d.f :: callers, Writable d.R g := by
-      rcases row_writable readOnly stack h mem root with here | ⟨g, hg, write⟩
-      · exact ⟨_, List.mem_cons_self, here⟩
-      · exact ⟨g, List.mem_cons_of_mem _ hg, write⟩
-    obtain ⟨admits, t, opened⟩ := enters_state headers d.reached (HostSites.strand d) inside
-      (by rw [stack]; exact hg) write
-    exact ⟨admits, inside, g, hg, t, opened⟩
+    obtain ⟨g, hg, write⟩ := row_writable readOnly stack h mem root
+    have here : g ∈ d.st.frames := by rw [stack]; exact hg
+    obtain ⟨admits, opened⟩ := enters_state headers d.reached (HostSites.strand d)
+      (write.first d.reached d.running.2.1 d.running.2.2.1 here) here write.writable
+    exact ⟨admits, inside, g, hg, opened⟩
   · have near := StackOrder.hostPlaces d.reached d.running res q mem
     rw [root] at near
     exact (ExitHistory.frame_ids d.reached d.running.2.1 (HostSites.strand d) d.f
@@ -490,7 +479,7 @@ theorem waiting_enters (headers : HeadersMatchTheirStatements R) (readOnly : rea
     have := StateHeld.waiting_held atomicStackHolds reach mem mode q hq
     rw [root] at this
     exact this
-  obtain ⟨g, hg, write⟩ : ∃ g ∈ x.frames, Writable R g := by
+  obtain ⟨first, g, hg, write⟩ : x.holding.head? = some o ∧ ∃ g ∈ x.frames, Writable R g := by
     obtain ⟨m₀, _, _, st, f₀, below, store, evs, name, args, d', ws, n, out, made, step, path, eq, _⟩ :=
       HostCalls.hostCall_made reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
     subst eq
@@ -499,16 +488,18 @@ theorem waiting_enters (headers : HeadersMatchTheirStatements R) (readOnly : rea
     cases same
     have before : R.Reached m₀ := reach.earlier made.running.1 (.step _ _ _ (.strand _) step path)
     have res : R.result m₀ st f₀ = .ok store evs (.host name args true dest writes next) := made.row
-    exact with_control (Q := fun R _ f _ _ => readOnlyStatesKept R.tc R.pr R.prog = true →
+    exact with_control (st := st) (Q := fun R _ f st _ => readOnlyStatesKept R.tc R.pr R.prog = true → st.holding.head? = some o ∧
         ∃ g ∈ ({ f with point := next } :: below : List (Frame P)), Writable R g)
       (fun d stack ctl readOnly => by
         obtain ⟨h⟩ := host_call d ctl
-        rcases row_writable readOnly stack h hq root with here | ⟨g, hg, write⟩
-        · exact ⟨_, List.mem_cons_self, onward_writable stack ctl here⟩
-        · exact ⟨g, List.mem_cons_of_mem _ hg, write⟩)
+        obtain ⟨g, hg, write⟩ := row_writable readOnly stack h hq root
+        refine ⟨write.first d.reached d.running.2.1 d.running.2.2.1 (by rw [stack]; exact hg), ?_⟩
+        rcases List.mem_cons.mp hg with rfl | hg
+        · exact ⟨_, List.mem_cons_self, onward_writable stack ctl write.writable⟩
+        · exact ⟨g, List.mem_cons_of_mem _ hg, write.writable⟩)
       before (allAgree_of_agreeing returnAgrees R m₀ before) made.running made.frames res readOnly
-  obtain ⟨admits, t, opened⟩ := enters_state headers reach mem held hg write
-  exact ⟨admits, held, g, by rw [frames] at hg; exact hg, t, opened⟩
+  obtain ⟨admits, opened⟩ := enters_state headers reach mem first hg write
+  exact ⟨admits, held, g, by rw [frames] at hg; exact hg, opened⟩
 
 /-- The writes of the host's production for a strand that waits are defined. -/
 theorem produce_lands (headers : HeadersMatchTheirStatements R)
@@ -518,9 +509,8 @@ theorem produce_lands (headers : HeadersMatchTheirStatements R)
       ((writes.map x.reached).zip (R.env.inputs.hostWrites x.origin k)) = .ok m' := by
   have run := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨f, callers, b, a, stands, _⟩ := stands_waiting reach run live mem mode
-  obtain ⟨bare, _, ready⟩ := awaits_waiting reach run mem mode f callers b a stands
+  obtain ⟨_, ready⟩ := awaits_waiting reach run mem mode f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   have all : writes.map x.reached = writes :=
     (List.map_congr_left fun p _ => Strand.reached_nil red p).trans (List.map_id _)
@@ -543,9 +533,8 @@ theorem resume_lands (headers : HeadersMatchTheirStatements R)
     ∃ m', lifecycleWrite (m.emit s [.hostResume k]) s x.writes (x.reached dest) w = .ok m' := by
   have run := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨f, callers, b, a, stands, _⟩ := stands_waiting reach run live mem mode
-  obtain ⟨bare, ⟨td, v, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
+  obtain ⟨⟨td, v, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   have value : w = .owned v := by
     rcases (HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode).2 with none' | some'

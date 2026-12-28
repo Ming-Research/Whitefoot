@@ -139,9 +139,10 @@ selects its places in the versions before the call, whatever the entries
 before it wrote [EFF-5]. -/
 def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let roots := st.roots
+  let locs := st.locationsOf
   (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
     st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
-      (info.writeName i) (some (row, roots))) st
+      (info.writeName i) { locs, entry := some (row, roots) }) st
 
 /-- The call as one of the operation table row `op`: its operands in the
 order of its parameters, each a value or a reference by its paths in the state
@@ -152,7 +153,7 @@ def tableCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : Str
       | some r =>
         let r := st.canon r
         some (.ref ((st.targetsOf st.nodes.length r).filterMap fun t =>
-          (st.rootVer t.root).map fun before => { target := t, src := st.rangeSource t.root r, before }))
+          (st.rootVer t.root).map fun before => { target := t, src := st.writeSource (st.locationsOf t) t.root r, before }))
       | none => (info.values.lookup x).map fun y => .value (st.canon y) }
 
 /-- Each path of each reference operand, with the operand's position among
@@ -306,8 +307,14 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
     st.aliases.all (fun a => !a.1.startsWith (info.site ++ " ")) &&
     st.nodes.all fun n => !n.name.startsWith (info.site ++ " ")
 
+/-- What a return's clauses are read in: no result is a reference [TYPE-12], and
+only a route's own binders stand for fields of the result [REL-5], so the
+context names none. -/
+def CallInfo.returnsFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
+  info.ctx.routeFields.isEmpty && (σ.referent info.resultTy).isNone
+
 def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
-  info.argumentsFormed st && info.clausesFormed
+  info.argumentsFormed st && (info.clausesFormed && info.returnsFormed)
 
 -- spec CALL-6 0ab100b868d21ffc
 /-- The frame a callee's exit is read in from a call: each parameter passed

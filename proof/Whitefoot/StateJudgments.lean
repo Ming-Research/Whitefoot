@@ -461,7 +461,7 @@ def Stated.repeated : Stated → List String
   | .rel _ => []
   | .range c => repeatedNames (c.binders.map (·.var))
 
--- spec REL-5 4471771a61086c4a
+-- spec REL-5 9da26687ac4480b3
 -- spec MSR-3 40c25f7548a22d8f
 /-- The relations of a list of sites that are not formed at their place
 [REL-5], and the bound variables that shadow a name there or repeat one of their

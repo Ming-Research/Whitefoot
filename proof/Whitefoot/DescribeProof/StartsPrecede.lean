@@ -345,21 +345,15 @@ theorem start_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.
     {info : CallInfo (R.setting src)} (given : (p, before, info) ∈ (R.symbolic src).starts) :
     ∃ s0, stateAt (R.symbolic src) (R.derives src) p = some s0 ∧ info.argumentsFormed (s0.applyAll before) = true := by
   have clean := List.filterMap_eq_nil_iff.1 accepts.complete.2.2.1 (p, before, info) (List.mem_append_right _ given)
-  -- That a start's writes are recorded is not needed here.
-  obtain ⟨more, clean⟩ : ∃ more : State (R.setting src) → Bool,
-      (if (((statesOf (R.symbolic src) (R.derives src)).lookup p).any fun st =>
-        st.actsFormed before && info.argumentsFormed (st.applyAll before) && more st) = true then none
-        else some (p, info.callee)) = none := ⟨_, clean⟩
-  split at clean
-  · rename_i formed
-    cases found : (statesOf (R.symbolic src) (R.derives src)).lookup p with
-    | none =>
-      rw [found] at formed
-      cases formed
-    | some s0 =>
-      rw [found, Option.any_some, Bool.and_eq_true, Bool.and_eq_true] at formed
-      exact ⟨s0, found, formed.1.2⟩
-  · cases clean
+  cases found : (statesOf (R.symbolic src) (R.derives src)).lookup p with
+  | none => simp [found] at clean
+  | some s0 =>
+    simp only [found, Option.any_some] at clean
+    split at clean
+    · rename_i formed
+      simp only [Bool.and_eq_true] at formed
+      exact ⟨s0, found, formed.1.1.2⟩
+    · cases clean
 
 end Source
 
@@ -396,7 +390,7 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
     have S := start_edge (live_at _ _ _ f he0).1 start
     obtain ⟨_, fn0, caller0⟩ := live_at _ _ _ f he0
     obtain ⟨s0, state0, args⟩ := start_formed accepts given
-    obtain ⟨rd, fuel, t, launch, result, site, made⟩ := S.read
+    obtain ⟨_, rd, fuel, t, launch, result, site, made⟩ := S.read
     have plain : Plain before := (DescribeProof.SiteEdges.start_rootless made).plain
     -- The header, and the edge that comes back to it.
     obtain ⟨ins, listed, taken⟩ := next_listed next
@@ -485,7 +479,8 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
           change (stateAt (R.symbolic src) (R.derives src) b).map (·.applyAll acts) = _
           rw [stateB]
           rfl⟩
-      have nodes := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 _ input)).2
+      have nodes := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+        (List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 _ input)).1).2
       rw [← StateProof.Bounds.nodes_same_eq laws _ _ nodes] at hn
       exact List.mem_of_mem_drop hn
     · obtain ⟨ty, param, plain'⟩ := start_values made mem
