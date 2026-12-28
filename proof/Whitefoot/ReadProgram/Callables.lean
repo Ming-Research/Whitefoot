@@ -51,8 +51,8 @@ def suffixNames (s : String) : Bool × List String :=
   (s.startsWith "[", ((splitAtDots (s.toList.filter fun c => c != '[' && c != ']')).filter (!·.isEmpty)).map String.ofList)
 
 /-- An entry's steps from a type, each what its name selects there [EFF-1]: a
-declared field before a measure, and a measure before a part of a window
-[MSR-1, WIN-2]. With them, whether the entry ends at a page count, whose word
+measure before a field, since the prelude declares a window's measures as its
+readonly fields, and either before a part of a window [MSR-1, WIN-2]. With them, whether the entry ends at a page count, whose word
 is the length's. -/
 def entrySteps (inv : Inventory) : Ty → List String → Option (List RStep × Bool)
   | _, [] => some ([], false)
@@ -63,7 +63,8 @@ def entrySteps (inv : Inventory) : Ty → List String → Option (List RStep × 
     | (true, [lo, hi]) => next (.range lo hi)
     | (false, [v, f]) => next (.payload v f)
     | (false, [n]) =>
-      if (l3Step inv t (.field n)).isSome then next (.field n)
+      if (l3Step inv t (.measure n)).isSome then next (.measure n)
+      else if (l3Step inv t (.field n)).isSome then next (.field n)
       else if n == "pages" then
         match rest with
         | [] => none
@@ -73,7 +74,6 @@ def entrySteps (inv : Inventory) : Ty → List String → Option (List RStep × 
           | (false, ["len"]) =>
             if rest'.isEmpty && (measuresOf inv t).contains .pageCount then some ([.measure "len"], true) else none
           | _ => none
-      else if (l3Step inv t (.measure n)).isSome then next (.measure n)
       else (windowPart? n).bind fun w => next (.part w)
     | _ => none
 

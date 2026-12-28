@@ -26,7 +26,6 @@ def entriesOf (src : SourceProgram) (fn : String) : Option (List Entry × List R
 #guard entriesOf rows "field" == some
   ([⟨.reads, "p", [.field "low"], false⟩, ⟨.writes, "p", [.field "high"], false⟩],
    [{ path := [.field "low"] }, { path := [.field "high"] }])
-#eval IO.println (reprStr ((entriesOf rows "push").map (·.1)) ++ reprStr ((named_ rows "push").map fun c => (c.unread.map (·.form), c.params.map fun x => (measuresOf (builtOf given rows).inv ((referentOf x.2).getD .unit)).map MeasureCell.name)))
 #guard entriesOf rows "push" == some
   ([⟨.writes, "w", [.measure "len"], false⟩, ⟨.writes, "w", [.part .next], false⟩],
    [{ path := [], selection := .measure "len" }, { path := [], selection := .window "next" }])
@@ -37,6 +36,11 @@ def entriesOf (src : SourceProgram) (fn : String) : Option (List Entry × List R
 -- a type parameter is the instance's type
 #guard (named_ rows "push").map (·.params.map (·.2.text)) == some ["&Slots<u8, 4>", "u8"]
 #guard ((builtOf given rows).unreadCallables.map (·.form)) == []
+
+-- a declared field of a measure's name is the field
+#guard entriesOf (bundle
+  "struct Own {\n  len: u64;\n}\n\nfn f(p: &Own) -> result: unit writes(p.len) {\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n") "f" ==
+  some ([⟨.writes, "p", [.field "len"], false⟩], [{ path := [.field "len"] }])
 
 -- a name that is no field, measure or part of its type is unread
 #guard ((builtOf given (bundle
@@ -59,7 +63,6 @@ def oneAt : Modules.Inst := ⟨.decl (bundleModuleOf contracts) "one", [[.const 
 #guard (contractOf contracts "one").any fun c => c.requires.any fun
   | .rel (.cmp .lt (.name "x") (.name n)) => n == constantName (.parameter oneAt "n")
   | _ => false
-#eval IO.println (reprStr ((contractOf contracts "two").map (·.requires.map fun | .rel r => Rel.key r | _ => "")))
 -- a measure of a parameter is read as one, and each result as a field of the one value a call gives
 #guard (contractOf contracts "two").any fun c => c.result.endsWith " results"
 #guard (contractOf contracts "two").any fun c => c.requires.any fun
