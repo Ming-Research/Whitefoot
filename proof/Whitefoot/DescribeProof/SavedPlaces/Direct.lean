@@ -209,7 +209,7 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
   have hty : S.tyOf ver = some baseTy := tyOf_of_node? hnode
   have typed : pathTy σ baseTy (path.canonical S.canon) = some s := by rw [pathTy_canonical]; exact hs
   obtain ⟨_, _, valid, extent_, _, _, tagged⟩ := id taken
-  let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩
+  let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none, false, false⟩
   have added := formRef_added laws wf' (fresh_name fresh) pathOk (extent := extent) (fun e eq => by
     subst eq
     exact termReads_ok reads) hr
@@ -286,6 +286,7 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
   have loc := locations_direct wt (has_of_mem mem) (t := tg) (by
     rw [ReadKey.targetsOf_node wt mem]
     exact List.mem_cons_self) rfl (fun _ eq => by cases eq)
+  rw [rootLoc_one _ rfl] at loc
   have same : runLoc (directLoc tg) tg.capture.steps tg.capture.mode? = directLoc tg := by
     simp [runLoc, directLoc, tg, Capture.steps, Capture.mode?]
   rw [same] at loc

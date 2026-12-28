@@ -62,7 +62,7 @@ theorem root_storeView (cover : CoversUnder σ S a v) (caps : Captured S v a)
         exact h.symm
     | range b es ks =>
       simp only [captureTyped, Bool.and_eq_true] at typed
-      rw [typed.1.1.1, ite_eq_left rfl]
+      rw [typed.1.1.1.1, ite_eq_left rfl]
       change some (projectRange a.store es) =
         (contentIn (evalAll σ v S) d.capture).bind (captureContents a.store)
       rw [value]

@@ -72,7 +72,7 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     have plain : (paramTarget σ sig x).capture = .plain := by rw [paramTarget, mode]; rfl
     have loc := locations_direct wf (has_of_tyOf typed) target (by rw [plain]; rfl)
       (fun _ eq => by rw [plain] at eq; cases eq)
-    rw [plain] at loc
+    rw [rootLoc_one _ (by rw [plain]; rfl), plain] at loc
     rw [hm]
     refine NamesHeld.direct (t := paramTarget σ sig x) (q := []) (el := ty) loc ref
       (fun _ eq => by cases eq) ⟨q, rfl, by simp⟩ (.nil _) ?_
@@ -84,7 +84,7 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
       exact ⟨w, same, List.mem_cons_self, NamedPlaces.stands_nil _⟩
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at captured
-    obtain ⟨⟨⟨some_, _⟩, apart⟩, elems⟩ := captured
+    obtain ⟨⟨⟨⟨some_, _⟩, apart⟩, _⟩, elems⟩ := captured
     obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 some_
     have mode : (formalReads σ sig x).mode = some m := hm
     have run : (paramTarget σ sig x).capture = .formal m := by rw [paramTarget, mode]; rfl

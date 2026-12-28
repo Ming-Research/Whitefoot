@@ -64,7 +64,7 @@ def directLoc (t : RefTarget) : HeaderLoc := { root := t.root, steps := t.path.s
 theorem locations_direct (wf : S.WellFormed = true) (hx : S.has x = true)
     (ht : t ∈ S.targetsOf S.nodes.length x) (noParent : t.capture.parent? = none)
     (fresh : ∀ l, t.capture ≠ .saved l) :
-    runLoc (directLoc t) t.capture.steps t.capture.mode? ∈ S.locationsOf t x := by
+    runLoc (rootLoc (keyedRef S x) t) t.capture.steps t.capture.mode? ∈ S.locationsOf t x := by
   refine target_mem wf hx ht ?_
   cases h : t.capture with
   | element _ _ => rw [h] at noParent; cases noParent
@@ -78,6 +78,16 @@ theorem locations_direct (wf : S.WellFormed = true) (hx : S.has x = true)
   | _ =>
     rw [one, h]
     exact List.mem_cons_self
+
+theorem rootLoc_one (keyed : Bool) (one : t.capture.isRun = false) : rootLoc keyed t = directLoc t := by
+  simp [rootLoc, directLoc, one]
+
+/-- The step that says a run is of selected entries leads nowhere. -/
+theorem trail_root (keyed : Bool) (t : RefTarget) (T : SPath) : trail (rootLoc keyed t) T = trail (directLoc t) T := by
+  unfold trail rootLoc directLoc HeaderLoc.storage
+  dsimp only
+  rw [storage_append]
+  split <;> simp [shapeStorage]
 
 /-- A direct path supplies the base case for a single reference and
 for taking a run without an intermediate reference. -/
@@ -107,10 +117,17 @@ theorem NamesHeld.formal (wf : S.WellFormed = true) (hx : S.has x = true)
   intro p hp
   change p ∈ es at hp
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hp
-  let d : HeaderLoc := { root := t.root, steps := [], mode := some mode }
+  let d : HeaderLoc := runLoc (rootLoc (keyedRef S x) t) [] (some mode)
   have loc : d ∈ S.locationsOf t x := by
     refine target_mem wf hx ht ?_
-    simp [one, cap, empty, Capture.parent?, Capture.steps, Capture.mode?, runLoc, SPath.shape, d]
+    simp only [one, cap, Capture.parent?, Capture.steps, Capture.mode?]
+    exact List.mem_cons_self
+  have along : ∀ T, trail d T = [.index "*"] := by
+    intro T
+    rw [show d = runLoc (rootLoc (keyedRef S x) t) [] (some mode) from rfl, trail_run]
+    have none_ : ({ rootLoc (keyedRef S x) t with mode := none } : HeaderLoc) = rootLoc (keyedRef S x) t := rfl
+    rw [none_, trail_root]
+    simp [trail, directLoc, empty, SPath.shape, HeaderLoc.storage, shapeStorage, lastOf]
   refine ⟨d, loc, rfl, rfl, [i], [], u, el, versionPath_projected rfl base apart hi, rfl, type, ?_, ?_⟩
   · intro v hv w hw r j s eq
     obtain ⟨_, rfl⟩ := contents v hv
@@ -124,7 +141,8 @@ theorem NamesHeld.formal (wf : S.WellFormed = true) (hx : S.has x = true)
     rw [projectSlots_length]
     exact (List.getElem?_eq_some_iff.1 hi).1
   refine ⟨_, rfl, ?_, ?_⟩
-  · change ([i], el) ∈ wildParts σ true (some (projectRange s es)) u [.index "*"]
+  · rw [along]
+    change ([i], el) ∈ wildParts σ true (some (projectRange s es)) u [.index "*"]
     have slots : (some (projectRange s es)).bind (·.at? (slotsBelow σ true u)) = some (projectRange s es) := rfl
     rw [wildParts, element, slots]
     exact List.mem_flatMap.2 ⟨i, List.mem_range.2 lt, by simp [wildParts, slotsBelow]⟩
@@ -170,7 +188,7 @@ target, even after a copy or join. -/
 theorem location_of_unique (wf : S.WellFormed = true) (hx : S.has x = true)
     {v : SValuation} {memo : List (String × Option Held)}
     (only : (S.targetsOf S.nodes.length x).filter (RefTarget.selected v memo) = [t])
-    {l : HeaderLoc} (mem : l ∈ S.locationsOf t x) : l ∈ one (S.locationsOf t) t := by
+    {l : HeaderLoc} (mem : l ∈ S.locationsOf t x) : l ∈ one (keyedRef S x) (S.locationsOf t) t := by
   have selected : t ∈ (S.targetsOf S.nodes.length x).filter (RefTarget.selected v memo) := by
     rw [only]
     exact List.mem_cons_self
@@ -189,9 +207,9 @@ theorem location_of_unique (wf : S.WellFormed = true) (hx : S.has x = true)
   subst u
   exact found
 
-theorem child_append (d : HeaderLoc) (a b : SPath) :
-    childLoc (childLoc d a) b = childLoc d (a ++ b) := by
-  cases cover : d.cover <;> simp [childLoc, cover, SPath.shape, List.map_append, List.append_assoc]
+theorem child_append (d : HeaderLoc) (a b : SPath) (m : Bool) :
+    childLoc (childLoc d a m) b m = childLoc d (a ++ b) m := by
+  cases cover : d.cover <;> simp [childLoc, cover, SPath.shape, List.map_append, List.append_assoc, Bool.or_assoc]
 
 /-- A further projection through an element retains the *original*
 parent name. Append to its suffix without asking that parent to be
@@ -202,7 +220,7 @@ theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.h
     (ht : t ∈ S.targetsOf S.nodes.length x) {old : State σ} {way : SPath}
     (part : old.partTarget y way u = some t)
     {l : HeaderLoc} (mem : l ∈ S.locationsOf u y) (root : l.root = u.root) :
-    childLoc l way ∈ S.locationsOf t x := by
+    childLoc l way t.entriesLength ∈ S.locationsOf t x := by
   unfold State.partTarget at part
   obtain ⟨ver, _, eq⟩ := Option.map_eq_some_iff.1 part
   have found := location_of_unique wf hy only mem
@@ -213,13 +231,14 @@ theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.h
     simp only [one, cap, Capture.parent?, Capture.mode?, Capture.steps, List.mem_singleton] at found
     subst l
     refine target_mem wf hx ht ?_
-    simp [one, Capture.parent?, Capture.mode?, Capture.steps, childLoc, runLoc, SPath.shape]
+    simp [one, rootLoc, Capture.isRun, Capture.parent?, Capture.mode?, Capture.steps, childLoc, runLoc, SPath.shape]
   | element z below =>
     rw [cap] at eq
     subst t
     simp only [one, cap] at found
     obtain ⟨d, hd, rfl⟩ := List.mem_map.1 found
     obtain ⟨memD, rootD⟩ := List.mem_filter.1 hd
+    show childLoc (childLoc d below u.entriesLength) way u.entriesLength ∈ _
     rw [child_append]
     exact locations_child wf hx ht (y := z) (way := below ++ way) rfl memD (beq_iff_eq.1 rootD)
   | _ =>
@@ -227,8 +246,8 @@ theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.h
     subst t
     exact locations_child wf hx ht (y := y) (way := way) rfl mem root
 
-theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way rest : SPath}
-    (extend : ∀ d ∈ locs, d.root = rootName → childLoc d way ∈ more)
+theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way rest : SPath} {number : Bool}
+    (extend : ∀ d ∈ locs, d.root = rootName → childLoc d way number ∈ more)
     {g : Held} (n : NamesHeld σ locs rootName projection base parent ty refTy g cs)
     {p : Place} (mem : p ∈ heldPlaces g)
     (step : match (generalizing := false) g with
@@ -255,7 +274,7 @@ theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way re
   · intro v hv
     obtain ⟨w, rfl, named⟩ := all v hv
     obtain ⟨along, stands⟩ := walk q el (versionPath_lands path) old w hv
-    exact ⟨w, rfl, named.child h along stands⟩
+    exact ⟨w, rfl, named.child h along stands number⟩
 
 /-- The last part of a path of aggregates is one of the listed part
 numbers. This only uses the size of the sequence, never the slot's value. -/
@@ -320,8 +339,8 @@ theorem NamesHeld.taken {locs more : List HeaderLoc} {root : String} {steps : Li
 
 /-- Form a run at the end of a path of the root, with no reference to its
 base. The base needs no reference type of its own. -/
-theorem NamesHeld.direct_run {locs : List HeaderLoc} {steps : List RangeStep}
-    (loc : runLoc (directLoc t) steps (some mode) ∈ locs) (apart : Apart projection parent)
+theorem NamesHeld.direct_run {locs : List HeaderLoc} {steps : List RangeStep} {keyed : Bool}
+    (loc : runLoc (rootLoc keyed t) steps (some mode) ∈ locs) (apart : Apart projection parent)
     {q : Path} {bt u el : σ.Ty} (lands : LandsFrom projection base parent b.toPlace q)
     (walk : ∀ v ∈ cs, ∃ w, v = some w ∧ (q, u) ∈ wildParts σ projection.isSome (some w) bt t.path ∧
       Stands (some w) q)
@@ -341,8 +360,9 @@ theorem NamesHeld.direct_run {locs : List HeaderLoc} {steps : List RangeStep}
     split <;> rfl
   · intro v hv
     obtain ⟨w, rfl, along, stands⟩ := walk v hv
-    have named : Named σ (directLoc t) projection.isSome w bt [] u q := by
+    have named : Named σ (rootLoc keyed t) projection.isSome w bt [] u q := by
       refine ⟨?_, stands⟩
+      rw [trail_root]
       simpa [trail, directLoc, HeaderLoc.storage, lastOf, storage_shape, wild_star] using along
     exact ⟨w, rfl, slot_named lands named rfl element (size k hp w hv) steps mode⟩
 

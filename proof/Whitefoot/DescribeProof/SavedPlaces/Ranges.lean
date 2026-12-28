@@ -194,8 +194,8 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
   obtain rfl : b0 = b1.toPlace := by
     have h := captured
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h
-    exact h.1.1.2
-  let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none⟩
+    exact h.1.1.1.2
+  let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩
   have node : (S.perform (.formRange name len root path ty sel e)).node? name =
       some ⟨name, .val (.ref [tg]), ty⟩ := by
     show (S.formRange name len root path ty sel (S.canonTerm e)).node? name = _
