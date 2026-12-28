@@ -117,6 +117,18 @@ def programs : List (String × String) := [
   ("a loop with a break and a continue", withMain ("fn f(n: u64) -> result: u64 pure { let s = 0_u64; " ++
       "loop { if s < n { let t = s; set s = s +wrap 1_u64; continue; } break; } return s; }")
     "let x = f(n: 2_u64);"),
+  ("a return in a counted loop", withMain ("fn f(n: u64) -> result: u64 pure " ++
+      "{ for (i in 0_u64 .. n) { if i == 1_u64 { return i; } } return n; }")
+    "let x = f(n: 3_u64); let y = f(n: 1_u64);"),
+  ("a value match", withMain ("fn f(a: u64) -> result: u64 pure " ++
+      "{ let c = match a { 0_u64 => { give 1_u64; } else => { let d = a; give d; } } return c; }")
+    "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
+  ("a continue of an outer loop", withMain ("fn f(n: u64) -> result: u64 pure { let s = 0_u64; loop @outer { " ++
+      "set s = s +wrap 1_u64; for (i in 0_u64 .. n) { if s < 2_u64 { continue @outer; } } break; } return s; }")
+    "let x = f(n: 1_u64);"),
+  ("owners that end with their block", withMain "fn f(a: u64, h: Shared<u64>) -> result: u64 pure { if a < 1_u64 { return a; } return 1_u64; }"
+    ("let a = shared_new::<u64>(value: 1_u64); if 0_u64 < 1_u64 { let b = shared_share::<u64>(shared: &a); let c = 1_u64; " ++
+      "let x = f(a: c, h: move b); } let d = shared_share::<u64>(shared: &a); let y = f(a: 0_u64, h: move d);")),
   ("nested loops", withMain ("fn f(n: u64) -> result: u64 pure { loop @outer { for (i in 0_u64 .. n) " ++
       "{ if i == 3_u64 { break @outer; } } break; } return n; }")
     "let x = f(n: 2_u64); let y = f(n: 5_u64);"),
@@ -160,6 +172,13 @@ def unrun : List (String × String) :=
 
 #eval expectNone "rows that differ from the nodes read from the source" <| programs.flatMap fun (what, text) =>
   ((compared text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
+
+/-- A loop that nothing leaves: the run is cut after its steps, and what comes
+after the call is not run. -/
+def endless : String := withMain "fn f(a: u64) -> result: u64 pure { loop { } }" "let x = f(a: 1_u64);"
+
+#eval expectEq "the rows of a loop that does not end"
+  ((compared endless).filter fun d => !d.startsWith "not run: main") ["the run does not end"]
 
 /-! ## Joins before a later statement
 
