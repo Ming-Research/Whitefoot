@@ -259,6 +259,39 @@ def InstanceResultsRead (src : Source) (prm : RowParams) (sp : SourceStateParams
     instanceOf? prm src f.name none x.2 = some (t, as) → sp.declared t.name = some d → d.ctx.results.length ≠ 1 →
       ∀ (k : Nat) (r : String), (d.ctx.results.map (·.1))[k]? = some r → (σ.field d.resultTy r).map (·.1) = some k
 
+/-! ## The parts a statement moves -/
+
+/-- The atoms that the subscripts of the place an operand borrows write: each
+offset, and each end of a range. -/
+def offsetsOf (a : Tree) : List Tree :=
+  match a.kids with
+  | [.node "borrow_expr" [_, .node "place" (_ :: steps)]] =>
+    steps.flatMap fun step =>
+      match step.kids with
+      | _ :: .node "atom" ks :: rest =>
+        .node "atom" ks :: (match rest with
+          | .node "range_tail" [_, hi] :: _ => [hi]
+          | _ => [])
+      | _ => []
+  | _ => []
+
+/-- No subscript of the place an operand borrows moves a part of a binding, and
+where the operand moves one itself, its place has no range step. -/
+def directPart (a : Tree) : Bool :=
+  ((offsetsOf a).all fun o => (movedPart? o).isNone) &&
+    ((movedPart? a).isNone || match a.kids with
+      | [.leaf _, .node _ (_ :: steps)] => steps.all fun step => !hasNode step.kids "range_tail"
+      | _ => true)
+
+/-- Each part of a binding that a statement moves is written as an operand of
+it, and is a field: a consumption out of an element is refused [WIN-3], and an
+offset is a `u64`, or names the bytes or the keys of a map [TYPE-12], so it has
+nothing that a `move` could consume [OWN-16]. The first operand of an in-place
+update is put back where it was taken, and is none of these [OP-12]. -/
+def PartsMovedDirectly (src : Source) : Prop :=
+  ∀ f ∈ src.fns, ∀ pos ∈ fnPositions f, ∀ s0, stmtAt f.body pos = some s0 → ∀ e ∈ rowExprs s0.stmt,
+    ∀ a ∈ (operandsOf e).drop (updateOperands s0.stmt), directPart a = true
+
 /-! ## The condition -/
 
 /-- The parameters and the setting of a symbolic code are read from the
@@ -273,6 +306,8 @@ named constants hold at the start of an execution.
 - `instanceArguments`: a supplied instance takes all the written operands.
 - `instanceResults`: the results a supplied instance declares are the fields of
   its one value, in order.
+- `parts`: a statement moves a part of a binding only as an operand of its own,
+  and out of no element.
 - `borrows`: no operand that a row, a construction or a run of elements takes the
   value of borrows a place: a row's operands have its types [OP-17], an aggregate
   holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
@@ -347,6 +382,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
       rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
   instanceArguments : InstanceArgumentsWritten src prm
   instanceResults : InstanceResultsRead src prm sp
+  parts : PartsMovedDirectly src
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
     (∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none) ∧
       ∀ p, borrowedOutright x.2 = some p → ∀ b, measured? prm src p ≠ some (b, .entries)

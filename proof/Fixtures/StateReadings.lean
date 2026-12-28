@@ -8,8 +8,9 @@ Each reading here is one the library proves true (`StateReadingProof.lean`)
 or the zero division's, with one field changed, or the rows with one changed,
 and `StateReading` refuses it. One is a small program's of its own, whose
 borrow no other condition reads, and two change the setting: `TypesRead`
-refuses an unknown element and `PlacesRead` another slot. The last section reads
-the results of a host function in the order of its fields, and in the other.
+refuses an unknown element and `PlacesRead` another slot. The last two sections read
+the results of a host function in the order of its fields, and in the other, and
+the parts that a statement moves.
 -/
 
 namespace Kernel.StateReadingControls
@@ -537,6 +538,70 @@ theorem swapped_not_read : ¬ InstanceResultsRead halves halvesParams (halvesRea
   intro reading
   have all := instanceResults_iff.1 reading
   revert all
+  decide +kernel
+
+/-! ## The parts a statement moves -/
+
+/-- A call that moves a field of a struct beside every form an offset has: a name, a
+field, a range, and the bytes and the borrowed key of a map. -/
+def fieldMovedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn part(whole: Pair, runs: &[u64], near: &Near, key: &[u8], i: u64) -> r: unit pure {",
+  "  let done = keep(old: move whole.left, a: &runs[i], b: &runs[whole.i], c: &runs[i..whole.i], d: &near^[key], e: &near^[&key^[0_u64..2_u64]]);",
+  "  return unit;",
+  "}"]))
+
+def fieldMoved : Source := readSource (.node "program" (CTree.toTreeList fieldMovedItems))
+
+/-- An in-place update of an element moves it, and puts a value back. -/
+def elementUpdatedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn part(whole: Pair, runs: &[u64], near: &Near, key: &[u8], i: u64) -> r: unit pure {",
+  "  set whole.runs[i] = keep(old: move whole.runs[i], a: &runs[i]);",
+  "  return unit;",
+  "}"]))
+
+def elementUpdated : Source := readSource (.node "program" (CTree.toTreeList elementUpdatedItems))
+
+/-- A call that moves a part of a binding in an offset. -/
+def offsetMovedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn part(whole: Pair, runs: &[u64], near: &Near, key: &[u8], i: u64) -> r: unit pure {",
+  "  let done = keep(old: move whole.left, a: &runs[move whole.i]);",
+  "  return unit;",
+  "}"]))
+
+def offsetMoved : Source := readSource (.node "program" (CTree.toTreeList offsetMovedItems))
+
+/-- A call that moves a part through a range. -/
+def rangeMovedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn part(whole: Pair, runs: &[u64], near: &Near, key: &[u8], i: u64) -> r: unit pure {",
+  "  let done = keep(old: move whole.runs[0_u64..i].left);",
+  "  return unit;",
+  "}"]))
+
+def rangeMoved : Source := readSource (.node "program" (CTree.toTreeList rangeMovedItems))
+
+/-- The calls and the update are read as operands, so the results below are of
+them. -/
+theorem parts_moved : ([fieldMoved, elementUpdated, offsetMoved, rangeMoved].all fun src => src.fns.any fun f =>
+    (fnPositions f).any fun pos => (stmtAt f.body pos).any fun s0 => (rowExprs s0.stmt).any fun e =>
+      (operandsOf e).any fun a => (movedPart? a).isSome) = true := by
+  decide +kernel
+
+/-- A field is moved as an operand, and no offset moves a part. -/
+theorem field_moved_directly : PartsMovedDirectly fieldMoved :=
+  partsDirect_iff.2 (by decide +kernel)
+
+/-- An in-place update of an element is allowed. -/
+theorem element_updated_directly : PartsMovedDirectly elementUpdated :=
+  partsDirect_iff.2 (by decide +kernel)
+
+/-- An offset that moves a part is refused [OWN-16]. -/
+theorem offset_moved_refused : ¬ PartsMovedDirectly offsetMoved := by
+  rw [partsDirect_iff]
+  decide +kernel
+
+/-- So is a part moved out of an element of a range [WIN-3]. -/
+theorem range_moved_refused : ¬ PartsMovedDirectly rangeMoved := by
+  rw [partsDirect_iff]
   decide +kernel
 
 end Kernel.StateReadingControls

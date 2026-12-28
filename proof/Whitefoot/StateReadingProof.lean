@@ -127,6 +127,27 @@ def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
+/-- Whether a source moves each part of a binding as an operand, out of no
+element. -/
+def partsDirect (src : Source) : Bool :=
+  src.fns.all fun f => (fnPositions f).all fun pos =>
+    match stmtAt f.body pos with
+    | some s0 => (rowExprs s0.stmt).all fun e => ((operandsOf e).drop (updateOperands s0.stmt)).all directPart
+    | none => true
+
+theorem partsDirect_iff {src : Source} : PartsMovedDirectly src ↔ partsDirect src = true := by
+  constructor
+  · intro direct
+    refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun pos here => ?_
+    cases stands : stmtAt f.body pos with
+    | none => rfl
+    | some s0 =>
+      exact List.all_eq_true.mpr fun e he => List.all_eq_true.mpr fun a ha => direct f hf pos here s0 stands e he a ha
+  · intro all f hf pos here s0 stands e he a ha
+    have at_ := List.all_eq_true.mp (List.all_eq_true.mp all f hf) pos here
+    rw [stands] at at_
+    exact List.all_eq_true.mp (List.all_eq_true.mp at_ e he) a ha
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -138,6 +159,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
   nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
+  parts : partsDirect src = true
   copied : src.fns.all referencesCopied = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
@@ -214,6 +236,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   operation := operation
   instanceArguments := instances
   instanceResults := instanceResults
+  parts := partsDirect_iff.2 facts.parts
   rowKeys := by
     intro f hf p hp ck row kids target
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.rowKeys f hf) p hp
@@ -637,6 +660,7 @@ theorem firstCaseReadingFacts :
   rowKeys := by decide +kernel
   borrows := by decide +kernel
   nullary := by decide +kernel
+  parts := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
@@ -754,6 +778,7 @@ theorem secondCaseReadingFacts :
   rowKeys := by decide +kernel
   borrows := by decide +kernel
   nullary := by decide +kernel
+  parts := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel

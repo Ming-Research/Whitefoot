@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Formals
+import Whitefoot.DescribeProof.Forms.ListStages
 import Whitefoot.DescribeProof.Forms.PartMoves
 import Whitefoot.DescribeProof.RootTypes.Proved
 
@@ -10,7 +11,7 @@ expressions and the subscripts of the places they borrow. The reading types
 each of them, and gives a type to each that moves no part, since the row's acts
 read it (`held_typed`). A part that is moved is a field of a binding: moving
 out of an element is refused [WIN-3], and a subscript is a `u64`, which no
-source moves [OWN-16]. `PartsMovedDirectly` says so of the source.
+source moves [OWN-16]. `StateReading.parts` says so of the source.
 -/
 
 namespace Kernel.DescribeProof
@@ -30,12 +31,25 @@ structure DirectPart (a : Tree) : Prop where
   bare : (movedPart? a).isSome = true → ∀ w q base steps, a.kids = [.leaf w, .node q (base :: steps)] →
     ∀ step ∈ steps, hasNode step.kids "range_tail" = false
 
-/-- Each operand whose value a row takes before a part move ends its owner is
-such a one. The first operand of an in-place update is none of them: the
-update puts a value back where it took one [OP-12]. -/
-def PartsMovedDirectly (src : Source) : Prop :=
-  ∀ f ∈ src.fns, ∀ pos s0, stmtAt f.body pos = some s0 → ∀ e ∈ rowExprs s0.stmt,
-    ∀ a ∈ (operandsOf e).drop (updateOperands s0.stmt), DirectPart a
+theorem offset_listed {a o : Tree} (h : OffsetOf a o) : o ∈ offsetsOf a := by
+  obtain ⟨amp, base, steps, step, bracket, ks, rest, kids, mem, at_, is⟩ := h
+  simp only [offsetsOf, kids]
+  refine List.mem_flatMap.2 ⟨step, mem, ?_⟩
+  rcases is with rfl | ⟨dots, close, rfl⟩
+  · rw [at_]
+    simp
+  · rw [at_]
+    simp
+
+theorem direct_part {a : Tree} (h : directPart a = true) : DirectPart a := by
+  obtain ⟨offsets, bare⟩ := Bool.and_eq_true_iff.1 h
+  refine ⟨fun o is => Option.isNone_iff_eq_none.1 (List.all_eq_true.1 offsets o (offset_listed is)),
+    fun part w q base steps kids step mem => ?_⟩
+  rcases Bool.or_eq_true_iff.1 bare with none_ | each
+  · rw [Option.isNone_iff_eq_none.1 none_] at part
+    cases part
+  · simp only [kids] at each
+    simpa using List.all_eq_true.1 each step mem
 
 namespace RootTypes
 
@@ -308,6 +322,13 @@ theorem Here.ended_plain (h : Here R src m prior s f strand fn s0 st0 inputs) (a
     (Formed.accepted_wellFormed R src accepts reads laws) _ _ h.state).own
       (scopeAt_own (params_own reads h.mem) f.point.pos (y, c) (StateProof.mem_of_lookup _ look)).1
 
+/-- No operand of the statement moves a part out of an element, nor writes such a
+move in a subscript. -/
+theorem Here.direct_parts (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
+    (reads : R.Reads src) :
+    ∀ e ∈ rowExprs s0.stmt, ∀ a ∈ (operandsOf e).drop (updateOperands s0.stmt), DirectPart a :=
+  fun e he a ha => direct_part (reads.parts fn h.mem _ (h.listed accepts reads).2.2 _ h.stands e he a ha)
+
 /-- The first row of a statement that moves a part goes on by the point's
 edge. -/
 theorem Here.part_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
@@ -315,7 +336,7 @@ theorem Here.part_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w 
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
-    (others : OthersKeep R src env m prior) (direct : PartsMovedDirectly (R.source src)) (first : f.point.phase = 0)
+    (others : OthersKeep R src env m prior) (first : f.point.phase = 0)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (jumps : PlainJump R src m f strand) :
     Does strand.reach
@@ -324,7 +345,7 @@ theorem Here.part_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w 
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   refine part_first h premises expressions writes free so borrows described first listed moves
     (fun gives edge => h.held_read premises.accepts premises.reads premises.laws ?_ moves
-      (update_rows (statement_grown premises.reads h.mem h.stands)) (direct fn h.mem _ _ h.stands) gives edge)
+      (update_rows (statement_grown premises.reads h.mem h.stands)) (h.direct_parts premises.accepts premises.reads) gives edge)
     (h.ended_plain premises.accepts premises.reads premises.laws moves)
     (fun r mem q at_ value got refers => by
       rw [others.placed s f h.ready st0 h.state r mem q at_ (.inr ⟨value, got, refers⟩)] <;> rfl) jumps
@@ -341,7 +362,7 @@ theorem Here.stage_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
-    (others : OthersKeep R src env m prior) (direct : PartsMovedDirectly (R.source src))
+    (others : OthersKeep R src env m prior)
     {es : List Tree} {i : Nat} {e : Tree}
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, false))
     (at_ : es[i]? = some e) (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)
@@ -365,7 +386,7 @@ theorem Here.stage_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w
   have single : updateOperands (.node "return_stmt" [e]) = 0 := by
     simp [updateOperands, isInPlaceUpdate, Tree.kids, expr]
   have only : rowExprs (.node "return_stmt" [e]) = [e] := by simp [rowExprs, Tree.prod, Tree.kids, expr]
-  have direct := direct fn h.mem _ _ h.stands e row
+  have direct := h.direct_parts premises.accepts premises.reads e row
   refine stage_first h premises expressions writes free so borrows described stage at_ moves
     (fun gives edge => h.held_read premises.accepts premises.reads premises.laws ?_ moves (.inl single) ?_ gives edge)
     (h.ended_plain premises.accepts premises.reads premises.laws moves)

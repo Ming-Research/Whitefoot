@@ -465,13 +465,17 @@ theorem Here.resumed_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
     by_cases matches_ : pi.stmt.prod = "match_stmt"
     · exact h.resumed_match premises plain others source read is one row (.inl matches_)
     by_cases valued : pi.stmt.prod = "value_match"
-    · have steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo f.point f.readAct fn pi =
-          .outside "no row at this point" := by
-        rw [point]
-        simp only [stmtRow, early1, valued, ↓reduceIte]
+    · have apart : ∀ {q : String}, pi.stmt.prod = q → q ≠ "value_match" → False :=
+        fun is other => other (is.symm.trans valued)
       unfold Takes
-      rw [steps]
-      exact does_outside fun owner => absurd owner (by decide +kernel)
+      rw [point]
+      simp only [stmtRow, early1, ↓reduceIte]
+      split
+      all_goals first
+        | exact does_outside fun owner => absurd owner (by decide +kernel)
+        | (exfalso; omega)
+        | exact (apart (by assumption) (by decide)).elim
+        | contradiction
     · have test : testKind? pi.stmt = none := by
         have value : valueForm? pi.stmt = none := by simp [valueForm?, lets]
         unfold testKind?
