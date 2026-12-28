@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.MemberSource
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
 
 /-!
@@ -501,10 +502,10 @@ theorem Ordered.wordsThere (h : Ordered R sizes last) (p : Passed R sizes last u
     rw [← h.types p mem]
     exact address
   · intro there live _ mem q o t get address names
-    obtain ⟨st, mem, rfl⟩ := List.mem_map.mp mem
-    refine there live st mem q o t get ?_ names
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp mem
+    refine there live st inside q o t get ?_ names
     dsimp only at address ⊢
-    rw [h.types p mem]
+    rw [h.types p inside]
     exact address
 
 theorem Ordered.namesAlike (h : Ordered R sizes last) (facts : MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf u)

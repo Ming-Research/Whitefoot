@@ -11,13 +11,19 @@ requires the launching frame to be running. -/
 
 namespace Kernel
 
+/-- Answers of a node are read in the activation its frame reads. The frame
+of a launch is no member, so that is its own. -/
 theorem launchesJudgedTruly {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     [Code C P] [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
-    {J : Judges Q} {R : RunReading P Q T} (answers : AnswersHoldAt c env r m) :
+    {J : Judges Q} {R : RunReading P Q T} (answers : AnswersHoldAt c env r m)
+    (own : ∀ s st g members cells next, RunningFrame c env m s st g → AtSite c m st g members cells next →
+      g.readAct = g.act) :
     LaunchesJudgedTrulyAt c env prog r J R m := by
-  intro s st g members cells next fn i f b l l' run _ _ node _ sep
+  intro s st g members cells next fn i f b l l' run site _ node _ sep
   exact ⟨((r.states fn i).withRow f.boundary).pr,
-    fun q yes => ⟨yes, fun no => answers s st g fn i q run node.site (CallProof.own_answer no yes)⟩, sep⟩
+    fun q yes => ⟨yes, fun no => by
+      rw [← own s st g members cells next run site]
+      exact answers s st g fn i q run node.site (CallProof.own_answer no yes)⟩, sep⟩
 
 namespace LaunchFrame
 

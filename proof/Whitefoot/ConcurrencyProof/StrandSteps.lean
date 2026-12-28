@@ -424,6 +424,14 @@ theorem shift_lt {Ty : Type} {R : SeqRun C P Ty} {u v : Machine P} {s : StrandId
     exact ⟨_, sh.now, Nat.le_of_succ_le more⟩
   · exact ⟨t, (sh.others here).trans get, Nat.le_refl _⟩
 
+/-- The step count never decreases along a reachable path. -/
+theorem taken_le {u v : Machine P} (reach : Reaches c env (Machine.start c) u)
+    (path : Reaches c env u v) : u.taken ≤ v.taken := by
+  induction path with
+  | refl => exact Nat.le_refl _
+  | step _ _ _ _ step _ ih =>
+    exact Nat.le_trans (Nat.le_of_lt (taken_lt reach step)) (ih (reach.tail step))
+
 end StrandSteps
 /-! ## At a machine of a run -/
 

@@ -1297,7 +1297,7 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
     intro earlier live
     have here := earlier _ _ before.reaches taken
     have step : stepAt R.code R.env m (.strand s) = some m' := by
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ := made
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ := made
       exact SeqRun.At.ran running taken
     exact goes here (before.grows_made here.1 made taken) (fun _ => (here.2.2.1.tail taken).home) step
       (ih (fun _ _ path next => here.before path next) (unended step)) live

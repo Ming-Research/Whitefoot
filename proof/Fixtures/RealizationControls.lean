@@ -256,6 +256,12 @@ def endsHolding : Script := ⟨[
   [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
     fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ] ]⟩
 
+/-- The entry returns a status, and no host call ends the execution. -/
+def returnsStatus : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 1))),
+    fun _ => .finish (.ret [statusOwned 0]) ]
+]⟩
+
 /-- The handles given and ended of the first object, where the execution ended
 with a handle-free status, and whether the host ended it. -/
 def handlesAtEnd (c : Script) : Option (Nat × Nat × Bool) :=
@@ -269,7 +275,7 @@ def handlesAtEnd (c : Script) : Option (Nat × Nat × Bool) :=
 -- The host call ends the execution with the handle left, the case
 -- `HandlesEndedOrKept` and `AllHandlesEnded` leave out (`EndsByHost`).
 #guard handlesAtEnd endsHolding == some (1, 0, true)
-#guard handlesAtEnd plain == some (0, 0, false)
+#guard handlesAtEnd returnsStatus == some (0, 0, false)
 
 end Probe.RealizationControls
 

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.MemberSource
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The relation read in order gives the relation of the run

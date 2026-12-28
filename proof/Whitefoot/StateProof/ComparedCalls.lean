@@ -170,7 +170,7 @@ theorem footprint_reads [TypeSys T] [ContractReads K] {callee : Boundary T K} {a
 
 section Compared
 
-variable [DecidableEq T] [TypeSys T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+variable [DecidableEq T] [TypeSys T] [ContractReads K] [PointReading P] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
   (i : Nat) (site : CallSite) (callee : Boundary T K)
 
 /-- Whether effect `e` of the call chooses the place `x` the states compare: it

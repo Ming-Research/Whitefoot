@@ -263,6 +263,7 @@ theorem heldWithin_at {st : State σ} {v : SValuation} {t : RefTarget} {ref ver 
       (contentIn (evalAll σ v st) (st.rangeSource t.root ref).ref) (st.tyOf (st.rangeSource t.root ref).ref)
       (st.tyOf ver) (contentValue (evalAll σ v st) ver) = true := by
   dsimp only [heldWithin] at h
+  replace h := (Bool.and_eq_true_iff.1 h).2
   rw [hr] at h
   exact h
 
@@ -634,7 +635,7 @@ theorem capture_mode {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Pla
     | some _ => exact nomatch h.1.1
   | range _ _ _ =>
     simp only [captureTyped, Bool.and_eq_true] at h
-    exact h.1.1.1.symm
+    exact h.1.1.1.1.symm
 
 theorem Rewrite.ordinary {st S : State σ} {a a' : ArrivalAt σ} {v u : SValuation} {root old new : String} {ty : σ.Ty}
     {p0 p : Place} {q : Path} {h : Option Held} (R : Rewrite st S a a' v u root old new ty p0 p q h)
@@ -848,7 +849,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
         cases hrange
         have hheld := F.held
         simp only [captureTyped, Bool.and_eq_true] at hheld
-        have hapart := hheld.1.2
+        have hapart := hheld.1.1.2
         obtain ⟨w, hv, hcount⟩ := F.count b es ks rfl
         cases hel : σ.element ty with
         | none => rw [hel] at hheld; exact nomatch hheld.2

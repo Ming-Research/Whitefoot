@@ -316,7 +316,7 @@ theorem Laid.chained [PointReading P] (h : Laid prog c r env) {m : Machine P} (r
 
 /-- A point at a node belongs to the node's function alone, and the entry of
 its body reaches the node. -/
-theorem Laid.at_site (h : Laid prog c r env) {pt : P} {gn fn : String} {i : Nat} (at_ : At prog r pt gn)
+theorem Laid.at_site [PointReading P] (h : Laid prog c r env) {pt : P} {gn fn : String} {i : Nat} (at_ : At prog r pt gn)
     (site : r.site pt = some (fn, i)) :
     gn = fn ∧ ∃ f b, prog.fn? fn = some f ∧ f.body = some b ∧ i ∈ reachableVertices b := by
   cases at_ with
@@ -334,7 +334,7 @@ theorem Laid.at_site (h : Laid prog c r env) {pt : P} {gn fn : String} {i : Nat}
 end
 
 section
-variable [Code C P] [PointReading P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {st : Strand P}
+variable [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {st : Strand P}
 
 theorem control_calm {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access} {eff : List Effect} :
     applyControl env m st f fs ctl accs eff ≠ .stop (.waits .host) := by
