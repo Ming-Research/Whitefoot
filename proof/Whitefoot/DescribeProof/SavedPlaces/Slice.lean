@@ -187,7 +187,7 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
       refine ⟨ev, root, NamesHeld.sliced wt.wellFormed (has_of_mem (node?_mem node).1) member rfl names ?_ _ _⟩
       rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1,
         tyOf_cases wf wt.wellFormed q.adds.nodes (.inl has), typed]
-    · obtain ⟨baseTy, elem, b1, es1, ks1, baseType, element, newType, own', below⟩ :=
+    · obtain ⟨⟨baseTy, elem, b1, es1, ks1, baseType, element, newType, own', below⟩, _⟩ :=
         taken.2.2.2 fun _ _ _ eq => by rw [old] at eq; cases eq
       obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))
       obtain ⟨tr, typed, refersBase⟩ := Option.bind_eq_some_iff.1 baseType

@@ -5,10 +5,10 @@ import Whitefoot.DescribeProof.SavedPlaces.Direct
 
 The store has the slots of a new run (`physical_slots`), and so has the version of an
 ordinary root. The version of a parameter's referent can be an older one, with fewer
-slots (`Fixtures/OlderVersionRuns.lean`). `RunInVersion` says that it has those of the
-run. A run taken of a run needs no such condition: its elements are named already. Its
-target there inherits neither the parent's join inputs nor its header choice, so the
-parent's own have to be empty (`ParentFixed`).
+slots (`Fixtures/OlderVersionRuns.lean`), so the act asks that it has those of the run
+(`runInVersion`). A run taken of a run needs no such condition: its elements are named
+already. Its target there inherits neither the parent's join inputs nor its header
+choice, and `Act.formedIn` asks that the parent has none.
 -/
 
 namespace Kernel.DescribeProof.SavedPlaces
@@ -26,12 +26,24 @@ def RunInVersion (S : State σ) (v : SValuation) (root : String) (es : List Plac
       ((S.projectionOf root).bind (contentIn (evalAll σ v S))) e = some (q ++ [k]) ∧
     y.unmapped (q ++ [k]) = true ∧ y.at? q = some s ∧ k < s.partCount
 
-/-- Each target of the run that a run of a root is taken of holds on every way here, as
-the new target does. The code gives such a run a root only where its parent is bound
-once, so no join or header has added to the parent's targets. -/
-def ParentFixed (S : State σ) (sel : Capture) : Prop :=
-  ∀ mode lo hi ref, sel = .interval mode lo hi (some ref) →
-    ∀ u ∈ S.targetsOf S.nodes.length ref, u.cond = [] ∧ u.choice = none
+theorem run_in_version {root : String} {b : RunBase} {es ks : List Place}
+    (h : runInVersion σ S v root (some (.range b es ks)) = true) : RunInVersion S v root es := by
+  intro d formal e mem
+  unfold runInVersion at h
+  dsimp only at h
+  rw [formal] at h
+  simp only [Option.isNone_some, Bool.false_or] at h
+  have h := List.all_eq_true.1 h e (List.mem_flatMap.2 ⟨_, List.mem_cons_self, mem⟩)
+  obtain ⟨y, found, h⟩ := (Option.any_eq_true _ _).1 h
+  obtain ⟨x, ver, value⟩ := Option.bind_eq_some_iff.1 found
+  obtain ⟨q, path, h⟩ := (Option.any_eq_true _ _).1 h
+  rw [Bool.and_eq_true] at h
+  obtain ⟨s, at_, h'⟩ := (Option.any_eq_true _ _).1 h.2
+  obtain ⟨k, last, lt⟩ := (Option.any_eq_true _ _).1 h'
+  have eq : q.dropLast ++ [k] = q := by
+    obtain ⟨ys, rfl⟩ := List.getLast?_eq_some_iff.1 last
+    rw [List.dropLast_concat]
+  exact ⟨x, y, q.dropLast, k, s, ver, value, by rw [eq]; exact path, by rw [eq]; exact h.1, at_, of_decide_eq_true lt⟩
 
 /-- What a quiet act leaves as it was of a root of the state before it. -/
 theorem quiet_root (wf : S.WellFormed = true) (wt : T.WellFormed = true) (q : Quiet S T)
@@ -89,12 +101,7 @@ theorem run_present (laws : StateLaws σ) (cover : CoversUnder σ S a v) (caps :
     exact stands.below
 
 theorem slice_names (laws : StateLaws σ) (name len ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty)
-    (e : Term) (inside : ∀ a v base es ks u t, CoversUnder σ S a v →
-      ActTaken σ S v a a (.slice name len ref mode lo hi ty e) →
-      contentIn (evalAll σ v S) (S.canon ref) = some (.ref base.toPlace ks) →
-      v.own name = some (.range base es ks) → (S.tyOf (S.canon ref)).bind σ.referent = some u →
-      (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
-      RunInVersion S v t.root es) : NamesAct S (.slice name len ref mode lo hi ty e) := by
+    (e : Term) : NamesAct S (.slice name len ref mode lo hi ty e) := by
   intro made wf formed _ kept a b v w cover lasts was taken output after _ _
   have same := quiet_same (by rfl) taken
   subst b
@@ -117,7 +124,8 @@ theorem slice_names (laws : StateLaws σ) (name len ref : String) (mode : RangeM
     · exact typed_holder laws wf cover al was.typed.1 (referenceValid_held valid held) held _ tr u content typed0
         refers known'
     · exact was.typed.2 _ mem _ tr u content typed0 refers known'
-  obtain ⟨baseTy, el, _, _, _, baseType, element, _⟩ := taken.2.2.2 fun _ _ _ eq => by rw [content] at eq; cases eq
+  obtain ⟨⟨baseTy, el, _, _, _, baseType, element, _⟩, within⟩ :=
+    taken.2.2.2 fun _ _ _ eq => by rw [content] at eq; cases eq
   obtain rfl := Option.some.inj (type.symm.trans baseType)
   have sliced := taken.2.2.1
   unfold sliceAt at sliced
@@ -126,7 +134,10 @@ theorem slice_names (laws : StateLaws σ) (name len ref : String) (mode : RangeM
   · next target b0 slots keys _ _ =>
     simp only [Bool.and_eq_true] at sliced
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans (sameHeld_eq sliced.1.2)))
-    exact run_present laws cover was.captured sliced.1.1.2 there element (inside a v _ _ _ _ _ cover taken content own type one)
+    exact run_present laws cover was.captured sliced.1.1.2 there element (run_in_version (by
+      have h := within t one
+      rw [own] at h
+      exact h))
   · cases sliced
 
 /-- The value at a root's place, and its type, where the store has something there. -/
@@ -143,10 +154,7 @@ theorem ordinary_there (cover : CoversUnder σ S a v) {root ver : String} {p : P
   exact ⟨x, hx, OwnWriteTyped.held_typed cover (mem_of_lookup _ hr) formal at_ hty _ get⟩
 
 theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len root : String) (path : SPath) (ty : σ.Ty)
-    (sel : Capture) (e : Term) (fixed : ParentFixed S sel)
-    (inside : (sel.canonical S.canon).parent? = none → ∀ a v base es ks, CoversUnder σ S a v →
-      ActTaken σ S v a a (.formRange name len root path ty sel e) → v.own name = some (.range base es ks) →
-      leadsAlike σ S v a root path = true ∧ RunInVersion S v root es) :
+    (sel : Capture) (e : Term) :
     NamesAct S (.formRange name len root path ty sel e) := by
   intro made wf formed _ kept a b v w cover lasts was taken output after _ _
   have same := quiet_same (by rfl) taken
@@ -225,7 +233,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     obtain ⟨u, memU, one, _⟩ := tracked_target wf isRef known tracked content typed0 refers
     have alike := List.all_eq_true.1 each u memU
     simp only [Bool.and_eq_true, beq_iff_eq] at alike
-    obtain ⟨⟨sameRoot, _⟩, _⟩ := alike
+    obtain ⟨⟨⟨⟨sameRoot, _⟩, _⟩, noCond⟩, noChoice⟩ := alike
     have known' : S.placesKnown (S.canon ref) = true := by
       unfold State.placesKnown
       rw [known_canon S _ canon]
@@ -242,7 +250,8 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     rw [sameRoot] at rootVer names
     refine ⟨ev, rootVer, ?_⟩
     have cap : tg.capture = .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)) := rfl
-    have fixedU := fixed _ _ _ _ rfl u memU
+    have fixedU : u.cond = [] ∧ u.choice = none :=
+      ⟨List.isEmpty_iff.1 noCond, Option.isNone_iff_eq_none.1 noChoice⟩
     rw [some_]
     refine NamesHeld.sliced (y := S.canon ref) wt hasT member cap (names.weaken ?_ fun _ h => h) ?_ _ _
     · rw [Locations.locations_in u wf wt q.adds.nodes has]
@@ -279,15 +288,16 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
         rw [Option.isNone_iff_eq_none.1 none_]
         rfl
       · simpa using none_
-    obtain ⟨alike, fits⟩ := inside noParent a v _ _ _ cover taken own
     obtain ⟨_, al, _⟩ := lasts
     obtain ⟨p', parent, stand, at', _, leads⟩ := root_spots wf cover al hr hty (source_valid hs) passed
     obtain rfl := Option.some.inj (at'.symm.trans at_)
     have chosen := base_selected stand hr hty at_ hs whole leads hb
     have onStore := selection_there noParent selection
-    obtain ⟨ty1, el1, b2, es2, ks2, eq1, elem0, newType, own', below⟩ := slots fun r _ _ _ some_ => by
+    obtain ⟨⟨ty1, el1, b2, es2, ks2, eq1, elem0, newType, own', below⟩, alike, fits⟩ := slots fun r _ _ _ some_ => by
       rw [noParent] at some_
       cases some_
+    rw [own] at fits
+    have fits := run_in_version fits
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))
     obtain ⟨ver', baseTy', hr', hty', typed'⟩ := versionType_spec eq1
     obtain rfl := Option.some.inj (hr.symm.trans hr')
