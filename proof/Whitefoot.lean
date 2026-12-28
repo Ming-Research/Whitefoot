@@ -623,6 +623,7 @@ import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
 import Whitefoot.MemberRows
 import Whitefoot.MemberRowsProof
+import Whitefoot.MergedStates
 import Whitefoot.SiteCells
 import Whitefoot.SiteJudges
 import Whitefoot.SiteReading
