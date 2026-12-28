@@ -77,8 +77,8 @@ private theorem more_leaves {rd : ActReads σ} {fuel : Nat} {l : Landing}
     EdgeLands rd fuel f { pt with phase := 0 } s l
       { ed with src := pt, call := some { c with after := c.after ++ held.map fun x => .leave x.2 } }
       { c with after := c.after ++ held.map fun x => .leave x.2 } := by
-  obtain ⟨live, goes, first, gone, split, leaves, takes⟩ := h
-  refine ⟨live, goes, first, gone ++ held.map (fun x => .leave x.2), ?_, ?_, takes⟩
+  obtain ⟨args, live, goes, first, gone, split, leaves, takes⟩ := h
+  refine ⟨args, live, goes, first, gone ++ held.map (fun x => .leave x.2), ?_, ?_, takes⟩
   · dsimp only
     rw [split, List.append_assoc]
   · intro x hx

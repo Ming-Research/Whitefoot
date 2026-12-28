@@ -246,8 +246,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)}
 
-private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesTake R src env entryStart m prior)
-    (ready : Ready m s f) (state : R.stateAt src (SPt.of f.point) = some st0) (wf : st0.WellFormed = true)
+theorem more_follow (laws : StateLaws (R.setting src))
+    (writes : ∀ act : Act (R.setting src), act.changesStore = true → FollowsAfter R src m prior s f act)
+    (state : R.stateAt src (SPt.of f.point) = some st0) (wf : st0.WellFormed = true)
     (formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
       st0.actsFormed acts = true)
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs) :
@@ -277,14 +278,14 @@ private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesT
             versionsFollow (R.setting src) (st0.applyAll (before ++ [act])) v b' = true := by
         rw [eq]
         rcases each act List.mem_cons_self with changes | ⟨still, rootless⟩
-        · exact writes.follows s f ready act changes _ _ _
+        · exact writes act changes _ _ _
             ⟨st0, _, before, todo ++ after, inputs, by simpa using mem, rfl, .point _ _ state stands, first⟩ _ _ one now
         · have all := formed _ mem
           rw [List.append_assoc, actsFormed_append, Bool.and_eq_true] at all
           have here := all.2
           simp only [List.cons_append, State.actsFormed, Bool.and_eq_true] at here
           exact act_follows laws (acts_wellFormed laws wf all.1) here.1 still rootless now
-      have go := more_follow laws writes ready state wf formed stands todo (before ++ [act]) (first.append one) next
+      have go := more_follow laws writes state wf formed stands todo (before ++ [act]) (first.append one) next
         (by rw [eq]; exact rest) ⟨after, by simpa using mem⟩ fun x hx => each x (List.mem_cons_of_mem act hx)
       rw [List.append_assoc] at go
       exact go
@@ -300,7 +301,7 @@ theorem along_follows {done : List (Act (R.setting src))} (laws : StateLaws (R.s
     (each : ∀ act ∈ done, act.changesStore = true ∨ leavesStore act = true ∧ DescribeProof.Formed.rooting act = false) :
     ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       versionsFollow (R.setting src) (st0.applyAll done) v a = true :=
-  more_follow laws writes ready along.state wf formed along.stands done [] (.nil _ _ _) (start st0 along.state)
+  more_follow laws (writes.follows s f ready) along.state wf formed along.stands done [] (.nil _ _ _) (start st0 along.state)
     along.taken edge each
 
 end Edge

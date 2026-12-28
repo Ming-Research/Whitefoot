@@ -1,0 +1,70 @@
+import Whitefoot.DescribeProof.CallWriteApart
+import Whitefoot.DescribeProof.Forms.Following
+import Whitefoot.DescribeProof.ReturnVersions
+import Whitefoot.DescribeProof.WritesFollow
+import Whitefoot.DescribeProof.EntryRows
+
+/-!
+# From the caller's versions to the returned versions (part L8, #2187)
+
+The caller can consume bindings while preparing arguments. Their acts
+are a transfer of the caller's point, so the ordinary row proof gives
+agreement up to the call. The callee then writes its declared regions.
+-/
+
+namespace Kernel.DescribeProof.ReturnVersions
+
+open FormsProof StateProof FormalsApart
+open _root_.Kernel.DescribeProof.Formed (ArgumentActs argumentAct rooting)
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+  {entry : EntryStart} {received : entry.Formed} {m made atEnd : Machine SourcePt}
+  {prior earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt} {act : ActId}
+  {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
+  {start : SPt} {before after : List (Act (R.setting src))}
+  {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
+  {a1 a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
+  {result : RootEntry (R.setting src).toRelSetting}
+
+private theorem argument_change {σ : StateSetting} {x : Act σ} (ok : argumentAct x = true) :
+    x.changesStore = true ∨ leavesStore x = true ∧ rooting x = false := by
+  cases x with
+  | write r path kind ver =>
+    cases path <;> cases kind <;> first | exact .inl rfl | cases ok
+  | through => cases ok
+  | _ => first | exact .inr ⟨rfl, rfl⟩ | cases ok
+
+theorem arguments_follow (h : DescribePremises w permits src env entry received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src entry received) env)
+    (so : DescribedSoFar (R := R) src env entry received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events c)
+    (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
+    (acts : ArgumentActs before)
+    (initial : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+      (R.reading src made earlier s g) inputs)
+    (body : (R.setting src).rowOp info.callee = none)
+    (returned : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    (u : SValuation) (input : FromCall (st.applyAll before) info a1 a2 result.held args u)
+    (cover : CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 u) :
+    versionsFollow (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) u a2 = true := by
+  have known := runsKnown covered formed h
+  have wf := known.states _ _ at_.state
+  have then_ := soFar_before so row.before
+  have out := EntryRecords.reading_outside h free (EntryRows.noTransfer_before h covered free then_)
+    then_.execution row.ready
+  obtain ⟨call, listed⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
+  have all := transfers_formed R src h.accepts h.reads (SPt.of g.point) st
+  have ok := all before listed
+  have well := acts_wellFormed h.laws wf ok
+  obtain ⟨v, hv, cov, _⟩ := input.1
+  have separate := (acts_apart h.laws at_.taken wf ok ⟨v, hv⟩).2
+    (traced_apart known at_.traced out st at_.state)
+  refine body_follows h.laws well call body
+    (separate.beside h.laws well cov (CallWrites.arguments_rooted call)) returned ?_ input cover
+  exact more_follow h.laws (fun _ changes => writes_follow covered formed h out changes)
+    at_.state wf all ⟨_, at_.traced, .inl rfl⟩ before [] (.nil _ _ _) (initial st at_.state) at_.taken
+    ⟨[], by simpa using listed⟩ fun x hx => argument_change (acts x hx)
+
+end Kernel.DescribeProof.ReturnVersions

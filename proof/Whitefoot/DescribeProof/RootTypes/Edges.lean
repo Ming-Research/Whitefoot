@@ -150,20 +150,20 @@ theorem named_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {fuel : N
   rw [r, ty] at val
   exact good _ w' val
 
-theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String}
+theorem update_arguments {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String}
     {result site ver : String} {info : CallInfo σ} {put : Act σ}
     (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
-    Rootless acts ∧ Formed.rooting put = false := by
+    Formed.ArgumentActs acts ∧ Formed.rooting put = false := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
-  have given : ∀ {take : Act σ} (old : String), Formed.rooting take = false → ∀ name a,
+  have given : ∀ {take : Act σ} (old : String), Formed.argumentAct take = true → ∀ name a,
       Formed.Gives (if name == old then some (as ++ [take], old) else atomActs rd name fuel a)
-        fun x => Rootless x.1 := by
+        fun x => Formed.ArgumentActs x.1 := by
     intro take old still name a
     split
-    · exact Formed.gives_some (rootless_append (place_rootless hp) (rootless_one still))
-    · exact fun ⟨_, _⟩ e => atom_rootless e
+    · exact Formed.gives_some (Formed.argument_append ((Formed.walks_arguments rd fuel).place _ _ _ hp) (Formed.argument_one still))
+    · exact (Formed.walks_arguments rd fuel).atom _ _
   dsimp only at h
   split at h
   all_goals
@@ -172,7 +172,14 @@ theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {
   all_goals
     obtain ⟨⟨acts', info'⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
     cases h
-    exact ⟨info_rootless (given _ rfl) called, rfl⟩
+    exact ⟨info_each (P := fun a => Formed.argumentAct a = true) (given _ rfl) called, rfl⟩
+
+theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String}
+    {result site ver : String} {info : CallInfo σ} {put : Act σ}
+    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
+    Rootless acts ∧ Formed.rooting put = false := by
+  have args := update_arguments h
+  exact ⟨args.1.rootless, args.2⟩
 
 /-! ## Acts of one row -/
 
