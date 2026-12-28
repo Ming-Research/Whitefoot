@@ -1668,9 +1668,34 @@ theorem result_fresh {st : State σ} {info : CallInfo σ} (Fm : Formed info st)
       rw [he, hr1] at h1
       cases h1
 
-/-- **The reads of a call's continuation agree with the frame of its return**
-(`CallReadMapAgrees`), where the transfers keep states well formed. -/
-theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by
+/-- Keep the result and the physical return inputs with the selections
+of the very valuation that witnesses agreement. Both legs refer to
+the call boundary, before or after the actual writes. -/
+theorem returned_reads (htr : TransfersExtend) (hrow : TableReads) :
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
+    ResultEntry σ info result →
+    CoversUnder σ (callValued σ st info) a' w → KeepsInputs st v w →
+    (∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
+    let s := (callReadMap σ st info).1
+    let m := (callReadMap σ st info).2
+    let f := returnFrame σ params result a.store a'.store a'.history
+    ∃ w', w' = w.supply ((info.result, some result.held) :: m.batch σ f) ∧
+      KeepsInputs (callValued σ st info) w w' ∧
+      (∀ u ∈ info.returnClauses.flatMap (fun c => c.1.readUses), ∀ b, u.selection = some b →
+        ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
+        (∀ x, e.held ≠ .owned x) →
+        Mapped s w' (fun b => if b then a.store else a'.store) m u.root e.held ty (fun _ _ => False)) ∧
+      (∀ n ∈ st.nodes, n ∈ s.nodes) ∧
+      (∀ f ∈ s.facts, f ∈ st.facts ∨ TypeFactHolds s w' f) ∧
+      CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
+      contentIn (evalAll σ w' s) info.result = some result.held ∧
+      (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
+      let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
+      (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c := by
   intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep _
   have Fm := formed_of hf
   obtain ⟨hsame, _, _, _, _, _, hsrc, _, hconst, hran, hrow'⟩ := hret
@@ -1835,18 +1860,51 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
       (fun t _ => by unfold SValuation.holds; rw [htk]) (fun t _ => by rw [hpl])
   obtain ⟨hnew, hmapped⟩ := hvalue (w.supply batch) _ C f
     (info.returnClauses.flatMap fun p => p.1.readUses) rfl hfacts hown
+  have facts : ∀ f ∈ s.facts, f ∈ (callValued σ st info).facts ∨ TypeFactHolds s (w.supply batch) f := by
+    intro f hf
+    exact (hnew f hf).elim (addValue_facts_typed hresult f) Or.inr
   -- The state of the reads covers the arrival.
   have hcover : CoversUnder σ s a' (w.supply batch) := by
     refine kept_covers hwb hs hg.mem hg.kept (fun fact hfact => ?_) hcb'
     have htrue : TypeFactHolds s (w.supply batch) fact → FactTrue s a' (w.supply batch) fact := by
       rintro ⟨n, hn, ⟨sv, hk⟩, hcn, hsn⟩
       exact typeFact_true hl hs a' hn hk hcn hsn
-    rcases hnew fact hfact with h | h
-    · rcases addValue_facts_typed hresult fact h with h | h
-      · exact Or.inl h
-      · exact Or.inr (htrue h)
-    · exact Or.inr (htrue h)
-  refine ⟨w.supply batch, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
+    exact (facts fact hfact).imp_right htrue
+  have selected : ∀ u ∈ info.returnClauses.flatMap (fun c => c.1.readUses), ∀ b, u.selection = some b →
+      ∀ e ty, f.lookup u.root = some e → σ.referent e.ty = some ty →
+      (∀ x, e.held ≠ .owned x) →
+      Mapped s (w.supply batch) (fun b => if b then a.store else a'.store) m u.root e.held ty
+        (fun _ _ => False) := by
+      intro u huR at0 hsel e ty he hty hnowned
+      -- The referent's parameter is a reference the call passes.
+      have hkey : ∃ r, (u.root, r) ∈ info.refs := by
+        have hroots : e ∈ result :: params := List.mem_of_find?_eq_some he
+        have hname : e.name = u.root := by simpa using List.find?_some he
+        rcases List.mem_cons.1 hroots with h | h
+        · rw [h, hheld] at hnowned
+          exact absurd rfl (hnowned W)
+        · obtain ⟨_, h1 | h1⟩ := hargs.2.2 e h
+          · obtain ⟨x, w0, _, h2, _⟩ := h1
+            exact absurd h2 (hnowned w0)
+          · obtain ⟨r, _, h2, _⟩ := h1
+            rw [hname] at h2
+            exact ⟨r, mem_of_lookup _ h2⟩
+      obtain ⟨r, hrm⟩ := hkey
+      rcases hmapped u.root (st.canon r) (List.mem_map.2 ⟨(u.root, r), hrm, rfl⟩) with h | ⟨h, target, F, M⟩
+      · have h1 := mem_reqs.2 ⟨huR, rfl, hsel⟩
+        rw [h at0] at h1
+        cases h1
+      · obtain ⟨e0, h1, h2, h3⟩ := F.entry
+        have he0 : e = e0 := Option.some.inj (he.symm.trans h1)
+        subst he0
+        have hty0 : ty = target := Option.some.inj (hty.symm.trans h3)
+        subst hty0
+        subst h2
+        exact M
+  rw [hW.facts] at facts
+  refine ⟨w.supply batch, rfl, ?_, selected, hsubS, facts, hcover, fun n hn => ?_, ?_, fun n hn => ?_, ?_, ?_⟩
+  · intro n _
+    rw [evalAll_supply w _ _ hfresh]
   · rw [hevalSt]
   · rw [hheld]
     exact hresult.content
@@ -1877,42 +1935,25 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
       obtain ⟨s0, tag⟩ := c
       obtain ⟨hav, _⟩ := hsrc s0 tag hcm u hu
       obtain ⟨e, ty, W0, he, hvalid, hty, hW0, hmatch, hbind⟩ := available_selection hsel hav
-      -- The referent's parameter is a reference the call passes.
-      have hkey : ∃ r, (u.root, r) ∈ info.refs := by
-        have hroots : e ∈ result :: params := List.mem_of_find?_eq_some he
-        have hname : e.name = u.root := by simpa using List.find?_some he
-        have hnowned : ∀ x, e.held ≠ .owned x := by
-          intro x hx
-          rw [hx] at hmatch
-          exact hmatch
-        rcases List.mem_cons.1 hroots with h | h
-        · rw [h, hheld] at hnowned
-          exact absurd rfl (hnowned W)
-        · obtain ⟨_, h1 | h1⟩ := hargs.2.2 e h
-          · obtain ⟨x, w0, _, h2, _⟩ := h1
-            exact absurd h2 (hnowned w0)
-          · obtain ⟨r, _, h2, _⟩ := h1
-            rw [hname] at h2
-            exact ⟨r, mem_of_lookup _ h2⟩
-      obtain ⟨r, hrm⟩ := hkey
-      rcases hmapped u.root (st.canon r) (List.mem_map.2 ⟨(u.root, r), hrm, rfl⟩) with h | ⟨h, target, F, M⟩
-      · have h1 := mem_reqs.2 ⟨huR, rfl, hsel⟩
-        rw [h at0] at h1
-        cases h1
-      · obtain ⟨e0, h1, h2, h3⟩ := F.entry
-        have he0 : e = e0 := Option.some.inj (he.symm.trans h1)
-        subst he0
-        have hty0 : ty = target := Option.some.inj (hty.symm.trans h3)
-        subst hty0
-        subst h2
-        have hW1 : captureContents ((fun b : Bool => if b then a.store else a'.store) at0) e.held = some W0 := by
-          cases at0 <;> exact hW0
-        obtain ⟨e', h4, h5⟩ := selection_agrees (S := fun b : Bool => if b then a.store else a'.store) (target := ty) hs k3 huR
-          hsel hy hW1 hmatch hbind M (fun _ h => nomatch h) a'.entry a'.store a'.history
-        unfold ReadUse.Agrees
-        rw [hsel, hy]
-        refine ⟨e, ty, e', he, hvalid, hty, h4, ?_⟩
-        cases at0 <;> exact h5
+      have M := selected u huR at0 hsel e ty he hty (by
+        intro x hx
+        rw [hx] at hmatch
+        exact hmatch)
+      have hW1 : captureContents ((fun b : Bool => if b then a.store else a'.store) at0) e.held = some W0 := by
+        cases at0 <;> exact hW0
+      obtain ⟨e', h4, h5⟩ := selection_agrees (S := fun b : Bool => if b then a.store else a'.store) (target := ty) hs k3 huR
+        hsel hy hW1 hmatch hbind M (fun _ h => nomatch h) a'.entry a'.store a'.history
+      unfold ReadUse.Agrees
+      rw [hsel, hy]
+      refine ⟨e, ty, e', he, hvalid, hty, h4, ?_⟩
+      cases at0 <;> exact h5
+/-- **The reads of a call's continuation agree with the frame of its return**
+(`CallReadMapAgrees`), where the transfers keep states well formed. -/
+theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by
+  intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep names
+  obtain ⟨w', _, _, _, _, _, agrees⟩ :=
+    returned_reads htr hrow σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep names
+  exact ⟨w', agrees⟩
 
 end CallReads
 
