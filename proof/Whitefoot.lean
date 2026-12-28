@@ -1604,6 +1604,7 @@ import Whitefoot.DescribeProof.Forms.SecondValues
 import Whitefoot.DescribeProof.Forms.ListStages
 import Whitefoot.DescribeProof.Forms.ListObjects
 import Whitefoot.DescribeProof.Forms.ListDelivery
+import Whitefoot.DescribeProof.Forms.ListReady
 import Whitefoot.DescribeProof.Forms.ListArguments
 import Whitefoot.DescribeProof.Forms.Holes
 import Whitefoot.DescribeProof.Forms.Eaten
