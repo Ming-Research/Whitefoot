@@ -5,77 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  historical:
-    runs-on: ubuntu-24.04
-    env:
-      CARGO_PROFILE_GATE_LTO: 'off'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          path: trial
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          path: old
-          ref: 2137ff44edd2aa7f81d1d39cd039ffb60cd56b09
-      - name: Prepare original source and shared observer
-        working-directory: old
-        env:
-          MEASURE_CANDIDATE: ${{ github.workspace }}/old
-          MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
-        run: |
-          d=$(python3 -B .github/measure-firn.py source firn-test)
-          echo "FIRN=$d" >> "$GITHUB_ENV"
-          grep '^firn-test ' .github/measure-programs.pin
-          sed -n '/^          fn scan(/,/^          WF$/p' ../trial/.github/workflows/tmp-termination.yml | sed '$d;s/^          //' > "$RUNNER_TEMP/finite.wf"
-          sed 's/at + 1_u64/at + 0_u64/;s@n / 2_u64@n@' "$RUNNER_TEMP/finite.wf" > "$RUNNER_TEMP/stuck.wf"
-          k=compiler/src/semantic/kernel
-          cp "../trial/$k/sources/study.rs" "$k/sources/"
-          sed -n '/^    if std::env::var("WF_STUDY")/,/^    }$/p' "../trial/$k/sources.rs" > "$RUNNER_TEMP/hook"
-          sed -i '/^pub(crate) mod separations;/a pub(crate) mod study;' "$k/sources.rs"
-          sed -i '/let (sources, _) = judge_state(.*shortcuts)?;/r '"$RUNNER_TEMP/hook" "$k/sources.rs"
-          cp ../trial/.github/termination-visitor.rs compiler/src/driver/tests/termination_visitor.rs
-          sed -i '/let executable_nominals = self.types.view.nominals.clone();/r ../trial/.github/termination-inventory.rs' compiler/src/semantic/check.rs
-          echo 'mod termination_visitor;' >> compiler/src/driver/tests.rs
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: Check active verdict and observe side-by-side obligations
-        working-directory: old
-        env:
-          WF_CENSUS: '1'
-        run: |
-          perl .github/run-check.pl trial cargo test --manifest-path compiler/Cargo.toml --profile gate --offline --locked --lib termination_visitor --no-run
-          for case in finite stuck firn; do
-            for mode in off on; do
-              log="$RUNNER_TEMP/$case-$mode"
-              status=0
-              assignments='scan:loop:p0-l0;halve:call:p0'
-              if [ "$case" = firn ]; then assignments=''; fi
-              WF_INPUT="$case" WF_STUDY="$mode" WF_MEASURES="$assignments" perl .github/run-check.pl trial cargo test --manifest-path compiler/Cargo.toml --profile gate --offline --locked --lib termination_visitor -- --nocapture > "$log" 2>&1 || status=$?
-              tail -10 "$log"
-              echo "$case $mode exit $status"
-              test "$status" = 0
-              grep -q '1 passed' "$log"
-              grep '^STUDY ' "$log" | sort > "$log.rows" || test ! -s "$log.rows"
-            done
-            test ! -s "$RUNNER_TEMP/$case-off.rows"
-          done
-          for case in finite stuck; do
-            result=Proved
-            if [ "$case" = stuck ]; then result=Refuted; fi
-            printf 'STUDY halve call %s\nSTUDY scan loop %s\n' "$result" "$result" | diff -u - "$RUNNER_TEMP/$case-on.rows"
-          done
-          grep '^VIEW ' "$RUNNER_TEMP/firn-on" | awk '{view[$3]++; loops[$3]+=$5; edges[$3]+=$6; gaps[$3]+=$7} END {for (v in view) print v,view[v],loops[v],edges[v],gaps[v]}' | sort -k2rn | head -35
-          grep -E '^VIEW [^ ]+ [^ ]+ (eval|drive|resume|start|iterator_call) ' "$RUNNER_TEMP/firn-on" | head -40
-          grep -qE '^VIEW [^ ]+ [^ ]+ eval ' "$RUNNER_TEMP/firn-on"
-          grep '^UNAVAILABLE ' "$RUNNER_TEMP/firn-on" | head -10
-          grep '^BEGIN_GRAPH ' "$RUNNER_TEMP/firn-on" | sort -k2rn | head -8
-          grep '^BODY .*\.eval ' "$RUNNER_TEMP/firn-on" | cut -c1-190 | head -8
-          perl .github/run-check.pl trial python3 ../trial/.github/termination-pilot.py old
-      - uses: actions/upload-artifact@v7
-        with:
-          name: old
-          path: ${{ runner.temp }}/old.json
   comparisons:
     runs-on: ubuntu-24.04
     env:
@@ -134,88 +63,14 @@ jobs:
           for case in finite stuck; do
             diff -u "$RUNNER_TEMP/$case.expected" "$RUNNER_TEMP/$case-on.rows"
           done
-      - name: Switched module views
+      - name: Candidate domain and boundary controls
+        run: perl .github/run-check.pl trial python3 .github/termination-controls.py
+
+      - name: Inspect the original progress dependencies
         env:
           MEASURE_CANDIDATE: ${{ github.workspace }}
           MEASURE_CACHE_ROOT: ${{ runner.temp }}/sources
-          WF_CENSUS: '1'
-          WF_MEASURES: ''
         run: |
           d=$(python3 -B .github/measure-firn.py source firn-test)
-          for mode in off on; do
-            log="$RUNNER_TEMP/firn-$mode"
-            status=0
-            WF_STUDY="$mode" perl .github/run-check.pl trial compiler/target/gate/whitefootc --graph "$d/firn/modules.wfg" --check-modules --cache "$RUNNER_TEMP/cache-$mode" > "$log" 2>&1 || status=$?
-            echo "$mode exit $status"
-            test "$status" = 1
-            grep -E 'error\[|rejected:' "$log" | sort > "$log.errors"
-            head -14 "$log.errors" | cut -c1-190
-            test -s "$log.errors"
-          done
-          diff -u "$RUNNER_TEMP"/firn-{off,on}.errors
-          for mode in off on; do
-            log="$RUNNER_TEMP/entry-$mode"
-            status=0
-            WF_STUDY="$mode" perl .github/run-check.pl trial compiler/target/gate/whitefootc --graph "$d/firn/modules.wfg" --check --entry firn --cache "$RUNNER_TEMP/entry-cache-$mode" > "$log" 2>&1 || status=$?
-            test "$status" = 1
-            grep 'error\[' "$log" | sort > "$log.errors"
-            head -1 "$log.errors"
-          done
-          diff -u "$RUNNER_TEMP"/entry-{off,on}.errors
-          perl .github/run-check.pl trial python3 .github/termination-pilot.py new
-      - uses: actions/upload-artifact@v7
-        with:
-          name: new
-          path: ${{ runner.temp }}/new.json
-      - name: Candidate examples
-        if: always()
-        env:
-          WF_CENSUS: '1'
-          WF_STUDY: 'on'
-          WF_MEASURES: ''
-        run: |
-          p=research/investigations/termination/examples
-          out="$RUNNER_TEMP/controls"
-          mkdir "$out"
-          cp -R "$p/callback" "$out/recursive"
-          cp "$out/recursive/client-recursive.wf.in" "$out/recursive/client.wf"
-          for name in service finite unmeasured atomic-loop callback recursive; do
-            args=("$p/$name.wf")
-            if [ "$name" = callback ]; then args=(--graph "$p/callback/modules.wfg" --entry callback); fi
-            if [ "$name" = recursive ]; then args=(--graph "$out/recursive/modules.wfg" --entry callback); fi
-            status=0
-            perl .github/run-check.pl trial compiler/target/gate/whitefootc --check "${args[@]}" > "$out/$name.out" 2>&1 || status=$?
-            echo "$name exit $status"
-            if [ "$status" != 0 ]; then tail -10 "$out/$name.out" | cut -c1-240; exit 1; fi
-          done
-          perl .github/run-check.pl trial python3 .github/termination-pilot.py controls
-      - name: Candidate domain and boundary controls
-        run: perl .github/run-check.pl trial python3 .github/termination-controls.py
-      - name: Source census
-        if: always()
-        env:
-          WF_CENSUS: '1'
-          WF_MEASURES: ''
-        run: |
-          perl .github/run-check.pl trial cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus termination_census --no-run
-          for mode in off on; do
-            log="$RUNNER_TEMP/$mode"
-            status=0
-            WF_STUDY="$mode" perl .github/run-check.pl trial cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus termination_census -- --nocapture > "$log" 2>&1 || status=$?
-            tail -12 "$log" | cut -c1-250
-            echo "$mode exit $status"
-            test "$status" = 0
-            grep -q '1 passed' "$log"
-          done
-          perl .github/run-check.pl trial python3 .github/termination-report.py "$RUNNER_TEMP/off" "$RUNNER_TEMP/on"
-  compare:
-    needs: [historical, comparisons]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          path: ${{ runner.temp }}/results
-      - run: perl .github/run-check.pl trial python3 .github/termination-pilot.py compare "$RUNNER_TEMP/results/old/old.json" "$RUNNER_TEMP/results/new/new.json"
+          cd "$d/firn"
+          grep -nRE -A24 '^fn (eviction_draw|add_all|class_match|clear_args|held_randomkey|save_schedule|protocol_to_lua)\b' --include='*.wf' . | cut -c1-190

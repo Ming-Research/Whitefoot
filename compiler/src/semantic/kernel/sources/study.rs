@@ -159,6 +159,7 @@ fn scalar_loop(state: &mut State<'_>, f: &CheckedFunction, head: Point,
         if One::new(Shortcuts::On).contradictory(state, end)? { return Ok("!".into()) }
         inputs.push((end, state.edge_facts(EdgeId { from, slot: 0 })?));
     }
+    let mut changed = vec![];
     for (index, r) in form.analysis.roots.iter().enumerate() {
         let IrRootKey::Storage(CheckedPlaceRoot::Binding(id)) = r.key else { continue };
         let scalar = matches!(form.analysis.types[r.ty.index()], CheckedType::Integer(_));
@@ -187,6 +188,7 @@ fn scalar_loop(state: &mut State<'_>, f: &CheckedFunction, head: Point,
             if signs.contains(['+','-']) { answers.push(format!("{}{suffix}:{signs}", id.0)); }
             continue
         }
+        changed.push((id.0,key.clone()));
         let Some(old) = state.value_of(head, &Read { root: key.clone(), steps: vec![],
             version: Version::AtPoint, domain: DomainSide::ProvedBefore })? else { continue };
         let mut signs = String::new();
@@ -195,6 +197,19 @@ fn scalar_loop(state: &mut State<'_>, f: &CheckedFunction, head: Point,
             signs.push_str(&directions(state, *end, facts, old, new)?);
         }
         if signs.contains(['+','-']) { answers.push(format!("{}:{signs}", id.0)); }
+    }
+    if std::env::var("WF_SUM").as_deref()==Ok(&f.name) {
+        for (i,(left,x)) in changed.iter().enumerate() {
+            for (right,y) in &changed[i+1..] {
+                for (end,facts) in &inputs {
+                    let mut terms=|at| Ok::<Terms,StateFailure>(vec![
+                        (value(state,x.clone(),at,Version::AtPoint)?,-1),
+                        (value(state,y.clone(),at,Version::AtPoint)?,-1)]);
+                    let pair=(terms(head)?,terms(*end)?);
+                    eprintln!("SUM {} {left} {right} {}",f.name,compare(state,*end,facts.clone(),vec![pair])?);
+                }
+            }
+        }
     }
     Ok(answers.join(","))
 }

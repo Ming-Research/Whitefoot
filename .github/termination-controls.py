@@ -283,5 +283,26 @@ for client in ['client.wf','client-recursive.wf.in']:
     exact={'STUDY apply call Refuted','STUDY apply_smaller call Proved','STUDY visit_smaller call Proved'}
     if client.endswith('.in'): exact.add('STUDY visit_client call Proved')
     require(client,p.returncode==0 and exact==got)
+def repair(label,source):
+    rows=check(label,source)
+    result=api['analyse']('probe',{'probe/'+label:list(api['graphs'](rows))})
+    print(label,sorted(result['needed']),sorted(result['needed']-result['assigned']))
+    return result['failures']
+
+clock=Path('tests/programs/crossed_statements.wf').read_text()
+require('clock original',len(repair('deadline',clock))==5)
+require('clock capped',not repair('deadline-capped',clock.replace('loop @run {','for @run (attempt in 0_u64..1024_u64) {',1)))
+scan=Path('tests/programs/unit_set.wf').read_text()
+require('cursor original',bool(repair('cursor',scan)))
+guarded=scan.replace('    set next = map_scan::<unit>(map: map, cursor: next, count: 0_u64, keys: keys);','''    let end = map_scan::<unit>(map: map, cursor: next, count: 0_u64, keys: keys);
+    if end <= next {
+      break;
+    }
+    set next = end;''')
+require('cursor guarded',not repair('cursor-guarded',guarded))
+os.environ['WF_SUM']='measure_key_set'
+for line in check('memory',Path('tests/programs/memory_statistics.wf').read_text()):
+    if line.startswith('SUM '): print(line)
+
 print('problems',problems)
 assert not problems
