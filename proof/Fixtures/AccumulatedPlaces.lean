@@ -384,7 +384,8 @@ def Accepted.problem (a : Accepted) : Option String :=
         let m := SoloMember.iteration a.first
         let c := MemberCtx.of DerivedSites.params a.source f [] m
         let gaps := m.unproved c.prm c.src f (soloCode c.prm c.src f [m])
-        s!"ready {d.ready f.name}, proved {c.proved}, gaps {gaps}, types {reprStr (c.tys.map fun x => (x.1, x.2.text))}"
+        let types := c.tys.map fun (x : String × MT) => (x.1, x.2.text)
+        s!"ready {d.ready f.name}, proved {c.proved}, gaps {gaps}, types {reprStr types}"
     some s!"{a.name}: no site, {why}"
   else
     let got := (s.cells DerivedSites.params a.source).map fun c => (told c, c.how.key)
