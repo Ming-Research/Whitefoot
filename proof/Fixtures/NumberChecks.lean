@@ -116,20 +116,20 @@ theorem at_sound {s : Store} {t : RefTarget} {path : SPath} {ver : String} {w : 
 the reference finds its target. -/
 def found (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref : String) (path : SPath) (w : EntriesWord) : Bool :=
   referenceValid st a v ref && resolves st v a.store ref && (target st v ref).any fun t =>
-    decide (t.capture ≠ .plain) && decide (InputsKept st t.cond) && t.entriesLength &&
+    decide (t.capture ≠ .plain) && decide (InputsKept st t.cond) &&
       (t.capture.isRun || t.capture.isSaved || decide (t.projection = st.projectionOf t.root)) &&
       (st.rootVer t.root).any fun ver => at_ st v a.store ref t path ver w
 
 theorem found_sound {path : SPath} {w : EntriesWord} (h : found st a v ref path w = true) :
-    TargetKept σ st v ref ∧ ∃ t ver, t.entriesLength = true ∧ NumberFound st a v ref path t ver w := by
+    TargetKept σ st v ref ∧ ∃ t ver, NumberFound st a v ref path t ver w := by
   unfold found at h
   rw [Bool.and_eq_true, Bool.and_eq_true] at h
   obtain ⟨⟨valid, resolved⟩, source⟩ := h
   obtain ⟨t, sel, h⟩ := (Option.any_eq_true _ _).1 source
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨other, kept⟩, number⟩, recorded⟩, version⟩ := h
+  obtain ⟨⟨⟨other, kept⟩, recorded⟩, version⟩ := h
   obtain ⟨ver, version, place⟩ := (Option.any_eq_true _ _).1 version
-  refine ⟨fun t' one => ?_, t, ver, number, target_one sel, valid, resolves_sound resolved, of_decide_eq_true other,
+  refine ⟨fun t' one => ?_, t, ver, target_one sel, valid, resolves_sound resolved, of_decide_eq_true other,
     fun run saved => ?_, at_sound version place⟩
   · rw [target_one sel] at one
     cases one

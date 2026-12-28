@@ -256,9 +256,9 @@ theorem read_through (laws : StateLaws setting) {st : State setting} {a : Arriva
   unfold readable at h
   rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨well, formed⟩, found⟩, got⟩, fits⟩ := h
-  obtain ⟨kept, t, ver, number, found⟩ := NumberChecks.found_sound found
+  obtain ⟨kept, t, ver, found⟩ := NumberChecks.found_sound found
   have is : PlaceAt.IsNumber { root := none, path := [], through := some "held" } st a v w :=
-    ⟨rfl, rfl, "held", rfl, t, ver, number, found⟩
+    ⟨rfl, rfl, "held", rfl, t, ver, found⟩
   refine ⟨.inr ⟨w, rfl, rfl, is⟩, fun t number other => scalar_immutable number other, ?_⟩
   refine number_place_read laws (q := { root := none, path := [], through := some "held" }) (name := "count") well rfl
     formed got fun u eq _ => ?_

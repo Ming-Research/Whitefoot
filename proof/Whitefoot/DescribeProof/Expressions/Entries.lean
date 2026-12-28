@@ -107,14 +107,22 @@ theorem number_range {src : RangeSource} {base : Option Place} {parent : Option 
           | none => simp [RangeSource.numberAtMap, steps, view] at at_
           | some w' =>
             cases parent <;> simp [RangeSource.numberAtMap, steps, view, Option.bind_eq_some_iff] at at_ <;> grind
-  unfold RangeSource.number RangeSource.numberFor at found
-  split at found
-  · exact atMap found
+  unfold RangeSource.number RangeSource.numberUnder at found
+  rcases StateProof.Growing.orElse_cases found with found | found
+  · unfold RangeSource.numberFor at found
+    split at found
+    · exact atMap found
+    · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨u, here, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨⟨_, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
+      exact ⟨⟨u, here⟩, (atMap found).2⟩
   · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨u, here, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨⟨_, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
+    obtain ⟨⟨_, _, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
     exact ⟨⟨u, here⟩, (atMap found).2⟩
 
 /-- No path leads from a selection to its length to write there. -/
