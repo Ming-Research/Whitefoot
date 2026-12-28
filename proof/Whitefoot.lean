@@ -1766,6 +1766,8 @@ import Whitefoot.DescribeProof.Expressions.PlaceSteps
 import Whitefoot.DescribeProof.Expressions.OffsetReads
 import Whitefoot.DescribeProof.Expressions.PayloadVariants
 import Whitefoot.DescribeProof.Expressions.StoresLeft
+import Whitefoot.DescribeProof.Expressions.PlaceOffsets
+import Whitefoot.DescribeProof.Expressions.StepWalks
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

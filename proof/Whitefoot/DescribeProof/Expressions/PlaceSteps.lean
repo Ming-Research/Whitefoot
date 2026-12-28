@@ -29,11 +29,11 @@ def TakesPart (prm : RowParams) (src : Source) (idx : String → Option Int) (w 
   | .field f, p => ∃ o t i, s.kids = [.leaf o, .leaf t] ∧ wildStep s = some (.field f) ∧ prm.step src s = some i ∧ p = [i]
   | .payload v f, p => ∃ o t o' t' i, s.kids = [.leaf o, .leaf t, .leaf o', .leaf t'] ∧
       wildStep s = some (.payload v f) ∧ prm.step src s = some i ∧ p = [i]
-  | .index x, p => ∃ o pr ks more sub, ∃ z h c : Nat, s.kids = .leaf o :: .node pr ks :: more ∧
+  | .index x, p => ∃ o pr ks more sub, ∃ z h c : Int, s.kids = .leaf o :: .node pr ks :: more ∧
       wildStep s = some (.index "*") ∧ hasNode s.kids "range_tail" = false ∧ prm.subscript src s = some sub ∧
-      idx x = some (z : Int) ∧
+      idx x = some z ∧
       (sub.reads = true → w.at? [Layout.head] = some (.int 64 false h) ∧ w.at? [Layout.cap] = some (.int 64 false c)) ∧
-      (sub.reads = false → h = 0 ∧ c = 0) ∧ p = Layout.slotPath (sub.slot h c z)
+      (sub.reads = false → h = 0 ∧ c = 0) ∧ p = Layout.slotPath (sub.slot h.toNat c.toNat z.toNat)
 
 /-- The row takes the steps of a place, the acts' `path`, from the value `w` to its part
 at `q`. -/
@@ -44,12 +44,12 @@ def RowLeads (prm : RowParams) (src : Source) (idx : String → Option Int) : Ow
 
 /-! ## What the value has to be -/
 
-/-- What acceptance settles of a step from a value of the type `ty`: a subscript is below
-the value's length, and a payload step names the variant the value has. -/
+/-- What acceptance settles of a step from a value of the type `ty`: a subscript is an
+offset below the value's length, and a payload step names the variant the value has. -/
 def StepHolds (σ : StateSetting) (idx : String → Option Int) (w : Owned) (ty : σ.Ty) : SStep → Prop
   | .field _ => True
   | .payload v _ => ∃ vs, σ.variants ty = some vs ∧ w.tag?.isSome = true ∧ indexIn v vs = w.tag?
-  | .index x => ∀ z n, idx x = some z → σ.measure ty "len" w = some n → z < n
+  | .index x => ∀ z, idx x = some z → 0 ≤ z ∧ ∀ n, σ.measure ty "len" w = some n → z < n
 
 /-- The same of each step of a path, from the value the steps before it lead to. -/
 def StepsHold (σ : StateSetting) (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (path : SPath) : Prop :=
@@ -180,7 +180,7 @@ theorem row_step (measures : ∀ s how, prm.measure src s = some how → prm.ste
     rw [plain] at here
     simp only [Bool.false_eq_true, ↓reduceIte] at here
     obtain ⟨n, h', c', long, stored, fixed, slots⟩ := here w typed
-    have same : h' = h ∧ c' = c := by
+    have same : h' = h.toNat ∧ c' = c.toNat := by
       cases kind : sub.reads with
       | true =>
         obtain ⟨a, b⟩ := stored kind
@@ -194,8 +194,11 @@ theorem row_step (measures : ∀ s how, prm.measure src s = some how → prm.ste
         obtain ⟨rfl, rfl⟩ := unread kind
         exact ⟨rfl, rfl⟩
     obtain ⟨rfl, rfl⟩ := same
+    obtain ⟨start, below⟩ := holds z offset
+    obtain ⟨z, rfl⟩ := Int.eq_ofNat_of_zero_le start
+    rw [Int.toNat_natCast]
     have below : z < n := by
-      have := holds z n offset long
+      have := below n long
       omega
     obtain ⟨k, slot, path⟩ := slots z below
     cases element : σ.element ty with
