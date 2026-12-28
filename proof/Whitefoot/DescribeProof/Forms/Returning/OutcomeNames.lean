@@ -26,7 +26,7 @@ private theorem word_source {x : String} (word : Word x) (q : SPos) : ¬ RootTyp
   exact word.2 hy
 
 private theorem lets_source : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env : List (String × String)),
-    (∀ s ∈ ss, Each Derived s) → SourceNames env → SourceNames (letsBefore ss b j i env)
+    (∀ s ∈ ss, Each RootTypes.Derived s) → SourceNames env → SourceNames (letsBefore ss b j i env)
   | [], _, _, _, _, _, names => by rw [letsBefore]; exact names
   | s :: rest, b, j, i, env, trees, names => by
     rw [letsBefore]
@@ -36,12 +36,12 @@ private theorem lets_source : ∀ (ss : List Tree) (b : SPos) (j i : Nat) (env :
       intro x mem
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 mem
       exact word_source ((after_wrote y (List.mem_reverse.1 hy)).free
-        (down_stmt (each_down Derived) (trees s List.mem_cons_self))) _
+        (down_stmt (each_down RootTypes.Derived) (trees s List.mem_cons_self))) _
     · exact names
 
 private theorem scope_source {keeps : Tree → SPos → List (String × String)} (extras : ∀ s q, SourceNames (keeps s q)) :
     ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
-      (∀ s ∈ ss, Each Derived s) → SourceNames env → SourceNames (scopeIn keeps ss b pos env)
+      (∀ s ∈ ss, Each RootTypes.Derived s) → SourceNames env → SourceNames (scopeIn keeps ss b pos env)
   | [], _, _, _, _, names => by rw [scopeIn]; exact names
   | [i], ss, b, env, trees, names => by rw [scopeIn]; exact lets_source ss b 0 i env trees names
   | i :: k :: rest, ss, b, env, trees, names => by
@@ -53,12 +53,12 @@ private theorem scope_source {keeps : Tree → SPos → List (String × String)}
       have bound : SourceNames (boundIn s k (b ++ [i, k])) := by
         intro x mem
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 mem
-        exact word_source ((in_wrote y (List.mem_reverse.1 hy)).free (down_stmt (each_down Derived) tree)) _
+        exact word_source ((in_wrote y (List.mem_reverse.1 hy)).free (down_stmt (each_down RootTypes.Derived) tree)) _
       have inside := source_append bound (source_append (extras s (b ++ [i])) before)
       split
       · next block at_ =>
         exact scope_source extras rest block _ _
-          (down_blocks (each_down Derived) tree block (List.mem_of_getElem? at_)) inside
+          (down_blocks (each_down RootTypes.Derived) tree block (List.mem_of_getElem? at_)) inside
       · exact inside
     · exact before
 
@@ -86,7 +86,6 @@ theorem machine_before {R : Reader} {src : SourceProgram} {fn : SourceFn} (reads
     obtain ⟨name, hn, rfl⟩ := List.mem_map.1 hy
     rintro ⟨w, _, q, eq⟩
     exact param_binder reads mem (List.mem_reverse.1 hn) w q eq
-
 
 /-- The rewritten statement keeps the three tokens before the initializer.
 Only the operand inside the initializer may have changed. -/
@@ -117,12 +116,14 @@ theorem propagation_shape {R : Reader} {src : SourceProgram} {fn : SourceFn} {po
     have p := shaped_text paren_formed shaped eq
     rw [low] at p
     cases p
-  have expr : (g r).kids.find? (·.prod == "expr") = some e := by
-    simpa [propagated?, tree, Tree.kids, Tree.prod, right] using passed
-  refine ⟨k, x, o, g r, tree, right, expr, ?_, ?_, after, ?_, ?_⟩
+  obtain ⟨ks, rhs⟩ := node_of right (by decide)
+  rw [rhs] at tree
+  have expr : ks.find? (·.prod == "expr") = some e := by
+    simpa [propagated?, tree, Tree.kids, Tree.prod] using passed
+  refine ⟨k, x, o, .node "propagate_let_rhs" ks, tree, rfl, expr, ?_, ?_, after, ?_, ?_⟩
   · simp [tree, formOf, low, paren]
-  · simp [tree, valueForm?, Tree.kids, Tree.prod, right]
-  · simp [tree, rowExprs, Tree.kids, Tree.prod, right, letRights, expr]
+  · simp [tree, valueForm?, Tree.kids, Tree.prod]
+  · simpa [tree, rowExprs, Tree.kids, Tree.prod, letRights] using expr
   · intro y hy
     have result : y = hiddenName "result" pos := taken_slot hy
     subst y
