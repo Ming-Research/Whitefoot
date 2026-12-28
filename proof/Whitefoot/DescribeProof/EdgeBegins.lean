@@ -20,16 +20,13 @@ open StateProof RootsMade FormalsApart
 
 variable {R : Reader} {src : SourceProgram}
 
-/-- Around a call of an accepted program: the acts before it are those of a transfer
-and are formed, the states before and after it are well formed, and the one after has
-the roots of the one before. -/
-theorem call_continues (know : RunsKnown R src) (accepts : R.Accepts src) {q p : SPt}
+/-- The first transfer and the call itself are formed. The second
+transfer uses the latter fact at its own starting state. -/
+theorem call_transfer (know : RunsKnown R src) (accepts : R.Accepts src) {q p : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after) (state : R.stateAt src p = some S) :
     (p, some S, before) ∈ (R.symbolic src).transfers (R.derives src) ∧ S.actsFormed before = true ∧
-      (S.applyAll before).WellFormed = true ∧
-      (callContinuation (R.setting src) (S.applyAll before) info).WellFormed = true ∧
-      RootsFrom (S.applyAll before) (callContinuation (R.setting src) (S.applyAll before) info) := by
+      info.formedIn (S.applyAll before) = true := by
   have at_ : stateAt (R.symbolic src) (R.derives src) p = some S := state
   have mem := HeaderCounters.into_mem into (by intro is; cases is)
   have reached : q ∈ topo (R.symbolic src).table :=
@@ -47,6 +44,19 @@ theorem call_continues (know : RunsKnown R src) (accepts : R.Accepts src) {q p :
     unfold SrcCode.transfers
     dsimp only
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, mem, List.mem_cons_self⟩))
+  exact ⟨edge, formedBefore, formedCall⟩
+
+/-- Around a call of an accepted program: the acts before it are those of a transfer
+and are formed, the states before and after it are well formed, and the one after has
+the roots of the one before. -/
+theorem call_continues (know : RunsKnown R src) (accepts : R.Accepts src) {q p : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after) (state : R.stateAt src p = some S) :
+    (p, some S, before) ∈ (R.symbolic src).transfers (R.derives src) ∧ S.actsFormed before = true ∧
+      (S.applyAll before).WellFormed = true ∧
+      (callContinuation (R.setting src) (S.applyAll before) info).WellFormed = true ∧
+      RootsFrom (S.applyAll before) (callContinuation (R.setting src) (S.applyAll before) info) := by
+  obtain ⟨edge, formedBefore, formedCall⟩ := call_transfer know accepts into state
   have grown := (Identities.acts_ok know.laws before S (know.states _ _ state) formedBefore).2
   have called :=
     ((transfersExtend _ (R.derives src) know.laws).2.2.2.2.1 (S.applyAll before) info grown formedCall).2

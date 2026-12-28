@@ -302,7 +302,7 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
   cases leads'
   rw [evalAll_supply v st batch fresh] at selects'
   have selected := selects'.symm.trans selects
-  rw [own]
+  rw [own.1]
   exact selected
 
 /-- A run taken of what another reference refers to is taken, and names the run the

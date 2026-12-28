@@ -895,10 +895,10 @@ def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalA
     | _, _, _ => []
 
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`), its join inputs are recorded, and steps of types lead to each place it holds from
-one it is taken from (`rootSpots`). The target of a reference that a loop's header saved
-says only that it lies somewhere below, so without the steps a write could pass that
-follows one of a whole variant above the place. -/
+a binding does (`SelectedSource`), its join inputs are recorded (`InputsKept`), and steps
+of types lead to each place it holds from one it is taken from (`rootSpots`). The target
+of a reference that a loop's header saved says only that it lies somewhere below, so
+without the steps a write could pass that follows one of a whole variant above the place. -/
 def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
     st.tyOf (st.canon ref) = some t → σ.referent t = some ty →

@@ -64,28 +64,29 @@ theorem under_led (laws : StateLaws σ) {s : Store} {idx : String → Option Int
       some (⟨z.root, z.path ++ x.1⟩ : Place)) = some p)
     (there : ∃ w, ownedAt s z = some w ∧ σ.typed w el = true) :
     ∃ q tq, p = z.below q ∧ TypeLeads σ (tagsAt s z) el q tq ∧ pathTy σ el tail = some tq ∧
-      (ownedAt s p).isSome = true := by
+      (∃ x, ownedAt s p = some x ∧ typedHeld σ (.owned x) tq = true) := by
   obtain ⟨w, at_, typed⟩ := there
   cases he : tail.isEmpty with
   | true =>
     rw [he, ite_eq_left rfl] at sel
     obtain rfl := Option.some.inj sel
     obtain rfl := List.isEmpty_iff.1 he
-    exact ⟨[], el, (PlacesSeen.below_nil z).symm, .nil _ _, rfl, by rw [at_]; rfl⟩
+    exact ⟨[], el, (PlacesSeen.below_nil z).symm, .nil _ _, rfl, w, at_, typedHeld_of_typed laws typed⟩
   | false =>
     rw [he, ite_eq_right Bool.false_ne_true, at_, Option.bind_some] at sel
     obtain ⟨⟨q, tq⟩, walk, eq⟩ := Option.bind_eq_some_iff.1 sel
     obtain rfl := Option.some.inj eq
     refine ⟨q, tq, rfl, by rw [tagsAt_owned at_]; exact leads_of_walk tail w el tq q walk, walk_type walk, ?_⟩
     rw [ownedAt_suffix, at_]
-    exact walk_present laws tail w el tq q typed walk
+    obtain ⟨x, there⟩ := Option.isSome_iff_exists.1 (walk_present laws tail w el tq q typed walk)
+    exact ⟨x, there, typedHeld_of_typed laws (laws.parts idx w el tail q tq x typed walk there)⟩
 
 /-- The place a path selects through a reference to values of its type lies below one of
 the places the reference holds, by steps of types. -/
 theorem selected_led (laws : StateLaws σ) {s : Store} {idx : String → Option Int} {rty : σ.Ty} {h : Held} {path : SPath}
     {p : Place} (sel : selectedPlace σ s idx rty h path = some p) (there : ReferentThere σ s rty h) :
     ∃ z ∈ h.typedPlaces rty, ∃ q tq, p = z.1.below q ∧ TypeLeads σ (tagsAt s z.1) z.2 q tq ∧
-      pathTy σ rty path = some tq ∧ (ownedAt s p).isSome = true := by
+      pathTy σ rty path = some tq ∧ (∃ x, ownedAt s p = some x ∧ typedHeld σ (.owned x) tq = true) := by
   obtain ⟨w, cap, there⟩ := there
   cases h with
   | owned x => exact nomatch (show (none : Option Owned) = some w from cap)
@@ -574,7 +575,8 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
     obtain ⟨c, rty, hc, hrty, sel⟩ := through_parts goes
     obtain ⟨there, leads, captured⟩ :=
       led s f ready ref path wk ver st a held on v hv cover valid resolves t only c rty hc hrty
-    obtain ⟨z, hz, q2, tq, eqp, way2, pathed, present⟩ := selected_led laws sel there
+    obtain ⟨z, hz, q2, tq, eqp, way2, pathed, _, got, _⟩ := selected_led laws sel there
+    have present : (ownedAt a.store p).isSome = true := by rw [got]; rfl
     obtain ⟨u, hu, q1, eqz, way1⟩ := leads z hz
     have eqp : p = u.1.below (q1 ++ q2) := by
       rw [eqp, eqz]

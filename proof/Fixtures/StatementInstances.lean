@@ -143,7 +143,7 @@ def leadsB (σ : StateSetting) [DecidableEq σ.Ty] : Nat → (Path → Option Na
           (σ.variants ty).any (fun vs => (tags []).isSome && decide (indexIn vn vs = tags [])) &&
             (σ.payloadField ty vn f).any fun x => x.1 == i && leadsB σ n (fun r => tags ([i] ++ r)) x.2 rest el
         | _, _ => false) ||
-    ((σ.element ty).toList ++ (σ.entry ty).toList).any fun mid =>
+    (σ.element ty).any fun mid =>
       decide (q.take ((σ.slotsPath ty).length + 1) =
         σ.toRelSetting.slotPath ty ((q.take ((σ.slotsPath ty).length + 1)).getLast?.getD 0)) &&
       leadsB σ n (fun r => tags (q.take ((σ.slotsPath ty).length + 1) ++ r)) mid
@@ -189,14 +189,12 @@ theorem leadsB_sound : ∀ (n : Nat) (tags : Path → Option Nat) (ty : σ.Ty) (
           obtain ⟨rfl, h⟩ := h
           exact .cons [j] rest mid el (.payload vn f vs j mid names at_ variant.1 variant.2) (ih _ _ _ _ h)
         | _ => exact absurd h Bool.false_ne_true
-    · obtain ⟨mid, member, h⟩ := List.any_eq_true.1 h
+    · obtain ⟨mid, elem, h⟩ := any_some h
       rw [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨slot, h⟩ := h
       have step : TypeStep σ (tags []) ty (q.take ((σ.slotsPath ty).length + 1)) mid := by
         rw [slot]
-        rcases List.mem_append.1 member with elem | entry
-        · exact .slot _ mid (Option.mem_toList.1 elem)
-        · exact .entry _ mid (Option.mem_toList.1 entry)
+        exact .slot _ mid elem
       have way := TypeLeads.cons _ _ mid el step (ih _ _ _ _ h)
       rwa [List.take_append_drop] at way
 
@@ -218,7 +216,7 @@ theorem leadsB_complete
       cases step with
       | field => simp at bound
       | payload => simp at bound
-      | slot | entry => simp [RelSetting.slotPath] at bound
+      | slot => simp [RelSetting.slotPath] at bound
     | succ n =>
       rw [leadsB, Bool.or_eq_true, Bool.or_eq_true]
       cases step with
@@ -238,13 +236,11 @@ theorem leadsB_complete
           (i == i && leadsB σ n (fun r => tags ([i] ++ r)) _ q el)) = true
         rw [ih n (by simpa using bound), beq_self_eq_true, some_, decide_eq_true variant]
         rfl
-      | slot k mid elem | entry k mid elem =>
+      | slot k _ elem =>
         have size : (σ.toRelSetting.slotPath ty k).length = (σ.slotsPath ty).length + 1 := by
           simp [RelSetting.slotPath]
-        refine .inr (List.any_eq_true.2 ⟨mid, ?_, ?_⟩)
-        · apply List.mem_append.2
-          first | exact .inl (Option.mem_toList.2 elem) | exact .inr (Option.mem_toList.2 elem)
-        rw [List.take_left' size, List.drop_left' size]
+        refine .inr ?_
+        rw [elem, List.take_left' size, List.drop_left' size]
         show (decide _ && _) = true
         rw [Bool.and_eq_true, decide_eq_true_eq]
         refine ⟨by simp [RelSetting.slotPath], ih n ?_⟩
@@ -296,7 +292,7 @@ theorem resolvesB_sound {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref
   | [t], one, h =>
     have h : (targetAt σ st v a.store t x ty && decide (InputsKept st t.cond) &&
       (x.typedPlaces ty).all fun y => (rootSpots σ st v a t.root).any fun u => ledB σ a.store u.1 u.2 y.1 y.2) = true := h
-    rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     refine ⟨t, rfl, h.1.1, h.1.2, fun y at_ => ?_⟩
     obtain ⟨u, from_, led⟩ := List.any_eq_true.1 (List.all_eq_true.1 h.2 y at_)
     exact ⟨u, from_, ledB_sound led⟩
@@ -310,11 +306,11 @@ theorem resolvesB_complete
     {h : Held} {t ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (type : st.tyOf (st.canon ref) = some t) (referent : σ.referent t = some ty) : resolvesB st v a ref = true := by
   by_cases none_ : st.holdersOf ref = []
-  · obtain ⟨target, one, leads, kept, led⟩ := holds none_ h t ty content type referent
+  · obtain ⟨target, one, leads, inputs, led⟩ := holds none_ h t ty content type referent
     unfold resolvesB
     rw [content, type, Option.bind_some, referent, one]
     show (_ || (targetAt σ st v a.store target h ty && decide (InputsKept st target.cond) && _)) = true
-    rw [leads, decide_eq_true kept, Bool.true_and, Bool.true_and, Bool.or_eq_true]
+    rw [leads, decide_eq_true inputs, Bool.true_and, Bool.true_and, Bool.or_eq_true]
     refine .inr (List.all_eq_true.2 fun x at_ => ?_)
     obtain ⟨u, from_, way⟩ := led x at_
     exact List.any_eq_true.2 ⟨u, from_, ledB_complete fields payloads way⟩

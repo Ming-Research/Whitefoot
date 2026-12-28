@@ -56,6 +56,12 @@ store at the places a reference selects. -/
 def untyped (prm : RowParams) (text : String) (spoil : Bool := false) : Except String (Nat × List String) := do
   let r ← followRun prm text
   let edges ← r.edges
+  for e in edges do
+    for ((n, now, _, _), act) in e.passed.zip e.acts do
+      match act with
+      | .formRange _ _ _ _ _ (.interval _ _ _ (some _)) _ | .slice .. =>
+        unless act.formedIn now do throw s!"{e.edge}, after {n}: unformed slice"
+      | _ => pure ()
   let judged := edges.flatMap fun e => e.passed.flatMap fun (n, now, b, w) =>
     let memo := evalAll _ w now
     now.roots.filterMap fun (root, ver) => do
@@ -133,7 +139,101 @@ private def grid := [threes, "  let grid = array_filled::<Array<u64, 3>, 2>(valu
 private def editDecl (body : List String) := "fn edit(part: &[Array<u64, 3>], i: u64) -> made: u64 writes(part)" ++
   " contract {\n  requires i < part^.len;\n} {\n" ++ "".intercalate (body.map ("  " ++ · ++ "\n")) ++ "}\n\n"
 
+/-! ## The slots a run argument brings to the callee -/
+
+private def argument (body : List String) (arg : String) := program
+  "fn count(part: &[u64]) -> made: u64 reads(part) {\n  let n = part^.len;\n  return n;\n}\n\n"
+  (body ++ [s!"  let n = count(part: {arg});", "  let g = n;"])
+
+/-- Read the actual parameter at the first point of the callee. Compare the
+captured places with the caller's array offsets as well as checking the slot
+condition of `ArgumentsLed`. Even for an empty run, try its base as an element. -/
+private def entrySlots (text : String) (path offsets : Path) : Except String (Bool × Bool × Bool) := do
+  let r ← followRun DeclaredPlaces.params text
+  let some (k, f) := r.carries.findSome? (fun k =>
+    (atPoint k.prev).bind fun f => if f.point.fn == "count" then some (k, f) else none)
+    | .error "no entry to count"
+  let some fn := r.src.fn? f.point.fn | .error "no function count"
+  let some sig := r.params.entry fn | .error "no signature for count"
+  let [(x, tx, true)] := sig.params | .error "expected one reference parameter"
+  let some ty := (tracedOf r.d).referent tx | .error "no referent type"
+  let a := r.read k f
+  let some p := a.place x | .error "no binding for part"
+  let some (.range b es _) := a.store.get? p | .error "no run in part"
+  let slot := fun (e : Place) => b.covers e && (slotUnder (tracedOf r.d) ty (e.path.drop b.path.length)).isSome
+  let expected := offsets.map fun i => b.toPlace.below [Layout.slots, i]
+  return (b.path == path && es == expected, es.all slot, slot b.toPlace)
+
+#eval expectRun "passing a slice of a run" (· == (true, true, false))
+  (entrySlots (argument [threes, "  let s = &v[0_u64..3_u64];"] "&s^[1_u64..3_u64]") [] [1, 2])
+#eval expectRun "passing a run of the second row" (· == (true, true, false))
+  (entrySlots (argument (grid ++ ["  let rows = &grid[0_u64..2_u64];"]) "&rows^[1_u64][0_u64..1_u64]")
+    [Layout.slots, 1] [0])
+#eval expectRun "passing an empty run" (· == (true, true, false))
+  (entrySlots (argument [threes] "&v[1_u64..1_u64]") [] [])
+
+/-! ## A bound without a contract read of the element -/
+
+private def boundOnly := program
+  ("fn pick(xs: &Array<u64, 3>, i: u64) -> made: u64 pure contract {\n" ++
+   "  requires i < 3_u64;\n} {\n  let slot = &xs^[i];\n  return i;\n}\n\n")
+  [threes, "  let n = pick(xs: &v, i: 1_u64);", "  let g = n;"]
+
+/-- At the formation itself the version and the store must both lead
+to the selected slot. A further field of the integer makes both walks
+fail, which still satisfies `leadsAlike` alone. -/
+private def formations (text : String) : Except String (List (Bool × Bool × Bool)) := do
+  let r ← followRun DeclaredPlaces.params text
+  let some sig := (r.src.fn? "pick").bind r.params.entry | .error "missing signature"
+  unless sig.contract.requires.length == 1 do throw "missing requirement"
+  let edges ← r.edges
+  return edges.flatMap fun e => (e.passed.zip e.acts).filterMap fun ((_, now, a, v), act) => do
+    let .form _ root [.index i] ty none := act | none
+    guard (now.formal? root).isSome
+    let path := [SStep.index i]
+    let bad := path ++ [.field "missing"]
+    let σ := tracedOf r.d
+    return (extentAt σ now v a root path ty none,
+      leadsAlike σ now v a root bad, extentAt σ now v a root bad ty none)
+
+#eval expectRun "a requirement bounds the index without reading the slot"
+  (· == [(true, true, false)]) (formations boundOnly)
+
+/-! ## The parent of a slice -/
+
+private def fromResult := program
+  ("fn upper() -> made: u64 pure contract {\n  ensures made == 2_u64;\n} {\n  return 2_u64;\n}\n\n")
+  [threes, "  let hi = upper();", "  let part = &v[0_u64..hi];", "  let tail = &part^[0_u64..1_u64];",
+   "  let g = tail^.len;"]
+
+/-- Keep the real formation and try it also with a parent read from a
+join. Both branches have the right type. When one has no known place,
+the other still gives a target matching the formation. -/
+private def parentChecks : Except String (List (Bool × Bool × Bool × Bool)) := do
+  let r ← followRun DeclaredPlaces.params fromResult
+  let edges ← r.edges
+  return edges.flatMap fun e => (e.passed.zip e.acts).filterMap fun ((_, now, _, _), act) => do
+    let .formRange name len root path ty (.interval mode lo hi (some parent)) term := act | none
+    let joined := fun (other : String) =>
+      let base := now.addNode "unknown" (.ver .base) ty
+      let both := base.addNode "joined" (.ver (.joined "fork" [parent, other])) ty
+      both.addNode "copy" (.val (.read "joined" [])) ty
+    let probe := Act.formRange (σ := tracedOf r.d) name len root path ty (.interval mode lo hi (some "copy")) term
+    let missing := joined "unknown"
+    return (act.formedIn now, probe.formedIn (joined parent),
+      !(missing.targetsOf missing.nodes.length "copy").isEmpty && !missing.placesKnown "copy",
+      probe.formedIn missing)
+
+#eval expectRun "a parent with a target on only one arm"
+  (· == [(true, true, true, false)]) parentChecks
+
 private def programs : List (String × String) := [
+  ("a slot outside the contract reads", boundOnly),
+  ("a parent whose endpoint is a call result", fromResult),
+  ("a parent rebound in a loop", program ""
+    [threes, "  let part = &v[0_u64..2_u64];", "  for (i in 0_u64..2_u64) {",
+     "    let tail = &part^[0_u64..1_u64];", "    let n = tail^.len;", "    set part = &v[1_u64..3_u64];",
+     "  }", "  let g = part^.len;"]),
   ("a field, an element and a part of a reference", program rowDecl
     ["  let s = make_row(first: 1_u64);", "  let r = &s;", "  let c = &r^.cells;", "  let i = 2_u64;", "  let e = &c^[i];",
      "  set e^ = 5_u64;", "  set r^.used = 7_u64;", "  let u = &r^.used;", "  let a = u^;", "  let b = e^;", "  let g = b;"]),

@@ -391,9 +391,6 @@ import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
-import Fixtures.SelectedReferencesTesting
-import Fixtures.SelectedReferences
-import Fixtures.RunSlots
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting

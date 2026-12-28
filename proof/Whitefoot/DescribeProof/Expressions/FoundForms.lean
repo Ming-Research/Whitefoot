@@ -225,7 +225,9 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         have chosen : target.selected v (evalAll σ v st) = true := rfl
         rw [List.find?_cons_of_pos chosen]
         exact given_)
-    exact ⟨⟨rfl, nodes, valid, by simp [extentAt, alike, place], rfl⟩, ks, content, isVal⟩
+    have extent : extentAt σ st v a root path ty none = true := by
+      simp [extentAt, alike, place]
+    exact ⟨⟨rfl, nodes, valid, extent, rfl⟩, ks, content, isVal⟩
 
 /-! ## Below another reference's referent -/
 

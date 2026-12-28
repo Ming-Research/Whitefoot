@@ -130,7 +130,8 @@ theorem given_ordinary {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cove
     {name : String} {p : Place} {ty : σ.Ty} {h : Held} (plain : t.capture = .plain) (formal : st.formal? t.root = none)
     (own : t.projection = none) (hr : st.rootVer t.root = some t.ver) (at_ : a.place t.root = some p)
     (typed : st.tyOf t.ver = some ty) (given : t.given σ v (evalAll σ v st) st.tyOf name = some h) :
-    ∃ q ks, h = .ref q ks ∧ ∀ ks', selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty (.ref p ks') t.path = some q := by
+    ∃ q ks, h = .ref q ks ∧ (∃ x, a.store.get? p = some (.owned x)) ∧
+      ∀ ks', selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty (.ref p ks') t.path = some q := by
   have hpl : (Capture.plain != .plain) = false := rfl
   have hp : v.place t.root = some p := by rw [cover.2.1]; exact at_
   simp only [RefTarget.given, plain, plain_isRun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, own, hp, typed]
@@ -141,9 +142,9 @@ theorem given_ordinary {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cove
   rw [hw] at given
   dsimp only at given
   obtain ⟨⟨r, t'⟩, walk, eq⟩ := Option.map_eq_some_iff.1 given
-  have held : ownedAt a.store p = some x :=
-    ownedAt_some ((ordinary_held cover (mem_of_lookup _ hr) formal at_).1.trans (contentValue_some hw))
-  refine ⟨_, _, eq.symm, fun ks' => selected_one.2 ?_⟩
+  have get := (ordinary_held cover (mem_of_lookup _ hr) formal at_).1.trans (contentValue_some hw)
+  have held := ownedAt_some get
+  refine ⟨_, _, eq.symm, ⟨x, get⟩, fun ks' => selected_one.2 ?_⟩
   by_cases e : t.path = []
   · rw [e] at walk
     have nil : (([] : Path), ty) = (r, t') := Option.some.inj walk
@@ -294,28 +295,6 @@ theorem filter_changed {α : Type} {f : α → Option α} {g : α → Bool} : �
       | true => rw [List.filter_cons_of_pos (same.trans c), List.filter_cons_of_pos c, List.filterMap_cons_some e, ih]
       | false =>
         rw [List.filter_cons_of_neg (Bool.eq_false_iff.1 (same.trans c)), List.filter_cons_of_neg (Bool.eq_false_iff.1 c), ih]
-
-/-- What `throughPlace` says of the reference it goes through. -/
-theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath} {p : Place}
-    (h : throughPlace σ st v s ref t path = some p) : ∃ g tr ty, contentIn (evalAll σ v st) (st.canon ref) = some g ∧
-      st.tyOf (st.canon ref) = some tr ∧ σ.referent tr = some ty ∧
-      selectedPlace σ s (contentIndex (evalAll σ v st)) ty g (path.canonical st.canon) = some p := by
-  unfold throughPlace at h
-  dsimp only at h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨g, hg, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨p1, sel, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨tr, ht, hr⟩ := Option.bind_eq_some_iff.1 hty
-  have eq : p1 = p := by
-    split at h
-    all_goals
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      exact Option.some.inj h
-  rw [eq] at sel
-  exact ⟨g, tr, ty, hg, ht, hr, sel⟩
 
 end HeldReferences
 end DescribeProof

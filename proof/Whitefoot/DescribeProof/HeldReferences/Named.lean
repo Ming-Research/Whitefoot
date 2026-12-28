@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.HeldReferences.Given
 
 /-!
@@ -173,13 +174,52 @@ theorem tracked_target {st : State σ} (wf : st.WellFormed = true) {v : SValuati
 
 /-! ## A reference formed of a root's path -/
 
+/-- A direct path through a formal uses the parameter's entry version.
+Its referent type is the type of the synthetic root. -/
+def FormalTypes (S : State σ) : Prop :=
+  ∀ r ver d ty, S.rootVer r = some ver → S.formal? r = some d → S.tyOf ver = some ty →
+    S.rootVer d.parameter = some (entryVerName d.parameter) →
+    S.placesKnown (entryVerName d.parameter) = true ∧
+      (S.tyOf (entryVerName d.parameter)).bind σ.referent = some ty
+
+theorem typed_capture {S : State σ} (wf : S.WellFormed = true) {u : SValuation} {a : ArrivalAt σ}
+    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
+    (params : FormalTypes S) (was : TypedAt S u a) {root ver : String} {ty : σ.Ty} {d : FormalReads}
+    (hr : S.rootVer root = some ver) (formal : S.formal? root = some d) (ht : S.tyOf ver = some ty)
+    (valid : formalValid S a root = true) (kept : S.passedKept root = true) :
+    ∃ g, a.capture d = some g ∧ ReferentThere σ a.store ty g := by
+  unfold State.passedKept at kept
+  rw [formal] at kept
+  have entered : S.rootVer d.parameter = some (entryVerName d.parameter) := beq_iff_eq.1 kept
+  obtain ⟨known, type⟩ := params root ver d ty hr formal ht entered
+  obtain ⟨t, typed, ref⟩ := Option.bind_eq_some_iff.1 type
+  unfold formalValid at valid
+  rw [formal] at valid
+  obtain ⟨p, at_, still⟩ := (Option.any_eq_true _ _).1 valid
+  obtain ⟨_, g, _, _, _, content, _⟩ := formal_captured cover (mem_of_lookup _ hr) formal
+  have mem := mem_of_lookup _ entered
+  refine ⟨g, ?_, was d.parameter _ p g t ty mem at_ still content typed ref known⟩
+  unfold ArrivalAt.capture
+  rw [at_]
+  exact ((ordinary_held cover mem (al.own root d formal).1 at_).2 (has_of_isVer (wf_rootVer wf _ mem))).trans content
+
+theorem typed_selection (laws : StateLaws σ) {s : Store} {idx : String → Option Int} {g : Held}
+    {base ty : σ.Ty} {path : SPath} {p : Place} (ks : List Place)
+    (sel : selectedPlace σ s idx base g path = some p) (typed : pathTy σ base path = some ty)
+    (there : ReferentThere σ s base g) : ReferentThere σ s ty (.ref p ks) := by
+  obtain ⟨_, _, _, _, _, _, found, x, get, ok⟩ := OwnWriteTyped.selected_led laws sel there
+  obtain rfl := Option.some.inj (found.symm.trans typed)
+  exact ⟨x, get, ok⟩
+
 theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name root : String} {path : SPath}
     {t : σ.Ty} {extent : Option Term} (formed : (Act.form name root path t extent : Act σ).formedIn S = true)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
     (taken : ActTaken σ S u a b (.form name root path t extent)) (output : ActOutput S (.form name root path t extent) u w)
     (coverT : CoversUnder σ (S.perform (.form name root path t extent)) b w) :
     Follows σ (S.perform (.form name root path t extent)) w a.store (Reached σ a.store A)
-      ((S.perform (.form name root path t extent)).canon name) := by
+      ((S.perform (.form name root path t extent)).canon name) ∧
+    (FormalTypes S ∧ TypedAt S u a →
+      TypedName (S.perform (.form name root path t extent)) w a.store ((S.perform (.form name root path t extent)).canon name)) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -197,7 +237,7 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
     rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
     exact List.mem_cons_self : (⟨name, .val (.ref [⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩]),
       t⟩ : SNode σ) ∈ _)
-  refine made_quiet laws wS formed rfl cover taken output coverT node (fun x hx => ?_)
+  refine made_with (FormalTypes S ∧ TypedAt S u a) laws wS formed rfl cover taken output coverT node (fun x hx => ?_)
     (tg := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩) rfl fun h ty given ref => ?_
   · rw [List.mem_singleton.1 hx]
     exact rootTarget_ok (selector := .plain) wf hr sub rfl
@@ -208,9 +248,11 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
         unfold State.projectionOf
         rw [formal]
         rfl
-      obtain ⟨q, ks, rfl, sel⟩ := given_ordinary cover rfl formal proj hr at_ hty given
+      obtain ⟨q, ks, rfl, ⟨x, get⟩, sel⟩ := given_ordinary cover rfl formal proj hr at_ hty given
       rcases stand.kind with ⟨_, ks', rfl⟩ | ⟨c, _, _, _, some_, _⟩
-      · exact root_settled laws ks stand hr (root_isVer wf hr) hty spots rfl rfl typed (sel ks')
+      · refine ⟨root_settled laws ks stand hr (root_isVer wf hr) hty spots rfl rfl typed (sel ks'), fun _ => ?_⟩
+        exact typed_selection laws ks (sel ks') typed
+          ⟨x, ownedAt_some get, OwnWriteTyped.held_typed cover (mem_of_lookup _ hr) formal at_ hty _ get⟩
       · rw [proj] at some_
         cases some_
     | some d =>
@@ -234,7 +276,12 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
           exact ⟨q, under, form isFormal⟩
       obtain ⟨ks, rfl⟩ := given_place (t := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩) wS rfl rfl hr
         under given
-      exact root_settled laws ks stand hr (root_isVer wf hr) hty spots rfl rfl typed ((leads isFormal path).symm.trans form)
+      refine ⟨root_settled laws ks stand hr (root_isVer wf hr) hty spots rfl rfl typed
+        ((leads isFormal path).symm.trans form), ?_⟩
+      rintro ⟨params, was⟩
+      obtain ⟨g, captured, there⟩ := typed_capture wS cover al params was hr formal hty valid kept
+      simp [formalPlace, formal, hr, hty, captured] at form
+      exact typed_selection laws ks form typed there
 
 /-! ## A reference to a part of what another refers to -/
 
@@ -244,7 +291,9 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     (output : ActOutput S (.refPart name ref path t) u w)
     (coverT : CoversUnder σ (S.perform (.refPart name ref path t)) b w) (made : Tracked σ S u a.store A (S.canon ref)) :
     Follows σ (S.perform (.refPart name ref path t)) w a.store (Reached σ a.store A)
-      ((S.perform (.refPart name ref path t)).canon name) := by
+      ((S.perform (.refPart name ref path t)).canon name) ∧
+    (TypedName S u a.store (S.canon ref) →
+      TypedName (S.perform (.refPart name ref path t)) w a.store ((S.perform (.refPart name ref path t)).canon name)) := by
   have wf := wellFormed_iff.1 wS
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -277,7 +326,15 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       (S.partTarget (S.canon ref) (path.canonical S.canon)))) t).nodes
     rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
     exact List.mem_cons_self
-  refine made_quiet laws wS formed rfl cover taken output coverT node (partTarget_ok wf isRef sub) (tg := part) ?_
+  have partThere : ∀ ty, pathTy σ ty0 (path.canonical S.canon) = some ty → ∀ ks,
+      TypedName S u a.store (S.canon ref) → ReferentThere σ a.store ty (.ref p ks) := by
+    intro ty pathType ks parent
+    have known' : S.placesKnown (S.canon ref) = true := by
+      unfold State.placesKnown
+      rw [known_canon S _ canon]
+      exact known
+    exact typed_selection laws ks sel pathType (parent g tr ty0 content typed0 refers known')
+  refine made_with (TypedName S u a.store (S.canon ref)) laws wS formed rfl cover taken output coverT node (partTarget_ok wf isRef sub) (tg := part) ?_
     fun h ty given ref' => ?_
   · rw [filter_changed changed, one, List.filterMap_cons_some isPart]
     rfl
@@ -322,7 +379,7 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
           cases elem
       obtain ⟨ks, rfl⟩ := given_place
         (t := { tg with ver := ver0, path := tg.path ++ path.canonical S.canon, capture := .plain }) wS rfl own hr at_ given
-      exact extended_settled laws cover ks settled typedMore sel rfl rfl (.inl ⟨cap, rfl, rfl⟩)
+      exact ⟨extended_settled laws cover ks settled typedMore sel rfl rfl (.inl ⟨cap, rfl, rfl⟩), partThere ty typedMore ks⟩
     | element par below =>
       rw [cap] at eq eqRaw
       dsimp only at eq eqRaw
@@ -364,7 +421,8 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       obtain ⟨ks, rfl⟩ := given_part
         (t := { tg with ver := ver0, capture := .element par (below ++ path.canonical S.canon) }) rfl own hr
         (canon_of_has wS hasPar) at_ given
-      exact extended_settled laws cover ks settled typedMore sel rfl rfl (.inr ⟨par, below, cap, rfl, rfl⟩)
+      exact ⟨extended_settled laws cover ks settled typedMore sel rfl rfl (.inr ⟨par, below, cap, rfl, rfl⟩),
+        partThere ty typedMore ks⟩
     | _ =>
       rw [cap] at eq eqRaw
       dsimp only at eq eqRaw
@@ -391,8 +449,8 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
         (t := { tg with
           ver := ver0, capture := .element (S.canon ref) (path.canonical S.canon), projection := S.projectionOf tg.root })
         rfl rfl hr canon at_ given
-      exact part_settled laws cover ks settled typedMore sel source content (by rw [cap]; nofun) (by rw [cap]; nofun)
-        rfl rfl rfl rfl
+      exact ⟨part_settled laws cover ks settled typedMore sel source content (by rw [cap]; nofun) (by rw [cap]; nofun)
+        rfl rfl rfl rfl, partThere ty typedMore ks⟩
 
 /-! ## A run of what a reference refers to -/
 
