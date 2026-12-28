@@ -81,12 +81,14 @@ private theorem whole_places {idx : String → Option Int} {ty : σ.Ty} {value :
     cases no
   | ref q keys =>
     change part ∈ observePath σ idx [] [] ty value false at obs
-    rw [observePath, if_neg (by decide)] at obs
+    unfold observePath at obs
+    simp only [Bool.false_eq_true, ↓reduceIte] at obs
     obtain rfl := List.mem_singleton.mp obs
     simpa [physicalObservation, heldPlaces, eq_comm] using physical
   | range base es keys =>
     change part ∈ observePath σ idx [] [] ty value true at obs
-    rw [observePath, if_pos rfl] at obs
+    unfold observePath at obs
+    simp only [↓reduceIte] at obs
     split at obs
     · obtain ⟨i, _, rfl⟩ := List.mem_map.mp obs
       change (es[i]?.map fun q => (⟨q.root, q.path ++ []⟩ : Place)) = some p at physical
