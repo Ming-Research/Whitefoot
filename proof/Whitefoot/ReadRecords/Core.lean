@@ -50,6 +50,19 @@ inductive Form where
   state holds the results as one value, and a route tells the variants of the
   whole. -/
   | routedResult
+  /-- A header or local invariant or a separation certificate that gives no
+  clause [REL-1, PAR-3]. -/
+  | unreadClause
+  /-- A call through a function parameter or a bound member, whose contract and
+  row are the formal's [FN-5]. -/
+  | boundCall
+  /-- A field that a clause or an effect row selects, where the writing module
+  or a client cannot access it or its place has no type [MOD-5, MOD-14]. -/
+  | fieldAccess
+  /-- A call of a function of the prelude whose instance does not read. -/
+  | unreadApplication
+  /-- An expression that has no type here. -/
+  | untypedExpression
   /-- A written type that gives no closed type at an instance. -/
   | unreadType
   /-- A declaration whose instance does not derive with the reader's names,

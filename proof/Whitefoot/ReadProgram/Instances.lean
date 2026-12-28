@@ -50,9 +50,10 @@ the build selects in a module program [PROG-3, MOD-9]. It is an ordinary
 function of the bound unit with a body and without generic parameters, and
 nothing starts where the build selects none that is. -/
 def entryOf (g : Given) (p : Modules.Program) : Option DeclRef :=
-  (match p.main with
+  let chosen : Option DeclRef := match p.main with
     | .bundle _ => some (.decl ⟨p.ownRoot, []⟩ "main")
-    | .graph _ => g.entry).filter fun r => (unitFunctions p).any fun (s, _, d) => s == r && !d.generic
+    | .graph _ => g.entry
+  chosen.filter fun r => (unitFunctions p).any fun (s, _, d) => s == r && !d.generic
 
 /-- Where the walk of the calls starts: the entry, and each function of the
 bound unit that takes no argument in `<…>`. -/
