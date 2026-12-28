@@ -433,9 +433,9 @@ theorem match_takes
     (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
     (full : ∀ v, (R.setting src).typed v ty = true → ∀ heap tag parts, v = .agg heap tag parts →
       ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u))
-    (plain : ∀ w pl, c.kids = [.node "atom" [.leaf w, pl]] → ∀ near acts q root,
-      placeActs rd (firstName pos "scrutinee") near pl = some (acts, q) → q.root = some root →
-        (st0.applyAll acts).formal? root = none)
+    (plain : ∀ w x, c.kids = [.node "atom" [.leaf w, .node "place" [.node "pbase" [.leaf x]]]] → ∀ near acts q root,
+      placeActs rd (firstName pos "scrutinee") near (.node "place" [.node "pbase" [.leaf x]]) = some (acts, q) →
+        q.root = some root → (st0.applyAll acts).formal? root = none)
     (spares : ∀ acts v acc b out w, exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
         s!"{pos}.{0} {"scrutinee"}" (dispatchedExpr c) = some (acts, v) → OnEdge R src f st0 acts →
       Along R src m prior s f st0 inputs acts b out →
@@ -491,7 +491,7 @@ theorem match_takes
         rw [measure]
         exact binding_unmeasured x
       exact place_match_takes (moved := true) row nearer is.self loops holds is.test is.expr declared through steps
-        of none_ (binding_unmeasured x) (.inr rfl) (named through _ _ of none_) fits arms (fun _ => plain w _ kids) stays quiet begun
+        of none_ (binding_unmeasured x) (.inr rfl) (named through _ _ of none_) fits arms (fun _ => plain w x kids) stays quiet begun
     · by_cases placed : ∃ ps, c.kids = [.node "atom" [.node "place" ps]] ∧
           measured? (R.params src) (R.source src) (.node "place" ps) = none
       · obtain ⟨ps, kids, none_⟩ := placed

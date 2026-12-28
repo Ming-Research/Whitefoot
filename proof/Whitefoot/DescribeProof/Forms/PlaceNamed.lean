@@ -47,7 +47,7 @@ theorem scrutinee_named (accepts : R.Accepts src) (reads : R.Reads src) (laws : 
   intro near acts place value _ gives whole edge
   obtain ⟨wf, formed, wanted⟩ := edge_rooted accepts reads laws found edge
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  obtain ⟨_, _, map⟩ := map_read reads hf
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
   obtain ⟨m, B, rfl, walk, rooted⟩ := row_walks reads hf listed (fun _ mem => held_at reads hf map wf wanted mem)
     (roots_typed reads hf map.toMapGiven wf wanted)
   obtain ⟨u, value, same⟩ := place_value laws gives whole wf formed rooted
@@ -68,7 +68,7 @@ theorem place_named (accepts : R.Accepts src) (reads : R.Reads src) (laws : Stat
   intro near acts place value _ gives whole edge
   obtain ⟨wf, formed, wanted⟩ := edge_rooted accepts reads laws found edge
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  obtain ⟨_, _, map⟩ := map_read reads hf
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
   have walks : WalkReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos noMove
     (scopeReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos) := scope_walks
   obtain ⟨u, value, same⟩ := place_value laws gives whole wf formed (scope_rooted reads hf map here wf wanted)
