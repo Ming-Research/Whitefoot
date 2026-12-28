@@ -92,14 +92,14 @@ theorem mode_tick (timed : Timed c env extra m (.strand s) w) (found : m.strand?
     cases h : st.mode <;> first | exact False.elim (waits h) | simp [extraSteps, empty, h]
   simp only [strand, ofExtra, boundary, idEq, zero, Nat.add_zero]
 
-private theorem atomic_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
+theorem atomic_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
     (live : u.ended = none) (found : u.strand? s = some t) (active : t.completed = false)
     (ready : u.exhausted env = false) (empty : t.pending = [])
     {o h seen next} (md : t.mode = .atomic o h seen next) :
     stepStrand code env u s = atomicStep u { t with steps := t.steps + 1 } o h seen next := by
   simp [stepStrand, live, found, active, ready, empty, md]
 
-private def resumeAt {Q : Type} (u : Machine Q) (s : StrandId) (t : Strand Q)
+def resumeAt {Q : Type} (u : Machine Q) (s : StrandId) (t : Strand Q)
     (k : Nat) (dest : Place) (next : Q) (produced : Option Held) : StrandStep Q :=
   match produced with
   | none => .stop (.waits .host)
@@ -108,7 +108,7 @@ private def resumeAt {Q : Type} (u : Machine Q) (s : StrandId) (t : Strand Q)
     | .ok u' => .next (u'.setStrand (Strand.goto { t with mode := .run } next)) [.host]
     | .error e => .stop (.stuck e)
 
-private theorem host_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
+theorem host_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
     (live : u.ended = none) (found : u.strand? s = some t) (active : t.completed = false)
     (ready : u.exhausted env = false) (empty : t.pending = [])
     {k dest writes next produced} (md : t.mode = .host k dest writes next produced) :
@@ -116,7 +116,7 @@ private theorem host_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : 
   simp [stepStrand, resumeAt, live, found, active, ready, empty, md]
   cases produced <;> first | rfl | split <;> rfl
 
-private theorem project_resume (u : Machine P) (t : Strand P) (k : Nat) (dest : Place)
+theorem project_resume (u : Machine P) (t : Strand P) (k : Nat) (dest : Place)
     (next : P) (produced : Option Held) (plain : Continues t next) :
     resumeAt (projected u) s (mapped t) k dest (.own next) produced =
       projectStep clock n (resumeAt u s t k dest next produced) := by

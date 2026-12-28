@@ -655,11 +655,12 @@ variable {c : C} {env : Env} {last : Machine P} {t : Strand P}
 
 omit [PointReading P] in
 /-- The next activation of the origin a frame runs in is above that frame's and
-all under it. -/
+all under it that are no member's first. -/
 theorem next_above (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m last)
     (found : m.strand? t.id = some t) {hidden : List (Frame P)} {f : Frame P} {rest : List (Frame P)}
     (frames : t.frames = hidden ++ f :: rest) :
-    ∀ g ∈ f :: rest, (order last).rank g.act < (order last).rank (f.origin, (m.counts f.origin).acts) := by
+    ∀ g ∈ f :: rest, (g.act.2 = 0 → g.act.1 = t.id) →
+      (order last).rank g.act < (order last).rank (f.origin, (m.counts f.origin).acts) := by
   have growth := StrandTrace.growth reach path
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
   have there : ∀ g ∈ f :: rest, g ∈ t.frames := fun g mem => by
@@ -671,15 +672,20 @@ theorem next_above (reach : Reaches c env (Machine.start c) m) (path : Reaches c
   have falls := descends reach t (List.mem_of_find?_eq_some found)
   rw [frames, List.map_append] at falls
   have falls : (f.act :: rest.map Frame.act).Pairwise Falls := (List.pairwise_append.mp falls).2.1
-  intro g mem
+  intro g mem first
+  have plain : g.act.2 = 0 → (order last).home g.act.1 = g.act.1 := fun zero => by
+    rw [first zero]
+    exact home_present growth ⟨t, found⟩
   rcases List.mem_cons.mp mem with eq | under
-  · rw [eq]
-    exact rank_next growth (by rw [home]; exact Lineage.self _) (used f List.mem_cons_self)
+  · subst eq
+    refine rank_level plain (by rw [home]) (.inl ⟨home, ?_⟩) (inv.first _)
+    rw [← home]
+    exact used g List.mem_cons_self
   · obtain ⟨le, level⟩ := (List.pairwise_cons.mp falls).1 g.act (List.mem_map_of_mem under)
     rw [home] at le level
     rcases Nat.lt_or_eq_of_le le with lt | eq
-    · exact rank_under growth lt (used g mem) _
-    · refine rank_level eq ((level eq).imp (fun h => ⟨h.1, ?_⟩) (·.1)) (inv.first _)
+    · exact rank_under growth plain lt (used g mem) _
+    · refine rank_level plain eq ((level eq).imp (fun h => ⟨h.1, ?_⟩) (·.1)) (inv.first _)
       rw [← h.1]
       exact used g mem
 
@@ -712,9 +718,12 @@ theorem member_above {n : NodeMap P Ty} {prog : OwnProgram Ty} (reach : Reaches 
     rcases List.mem_cons.mp there with rfl | later
     · exact absurd own_.symm diff
     · exact later
+  have plain : h.act.2 = 0 → (order last).home h.act.1 = h.act.1 := fun zero => by
+    rw [stand.first h there own_ zero]
+    exact home_present growth ⟨t, found⟩
   obtain ⟨le, level⟩ := (List.pairwise_cons.mp falls).1 h.act (List.mem_map_of_mem under)
   rcases Nat.lt_or_eq_of_le le with lt | eq
-  · exact rank_under growth (by rw [← home]; exact lt) used 0
+  · exact rank_under growth plain (by rw [← home]; exact lt) used 0
   · rcases level eq with ⟨_, lt⟩ | ⟨first, ne⟩
     · rw [zero.1] at lt
       exact absurd lt (Nat.not_lt_zero _)

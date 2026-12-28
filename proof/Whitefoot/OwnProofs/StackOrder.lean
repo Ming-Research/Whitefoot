@@ -1479,9 +1479,10 @@ private def Owes (xs : List (Strand P)) (b a : ActId) : Prop :=
   ∃ x ∈ xs, ∃ g rest, x.frames = g :: rest ∧ g.act = b ∧ Pending.drop a ∈ x.pending
 
 private theorem Stack.grow {low : Nat} {cnt cnt' : StrandId → Counts} {x : Strand P} (law : ord.Lawful)
-    (h : Stack low ord cnt x) (g : ∀ y, (cnt y).acts ≤ (cnt' y).acts) : Stack low ord cnt' x :=
+    (h : Stack low ord cnt x) (g : ∀ y, (cnt y).acts ≤ (cnt' y).acts) (one : ∀ y, 0 < (cnt y).acts) :
+    Stack low ord cnt' x :=
   ⟨h.frames, fun k hk => Nat.lt_of_lt_of_le (h.counted k hk) (g _),
-    fun k hk => Nat.lt_of_lt_of_le (h.above k hk) (law.mono _ (g _)), h.result, h.replaced,
+    fun k hk => Nat.lt_of_lt_of_le (h.above k hk) (law.mono _ (g _) (one _)), h.result, h.replaced,
     ⟨Nat.le_trans h.floor.1 (g _), h.floor.2⟩⟩
 
 private theorem Stack.congr {low : Nat} {cnt : StrandId → Counts} {x y : Strand P} (h : Stack low ord cnt x)
@@ -1563,7 +1564,7 @@ private theorem inv_set {low : Nat} {m u : Machine P} {xs : List (Strand P)} {y 
   · subst eq'
     exact ⟨_, hz, g, rest, frames, act, mem⟩
 
-private theorem inv_start [Code C P] (law : ord.Lawful) (c : C)
+private theorem inv_start [Code C P] (law : ord.Lawful) (root : ord.home [] = []) (c : C)
     (shared : ∀ (i : Nat) x, (Code.entryStart (P := P) c).objects[i]? = some x → x.kind = .shared) :
     Inv (Code.entryStart (P := P) c).act.2 ord (Machine.start c : Machine P) := by
   have none : ∀ b a, ¬ Owes (Machine.start c : Machine P).strands b a := by
@@ -1583,7 +1584,7 @@ private theorem inv_start [Code C P] (law : ord.Lawful) (c : C)
       | binding a y =>
         obtain ⟨rfl, mem⟩ := EntryStart.admits_binding admits root
         rw [EntryStart.act_of_caller mem]
-        refine ⟨⟨rfl, .inr (law.rises [] Nat.zero_lt_one)⟩, ?_⟩
+        refine ⟨⟨rfl, .inr (law.rises [] Nat.zero_lt_one (.inr root))⟩, ?_⟩
         simp [outsideAct, root]
       | constant y => exact ⟨True.intro, by simp [outsideAct, root]⟩
       | state o => rw [root] at admits; exact admits.elim
@@ -1611,7 +1612,7 @@ private theorem inv_start [Code C P] (law : ord.Lawful) (c : C)
     · intro g hg
       simp only [List.mem_singleton] at hg
       subst hg
-      exact law.rises [] one
+      exact law.rises [] one (.inr root)
     · intro g hg _
       simp only [List.mem_singleton] at hg
       subst hg
@@ -2062,13 +2063,14 @@ private theorem control (law : ord.Lawful) {low : Nat} {env : Env} {m M1 u : Mac
     (hc : applyControl env M1 x f callers ctl accs eff = .next u e)
     (hM1s : M1.strands = m.strands) (hM1c : ∀ o, M1.counts o = m.counts o) (refs : Refs ord (Owes m.strands) M1.store)
     (stacks : ∀ y ∈ m.strands, Stack low ord m.counts y) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts)
-    (pos : ∀ y, 0 < (u.counts y).acts) (hx : x.frames = f :: callers) (sx : Stack low ord m.counts x)
+    (had : ∀ y, 0 < (m.counts y).acts) (pos : ∀ y, 0 < (u.counts y).acts)
+    (homes : ∀ y ∈ u.strands, ord.home y.id = y.id) (hx : x.frames = f :: callers) (sx : Stack low ord m.counts x)
     (push : Push ord f.act ctl) (vals : HostCalls.supplied env m f.origin ctl)
     (idle : ∀ a, Pending.drop a ∉ x.pending)
     (fresh : ∀ z v, (Root.binding (f.origin, (M1.counts f.origin).acts) z, v) ∉ M1.store.roots)
     (ok : (ctl.realizable || ctl.concurrent) = true) : Inv low ord u := by
-  have old : ∀ y ∈ m.strands, Stack low ord u.counts y := fun y hy => (stacks y hy).grow law grow
-  have sx' := sx.grow law grow
+  have old : ∀ y ∈ m.strands, Stack low ord u.counts y := fun y hy => (stacks y hy).grow law grow had
+  have sx' := sx.grow law grow had
   have hF := sx.frames
   rw [hx] at hF
   obtain ⟨ho, hd, below, rest⟩ := hF
@@ -2149,7 +2151,7 @@ private theorem control (law : ord.Lawful) {low : Nat} {env : Env} {m M1 u : Mac
         · exact sx'.counted k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | hk
-      · refine law.rises _ ?_
+      · refine law.rises _ ?_ (.inl (by rw [hM1c]; exact had _))
         simp only [setStrand_counts, StepWalk.counts_setCounts] <;> omega
       · rcases List.mem_cons.mp hk with rfl | hk
         · exact sx'.above f (by rw [hx]; exact List.mem_cons_self)
@@ -2216,7 +2218,7 @@ private theorem control (law : ord.Lawful) {low : Nat} {env : Env} {m M1 u : Mac
         · exact sx'.counted k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
       · intro k hk
         rcases List.mem_cons.mp hk with rfl | hk
-        · exact law.rises _ (begun entry args rel hc)
+        · exact law.rises _ (begun entry args rel hc) (.inl (by rw [hM1c]; exact had _))
         · exact sx'.above k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
       · intro a g rest' mem eq
         obtain ⟨rfl, rfl⟩ := List.cons.inj eq
@@ -2284,11 +2286,14 @@ private theorem control (law : ord.Lawful) {low : Nat} {env : Env} {m M1 u : Mac
         · cases mem
     · rw [Strands.setStrand_strands]
       intro y hy
+      have own := homes y (by rw [Strands.setStrand_strands]; exact hy)
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
       show Stack _ ord _ (if z.id == _ then _ else z)
       split
       · exact sx'.top hx rfl rfl rfl rfl rfl fun _ h => h
-      · simp only [Machine.emit_strands, Strands.setCounts_strands, hM1s, List.mem_append,
+      · rename_i no
+        rw [ite_eq_right no] at own
+        simp only [Machine.emit_strands, Strands.setCounts_strands, hM1s, List.mem_append,
           List.mem_singleton] at hz
         rcases hz with hz | rfl
         · exact old z hz
@@ -2301,7 +2306,7 @@ private theorem control (law : ord.Lawful) {low : Nat} {env : Env} {m M1 u : Mac
           · intro k hk
             simp only [List.mem_singleton] at hk
             subst hk
-            exact law.rises _ (pos _)
+            exact law.rises _ (pos _) (.inr own)
           · intro k hk root
             simp only [List.mem_singleton] at hk
             subst hk
@@ -2399,13 +2404,13 @@ frames while their origins' counts grow. -/
 private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : List Effect}
     {K : Machine P → Prop} (h : R.ReachedWith K m)
     (inv : Inv low R.order m) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts) (pos : ∀ y, 0 < (u.counts y).acts)
-    (hu : stepStrand R.code R.env m sid = .next u e) : Inv low R.order u := by
+    (homes : ∀ y ∈ u.strands, R.order.home y.id = y.id) (hu : stepStrand R.code R.env m sid = .next u e) : Inv low R.order u := by
   have shape := reached_strands h.1 h.2.2.1
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape hu
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have stk := inv.2 st hmem
-  have old : ∀ x ∈ m.strands, Stack low R.order u.counts x := fun x hx => (inv.2 x hx).grow h.2.2.1.lawful grow
-  have stk' := stk.grow h.2.2.1.lawful grow
+  have old : ∀ x ∈ m.strands, Stack low R.order u.counts x := fun x hx => (inv.2 x hx).grow h.2.2.1.lawful grow h.2.2.1.inv.first
+  have stk' := stk.grow h.2.2.1.lawful grow h.2.2.1.inv.first
   cases hp : st.pending with
   | cons p ps =>
     rw [stepStrand_pending hend hs hc hex hp] at hu
@@ -2493,7 +2498,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
             ⟨m.afterRow st.id t evs, { st with steps := st.steps + 1, frames := f :: callers }, _, _,
               Machine.afterRow_strands _ _ _ _, fun o => Machine.afterRow_counts _ _ _ _ o,
               Machine.afterRow_store _ _ _ _, hfr.symm, rfl, hp, hu⟩
-          exact control h.2.2.1.lawful hu hM1s hM1c (by rw [hM1t]; exact post) inv.2 grow pos (hxf.trans hfr)
+          exact control h.2.2.1.lawful hu hM1s hM1c (by rw [hM1t]; exact post) inv.2 grow h.2.2.1.inv.first pos homes (hxf.trans hfr)
             (stk.congr hxf hxr fun a mem => by rw [hxp] at mem; cases mem) pushed
             (HostCalls.supplied_at h.1 run hc res) (fun a mem => by rw [hxp] at mem; cases mem)
             (by rw [hM1c, hM1t]; exact fresh) (controlMatches_realizable hcm)
@@ -2537,7 +2542,7 @@ private theorem shift_inv {low : Nat} {m m' : Machine P} {s : StrandId} (real : 
   have top : sh.f ∈ sh.st.frames := by rw [sh.frames]; exact List.mem_cons_self
   have owned := ((reached_kept real here).2 _ hmem).1 _ top
   refine inv_set (sh.strands.trans (Strands.setStrand_strands _ _)) rfl ?_
-    (fun x hx => (inv.2 x hx).grow here.lawful grow) ?_ (fun _ _ _ mem => by cases mem)
+    (fun x hx => (inv.2 x hx).grow here.lawful grow here.inv.first) ?_ (fun _ _ _ mem => by cases mem)
   · rcases sh.begun with ⟨store, _⟩ | ⟨args, _, refs, home, above, _, store, _⟩ | ⟨_, _, _, store, _⟩
     · rw [store]
       exact inv.1
@@ -2575,10 +2580,10 @@ private theorem shift_inv {low : Nat} {m m' : Machine P} {s : StrandId} (real : 
       · show R.order.rank sh.f.act < R.order.rank (sh.origin, (m'.counts sh.origin).acts)
         rcases sh.above with same | above
         · rw [same]
-          exact Nat.lt_of_lt_of_le (stk.above sh.f top) (here.lawful.mono _ (grow _))
-        · exact Nat.lt_of_lt_of_le above (here.lawful.mono _ (grow _))
+          exact Nat.lt_of_lt_of_le (stk.above sh.f top) (here.lawful.mono _ (grow _) (here.inv.first _))
+        · exact Nat.lt_of_lt_of_le above (here.lawful.mono _ (grow _) (here.inv.first _))
       · exact Nat.lt_of_lt_of_le (stk.above g (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg))
-          (here.lawful.mono _ (grow _))
+          (here.lawful.mono _ (grow _) (here.inv.first _))
     · intro g hg root
       rcases List.mem_cons.mp hg with rfl | hg
       · exact stk.floor.2 sh.f top root
@@ -2587,10 +2592,10 @@ private theorem shift_inv {low : Nat} {m m' : Machine P} {s : StrandId} (real : 
 private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) :
     Inv (Code.entryStart (P := P) R.code).act.2 R.order m := by
   refine h.invariant (Inv (Code.entryStart (P := P) R.code).act.2 R.order)
-    (inv_start h.2.2.1.lawful R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_
-  intro m m' src hr _ inv step
+    (inv_start h.2.2.1.lawful h.2.2.1.root R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_
+  intro m m' src hr _ inv goes
   have hrm := hr.2.2.1
-  cases hrm.steps step with
+  cases hrm.steps goes with
   | shift sh => exact shift_inv hr.1 hrm inv sh
   | honest step => ?_
   have rel := FrameStep.stepAt_rel hrm.inv step
@@ -2608,12 +2613,12 @@ private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
     have grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts := fun y => (rel.grow y).1
     have pos : ∀ y, 0 < (u.counts y).acts := rel.now.first
     change Inv _ R.order u
-    exact strandStep hr inv grow pos hu
+    exact strandStep hr inv grow pos (fun y hy => (hrm.tail goes).home hy) hu
   | host s =>
     obtain ⟨st, k, dest, writes, next, n, _, hs, _, _, hn, eq⟩ := Strands.stepAt_host step
     have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
     have old : ∀ x ∈ m.strands, Stack _ R.order m'.counts x := fun x hx =>
-      (inv.2 x hx).grow hrm.lawful fun y => (rel.grow y).1
+      (inv.2 x hx).grow hrm.lawful (fun y => (rel.grow y).1) hrm.inv.first
     have strands : m'.strands = Strands.setL m.strands { st with
         mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) } := by
       rw [eq]
@@ -2628,7 +2633,7 @@ private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
     obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
     refine ⟨by rw [hst, hs]; exact inv.1, ?_⟩
     rw [hs]
-    exact fun x hx => (inv.2 x hx).grow hrm.lawful (fun y => (rel.grow y).1)
+    exact fun x hx => (inv.2 x hx).grow hrm.lawful (fun y => (rel.grow y).1) hrm.inv.first
 
 /-- Moving an object's contents at the end of its life cannot install a
 reference without a binding event. -/

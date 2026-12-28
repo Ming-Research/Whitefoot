@@ -32,7 +32,9 @@ theorem group_simulation (sizes : Extra) {last : Machine P} (limit : NoneTaken l
     exact (stands u reach none_).readings (points u reach none_)
   · intro u t v start timed finish after f rest ms cells next running b fn j node _ body _ check _
     have reach := (originalPath R sizes start).tail (s := .strand t.id) timed.1
-    exact launch_passes (fun _ _ _ h => h) start timed finish running body check after (stands v reach after)
+    have before := after.before (originalPath R sizes start) (.step _ _ _ _ timed.1 (.refl _))
+    exact launch_passes (fun _ _ _ h => h) start timed finish running body check after
+      (stands u (originalPath R sizes start) before) (stands v reach after)
   · intro u t v start timed finish after f below tail running exposed ends
     have before := after.before (originalPath R sizes start) (.step _ _ _ _ timed.1 (.refl _))
     exact retire_passes R sizes last (fun _ _ _ h => h) start timed finish running exposed ends

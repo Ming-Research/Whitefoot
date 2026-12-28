@@ -383,13 +383,27 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     · intro k mem
       rw [counts, originEq]
       have next := next_above reach path running.lookup (hidden := [f]) (f := below) (rest := tail) running.frames
+      have under_ : Standing R.nodeOf R.prog t.id (below :: tail) := by
+        have stands := stand
+        rw [running.frames] at stands
+        exact stands.tail
+      have shown : ∃ k' ∈ stack R.nodeOf (below :: tail), k'.act = k.act := by
+        rw [frames]
+        rcases List.mem_cons.mp mem with rfl | later
+        · exact ⟨g, List.mem_cons_self, rfl⟩
+        · exact ⟨k, List.mem_cons_of_mem _ later, rfl⟩
+      have first_ : k.act.2 = 0 → k.act.1 = t.id := by
+        obtain ⟨k', there, same⟩ := shown
+        obtain ⟨h, hmem, own_, act⟩ := under_.owners R.code k' there
+        rw [← same, act]
+        exact under_.first h hmem own_
       have acts : k.act ∈ (below :: tail).map Frame.act := by
         rcases List.mem_cons.mp mem with rfl | later
         · exact stack_acts (n := R.nodeOf) (g := g) (by rw [frames]; exact List.mem_cons_self)
         · exact stack_acts (n := R.nodeOf) (by rw [frames]; exact List.mem_cons_of_mem _ later)
       obtain ⟨h, hmem, same⟩ := List.mem_map.mp acts
-      rw [← same]
-      exact next h hmem
+      rw [← same] at first_ ⊢
+      exact next h hmem first_
   obtain ⟨one, _, two⟩ := handover_steps R sizes last (free (P := P)) running exposed ends timed known g gs frames
     act pointEq drop turn
   have count := return_count running diff timed

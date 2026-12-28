@@ -38,14 +38,16 @@ structure ActOrder where
 its own origin, and their numbers grow up its stack. -/
 def ActOrder.machine : ActOrder := ⟨id, (·.2), fun _ => Nat.zero_le _⟩
 
-/-- The later activations of one origin have the greater ranks. -/
+/-- The later activations of one origin have the greater ranks. The first
+activation of an origin another strand runs is a member's, which no frame of a
+stack runs, and nothing is said of it. -/
 structure ActOrder.Lawful (ord : ActOrder) : Prop where
-  rises : ∀ (s : StrandId) {j k : Nat}, j < k → ord.rank (s, j) < ord.rank (s, k)
+  rises : ∀ (s : StrandId) {j k : Nat}, j < k → (0 < j ∨ ord.home s = s) → ord.rank (s, j) < ord.rank (s, k)
 
-theorem ActOrder.Lawful.mono {ord : ActOrder} (law : ord.Lawful) (s : StrandId) {j k : Nat} (le : j ≤ k) :
-    ord.rank (s, j) ≤ ord.rank (s, k) := by
+theorem ActOrder.Lawful.mono {ord : ActOrder} (law : ord.Lawful) (s : StrandId) {j k : Nat} (le : j ≤ k)
+    (some_ : 0 < j) : ord.rank (s, j) ≤ ord.rank (s, k) := by
   rcases Nat.lt_or_eq_of_le le with lt | rfl
-  · exact Nat.le_of_lt (law.rises s lt)
+  · exact Nat.le_of_lt (law.rises s lt (.inl some_))
   · exact Nat.le_refl _
 
 /-- What a proof about a run is given: what `Realized` gives, the order of the

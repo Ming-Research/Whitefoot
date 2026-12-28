@@ -48,7 +48,7 @@ theorem project_results (m : Machine P) (s : StrandId) (r : StrandReach) (ids : 
           | error => rfl
           | ok u => exact ih u
 
-private def joinAt {Q : Type} (m : Machine Q) (s : StrandId) (t : Strand Q)
+def joinAt {Q : Type} (m : Machine Q) (s : StrandId) (t : Strand Q)
     (ids : List StrandId) (next : Q) : StrandStep Q :=
   match waitingAtJoin m ids with
   | some i => .stop (.waits (.join i))
@@ -62,7 +62,7 @@ private def joinAt {Q : Type} (m : Machine Q) (s : StrandId) (t : Strand Q)
 
 variable {s : StrandId} {env : Env}
 
-private theorem join_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
+theorem join_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
     (live : u.ended = none) (found : u.strand? s = some t) (active : t.completed = false)
     (ready : u.exhausted env = false) (empty : t.pending = [])
     {ids next} (md : t.mode = .joining ids [] next) :
@@ -72,7 +72,7 @@ private theorem join_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : 
       wait, reduceCells_nil, joinAt]
   all_goals first | rfl | split <;> rfl
 
-private theorem project_join (m : Machine P) (t : Strand P) (ids : List StrandId) (next : P)
+theorem project_join (m : Machine P) (t : Strand P) (ids : List StrandId) (next : P)
     (plain : Continues t next) :
     joinAt (projected m) s (mapped t) ids (.own next) = projectStep clock n (joinAt m s t ids next) := by
   unfold joinAt
@@ -154,7 +154,7 @@ theorem running_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Stran
     stepStrand code env u s = rowStep code env u { t with steps := t.steps + 1 } := by
   simp [stepStrand, live, found, active, ready, empty, md]
 
-private theorem stuck_at {Q D : Type} [Code D Q] {code : D} {env : Env} {u : Machine Q}
+theorem stuck_at {Q D : Type} [Code D Q] {code : D} {env : Env} {u : Machine Q}
     {t : Strand Q} {f : Frame Q} {rest : List (Frame Q)} {why : String}
     (frames : t.frames = f :: rest)
     (ran : execRow t.reach (Code.rowAt code f.point f.act) u.store [] = .stuck why) :

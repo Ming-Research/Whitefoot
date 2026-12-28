@@ -42,11 +42,11 @@ private theorem unique {f : A → K} {l : List A} (nd : (l.map f).Nodup) {a b : 
   | nil => cases ha
   | cons x l ih =>
     rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp ha with rfl | ha <;> rcases List.mem_cons.mp hb with rfl | hb
-    · rfl
-    · exact absurd (List.mem_map.mpr ⟨b, hb, eq.symm⟩) nd.1
-    · exact absurd (List.mem_map.mpr ⟨a, ha, eq⟩) nd.1
-    · exact ih nd.2 ha hb
+    rcases List.mem_cons.mp ha with first | inA <;> rcases List.mem_cons.mp hb with second | inB
+    · exact first.trans second.symm
+    · exact absurd (List.mem_map.mpr ⟨b, inB, by rw [← eq, first]⟩) nd.1
+    · exact absurd (List.mem_map.mpr ⟨a, inA, by rw [eq, second]⟩) nd.1
+    · exact ih nd.2 inA inB
 
 end
 
@@ -128,7 +128,9 @@ theorem Shows.reads {u : Machine P} {a : Machine (Point P)} (shows_ : Shows R si
     have eq := valuation_still (ofExtra sizes) R.val a (stack_still R.nodeOf fs k mem)
     rw [from_] at eq
     exact eq
-  have whole : (view u).strand? t = some st → _ := fun found => by
+  have whole : (view u).strand? t = some st →
+      ∃ x, u.strand? t = some x ∧ st.frames.map (fun k => (k.act, (S).val a k)) =
+        (stack R.nodeOf x.frames).map fun k => (k.act, R.val u (original k)) := fun found => by
     obtain ⟨x, look, rfl⟩ := view_strand found
     refine ⟨x, look, ?_⟩
     change (stack R.nodeOf x.frames).map _ = _
@@ -279,8 +281,10 @@ theorem Ordered.captures (h : Ordered R sizes last)
       · refine .inr fun fn j bd s at_ body state => ?_
         have none_ : reboundAt bd j = [] := quiet st' g' rest fn j bd found' shape at_ body
         rw [none_, val]
-        exact ⟨fun _ _ _ => ⟨fun m => by cases m, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩,
-          fun _ _ _ m => by cases m⟩
+        constructor
+        · intro _ _ _
+          refine ⟨fun m _ => absurd m List.not_mem_nil, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
+        · exact fun _ _ _ m _ => absurd m List.not_mem_nil
       · rcases before with rfl | midA
         · obtain ⟨z, fz, rfl⟩ := view_strand found
           obtain rfl := Option.some.inj (fz.symm.trans mid.found)

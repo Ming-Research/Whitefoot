@@ -267,7 +267,8 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     (running : Launch.Running R.code R.env u t f fs u.store [] (.overlap ms cells next))
     {b : Body Ty} {fn : Nat} {node : Node Ty} (body : R.prog[fn]? = some b)
     (check : MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true)
-    (ordered : NoneTaken v) (stands : Stood R.nodeOf R.prog v) :
+    (ordered : NoneTaken v) (stood : Stood R.nodeOf R.prog u)
+    (stands : Stood R.nodeOf R.prog v) :
     (run R (ofExtra sizes) (order last) (schedule R sizes last pieces)).Passes (view u) (view v) := by
   obtain _ | ⟨⟨entry, args⟩, ms⟩ := ms
   · simp [MemberControl.launch] at check
@@ -364,6 +365,18 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     rcases List.mem_cons.mp mem with rfl | later
     · exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (stack_acts later)
+  -- none is a member's first
+  have standU : Standing R.nodeOf R.prog t.id (f :: fs) := by
+    rw [← frames]
+    exact (stood t (List.mem_of_find?_eq_some found)).1
+  have firsts : ∀ (q : Point P), ∀ k ∈ { own f with point := q } :: stack R.nodeOf fs,
+      k.act.2 = 0 → k.act.1 = t.id := by
+    intro q k mem zero
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact standU.first f List.mem_cons_self here zero
+    · obtain ⟨h, there, own_, act⟩ := standU.tail.owners R.code k later
+      rw [act] at zero ⊢
+      exact standU.first h (List.mem_cons_of_mem _ there) own_ zero
   have above : ∀ k ∈ { own f with point := installing R u f entry } :: stack R.nodeOf fs, ∀ j : Nat,
       (order last).rank k.act < (order last).rank (f.origin ++ [j], 0) := by
     intro k mem j
@@ -372,7 +385,10 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     have used : k.act.2 < (u.counts k.act.1).acts := by
       rw [← same]
       exact (inv.acts _ (StrandOrigins.frameLive reach found (by rw [frames]; exact hmem))).1
-    refine rank_under growth ?_ used 0
+    have plain : k.act.2 = 0 → (order last).home k.act.1 = k.act.1 := fun zero => by
+      rw [firsts _ k mem zero]
+      exact home_present growth ⟨t, found⟩
+    refine rank_under growth plain ?_ used 0
     have le := shorter _ there
     rw [List.length_append, List.length_singleton]
     omega
@@ -460,12 +476,13 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
       change (order last).rank k.act < (order last).rank (g.origin, (B₂.counts g.origin).acts)
       rw [counts, originEq]
       have top := next_above (t := stV) reachV finish lookV (hidden := []) (f := first) (rest := others) firstOf
+      have first_ := firsts _ k mem
       obtain ⟨h, hmem, same⟩ := List.mem_map.mp (under _ k mem)
-      rw [← same]
+      rw [← same] at first_ ⊢
       rcases List.mem_cons.mp hmem with eq | later
-      · rw [eq]
-        exact top { f with point := next } starterMem
-      · exact top h (belowMem h later)
+      · rw [eq] at first_ ⊢
+        exact top { f with point := next } starterMem first_
+      · exact top h (belowMem h later) first_
   have three : (S₀).Steps (B₂.setStrand (entering R sizes t f fs (installing R u f entry) k₂)) (.strand t.id)
       (view v) := by
     have look : (B₂.setStrand (entering R sizes t f fs (installing R u f entry) k₂)).strand? t.id =

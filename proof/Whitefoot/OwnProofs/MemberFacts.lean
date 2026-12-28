@@ -340,7 +340,7 @@ end
 
 variable {u : Machine P}
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A guard reads the state its statement names. -/
 theorem guard_view (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st ∈ u.strands) :
     guardStateFit R.tc R.prog (nodes R.nodeOf) (view u) (mapped st) = guardStateFit R.tc R.prog R.nodeOf u st := by
