@@ -13,7 +13,7 @@ Each check decides, at sampled values, what a clause of `PlacesRead` asks,
 and the theorems before the programs say so: where a clause holds, its check
 does. So a check that fails on a true reading is a clause that refuses it,
 and a check that fails on an altered reading is a refusal. What is true is
-read off the draft: a field and a payload field are numbered in the order of
+read off the specification: a field and a payload field are numbered in the order of
 their declaration, a variant in its enum's [TYPE-5], an array's `len` is its
 `N` [TYPE-12], `v[i]` is the element at offset `i` [OP-4], and `propagate`
 gives an `Ok`'s payload and passes an `Err` on [ERR-3].
@@ -156,7 +156,7 @@ def stepProblems (t : σ.Ty) (last : Bool) (s : Tree) : List String :=
   match s.kids with
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
-    | some how => bad (measureOk σ t f.text (values t) how) "measure"
+    | some how => bad ((σ.field t f.text).isNone && measureOk σ t f.text (values t) how) "measure"
     | none => bad ((prm.step src s).all fun i => (σ.field t f.text).map (·.1) == some i) "field"
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     bad ((prm.step src s).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
@@ -288,14 +288,18 @@ def problemsAs (declare : TypeDecls → TypeDecls) : List String :=
       (fun f => (sp.declared f).map (·.resultTy))
       (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
 
-/-- The problems where the setting's lengths and slots of an array are others. -/
+/-- The problems where the setting's lengths and slots of an array are others,
+or its fields. -/
 def problemsWith (measure : Whitefoot.Ty → String → Owned → Option Int)
-    (slot : Whitefoot.Ty → Owned → Int → Option Nat) : List String :=
+    (slot : Whitefoot.Ty → Owned → Int → Option Nat)
+    (fields : (Whitefoot.Ty → String → Option (Nat × Whitefoot.Ty)) → Whitefoot.Ty → String →
+      Option (Nat × Whitefoot.Ty) := id) : List String :=
   match parts? with
   | none => ["the text derives no tree"]
   | some (src, fis, d) =>
     let sp := sourceParams src fis d
-    let σ : StateSetting := { sourceStateSettingOf d with measure := measure, slot := slot }
+    let σ : StateSetting := { sourceStateSettingOf d with
+      measure := measure, slot := slot, field := fields (sourceStateSettingOf d).field }
     readingProblems DeclaredPlaces.params src σ (samples d 5) sp.exprTy
       (fun f => (sp.declared f).map (·.resultTy))
       (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
@@ -319,6 +323,10 @@ def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSet
     (problemsAs fun d => { d with enums := d.enums.map fun (n, vs) => (n, vs.map fun (v, fs) => (v, fs.reverse)) })
     ["payload .Taken.spare", "construction Taken", "arm Taken"] ++
   unrefused "a longer array" (problemsWith (fun t m w => (rightMeasure t m w).map (· + 1)) rightSlot) ["measure .len", "slot [1_u64]"] ++
+  unrefused "an array whose length is a field"
+    (problemsWith rightMeasure rightSlot fun own t f =>
+      if f == "len" && (sourceStateSettingOf {}).hasMeasure t "len" then some (0, t) else own t f)
+    ["measure .len"] ++
   unrefused "an array from its end"
     (problemsWith rightMeasure fun t w z => (rightSlot t w z).bind fun k => (rightMeasure t "len" w).map fun n => n.toNat - 1 - k)
     ["slot [1_u64]", "slot [2_u64]"]

@@ -8,7 +8,7 @@ Each section has a callee whose requirement or postcondition reads an element
 of `v` and whose row writes `w`, and a caller that passes `a` and `a[k]`, or its
 own two parameters. The verdict expected is what the values the caller passed
 give: the call is accepted exactly where the caller's state proves the position,
-read at those values, distinct from `k`. The sentence of `spec/next/kernel-spec.md`
+read at those values, distinct from `k`. The sentence of `spec/kernel-spec.md`
 a section rests on is named there. The clauses are the relation language's
 (`RelClause`), as a contract's reader gives them.
 

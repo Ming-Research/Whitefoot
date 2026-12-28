@@ -55,7 +55,7 @@ theorem OperandView.refl {st : State σ} (hw : st.WellFormed = true) : OperandVi
   obtain ⟨hnr, hro, _, _⟩ := wf_parts hw
   exact ⟨⟨[], rfl, fun _ h => by cases h⟩, hnr, hro, rfl, fun y h => canon_of_has hw h, rfl, rfl, rfl,
     ⟨[], rfl, fun _ h => by cases h⟩, fun _ h => .inl h, fun _ _ => rfl, (fun _ h => by cases h),
-    List.nodup_nil, (fun _ h => by cases h)⟩
+    List.nodup_nil, (fun _ h => by cases h), (fun _ h => by cases h)⟩
 
 theorem ViewGrows.refl (V : State σ) (bs : List (String × String)) (xs : List String) : ViewGrows V V bs bs xs :=
   ⟨fun _ h => h, fun _ h => h, fun _ h => .inl h⟩
@@ -103,7 +103,7 @@ theorem OperandView.addNode {st V : State σ} {bs : List (String × String)} (h 
   have hdist : noRepeat (((⟨name, k, ty⟩ : SNode σ) :: V.nodes).map (·.name)) = true := noRepeat_cons_of hnot h.distinct
   obtain ⟨N, hN, hmade⟩ := h.nodes
   refine ⟨⟨⟨⟨name, k, ty⟩ :: N, ?_, ?_⟩, hdist, ?_, h.aliases, ?_, h.facts, h.joins, h.known, h.names, h.roots,
-    h.kept, ?_, h.apart, h.new⟩, fun n hn => List.mem_cons_of_mem _ hn, List.mem_cons_self⟩
+    h.kept, ?_, h.apart, h.new, h.made⟩, fun n hn => List.mem_cons_of_mem _ hn, List.mem_cons_self⟩
   · show (⟨name, k, ty⟩ : SNode σ) :: V.nodes = _
     rw [hN]
     rfl
@@ -186,7 +186,8 @@ theorem bindOperandViews : BindOperandViews := by
       unfold State.bindOperand
       rw [ht]
     rw [he]
-    generalize V.unused root (V.names.map (·.1) ++ V.names.map (·.2) ++ V.nodeRoots) = r at hrx hrr
+    have hrm := hroot.unused V (V.names.map (·.1) ++ V.names.map (·.2) ++ V.nodeRoots)
+    generalize V.unused root (V.names.map (·.1) ++ V.names.map (·.2) ++ V.nodeRoots) = r at hrx hrr hrm
     simp only [List.mem_append, not_or] at hrx
     obtain ⟨⟨hr1, hr2⟩, hr3⟩ := hrx
     obtain ⟨_, hw1, hw2⟩ := unused_apart V ver [r]
@@ -231,7 +232,7 @@ theorem bindOperandViews : BindOperandViews := by
       obtain ⟨r', _, _, hl, _⟩ := h.bound b hb
       exact List.mem_map.2 ⟨_, mem_of_lookup _ hl, rfl⟩
     refine ⟨(r, st.canon x) :: bs, ⟨h1.nodes, h1.distinct, h1.older, h1.aliases, h1.unaliased, h1.facts, h1.joins,
-      h1.known, ⟨(r, r) :: M, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ⟨h2, fun b hb => List.mem_cons_of_mem _ hb, ?_⟩,
+      h1.known, ⟨(r, r) :: M, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨h2, fun b hb => List.mem_cons_of_mem _ hb, ?_⟩,
       .inl ⟨r, rfl, List.mem_cons_self⟩⟩
     · show (r, r) :: V.names = _
       rw [← hnames, hM]
@@ -291,6 +292,10 @@ theorem bindOperandViews : BindOperandViews := by
         rw [← hnames, hM, List.map_append]
         exact List.mem_append_right _ hc
       · exact h1.new b hb hc
+    · intro b hb
+      rcases List.mem_cons.1 hb with rfl | hb
+      · exact hrm
+      · exact h1.made b hb
     · intro b hb
       rcases List.mem_cons.1 hb with rfl | hb
       · exact .inr List.mem_cons_self

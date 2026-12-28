@@ -3,10 +3,10 @@
 
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::derivation::{Derivation, Judged, One};
-use super::super::obligations::{self, RecordKind};
+use super::super::obligations::{self, OwnKind, RecordKind};
+use super::super::own::OwnSlot;
 use super::super::{Goal, Slot, Unsupported};
 use super::{TypeRanges, proved, with_sources_of};
-use crate::semantic::RelationPlace;
 use crate::semantic::kernel::relation::Relation;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
@@ -27,29 +27,22 @@ fn an_entry_owes_the_bound_of_every_subscript_its_requirements_write() {
         requirements("4_u64"),
         requirements("4_u64"),
     );
-    with_sources_of(&items, "need", &mut One::new(Shortcuts::On), |kept, _, sources| {
+    with_sources_of(&items, "need", &mut One::new(Shortcuts::On), |_, _, sources| {
         assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
         assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
-        let reads = kept
-            .function
-            .obligations
-            .iter()
-            .zip(&sources.answers)
-            .filter(|(record, _)| {
-                obligations::kind(&kept.function, record) == RecordKind::RelationBounds(RelationPlace::Requirement)
-            })
-            .map(|(_, slot)| slot)
-            .collect::<Vec<_>>();
+        let slots = sources.own.records.iter().zip(&sources.own_answers);
+        let reads = slots.filter(|(record, _)| record.kind == OwnKind::RequirementReads).map(|(_, slot)| slot).collect::<Vec<_>>();
         assert_eq!(reads.len(), 3, "both sides' `rows^[i]` and the page: {reads:?}");
         assert!(
-            reads.iter().all(|slot| matches!(slot, Slot::One(answer) if answer.outcome == Outcome::Proved)),
+            reads.iter().all(|slot| matches!(slot, OwnSlot::Judged(own_goal) if own_goal.answer.outcome == Outcome::Proved)),
             "{reads:?}"
         );
     });
     with_sources_of(&items, "ask", &mut One::new(Shortcuts::On), |_, _, sources| {
         assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
         assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
-        assert!(sources.draft_only.is_empty(), "{:?}", sources.draft_only);
+        let own = sources.own.records.iter().map(|record| record.kind).collect::<Vec<_>>();
+        assert_eq!(own, [OwnKind::RequirementReads; 3], "its own requirements' reads");
     });
 }
 

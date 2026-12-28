@@ -311,13 +311,13 @@ fn a_sleeper_wakes_beside_statements_waiting_for_a_held_map_entry() {
     require_sleeper_beside_held_statements("held entry", &[]);
 }
 
-/// The statements that wait have two targets of one type and need the held
-/// object as one of them. Half name it with an object made before it and half
-/// with one made after it, so that whatever order the runtime takes the two
-/// in, some reach the held object second.
+/// The statements that wait need the held count beside an entry of a map. Half
+/// need an entry of the map declared before it and half one of the map after
+/// it, so that whatever order the runtime takes the parts of a state in, some
+/// reach the held count second.
 #[test]
-fn a_sleeper_wakes_beside_statements_waiting_for_a_second_held_object() {
-    require_sleeper_beside_held_statements("held second object", &[b"pair"]);
+fn a_sleeper_wakes_beside_statements_waiting_for_a_second_held_part() {
+    require_sleeper_beside_held_statements("held second part", &[b"pair"]);
 }
 
 /// The statements that wait need the held map entry and another entry
@@ -367,11 +367,11 @@ fn a_sleeper_wakes_beside_contexts_that_only_begin_map_statements() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The statements that wait need the held object alone, and so wait holding
+/// The statements that wait need the held count alone, and so wait holding
 /// nothing.
 #[test]
-fn a_sleeper_wakes_beside_statements_waiting_for_one_held_object() {
-    require_sleeper_beside_held_statements("held object", &[b"object", b"alone"]);
+fn a_sleeper_wakes_beside_statements_waiting_for_one_held_count() {
+    require_sleeper_beside_held_statements("held count", &[b"count", b"alone"]);
 }
 
 /// A driver may pass to another thread while its context computes, and the
@@ -407,12 +407,13 @@ fn contexts_handed_over_at_every_wait_lose_no_statement() {
     }
 }
 
-/// Statements whose targets cross suspend while they hold an earlier target.
-/// Every statement takes its targets in one order [SHARE-3], so none waits for
+/// Statements that reach the parts of one state in crossing orders suspend
+/// while they hold an earlier part. Every statement takes the parts in one
+/// order [SHARE-3], so none waits for
 /// one that waits for it: the program ends, and the totals show that each
 /// statement took effect once.
 #[test]
-fn statements_with_crossed_targets_suspend_and_complete() {
+fn statements_with_crossed_parts_suspend_and_complete() {
     let program = build_program(&compile_program("crossed_statements.wf"));
     for drivers in ["1", "2", "4"] {
         for _ in 0..4 {
@@ -430,14 +431,14 @@ fn statements_with_crossed_targets_suspend_and_complete() {
     }
 }
 
-/// Guards beside statements that wait with a target in hand: a taker whose
-/// guard holds waits for the total with its map entry held, a guard over two
-/// targets waits for the second and then reads false, and whole-map holds wait
-/// for both. A statement has its targets to itself and a guard that stays true
+/// Guards beside statements that wait with a part of the state in hand: a
+/// taker whose guard holds waits for the total with its map entry held, a
+/// guard over two parts waits for the second and then reads false, and
+/// whole-map holds wait for both. A statement has the state to itself and a guard that stays true
 /// lets its statement take effect [SHARE-2, WAIT-2], so the program ends and
 /// its totals are exact at every driver count.
 #[test]
-fn guards_beside_statements_that_wait_with_a_target_lose_no_wake() {
+fn guards_beside_statements_that_wait_with_a_part_lose_no_wake() {
     let program = build_program(&compile_program("guards_beside_held_targets.wf"));
     for drivers in ["1", "2", "4"] {
         for _ in 0..3 {

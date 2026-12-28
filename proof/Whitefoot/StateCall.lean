@@ -42,8 +42,25 @@ structure CallInfo (σ : StateSetting) where
   ctx : PlaceCtx σ.toRelSetting := {}
   site : String
 
+/-- What the part of a window an entry of a function's row names stands for at
+a call that runs the function's body. One `last` stands for every slot the
+body's successive removals reach, and one `next` for every slot its successive
+appends do [WIN-2, EFF-2], so the call can write any filled slot under the one
+and any free slot under the other. OWN-7 gives the two the answers of `filled`
+and `free` beside an index, a range and a page. -/
+def reachedPart (p : String) : String :=
+  if p == "last" then "filled" else if p == "next" then "free" else p
+
+/-- An entry with the part its function's body can reach. -/
+def RowRegion.reached (r : RowRegion) : RowRegion :=
+  match r.selection with
+  | .window p => { r with selection := .window (reachedPart p) }
+  | _ => r
+
 /-- Resolve each position exactly once, in the caller before the call.
-A formal absent from the value arguments cannot identify a write. -/
+A formal absent from the value arguments cannot identify a write. A window part
+of a body's row stands for the slots the body can reach (`reachedPart`). An
+operation table row takes or fills one slot, which its part names. -/
 def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : String → String)
     (w : String × RowRegion) : Option (String × RowRegion) := do
   let r ← info.refs.lookup w.1
@@ -57,6 +74,7 @@ def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : Strin
     | .interval lo hi => do pure (SRowSelection.interval (← pos lo) (← pos hi))
     | .page i => (pos i).map SRowSelection.page
     | .segment i => (pos i).map SRowSelection.segment
+    | .window p => some (.window (if (σ.rowOp info.callee).isSome then p else reachedPart p))
     | s => some s
   return (canon r, { path, selection, suffix })
 
@@ -121,9 +139,10 @@ selects its places in the versions before the call, whatever the entries
 before it wrote [EFF-5]. -/
 def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State σ :=
   let roots := st.roots
+  let locs := st.locationsOf
   (callWrites σ info st.canon).zipIdx.foldl (fun (st : State σ) ((r, row), i) =>
     st.writeThrough r (st.targetsOf st.nodes.length r) (row.path ++ row.suffix) .effect
-      (info.writeName i) (some (row, roots))) st
+      (info.writeName i) { locs, entry := some (row, roots) }) st
 
 /-- The call as one of the operation table row `op`: its operands in the
 order of its parameters, each a value or a reference by its paths in the state
@@ -134,7 +153,7 @@ def tableCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : Str
       | some r =>
         let r := st.canon r
         some (.ref ((st.targetsOf st.nodes.length r).filterMap fun t =>
-          (st.rootVer t.root).map fun before => { target := t, src := st.rangeSource t.root r, before }))
+          (st.rootVer t.root).map fun before => { target := t, src := st.writeSource (st.locationsOf t) t.root r, before }))
       | none => (info.values.lookup x).map fun y => .value (st.canon y) }
 
 /-- Each path of each reference operand, with the operand's position among
@@ -258,7 +277,8 @@ def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool 
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
-each of which begins with the call's site. The state still has the parameters
+each of which begins with the call's site. No reference the callee writes through may
+name a length of selected entries (`RefTarget.writable`). The state still has the parameters
 its referents' observations read (`State.formalsRooted`), as at a write. -/
 def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
   let keys := info.values.map (·.1) ++ info.refs.map (·.1)
@@ -278,7 +298,7 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
       !ts.isEmpty && row.positions.all st.isVal &&
         ((st.tyOf ref).bind σ.referent).any fun ty =>
           row.typedAt σ ty && ts.all fun t =>
-            (st.versionType t.root t.path).any fun backing =>
+            t.writable && (st.versionType t.root t.path).any fun backing =>
               if t.capture.isSaved then true
               else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
@@ -288,8 +308,14 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
     st.aliases.all (fun a => !a.1.startsWith (info.site ++ " ")) &&
     st.nodes.all fun n => !n.name.startsWith (info.site ++ " ")
 
+/-- What a return's clauses are read in: no result is a reference [TYPE-12], and
+only a route's own binders stand for fields of the result [REL-5], so the
+context names none. -/
+def CallInfo.returnsFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
+  info.ctx.routeFields.isEmpty && (σ.referent info.resultTy).isNone
+
 def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
-  info.argumentsFormed st && info.clausesFormed
+  info.argumentsFormed st && (info.clausesFormed && info.returnsFormed)
 
 -- spec CALL-6 0ab100b868d21ffc
 /-- The frame a callee's exit is read in from a call: each parameter passed

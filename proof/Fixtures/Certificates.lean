@@ -10,14 +10,11 @@ derivation (`toyD`) and setting (`toyC`), on part L7's probe types with a
 few named consts added, and they hold:
 
 - the certificates of the conformance cases with PRF-1 or PRF-2 among their
-  rules, transcribed step by step, each with its target under the draft:
-  the T3 ledger's or ready line's (`tests/conformance/next/ledger/t3.jsonl`,
-  `tests/conformance/next/ready/t3.jsonl`), or, for a
-  case with no T3 line, the verdict the PRF sentence it cites gives. Group
+  rules, transcribed step by step with their expected verdicts. Group
   (i) cases are decided by PRF-1's and PRF-2's own conditions, so their
   verdict here agrees with the target. Group (ii) cases rest on the
   derivation (DER-1, DER-3): what the toy derives, what its basis decides and
-  which products it holds are taken from what the T3 line says the state
+  which products it holds are taken from what the case says the state
   holds, so they check the order and the wiring of the checks, and the
   derivation's part is item 762's;
 - each condition of PRF-1 failing once, in its order and with its stage;
@@ -266,7 +263,7 @@ def termState : Toy :=
 
 def fitsTarget : Stated := rel .lt (.add (v "base") (v "j")) (v "span")
 
-/-- `prf1-neg-duplicate-comparison-step`, T3 ledger: reject PRF-1. PRF-1: "No
+/-- `prf1-neg-duplicate-comparison-step`, reject PRF-1. PRF-1: "No
 two steps state one comparison or instance once each is written as [DER-1]
 writes it": the third step repeats the second. -/
 def dupComparison : Case :=
@@ -275,7 +272,7 @@ def dupComparison : Case :=
 #guard failsAt (run dupComparison) "PRF-1" (.step 2) "repeated"
 #guard repeatOf (run dupComparison) == some 1
 
-/-- `prf1-neg-duplicate-step-two-multiplicities`, T3 ledger: reject PRF-1.
+/-- `prf1-neg-duplicate-step-two-multiplicities`, reject PRF-1.
 PRF-1: "…whatever their multiplicities": `n times (p < k)` and `(p < k)`
 state `p < k` twice. -/
 def dupTwoMultiplicities : Case :=
@@ -284,7 +281,7 @@ def dupTwoMultiplicities : Case :=
 #guard failsAt (run dupTwoMultiplicities) "PRF-1" (.step 2) "repeated"
 #guard repeatOf (run dupTwoMultiplicities) == some 0
 
-/-- `prf1-neg-signed-multiplicity`, no T3 line. PRF-1: "its multiplicity
+/-- `prf1-neg-signed-multiplicity`. PRF-1: "its multiplicity
 names a live binding or a named const [CONST-2] whose type is an unsigned
 integer type", in the semantic stage: `n` is an `i64`. -/
 def signedMultiplicity : Case :=
@@ -292,8 +289,7 @@ def signedMultiplicity : Case :=
     steps := [.scaled "n" .lt (v "p") (v "k"), .cmp .lt (v "j") (v "n")] }
 #guard failsAt (run signedMultiplicity) "PRF-1" (.step 0) "multiplicity not unsigned"
 
-/-- The 4,096 steps of `prf1-pos-full-use-capacity-nonredundant` (T3 ready
-line: accept): the scaled premise, `j < n`, and `j < n + c` for `c` from 1
+/-- The 4,096 steps of `prf1-pos-full-use-capacity-nonredundant` (accept): the scaled premise, `j < n`, and `j < n + c` for `c` from 1
 to 4,094. -/
 def capacitySteps : List ProofUse :=
   .scaled "n" .lt (v "p") (v "k") :: .cmp .lt (v "j") (v "n") ::
@@ -312,7 +308,7 @@ def overCapacity : Case :=
   { capacity with steps := capacitySteps ++ [.cmp .lt (v "j") (.add (v "n") (l64 4095))] }
 #guard failsAt (run overCapacity) "PRF-1" (.step 4096) "count"
 
-/-- `inv1-neg-arena-invariant-step-names-no-first-value`, T3 ledger line:
+/-- `inv1-neg-arena-invariant-step-names-no-first-value`,
 reject PRF-2. PRF-2: a name "that both lookups find or neither finds" is
 judged in the semantic stage. `left_before` is no lexical fact, and the
 type of `at`, the first value, declares no invariant. -/
@@ -322,8 +318,7 @@ def arenaNoFirstValue : Case :=
 #guard failsAt (run arenaNoFirstValue) "PRF-2" (.step 0) "named"
 #guard namedOf (run arenaNoFirstValue) == some ([], none)
 
-/-- `inv1-neg-loop-range-invariant-name-after-loop` and `-before-loop`, T3
-ledger lines: reject PRF-2. PRF-2: the lexical lookup reads "the range
+/-- `inv1-neg-loop-range-invariant-name-after-loop` and `-before-loop`, reject PRF-2. PRF-2: the lexical lookup reads "the range
 invariants of each loop whose body encloses the step", which a step after
 or before the loop is not enclosed by; `i`'s type declares no invariant. -/
 def keptOutsideLoop : Case :=
@@ -333,7 +328,7 @@ def keptOutsideLoop : Case :=
 #guard namedOf (run keptOutsideLoop) == some ([], none)
 
 -- The lookup half of `inv1-pos-concrete-arena-invariant-written-instance`
--- and `inv1-pos-generic-arena-invariant-written-instance` (T3 ready lines:
+-- and `inv1-pos-generic-arena-invariant-written-instance` (
 -- accept): `left_before(arena^, at)` is found by the type lookup, through the
 -- first value's type, with the two values its instance takes.
 #guard match lookupNamed toyC sc "left_before" [.deref (v "arena"), v "at"] with
@@ -342,7 +337,7 @@ def keptOutsideLoop : Case :=
 
 /-! ## Group (ii): the verdict rests on the derivation -/
 
--- `prf1-pos-term-multiplicity`, no T3 line (run in the manifest). PRF-1:
+-- `prf1-pos-term-multiplicity` (run in the manifest). PRF-1:
 -- the scaled step's relation is `n * (p - k + 1) <= 0`, its products `n*p`
 -- and `n*k` folded to `base` and `span`, the constant `1` giving `1 * n`.
 def termMultiplicity : Case :=
@@ -352,7 +347,7 @@ def termMultiplicity : Case :=
   [scaledLe (.add (.sub (v "base") (v "span")) (one "n")), rel .lt (v "j") (v "n")]
 #guard entersOnlyTarget termMultiplicity
 
--- `prf1-pos-term-multiplicity-shared-product`, no T3 line (run): two
+-- `prf1-pos-term-multiplicity-shared-product` (run): two
 -- bindings hold `n * p`; the product folds to the first the state holds.
 def sharedProduct : Case :=
   { state := { termState with
@@ -363,7 +358,7 @@ def sharedProduct : Case :=
 #guard acceptsWith sharedProduct
   [scaledLe (.add (.sub (v "first") (v "span")) (one "n")), rel .lt (v "j") (v "n")]
 
--- `prf1-pos-derived-multiplicity`, no T3 line (run): the multiplicity is the
+-- `prf1-pos-derived-multiplicity` (run): the multiplicity is the
 -- live binding `stride`, a `let`, and `stride*row` and `stride*height` fold
 -- to `base` and `span`.
 def derivedState : Toy :=
@@ -383,7 +378,7 @@ def derivedNoBase : Case :=
   { derivedMultiplicity with state := { derivedState with products := [(v "stride", v "height", v "span")] } }
 #guard failsAt (run derivedNoBase) "PRF-1" (.step 0) "no fold"
 
--- `prf1-pos-binder-multiplicity-comparison-step`, T3 ledger: run, exit 0.
+-- `prf1-pos-binder-multiplicity-comparison-step`, run, exit 0.
 -- The counted loop's binder `i` is a live binding of `u64`; `i*x` and `i*y`
 -- fold to `scaled_x` and `scaled_y`.
 def binderState : Toy :=
@@ -404,7 +399,7 @@ def binderSwapped : Case :=
     state := { binderState with products := [(v "x", v "i", v "scaled_x"), (v "y", v "i", v "scaled_y")] } }
 #guard acceptsWith binderSwapped [scaledLe (.sub (v "scaled_x") (v "scaled_y"))]
 
--- `prf1-neg-unfolded-nonlinear-sum`, no T3 line (reject PRF-1 in the
+-- `prf1-neg-unfolded-nonlinear-sum` (reject PRF-1 in the
 -- manifest). PRF-1: "a product that folds to no such result fails": only
 -- `n*k` is held, as `span`, so `n*p` folds to nothing.
 def unfoldedNonlinear : Case :=
@@ -418,13 +413,12 @@ def unfoldedNonlinear : Case :=
     | _ => false
   | .ok _ => false
 
--- The accept half of `prf1-pos-full-use-capacity-nonredundant` (T3 ready
--- line: accept): every step derived, the basis not deciding the target, and
+-- The accept half of `prf1-pos-full-use-capacity-nonredundant` (accept): every step derived, the basis not deciding the target, and
 -- the target entering the state.
 #guard entersOnlyTarget capacity
 
 -- The rest of `inv1-pos-concrete-arena-invariant-written-instance` and
--- `-generic-` (T3 ready lines: accept): the instance is derived, and the
+-- `-generic-` (accept): the instance is derived, and the
 -- target is derived with it.
 def arenaWritten : Case :=
   { state := { derives := fun _ => true, entails := among [rel .lt (v "first_at") (len (.deref (v "arena")))] },
@@ -443,7 +437,7 @@ def redundant (c : Case) : Bool :=
 
 def sum3 (a b c : Term) : Term := .add (.add a b) c
 
--- `prf1-neg-mismatched-multiplicities-redundant`, T3 ledger: reject PRF-1.
+-- `prf1-neg-mismatched-multiplicities-redundant`, reject PRF-1.
 -- Its multiplicities are the named consts `two`, `three` and `five` of `u8`.
 def mismatchedTarget : Stated :=
   rel .le (sum3 (.mul (l8 2) (v "first")) (.mul (l8 2) (v "second")) (.mul (l8 2) (v "third")))
@@ -453,7 +447,7 @@ def mismatchedTarget : Stated :=
     steps := [.scaled "two" .le (v "first") (v "first_limit"), .scaled "three" .le (v "second") (v "second_limit"),
               .scaled "five" .le (v "third") (v "third_limit")] }
 
--- `prf1-neg-redundant-mixed-bound-comparison-steps`, T3 ledger: reject PRF-1.
+-- `prf1-neg-redundant-mixed-bound-comparison-steps`, reject PRF-1.
 def mixedTarget : Stated :=
   rel .le (sum3 (.mul (l8 2) (v "first")) (.mul (l8 2) (v "second")) (v "third"))
     (.add (sum3 (.mul (l8 2) (v "first_limit")) (.mul (l8 2) (v "second_limit")) (v "third_limit")) (l8 3))
@@ -462,17 +456,17 @@ def mixedTarget : Stated :=
     steps := [.cmp .le (.add (v "first") (v "second")) (.add (v "first_limit") (v "second_limit")),
               .cmp .le (v "third") (v "third_limit")] }
 
--- `prf1-neg-certificate-redundant-after-exhaustion`, T3 ledger: reject PRF-1.
+-- `prf1-neg-certificate-redundant-after-exhaustion`, reject PRF-1.
 def exhaustedTarget : Stated := rel .le (.mul (l64 3) (v "sum")) (.mul (l64 3) (v "limit"))
 #guard redundant
   { state := decided exhaustedTarget, target := exhaustedTarget, steps := [.cmp .le (v "sum") (v "limit")] }
 
--- `prf1-neg-certificate-redundant-after-header-bound`, T3 ledger: reject PRF-1.
+-- `prf1-neg-certificate-redundant-after-header-bound`, reject PRF-1.
 def headerTarget : Stated := rel .le (.mul (l64 3) (v "sum")) (.mul (l64 3) (v "i"))
 #guard redundant
   { state := decided headerTarget, target := headerTarget, steps := [.cmp .le (v "sum") (v "i")] }
 
--- `prf1-neg-box-content-field-factor`, T3 ledger: reject PRF-1. The box's
+-- `prf1-neg-box-content-field-factor`, reject PRF-1. The box's
 -- `len` field is the pair's `hi` in the toy's types.
 def boxTarget : Stated :=
   rel .le (sum3 (v "first") (v "second") (v "third"))
@@ -484,7 +478,7 @@ def boxTarget : Stated :=
 
 -- `prf1-pos-proof-to-postcondition`, `prf1-pos-explicit-affine-proof`,
 -- `prf1-pos-one-proof-many-consumers` and `prf1-neg-fact-killed-by-write`,
--- T3 ready lines: reject PRF-1, redundant. The four write one certificate,
+-- reject PRF-1, redundant. The four write one certificate,
 -- `component_sum`, over one state.
 def componentTarget : Stated :=
   rel .le (sum3 (v "first") (v "second") (v "third"))
@@ -494,13 +488,13 @@ def componentSteps : List ProofUse :=
    .cmp .le (v "third") (v "third_limit")]
 #guard redundant { state := decided componentTarget, target := componentTarget, steps := componentSteps }
 
--- `prf1-pos-reprove-replacement-image`, T3 ready line: reject PRF-1; its
+-- `prf1-pos-reprove-replacement-image`, reject PRF-1; its
 -- first certificate, `original_bound`, is redundant.
 def originalTarget : Stated :=
   rel .le (sum3 (v "first") (v "second") (v "third")) (sum3 (v "first_limit") (v "second_limit") (v "third_limit"))
 #guard redundant { state := decided originalTarget, target := originalTarget, steps := componentSteps }
 
--- `prf1-pos-measure-named-field-factor`, T3 ready line: reject PRF-1. The
+-- `prf1-pos-measure-named-field-factor`, reject PRF-1. The
 -- struct's `len` field is the pair's `lo` in the toy's types.
 def measureTarget : Stated :=
   rel .le (sum3 (v "first") (v "second") (v "third"))
@@ -510,7 +504,7 @@ def measureTarget : Stated :=
     steps := [.cmp .le (v "first") (.field (v "limits") "lo"), .cmp .le (v "second") (v "second_limit"),
               .cmp .le (v "third") (v "third_limit")] }
 
--- `prf1-pos-full-use-capacity`, T3 ready line: reject PRF-1. Its 4,096 steps
+-- `prf1-pos-full-use-capacity`, reject PRF-1. Its 4,096 steps
 -- `a_r <= b_r + c` are redundant, which is reported before their count.
 def capacityOldSteps : List ProofUse :=
   ((List.range 1365).flatMap fun (c : Nat) =>
@@ -524,24 +518,24 @@ def capacityOldTarget : Stated :=
 #guard capacityOldSteps.length == 4096
 #guard redundant { state := decided capacityOldTarget, target := capacityOldTarget, steps := capacityOldSteps }
 
--- `prf1-neg-redundant-use-block`, no T3 line. PRF-1: "A certificate that has
+-- `prf1-neg-redundant-use-block`. PRF-1: "A certificate that has
 -- steps is redundant when its basis [DER-3] decides its target".
 def useBlockTarget : Stated := rel .le (v "value") (v "limit")
 #guard redundant
   { state := decided useBlockTarget, target := useBlockTarget, steps := [.cmp .le (v "value") (v "limit")] }
 
--- `prf1-neg-redundant-counted-bound`, no T3 line.
+-- `prf1-neg-redundant-counted-bound`.
 def countedTarget : Stated := rel .le (v "i") (v "count")
 #guard redundant
   { state := decided countedTarget, target := countedTarget, steps := [.cmp .ge (v "count") (l64 0)] }
 
--- `prf1-neg-redundant-pair-bound`, no T3 line.
+-- `prf1-neg-redundant-pair-bound`.
 def pairTarget : Stated := rel .le (.add (v "first") (v "second")) (.add (v "first_limit") (v "second_limit"))
 #guard redundant
   { state := decided pairTarget, target := pairTarget,
     steps := [.cmp .le (v "first") (v "first_limit"), .cmp .le (v "second") (v "second_limit")] }
 
--- `prf1-neg-redundant-range-use`, no T3 line: the named step `small(count)`
+-- `prf1-neg-redundant-range-use`: the named step `small(count)`
 -- is found lexically, with the one value it takes, and the certificate is
 -- then redundant.
 def rangeUseTarget : Stated := rel .le (v "count") (v "count")
@@ -549,7 +543,7 @@ def rangeUseTarget : Stated := rel .le (v "count") (v "count")
   { scope := scRangeUse, state := decided rangeUseTarget, target := rangeUseTarget,
     steps := [.named "small" [v "count"]] }
 
--- `prf1-neg-step-over-replaced-image`, T3 ledger: reject PRF-1. The step is
+-- `prf1-neg-step-over-replaced-image`, reject PRF-1. The step is
 -- not derived in the entering state, where the bound on the replaced `first`
 -- does not hold, and the basis does not decide the target: the step's
 -- derivation fails, with its goal and disposition.
@@ -564,7 +558,7 @@ def replacedImage : Case :=
   | .error r => r.goal.isSome && r.disposition == some .unproved
   | .ok _ => false
 
--- `prf1-neg-unproved-premise`, T3 ledger: reject PRF-1. No requirement gives
+-- `prf1-neg-unproved-premise`, reject PRF-1. No requirement gives
 -- `x <= middle`, so the first step is not derived in the entering state, and
 -- the invariant's rejection is PRF-1's, not the place's.
 def premiseSteps : List ProofUse := [.cmp .le (v "x") (v "middle"), .cmp .le (v "middle") (l64 254)]
@@ -574,7 +568,7 @@ def unprovedPremise : Case :=
 #guard failsAt (run unprovedPremise) "PRF-1" (.step 0) "not derived"
 #guard atPlace unprovedPremise == "PRF-1"
 
--- `prf1-neg-inexact-combination`, T3 ready line: reject REL-6. Both steps are
+-- `prf1-neg-inexact-combination`, reject REL-6. Both steps are
 -- derived and the basis does not decide `x <= 253`; the target is not derived
 -- with them, which is the rejection of the place that owes it.
 def inexactCombination : Case :=
@@ -584,7 +578,7 @@ def inexactCombination : Case :=
 #guard atPlace inexactCombination == "REL-6"
 #guard (facts inexactCombination).isEmpty
 
--- `prf1-neg-wrapped-index-certificate`, T3 ready line: reject REL-6. The step
+-- `prf1-neg-wrapped-index-certificate`, reject REL-6. The step
 -- is derived from the requirement, the basis does not decide `idx <
 -- bound_room`, and the target is not derived with the step.
 def wrappedIndex : Case :=
@@ -593,7 +587,7 @@ def wrappedIndex : Case :=
 #guard acceptsWith wrappedIndex [rel .le (v "a") (v "bound_room")]
 #guard atPlace wrappedIndex == "REL-6"
 
--- `inv1-neg-false-target-with-range-fact`, T3 ready line: reject REL-6.
+-- `inv1-neg-false-target-with-range-fact`, reject REL-6.
 -- `valid(i)` is found lexically among the requirements, with the one value it
 -- takes, and its instance is derived; the false target `t < 0` is not derived
 -- with it.
@@ -603,7 +597,7 @@ def falseTargetRangeFact : Case :=
 #guard acceptsWith falseTargetRangeFact [rangeInstance validFact [] [v "i"]]
 #guard atPlace falseTargetRangeFact == "REL-6"
 
--- `prf1-pos-integer-tightening-midpoint`, T3 ledger: run, exit 0. The basis
+-- `prf1-pos-integer-tightening-midpoint`, run, exit 0. The basis
 -- does not decide `mid < hi`; both steps are derived, and the target is
 -- derived with them.
 def integerMidpoint : Case :=
@@ -615,7 +609,7 @@ def integerMidpoint : Case :=
 #guard entersOnlyTarget integerMidpoint
 #guard atPlace integerMidpoint == "none"
 
--- `prf1-neg-fact-killed-by-write-needs-certificate`, T3 ledger: reject OP-17.
+-- `prf1-neg-fact-killed-by-write-needs-certificate`, reject OP-17.
 -- Its certificate is `prf1-pos-term-multiplicity`'s, which holds; the
 -- rejection is the later addition's domain after `set base`, which is no
 -- part of the certificate's judgment [OP-17, STATE-3].
@@ -684,7 +678,7 @@ def sharedSideState : Toy :=
   (run { state := termState, target := fitsTarget,
          steps := [.cmp .lt (v "j") (v "n"), .named "nothing" [v "i"], .cmp .lt (v "j") (v "n")] })
   "PRF-2" (.step 1) "named"
--- ... and before the certificate's redundancy: T3's ready line for
+-- ... and before the certificate's redundancy: the case
 -- `inv1-neg-loop-range-invariant-name-before-loop` rejects "before any
 -- judgment of the certificate".
 #guard failsAt (run { keptOutsideLoop with state := decided keptOutsideLoop.target })
@@ -826,7 +820,7 @@ def sepJudges (st : Toy) (separated : List (String × String)) (basis : Bool := 
   let sep : String → String → Derived := fun p q => if separated.contains (p, q) then .proved else .unproved
   { separate := sep, obligations := fun _ => .proved, separateWith := fun _ => sep,
     steps := fun l => StepJudge.at toyC (scopeOf l) st,
-    basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ => [], callees := [],
+    basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ _ => [], callees := [],
     next := fun _ => [], oneWord := fun _ => false, nodes := [],
     holdsHandle := fun _ => false }
 

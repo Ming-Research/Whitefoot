@@ -7,7 +7,7 @@
 #   fast-state.sh take WORK CHECKOUT
 #   fast-state.sh release
 #   fast-state.sh names GIVEN WALKS OUTDIR
-#   fast-state.sh select NAMES CASES [LEDGER]
+#   fast-state.sh select NAMES CASES
 #   fast-state.sh build [SELECTION...]
 #   fast-state.sh cargo-args
 #   fast-state.sh box COMMAND...
@@ -209,32 +209,23 @@ names)
     # the checkout at the commit to test, and sorted into the files of OUTDIR
     # (each a name a line): `names`, the tests, each the form of a libtest name,
     # words of letters, digits and `_` joined by `::`; `cases`, the ids of the
-    # conformance cases, each named `conformance/<id>`; `ledger`, the ids of the
-    # ledger's entries, each named `ledger/<id>`; `named`, every name taken,
+    # conformance cases, each named `conformance/<id>`; `named`, every name taken,
     # as given; `skipped`, a name the fast check does not run, with the reason,
-    # apart by a tab: a test the file WALKS, which walks the whole corpus or the
-    # whole ledger or takes long, with the part to name instead where the file
-    # gives one (decision
+    # apart by a tab. WALKS lists whole walks and long tests with the part
+    # to name instead where there is one (decision
     # `fast-checks-never-run-a-whole-walk`; WALKS is main's copy, not the
     # commit's, so that a commit older than the list is held to it too); and
     # `refused`, a name this commit cannot read, with the reason, apart by a
     # tab: a `conformance/<id>` for a commit whose corpus test does not read the
-    # cases named, and a `ledger/<id>` for a commit whose ledger test does not
-    # read the entries named; each would walk the whole corpus or ledger. A name
-    # of the form of none of these is no test's name: it is said and taken for
-    # none.
+    # cases named would run the whole corpus. Other forms name no test.
     [ $# -eq 4 ] || { echo "usage: fast-state.sh names GIVEN WALKS OUTDIR" >&2; exit 2; }
     given=$2 walks=$3 out=$4
     mkdir -p "$out"
-    : > "$out/names"; : > "$out/cases"; : > "$out/ledger"; : > "$out/named"
+    : > "$out/names"; : > "$out/cases"; : > "$out/named"
     : > "$out/skipped"; : > "$out/refused"
     cases_reads=
     if grep -qF WHITEFOOT_CONFORMANCE_CASES compiler/tests/conformance/adapter.rs 2> /dev/null; then
         cases_reads=1
-    fi
-    ledger_reads=
-    if grep -qF WHITEFOOT_LEDGER_ENTRIES compiler/tests/conformance/adapter/ledger.rs 2> /dev/null; then
-        ledger_reads=1
     fi
     refuse() {
         printf '%s\t%s\n' "$1" "$2" >> "$out/refused"
@@ -267,16 +258,8 @@ names)
             else
                 refuse "$n" "this commit predates conformance/<id> naming, so its corpus test would walk the whole corpus; merge main into the branch, or name a test instead"
             fi
-        elif [[ $n =~ ^ledger/[a-z0-9][a-z0-9-]*$ ]]; then
-            if [ -n "$ledger_reads" ]; then
-                echo "Named the ledger entry: $n"
-                printf '%s\n' "${n#ledger/}" >> "$out/ledger"
-                printf '%s\n' "$n" >> "$out/named"
-            else
-                refuse "$n" "this commit predates ledger/<id> naming, so its ledger test would walk the whole ledger; merge main into the branch, or name a test instead"
-            fi
         else
-            echo "No test is named $n: a test's name is words of letters, digits and _ joined by ::, or conformance/ and a case's id, or ledger/ and a ledger entry's id"
+            echo "No test is named $n: a test's name is words of letters, digits and _ joined by ::, or conformance/ and a case's id"
         fi
     done < "$given"
     ;;
@@ -288,12 +271,11 @@ select)
     # compiler/tests/, and a test is in the program whose root declares, at
     # its top, the module its name begins with, or the test's function where
     # the test stands in the root itself (holds). A named conformance case is
-    # a case of the corpus test, and a named ledger entry an entry of the
-    # ledger test, which is in the same program. A name that no root can hold
+    # a case of the corpus test. A name that no root can hold
     # is in no program: nothing is built for it, and the job says that no test
     # has it.
-    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "usage: fast-state.sh select NAMES CASES [LEDGER]" >&2; exit 2; }
-    names=$2 cases=$3 ledger=${4:-/dev/null}
+    [ $# -eq 3 ] || { echo "usage: fast-state.sh select NAMES CASES" >&2; exit 2; }
+    names=$2 cases=$3
     want=()
     while IFS= read -r name; do
         [ -n "$name" ] || continue
@@ -313,7 +295,7 @@ select)
         done
         [ -n "$found" ] || echo "No test program's root declares the module or the function $name begins with, so none holds it" >&2
     done < "$names"
-    if [ -s "$cases" ] || [ -s "$ledger" ]; then
+    if [ -s "$cases" ]; then
         want+=(--test=corpus)
     fi
     [ ${#want[@]} -eq 0 ] || printf '%s\n' "${want[@]}" | sort -u
@@ -384,7 +366,7 @@ clean)
     df -h "$root"
     ;;
 *)
-    echo "usage: fast-state.sh take WORK CHECKOUT | release | names GIVEN WALKS OUTDIR | select NAMES CASES [LEDGER] | build [SELECTION...]" \
+    echo "usage: fast-state.sh take WORK CHECKOUT | release | names GIVEN WALKS OUTDIR | select NAMES CASES | build [SELECTION...]" \
         "| cargo-args | box COMMAND... | refresh CHECKOUT | clear | clean" >&2
     exit 2
     ;;

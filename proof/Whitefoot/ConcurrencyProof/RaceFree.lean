@@ -22,7 +22,7 @@ that no chain of premises leads back to its start:
 | `StatementUsesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
 | `StatesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
 | `HandlesMove` | #1949, `HandleMoves.lean` | nothing; proved |
-| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | `StatementUsesOrdered`, `HandlesMove` |
+| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | nothing; proved |
 | `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
 | `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
 
@@ -39,10 +39,19 @@ variable {C P : Type} [Code C P] {c : C} {env : Env}
 
 /-! ## The order of handles along an execution -/
 
-/-- An execution starts with no event, so with every object's uses in order. -/
+/-- An execution starts with events of the root context alone, which happen in
+the order they are in, so with every object's uses in order. -/
 theorem handlesInOrder_start (c : C) : HandlesInOrder (Machine.start c : Machine P) := by
-  intro o i j e e' _ hi _
-  simp [Machine.start] at hi
+  intro o i j e e' hij hi hj
+  have first : e.strand = [] :=
+    (Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans hi))).1
+  have second : e'.strand = [] :=
+    (Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans hj))).1
+  have before : HappensBefore (Machine.start c : Machine P).trace i j := by
+    refine (hb_iff_transGen _ i j).mpr (.single ?_)
+    unfold direct
+    simp [hi, hj, first, second, hij]
+  exact ⟨fun _ _ => before, fun _ _ => before⟩
 
 /-- The uses of each object are in order at every machine passed on the way to
 one at which they are. -/
@@ -90,6 +99,22 @@ theorem raceFree_step {m m' : Machine P} (pre : m.trace.toList <+: m'.trace.toLi
     | frozen o => exact ordered (frozenWords i j e a hij new hi ha (by simp [hr, Root.ofFrozenOrWord]) hc)
     | word o => exact ordered (frozenWords i j e a hij new hi ha (by simp [hr, Root.ofFrozenOrWord]) hc)
 
+/-- A single faithful step preserves both parts of the race induction. -/
+theorem raceFreeAndOrdered_step (bindings : BindingsOrdered) (states : StatesOrdered)
+    (handles : HandlesOrdered) (frozenWords : FrozenWordsOrdered)
+    {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    {u m : Machine P} {s : StepSource}
+    (sound : SeparationSound J V den) (choice : PermittedChoice J V env) (values : StartArgsAreValues c)
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u s = some m)
+    (faith : StepsFaithful c env J V den m) (free : ¬ Race u.trace) (order : HandlesInOrder u) :
+    ¬ Race m.trace ∧ HandlesInOrder m := by
+  have pre := prefix_of_reaches reach (.step _ _ _ s step (.refl _))
+  exact ⟨raceFree_step pre free
+    (bindings C P Q c env J V den u m s sound choice values reach step faith free order)
+    (states C P Q c env J V den u m s sound choice values reach step faith free order)
+    (frozenWords C P Q c env J V den u m s sound choice values reach step faith free order),
+    handles C P Q c env J V den u m s sound choice values reach step faith free order⟩
+
 open MemberRestriction in
 /-- An execution whose steps each order the conflicts under every class of
 roots, and keep each object's uses between its creation and its end, has no
@@ -107,17 +132,8 @@ theorem chapterTwelveRaceFree_of (bindings : BindingsOrdered) (states : StatesOr
       intro start faith h
       have next : Reaches c env (Machine.start c) w := start.tail first
       have here : StepsFaithful c env J V den w := faithful ⟨next, rest⟩ faith
-      have pre : u.trace.toList <+: w.trace.toList :=
-        prefix_of_reaches start (.step u w w src first (.refl w))
-      exact ih next faith
-        ⟨raceFree_step pre h.1
-            (bindings C P Q c env J V den u w src sound permitted values start first here h.1 h.2)
-            (states C P Q c env J V den u w src sound permitted values start first here h.1 h.2)
-            (frozenWords C P Q c env J V den u w src sound permitted values start first here h.1 h.2),
-          handles C P Q c env J V den u w src sound permitted values start first here h.1 h.2⟩
-  refine (key reach (.refl _) whole ⟨?_, handlesInOrder_start c⟩).1
-  intro race
-  obtain ⟨i, j, _, hj, _, _⟩ := races_elim race
-  simp [Machine.start] at hj
+      exact ih next faith (raceFreeAndOrdered_step bindings states handles frozenWords
+        sound permitted values start first here h.1 h.2)
+  exact (key reach (.refl _) whole ⟨start_raceFree c, handlesInOrder_start c⟩).1
 
 end Kernel

@@ -115,8 +115,9 @@ fn main() -> status: ExitStatus pure {
 "#),
         ],
         library: &[],
-        rule: "PROV-6",
+        rule: "PROV-7",
         sentences: &[
+            "]: LinearValuePartiallyConsumed\n",
             "\n  mechanical_fix: when its module provides a consuming function, move the nodrop value whole into it\n",
         ],
         repaired: &[&[
@@ -206,8 +207,10 @@ entry main = pkg::main;
         case: "mod1-pos-ordered-graph-and-entries",
         rejected: &[("modules.wfg", DUPLICATE_ENTRY)],
         library: &[],
-        rule: "MOD-1",
-        sentences: &[],
+        rule: "MOD-9",
+        sentences: &[
+            "]: DuplicateEntry\n",
+        ],
         repaired: &[&[]],
     },
     ModulePair {
@@ -215,8 +218,10 @@ entry main = pkg::main;
         case: "mod1-pos-ordered-graph-and-entries",
         rejected: &[("modules.wfg", UNREGISTERED_ENTRY)],
         library: &[],
-        rule: "MOD-1",
-        sentences: &[],
+        rule: "MOD-9",
+        sentences: &[
+            "]: UnregisteredEntryModule\n",
+        ],
         repaired: &[&[]],
     },
     ModulePair {
@@ -305,8 +310,10 @@ entry main = pkg::main;
         case: "mod11-neg-dependency-root-unbound",
         rejected: &[],
         library: &[],
-        rule: "MOD-11",
-        sentences: &[],
+        rule: "MOD-16",
+        sentences: &[
+            "]: UnboundPackage\n",
+        ],
         repaired: &[&[("modules.wfg", BOUND_GRAPH)]],
     },
     ModulePair {
@@ -314,8 +321,10 @@ entry main = pkg::main;
         case: "mod11-neg-dependency-names-no-bound-module",
         rejected: &[],
         library: &[],
-        rule: "MOD-11",
-        sentences: &[],
+        rule: "MOD-16",
+        sentences: &[
+            "]: UnknownBoundModule\n",
+        ],
         repaired: &[&[("modules.wfg", BOUND_GRAPH)]],
     },
     ModulePair {
@@ -323,8 +332,10 @@ entry main = pkg::main;
         case: "mod4-neg-alias-after-item",
         rejected: &[],
         library: &[],
-        rule: "MOD-4",
-        sentences: &[],
+        rule: "MOD-12",
+        sentences: &[
+            "]: MisplacedAlias\n",
+        ],
         repaired: &[&[(
             "main.wf",
             br#"alias ExitStatus = std::process::ExitStatus;
@@ -454,8 +465,10 @@ fn main() -> status: ExitStatus pure {
         case: "mod6-neg-private-type-in-public-signature",
         rejected: &[],
         library: &[],
-        rule: "MOD-6",
-        sentences: &[],
+        rule: "MOD-14",
+        sentences: &[
+            "]: PrivateInPublicSignature\n",
+        ],
         repaired: &[&[(
             "data/module.wfm",
             br#"public struct Secret {
@@ -513,8 +526,10 @@ public fn main() -> status: ExitStatus pure doc "Runs the program.";
         case: "mod7-neg-definition-differs",
         rejected: &[],
         library: &[],
-        rule: "MOD-7",
-        sentences: &[],
+        rule: "MOD-15",
+        sentences: &[
+            "]: Correspondence\n",
+        ],
         repaired: &[&[(
             "data/sign.wf",
             br#"fn sign_of(value: i32) -> result: Sign pure {
@@ -576,8 +591,10 @@ fn main() -> status: ExitStatus pure {
         case: "mod9-neg-heap-declaration-in-module",
         rejected: &[],
         library: &[],
-        rule: "MOD-9",
-        sentences: &[],
+        rule: "PROG-4",
+        sentences: &[
+            "]: ModuleProgramHeapDeclaration\n",
+        ],
         repaired: &[&[(
             "main.wf",
             br#"alias ExitStatus = std::process::ExitStatus;
@@ -673,8 +690,10 @@ fn main() -> status: ExitStatus pure {
         case: "stor8-neg-entry-closure-allocates",
         rejected: &[],
         library: &[],
-        rule: "STOR-8",
-        sentences: &[],
+        rule: "MOD-17",
+        sentences: &[
+            "]: HeapInClosure\n",
+        ],
         repaired: &[&[(
             "modules.wfg",
             br#"pkg: [std::process];
@@ -688,9 +707,10 @@ entry small = pkg::main;
         case: "mod5-neg-qualified-const-in-let",
         rejected: &[],
         library: &[],
-        rule: "MOD-5",
+        rule: "MOD-13",
         sentences: &[
-            "\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `marker` here, add `alias marker = pkg::data::marker;` to this record's alias header and write `marker` in place of `pkg::data::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `marker` here, add `alias marker = pkg::data::marker;` to this record's alias header and write `marker` in place of `pkg::data::marker` [MOD-4]; a const of this record's own module is written `marker` with no alias\n",
         ],
         repaired: &[&[(
             "main.wf",
@@ -748,8 +768,10 @@ fn main() -> status: ExitStatus pure {
 "#,
         )],
         library: &[],
-        rule: "OP-1",
-        sentences: &[],
+        rule: "OP-7",
+        sentences: &[
+            "]: UnresolvedUse\n",
+        ],
         repaired: &[&[]],
     },
     ModulePair {

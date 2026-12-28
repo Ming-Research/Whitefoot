@@ -1363,7 +1363,7 @@ fn validate_located_allocation(
             IrOperation::SharedNew { .. } | IrOperation::DecisionCellNew { .. } => {
                 crate::backend::SHARED_STATE_OFFSET
             }
-            IrOperation::ConcurrentHashMapNew { .. } | IrOperation::MapNew { .. } => 16,
+            IrOperation::MapNew { .. } => 16,
             _ => layouts.target.runtime_allocation_alignment(),
         };
         let ceiling = match operation {
@@ -1446,7 +1446,7 @@ fn allocation_payload(program: &IrProgram, operation: &IrOperation) -> Option<Ir
         | IrOperation::WindowGrow { nominal, .. }
         | IrOperation::SharedNew { nominal }
         | IrOperation::DecisionCellNew { nominal }
-        | IrOperation::ConcurrentHashMapNew { nominal, .. } => *nominal,
+         => *nominal,
         _ => return None,
     };
     let payload = match program.nominal(nominal)?.kind() {
@@ -1657,7 +1657,7 @@ fn validate_target_obligation(
         }
         // [SHARE-1] a table keeps each entry's `Option<V>` in a slot of a
         // node the runtime carves, aligned to at most 16 bytes.
-        IrOperation::ConcurrentHashMapNew { nominal, .. } | IrOperation::MapNew { nominal, .. } => {
+        IrOperation::MapNew { nominal, .. } => {
             if result_type != IrType::Nominal(*nominal) {
                 return Err(TargetLayoutFailure::InvalidIr);
             }

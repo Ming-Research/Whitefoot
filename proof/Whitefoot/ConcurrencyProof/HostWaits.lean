@@ -178,7 +178,7 @@ theorem Waits.host [Code C P] {c : C} {env : Env} (h : Waits a) (step : stepAt c
 theorem waits_reaches [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m) : Waits m := by
   refine reaches_invariant Waits ?_ ?_ reach
   · intro t ht
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     rw [ht]
     exact fun _ => rfl
   · intro m n src reached h step

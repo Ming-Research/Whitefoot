@@ -145,14 +145,29 @@ private theorem cut_at {b : RunBase} {es ks : List Place} (h : At N (.range b es
   · exact h p (range_places.mpr (.inl (List.mem_of_mem_drop (List.mem_of_mem_take hp))))
   · exact h p (range_places.mpr (.inr hp))
 
-private theorem slots_at {q : Place} (h : N q.root) (sub : Subscript) (hd cap : Nat) (offs : List Nat) :
-    At N (.range q.run (slotPlaces sub q hd cap offs)) := by
+private theorem keys_at {h : Held} (at_ : At N h) : ∀ p ∈ h.selectors, N p.root := by
+  intro p hp
+  cases h with
+  | owned v => cases hp
+  | ref q ks => exact at_ p (ref_places.mpr (.inr hp))
+  | range b es ks => exact at_ p (range_places.mpr (.inr (.inr hp)))
+
+private theorem keyed_at {q : Place} {ks : List Place} (h : N q.root) (hks : ∀ p ∈ ks, N p.root) :
+    At N (KeyedPlace.borrowed ⟨q, ks⟩) := by
+  intro p hp
+  rcases ref_places.mp hp with rfl | hp
+  · exact h
+  · exact hks p hp
+
+private theorem slots_at {q : Place} {ks : List Place} (at_ : At N (.ref q ks)) (sub : Subscript) (hd cap : Nat)
+    (offs : List Nat) : At N (.range q.run (slotPlaces sub q hd cap offs) ks) := by
+  have h := at_ref at_
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
     exact h
   · exact h
-  · cases hp
+  · exact keys_at at_ p hp
 
 private theorem deref_at {h : Held} {sel : DerefSel} {q : Place} (e : derefStep h sel = some (.inl q))
     (at_ : At N h) : N q.root := by
@@ -168,11 +183,11 @@ private theorem deref_at {h : Held} {sel : DerefSel} {q : Place} (e : derefStep 
 
 private theorem begins_outside (why : String) : Begins (P := P) N (.outside why) := True.intro
 
-private theorem begins_base {held : Bool} {p : Place} {k : Held → Row P} (hp : N p.root)
+private theorem begins_base {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hp : At N p.borrowed)
     (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withRunBase held p k) := by
   cases held with
-  | true => exact hp
-  | false => exact hk _ (ref_at hp)
+  | true => exact at_ref hp
+  | false => exact hk _ hp
 
 private theorem begins_run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P} (hb : At N base)
     (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withRun sub? base lo hi k) := by
@@ -193,7 +208,7 @@ private theorem begins_run {sub? : Option Subscript} {base lo hi : Held} {k : He
     simp only [withRun]
     repeat' first
       | exact begins_outside _
-      | exact hk _ (slots_at hq _ _ _ _)
+      | exact hk _ (slots_at hb _ _ _ _)
       | exact hq
       | split
 
@@ -212,15 +227,16 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
     (hs : ScopeAt N act scope) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h : Held, At N h → Begins N (k h)) →
       Begins N (withAtom prm src act scope fuel n k)) ∧
-    (∀ n (k : Place → Row P), (∀ q : Place, N q.root → Begins N (k q)) →
+    (∀ n (k : KeyedPlace → Row P), (∀ q : KeyedPlace, At N q.borrowed → Begins N (k q)) →
       Begins N (withPlace prm src act scope fuel n k)) ∧
-    (∀ (p : Place) ss (k : Place → Row P), N p.root → (∀ q : Place, N q.root → Begins N (k q)) →
+    (∀ (p : KeyedPlace) ss (k : KeyedPlace → Row P), At N p.borrowed →
+      (∀ q : KeyedPlace, At N q.borrowed → Begins N (k q)) →
       Begins N (withSteps prm src act scope fuel p ss k)) ∧
     (∀ r (k : Held → Row P), (∀ h : Held, At N h → Begins N (k h)) →
       Begins N (withRunOf prm src act scope fuel r k)) ∧
-    (∀ (h : Held) s ss (k : Place → Row P), At N h → (∀ q : Place, N q.root → Begins N (k q)) →
+    (∀ (h : Held) s ss (k : KeyedPlace → Row P), At N h → (∀ q : KeyedPlace, At N q.borrowed → Begins N (k q)) →
       Begins N (withRangeStep prm src act scope fuel h s ss k)) ∧
-    (∀ (h : Held) ss (k : Place → Row P), At N h → (∀ q : Place, N q.root → Begins N (k q)) →
+    (∀ (h : Held) ss (k : KeyedPlace → Row P), At N h → (∀ q : KeyedPlace, At N q.borrowed → Begins N (k q)) →
       Begins N (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
@@ -235,21 +251,21 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
       · split
         · exact hk _ (owned_at _)
         · exact begins_outside _
-      · exact place _ _ fun q hq => hq
+      · exact place _ _ fun q hq => at_ref hq
       · rename_i p _
         cases runBorrow? p with
         | none =>
           dsimp only
           repeat' first
             | exact begins_outside _
-            | exact place _ _ fun q hq => hk _ (ref_at hq)
-            | exact place _ _ fun q hq => hq
+            | exact place _ _ fun q hq => hk _ hq
+            | exact place _ _ fun q hq => at_ref hq
             | split
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact begins_outside _
           | exact place _ _ fun q hq => hk _ (owned_at _)
-          | exact place _ _ fun q hq => hq
+          | exact place _ _ fun q hq => show N q.place.root from at_ref hq
           | exact runOf _ _ fun h _ => begins_count hk h
           | split
       · exact begins_outside _
@@ -257,7 +273,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
       rw [withPlace]
       split
       · split
-        · exact steps _ _ _ (hs _ _ (by assumption)) hk
+        · exact steps _ _ _ (ref_at (hs _ _ (by assumption))) hk
         · exact begins_outside _
       · exact begins_outside _
     · intro p ss k hp hk
@@ -267,11 +283,13 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
         exact hk p hp
       | cons s rest =>
         simp only [withSteps, withSlot]
+        have base : N p.place.root := at_ref hp
+        have keys : ∀ r ∈ p.keys, N r.root := keys_at hp
         repeat' first
           | exact begins_outside _
-          | exact hp
-          | exact steps _ _ _ hp hk
-          | exact range _ _ _ _ (ref_at hp) hk
+          | exact base
+          | exact steps _ _ _ (keyed_at base keys) hk
+          | exact range _ _ _ _ hp hk
           | (apply atom; intro _ _)
           | split
     · intro r k hk
@@ -292,7 +310,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
         rw [withElement]
         repeat' first
           | exact begins_outside _
-          | exact steps _ _ _ (deref_at (by assumption) hh) hk
+          | exact steps _ _ _ (keyed_at (deref_at (by assumption) hh) (keys_at hh)) hk
           | (apply atom; intro _ _)
           | split
 
@@ -329,18 +347,24 @@ theorem begins_call {mk : SourcePt → List Passed → P} {prm : RowParams} {src
 /-- The row of a member's entry begins at no hidden binding of the activation
 that reached the site. -/
 theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNamesOf Unhashed f) {pt : SourcePt}
-    {caller : ActId} (member : pt.caller = some caller) (entry : pt.phase = 0) (act : ActId) (x : String)
+    {caller : ActId} (member : pt.caller = some (.call caller)) (entry : pt.phase = 0) (act : ActId) (x : String)
     (pos : SPos) : Begins (fun r => r ≠ .binding caller (hiddenName x pos)) (Code.rowAt c pt act : Row SourcePt) := by
   have plain : pt.returnsMember = false := by
     simp [SourcePt.returnsMember, entry, memberReturnPhase, discardPhase]
+  have site : c.siteAt pt = none := by
+    obtain ⟨fn, pos, phase, who⟩ := pt
+    have role : who = some (.call caller) := member
+    subst role
+    exact c.no_launch fn pos phase caller
   show Begins _ (c.rowAt pt act)
-  unfold SiteCode.rowAt
+  simp only [SiteCode.rowAt, site, member]
   split
+  rotate_left
   · unfold sourceRowOf sourceRowWith
     rw [member]
     exact begins_outside _
-  · rw [member]
-    simp only [plain, Bool.false_eq_true, ↓reduceIte]
+  · have zero : (pt.phase == 0) = true := beq_iff_eq.mpr entry
+    rw [ite_eq_right (show ¬ pt.returnsMember = true by rw [plain]; exact Bool.false_ne_true), ite_eq_left zero]
     unfold memberCallRow
     split
     · exact begins_outside _
@@ -358,6 +382,50 @@ theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNam
         · split
           · exact begins_call scope
           · exact begins_outside _
+      · exact begins_outside _
+
+/-! ## The row of a site's launch -/
+
+theorem usedRefs_unhashed {f : SourceFn} (own : FnNamesOf Unhashed f) {ps : List SPos} :
+    ∀ n ∈ usedRefs f ps, Unhashed n := by
+  intro n mem
+  cases ps with
+  | nil => cases mem
+  | cons p ps =>
+    have mem := List.mem_eraseDups.1 (List.mem_filter.1 mem).1
+    obtain ⟨t, _, found⟩ := List.mem_filterMap.1 mem
+    split at found
+    · exact (SourceNames.scopeAt own p).lookup found
+    · cases found
+
+/-- The row that launches a site begins at a reference variable its members are
+given, or makes no access. -/
+theorem launch_begins {prm : RowParams} {source : Source} (names : ∀ f ∈ source.fns, FnNamesOf Unhashed f)
+    {s : SourceSite} {pt : SourcePt} (act : ActId) (x : String) (pos : SPos) :
+    Begins (fun r => r ≠ .binding act (hiddenName x pos)) (siteRow prm source s pt act) := by
+  unfold siteRow
+  split
+  · exact begins_outside _
+  · rename_i f fn
+    split
+    · split
+      · split
+        · exact begins_outside _
+        · split
+          · exact begins_outside _
+          · exact True.intro
+      · cases listed : usedRefs f s.positions with
+        | nil => exact True.intro
+        | cons n ns =>
+          show Root.binding ((pt.inside.map fun w => w.home act n).getD act) n ≠ .binding act (hiddenName x pos)
+          intro same
+          injection same with _ same
+          have clean : Unhashed n :=
+            usedRefs_unhashed (names f (List.mem_of_find?_eq_some fn)) n (by rw [listed]; exact List.mem_cons_self)
+          rw [same] at clean
+          exact hidden_hashed x pos clean
+    · split
+      · exact True.intro
       · exact begins_outside _
 
 /-! ## The row at a point control comes to -/
@@ -386,9 +454,19 @@ private theorem begins_atom (hs : ScopeAt N act scope) {n : Tree} {k : Held → 
     (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withAtom prm src act scope fuel n k) :=
   (begins_operands prm src act hs fuel).1 n k hk
 
-private theorem begins_place (hs : ScopeAt N act scope) {n : Tree} {k : Place → Row P}
-    (hk : ∀ q : Place, N q.root → Begins N (k q)) : Begins N (withPlace prm src act scope fuel n k) :=
-  (begins_operands prm src act hs fuel).2.1 n k hk
+private theorem begins_place (hs : ScopeAt N act scope) {n : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q : KeyedPlace, N q.place.root → Begins N (k q)) : Begins N (withPlace prm src act scope fuel n k) :=
+  (begins_operands prm src act hs fuel).2.1 n k fun q hq => hk q (at_ref hq)
+
+private theorem begins_handles (hs : ScopeAt N act scope) {ps : List Tree} {k : List ObjId → Row P}
+    (hk : ∀ os, Begins N (k os)) : Begins N (withHandles prm src act scope fuel ps k) := by
+  cases ps with
+  | nil =>
+    rw [withHandles]
+    exact hk []
+  | cons p ps =>
+    rw [withHandles]
+    exact begins_place hs fun _ hq => begins_read hq
 
 private theorem begins_args (hs : ScopeAt N act scope) {as : List (String × Tree)}
     {k : List (String × Held) → Row P} (hk : ∀ args, Begins N (k args)) :
@@ -552,16 +630,16 @@ private theorem begins_neverHeld {ps : List (Place × Option Bool)} {k : List He
 /-- The phase of a statement at which control comes to it from another, or, of
 a call statement that moves no part, at which its edge is taken: its first, the
 join of a call it started, the end of an atomic statement's block, an empty
-loop body's own point, and a counted loop's update. -/
+loop body's own point, and a counted loop's header and update. -/
 def Fresh (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ phase = 5 ∨ phase = 7 ∨ (phase = 1 ∧ pi.stmt.prod = "loop_stmt") ∨
     (phase = 1 ∧ pi.stmt.prod = "expr_stmt" ∧ partMove? pi.scope pi.stmt = none) ∨
-      (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+      ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- The phases `Fresh` admits whose row evaluates in the statement's scope. -/
 private def Evaluates (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ (phase = 1 ∧ (pi.stmt.prod = "loop_stmt" ∨ pi.stmt.prod = "expr_stmt")) ∨
-    (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+    ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- Close a branch of `stmtRow` whose phase is none of `Evaluates`. -/
 local macro "elsewhere " h:term : tactic => `(tactic|
@@ -609,12 +687,14 @@ private theorem stmt_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine 
     | (with_reducible refine begins_atom hs ?_; intro _ _)
     | (with_reducible refine begins_expr hs ?_; intro _)
     | (with_reducible refine begins_exprs hs ?_; intro _)
+    | (with_reducible refine begins_handles hs ?_; intro _)
     | dsimp only
     | split
 
-/-- The row at a join point and at an atomic statement's end evaluates
-nothing. -/
-private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine : pt.phase = 5 ∨ pt.phase = 7) :
+/-- The row at a join point, at an atomic statement's end and where a statement
+that leaves its block completes it evaluates nothing. -/
+private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    (fine : pt.phase = 5 ∨ pt.phase = 7 ∨ pt.phase = 12) :
     Begins N (stmtRow mk prm src posInfo pt act f pi) := by
   simp only [stmtRow]
   refine begins_ite begins_edge ?_
@@ -622,7 +702,7 @@ private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine
   all_goals first
     | with_reducible exact begins_finish _
     | (exfalso
-       rcases fine with fine | fine <;> first | omega | (simp_all; done))
+       rcases fine with fine | fine | fine <;> first | omega | (simp_all; done))
     | (split
        · exact begins_finish _
        · exact begins_outside _)
@@ -647,6 +727,26 @@ private theorem stage_none {prm : RowParams} {src : Source} {caller : String} {s
     | rfl
     | omega
 
+/-- The counted loop's binder is a source binding, distinct from the hidden
+result slot both at an ordinary header and at the header of a site. -/
+theorem counter_apart {f : SourceFn} (own : FnNamesOf Unhashed f) {pt : SourcePt} {pi : PosInfo}
+    (hi : posInfo f pt.pos = some pi) (act : ActId) :
+    (Place.binding act (loopBinder pi.stmt pt.pos)).root ≠ .binding act (hiddenName "result" pt.pos) := by
+  obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+  intro same
+  have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
+    .binding act (hiddenName "result" pt.pos) := same
+  injection same with _ same
+  have clean : pi.stmt.Every Unhashed := by
+    rw [← eq]
+    exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
+  refine hidden_hashed "result" pt.pos ?_
+  rw [← same]
+  refine BinderClosed.binder ?_ _
+  cases binds : bindsIn pi.stmt 0 with
+  | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
+  | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
+
 /-- The row at a point control comes to (`Fresh`) begins at no hidden binding
 of its activation. -/
 theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns, FnNamesOf Unhashed f) {pt : SourcePt}
@@ -666,27 +766,13 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
     | some pi =>
       have fine := fresh f pi hf hi
       have own := names f (List.mem_of_find?_eq_some hf)
-      obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+      have counter := counter_apart (pt := pt) own hi act
+      obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp hi
       have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
         intro y r found_ same
         cases same
         rw [← eq] at found_
         exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt own pt.pos).lookup found_)
-      have counter : (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root ≠
-          .binding act (hiddenName "result" pt.pos) := by
-        intro same
-        have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
-          .binding act (hiddenName "result" pt.pos) := same
-        injection same with _ same
-        have clean : pi.stmt.Every Unhashed := by
-          rw [← eq]
-          exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
-        refine hidden_hashed "result" pt.pos ?_
-        rw [← same]
-        refine BinderClosed.binder ?_ _
-        cases binds : bindsIn pi.stmt 0 with
-        | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
-        | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
       by_cases zero : pt.phase = 0
       · cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
         | some found =>
@@ -726,15 +812,61 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
         · cases moves : partMove? pi.scope pi.stmt with
           | none =>
             simp only [sourceRowWith, plain, hf, hi, stage, moves]
-            exact joins_begins ends
+            exact joins_begins (ends.imp_right .inl)
           | some m =>
             have other : pt.phase ≠ afterPartMove := by
               have : afterPartMove = 11 := rfl
               omega
             simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero, ite_eq_right other]
-            exact joins_begins ends
+            exact joins_begins (ends.imp_right .inl)
         · simp only [sourceRowWith, plain, hf, hi, stage, moves]
           exact stmt_begins evaluates scope counter
+
+/-- Neither does the row at a point of its own that a statement goes to on its
+way out: the phase that takes an edge of a test, or the completion of an atomic
+statement it leaves. A result list has rows of its own there, which `stage`
+excludes. -/
+theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : pt.caller = none)
+    (late : leavePhase 0 ≤ pt.phase ∨ pt.phase = 12)
+    (stage : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      listStage? prm src pt.fn pi.stmt pt.phase = none) (act : ActId) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (sourceRowOf prm src posInfo pt act) := by
+  have stmt : ∀ p : SourcePt, p.phase = pt.phase → ∀ (f : SourceFn) (pi : PosInfo),
+      Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos))
+        (stmtRow (fun q _ => q) prm src posInfo p act f pi) := by
+    intro p same f pi
+    rw [← same] at late
+    rcases late with late | twelve
+    · simp only [stmtRow]
+      rw [ite_eq_left late]
+      exact begins_edge
+    · exact joins_begins (.inr (.inr twelve))
+  unfold sourceRowOf
+  cases hf : src.fn? pt.fn with
+  | none =>
+    simp only [sourceRowWith, plain, hf]
+    exact begins_outside _
+  | some f =>
+    cases hi : posInfo f pt.pos with
+    | none =>
+      simp only [sourceRowWith, plain, hf, hi]
+      exact begins_outside _
+    | some pi =>
+      have none_ := stage f pi hf hi
+      have zero : pt.phase ≠ 0 := by
+        have : leavePhase 0 = 20 := rfl
+        omega
+      have other : pt.phase ≠ afterPartMove := by
+        have : leavePhase 0 = 20 := rfl
+        have : afterPartMove = 11 := rfl
+        omega
+      cases moves : partMove? pi.scope pi.stmt with
+      | none =>
+        simp only [sourceRowWith, plain, hf, hi, none_, moves]
+        exact stmt pt rfl _ _
+      | some m =>
+        simp only [sourceRowWith, plain, hf, hi, none_, moves, ite_eq_right zero, ite_eq_right other]
+        exact stmt { fn := pt.fn, pos := pt.pos, phase := pt.phase } rfl _ _
 
 end FirstReads
 end DescribeProof

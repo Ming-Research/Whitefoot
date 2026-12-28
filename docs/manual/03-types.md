@@ -128,7 +128,7 @@ fn twice(p: Pair) -> result: u8 pure {
 
 被拒：其中一个字段是 `Box<u8>`。
 
-```whitefoot reject OWN-1
+```whitefoot reject OWN-16
 struct Pair {
   left: u8;
   right: Box<u8>;
@@ -160,7 +160,7 @@ fn same(a: Point, b: Point) -> result: Bool pure {
 
 被拒：多了一个浮点字段。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 struct Point {
   x: u32;
   y: f64;
@@ -173,7 +173,7 @@ fn same(a: Point, b: Point) -> result: Bool pure {
 
 被拒：声明了 `nocopy`。
 
-```whitefoot reject OP-1
+```whitefoot reject OP-7
 nocopy struct Point {
   x: u32;
   y: u32;
@@ -252,7 +252,7 @@ fn call() -> result: u8 pure {
 
 ## `T: copy` 的实参要能复制
 
-界写的是实参得有的本事：`copy` 要能复制。函数体只按界检查一次，所以体里可以把值裸用两次；实参没有这个本事，调用处被拒。
+界写的是实参得有的本事：`copy` 要能复制。没写容量的 `Array<u8>` 不能复制，`Array<u8, 4>` 能。函数体只按界检查一次，所以体里可以把值裸用两次；实参没有这个本事，调用处被拒。
 
 能过：
 
@@ -270,7 +270,7 @@ fn pair() -> result: u8 pure {
 
 被拒：实参是 `Box<u8>`。
 
-```whitefoot reject PROV-6
+```whitefoot reject FN-2
 fn twice<T: copy>(value: T) -> (first: T, second: T) pure {
   return value, value;
 }
@@ -305,7 +305,7 @@ fn end() -> result: unit pure {
 
 被拒：`Lease` 声明成 `nodrop`。
 
-```whitefoot reject PROV-6
+```whitefoot reject FN-2
 nodrop struct Lease {
   slot: u8;
 }
@@ -360,7 +360,7 @@ fn check(a: Pair) -> result: Bool pure {
 
 ## 泛型递归：每个实参要么原位转发，要么是不含参数的封闭项
 
-递归调用里，位置 i 的实参要么就是调用者自己的第 i 个参数，原样转发，要么是不含调用者任何参数的类型。换位置、拿参数拼新类型，实例就可能无穷多，被拒。声明引入接口时，接口函数签名里写的类型也算这个声明写的，同样受这条限制。
+递归调用里，位置 i 的实参要么就是调用者自己的第 i 个参数，原样转发，要么是不含调用者任何参数的类型。换位置、拿参数拼新类型，实例就可能无穷多，被拒。声明引入接口时，接口函数签名里写的类型也算这个声明写的，同样受这条限制。不递归也有上限：到达一个声明的不同实参组，不能超过一路上写下的、实参里带着调用者参数的不同泛型调用数的 16 倍。
 
 能过：`i32` 是封闭项。
 
@@ -558,7 +558,7 @@ fn whole() -> result: u64 pure {
 
 被拒：`Window` 声明成 `nocopy`。
 
-```whitefoot reject OWN-1
+```whitefoot reject OWN-16
 nocopy struct Window {
   width: u64;
   height: u64;

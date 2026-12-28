@@ -323,11 +323,13 @@ theorem put_makes (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n)
         · exact (no ⟨e, he, .inr (.inr kind)⟩).elim
       · simpa using before
 
-/-- A step that takes a handle and puts none ends one. -/
-theorem take_ends (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n) (live : m.liveAt o = true)
+/-- A step that takes a handle and leaves one only where one was before ends
+one. -/
+theorem take_fewer (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n) (live : m.liveAt o = true)
     (live' : n.liveAt o = true) (h : HandleHolder) (held : m.heldAt o h = true)
     (takes : m.takes n src o h = true)
-    (none' : ∀ h', n.heldAt o h' = true → m.puts n src o h' = false) :
+    (kept : ∀ h', n.heldAt o h' = true → m.heldAt o h' = true)
+    (puts : n.heldAt o h = true → m.puts n src o h = false) :
     ∃ e ∈ stepEvents m n, e.kind = .handleEnd o := by
   refine Classical.byContradiction fun no => ?_
   obtain ⟨ob, found, was⟩ := there_of_live live
@@ -336,11 +338,9 @@ theorem take_ends (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n)
   rw [found'] at after
   obtain rfl := Option.some.inj after
   have more := StateOrder.handles_grow (o := o) (stepEvents m n) (fun e he k => no ⟨e, he, k⟩) ob
-  have kept : ∀ h', n.heldAt o h' = true → m.heldAt o h' = true := fun h' after =>
-    (holders_gain reach step h' after).resolve_right (by rw [none' h' after]; exact nofun)
   have gone : n.heldAt o h = false := by
     refine Bool.eq_false_iff.mpr fun after => ?_
-    rcases taken_gone reach step h held takes (none' h after) with g | ⟨e, he, kind⟩
+    rcases taken_gone reach step h held takes (puts after) with g | ⟨e, he, kind⟩
     · rw [after] at g
       cases g
     · have less := ending_less reach step he (.inr (.inr kind))
@@ -348,7 +348,8 @@ theorem take_ends (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n)
       omega
   have all : Kept o n m :=
     { status := Bool.eq_false_iff.mpr fun after => by
-        have := none' _ after
+        have := kept _ after
+        rw [no_status step] at this
         cases this
       places := fun p => kept _
       results := fun s after => ⟨kept _ after, fun y z hy hz => by
@@ -358,6 +359,16 @@ theorem take_ends (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n)
   have less := (fewer all (countable (reach.tail step)) (countable reach)).2 ⟨h, held, gone⟩
   rw [counted' o _ found' now, counted o ob found was] at more
   omega
+
+/-- A step that takes a handle and puts none ends one. -/
+theorem take_ends (counted : HandlesCountedIn m) (counted' : HandlesCountedIn n) (live : m.liveAt o = true)
+    (live' : n.liveAt o = true) (h : HandleHolder) (held : m.heldAt o h = true)
+    (takes : m.takes n src o h = true)
+    (none' : ∀ h', n.heldAt o h' = true → m.puts n src o h' = false) :
+    ∃ e ∈ stepEvents m n, e.kind = .handleEnd o :=
+  take_fewer reach step counted counted' live live' h held takes
+    (fun h' after => (holders_gain reach step h' after).resolve_right (by rw [none' h' after]; exact nofun))
+    (none' h)
 
 /-- A step ends or closes a handle only of an object that lives, and one its
 strand's statement held or a place it wrote or consumed before. -/

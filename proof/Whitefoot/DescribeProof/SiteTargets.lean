@@ -74,7 +74,7 @@ theorem continued_fresh {f : SourceFn} {pos : SPos} {s0 : Tree} (at_ : stmtAt f.
     · exact .inr (.inl h)
     · exact .inr (.inr (.inl h))
     · exact .inr (.inr (.inr (.inl ⟨h, prod k⟩)))
-    · exact .inr (.inr (.inr (.inr (.inr ⟨h, prod k⟩))))
+    · exact .inr (.inr (.inr (.inr (.inr ⟨.inr h, prod k⟩))))
   · rename_i some_
     rw [ite_eq_right some_]
     have info : posInfo f pos = some pi := info
@@ -132,43 +132,44 @@ variable {R : Reader} {src : SourceProgram}
 statement (`GoesOn`), a join there is recorded at the arrival (`apart`), and the
 row lists no hidden slot. -/
 structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame SourcePt) : Prop where
+  source : R.InSource src p
   point : SPt.of f.point = SPt.of (PointReading.statement f.point)
   goes : ∀ st, R.stateAt src (SPt.of p) = some st →
     Formed.GoesOn (R.symbolic src) (R.derives src) (SPt.of p) (PointReading.statement p) (PointReading.statement f.point)
   apart : joinPoint p f.point = PointReading.statement f.point
   closed : (R.symbolic src).opens (PointReading.statement p) = []
-  slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+  slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
     f.readAct = []
 
-/-- The row of a site's launch, like any row that evaluates nothing, begins at
-no hidden binding. -/
-private theorem launch_begins {prm : RowParams} {source : Source} {s : SourceSite} {act : ActId} {N : Root → Prop} :
-    Begins N (siteRow prm source s act) := by
-  unfold siteRow
-  repeat' first
-    | exact True.intro
-    | dsimp only
-    | split
+/-- Away from a counted loop's header and from the edge out of a run, the row
+outside any member is the source's. -/
+private theorem plainRow_source {c : SiteCode} {pt : SourcePt} {act : ActId} (header : (pt.phase == 2) = false)
+    (leave : (pt.phase == runLeavePhase) = false) :
+    c.plainRow pt act = sourceRowOf c.base.params c.base.source posInfo pt act := by
+  unfold SiteCode.plainRow
+  split
+  · rfl
+  · simp only [header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) (sites : SitesFormed (R.code src)) {act : ActId}
-    {f g : Frame SourcePt} (called : g.point.caller = some act) (returns : g.point.returnsMember = true)
+theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) {act : ActId}
+    {f g : Frame SourcePt} (called : g.point.callAct? = some act) (returns : g.point.returnsMember = true)
     (below : Below (R.code src) act g.point f) (frame : MemberFrame (R.code src) act g) :
     Resumed R src g.point f := by
   have names : ∀ h ∈ (R.source src).fns, FnNamesOf Unhashed h := fun h hh => reads_unhashed reads hh
   -- The member's statement, of a function of the source.
-  obtain ⟨site, hsite, fnEq, mem⟩ : ∃ s ∈ (R.code src).sites, s.fn = g.point.fn ∧ g.point.pos ∈ s.positions := by
+  obtain ⟨site, launched, fnEq, mem⟩ : ∃ s, Made (R.code src) s ∧ s.fn = g.point.fn ∧ g.point.pos ∈ s.positions := by
     cases below with
-    | member s before after q hsite fnEq split _ =>
-      exact ⟨s, hsite, fnEq, by rw [split]; exact List.mem_append_right _ List.mem_cons_self⟩
-    | starter s _ _ hsite fnEq last _ _ _ _ => exact ⟨s, hsite, fnEq, List.mem_of_getLast? last⟩
-  obtain ⟨_, _, h, fn_, each⟩ := sites site hsite
+    | member s before after q launched fnEq split _ =>
+      exact ⟨s, launched, fnEq, by rw [split]; exact List.mem_append_right _ List.mem_cons_self⟩
+    | starter s _ _ launched fnEq last _ _ _ _ => exact ⟨s, launched, fnEq, List.mem_of_getLast? last⟩
+  obtain ⟨h, _, _, _, fn_, made⟩ := launched g.point.pos mem
   have fn_ : (R.source src).fn? g.point.fn = some h := by rw [← fnEq]; exact fn_
+  have source : R.InSource src g.point := Option.isSome_iff_exists.2 ⟨h, fn_⟩
   have hh : h ∈ (R.source src).fns := List.mem_of_find?_eq_some fn_
   have named : g.point.fn = h.name := by
     have found := List.find?_some (p := fun k : SourceFn => k.name == g.point.fn) fn_
     exact (beq_iff_eq.1 found).symm
-  obtain ⟨e, made⟩ := each act g.point.pos mem
-  obtain ⟨s0, statement⟩ := member_statement made
+  obtain ⟨s0, statement⟩ := member_statement made rfl
   have kept : g.point.phase = memberReturnPhase → ∀ c rest k args, s0.stmt.kids = c :: rest →
       callOf (R.params src) (R.source src) (.node "expr" [c]) = some (k, args) →
         (R.params src).discarded { fn := g.point.fn, pos := g.point.pos } k = none := by
@@ -195,15 +196,17 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) (sites : SitesFo
     · rw [stands]
       exact statement
   cases below with
-  | member s before after q hsite' fnEq' split point =>
-    obtain ⟨_, _, h', fn', each'⟩ := sites s hsite'
-    have fn' : (R.source src).fn? g.point.fn = some h' := by rw [← fnEq']; exact fn'
-    obtain rfl : h = h' := Option.some.inj (fn_.symm.trans fn')
-    obtain ⟨e0, made0⟩ := each' act g.point.pos (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
-    obtain ⟨t0, statement0⟩ := member_statement made0
-    obtain ⟨e1, made1⟩ := each' act q (by
+  | member s before after q launched' fnEq' split point =>
+    obtain ⟨h0, _, _, _, fn0, made0⟩ := launched' g.point.pos (by
+      rw [split]; exact List.mem_append_right _ List.mem_cons_self)
+    have fn0 : (R.source src).fn? g.point.fn = some h0 := by rw [← fnEq']; exact fn0
+    obtain rfl : h = h0 := Option.some.inj (fn_.symm.trans fn0)
+    obtain ⟨t0, statement0⟩ := member_statement made0 rfl
+    obtain ⟨h1, _, _, _, fn1, made1⟩ := launched' q (by
       rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))
-    obtain ⟨t1, statement1⟩ := member_statement made1
+    have fn1 : (R.source src).fn? g.point.fn = some h1 := by rw [← fnEq']; exact fn1
+    obtain rfl : h = h1 := Option.some.inj (fn_.symm.trans fn1)
+    obtain ⟨t1, statement1⟩ := member_statement made1 rfl
     obtain ⟨pre, i, here, there, next⟩ := leads_next split statement0.leads
     have goes : stmtContinuation posInfo h g.point.pos ((q, 0), []) = ((q, 0), []) := by
       rw [here, there]
@@ -223,17 +226,17 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) (sites : SitesFo
       have same := congrArg List.getLast? same
       simp only [List.getLast?_concat, Option.some.injEq] at same
       omega
-    refine ⟨by rw [stands, point, ← fnEq']; rfl, fun st state => ?_, ite_eq_right other, closed, ?_⟩
+    refine ⟨source, by rw [stands, point, ← fnEq']; rfl, fun st state => ?_, ite_eq_right other, closed, ?_⟩
     · have way := return_way accepts reads hh named statement returns kept next state
       rw [goes] at way
       rw [stands]
       exact way
     · refine SitePlaces.no_slots (.inl (by rw [point]; exact Nat.zero_lt_succ 3)) ?_
       have own : f.readAct = act :=
-        Below.reads (c := R.code src) (pt := g.point) (.member s before after q hsite' fnEq' split point)
+        Below.reads (c := R.code src) (pt := g.point) (.member s before after q launched' fnEq' split point)
       rw [own]
       exact member_begins (c := R.code src) names (by rw [point]; rfl) (by rw [point]; rfl) _ _ _
-  | starter s h' target hsite' fnEq' last fn' next own point =>
+  | starter s h' target _ fnEq' last fn' next own point =>
     have fn' : (R.source src).fn? g.point.fn = some h' := by rw [← fnEq']; exact fn'
     obtain rfl : h = h' := Option.some.inj (fn_.symm.trans fn')
     have plain : f.point.caller = none := by rw [point]
@@ -251,7 +254,7 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) (sites : SitesFo
       split
       · exact stands.symm
       · rfl
-    refine ⟨by rw [stands], fun st state => ?_, goes, closed, ?_⟩
+    refine ⟨source, by rw [stands], fun st state => ?_, goes, closed, ?_⟩
     · rw [stands, point, fnEq']
       exact return_way accepts reads hh named statement returns kept next state
     · have early : f.point.phase < 4 ∨ f.point.phase = 5 ∨ f.point.phase = 7 := by
@@ -263,14 +266,31 @@ theorem resumes (accepts : R.Accepts src) (reads : R.Reads src) (sites : SitesFo
         split
         · rcases resume_came _ _ _ _ _ next with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> omega
         · exact .inl (show (1 : Nat) < 4 by decide)
+      have header : (f.point.phase == 2) = false ∧ (f.point.phase == runLeavePhase) = false := by
+        have came : f.point.phase = 0 ∨ f.point.phase = 5 ∨ f.point.phase = 7 ∨ f.point.phase = 1 ∨
+            f.point.phase = 3 := by
+          rw [point]
+          show (stmtContinuation posInfo h g.point.pos target).1.2 = 0 ∨ _
+          unfold stmtContinuation
+          split
+          · rcases resume_came _ _ _ _ _ next with h | h | h | ⟨h, _⟩ | ⟨h, _⟩
+            · exact .inl h
+            · exact .inr (.inl h)
+            · exact .inr (.inr (.inl h))
+            · exact .inr (.inr (.inr (.inl h)))
+            · exact .inr (.inr (.inr (.inr h)))
+          · exact .inr (.inr (.inr (.inl rfl)))
+        rcases came with h | h | h | h | h <;> rw [h] <;> exact ⟨rfl, rfl⟩
       refine SitePlaces.no_slots early ?_
       rw [own]
       show Begins _ ((R.code src).rowAt f.point f.act)
       unfold SiteCode.rowAt
       split
-      · exact fresh_begins names plain fresh _
+      · exact launch_begins names _ _ _
       · rw [plain]
-        exact launch_begins
+        show Begins _ ((R.code src).plainRow f.point f.act)
+        rw [plainRow_source header.1 header.2]
+        exact fresh_begins names plain fresh _
 
 end Whole
 

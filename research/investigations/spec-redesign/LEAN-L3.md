@@ -3709,32 +3709,36 @@ effect comparison (`strictRows`).
 
 ### From a derived source to module records (#1330)
 
-At 24767b6f2 the two ends exist separately. In `proof/Whitefoot/`,
-`Kernel.judgeRecord` in `Front.lean` yields a tree and
-tokens. The first steps of `SyntaxProof/RenderInverse.lean`'s
-`renderParseInverse_of` give a route from that verdict to the `program`
-tree, its `item` derivations and shaped, passing tokens. This part uses
-`judgeRecord_derived`, `judged_tokens`, `lexShaped`, `recognitionExact`
-and `source_inv`. Stop before the rendering argument needs `modeStepFree`.
-`Rows.lean` reads a `Source` for execution. Its `readSource` retains the
-inner declaration nodes but drops the enclosing item's `public` token.
-Read the original items for module records.
+`proof/Whitefoot/ReadRecords/` reads the module records of a build's input
+from its bytes (#2081). `treeOf` takes a record's bytes to the tree
+`Kernel.judgeRecord` (`Front.lean`) derives. `readItem` takes one `item` of
+that tree to its `ItemView` and the paths it writes as uses, `readGraph` a
+`graph_file` to its `GraphRecord`, and `readProgram` a `SourceProgram` to the
+`Program` chapters 5 and 6 read. All are total. What the record view does not
+hold is listed beside the view (`unreadIn`, `unreadGraph`, `unreadProgram`);
+[S5-PREMISES/2081.md](S5-PREMISES/2081.md) names each such form and the item
+that adds it.
 
-At the other end, `Modules/View.lean` defines `Program.records`.
-`Chapter6.lean` maps the supplied records to erase or fill typing results.
-`proof/Fixtures/GraphReader.lean` reads graph files with an empty source
-record list. The examples in `proof/Fixtures/Modules.lean` supply the views
-by hand. None of these constructs the list from source derivations.
-The shared view still needs written declarations, signatures, clauses,
-types, constants, body statements with scopes, argument sites and uses
-at their source files. A subscript's offset and a range step's two bounds are
-atoms (`AtomW`), as [GRAM-5] writes them, so `PStep`, `PlaceW` and `AtomW` are
-mutual types and a reader builds `x[s.n]` by reading `s.n` as a place of its
-own (#1918). Each literal in an offset is one of the declaration's written
-types (`StmtW.literalAtoms`), judged as a literal anywhere else. Typing does
-not refuse a `move` of a copied value in an offset: [OWN-16] is judged on the
-ownership view, so the reader makes that `move` an event there. `CallW` has no
-spawn marker and `StmtKind` has no atomic statement. The move of execution to this view belongs to #762.
+The readers work on the tree, not on `Rows.lean`'s `Source`, which drops the
+enclosing item's `public` token. A subscript's offset and a range step's two
+bounds are atoms (`AtomW`), as [GRAM-5] writes them, so `PStep`, `PlaceW` and
+`AtomW` are mutual types and the reader builds `x[s.n]` by reading `s.n` as a
+place of its own (#1918). Each literal in an offset is one of the
+declaration's written types (`StmtW.literalAtoms`), judged as a literal
+anywhere else. Typing does not refuse a `move` of a copied value in an offset:
+[OWN-16] is judged on the ownership view, so the reader of bodies (#2174)
+makes that `move` an event there. `CallW` has no spawn marker and `StmtKind`
+has no atomic statement; #2172 adds both.
+
+Three checks compare the readers with something written apart from them.
+`proof/Fixtures/ReadForms.lean` gives each grammar form with the view expected
+of it, and `untaken` there finds every alternative, optional part and
+repetition of the grammar that no text takes; `graph_segment`, which no record
+is read from, is the one production left out. Section C of `lake exe runs`
+reads each conformance case whose records are also written by hand, compares
+the two, and judges the program again with the records read.
+`proof/Fixtures/ReadPrograms.lean` reads whole inputs, the wrong ones
+included.
 
 **Where syntax ends.** Can a group introduction store each complete
 argument spelling as a binder? [Proof run 49708876437](https://github.com/Ming-Research/Whitefoot/actions/runs/49708876437/job/153124186857)
@@ -3756,11 +3760,11 @@ allows one name or a concrete argument as defined by `Generics.lean`'s
 `concreteArg`. The probe rules out verbatim binder strings as a total
 conversion. It tests neither name resolution nor a module verdict. Taking
 only the head would make the first and third cases indistinguishable.
-Keep the written argument structure and its paths available through
-resolution, and derive binder names only for binder forms. Check the
-analogous split between a callee's bare arguments, member and explicit
-arguments in GRAM-5 against `WTok.fnArg` and `BindEntry` before using those
-fields for every callee.
+So `Generic.binders` holds the arguments that are one name, one literal or
+one primitive type's keyword, and `Generic.others` each other argument with
+its position and its written type. FN-3 refuses an introduction that has any
+of the second (decision
+`lean-group-arguments-beside-names-are-kept-apart`).
 
 **Composition.** In `proof/Whitefoot/TypeProof/SourceFormat.lean`,
 `derived_items` gives each item's derivation and its tokens' shape and
@@ -3780,21 +3784,20 @@ attests to neither: the MOD-2 correspondence between interface views and
 files, and MOD-1's module path form, that every segment of a graph
 record's registered module path is an IDENT and not a TYPEID
 (`SourceFormat.modulePaths`). A proof of the concrete graph reader
-derives the second from the `module_path` grammar. Given both facts and
+derives the second from the `module_path` grammar. `modulePaths` and
+`interfaces` (`ReadRecords/GraphsProof.lean`) prove the two of `readProgram`.
+Given both facts and
 a reader meeting the local obligation, `format_of_derived`
 gives `SourceFormat` on the projected records and `modulesPass_of_derived`
 combines that result with `RawModulesPass` for the same program and bound
-unit. These implications leave the proof for the concrete reader open.
+unit. `readItem_format` (`ReadRecords/ItemsProof.lean`)
+proves that local obligation of `readItem`, and `readProgram_format`
+(`ReadRecords/ProgramProof.lean`) gives `SourceFormat` of `readProgram src` for
+every `src`, with no hypothesis.
 
-**Remaining work.** The shared representation and the readers for paths
-and type arguments, constant values, headers and declarations, and scoped
-statements need their own proofs. Prove prefix consumption with
-an arbitrary remaining stream, then specialize to a complete argument
-or one initializer. Assemble the actual readers and discharge the item
-premises at the end. Reuse that projection for execution and the corpus
-in #762. A projection guarded by the format test itself could
-silently lose inputs. A theorem about successful conversions alone would
-therefore also need coverage of the derived inputs. The separate module
+**Remaining work.** The bodies' ownership data (#2174) and the data of calls,
+state and parallelism (#2175) are read from the same input, and #2173 puts
+them together with `readProgram` as the model's `Reader`. The separate module
 proofs in the preceding section remain necessary.
 
 ### Value types in their declaration scopes (#1270)

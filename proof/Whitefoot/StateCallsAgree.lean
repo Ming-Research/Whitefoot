@@ -57,13 +57,14 @@ def regionsRead (σ : StateSetting) (name : String) (b : Boundary T K) : Bool :=
     regionsWritten (σ.rowWrites name) (b.entriesOf .writes)
 
 /-- The paths below the parameter `x` a contract's reads are compared by, each
-ending before the first position EFF-5 widens [EFF-5]. -/
-def contractSteps [ContractReads K] (b : Boundary T K) (x : String) : List (List RStep) :=
-  ((b.requires ++ b.ensures).flatMap ContractReads.reads).filterMap fun r =>
-    if r.param == x then some (keepOrWiden r.steps) else none
+ending before the first position EFF-5 widens and spelled in its own names
+[EFF-5]. -/
+def contractSteps [TypeSys T] [ContractReads K] (b : Boundary T K) (x : String) : List (List RStep) :=
+  b.contractReads.filterMap fun r =>
+    if r.read.param == x then some (keepOrWiden r.read.steps) else none
 
 /-- The same paths by their tokens. -/
-def contractPaths [ContractReads K] (b : Boundary T K) (x : String) : List (List String) :=
+def contractPaths [TypeSys T] [ContractReads K] (b : Boundary T K) (x : String) : List (List String) :=
   (b.contractSteps x).map stepTokens
 
 end Boundary
@@ -215,7 +216,7 @@ setting's.
 - `contract`: below each reference parameter the paths EFF-5 compares as
   contract reads are those of the clauses the declaration writes and of the
   invariants its parameters take. -/
-structure BoundaryRead [ContractReads K] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) : Prop where
+structure BoundaryRead [TypeSys T] [ContractReads K] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) : Prop where
   params : b.params.map (·.name) = (readFn d).params
   modes : ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
     (p.mode == .rangeRef) = (writtenRanges d).any (·.1 == p.name)
@@ -227,7 +228,7 @@ structure BoundaryRead [ContractReads K] (d : Tree) (sig : EntrySig σ) (tyOf : 
   contract : ((readFn d).refParams.all fun x =>
     samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true
 
-instance [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) :
+instance [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) :
     Decidable (BoundaryRead d sig tyOf b) :=
   decidable_of_iff
     ((b.params.map (·.name) = (readFn d).params) ∧
@@ -245,20 +246,20 @@ instance [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ) (t
 writes: each function of the source has one there, read from its declaration
 (`BoundaryRead`). It says nothing of a body, a point or an execution. A reading
 of a program gives it (#762). -/
-structure CallReading [ContractReads K] (src : Source) (sp : SourceStateParams σ) (tyOf : T → σ.Ty)
+structure CallReading [TypeSys T] [ContractReads K] (src : Source) (sp : SourceStateParams σ) (tyOf : T → σ.Ty)
     (functions : Prog T K) : Prop where
   once : ∀ f ∈ src.fns, (functions.filter (·.name == f.name)).length = 1
   boundary : ∀ d ∈ src.decls, d.prod = "fn_decl" → ∀ sig, sp.entry (readFn d) = some sig →
     ∀ b, boundaryOf functions (readFn d).name = some b → BoundaryRead d sig tyOf b
 
 /-- `CallReading`, decided. -/
-def callReading [ContractReads K] [DecidableEq σ.Ty] (src : Source) (sp : SourceStateParams σ) (tyOf : T → σ.Ty)
+def callReading [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (src : Source) (sp : SourceStateParams σ) (tyOf : T → σ.Ty)
     (functions : Prog T K) : Bool :=
   (src.fns.all fun f => (functions.filter (·.name == f.name)).length == 1) &&
     src.decls.all fun d => d.prod != "fn_decl" || (sp.entry (readFn d)).all fun sig =>
       (boundaryOf functions (readFn d).name).all fun b => decide (BoundaryRead d sig tyOf b)
 
-theorem callReading_sound [ContractReads K] [DecidableEq σ.Ty] {src : Source} {sp : SourceStateParams σ}
+theorem callReading_sound [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] {src : Source} {sp : SourceStateParams σ}
     {tyOf : T → σ.Ty} {functions : Prog T K} (h : callReading src sp tyOf functions = true) :
     CallReading src sp tyOf functions := by
   obtain ⟨once, all⟩ := Bool.and_eq_true_iff.mp h
@@ -273,7 +274,7 @@ theorem callReading_sound [ContractReads K] [DecidableEq σ.Ty] {src : Source} {
 it name the same parameters, row entries, regions and contract reads. `contract` is
 stated in the direction EFF-5's judgment is used in: what the states compare,
 chapter 9 compared. -/
-structure CallViewsAgree [ContractReads K] (name : String) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) :
+structure CallViewsAgree [TypeSys T] [ContractReads K] (name : String) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) :
     Prop where
   params : sig.params.map (·.1) = b.params.map (·.name)
   modes : ∀ q ∈ sig.params, ∀ p ∈ b.params, q.1 = p.name → q.2.2 = (p.mode != .owned)
@@ -286,12 +287,6 @@ structure CallViewsAgree [ContractReads K] (name : String) (sig : EntrySig σ) (
   regions : b.regionsRead σ name = true
   contract : ∀ p ∈ b.params, p.mode ≠ .owned → ∀ path ∈ sig.contractPaths p.name, path ∈ b.contractPaths p.name
 
-/-- The signature by which a call of a declared function is compared
-(`callCompared`). -/
-def DeclaredFn.callSig (d : DeclaredFn σ) (name : String) : EntrySig σ :=
-  { fn := name, contract := d.contract, ctx := d.ctx,
-    params := d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
-
 theorem EntrySig.formed_refs {sig : EntrySig σ} (h : sig.formed = true) :
     ∀ q ∈ sig.params, (σ.referent q.2.1).isSome = q.2.2 := by
   rintro ⟨x, ty, isRef⟩ hq
@@ -303,7 +298,7 @@ theorem EntrySig.formed_refs {sig : EntrySig σ} (h : sig.formed = true) :
 
 section Agree
 
-variable [ContractReads K] {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+variable [TypeSys T] [ContractReads K] {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {bound : List (String × Owned)} {tyOf : T → σ.Ty} {functions : Prog T K}
 
 /-- A signature with a function's parameters and contract, whose invariants at
@@ -356,7 +351,7 @@ theorem stateCallsAgree (reading : StateReading src prm sp bound) (calls : CallR
     {f : SourceFn} (hf : f ∈ src.fns) {b : Boundary T K}
     (hb : boundaryOf functions f.name = some b) :
     ∃ sig, sp.entry f = some sig ∧ CallViewsAgree f.name sig tyOf b ∧
-      ∀ d, sp.declared f.name = some d → sig.formed = true → CallViewsAgree f.name (d.callSig f.name) tyOf b := by
+      ∀ d, sp.declared f.name = some d → sig.formed = true → CallViewsAgree f.name (d.sig f.name) tyOf b := by
   obtain ⟨d, hd, hp, rfl⟩ := reading.functions f hf
   obtain ⟨sig, he, _⟩ := reading.entry (readFn d) hf
   have at_ := calls.boundary d hd hp sig he b hb
@@ -365,7 +360,7 @@ theorem stateCallsAgree (reading : StateReading src prm sp bound) (calls : CallR
   obtain ⟨s, hs, _, contract, params, _⟩ := reading.declared (readFn d) hf g hg
   rw [he] at hs
   cases hs
-  refine agree_of hd hp reading he hf at_ (sig' := g.callSig (readFn d).name) ?_ contract
+  refine agree_of hd hp reading he hf at_ (sig' := g.sig (readFn d).name) ?_ contract
     fun x hx c k h => (reading.rows.atParameters d hd hp sig he).2 g hg x hx c k h
   show g.ctx.params.map (fun (x, ty) => (x, ty, (σ.referent ty).isSome)) = sig.params
   rw [params, List.map_map]

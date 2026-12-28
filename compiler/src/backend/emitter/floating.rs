@@ -131,7 +131,7 @@ impl FunctionEmitter<'_, '_> {
             }
             IrFloatOperation::CopySign | IrFloatOperation::Minimum | IrFloatOperation::Maximum => {
                 let second = if operation == IrFloatOperation::CopySign {
-                    // [OP-8] The one NaN counts as positive, whatever sign
+                    // [OP-17] The one NaN counts as positive, whatever sign
                     // bit the arithmetic that made it left.
                     let nan = self.next_temporary()?;
                     let sign = self.next_temporary()?;
@@ -211,7 +211,7 @@ impl FunctionEmitter<'_, '_> {
     }
 }
 
-/// The bits a program reads of the one NaN of a float format [OP-8].
+/// The bits a program reads of the one NaN of a float format [OP-17].
 pub(super) const fn canonical_nan_bits(width: u8) -> Result<u64, BackendFailure> {
     match width {
         32 => Ok(0x7fc0_0000),

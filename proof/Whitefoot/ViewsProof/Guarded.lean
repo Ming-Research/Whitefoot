@@ -27,16 +27,16 @@ cut of a path the body exhibits reaches in the store of the statement's point. `
 says nothing of these reads, which no row makes. The setting is
 `GuardReadsDefined`'s. -/
 def GuardReadsCovered : Prop :=
-  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
+  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn : String)
     (i : Nat) (g : Fn T K) (v : BodyView T) (q : Place),
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → R.Reached m →
     HeadersMatchTheirStatements R → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
-    r.site f.point = some (fn, i) → prog.fn? fn = some g → g.body = some v →
-    (h.test (seen.map (·.1))).Attempts [o] m.store q → PassedIn (r.states fn i).opened m.store f.act q →
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers → r.site f.point = some (fn, i) → prog.fn? fn = some g → g.body = some v →
+    (h.test (seen.map (·.1))).Attempts (h.held o) m.store q → PassedIn (r.states fn i).openedNames m.store f.act q →
     ∃ e ∈ exhibited prog g.boundary v, r.underEachCut m m.store f fn i false e.path q
 
 /-- EFF-2 and SHARE-2: each such read of an accepted program lies under a place
@@ -52,9 +52,9 @@ def GuardReadsDeclared : Prop :=
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → R.Reached m →
     HeadersMatchTheirStatements R → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
-    r.site f.point = some (fn, i) → prog.fn? fn = some g → g.body = some v →
-    (h.test (seen.map (·.1))).Attempts [o] m.store q → PassedIn (r.states fn i).opened m.store f.act q →
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers → r.site f.point = some (fn, i) → prog.fn? fn = some g → g.body = some v →
+    (h.test (seen.map (·.1))).Attempts (h.held o) m.store q → PassedIn (r.states fn i).openedNames m.store f.act q →
     ∃ e ∈ g.boundary.row, ∃ p ∈ r.reachedAt m m.store f fn i false ⟨.refParam e.root, e.steps⟩, p.covers q = true
 
 namespace ViewsProof
@@ -96,7 +96,7 @@ end ViewsProof
 open ViewsProof in
 /-- EFF-2 and SHARE-2: the reads of a waiting guard are covered. -/
 theorem guardReadsCovered : GuardReadsCovered := by
-  intro C P T K _ _ _ R prog r vm m s st f callers o h seen next fn i g v q va runs reach headers live hs hp hm words
+  intro C P T K _ _ _ _ R prog r vm m s st f callers o h seen next fn i g v q va runs reach headers live hs hp hm words
     others hf site hg hv attempts passed
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have agreed := allAgree_of_agreeing returnAgrees R m reach
@@ -132,15 +132,16 @@ theorem guardReadsCovered : GuardReadsCovered := by
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj named)
   -- the read is the next one the statement's guard makes
   have header := headers m s st f callers o h seen next k j (ctxAt R.tc (R.pr k) b j) a node reach.2.2.1
-    live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
+    live hs hp hm words others hf point
+    (by simp [nodeAt?, body, input, atNode, ctxAt])
   obtain ⟨_, acc, ok⟩ := attempt_checked _ [] header.2 attempts
   simp only [guardRealizes] at ok
   obtain ⟨w, index, ok⟩ := any_witness ok
   have matched := (Bool.and_eq_true_iff.mp ok).1
   have member := List.mem_of_getElem? index
   simp only [guardReads, only] at member
-  simp only [accessMatches, Bool.and_eq_true] at matched
-  obtain ⟨l, hl, selects⟩ := List.any_eq_true.mp matched.2
+  have plain : w.isWord = false := guardAccesses_plain member
+  obtain ⟨l, hl, selects⟩ := List.any_eq_true.mp (matched_storage matched plain)
   have selects := (Bool.and_eq_true_iff.mp selects).1
   -- and one chapter 9's node contributes
   have event := RowOwners.evs_check _ (clauses va.program).accesses body atNode input (pre := []) (post := []) only
