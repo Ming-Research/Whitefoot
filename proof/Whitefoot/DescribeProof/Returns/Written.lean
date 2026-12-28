@@ -131,25 +131,28 @@ private theorem physical_places {t : RefTarget} {ref : String} {row : RowRegion}
 
 /-- Every place resolved at a writes entry of the boundary belongs to
 the caller's list, under the root selected for that argument. -/
-theorem entry_places {T K : Type} [TypeSys T] [ContractReads K]
-    {b : Boundary T K} {sig : EntrySig σ} {tyOf : T → σ.Ty}
-    (agree : CallViewsAgree info.callee sig tyOf b) (well : st.WellFormed = true)
+theorem written_places (well : st.WellFormed = true)
     (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
     (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, chosenTargets st v w = [t] ∧
       rowPlaces σ st v s w.1 t w.2 = some qs)
-    {e : Entry} (mem : e ∈ b.row) (kind : e.cat = .writes) :
-    ∃ row r region, writtenAs row e.steps = true ∧ info.refs.lookup e.root = some r ∧
-      info.actualWrite st.canon (e.root, row) = some (st.canon r, region) ∧
-      ∃ a ∈ params, a.name = e.root ∧ ∃ ty t ps, σ.referent a.ty = some ty ∧
+    {name : String} {row : RowRegion} (mem : (name, row) ∈ σ.rowWrites info.callee) :
+    ∃ r region, info.refs.lookup name = some r ∧
+      info.actualWrite st.canon (name, row) = some (st.canon r, region) ∧
+      ∃ a ∈ params, a.name = name ∧ ∃ ty t ps, σ.referent a.ty = some ty ∧
         chosenTargets st v (st.canon r, region) = [t] ∧
         region.places σ (fun y => ((region.positions.map fun z =>
           (z, contentIndex (evalAll σ v st) z)).lookup y).join) ty a.held (captureContents s a.held) = some ps ∧
         ∀ p ∈ ps, (t.root, p) ∈ callPlaces σ st info v s := by
-  obtain ⟨row, _, written, r, region, ref, actual, listed⟩ := entry_write agree formed mem kind
+  obtain ⟨refName, region, actual, _⟩ := (Extend.callFormed_of formed).writes _ mem
+  obtain ⟨r, ref, same⟩ := actual_ref (st := st) actual
+  change refName = st.canon r at same
+  subst refName
+  have listed : (st.canon r, region) ∈ callWrites σ info st.canon :=
+    List.mem_filterMap.mpr ⟨_, mem, actual⟩
   obtain ⟨a, ha, name, ty, refers, tp, held⟩ := reference_entry formed args ref
   obtain ⟨t, ps, only, resolved⟩ := one _ listed
   have canon := Growing.canon_of_has well (has_of_tyOf tp)
-  refine ⟨row, r, region, written, ref, actual, a, ha, name, ty, t, ps, refers, only, ?_, ?_⟩
+  refine ⟨r, region, ref, actual, a, ha, name, ty, t, ps, refers, only, ?_, ?_⟩
   · refine physical_places resolved ?_ ?_
     · change contentIn _ (st.canon (st.canon r)) = _
       rw [canon, held]

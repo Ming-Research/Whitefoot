@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.Positions
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.RowCover
 import Whitefoot.StateProof.CallAttributed
@@ -53,5 +54,39 @@ theorem listed_place {row : RowRegion} {eval : Term → Option Int} {ty : σ.Ty}
   rw [contents] at resolved
   obtain ⟨y, walk, p, hp, cov⟩ := full_write hit res root
   exact CallAttributed.counted_places counted nat mode sel (.inl ⟨held, walk⟩) vs fits hp cov above resolved
+
+/-- A write counted at the callee's entry has a covering place in the
+caller's list. Use the very row counted for this path, since a different
+entry of the same parameter can have different position arguments. -/
+theorem listed_entry {st : State σ} {info : CallInfo σ} {v : SValuation} {before : Store}
+    {params : List (RootEntry σ.toRelSetting)} {d : FormalReads} {u : T}
+    {row : RowRegion} {eval : Term → Option Int}
+    (body : σ.rowOp info.callee = none) (well : st.WellFormed = true)
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, StateProof.CallWrites.chosenTargets st v w = [t] ∧
+      rowPlaces σ st v before w.1 t w.2 = some qs)
+    (mem : (e.root, row) ∈ σ.rowWrites info.callee)
+    (hit : o.CoversDuring val s act targets true ⟨.refParam e.root, e.steps⟩ z)
+    (res : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩))
+    (root : rootSel s act (.refParam e.root) = some x)
+    (param : ∀ a ∈ params, a.name = e.root → ∀ ty, σ.referent a.ty = some ty →
+      a.held.sel? = some x ∧ heldRange a.held = d.mode.isSome ∧
+      captureContents before a.held = captureContents s a.held ∧ CountedRow σ o.tc d eval val ty u row ts)
+    (nat : ∀ n ∈ row.positions, ∃ k : Nat, eval (.name n) = some (k : Int))
+    (same : ∀ n ∈ row.positions,
+      contentIndex (evalAll σ v st) (((info.values.lookup n).map st.canon).getD n) = eval (.name n))
+    (fits : FitsAlong o.tc val s (Shaped o.tc) x (stepsDuringCall ts))
+    (held : stepsHeld o.tc val s x (stepsDuringCall ts) = true)
+    (vs : VariantsHeld o.tc val s x (stepsDuringCall ts))
+    (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt s c).isSome = true) :
+    ∃ w ∈ callPlaces σ st info v before, w.2.covers z = true := by
+  obtain ⟨r, region, _, actual, a, ha, name, ty, t, ps, refers, _, places, listed⟩ :=
+    written_places well formed args one mem
+  obtain ⟨sel, mode, contents, counted⟩ := param a ha name ty refers
+  obtain ⟨called, eq, goes, offsets⟩ :=
+    Positions.actual_counted (contentIndex (evalAll σ v st)) body actual counted nat same
+  subst region
+  obtain ⟨p, hp, covers⟩ := listed_place hit res root sel mode contents places goes offsets fits held vs above
+  exact ⟨(t.root, p), listed p hp, covers⟩
 
 end Kernel.DescribeProof.Returns
