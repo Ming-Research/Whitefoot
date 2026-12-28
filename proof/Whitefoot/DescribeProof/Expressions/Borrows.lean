@@ -489,7 +489,7 @@ theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
   obtain ⟨l, s, u, f, last, pair, rfl⟩ := measured_last measure
   unfold referentHolder? at held
   split at held
-  swap
+  rotate_left
   · cases held
   next ends =>
   cases held
@@ -509,7 +509,7 @@ theorem entries_shape {base holder : Tree} {as : List (Act σ)} {at_ : PlaceAt}
   | succ fuel =>
   unfold placeActs at found
   split at found
-  swap
+  rotate_left
   · cases found
   next x steps kids =>
   have same : hd :: (mid ++ [r0] ++ [s]) = .node "pbase" [.leaf x] :: steps := last.symm.trans kids
@@ -649,7 +649,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
       (V := fun y (k : Held → Row Q) => withEntriesLength (fun word keys => k (.ref word keys)) y) walk)
       fun operation => absurd operation owner)
   by_cases is : ∃ map es ks, y = .range ⟨map, true⟩ es ks
-  swap
+  rotate_left
   · have stop : (fun k : Held → Row Q => withEntriesLength (fun word keys => k (.ref word keys)) y) =
         fun _ => .outside "a length of a value that is no reference to selected entries" := by
       funext k
@@ -861,7 +861,7 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm)
           (keys := y.keys) fun v holds covers => by
             have says := value v holds covers
             rcases says.1 there (forming_inUse forming formed) with is | number
-            swap
+            rotate_left
             · exact .inr number
             have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace (.inl typedPlace) fuel' name as at_
               found ty form later forming st b held edge_ placed c out taken acc events _ _ stands row

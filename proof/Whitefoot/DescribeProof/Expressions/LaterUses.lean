@@ -260,7 +260,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       exact formed.1.1
     refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
     rcases each v holds covers with ⟨is_, there⟩ | ⟨_, _, _, unknown, _⟩
-    swap
+    rotate_left
     · exact absurd (root.symm.trans unknown) (by simp)
     obtain ⟨valid, alike, whole, rooted, read⟩ := there.root r root
     have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
@@ -290,7 +290,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         exact formed.1.1.1.1.1
       refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
       rcases each v holds covers with ⟨is_, there⟩ | ⟨w, at_, carried, _, empty, ref', through', t, ver, _, found⟩
-      swap
+      rotate_left
       · cases through.symm.trans through'
         rw [← empty] at found
         have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
