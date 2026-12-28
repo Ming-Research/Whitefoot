@@ -1073,6 +1073,7 @@ import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
 import Whitefoot.CallProof.Widened
 import Whitefoot.CallProof.Covers
+import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
 import Whitefoot.CallProof.Named
@@ -1545,6 +1546,7 @@ import Whitefoot.SafetyPremises.Composition
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
+import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
