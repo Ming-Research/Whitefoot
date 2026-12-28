@@ -1,4 +1,5 @@
 import Whitefoot.SecondCaseOwnership
+import Whitefoot.SecondCaseWalk
 import Whitefoot.SecondCaseProof.Acceptance
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseRealizes

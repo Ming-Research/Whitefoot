@@ -1,6 +1,7 @@
 import Whitefoot.OpProof.AccumulateOperands
 import Whitefoot.OpProof.FactsExact
 import Whitefoot.StateProof.Bounds.Lin
+import Whitefoot.StateSource
 
 /-!
 # What a row of the operation table says of a relation

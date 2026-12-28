@@ -73,7 +73,7 @@ covered at one valuation, which types what the plain facts there measure. -/
 def Parts.Arrived (m : Machine P) (xs : List (Machine P)) : Prop :=
   ∀ s d p a prior, D.stands m xs s d p a prior → ∃ inside t v,
     StatePath D.code D.derive (D.row s d) (D.act s d) inside p a prior ∧
-      ArrivalRecord D.code D.derive (D.row s d) inside p a prior t v
+      StateProof.ArrivalRecord D.code D.derive (D.row s d) inside p a prior t v
 
 /-- The invariant, in the order in which it is proved. -/
 structure Joint (m : Machine P) (xs : List (Machine P)) : Prop where
@@ -132,7 +132,7 @@ theorem joint (steps : JointSteps D c env) (rules : CodeRules D.code D.derive) {
       rw [eq]
       exact ⟨start_raceFree c, handlesInOrder_start c⟩
     | cons u xs =>
-      obtain ⟨⟨src, step⟩, run⟩ : (∃ src, stepAt c env u src = some m) ∧ Execution c env (u :: xs) := ex
+      obtain ⟨⟨src, step⟩, run⟩ : (∃ src, stepAt c env u src = some m) ∧ Execution c env (u :: xs) := id ex
       have reach := execution_reaches run _ u (fromStart_last u xs)
       have old := past u m src reach step (.refl _) xs run
       obtain ⟨_, _, _, _, inputs⟩ := steps.race m u src xs ex step none past frames counted

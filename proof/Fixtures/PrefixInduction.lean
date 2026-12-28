@@ -1,3 +1,4 @@
+import Fixtures.SecondCase
 import Fixtures.SecondCaseWalk
 import Whitefoot.SafetyProof.PrefixInduction
 
