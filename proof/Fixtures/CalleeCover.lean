@@ -56,11 +56,12 @@ inductive When where
 called activation touched storage that is not the activation's own. -/
 structure Found where
   wrong : List String := []
+  uncovered : Nat := 0
   outside : Nat := 0
   indices : List (Option Nat × Option Nat) := []
 
 instance : Append Found where
-  append a b := ⟨a.wrong ++ b.wrong, a.outside + b.outside, a.indices ++ b.indices⟩
+  append a b := ⟨a.wrong ++ b.wrong, a.uncovered + b.uncovered, a.outside + b.outside, a.indices ++ b.indices⟩
 
 /-- The machine each member was launched into. -/
 abbrev Launches := List (StrandId × Machine SourcePt)
@@ -100,6 +101,7 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
     found ++ {
       wrong := operand ++ bad.map fun a => s!"member {y}, activation {f.act} at {reprStr (now.map fun b =>
         (b.point.fn, b.point.pos, b.point.phase))}: {if a.writes then "write" else "read"} of {reprStr a.place}"
+      uncovered := bad.length
       outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length
       indices := indicesAtWrite m y s f now accs }
 
@@ -112,27 +114,35 @@ def alone (c : SiteCode) (when_ : When) (env : Env) (l : Launches) (y : StrandId
     | some m' => judge c when_ l t m m' y ++ alone c when_ env (l.after m m') y n (t.after m m' y) m'
     | none => {}
 
-/-- An execution, and each member it launches overlapped, alone. -/
+/-- Keep every isolated execution separate, even if it had no steps. -/
+structure Runs where
+  full : Found := {}
+  solos : List (StrandId × Option SourcePt × Nat × Found) := []
+
 def follow (c : SiteCode) (when_ : When) (env : Env) (pick : Nat → Nat → Nat) :
-    Nat → Launches → Table → Machine SourcePt → Found
-  | 0, _, _, _ => { wrong := ["out of steps"] }
+    Nat → Launches → Table → Machine SourcePt → Runs
+  | 0, _, _, _ => { full := { wrong := ["out of steps"] } }
   | n + 1, l, t, m =>
     let steps := m.strands.filterMap fun st => (stepBy c env m st.id).map (st.id, ·)
     match steps[pick n steps.length]? with
-    | none => if m.ended.isSome then {} else { wrong := ["no step before the end"] }
+    | none => if m.ended.isSome then {} else { full := { wrong := ["no step before the end"] } }
     | some (s, m') =>
       let t' := t.after m m' s
       let l' := l.after m m'
       let started := (m'.members.drop m.members.length).filter (·.2.taken)
-      judge c when_ l t m m' s ++ started.foldl (fun found (y, _) => found ++ alone c when_ env l' y fuel t' m') {} ++
-        follow c when_ env pick n l' t' m'
+      let solos := started.map fun (y, k) =>
+        (y, m'.launches.lookup (k.origin, k.site), k.index, alone c when_ env l' y fuel t' m')
+      let rest := follow c when_ env pick n l' t' m'
+      { full := judge c when_ l t m m' s ++ rest.full, solos := solos ++ rest.solos }
 
 /-- A program in order, and with its sites taken on two schedules. -/
-def run (c : SiteCode) (when_ : When) : List (String × Found) :=
-  let choices : List (String × Env × (Nat → Nat → Nat)) :=
-    [("in order", {}, fun _ _ => 0), ("taken, first strand", taking, fun _ _ => 0),
-      ("taken, last strand", taking, fun _ k => k - 1)]
-  choices.map fun (what, env, pick) => (what, follow c when_ env.unordered pick fuel [] [] (Machine.start c))
+def run (c : SiteCode) (when_ : When) : List (String × Bool × Runs) :=
+  let choices : List (String × Bool × (Nat → Nat → Nat)) :=
+    [("in order", false, fun _ _ => 0), ("taken, first strand", true, fun _ _ => 0),
+      ("taken, last strand", true, fun _ k => k - 1)]
+  choices.map fun (what, takeSite, pick) =>
+    let env : Env := if takeSite then taking else {}
+    (what, takeSite, follow c when_ env.unordered pick fuel [] [] (Machine.start c))
 
 /-! ## The programs -/
 
@@ -191,21 +201,38 @@ def shown : List (String × Source) := [
   ("a callee that computes a subscript", computed),
   ("a callee whose writes can overlap", changing "7_u64")]
 
+/-- Both controls use `wrapped`. Its two calls start at statement 2 in main.
+Identify them by launch, independently of what the isolated runs observed.
+The initial bindings and any nested sites have no such obligation. -/
+def checkWrapped (label : String) (taken : Bool) (runs : Runs)
+    (check : String → Found → List String) : List String :=
+  let calls := runs.solos.filter fun (_, pt, _, _) =>
+    pt.any fun p => p.fn == "main" && p.pos == [2]
+  let members := calls.map fun (_, _, i, _) => i
+  let expected := if taken then [0, 1] else []
+  (if members == expected then [] else [s!"{label}: expected isolated calls {expected}, got {members}"]) ++
+    check label runs.full ++ calls.flatMap fun (y, _, _, found) => check s!"{label}, alone {y}" found
+
 def problems (what : String) (source : Source) (checkIndex : Bool := false) : List String :=
   let c := siteCodeOf (codeOf source)
   (if c.sites.isEmpty then [s!"{what}: no site"] else []) ++
-    (run c .row).flatMap fun (how, found) =>
-      (if checkIndex &&
-          (found.indices.isEmpty || !found.indices.all (· == (some 2, some 0))) then
-        [s!"{what}, {how}: saved and current indices {reprStr found.indices}"]
-      else []) ++ found.wrong.eraseDups.map (s!"{what}, {how}: " ++ ·) ++
-        (if found.outside == 0 then [s!"{what}, {how}: no access of outside storage under a call"] else [])
+    (run c .row).flatMap fun (how, taken, runs) =>
+      let label := s!"{what}, {how}"
+      let errors := fun (name : String) (found : Found) => found.wrong.eraseDups.map (s!"{name}: " ++ ·)
+      errors label runs.full ++
+        (runs.solos.flatMap fun (y, _, _, found) => errors s!"{label}, alone {y}" found) ++
+        (if runs.full.outside == 0 then [s!"{label}: no access of outside storage under a call"] else []) ++
+        (if checkIndex then checkWrapped label taken runs fun name found =>
+          if found.indices.isEmpty || !found.indices.all (· == (some 2, some 0)) then
+            [s!"{name}: saved and current indices {reprStr found.indices}"]
+          else []
+        else [])
 
-/-- Each execution of a program has an access that is not covered where the places
-are read at another moment. -/
+/-- Only an uncovered access counts, never an operand error or a stalled run. -/
 def missed (what : String) (source : Source) (when_ : When) : List String :=
-  (run (siteCodeOf (codeOf source)) when_).filterMap fun (how, found) =>
-    if found.wrong.isEmpty then some s!"{what}, {how}: covered" else none
+  (run (siteCodeOf (codeOf source)) when_).flatMap fun (how, taken, runs) =>
+    checkWrapped s!"{what}, {how}" taken runs fun name found =>
+      if found.uncovered == 0 then [s!"{name}: no uncovered access"] else []
 
 #eval show IO Unit from do
   let found := shown.flatMap (fun (what, source) => problems what source) ++
