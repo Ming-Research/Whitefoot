@@ -18,6 +18,17 @@ namespace OwnFixture
 
 open Kernel
 
+-- Even with no successor mapped, the initial handles have their creation types.
+private def onlyEntry : Realized SourceCodeK SourcePt String :=
+  { firstCaseRun firstCaseEnv with
+    nodeOf := { node := fun p => (firstCaseNodeOf p).filter (· == (0, 0)) } }
+
+example : StrandCount.Count onlyEntry (fun _ => 0) (Machine.start onlyEntry.code)
+    (some (HandleTypes.startCreations onlyEntry)) := by
+  have args := EntryRealized.empty (c := firstCaseCode) (prog := firstCaseBodies) (tc := firstCaseCells)
+    (nodeOf := onlyEntry.nodeOf) rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel)
+  exact CountSteps.start args (fun _ eq => (Option.some.inj eq).symm)
+
 -- The count needed for ordering is available before the next row is read.
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {u m : Machine P} {src : StepSource}
