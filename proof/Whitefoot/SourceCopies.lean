@@ -1291,8 +1291,7 @@ private theorem selectSteps_root {c : MemberCtx} {p : SPos} : ∀ (steps : List 
       · cases h
     · split at h
       · split at h
-        · have same := selectSteps_root rest _ z h
-          exact same
+        · exact selectSteps_root rest _ z h
         · cases h
       · cases h
 
@@ -1320,14 +1319,13 @@ private theorem readPlace_plain {c : MemberCtx} (hf : FnNames c.f) : ∀ (fuel :
                 exact plain
               · obtain ⟨⟨q, borrowed⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
                 obtain ⟨from_, got, h⟩ := Option.bind_eq_some_iff.mp h
-                obtain ⟨saved, kept, h⟩ := Option.bind_eq_some_iff.mp h
+                obtain ⟨held, kept, h⟩ := Option.bind_eq_some_iff.mp h
                 rw [selectSteps_root _ _ _ h]
                 have root := readPlace_plain hf fuel _ _ _ got
                 split at kept
                 · cases kept
                   exact root
                 · unfold ResolvedPlace.heldBy at kept
-                  dsimp only at kept
                   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp kept
                   exact root
           · split at h
