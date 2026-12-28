@@ -1816,6 +1816,7 @@ import Whitefoot.DescribeProof.BodyDelivery
 import Whitefoot.DescribeProof.HeldCalls
 import Whitefoot.DescribeProof.ReturnSlots
 import Whitefoot.DescribeProof.UpdateResult
+import Whitefoot.DescribeProof.TupleResult
 import Whitefoot.DescribeProof.BodyResult
 import Whitefoot.DescribeProof.ResultTaken
 import Whitefoot.DescribeProof.ResumedSlots
