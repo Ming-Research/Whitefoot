@@ -240,3 +240,31 @@ example {T : Type} [DecidableEq T] {J : Judges Nat} {r : LaunchReading SourcePt 
 #print axioms Kernel.CallProof.RedirectInputs.writer
 
 end ArgumentRuns.MemberBounds
+
+namespace ArgumentRuns.MemberBounds
+open Kernel Kernel.CallProof
+open Probe.Calls (ent)
+
+-- Only the length of the selected window (or a containing entry) suffices.
+private def nestedWindow (s : RStep) := ent .reads "w" [.field "inner", s]
+
+example : missingLength [ent .reads "w" [.measure "len"]] (nestedWindow (.part .last)) = some 1 := by decide
+example : missingLength [ent .reads "w" [.field "inner", .measure "len"]] (nestedWindow (.page "i")) = none := by decide
+example : missingLength [ent .writes "w" []] (nestedWindow (.part .next)) = none := by decide
+example : missingLength [] (nestedWindow (.index "i")) = none := by decide
+example : missingLength [] (nestedWindow (.range "i" "j")) = none := by decide
+
+-- Even when argument substitution adds a prefix and renames offsets,
+-- the same node contributes the length or a containing path.
+example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {prog : Prog T K} {states : String → Nat → OverlapAt T} {f : Fn T K}
+    {body : BodyView T} {i : Nat} {site : CallSite} {paths : List CodePath} {a : CodePath}
+    (accepted : Accepted prog states) (node : (body.node i).callSite? = some site)
+    (fn : prog.fn? site.callee = some f)
+    (entry : nestedWindow (.page "i") ∈ f.boundary.row)
+    (arg : f.boundary.argument site.args "w" = some (.ref paths)) (mem : a ∈ paths) :
+    ∃ x ∈ nodeContributes prog body i, x.path.root = a.root ∧
+      x.path.steps <+: (a.steps ++ [.field "inner", .measure "len"]) :=
+  contribution_length accepted node fn entry arg mem (k := 1) (step := .page "i") rfl rfl
+
+end ArgumentRuns.MemberBounds
