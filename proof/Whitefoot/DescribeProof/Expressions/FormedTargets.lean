@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.FoundForms
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
+import Whitefoot.StateProof.EntriesWord
 
 /-!
 # What a reference to a part takes of the selected target (part L8, #2226)
@@ -13,7 +14,7 @@ the other selects (`refPart_taken`). Two facts of that target are asked for.
   reference. The other's value was given by the target, or handed on by a copy
   or a join from a value that was, so its key sets are the ones of the
   reference the target's path was selected through, or of the run an element
-  was taken of (`target_keys`).
+  or a length was taken of (`target_keys`).
 
 Neither asks where the acts that found the place end, what act forms the
 reference, or what the new reference is named.
@@ -39,7 +40,8 @@ theorem selected_projection {st : State σ} {t : RefTarget}
   cases one
 
 /-- The key sets of `h` are those of what the target's own path is selected
-through: the reference its root records, or the run an element was taken of. -/
+through: the reference its root records, or the run an element or a length was
+taken of. -/
 structure KeysThrough (memo : List (String × Option Held)) (t : RefTarget) (h : Held) : Prop where
   plain : t.capture = .plain → ∀ c, t.projection = some c →
     ((contentIn memo c).map Held.selectors).getD [] = h.selectors
@@ -75,8 +77,11 @@ theorem given_keys {t : RefTarget} {v : SValuation} {memo : List (String × Opti
     unfold RefTarget.given at given
     simp only [element, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true,
       ite_false, other, ite_true, Capture.source] at given
-    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 given
-    rfl
+    split at given
+    · cases given
+      rfl
+    · obtain ⟨_, number, rfl⟩ := Option.map_eq_some_iff.1 given
+      exact number_keys number
 
 theorem ver_evaluated {v : SValuation} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
     {n : SNode σ} {k : Ver} (kind : n.kind = .ver k) : evalNode σ v memo tyOf n = nodeContent σ v memo tyOf n := by

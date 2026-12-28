@@ -189,7 +189,7 @@ theorem formal_leads (laws : StateLaws σ) (well : st.WellFormed = true) (covers
           exfalso
           simp only [captureTyped, Bool.and_eq_true] at held
           have mode := Iterations.projection_mode formal
-          rw [held.1.1.1] at mode
+          rw [held.1.1.1.1] at mode
           obtain ⟨ref, projection⟩ := Option.isSome_iff_exists.1 mode
           obtain rfl := projection_named formal projection
           have content : contentIn (evalAll σ v st) (st.canon d.capture) = some (.range b es ks) := by
