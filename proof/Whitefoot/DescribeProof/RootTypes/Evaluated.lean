@@ -372,6 +372,26 @@ theorem slice_run {st : State σ} {name len ref lo hi : String} {mode : RangeMod
     obtain ⟨ver, _, rfl⟩ := Option.map_eq_some_iff.1 hm
     rfl
 
+/-- The acts that select entries leave their reference, of the type the reading
+gives the borrow. -/
+theorem selecting_value (hl : StateLaws σ) {rd : ActReads σ} {name : String} {m set e : Tree}
+    {as bs acts : List (Act σ)} {p q : PlaceAt} (h : selectingActs rd name m set e as p bs q = some acts)
+    {st : State σ} (w : WF st) (hf : st.actsFormed acts = true) :
+    ∃ ty, rd.exprTy e = some ty ∧ valueTy (st.applyAll acts) name = some ty := by
+  unfold selectingActs at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  refine ⟨ty, hty, ?_⟩
+  rw [List.append_cons] at hf ⊢
+  obtain ⟨_, f, e⟩ := last_formed hl w hf
+  rw [e]
+  exact value_entries f
+
 /-- The acts that form a run leave its reference, of the type the reading
 gives the borrow. -/
 theorem run_value (hl : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name : String} {run : RunBorrow} {e : Tree}
@@ -766,7 +786,12 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
         obtain ⟨ty, hty, has⟩ := run_value hl hrun w hf
         exact ⟨ty, has.1, hty⟩
       split at h
-      · cases h
+      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+        cases h
+        obtain ⟨ty, hty, has⟩ := selecting_value hl made w hf
+        exact ⟨ty, has, hty⟩
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_, hty⟩

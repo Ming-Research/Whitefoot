@@ -172,7 +172,8 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos,
-        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src }
+        litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src,
+        fixed := knownReference f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },

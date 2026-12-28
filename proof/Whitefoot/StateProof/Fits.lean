@@ -636,6 +636,7 @@ theorem canonical_parent {c : Capture} {f : String → String} (h : (c.canonical
     | none => rfl
     | some _ => cases h
   | element _ _ => cases h
+  | entries _ _ => cases h
   | _ => rfl
 
 /-- The run a formation captures lies where its target says [REF-4]. A run of a

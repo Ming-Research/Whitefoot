@@ -373,4 +373,11 @@ theorem value_slice {st : State σ} {name len ref lo hi : String} {mode : RangeM
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hf
   exact valueTy_formed (fresh_name h1) (bne_iff_ne.1 h3) _ _ _ _ _ _ _ _
 
+theorem value_entries {st : State σ} {name len map set : String} {ty : σ.Ty} {e : Term}
+    (hf : (Act.entries name len map set ty e : Act σ).formedIn st = true) :
+    valueTy (st.perform (.entries name len map set ty e)) name = some ty := by
+  simp only [Act.formedIn, Bool.and_eq_true] at hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hf
+  exact valueTy_formed (fresh_name h1) (bne_iff_ne.1 h3) _ _ _ _ _ _ _ _
+
 end Kernel.DescribeProof.RootTypes

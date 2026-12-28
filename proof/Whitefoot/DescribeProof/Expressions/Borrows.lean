@@ -292,7 +292,10 @@ theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
           fun (as, _) => (as, name)
       | none =>
         match entriesBorrow? rd.key p with
-        | some _ => none
+        | some (m, set) => do
+          let (as, p') ← placeActs rd (name ++ " map") fuel m
+          let (bs, q) ← placeActs rd (name ++ " set") fuel set
+          return (← selectingActs rd name m set (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) as p' bs q, name)
         | none => do
           let (as, q) ← placeActs rd name fuel p
           let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
@@ -315,7 +318,10 @@ theorem atomActs_borrow (none_ : runBorrow? p = none) (one : entriesBorrow? rd.k
           fun (as, _) => (as, name)
       | none =>
         match entriesBorrow? rd.key p with
-        | some _ => none
+        | some (m, set) => do
+          let (as, p') ← placeActs rd (name ++ " map") fuel m
+          let (bs, q) ← placeActs rd (name ++ " set") fuel set
+          return (← selectingActs rd name m set (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) as p' bs q, name)
         | none => do
           let (as, q) ← placeActs rd name fuel p
           let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
@@ -331,6 +337,73 @@ theorem atomActs_borrow (none_ : runBorrow? p = none) (one : entriesBorrow? rd.k
   obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
   cases h
   exact ⟨rfl, as, at_, ty, form, found, given, made, rfl⟩
+
+/-- The acts of a borrow of the entries of a map that a key set selects: those of the
+map's place and of the set's, a reference to each, the number of keys the set holds, and
+the selection (`selectingActs`). -/
+theorem atomActs_selection (none_ : runBorrow? p = none) {map set : Tree}
+    (chosen : entriesBorrow? rd.key p = some (map, set))
+    (gives : atomActs rd name (fuel + 1) (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x)) :
+    x = name ∧ ∃ as at_ bs at', placeActs rd (name ++ " map") fuel map = some (as, at_) ∧
+      placeActs rd (name ++ " set") fuel set = some (bs, at') ∧
+      ∃ rty sty ty toMap toSet, rd.exprTy (borrowOf map) = some rty ∧ rd.exprTy (borrowOf set) = some sty ∧
+        rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧
+        at_.forming (name ++ " map") rty = some toMap ∧ at'.forming (name ++ " set") sty = some toSet ∧
+        acts = as ++ [toMap] ++ (bs ++ [toSet]) ++
+          [.measureThrough (name ++ " count") (name ++ " set") [] "len",
+            .entries name (name ++ " length") (name ++ " map") (name ++ " set") ty (.name (name ++ " count"))] := by
+  have h : (match runBorrow? p with
+      | some run => (runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map
+          fun (as, _) => (as, name)
+      | none =>
+        match entriesBorrow? rd.key p with
+        | some (m, set) => do
+          let (as, p') ← placeActs rd (name ++ " map") fuel m
+          let (bs, q) ← placeActs rd (name ++ " set") fuel set
+          return (← selectingActs rd name m set (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) as p' bs q, name)
+        | none => do
+          let (as, q) ← placeActs rd name fuel p
+          let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
+          let form ← q.forming name ty (rd.measure p)
+          return (as ++ [form], name)) = some (acts, x) := by
+    unfold atomActs at gives
+    exact gives
+  rw [none_] at h
+  dsimp only at h
+  rw [chosen] at h
+  obtain ⟨⟨as, at_⟩, first, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨bs, at'⟩, second, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨all, made, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  unfold selectingActs at made
+  obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨rty, typedMap, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨toMap, forMap, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨sty, typedSet, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨toSet, forSet, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨ty, typed, made⟩ := Option.bind_eq_some_iff.1 made
+  cases made
+  exact ⟨rfl, as, at_, bs, at', first, second, rty, sty, ty, toMap, toSet, typedMap, typedSet, typed, forMap, forSet, rfl⟩
+
+/-- A borrow of the entries that a key set selects walks the map's place and the set's,
+and reads the set once. -/
+theorem withAtom_selection (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : runBorrow? p = none)
+    {map set : Tree} (chosen : entriesBorrow? (prm.key source) p = some (map, set)) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k =
+      withPlace prm source act names fuel map fun q =>
+        withPlace prm source act names fuel set fun s => Row.mapEntries q.borrowed s.borrowed k := by
+  rw [withAtom, kids]
+  split
+  · grind
+  · grind
+  · rename_i same
+    simp only [List.cons.injEq, Tree.node.injEq, and_true, true_and] at same
+    obtain ⟨_, rfl⟩ := same
+    rw [none_]
+    dsimp only
+    rw [chosen]
+  · grind
+  · grind
 
 /-! ### The length of selected entries -/
 

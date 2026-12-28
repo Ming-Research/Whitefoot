@@ -145,8 +145,9 @@ reference binding whose referent root the code knows, with that root, and
 the place each refers to where the code knows it; the
 type of a literal's value; the type of an expression there; and, for a place
 that ends in a measure, the base it is taken of and how it is read
-(`measured?`) [MSR-1]; and how a subscript selects of a map (`RowParams.key`)
-[OP-4]. -/
+(`measured?`) [MSR-1]; how a subscript selects of a map (`RowParams.key`)
+[OP-4]; and whether a root is a reference binding whose referent the source fixes
+(`knownReference`). -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
   referent : String → Option String := fun _ => none
@@ -155,6 +156,7 @@ structure ActReads (σ : StateSetting) where
   exprTy : Tree → Option σ.Ty
   measure : Tree → Option (Tree × MeasureRead) := fun _ => none
   key : Tree → Option KeyOffset := fun _ => none
+  fixed : String → Bool := fun _ => false
 
 /-- A place as acts reach it: its root, the path below the root, and the
 name of the reference value it is reached through, where its first step
@@ -262,11 +264,28 @@ def wildPath (steps : List Tree) : Option SPath :=
 reference to the place or to the run of elements it ends in. -/
 def borrowOf (p : Tree) : Tree := .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", p]]]
 
+/-- The acts that select the entries of the map at `p` by the key set at `q`, a
+reference value named `name` of the type of the borrow `e`, once the acts `as`
+and `bs` have evaluated the two places: a reference to the map, a reference to
+the set, the number of keys the set holds, read once, and the selection
+[OP-4, PRE-1]. `m` and `set` are the places' trees, whose borrows give the
+references' types. No name of the source stands for the two references. A set
+is no reference binding, which cannot be borrowed itself [REF-1]. -/
+def selectingActs {σ : StateSetting} (rd : ActReads σ) (name : String) (m set e : Tree)
+    (as : List (Act σ)) (p : PlaceAt) (bs : List (Act σ)) (q : PlaceAt) : Option (List (Act σ)) := do
+  guard !(q.through.isNone && q.root.any rd.fixed)
+  let map ← p.forming (name ++ " map") (← rd.exprTy (borrowOf m))
+  let keys ← q.forming (name ++ " set") (← rd.exprTy (borrowOf set))
+  let ty ← rd.exprTy e
+  return as ++ [map] ++ (bs ++ [keys]) ++ [.measureThrough (name ++ " count") (name ++ " set") [] "len",
+    .entries name (name ++ " length") (name ++ " map") (name ++ " set") ty (.name (name ++ " count"))]
+
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place,
 below another reference where that is how it is reached, or of a reference to
-a run of its elements, after both endpoints' values [REF-4];
+a run of its elements, after both endpoints' values [REF-4], or to the entries
+of a map that a key set selects, after both their places (`selectingActs`);
 a `move`'s read, which then leaves its binding without a value; a measure's
 read (`measureActs`); a place's read. A `move` out of a proper part of a binding has none here: a read and a
 consumption of the part leave the root, at the next arrival, a value with a
@@ -287,7 +306,10 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
       | some run => (runActs rd name fuel run (.node "expr" [a])).map fun (as, _) => (as, name)
       | none =>
         match entriesBorrow? rd.key p with
-        | some _ => none
+        | some (m, set) => do
+          let (as, p) ← placeActs rd (name ++ " map") fuel m
+          let (bs, q) ← placeActs rd (name ++ " set") fuel set
+          return (← selectingActs rd name m set (.node "expr" [a]) as p bs q, name)
         | none => do
           let (as, q) ← placeActs rd name fuel p
           let ty ← rd.exprTy (.node "expr" [a])

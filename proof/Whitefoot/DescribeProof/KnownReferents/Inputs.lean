@@ -35,6 +35,7 @@ structure Inputs (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) : Prop where
   place : ∀ r rp, rd.place r = some rp → ¬F.Whole rp.root
   measure : ∀ p b how, rd.measure p = some (b, how) →
     ∃ s, p.kids = b.kids ++ [s] ∧ isReferentStep s = false
+  fixed : ∀ r, F.Whole r → rd.fixed r = true
   borrow : ∀ a amp p, A a → a.kids = [.node "borrow_expr" [amp, p]] → PathInput F rd A false p
   move : ∀ a w p, A a → a.kids = [.leaf w, p] → PathInput F rd A false p
   read : ∀ a p, A a → a.kids = [p] → PathInput F rd A true p
@@ -68,6 +69,35 @@ theorem PathInput.base (h : PathInput F rd A bare p) (eq : p.kids = b.kids ++ [s
   · cases steps with
     | nil => simp [off] at first
     | cons _ _ => exact first
+
+/-- A selection of entries evaluates two places: that of the map, a part of the
+whole, and that of the key set. -/
+def EntriesInput (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (m set : Tree) : Prop :=
+  PathInput F rd A false m ∧
+  ∀ x steps, m.kids = .node "pbase" [.leaf x] :: steps → A (.node "atom" [set])
+
+theorem PathInput.of_entries {key : Tree → Option KeyOffset} {m set : Tree} (h : PathInput F rd A bare p)
+    (found : entriesBorrow? key p = some (m, set)) : EntriesInput F rd A m set := by
+  unfold entriesBorrow? at found
+  obtain ⟨⟨m', s, q⟩, last, found⟩ := Option.bind_eq_some_iff.1 found
+  dsimp only at found
+  split at found
+  · cases found
+    unfold placedLast? at last
+    split at last
+    · next l hl =>
+      split at last
+      · next o ks c hk =>
+        cases last
+        obtain ⟨front, e⟩ := List.getLast?_eq_some_iff.1 hl
+        have eq : p.kids = (Tree.node p.prod p.kids.dropLast).kids ++ [s] := by
+          rw [Tree.kids, e, List.dropLast_concat]
+        refine ⟨h.base eq (by rw [isReferentStep, hk]), fun x steps kids => ?_⟩
+        rw [kids, List.cons_append] at eq
+        exact ((h x _ eq).2 s (List.mem_append_right _ List.mem_cons_self) o _ _ hk).1 rfl
+      · cases last
+    · cases last
+  · cases found
 
 /-- Taking a range retains the base and both endpoint evaluations. The
 base must have a name for its acts to be defined. -/

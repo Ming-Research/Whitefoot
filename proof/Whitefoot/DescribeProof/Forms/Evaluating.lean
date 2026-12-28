@@ -163,6 +163,26 @@ theorem writing_evaluated (q : PlaceAt) (v ver : String) :
   · exact gives_some rfl
   · exact gives_map (gives_any _) fun _ _ => rfl
 
+theorem forming_evaluated (q : PlaceAt) (name : String) (ty : σ.Ty) (how : Option (Tree × MeasureRead)) :
+    Gives (q.forming (σ := σ) name ty how) fun a => outsideEvaluation a = false := by
+  unfold PlaceAt.forming
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
+theorem selecting_evaluated (rd : ActReads σ) (name : String) (m set e : Tree) {as bs : List (Act σ)}
+    (p q : PlaceAt) (h : Evaluated as) (h' : Evaluated bs) :
+    Gives (selectingActs rd name m set e as p bs q) Evaluated := by
+  unfold selectingActs
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_evaluated _ _ _ _) fun _ one => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_evaluated _ _ _ _) fun _ two => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  exact gives_some (evaluated_append (evaluated_append (evaluated_append h (evaluated_one one))
+    (evaluated_append h' (evaluated_one two))) (evaluated_cons rfl (evaluated_one rfl)))
+
 /-- What the acts of the walks within `fuel` are. -/
 structure WalksEvaluated (rd : ActReads σ) (fuel : Nat) : Prop where
   atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Evaluated x.1
@@ -190,7 +210,9 @@ theorem walks_evaluated (rd : ActReads σ) : ∀ fuel, WalksEvaluated rd fuel
       · split
         · exact gives_map (ih.run _ _ _) fun _ h => h
         · split
-          · exact gives_none
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h' => ?_
+            exact gives_bind (selecting_evaluated _ _ _ _ _ _ _ h h') fun _ all => gives_some all
           refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
           unfold PlaceAt.forming

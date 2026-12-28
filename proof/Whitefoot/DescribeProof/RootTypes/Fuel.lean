@@ -55,7 +55,7 @@ theorem walks_more (rd : ActReads σ) : ∀ fuel, WalksMore rd fuel
       · split
         · exact same_map (ih.run _ _ _)
         · split
-          · exact same_none
+          · exact same_bind (ih.place _ _) fun _ => same_bind (ih.place _ _) fun _ => same_refl _
           · exact same_bind (ih.place _ _) fun _ => same_refl _
       · exact same_none
       · exact same_bind (ih.place _ _) fun _ => same_refl _

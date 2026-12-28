@@ -56,6 +56,7 @@ structure RowNames (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) (m : Pa
   refers : ∀ r R, rd.referent r = some R → ¬(sourceFixes sp f).Whole R
   place : ∀ r rp, rd.place r = some rp → ¬(sourceFixes sp f).Whole rp.root
   measure : ∀ p b how, rd.measure p = some (b, how) → ∃ s, p.kids = b.kids ++ [s] ∧ isReferentStep s = false
+  fixed : ∀ r, (sourceFixes sp f).Whole r → rd.fixed r = true
 
 theorem RowNames.scope (w : RowNames sp f q m rd) {y : String} (source : y.toList.head? ≠ some '#') :
     rd.names.lookup y = (scopeAt f q).lookup y := by
@@ -163,7 +164,7 @@ theorem read_input (w : RowNames sp f q m rd) (seen : Seen f q (m.written p)) (i
 /-- The name, shape and use conditions on a row give all five evaluations
 their input conditions. -/
 theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd (Operand f q m) := by
-  refine ⟨w.refers, w.place, w.measure, ?_, ?_, ?_⟩
+  refine ⟨w.refers, w.place, w.measure, w.fixed, ?_, ?_, ?_⟩
   · intro a amp p h hk
     cases h with
     | part is _ =>

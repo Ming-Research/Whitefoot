@@ -403,6 +403,18 @@ theorem reading_still {q : PlaceAt} {name : String} {a : Act σ} (h : q.reading 
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
     rfl
 
+theorem selecting_ends {rd : ActReads σ} {name : String} {m set e : Tree} {as bs acts : List (Act σ)} {p q : PlaceAt}
+    (h : selectingActs rd name m set e as p bs q = some acts) : EndsStill acts := by
+  unfold selectingActs at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  exact ⟨_, _, List.append_cons _ _ _, rfl⟩
+
 theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x : List (Act σ) × String}
     (h : atomActs rd name fuel a = some x) (no : ∀ w pl, a.kids ≠ [.leaf w, pl]) : EndsStill x.1 := by
   cases fuel with
@@ -422,7 +434,11 @@ theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x 
         cases e
         exact run_ends made
       split at h
-      · cases h
+      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+        cases h
+        exact selecting_ends made
       · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         unfold PlaceAt.forming at h
