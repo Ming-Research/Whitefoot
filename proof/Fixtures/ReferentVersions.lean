@@ -102,6 +102,8 @@ structure Seen where
   ended : List String
   /-- Those whose version has no content of its type. -/
   unheld : List String
+  /-- Those of `unheld` whose version holds something, of another type. -/
+  mistyped : List String := []
   /-- Whether each selected range element needed for a further step is present. -/
   selected : List Bool
   /-- Those whose version is not the store where the row writes. -/
@@ -132,6 +134,8 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
     ended := named.filter fun r => !formalValid st a r
     selected := later.filterMap (selectedSlot st v a)
     unheld := formals.filter fun r => !contentB st v r
+    mistyped := formals.filter fun r => !contentB st v r &&
+      ((st.rootVer r).bind (contentValue (evalAll σ v st))).isSome
     unlike := formals.filter fun r => !ownWritesB st v a r
     through := later.zipIdx.filterMap fun (act, i) => match act with
       | .read name holder [] =>
@@ -378,18 +382,22 @@ reference whose place the code does not know, so its header lists every referent
 in scope, `q^` too, and takes there what the store holds: nothing. No act names `q^`
 after it ended. -/
 
-/-- `after` is the value that replaces the payload `q` refers to. -/
+/-- `after` is the value that replaces the payload `q` refers to. The payload of
+`Small` is where that of `Taken` was, and is of another type. -/
 def endedParameter (after : String) : String :=
-  program (choiceDecl ++ "fn f(p: &Choice, q: &u64) -> made: u64 writes(p) {\n" ++ "".intercalate
+  program (choiceDecl.replace "  Taken(" "  Small(part: u8);\n  Taken(" ++ "fn f(p: &Choice, q: &u64) -> made: u64 writes(p) {\n" ++ "".intercalate
       (["set p^ = " ++ after ++ ";", "let x = 1_u64;", "let y = 2_u64;", "let r = &x;", "set r = &y;",
         "for (i in 0_u64..2_u64) {", "  set r^ = i;", "}", "return 1_u64;"].map ("  " ++ · ++ "\n")) ++ "}\n\n")
     ["  let s = choose(count: 6_u64);", "  match s {", "    Missing() => {", "      let z = 1_u64;", "    }",
+     "    Small(part: c) => {", "      let z = 1_u64;", "    }",
      "    Taken(amount: a, spare: b) => {", "      let e = f(p: &s, q: &s.Taken.amount);", "    }", "  }"]
 
 #eval show IO Unit from do
-  let bad := report "ended parameter" "f" (endedParameter "Missing()") fun ss =>
-    ss.any (·.2.any fun s => s.unheld == ["q^"]) &&
+  let seenAs := fun (typed : Bool) (ss : List (String × List Seen)) =>
+    ss.any (·.2.any fun s => s.unheld == ["q^"] && s.mistyped == (if typed then [] else ["q^"])) &&
       ss.all (·.2.all fun s => s.ended.isEmpty && s.unlike.all (· == "q^"))
+  let bad := report "ended parameter, no content" "f" (endedParameter "Missing()") (seenAs true) ++
+    report "ended parameter, another type" "f" (endedParameter "Small(part: 3_u8)") (seenAs false)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## What the source machine admits as an in-place operation
