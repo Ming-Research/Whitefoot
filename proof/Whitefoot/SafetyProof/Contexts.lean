@@ -17,16 +17,30 @@ theorem permittedLaunches_started {views : SourcePt → SiteView R.OverlapPlace}
 /-- Every machine one step from one whose trace has no race is faithful to
 the views read at its launches, where the caller keeps no binding under a name
 of a member's copy. -/
-theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
+theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+    (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
+      (Machine.start (R.started src start received))) :
     AfterRaceFree (R.started src start received) env fun m =>
       StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
         (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
-  let positions := launchWordsApart (c := R.started src start received) (r := w.launchReading src)
-    h.own7 h.facts h.apart h.spared
-  .of_parts h.covered positions
-    (siteCode_launchesFit (c := R.started src start received) h.sites h.views
-      (launchDenotes (w.launchReading src)) h.cells positions) h.waits h.places h.counted
-    (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places)
+  by
+    letI := R.bodyTypes src
+    have positions := launchWordsApart (c := R.started src start received) (r := w.launchReading src)
+      h.own7 h.facts h.apart h.spared
+    have fits := siteCode_launchesFit (c := R.started src start received) h.sites h.views
+      (launchDenotes (w.launchReading src)) h.cells positions
+    have copies := siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places
+    have tails := firstFramesMakeNoTail (R.started src start received) env (R.views src)
+    have D : CallProof.RedirectInputs (R.started src start received) env (R.judges src) (w.launchReading src) :=
+      ⟨fits, h.waits, copies, choice, h.launchCells⟩
+    have covered := D.covered_of_local (prog := R.functions src) (r := w.realization src)
+      h.places h.counted tails (siteCode_startArgsAreValues (R.code src))
+      (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
+        (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch))
+      h.spared h.members
+    exact .of_parts covered positions fits h.waits h.places h.counted tails copies
+
+#print axioms ContextPremises.faithful
 
 /-- No execution has a race, by induction on its steps: the start makes
 no access, and a step from a machine with no race is faithful, so chapter 12's
@@ -51,7 +65,7 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
         (viewsAt (R.started src start received) (R.views src) m')
         (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m') m'
         (separate m m' s past free hs) (LaunchViews.permittedChoice_viewsAt choice next)
-        (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain m m' s past free hs))
+        (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain choice m m' s past free hs))
   intro m reach
   exact along _ m reach (.refl _) (start_raceFree _)
 
@@ -68,7 +82,7 @@ theorem noMemberWaits
   · rintro ⟨_, st, _, _, _, _, _, found, member, _⟩
     obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some found)
     cases member
-  · have faithful := h.faithful plain u m taken before (free u before) step
+  · have faithful := h.faithful plain choice u m taken before (free u before) step
     exact membersNeverWait (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
       (viewsAt (R.started src start received) (R.views src) m)
       (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m
