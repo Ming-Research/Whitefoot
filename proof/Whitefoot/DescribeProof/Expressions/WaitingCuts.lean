@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.InPlaceCalls
@@ -18,6 +19,63 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 
 def Direct (p : Tree) : Prop :=
   ∃ rd : ActReads σ, ∃ name fuel acts q, placeActs rd name fuel p = some (acts, q) ∧ q.through = none
+
+/-- A bare target on a real edge cannot be a leading dereference. -/
+private theorem bare_direct {p : Tree} (direct : Direct (σ := σ) p) (bare : barePlace p = true) :
+    ∃ x, p.kids = [.node "pbase" [.leaf x]] := by
+  unfold barePlace at bare
+  split at bare
+  · exact ⟨_, by assumption⟩
+  · rename_i x s kids
+    have leaf : ∃ t, s.kids = [.leaf t] := by
+      unfold isReferentStep at bare
+      split at bare
+      · exact ⟨_, by assumption⟩
+      · cases bare
+    obtain ⟨t, step⟩ := leaf
+    obtain ⟨rd, name, fuel, acts, path, found, none_⟩ := direct
+    cases fuel with
+    | zero => cases found
+    | succ fuel =>
+      rw [placeActs, kids] at found
+      have cut : [s].takeWhile (fun k => !hasNode k.kids "range_tail") = [s] := by
+        rw [List.takeWhile_cons, step]; rfl
+      simp only [cut, List.length_singleton, List.drop_succ_cons, List.drop_zero, bare, if_true] at found
+      obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp found
+      obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp mapped
+      cases eq
+      cases none_
+  · cases bare
+
+/-- The inner reading can only walk a plain binding. All resolution
+reads therefore use the scope at the entry point. -/
+theorem target_scope {bound : List (String × Owned)} (reads : StateReading src prm sp bound)
+    (hf : fn ∈ src.fns) (here : stmtAt fn.body pt.pos = some stmt)
+    (atomic : stmt.stmt.prod = "atomic_stmt") {tree p : Tree} {rd : ActReads σ} {fuel : Nat}
+    {q : SPos} {w : Tree → Tree} {x : String}
+    (member : (tree, rd, fuel, q, w) ∈ rowReads prm sp src fn pt)
+    (target : (x, p) ∈ atomicTargets tree) (walk : Walked fn q w p)
+    (direct : (x, p) ∈ atomicTargets stmt.stmt → Direct (σ := σ) p) :
+    tree = stmt.stmt ∧ fuel = stmt.stmt.tokens.length * 4 + 8 ∧
+      (rd.names = scopeAt fn pt.pos ∨ ∃ y, p.kids = [.node "pbase" [.leaf y]]) := by
+  have noMoves : heldMoves prm src fn pt.pos (SPt.of pt).phase = [] := by
+    have ended : endedOwners (scopeAt fn pt.pos) stmt.stmt = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
+    have stage : listStage? prm src fn.name stmt.stmt (SPt.of pt).phase = none := by
+      rw [listStage?, atomic] <;> rfl
+    simp only [heldMoves, here, stage, partMove?, ended, Option.toList_none]
+  unfold rowReads at member
+  rw [here] at member
+  dsimp only at member
+  rcases List.mem_cons.mp member with ordinary | other
+  · cases ordinary
+    exact ⟨rfl, rfl, .inl rfl⟩
+  · simp only [noMoves, List.map_nil, List.append] at other
+    split at other
+    · cases List.mem_singleton.mp other
+      refine ⟨rfl, rfl, .inr (bare_direct (direct target) ?_)⟩
+      exact walk.resolve_left (GuardTokens.target_not_inner reads hf here atomic
+        (List.mem_map.mpr ⟨(x, p), target, rfl⟩))
+    · cases other
 
 private theorem direct_of_reads {rd : ActReads σ} {nm : Nat → String → String} {fuel : Nat}
     {xs : List (Tree × Nat)} {acts : List (Act σ)} (read : handleReads rd fuel nm xs = some acts) :
