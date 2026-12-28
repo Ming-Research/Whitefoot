@@ -50,7 +50,7 @@ theorem state_sources :
       (.prepend (fun _ _ h => by cases h; rfl) (.short (fun _ _ h => by cases h)))
 
 theorem guard_sources {prm : RowParams} {src : Source} {consts} {pt : SourcePt}
-    (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) {s : Tree}
+    (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (entry : pt.phase = 0) {s : Tree}
     (hs : stmtAt f.body pt.pos = some s) (is : s.stmt.prod = "atomic_stmt")
     {b bs} (bound : atomicBindings s.stmt pt.pos = b :: bs) :
     EvaluationSources f (guardReadsAt sp f pt.pos s.stmt (RootTypes.scopeReads prm sp src f pt.pos)) := by
@@ -58,8 +58,8 @@ theorem guard_sources {prm : RowParams} {src : Source} {consts} {pt : SourcePt}
     refine Bool.eq_false_iff.2 fun empty => ?_
     rw [atomicBindings, List.isEmpty_iff.1 empty] at bound
     cases bound
-  have guarded : (s.stmt.prod == "atomic_stmt" && !(atomicTargets s.stmt).isEmpty) = true := by
-    rw [is, nonempty]; rfl
+  have guarded : (pt.phase == 0 && s.stmt.prod == "atomic_stmt" && !(atomicTargets s.stmt).isEmpty) = true := by
+    rw [entry, is, nonempty]; rfl
   apply evaluation_row reads hf (pt := pt) (tree := s.stmt) (n := s.stmt.tokens.length * 4 + 8)
     (pos := pt.pos ++ [0, 0]) (w := id)
   rw [rowReads, hs]
