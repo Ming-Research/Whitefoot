@@ -48,24 +48,6 @@ state still has every node that the state which entered the loop had. -/
 def StaysInside (inside kept : List (Visit σ)) (t : State σ) : Prop :=
   ∀ V ∈ kept, V ∈ inside ∧ ∀ n ∈ V.enter.nodes, n ∈ t.nodes
 
-/-- What a later iteration takes from the one before it, whose arrival is
-`prev`. The values the two share follow from the path between them, so they
-are no premise here. -/
-structure LoopAgain (row : List RowEntry) (derive : State σ → Obligation → Bool)
-    (enter s : State σ) (h : HeaderInfo) (nexts : List (State σ)) (prev : ArrivalAt σ)
-    (a : ArrivalAt σ) (out : SValuation → Prop) : Prop where
-  unchanged : UnwrittenKept σ enter h prev a
-  binder : BinderHolds σ h enter a true
-  next : NextBinder enter h prev a
-  took : TookKept enter prev a
-  summary : ∀ u, out u → CoversUnder σ s a u → SummaryInputs σ enter s h u a
-  batch : ReadsHeld σ (nextBatchState s h) a
-    ((nextBatchState s h).readsFor h.stated ++ (nextBatchState s h).valueReads h.endpoints)
-  sources : ∀ u, out u → CoversUnder σ s a u →
-    ReadSources σ (nextBatchState s h) u a (h.stated.flatMap Stated.readUses)
-  available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter s h a out)
-  cuts : ∀ u, out u → CoversUnder σ s a u → HeaderCuts row enter s h nexts a u
-
 /-- The edges an activation took to an arrival at a point, with the loops it
 is inside there. An edge may leave loops. Only a header's edge adds one, and a
 back edge replaces the visit it starts from. -/
@@ -111,7 +93,7 @@ inductive StatePath (c : SrcCode σ) (derive : State σ → Obligation → Bool)
       stateAt c derive p = some s → stateAt c derive q = some t → stateAt c derive e = some est →
       ActsTaken σ s acts a mid prior out → ActsSupport row id s acts a prior →
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
-      LoopAgain row derive (est.applyAll eacts) (s.applyAll acts) h (headerInputs c derive q) prev mid out →
+      LoopRepeated row derive (est.applyAll eacts) (s.applyAll acts) h (headerInputs c derive q) prev mid out →
       StaysInside inside kept t → StaysInside inside kept (est.applyAll eacts) →
       StatePath c derive row id
         (⟨q, mid, FromHeader (est.applyAll eacts) (s.applyAll acts) h mid out, est.applyAll eacts, h⟩ :: kept)
@@ -165,38 +147,6 @@ theorem visits_move {c : SrcCode σ} {derive : State σ → Obligation → Bool}
   obtain ⟨nodes, enter, x, first, initial, raw, start, same⟩ := held V old
   exact ⟨sub, enter, x, first, initial, raw, start,
     Identities.keeps_trans same (Identities.keeps_down enter wf nodes keep)⟩
-
-/-- The acts of an edge keep the values of the nodes before them. -/
-theorem acts_values (laws : StateLaws σ) {s : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
-    {v w : SValuation} (trace : ActInputs σ s acts a b v w) :
-    s.WellFormed = true → s.actsFormed acts = true → KeepsInputs s v w := by
-  induction trace with
-  | nil => exact fun _ _ _ _ => rfl
-  | cons fresh one output raw _ ih =>
-    intro wf formed n hn
-    simp only [State.actsFormed, Bool.and_eq_true] at formed
-    obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.1
-    have eq := output.1 n hn
-    rw [evalAll_supply _ _ _ fresh] at eq
-    exact eq.trans (Identities.keeps_down wf next sub (ih next formed.2) n hn)
-
-/-- The next iteration at a header, from the raw header of the visit before it
-and the values the path between them kept. -/
-theorem MeasuredHeader.again {derive : State σ → Obligation → Bool} {enter s : State σ} {h : HeaderInfo}
-    {nexts : List (State σ)} {prev a : ArrivalAt σ} {last prior : SValuation → Prop} {v w : SValuation}
-    (old : MeasuredHeader derive enter h nexts prev last w)
-    {row : List RowEntry} {first : ArrivalAt σ} {initial : SValuation}
-    (start : HeaderStart row enter w first initial)
-    (wf : WF enter) (m : Measured s a prior v) (mem : s ∈ nexts) (keep : KeepsInputs enter w v)
-    (fact : LoopAgain row derive enter s h nexts prev a prior) :
-    LoopInput enter h nexts s a v ∧ HeaderStart row enter v first initial := by
-  obtain ⟨_, u, earlier, before⟩ := old.earlier
-  have kept : KeepsInputs enter u v := Identities.keeps_trans before keep
-  exact ⟨⟨.next _ prev a s u v earlier.arrival mem m.covered kept fact.unchanged fact.binder fact.next fact.took
-      (fact.summary v m.input m.covered) fact.batch m.stores (fact.sources v m.input m.covered),
-      fun p hp => earlier.typed.inherited wf wf (fun _ hx => hx) kept (p := p) hp,
-      earlier.carried.inherited wf wf (fun _ hx => hx) kept rfl⟩,
-    ⟨start.cover, Identities.keeps_trans start.keeps keep, start.values⟩⟩
 
 /-- A join's state and what was checked of its inputs. -/
 theorem join_parts {derive : State σ → Obligation → Bool} {lookup : SPt → Option (State σ)} {nexts : List (State σ)}
@@ -284,7 +234,7 @@ theorem join (rules : CodeRules c derive) (m : Measured s a prior v) {j : String
     carried (List.all_eq_true.1 rooted)
   obtain ⟨sub, wf⟩ := Identities.acts_ok rules.laws acts s m.wf.wellFormed ok
   exact ⟨_, result.close rules.laws rules.sources, (carry values support).joined contents,
-    Identities.keeps_trans (acts_values rules.laws trace m.wf.wellFormed ok)
+    Identities.keeps_trans (trace.keeps rules.laws m.wf.wellFormed ok)
       (Identities.keeps_down m.wf.wellFormed wf sub keep)⟩
 
 /-- An arrival at a loop's header, the first or a later one, from what its
@@ -309,7 +259,7 @@ theorem header (rules : CodeRules c derive) {h : HeaderInfo} (edge : SymCode.int
     obtain ⟨⟨point, xs⟩, mem, found⟩ := List.mem_filterMap.mp hu
     obtain ⟨x, atX, rfl⟩ := Option.map_eq_some_iff.mp found
     exact rules.actsWell atX ((FormsProof.formed_into rules.formed atQ).1 point xs mem x atX)
-  obtain ⟨z, raw, saved, values⟩ := hist.withValues rules.laws rules.sound
+  obtain ⟨z, raw, saved, keep, values⟩ := hist.withValues rules.laws rules.sound
     (wellFormed_iff.mp (rules.actsWell atE ok.1.1.1)) every ok.1.1.2 ok.1.2 (rules.headers q e eacts h est edge atE)
     input available ok.2.2 start incoming cuts
   obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atE, Option.map_some]) raw.raw
@@ -317,8 +267,6 @@ theorem header (rules : CodeRules c derive) {h : HeaderInfo} (edge : SymCode.int
   have wf := rules.actsWell atE ok.1.1.1
   have ext := headerExtends σ derive rules.laws (est.applyAll eacts) h (headerInputs c derive q) wf ok.1.1.2
   have more := readMeasures_more rules.laws raw.raw.wf
-  have keep : KeepsInputs (est.applyAll eacts) v z :=
-    Identities.keeps_trans (fun n hn => (start.keeps n hn).symm) saved.keeps
   refine ⟨_, z, lookup, point, values.measures rules.laws raw.raw.wf.wellFormed, fun V mem => ?_⟩
   rcases List.mem_cons.mp mem with rfl | mem
   · exact ⟨fun n hn => more.quiet.adds.nodes n (ext.2.2.2.2.1.1.1 n hn), wf, z, _, _, raw, saved,
@@ -354,7 +302,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
       obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [into, transferRule, atP, Option.map_some]) m
       have same := Option.some.inj (atQ.symm.trans lookup)
       exact ⟨_, w, lookup, point, (carry h.values support).measures rules.laws m.wf.wellFormed,
-        visits_move wf h.visits (same ▸ stay) (acts_values rules.laws trace wf ok)⟩
+        visits_move wf h.visits (same ▸ stay) (trace.keeps rules.laws wf ok)⟩
     · obtain ⟨w, point, values, keep⟩ := rules.join h.measured into input atP atQ taken h.values support
       exact ⟨_, w, atQ, point, values, visits_move wf h.visits stay keep⟩
   | invariant inside kept p q a mid prior out acts s t inv site _ atP atQ taken support into apart available held
@@ -374,7 +322,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     have same := Option.some.inj (atQ.symm.trans lookup)
     obtain ⟨sub, mid⟩ := Identities.acts_ok rules.laws acts _ wf ok.1.1
     exact ⟨_, w, lookup, point, values.invariant rules.laws m.wf.wellFormed _ inv site keep,
-      visits_move wf h.visits (same ▸ stay) (Identities.keeps_trans (acts_values rules.laws trace wf ok.1.1)
+      visits_move wf h.visits (same ▸ stay) (Identities.keeps_trans (trace.keeps rules.laws wf ok.1.1)
         (Identities.keeps_down wf mid sub keep))⟩
   | enters inside kept p q a mid prior out acts s t info _ atP atQ taken support into fact stay ih =>
     obtain ⟨s', v, h⟩ := ih
@@ -391,7 +339,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     have sub := (Identities.acts_ok rules.laws acts _ wf ok.1.1.1).1
     exact rules.header into atP atQ hist m.input fact.available start values (fact.cuts w m.input m.covered)
       (visits_move wf h.visits (fun V mem => ⟨mem, fun n hn => sub n ((h.visits V mem).1 n hn)⟩)
-        (acts_values rules.laws trace wf ok.1.1.1)) stay
+        (trace.keeps rules.laws wf ok.1.1.1)) stay
   | repeats inside kept p q e a mid prev prior out last acts eacts s t est info _ old atP atQ atE taken support into
       next fact stay outer ih =>
     obtain ⟨s', v, h⟩ := ih
@@ -400,11 +348,12 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     have ok := (FormsProof.formed_into rules.formed atQ).1 p acts next _ atP
     obtain ⟨w, m, trace, carry⟩ := h.measured.afterActs rules.laws rules.cells taken ok (rules.next q (p, acts) next)
     have values := carry h.values support
-    have keep := acts_values rules.laws trace wf ok
+    have keep := trace.keeps rules.laws wf ok
     obtain ⟨nodes, enter, x, first, initial, before, start, same⟩ := h.visits _ old
-    obtain ⟨hist, start⟩ := before.again start (wellFormed_iff.mp enter) m
-      (List.mem_filterMap.mpr ⟨(p, acts), next, by simp only [atP, Option.map_some]⟩)
-      (Identities.keeps_trans same (Identities.keeps_down enter wf nodes keep)) fact
+    obtain ⟨hist, start⟩ := before.next start (wellFormed_iff.mp enter) m
+      (List.mem_filterMap.mpr ⟨(p, acts), next, by simp only [atP, Option.map_some]⟩) fact.unchanged fact.binder
+      fact.next fact.took fact.summary (Identities.keeps_trans same (Identities.keeps_down enter wf nodes keep))
+      fact.batch fact.sources
     exact rules.header into atE atQ hist m.input fact.available start values (fact.cuts w m.input m.covered)
       (visits_move wf h.visits outer keep) (fun V mem => ⟨mem, (stay V mem).2⟩)
   | returned inside kept p q a a1 a2 b prior args out s t _ atP atQ back cuts stay ih =>
@@ -430,11 +379,11 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
       obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atP, Option.map_some]) raw
       have same := Option.some.inj (atQ.symm.trans lookup)
       have called := callContinuation_wf rules.laws arg.wf ok.1.2
-      have within := acts_values rules.laws traceAfter ret.wf.wellFormed ok.2
+      have within := traceAfter.keeps rules.laws ret.wf.wellFormed ok.2
       have across := Identities.keeps_trans over
         (Identities.keeps_down arg.wf.wellFormed ret.wf.wellFormed called.1.nodes within)
       exact ⟨_, w, lookup, point, (argsAfter values later).measures rules.laws raw.wf.wellFormed,
-        visits_move wf h.visits (same ▸ stay) (Identities.keeps_trans (acts_values rules.laws traceBefore wf ok.1.1)
+        visits_move wf h.visits (same ▸ stay) (Identities.keeps_trans (traceBefore.keeps rules.laws wf ok.1.1)
           (Identities.keeps_down wf arg.wf.wellFormed (Identities.acts_ok rules.laws before _ wf ok.1.1).1 across))⟩
   | others inside p a b prior _ start place took away ih =>
     obtain ⟨s, v, h⟩ := ih
