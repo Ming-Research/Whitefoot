@@ -109,7 +109,7 @@ structure SlotTags where
   given : Option Nat
   deriving BEq, Repr
 
-/-- What is seen of a call of `insert_at`. -/
+/-- What is seen of a call of a table row. -/
 structure Seen where
   /-- Whether `e` is valid before and after the call, and `p`. -/
   element : Bool × Bool
@@ -119,17 +119,20 @@ structure Seen where
   leads : Bool
   /-- `leadsBelow` with the history before the call. -/
   leadsOld : Bool
+  /-- Whether the version and the store before the call differ at the slot. -/
+  behind : Bool := false
   deriving BEq, Repr
 
 instance (p : Prog) : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
 
-/-- The call of `insert_at` in the run of a program, with the tags of one slot. -/
-def seen (p : Prog) (slot : Nat) : Except String Seen := do
+/-- The call of the row `op` in the run of a program, with the tags of one slot. The call is
+the last the text has of the row, or the instance `instance_`. -/
+def seen (p : Prog) (slot : Nat) (op : String := "insert_at") (instance_ : Option Nat := none) : Except String Seen := do
   let get := fun {α : Type} (why : String) (o : Option α) => (match o with
     | some x => pure x
     | none => throw s!"{p.what}: {why}" : Except String α)
   let l ← get "it does not link" p.linked
-  let i := p.picks.findIdx (·.1 == "insert_at")
+  let i := instance_.getD (p.picks.length - 1 - p.picks.reverse.findIdx (·.1 == op))
   let F := p.facts l (p.sym l)
   let ms := p.run l
   let ((entered, _, inside), _) ← get "the definition does not run" (definitionRuns l ms i).head?
@@ -156,11 +159,11 @@ def seen (p : Prog) (slot : Nat) : Except String Seen := do
   let (a, v) ← get "the acts before the call are not taken" (takeActs (valued next f) st0 before (read k g) (valued k g))
   let st := st0.applyAll before
   let a' := read next f
-  let params := enteredWith p l entered inside s!"insert_at#{i}"
+  let params := enteredWith p l entered inside s!"{op}#{i}"
   let memo := evalAll p.setting v st
-  let call := tableCall st info "insert_at"
+  let call := tableCall st info op
   let (given, _) ← get "no window at the version" (call.gives p.setting v memo st.tyOf)
-  let (stored, _) ← get "no window at the store" (storeGives p.setting "insert_at" a.store params)
+  let (stored, _) ← get "no window at the store" (storeGives p.setting op a.store params)
   let (_, t) ← get "no window" call.windows.head?
   let (place, q) ← get "no place" (t.place v memo)
   let out ← get "no window given" given.head?
@@ -174,14 +177,16 @@ def seen (p : Prog) (slot : Nat) : Except String Seen := do
     element := (valid "e" a, valid "e" a'), payload := (valid "p" a, valid "p" a')
     tags := { version := tag old, before := tag (ownedAt a.store place), after := tag (ownedAt a'.store place), given := tag (some out) }
     agrees := rowAgrees p.setting st info v a a' params
-    leads := leads a', leadsOld := leads { a' with history := a.history } }
+    leads := leads a', leadsOld := leads { a' with history := a.history }
+    behind := (old.bind (·.at? [Layout.slots, slot])) != ((ownedAt a.store place).bind (·.at? [Layout.slots, slot])) }
 
 private def tagOf (n : String) : Option Nat := (Prelude.constructor? n).map (·.tag)
 private def isSome : Option Nat := tagOf "Some"
 private def isNone : Option Nat := tagOf "None"
 
-private def expect (p : Prog) (slot : Nat) (want : Seen) : IO Unit := do
-  match seen p slot with
+private def expect (p : Prog) (slot : Nat) (want : Seen) (op : String := "insert_at") (instance_ : Option Nat := none) :
+    IO Unit := do
+  match seen p slot op instance_ with
   | .ok s => unless s == want do throw (IO.userError s!"{p.what}: {repr s}")
   | .error e => throw (IO.userError e)
 
@@ -214,5 +219,81 @@ def shifted (other : String) : Bool :=
 
 #guard !shifted "w"
 #guard shifted "u"
+
+/-! ## The other rows [REF-2, WIN-2]
+
+`remove_at`, `take_back`, `place_back` and `append` are called while `p` refers into the
+payload of element 0. Only a removal of that element moves it. -/
+
+/-- `program` with these instances, in the order of the text, and more bindings. -/
+private def calling (what : String) (xs : List String) (rows : List Pick) (body : List String) : Prog :=
+  let p := program what xs [] body
+  { p with picks := p.picks.dropLast ++ rows, tys := p.tys ++ [("o", .owned opt), ("z", .owned slots)] }
+
+private def atFirst (what : String) (row : Pick) (call : String) : Prog :=
+  calling what [some_ 5, some_ 6] [row] (["  let b = None<u8>();", "  let e = &w[0_u64];"] ++
+    matched ("      " ++ call))
+
+def removedBehind : Prog := atFirst "a removal behind the element" ("remove_at", [slots, opt], [])
+  "let o = remove_at(window: &w, index: 1_u64);"
+def removedItself : Prog := atFirst "a removal of the element" ("remove_at", [slots, opt], [])
+  "let o = remove_at(window: &w, index: 0_u64);"
+def takenLast : Prog := atFirst "the last element taken" ("take_back", [slots, opt], [])
+  "let o = take_back(window: &w);"
+def placedLast : Prog := atFirst "an element placed behind" ("place_back", [slots, opt], [])
+  "place_back(window: &w, value: b);"
+def appended : Prog := calling "another window appended" [some_ 5]
+  [("slots_new", [opt], [.lit 3]), ("place_back", [slots, opt], []), ("append", [slots, slots], [])]
+  (["  let z = slots_new::<Option<u8>, 3>();", "  let b = None<u8>();", "  place_back(window: &z, value: b);",
+    "  let e = &w[0_u64];"] ++ matched "      append(destination: &w, source: &z);")
+
+#eval report "a payload beside a row's call" [removedBehind, removedItself, takenLast, placedLast, appended]
+
+private def stays : Seen :=
+  { element := (true, true), payload := (true, true), tags := ⟨isSome, isSome, isSome, isSome⟩, agrees := true, leads := true
+    leadsOld := true }
+
+#eval expect removedBehind 0 stays "remove_at"
+#eval expect takenLast 0 stays "take_back"
+#eval expect placedLast 0 stays "place_back"
+#eval expect appended 0 stays "append"
+
+-- The removal ends `p`, though the element that comes to its slot has the same variant.
+#eval show IO Unit from do
+  match seen removedItself 0 "remove_at" with
+  | .ok s => unless s.payload == (true, false) && s.agrees && s.leads do throw (IO.userError (reprStr s))
+  | .error e => throw (IO.userError e)
+
+/-! ## A version behind the store in a call EFF-5 accepts
+
+`work` writes an element through `x` and places another behind it through `r`. Its row names
+`x`, `r.next` and `r.len`, which are apart where `x` is given an element of the window `r` is
+given. The version of `r^` keeps the element from before the write, which the state does not
+observe, and `p` refers to a field of it. The call must meet `rowAgrees` all the same. -/
+
+private def pair : Ty := ownTy "Pair"
+private def pairSlots : Ty := Ty.prelude "Slots" [pair] [.lit 3]
+
+def elementBehind : Prog :=
+  { what := "an element another parameter wrote", env := ends 0 3
+    text := FirstCaseCorners.textOf (["struct Pair {", "  low: u8;", "  high: u8;", "}", "",
+      "fn work(x: &Pair, r: &Slots<Pair, 3>, v: Pair) -> done: unit writes(x), writes(r.next), writes(r.len) contract {",
+      "  requires 0_u64 < r^.len;", "  requires r^.len < r^.cap;", "} {", "  let e = &r^[0_u64];", "  let p = &e^.high;",
+      "  let s = Pair(low: 8_u8, high: 9_u8);", "  set x^ = s;", "  place_back(window: r, value: v);", "  let q = &e^.low;",
+      "  return unit;", "}", ""] ++ mainOf ["  let w = slots_new::<Pair, 3>();", "  let a = Pair(low: 1_u8, high: 2_u8);",
+      "  place_back(window: &w, value: a);", "  let b = Pair(low: 3_u8, high: 4_u8);", "  work(x: &w[0_u64], r: &w, v: b);",
+      exits "3_u8"])
+    picks := [("place_back", [pairSlots, pair], []), ("slots_new", [pair], [.lit 3]), ("place_back", [pairSlots, pair], [])]
+    own := [("Pair", record [("low", u8), ("high", u8)])]
+    tys := [("w", .owned pairSlots), ("r", .ref (.one pairSlots)), ("x", .ref (.one pair)), ("e", .ref (.one pair)),
+      ("p", .ref (.one u8)), ("q", .ref (.one u8))] ++ ["a", "b", "s", "v"].map (·, .owned pair)
+    regioned := [("work", [("x", { path := [] }), ("r", { path := [], selection := .window "next" }),
+      ("r", { path := [], selection := .measure "len" })])]
+    spelled := [("Slots<Pair,3>", pairSlots)] }
+
+#eval report "a version behind the store" [elementBehind]
+#eval expect elementBehind 0
+  { element := (true, true), payload := (true, true), tags := ⟨some 0, some 0, some 0, some 0⟩, agrees := true, leads := true
+    leadsOld := true, behind := true } "place_back" (some 0)
 
 end InsertedElements

@@ -60,6 +60,8 @@ structure Prog where
   declaredAs : List (String × String) := []
   /-- The parameters each source function writes through, as its row says. -/
   through : List (String × List String) := []
+  /-- The parts of a parameter's referent that a source function's row says it writes. -/
+  regioned : List (String × List (String × RowRegion)) := []
   /-- The types whose spelling `Prog.tyOf` does not have, and those of constructions, each
   by its callee as written. -/
   spelled : List (String × Ty) := []
@@ -81,7 +83,8 @@ def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String ×
   match p.spec? name, host? name with
   | some app, _ => regions app keep
   | _, some fn => (fn.boundary.row.filter fun e => keep e.cat).map fun e => (e.root, { path := [] })
-  | _, _ => if keep .writes then ((p.through.lookup name).getD []).map fun x => (x, { path := [] }) else []
+  | _, _ => if keep .writes then ((p.through.lookup name).getD []).map (fun x => (x, { path := [] })) ++
+      (p.regioned.lookup name).getD [] else []
 
 def Prog.input (p : Prog) : ChapterInput where
   inv := Inventory.of p.own
