@@ -299,7 +299,7 @@ private theorem opened_many {store : Store} {act : ActId} {place : String → Op
     by_cases same : y = r.1
     · subst y
       simp [eq]
-    · simp [same, Ne.symm same]
+    · rw [ite_eq_right same, beq_eq_false_iff_ne.2 (Ne.symm same), Bool.false_or]
 
 /-- At the arrival, each opened root names the place selected by its own
 binding. All other roots retain their places. -/
@@ -323,7 +323,7 @@ theorem places_opened {m n : Machine SourcePt} {prior later : List (Machine Sour
     obtain rfl := eq_of_beq hy
     obtain ⟨q, _, eq⟩ := bound t mem
     simp [placesAt, names t mem, look, hit, eq]
-  · simp only [placesAt, look, if_neg hit]
+  · simp only [placesAt, look, ite_eq_right hit]
 
 
 end Opened
