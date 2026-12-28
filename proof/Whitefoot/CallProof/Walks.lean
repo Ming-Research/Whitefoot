@@ -170,7 +170,7 @@ theorem take_stands {r : SRoot} {ts : List (StepR T)} {n : Nat} {x : Sel}
   rw [← List.take_append_drop n ts] at steps
   obtain ⟨y, one, rest⟩ := from_append steps
   exact ⟨y, stands_of_steps (fun m => nd (List.mem_of_mem_take m)) hz one,
-    encloses_steps (fun m => nd (List.mem_of_mem_drop m)) rest (encloses_self y)⟩
+    (encloses_steps (fun m => nd (List.mem_of_mem_drop m)) rest (encloses_self y)).outside⟩
 
 /-- Of a path cut before an unknown tail, the part that is known stands and
 selects storage around what the whole selects. -/
@@ -183,7 +183,7 @@ theorem cut_stands {p : RPlace T} {x : Sel} (h : Cut tc val st act p x) :
   obtain ⟨y, hy⟩ := present enc
   rw [hy] at enc
   exact ⟨y, stands_iff.mpr ⟨fun m => nd _ m rfl, bounded_prefix hr hp (pr := fun q => q.holds tc val st act) bound,
-    shaped_prefix hr hp shape, hy⟩, enc⟩
+    shaped_prefix hr hp shape, hy⟩, enc.outside⟩
 
 /-! ## Steps appended to a location -/
 

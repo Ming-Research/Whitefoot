@@ -273,6 +273,8 @@ def siblingReleases (c : Ctx Ty) (p : RPlace Ty) : List (Loc Ty × Ty) :=
     | some (t, _) =>
       let rec go : Ty → List (StepR Ty) → List (StepR Ty) → List (Loc Ty × Ty)
         | _, _, [] => []
+        -- The handle owns no part of its frozen value [OWN-15].
+        | _, _, .content :: _ => []
         | u, pre, s :: rest =>
           let sib : List (Loc Ty × Ty) :=
             match s with

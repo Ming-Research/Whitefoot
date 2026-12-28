@@ -24,7 +24,7 @@ variable {Ty : Type}
 /-! ## A release of a part comes with the release of its root -/
 
 private def Under (x : String) (l : Loc Ty) : Prop :=
-  ∃ ss, l = .path ⟨.binding x, ss⟩ ∧ StepR.deref ∉ ss
+  ∃ ss, l = .path ⟨.binding x, ss⟩ ∧ StepR.deref ∉ ss ∧ StepR.content ∉ ss
 
 /-! A part must still have the release of its owner ahead of it when
 it is processed. The property of the name is independent of which
@@ -75,7 +75,7 @@ variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List (StepR Ty))
-    (hp : .deref ∉ pre) (hs : .deref ∉ ss) :
+    (hp : .deref ∉ pre) (hs : .deref ∉ ss) (outside : .content ∉ pre) :
     ∀ a ∈ siblingReleases.go c x t pre ss, Under x a.1 := by
   induction ss generalizing t pre with
   | nil => simp [siblingReleases.go]
@@ -83,9 +83,14 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
     have hne : StepR.deref ≠ s := fun e => hs (List.mem_cons.mpr (.inl e))
     have hpre : StepR.deref ∉ pre ++ [s] := by simp [hp, hne]
     intro a h
-    have deeper (w : Ty) := ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) a
+    by_cases handle : s = .content
+    · subst s
+      simp [siblingReleases.go] at h
+    have next : StepR.content ∉ pre ++ [s] := by simp [outside, Ne.symm handle]
+    have deeper (w : Ty) := ih w _ hpre (fun h => hs (List.mem_cons_of_mem _ h)) next a
     cases hw : stepTy c.tc t s <;> cases s <;>
       simp only [siblingReleases.go, hw, mem_sibling_walk, List.not_mem_nil, false_or] at h
+    all_goals try contradiction
     all_goals try exact deeper _ h
     all_goals try
       refine Or.elim h ?_ (deeper _)
@@ -96,7 +101,7 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
       split at hk
       · contradiction
       obtain ⟨u, _, rfl⟩ := Option.map_eq_some_iff.mp hk
-      exact ⟨_, rfl, by simp [hp]⟩
+      exact ⟨_, rfl, by simp [hp, outside]⟩
 
 private theorem siblings (c : Ctx Ty) (p : RPlace Ty)
     (allow : ∀ x, ownRoot c p = some x → p.steps.isEmpty ≠ true → ok x) :
@@ -126,7 +131,7 @@ private theorem siblings (c : Ctx Ty) (p : RPlace Ty)
       rw [List.drop_append_of_le_length le] at h ⊢
       refine ⟨x, allow x hx nonempty, ?_, t, List.mem_append_right _ (List.mem_singleton_self _)⟩
       rcases List.mem_append.mp h with h | h
-      · exact sibling_paths c x t [] p.steps (by simp) hd _ (List.mem_of_mem_drop h)
+      · exact sibling_paths c x t [] p.steps (by simp) hd (by simp) _ (List.mem_of_mem_drop h)
       · obtain ⟨rfl, _⟩ := Prod.mk.inj (List.mem_singleton.mp h)
         exact ⟨[], rfl, by simp⟩
     · exact .empty
@@ -258,16 +263,15 @@ private theorem drop_matches (h : releasesMatch tc val store act ls rs = true) (
         exact ih h.2
 
 theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store act ls rs = true)
-    (i : Nat) (q : Place) (hq : q ∈ (rs.drop i).map Prod.fst)
-    (nf : q.root.isFrozen = false) :
+    (i : Nat) (q : Place) (hq : q ∈ (rs.drop i).map Prod.fst) :
     ∃ x, ok x ∧ q.root = .binding act x ∧ (⟨q.root, []⟩ : Place) ∈ (rs.drop i).map Prod.fst := by
   have hm := drop_matches h i
   obtain ⟨l, t, hl, hq'⟩ := (matched hm).1 q hq
-  obtain ⟨x, hx, ⟨ss, rfl, hd⟩, u, hu⟩ := hc i _ _ hl
+  obtain ⟨x, hx, ⟨ss, rfl, hd, outside⟩, u, hu⟩ := hc i _ _ hl
   have mem : q ∈ selPlaces tc val store act ⟨.binding x, ss⟩ := List.contains_iff_mem.mp hq'
   rw [ov_selPlaces, ov_conc_fold] at mem
   obtain ⟨p, hp, hpq⟩ := ov_fold_covers_nd ss (fun s hs e => hd (e ▸ hs))
-    (rootSel store act (.binding x)) q (ov_places_reach mem) (.inl nf)
+    (rootSel store act (.binding x)) q (ov_places_reach mem) (.inr outside)
   have he : p = Place.binding act x := ov_reach_one.mp hp
   obtain ⟨r, hr, hr'⟩ := (matched hm).2 _ _ hu
   have he' : r = Place.binding act x := List.mem_singleton.mp (List.contains_iff_mem.mp hr')
@@ -419,7 +423,7 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
       rw [hrel] at h
       exact h
     rw [← hroot]
-    obtain ⟨_, _, _, whole⟩ := Ordered.concrete hcomp hc.1.2.1 0 q hq (by rw [hroot]; rfl)
+    obtain ⟨_, _, _, whole⟩ := Ordered.concrete hcomp hc.1.2.1 0 q hq
     exact whole
 
 /-! ## Returns -/
@@ -556,7 +560,7 @@ private theorem tail_releases (row : RowEventsAgree) (frames : R.ReachableFrames
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
       exact hlaw
     exact Bool.false_ne_true ((primitive_quiet law prim hfit).symm.trans hw)
-  · obtain ⟨_, _, _, whole⟩ := Ordered.concrete (node_complete _ 0 a node.evs) matched 0 q hq (by rw [hroot]; rfl)
+  · obtain ⟨_, _, _, whole⟩ := Ordered.concrete (node_complete _ 0 a node.evs) matched 0 q hq
     rw [hroot] at whole
     exact whole
 

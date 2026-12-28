@@ -95,7 +95,7 @@ private theorem aligned_entry {fn : Nat} {K : Machine P → Prop} (reach : R.Rea
     have sizes := Joins.recorded_first R.tc (R.pr fn) b extra _ (Nat.le_refl _)
     exact Nat.lt_of_lt_of_le lt (Nat.le_of_eq sizes.1)
   refine RootTracks.transfer (o := entryState b) ?_ (Joins.entry_transfer ne ins)
-  intro h hh _ r p
+  intro h hh _ r _ p
   obtain ⟨t, ref, targets⟩ := NodeEntry.entry_holder b h hh
   rw [targets]
   refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
