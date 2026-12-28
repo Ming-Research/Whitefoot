@@ -43,18 +43,23 @@ private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : Fa
     Option Sample := do
   let (s, f) ← (readyOf k.prev).find? fun sf => sf.2.point.fn == "fill"
   let p := SPt.of f.point
+  dbg_trace "point {repr p}"
   match SymCode.into sym p with
   | .entry _ | .header .. => pure ()
   | _ => none
   let st ← stateAt sym secondCaseDerives p
+  dbg_trace "reads {repr (demanded st)}"
   let [(name, "len")] := demanded st | none
   let a := arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) s f k.prev
   let v := witnessValuation src a f.act f.point (← k.wits.lookup f.act)
   let n ← st.node? name
+  dbg_trace "node {name}"
   let .owned old ← contentIn (evalAll secondCaseStateSetting v st) name | none
+  dbg_trace "old typed {secondCaseTyped old n.ty}"
   let target ← a.place (referentName "values")
   let .owned initial ← a.entry.get? target | none
   let .owned now ← a.store.get? target | none
+  dbg_trace "sameTy {MT.same n.ty arrayType} same {old == initial} typed {secondCaseTyped now arrayType} first {old.at? [Layout.slots, 0] == some (u64V 0)}"
   guard (MT.same n.ty arrayType && secondCaseTyped old n.ty && secondCaseTyped now arrayType &&
     old == initial && lengthOf? n.ty old == some 4 && lengthOf? arrayType now == some 4 &&
     old.at? [Layout.slots, 0] == some (u64V 0))
