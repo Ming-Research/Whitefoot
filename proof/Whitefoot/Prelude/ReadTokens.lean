@@ -38,4 +38,9 @@ theorem fence_tokens : ∀ t ∈ CTree.ctoksList fenceItems, tokGood termsLit wo
   exact List.all_eq_true.mp spellings_good (t.shape, t.chars)
     (List.contains_iff_mem.mp (List.all_eq_true.mp tokens_spelled t ht))
 
+theorem trialBroken (n : Nat) : n = n + 1 := by
+  rfl
+
+def trialMissing : Nat := missingName
+
 end Kernel.Prelude

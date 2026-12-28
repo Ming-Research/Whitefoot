@@ -999,4 +999,7 @@ def nestedShape : Nat → EqShape
 #guard equal (.field 0 .int (.payload 0 1 (.field 1 .int .empty) .empty)) 0 100000 ==
   .band (.eq (v 11 - v 100011)) (.bor (.ne (v 11 - k 1)) (.eq (v 12 - v 100012)))
 
+theorem trialBroken (n : Nat) (h : n = 1) : n = 2 := by
+  exact h
+
 end DerProbe

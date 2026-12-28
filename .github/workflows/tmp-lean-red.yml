@@ -1,0 +1,45 @@
+# W2244: the new tests over the code before the change and after it. It is
+# removed before the work is handed in.
+name: tmp-lean-red
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: tests over ${{ matrix.code }}
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [new, old-join, old-report, old-workflow]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: Run the tests
+        env:
+          CODE: ${{ matrix.code }}
+          BASE: 20a05685e29f403a6188cc8cedac27ea9e5cef24
+        run: |
+          case $CODE in
+          old-join) git checkout -q "$BASE" -- .github/proof-join.sh .github/proof-sources.pl ;;
+          old-report)
+            git show "$BASE:.github/junit.py" > "$RUNNER_TEMP/old.py"
+            python3 - "$RUNNER_TEMP/old.py" <<'PY'
+          import sys
+          old, new = open(sys.argv[1]).read(), open('.github/junit.py').read()
+          at = 'class Tests('
+          open('.github/junit.py', 'w').write(old[:old.index(at)] + new[new.index(at):])
+          PY
+            ;;
+          old-workflow) git checkout -q "$BASE" -- .github/workflows/fast.yml ;;
+          esac
+          status=0
+          python3 -B .github/junit.py --self-test > "$RUNNER_TEMP/junit.log" 2>&1 || status=$?
+          echo "junit.py --self-test over $CODE: exit $status"
+          grep -E '^(FAIL|ERROR|Ran|OK|FAILED|[A-Za-z]*Error)' "$RUNNER_TEMP/junit.log" | cut -c1-250 || true
+          status=0
+          bash .github/test-proof-check.sh > "$RUNNER_TEMP/check.log" 2>&1 || status=$?
+          echo "test-proof-check.sh over $CODE: exit $status"
+          tail -n 8 "$RUNNER_TEMP/check.log" | cut -c1-300
