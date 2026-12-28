@@ -99,9 +99,8 @@ theorem project_write (m : Machine P) (s : StrandId) (holding : List ObjId) (p :
   simp only [lifecycleWrite, show (projected m).store = m.store from rfl]
   cases (Access.mk .write p false false).defined m.store holding <;> cases m.store.put p (some v) <;> try rfl
   rename_i store
-  rw [show ({ projected m with store } : Machine (Point P)) = projected { m with store } from rfl,
-    project_emit]
-  rfl
+  exact congrArg (Except.ok (ε := String)) (project_emit clock n { m with store } s
+    (EvKind.ofWrite { kind := .write, place := p } p v))
 
 theorem project_pairs (m : Machine P) (s : StrandId) (holding : List ObjId)
     (writes : List (Place × Held)) :
@@ -134,10 +133,10 @@ theorem project_produceStep (env : Env) (m : Machine P) (s : StrandId) :
   | some st =>
     have md : (mapped st).mode = mode Point.own st.mode := rfl
     cases h : st.mode with
-    | run | joining | atomic => simp only [Option.map_some, md, h, mode]
+    | run | joining | atomic => simp only [Option.map_some, Option.map_none, md, h, mode]
     | host k dest writes next produced =>
       cases produced with
-      | some => simp only [Option.map_some, md, h, mode]
+      | some => simp only [Option.map_some, Option.map_none, md, h, mode]
       | none =>
         simp only [Option.map_some, md, h, mode, project_turns, strand_origin,
           show (mapped st).completed = st.completed from rfl,

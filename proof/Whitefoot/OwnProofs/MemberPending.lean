@@ -1,0 +1,91 @@
+import Whitefoot.OwnProofs.MemberEffects
+
+/-!
+# Projecting work owed before the next row
+
+The walks of owned values and the pending work they produce do not
+mention code points. Their events still use the origin of the strand.
+-/
+
+namespace Kernel.InOrder
+
+variable {P Ty : Type} [PointReading P] (clock : Numbering) (n : NodeMap P Ty)
+
+local notation "projected" => project clock n
+
+def withPending (pair : Machine P × List Pending) : Machine (Point P) × List Pending :=
+  (projected pair.1, pair.2)
+
+theorem project_endHandle (m : Machine P) (s : StrandId) (o : ObjId) (r : Option Place) :
+    endHandle (projected m) s o r = (endHandle m s o r).map (withPending clock n) := by
+  have set : ∀ ob, (projected m).setObj o ob = projected (m.setObj o ob) := fun _ => rfl
+  simp only [endHandle, show (projected m).obj? o = m.obj? o from rfl, set, project_emit]
+  cases m.obj? o with
+  | none => rfl
+  | some ob => split <;> first | rfl | split <;> rfl
+
+theorem project_endHandles (m : Machine P) (s : StrandId) (os : List ObjId) :
+    endHandles (projected m) s os = (endHandles m s os).map (withPending clock n) := by
+  induction os generalizing m with
+  | nil => rfl
+  | cons o os ih =>
+    rw [endHandles, endHandles, project_endHandle]
+    cases endHandle m s o none with
+    | error => rfl
+    | ok pair =>
+      rcases pair with ⟨u, ps⟩
+      simp only [Except.map, withPending, ih]
+      cases endHandles u s os with
+      | error => rfl
+      | ok pair => cases pair; rfl
+
+theorem project_release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Place) :
+    release walk (projected m) s p = (release walk m s p).map (withPending clock n) := by
+  simp only [release, show (projected m).store = m.store from rfl]
+  cases m.store.get? p <;> cases m.store.put p none <;> try rfl
+  rename_i h store
+  have emitted := project_emit clock n { m with store } s [.access { kind := .consume, place := p }]
+  cases h with
+  | ref | range =>
+    exact congrArg (fun x => Except.ok (ε := String) (x, ([] : List Pending))) emitted
+  | owned v =>
+    let u := ({ m with store } : Machine P).emit s [.access { kind := .consume, place := p }]
+    change endHandles (if v.allocations == 0 then (projected { m with store }).emit s
+        [.access { kind := .consume, place := p }] else
+        ((projected { m with store }).emit s [.access { kind := .consume, place := p }]).emit s
+          [.free v.allocations]) s (walk v) =
+      (endHandles (if v.allocations == 0 then u else u.emit s [.free v.allocations]) s (walk v)).map
+        (withPending clock n)
+    rw [emitted]
+    split
+    · exact project_endHandles clock n u s _
+    · rw [project_emit, project_endHandles]
+
+theorem project_endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (r : Option Place) :
+    endOfLife (projected m) s o r = (endOfLife m s o r).map (withPending clock n) := by
+  have set : ∀ ob, (projected m).setObj o ob = projected (m.setObj o ob) := fun _ => rfl
+  have storeEq : ∀ u : Machine P, (projected u).store = u.store := fun _ => rfl
+  have walkEq : ∀ u : Machine P, (projected u).walk? o = u.walk? o := fun _ => rfl
+  simp only [endOfLife, show (projected m).obj? o = m.obj? o from rfl, set, project_emit, storeEq, walkEq]
+  cases m.obj? o with
+  | none => rfl
+  | some ob =>
+    split
+    · rfl
+    cases r with
+    | none => split <;> rfl
+    | some dest =>
+      split
+      · rfl
+      split
+      · rfl
+      split
+      · rfl
+      rename_i store _
+      let u := (m.setObj o { ob with live := false }).emit s [.endOfLife o true]
+      let root : Place := ⟨ob.kind.root o, []⟩
+      exact congrArg (fun x => Except.ok (ε := String) (x, ([] : List Pending)))
+        (project_emit clock n { u with store } s
+          [.access { kind := .consume, place := root }, .access { kind := .write, place := dest }])
+
+end Kernel.InOrder
