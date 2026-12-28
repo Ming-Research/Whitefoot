@@ -3271,7 +3271,7 @@ theorem RowDone.holderReady (d : RowDone C P Ty)
     (selected : RowBoundarySelected) {pre : List (Ev Ty)}
     {before : Store} {prior : List RowEvent} (cut : d.boundary pre before prior)
     (law : LawfulCells d.R.tc) (ranges : rangesWellFormed before = true)
-    (waits : d.ctl.waitingBinder d.node = none)
+    (waits : d.ctl.waitingBinder d.node = [])
     (entries : ∀ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act E = true →
       ∃ t, placeTyped d.R.tc before (d.R.rootTy d.st.frames before) t E = true ∧
         holdsFitExcept d.R.tc before t E [] = true)
@@ -3347,7 +3347,6 @@ theorem RowDone.holderReady (d : RowDone C P Ty)
     exact selFits_member (Bool.and_eq_true_iff.mp fits).1 placed target
   have holeOf (H : Place) (hH : H ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl g.name) :
       H ∈ d.ctl.pendingDest ∨ H ∈ rowEntryTargets d.m.store d.b d.f.act d.j := by
-    have waits : d.ctl.waitingBinder d.node = [] := by simp [ctl, Control.waitingBinder]
     simp only [selectionHoles, waits, referentHoles, rowHoles, List.filterMap_nil, List.nil_append, List.mem_append] at hH
     simp only [rowEntryTargets, rowHoles, List.nil_append, List.mem_append]
     rcases hH with (hd | he) | ho
