@@ -295,11 +295,9 @@ theorem makes_recorded (K : DescribePremises w permits src env start received) (
   rcases makes with ⟨row, u, c, next, path, move⟩ | ⟨⟨u, events, gone, rel, next, before, after, ran, owed, eq⟩, none_, over⟩
   · obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
     have path := RowPrefix.step path move
-    have logged := ExitHistory.recordedCut good s path fun a v mem claim => by
-      have made_ : a ∈ RowEvent.accesses (acc ++ changeRecords p h) := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
-      rw [CutRow.made_claimless
-        (d := RowPart.ofPrefix good (K.ownership.attempts free) run point body atNode state path) made_] at claim
-      cases claim
+    let d := RowPart.ofPrefix good (K.ownership.attempts free) run point body atNode state path
+    have logged := ExitHistory.recordedCut good s path fun a v mem claim =>
+      Option.isNone_iff_eq_none.mp (CutRow.claims_owned (d := d) a (some v) mem claim)
     obtain ⟨i, _, last, _⟩ := logged r x ts there targets
     rw [RowKept.trace_after _ record] at last
     exact ⟨i, by rw [trace]; exact last⟩
