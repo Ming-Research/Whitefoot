@@ -107,7 +107,8 @@ theorem returned_referent (laws : StateLaws σ) (wf : WF st) (formed : info.form
     (whole : ∀ q el, (q, el) ∈ held.typedPlaces ty → ∀ c d, ownedAt a.store q = some c →
       σ.typed c el = true → c ≠ d → ownedAt last q = some d →
       ∀ e ∈ sent, ∀ row, (e.name, row) ∈ σ.rowWrites info.callee →
-      ∀ p ∈ heldPlaces e.held, p.covers q = true → σ.typed d el = true)
+      ∀ x, WritesPlace σ st info v a.store e.held e.ty x → x.covers q = true →
+      ∀ p ∈ heldPlaces e.held, p.covers x = true → σ.typed d el = true)
     (part : ∀ q el, (q, el) ∈ held.typedPlaces ty → ∀ c d, ownedAt a.store q = some c →
       σ.typed c el = true → c ≠ d → ownedAt a'.store q = some d →
       (∀ x ∈ callPlaces σ st info v a.store, x.2.covers q = false) →
@@ -129,10 +130,10 @@ theorem returned_referent (laws : StateLaws σ) (wf : WF st) (formed : info.form
     Bool.and_eq_true_iff.mpr ⟨StateProof.inTypeRange_of_typed laws fits, fits⟩
   by_cases hit : ∃ x ∈ callPlaces σ st info v a.store, x.2.covers q = true
   · obtain ⟨⟨name, z⟩, hz, over⟩ := hit
-    obtain ⟨e, he, row, write, p, hp, above⟩ := written_argument wf formed args hz
+    obtain ⟨e, he, row, write, actual, ⟨p, hp, above⟩, _⟩ := written_region wf formed args hz
     unfold ownedAt at right
     rw [get_below (written _ hz) over] at right
-    exact whole q el mem c d left old eq right e he row write p hp (ov_covers_trans above over)
+    exact whole q el mem c d left old eq right e he row write z actual over p hp above
   have off : ∀ x ∈ callPlaces σ st info v a.store, x.2.covers q = false :=
     fun x hx => Bool.eq_false_iff.mpr fun over => hit ⟨x, hx, over⟩
   by_cases below : ∃ x ∈ callPlaces σ st info v a.store, q.covers x.2 = true

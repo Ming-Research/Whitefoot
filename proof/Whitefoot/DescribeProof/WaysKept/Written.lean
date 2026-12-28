@@ -35,7 +35,8 @@ theorem actual_ref {canon : String → String} {w u : String × RowRegion}
 
 theorem argument_named (formed : CallReads.Formed info st) (args : ReturnArgs σ st info v params)
     {x r : String} (mem : (x, r) ∈ info.refs) :
-    ∃ e ∈ params, e.name = x ∧ contentIn (evalAll σ v st) (st.canon r) = some e.held := by
+    ∃ e ∈ params, e.name = x ∧ contentIn (evalAll σ v st) (st.canon r) = some e.held ∧
+      st.tyOf (st.canon r) = some e.ty := by
   have names : params.map (·.name) = info.contract.params := by
     rw [← formed.params, ← args.1, List.map_map]
     rfl
@@ -54,7 +55,7 @@ theorem argument_named (formed : CallReads.Formed info st) (args : ReturnArgs σ
   obtain ⟨u, pass, same⟩ := passed_of formed args he
   have sent : (e.name, r) ∈ info.refs := by rw [name]; exact mem
   rw [(same r sent).1]
-  exact ⟨e, he, name, pass.held⟩
+  exact ⟨e, he, name, pass.held, pass.type⟩
 
 /-- A row resolved through a capture selects places in its targets.
 A range contributes its elements, never the range base alone. -/
@@ -106,17 +107,27 @@ private theorem actual_whole {canon : String → String} {x : String} {u : Strin
   have same : ((canon r, { path := [] }) : String × RowRegion) = u := Option.some.inj eq
   exact congrArg Prod.snd same.symm
 
-/-- The reference parameter whose target covers the written place. -/
-private theorem written_region (wf : WF st) (formed : info.formedIn st = true)
+/-- An actual write through this argument. A declared row that
+selects no places supplies no such witness. -/
+def WritesPlace (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
+    (s : Store) (arg : Held) (t : σ.Ty) (d : Place) : Prop :=
+  ∃ ref row, (ref, row) ∈ callWrites σ info st.canon ∧ contentIn (evalAll σ v st) ref = some arg ∧
+    st.tyOf ref = some t ∧ ∃ tg ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
+      ∃ qs, rowPlaces σ st v s ref tg row = some qs ∧ d ∈ qs
+
+/-- Match a substituted write with its parameter and its selected row. -/
+theorem written_region (wf : WF st) (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params) {s : Store} {name : String} {p : Place}
     (mem : (name, p) ∈ callPlaces σ st info v s) :
     ∃ e ∈ params, ∃ row, (e.name, row) ∈ σ.rowWrites info.callee ∧
+      WritesPlace σ st info v s e.held e.ty p ∧
       (∃ q ∈ heldPlaces e.held, q.covers p = true) ∧ (row = { path := [] } → p ∈ heldPlaces e.held) := by
-  obtain ⟨u, hu, t, _, _, listed⟩ := StateProof.CallWrites.mem_callPlaces.mp mem
+  obtain ⟨u, hu, t, selected, _, listed⟩ := StateProof.CallWrites.mem_callPlaces.mp mem
+  have member := hu
   obtain ⟨⟨x, row⟩, write, actual⟩ := List.mem_filterMap.mp hu
   obtain ⟨r, ref, canonical⟩ := actual_ref actual
   have checked := callFormed_of formed
-  obtain ⟨e, he, name', here⟩ := argument_named checked.formed args ref
+  obtain ⟨e, he, name', here, type⟩ := argument_named checked.formed args ref
   obtain ⟨ref', row', eq, _, has⟩ := checked.writes _ write
   obtain rfl := Option.some.inj (actual.symm.trans eq)
   refine ⟨e, he, row, by rw [name']; exact write, ?_⟩
@@ -128,6 +139,11 @@ private theorem written_region (wf : WF st) (formed : info.formedIn st = true)
     obtain ⟨h, _, _, _, _, held, _, _, _, _, found, _⟩ := StateProof.CallWrites.rowPlaces_spec places
     change contentIn (evalAll σ v st) (st.canon ref') = some h at held
     change ref' = st.canon r at canonical
+    refine ⟨⟨ref', row', member, ?_, ?_, t, selected, ps, places, listed⟩, ?_⟩
+    · rw [canonical]
+      exact here
+    · rw [canonical]
+      exact type
     rw [wf.canon has, canonical, here] at held
     cases held
     refine ⟨row_under found listed, ?_⟩
@@ -143,7 +159,7 @@ theorem written_argument (wf : WF st) (formed : info.formedIn st = true)
     (mem : (name, p) ∈ callPlaces σ st info v s) :
     ∃ e ∈ params, ∃ row, (e.name, row) ∈ σ.rowWrites info.callee ∧
       ∃ q ∈ heldPlaces e.held, q.covers p = true := by
-  obtain ⟨e, he, row, written, under, _⟩ := written_region wf formed args mem
+  obtain ⟨e, he, row, written, _, under, _⟩ := written_region wf formed args mem
   exact ⟨e, he, row, written, under⟩
 
 /-- Whole parameters contribute their exact targets, even when the
@@ -153,7 +169,7 @@ theorem written_whole (wf : WF st) (formed : info.formedIn st = true)
     (whole : ∀ x ∈ σ.rowWrites info.callee, x.2 = { path := [] })
     {s : Store} {name : String} {p : Place} (mem : (name, p) ∈ callPlaces σ st info v s) :
     ∃ e ∈ params, e.name ∈ (σ.rowWrites info.callee).map (·.1) ∧ p ∈ heldPlaces e.held := by
-  obtain ⟨e, he, row, written, _, exactPlace⟩ := written_region wf formed args mem
+  obtain ⟨e, he, row, written, _, _, exactPlace⟩ := written_region wf formed args mem
   exact ⟨e, he, List.mem_map.mpr ⟨_, written, rfl⟩, exactPlace (whole _ written)⟩
 
 end Kernel.WaysKept
