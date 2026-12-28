@@ -52,7 +52,7 @@ theorem assemble_decls {ds : List Tree} (nodes : ∀ d ∈ ds, d.prod ≠ "") : 
   | nil => rfl
   | cons d ds ih =>
     have own : (d.prod != "") = true := by simpa using nodes d (List.mem_cons_self ..)
-    simp only [List.map_cons, List.filterMap_cons, Tree.kids, List.filter_cons, own, if_true, List.filter_nil,
+    simp only [List.map_cons, List.filterMap_cons, Tree.kids, List.filter_cons, own, ite_true, List.filter_nil,
       List.head?_cons]
     exact congrArg (d :: ·) (ih fun x mem => nodes x (List.mem_cons_of_mem _ mem))
 
@@ -112,8 +112,8 @@ theorem names_sublist (stride : Nat) : ∀ ps : List (Nat × Piece),
       | some i =>
         have yes : (u.production == "fn_decl") = true := by rw [← function, inst]; rfl
         have called := name (by rw [inst]; rfl)
-        simp only [yes, if_true, List.map_cons, Option.map_some, called]
-        exact rest.cons₂ u.name
+        simp only [yes, ite_true, List.map_cons, Option.map_some, called]
+        exact rest.cons_cons u.name
 
 theorem nominal_inst {b : Parts} : ∀ u ∈ nominalUnits b, u.inst = none := by
   intro u h
@@ -121,6 +121,7 @@ theorem nominal_inst {b : Parts} : ∀ u ∈ nominalUnits b, u.inst = none := by
   split at h
   · obtain ⟨m, _, h⟩ := List.mem_flatMap.1 h
     obtain ⟨⟨f, d⟩, _, h⟩ := List.mem_filterMap.1 h
+    dsimp only at h
     split at h
     · simp only [Option.some.injEq] at h
       subst h
@@ -152,7 +153,7 @@ theorem functions_sublist {b : Parts} : ∀ is : List Inst,
     | some u =>
       obtain ⟨inst, name⟩ := function_inst one
       simp only [List.filterMap_cons, inst, Option.map_some, name]
-      exact rest.cons₂ _
+      exact rest.cons_cons _
 
 /-- No two functions of the built source have one name. -/
 theorem source_names {g : Given} {src : SourceProgram} : ((sourceOf g src).fns.map (·.name)).Nodup := by

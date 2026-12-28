@@ -89,6 +89,9 @@ def generic : SourceProgram := bundle
 def zeroAt (ty : String) : Modules.Inst := ⟨.decl (bundleModuleOf generic) "zero", [[.head ty 0]], []⟩
 def pick : String := nominalName (.program (bundleModuleOf generic) "Pick")
 
+#eval (unreadSource given generic).map fun u => (repr u.form, u.site.start, u.site.stop)
+#eval (sourceOf given generic).decls.map fun d => " ".intercalate (texts d)
+#eval instanceName (zeroAt "u8")
 #guard formsOf generic == []
 #guard ["u8", "u64"].all fun ty => functionText generic (instanceName (zeroAt ty)) == some
   ["fn", instanceName (zeroAt ty), "(", ")", "->", "result", ":", pick, "<", ty, ">", "pure", "{", "let", "z", "=",
