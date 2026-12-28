@@ -299,32 +299,82 @@ theorem range_ordered (ty : MT) (lo hi : Int) (h : secondCaseStateSetting.range 
 
 /-! ## The parts of a value -/
 
+/-! A walk's own equations, for any setting, so that a setting whose types are
+known elsewhere can use them as they are. -/
+
+section Walks
+
+variable {σ : StateSetting} {idx : String → Option Int} {w : Owned} {ty ty' : σ.Ty} {rest : SPath} {q : Path}
+
+theorem walk_nil (h : walkPath σ idx w ty [] = some (q, ty')) : q = [] ∧ ty' = ty := by
+  simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at h
+  exact ⟨h.1.symm, h.2.symm⟩
+
+theorem walk_field {f : String} (no : σ.field ty f = none) : walkPath σ idx w ty (.field f :: rest) = none := by
+  simp only [walkPath, no]
+
+theorem walk_payload {vn f : String} (no : σ.payloadField ty vn f = none) :
+    walkPath σ idx w ty (.payload vn f :: rest) = none := by
+  cases h : σ.variants ty <;> simp only [walkPath, no, h]
+
+/-- A walk by a subscript selects a slot of the type's elements, and goes on in
+what the slot holds or ends there. -/
+theorem walk_index {x : String} (h : walkPath σ idx w ty (.index x :: rest) = some (q, ty')) :
+    ∃ el k, σ.element ty = some el ∧
+      ((∃ c r, w.at? (σ.toRelSetting.slotPath ty k) = some c ∧ walkPath σ idx c el rest = some (r, ty') ∧
+          q = σ.toRelSetting.slotPath ty k ++ r) ∨
+        (w.at? (σ.toRelSetting.slotPath ty k) = none ∧ q = σ.toRelSetting.slotPath ty k)) := by
+  rw [walkPath] at h
+  split at h
+  · rename_i el z he _
+    split at h
+    · rename_i k _
+      dsimp only at h
+      split at h
+      · rename_i c hc
+        obtain ⟨⟨r, t⟩, hw, eq⟩ := Option.map_eq_some_iff.1 h
+        cases eq
+        exact ⟨el, k, he, .inl ⟨c, r, hc, hw, rfl⟩⟩
+      · rename_i hc
+        split at h
+        · cases h
+          exact ⟨_, k, he, .inr ⟨hc, rfl⟩⟩
+        · cases h
+    · cases h
+  · cases h
+
+/-- Steps that lead from a type go nowhere or begin with one step of it. -/
+theorem leads_cases {tags : Path → Option Nat} (h : TypeLeads σ tags ty q ty') :
+    (q = [] ∧ ty' = ty) ∨ ∃ t r mid, q = t ++ r ∧ TypeStep σ (tags []) ty t mid ∧
+      TypeLeads σ (fun p => tags (t ++ p)) mid r ty' := by
+  cases h with
+  | nil => exact .inl ⟨rfl, rfl⟩
+  | cons t r mid _ step rest => exact .inr ⟨t, r, mid, rfl, step, rest⟩
+
+/-- A step of a type with no field and no payload field is a slot's. -/
+theorem step_slot {tag : Option Nat} (noField : ∀ f, σ.field ty f = none)
+    (noPayload : ∀ vn f, σ.payloadField ty vn f = none) (h : TypeStep σ tag ty q ty') :
+    ∃ k, σ.element ty = some ty' ∧ q = σ.toRelSetting.slotPath ty k := by
+  cases h with
+  | field f i _ h => rw [noField] at h; cases h
+  | payload vn f _ i _ _ h => rw [noPayload] at h; cases h
+  | slot k _ h => exact ⟨k, h, rfl⟩
+
+end Walks
+
 theorem walk_plain {idx : String → Option Int} {w : Owned} {ty ty' : MT} {path : SPath} {q : Path}
     (no : secondCaseStateSetting.element ty = none) (h : walkPath secondCaseStateSetting idx w ty path = some
         (q, ty')) : q = [] ∧ ty' = ty := by
   cases path with
-  | nil =>
-    rw [walkPath] at h
-    cases h
-    exact ⟨rfl, rfl⟩
+  | nil => exact walk_nil h
   | cons s rest =>
     exfalso
     cases s with
-    | field f =>
-      rw [walkPath] at h
-      split at h
-      · rename_i e
-        cases e
-      · cases h
-    | payload vn f =>
-      rw [walkPath] at h
-      split at h
-      · rename_i e
-        cases e
-      · cases h
+    | field f => cases (walk_field (σ := secondCaseStateSetting) rfl).symm.trans h
+    | payload vn f => cases (walk_payload (σ := secondCaseStateSetting) rfl).symm.trans h
     | index x =>
-      rw [walkPath, no] at h
-      cases h
+      obtain ⟨_, _, he, _⟩ := walk_index h
+      cases no.symm.trans he
 
 /-- What a slot of an array holds is one of its elements. -/
 theorem slot_typed {e : Ty} {n k : Nat} {ps : Parts} {c : Owned} (typed : partsTyped e ps.toList = true)
@@ -353,97 +403,59 @@ theorem parts (idx : String → Option Int) (w : Owned) (ty : MT) (path : SPath)
     obtain ⟨e, ps, rfl, no, ha, rfl, elems⟩ := typed_array typed he
     cases path with
     | nil =>
-      rw [walkPath] at walk
-      cases walk
+      obtain ⟨rfl, rfl⟩ := walk_nil walk
       simp only [Owned.at?, Option.some.injEq] at at_
       subst at_
       exact typed
     | cons s rest =>
       cases s with
-      | field f =>
-        rw [walkPath] at walk
-        split at walk
-        · rename_i e
-          cases e
-        · cases walk
-      | payload vn f =>
-        rw [walkPath] at walk
-        split at walk
-        · rename_i e
-          cases e
-        · cases walk
+      | field f => cases (walk_field (σ := secondCaseStateSetting) rfl).symm.trans walk
+      | payload vn f => cases (walk_payload (σ := secondCaseStateSetting) rfl).symm.trans walk
       | index x =>
-        rw [walkPath] at walk
-        split at walk
-        · rename_i mid z hm _
-          rw [he] at hm
-          cases hm
-          split at walk
-          · rename_i k _
-            simp only [slotPath_array no] at walk
-            split at walk
-            · rename_i c hc
-              have fits := slot_typed elems hc
-              obtain ⟨⟨p, t⟩, hw, eq⟩ := Option.map_eq_some_iff.1 walk
-              cases eq
-              obtain ⟨rfl, rfl⟩ := walk_plain (scalar_element fits) hw
-              rw [List.append_nil, hc] at at_
-              cases at_
-              exact scalar_typed fits
-            · rename_i hc
-              split at walk
-              · cases walk
-                rw [hc] at at_
-                cases at_
-              · cases walk
-          · cases walk
-        · cases walk
+        obtain ⟨mid, k, hm, ⟨c, r, hc, hw, rfl⟩ | ⟨hc, rfl⟩⟩ := walk_index walk
+        · cases he.symm.trans hm
+          rw [slotPath_array no] at hc at_
+          have fits := slot_typed elems hc
+          obtain ⟨rfl, rfl⟩ := walk_plain (scalar_element fits) hw
+          rw [List.append_nil, hc] at at_
+          cases at_
+          exact scalar_typed fits
+        · cases hc.symm.trans at_
 
 theorem leads_plain {tags : Path → Option Nat} {ty ty' : MT} {q : Path} (no : secondCaseStateSetting.element ty = none)
     (h : TypeLeads secondCaseStateSetting tags ty q ty') : q = [] ∧ ty' = ty := by
-  cases h with
-  | nil => exact ⟨rfl, rfl⟩
-  | cons t q mid el step _ =>
-    exfalso
-    cases step with
-    | field f i el h => cases h
-    | payload vn f vs i el _ h => cases h
-    | slot k el h =>
-      rw [no] at h
-      cases h
+  rcases leads_cases h with plain | ⟨_, _, _, _, step, _⟩
+  · exact plain
+  · obtain ⟨_, he, _⟩ := step_slot (σ := secondCaseStateSetting) (fun _ => rfl) (fun _ _ => rfl) step
+    cases no.symm.trans he
 
 theorem part_replaced (w w' w'' : Owned) (ty ty' : MT) (q : Path) (typed : secondCaseTyped w ty = true)
     (leads : TypeLeads secondCaseStateSetting (tagsIn w) ty q ty') (held : (w.at? q).isSome = true) (typed' :
         secondCaseTyped w' ty' = true)
     (h : w.setAt q (some w') = some w'') : secondCaseTyped w'' ty = true := by
-  cases leads with
-  | nil =>
-    cases w <;> simp [Owned.setAt] at h
-  | cons t q mid el step rest =>
-    cases step with
-    | field f i el h => cases h
-    | payload vn f vs i el _ h => cases h
-    | slot k el he =>
-      obtain ⟨e, ps, rfl, no, ha, rfl, elems⟩ := typed_array typed he
-      rw [slotPath_array no] at held h
-      obtain ⟨c, hc⟩ : ∃ c, (Owned.arrayParts ps.length ps).at? [Layout.slots, k] = some c := by
-        rw [rel_at?_append] at held
-        cases hc : (Owned.arrayParts ps.length ps).at? [Layout.slots, k] with
-        | none =>
-          rw [hc] at held
-          cases held
-        | some c => exact ⟨c, rfl⟩
-      have fits := slot_typed elems hc
-      obtain ⟨rfl, rfl⟩ := leads_plain (scalar_element fits) rest
-      rw [List.append_nil] at h
-      obtain ⟨ps', hs, rfl⟩ := array_set h
-      have fits' : mtTyped w' (.owned e) = true := by
-        have t := typed'
-        unfold secondCaseTyped at t
-        rw [(scalar_plain fits).2] at t
-        exact t
-      exact array_typed ha (StateProof.parts_set_length k ps ps' (some w') hs).symm
-          (partsTyped_set fits' ps ps' k elems hs)
+  rcases leads_cases leads with ⟨rfl, _⟩ | ⟨t, r, mid, rfl, step, rest⟩
+  · cases w <;> simp [Owned.setAt] at h
+  · obtain ⟨k, he, rfl⟩ := step_slot (σ := secondCaseStateSetting) (fun _ => rfl) (fun _ _ => rfl) step
+    obtain ⟨e, ps, rfl, no, ha, rfl, elems⟩ := typed_array typed he
+    rw [slotPath_array no] at held h
+    obtain ⟨c, hc⟩ : ∃ c, (Owned.arrayParts ps.length ps).at? [Layout.slots, k] = some c := by
+      rw [rel_at?_append] at held
+      cases hc : (Owned.arrayParts ps.length ps).at? [Layout.slots, k] with
+      | none =>
+        rw [hc] at held
+        cases held
+      | some c => exact ⟨c, rfl⟩
+    have fits := slot_typed elems hc
+    obtain ⟨rfl, rfl⟩ := leads_plain (scalar_element fits) rest
+    rw [List.append_nil] at h
+    obtain ⟨ps', hs, rfl⟩ := array_set h
+    have fits' : mtTyped w' (.owned e) = true := by
+      have t := typed'
+      unfold secondCaseTyped at t
+      rw [(scalar_plain fits).2] at t
+      exact t
+    exact array_typed ha (StateProof.parts_set_length k ps ps' (some w') hs).symm
+        (partsTyped_set fits' ps ps' k elems hs)
 
 theorem slots_typed (ty el : MT) (a c : Owned) (k : Nat) (typed : secondCaseTyped a ty = true)
     (he : secondCaseStateSetting.element ty = some el) (h : a.at?
@@ -521,8 +533,10 @@ theorem parts_distinct (ty : MT) (a : Owned) (s t : ObservationStep) (p : Path) 
         (p, el')) : s = t := by
   obtain ⟨z, k, rfl, _, hz, hp⟩ := part_index hs
   obtain ⟨y, j, rfl, _, hy, hq⟩ := part_index ht
-  have same : k = j := by simpa using List.append_cancel_left (as := secondCaseStateSetting.slotsPath ty)
-      (hp.symm.trans hq)
+  have same : k = j := by
+    have eq : secondCaseStateSetting.slotsPath ty ++ [k] = secondCaseStateSetting.slotsPath ty ++ [j] :=
+      hp.symm.trans hq
+    exact (List.cons.inj (List.append_cancel_left eq)).1
   obtain ⟨_, _, z0, _, ek⟩ := slot_spec hz
   obtain ⟨_, _, y0, _, ej⟩ := slot_spec hy
   have : z = y := by omega
@@ -554,7 +568,7 @@ theorem slot_inside (ty el : MT) (a : Owned) (z n : Int) (_ : secondCaseTyped a 
   have lt' : z < (m : Int) := lt
   rw [slot_eq, hm]
   show (if 0 ≤ z ∧ z.toNat < m then some z.toNat else none).isSome = true
-  rw [if_pos ⟨z0, by omega⟩]
+  rw [ite_eq_left (by omega : 0 ≤ z ∧ z.toNat < m)]
   rfl
 
 theorem slot_outside (ty el : MT) (a : Owned) (z : Int) (he : secondCaseStateSetting.element ty = some el)
@@ -567,7 +581,7 @@ theorem slot_outside (ty el : MT) (a : Owned) (z : Int) (he : secondCaseStateSet
   have no' : ¬ (0 ≤ z ∧ z < (n : Int)) := no
   rw [slot_eq, hn]
   show (if 0 ≤ z ∧ z.toNat < n then some z.toNat else none) = none
-  exact if_neg fun within => no' ⟨within.1, by omega⟩
+  exact ite_eq_right fun within => no' ⟨within.1, by omega⟩
 
 theorem slots_aligned (ty : MT) (a b : Owned) (i z : Int) (p q : Nat) (hp : secondCaseStateSetting.slot ty a i = some p)
     (hq : secondCaseStateSetting.slot ty b z = some q) : p = q ↔ i = z := by
@@ -703,7 +717,7 @@ theorem equal_values (ty : MT) (a b : Owned) (equality : secondCaseStateSetting.
     (same : ∀ (q : SPath) (p : Path) (u : MT) (x y : Owned), q.subscripts = [] →
       walkPath secondCaseStateSetting (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
       x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) : eqValue a b = true := by
-  obtain ⟨tag, value⟩ := same [] [] ty a b rfl (by rw [walkPath]) (by simp [Owned.at?]) (by simp [Owned.at?])
+  obtain ⟨tag, value⟩ := same [] [] ty a b rfl rfl (by simp [Owned.at?]) (by simp [Owned.at?])
   have kind : (∃ b s, ty = .owned (.int b s)) ∨ ty = .owned Ty.bool := by
     cases ty with
     | owned t =>
