@@ -179,7 +179,7 @@ theorem captured_slots (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeC
   refine ⟨⟨beq_self_eq_true b, slots_list_apart b (offsets_nodup l u)⟩, List.all_eq_true.2 fun q inside => ?_⟩
   obtain ⟨j, mem, rfl⟩ := List.mem_map.1 inside
   obtain ⟨x, at_, holds⟩ := slot_holds laws words cells kind element stored typed measure
-    (j := j) (by have := (mem_offsets.1 mem).2; omega)
+    (j := j) (by have := (Kernel.mem_offsets.1 mem).2; omega)
   refine Bool.and_eq_true_iff.2 ⟨covers_iff.2 ⟨rfl, List.prefix_append _ _⟩, ?_⟩
   unfold ownedAt
   rw [at_]
