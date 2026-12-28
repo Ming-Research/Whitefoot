@@ -24,7 +24,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- A frame is read in its own activation, at a point that saves no calling activation.
 
-It holds because `RealizesProgram` admits no node for an overlap site, so that no
+The calls-only prefix excludes preparatory launch frames. For calls, it holds because `RealizesProgram` admits no node for an overlap site, so that no
 site has begun its members (`barePoints`). #1890 lets it admit one. A member's
 points then save the caller, so they are not of this form; and the restriction
 reaches a member's callees too: they stand at points without a caller, so this
@@ -33,17 +33,21 @@ theorem holds of them, but their activations have the member's origin, so
 theorem at_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) {s : StrandId} {st : Strand SourcePt}
+    (calls : m.CallsOnly (R.code src))
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) :
     f.readAct = f.act ∧ SPt.of f.point = SPt.of { f.point with caller := none } := by
   have bare := barePoints (c := R.started src entryStart received) (sourceJudged h.accepts) h.contexts.sites
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once
     (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame
-  have noCall : f.point.callAct? = none := by
-    rcases bare with plain | ⟨_, _, launch, _⟩
-    · simp [SourcePt.callAct?, plain]
-    · simp [SourcePt.callAct?, launch]
-  exact ⟨by show f.point.callAct?.getD f.act = f.act; rw [noCall]; rfl,
-    by simp [SPt.of, noCall, show SourcePt.callAct? { f.point with caller := none } = none from rfl]⟩
+  have plain : f.point.caller = none := by
+    rcases (calls st (List.mem_of_find?_eq_some found) f frame).1 with plain | ⟨act, call⟩
+    · exact plain
+    · rcases bare with none_ | ⟨_, _, launch, _⟩
+      · rw [call] at none_
+        contradiction
+      · rw [call] at launch
+        contradiction
+  exact ⟨(SourcePt.reading_plain plain).1 f.act, by simp [SPt.of, SourcePt.callAct?, SourcePt.sourcePhase, plain]⟩
 
 /-- The same of the frame a strand executes a row of next. -/
 theorem ready_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)

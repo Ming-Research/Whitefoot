@@ -5,7 +5,7 @@ import Whitefoot.DescribeProof.SiteFrames
 
 A frame is read in its own activation, or at a member's point in the one that
 reached the site. The proved `SiteFramesStand` says of both that the frame's strand
-runs their origins (`Machine.originsRun`), whether or not members have run
+runs their origins (`Machine.originsRun`), on the calls-only prefix
 (`read_origin`), so each root of a ready strand's state that is placed in a binding
 of the activation the frame is read in is of such an origin (`placed_origin`).
 
@@ -30,20 +30,25 @@ theorem caller_stands : ∀ frames : List (Frame SourcePt), callersStand frames 
       exact ⟨g, List.mem_cons_of_mem _ inside, same⟩
 
 /-- Each frame of a strand is read in an activation of an origin the strand runs. -/
-theorem read_origin {m : Machine SourcePt} (sites : SiteFrames m) {st : Strand SourcePt} (mem : st ∈ m.strands)
+theorem read_origin {m : Machine SourcePt} {c : SiteCode} (sites : SiteFrames m)
+    (calls : m.CallsOnly c) {st : Strand SourcePt} (mem : st ∈ m.strands)
     {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct.1 ∈ m.originsRun st.id := by
   obtain ⟨owned, stands, _⟩ := sites
+  have inside : f.point.inside = none := by
+    rcases (calls st mem f frame).1 with plain | ⟨_, call⟩
+    · simp [SourcePt.inside, plain]
+    · simp [SourcePt.inside, call]
   cases caller : f.point.callAct? with
   | none =>
     have own : f.readAct = f.act := by
-      show f.point.callAct?.getD f.act = f.act
-      rw [caller]
+      show f.point.callAct?.getD ((f.point.inside.map (·.base)).getD f.act) = f.act
+      rw [caller, inside]
       rfl
     rw [own]
     exact (owned st mem).1 f frame
   | some act =>
     have read : f.readAct = act := by
-      show f.point.callAct?.getD f.act = act
+      show f.point.callAct?.getD ((f.point.inside.map (·.base)).getD f.act) = act
       rw [caller]
       rfl
     obtain ⟨g, inside, same⟩ := caller_stands st.frames (stands st mem) f frame act caller
@@ -64,7 +69,7 @@ theorem placed_origin {w : Witness R} {permits : HostPermits} (h : DescribePremi
   intro _ _ _ a _ _ _ same
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
   have run := read_origin (siteFramesStand R w permits src env entryStart received h free m prior so)
-    (List.mem_of_find?_eq_some found) (f := f) (by rw [frames]; exact List.mem_cons_self)
+    (so.calls _ List.mem_cons_self) (List.mem_of_find?_eq_some found) (f := f) (by rw [frames]; exact List.mem_cons_self)
   rw [same, ← beq_iff_eq.1 (List.find?_some (p := fun z : Strand SourcePt => z.id == s) found)]
   exact run
 

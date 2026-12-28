@@ -204,7 +204,7 @@ theorem placed_at (h : DescribePremises w permits src env entryStart received) (
     ∃ q, PlacedAt R src (w.realized src env entryStart received) m prior s y.holding f rest q := by
   have mem := List.mem_of_find?_eq_some look
   have top : f ∈ y.frames := by rw [frames]; exact List.mem_cons_self
-  obtain ⟨own, point⟩ := at_home h free (newest_reached so.execution) look top
+  obtain ⟨own, point⟩ := at_home h free (newest_reached so.execution) (so.calls _ List.mem_cons_self) look top
   obtain ⟨q, record, facts, _⟩ := given_here h free so.execution
     (EntryRows.noTransfer_before h covered free so) mem (g := f) (rest := rest)
     (by rw [frames]; exact List.suffix_refl _)

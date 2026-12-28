@@ -949,7 +949,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     exact ⟨s1, H.stands⟩
   obtain ⟨r, o1, record, place, began1⟩ := ready_ sub' ready o' name there
   have readG := (ready_home h free (reachAt sub') ready).1
-  have readF : f.readAct = f.act := (at_home h free reached look fmem).1
+  have readF : f.readAct = f.act := (at_home h free reached (so.calls _ List.mem_cons_self) look fmem).1
   rw [act] at readG
   rw [readG] at record
   rw [act] at began1
