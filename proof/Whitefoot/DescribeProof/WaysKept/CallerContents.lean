@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.WaysKept.Occupancy
 import Whitefoot.DescribeProof.HeldReferences.Alive
 
@@ -13,39 +14,6 @@ namespace Kernel.WaysKept
 
 open DescribeProof DescribeProof.Formed StateProof.Extend
 
-/-- Apply the properness of a passed argument at one physical target.
-For a range this uses the element type, never the range's own type. -/
-theorem proper_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received)
-    {s : Store} {rty el : (R.setting src).Ty} {arg : Held} {p : Place}
-    (proper : ReferentProper w src s rty arg) (mem : (p, el) ∈ arg.typedPlaces rty)
-    {t : R.BodyTy} (own : R.ownType src el = some t) {b : Owned} (at_ : ownedAt s p = some b)
-    (fit : holdsFitExcept (R.cells src) s t p [] = true) : (R.setting src).typed b el = true := by
-  have shape : fitsTy (R.cells src) t b = true := by
-    unfold ownedAt at at_
-    cases found : s.get? p with
-    | none => simp [found] at at_
-    | some y =>
-      cases y with
-      | owned u =>
-        simp only [found, Option.some.injEq] at at_
-        subst u
-        simpa [holdsFitExcept, found, exemptUnder, fitsTyExcept, fitsTy] using fit
-      | ref => simp [found] at at_
-      | range => simp [found] at at_
-  rw [h.typed el t own b, shape, Bool.true_and]
-  cases arg with
-  | owned => cases mem
-  | ref q ks =>
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
-    exact proper.1 _ ks rfl b t at_ own shape
-  | range base es ks =>
-    obtain ⟨u, hu, listed⟩ := List.mem_flatMap.mp mem
-    obtain ⟨q, hq, eq⟩ := List.mem_map.mp listed
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact proper.2 base es ks rfl _ (Option.mem_toList.mp hu) _ hq b t at_ own shape
-
 section Parameters
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -55,15 +23,15 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 of the corresponding state type. -/
 theorem selection_typed (h : DescribePremises w permits src env start received)
     {rty : (R.setting src).Ty} {t : R.BodyTy} {s : Store} {arg : Held}
-    (own : R.ownType src rty = some t) (proper : ReferentProper w src s rty arg)
+    (own : R.ownType src rty = some t)
     (fits : selFitsExcept (R.cells src) s [] t arg.sel? = true)
     {p : Place} {el : (R.setting src).Ty} (mem : (p, el) ∈ arg.typedPlaces rty) :
     ∃ u b, R.ownType src el = some u ∧ ownedAt s p = some b ∧ (R.setting src).typed b el = true := by
   suffices one : ∃ u, R.ownType src el = some u ∧ holdsFitExcept (R.cells src) s u p [] = true by
     obtain ⟨u, type, fit⟩ := one
-    obtain ⟨b, at_⟩ := EntriesTyped.occupied fit
+    obtain ⟨b, at_, shape⟩ := ClauseReads.fits_value fit
     have here : ownedAt s p = some b := by unfold ownedAt; rw [at_]
-    exact ⟨u, b, type, here, proper_at h proper mem type here fit⟩
+    exact ⟨u, b, type, here, (h.typed el u type b).trans shape⟩
   cases arg with
   | owned => cases mem
   | ref q ks =>
@@ -103,11 +71,9 @@ theorem written_at_end (h : DescribePremises w permits src env start received)
     {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
     (given : (x, v) ∈ passed) {p : Place} {el : (R.setting src).Ty} (mem : (p, el) ∈ v.typedPlaces rty) :
     ∃ u b, R.ownType src el = some u ∧ ownedAt atEnd.store p = some b ∧ (R.setting src).typed b el = true := by
-  obtain ⟨valid, _, t, _, own, _, fits⟩ :=
+  obtain ⟨_, _, t, _, own, _, fits⟩ :=
     ClauseReads.compared_passed h code free ex direct row into state ends (.inl ⟨region, writes⟩) param referent given
-  have proper := (h.proper free m prior ex s act made earlier g strand store events entry passed dests
-    resume row q before info after into x ty rty v param referent given).2 k rs atEnd ends valid
-  exact selection_typed h own proper fits.atEnd mem
+  exact selection_typed h own fits.atEnd mem
 
 end Parameters
 

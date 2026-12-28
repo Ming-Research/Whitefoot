@@ -405,61 +405,6 @@ theorem steps_payloads (ty : MT) (vn f : String) (i : Nat) (el : MT)
       rfl
   | _ => cases h'
 
-/-- A value of an enum is one of its variants: its row has payload fields and
-no other part, and the tag is below their number. -/
-theorem variants_law (w : Owned) (ty : MT) (vs : List String) (typed : I.chapterSetting.typed w ty = true)
-    (h : I.chapterSetting.variants ty = some vs) : ∃ hp t ps, w = .agg hp t ps ∧ t < vs.length := by
-  have h' : (I.tagged ty).map (·.map (·.name)) = some vs := h
-  obtain ⟨ws, hws, eq⟩ := Option.map_eq_some_iff.1 h'
-  subst eq
-  cases ty with
-  | owned t =>
-    obtain ⟨parts, id, ts, cs, fs, d, rfl, hd, rfl⟩ := tagged_spec hws
-    have typed' : I.typed w (.owned (.named id ts cs fs)) = true := typed
-    unfold ChapterInput.typed at typed'
-    rw [Bool.and_eq_true] at typed'
-    have fit := typed'.2
-    have fields : (rowOf I.inv (.named id ts cs fs)).parts.hasFields = true := by rw [parts]; rfl
-    cases w with
-    | agg hp tag ps =>
-      refine ⟨hp, tag, ps, rfl, ?_⟩
-      unfold proper at fit
-      simp only [elem_none fields] at fit
-      rw [parts] at fit
-      simp only [beq_self_eq_true, ↓reduceIte, Bool.and_eq_true] at fit
-      obtain ⟨us, hus, _⟩ := (Option.any_eq_true _ _).1 fit.2
-      have lt := (List.getElem?_eq_some_iff.1 hus).1
-      have len : (I.cells.variants (.named id ts cs fs)).length = (d.variantsByTag id).length := by
-        show (L3.payloadTypes I.inv (.named id ts cs fs)).length = _
-        have hd' : I.inv.declOf (.named id ts cs fs) = some d := hd
-        unfold L3.payloadTypes
-        rw [parts, hd']
-        simp
-      rw [List.length_map]
-      omega
-    | handle o =>
-      unfold proper at fit
-      have no : I.cells.handle (.named id ts cs fs) = false := payload_no_handle parts
-      rw [no] at fit
-      cases fit
-    | keyed s => cases fit
-    | int b s z =>
-      unfold proper at fit
-      dsimp only at fit
-      rw [show (Ty.named id ts cs fs == Ty.int b s) = false from rfl] at fit
-      cases fit
-    | float b x =>
-      unfold proper at fit
-      dsimp only at fit
-      rw [show (Ty.named id ts cs fs == Ty.float b) = false from rfl] at fit
-      cases fit
-    | unit =>
-      unfold proper at fit
-      dsimp only at fit
-      rw [show (Ty.named id ts cs fs == Ty.unit) = false from rfl] at fit
-      cases fit
-  | _ => cases hws
-
 theorem element_len (ty el : MT) (h : I.chapterSetting.element ty = some el) :
     I.chapterSetting.hasMeasure ty "len" = true := by
   cases ty with

@@ -1,9 +1,10 @@
+import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.ChapterSettingProof.Windows
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet
 
-`ChapterSettingProof/Parts.lean`, `Layout.lean` and `Windows.lean` prove most
+`ChapterSettingProof/Parts.lean`, `Layout.lean`, `Values.lean` and `Windows.lean` prove most
 laws of `ChapterInput.chapterSetting`. Each other one is a statement here, open until
 its proof: #2085 proves those of the operation table's rows and #2084 those of
 types, measures and parts. `ChapterInput.stateLaws` gives `StateLaws` of the

@@ -46,12 +46,10 @@ contract's read says what no write of the call lies above (`ReturnsReadThere`).
 
 `callees` says that the views name one callee at each call (`CalleesNamed`), so
 what the callee's clauses read is what EFF-5 compared; the reading of a program
-gives it (#2170). `typed` is the definition of the setting's judgment of a
-value: chapter 7's shape and `Witness.proper` (#2087). `proper` takes the second
-only of what a call's references name, at the call and at the callee's end
-(#2130). `entryReads` is EFF-5's comparison of the entry's own arguments
-(`EntryReadsApart`), which no call in the program makes; it has the limit the
-calls have (#2018).
+gives it (#2170). `typed` says that the setting's judgment of a value is
+chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
+entry's own arguments (`EntryReadsApart`), which no call in the program makes.
+It has the limit the calls have (#2018).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -86,9 +84,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src
   typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
-    ∀ u, (R.setting src).typed u t = (fitsTy (R.cells src) s u && w.proper src t u)
-  proper : RaceFreeRuns (R.started src start received) env → ∀ m prior,
-    Execution (R.started src start received) env (m :: prior) → PassedProper w src prior
+    ∀ u, (R.setting src).typed u t = fitsTy (R.cells src) s u
   entryReads : EntryReadsApart w src start received
   apart : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     letI := R.bodyTypes src; RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
