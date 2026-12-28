@@ -293,7 +293,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       cases h
       simp only [Bool.and_eq_true] at c
       exact ⟨p, hp, hs, rfl, rfl, fun _ _ => rfl, kept _ _, freshB_sound c.1.1.1, c.1.1.2, c.1.2,
-        List.isEmpty_iff.1 c.2⟩
+        List.isEmpty_iff.1 c.2, fun q at_q => Option.some.inj (hp.symm.trans at_q)⟩
     · cases h
   | branch c truth site =>
     simp only [takeAct] at h

@@ -825,8 +825,9 @@ def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (s : 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
 write through a reference, at the place of the path whose condition holds; a
-binding's coming to exist puts its value at its root's new place; each
-write respects other bindings and the protected observations of other
+binding's coming to exist puts its value at its root's new place, which is the
+place the arrival had for the root where it had one, since a binding is at one
+place throughout an activation; each write respects other bindings and the protected observations of other
 formals. The resulting store has typed observations, and the history after it
 counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
@@ -877,7 +878,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       ConstantsKept σ.toRelSetting a.store a'.store ∧
       FreshPlacement st a p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a' ∧
-      historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true ∧ p.path = []
+      historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true ∧ p.path = [] ∧
+      ∀ q, a.place root = some q → p = q
   | .branch c truth _ =>
     contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧
       st.tyOf (st.canon c) = some σ.truth ∧ a' = a
