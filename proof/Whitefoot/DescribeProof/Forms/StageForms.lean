@@ -48,28 +48,29 @@ theorem declared_alike {caller : String} {ck ck' : List Tree}
     split at called
     · cases called
     · next plain =>
-      rw [if_neg plain]
+      rw [ite_eq_right plain]
       split at called
-      · next _ resolved =>
-        obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 called
+      · obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 called
         cases eq
-        simp only [resolved, found, Option.map_some]
+        simp only [found, Option.map_some]
         exact ⟨_, rfl⟩
       · cases called
   have target : ∀ {t as}, instanceOf? prm src caller none (.node "expr" [.node "call" ck]) = some (t, as) →
       ∃ as', instanceOf? prm src caller none (.node "expr" [.node "call" ck']) = some (t, as') := by
     intro t as named
-    simp only [instanceOf?, Tree.kids, List.any_cons, List.any_nil] at named ⊢
-    rw [tail, spawn, callee, inst]
+    have marks : (["musttail", "spawn"].any fun m => hasLeaf ck' m != ((none : Option String) == some m)) =
+        (["musttail", "spawn"].any fun m => hasLeaf ck m != ((none : Option String) == some m)) := by
+      simp only [List.any_cons, List.any_nil, tail, spawn]
+    simp only [instanceOf?, Tree.kids] at named ⊢
+    rw [marks, callee, inst]
     split at named
     · cases named
     · next plain =>
-      rw [if_neg plain]
+      rw [ite_eq_right plain]
       split at named
-      · next _ resolved =>
-        obtain ⟨t', found, eq⟩ := Option.map_eq_some_iff.1 named
+      · obtain ⟨t', found, eq⟩ := Option.map_eq_some_iff.1 named
         cases eq
-        simp only [resolved, found, Option.map_some]
+        simp only [found, Option.map_some]
         exact ⟨_, rfl⟩
       · cases named
   obtain ⟨dc, some_⟩ := Option.isSome_iff_exists.1 h

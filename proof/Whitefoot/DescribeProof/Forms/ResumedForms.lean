@@ -16,7 +16,7 @@ row goes straight to the statement that follows (`Here.apart_elsewhere`).
 namespace Kernel.FormsProof
 
 open DescribeProof DescribeProof.RootTypes
-open DescribeProof.Formed (prodAt liveEdges live_edge edge_at)
+open DescribeProof.Formed (early1 prodAt liveEdges live_edge edge_at)
 
 /-! ## The forms -/
 
@@ -36,7 +36,7 @@ theorem taking_one {caller : String} {s : Tree} (group : stmtGroup prm sp src ca
     split at group
     · cases group
     · next rest =>
-      refine ⟨fun e => loops (by rw [e]; rfl), fun e => rest (by rw [e]; rfl), ?_⟩
+      refine ⟨fun e => loops (by rw [e] <;> rfl), fun e => rest (by rw [e] <;> rfl), ?_⟩
       cases passes : propagated? s with
       | none => rfl
       | some e => exact (rest (by rw [passes]; exact Bool.or_true _)).elim
@@ -58,7 +58,7 @@ theorem other_one {name : String} {caller : Option SiteCaller} {s : Tree} {rd : 
 open DeliveryProof in
 /-- A `let` of more than one name binds a call's results or destructures a
 place [GRAM-4]. -/
-theorem let_forms {s : Tree} (derived : Each Derived s) (is : s.prod = "let_stmt") {o : String × String}
+theorem let_forms {s : Tree} (derived : Each RootTypes.Derived s) (is : s.prod = "let_stmt") {o : String × String}
     (form : formOf s = some o) :
     (o = ("let_stmt", "tuple") ∧ ∃ c ∈ s.kids, c.prod = "call") ∨ ∃ p ∈ s.kids, p.prod = "place" := by
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
@@ -100,7 +100,7 @@ theorem let_forms {s : Tree} (derived : Each Derived s) (is : s.prod = "let_stmt
     exact .inr ⟨.node "place" ps, by simp [Tree.kids], rfl⟩
 
 /-- A `let` with a part beside its value forms binds none of them. -/
-theorem part_no_value {s c : Tree} (derived : Derived s) (is : s.prod = "let_stmt") (mem : c ∈ s.kids)
+theorem part_no_value {s c : Tree} (derived : RootTypes.Derived s) (is : s.prod = "let_stmt") (mem : c ∈ s.kids)
     (part : c.prod = "call" ∨ c.prod = "place") : valueForm? s = none := by
   cases form : valueForm? s with
   | none => rfl
@@ -118,7 +118,7 @@ theorem part_no_value {s c : Tree} (derived : Derived s) (is : s.prod = "let_stm
 moves written back, unless it destructures a place. -/
 theorem row_back (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (hs : stmtAt fn.body pos = some s0)
     (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place") :
-    ∃ pm, Back s0 pm (rowStmt fn pos s0) := by
+    ∃ pm, Back s0 pm (RootTypes.rowStmt fn pos s0) := by
   cases move : partMove? (scopeAt fn pos) s0.stmt with
   | none =>
     rw [rowStmt_none move]
@@ -142,7 +142,7 @@ theorem back_found {m : PartMove} {s : Tree} (b : Back s0 m s) {q : String} {c :
 
 /-- A part move replaces the parts of a `let` that hold its operand, each by one
 of the same production. -/
-theorem let_moved {scope : List (String × String)} {t : Tree} {m : PartMove} (R : Root t)
+theorem let_moved {scope : List (String × String)} {t : Tree} {m : PartMove} (R : RootTypes.Root t)
     (moves : partMove? scope t = some m) (is : t.prod = "let_stmt") :
     ∃ g : Tree → Tree, m.stmt = .node "let_stmt" (t.kids.map g) ∧ (∀ k, (g k).prod = k.prod) ∧
       ∀ k, (k.prod == "call") = false → letRights.contains k.prod = false → (k.prod == "place") = false → g k = k := by
@@ -201,15 +201,15 @@ theorem form_moved {g : Tree → Tree} (prods : ∀ k, (g k).prod = k.prod)
         simp [formOf, path]
 
 /-- The row's statement destructures a place where the source's does. -/
-theorem row_apart (derived : Each Derived s0.stmt) (kind : s0.stmt.prod = "let_stmt") {p : Tree}
+theorem row_apart (derived : Each RootTypes.Derived s0.stmt) (kind : s0.stmt.prod = "let_stmt") {p : Tree}
     (mem : p ∈ s0.stmt.kids) (place : p.prod = "place") :
-    testKind? (rowStmt fn pos s0) = none ∧ formOf (rowStmt fn pos s0) = some ("let_stmt", "destructure") ∧
-      ∃ q, (rowStmt fn pos s0).kids.find? (·.prod == "place") = some q := by
+    testKind? (RootTypes.rowStmt fn pos s0) = none ∧ formOf (RootTypes.rowStmt fn pos s0) = some ("let_stmt", "destructure") ∧
+      ∃ q, (RootTypes.rowStmt fn pos s0).kids.find? (·.prod == "place") = some q := by
   have root := root_of derived
   have whole : s0.stmt = .node "let_stmt" s0.stmt.kids := by
     obtain ⟨ks, eq⟩ := node_of kind (by decide)
     rw [eq] <;> rfl
-  obtain ⟨g, shape, prods, same⟩ : ∃ g : Tree → Tree, rowStmt fn pos s0 = .node "let_stmt" (s0.stmt.kids.map g) ∧
+  obtain ⟨g, shape, prods, same⟩ : ∃ g : Tree → Tree, RootTypes.rowStmt fn pos s0 = .node "let_stmt" (s0.stmt.kids.map g) ∧
       (∀ k, (g k).prod = k.prod) ∧
       ∀ k, (k.prod == "call") = false → letRights.contains k.prod = false → (k.prod == "place") = false → g k = k := by
     cases moves : partMove? (scopeAt fn pos) s0.stmt with
@@ -267,9 +267,9 @@ private theorem apart_off (rd : ActReads σ) (fuel : Nat) (stands : stmtAt fn.bo
 /-- No edge goes to phase 1 of a destructuring. -/
 theorem apart_never {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) (live : e.exit = none)
     (one : e.dst.phase = 1) (hs : stmtAt fn.body e.dst.pos = some s0) (kind : s0.stmt.prod = "let_stmt")
-    (test : testKind? (rowStmt fn e.dst.pos s0) = none) {k : String}
-    (form : formOf (rowStmt fn e.dst.pos s0) = some (k, "destructure")) {p : Tree}
-    (target : (rowStmt fn e.dst.pos s0).kids.find? (·.prod == "place") = some p) : False := by
+    (test : testKind? (RootTypes.rowStmt fn e.dst.pos s0) = none) {k : String}
+    (form : formOf (RootTypes.rowStmt fn e.dst.pos s0) = some (k, "destructure")) {p : Tree}
+    (target : (RootTypes.rowStmt fn e.dst.pos s0).kids.find? (·.prod == "place") = some p) : False := by
   rcases (symEdges_land prm sp src e he live).result one with bad | bad | ⟨same, first⟩
   · simp [prodAt, hs, kind] at bad
   · simp [prodAt, hs, kind] at bad
