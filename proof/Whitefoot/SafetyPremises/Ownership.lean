@@ -1,5 +1,4 @@
 import Whitefoot.SafetyPremises.Common
-import Whitefoot.Unlaunched
 
 namespace Kernel
 
@@ -16,18 +15,6 @@ stays open, since a certified loop names its place by a text alone. -/
 def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams σ) (fns : List SourceFn)
     (loops : List (CertifiedLoop Q)) : Prop :=
   ∀ l ∈ loops, ∃ f ∈ fns, ∃ x ∈ statementsOf f, ∃ c, sp.separation f x.1 = some c ∧ l.steps = c.steps
-
-/-- What the safety theorem takes of an execution that launches a parallel group,
-in place of what it proves of every other from chapter 7: no strand is stuck
-for a reason of typing, the values chapter 9's nodes dispatch on are of their
-operands' types, and no strand is stuck where an atomic statement begins or at
-its guard. Chapter 7's relation covers members run in order, and #2253 owes
-these there; after a launch takes a site's permission #2118 owes them. -/
-structure LaunchedRunFacts : Prop where
-  typing : StopsExcluded (P := SourcePt) (R.started src start received) env .typing
-  values : ValuesWellTyped (R.cells src) (R.started src start received) (R.functions src) (w.realization src) env
-  statements : StatementsAreDefined (P := SourcePt) (R.started src start received) env
-  guards : GuardsAreDefined (P := SourcePt) (R.started src start received) env
 
 /-- What chapter 7's statements take (part L4).
 
@@ -121,10 +108,7 @@ structure LaunchedRunFacts : Prop where
 - `afterOverlap`: #2118 owes the ownership stops after the first taken
   launch, including an undefined write by a reduction at the join.
   `OwnershipStepsProgress` excludes the stops up to and including the
-  launch itself.
-- `launched`: what rests on chapter 7's facts in every other execution, of one
-  that launches a parallel group (`LaunchedRunFacts`; #2253 where the members
-  run in order, #2118 after a launch takes a site's permission). -/
+  launch itself. -/
 structure OwnershipPremises : Prop where
   views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
     (R.nodeStates src) w.views
@@ -134,8 +118,6 @@ structure OwnershipPremises : Prop where
     ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
   afterOverlap : RaceFreeRuns (R.started src start received) env →
     OwnershipStopsIn (R.started src start received) env MembersOverlapped
-  launched : RaceFreeRuns (R.started src start received) env → ¬ LaunchesNone (R.started src start received) env →
-    LaunchedRunFacts w src env start received
   counted : RaceFreeRuns (R.started src start received) env →
     RangesCounted (P := SourcePt) (R.started src start received) env
   constants : constantsHeld (R.cells src) (R.bodies src)

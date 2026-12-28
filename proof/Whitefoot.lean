@@ -1587,6 +1587,7 @@ import Whitefoot.SafetyPremises.States
 import Whitefoot.SafetyPremises.Contexts
 import Whitefoot.SafetyPremises.Rows
 import Whitefoot.SafetyPremises.Composition
+import Whitefoot.SafetyPremises.Launched
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition

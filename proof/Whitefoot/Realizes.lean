@@ -2366,7 +2366,13 @@ def follows (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (prev : Node Ty) (pt
     g == fn && decide (j < b.nodes.length) && (prev.succ.contains j || prev.back == some j)
 
 /-- The references installed by the launch are private to the member.
-They refer to whole bindings, with no selector evaluated at the launch. -/
+They refer to whole bindings, with no selector evaluated at the launch.
+
+A group whose statements use a reference variable declared outside it, a
+reference parameter included, is not accepted yet. Its code reads the variable
+in a row before the launch and hands the member its value under the variable's
+own name (`siteRow`, `siteMember`). #2253 owes it where members run in order,
+and #2118 where they overlap. -/
 def arguments (b : Body Ty) (starter : ActId) (args : List (String × Held)) : Bool :=
   decide (args.map Prod.fst).Nodup && args.all fun (x, h) =>
     (b.decl? x).isNone && match h with

@@ -7,7 +7,9 @@ import Whitefoot.SafetyProof.Rows
 # The chapters give the safety statement (part L14)
 
 `ChaptersGiveSafety` combines the chapters for an accepted program under
-the trusted base. `Safety.lean` states the guarantees at the reader.
+the trusted base. It takes the two statements that `Launched.lean` leaves open
+for executions with parallel groups (#2253, #2118). `Safety.lean` states the
+guarantees at the reader.
 `firstCase_realizes` gives realization for one program. The remaining
 constructs are tracked at the premises and in `StopOwner.unmodeled`.
 -/
@@ -18,10 +20,11 @@ open ReadyArrivalsProof
 
 /-- The composition, for every start of the entry the trusted base makes. The
 six statements it takes first are the parts' own, each stated for every
-code, so for the code that carries the start (`Started`). -/
+code, so for the code that carries the start (`Started`). The next two give
+what chapter 7 gives only where no parallel group is launched. -/
 def ChaptersGiveSafety : Prop :=
   OwnershipStepsProgress → CallStepsProgress → StepStaysCovered → ChapterTwelveRaceFree →
-  TypedRowsEnd → FormedRowsEnd →
+  TypedRowsEnd → FormedRowsEnd → InOrderGroupsGiveFacts → OverlappedGroupsGiveFacts →
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env)
     (start : EntryStart) (base : R.TrustedBase permits src env start),
     R.Accepts src → (∃ w : Witness R, ChapterPremises w src env start base.entry.2.formed) →
@@ -39,7 +42,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     (definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
       (R.startOf src start))
     (h : ChapterPremises w src env start received) (plain : start.CallerPlain)
-    (free : RaceFreeRuns (R.started src start received) env) :
+    (free : RaceFreeRuns (R.started src start received) env)
+    (launched : ¬ LaunchesNone (R.started src start received) env → LaunchedRunFacts w src env start received) :
     ∀ m : Machine SourcePt, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
       ∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why) := by
   have inOrder : OwnershipStopsIn (R.started src start received) env NoneTaken :=
@@ -56,7 +60,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     · exact inOrder m s why reach none_
     · exact h.ownership.afterOverlap free m s why reach taken
   have ctx : StopsExcluded (R.started src start received) env .contexts :=
-    contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts h.rows.once free
+    contextStopsExcluded accepts h.ownership choice h.contexts plain h.rows.texts h.rows.once free launched
   -- Chapter 7 types the reads of an execution that launches no parallel group.
   -- Of the others `launched` says what follows from them.
   have typings : StopsExcluded (R.started src start received) env .typing ∧
@@ -66,7 +70,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       letI := R.bodyTypes src
       exact ⟨typingStopsExcluded typedRows h.rows.typed reads,
         valuesWellTyped_of typedRows h.rows.typed reads (h.calls.realizes free) rfl⟩
-    · have rest := h.ownership.launched free never
+    · have rest := launched never
       exact ⟨rest.typing, rest.values⟩
   intro m reach s why stuck
   cases owner : stuckOwner why with
@@ -100,15 +104,22 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
-  intro owned progress covered races typedRows formedRows R src permits env start base accepts ⟨w, h⟩
+  intro owned progress covered races typedRows formedRows ordered overlapped R src permits env start base accepts ⟨w, h⟩
   have plain : start.CallerPlain := by
     obtain ⟨_, _, typed, _⟩ := base.entry.2.typed
     exact typed.callerPlain
   have choice : PermittedLaunches (R.started src start base.entry.2.formed) env (R.judges src) (R.views src)
       (Machine.start (R.started src start base.entry.2.formed)) := permittedLaunches_started base.choice
   have free := racesExcluded races choice h.contexts plain
+  have launched : ¬ LaunchesNone (R.started src start base.entry.2.formed) env →
+      LaunchedRunFacts w src env start base.entry.2.formed := fun some_ => by
+    by_cases taken : ∃ m : Machine SourcePt, Reaches (R.started src start base.entry.2.formed) env
+        (Machine.start (R.started src start base.entry.2.formed)) m ∧ MembersOverlapped m
+    · exact overlapped R src permits env start base w accepts h free some_ taken
+    · exact ordered R src permits env start base w accepts h free some_ fun m reach =>
+        (memberKinds m).resolve_right fun over => taken ⟨m, reach, over⟩
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
-  · have moves := stuckExcluded owned progress covered typedRows formedRows accepts choice base.supplied base.definitions h plain free m
+  · have moves := stuckExcluded owned progress covered typedRows formedRows accepts choice base.supplied base.definitions h plain free launched m
       (reaches_started.mpr reach) s why
     rwa [stepStrand_started] at moves
   intro ms ex none_ x hx source

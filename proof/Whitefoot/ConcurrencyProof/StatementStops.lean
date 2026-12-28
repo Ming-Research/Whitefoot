@@ -25,9 +25,9 @@ lies at a binding, a constant or a root a reference may select
 is stuck for (`guardStops_never`).
 
 Both are said of an execution that launches no parallel group
-(`Realized.MemberFree`). #2253 owes them where members run in order, and #2118
-after a launch takes a site's permission
-(`OwnershipPremises.launched`).
+(`Realized.MemberFree`). #2253 owes them where members run in order
+(`InOrderGroupsGiveFacts`), and #2118 where a launch takes a site's permission
+(`OverlappedGroupsGiveFacts`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine and part L4's relation.
