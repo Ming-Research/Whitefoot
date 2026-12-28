@@ -73,18 +73,20 @@ A row's acts are no premise: `RowTakesActs` takes this statement. -/
 def OthersAndAtomic : Prop := StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src env _ m prior =>
   OthersKeep R src env m prior
 
-/-- Where a strand waits at an atomic statement whose object no other
-strand holds, the object's state is a value of the type the statement's act
-gives it, and satisfies the invariants that type carries. The act adds both
-to the state at the block's entry, and `ObjectStatesHold` speaks of the type
-the object was made with, or has in a typing of the start. -/
+/-- The exclusion check made before the guard can read any target. -/
+def TargetsAvailable (m : Machine SourcePt) (s : StrandId) (os : List ObjId) : Prop :=
+  ∀ y ∈ m.strands, y.id ≠ s → ∀ i ∈ os, i ∉ y.holding
+
+/-- When every target is available, each opening act gets the value and
+invariants of the object its binding points to. Aliases share one holding. -/
 def GuardedStates (R : Reader) (src : SourceProgram) (m : Machine SourcePt) : Prop :=
-  ∀ s f st callers o header seen next, m.strand? s = some st → st.pending = [] →
-  st.mode = .atomic o header seen next → st.frames = f :: callers →
-  (∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) →
+  ∀ s f st callers primary header seen next, m.strand? s = some st → st.pending = [] →
+  st.mode = .atomic primary header seen next → st.frames = f :: callers →
+  TargetsAvailable m s (header.held primary) →
   ∀ st0 acts root ver ty site, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     Act.atomic root ver ty site ∈ acts →
-    ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w) ∧
+    ∃ o ∈ header.held primary, Reader.BoundObject m.store f.act o root ∧
+      ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w) ∧
       typedHeld (R.setting src) (.owned w) ty = true ∧
       ∀ k ∈ (R.setting src).carries ty,
         Holds (R.setting src).toRelSetting

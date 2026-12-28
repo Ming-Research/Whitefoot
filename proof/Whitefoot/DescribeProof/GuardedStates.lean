@@ -1,0 +1,391 @@
+import Whitefoot.ConcurrencyProof.GuardPoints
+import Whitefoot.SourceRowsProof
+import Whitefoot.DescribeProof.EndedStates
+import Whitefoot.DescribeProof.Forms.Waiting
+import Whitefoot.DescribeProof.ListedActs
+import Whitefoot.DescribeProof.ObjectSites
+import Whitefoot.DescribeProof.Others.Begun
+import Whitefoot.DescribeProof.UnheldStates
+import Whitefoot.OwnProofs.AtomicBegins
+import Whitefoot.DescribeProof.ObjectsMade
+
+/-!
+# The state a waiting atomic statement will read is of its type (#2011)
+
+A strand that waits at an atomic statement began it at a row whose binding chapter
+7's body declares a reference to the one type every creation of the object gave it
+(`row_type`), and the statement's act gives the state a type the reader's map gives
+that type (`begun_type`). Where no other strand holds the object, the machine before
+was described, and one of these holds there:
+
+- no strand held the object: the state met its type since the object was made or
+  brought (`ObjectStatesHold`), and the step left it so (`stateMeets_step`);
+- a strand let go of it in the step: the statement that ended left it as its own
+  type asks (`ended_state`), which the map gives the same type.
+
+So the state is a value of the statement's type and meets what that type carries
+(`guardedStatesTyped`) [SHARE-2, SHARE-3, INV-2].
+-/
+
+namespace Kernel
+
+open ReadyArrivalsProof
+
+namespace DescribeProof
+namespace GuardedStates
+
+open Others Began FormsProof ObjectRoots AtomicPoints AtomicWaits EndedStates ObjectsMade
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+
+/-- The execution to `m` made or brought the object as one whose state has chapter 7's
+type `t`. -/
+abbrev Typed (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (o : ObjId) (t : R.BodyTy) : Prop :=
+  CreatedAs (R.started src start received) env (R.bodies src) w.nodeOf m o t
+
+theorem typed_along {w : Witness R} {m n : Machine SourcePt} {o : ObjId} {t : R.BodyTy}
+    (path : Reaches (R.started src start received) env m n) (h : Typed w src env start received m o t) :
+    Typed w src env start received n o t := by
+  induction path with
+  | refl => exact h
+  | step _ _ _ _ first _ ih => exact ih (CreatedAs.later h first)
+
+/-- The object is recorded at `n`, where it has the one type `own`. -/
+structure OneType (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (n : Machine SourcePt) (o : ObjId) (own : R.BodyTy) : Prop where
+  there : n.obj? o ≠ none
+  typed : Typed w src env start received n o own
+  one : ∀ t, Typed w src env start received n o t → t = own
+
+/-- Two machines of one execution give an object one type. -/
+theorem OneType.same {w : Witness R} {m n n' : Machine SourcePt} {prior later later' : List (Machine SourcePt)} {o : ObjId}
+    {own own' : R.BodyTy} (ex : Execution (R.started src start received) env (m :: prior))
+    (sub : (n :: later) <:+ (m :: prior)) (sub' : (n' :: later') <:+ (m :: prior))
+    (h : OneType w src env start received n o own) (h' : OneType w src env start received n' o own') : own = own' := by
+  rcases Nat.le_total later.length later'.length with le | le
+  · exact h'.one own (typed_along (reaches_between later' n' (execution_suffix _ n' later' ex sub')
+      (List.suffix_of_suffix_length_le sub sub' (by simpa using le))) h.typed)
+  · exact (h.one own' (typed_along (reaches_between later n (execution_suffix _ n later ex sub)
+      (List.suffix_of_suffix_length_le sub' sub (by simpa using le))) h'.typed)).symm
+
+/-- A row that begins an atomic statement on an object is the first of the statement,
+and the map gives the statement's state type the object's one type. -/
+theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {n : Machine SourcePt}
+    {later : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received n later)
+    (described : R.Described src env start (n :: later)) {s : StrandId} {f : Frame SourcePt} (ready : Ready n s f)
+    {x : Strand SourcePt} (look : n.strand? s = some x) {store : Store} {evs : List RowEvent} {o : ObjId} {hd : Atomic}
+    {next : SourcePt} (row : execRow x.reach (Code.rowAt (R.code src) f.point f.act) n.store [] =
+      .ok store evs (.atomicBegin o hd next))
+    {st0 : State (R.setting src)} {acts : List (Act (R.setting src))}
+    {root ver site : String} {ty : (R.setting src).Ty}
+    (transfer : (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (act : Act.atomic root ver ty site ∈ acts) :
+    ∃ i own, i ∈ hd.held o ∧ Reader.BoundObject store f.act i root ∧
+      OneType w src env start received n i own ∧ R.ownType src ty = some own := by
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered free so described ready
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached so.execution) ready) row)
+  have reach := newest_reached so.execution
+  obtain ⟨owned, agreed⟩ := owned_reached h free reach
+  obtain ⟨live, y, found, going, owes, run, callers, stack⟩ := id ready
+  obtain rfl := Option.some.inj (look.symm.trans found)
+  have staged : AtomicPoints.Staged (R.source src) f.point := by
+    have tops := (keeps h covered free later n so x (List.mem_of_find?_eq_some look)).tops
+    rw [run, stack, targets_run] at tops
+    exact tops.staged _ List.mem_cons_self
+  obtain ⟨phase, atomic⟩ := (ready_turns h covered free so described ready staged _ ⟨x.reach, n.store, store, evs, row⟩).first
+    o hd next rfl
+  have atomic := atomic fn H.fn_
+  have kind : s0.stmt.prod = "atomic_stmt" := by
+    unfold AtomicAt Formed.prodAt at atomic
+    rw [H.stands] at atomic
+    exact Option.some.inj atomic
+  have plain : x.reach.redirect = [] := by
+    have none_ : x.redirect = [] :=
+      ((reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some look)).redirect
+    unfold Strand.reach
+    split <;> exact none_
+  obtain ⟨z, target, targets, rfl⟩ :=
+    ListedActs.atomic_act h.accepts h.reads h.laws H.mem H.named H.caller H.stands kind phase transfer act
+  have source := row
+  rw [H.source_of_non_goto row (by rintro _ eq; cases eq)] at source
+  obtain ⟨ws, ⟨_, _, _, _, writes, _⟩, recorded, _⟩ :=
+    binds_written plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) source
+  obtain ⟨v, member⟩ := writes _ targets
+  obtain ⟨a, mem, write, atPlace⟩ := recorded _ member
+  obtain ⟨k, j, b, y, i, point, body, place, held, bound, ⟨walk, walked⟩, ⟨own, typed⟩, one⟩ :=
+    AtomicBegins.declared (R := w.realized src env start received) owned agreed
+      ⟨reach, live, look, owes, run, callers, stack⟩ stack row
+      (p := Place.binding f.act (binderName z (f.point.pos ++ [0]))) ⟨a, mem, by rw [write]; decide, atPlace⟩
+  obtain rfl : binderName z (f.point.pos ++ [0]) = y := (Root.binding.inj (congrArg Place.root place)).2
+  have there : n.obj? i ≠ none := by
+    have some_ := (counted h free reach live).registry.registered i walk walked
+    exact fun none_ => by
+      rw [none_] at some_
+      cases some_
+  have own_ := one own typed
+  refine ⟨i, own, held, ?_, ⟨there, typed, fun t created => ?_⟩, ?_⟩
+  · unfold Reader.BoundObject
+    rw [show referentBinding (rootOf f.point.pos z) = some (binderName z (f.point.pos ++ [0])) from
+      referentBinding_referentName _]
+    exact bound
+  · have other := (one t created).symm.trans own_
+    exact (Prod.mk.inj (Option.some.inj other)).1
+  · obtain ⟨rootTy, pageTy, pages, given, matches_⟩ := h.bindings fn H.mem f.point k j b H.named point body
+    obtain ⟨pre, post, rfl⟩ := List.append_of_mem act
+    have is := act_typed h.accepts h.reads h.laws H.mem (mem_bodyPositions H.stands) H.stands kind targets H.named transfer
+    obtain ⟨t, root, refers⟩ := Option.bind_eq_some_iff.1 (is rootTy pageTy ⟨pages, given⟩)
+    have m := matches_ _ t own .ref root own_
+    dsimp only at m
+    rw [refers] at m
+    exact m
+
+/-- The type of the waiting statement's opening act maps to the object's
+unique creation type. -/
+theorem begun_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+    {f : Frame SourcePt} {st : Strand SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic}
+    {seen : List (Held × Nat)} {next : SourcePt} (look : m.strand? s = some st) (mode : st.mode = .atomic o hd seen next)
+    (frames : st.frames = f :: callers) {st0 : State (R.setting src)} {acts : List (Act (R.setting src))}
+    {root ver site : String} {ty : (R.setting src).Ty}
+    (transfer : (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (act : Act.atomic root ver ty site ∈ acts) :
+    ∃ i made earlier own, i ∈ hd.held o ∧ Reader.BoundObject m.store f.act i root ∧
+      (made :: earlier) <:+ prior ∧ OneType w src env start received made i own ∧
+      R.ownType src ty = some own := by
+  obtain ⟨made, earlier, x, f', callers', store, evs, sub, ready, found, ran, eq, ⟨after, sub1, step⟩, idle⟩ :=
+    waited prior m so.execution st seen look mode
+  rw [frames] at eq
+  obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+  have before := soFar_before so sub
+  obtain ⟨i, own, held, bound, one, mapped⟩ :=
+    row_type h covered free before (so.before _ sub) ready found ran.row transfer act
+  refine ⟨i, made, earlier, own, held, ?_, sub, one, mapped⟩
+  obtain ⟨stored, st1, callers1, look1, going1, pend1, mode1, frames1⟩ := begins_after ready found ran.row step
+  have since := (waiting_since (R := w.realized src env start received) (fun _ => owned_reached h free)
+    look1 going1 pend1 mode1 frames1 prior m so.execution sub1 fun n rest sub' longer k =>
+      idle n rest (sub'.trans (List.suffix_cons _ _)) (by simp only [List.length_cons] at longer; omega) k).2.1
+  have sid := ready_id h free (newest_reached before.execution) ready
+  unfold Reader.BoundObject at bound ⊢
+  cases key : referentBinding root with
+  | none => rw [key] at bound; cases bound
+  | some name =>
+    rw [key] at bound
+    have kept := since.root (.binding f.act name) sid
+    rw [stored] at kept
+    change m.store.root? (.binding f.act name) = _
+    exact kept.trans bound
+
+theorem bound_unique {store : Store} {act : ActId} {root : String} {i j : ObjId}
+    (a : Reader.BoundObject store act i root) (b : Reader.BoundObject store act j root) : i = j := by
+  unfold Reader.BoundObject at a b
+  cases a.symm.trans b
+  rfl
+
+/-- A state that meets a type meets each other type the map gives the same. -/
+theorem meets_other {sp : SourceStateParams (R.setting src)} {tc : TypeCells R.BodyTy}
+    (types : TypesMatch sp tc (R.ownType src)) {m : Machine SourcePt} {o : ObjId} {t u : (R.setting src).Ty}
+    {own : R.BodyTy} (ht : R.ownType src t = some own) (hu : R.ownType src u = some own)
+    (met : R.StateMeets src m o t) : R.StateMeets src m o u := fun unheld =>
+  ⟨(met unheld).1, fun v there =>
+    let ⟨typed, invariants⟩ := (met unheld).2 v there
+    ⟨types.typed t u own ht hu v typed, types.invariants t u own ht hu _ _ _ _ invariants⟩⟩
+
+/-- An object recorded at `m` meets every type mapped to its creation type. -/
+theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (described : R.Described src env start (m :: prior)) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {o : ObjId} {own : R.BodyTy} (sub : (made :: earlier) <:+ (m :: prior))
+    (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own) :
+    R.StateMeets src m o ty := by
+  have reach := newest_reached so.execution
+  obtain ⟨owned, _⟩ := owned_reached h free reach
+  have inv : ∀ n later, (n :: later) <:+ (m :: prior) → OtherStep.Inv n := fun n later sub =>
+    OtherStep.Inv.path (newest_reached (execution_suffix _ n later so.execution sub)) (OtherStep.Inv.start _)
+  have there : m.obj? o ≠ none := stays (reaches_between prior m so.execution sub) (inv made earlier sub) one.there
+  rcases born (R := w.realized src env start received) (Realized.run_realizes.mp owned.1) prior m so.execution there with began |
+      ⟨n, n', later, s, within, absent, here, step, st, f, store, es, k, walk, v, d, next, run, row, _⟩
+  · -- One of the start.
+    obtain ⟨ob, found⟩ := Option.ne_none_iff_exists'.1 began
+    obtain ⟨i, x, rfl, get, _⟩ := Machine.start_obj?_some found
+    have get : start.objects[i]? = some x := get
+    obtain ⟨objectTy, gives, meets⟩ := h.started
+    have shared := ((StartState.realized (R := (w.realized src env start received).run) owned.1).objects i x get).1
+    refine described.2.brought m rfl objectTy (fun m1 mem s1 g i1 brought waits => ?_) meets i x ty get shared ?_
+    · obtain ⟨st1, callers, primary, hd, seen, next, look, _, mode, frames, _⟩ := waits
+      obtain ⟨before, after, eq⟩ := List.append_of_mem mem
+      have at1 : (m1 :: after) <:+ (m :: prior) := ⟨before, eq.symm⟩
+      have so1 : DescribedSoFar (R := R) src env start received m1 after := by
+        rcases List.suffix_cons_iff.1 at1 with same | shorter
+        · cases same
+          exact so
+        · exact soFar_before so shorter
+      intro st0 acts transfer root ver ty1 site act bound
+      obtain ⟨j, _, _, own1, _, named, _, one1, type1⟩ := begun_type h covered free so1 look mode frames transfer act
+      obtain rfl := bound_unique named bound
+      obtain ⟨x1, get1⟩ := Option.isSome_iff_exists.1 brought
+      rw [type1, ← one1.one (objectTy i1) (.inl ⟨i1, x1, rfl, get1, gives i1 x1 get1⟩)]
+    · rw [type, ← one.one (objectTy i) (.inl ⟨i, x, rfl, get, gives i x get⟩)]
+  · -- One a row of the execution made.
+    have step : stepBy (R.started src start received) env n s = some n' := step
+    have before : (n :: later) <:+ prior := by
+      have sub' := (List.suffix_cons n' (n :: later)).trans within
+      rcases List.suffix_cons_iff.1 sub' with same | shorter
+      · have sizes := within.length_le
+        rw [← same] at sizes
+        simp only [List.length_cons] at sizes
+        omega
+      · exact shorter
+    obtain ⟨_, live, look, owes, mode, callers, frames⟩ := id run
+    have ready : Ready n s f := by
+      obtain ⟨_, _, took⟩ := stepBy_next step
+      obtain ⟨_, ⟨st', look', going⟩, _⟩ := stepStrand_next_shape took
+      obtain rfl := Option.some.inj (look.symm.trans look')
+      exact ⟨live, st, look, going, owes, mode, callers, frames⟩
+    obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered free (soFar_before so before) (so.before _ before) ready
+      (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached (soFar_before so before).execution) ready) row)
+    obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
+    have creates : CreationsWalkTheirType (R.started src start received) env (R.cells src) (R.bodies src) w.nodeOf := by
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := owned.1
+      exact all.1
+    obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ := creates n s st f store es k walk v d next run row
+    have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
+    have path : Reaches (R.started src start received) env n' made := by
+      rcases Nat.lt_or_ge later.length earlier.length with lt | le
+      · exact reaches_between earlier made (execution_suffix _ made earlier so.execution sub)
+          (List.suffix_of_suffix_length_le within sub (by simp only [List.length_cons]; omega))
+      · have sub' := before.trans (List.suffix_cons m prior)
+        exact absurd absent (stays (reaches_between later n (execution_suffix _ n later so.execution sub')
+          (List.suffix_of_suffix_length_le sub sub' (by simp only [List.length_cons]; omega))) (inv made earlier sub)
+            one.there)
+    have eq : o = (f.origin, (n.counts f.origin).creations) := by assumption
+    obtain rfl := one.one t (.inr ⟨n, n', s, st, f, store, es, k, walk, v, d, next, g, j, b, node, y, from_, run, row,
+      point, body, at_, last, eq, step, path⟩)
+    refine described.2.made m rfl o f.point acts x st0 ty1
+      ⟨later.length, n, n', s, f, place_of ((List.suffix_cons _ _).trans within), place_of within, absent,
+        Option.isSome_iff_ne_none.2 here, ?_, ready, rfl⟩ listed H.state typed t ty type1 type
+    exact (stepBy_started (R.started src start received) env n s).symm.trans step
+
+/-- Every object a strand of a reached machine holds or waits for lives. -/
+theorem all_live {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) :
+    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.started src start received) env (m :: prior) →
+      HeldLive.All m
+  | [], m, ex => by
+    have start_ : m = Machine.start (R.started src start received) := ex
+    rw [start_]
+    exact .initial _
+  | m0 :: before, m, ex => by
+    obtain ⟨⟨_, step⟩, earlier⟩ := execution_tail ex
+    have reach := newest_reached earlier
+    exact (all_live h free before m0 earlier).step (OtherStep.Inv.path reach (OtherStep.Inv.start _))
+      (counted h free reach (running_of_stepAt step)).counted step
+
+end GuardedStates
+end DescribeProof
+
+open DescribeProof DescribeProof.GuardedStates DescribeProof.Others DescribeProof.Began FormsProof DescribeProof.EndedStates
+  DescribeProof.ObjectsMade in
+/-- #2011: the state a waiting atomic statement will read, no other strand holding the
+object, is of the statement's type and meets what the type carries. -/
+theorem guardedStatesTyped : GuardedStatesTyped := by
+  intro covered _ _ R w permits src env start received h free m prior so s f st callers primary header seen next look owes mode
+    frames alone st0 acts root ver ty site transfer act
+  have reach := newest_reached so.execution
+  obtain ⟨owned, _⟩ := owned_reached h free reach
+  have mem := List.mem_of_find?_eq_some look
+  have shapes := (reached_inv1 owned.1 owned.2.2.1).1
+  -- A strand that waits holds nothing, so no strand holds the object.
+  have holds : st.holding = [] := by
+    rcases (shapes.2.2 st mem).mode with run | ⟨_, _, _, _, _, other, _⟩ | ⟨_, _, _, _, _, _, _, _, none_, _⟩ |
+        ⟨_, _, _, _, _, _, _, other⟩
+    · rw [mode] at run
+      cases run
+    · rw [mode] at other
+      cases other
+    · exact none_
+    · rw [mode] at other
+      cases other
+  obtain ⟨o, made, earlier, own, held, bound, sub, one, type⟩ := begun_type h covered free so look mode frames transfer act
+  refine ⟨o, held, bound, ?_⟩
+  have unheld : ∀ y ∈ m.strands, o ∉ y.holding := by
+    intro y hy
+    by_cases same : y.id = s
+    · have found := strand?_of_nodup shapes.1 hy
+      rw [same, look] at found
+      obtain rfl := Option.some.inj found
+      rw [holds]
+      exact List.not_mem_nil
+    · exact alone y hy same o held
+  cases prior with
+  | nil => exact absurd (List.suffix_nil.1 sub) (List.cons_ne_nil _ _)
+  | cons m0 before =>
+    obtain ⟨⟨from_, step⟩, earlier_⟩ := execution_tail so.execution
+    have reach0 := newest_reached earlier_
+    have so0 := soFar_before so (List.suffix_refl _)
+    have described0 := so.before _ (List.suffix_refl _)
+    have inv0 : OtherStep.Inv m0 := OtherStep.Inv.path reach0 (OtherStep.Inv.start _)
+    have there0 : m0.obj? o ≠ none := stays (reaches_between before m0 earlier_ sub)
+      (OtherStep.Inv.path (newest_reached (execution_suffix _ made earlier earlier_ sub)) (OtherStep.Inv.start _)) one.there
+    have met : R.StateMeets src m o ty := by
+      by_cases unheld0 : ∀ y ∈ m0.strands, o ∉ y.holding
+      · exact UnheldStates.stateMeets_step h free reach0 step unheld0 there0
+          (recorded_meets h covered free so0 described0 sub one type)
+      · obtain ⟨y, hy, held⟩ : ∃ y ∈ m0.strands, o ∈ y.holding := by
+          refine Classical.byContradiction fun none_ => unheld0 fun y hy held => none_ ⟨y, hy, held⟩
+        obtain ⟨s0, g, fn, b, t, x, target, ty1, ready0, E⟩ := ended_state h covered free so0 described0 step hy held unheld
+        -- The statement that ended began on the object at its one type.
+        obtain ⟨n, rest, k, _, _, _, _, within, ⟨_, _, _, _, _, _, found, _, mode, frames, _⟩, bound0, edge, atomic⟩ :=
+          E.waited h covered free so0 ready0
+        obtain ⟨i, _, _, _, _, named, sub', one', type'⟩ := begun_type h covered free (soFar_before so within)
+          found mode frames edge atomic
+        obtain rfl := bound_unique named bound0
+        obtain rfl := OneType.same earlier_ sub (sub'.trans ((List.suffix_cons _ _).trans within)) one one'
+        exact meets_other h.types type' type E.met
+    obtain ⟨live, value⟩ := met unheld
+    obtain ⟨ob, found, alive⟩ := all_live h free _ m so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun, held]))
+    -- Source guards have no word to read first. The guard fit therefore
+    -- witnesses a state root, which the registry assigns only to shared objects.
+    have words := (GuardPoints.noWords (c := R.started src start received)
+      (siteCode_guardsNameNoWord (R.code src)) reach look mode).1
+    have atGuard : ∀ {n}, Reaches (R.started src start received) env
+        (Machine.start (R.started src start received)) n → n.ended = none → n.strands = m.strands →
+        HandleMoves.Shared n o := by
+      intro n path running strands
+      have fit := (owned_reached h free path).1.known.contents.guardFit running Realized.run_calm st (strands.symm ▸ mem)
+      have no : ((header.held primary).any fun i =>
+          n.strands.any fun x => x.id != st.id && x.holding.contains i) = false := by
+        rw [strands, List.any_eq_false]
+        intro i hi busy
+        obtain ⟨y, hy, hit⟩ := List.any_eq_true.mp busy
+        rw [ExitOthers.strand_id look] at hit
+        obtain ⟨other, holds⟩ := Bool.and_eq_true_iff.mp hit
+        exact alone y hy (by simpa using other) i hi (by simpa using holds)
+      unfold guardStateFit at fit
+      simp only [owes, mode, words, List.getElem?_nil, Option.isSome_none, no, Bool.false_or] at fit
+      split at fit
+      · obtain ⟨⟨x, p⟩, _, hits⟩ := List.any_eq_true.mp (List.all_eq_true.mp fit o held)
+        have hit := (Bool.and_eq_true_iff.mp hits).2
+        split at hit
+        · obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (CountControls.state_there hit)
+          exact (counted h free path running).registry.state .shared o v root
+        · cases hit
+      · cases fit
+    have shared : ob.kind = .shared := by
+      by_cases running : m.ended = none
+      · obtain ⟨_, there, shared⟩ := atGuard reach running rfl
+        obtain rfl := Option.some.inj (found.symm.trans there)
+        exact shared
+      have previous := running_of_stepAt step
+      obtain ⟨ob0, found0, shared0⟩ := atGuard reach0 previous (AtomicPoints.ending_strands step previous running).symm
+      have life := (OtherStep.Inv.step inv0 step).life o
+      rw [found0, found] at life
+      exact life.1.trans shared0
+    obtain ⟨v, get⟩ := live ob found shared alive
+    obtain ⟨typed, invariants⟩ := value v get
+    exact ⟨v, get, typed, invariants⟩
+
+end Kernel

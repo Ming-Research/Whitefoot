@@ -29,13 +29,38 @@ namespace DescribeProof.Began
 
 open AtomicInside CallProof Home Others StrandLocal Opening DescribeProof.Formed
 
+/-- Keep the actual row store as well as membership in the deduplicated
+holding list. The binding may be reassigned inside the block. -/
+def Bound (c : SiteCode) (ms : List (Machine SourcePt)) (a : ActId) (b : SPos) (x : String) (i : ObjId) : Prop :=
+  ∃ os store, LastBeganWith c ms a b os store ∧ i ∈ os ∧
+    store.get? (Place.binding a (binderName x (b ++ [0]))) = some (.ref ⟨.state i, []⟩)
+
+section
+variable {c : SiteCode} {ms : List (Machine SourcePt)} {a : ActId} {b : SPos} {x : String} {i : ObjId}
+
+theorem Bound.named (h : Bound c ms a b x i) : Named c ms a b i := by
+  obtain ⟨os, store, last, held, _⟩ := h
+  exact ⟨os, ⟨store, last⟩, held⟩
+
+theorem Bound.more {m : Machine SourcePt} (h : Bound c ms a b x i) (away : ¬ AtBegin m a b) :
+    Bound c (m :: ms) a b x i := by
+  obtain ⟨os, store, last, held, get⟩ := h
+  exact ⟨os, store, last.more away, held, get⟩
+
+theorem Bound.over {later : List (Machine SourcePt)} (h : Bound c ms a b x i) (sub : ms <:+ later)
+    (away : ∀ n rest, (n :: rest) <:+ later → ms.length ≤ rest.length → ¬ AtBegin n a b) :
+    Bound c later a b x i := by
+  obtain ⟨os, store, last, held, get⟩ := h
+  exact ⟨os, store, last.over sub away, held, get⟩
+end
+
 /-! ## Lists of opened places -/
 
 private theorem opened_binding {store : Store} {act : ActId} {pos : SPos} {x : String} {target : Tree}
     {ts : List (String × Tree)} {objects : List ObjId}
     (refers : ∀ z ∈ ts, ∃ i ∈ objects, referredPlace store act (openedAt pos z.1).2 = some ⟨.state i, []⟩)
     (mem : (x, target) ∈ ts) (os : List (String × Place)) :
-    ∃ i ∈ objects, (openedAfter store act (ts.map fun z => openedAt pos z.1) os).lookup
+    ∃ i ∈ objects, referredPlace store act (openedAt pos x).2 = some ⟨.state i, []⟩ ∧ (openedAfter store act (ts.map fun z => openedAt pos z.1) os).lookup
       (openedAt pos x).1 = some ⟨.state i, []⟩ := by
   let pairs := ts.map fun z => openedAt pos z.1
   let place := fun r => (referentBinding r).bind (referredPlace store act)
@@ -48,7 +73,7 @@ private theorem opened_binding {store : Store} {act : ActId} {pos : SPos} {x : S
   have hit : pairs.any (·.1 == (openedAt pos x).1) = true :=
     List.any_eq_true.mpr ⟨openedAt pos x, List.mem_map.mpr ⟨(x, target), mem, rfl⟩, beq_self_eq_true _⟩
   obtain ⟨i, held, eq⟩ := refers _ mem
-  refine ⟨i, held, (Arrivals.opened_many bound os _).trans ?_⟩
+  refine ⟨i, held, eq, (Arrivals.opened_many bound os _).trans ?_⟩
   rw [ite_eq_left hit]
   simpa only [place, openedAt, referentBinding_referentName, Option.bind_some] using eq
 
@@ -95,7 +120,8 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
     {fn : SourceFn} (found : (R.source src).fn? g.point.fn = some fn) (caller : g.point.caller = none) {t : Tree}
     (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt") (phase : g.point.phase = 0) :
     ∃ o hd n, ctl = .atomicBegin o hd n ∧ ∀ z ∈ atomicTargets t.stmt, ∃ i ∈ hd.held o,
-      referredPlace m.store g.act (openedAt g.point.pos z.1).2 = some ⟨.state i, []⟩ := by
+      referredPlace m.store g.act (openedAt g.point.pos z.1).2 = some ⟨.state i, []⟩ ∧
+        store.get? (Place.binding g.act (binderName z.1 (g.point.pos ++ [0]))) = some (.ref ⟨.state i, []⟩) := by
   have good : ∀ n, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
       (w.realized src env entryStart received).run.Reached n ∧ (w.realized src env entryStart received).run.AgreedRun n := fun n reach => owned_reached h free reach
   have made_ := newest_reached (execution_suffix (m :: prior) made earlier ex (left.1.trans (List.suffix_cons m prior)))
@@ -108,7 +134,7 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
   obtain ⟨i, held, eq⟩ := (targets _ hu).2
   change u = _ at eq
   subst u
-  refine ⟨i, held, ?_⟩
+  refine ⟨i, held, ?_, before⟩
   have own := ready_id h free made_ left.2.1
   rw [← code] at row
   obtain ⟨stored, st1, callers, found1, going1, pend1, mode1, frames1⟩ := begins_after left.2.1 running row step
@@ -171,7 +197,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         (target : Tree), (R.source src).fn? f.point.fn = some fn → stmtAt fn.body c = some t →
           t.stmt.prod = "atomic_stmt" → (x, target) ∈ atomicTargets t.stmt → Inside c (f.point.pos, f.point.phase) →
           ∃ r o, recordOf R src (m :: prior) s f.readAct = some r ∧
-            r.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ ∧ Named (R.code src) prior f.act c o := by
+            r.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ ∧ Bound (R.code src) prior f.act c x o := by
   intro N
   induction N with
   | zero =>
@@ -237,7 +263,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         exact own_.symm
       have before_ : Inside c (g.point.pos, g.point.phase) → ∃ o,
           r0.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ ∧
-            Named (R.code src) (m0 :: before) f.act c o := by
+            Bound (R.code src) (m0 :: before) f.act c x o := by
         intro in_
         have short : earlier.length ≤ N := by
           have := left.1.length_le
@@ -281,7 +307,11 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         obtain ⟨o, hd, next, ctl_, refers⟩ := binding_since h free so.execution ready.1 left sub step running G.reach_plain row code
           G.fn_ G.caller G.stands kindG first.2
         rw [opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands first.2 kindG] at opened
-        rw [ownG] at refers
+        have atEntry : ∀ z ∈ atomicTargets sG.stmt, ∃ i ∈ hd.held o,
+            referredPlace m.store f.readAct (openedAt g.point.pos z.1).2 = some ⟨.state i, []⟩ := by
+          intro z hz
+          obtain ⟨i, held, look, _⟩ := refers z hz
+          exact ⟨i, held, ownG ▸ look⟩
         have here : r.opened = openedAfter m.store f.readAct
             ((atomicTargets sG.stmt).map fun z => openedAt g.point.pos z.1) r0.opened := opened
         rcases goes.inside c atomic inside with in_ | ⟨_, same⟩
@@ -298,16 +328,19 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         have same : g.point.pos = c := same
         subst same
         obtain rfl := Option.some.inj (stands.symm.trans G.stands)
-        obtain ⟨i, held, look⟩ := opened_binding refers targets r0.opened
-        refine ⟨r, i, record, by rw [here]; exact look, hd.held o, ?_, held⟩
+        obtain ⟨i, held, ref, look⟩ := opened_binding atEntry targets r0.opened
+        obtain ⟨j, _, ref', value⟩ := refers _ targets
+        rw [ownG] at ref'
+        have eq : i = j := Root.state.inj (Place.mk.inj (Option.some.inj (ref.symm.trans ref'))).1
+        subst j
+        refine ⟨r, i, record, by rw [here]; exact look, ?_⟩
         rw [ctl_, ← code] at row
         rw [← actG]
-        refine (LastBegan.now ⟨g, strand1, store, events, o, hd, next, ?_, rfl, rfl, first.2, ?_, row, rfl⟩).over left.1
-          (by rw [actG]; exact after)
-        · rw [idG]
-          exact left.2.1
-        · rw [idG]
-          exact running
+        have there : Ready made g.act.1 g := by rw [idG]; exact left.2.1
+        have found0 : made.strand? g.act.1 = some strand1 := by rw [idG]; exact running
+        refine Bound.over (ms := made :: earlier) ?_ left.1 (by rw [actG]; exact after)
+        exact ⟨hd.held o, store, LastBeganWith.now ⟨g, strand1, events, o, hd, next,
+          there, rfl, rfl, first.2, found0, row, rfl⟩, held, value⟩
       · have away : prodAt fn1.body g.point.pos = some "atomic_stmt" → g.point.phase ≠ 0 :=
           fun at' zero => first ⟨at', zero⟩
         rw [opens_away h.reads G.mem G.named away] at opened
@@ -337,7 +370,7 @@ theorem placed_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
     (kind : t.stmt.prod = "atomic_stmt") (targets : (x, target) ∈ atomicTargets t.stmt)
     (inside : Inside c (f.point.pos, f.point.phase)) :
     ∃ o, (R.reading src m prior s f).place (openedAt c x).1 = some ⟨.state o, []⟩ ∧
-      Named (R.code src) prior f.act c o := by
+      Bound (R.code src) prior f.act c x o := by
   obtain ⟨r, o, record, place, began⟩ := opened_inside h covered free prior.length prior m (Nat.le_refl _) so s f
     ready fn c t x target found stands kind targets inside
   have record : (R.recordsOf src (m :: prior)).bind (·.get (recordKey s f)) = some r := record
