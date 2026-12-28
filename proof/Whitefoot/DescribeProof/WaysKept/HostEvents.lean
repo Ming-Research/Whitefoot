@@ -196,12 +196,81 @@ theorem delayed_heads {R : Reader} {src : SourceProgram} {env : Env} {start : En
   have invLast := inv_reaches (newest_reached exLast) (inv_start (R.started src start received))
   have path : StepHeads.Path made last := by
     refine StepHeads.reaches_path (suffix_reaches (earlier := earlier) later last exLast ?_) inv
-    exact List.suffix_of_suffix_length_le row.before before (Nat.succ_le_succ after.le)
+    exact List.suffix_of_suffix_length_le row.before before (Nat.succ_le_succ (Nat.le_of_lt after))
   obtain ⟨_, _, _, step⟩ := next_machine ms last later ex (before.trans sub)
     (Nat.lt_of_le_of_lt before.length_le (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) within.length_le))
   exact waiting_heads (held := held) inv invLast path allocated
     (fun {_} on old => called_live h free ex sub row trivial before after (running_of_stepAt step) on old)
     (StackOrder.targetsAt reached root refers) valid bound ((quiet x).trans bound) above
     (hz.imp_left fun ⟨mem, ne⟩ => ⟨mem, covers_lt above ne⟩)
+
+
+/-- Validity can be read at an earlier point of the trace when the
+binding is the same. -/
+private theorem valid_prefix {a b : History} {r : Root} (pre : a.toList <+: b.toList)
+    (same : lastBind b r = lastBind a r) (valid : refValid b r = true) : refValid a r = true := by
+  obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
+  rw [same] at last
+  have size : a.size ≤ b.size := by simpa using pre.length_le
+  obtain ⟨extra, eq⟩ := pre
+  simp only [refValid, refValidWith, same, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid ⊢
+  intro k hk
+  have old := valid k ⟨Nat.lt_of_lt_of_le hk.1 size, hk.2⟩
+  have get : b[k]? = a[k]? := by
+    rw [← Array.getElem?_toList, ← Array.getElem?_toList, ← eq, List.getElem?_append_left (by simpa using hk.1)]
+  rw [get] at old
+  exact old
+
+/-- With no wait the last machine is internal to the step. Split at the
+end of the argument row, before the host begins writing. -/
+theorem host_machine_heads {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {now : Machine SourcePt} (within : (now :: prior) <:+ ms)
+    {act : ActId} {made last : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt} {v : Held} {values : List Held}
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (given : HostGives R src made g strand store fn args writes params v values)
+    (ok : HostWrote (now :: prior) s made earlier g strand store events fn args waits dest writes next v values last)
+    {x : String} {held : Held} (root : made.store.root? (.binding act x) = some held)
+    (valid : refValid last.trace (.binding act x) = true) : HeadsKept made.store last.store held := by
+  have sub := (List.suffix_cons now prior).trans within
+  have quiet := host_quiet h free ex sub row given ok
+  cases waits with
+  | true =>
+    simp only [HostWrote, ↓reduceIte, List.tail_cons] at ok
+    obtain ⟨before, later, _, _, priorEnd, lt, _⟩ := ok
+    exact delayed_heads h free ex within row (later := before :: later) priorEnd (Nat.lt_succ_of_lt lt) root valid
+  | false =>
+    simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at ok
+    obtain ⟨_, _, run⟩ := ok
+    have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+    have reached := (owned_reached h free reach).1
+    have inv := inv_reaches reach (inv_start (R.started src start received))
+    have allocated := inv.acts act (inv.bound act x (by rw [root]; rfl))
+    have rel := (FrameStep.Rel.refl (s := s) inv).row (y := s) row.row
+    have path := StepHeads.Path.of_rel rel
+    have wrote := immediate_writes ((Machine.afterRow_record _ _ _ _).trans inv.record) run
+    obtain ⟨es, trace, _⟩ := wrote.logs
+    have calls : (Control.host fn args false dest writes next).Calls := trivial
+    have first := row_unbound (R := w.realized src env start received) (u := store) reached s
+      (calls_bind_none calls row.row) act
+    have mid := valid_prefix ⟨es, trace.symm⟩ ((quiet x).trans (first x).symm) valid
+    intro z d above hz
+    have refers := held_targets (h := held) (z := z) (List.mem_append.mpr (hz.imp_left And.left))
+    obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reached _ _ _ root refers
+    have old : i < (made.afterRow s store events).trace.size := by
+      exact OtherSteps.last_below ((first x).trans bound)
+    refine RowKept.SameHead.trans ?_ (host_heads (h := held) wrote valid ((quiet x).trans bound) old z d above hz)
+    refine waiting_heads (held := held) inv rel.now path allocated (fun {_} _ present => ?_)
+      (StackOrder.targetsAt reached root refers) mid bound ((first x).trans bound) above
+      (hz.imp_left fun ⟨mem, ne⟩ => ⟨mem, covers_lt above ne⟩)
+    rw [Machine.afterRow_store, RowFormedStep.row_acts row.row]
+    exact present
 
 end Kernel.WaysKept
