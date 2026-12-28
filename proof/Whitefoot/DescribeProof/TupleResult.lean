@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.BodyWrites
+import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.Forms.Unreferred
 
@@ -318,6 +319,28 @@ theorem Stands.fields (laws : StateLaws σ) (trace : ReadsTrace σ hist) (plain 
         · exact .inl ⟨y', Eq.mp (congrArg (y' ∈ ·) quiet.1.roots) (List.mem_filter.1 mem').1, is⟩
       · exact .inr named
 
+/-- Each name the fields are bound to is new to the state before them. -/
+theorem fields_new (laws : StateLaws σ) : ∀ (l : List (String × String)) {T : State σ} (_ : WF T)
+    (_ : T.actsFormed (l.flatMap (fieldActs tmp val new root)) = true), ∀ z ∈ l, ∀ r ∈ T.roots, r.1 ≠ root z.2
+  | [], _, _, _, z, mem => nomatch mem
+  | (r, x) :: l, T, w, form, z, mem => by
+    rw [List.flatMap_cons] at form
+    obtain ⟨one, rest⟩ := RootTypes.formed_append form
+    obtain ⟨first, second⟩ := RootTypes.formed_cons one
+    have second := RootTypes.formed_one second
+    have quiet := perform_quiet laws w _ first rfl
+    have fresh : ∀ y ∈ T.roots, y.1 ≠ root x := fun y hy =>
+      OwnWriteTaken.declared_new second y (Eq.mpr (congrArg (y ∈ ·) quiet.1.roots) hy)
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact fresh
+    · intro y hy
+      obtain ⟨_, _, _, now, _⟩ := declare_state second
+      refine fields_new laws l (RootTypes.applyAll_wf laws w one) rest z mem y ?_
+      have kept : y ∈ (root x, new x) :: (T.perform (.read (val x) tmp [.field r])).roots.filter (·.1 != root x) :=
+        List.mem_cons_of_mem _ (List.mem_filter.2
+          ⟨Eq.mpr (congrArg (y ∈ ·) quiet.1.roots) hy, bne_iff_ne.2 (fresh y hy)⟩)
+      exact Eq.mpr (congrArg (y ∈ ·) now) kept
+
 /-- The whole list bound to `tmp`, and then each field to its name. The trace
 first ends the callee's scope (`ends`), then has the machine's writes. -/
 theorem tuple_taken (laws : StateLaws σ) (trace : ReadsTrace σ hist) {st : State σ} {info : CallInfo σ}
@@ -331,8 +354,9 @@ theorem tuple_taken (laws : StateLaws σ) (trace : ReadsTrace σ hist) {st : Sta
       (.declare tmp tmp info.result whole :: l.flatMap (fieldActs tmp val new root)) = true)
     (S : Stands hist act (callContinuation σ st info) a t (FromCall st info a1 a result.held args))
     {Z : Root → Prop} (mine : ∀ y, Z (.binding act y)) {ends es : List Event} (away : ∀ e ∈ ends, EvApart Z e)
-    (within : ∀ r ∈ (callContinuation σ st info).roots, ∀ h, a.store.get? (Place.binding act r.1) = some h →
-      refValid t (.binding act r.1) = true → ∀ q ∈ h.places, Z q.root ∧ q.root ≠ .binding act tmp)
+    (within : ∀ r ∈ (callContinuation σ st info).roots, a.place r.1 = some (Place.binding act r.1) → ∀ h,
+      a.store.get? (Place.binding act r.1) = some h → refValid t (.binding act r.1) = true →
+        ∀ q ∈ h.places, Z q.root ∧ q.root ≠ .binding act tmp)
     (kinds : es.map (·.kind) = l.map fun z => writes act (root z.2)) :
     let S := callContinuation σ st info
     let acts : List (Act σ) := .declare tmp tmp info.result whole :: l.flatMap (fieldActs tmp val new root)
@@ -361,7 +385,7 @@ theorem tuple_taken (laws : StateLaws σ) (trace : ReadsTrace σ hist) {st : Sta
           refValid (t ++ ends.toArray) (.binding act r.1) = true := by
     intro r mem loc h there refers valid
     obtain ⟨i, at_⟩ := (S.last r mem _ loc h there refers).2 valid
-    have near := within r mem h there valid
+    have near := within r mem loc h there valid
     exact ⟨i, at_, valid_extend (fun q hq => (near q (List.mem_append_left _ hq)).1)
       (fun q hq => (near q (List.mem_append_right _ hq)).1) (mine _) ends at_ valid away⟩
   obtain ⟨took, S1⟩ := S.declare (t' := t ++ ends.toArray) laws trace decl plain
@@ -372,7 +396,7 @@ theorem tuple_taken (laws : StateLaws σ) (trace : ReadsTrace σ hist) {st : Sta
     (fun r mem loc h there refers => by
       by_cases valid : refValid t (.binding act r.1) = true
       · obtain ⟨_, _, _, after⟩ := quiet r mem loc h there refers valid
-        rw [valid, after, spared fun q hq => (within r mem h there valid q hq).2]
+        rw [valid, after, spared fun q hq => (within r mem loc h there valid q hq).2]
         rfl
       · rw [Bool.eq_false_iff.2 valid, Bool.false_and]
         refine Bool.eq_false_iff.2 fun ok => valid (valid_since ends t (fun e he q ts base is eq => ?_) ok).1

@@ -43,6 +43,43 @@ theorem emptied_acts : ∀ (ps : List Place) (u : Store), (u.emptied ps).acts = 
 def putBindings (u : Store) (ds : List Place) (rs : List Owned) : Store :=
   (ds.zip rs).foldl (fun w x => w.setRoot x.1.root (some (.owned x.2))) u
 
+/-- The writes leave every root that is not theirs. -/
+theorem putBindings_other {r : Root} : ∀ (ds : List Place) (rs : List Owned) (u : Store),
+    (∀ d ∈ ds, r ≠ d.root) → (putBindings u ds rs).root? r = u.root? r
+  | [], _, _, _ => rfl
+  | _ :: _, [], _, _ => rfl
+  | d :: ds, x :: xs, u, off =>
+    (putBindings_other ds xs (u.setRoot d.root (some (.owned x))) fun p hp => off p (List.mem_cons_of_mem _ hp)).trans
+      (Store.root?_setRoot_other _ _ (off d List.mem_cons_self))
+
+theorem putBindings_acts : ∀ (ds : List Place) (rs : List Owned) (u : Store), (putBindings u ds rs).acts = u.acts
+  | [], _, _ => rfl
+  | _ :: _, [], _ => rfl
+  | d :: ds, x :: xs, u => putBindings_acts ds xs (u.setRoot d.root (some (.owned x)))
+
+/-- What two stores hold alike before the writes they hold alike after. -/
+theorem putBindings_alike {r : Root} : ∀ (ds : List Place) (rs : List Owned) {u v : Store}, u.root? r = v.root? r →
+    (putBindings u ds rs).root? r = (putBindings v ds rs).root? r
+  | [], _, _, _, same => same
+  | _ :: _, [], _, _, same => same
+  | d :: ds, x :: xs, u, v, same => by
+    show (putBindings (u.setRoot d.root (some (.owned x))) ds xs).root? r =
+      (putBindings (v.setRoot d.root (some (.owned x))) ds xs).root? r
+    refine putBindings_alike ds xs ?_
+    by_cases e : r = d.root
+    · rw [e, Store.root?_setRoot_self, Store.root?_setRoot_self]
+    · rw [Store.root?_setRoot_other _ _ e, Store.root?_setRoot_other _ _ e]
+      exact same
+
+/-- The events of the writes, by their kinds. -/
+theorem write_kinds {o : StrandId} : ∀ (ds : List Place) (rs : List Owned), rs.length = ds.length →
+    (((ds.zip (rs.map Held.owned)).map fun x => EvKind.access { kind := .write, place := x.1 }).map
+      fun k => (⟨s, k, o, false⟩ : Event)).map (·.kind) = ds.map fun d => .access { kind := .write, place := d }
+  | [], _, _ => rfl
+  | _ :: _, [], size => by cases size
+  | d :: ds, _ :: rs, size =>
+    congrArg (EvKind.access { kind := .write, place := d } :: ·) (write_kinds ds rs (Nat.succ.inj size))
+
 private theorem bindings_agree {Z : Root → Prop} :
     ∀ (ds : List Place) (rs : List Owned) {u v t : Store},
     (∀ d ∈ ds, d.path = []) → (ds ≠ [] → rs.length = ds.length) →
@@ -92,6 +129,18 @@ theorem bindings_written {ds : List Place} {rs : List Owned} {empty : List Place
   · intro a x hx
     rw [kept.act a x hx, emptied_acts]
 
+/-- What ends a callee ends no root its caller keeps. -/
+theorem ends_apart {P : Type} {M : Machine P} {o : StrandId} :
+    ∀ e ∈ (activationEnd M callee).map (fun k => (⟨s, k, o, false⟩ : Event)), EvApart (KeptRoot s holding callee) e := by
+  intro e he
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
+  obtain ⟨roots, rfl, own⟩ := OwedRetire.activationEnd_own hk
+  refine ⟨(fun _ _ _ eq => by cases eq), (fun _ eq => by cases eq), ?_, fun _ eq => by cases eq⟩
+  intro rs eq r hr kept
+  cases eq
+  obtain ⟨x, at_⟩ := own r hr
+  exact kept.2 x at_
+
 /-- On the caller's roots a body returning one value has the same effect
 on validity as a join writing one value. The callee's scope ends first. -/
 theorem body_write {P : Type} {M : Machine P} {o o' : StrandId} {p : Place} {before after : History}
@@ -99,17 +148,9 @@ theorem body_write {P : Type} {M : Machine P} {o o' : StrandId} {p : Place} {bef
       s o' [.access { kind := .write, place := p }]) :
     Arrivals.JoinWrite (KeptRoot s holding callee) before after p := by
   refine ⟨(activationEnd M callee).map (fun k => ⟨s, k, o, false⟩), [],
-    ⟨s, .access { kind := .write, place := p }, o', false⟩, ?_, rfl, ?_, by simp⟩
-  · rw [trace, Creation.append_cons, Creation.append_nil]
-    simp [Creation.appendEvents]
-  · intro e he
-    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
-    obtain ⟨roots, rfl, own⟩ := OwedRetire.activationEnd_own hk
-    refine ⟨(fun _ _ _ eq => by cases eq), (fun _ eq => by cases eq), ?_, fun _ eq => by cases eq⟩
-    intro rs eq r hr kept
-    cases eq
-    obtain ⟨x, at_⟩ := own r hr
-    exact kept.2 x at_
+    ⟨s, .access { kind := .write, place := p }, o', false⟩, ?_, rfl, ends_apart, by simp⟩
+  rw [trace, Creation.append_cons, Creation.append_nil]
+  simp [Creation.appendEvents]
 
 /-- A single destination receives the packed value itself. -/
 theorem one_binding_written {d : Place} {rs : List Owned} {empty : List Place}

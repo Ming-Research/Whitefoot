@@ -1,6 +1,9 @@
 import Whitefoot.DescribeProof.HeldCalls
 import Whitefoot.DescribeProof.Others.Proved
 import Whitefoot.DescribeProof.ResumedSlots
+import Whitefoot.DescribeProof.ReturnsOnward
+import Whitefoot.DescribeProof.TupleArity
+import Whitefoot.DescribeProof.TupleReturn
 import Whitefoot.DescribeProof.UpdateResult
 
 /-!
@@ -16,6 +19,7 @@ reference of the state has such a name (`CallerBack.holds`).
 namespace Kernel.DescribeProof
 
 open FormsProof StateProof StrandLocal _root_.Kernel.DescribeProof.Formed
+open CallLanding (pointOf)
 
 /-! ## The names a statement keeps its results under -/
 
@@ -56,9 +60,12 @@ theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} 
         simp only [captureWords, List.mem_cons, List.not_mem_nil, or_false] at capture
         rcases capture with rfl | rfl <;> decide +kernel
   · exact fun e => binder_no_referent _ _ _ e.symm
-  · refine word (off _ ?_)
+  · refine word fun e => ?_
+    have head : v.toList[0]? = some '#' := by
+      rw [e, chars]
+      rfl
     simp only [machineWords, List.mem_cons, List.not_mem_nil, or_false] at hv
-    rcases hv with rfl | rfl | rfl <;> decide +kernel
+    rcases hv with rfl | rfl | rfl <;> exact absurd head (by decide +kernel)
 
 /-- Each slot in which a call leaves its results for a later row has one. -/
 theorem held_names {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} {s : Tree} {l : CallLanding.Landing}
@@ -89,20 +96,7 @@ theorem held_names {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} 
     rw [← eq] at mem
     cases mem
 
-/-! ## The stores beside the slots -/
-
-theorem putBindings_other {r : Root} : ∀ (ds : List Place) (rs : List Owned) (u : Store),
-    (∀ d ∈ ds, r ≠ d.root) → (putBindings u ds rs).root? r = u.root? r
-  | [], _, _, _ => rfl
-  | _ :: _, [], _, _ => rfl
-  | d :: ds, x :: xs, u, off =>
-    (putBindings_other ds xs (u.setRoot d.root (some (.owned x))) fun p hp => off p (List.mem_cons_of_mem _ hp)).trans
-      (Store.root?_setRoot_other _ _ (off d List.mem_cons_self))
-
-theorem putBindings_acts : ∀ (ds : List Place) (rs : List Owned) (u : Store), (putBindings u ds rs).acts = u.acts
-  | [], _, _ => rfl
-  | _ :: _, [], _ => rfl
-  | d :: ds, x :: xs, u => putBindings_acts ds xs (u.setRoot d.root (some (.owned x)))
+/-! ## Results that wait -/
 
 section Holds
 
@@ -205,9 +199,9 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
   cases eq
   exact ⟨_, _, rfl, off⟩
 
-/-- A result a statement declares, writes back at the place it updates, or leaves
-in its own slots. -/
-theorem simple_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+/-- A result a statement declares, takes apart into its names, writes back at the
+place it updates, or leaves in its own slots. -/
+theorem statement_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
     (accepted : AcceptedCodeFormed) (apart : CallWriteApart R src env start m prior)
     (writes : CallWritesBack R src env start m prior) (returnReads : ReadsThere R src m prior)
@@ -217,7 +211,8 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
     {dests : List Place}
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume))
     (frame : f = { g with point := resume }) {e : SymEdge (R.setting src)} (dst : e.dst = resume)
-    {c : SymCall (R.setting src)}
+    {c : SymCall (R.setting src)} (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (source : e.src = g.point) (called : e.call = some c)
     (here : Here R src made earlier s g strand fn t st inputs) {a1 a2 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a1 args)
     (argued : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events
@@ -234,9 +229,7 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
     (rowed : CallEdges.Rowed fn g.point t stmt)
     (landed : CallLanding.Landed (R.params src) (R.source src) fn g.point.pos stmt l)
     (places : l.Dests g.act g.point.pos stmt dests) (next : l.next.map (pointOf fn.name) = some resume)
-    (lands : CallLanding.EdgeLands rd fuel fn { g.point with phase := 0 } stmt l e c)
-    (simple : (∃ x root q, l = .bound x root q) ∨ (∃ names q, l = .held names q) ∨
-      ∃ param place q, l = .updated param place q) :
+    (lands : CallLanding.EdgeLands rd fuel fn { g.point with phase := 0 } stmt l e c) :
     let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
     ∃ b out, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b
         (FromCall (st.applyAll e.acts) c.info a1 a2 result.held args) out ∧
@@ -272,6 +265,68 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
   have all : AllLeave gone := fun x mem => by
     obtain ⟨_, _, eq, _⟩ := each x mem
     exact ⟨_, eq⟩
+  have act : f.act = g.act := by rw [frame]
+  have point : f.point = resume := by rw [frame]
+  have side := EntryCalls.rowed_side (RootTypes.stmt_derived h.reads here.mem here.stands) rowed
+  have resumed := CallLanding.resumed_slots (act := g.act) h.reads (by rw [← here.named]; exact here.fn_)
+    here.stands rowed side landed next
+  intro S
+  by_cases list : ∃ g' q, l = .listed g' q
+  · obtain ⟨g', q, is⟩ := list
+    obtain ⟨cl, as, kind, form, call, calls⟩ := landed.list is
+    subst is
+    obtain ⟨whole, val, new, takes⟩ := takes
+    obtain ⟨places, length⟩ := places
+    subst places
+    have only : ActsOnly (binderName "%results" g.point.pos) := ⟨g.point.pos, .inr (.inr rfl)⟩
+    obtain ⟨many, fields⟩ := CallLanding.tuple_call h.reads here.mem here.stands rowed kind form call calls
+      (source ▸ (Formed.edge_from (.inl live)).1) called length
+    have seconds : (g'.results.zip (bindsAfter stmt)).map Prod.snd = bindsAfter stmt :=
+      List.map_snd_zip (Nat.le_of_eq length)
+    have targets : (bindsAfter stmt).map (fun x => Place.binding g.act (binderName x g.point.pos)) =
+        (g'.results.zip (bindsAfter stmt)).map fun z => Place.binding g.act (binderName z.2 g.point.pos) := by
+      refine (congrArg (List.map fun x => Place.binding g.act (binderName x g.point.pos)) seconds).symm.trans ?_
+      rw [List.map_map] <;> rfl
+    rw [targets] at back
+    have parts : c.after = (Act.declare (binderName "%results" g.point.pos) (binderName "%results" g.point.pos)
+          c.info.result whole :: (g'.results.zip (bindsAfter stmt)).flatMap
+            (TupleResult.fieldActs (binderName "%results" g.point.pos) val new fun x => binderName x g.point.pos)) ++
+        (.leave (binderName "%results" g.point.pos) :: gone) := by
+      rw [split, takes, List.append_assoc] <;> rfl
+    obtain ⟨taken, late, eq, whole_⟩ := walkLeaves_split (e := e) (first := Act.declare
+          (binderName "%results" g.point.pos) (binderName "%results" g.point.pos) c.info.result whole ::
+            (g'.results.zip (bindsAfter stmt)).flatMap
+              (TupleResult.fieldActs (binderName "%results" g.point.pos) val new fun x => binderName x g.point.pos))
+      (gone := .leave (binderName "%results" g.point.pos) :: gone)
+      (fun x mem root => by
+        rcases List.mem_cons.1 mem with rfl | mem
+        · exact fun is => by cases is
+        · obtain ⟨⟨r, y⟩, _, mem⟩ := List.mem_flatMap.1 mem
+          simp only [TupleResult.fieldActs, List.mem_cons, List.not_mem_nil, or_false] at mem
+          rcases mem with rfl | rfl <;> exact fun is => by cases is)
+      (fun x mem => (List.mem_cons.1 mem).elim (fun is => ⟨_, is⟩) (all x))
+    rw [← parts] at eq
+    rw [eq] at acted ⊢
+    exact back.lists (prior := prior) (root := fun x => binderName x g.point.pos) h.validity h.laws before.wellFormed
+      formed (RootTypes.formed_append acted).1 named only.bound (fun x => binder_own x g.point.pos)
+      (by rw [List.length_zip, length, Nat.min_self]; exact many)
+      (fun j r x at_ => fields j r (List.getElem?_zip_eq_some.1 at_).1) post.typed kept.returned ⟨_, _, rfl⟩
+      (by rw [← act]; exact arrival_empty h free reach ready only)
+      (reserved_unreferred (machine_plain h free reach) only.reserved).unselected.own
+      (fun _ _ _ _ last _ _ sel =>
+        BoundRoots.returned_unreferred h free ex ready arrives row kept.ends only.reserved last sel)
+      whole_ each follow (by
+        rw [back.own, act, point]
+        rcases resumed with again | none_
+        · cases again
+        · exact none_)
+  have simple : (∃ x root q, l = .bound x root q) ∨ (∃ names q, l = .held names q) ∨
+      ∃ param place q, l = .updated param place q := by
+    cases l with
+    | bound => exact .inl ⟨_, _, _, rfl⟩
+    | held => exact .inr (.inl ⟨_, _, rfl⟩)
+    | updated => exact .inr (.inr ⟨_, _, _, rfl⟩)
+    | listed => exact absurd ⟨_, _, rfl⟩ list
   have none_ : ∀ x ∈ first, ∀ root, x ≠ .leave root := by
     intro x mem root
     rcases simple with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
@@ -290,12 +345,6 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
       Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.act (binderName y pos)) := by
     rw [whole]
     exact each
-  have act : f.act = g.act := by rw [frame]
-  have point : f.point = resume := by rw [frame]
-  have side := EntryCalls.rowed_side (RootTypes.stmt_derived h.reads here.mem here.stands) rowed
-  have resumed := CallLanding.resumed_slots (act := g.act) h.reads (by rw [← here.named]; exact here.fn_)
-    here.stands rowed side landed next
-  intro S
   rw [eq] at acted ⊢
   rcases simple with ⟨x, root, q, is⟩ | ⟨names, q, is⟩ | ⟨param, place, q, is⟩
   · subst is
@@ -430,6 +479,37 @@ theorem listed_result (h : DescribePremises w permits src env start received) (c
   rw [none_]
   exact ⟨a2, out, took, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, taken⟩
 
+/-- Every form of a statement, and every place in a list of return expressions,
+takes a body's result as the machine has it. -/
+theorem body_takes_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (accepted : AcceptedCodeFormed) (apart : CallWriteApart R src env start m prior)
+    (writes : CallWritesBack R src env start m prior) (reads : ReadsThere R src m prior)
+    (so : DescribedSoFar (R := R) src env start received m prior) : BodyTakesResult R src m prior := by
+  intro s f ready arrives made earlier g strand store events entry given dests resume row frame fn t e live source c
+    called delivered st inputs a1 args at_ here argued a2 params result atEnd k rs kept post S vs follow
+  have dst : e.dst = resume := by
+    rcases delivered.destination here.named here.stands with eq | ⟨_, _, _, init, next, empty, leaves⟩
+    · exact eq
+    · exact absurd empty (BlockBindings.atomic_leaves h.reads h.rows.formed here.mem here.stands init next leaves)
+  rcases delivered.2 with ⟨_, _, _, _, rowed, landed, places, next, lands⟩ |
+    ⟨_, _, _, stage, rfl, resumes, land, listed⟩
+  · exact statement_result h covered free known accepted apart writes reads so ready arrives row frame dst live source
+      called here at_ argued kept post follow rowed landed places next lands
+  · exact listed_result h covered free known so reads ready arrives row frame live source here at_ argued kept post
+      follow stage resumes land listed
+
 end Forms
+
+/-- After a call that ran a body the caller goes on to its next arrival, and so
+does one that joined a started call. -/
+theorem returnsGoOn : ReturnsGoOn :=
+  returnsGoOn_of fun back writes covered formed typed others rows ways references reads R w permits src env start
+      received h free m prior so =>
+    body_takes_result h covered free (codeKnown covered formed startedCallsPrecede h) formed
+      (writes covered formed typed others rows ways references reads R w permits src env start received h free m prior so)
+      (back writes covered formed typed others rows ways references reads R w permits src env start received h free m
+        prior so)
+      (reads covered formed R w permits src env start received h free m prior so) so
 
 end Kernel.DescribeProof
