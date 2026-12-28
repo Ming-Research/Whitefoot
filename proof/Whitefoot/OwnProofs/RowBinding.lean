@@ -2213,7 +2213,7 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (bound : holder.name ∈ e.boundRefs) (place : e.formedPlace d.context holder.name = some p)
+    (bound : holder.name ∈ e.boundRefs)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) p) d.f.act
       (d.captures pre).refs p = some sel) (out : sel.inFrozen = false)
     (targets : holder.targets = resolve (d.captures pre).input p)
@@ -2360,13 +2360,13 @@ private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {
   | true => exact .inl ⟨_, stored, (capture_frozen sel _).trans out, by simp [Body.isRef, decl]⟩
   | false =>
     rw [source_declared (fun _ => d.typesIn_of) out] at layout
-    obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound place resolved fresh out ready noDeref
+    obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound resolved fresh out ready noDeref
     have mem : l ∈ holder.targets := by
       rw [targets]
       exact chosen
     exact .inr ⟨⟨_, sel.places, l⟩, chosen, selects_held sel _,
       binding_finish before he place chosen mem witness decl
-        (binding_layout before he shared bound place fresh out targets ready noDeref layout) kept stored unique⟩
+        (binding_layout before he shared bound fresh out targets ready noDeref layout) kept stored unique⟩
 
 /-- The roots a placed selection reaches are declared. -/
 private theorem selection_roots_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty}
@@ -2431,10 +2431,6 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
   have he : e ∈ d.node.evs := by simp [split]
   obtain ⟨p, sel, reads, t, place, capture, resolved, decl, layout, fresh⟩ := binding_formation forms bound
   obtain ⟨targets, ready, noDeref⟩ := binding_ready split member bound place
-  obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound resolved fresh ready noDeref
-  have mem : l ∈ holder.targets := by
-    rw [targets]
-    exact chosen
   unfold RowAccess.sourceAt at source
   obtain ⟨lower, index, record, s', sel', reads', snap, capture', pick', _⟩ := source
   have startStore : d.snapshot (d.captures pre).accesses = some s :=
@@ -2464,12 +2460,12 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
   | true => exact .inl ⟨_, stored, (capture_frozen sel _).trans out, by simp [Body.isRef, decl]⟩
   | false =>
     rw [source_declared (fun _ => d.typesIn_of) out] at layout
-    obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound place resolved fresh out ready noDeref
+    obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound resolved fresh out ready noDeref
     have mem : l ∈ holder.targets := by
       rw [targets]
       exact chosen
     exact .inr ⟨l, mem, binding_finish before he place chosen mem witness decl
-      (binding_layout before he shared bound place fresh out targets ready noDeref layout) kept stored unique⟩
+      (binding_layout before he shared bound fresh out targets ready noDeref layout) kept stored unique⟩
 
 end Binding
 

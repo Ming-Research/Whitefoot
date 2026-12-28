@@ -167,4 +167,43 @@ private def readAt (l : Loc String) (o : ObjId) : Bool :=
 #guard writesFrozen [] {} (.assign (via "f") (.leaf (.lit (u8 0))))
 #guard !(writesFrozen [] {} (.read (via "f")))
 
+/-! ## The handle captured at a loop head
+
+The two slots of a window hold handles of one frozen object. The reference
+was formed through slot zero. Selecting the right byte and checking the
+layout alone cannot distinguish the two header valuations. -/
+
+private def aliases : TypeCells String :=
+  { cells with
+    elem := fun t => if t == "Links" then some "Frozen<u8>" else none
+    primitive := fun t => t == "u8" || t == "u64" }
+
+private def slotBody : Body String :=
+  { locals := [("a", "Links", .own), ("r", "u8", .ref)] }
+
+private def firstSlot := (Place.binding act "a").below (Layout.slotPath 0)
+
+private def sharedSlots : Store :=
+  { acts := [act]
+    roots := [(.binding act "a", .owned (OwnFixture.storage 2 2 0
+      [some (.handle child), some (.handle child)])),
+      (.binding act "r", .ref (byte child) [firstSlot]), (.frozen child, .owned (u8 7))] }
+
+private def atHead : RPlace String :=
+  RPlace.atHeader 1 "r" ⟨.binding "a", [.index "Links" 0, .content]⟩
+
+private def rebound : Holder String := { name := "r", targets := [.path atHead] }
+
+private def slotTypes : Root → Option String
+  | .binding _ "a" => some "Links"
+  | _ => none
+
+#guard [0, 1].all fun i =>
+  holderSelected aliases (fun _ => i) sharedSlots act rebound &&
+    holderLocated aliases (fun _ => i) sharedSlots slotTypes act rebound
+
+#guard formedSelectors aliases slotBody (fun _ => 0) sharedSlots act atHead == [firstSlot]
+#guard formedSelectors aliases slotBody (fun _ => 1) sharedSlots act atHead ==
+  [(Place.binding act "a").below (Layout.slotPath 1)]
+
 end Probe.FrozenContents

@@ -662,7 +662,7 @@ no place of this reading selects one. -/
 def SitePlace.loc (p : SitePlace) : Loc String :=
   match p.current with
   | none => .path p.place
-  | some t => .cover p.place (0, targetName t.loop t.holder) t.steps false
+  | some t => .cover p.place (0, targetName t.loop t.holder) t.steps {}
 
 /-- OWN-7's judgment of two places of two members by answers to its questions,
 each side's symbols its own but for the offsets that are one value

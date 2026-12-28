@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.ReplaySteps
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.HostCalls
+import Whitefoot.OwnProofs.ReachRoots
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
@@ -1074,7 +1075,7 @@ private theorem below_level (act : ActId) :
         exact absurd (show Root.binding c x = .binding (o, 0) x by rw [eq]) (h.2 x)
       | constant _ => trivial
       | state _ => trivial
-      | frozen _ => exact h.1.elim
+      | frozen _ => trivial
       | word _ => exact h.1.elim
     · rintro r h x rfl
       have le : Le (o, 0) (0 :: o, 0) := h
@@ -1091,7 +1092,7 @@ private theorem below_level (act : ActId) :
         exact ⟨le.1, Nat.le_of_lt_succ (Nat.lt_of_le_of_ne le.2 ne)⟩
       | constant _ => trivial
       | state _ => trivial
-      | frozen _ => exact h.1.elim
+      | frozen _ => trivial
       | word _ => exact h.1.elim
     · rintro r h x rfl
       have le : Le (o, n + 1) (o, n) := h
@@ -1149,6 +1150,25 @@ private theorem tail_args {c : Ctx Ty} {val : Valuation} {store : Store} {act a 
     | some v =>
       have hq : q ∈ v.selectors := by simpa [inheritedSelector, hs] using h
       exact (refs.entry low hs).2 q hq
+  have direct : ∀ {l : Loc Ty} {q : Place} {x : String}, l.known.root = .refParam x →
+      argLocHolds c.tc val (formationStore store store act l.known.root) act l [q] none = true →
+      Before a q.root := by
+    intro l q x known h
+    obtain ⟨plain, holds⟩ := argLoc_parts h
+    refine (location_of (plain_path ?_ plain) holds).1 q List.mem_cons_self
+    rw [known]
+    simp only [formationStore, rootSel, Store.root?_setRoot_self]
+    split
+    · rename_i q found
+      exact (refs.entry low found).1
+    · rename_i b es found
+      exact (refs.entry low found).1
+    · trivial
+  have crossed : ∀ {l : Loc Ty} {q : Place} {x : String}, l.known.root = .refParam x →
+      selectorCrossed c.tc val store store act q l = true → Before a q.root := by
+    intro l q x known h
+    obtain ⟨k, part, holds⟩ := any_witness h
+    exact direct ((Loc.handle_root part).trans known) holds
   intro tys
   induction tys with
   | nil =>
@@ -1192,24 +1212,19 @@ private theorem tail_args {c : Ctx Ty} {val : Valuation} {store : Store} {act a 
                 · trivial
             · rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp hm.1.2.2.2 q hq) with target | dependency
               · obtain ⟨l, mem, inherited⟩ := List.any_eq_true.mp target
-                obtain ⟨x, _, root⟩ := param_known (List.all_eq_true.mp located l mem)
-                rw [root] at inherited
-                exact inherits inherited
+                obtain ⟨x, known, root⟩ := param_known (List.all_eq_true.mp located l mem)
+                rcases Bool.or_eq_true_iff.mp inherited with prev | handle
+                · rw [root] at prev
+                  exact inherits prev
+                · exact crossed known handle
               · obtain ⟨dep, mem, found⟩ := List.any_eq_true.mp dependency
                 obtain ⟨x, known, root⟩ := param_known (List.all_eq_true.mp depends dep mem)
-                rcases Bool.or_eq_true_iff.mp found with inherited | direct
-                · rw [root] at inherited
-                  exact inherits inherited
-                · obtain ⟨plain, holds⟩ := argLoc_parts direct
-                  refine (location_of (plain_path ?_ plain) holds).1 q List.mem_cons_self
-                  rw [known]
-                  simp only [formationStore, rootSel, Store.root?_setRoot_self]
-                  split
-                  · rename_i q found
-                    exact (refs.entry low found).1
-                  · rename_i b es found
-                    exact (refs.entry low found).1
-                  · trivial
+                rcases Bool.or_eq_true_iff.mp found with found | handle
+                · rcases Bool.or_eq_true_iff.mp found with inherited | key
+                  · rw [root] at inherited
+                    exact inherits inherited
+                  · exact direct known key
+                · exact crossed known handle
         intro w hw
         rcases List.mem_cons.mp hw with rfl | hw
         · exact pair.1
@@ -2839,7 +2854,7 @@ theorem replacedBelow {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWit
       exact Nat.not_le_of_lt lt acc.2
     | constant _ => exact ⟨trivial, fun _ h => nomatch h⟩
     | state _ => exact ⟨trivial, fun _ h => nomatch h⟩
-    | frozen _ => exact acc.elim
+    | frozen _ => exact ⟨trivial, fun _ h => nomatch h⟩
     | word _ => exact acc.elim
   have refs := targetsAt h hv ht
   exact ⟨fun q hq => near _ (refs.1 q hq), fun q hq => near _ (refs.2 q hq)⟩

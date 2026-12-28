@@ -565,7 +565,7 @@ private theorem walksNoProper {start a b : Sel} (wf : rangesWellFormed now = tru
       | elems e es =>
         have eq : some e = some c := hc
         cases eq
-        simp only [Sel.pathDepth] at db
+        change c.path.length + 2 = start.pathDepth + n at db
         omega
     rw [ov_no_cover (p := w) (q := c.toPlace) lt]
     rfl
