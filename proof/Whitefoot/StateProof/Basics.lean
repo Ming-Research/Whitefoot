@@ -335,12 +335,12 @@ theorem readContent_congr {memo memo' : List (String × Option Held)}
   split <;> simp only [h, hv, ht, hw]
 
 theorem rangeRead_congr (v : SValuation) {memo memo' : List (String × Option Held)}
-    {tyOf tyOf' : String → Option σ.Ty} (src : RangeSource) (ver : String) (path : SPath)
+    {tyOf tyOf' : String → Option σ.Ty} (src : RangeSource) (ver : String) (path mapPath : SPath)
     (hver : contentIn memo ver = contentIn memo' ver)
     (hsrc : ∀ x ∈ src.operands, contentIn memo x = contentIn memo' x)
     (hsub : ∀ x ∈ path.subscripts, contentIn memo x = contentIn memo' x) (ht : tyOf src.ref = tyOf' src.ref)
     (hrt : tyOf ver = tyOf' ver) :
-    src.read σ v memo tyOf ver path = src.read σ v memo' tyOf' ver path := by
+    src.read σ v memo tyOf ver path mapPath = src.read σ v memo' tyOf' ver path mapPath := by
   have h1 : contentValue memo ver = contentValue memo' ver := by unfold contentValue; rw [hver]
   have h2 := hsrc src.ref List.mem_cons_self
   have hp := parent_congr (memo := memo) (memo' := memo') src.projection
@@ -822,14 +822,14 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
               exact hc x (by rcases List.mem_cons.1 hx with h | h <;> simp [RefRead.operands, h])
             · exact hty r.version (by simp [RefRead.operands])
           | some src =>
-            exact rangeRead_congr v src r.version r.path (hc _ (by simp [RefRead.operands]))
+            exact rangeRead_congr v src r.version r.path r.target.path (hc _ (by simp [RefRead.operands]))
               (fun x hx => hc x (by simp [RefRead.operands, hsrc, hx]))
               (fun x hx => hc x (by simp [RefRead.operands, hx]))
               (hty _ (by simp [RefRead.operands, hsrc, RangeSource.operands]))
               (hty _ (by simp [RefRead.operands]))
     | slot ver src path =>
       simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht
-      exact rangeRead_congr v src ver path (hm ver (Or.inl rfl))
+      exact rangeRead_congr v src ver path [] (hm ver (Or.inl rfl))
         (fun x hx => hm x (by
           rcases List.mem_cons.1 hx with h | h
           · exact Or.inr (Or.inl h)

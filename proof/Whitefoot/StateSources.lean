@@ -263,7 +263,7 @@ def partTarget (st : State σ) (ref : String) (path : SPath) (t : RefTarget) : O
     | .plain => { t with ver, path := t.path ++ path }
     | .element parent below => { t with ver, capture := .element parent (below ++ path) }
     | _ =>
-      let entriesLength := t.capture.isRun &&
+      let entriesLength := (t.entriesLength && path.isEmpty) || t.capture.isRun &&
         ((st.tyOf ref).bind σ.referent).any (fun ty => σ.entriesLength ty path)
       { t with ver, capture := .element ref path, projection := st.projectionOf t.root, entriesLength }
 

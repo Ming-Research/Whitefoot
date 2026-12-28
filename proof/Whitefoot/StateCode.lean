@@ -243,7 +243,7 @@ def throughReadPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : S
     let src := st.rangeSource t.root (t.capture.source r)
     let ver ← st.rootVer t.root
     let word ← src.number σ (v.place t.root) (src.projection.bind (contentIn memo))
-      (contentIn memo src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue memo ver) (t.capture.below ++ path)
+      (contentIn memo src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue memo ver) (t.capture.below ++ path) t.path
     guard (word.place == p && word.keys == h.selectors && (ownedAt s word.map).any word.inMap)
     return p
 
@@ -777,6 +777,13 @@ def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : P
   | some r => contentIn memo r
   | none => some (.ref p)
 
+/-- A number belongs to the map selected by the known path. For a projected
+Entries parameter the selection starts at the parameter itself. -/
+def numberAt (σ : StateSetting) (s : Store) (projected empty : Bool) (parent : Held)
+    (mapTy : Option σ.Ty) (h : Held) (q m : Place) : Bool :=
+  (!projected || empty) && m.covers q && (EntriesWord.saved σ (some m) (if projected then some parent else none) mapTy h).any fun w =>
+    w.held == h && (ownedAt s w.map).any w.inMap
+
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
 the backing root or at or below a slot of the parent capture. The array holds a value where the root is
@@ -809,18 +816,17 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     if t.capture.isSaved then
       if t.entriesLength then
         return !t.capture.isRun && σ.sameTy ty (σ.int 64 false) &&
-          (EntriesWord.saved σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
-            (some baseTy) h).any fun w => w.held == h && (ownedAt s w.map).any w.inMap
+          known.any (numberAt σ s (st.projectionOf t.root).isSome t.path.isEmpty parent (pathTy σ baseTy t.path) h q)
       return !t.capture.isRun && known.any (·.covers q) && (src.versionPath (some p) (some parent) q).isSome
     let .element source below := t.capture | return false
     let some sourceTy := (st.tyOf source).bind σ.referent | return false
     let some held := contentIn memo source | return false
     if t.entriesLength then
-      return σ.entriesLength sourceTy below && σ.sameTy ty (σ.int 64 false) &&
-        (src.number σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
+      return (src.number σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
           (some held) (st.tyOf source) (some baseTy)
-          (src.stored (some p) (some parent) s) below).any fun w =>
-          w.held == h && (ownedAt s w.map).any w.inMap
+          (src.stored (some p) (some parent) s) below t.path).any (fun w => w.held == h) &&
+        σ.sameTy ty (σ.int 64 false) &&
+        known.any (numberAt σ s (st.projectionOf t.root).isSome t.path.isEmpty parent (pathTy σ baseTy t.path) h q)
     return (pathTy σ sourceTy below).any (σ.sameTy ty) &&
       selectedPlace σ s (contentIndex memo) sourceTy held below == some q &&
       match held with

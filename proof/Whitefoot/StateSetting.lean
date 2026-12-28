@@ -407,7 +407,9 @@ target's path and a reference of the same kind [REF-1]. -/
 def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
   l.root == t.root &&
     if l.plain then t.capture == .plain && t.path.shape == l.path.shape
-    else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape
+    else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape &&
+      (l.entriesLength == t.entriesLength &&
+        (!t.entriesLength || (t.capture != .plain && l.path.length == t.path.length)))
 
 /-- Whether a header's location takes in another one: the same places, or, below
 its known prefix, that one's among others. -/

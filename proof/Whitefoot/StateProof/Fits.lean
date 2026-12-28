@@ -871,25 +871,32 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     refine Bool.and_eq_true_iff.2 ⟨?_, hplaced q List.mem_cons_self⟩
     cases hn : t.entriesLength with
     | true =>
-      have hparent : ∃ parent, parentIn (evalAll σ v st) t.projection p = some parent := by
-        cases hp' : parentIn (evalAll σ v st) t.projection p with
-        | some parent => exact ⟨parent, rfl⟩
+      rcases hs with ⟨h1, _⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, _, parent, hpar, test⟩ | ⟨_, _, _, _, h1, _⟩
+      · rw [hcap] at h1; cases h1
+      · rw [hn] at he; cases he
+      · cases proj : t.projection with
         | none =>
-          simp [targetAt, hp, hver, hv, hbase, ← hproj, hp'] at h
-      obtain ⟨parent, hpar⟩ := hparent
-      have hpresent : t.projection.isSome = (t.projection.bind (contentIn (evalAll σ v st))).isSome := by
-        cases hc : t.projection with
-        | none => rfl
+          have covers := option_any_mono (g := fun x : Place => x.covers q) (fun x hx => (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+            (show numberAt σ S t.projection.isSome t.path.isEmpty parent (pathTy σ baseTy t.path) (.ref q ks) q x = true from hx)).1).2) test
+          obtain ⟨q0, hk, hcov⟩ := knownAt_of (path := t.path) (memo' := evalAll σ v st) (fun _ _ => rfl) covers
+          have lead := leadsTo_of hl hpar hk hcov (fun c hc => by rw [proj] at hc; cases hc)
+          simpa [proj] using lead
         | some c =>
-          rw [hc] at hpar
+          rw [proj] at test hpar
           change contentIn (evalAll σ v st) c = some parent at hpar
-          simp [hpar]
-      simp [targetAt, hp, hver, hv, hbase, ← hproj, hpar, hcap, Capture.isSaved, hn, Option.any_eq_true] at h
-      obtain ⟨_, word, found, _⟩ := h
-      simp [hpresent, found]
+          obtain ⟨x, found, check⟩ := (Option.any_eq_true _ _).1 test
+          have empty := List.isEmpty_iff.1 (show t.path.isEmpty = true from
+            (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).1).1)
+          rw [empty] at found check
+          have eq : p = x := Option.some.inj found
+          subst x
+          obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
+          change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
+          simp [hpar, hw]
+      · rw [hcap] at h1; cases h1
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rcases hs with ⟨h1, _⟩ | ⟨_, _, parent, hpar, ⟨q0, hk, hcov⟩, hv⟩ | ⟨hn', _⟩ | ⟨_, _, _, _, h1, _⟩
+      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      rcases hs with ⟨h1, _⟩ | ⟨_, _, _, parent, hpar, ⟨q0, hk, hcov⟩, hv⟩ | ⟨hn', _⟩ | ⟨_, _, _, _, h1, _⟩
       · rw [hcap] at h1
         cases h1
       · exact leadsTo_of hl hpar hk hcov fun c hc => versionPath_range (src := ⟨t.root, "", t.projection, []⟩) hc (hv "")
