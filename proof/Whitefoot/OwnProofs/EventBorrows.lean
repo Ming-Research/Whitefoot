@@ -17,8 +17,8 @@ the event is the one at the boundary before it with some such places emptied
 place of every other argument (`EventJudged.pair_apart`), so none is at or
 above a place a reference argument reaches (`Consumed.beside`), and what is on
 the way to that place at the boundary still is (`Taken.on_way`). The steps the
-argument writes then find a value at that place, a whole binding's or a part's,
-whose own parts may be gone (`Inside.borrow_present`). No type is asked of the
+argument writes then find an owned value at that place, a whole binding's or a
+part's, whose own parts may be gone (`Inside.borrow_present`). No type is asked of the
 place: the last step says what it is of the place before it.
 
 A formation makes no access but reads before the write that ends it, so the
@@ -108,14 +108,40 @@ theorem part_owned {p : Place} {v : Held} (get : s.get? p = some v) :
         obtain ⟨w, _, eq⟩ := Option.map_eq_some_iff.mp get
         exact ⟨w, by rw [here, eq]⟩
 
-/-- A freshly written step to `W` from a place on the way to it finds a value
-there. -/
+/-- A place that none of those emptied is at or above is under no exemption
+whole. -/
+theorem free_beside {gone : List Place} {q : Place} (off : ∀ g ∈ gone, g.covers q = false) :
+    (exemptUnder q gone).contains [] = false := by
+  refine Bool.eq_false_iff.mpr fun hole => ?_
+  obtain ⟨g, mem, above⟩ := RowHeldFit.covers_of_exempt hole
+  rw [off g mem] at above
+  cases above
+
+/-- What is sound at a typed root, and beside what was emptied, is there and
+holds an owned value. -/
+theorem sound_owned (roots : RootsExist s) {gone : List Place} {q : Place} (sound : Sound tc s rt gone q)
+    (rooted : ∃ T, rt q.root = some T) (off : ∀ g ∈ gone, g.covers q = false) :
+    s.placeExists q = true ∧ ∃ v, s.get? q = some (.owned v) := by
+  obtain ⟨holds, good⟩ := sound rooted off
+  have owned : ∃ v, s.get? q = some (.owned v) := by
+    obtain ⟨v, get⟩ := Option.isSome_iff_exists.mp holds
+    rcases part_owned get with whole | owned
+    · obtain ⟨T, hT⟩ := rooted
+      have fit := (good.part T (by simpa [RowEdit.addressTy, RowEdit.route, whole] using hT)).2
+      obtain ⟨w, value, _⟩ := holdsFit_get fit (free_beside off)
+      exact ⟨w, value⟩
+    · exact owned
+  obtain ⟨v, get⟩ := owned
+  exact ⟨RowFormedStep.value_exists roots get, v, get⟩
+
+/-- A freshly written step to `W` from a place on the way to it finds an owned
+value there. -/
 theorem step_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {gone : List Place} {W q : Place}
     (beside : ∀ g ∈ gone, g.covers W = false) {a : StepR Ty} {z : Sel}
     (parent : RowEdit.parentFits tc s rt (.one q) a = true) (bound : (Sel.one q).stepBound tc val s a = true)
     (shape : (Sel.one q).stepShaped tc val s a = true) (sel : selStep tc val s (.one q) a = some z)
     (no : ∀ t w, a ≠ .part t w) (hW : W ∈ z.places) (way : q.covers W = true → Way tc s rt gone W q) :
-    s.placeExists W = true ∧ s.holds W = true := by
+    s.placeExists W = true ∧ ∃ v, s.get? W = some (.owned v) := by
   have good : FormedFit.Good tc s rt gone W := by
     rcases way_step law beside parent bound shape sel no hW (ov_covers_refl W) way with
       good | ⟨Z, _, _, _, over, ne, low⟩
@@ -123,16 +149,15 @@ theorem step_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {go
     · exact (ne (covers_antisymm over low)).elim
   have open_ : ∀ {x : Place}, x.covers W = true → (exemptUnder x gone).contains [] = false := by
     intro x cover
-    refine Bool.eq_false_iff.mpr fun hole => ?_
-    obtain ⟨g, mem, above⟩ := RowHeldFit.covers_of_exempt hole
+    refine free_beside fun g mem => Bool.eq_false_iff.mpr fun above => ?_
     have bad := ov_covers_trans above cover
     rw [beside g mem] at bad
     cases bad
   have fits : ∀ {u : Ty}, s.placeExists W = true ∧ holdsFitExcept tc s u W gone = true →
-      s.placeExists W = true ∧ s.holds W = true := by
+      s.placeExists W = true ∧ ∃ v, s.get? W = some (.owned v) := by
     rintro u ⟨there, fit⟩
-    obtain ⟨_, value, _⟩ := holdsFit_get fit (open_ (ov_covers_refl W))
-    exact ⟨there, by simp [Store.holds, value]⟩
+    obtain ⟨v, value, _⟩ := holdsFit_get fit (open_ (ov_covers_refl W))
+    exact ⟨there, v, value⟩
   rcases FormedFit.child parent shape sel hW no with
     ⟨i, t, v, eq, ta, hg, el, pt, np⟩ | ⟨ws, t, _, eq, ta, path | ⟨i, one, storage, bounds⟩⟩ | ⟨j, t, eq, base, _⟩
   · obtain ⟨u, tu⟩ := RowEdit.field_typed ta hg np el pt
@@ -142,7 +167,10 @@ theorem step_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {go
     have cover : q.covers W = true := by rw [eq]; exact ov_covers_below _ _
     rcases way cover with goodq | ⟨Z, v, placed, _, over, ne, under⟩
     · rw [eq]
-      exact bounds_there goodq (open_ cover) storage bounds
+      obtain ⟨there, full⟩ := bounds_there goodq (open_ cover) storage bounds
+      obtain ⟨_, get⟩ := Option.isSome_iff_exists.mp full
+      exact ⟨there, (part_owned get).resolve_left fun whole =>
+        List.cons_ne_nil _ _ (List.append_eq_nil_iff.mp whole).2⟩
     · exfalso
       rw [eq] at under
       rcases cover_one under with back | same
@@ -157,7 +185,7 @@ theorem step_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {go
       (fun x mem => ⟨j, List.mem_singleton.mp mem⟩) _ List.mem_cons_self
     exact fits (good.part u (eq ▸ tu))
 
-/-- Freshly written steps that end at the one place `W` find a value there,
+/-- Freshly written steps that end at the one place `W` find an owned value there,
 where each place they start from that is above `W` has a typed root and is on
 the way to it. -/
 theorem walk_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {W : Place} {gone : List Place}
@@ -165,27 +193,18 @@ theorem walk_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {W 
     (no : ∀ t w, StepR.part t w ∉ ss)
     (starts : ∀ d ∈ z.places, d.covers W = true → (∃ T, rt d.root = some T) ∧ OnWay tc s rt gone W d)
     (h : ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some z) = some (.one W)) :
-    s.placeExists W = true ∧ s.holds W = true := by
+    s.placeExists W = true ∧ ∃ v, s.get? W = some (.owned v) := by
   have first : ∀ d ∈ z.places, (d.covers W = true → Way tc s rt gone W d ∧
-      (d = W → s.placeExists d = true ∧ s.holds d = true)) ∨ RowEdit.lengthPlace tc s rt d = true := by
+      (d = W → s.placeExists d = true ∧ ∃ v, s.get? d = some (.owned v))) ∨ RowEdit.lengthPlace tc s rt d = true := by
     intro d hd
     refine .inl fun above => ?_
     obtain ⟨rooted, way⟩ := starts d hd above
     refine ⟨way.way beside above rooted, fun same => ?_⟩
     rcases way with sound | ⟨Z, _, _, _, over, ne, low⟩
-    · have holds := (sound rooted (by rw [same]; exact beside)).1
-      refine ⟨?_, holds⟩
-      obtain ⟨v, get⟩ := Option.isSome_iff_exists.mp holds
-      rcases part_owned get with whole | ⟨w, owned⟩
-      · obtain ⟨root, path⟩ := d
-        obtain rfl : path = [] := whole
-        have get : s.root? root = some v := get
-        have there := roots root v (ov_root?_mem get)
-        simp [Store.placeExists, there]
-      · exact RowFormedStep.value_exists roots owned
+    · exact sound_owned roots sound rooted (by rw [same]; exact beside)
     · exact (ne (covers_antisymm over (by rw [same]; exact low))).elim
   have last := FormedFit.steps (tc := tc) (val := val) (s := s) (rt := rt)
-    (G := fun d => d.covers W = true → Way tc s rt gone W d ∧ (d = W → s.placeExists d = true ∧ s.holds d = true))
+    (G := fun d => d.covers W = true → Way tc s rt gone W d ∧ (d = W → s.placeExists d = true ∧ ∃ v, s.get? d = some (.owned v)))
     (fun {q a y} parent bound shape sel no good d hd above =>
       ⟨way_step law beside parent bound shape sel no hd above fun h => (good h).1, fun same => by
         subst same
@@ -194,7 +213,7 @@ theorem walk_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {W 
   rcases last with there | len
   · exact (there (ov_covers_refl W)).2 rfl
   · obtain ⟨_, _, _, _, _, _, value⟩ := lengthPlace_iff.mp len
-    exact ⟨RowFormedStep.value_exists roots value, by simp [Store.holds, value]⟩
+    exact ⟨RowFormedStep.value_exists roots value, _, value⟩
 
 /-- A consumption is of a place that holds something. -/
 theorem consumed_there {P : Type} {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
@@ -565,7 +584,7 @@ theorem Begins.rooted {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_
           simp [const] at none_
 
 /-- Inside an event, the one place that a place it names selects exists and
-holds something, where none of the places emptied since the boundary is at or
+holds an owned value, where none of the places emptied since the boundary is at or
 above it. What it holds may lack parts. -/
 theorem Consumed.present {I : Inside d pre post e} {K : List Place} (J : Consumed I d.store K) {p : RPlace Ty}
     (inside : p ∈ e.places) (parts : namesPart p = false)
@@ -576,7 +595,7 @@ theorem Consumed.present {I : Inside d pre post e} {K : List Place} (J : Consume
     (beside : Reaches I p (.one W) → ∀ T ∈ K, T.covers W = false)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) p = some (.one W)) :
-    d.store.placeExists W = true ∧ d.store.holds W = true := by
+    d.store.placeExists W = true ∧ ∃ v, d.store.get? W = some (.owned v) := by
   have root := (I.typed.2 p inside).root
   have reach := J.reaches d.path root valid fresh
   have beside := beside reach
@@ -606,7 +625,7 @@ theorem Consumed.present {I : Inside d pre post e} {K : List Place} (J : Consume
       exact J.taken.on_way beside (way q hq above)
 
 /-- Inside a call or an update, the one place an argument selects that the
-event does not consume exists and holds something. What it holds may lack parts:
+event does not consume exists and holds an owned value. What it holds may lack parts:
 those the event has taken before are none of them at or above it. -/
 theorem Inside.borrow_present (I : Inside d pre post e)
     (low : (nodeAccesses d.widths d.context d.input pre).length ≤ d.made)
@@ -615,7 +634,7 @@ theorem Inside.borrow_present (I : Inside d pre post e)
     (typed : (d.b.placeTy d.R.tc p).isSome = true) {W : Place}
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) p = some (.one W)) :
-    d.store.placeExists W = true ∧ d.store.holds W = true := by
+    d.store.placeExists W = true ∧ ∃ v, d.store.get? W = some (.owned v) := by
   obtain ⟨K, J⟩ := consumed_since I (List.ne_nil_of_mem hp) d.path low high
   obtain ⟨inside, parts, valid, live⟩ := I.judged.argument_place hp
   exact J.present inside parts valid live (fun none_ _ root => argument_own (c := d.context) referent none_ root) typed
@@ -742,13 +761,13 @@ theorem argument_typed (d : RowPart C P Ty) (mem : e ∈ d.node.evs) {args : Lis
   | _ => simp [Ev.argumentList] at passes
 
 /-- The place of a borrow that is its node's argument exists and holds
-something, in the store in which the row resolves it. -/
+an owned value, in the store in which the row resolves it. -/
 theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {i : Nat} {W : Place}
     (follows : borrowFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) d.input d.node.evs i W = true) :
-    d.store.placeExists W = true ∧ d.store.holds W = true := by
+    d.store.placeExists W = true ∧ ∃ v, d.store.get? W = some (.owned v) := by
   obtain ⟨n, inside, here⟩ := List.any_eq_true.mp follows
   have lt := List.mem_range.mp inside
   obtain ⟨none_, here⟩ := Bool.and_eq_true_iff.mp here
@@ -782,13 +801,13 @@ theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStateme
               (Nat.le_trans (made_le d) (Nat.le_of_eq (call_last d split passes))) mem referent typed fresh
 
 /-- The place of a borrow that the node forms for the binding that holds it
-exists and holds something, in the store in which the row resolves it. -/
+exists and holds an owned value, in the store in which the row resolves it. -/
 theorem held_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {x : String} {W : Place}
     (follows : heldFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) d.input d.node.evs d.made x W = true) :
-    d.store.placeExists W = true ∧ d.store.holds W = true := by
+    d.store.placeExists W = true ∧ ∃ v, d.store.get? W = some (.owned v) := by
   obtain ⟨n, inside, here⟩ := List.any_eq_true.mp follows
   have lt := List.mem_range.mp inside
   obtain ⟨count, here⟩ := Bool.and_eq_true_iff.mp here
