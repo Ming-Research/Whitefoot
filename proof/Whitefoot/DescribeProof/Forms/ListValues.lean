@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Forms.ListJump
 import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.DescribeProof.Forms.SpentRows
 
 /-!
 # Ordinary expressions in a staged return (#2122)
@@ -131,13 +132,7 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
     (object : objectOf (R.params program) (R.source program) value = none)
     (inside : (f.point.pos, written value) ∈ typedExprs fn)
     (name : (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
-      some (stageName f.point "value"))
-    (spent : ∀ fuel t evs ctl, execRow strand.reach
-      (withExpr (Q := SourcePt) (R.params program) (R.source program) f.readAct rd.names fuel value fun h =>
-        .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed es.length i })))
-      m.store [] = .ok t evs ctl →
-      ∀ z ∈ gone, (R.reading program m prior s f).place z = some (.binding f.readAct z) ∧
-        referentBinding z = none ∧ Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z)) :
+      some (stageName f.point "value")) :
     Continues R program env m prior s f strand ∧
       WritesValue R program env m s f strand i es.length (rd.exprTy value) := by
   obtain ⟨is, from_⟩ := stage_phase stageAt
@@ -212,11 +207,26 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels, fuel, here.caller]
   refine value_takes premises free reach others here atReads stageAt item name inside gives steps ?_
     member eq dst noCall noExit closed
-  rw [steps]
-  exact spent fuel
-
-
-open DescribeProof.RootTypes
+  -- The held bindings the edge lets leave are emptied by the row, and what it writes keeps out of them.
+  intro t events ctl ran z mem
+  cases form with
+  | direct => cases mem
+  | held move moves later =>
+    unfold PartMove.names at mem
+    rw [List.map_map] at mem
+    obtain ⟨⟨y, tree⟩, there, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨ret, exprs, _⟩ := stage (pt := f.point) (s0 := s0) stageAt
+    have listed := List.mem_of_getElem? item
+    rw [← exprs] at listed
+    have W := DescribeProof.RootTypes.row_written
+      (DescribeProof.RootTypes.root_of (DescribeProof.RootTypes.stmt_derived premises.reads here.mem here.stands))
+      (show e ∈ rowExprs s0.stmt by simp only [rowExprs, ret]; exact listed)
+    obtain ⟨used, noExchange⟩ := second_value moves (.returns _ (by simp [W.prod])) W gives
+    refine ⟨reading_place (binder_own _ _), binder_own _ _, ?_⟩
+    exact spent_expression premises free reach here.ready here.at_ here.reach_plain (y := binderName y f.point.pos)
+      (k := fun h => .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed es.length i })))
+      (held_lookup _ there) (used _ there) noExchange (fun v => quiet_owned_write _ _ (quiet_finish _))
+      (fun _ => closes_write here.reach_plain (.inr ⟨_, rfl, fun _ => rfl, rfl⟩)) steps ran
 
 /-- Replacing a call's operands does not change whether it makes a handle. -/
 private theorem no_original_object {prm : RowParams} {src : Source} {ops : List Tree}
@@ -343,8 +353,7 @@ theorem direct_noncall_row
     exact (object_row premises free reach within others here expressions writes jumps stageAt item form object).1
   | none =>
     obtain ⟨_, inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
-    exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name
-      (fun _ _ _ _ _ _ mem => absurd mem List.not_mem_nil)).1
+    exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name).1
 
 /-- A direct ordinary item delivers the value at its original type. -/
 theorem value_filled
@@ -366,7 +375,6 @@ theorem value_filled
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
   have form : ValueRow base f.point.pos s0.stmt e second s0.stmt base id e [] := .direct plain
   obtain ⟨_, inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
-  exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name
-    (fun _ _ _ _ _ _ mem => absurd mem List.not_mem_nil)).2 t events ctl ran m1 st1 step found
+  exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name).2 t events ctl ran m1 st1 step found
 
 end Kernel.FormsProof.ListStage
