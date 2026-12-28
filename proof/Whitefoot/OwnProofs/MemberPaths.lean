@@ -44,7 +44,7 @@ structure Simulation : Prop where
     Reaches R.code R.env w last → (S).Passes (view u) (view w)
   edge : ∀ v src w, goes v src w → (S).Steps v src w ∧ Position R extra last w
 
-private theorem originalPath {a b : Machine P} (p : StepPath (Timed R.code R.env extra) a b) :
+theorem originalPath {a b : Machine P} (p : StepPath (Timed R.code R.env extra) a b) :
     Reaches R.code R.env a b := by
   induction p with
   | refl => exact .refl _

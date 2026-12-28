@@ -148,4 +148,54 @@ theorem waiting_scheduled (timed : Timed c env extra m (.strand s) w)
     rw [md] at plain
     exact atomic_scheduled n timed live found active ready empty md plain
 
+section Rows
+
+variable [DecidableEq Ty] (R : Realized C P Ty) (sizes : Extra) (last : Machine P)
+  (pieces : Machine (Point P) → StepSource → Machine (Point P) → Prop)
+
+local notation "boundaryOf" => project (ofExtra sizes) R.nodeOf
+local notation "startTo" => StepPath (Timed R.code R.env sizes) (Machine.start R.code)
+local notation "scheduled" => schedule R sizes last pieces
+local notation "S" => run R (ofExtra sizes) (order last) (scheduled)
+
+/-- Reduce simulation to successful rows. The original prefix supplies
+the running frame and the check at its point, even when a later launch
+takes a site. -/
+theorem simulateRows (limit : NoneTaken last)
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
+    (waiting : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u →
+      u.ended = none → ∀ t ∈ u.strands, t.completed = false → WaitsInFrame t)
+    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b)
+    (row : ∀ u s v, startTo u → Timed R.code R.env sizes u (.strand s) v →
+      Reaches R.code R.env v last → NoneTaken v → RowsAt R u →
+      ∀ t f rest, RunningFrame R.code R.env u s t f → t.frames = f :: rest →
+      t.completed = false → u.exhausted R.env = false →
+      ∀ store events ctl, R.result u t f = .ok store events ctl →
+      (S).Passes (boundaryOf u) (boundaryOf v)) :
+    Simulation R sizes last (scheduled) := by
+  apply simulate R sizes last pieces part
+  intro u s v start timed finish live t found active ready empty
+  have reach := originalPath R sizes start
+  have after := limit.before (reach.tail timed.1) finish
+  have before := limit.before reach (.step _ _ _ _ timed.1 finish)
+  by_cases md : t.mode = .run
+  · have step : stepBy R.code R.env u s = some v := timed.1
+    cases frames : t.frames with
+    | nil => simp [stepBy, stepStrand, live, found, active, ready, empty, md, rowStep, frames] at step
+    | cons f rest =>
+      have runs : RunningFrame R.code R.env u s t f := ⟨reach, live, found, empty, md, rest, frames⟩
+      cases ran : R.result u t f with
+      | stuck =>
+        unfold Realized.result at ran
+        have tick : ({ t with steps := t.steps + 1 } : Strand P).reach = t.reach := rfl
+        simp [stepBy, stepStrand, live, found, active, ready, empty, md, rowStep, frames, tick, ran] at step
+      | ok store events ctl =>
+        exact row u s v start timed finish after (rows u reach before) t f rest runs frames active ready
+          store events ctl ran
+  · have ok := waiting_scheduled R.nodeOf timed live found active ready empty md
+      (waiting u reach before live t (List.mem_of_find?_eq_some found) active)
+    exact .step _ _ _ (.strand s) (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩) (.refl _)
+
+end Rows
+
 end Kernel.InOrder
