@@ -123,9 +123,11 @@ structure Program where
   their other roots. -/
   refers : Bool := false
 
-def Program.watching (p : Program) : Watching where
-  places := p.watch.map fun (n, q, _) => Place.binding ([], 0) (binderName n q)
-  exit := [((p.source.fn? "main").map (·.body.length)).getD 0 - 1]
+def Watching.ofSource (source : Source) (watch : List Watched) : Watching where
+  places := watch.map fun (n, q, _) => Place.binding ([], 0) (binderName n q)
+  exit := [((source.fn? "main").map (·.body.length)).getD 0 - 1]
+
+def Program.watching (p : Program) : Watching := Watching.ofSource p.source p.watch
 
 def Program.code (p : Program) : SiteCode :=
   match p.sites with
@@ -545,15 +547,15 @@ def nestedMarks : Program :=
 #eval show IO Unit from do
   let p := nestedMarks
   let c := p.code
-  let ps := placesOf p.watch
+  let ps := p.watching
   let start := Machine.start c
   let some (expected, ref) := reference p | throw <| IO.userError "no reference execution of the marks"
-  unless ref.ended.isSome && expected == p.watch.map (fun (_, _, v) => some v) do
+  unless ref.ended.isSome && expected.values == p.watch.map (fun (_, _, v) => some v) do
     throw <| IO.userError "the source must end with s equal to 7"
   for (outer, inner) in [(true, false), (false, true), (true, true), (false, false)] do
     let env : Env := { overlap := fun origin _ => if origin.isEmpty then outer else inner }
     let some (ok, vs, m) := along c env.unordered (fun _ k => k - 1) (staysLocal c env.unordered)
-        ps fuel true (last ps [none] start) start
+        ps fuel true (last ps ps.none start) start
       | throw <| IO.userError "nested marks ran out of steps"
     let levels := m.members.map fun (_, k) => (k.origin.length, k.taken)
     unless levels.count (0, outer) == 2 && levels.count (1, inner) == 4 && levels.length == 6 &&
