@@ -32,7 +32,7 @@ theorem outside_short (at_ : stmtAt body pos = some s) (around : atomicAround bo
   have diff : q.length ≠ a.length := by
     intro eq
     have ap := (List.prefix_append a [0]).trans under
-    have same := (List.prefix_of_prefix_length_le outer ap eq.le).eq_of_length eq
+    have same := (List.prefix_of_prefix_length_le outer ap (Nat.le_of_eq eq)).eq_of_length eq
     subst q
     rw [au] at found
     cases found
@@ -47,7 +47,7 @@ theorem outside_short (at_ : stmtAt body pos = some s) (around : atomicAround bo
   rw [around] at leaves
   rcases stays with ⟨pre, lt⟩ | eq
   · have inside : inBlock (a ++ [0]) target.1.1 = true :=
-      Bool.and_eq_true.mpr ⟨decide_eq_true lt, beq_iff_eq.mpr (List.prefix_iff_eq_take.mp pre).symm⟩
+      Bool.and_eq_true_iff.mpr ⟨decide_eq_true lt, beq_iff_eq.mpr (List.prefix_iff_eq_take.mp pre).symm⟩
     simp [inside] at leaves
   · simp [eq] at leaves
 
@@ -65,10 +65,10 @@ private theorem low (body : List Tree) : ∀ fuel here b i r,
       · rw [ph]; decide
       · rw [ph]; decide
       rcases rest with ⟨_, eq⟩ | ⟨_, _, t, step, eq⟩ | ⟨_, eq⟩ | ⟨_, eq⟩ | ⟨_, t, step, eq⟩
-      · rw [eq]; decide
+      · rw [eq]; dsimp only; decide
       · rw [← eq]; exact ih _ _ _ t step
-      · rw [eq]; decide
-      · rw [eq]; decide
+      · rw [eq]; dsimp only; decide
+      · rw [eq]; dsimp only; decide
       · rw [← eq]; exact ih _ _ _ t step
 
 variable {f : SourceFn} {p : SPos}
@@ -144,7 +144,10 @@ theorem absent_after (ne : p ≠ []) (even : p.length % 2 = 0) (local_ : binderN
     exact fun mem => scope 0 (List.mem_filter.mp mem).1
   · have early : ¬leavePhase 0 ≤ target.1.2 := by unfold leavePhase; omega
     have no : [4, 9, 12, 13, 14].contains target.1.2 = false := by
-      simp only [List.contains_eq_mem, decide_eq_false_iff_not, List.mem_cons, List.not_mem_nil]
+      apply Bool.eq_false_iff.mpr
+      intro yes
+      have mem := List.contains_iff_mem.mp yes
+      simp at mem
       omega
     unfold pointScopeBy
     simp only [early, no, Bool.false_eq_true, ↓reduceIte, posInfo, found, Option.map_some]
