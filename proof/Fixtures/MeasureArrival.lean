@@ -1,5 +1,6 @@
+import Fixtures.DerivedObligations
 import Fixtures.SecondCase
-import Whitefoot.DescribeProof.SiteOnward
+import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.Measures
 
@@ -45,18 +46,14 @@ private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : Fa
   let p := SPt.of f.point
   guard (p.pos == [0] && (p.phase == 0 || p.phase == 2))
   let st ← stateAt sym secondCaseDerives p
-  dbg_trace "reads {repr (demanded st)}"
   let [(name, "len")] := demanded st | none
   let a := arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) s f k.prev
   let v := witnessValuation src a f.act f.point (← k.wits.lookup f.act)
   let n ← st.node? name
-  dbg_trace "node {name}"
   let .owned old ← contentIn (evalAll secondCaseStateSetting v st) name | none
-  dbg_trace "old typed {secondCaseTyped old n.ty}"
   let target ← a.place (referentName "values")
   let .owned initial ← a.entry.get? target | none
   let .owned now ← a.store.get? target | none
-  dbg_trace "sameTy {MT.same n.ty arrayType} same {old == initial} typed {secondCaseTyped now arrayType} first {old.at? [Layout.slots, 0] == some (u64V 0)}"
   guard (MT.same n.ty arrayType && secondCaseTyped old n.ty && secondCaseTyped now arrayType &&
     old == initial && lengthOf? n.ty old == some 4 && lengthOf? arrayType now == some 4 &&
     old.at? [Layout.slots, 0] == some (u64V 0))
@@ -74,9 +71,8 @@ private def probe : Option (List Sample) := do
   guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
   return samples
 
-#eval repr (probe.map fun xs => xs.map fun x => (x.act, x.name))
 #guard match probe with
-  | some (entry :: head :: back :: _) =>
+  | some [entry, head, back, _, _, _] =>
     entry.act == head.act && head.act == back.act && entry.name == head.name && head.name == back.name &&
     entry.first == u64V 0 && head.first == u64V 0 && back.first == u64V 3
   | _ => false
@@ -85,6 +81,38 @@ example (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.
     (laws : StateLaws (R.setting src)) :
     TransfersFormed (R.setting src) (R.symbolic src) (R.derives src) :=
   DescribeProof.acceptedTransfersFormed R src accepts reads laws
+
+theorem secondCaseMeasureSources : StateProof.Extend.MeasureSources secondCaseStateSetting := by
+  intro ty m x k src _ r hr y u read
+  change r ∈ (match arrayOf? ty with
+    | some (_, n) => if m == "len" then [Rel.cmp .eq (.name k) (.lit 64 false n)] else []
+    | none => []) at hr
+  split at hr
+  · split at hr
+    · obtain rfl := List.mem_singleton.1 hr
+      cases read
+    · cases hr
+  · cases hr
+
+open DerivedObligations.Capacity in
+theorem capacitySources : StateProof.Extend.MeasureSources capSetting := by
+  intro ty m x k src h r hr y u read
+  change r ∈ (if m == "len" then [Rel.cmp .le (.name k) (.measure src "cap")] else []) at hr
+  split at hr
+  · obtain rfl := List.mem_singleton.1 hr
+    rcases h with rfl | ⟨b, s, z, rfl⟩
+    · change (y, u) ∈ [(x, "cap")] at read
+      exact congrArg Prod.fst (List.mem_singleton.1 read)
+    · cases read
+  · cases hr
+
+open DerivedObligations.Capacity in
+#guard (plainMeasures st.facts).any fun (y, m) =>
+  m == "len" && (st.measureValue? y m).isNone && (st.readMeasures.measureValue? y m).isSome &&
+    (st.readMeasures.measureValue? y "cap").isSome &&
+    st.readMeasures.readMeasures.nodes.length == st.readMeasures.nodes.length
+
+#guard (({} : State secondCaseStateSetting).readMeasures.nodes.isEmpty)
 
 example {st : State secondCaseStateSetting} {v : SValuation} (laws : StateLaws secondCaseStateSetting)
     (wf : st.WellFormed = true) (raw : StateProof.Extend.MeasuresTyped secondCaseStateSetting st v) :
