@@ -307,6 +307,43 @@ The base's other elements and its layout are absent from this value. -/
 def projectRange (s : Store) (es : List Place) : Owned :=
   .agg false 0 (projectSlots s es)
 
+/-- Element type for an existing capture. A keyed selection has no
+ordinary slot operation on the map [PRE-1]. -/
+def StateSetting.entryElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
+  σ.rangeCells.bind fun tc => tc.entryView ty
+
+def StateSetting.captureElement (σ : StateSetting) (ty : σ.Ty) : Option σ.Ty :=
+  σ.entryElement ty <|> σ.element ty
+
+def StateSetting.entriesLength (σ : StateSetting) (ty : σ.Ty) (path : SPath) : Bool :=
+  (σ.entryElement ty).isSome && σ.hasMeasure ty "len" && path == [.field "len"]
+
+/-- The readonly number of a keyed selection. Even the empty selection
+has this place, at the same depth as a map entry [MSR-1, PRE-1]. -/
+structure EntriesWord where
+  map : Place
+  count : Nat
+  keys : List Place
+  deriving DecidableEq, Repr
+
+def EntriesWord.place (w : EntriesWord) := w.map.below [Layout.lengths, w.count]
+def EntriesWord.value (w : EntriesWord) := Owned.int 64 false w.count
+def EntriesWord.held (w : EntriesWord) := Held.ref w.place w.keys
+
+def EntriesWord.ofView (σ : StateSetting) (ty : σ.Ty) (h : Held) (path : SPath) :
+    Option EntriesWord := do
+  guard (σ.entriesLength ty path)
+  let .range ⟨m, true⟩ es ks := h | none
+  guard (es.length < 2 ^ 64)
+  return ⟨m, es.length, ks⟩
+
+/-- Only a map has the fixed number table. The type of an existing
+selection gives its element type even when no key was selected. -/
+def EntriesWord.inMap (w : EntriesWord) (v : Owned) : Bool :=
+  match v.at? [Layout.lengths] with
+  | some (.keyed (.nil (.map true))) => v.at? [Layout.lengths, w.count] == some w.value
+  | _ => false
+
 /-- The number of parts of a value. -/
 def Owned.partCount : Owned → Nat
   | .agg _ _ ps => ps.length
@@ -602,6 +639,49 @@ def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String �
   | some (.ref p _) => src.placeAddress σ idx base parent p ty version path
   | _ => src.elementAddress σ idx base parent capture ty version path
 
+/-- Recover a saved scalar from its map, without consulting the variable
+that supplied the selection. A projected root still has its entry capture. -/
+def EntriesWord.saved (σ : StateSetting) (base : Option Place) (parent : Option Held)
+    (ty : Option σ.Ty) (h : Held) : Option EntriesWord := do
+  let m ← base
+  let t ← ty
+  let .ref q ks := h | none
+  match parent with
+  | some cap =>
+    let w ← ofView σ t cap [.field "len"]
+    guard (w.map == m && w.held == h)
+    return w
+  | none =>
+    guard (σ.rangeCells.any fun tc => tc.keyed t)
+    let [_, n] := q.path.drop m.path.length | none
+    let w : EntriesWord := ⟨m, n, ks⟩
+    guard (n < 2 ^ 64 && q == w.place)
+    return w
+
+/-- A projected version contains only the entries. An owned map instead
+contains the fixed table itself. Neither case yields a path for setAt. -/
+def RangeSource.number (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent capture : Option Held) (ty rootTy : Option σ.Ty)
+    (version : Option Owned) (path : SPath) : Option EntriesWord := do
+  let h ← capture
+  let t ← ty.bind σ.referent
+  let root ← rootTy
+  let v ← version
+  guard (src.projection.isSome == parent.isSome)
+  let w ← if path.isEmpty then do
+      guard (σ.sameTy t (σ.int 64 false))
+      EntriesWord.saved σ base parent rootTy h
+    else do
+      let w ← EntriesWord.ofView σ t h path
+      guard (base == some w.map)
+      match parent with
+      | some cap => guard (σ.sameTy root t && cap == h)
+      | none => guard (σ.rangeCells.any fun tc =>
+          tc.keyed root && (tc.elem root).any fun el => (tc.entryView t).any (σ.sameTy el))
+      pure w
+  guard (if parent.isSome then v.partCount == w.count else w.inMap v)
+  return w
+
 /-- Read the immutable version in capture order. Preserve vacant slots
 so that absence below one index cannot change any later offset. -/
 def RangeSource.contents (src : RangeSource) (base : Option Place)
@@ -724,7 +804,8 @@ def RefTarget.leadsTo (t : RefTarget) (σ : StateSetting) (idx : String → Opti
     (parent : Option Held) (ty : Option σ.Ty) (p : Place) : Bool :=
   if t.projection.isSome && t.path.isEmpty then
     match parent with
-    | some (.range _ es _) => es.any (·.covers p)
+    | some (.range _ es keys) => es.any (·.covers p) ||
+        (t.entriesLength && (EntriesWord.saved σ base parent ty (.ref p keys)).isSome)
     | _ => false
   else (t.past σ idx base parent ty p).isSome
 
@@ -771,7 +852,11 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
   | .saved _, .range _ es _ =>
     es.all fun p => t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p
-  | .saved _, .ref p _ => t.leadsTo σ idx base parent (tyOf t.ver) p
+  | .saved _, .ref p ks =>
+    if t.entriesLength then
+      t.projection.isSome == parent.isSome &&
+        (EntriesWord.saved σ base parent (tyOf t.ver) (.ref p ks)).isSome
+    else t.leadsTo σ idx base parent (tyOf t.ver) p
   | .plain, _ | .formal _, _ | .element .., _ => true
   | _, _ => false
 
@@ -1155,9 +1240,13 @@ capture, along the rest of the path. -/
 def RangeSource.read (src : RangeSource) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held := do
   let w ← contentValue memo ver
-  let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
-    (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (tyOf src.ref) (some w) path
-  (w.at? q).map Held.owned
+  let parent := src.projection.bind (contentIn memo)
+  let cap := contentIn memo src.ref
+  match src.address σ (contentIndex memo) (v.place src.root) parent cap (tyOf src.ref) (some w) path with
+  | some (_, q) => (w.at? q).map Held.owned
+  | none =>
+    let word ← src.number σ (v.place src.root) parent cap (tyOf src.ref) (tyOf ver) (some w) path
+    return .owned word.value
 
 /-- What one alternative of a read through a reference gives. -/
 def RefRead.content (r : RefRead) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
@@ -1200,8 +1289,12 @@ def RefTarget.given (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo :
   else if t.capture != .plain then
     let src : RangeSource := ⟨t.root, t.capture.source name, t.projection⟩
     let cap := contentIn memo src.ref
-    (src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo)) cap (tyOf src.ref)
-      (contentValue memo t.ver) t.capture.below).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
+    let parent := src.projection.bind (contentIn memo)
+    match src.address σ (contentIndex memo) (v.place t.root) parent cap (tyOf src.ref)
+        (contentValue memo t.ver) t.capture.below with
+    | some a => some (.ref a.1 ((cap.map Held.selectors).getD []))
+    | none => (src.number σ (v.place t.root) parent cap (tyOf src.ref) (tyOf t.ver)
+        (contentValue memo t.ver) t.capture.below).map EntriesWord.held
   else if let some ref := t.projection then
     let src : RangeSource := ⟨t.root, ref, some ref⟩
     let cap := contentIn memo ref
@@ -1501,7 +1594,8 @@ def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
     (s : Store) (p : Place) : Held → Bool
   | .ref q _ => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
   | .range b es _ =>
-    mode.isSome && p == b && placesApart es && (σ.element ty).any fun el =>
+    mode.isSome && p == b && placesApart es &&
+      (σ.entryElement ty).isSome == b.keyed && (σ.captureElement ty).any fun el =>
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
 

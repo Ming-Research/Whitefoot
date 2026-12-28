@@ -42,8 +42,9 @@ private def sets : List Prelude.KeySet := [{}, MapMeasures.oneKey, MapMeasures.t
 ordinary elements has no such place. -/
 private def lengthAt (ks : Prelude.KeySet) : Bool :=
   let sel := Sel.entries m ks
-  let locate := selectedPlace setting store (fun _ => none)
-  locate (.owned view) (sel.capture [first]) [.field "len"] ==
+  let locate := selectedReadPlace setting store (fun _ => none)
+  (selectedPlace setting store (fun _ => none) (.owned view) (sel.capture [first]) [.field "len"]).isNone &&
+    locate (.owned view) (sel.capture [first]) [.field "len"] ==
     some (m.below [Layout.lengths, ks.keys.length]) &&
     (locate (.owned (.run false (Ty.option Ty.u8))) (.range m.run sel.places []) [.field "len"]).isNone
 
@@ -51,7 +52,7 @@ private def lengthAt (ks : Prelude.KeySet) : Bool :=
 
 private def wrongViews (ks : Prelude.KeySet) : Bool :=
   let sel := Sel.entries m ks
-  let locate := selectedPlace setting store (fun _ => none)
+  let locate := selectedReadPlace setting store (fun _ => none)
   let h := sel.capture [first]
   (locate (.owned view) (.range m.run sel.places [first]) [.field "len"]).isNone &&
     (locate (.owned view) (.range other.keyedBase sel.places [first]) [.field "len"]).isNone &&

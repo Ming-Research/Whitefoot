@@ -744,7 +744,8 @@ root: that at the end of its path, or below an element of the run its parent
 refers to. -/
 def placeTy (st : State σ) (base : String) (t : RefTarget) : Option σ.Ty :=
   match t.capture with
-  | .element parent below => ((st.tyOf parent).bind σ.referent).bind fun ty => pathTy σ ty below
+  | .element parent below => ((st.tyOf parent).bind σ.referent).bind fun ty =>
+    if σ.entriesLength ty below then some (σ.int 64 false) else pathTy σ ty below
   | _ => (st.tyOf base).bind fun ty => pathTy σ ty t.path
 
 /-- Materialize one requested store version. An independent observation
@@ -1076,7 +1077,7 @@ def EntrySig.formed {σ : StateSetting} (sig : EntrySig σ) : Bool :=
     sig.params.all (fun (x, ty, isRef) =>
       (σ.constant x).isNone && (σ.referent ty).isSome == isRef) &&
     decide (sig.ranges.map (·.1)).Nodup && sig.ranges.all fun (x, _) =>
-      refs.any fun (y, ty, _) => y == x && ((σ.referent ty).bind σ.element).isSome
+      refs.any fun (y, ty, _) => y == x && ((σ.referent ty).bind σ.captureElement).isSome
 
 -- spec STATE-6 64c28dbf5a7c472a
 -- spec STATE-6 b0d407e45d9e845c
@@ -1395,7 +1396,12 @@ def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (orig
   else
     let path := target.capture.below ++ suffix
     guard ((!target.capture.isRun || startsAtOffset suffix) && st.isVer version && path.subscripts.all st.isVal &&
-      st.versionRead target.root target.path)
+      (st.versionRead target.root target.path ||
+        (suffix.isEmpty && m.isNone && st.measureKnown target.root target.path "len" &&
+          (target.entriesLength || match target.capture with
+            | .element parent below =>
+              ((st.tyOf parent).bind σ.referent).any fun base => σ.entriesLength base below
+            | _ => false))))
     return { target, version, path, origin, source := some (st.rangeSource target.root (target.capture.source ref)) }
 
 /-- Resolve a path through the reference as it is now, then pair
@@ -1706,7 +1712,8 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && st.placesKnown ref &&
-      targets.all fun t => (!t.capture.isRun || State.startsAtOffset path) &&
+      targets.all fun t => (!t.capture.isRun || State.startsAtOffset path ||
+        ((st.tyOf (st.canon ref)).bind σ.referent).any (fun ty => σ.entriesLength ty path)) &&
         (st.partTarget (st.canon ref) path t).any fun part => st.placeFormed part ty
   | .slice name len ref mode lo hi ty e =>
     let targets := st.targetsOf st.nodes.length ref

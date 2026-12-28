@@ -308,7 +308,7 @@ abbrev TargetChoice := String
 
 /-- The selection of a run, as a step below the place the run lies in. -/
 inductive RangeStep where
-  | range | page | segment | segAll
+  | range | page | segment | segAll | entries
   deriving DecidableEq, Repr
 
 /-- One step of a location's shape: a step of a storage path, whose subscript
@@ -363,6 +363,8 @@ structure RefTarget where
   that one and has none. -/
   projection : Option String := none
   choice : Option TargetChoice := none
+  /-- A saved scalar from the exact length projection, never a cover. -/
+  entriesLength : Bool := false
   deriving DecidableEq, Repr
 
 def RefTarget.operands (t : RefTarget) : List String :=

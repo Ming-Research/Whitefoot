@@ -184,6 +184,17 @@ def selectedPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
     under q el rest
   | _, _ => none
 
+/-- The readonly projection of a selection. Ordinary paths retain their
+usual resolution. The number table never supplies an update path. -/
+def selectedReadPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
+    (ty : σ.Ty) (h : Held) (path : SPath) : Option Place := do
+  match EntriesWord.ofView σ ty h path with
+  | none => selectedPlace σ s idx ty h path
+  | some w =>
+    let map ← ownedAt s w.map
+    guard (w.inMap map)
+    return w.place
+
 /-- Resolve both the symbolic path and the actual capture. A difference
 in the offset, the layout or the suffix cannot justify a write. -/
 def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
@@ -199,6 +210,33 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
     else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).map Prod.fst
   guard (p = q)
   return p
+
+/-- Read and formation also admit the immutable number of an existing
+selection. Check the symbolic source and the physical capture separately. -/
+def throughReadPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
+    (ref : String) (t : RefTarget) (path : SPath) : Option Place :=
+  throughPlace σ st v s ref t path <|> do
+    let memo := evalAll σ v st
+    guard (t.selected v memo)
+    let r := st.canon ref
+    let h ← contentIn memo r
+    let ty ← (st.tyOf r).bind σ.referent
+    let path := path.canonical st.canon
+    let p ← selectedReadPlace σ s (contentIndex memo) ty h path
+    let src := st.rangeSource t.root (t.capture.source r)
+    let ver ← st.rootVer t.root
+    let word ← src.number σ (v.place t.root) (src.projection.bind (contentIn memo))
+      (contentIn memo src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue memo ver) (t.capture.below ++ path)
+    guard (word.place == p && word.keys == h.selectors && (ownedAt s word.map).any word.inMap)
+    return p
+
+theorem throughReadPlace_of {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store}
+    {ref : String} {t : RefTarget} {path : SPath} {p : Place}
+    (h : throughPlace σ st v s ref t path = some p) :
+    throughReadPlace σ st v s ref t path = some p := by
+  unfold throughReadPlace
+  rw [h]
+  rfl
 
 /-- What the store holds of a root in the coordinates of its versions: the
 elements of a range formal's capture in order, or the content of the root's
@@ -739,7 +777,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
   let src := st.rangeSource t.root ""
   let known := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
   let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
-    decide es.Nodup && (σ.element ty).isSome &&
+    decide es.Nodup && (σ.captureElement ty).isSome &&
       known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
       es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
         (src.versionPath (some p) (some parent) q).isSome
@@ -749,10 +787,19 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
       return (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
         selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
     if t.capture.isSaved then
+      if t.entriesLength then
+        return !t.capture.isRun && σ.sameTy ty (σ.int 64 false) &&
+          (EntriesWord.saved σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
+            (some baseTy) h).any fun w => (ownedAt s w.map).any w.inMap
       return !t.capture.isRun && known.any (·.covers q) && (src.versionPath (some p) (some parent) q).isSome
     let .element source below := t.capture | return false
     let some sourceTy := (st.tyOf source).bind σ.referent | return false
     let some held := contentIn memo source | return false
+    if σ.entriesLength sourceTy below then
+      return σ.sameTy ty (σ.int 64 false) &&
+        (src.number σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
+          (some held) (st.tyOf source) (some baseTy) (contentValue memo ver) below).any fun w =>
+          w.held == h && (ownedAt s w.map).any w.inMap
     return (pathTy σ sourceTy below).any (σ.sameTy ty) &&
       selectedPlace σ s (contentIndex memo) sourceTy held below == some q &&
       match held with
@@ -883,7 +930,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     let next := st.readThrough name ref path
     a' = a ∧ NewNodesTaken σ st v (.readThrough name ref path) ∧ referenceValid st a v ref = true ∧
       ∃ t p h, st.selectedReadTargets ref v (evalAll σ v st) = [t] ∧
-        throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
+        throughReadPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
         contentIn (evalAll σ v next) (next.canon name) = some h
   | .measureAt name root path m =>
     let next := st.perform (.measureAt name root path m)
@@ -904,7 +951,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
       referenceValid st a v ref = true ∧
       ∃ t p, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-        throughPlace σ st v a.store ref t path = some p
+        throughReadPlace σ st v a.store ref t path = some p
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
@@ -1111,10 +1158,10 @@ no value out of an element [OWN-1, WIN-3], so each element of a run a valid
 reference names has one, as the one place of a reference to a single place
 does. -/
 def ElementsHeld (σ : StateSetting) (s : Store) (ty : σ.Ty) (es : List Place) : Prop :=
-  ∃ el, σ.element ty = some el ∧ ∀ p ∈ es, ∃ w, ownedAt s p = some w ∧ typedHeld σ (.owned w) el = true
+  ∃ el, σ.captureElement ty = some el ∧ ∀ p ∈ es, ∃ w, ownedAt s p = some w ∧ typedHeld σ (.owned w) el = true
 
 theorem ElementsHeld.element {σ : StateSetting} {s : Store} {ty : σ.Ty} {es : List Place}
-    (h : ElementsHeld σ s ty es) : (σ.element ty).isSome = true := by
+    (h : ElementsHeld σ s ty es) : (σ.captureElement ty).isSome = true := by
   obtain ⟨el, he, _⟩ := h
   rw [he]
   rfl

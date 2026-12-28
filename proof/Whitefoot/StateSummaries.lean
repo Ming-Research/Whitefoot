@@ -76,7 +76,11 @@ def State.locationsIn {σ : StateSetting} (st : State σ) (known : String → Op
         | _, some parent =>
           let (ps, seen) := st.locationsIn known n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map below, seen)
-        | _, none => (ls ++ [below { root := t.root, steps := t.path.shape }], seen)) ([], seen)
+        | _, none =>
+          let keyed := t.capture.isRun && (st.tyOf x).any fun ty =>
+            (σ.referent ty).any fun base => (σ.entryElement base).isSome
+          let steps := t.path.shape ++ (if keyed then [.run .entries] else [])
+          (ls ++ [below { root := t.root, steps }], seen)) ([], seen)
       let ls := ls.eraseDups
       (ls, (x, ls) :: seen)
 

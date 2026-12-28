@@ -1339,7 +1339,9 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     path := h.indexPath r l.root l.path
     capture := if l.plain then .plain else .saved l.mode
     projection := bases.projectionOf l.root
-    choice := some (h.choiceName r l.root) }
+    choice := some (h.choiceName r l.root)
+    entriesLength := !l.cover && l.mode.isNone &&
+      l.steps == (l.path.map ShapeStep.place) ++ [.run .entries, .place (.field "len")] }
 
 def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (bases : State σ)
     (r : String) (ls : List HeaderLoc) : List RefTarget :=
