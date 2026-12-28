@@ -92,7 +92,7 @@ def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Dr
     let (enters, ds) : List Next × Drafts Ty := match enters, ds.lookup entry with
       | [.point q ph passed], some [d] =>
         if (q, ph) == entry && d.evs.isEmpty then
-          let on := fun
+          let on : Next → Next := fun
             | .point q ph more => Next.point q ph (passed ++ more)
             | .part i => .part i
           (d.next.map on, ds.filter fun x => x.1 != entry)
@@ -101,9 +101,10 @@ def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Dr
     match enters with
     | [e] =>
       let start : Next := .point s.first loopLaunchPhase
-      let led := fun (d : Draft Ty) => { d with next := d.next.map fun
+      let to : Next → Next := fun
         | .point q ph passed => if (q, ph) == (s.first, leavePhase 1) then .point q ph passed else start
-        | .part i => .part i }
+        | .part i => .part i
+      let led := fun (d : Draft Ty) => { d with next := d.next.map to }
       let launch : BodyPt × List (Draft Ty) := ((s.first, loopLaunchPhase), [{ next := [e] }])
       .ok (ds.flatMap fun x => if x.1 == header then [(header, x.2.map led), launch] else [x])
     | _ => .error (header, .form "a counted loop whose header does not choose between its body and its exit")
