@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
 import Whitefoot.DescribeProof.ReferentVersions.Outer
-import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
+import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
 import Whitefoot.DescribeProof.HeaderParts
 import Whitefoot.DescribeProof.ReferentVersions.Steps
 
@@ -17,7 +17,7 @@ namespace Kernel.ReferentVersions
 open StateProof StateProof.Growing StateProof.Iterations StateProof.HeaderPlaces FormsProof
 
 variable {σ : StateSetting} {row : List RowEntry} {a : ArrivalAt σ} {v w : SValuation}
-  {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : Store}
+  {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : ArrivalAt σ} {initial : SValuation}
 
 /-- The physical facts still needed for one selected input. -/
 structure HeaderCuts (row : List RowEntry) (entering input : State σ) (h : HeaderInfo)
@@ -31,7 +31,7 @@ structure HeaderCuts (row : List RowEntry) (entering input : State σ) (h : Head
       contentIn (evalAll σ v entering) d.capture = some c →
       contentValue (evalAll σ v entering) ev = some o → captureContents a.store c = some x →
       let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
-      ProjectedHeader row d c o ∨
+      (d.mode.isSome = true ∧ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = []) ∨
       (∀ p, HeaderChange (namedAt σ (h.placesOf r) d.mode.isSome ty)
         (roomsAt σ (h.placesOf r) d.mode.isSome ty) o m p →
         ∃ q, TypedCut σ row d ty c o a.store q ∧ q <+: p) ∧
@@ -44,10 +44,11 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     (edge : input = entering ∨ input ∈ nexts) (kept : h.keptByNexts entering nexts = true)
     (keeps : KeepsInputs entering v w) (own : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2)
     (cover : CoversUnder σ input a v)
-    (start : AtFormals entering v (ValueAt σ row prior))
+    (entry : HeaderStart row entering v prior initial)
     (incoming : AtFormals input v (ValueAt σ row a.store))
     (facts : HeaderCuts row entering input h nexts a v) :
     AtFormals (header σ derives entering h).readMeasures w (ValueAt σ row a.store) := by
+  have start := entry.carried wf
   have parts := headerParts_of laws formed
   have shares : SharesRoots entering input := by
     rcases edge with eq | next
@@ -88,7 +89,7 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   suffices agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       AgreesAt a.store e c (some m) by
     rcases evidence with run | ⟨paths, _⟩
-    · exact run.assembled before actual there mix agree
+    · exact (entry.projected laws wf formal first oldCap oldVal run.1 run.2).assembled before actual there mix agree
     obtain ⟨_, plan⟩ := CallCuts.of_paths range paths
     exact before.assembled laws actual there (named_closed _ _ _) laid mix plan agree
   rcases edge with eq | next
@@ -118,7 +119,7 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   change x.at? cut = ownedAt a.store z at right
   have reach : StateProof.Reaches m cut ∧ StateProof.Reaches x cut := by
     rcases evidence with run | ⟨_, reach⟩
-    · exact run.reaches actual mix path
+    · exact (entry.projected laws wf formal first oldCap oldVal run.1 run.2).reaches actual mix path
     exact reach next e mem cat param cut z path
   exact (now.agrees e mem cat param).header_cut path right (named_closed _ _ _) change laid takes room mix
     reach.1 reach.2
@@ -131,17 +132,17 @@ theorem values_header (derives : State σ → Obligation → Bool)
     (edge : input = entering ∨ input ∈ nexts) (kept : h.keptByNexts entering nexts = true)
     {out : SValuation → Prop} (incoming : ValuesUnder row input a out)
     (base : input ∈ nexts → ∀ u, out u → CoversUnder σ input a u →
-      ∃ s, AtFormals entering u (ValueAt σ row s))
+      ∃ b initial, HeaderStart row entering u b initial)
     (facts : ∀ u, out u → CoversUnder σ input a u → HeaderCuts row entering input h nexts a u) :
     ValuesUnder row (header σ derives entering h).readMeasures a (FromHeader entering input h a out) := by
   rintro u ⟨v, prior_, raw, keeps, _, own⟩ _
   have current := incoming v prior_ raw
-  have entry : ∃ s, AtFormals entering v (ValueAt σ row s) := by
+  have entry : ∃ b initial, HeaderStart row entering v b initial := by
     rcases edge with eq | next
     · subst input
-      exact ⟨a.store, current⟩
+      exact ⟨a, v, raw, fun _ _ => rfl, current⟩
     exact base next v prior_ raw
-  obtain ⟨s, start⟩ := entry
+  obtain ⟨_, _, start⟩ := entry
   exact AtFormals.headerEdges derives laws wf all formed edge kept keeps own raw start current (facts v prior_ raw)
 
 def nextStates (code : SrcCode σ) (derives : State σ → Obligation → Bool) (q : SPt) :=
@@ -150,7 +151,7 @@ def nextStates (code : SrcCode σ) (derives : State σ → Obligation → Bool) 
 structure HeaderSupport (row : List RowEntry) (entering input : State σ) (h : HeaderInfo)
     (nexts : List (State σ)) (a : ArrivalAt σ) (out : SValuation → Prop) : Prop where
   base : input ∈ nexts → ∀ u, out u → CoversUnder σ input a u →
-    ∃ s, AtFormals entering u (ValueAt σ row s)
+    ∃ b initial, HeaderStart row entering u b initial
   facts : ∀ u, out u → CoversUnder σ input a u → HeaderCuts row entering input h nexts a u
 
 theorem header_at_transfer {code : SrcCode σ} {derives : State σ → Obligation → Bool}
