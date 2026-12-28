@@ -10,15 +10,14 @@ open ReferentVersions Writes
 variable {σ : StateSetting} {st : State σ} {v u : SValuation} {a b : ArrivalAt σ}
   {row : List RowEntry} {id : ActId}
 
-/-- The physical replacement, with the route from its enclosing write
-entry or captured element. Neither route mentions the resulting version. -/
-structure PhysicalEdit (σ : StateSetting) (s : Store) (e : RowEntry) (ty : σ.Ty)
+/-- The physical replacement, with its typed path: in the version before the
+edit for one captured place, and in the store from the captured element for a
+run. Neither path mentions the resulting version. -/
+structure PhysicalEdit (σ : StateSetting) (s : Store) (ty : σ.Ty)
     (h : Held) (old : Owned) (p : Place) (c : Option Held) : Prop where
   present : (ownedAt s p).isSome = true
   replacement : ∃ y target, c = some (.owned y) ∧ typedHeld σ (.owned y) target = true ∧
-    (∀ z ks, h = .ref z ks → ∀ tail, p = (z.below e.path.below).below tail →
-      ∃ el, TypeLeads σ (tagsIn old) ty e.path.below el ∧
-        TypeLeads σ (tagsAt s (z.below e.path.below)) el tail target) ∧
+    (∀ z ks, h = .ref z ks → ∀ q, p = z.below q → TypeLeads σ (tagsIn old) ty q target) ∧
     (∀ base es ks, h = .range base es ks → ∀ (i : Nat) z, es[i]? = some z →
       ∀ tail, p = z.below tail → ∀ el, σ.element ty = some el → TypeLeads σ (tagsAt s z) el tail target)
 
@@ -32,7 +31,7 @@ theorem edit_fits_at {α : Type} {body : Body α} {saved : Store} {T : State σ}
     (physical : ∀ ver ty h old, st.rootVer r = some ver → st.tyOf ver = some ty →
       a.capture d = some h → contentValue (evalAll σ v st) ver = some old →
       ∀ e ∈ body.row, e.cat = .writes → e.path.param = d.parameter → UnderEntry saved id e p →
-        PhysicalEdit σ a.store e ty h old p c) :
+        PhysicalEdit σ a.store ty h old p c) :
     ∀ ver ty base q, Wrote st T a u r ver ty base p q c →
       ∃ y, c = some (.owned y) ∧ EditFits σ d ty (contentValue (evalAll σ u st) ver) q y := by
   intro ver ty base q wrote
@@ -88,9 +87,9 @@ theorem edit_fits_at {α : Type} {body : Body α} {saved : Store} {T : State σ}
     have location : p = (z.below e.path.below).below tail := by
       rw [lands, ← path]
       simp [Place.below, List.append_assoc]
-    obtain ⟨_, route, way⟩ := single z keys rfl tail location
-    rw [← path]
-    exact single_edit_at value (by simp [mode]) mem cat param rfl route way (location ▸ present) fit
+    have way := single z keys rfl q lands
+    rw [← path] at way ⊢
+    exact single_edit_at value (by simp [mode]) mem cat param rfl way (location ▸ present) fit
   | range run es keys =>
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at held
     obtain ⟨⟨⟨mode, _⟩, _⟩, el, element, _⟩ := held
@@ -115,7 +114,7 @@ theorem edit_context_at {α : Type} {body : Body α} {saved : Store} {act : Act 
       ∀ d, st.formal? r = some d → ∀ ver ty h old, st.rootVer r = some ver → st.tyOf ver = some ty →
       a.capture d = some h → contentValue (evalAll σ v st) ver = some old →
       ∀ e ∈ body.row, e.cat = .writes → e.path.param = d.parameter → UnderEntry saved id e p →
-        PhysicalEdit σ a.store e ty h old p c) :
+        PhysicalEdit σ a.store ty h old p c) :
     EditContext st a saved body id act b u := by
   exact ⟨rows, typed, fun wk r p c edit d formal =>
     edit_fits_at laws wf rooted cover before keeps rows edit formal (physical wk r p c edit d formal)⟩

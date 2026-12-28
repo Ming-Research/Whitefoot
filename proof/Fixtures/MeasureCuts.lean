@@ -124,6 +124,9 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b c : Arriva
 end MeasureCuts
 
 #print axioms Kernel.StateProof.direct_write_at
+#print axioms Kernel.StateProof.names_leads
+#print axioms Kernel.StateProof.address_leads
+#print axioms Kernel.StateProof.through_leads
 #print axioms Kernel.StateProof.physical_through_at
 #print axioms Kernel.DescribeProof.traced_return_inputs
 #print axioms Kernel.DescribeProof.frame_write_at
@@ -140,7 +143,7 @@ open Kernel Kernel.StateProof Kernel.ReferentVersions
 example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {id : ActId} {row : List RowEntry} {p : SPt} {st : State (R.setting src)}
     {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop} {acts : List (Act (R.setting src))}
-    {v : SValuation} (know : RunsKnown R src) (accepts : R.Accepts src)
+    {v : SValuation} (know : DescribeProof.FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (cases_ : OriginCases R src m prior s id row) (origin : Origin R src m prior s id p st a inputs)
     (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (taken : ActsTaken (R.setting src) st acts a b inputs out) (given : out v)

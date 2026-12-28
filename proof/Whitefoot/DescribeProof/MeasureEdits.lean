@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.MeasureCuts
 import Whitefoot.DescribeProof.LedAlike
+import Whitefoot.DescribeProof.MeasureTargets
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 
 /-! # Relating a physical replacement to a typed part of the saved version -/
@@ -31,25 +32,20 @@ private theorem fits_some (fit : FitsPart σ ty old tail y) : FitsEdit σ ty (so
     cases eq
     exact fit
 
-/-- Follow the version to the enclosing cut. Below it use the actual
-write's path, including the active tags of the physical subvalue. -/
+/-- The version's own typed path gives the replaced part its type. The
+store shows that the part is there, and the entry's agreement carries that
+to the version. -/
 theorem single_edit_at (value : ValueAt σ row s r d ty (.ref z keys) (some old))
     (single : d.mode.isSome = false)
     (member : e ∈ row) (writes : e.cat = .writes) (param : e.path.param = d.parameter)
-    (atCut : cut = e.path.below) (route : TypeLeads σ (tagsIn old) ty cut el)
-    (way : TypeLeads σ (tagsAt s (z.below cut)) el tail target)
+    (atCut : cut = e.path.below) (way : TypeLeads σ (tagsIn old) ty (cut ++ tail) target)
     (present : (ownedAt s ((z.below cut).below tail)).isSome = true)
     (typed : typedHeld σ (.owned y) target = true) :
     EditFits σ d ty (some old) (cut ++ tail) y := by
   have same := (value.agrees e member writes param).suffix
     (show CutPath e (.ref z keys) cut (z.below cut) from ⟨atCut, rfl⟩)
-  have tags : (fun q => tagsIn old (cut ++ q)) = tagsAt s (z.below cut) := by
-    funext q
-    exact congrArg (fun x : Option Owned => x.bind Owned.tag?) (same q)
-  rw [← tags] at way
   rw [← same tail] at present
-  have full := leads_append route way
-  exact ⟨fun _ => fits_some (fits_path full present (Bool.and_eq_true_iff.mp typed).2), by simp [single]⟩
+  exact ⟨fun _ => fits_some (fits_path way present (Bool.and_eq_true_iff.mp typed).2), by simp [single]⟩
 
 /-- A subrange's ordinal has already been translated to the original
 capture index. Only the selected element supplies the base of the walk. -/
