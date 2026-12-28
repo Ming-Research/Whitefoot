@@ -708,7 +708,7 @@ theorem close {handle dest : Place} {n : P}
     refine ⟨_, _, x, fn, k, b, tx, t, rfl, rfl, next, T.row.rf.body, result_, result, ?_⟩
     have root : TypedRoot R H m₂.strands (.binding f.act y) th := by
       refine .inl ⟨{ st with frames := { f with point := n } :: callers, steps := st.steps + 1, pending := pend }, ?_,
-        _, List.mem_cons_self, rfl, fn, k, next, .inl ⟨b, T.row.rf.body, handle_⟩⟩
+        _, List.mem_cons_self, rfl, fn, k, next, ⟨b, T.row.rf.body, handle_⟩⟩
       rw [strands]
       exact List.mem_map.mpr ⟨st, T.row.hmem, by simp⟩
     exact (T.moves.typed back.before H listed _ _ root).root here _ t
