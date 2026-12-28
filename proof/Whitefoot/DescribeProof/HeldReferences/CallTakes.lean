@@ -12,6 +12,7 @@ those arguments takes the binding's place (`edge_takes`).
 namespace Kernel.DescribeProof.HeldReferences
 
 open CallEdges EntryCalls
+open RootTypes (among letParts)
 
 /-! ## The calls of a statement -/
 
@@ -134,7 +135,7 @@ variable {σ : StateSetting} {sp : SourceStateParams σ} {r : String}
 /-- The call a statement's edge has takes the place whose root the edge's acts
 consume. -/
 theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : ActReads σ} {fuel : Nat}
-    {acts : List (Act σ)} {info : CallInfo σ} (made : Called c.prm sp c.src caller s rd fuel acts info)
+    {acts : List (Act σ)} {info : CallInfo σ} (made : CallEdges.Called c.prm sp c.src caller s rd fuel acts info)
     (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src)
     (at_ : c.place = Place.binding c.act r)
     (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (cons : Consumes r acts) :
@@ -233,7 +234,8 @@ theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
   · simp only [whole] at mem
     exact hValue _ _ _ measures mem
   · simp only [whole, second_, ↓reduceIte] at mem
-    exact hValue _ _ _ measures mem
+    exact hValue { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } _ _
+      measures mem
 
 /-- The call the row at a point makes takes the place whose root the acts of an
 edge of the point with a call consume. -/
@@ -266,7 +268,7 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
           | none =>
             simp only [hc] at eq
             subst eq
-            cases hc.symm.trans called
+            cases called
           | some c' =>
             simp only [hc] at eq
             subst eq
