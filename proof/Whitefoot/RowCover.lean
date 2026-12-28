@@ -88,7 +88,7 @@ def OpenedUnder [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat �
     (t : Nat) (o : ObjId) : Prop :=
   ∃ t' y h fn i S, t' ≤ t ∧ y ∈ (ms t').strands ∧ h ∈ y.frames ∧ BegunFrom c env ms p A h.act ∧
     r.site h.point = some (fn, i) ∧ (S = (ms t').store ∨ ∃ n, rowStoreBefore c (ms t') y h n = some S) ∧
-    OpensState (r.states fn i).opened S h.act o
+    OpensState (r.states fn i).openedNames S h.act o
 
 /-- A step for an activation begun from `A` has created object `o` by the step
 after turn `t`. -/
@@ -202,7 +202,7 @@ def RowReachedByNodeAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env
     RunningFrame c env m s st fr → AtNode prog r fr.point fn i f b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (RowEvent.accesses evs)[n]? = some a → rowStoreBefore c m st fr n = some now →
-    PassedIn (r.states fn i).opened now fr.act a.place → ¬ CopyRoot a.place.root →
+    PassedIn (r.states fn i).openedNames now fr.act a.place → ¬ CopyRoot a.place.root →
     NodeReaches prog r m fr now fn i b a.writes a.place
 
 /-- Where a begun atomic statement takes effect in the step after turn `t`, each
@@ -218,7 +218,7 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     (ms t).strand? s = some st → stepBy c env (ms t) s = some (ms (t + 1)) → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none → st.frames = fr :: rest →
     evalTest (h.held o) (h.test (seen.map (·.1))) (ms t).store [] = .ok (true, reads) → a ∈ reads →
-    (∀ fn i, r.site fr.point = some (fn, i) → PassedIn (r.states fn i).opened (ms t).store fr.act a.place) →
+    (∀ fn i, r.site fr.point = some (fn, i) → PassedIn (r.states fn i).openedNames (ms t).store fr.act a.place) →
     ¬ CopyRoot a.place.root →
     ∃ q st₀ fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s st₀ fr ∧ AtNode prog r fr.point fn i f b ∧
       NodeReaches prog r (ms q) fr (ms t).store fn i b false a.place
@@ -281,7 +281,7 @@ def ControlsNameOwnAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Real
     RunningFrame c env m s st fr → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     ∀ q ∈ ctl.ownPlaces, ((∃ d x, (st.reached q).root = .binding d x) ∨ ∃ o, (st.reached q).root = .state o) ∧
       ∀ (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T), AtNode prog r fr.point fn i f b →
-        CopyRoot (st.reached q).root ∨ ¬ PassedIn (r.states fn i).opened m.store fr.act (st.reached q)
+        CopyRoot (st.reached q).root ∨ ¬ PassedIn (r.states fn i).openedNames m.store fr.act (st.reached q)
 
 /-- A path a frame's function names at node `i`: of its declared row, or one the
 node contributes under a reference parameter, whole or where a cut of it ends. -/
@@ -351,7 +351,8 @@ that place, is made for one begun from it, and is no object's own release
 parameter of `A` refers to. `CallProof.untouched` proves it of an execution that
 took no permission, one that started contexts included.
 Where one was taken the judgment of the run keeps the members' writes apart, and
-#2204 owes it. -/
+the field `outside` of `CallProof.MemberInputs.result` gives it for a source's
+code, on the premises collected in `CallProof.MemberLocals` among others. -/
 def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p j : Nat)
     (A : ActId) : Prop :=
   ∀ e t n s x a t' n' s' x' a', FirstRuns c env ms j A e → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →

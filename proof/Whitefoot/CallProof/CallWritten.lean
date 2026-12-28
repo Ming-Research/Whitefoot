@@ -180,6 +180,8 @@ variable {T K C P Ty : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code
 structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P) (p j e : Nat) :
     Prop where
   premises : RowPremises prog R.code r R.env ms p
+  untouched : ∀ i s st g A, BeginsAt R.code R.env (ms i) s st g (ms (i + 1)) A → i < p → ¬ SuppliedRun r ms p A →
+    RowUntouchedFromOutside R.code R.env r ms p i A
   source : ¬ SuppliedRun r ms p w.call.act
   reached : R.Reached (ms p)
   rows : RowsStayLocalIn R.code R.env (ms p)
@@ -204,7 +206,9 @@ its origin, and a written place is selected by an actual entry binding. -/
 theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers : List (Frame P)}
     {store : Store} {resume : P} {args : List (String × Held)} {writes : List (RPlace Ty)} {callee : Nat}
     {body : Body Ty} {pos : 0 < ((ms j).counts g.origin).acts}
-    (premises : RowPremises prog R.code r R.env ms p) (standing : WritesStandAtEntry R.code R.env prog r ms p)
+    (premises : RowPremises prog R.code r R.env ms p)
+    (untouched : ∀ i s st g A, BeginsAt R.code R.env (ms i) s st g (ms (i + 1)) A → i < p → ¬ SuppliedRun r ms p A →
+      RowUntouchedFromOutside R.code R.env r ms p i A) (standing : WritesStandAtEntry R.code R.env prog r ms p)
     (reached : R.Reached (ms p))
     (rows : RowsStayLocalIn R.code R.env (ms p)) (counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i))
     (running : RunningFrame R.code R.env (ms j) s st g)
@@ -232,7 +236,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     ⟨Nat.lt_succ_self _, ⟨s, y, h, ready, is⟩, fun _ _ _ _ gt lt => by omega⟩
   have source := not_supplied premises.run premises.laid premises.paths starts (Nat.lt_trans after last)
     (Nat.le_of_lt last) endFrame act node
-  refine ⟨premises, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, direct, begun.under, deep, ?_, counted,
+  refine ⟨premises, untouched, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, direct, begun.under, deep, ?_, counted,
     ?_, unopened_of_begun premises agree waiting opens starts (Nat.lt_trans after last) begun (Nat.le_of_lt last),
     standing⟩
   · intro d same lt
@@ -357,7 +361,7 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     | shared => exact MemberObjects.not_zero (held is gt le) zero
     | frozen => rw [is] at old; exact (show False from old).elim
     | word => rw [is] at old; exact (show False from old).elim
-  rcases F.premises.done t lt n _ x a made kept j s₀ st₀ g₀ w.call.act begins ltj F.source from_ passed with
+  rcases F.premises.done F.untouched t lt n _ x a made kept j s₀ st₀ g₀ w.call.act begins ltj F.source from_ passed with
     ⟨_, q, s', st, f, store, evs, ctl, running, is, step, ran, ends, at_⟩ |
       ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩
   · exfalso

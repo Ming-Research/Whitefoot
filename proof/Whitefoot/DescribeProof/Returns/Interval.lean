@@ -34,8 +34,7 @@ private theorem good_at (h : DescribePremises w permits src env start received)
   exact ⟨reach, count m ⟨reach, .refl _⟩, HeldLive.All.passed count ⟨reach, .refl _⟩⟩
 
 /-- What the cover of a call's writes takes of an execution that took no
-permission. That no write comes from outside a call is proved there
-(`untouched`). The rest is read from the program or owed of its machines. -/
+permission, read from the program or owed of its machines. -/
 theorem row_facts (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {ms : Nat → Machine SourcePt} {p : Nat}
     (run : RunTo (R.started src start received) env ms p) (none_ : NoneTaken (ms p)) :
@@ -60,10 +59,22 @@ theorem row_facts (h : DescribePremises w permits src env start received)
     supplied := F.supplied
     controls := F.controls
     parts := h.callPaths.parts
-    crossing := F.crossing
-    outside := fun _ _ _ _ _ begins _ _ => CallProof.untouched run
-      (siteCode_startArgsAreValues (R.started src start received).code)
-      (SiteSteps.rows_local h.contexts.places free _) F.states (handles_counted h free _) none_ begins }
+    crossing := F.crossing }
+
+/-- In such an execution no write from outside a call reaches what the call
+was passed (`CallProof.untouched`). -/
+theorem calls_untouched (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {ms : Nat → Machine SourcePt} {p : Nat}
+    (run : RunTo (R.started src start received) env ms p) (none_ : NoneTaken (ms p)) :
+    letI := R.bodyTypes src
+    ∀ i s st g A, BeginsAt (R.started src start received) env (ms i) s st g (ms (i + 1)) A → i < p →
+      ¬ SuppliedRun (w.realization src) ms p A →
+      RowUntouchedFromOutside (R.started src start received) env (w.realization src) ms p i A := by
+  letI := R.bodyTypes src
+  exact fun _ _ _ _ _ begins _ _ => CallProof.untouched run
+    (siteCode_startArgsAreValues (R.started src start received).code)
+    (SiteSteps.rows_local h.contexts.places free _) (h.callRuns free ms p run none_).states
+    (handles_counted h free _) none_ begins
 
 /-- The function at return is the function named at the calling
 continuation. The entry bindings and the store used by the row cover
@@ -98,6 +109,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (stores : ArgumentStoresAgree a store events (.call entry given dests resume))
     (premises : letI := R.bodyTypes src
       CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p)
+    (none_ : NoneTaken (ms p))
     (standing : letI := R.bodyTypes src
       WritesStandAtEntry (R.started src start received) env (R.functions src) (w.realization src) ms p)
     (waiting : WaitsDeclared (R.bodies src) (R.functions src) w.views)
@@ -150,7 +162,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (by rw [stackEnd]; exact List.mem_cons_self)
   obtain ⟨_, f, b, hf, hb, _⟩ := premises.laid.at_site at_ site
   have node : AtNode (R.functions src) (w.realization src) k.point fn i f b := ⟨site, hf, hb⟩
-  have F := CallTurns.of_begun (R := w.realized src env start received) premises standing
+  have F := CallTurns.of_begun (R := w.realized src env start received) premises
+    (calls_untouched h free premises.run none_) standing
     (Others.owned_reached h free (reaches p (Nat.le_refl _))).1
     (SiteSteps.rows_local h.contexts.places free _) (fun t le => good_at h free (reaches t le))
     running step begun direct (FormsProof.machine_plain h free next).store after last deep h.runs
@@ -231,7 +244,7 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
   rw [← last] at path endFrame finish ran
   have none_ : NoneTaken (turn m prior prior.length) := by rw [newest]; exact so.inOrder
   exact source_root_edits h free row at_.into given.2.2.2.2.1
-    (row_facts h free run none_) (h.callRuns free _ _ run none_).standing h.callPaths.waiting
+    (row_facts h free run none_) none_ (h.callRuns free _ _ run none_).standing h.callPaths.waiting
     h.callPaths.opens direct after bound step path deep endFrame frames finish ran site
 
 end Kernel.DescribeProof.Returns

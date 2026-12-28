@@ -225,6 +225,40 @@ theorem refused : ¬ Listed "lo" := by
   cases List.mem_singleton.1 mem
   exact absurd written (by decide +kernel)
 
+/-- The answers of `answers` cut before the first step of each path. -/
+def cut : OverlapAt FTy := { answers with resolve := fun p => some (.path ⟨p.root, []⟩) }
+
+/-- `b.hi` goes the way of the cut path as far as that leads, so each entry has a
+declared path of its own there. -/
+theorem cut_goes {d : FormalReads} (name : d.parameter = "b") (mode : d.mode = none) (reads : d.reads = [])
+    (writes : d.writes = [hi]) (eval : Term → Option Int) (val : Valuation) :
+    ∀ row ∈ d.rows, ∃ e ∈ (grow "hi").boundary.row, e.root = d.parameter ∧ (row ∈ d.writes → (e.cat == .writes) = true) ∧
+      writtenAs row e.steps = true ∧
+      ∃ ts, cut.resolve ⟨.refParam d.parameter, e.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) ∧
+        Goes fields cells d (fun x => eval (.name x)) val T.pair .record (row.region eval) ts := by
+  intro row mem
+  obtain rfl : row = hi := by simpa [FormalReads.rows, reads, writes] using mem
+  refine ⟨ent .writes "b" [.field "hi"], List.mem_singleton_self _, name.symm, fun _ => rfl, by decide +kernel, [], rfl, ?_⟩
+  exact (sibling d mode eval val).1
+
+/-- The path is not the whole of the written region (`CountedRow`), which alone
+refuses these answers. -/
+theorem cut_refused : ¬ EntryListed fields cells (grow "hi").boundary cut (formalReads fields signature "b") T.pair .record := by
+  intro listed
+  have none_ : positionTerms fields (formalReads fields signature "b") = [] := List.isEmpty_iff.1 (by decide +kernel)
+  have written : hi ∈ (formalReads fields signature "b").writes := by simp [writes]
+  obtain ⟨e, -, -, -, -, ts, resolved, -, counted⟩ := listed.rows (fun _ => none) (fun _ => 0)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ e he => by rw [none_] at he; cases he) hi
+    (by simp [FormalReads.rows, reads, writes])
+  have resolved : some (Loc.path (⟨.refParam (formalReads fields signature "b").parameter, []⟩ : RPlace FTy)) =
+      some (.path ⟨.refParam (formalReads fields signature "b").parameter, ts⟩) := resolved
+  injection resolved with resolved
+  injection resolved with resolved
+  injection resolved with _ steps
+  subst steps
+  have length := ((counted written).2.1 rfl).1
+  simp [RowRegion.region, hi] at length
+
 end Regions
 
 /-! ## What a parameter leads to
