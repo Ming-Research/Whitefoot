@@ -22,7 +22,7 @@ private theorem cell_owner (inside : Option MemberAt) (act : ActId) {n : String}
         have ne := (CallWrites.Ongoing.source_name source a).symm
         by_cases eq : a = n
         · subst a
-          simp only [List.find?_cons, beq_self_eq_true, Bool.true_or, ↓reduceIte, Option.map_some, List.lookup_cons]
+          simp only [List.find?_cons, beq_self_eq_true, Bool.true_or, Option.map_some, List.lookup_cons]
         · rw [List.find?_cons_of_neg (by simp [eq, ne]), List.lookup_cons,
             beq_eq_false_iff_ne.mpr (Ne.symm eq)]
           exact ih
