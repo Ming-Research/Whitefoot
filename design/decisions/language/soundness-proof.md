@@ -850,7 +850,7 @@ At an overlap site the Lean model reads the outer reference variables its member
 - rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
 
 ### decision lean-members-hand-back-the-references-they-bind
-In the Lean model, whether a member runs overlapped or in order, its last step writes back to its starter the value of each reference variable it binds that outlives the member, unless the reference names a place in the ending member’s activation. In that case the starter’s binding stays unchanged.
+In Lean, overlapped or in order, a member's last step writes back each reference variable it binds that outlives it, unless the reference names a place in the member's own activation.
 - rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
 
 ### decision lean-state-headers-save-a-rebound-reference
