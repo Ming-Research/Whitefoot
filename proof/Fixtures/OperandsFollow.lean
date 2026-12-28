@@ -128,17 +128,17 @@ def checkAt (L : Lowered) (pt : Pt) (read : Reading) (stmt : String) : Option (L
 def slots : Leaf T := lit (storage 2 2 0 [some (u 1), some (u 2)])
 
 /-- `c` and `d`, the number `i` and a reference `r` to `c[1]`, then the events
-`more`, a node each from node 1; then a scope exit and a return. -/
+`more`, a node each from node 2; then a scope exit and a return. -/
 def program (more : List (Ev T)) (locals : List (String × T × BindMode) := []) (callee : Option (Body T) := none) :
     Lowered :=
   let names := [("c", "Slots<u64>", .own), ("d", "Slots<u64>", .own), ("i", "u64", .own), ("r", "u64", .ref),
     ("got", "u64", .own)] ++ locals
   { prog := [
       { results := ["Status"], locals := names, syms := [(9, "i")],
-        nodes := nd [.init "c" (.leaf slots), .init "d" (.leaf slots), .init "i" (.leaf (lit (u 1))),
-            .formRef "r" (at_ "c" [.index "Slots<u64>" (1 : Nat)])] [1] ::
-          (more.zipIdx.map fun (e, n) => nd [e] [n + 2]) ++
-          [nd [.scopeExit [names.map (·.1)]] [more.length + 2], nd [retStatus 0] []] },
+        nodes := nd [.init "c" (.leaf slots), .init "d" (.leaf slots), .init "i" (.leaf (lit (u 1)))] [1] ::
+          nd [.formRef "r" (at_ "c" [.index "Slots<u64>" (1 : Nat)])] [2] ::
+          (more.zipIdx.map fun (e, n) => nd [e] [n + 3]) ++
+          [nd [.scopeExit [names.map (·.1)]] [more.length + 3], nd [retStatus 0] []] },
       callee.getD
         { params := [("a", "u64", .ref), ("b", "u64", .own)], results := ["u64"], host := some ⟨"g", true⟩ }],
     facts := ["c", "d"].flatMap fun x => [(0, .ltLen 0 (B x)), (0, .ltLen 1 (B x))] }
@@ -154,13 +154,20 @@ def n0 : Arg T := .own (lit (u 0))
 def takesSlots : Body T :=
   { params := [("a", "Slots<u64>", .ref), ("b", "u64", .own)], results := ["u64"], host := some ⟨"g", true⟩ }
 
-/-- Whether the body is accepted, and the comparison at its first statement
-after the preparation. -/
-def one (L : Lowered) (read : Reading) (stmt : String) : Bool × Option (List Bool) :=
-  (accepted cells L.pr L.prog, checkAt L (0, 1) read stmt)
+/-- What refuses a program: the rejections of chapter 7, each with its rule and
+node, and the judgment of the arguments of its calls. -/
+def refusals (L : Lowered) : List String :=
+  (checkOwnership cells L.pr L.prog).map (fun r => s!"{r.rule} at node {r.node}: {r.payload}") ++
+    (if accepted cells L.pr L.prog || !(checkOwnership cells L.pr L.prog).isEmpty then [] else ["a summary is unsettled"]) ++
+    if programArgsApart cells L.pr L.prog then [] else ["arguments overlap"]
 
-def yes : Bool × Option (List Bool) := (true, some [true])
-def no : Bool × Option (List Bool) := (true, some [false])
+/-- What refuses the body, and the comparison at its first statement after the
+preparation. -/
+def one (L : Lowered) (read : Reading) (stmt : String) : List String × Option (List Bool) :=
+  (refusals L, checkAt L (0, 2) read stmt)
+
+def yes : List String × Option (List Bool) := ([], some [true])
+def no : List String × Option (List Bool) := ([], some [false])
 
 /-! ## Kinds of statement -/
 
@@ -182,20 +189,20 @@ def update : Lowered :=
   program [.update (B "c") 1 [.ref (slot "d" 0)] []] [] (some
     { params := [("w", "Slots<u64>", .own), ("a", "u64", .ref)], results := ["Slots<u64>"], host := some ⟨"g", true⟩ })
 
-#eval expectEq "an update by an instance" (checkAt update (0, 1) updated "set c = g(w: move c, a: &d[0_u64]);")
+#eval expectEq "an update by an instance" (checkAt update (0, 2) updated "set c = g(w: move c, a: &d[0_u64]);")
   (some [true])
-#eval expectEq "an update by a source function" (checkAt update (0, 1) updated "set c = f(w: move c, a: &d[0_u64]);")
+#eval expectEq "an update by a source function" (checkAt update (0, 2) updated "set c = f(w: move c, a: &d[0_u64]);")
   (some [true])
 
-/-- Two calls, the second at node 2. -/
+/-- Two calls, the second at node 3. -/
 def two : Lowered :=
   program [.call 1 [.ref (slot "c" 0), n0] [] ["got"] false, .call 1 [.ref (slot "d" 1), n0] [] ["more"] false]
     [("more", "u64", .own)]
 
 def pairText : String := "return f(a: &c[0_u64], b: 0_u64), f(a: &d[1_u64], b: 0_u64);"
-#eval expectEq "the first call of a result list" (checkAt two (0, 1) (listed 0) pairText) (some [true])
-#eval expectEq "the second call of a result list" (checkAt two (0, 2) (listed 1) pairText) (some [true])
-#eval expectEq "the first call's borrow at the second" (checkAt two (0, 2) (listed 0) pairText) (some [false])
+#eval expectEq "the first call of a result list" (checkAt two (0, 2) (listed 0) pairText) (some [true])
+#eval expectEq "the second call of a result list" (checkAt two (0, 3) (listed 1) pairText) (some [true])
+#eval expectEq "the first call's borrow at the second" (checkAt two (0, 3) (listed 0) pairText) (some [false])
 
 /-- `p.a` is moved and `p` ended by the row before, which leaves the value in
 the binding the second row reads. -/
@@ -206,7 +213,7 @@ def part : Lowered :=
     [(heldName partText, "u64", .own)] (some
       { params := [("b", "u64", .own), ("a", "u64", .ref)], results := ["u64"], host := some ⟨"g", true⟩ })
 
-#eval expectEq "the second row of a part move" (checkAt part (0, 2) afterMove partText) (some [true])
+#eval expectEq "the second row of a part move" (checkAt part (0, 3) afterMove partText) (some [true])
 
 /-- Function 1 passes the element it was given on to itself. -/
 def tailBody : Body T :=
@@ -222,7 +229,7 @@ def tailBody : Body T :=
 #eval expectEq "a whole binding"
   (one (calling [.ref (B "c"), n0] (some takesSlots)) instance_ "let got = g(a: &c, b: 0_u64);") yes
 #eval expectEq "a subscript a binding holds"
-  (checkAt (calling [.ref (slot "c" 9), n0]) (0, 1) instance_ "let got = g(a: &c[i], b: 0_u64);") (some [true])
+  (checkAt (calling [.ref (slot "c" 9), n0]) (0, 2) instance_ "let got = g(a: &c[i], b: 0_u64);") (some [true])
 #eval expectEq "a place through a reference"
   (one (calling [.ref (via "r"), n0]) instance_ "let got = g(a: &r^, b: 0_u64);") yes
 
@@ -252,7 +259,7 @@ def stopOf (stmt : String) : Option String := do
 
 #eval expectEq "another element" (one (calling [.ref (slot "c" 1), n0]) instance_ "let got = g(a: &c[0_u64], b: 0_u64);") no
 #eval expectEq "the borrow at another position"
-  (checkAt second (0, 1) instance_ "let got = g(a: &c[0_u64], b: 0_u64);") (some [false])
+  (checkAt second (0, 2) instance_ "let got = g(a: &c[0_u64], b: 0_u64);") (some [false])
 
 /-- `c` is moved to `kept` before the call, whose body borrows `d`. The row
 borrows `c`, whole or an element. -/
@@ -261,9 +268,9 @@ def moved (operand : RPlace T) (callee : Option (Body T) := none) : Lowered :=
     callee
 
 #eval expectEq "a whole binding that was moved"
-  (checkAt (moved (B "d") (some takesSlots)) (0, 2) instance_ "let got = g(a: &c, b: 0_u64);") (some [false])
+  (checkAt (moved (B "d") (some takesSlots)) (0, 3) instance_ "let got = g(a: &c, b: 0_u64);") (some [false])
 #eval expectEq "an element of a binding that was moved"
-  (checkAt (moved (slot "d" 0)) (0, 2) instance_ "let got = g(a: &c[0_u64], b: 0_u64);") (some [false])
+  (checkAt (moved (slot "d" 0)) (0, 3) instance_ "let got = g(a: &c[0_u64], b: 0_u64);") (some [false])
 
 /-! ## A move after the borrow
 
@@ -279,9 +286,9 @@ def movedAfter (operand : RPlace T) : Lowered :=
       host := some ⟨"g", true⟩ })
 
 #eval expectEq "a borrow of what a later argument moves"
-  (accepted cells (movedAfter (slot "c" 0)).pr (movedAfter (slot "c" 0)).prog) false
+  (refusals (movedAfter (slot "c" 0))) ["arguments overlap"]
 #eval expectEq "a borrow of another binding"
-  (accepted cells (movedAfter (slot "d" 0)).pr (movedAfter (slot "d" 0)).prog) true
+  (refusals (movedAfter (slot "d" 0))) []
 
 /-! ## A key the first row of a part move holds
 
@@ -317,9 +324,9 @@ def holding (e : Ev T) (t : T := "Slots<u64>") : Lowered := program [e] [(heldNa
 
 def heldKey : String := heldName (keyText "c")
 
-/-- Whether the body is accepted, and the comparison at its first row. -/
-def oneHeld (L : Lowered) (stmt : String) : Bool × Option (List Bool) :=
-  (accepted cells L.pr L.prog, checkHeld L (0, 1) stmt)
+/-- What refuses the body, and the comparison at its first row. -/
+def oneHeld (L : Lowered) (stmt : String) : List String × Option (List Bool) :=
+  (refusals L, checkHeld L (0, 2) stmt)
 
 -- The row holds the key and the part, and the borrow stays an argument.
 #eval expectEq "what the first row holds" ((heldOf (keyText "c")).map (·.2.map fun x => (borrowedOutright (atomExpr x.2)).isSome))
@@ -330,11 +337,11 @@ def oneHeld (L : Lowered) (stmt : String) : Bool × Option (List Bool) :=
 #eval expectEq "a held key through a reference"
   (oneHeld (holding (.formRef heldKey (via "r")) "u64") (keyText "r^")) yes
 #eval expectEq "a held key whose subscript is read"
-  (checkHeld (holding (.formRef heldKey (slot "c" 9)) "u64") (0, 1) (keyText "c[i]")) (some [true])
+  (checkHeld (holding (.formRef heldKey (slot "c" 9)) "u64") (0, 2) (keyText "c[i]")) (some [true])
 #eval expectEq "a held key the node forms elsewhere"
   (oneHeld (holding (.formRef heldKey (B "d"))) (keyText "c")) no
 #eval expectEq "a held key the node forms for another binding"
-  (checkHeld (holding (.formRef "r" (B "c"))) (0, 1) (keyText "c")) (some [false])
+  (checkHeld (holding (.formRef "r" (B "c"))) (0, 2) (keyText "c")) (some [false])
 
 /-! A selection forms several references in one event. The row that does so is
 the one of a match through a reference, which moves no part and holds nothing.
@@ -390,7 +397,7 @@ def afterHandle : Option (Bool × Bool × Bool) := do
       (stackRootTy x.low.prog { node := fun p => some p } x.strand.frames s) act (boundSoFar act acc) x.input
       x.node.evs (RowEvent.accesses acc).length heldKey gone)
 
-#eval expectEq "the body of the begin" (accepted cells begun.pr begun.prog) true
+#eval expectEq "the body of the begin" (refusals begun) []
 #eval expectEq "a borrow written at a begin" afterHandle (some (false, true, false))
 
 end OperandsFollow
