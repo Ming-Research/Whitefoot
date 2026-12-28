@@ -375,7 +375,7 @@ theorem sourceRow_take {s0 : Tree} (caller : pt.caller = none) (fn_ : src.fn? pt
         · have other : pt.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)
           refine quiet_take (stmtRow_quiet ?_)
           show laterAt m.stmt.prod (if pt.phase = afterPartMove then 0 else pt.phase) = true
-          rw [if_neg other, Formed.partMove_prod moved']
+          rw [ite_eq_right other, Formed.partMove_prod moved']
           exact later
         · refine stmtRow_take ?_
           show StatementTakes ⟨prm, src, act, m.names pt.pos ++ pi.scope, p, Entering⟩ pt.fn m.stmt

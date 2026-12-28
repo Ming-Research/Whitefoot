@@ -19,16 +19,17 @@ row is any: a row without enough stops.
 
 namespace Kernel.DescribeProof.HeldReferences
 
-open Formed (Gives gives_none gives_some gives_any gives_bind gives_map gives_mapM)
+open _root_.Kernel.DescribeProof.Formed (Gives gives_none gives_some gives_any gives_bind gives_map gives_mapM)
 
 variable {P : Type}
 
 /-- The row consumes the place `p` before each control it can finish with that
-satisfies `Q`. -/
+satisfies `Q`. An in-place update takes its place with a mark, which ends no
+reference to the place itself, so it does not count. -/
 inductive Takes (p : Place) (Q : Control P → Prop) : Row P → Prop
   | outside (why : String) : Takes p Q (.outside why)
   | finish (c : Control P) : ¬ Q c → Takes p Q (.finish c)
-  | here {mark : Bool} (k : Held → Row P) : Takes p Q (.consume p k mark)
+  | here (k : Held → Row P) : Takes p Q (.consume p k false)
   | read (q : Place) (k : Held → Row P) : (∀ h, Takes p Q (k h)) → Takes p Q (.read q k)
   | consume (q : Place) {mark : Bool} (k : Held → Row P) : (∀ h, Takes p Q (k h)) → Takes p Q (.consume q k mark)
   | write (q : Place) (v : Held) (next : Row P) : Takes p Q next → Takes p Q (.write q v next)
@@ -48,8 +49,7 @@ theorem Takes.operands : OperandRelation (fun r (_ : Row P) => Takes p Q r) wher
 
 /-- The records have the consumption of the place. -/
 def Consumed (r : StrandReach) (p : Place) (events : List RowEvent) : Prop :=
-  ∃ mark held,
-    RowEvent.access { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark } held ∈ events
+  ∃ held, RowEvent.access { kind := .consume, place := p.redirectBy r.redirect } held ∈ events
 
 /-- An execution that ends as `Q` says has the consumption in its records. -/
 theorem Takes.taken {row : Row P} (h : Takes p Q row) {r : StrandReach} : ∀ {s : Store} {acc : List RowEvent}
@@ -69,7 +69,7 @@ theorem Takes.taken {row : Row P} (h : Takes p Q row) {r : StrandReach} : ∀ {s
     simp only [execRow] at run
     split at run
     · obtain ⟨more, rfl⟩ := own_execRow_extends _ _ _ _ _ _ _ run
-      exact ⟨_, _, List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)⟩
+      exact ⟨_, List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)⟩
     · cases run
   | read q k _ ih =>
     intro s acc s' events c run is
@@ -249,6 +249,7 @@ theorem Steps.later {s : Tree} {ss : List Tree} (h : c.Steps ss) : c.Steps (s ::
           | with_reducible exact again _ _ _
           | (with_reducible apply Takes.read; intro)
           | (with_reducible apply pass_atom; intro)
+          | (rename_i eq _; cases eq; done)
           | split
       | cons s' more =>
         simp only [withSteps, withSlot]
@@ -257,7 +258,8 @@ theorem Steps.later {s : Tree} {ss : List Tree} (h : c.Steps ss) : c.Steps (s ::
           | with_reducible exact steps _ _ _
           | with_reducible exact element _ _ _
           | with_reducible exact again _ _ _
-          | with_reducible exact range _ _ _ _ _ rfl (by assumption)
+          | with_reducible exact range _ _ _ _ _ (by assumption) (by assumption)
+          | (rename_i eq _; cases eq; with_reducible exact element _ _ _)
           | (with_reducible apply Takes.read; intro)
           | (with_reducible apply pass_atom; intro)
           | split
@@ -305,7 +307,7 @@ theorem Atom.head {s a : Tree} {o : Tok} {more ss : List Tree} (h : c.Atom a) (k
         · exfalso; grind
         · rename_i eq
           cases kids.symm.trans eq
-          simp only [single, Bool.false_eq_true, if_false]
+          simp only [single, Bool.false_eq_true, ite_false]
           exact h _ _
         · exfalso; grind
     · cases m with
@@ -317,7 +319,7 @@ theorem Atom.head {s a : Tree} {o : Tok} {more ss : List Tree} (h : c.Atom a) (k
         split
         · rename_i eq
           cases kids.symm.trans eq
-          simp only [Tree.prod, bne_self_eq_false, single, Bool.false_eq_true, if_false]
+          simp only [Tree.prod, bne_self_eq_false, single, Bool.false_eq_true, ite_false]
           exact h _ _
         · exfalso; grind
     · obtain ⟨rfl, _⟩ := List.cons.inj eq
@@ -364,7 +366,7 @@ theorem range_head {s lo hi : Tree} {ss : List Tree} (is : RangeStep s lo hi) (h
       · exfalso; grind
       · rename_i eq
         cases kids.symm.trans eq
-        rw [if_pos has]
+        rw [ite_eq_left has]
         exact step _ _ _ _
       · exact .outside _
   · cases m with
@@ -376,10 +378,9 @@ theorem range_head {s lo hi : Tree} {ss : List Tree} (is : RangeStep s lo hi) (h
       split
       · rename_i eq
         cases kids.symm.trans eq
-        split
-        · exact .outside _
-        · rw [if_pos has]
-          exact .outside _
+        repeat' first
+          | exact .outside _
+          | split
       · exact .outside _
   · obtain ⟨rfl, _⟩ := List.cons.inj eq
     exact step _ _ _ _
@@ -472,9 +473,9 @@ theorem Way.no_measured {t b holder : Tree} {how : MeasureRead} (h : c.Way t)
       | nil => simp at is
       | cons i hs =>
         obtain ⟨_, eq⟩ := List.cons.inj eq
-        obtain ⟨hs', r, eq', is⟩ := last_referent (l := hs) is
+        obtain ⟨hs', r, eq', isRef⟩ := last_referent (l := hs) is
         subst eq'
-        refine late hs' r [_] (by rw [eq]; simp) is fun u mem => ?_
+        refine late hs' r [s] (eq.trans (List.append_assoc hs' [r] [s])) isRef fun u mem => ?_
         cases List.mem_singleton.1 mem
         exact ⟨o, f, two⟩
     · cases named
@@ -708,7 +709,7 @@ theorem steps_named : ∀ (ss : List Tree) (n j : Nat) (as : List (Act σ)) (pat
         simp [Tree.prod]
       unfold stepsActs at h
       rw [kids] at h
-      simp only [no, Bool.false_eq_true, if_false] at h
+      simp only [no, Bool.false_eq_true, ite_false] at h
       split at h
       · cases h
       · cases h
@@ -864,9 +865,11 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
                 exact Taking.moved_binding kids named (names ▸ scope) at_
           · exact gives_none
         · exact gives_none
-      · next p kids =>
-        have leaf : ∀ x, p ≠ .leaf x := by grind
-        have borrow : ∀ w u, p ≠ .node "borrow_expr" [w, u] := by grind
+      · have kids : a.kids = [_] := by assumption
+        have leaf : ∀ x, a.kids ≠ [.leaf x] := by grind
+        have borrow : ∀ w u, a.kids ≠ [.node "borrow_expr" [w, u]] := by grind
+        have leaf := fun x same => leaf x (kids.trans (congrArg (fun p => [p]) same))
+        have borrow := fun w u same => borrow w u (kids.trans (congrArg (fun p => [p]) same))
         split
         · next b how found =>
           rw [measures] at found
@@ -1033,6 +1036,7 @@ theorem update_take (walks : WalksTake c rd r fuel) {param : String} {place : Tr
     refine gives_bind (gives_any _) fun _ _ => ?_
     refine gives_bind (Q := fun x => Consumes r x.1 → c.Way place ∨ ∃ x ∈ dc.args, x.1 ≠ param ∧ c.Atom x.2) ?_
       fun ⟨_, _⟩ h' => gives_some h'
+    dsimp only
     split
     · exact gives_some fun cons => .inl (walks.place _ _ _ hp (consumes_first cons still))
     · next other =>
