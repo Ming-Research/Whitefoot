@@ -4323,7 +4323,7 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
       cases hn : tg.entriesLength with
       | true =>
         simp [hp, hr, hv, hty, hb, hpl, hsv, hn, selectedPlace_congr hmemo] at ha
-        exact Or.inr (Or.inr (Or.inl ⟨hn, hpl, ha.1.1, ha.1.2, parent, hpar, ha.2⟩))
+        exact Or.inr (Or.inr (Or.inl ⟨hn, hpl, ha.1.1, ha.1.2, parent, hpar, by simpa only [List.isEmpty_iff] using ha.2⟩))
       | false =>
       have ha' : (!tg.capture.isRun &&
           (if tg.path.isEmpty then some p
@@ -4347,7 +4347,7 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
         cases hn : tg.entriesLength with
         | true =>
           simp [hp, hr, hv, hty, hb, hc, hrun, hrt, hn, Capture.isSaved, selectedPlace_congr hmemo] at ha
-          exact Or.inr (Or.inr (Or.inl ⟨hn, hpl, by rw [hc]; rfl, ha.1.2, parent, hpar, ha.2⟩))
+          exact Or.inr (Or.inr (Or.inl ⟨hn, hpl, by rw [hc]; rfl, ha.1.2, parent, hpar, by simpa only [List.isEmpty_iff] using ha.2⟩))
         | false =>
         have ha' : ((pathTy σ srcTy below).any (σ.sameTy target) &&
             selectedPlace σ S (contentIndex (evalAll σ v t)) srcTy g below == some q &&

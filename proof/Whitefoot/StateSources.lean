@@ -1428,7 +1428,7 @@ def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
         return st.readVer name r.version r.path
     let sameReads := fun (r s : RefRead) =>
       r.origin == s.origin && r.version == s.version && r.path == s.path && r.source == s.source &&
-        r.target.cond == s.target.cond && r.target.choice == s.target.choice
+        r.target.cond == s.target.cond && r.target.choice == s.target.choice && r.target.path == s.target.path
     if let some older := st.nodes.find? (fun n => match n.kind with
       | .val (.refRead rs selected) => selected == selection && listSame sameReads reads rs && σ.sameTy ty n.ty
       | _ => false) then
