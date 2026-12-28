@@ -103,10 +103,23 @@ private def check (lo : Nat) : Option (List Bool) := do
     slot == (Place.binding f.act "table").below [Layout.slots, 1] && again == o,
     stepRealizes tc val L.prog { node := some } L.pr 0 5 m.store f.act (stepStoreBefore L m) st.frames res]
 
-#eval source.map fun (src, fn, p) =>
+private def diagnose : Option (List OwnRejection × List Bool) := do
+  let (src, fn, p) ← source
   let L := program src fn p 1
-  ((checkOwnership tc L.pr L.prog).map (fun r => (r.node, r.rule, r.payload)),
-    (rootFrame (checkRunUntil L (· == (0, 5))).machine).map fun (_, f) => f.point)
+  let (m, f, .ok store evs ctl) ← stepAt L (0, 5) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? tc L.prog L.pr 0 5
+  let val : Valuation := fun i => i.own
+  let before := stepStoreBefore L m
+  let rt := stackRootTy L.prog { node := some } st.frames m.store
+  let acts := nodeAccesses (keyWidths val) c a node.evs
+  return (checkOwnership tc L.pr L.prog, [
+    accessesHeld c val m.store before rt f.act evs acts,
+    accessesMatch tc val m.store before f.act ctl.pendingDest (RowEvent.accesses evs) acts,
+    controlMatches c 0 L.prog { node := some } val a node.evs store f.act ctl,
+    stepLeaves c L.prog val m.store f.act before a node store evs ctl,
+    rowSources c L.prog val m.store rt f.act before ⟨a, 0, 0, []⟩ node.evs])
+#eval diagnose
 #eval check 1
 #eval check 0
 #guard check 1 == some (List.replicate 9 true)
