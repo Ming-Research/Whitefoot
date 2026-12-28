@@ -89,7 +89,7 @@ def Called (prm : RowParams) (src : Source) (caller : String) (ph : Nat) (s : Tr
 /-- A row's end that begins no activation and calls no host, and joins a
 started call only where the phase `ph` is a join's. -/
 def BeginsNone (ph : Nat) : Control SourcePt → Prop
-  | .call .. | .start .. | .host .. | .tail .. => False
+  | .call .. | .start .. | .host .. | .endExecution .. | .tail .. => False
   | .joinOne .. => ph = 5
   | _ => True
 
