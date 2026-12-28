@@ -1111,6 +1111,16 @@ theorem extend_steps (l : Loc T) (as : List (StepR T)) : (l.extend as).allSteps 
   cases l <;> simp [Loc.extend, RPlace.extend, Loc.allSteps]
 
 omit [DecidableEq T] [TypeSys T] in
+theorem extend_root (l : Loc T) (us : List (StepR T)) : (l.extend us).known.root = l.known.root := by
+  cases l <;> rfl
+
+omit [DecidableEq T] [TypeSys T] in
+theorem extend_inj {l : Loc T} {us vs : List (StepR T)} (h : l.extend us = l.extend vs) : us = vs := by
+  have h := congrArg Loc.allSteps h
+  rw [extend_steps, extend_steps] at h
+  exact List.append_cancel_left h
+
+omit [DecidableEq T] [TypeSys T] in
 theorem from_plain {many : Bool} {ts us : List (StepR T)} (h : SameFrom many ts us) (plain : PlainSteps ts) :
     PlainSteps us := by
   have kind : ∀ b : StepR T, b.shape.isNamed = b.isNamed := fun b => by cases b <;> rfl

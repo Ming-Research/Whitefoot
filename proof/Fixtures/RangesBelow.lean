@@ -3,7 +3,7 @@ import Fixtures.ArgumentRuns
 /-!
 # Ranges whose window lost elements since the call [EFF-5, REF-4, WIN-2]
 
-Each case is a call `f(&a, &a, 1, 4)` on a window `a` of four elements, where
+The first cases use a call `f(&a, &a, 1, 4)` on a window `a` of four elements, where
 `f(x, w, one, j)` reads `x[one..j]` and takes an element of the window through
 `x` before it goes on. The upper end is then past the length, so the path no
 longer meets its bound and `RowApartOn` says nothing of it, while the two

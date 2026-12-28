@@ -69,15 +69,6 @@ theorem entry_holds {u : Sel} (h : rootSel m act (.refParam x) = some u) {R : Ro
     cases none_ _ e
   · cases h
 
-theorem extend_inj {l : Loc T} {us vs : List (StepR T)} (h : l.extend us = l.extend vs) : us = vs := by
-  cases l with
-  | path p =>
-    have h : p.steps ++ us = p.steps ++ vs := congrArg RPlace.steps (Loc.path.inj h)
-    exact List.append_cancel_left h
-  | cover a t s measured =>
-    have h : s ++ us = s ++ vs := (Loc.cover.inj h).2.2.1
-    exact List.append_cancel_left h
-
 theorem held_plain [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel} {l : Loc T}
     (held : l.heldAt tc val m act targets = true) : .deref ∉ l.allSteps := by
   cases l with

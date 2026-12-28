@@ -96,16 +96,6 @@ theorem separated_alone {self : Boundary T K} {o : OverlapAt T} {val : Valuation
 variable {ok : String → Prop} {og o : OverlapAt T} {vg v : Valuation} {S s : Store} {ga a : ActId}
   {tg : Nat × String → Option Sel} {callee : Boundary T K} {ch : String → CodePath}
 
-omit [DecidableEq T] [TypeSys T] in
-theorem extend_root (l : Loc T) (us : List (StepR T)) : (l.extend us).known.root = l.known.root := by
-  cases l <;> rfl
-
-omit [DecidableEq T] [TypeSys T] in
-theorem extend_inj {l : Loc T} {us vs : List (StepR T)} (h : l.extend us = l.extend vs) : us = vs := by
-  have h := congrArg Loc.allSteps h
-  rw [extend_steps, extend_steps] at h
-  exact List.append_cancel_left h
-
 /-- The path the call compares for an entry of the callee's row shows what the
 entry's own path selects, and goes on from the argument's location. -/
 theorem Linked.shown {args : List CallArg} (L : Linked ok og vg S ga tg callee args o v s a ch) {e : Entry}

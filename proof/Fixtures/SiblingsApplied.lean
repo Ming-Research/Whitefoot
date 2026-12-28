@@ -1070,6 +1070,11 @@ theorem append_beside : ActivationPathsKept code takeAll prog real ms 5 ([0], 1)
 
 #print axioms CallProof.siblingsKeepArguments
 #print axioms CallProof.argumentsStillSelect
+#print axioms CallProof.Setting.ranges
+#print axioms CallProof.Given.initialRows
+#print axioms CallProof.Given.nextRows
+#print axioms CallProof.RowsAt.answer
+#print axioms beforeLaunch
 #print axioms append_beside
 
 end ArgumentPathCases.SiblingsApplied
