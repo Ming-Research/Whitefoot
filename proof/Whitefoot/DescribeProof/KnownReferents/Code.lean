@@ -358,12 +358,11 @@ theorem states_clear {fn : String}
 def LocsIn (A : String → Prop) (r : List HeaderLoc × List (String × List HeaderLoc)) : Prop :=
   (∀ l ∈ r.1, A l.root) ∧ ∀ e ∈ r.2, ∀ l ∈ e.2, A l.root
 
-/-- The locations of a reference lie below roots no binding of these is, where
-its state refers to none and the headers so far summarize none. -/
-theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {known : String → Option HeaderLoc}
-    (saved : ∀ choice l, known choice = some l → A l.root) : ∀ (n : Nat) (x : String)
+/-- The locations of a reference, including saved locations, use allowed roots. -/
+theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) :
+    ∀ (n : Nat) (x : String)
       (seen : List (String × List HeaderLoc)), (∀ e ∈ seen, ∀ l ∈ e.2, A l.root) →
-      LocsIn A (st.locationsIn known n x seen) := by
+      LocsIn A (st.locationsIn n x seen) := by
   intro n
   induction n with
   | zero => exact fun _ _ h => ⟨fun _ h => (by cases h), h⟩
@@ -391,8 +390,13 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {
         dsimp only
         split
         · refine ⟨more _ fun l hl => ?_, h2⟩
-          obtain ⟨choice, _, hk⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hl)
-          exact saved choice l hk
+          rw [List.mem_singleton.1 hl]
+          have saved : ∀ d, t.capture = .saved d → A d.root := by
+            intro d eq
+            have cap := (targetsVia_clear c (fun _ => true) st.nodes.length x t ht).2
+            rw [eq] at cap
+            exact cap
+          exact saved _ (by assumption)
         · refine ⟨more _ (mapped _ _ ?_), (ih _ seen' h2).2⟩
           intro l
           split <;> rfl
@@ -483,16 +487,10 @@ theorem round_avoids {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone 
   dsimp only at hx
   obtain ⟨⟨H, h⟩, mem, rfl⟩ := List.mem_map.1 hx
   have A := all _ mem
-  have saved : ∀ choice l, (hs.findSome? fun (_, h) => h.locOf choice) = some l → ¬ F.Whole l.root := by
-    intro choice l found
-    obtain ⟨y, hy, found⟩ := List.exists_of_findSome?_eq_some found
-    unfold HeaderInfo.locOf at found
-    obtain ⟨z, hz, found⟩ := List.exists_of_findSome?_eq_some found
-    exact (all y hy).targets z hz l (List.mem_of_find?_eq_some found)
   have each : ∀ y ∈ (((((c.headers.lookup H).map (·.holders)).getD []).filter fun r => !gone.contains (H, r)).filterMap
       fun r =>
         let ls := (c.headerInputs (c.statesWith hs) H).foldl (fun ls st =>
-          ((st.rootVer r).toList.flatMap (FnCode.locations hs st)).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
+          ((st.rootVer r).toList.flatMap st.locations).foldl joinLoc ls) ((h.summaries.lookup r).getD [])
         if ls.isEmpty then none else some (r, ls)), ¬ F.Whole y.1 ∧ ∀ l ∈ y.2, ¬ F.Whole l.root := by
     intro y hy
     obtain ⟨r, hr, made⟩ := List.mem_filterMap.1 hy
@@ -513,7 +511,7 @@ theorem round_avoids {fn : String} {c : FnCode σ} (W : CodeWalks F fn c) (gone 
           | some ls => exact A.targets _ (lookup_some_mem found)
         · refine fold_keeps (P := fun ls : List HeaderLoc => ∀ l ∈ ls, ¬ F.Whole l.root) _ _ old fun ls old l hl => ?_
           obtain ⟨v, _, hl⟩ := List.mem_flatMap.1 hl
-          have clear := locations_clear (inputs_clear W all H st hst) saved (st.nodes.length + 1) v []
+          have clear := locations_clear (inputs_clear W all H st hst) (st.nodes.length + 1) v []
             fun _ h => by cases h
           exact joinLoc_clear (A := fun r => ¬ F.Whole r) (l := l) old (clear.1 l hl)
   exact ⟨A.writes, fun y hy => (each y hy).1, fun y hy => (each y hy).2, A.binder⟩
