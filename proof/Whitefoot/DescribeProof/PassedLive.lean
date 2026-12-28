@@ -11,7 +11,7 @@ import Whitefoot.ConcurrencyProof.FrameStep
 # A reference stays live while a call's arguments are evaluated (part L8, #2162)
 
 The acts that evaluate arguments end no reference but by the move of a whole
-binding (`Formed.OperandActs`). So a reference that selects nothing in the bindings
+binding (`Formed.ArgumentActs`). So a reference that selects nothing in the bindings
 moved after it, and depends on nothing there (`Spared`), stays live to the call:
 one an act of the statement made is not ended since (`live_made`), and one a
 variable holds stays valid in its binding (`holder_kept`).
@@ -27,21 +27,21 @@ variable {σ : StateSetting}
 
 /-- An act of an evaluation moves a whole binding, or changes nothing and ends
 nothing. -/
-theorem operand_act_cases {act : Act σ} (h : operandAct act = true) :
+theorem argument_act_cases {act : Act σ} (h : argumentAct act = true) :
     (∃ root ver, act = .write root [] .consumed ver) ∨
       act.quiet = true ∧ ∀ st v (a b : ArrivalAt σ), act.ends st v a = none ∧ (ActTaken σ st v a b act → b = a) := by
   cases act with
   | write root place w ver =>
     cases place with
-    | cons s p => cases w <;> simp [operandAct] at h
+    | cons s p => cases w <;> simp [argumentAct] at h
     | nil =>
       cases w with
       | consumed => exact .inl ⟨root, ver, rfl⟩
-      | value x => simp [operandAct] at h
-      | effect => simp [operandAct] at h
+      | value x => simp [argumentAct] at h
+      | effect => simp [argumentAct] at h
   | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice =>
     exact .inr ⟨rfl, fun st v a b => ⟨rfl, fun t => And.left t⟩⟩
-  | _ => simp [operandAct] at h
+  | _ => simp [argumentAct] at h
 
 /-- A whole binding that is moved is at its root's place, and holds nothing
 after. -/
@@ -98,9 +98,9 @@ theorem Spared.within {h : Held} {a : ArrivalAt σ} {xs ys : List (Act σ)} (s :
 
 /-- An act of an evaluation leaves every root its place. -/
 theorem operand_act_place {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act : Act σ}
-    (is : operandAct act = true) (formed : act.formedIn st = true) (taken : ActTaken σ st v a b act)
+    (is : argumentAct act = true) (formed : act.formedIn st = true) (taken : ActTaken σ st v a b act)
     (same : v.place = a.place) : b.place = a.place := by
-  rcases operand_act_cases is with ⟨root, ver, rfl⟩ | ⟨_, keeps⟩
+  rcases argument_act_cases is with ⟨root, ver, rfl⟩ | ⟨_, keeps⟩
   · obtain ⟨_, _, _, eq, _⟩ := move_taken formed taken same
     exact eq
   · rw [(keeps st v a b).2 taken]
@@ -108,7 +108,7 @@ theorem operand_act_place {st : State σ} {v : SValuation} {a b : ArrivalAt σ} 
 /-- The acts of an evaluation end no reference that the bindings they move
 spare. -/
 theorem taken_sparing {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ}
-    {prior out : SValuation → Prop}, OperandActs acts → st.actsFormed acts = true →
+    {prior out : SValuation → Prop}, ArgumentActs acts → st.actsFormed acts = true →
       (∀ v, prior v → CoversUnder σ st a v → Spared h a acts) → ActsTaken σ st acts a b prior out →
         TakenSparing h st acts a b prior out
   | [], _, _, _, _, _, _, _, _, taken => by
@@ -122,7 +122,7 @@ theorem taken_sparing {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a
         (.cons st act [] a a' a' prior _ here (.nil _ _ _))
         (taken_sparing (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest ?_ later)
       · intro v holds covers ev ends
-        rcases operand_act_cases (evals act List.mem_cons_self) with ⟨root, ver, rfl⟩ | ⟨_, keeps⟩
+        rcases argument_act_cases (evals act List.mem_cons_self) with ⟨root, ver, rfl⟩ | ⟨_, keeps⟩
         · obtain ⟨p, at_, rfl⟩ := move_ends one ends
           exact spare v holds covers root ver p List.mem_cons_self (by rw [← covers.2.1]; exact at_)
         · rw [(keeps st v a a).1] at ends
@@ -145,7 +145,7 @@ theorem live_made (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     (parent : ∀ ref, act.parent? = some ref → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
       LiveReference st a0 inputs before b there u ref)
     (content : contentIn (evalAll σ v (st.applyAll (before ++ act :: since))) name = some h)
-    (evals : OperandActs since)
+    (evals : ArgumentActs since)
     (spare : ∀ u, after u → CoversUnder σ ((st.applyAll before).perform act) c u → Spared h c since) :
     LiveReference st a0 inputs (before ++ act :: since) a out v name := by
   obtain ⟨_, tail⟩ := formed_append formed
@@ -251,7 +251,7 @@ theorem move_rootVer (st : State σ) {root r ver : String} (ne : r ≠ root) :
 /-- What a place holds after the acts of an evaluation it held before them: a
 binding they move holds nothing after. -/
 theorem operands_back {q : Place} {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ}
-    {prior out : SValuation → Prop}, OperandActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out →
+    {prior out : SValuation → Prop}, ArgumentActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out →
       (∃ v, out v) →
         (∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.path = []) →
           b.store.get? q = some h → a.store.get? q = some h
@@ -267,7 +267,7 @@ theorem operands_back {q : Place} {h : Held} : ∀ {acts : List (Act σ)} {st : 
       have places := operand_act_place (evals act List.mem_cons_self) one took same
       have stored := operands_back (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_
         (fun root ver p mem at_ => whole root ver p (List.mem_cons_of_mem _ mem) (by rw [← places]; exact at_)) stored
-      rcases operand_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨_, keeps⟩
+      rcases argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨_, keeps⟩
       · obtain ⟨p, there, put, _⟩ := move_taken one took same
         by_cases eq : p.root = q.root
         · exfalso
@@ -288,7 +288,7 @@ theorem operands_back {q : Place} {h : Held} : ∀ {acts : List (Act σ)} {st : 
 evaluation move only bindings that the reference has nothing in, and not it. -/
 theorem holder_kept (laws : StateLaws σ) {r : String} {q : Place} {h : Held} :
     ∀ {acts : List (Act σ)} {st : State σ} {a c : ArrivalAt σ} {prior out : SValuation → Prop}, WF st →
-      st.actsFormed acts = true → OperandActs acts → ActsTaken σ st acts a c prior out → (∃ v, out v) →
+      st.actsFormed acts = true → ArgumentActs acts → ActsTaken σ st acts a c prior out → (∃ v, out v) →
         (st.rootVer r).isSome = true → a.place r = some q → a.store.get? q = some h → h.targets.isSome = true →
           σ.refValid a.history q.root = true → Spared h a acts →
             (∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.root ≠ q.root) →
@@ -306,7 +306,7 @@ theorem holder_kept (laws : StateLaws σ) {r : String} {q : Place} {h : Held} :
         (show v.place = a.place from covers.2.1)
       have step : a'.store.get? q = some h ∧ σ.refValid a'.history q.root = true ∧
           (st.perform act).rootVer r = st.rootVer r := by
-        rcases operand_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨quiet, keeps⟩
+        rcases argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨quiet, keeps⟩
         · obtain ⟨p, there, put, _, after⟩ := move_taken one took (show v.place = a.place from covers.2.1)
           have ne : p.root ≠ q.root := own moved ver p List.mem_cons_self there
           have other : r ≠ moved := by
@@ -343,10 +343,10 @@ open StateProof.Growing StateProof.ValueActs
 
 /-- An act of an evaluation keeps the names in scope and what is known of the
 formals. -/
-theorem operand_scope (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (is : operandAct act = true)
+theorem argument_scope (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (is : argumentAct act = true)
     (formed : act.formedIn st = true) :
     (st.perform act).names = st.names ∧ (st.perform act).known = st.known := by
-  rcases operand_act_cases is with ⟨root, ver, rfl⟩ | ⟨quiet, _⟩
+  rcases argument_act_cases is with ⟨root, ver, rfl⟩ | ⟨quiet, _⟩
   · show (st.write root _ _ ver).names = st.names ∧ (st.write root _ _ ver).known = st.known
     cases at_ : st.rootVer root with
     | none =>
@@ -368,13 +368,13 @@ theorem operand_scope (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
   · have q := (perform_quiet laws w act formed quiet).1
     exact ⟨q.names, q.known⟩
 
-theorem operand_naming {act : Act σ} (is : operandAct act = true) : FormsProof.naming act = true := by
-  cases act <;> first | rfl | exact absurd is (by simp [operandAct])
+theorem argument_naming {act : Act σ} (is : argumentAct act = true) : FormsProof.naming act = true := by
+  cases act <;> first | rfl | exact absurd is (by simp [argumentAct])
 
 /-- The acts of an evaluation keep the scope, the nodes and what each known name
 stands for. -/
 theorem operands_keep (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, WF st →
-    st.actsFormed acts = true → OperandActs acts →
+    st.actsFormed acts = true → ArgumentActs acts →
       (st.applyAll acts).names = st.names ∧ (st.applyAll acts).known = st.known ∧
         (∀ n ∈ st.nodes, n ∈ (st.applyAll acts).nodes) ∧
           ∀ y, FormsProof.Known st y → (st.applyAll acts).canon y = st.canon y
@@ -383,11 +383,11 @@ theorem operands_keep (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : S
     obtain ⟨one, rest⟩ := formed_cons formed
     have is := evals act List.mem_cons_self
     have extends_ := ((transfersExtend σ (fun _ _ => false) laws).2.1 st act w.wellFormed one).1
-    obtain ⟨names, known⟩ := operand_scope laws w is one
+    obtain ⟨names, known⟩ := argument_scope laws w is one
     obtain ⟨names', known', nodes, canon⟩ := operands_keep laws (RootTypes.perform_wf laws w one) rest
       fun x mem => evals x (List.mem_cons_of_mem _ mem)
     refine ⟨names'.trans names, known'.trans known, fun n mem => nodes n (extends_.1.1 n mem), fun y is_ => ?_⟩
-    have looks := FormsProof.act_names laws w.wellFormed one (operand_naming is) is_
+    have looks := FormsProof.act_names laws w.wellFormed one (argument_naming is) is_
     have here : (st.perform act).canon y = st.canon y := by
       unfold State.canon
       rw [looks]
@@ -532,7 +532,7 @@ theorem held_at_end (laws : StateLaws σ) {st : State σ} (w : WF st) {before si
     (read : ActsTaken σ (st.applyAll before) [.read name r []] b c there after)
     (rest : ActsTaken σ ((st.applyAll before).perform (.read name r [])) since c a after out) (holds : out v)
     (covers : CoversUnder σ (st.applyAll (before ++ .read name r [] :: since)) a v)
-    (plain : (st.applyAll before).formal? r = none) (evals : OperandActs since)
+    (plain : (st.applyAll before).formal? r = none) (evals : ArgumentActs since)
     (content : contentIn (evalAll σ v (st.applyAll (before ++ .read name r [] :: since)))
       ((st.applyAll (before ++ .read name r [] :: since)).canon name) = some h)
     (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : Spared h b since)
@@ -576,7 +576,7 @@ theorem held_at_end (laws : StateLaws σ) {st : State σ} (w : WF st) {before si
     -- every valuation gives the name that value, there and at the call
     have named := (named_after (a := c) (prior := there) fun v' _ covers' =>
       whole_named laws wb.wellFormed one plain isVer covers' at_ there_ valid).2
-    have kept := FormsProof.value_kept laws rest ws.wellFormed later (fun act mem => operand_naming (evals act mem))
+    have kept := FormsProof.value_kept laws rest ws.wellFormed later (fun act mem => argument_naming (evals act mem))
       (fun w' from_ _ => (named w' from_).1) v holds covers
     obtain rfl : h' = h := Option.some.inj (kept.symm.trans content)
     have isValid : σ.refValid c.history q.root = true := by
@@ -614,7 +614,7 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     (read : ActsTaken σ (st.applyAll before) [.read name r []] b c there after)
     (rest : ActsTaken σ ((st.applyAll before).perform (.read name r [])) since c a after out) (holds : out v)
     (covers : CoversUnder σ (st.applyAll (before ++ .read name r [] :: since)) a v)
-    (plain : (st.applyAll before).formal? r = none) (evals : OperandActs since)
+    (plain : (st.applyAll before).formal? r = none) (evals : ArgumentActs since)
     (content : contentIn (evalAll σ v (st.applyAll (before ++ .read name r [] :: since)))
       ((st.applyAll (before ++ .read name r [] :: since)).canon name) = some h)
     (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : Spared h b since)

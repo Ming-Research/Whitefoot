@@ -100,8 +100,11 @@ def Followed.stateOf (r : Followed) (f : Frame SourcePt) : Except String (State 
   | some st => .ok st
   | none => .error s!"no state at {f.point.fn} {f.point.pos} {f.point.phase}"
 
+/-- The run of a program under the states `readParams` reads, through the
+machines `run` gives. -/
 def followRunWith (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)))
-    (prm : RowParams) (text : String) : Except String Followed :=
+    (prm : RowParams) (text : String) (run : SourceCode → List (Machine SourcePt) := machines) :
+    Except String Followed :=
   match treeOf text with
   | none => .error "the text derives no tree"
   | some tree =>
@@ -111,7 +114,7 @@ def followRunWith (readParams : (tree : Tree) → SourceStateParams (tracedOf (t
     let sym : SrcCode σ := Kernel.srcCode prm (readParams tree) src
     let derives : State σ → Obligation → Bool := ObligationProblem.derives
     let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
-    let ks : List FactsCarry := match machines code with
+    let ks : List FactsCarry := match run code with
       | [] => []
       | m :: rest => (rest.foldl (init := [factsStart F m]) fun ks m =>
           match ks with
@@ -123,8 +126,10 @@ def followRunWith (readParams : (tree : Tree) → SourceStateParams (tracedOf (t
     if ended != some 0 then .error s!"the run ends with {ended}" else
     .ok { d := typeDeclsOf tree, prm, params := readParams tree, src, sym, carries := ks }
 
-def followRun (prm : RowParams) (text : String) : Except String Followed :=
-  followRunWith tracedParams prm text
+/-- The run of a program, through the machines `run` gives. -/
+def followRun (prm : RowParams) (text : String) (run : SourceCode → List (Machine SourcePt) := machines) :
+    Except String Followed :=
+  followRunWith tracedParams prm text run
 
 /-- What fails along the run of a program's `main` in activation after
 activation: the edge, how many of its acts are taken, and the references, those

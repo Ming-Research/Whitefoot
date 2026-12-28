@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.OwnEntries
 import Whitefoot.CallProof.ClosedStates
 import Whitefoot.CallProof.Members
 import Whitefoot.ConcurrencyProof.Invariants
@@ -920,6 +921,37 @@ the next, and so does all of `ArgumentsStillSelectAt`. -/
 theorem Given.next {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
     PathsKept prog c r env e ms (n + 1) ∧ ArgumentsStillSelectAt c env prog r e ms (n + 1) :=
   ⟨G.step old, G.select (G.step old)⟩
+
+/-- Row conclusions at a single turn before any overlap has been taken. -/
+structure RowsAt (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop where
+  apart : RowApartHoldsAt c env prog r m
+  ranges : RowRangesApartHoldsAt c env prog r m
+  own : OwnEntriesApartHoldsAt c env prog r m
+
+theorem RowsAt.answer {m : Machine P} (h : RowsAt c env prog r m) {s : StrandId} {st : Strand P}
+    {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {a b : RPlace T}
+    (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f)
+    (yes : rowApart f.boundary (r.states fn i) a b = true) :
+    (Query.apart a b).answerHolds (r.states fn i).tc (r.val m fr) m.store fr.act = true :=
+  rowAnswer (h.apart s st fr fn i f run site hf) (fun _ _ _ _ => ⟨trivial, trivial⟩) yes
+
+theorem Given.rowsAt (G : Given prog c r J R env e ms p) (selected : ArgumentsStillSelectAt c env prog r e ms p)
+    (ordered : NoneTaken (ms p)) : RowsAt c env prog r (ms p) := by
+  have H : Setting prog c r env e ms p :=
+    ⟨G.run, G.laid, G.consts, G.paths, G.cells, G.nodes, G.answers, G.made, selected⟩
+  exact ⟨(rowApartSound T K C P prog c r env e ms p G.laid.accepted G.laid.realized G.laid.structural
+    G.laid.members G.laid.supplied G.consts G.paths G.cells G.run G.nodes G.answers G.made selected).all ordered,
+    H.ranges ordered, ownEntriesApart H⟩
+
+theorem Given.initialRows (G : Given prog c r J R env e ms 0) (ordered : NoneTaken (ms 0)) :
+    PathsKept prog c r env e ms 0 ∧ RowsAt c env prog r (ms 0) :=
+  ⟨G.kept, G.rowsAt (G.select G.kept) ordered⟩
+
+theorem Given.nextRows {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n)
+    (ordered : NoneTaken (ms (n + 1))) :
+    PathsKept prog c r env e ms (n + 1) ∧ RowsAt c env prog r (ms (n + 1)) :=
+  let ⟨kept, selected⟩ := G.next old
+  ⟨kept, G.rowsAt selected ordered⟩
 
 /-- A step under one member of an overlapped run keeps the paths passed for an
 activation under another, at any depth: `SiblingsKeepArguments` holds of an

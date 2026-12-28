@@ -23,7 +23,7 @@ variable {σ : StateSetting}
 
 /-- The acts of an evaluation leave every root its place. -/
 theorem operands_place : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
-    OperandActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out → (∃ v, out v) →
+    ArgumentActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out → (∃ v, out v) →
       b.place = a.place
   | [], _, _, _, _, _, _, _, taken, _ => by
     cases taken
@@ -50,7 +50,7 @@ the bindings they move end nothing it selects or depends on (`spare`), and none 
 them is the binding that held it (`own`). -/
 theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : List (Act σ)} {a0 a : ArrivalAt σ}
     {inputs out : SValuation → Prop} {r : String} {v : SValuation} {h : Held} {ty rty : σ.Ty}
-    (formed : st.actsFormed acts = true) (evals : OperandActs acts) (kept : st.temporariesKept [] acts = true)
+    (formed : st.actsFormed acts = true) (evals : ArgumentActs acts) (kept : st.temporariesKept [] acts = true)
     (ranges : RangeParents st acts) (taken : ActsTaken σ st acts a0 a inputs out) (gives : GivesValue acts r) (holds : out v)
     (covers : CoversUnder σ (st.applyAll acts) a v)
     (content : contentIn (evalAll σ v (st.applyAll acts)) ((st.applyAll acts).canon r) = some h)
@@ -69,14 +69,14 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
   have wb : WF (st.applyAll before) := applyAll_wf laws w formed1
   have ws : WF ((st.applyAll before).perform act) := RootTypes.perform_wf laws wb one
   have wf : WF (st.applyAll (before ++ act :: since)) := applyAll_wf laws w formed
-  have evals1 : OperandActs before := fun x mem => evals x (by simp [mem])
-  have evalsAct : operandAct act = true := evals act (by simp)
-  have evals2 : OperandActs since := fun x mem => evals x (by simp [mem])
+  have evals1 : ArgumentActs before := fun x mem => evals x (by simp [mem])
+  have evalsAct : argumentAct act = true := evals act (by simp)
+  have evals2 : ArgumentActs since := fun x mem => evals x (by simp [mem])
   have some1 : ∃ v, after v := taken_from rest ⟨v, holds⟩
   have some0 : ∃ v, there v := taken_from step some1
   have place1 : b.place = a0.place := operands_place evals1 formed1 first some0
   have place2 : c.place = a0.place :=
-    (operands_place (operand_one evalsAct) (by simp [State.actsFormed, one]) step some1).trans place1
+    (operands_place (argument_one evalsAct) (by simp [State.actsFormed, one]) step some1).trans place1
   have split_ : st.applyAll (before ++ act :: since) = ((st.applyAll before).perform act).applyAll since :=
     RootTypes.applyAll_append st before (act :: since)
   have stay := (operands_keep laws ws later evals2).2.2.1
@@ -160,7 +160,7 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     have eq : r = name := (Option.some.inj named).symm
     subst eq
     cases extent with
-    | some _ => simp [operandAct] at evalsAct
+    | some _ => simp [argumentAct] at evalsAct
     | none =>
       obtain ⟨one_, two, three⟩ := form_names one (.inl ⟨root, path, u, rfl⟩)
       exact made one_ two three

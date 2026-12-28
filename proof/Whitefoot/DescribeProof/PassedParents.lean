@@ -83,13 +83,13 @@ theorem taken_unended {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a
 
 /-- Such acts of an evaluation keep each root's version. -/
 theorem unended_rootVer (laws : StateLaws σ) (r : String) : ∀ {acts : List (Act σ)} {st : State σ}, WF st →
-    st.actsFormed acts = true → OperandActs acts → (∀ s ∈ acts, s.mayEnd = false) →
+    st.actsFormed acts = true → ArgumentActs acts → (∀ s ∈ acts, s.mayEnd = false) →
       (st.applyAll acts).rootVer r = st.rootVer r
   | [], _, _, _, _, _ => rfl
   | act :: acts, st, w, formed, evals, quiet => by
     obtain ⟨one, rest⟩ := formed_cons formed
     have still : act.quiet = true := by
-      rcases operand_act_cases (evals act List.mem_cons_self) with ⟨root, ver, rfl⟩ | ⟨still, _⟩
+      rcases argument_act_cases (evals act List.mem_cons_self) with ⟨root, ver, rfl⟩ | ⟨still, _⟩
       · exact absurd (quiet _ List.mem_cons_self) (by simp [Act.mayEnd])
       · exact still
     exact (unended_rootVer laws r (RootTypes.perform_wf laws w one) rest
@@ -334,7 +334,7 @@ theorem parent_type (laws : StateLaws σ) {st : State σ} {first rest : List (Ac
 
 /-- An act that makes a reference, but a read, gives it a new name. -/
 theorem makes_new {st : State σ} {act : Act σ} {name : String} (formed : act.formedIn st = true)
-    (is : operandAct act = true) (makes : act.makesReference? = some name)
+    (is : argumentAct act = true) (makes : act.makesReference? = some name)
     (whole : ∀ root path, act = .read name root path → path = []) :
     act.givesReference = true ∧ st.has name = false ∧
       ((∃ root, act = .read name root []) ∨ (st.perform act).has name = true) := by
@@ -347,7 +347,7 @@ theorem makes_new {st : State σ} {act : Act σ} {name : String} (formed : act.f
   | form n root path ty extent =>
     cases makes
     cases extent with
-    | some _ => simp [operandAct] at is
+    | some _ => simp [argumentAct] at is
     | none =>
       obtain ⟨one, two, three⟩ := form_names formed (.inl ⟨root, path, ty, rfl⟩)
       exact ⟨one, two, .inr three⟩
@@ -370,7 +370,7 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     ∀ (n : Nat) {first rest : List (Act σ)} {act : Act σ} {b c : ArrivalAt σ} {there after : SValuation → Prop}
       {ref : String}, first.length < n → RangeParents st (first ++ act :: rest) →
       st.actsFormed (first ++ act :: rest) = true →
-      OperandActs (first ++ act :: rest) →
+      ArgumentActs (first ++ act :: rest) →
       st.temporariesKept [] (first ++ act :: rest) = true → ActsTaken σ st first a0 b inputs there →
       ActsTaken σ (st.applyAll first) [act] b c there after → act.parent? = some ref →
       ∀ u, there u → CoversUnder σ (st.applyAll first) b u → LiveReference st a0 inputs first b there u ref
@@ -416,8 +416,8 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
     obtain ⟨one, formed3⟩ := formed_cons tail1
     have w1 := applyAll_wf laws w formed1
     have w2 := RootTypes.perform_wf laws w1 one
-    have evalsAct : operandAct act' = true := evals act' (by simp)
-    have evalsSince : OperandActs since := fun x mem => evals x (by simp [mem])
+    have evalsAct : argumentAct act' = true := evals act' (by simp)
+    have evalsSince : ArgumentActs since := fun x mem => evals x (by simp [mem])
     have later : st.applyAll (before ++ act' :: since) = ((st.applyAll before).perform act').applyAll since :=
       RootTypes.applyAll_append st before (act' :: since)
     have whole : ∀ root path, act' = .read name root path → path = [] := by

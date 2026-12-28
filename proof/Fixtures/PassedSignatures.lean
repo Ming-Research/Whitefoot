@@ -47,6 +47,9 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   reads := h.reads
   types := h.types
   bindings := h.bindings
+  started := h.started
+  created := h.created
+  constantsSeen := h.constantsSeen
   base := {
     entry := h.base.entry
     host := ⟨h.base.host.histories, fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
