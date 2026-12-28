@@ -145,6 +145,7 @@ For an indirect target the place step needs its projection and the parent
 of a selected element. -/
 structure FormationFacts {σ : StateSetting} (start : State σ) (b : ArrivalAt σ)
     (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (keys : List Place) : Prop where
+  counted : PathCounted σ st v q.path
   root : ∀ r, q.root = some r → formalValid start b r = true ∧ formalValid st a r = true ∧
     leadsAlike σ st v a r q.path = true ∧
     (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V) ∧
@@ -416,6 +417,7 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
               found ty form later forming st b held edge_ placed c out taken acc events _ _ stands row
               v holds covers y.place y.keys there is says.2
             ⟨is, {
+              counted := facts.counted
               root := fun r known => by
                 obtain ⟨before, valid, leads, whole, capture⟩ := facts.root r known
                 have keys := BindingKeys.at_formation given found (given.edge edge_).next placed taken holds covers

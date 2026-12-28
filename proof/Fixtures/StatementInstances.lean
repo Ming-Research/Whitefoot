@@ -332,6 +332,23 @@ theorem leavesB_sound {ty : Option σ.Ty} {h : Option Held} (holds : leavesB ty 
   | none => exact nomatch (show false = true from holds)
   | some t => exact ⟨t, rfl, holds⟩
 
+/-- `PathCounted`, decided. -/
+def countedB (st : State σ) (v : SValuation) (path : SPath) : Bool :=
+  (path.canonical st.canon).subscripts.all fun x =>
+    match contentIn (evalAll σ v st) x with
+    | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
+    | _ => false
+
+omit [DecidableEq σ.Ty] in
+theorem countedB_sound {st : State σ} {v : SValuation} {path : SPath} (holds : countedB st v path = true) :
+    PathCounted σ st v path := by
+  intro x mem
+  have one := List.all_eq_true.1 holds x mem
+  dsimp only at one
+  split at one
+  · next z eq => exact ⟨z, eq, one⟩
+  · cases one
+
 /-- Whether a value is a reference to a run. -/
 def isRun : Option Held → Bool
   | some (.range ..) => true
@@ -422,7 +439,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       (extent.isNone || st.versionRead root path ||
         independentRead σ st v a (st.formationTarget name) root path) &&
       decide ((contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
-        some (rootKeys st a root))
+        some (rootKeys st a root)) && countedB st v path
     then some a else none
   | .refPart name ref path ty =>
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
@@ -430,7 +447,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
         (throughPlace σ st v a.store ref t path).isSome &&
         decide ((contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
-          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) then some a else none
+          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) && countedB st v path then some a else none
     | _ => none
   | .atomic root ver ty site =>
     (later.place root).bind fun p =>
@@ -456,7 +473,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     if newNodesB st v (.formRange name len root path ty sel e) &&
       rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
       ((sel.canonical st.canon).parent?.any (fun r => isRun (contentIn (evalAll σ v st) r)) ||
-        takesSlotsB (st.versionType root path) (some ty) (v.own name))
+        takesSlotsB (st.versionType root path) (some ty) (v.own name)) && countedB st v path
     then some a else none
   | .slice name len ref mode lo hi ty e =>
     if newNodesB st v (.slice name len ref mode lo hi ty e) &&
@@ -589,7 +606,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
     · rename_i e
       cases h
       simp only [Bool.and_eq_true] at e
-      exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, e.1.1.2, e.1.2, of_decide_eq_true e.2⟩
+      exact ⟨rfl, newNodesB_sound e.1.1.1.1.1, e.1.1.1.1.2, e.1.1.1.2, e.1.1.2, of_decide_eq_true e.1.2,
+        countedB_sound e.2⟩
     · cases h
   | refPart name ref path ty =>
     simp only [takeAct] at h
@@ -599,8 +617,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       · rename_i e
         cases h
         simp only [Bool.and_eq_true, Option.isSome_iff_exists] at e
-        obtain ⟨p, hp⟩ := e.1.2
-        exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, t, p, ht, hp, of_decide_eq_true e.2⟩
+        obtain ⟨p, hp⟩ := e.1.1.2
+        exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, t, p, ht, hp, of_decide_eq_true e.1.2, countedB_sound e.2⟩
       · cases h
     · cases h
   | atomic root ver ty site =>
@@ -635,8 +653,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
     · rename_i c
       cases h
       simp only [Bool.and_eq_true] at c
-      refine ⟨rfl, newNodesB_sound c.1.1, c.1.2, fun one => ?_⟩
-      rcases Bool.or_eq_true_iff.1 c.2 with run | slots
+      refine ⟨rfl, newNodesB_sound c.1.1.1, c.1.1.2, fun one => ?_, countedB_sound c.2⟩
+      rcases Bool.or_eq_true_iff.1 c.1.2 with run | slots
       · obtain ⟨r, parent, run⟩ := any_some run
         unfold isRun at run
         split at run
