@@ -1,5 +1,6 @@
 import Fixtures.FragmentRelations
 import Fixtures.ReadBodies
+import Whitefoot.ReadBodies.Releases
 
 /-!
 # The rows of small programs against the bodies read from their sources
@@ -30,7 +31,7 @@ def running (inp : Inputs Ty) (r : ReadBodies Ty) : RowParams :=
 
 /-- The answers to the bodies' questions: the runs stay in bounds, and no two
 places are asked to be apart. -/
-def answers (_ _ : Nat) : Query Ty → Bool
+def inRange (_ _ : Nat) : Query Ty → Bool
   | .apart .. => false
   | _ => true
 
@@ -63,7 +64,7 @@ def runDifferences (inp : Inputs Ty) (r : ReadBodies Ty) (change : RowParams →
       | .run, [], f :: _ =>
         let held := captured inp r prm m st f ++ held
         let n : RowNodes Ty := {
-          cells := inp.tc, prog := r.prog, nodeOf := { node := r.bodyNode }, answers
+          cells := inp.tc, prog := r.prog, nodeOf := { node := r.bodyNode }, answers := inRange
           values := fun _ f s => (held.lookup (f.act, s)).getD 0, plain := .int 64 false }
         (held, if seen.contains f.point then seen else f.point :: seen,
           bad ++ (rowDifferences n code m st).map fun (p, why) => s!"{p}: {why}")
@@ -81,9 +82,9 @@ def compared (whole : String) (change : RowParams → RowParams := id) : List St
     match readBodies inp with
     | .error us => [showUnread us]
     | .ok r =>
-      (if staticPremises inp.tc answers r.prog then [] else
+      (if staticPremises inp.tc inRange r.prog then [] else
         ["the static premises: " ++ toString (unformed inp.tc r.prog ++
-          (checkOwnership inp.tc (answers 0) r.prog).map (·.rule))]) ++
+          (checkOwnership inp.tc (inRange 0) r.prog).map (·.rule))]) ++
       runDifferences inp r change
 
 /-- A program from its other functions and `main`'s statements. -/
