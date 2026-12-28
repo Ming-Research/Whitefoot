@@ -1635,6 +1635,19 @@ row made is that it holds the truth type's variant `True`. -/
 def truthOperands (st : State σ) (r : String) (args : List String) : Bool :=
   (σ.rowTruth r).isNone || args.all fun x => (st.tyOf x).any (σ.sameTy σ.truth)
 
+/-- Whether the two operands of a comparison row are of one type: `==` and `!=`
+take (T, T), T an equality type [OP-16], and the four integer orders two values
+of one integer type [OP-17]. The relation a branch states of the row compares
+the numbers alone, which are the row's answer only where the types are one. -/
+def comparedOperands (st : State σ) (r : String) (args : List String) : Bool :=
+  (σ.rowCmp r).isNone || match args with
+    | [a, b] => (st.tyOf a).any fun ty => (st.tyOf b).any (σ.sameTy ty)
+    | _ => true
+
+/-- Whether the operands of a row have the types its relation reads them at. -/
+def operandTypes (st : State σ) (r : String) (args : List String) : Bool :=
+  st.truthOperands r args && st.comparedOperands r args
+
 end State
 
 /-- Whether the parameters that the referents' observations read, those a
@@ -1658,7 +1671,8 @@ state and of no form a transfer gives what it makes by; each name it reads
 subscript) stands for a value of the state, each root it reads or writes is
 a root of the state and each name in scope it reads is one; each term it
 carries (an arm's literal, a formation's extent) reads only values of the
-state; each operand of a truth row has the truth type; the names a counted
+state; each operand of a truth row has the truth type, and the two of a
+comparison one type; the names a counted
 binder's edge reads are no named constant's [TYPE-6]; a binding's root
 is no root of the state; a write's state, and that of a run of a referent's
 storage, still has the parameters its referents' observations read
@@ -1676,7 +1690,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         | .index _ :: _ => true
         | _ => false
   | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome && st.placesKnown ref
-  | .row name r args _ => st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)
+  | .row name r args _ => st.fresh name && args.all st.readsVal && st.operandTypes r (args.map st.canon)
   | .construct name _ fields _ => st.fresh name && fields.all fun f => st.readsVal f.2
   | .measureThrough name ref path m => st.fresh name && (st.refReads ref path (some m)).isSome && st.placesKnown ref
   | .measureAt name root path _ =>
@@ -1786,13 +1800,14 @@ variable {σ : StateSetting}
 its name would change the root's content. A branch expands a row's
 operands and a whole read reuses a stored value directly. Both can put
 these names in facts, so they must name values. The branch states an operand
-of a truth row as a relation, so it has the truth type. A reusable read, including
+of a truth row as a relation, so it has the truth type, and a comparison row as
+the comparison of its operands, so they have one type. A reusable read, including
 one occupying its canonical name, must carry the selected type; that of an
 element of a run has the type its reference gives an element. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
-      | .val (.row r args) => args.all st.isVal && st.truthOperands r args
+      | .val (.row r args) => args.all st.isVal && st.operandTypes r args
       | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
@@ -1806,7 +1821,7 @@ def nodeKinds (st : State σ) : Bool :=
 /-- A state is well formed when its nodes' names are distinct, each node
 reads only older nodes, roots name versions, row operands, a construction's
 fields and the operand of a `.value` version name values, a truth row's operands of the
-truth type (`nodeKinds`), no node
+truth type and a comparison row's of one type (`nodeKinds`), no node
 has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,
 each bound variable where a binder before the read binds it

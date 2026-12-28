@@ -182,6 +182,96 @@ theorem noRepeat_suffix : ∀ (a : List String) {b : List String}, noRepeat (a +
 
 variable {σ : StateSetting}
 
+/-! ## A row's operands -/
+
+theorem operandValue_some {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {x : String}
+    {w : Owned} (h : operandValue σ memo tyOf x = some w) :
+    contentValue memo x = some w ∧ ∃ ty, tyOf x = some ty ∧ σ.typed w ty = true := by
+  unfold operandValue at h
+  cases hc : contentValue memo x with
+  | none =>
+    rw [hc] at h
+    cases h
+  | some u =>
+    rw [hc, Option.filter_some] at h
+    split at h
+    · next hp =>
+      cases h
+      cases ht : tyOf x with
+      | none =>
+        rw [ht] at hp
+        cases hp
+      | some ty =>
+        rw [ht] at hp
+        exact ⟨rfl, ty, rfl, hp⟩
+    · cases h
+
+theorem operandValue_of {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {x : String}
+    {w : Owned} {ty : σ.Ty} (h : contentValue memo x = some w) (ht : tyOf x = some ty)
+    (typed : σ.typed w ty = true) : operandValue σ memo tyOf x = some w := by
+  unfold operandValue
+  rw [h, ht, Option.filter_some]
+  exact ite_eq_left typed
+
+/-- The values a row reads are its operands' contents, each of its operand's type. -/
+theorem operandValues_some {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} :
+    ∀ (xs : List String) (ws : List Owned), xs.mapM (operandValue σ memo tyOf) = some ws →
+      xs.mapM (contentValue memo) = some ws ∧ ∀ p ∈ xs.zip ws, operandValue σ memo tyOf p.1 = some p.2
+  | [], ws, h => by
+    have hw : [] = ws := by simpa using h
+    subst hw
+    exact ⟨by simp, fun _ m => by cases m⟩
+  | x :: xs, ws, h => by
+    rw [List.mapM_cons] at h
+    cases h1 : operandValue σ memo tyOf x with
+    | none => simp [h1] at h
+    | some w =>
+      cases h2 : xs.mapM (operandValue σ memo tyOf) with
+      | none => simp [h1, h2] at h
+      | some us =>
+        have hw : w :: us = ws := by simpa [h1, h2] using h
+        subst hw
+        obtain ⟨rest, all⟩ := operandValues_some xs us h2
+        refine ⟨by rw [List.mapM_cons, (operandValue_some h1).1, rest]; rfl, fun p m => ?_⟩
+        rw [List.zip_cons_cons] at m
+        rcases List.mem_cons.1 m with rfl | m
+        · exact h1
+        · exact all p m
+
+/-- A row's operands have the types its relation reads them at in every state
+that gives them the types they had. -/
+theorem operandTypes_mono {st T : State σ} {r : String} {args : List String}
+    (keeps : ∀ x ∈ args, ∀ ty, st.tyOf x = some ty → T.tyOf x = some ty) (h : st.operandTypes r args = true) :
+    T.operandTypes r args = true := by
+  have any_kept : ∀ x ∈ args, ∀ p : σ.Ty → Bool, (st.tyOf x).any p = true → (T.tyOf x).any p = true := by
+    intro x hx p hp
+    cases ht : st.tyOf x with
+    | none =>
+      rw [ht] at hp
+      cases hp
+    | some ty =>
+      rw [ht] at hp
+      rw [keeps x hx ty ht]
+      exact hp
+  unfold State.operandTypes State.truthOperands State.comparedOperands at h ⊢
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at h ⊢
+  refine ⟨h.1.imp_right fun ha => List.all_eq_true.2 fun x hx => any_kept x hx _ (List.all_eq_true.1 ha x hx),
+    h.2.imp_right fun ha => ?_⟩
+  rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨c, more⟩⟩⟩
+  · rfl
+  · rfl
+  · have ha : ((st.tyOf a).any fun ty => (st.tyOf b).any (σ.sameTy ty)) = true := ha
+    show ((T.tyOf a).any fun ty => (T.tyOf b).any (σ.sameTy ty)) = true
+    cases ht : st.tyOf a with
+    | none =>
+      rw [ht] at ha
+      cases ha
+    | some ty =>
+      rw [ht] at ha
+      rw [keeps a (by simp) ty ht]
+      exact any_kept b (by simp) (σ.sameTy ty) ha
+  · rfl
+
 /-- The parts of `State.WellFormed`. -/
 theorem wf_parts {st : State σ} (h : st.WellFormed = true) :
     noRepeat (st.nodes.map (·.name)) = true ∧ readsOlder st.nodes = true ∧
@@ -778,8 +868,11 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
     | lit w => rfl
     | row r args =>
       have hr : (⟨nm, .val (.row r args), ty⟩ : SNode σ).reads = args := rfl
-      rw [hr] at hv
-      have hargs : args.mapM (contentValue memo) = args.mapM (contentValue memo') := listMapM_congr args hv
+      rw [hr] at hv ht
+      have hargs : args.mapM (operandValue σ memo tyOf) = args.mapM (operandValue σ memo' tyOf') :=
+        listMapM_congr args fun y hy => by
+          unfold operandValue
+          rw [hv y hy, ht y hy]
       simp only [nodeContent, hargs]
     | construct tag fields =>
       have hr : (⟨nm, .val (.construct tag fields), ty⟩ : SNode σ).reads = fields.map (·.2) := rfl
