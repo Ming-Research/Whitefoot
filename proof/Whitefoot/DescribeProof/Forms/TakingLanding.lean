@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.Forms.ResumedForms
 import Whitefoot.DescribeProof.RootTypes.Arrive
@@ -211,6 +212,98 @@ theorem later_kind {e : SymEdge σ} (he : e ∈ stmtEdges prm sp src fn pt s rd 
     | exact (noFor (own_kind (by first | assumption | (subst_vars; assumption)) (by decide) (by decide))).elim
     | exact (noExpr (own_kind (by first | assumption | (subst_vars; assumption)) (by decide) (by decide))).elim
     | (intro he; cases he)
+
+/-- Each edge with no call of the first row of a test, of a counted loop or of a
+`let` that takes a place apart goes to such a point. -/
+theorem first_lands (prod : prodAt fn.body pt.pos = some s.prod) (zero : pt.phase = 0)
+    (kind : ((testKind? s).getD s.prod = "match_stmt" ∨ (testKind? s).getD s.prod = "if_stmt") ∨
+      (testKind? s = none ∧ s.prod = "for_stmt") ∨
+      (testKind? s = none ∧ s.prod = "let_stmt" ∧ formOf s = some ("let_stmt", "destructure") ∧
+        ∃ p, s.kids.find? (·.prod == "place") = some p)) :
+    ∀ e ∈ stmtEdges prm sp src fn pt s rd fuel, e.call = none → TakeLanded fn pt e := by
+  unfold stmtEdges
+  extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
+    armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
+    form i moved fields apart values
+  have hNext : Goes fn pt.pos next := goes_following
+  have hEdge : ∀ (k : Nat) q acts owns, Goes fn pt.pos q →
+      ∀ e ∈ edge k q acts none owns, e.call = none → TakeLanded fn pt e :=
+    fun _ _ _ _ h e mem _ => mk_takes h e mem
+  have hBranches : ∀ acts c, ∀ e ∈ branches acts c, e.call = none → TakeLanded fn pt e := by
+    intro acts c
+    exact all_append (hEdge _ _ _ _ fun a h => goes_test h) (hEdge _ _ _ _ fun a h => goes_test h)
+  have hArms : ∀ acts after v m, ∀ e ∈ armEdges acts after v m, e.call = none → TakeLanded fn pt e := by
+    intro acts after v m e he _
+    simp only [armEdges] at he
+    obtain ⟨x, _, he⟩ := List.mem_flatMap.1 he
+    exact mk_takes (fun a h => goes_test h) e he
+  have hWith : ∀ est k q dc after, ∀ e ∈ callEdgeWith est k q dc after, e.call = none → TakeLanded fn pt e := by
+    intro est k q dc after e mem none_
+    simp only [callEdgeWith] at mem
+    split at mem
+    · unfold mkEdge at mem
+      obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+      cases none_
+    · cases mem
+  have hCall : ∀ k q dc after, ∀ e ∈ callEdge k q dc after, e.call = none → TakeLanded fn pt e :=
+    fun k q dc after => hWith [] k q dc after
+  have hHeader : s.prod = "for_stmt" → Goes fn pt.pos (some ((pt.pos, 2), [.header pt.pos])) := by
+    intro kind a h
+    cases h
+    exact .inr (.inr (.inl ⟨rfl, rfl, prod.trans (congrArg some kind)⟩))
+  have hNil : ∀ e ∈ ([] : List (SymEdge σ)), e.call = none → TakeLanded fn pt e := fun _ h => by cases h
+  rcases kind with (kind | kind) | ⟨test, kind⟩ | ⟨test, kind, shape, p, found⟩
+  · clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
+      startEdge edge apart site listed discarding alone resume
+    simp only [zero, early0, kind, ↓reduceIte]
+    split
+    · split
+      · split
+        · exact hCall _ _ _ _
+        · intro e he
+          obtain ⟨⟨⟨_, _⟩, _⟩, _, he⟩ := List.mem_flatMap.1 he
+          exact hWith _ _ _ _ _ e he
+      · split
+        · exact hArms _ _ _ _
+        · exact hNil
+    · exact hNil
+  · clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
+      startEdge edge apart site listed discarding alone resume
+    simp only [zero, early0, kind, ↓reduceIte]
+    split
+    · split
+      · split
+        · exact hCall _ _ _ _
+        · exact all_append (hCall _ _ _ _) (hCall _ _ _ _)
+      · split
+        · exact hBranches _ _
+        · exact hNil
+    · exact hNil
+  · clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
+      startEdge edge apart site listed discarding alone resume
+    simp only [zero, early0, test, kind, Option.getD_none, ↓reduceIte]
+    split
+    · split
+      · split
+        · exact hEdge _ _ _ _ (hHeader kind)
+        · exact hNil
+      · exact hNil
+    · exact hNil
+  · have whole : ∃ es, apart = some es ∧ ∀ e ∈ es, e.call = none → TakeLanded fn pt e := by
+      simp only [apart, shape, found]
+      refine ⟨_, rfl, ?_⟩
+      clear_value edge
+      repeat' first
+        | exact hEdge _ _ _ _ hNext
+        | exact hNil
+        | split
+    obtain ⟨es, eq, lands⟩ := whole
+    clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
+      startEdge edge apart site listed discarding alone resume
+    subst eq
+    simp only [zero, early0, test, kind, Option.getD_none, ↓reduceIte]
+    exact lands
 
 end Lands
 

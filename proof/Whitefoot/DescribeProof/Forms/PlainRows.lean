@@ -170,7 +170,7 @@ theorem opening_takes {pm : PartMove}
       obtain ⟨call, declared, _, object, _, _⟩ := calls e' (by simp [rowExprs, kind, expr])
       have plain : valueForm? s0.stmt = none := by simp [valueForm?, kind0]
       have test : testKind? s0.stmt = some "if_stmt" := by simp [testKind?, plain, kind0]
-      refine if_takes row kind expr ?_ call declared object ?_ stays (test_quiet stands' (.inl kind0)) begun
+      refine if_takes row (.inl kind) expr ?_ call declared object ?_ stays (test_quiet stands' (.inl kind0)) begun
       · rw [back]
         exact kid_typed here stands whole (List.mem_of_find?_eq_some expr0) (by rw [kind0]; decide) rfl
       · rw [r.exprs, back]

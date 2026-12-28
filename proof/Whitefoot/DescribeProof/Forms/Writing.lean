@@ -588,7 +588,7 @@ theorem condition_takes {P : SourcePt}
     (row.places along edge_ (expr_rootless gives)) along stood.valid fun v holds covers => (value v holds covers).1
 
 theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
-    (kind : pi.stmt.prod = "if_stmt") {c : Tree} (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
+    (kind : pi.stmt.prod = "if_stmt" ∨ pi.stmt.prod = "value_if") {c : Tree} (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
     (inside : (f.point.pos, written c) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) c = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
@@ -598,8 +598,10 @@ theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have here : fn.name = name := row.named.symm
-  have form : valueForm? pi.stmt = none := by simp [valueForm?, kind]
-  have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, form, kind]
+  have form : valueForm? pi.stmt = none := by
+    rcases kind with kind | kind <;> simp [valueForm?, kind]
+  have test : testKind? pi.stmt = some "if_stmt" := by
+    rcases kind with kind | kind <;> simp [testKind?, form, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"condition"}" c with
@@ -615,8 +617,10 @@ theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨
       (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ typed begun
     · simp only [stmtEdges, early0, test, form, expr, here, declared, gives, Option.getD_none, Option.getD_some,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte]
-    · simp only [stmtRow, early0, kind, expr, call, object, library, next, row.scope, row.fuels, BEq.rfl,
-        Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
+    · rcases kind with kind | kind
+      all_goals
+        simp only [stmtRow, early0, kind, expr, call, object, library, next, row.scope, row.fuels, BEq.rfl,
+          Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
 
 /-- A binding whose initializer is a conditional. -/
 theorem value_if_takes

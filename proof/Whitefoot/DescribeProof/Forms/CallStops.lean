@@ -733,6 +733,5 @@ theorem call_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTargetsR
         exact instance_update_stops borrows H described ready found at_ alone state stands listed call declared kind
           source_ target (param := p.1) (by rw [first]; rfl) read names ran owner
 
-#print axioms call_stops
 
 end Kernel.DescribeProof.CallTaken

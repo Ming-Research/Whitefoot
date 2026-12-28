@@ -92,7 +92,8 @@ private theorem expr_named {prm : RowParams} {sp : SourceStateParams σ} {src : 
 
 end Named
 
-private theorem no_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
+/-- An expression that evaluates calls no function of the source. -/
+theorem no_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
     {truth : σ.Ty} {fuel : Nat} {tag : String} {e : Tree} {r : List (Act σ) × String}
     (gives : exprActs prm sp src rd truth fuel tag e = some r) : callOf prm src e = none := by
   unfold callOf
