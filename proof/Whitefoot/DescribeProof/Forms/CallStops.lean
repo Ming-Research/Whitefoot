@@ -168,9 +168,9 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
   have along := H.begin_walk state stands
   have transfer := EntryRows.listed_transfer H.base.reads listed state
-  have placed : ∀ {acts}, FormsProof.OnEdge R src f st acts →
-      NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs := fun on _ _ _ x r scope =>
-    FormsProof.reading_place (FormsProof.OnEdge.named on H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2
+  have placed : ∀ {acts}, EdgeOf R src m prior s f acts st (R.reading src m prior s f) inputs →
+      NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs := fun edge _ _ _ x r scope =>
+    FormsProof.reading_place (edge.on.named H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2
   have atRow : RowAt R src m s f strand True (takeUpdated (R.params src) (R.source src) f.readAct rd.names
       fuel' place moves fun q y => withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others (fin q y))
       [] st (R.reading src m prior s f) := by
@@ -189,7 +189,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
         fun _ _ _ _ => .inl rfl⟩
     have given := H.operands ready found at_
     have here := (operands_taken H.places H.forms given fuel').1.places fuel' (Nat.le_refl _) place is (.inl typed)
-      fuel _ as q acts (take :: more) st _ inputs [] _ edge (placed on) atRow
+      fuel _ as q acts (take :: more) st _ inputs [] _ edge (placed edge) atRow
     cases here with
     | gives events x _ b _ walk _ _ _ _ _ =>
       have done : execRow strand.reach
@@ -223,7 +223,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
       (takingWalk H.base H.free H.reach ready found (H.straight ready found) H.writes)
       ready (fun e => e) (fun stands => stands.valid)
     rcases target_read (fun n => (operands_taken H.places H.forms given n).1) (fuel := fuel') is measured typed one
-        edge (placed on)
+        edge (placed edge)
         (enter := fun q y => withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others (fin q y))
         (moves := moves) atRow with
       ⟨why', halts, undefined⟩ | ⟨acc, q, y, t, b, out, first, _, path, off, next⟩
@@ -250,7 +250,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
       have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms given n).2)
         (later := []) (fuel := fuel') (k := fin q y) (st := st.applyAll head.2.1) (b := b)
         (held := out) (acc := acc) more rest (by rw [List.append_nil]; exact edge.after quiet first)
-        ((placed on).after first quiet) next present
+        ((placed edge).after first quiet) next present
       cases walked with
       | stops why' walk undefined =>
         have walk : Walks (Q := SourcePt) strand.reach b.store
