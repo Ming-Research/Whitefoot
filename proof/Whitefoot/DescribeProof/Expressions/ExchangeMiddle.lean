@@ -24,7 +24,9 @@ theorem exchange_wrote (laws : StateLaws σ) (wf : st.WellFormed = true)
     (hz : out z) (after : CoversUnder σ (st.perform i) b z) :
     ∃ v, held v ∧ CoversUnder σ st a v ∧ evalAll σ z st = evalAll σ v st ∧
       z.place = v.place ∧ z.took = v.took ∧
-      ∃ root old ty base path, Wrote st (st.perform i) a z root old ty base p path (some y) := by
+      ∃ root, ((∃ steps, placeAtPath σ st z root steps = some p) ∨
+        (∃ ref steps pos, rangeAddress σ st z (st.rangeSource root ref) steps = some (p, pos))) ∧
+        ∃ old ty base path, Wrote st (st.perform i) a z root old ty base p path (some y) := by
   have from_ : FromAct st i a b held z := by
     cases taken with
     | cons _ _ _ _ _ _ _ _ _ rest => cases rest; exact hz
@@ -43,7 +45,10 @@ theorem exchange_wrote (laws : StateLaws σ) (wf : st.WellFormed = true)
       simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at wi
       subst i
       obtain ⟨place, value⟩ := target
-      exact ⟨name, write_wrote laws wf covers formed same at_ place value (by intro e; cases e) put⟩
+      refine ⟨name, .inl ⟨l.path.canonical st.canon, ?_⟩,
+        write_wrote laws wf covers formed same at_ place value (by intro e; cases e) put⟩
+      rw [placeAtPath_val at_ same]
+      exact place
   | some ref =>
     simp only [PlaceAt.writing, through, Option.some.injEq] at wi
     subst i
@@ -56,8 +61,13 @@ theorem exchange_wrote (laws : StateLaws σ) (wf : st.WellFormed = true)
       funext c
       unfold SValuation.holds
       rw [took]
-    exact ⟨t.root, through_wrote wf covers formed split_ selected others same at_ holds place value
+    refine ⟨t.root, ?_, through_wrote wf covers formed split_ selected others same at_ holds place value
       (by intro e; cases e) put⟩
+    rcases throughPlace_at place with ⟨_, path⟩ | ⟨_, _, pos, address⟩
+    · exact .inl ⟨_, (placeAtPath_val at_ same _ _).trans path⟩
+    · refine .inr ⟨t.capture.source (st.canon ref), t.capture.below ++ l.path.canonical st.canon, pos, ?_⟩
+      rw [rangeAddress_val at_ same]
+      exact address
 
 /-- Replacing the whole value may change its version and all its parts.
 The address of the binding itself does not use those parts. -/
