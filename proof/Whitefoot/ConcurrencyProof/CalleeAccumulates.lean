@@ -260,7 +260,8 @@ theorem CalleePoint.row {c : SiteCode} {pt : SourcePt} {f : SourceFn} {pi : PosI
   simp only [SiteCode.rowAt, site]
   unfold SiteCode.plainRow
   simp only [fn_]
-  exact (ite_eq_right (by simp)).trans ((ite_eq_right (by simp [runLeavePhase])).trans base)
+  exact (ite_eq_right (by simp)).trans ((ite_eq_right (by simp [loopLaunchPhase])).trans
+    ((ite_eq_right (by simp [runLeavePhase])).trans base))
 
 /-- A statement that gives what a reference parameter `p` leads to the value of one
 operation over its present value and an operand. -/

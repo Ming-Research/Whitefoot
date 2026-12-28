@@ -1519,8 +1519,10 @@ private theorem plainRow_plain {c : SiteCode} (rd : ReaderNames c.base.params c.
         · rename_i pi info
           refine .read (binding_plain (hidden _ _)) fun _ _ => ?_
           split
-          · exact .write (binding_plain (binder_plain (binder (posInfo_plain hf info).stmt 0) _)) (owned_plain _)
-              (.finish rfl rfl)
+          · have name := binder (posInfo_plain hf info).stmt 0
+            exact .write (binding_plain (binder_plain name.plain _)) (owned_plain _)
+              (fun is => absurd is (binding_open (binder_open name _)).kept)
+              (.finish rfl rfl noValues)
           · exact .outside _
       · split
         · exact plain_edge hf rd noNames fun _ no => nomatch no

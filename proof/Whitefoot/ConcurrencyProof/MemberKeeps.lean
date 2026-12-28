@@ -66,7 +66,7 @@ structure LetPoint (c : SiteCode) (w : MemberAt) (pt : SourcePt) (f : SourceFn) 
   tuple : ∀ r, formOf pi.stmt ≠ some (r, "tuple")
   parts : ∀ r, formOf pi.stmt ≠ some (r, "destructure")
   unmoved : partMove? pi.scope pi.stmt = none
-  own : w.isOuter (binderName x.text pt.pos) = false
+  own : ∀ act, w.home act (binderName x.text pt.pos) = act
 
 namespace LetPoint
 
@@ -98,7 +98,7 @@ theorem last (h : LetPoint c w pt f pi x e) (v : Held) :
     Dead after ∨ ∃ ctl, Transfers ctl ∧
       after = .write (.binding act (binderName x.text pt.pos)) (w.held act v) (.finish ctl) := by
   dsimp only
-  rw [MemberAt.row, place_own w act h.own]
+  rw [MemberAt.row, place_own w act (h.own act)]
   rcases edge_transfers (mk := fun q _ => q) (prm := c.marking.base.params) (info := posInfo) (f := f) (act := act)
       (pos := pt.pos) (phase := pt.phase) (established := []) (target := pi.next) (first := []) with
     ⟨why, out⟩ | ⟨C, eq, ⟨_, q, rfl⟩ | ⟨ends, more, q, rfl⟩⟩
@@ -121,7 +121,7 @@ theorem end_ (h : LetPoint c w pt f pi x e) :
     rw [MemberAt.row] at dead ⊢
     exact dead
   · refine .inr ⟨ctl, goes, fun v => ?_⟩
-    rw [MemberAt.row, place_own w act h.own] at eq ⊢
+    rw [MemberAt.row, place_own w act (h.own act)] at eq ⊢
     injection eq with _ _ rest
     rw [rest]
 
