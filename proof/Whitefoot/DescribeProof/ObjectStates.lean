@@ -24,8 +24,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- The type of a creation agrees with the one type at a beginning in
 the same execution. The beginning cannot predate creation. -/
-theorem creation_type (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
+theorem creation_type (h : LandsAt w permits src env start received m)
     (ex : Execution (R.started src start received) env (m :: prior))
     {n n' : Machine SourcePt} {later : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     (sub : (n' :: n :: later) <:+ (m :: prior)) (birth : Birth R src env n n' s f o)
@@ -45,12 +44,12 @@ theorem creation_type (h : DescribePremises w permits src env start received)
     exact stays path (OtherStep.Inv.path (newest_reached ex1) (OtherStep.Inv.start _)) one.there birth.absent
   have path := reaches_between earlier a ex1
     (List.suffix_of_suffix_length_le sub within (by simp only [List.length_cons]; omega))
-  have reach := newest_reached ex0
-  obtain ⟨z, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row h free reach
-  have creates : CreationsWalkTheirType (R.started src start received) env (R.cells src) (R.bodies src) w.nodeOf := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := (owned_reached h free reach).1.1
-    exact all.1
-  obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ := creates n s z f store evs k walk v d next run row
+  have ran := h.prior ex (List.suffix_of_suffix_length_le before (List.suffix_cons _ _) (by
+    have := sub.length_le
+    simp only [List.length_cons] at this ⊢
+    omega))
+  obtain ⟨z, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row ran
+  obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ := creates_at ran.source s z f store evs k walk v d next run row
   have step := (stepBy_started (R.started src start received) env n s).trans birth.step
   obtain rfl := one.one t (.inr ⟨n, n', s, z, f, store, evs, k, walk, v, d, next, g, j, b, node, y, from_, run, row,
     point, body, atNode, last, id, step, path⟩)
@@ -58,25 +57,26 @@ theorem creation_type (h : DescribePremises w permits src env start received)
 
 /-- What the last step did to the shared objects, from the description of the
 machine before it. -/
-theorem objectStep (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
-    (free : RaceFreeRuns (R.started src start received) env) (expressions : EveryDescribed ExpressionsTake)
+theorem objectStep (h : LandsAt w permits src env start received m') (covered : StepStaysCovered)
+    (expressions : ExpressionsTake R src env start m prior)
     (so : DescribedSoFar (R := R) src env start received m' (m :: prior)) : ObjectStep R src env m' m prior := by
   obtain ⟨⟨_, step⟩, ex⟩ := execution_tail so.execution
   have before := soFar_before so (List.suffix_refl _)
   have described := so.before _ (List.suffix_refl _)
+  have ran := h.from_ (newest_reached ex) step
   refine ⟨fun o there unheld => ?_, fun o y mem held unheld => ?_, fun s f o birth acts x st ty listed at_ type => ?_,
     fun o p acts x st ty own created listed at_ type as_ => ?_⟩
   · exact Kernel.UnheldStates.step_left (R := w.realized src env start received)
-      (owned_reached h free (newest_reached ex)).1 step unheld there
-  · exact handed_back h covered free before described step mem held unheld
-  · exact birth.meets h covered free before described (expressions R w permits src env start received h free _ _ before)
-      listed at_ type
+      ran.source step unheld there
+  · exact handed_back h covered before described step mem held unheld
+  · exact birth.meets h covered before described expressions listed at_ type
   · obtain ⟨n, n', later, s, f, shorter, birth, rfl⟩ := birth_of created
     rintro a earlier t g _ _ _ _ _ _ within ⟨_, _, _, _, _, _, look, _, mode, frames, _⟩ bound edge atomic
-    obtain ⟨i, _, _, _, _, named, sub', one, mapped⟩ := GuardedStates.begun_type h covered free (soFar_before so within)
+    obtain ⟨i, _, _, _, _, named, sub', one, mapped⟩ := GuardedStates.begun_type
+      ((ran.toLandsAt).suffix ex within) covered (soFar_before so within)
       look mode frames edge atomic
     obtain rfl := bound_unique named bound
-    have eq := creation_type h free ex shorter birth listed at_ type (sub'.trans ((List.suffix_cons _ _).trans within)) one
+    have eq := creation_type ran.toLandsAt ex shorter birth listed at_ type (sub'.trans ((List.suffix_cons _ _).trans within)) one
     exact mapped.trans (eq.symm.trans as_)
 
 end DescribeProof.ObjectStates
@@ -98,6 +98,7 @@ theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSele
   · subst eq
     exact (so.before _ (List.suffix_refl _)).2
   · subst eq
-    exact objectStep h covered free values so
+    exact objectStep (h.runs free (newest_reached so.execution)).toLandsAt covered
+      (values R w permits src env start received h free _ _ (soFar_before so (List.suffix_refl _))) so
 
 end Kernel

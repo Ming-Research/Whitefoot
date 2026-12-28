@@ -37,43 +37,35 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 store root (the last conjunct of `ActTaken` for that act). This holds at
 the first point of the block and throughout it, even if its reference
 binding has since changed. -/
-theorem atomic_whole {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+theorem atomic_whole {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) (plain : PlainReady m) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {b : SPos} {t target : Tree} {x : String}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body b = some t)
     (kind : t.stmt.prod = "atomic_stmt") (mem : (x, target) ∈ atomicTargets t.stmt)
     (inside : AtomicInside.Inside b (f.point.pos, f.point.phase)) {p : Place}
     (placed : (R.reading src m prior s f).place (rootOf b x) = some p) : p.path = [] := by
-  obtain ⟨o, place, _⟩ := placed_inside h covered free so ready found stands kind mem inside
+  obtain ⟨o, place, _⟩ := placed_inside h covered so plain ready found stands kind mem inside
   have eq : p = ⟨.state o, []⟩ := Option.some.inj (placed.symm.trans place)
   cases eq
   rfl
 
 /-- Every machine reached that has not ended keeps the count of its handles. -/
-theorem counted {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
-    (live : m.ended = none) : StrandCount.Count (w.realized src env start received) (fun _ => 0) m := by
-  obtain ⟨reached, run⟩ := owned_reached h free reach
-  refine (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-    (h.ownership.starts free) reached run).resolve_right fun ended => ?_
-  have ended := ended.1
-  rw [live] at ended
-  cases ended
+theorem counted {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) (live : m.ended = none) :
+    StrandCount.Count (w.realized src env start received) (fun _ => 0) m :=
+  h.count m (.inr ⟨trivial, rfl⟩) live
 
 /-- Where the statement at `b` began on an object, the edge of its first row gave
 the state the root of the object at the statement's one state type. -/
-theorem began_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {n : Machine SourcePt}
-    {later : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received n later)
+theorem began_type {w : Witness R} {permits : HostPermits} {n : Machine SourcePt} (h : RunsAt w permits src env start received n)
+    (covered : StepStaysCovered) {later : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received n later)
     (described : R.Described src env start (n :: later)) {s : StrandId} {g : Frame SourcePt} (ready : Ready n s g)
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : g.point.fn = fn.name) {t target : Tree} {x : String}
     (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt")
     (targets : (x, target) ∈ atomicTargets t.stmt) (zero : g.point.phase = 0) :
     ∃ st0 acts v ty site, (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic (rootOf g.point.pos x) v ty site ∈ acts ∧ StateTy R src fn g.point.pos x ty := by
-  obtain ⟨_, fn', _, st0, _, H⟩ := here_of h covered free so described ready (by
+  obtain ⟨_, fn', _, st0, _, H⟩ := here_of h covered so described ready (by
     show ((R.source src).fn? g.point.fn).isSome = true
     rw [named, Formed.found_fn h.reads hf]
     rfl)
@@ -99,23 +91,23 @@ theorem types_judged (accepts : R.Accepts src) : typeInvariantRejections (R.symb
   exact (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).1).1).2
 
 /-- An activation executes the rows of one function. -/
-theorem one_function {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) :
+theorem one_function {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length ≤ N →
+      RunsAt w permits src env start received m →
       DescribedSoFar (R := R) src env start received m prior → ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f →
       ∀ (n : Machine SourcePt) (later : List (Machine SourcePt)) (k : Frame SourcePt), (n :: later) <:+ (m :: prior) →
         Ready n s k → k.act = f.act → k.point.fn = f.point.fn := by
   intro N
   induction N with
   | zero =>
-    intro prior m size _ s f ready n later k sub there _
+    intro prior m size _ _ s f ready n later k sub there _
     obtain rfl := List.length_eq_zero_iff.1 (Nat.le_zero.1 size)
     rcases List.suffix_cons_iff.1 sub with eq | shorter
     · cases eq
       rw [ready_frame ready there]
     · exact absurd (List.suffix_nil.1 shorter) (List.cons_ne_nil _ _)
   | succ N ih =>
-    intro prior m size so s f ready n later k sub there same
+    intro prior m size h so s f ready n later k sub there same
     rcases List.suffix_cons_iff.1 sub with eq | shorter
     · cases eq
       rw [ready_frame ready there]
@@ -123,12 +115,12 @@ theorem one_function {w : Witness R} {permits : HostPermits} (h : DescribePremis
     | nil => exact absurd (List.suffix_nil.1 shorter) (List.cons_ne_nil _ _)
     | cons m0 before =>
       have size : before.length ≤ N := by simpa using size
-      have homeF := Home.ready_home h free (newest_reached so.execution) ready
-      have homeK := Home.ready_home h free (newest_reached (execution_suffix _ n later so.execution sub)) there
+      have homeF := Home.ready_home h ready
+      have homeK := Home.ready_home (h.suffix so.execution sub) there
       have own : k.readAct = f.readAct := homeK.1.trans (same.trans homeF.1.symm)
       rcases same_or_arrives so.execution ready with ⟨m0', before', eq, ready0, _⟩ | launches | arrives
       · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-        exact ih before m0 size (soFar_before so (List.suffix_refl _)) s f ready0 n later k shorter there same
+        exact ih before m0 size (h.prior so.execution (List.suffix_refl _)) (soFar_before so (List.suffix_refl _)) s f ready0 n later k shorter there same
       · obtain ⟨_, _, _, _, _, launch⟩ := launches
         rw [SourcePt.callAct?, homeF.2] at launch
         cases launch
@@ -139,21 +131,22 @@ theorem one_function {w : Witness R} {permits : HostPermits} (h : DescribePremis
           s k.readAct r record
         rw [own] at left
         have soMade := soFar_before so left.1
+        have ranMade := h.prior so.execution left.1
         have describedMade := so.before _ left.1
         obtain ⟨_, strand1, store, events, ctl, _, _, _, running, row, mem⟩ :=
-          next_point h free so.execution ready arrives left
+          next_point h.toLandsAt so.execution ready arrives left
         have cameG : Came (R.source src) earlier (g.act, g.point) := by
           obtain ⟨live, z, hz, _, _, mode, callers, frames⟩ := id left.2.1
-          refine came h covered free earlier made soMade live z (List.mem_of_find?_eq_some hz) _ ?_
+          refine came covered earlier made ranMade.toLandsAt soMade live z (List.mem_of_find?_eq_some hz) _ ?_
           rw [mode, frames]
           exact mem_targets List.mem_cons_self
         have source := SiteCode.has_of_ran h.contexts.sites
-          (Others.ready_plain h free (newest_reached soMade.execution) left.2.1) row
-        obtain ⟨_, _, _, _, follows⟩ := ready_leads h covered free soMade describedMade left.2.1 source cameG.1
+          (Others.ready_plain ranMade left.2.1) row
+        obtain ⟨_, _, _, _, follows⟩ := ready_leads ranMade covered soMade describedMade left.2.1 source cameG.1
         have named : f.point.fn = g.point.fn := ((follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point
           mem).1
         have ownG : g.act = f.act := by
-          rw [← (Home.ready_home h free (newest_reached soMade.execution) left.2.1).1, left.2.2.1, homeF.1]
+          rw [← (Home.ready_home ranMade left.2.1).1, left.2.2.1, homeF.1]
         have within : later.length ≤ earlier.length := Nat.le_of_not_lt fun longer =>
           left.2.2.2 n later shorter longer k own there
         have short : earlier.length ≤ N := by
@@ -161,15 +154,14 @@ theorem one_function {w : Witness R} {permits : HostPermits} (h : DescribePremis
           simp only [List.length_cons] at this
           omega
         rw [named]
-        exact ih earlier made short soMade s g left.2.1 n later k
+        exact ih earlier made short ranMade soMade s g left.2.1 n later k
           (List.suffix_of_suffix_length_le shorter left.1 (by simpa using within)) there (same.trans ownG.symm)
 
 /-- Where an activation last began a statement of its function, the code gives the
 state the root of the statement's object there, by an act with the statement's one
 state type. -/
-theorem began_act {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+theorem began_act {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {os : List ObjId} (began : LastBegan (R.code src) prior f.act b os)
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t target : Tree} {x : String}
     (stands : stmtAt fn.body b = some t) (kind : t.stmt.prod = "atomic_stmt")
@@ -180,18 +172,17 @@ theorem began_act {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       Act.atomic (rootOf b x) v ty site ∈ acts ∧ StateTy R src fn b x ty := by
   obtain ⟨store, n, later, sub, begins, _⟩ := began
   obtain ⟨g, there, own, rfl, zero⟩ := begins.at_
-  rw [ready_id h free (newest_reached so.execution) ready] at there
-  have fn1 := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready n later g
+  rw [ready_id h.toLandsAt ready] at there
+  have fn1 := (one_function covered prior.length prior m (Nat.le_refl _) h so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there own).trans named
-  obtain ⟨st0, acts, v, ty, site, transfer, mem, typed⟩ := began_type h covered free (soFar_before so sub)
+  obtain ⟨st0, acts, v, ty, site, transfer, mem, typed⟩ := began_type (h.prior so.execution sub) covered (soFar_before so sub)
     (so.before _ sub) there hf fn1 stands kind targets zero
   exact ⟨n, later, g, st0, acts, v, ty, site, sub, ⟨store, begins⟩, there, fn1, rfl, zero, transfer, mem, typed⟩
 
 /-- Recover a source binding for this particular member of the holding
 list. Its row wrote the binding, even if another binding names it too. -/
-theorem target_for {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+theorem target_for {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {os : List ObjId} (began : LastBegan (R.code src) prior f.act b os)
     {i : ObjId} (held : i ∈ os) {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t : Tree}
     (stands : stmtAt fn.body b = some t) (kind : t.stmt.prod = "atomic_stmt") :
@@ -199,11 +190,12 @@ theorem target_for {w : Witness R} {permits : HostPermits} (h : DescribePremises
       store.get? (Place.binding f.act (binderName x (b ++ [0]))) = some (.ref ⟨.state i, []⟩) := by
   obtain ⟨store, latest⟩ := began
   obtain ⟨n, later, sub, ⟨g, z, evs, primary, hd, next, there, act, rfl, zero, found, row, rfl⟩, _⟩ := id latest
-  rw [ready_id h free (newest_reached so.execution) ready] at there found
-  have fn1 := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready n later g
+  rw [ready_id h.toLandsAt ready] at there found
+  have fn1 := (one_function covered prior.length prior m (Nat.le_refl _) h so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there act).trans named
   have so0 := soFar_before so sub
-  obtain ⟨strand, fn', s0, st0, inputs, H⟩ := here_of h covered free so0 (so.before _ sub) there (by
+  have ran := h.prior so.execution sub
+  obtain ⟨strand, fn', s0, st0, inputs, H⟩ := here_of ran covered so0 (so.before _ sub) there (by
     show ((R.source src).fn? g.point.fn).isSome = true
     rw [fn1, Formed.found_fn h.reads hf]
     rfl)
@@ -212,7 +204,7 @@ theorem target_for {w : Witness R} {permits : HostPermits} (h : DescribePremises
   have reach := newest_reached so0.execution
   obtain ⟨live, y, look, _, owes, run, callers, stack⟩ := id there
   obtain rfl := Option.some.inj (found.symm.trans look)
-  obtain ⟨reached, agreed⟩ := owned_reached h free reach
+  obtain ⟨reached, agreed⟩ := ran.owned
   obtain ⟨a, mem, write, bound⟩ := AtomicBegins.written_for (R := w.realized src env start received)
     reached agreed (s := s) (f := g) (st := z) ⟨reach, live, found, owes, run, callers, stack⟩ stack row held
   obtain rfl := Option.some.inj (found.symm.trans H.at_)
@@ -251,15 +243,16 @@ structure Ended (R : Reader) (src : SourceProgram) (prior : List (Machine Source
 
 /-- A step that lets go of an object completes an atomic statement, and leaves the
 object's state as the statement's type asks. -/
-theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m m' : Machine SourcePt}
+theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine SourcePt}
+    (h : LandsAt w permits src env start received m') (covered : StepStaysCovered)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) {from_ : StepSource}
     (step : stepAt (R.started src start received) env m from_ = some m') {o : ObjId} {y : Strand SourcePt}
     (mem : y ∈ m.strands) (held : o ∈ y.holding) (unheld : ∀ y ∈ m'.strands, o ∉ y.holding) :
     ∃ s f fn b t x target ty, Ready m s f ∧ Ended R src prior m' o f fn b t x target ty := by
   have reach := newest_reached so.execution
-  obtain ⟨reached, _⟩ := owned_reached h free reach
+  have ran := h.from_ reach step
+  obtain ⟨reached, _⟩ := ran.owned
   obtain ⟨s, st, f, store, evs, next, rfl, holds, running, row, stores⟩ :=
     HoldingEnds.ends_at (R := w.realized src env start received) reached step mem held unheld
   obtain ⟨_, live, look, owes, mode, callers, frames⟩ := running
@@ -269,8 +262,8 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain ⟨_, ⟨st', look', going⟩, _⟩ := stepStrand_next_shape took
     obtain rfl := Option.some.inj (look.symm.trans look')
     exact ⟨live, st, look, going, owes, mode, callers, frames⟩
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered free so described ready
-    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached so.execution) ready) row)
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of ran covered so described ready
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran ready) row)
   -- The row is the completion of an atomic statement, and changes no store.
   have ends : (f.point.phase = 7 ∨ f.point.phase = 12) ∧ store = m.store := by
     have ran : execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
@@ -282,7 +275,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨some_, all, _⟩ := H.listed h.accepts h.reads
   obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ some_
   have flat := not_nested h.accepts.contexts H.mem
-  have tops := (keeps h covered free prior m so st (List.mem_of_find?_eq_some look)).tops
+  have tops := (keeps covered prior m ran.toLandsAt so st (List.mem_of_find?_eq_some look)).tops
   rw [frames, mode, targets_run] at tops
   have staged : Stage fn.body f.point.pos f.point.phase := tops.staged _ List.mem_cons_self fn H.fn_
   obtain ⟨b, t, opened, stands, first⟩ : ∃ b t,
@@ -310,13 +303,13 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   have began0 : LastBegan (R.code src) prior f.act b st.holding :=
     (tops.held _ List.mem_cons_self b ⟨fn, H.fn_, opened⟩).1
   obtain ⟨x, target, store0, targets, latest, bound⟩ :=
-    target_for h covered free so ready began0 holds H.mem H.named stands kind
+    target_for ran covered so ready began0 holds H.mem H.named stands kind
   have first := first x target targets
   have inside : AtomicInside.Inside b (f.point.pos, f.point.phase) := by
     rcases opened.2 with around | ⟨eq, seven, _⟩
     · exact .inl ((around.inBlock H.stands).trans (List.dropLast_prefix _))
     · exact .inr ⟨eq.symm, .inl seven⟩
-  obtain ⟨o', place, began⟩ := placed_inside h covered free so ready H.fn_ stands kind targets inside
+  obtain ⟨o', place, began⟩ := placed_inside ran.toLandsAt covered so (Others.plainReady ran) ready H.fn_ stands kind targets inside
   have place : (R.reading src m prior s f).place (rootOf b x) = some ⟨.state o', []⟩ := place
   obtain rfl : o = o' := by
     obtain ⟨_, other, last, _, get⟩ := began
@@ -349,7 +342,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     LeftStates.left_judged (pre := RootTypes.leaving pre) (types_judged h.accepts) transfer
       (by
         obtain ⟨n, later, g, st1, acts1, v1, ty1, site1, _, _, _, fn1, _, _, opens, act, _⟩ :=
-          began_act h covered free so ready began0 H.mem H.named stands kind targets
+          began_act ran covered so ready began0 H.mem H.named stands kind targets
         have listed := LeftStates.atomic_root opens act
         rw [show (SPt.of g.point).fn = (SPt.of f.point).fn from fn1.trans H.named.symm] at listed
         exact listed) at_ type carries
@@ -392,7 +385,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
       unheld st (by
         rw [ending_strands step live ended]
         exact List.mem_of_find?_eq_some look) holds
-    have count := counted h free (reach.tail step) unended
+    have count := counted h unended
     have life : HandleCount.life m' o = some true := by
       unfold HandleCount.life
       rw [found, Option.map_some, alive]
@@ -401,7 +394,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain rfl := count.registry.shared (o := o) (k := k) ⟨ob, found, shared⟩ root
     have get : m'.store.get? ⟨.state o, []⟩ = some v := root
     have bare := StackOrder.object_owned (R := w.realized src env start received)
-      (owned_reached h free (reach.tail step)).1 (k := .shared) (o := o) get
+      h.landed.arrived (k := .shared) (o := o) get
     cases v with
     | owned z => exact ⟨z, get⟩
     | ref _ _ => exact absurd bare (by simp [Held.targets])
@@ -412,9 +405,8 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
 
 /-- The last beginning before completion actually stepped into a wait. If a
 different strand had stepped, the same beginning would still be ready. -/
-theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m m' : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+theorem Ended.waited {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
+    (covered : StepStaysCovered) {m' : Machine SourcePt} {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {o : ObjId} {fn : SourceFn} {b : SPos} {t target : Tree}
     {x : String} {ty : (R.setting src).Ty} (E : Ended R src prior m' o f fn b t x target ty) :
     ∃ n rest g st0 acts ver site, (n :: rest) <:+ (m :: prior) ∧ Reader.WaitsOn n s g o ∧
@@ -423,7 +415,7 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremis
       Act.atomic (rootOf b x) ver ty site ∈ acts := by
   obtain ⟨os, store, lastBegin, held, bound⟩ := E.began
   obtain ⟨a, earlier, sub, ⟨g, strand, evs, primary, hd, next, first, act, pos, zero, found, row, rfl⟩, last⟩ := lastBegin
-  have sid := ready_id h free (newest_reached so.execution) ready
+  have sid := ready_id h.toLandsAt ready
   rw [sid] at first found
   have within := sub.trans (List.suffix_cons m prior)
   obtain ⟨n, sub', from_, step⟩ := next_machine _ a earlier so.execution within (by
@@ -444,7 +436,7 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremis
     intro other
     have away := not_supplied (R := w.realized src env start received) found (ready_away first found) step
     have same := record_kept (R := w.realized src env start received)
-      (owned_reached h free (newest_reached so0.execution)).1 found other away step live
+      (h.prior so.execution sub).source found other away step live
     have again := ready_of_same live first same.symm
     rcases List.suffix_cons_iff.1 sub' with eq | shorter
     · obtain ⟨rfl, _⟩ := List.cons.inj eq
@@ -457,10 +449,10 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremis
   subst from_
   obtain ⟨stored, st, callers, look, _, pending, mode, frames⟩ :=
     begins_after (c := R.started src start received) first found row step
-  have named := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready a earlier g
+  have named := (one_function covered prior.length prior m (Nat.le_refl _) h so s f ready a earlier g
     within first act).trans E.named
   subst b
-  obtain ⟨st0, acts, ver, u, site, transfer, atomic, type⟩ := began_type h covered free so0 (so.before _ sub)
+  obtain ⟨st0, acts, ver, u, site, transfer, atomic, type⟩ := began_type (h.prior so.execution sub) covered so0 (so.before _ sub)
     first E.mem named E.stands E.kind E.targets zero
   obtain rfl := StateTy.one h.reads E.mem E.type type
   refine ⟨n, _, g, st0, acts, ver, site, sub', ⟨st, callers, primary, hd, [], next, look, pending, mode, frames, held⟩,

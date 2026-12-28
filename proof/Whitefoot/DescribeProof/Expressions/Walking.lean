@@ -153,8 +153,8 @@ theorem EdgeOf.first {xs ys : List (Act (R.setting src))} {st : State (R.setting
 /-- A strand's row walks the expressions of its point. Where it takes a place,
 its edge's act does by what the writes take (`WritesTake`), which asks that the
 roots are where the row has them (`InRow`). -/
-def rowWalking (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+def rowWalking (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ready : Ready m s f)
     (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
     (E : Prop) : Walking (R.setting src) SourcePt f.readAct E where
   Ends := fun t W e => Walks strand.reach t W e
@@ -175,8 +175,8 @@ def rowWalking (h : DescribePremises w permits src env start received) (free : R
   read := by
     intro p k acc st a row
     obtain ⟨u, path, keeps, _⟩ := row.stands
-    obtain ⟨old, there, _⟩ := row_reads h free reach ready found path
-    obtain ⟨y, alike, next⟩ := row.read h free reach ready found
+    obtain ⟨old, there, _⟩ := row_reads h tries ready found path
+    obtain ⟨y, alike, next⟩ := row.read h tries ready found
     rcases walks_read (P := SourcePt) strand.reach a.store p with ⟨x, here, walk⟩ | ⟨why, owner, walk⟩
     · refine .inr ⟨_, x, y, here, walk, alike x here, next, fun st1 roots => validOn_reads (fun e mem => ?_)
         row.valid roots rfl, fun root below at_ inside place => ?_⟩
@@ -185,20 +185,20 @@ def rowWalking (h : DescribePremises w permits src env start received) (free : R
         rfl
       · have at_ : p.redirectBy strand.reach.redirect = _ := at_
         rw [at_] at there
-        refine holder_valid h free reach ready found path keeps row.valid inside place (below := below)
+        refine holder_valid h tries ready found path keeps row.valid inside place (below := below)
           (value := none) (kind := .read) (by simp) ?_ there
         exact congrArg (fun q => Attempt.access { kind := .read, place := q } none) at_
     · exact .inl ⟨why, by rw [owner]; simp, walk⟩
   consume := by
     intro p k acc st a row
     obtain ⟨u, path, keeps, same⟩ := row.stands
-    obtain ⟨y, u', there, put, step⟩ := row_consumes h free reach ready found path
+    obtain ⟨y, u', there, put, step⟩ := row_consumes h tries ready found path
     rcases walks_consume (P := SourcePt) strand.reach a.store p with ⟨x, t, here, gone, walk⟩ | ⟨why, owner, walk⟩
     · refine .inr ⟨_, x, y, t, here, walk, alike_at keeps same there here,
         fun root below at_ inside place => ?_, fun st1 held taken roots edge typed written => ?_⟩
       · have at_ : p.redirectBy strand.reach.redirect = _ := at_
         rw [at_] at there
-        refine holder_valid h free reach ready found path keeps row.valid inside place (below := below)
+        refine holder_valid h tries ready found path keeps row.valid inside place (below := below)
           (value := none) (kind := .consume) (by simp) ?_ there
         exact congrArg (fun q => Attempt.access { kind := .consume, place := q } none) at_
       · have keeps' := keeps.consume put gone

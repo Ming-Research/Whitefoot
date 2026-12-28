@@ -313,7 +313,7 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
   have ways := ways covered formed typed
   exact entersAndReturns (fun _ _ _ _ _ _ _ _ _ row =>
     SiteCode.has_of_ran h.contexts.sites
-      (Others.ready_plain h free (newest_reached (soFar_before so row.before).execution) row.ready) row.row)
+      (Others.ready_plain (h.runs free (newest_reached (soFar_before so row.before).execution)) row.ready) row.row)
     known so (reads covered formed R w permits src env start received h free m prior so)
     (fun p a inputs run => by
       obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound

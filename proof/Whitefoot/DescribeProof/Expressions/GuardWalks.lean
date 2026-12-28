@@ -248,8 +248,8 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
 no other strand holds an object of the statement: the header is the source's,
 but for the objects beside the target, which the row reads, and names no
 one-word cell. -/
-theorem guard_checked (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (live : m.ended = none)
+theorem guard_checked (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (live : m.ended = none)
     (found : m.strand? s = some strand) (idle : strand.pending = []) {header : Atomic} {seen : List (Held × Nat)}
     {next : SourcePt} {callers : List (Frame SourcePt)} (mode : strand.mode = .atomic o header seen next)
     (frames : strand.frames = f :: callers)
@@ -259,24 +259,24 @@ theorem guard_checked (h : DescribePremises w permits src env start received) (f
         ((atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test (seen.map (·.1))).attemptsAll
           (header.held o) check m.store [] = true := by
   have mem : strand ∈ m.strands := List.mem_of_find?_eq_some found
-  have own : f.readAct = f.act := read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
+  have own : f.readAct = f.act := read_own h.toLandsAt found (by rw [frames]; exact List.mem_cons_self)
   have same : header =
       { atomicHeaderAt (R.params src) (R.source src) f.point f.readAct with beside := header.beside } := by
     obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (c := R.started src start received)
-      (SiteCode.givesHeaders (R.code src)) reach mem mode
+      (SiteCode.givesHeaders (R.code src)) h.reaches mem mode
     rw [frames] at stack
     cases stack
     rw [own]
     rw [(R.code src).headerAt_source
-      (never_member h free reach found (by rw [frames]; exact List.mem_cons_self))] at same
+      (never_member h.toLandsAt found (by rw [frames]; exact List.mem_cons_self))] at same
     exact same
-  obtain ⟨good, run⟩ := owned_reached h free reach
+  obtain ⟨good, run⟩ := h.owned
   have words : header.words[seen.length]? = none := by
     rw [same]
     show (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).words[seen.length]? = none
     rw [atomicHeaderBy_words]
     rfl
-  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good (h.ownership.headers free) h.ownership.named live found
+  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good tries.headers h.ownership.named live found
     idle mode words alone frames
   have test : header.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test := by
     have tests := congrArg Atomic.test same

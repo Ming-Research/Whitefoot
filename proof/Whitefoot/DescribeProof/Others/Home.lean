@@ -10,7 +10,7 @@ The proof of `OthersAndAtomic` takes the same restriction in a second form: that
 the origin of each frame's activation is the strand's own, which chapter 7's
 `ExitHistory.frame_ids` gives. `Holds.lean` (`keeps`, `act_own`),
 `Parameters.lean` (`given`), `Forms/Came.lean`, `Forms/Inside.lean` (`ready_id`,
-`binding_since`) and `others_kept` take it there. Both forms change with #1890.
+`binding_since`) and `others_since` take it there. Both forms change with #1890.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.

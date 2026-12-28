@@ -228,7 +228,6 @@ theorem change_older (laws : StateLaws (R.setting src)) (wf : st.WellFormed = tr
 /-- The act is taken into the store with the change, and the arrival after it has the
 validity the row's records leave, once what the state then observes is typed. -/
 theorem change_taken (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
-    (free : RaceFreeRuns (R.started src start received) env) (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) {strand : Strand SourcePt} (found : m.strand? s = some strand)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {act : Act (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
@@ -264,8 +263,8 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
         (fun own value => by
           obtain ⟨t, row⟩ := makes own
           exact makes_no_constant row value) rfl rfl rfl rfl (typed v hv cover _ rfl rfl rfl) (after _ rfl)
-    · exact validOn_of_change (recording K.premises free reach ready found) (t := t) put keeps
-        (makes_recorded K.premises free reach ready found row)
+    · exact validOn_of_change (recording K.premises ready found) (t := t) put keeps
+        (makes_recorded K.premises K.attempts ready found row)
         (change_older K.premises.laws wf formed placed cover0 (written v0 hv0 cover0).1 put) valid
         fun r mem => chosen _ (among r mem)
   · obtain ⟨T, holds⟩ := FormsProof.trace_of_valid now roots

@@ -260,8 +260,7 @@ theorem way_last {w : Witness R} {permits : HostPermits} (h : StaticPremises w p
 
 /-- Where the way of a step begins at the source of an edge or on its walk, the
 activation stood last at the edge's source. -/
-theorem left_at {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem left_at {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {start : SPt}
     (from_ : R.StartsFrom src prior s f start) {g : SourceFn} (hg : g ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g)
@@ -292,9 +291,7 @@ theorem left_at {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
   | some l =>
     rw [point] at from_
     obtain ⟨made, earlier, g', left, is⟩ := last_left ex point
-    have reach := newest_reached
-      (execution_suffix (m :: prior) made earlier ex (left.1.trans (List.suffix_cons _ _)))
-    have plain : l.caller = none := is ▸ Others.ready_plain h free reach left.2.1
+    have plain : l.caller = none := is ▸ Others.ready_plain (h.prior ex left.1) left.2.1
     have same : SPt.of l = SPt.of e.src ∨ OnWalk e (SPt.of l) → l = e.src := by
       intro at'
       have same := at'.resolve_right fun on => by
@@ -309,24 +306,21 @@ theorem left_at {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
 
 /-- The record a machine keeps of the joins is what the last arrival of the
 step's way took. -/
-theorem took_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId}
-    {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {start : SPt}
+theorem took_recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId}
+    {f : Frame SourcePt} (ready : Ready m s f) (plain : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {start : SPt}
     (from_ : R.StartsFrom src prior s f start) {a0 last : ArrivalAt (R.setting src)} {from0 to_ : SValuation → Prop}
     (before : a0.took = R.tookBefore src prior s f.readAct)
     (way : R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_)
     (run : R.Run src (SPt.of f.point) last to_) : (R.reading src m prior s f).took = last.took := by
   obtain ⟨T, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ last to_ h.laws
     h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) run
-  have plain := Others.ready_plain h free (newest_reached ex) ready
   have untagged : (SPt.of f.point).tag = "" := congrArg SPt.tag (SPt.of_plain plain)
   obtain ⟨_, p, b, mid, chain, took⟩ := way_last h.static way untagged ⟨T, v, state, holds, covers⟩
   obtain ⟨none_, some_⟩ := joins_at h.reads plain state
   -- The source of the edge whose walk the join's input ends.
   have source : ∀ g ∈ (R.source src).fns, ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g,
       (p = SPt.of e.src ∨ OnWalk e p) → R.lastPoint src prior s f = some e.src := fun g hg e he on =>
-    left_at h free ex from_ hg he (way_back h.reads hg (live_edge he).1 (fun _ _ tag => tag) chain on)
+    left_at h ex from_ hg he (way_back h.reads hg (live_edge he).1 (fun _ _ tag => tag) chain on)
   cases point : R.lastPoint src prior s f with
   | none =>
     rw [first_took ex arrives point, ← before]
@@ -338,9 +332,7 @@ theorem took_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremi
       cases at'
   | some l =>
     obtain ⟨made, earlier, g', left, is⟩ := last_left ex point
-    have reach := newest_reached
-      (execution_suffix (m :: prior) made earlier ex (left.1.trans (List.suffix_cons _ _)))
-    have plainL : l.caller = none := is ▸ Others.ready_plain h free reach left.2.1
+    have plainL : l.caller = none := is ▸ Others.ready_plain (h.prior ex left.1) left.2.1
     obtain ⟨r, record, here⟩ : ∃ r, Others.recordOf R src prior s f.readAct = some r ∧ r.last = l := by
       unfold Reader.lastPoint at point
       split at point

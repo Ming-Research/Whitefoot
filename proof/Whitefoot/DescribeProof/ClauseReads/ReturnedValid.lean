@@ -220,7 +220,7 @@ end ClauseReads
 after its last row, that of the activation the program starts with too. -/
 theorem returnedReferencesValid : ReturnedReferencesValid := by
   intro covered formed _ _ _ _ _ R w permits src env start received h free m prior so
-  exact ClauseReads.returned_valid h (formed R src h.accepts h.reads) free so.execution
-    (ClauseReads.direct_before h covered free so)
+  exact ClauseReads.returned_valid (h.lands free so.execution) (formed R src h.accepts h.reads) so.execution
+    (ClauseReads.direct_before (h.lands free so.execution) covered so)
 
 end Kernel

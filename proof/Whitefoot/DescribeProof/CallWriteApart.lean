@@ -261,13 +261,14 @@ theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
   intro frames reach covered formed _ _ _ _ _ _ R w permits src env start received h free m prior so
     s f _ _ made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover z hz
   have soMade := soFar_before so row.before
-  have noTail := EntryRows.noTransfer_before h covered free soMade
-  have outside := EntryRecords.reading_outside h free noTail soMade.execution row.ready
-  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free soMade.execution soMade.inOrder row.ready
+  have runs := h.runs free (newest_reached soMade.execution)
+  have noTail := EntryRows.noTransfer_before runs covered soMade
+  have outside := EntryRecords.reading_outside runs noTail soMade.execution row.ready
+  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free soMade.inOrder) row.ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free made earlier soMade s g row.ready
     i j node.node body fn b n o node.code node.view
   have K : RowFacts R w permits src env start received made earlier s g i j body fn b n o rt :=
-    ⟨h, runsKnown covered formed h.static, node, reaches⟩
+    ⟨runs, (h.tries free).attempts, runsKnown covered formed h.static, node, reaches⟩
   have on : OnEdge R src made earlier s g [] (st.applyAll before) a1 args :=
     ⟨st, R.reading src made earlier s g, before, [], inputs,
       by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,

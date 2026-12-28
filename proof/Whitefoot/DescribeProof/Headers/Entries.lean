@@ -64,7 +64,8 @@ theorem joinsAndEntries : JoinsAndEntries := by
   have named := named covered formed typed ways references R w permits src env start received h free m prior so
   refine ⟨?_, ?_, ?_, fun q p acts inv site st into state => invariant_apart h.static into state⟩
   · intro s f ready arrives start' from_ a0 from0 last to_ _ before way run _
-    exact took_recorded h free covered so.execution ready arrives from_ before way run
+    have runs := h.runs free (newest_reached so.execution)
+    exact took_recorded runs.toLandsAt covered so.execution ready (Others.ready_plain runs ready) arrives from_ before way run
   · intro s f ready arrives q p acts i st a a' inputs out into state taken way
     obtain ⟨apart, describes, _⟩ := header_judged h.static into state
     obtain ⟨nexts, _, wf, formedIn, _⟩ := RootsLive.header_formed h.static into state

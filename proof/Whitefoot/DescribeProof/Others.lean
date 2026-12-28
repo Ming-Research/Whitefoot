@@ -27,7 +27,7 @@ strand whose record it leaves as it was:
   versions follow the store as they did (`versionsFollow_same`), where every
   root of the state is placed under a root the strand can read.
 
-`others_kept` puts them together, with the hidden slots, which are bindings of the
+`others_since` puts them together, with the hidden slots, which are bindings of the
 activation: it is the clause `others` of `OthersKeep` with one premise more, that
 the roots of the state at the strand's point are placed so.
 `Others/Places.lean` proves the premise, and `Others/Proved.lean` the other clauses.

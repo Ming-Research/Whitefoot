@@ -173,15 +173,15 @@ theorem alike_at {u t : Store} (keeps : KeepsComplete u t) (same : E → t = u) 
   same := fun e => by rw [same e, row] at there; exact (Option.some.inj there).symm
 
 /-- After a read the row goes on with a value like the one the arrival has. -/
-theorem RowAt.read (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+theorem RowAt.read (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ready : Ready m s f)
     (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt}
     (at_ : RowAt R src m s f strand E (.read p k) acc st a) :
     ∃ y, (∀ x, a.store.get? (p.redirectBy strand.reach.redirect) = some x → Alike E x y) ∧
       RowAt R src m s f strand E (k y)
         (acc ++ [.access { kind := .read, place := p.redirectBy strand.reach.redirect } none]) st a := by
   obtain ⟨u, path, keeps, same⟩ := at_.stands
-  obtain ⟨y, there, next⟩ := row_reads h free reach ready found path
+  obtain ⟨y, there, next⟩ := row_reads h tries ready found path
   refine ⟨y, fun x here => alike_at keeps same there here, ⟨u, next, keeps, same⟩, ?_⟩
   refine (validWith_reads fun e mem => ?_).mpr at_.valid
   rw [List.mem_singleton] at mem

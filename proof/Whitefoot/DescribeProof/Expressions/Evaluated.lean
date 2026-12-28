@@ -161,14 +161,13 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- The end a walk of a strand's row has is what `WalkTaken` asks of the one a
 statement names. -/
-theorem Evaluated.walkTaken {h : DescribePremises w permits src env start received}
-    {free : RaceFreeRuns (R.started src start received) env}
-    {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m} {ready : Ready m s f}
+theorem Evaluated.walkTaken {h : RunsAt w permits src env start received m}
+    {tries : AttemptsMatch w src env start received} {ready : Ready m s f}
     {found : m.strand? s = some strand} {plain : strand.reach.redirect = []} {writes : WritesTake R src env start m prior}
     {W : (α → Row SourcePt) → Row SourcePt} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {k : α → Row SourcePt} {acts : List (Act (R.setting src))} {says : Says (R.setting src) α} {like : α → α → Prop}
     {target : List ActPath}
-    (walked : Evaluated (rowWalking h free reach ready found plain writes E) W k acts says like target acc st a held)
+    (walked : Evaluated (rowWalking h tries ready found plain writes E) W k acts says like target acc st a held)
     {fin : WalkEnd α} (walk : Walks strand.reach a.store W fin) :
     WalkTaken st acts a held (fun events b => ValidOn m s f.readAct acc events st a (st.applyAll acts) b)
       (says (st.applyAll acts)) target fin := by
