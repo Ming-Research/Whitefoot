@@ -6,8 +6,8 @@ namespace Kernel
 private theorem cell_no_measure (cells : List MeasureCell) (cap : Option Nat) (k : String)
     (cell : MeasureCell) (r : Rel) (hr : r ∈ cell.facts cells cap (.name k)) :
     r.valueMeasures = [] := by
-  by_cases h : cells.contains .capConstant = true <;>
-    cases cap <;> cases cell <;> simp [MeasureCell.facts, h] at hr <;> subst r <;> rfl
+  cases cap <;> cases cell <;> simp [MeasureCell.facts] at hr
+  all_goals first | subst r; rfl | rw [hr.2]; rfl
 
 theorem ChapterInput.measureSources (I : ChapterInput) :
     StateProof.Extend.MeasureSources I.chapterSetting := by
