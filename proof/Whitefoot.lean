@@ -119,6 +119,7 @@ import Whitefoot.RelReads
 import Whitefoot.RelProofs
 import Whitefoot.RelFrames
 import Whitefoot.RelRead
+import Whitefoot.ThroughNames
 import Whitefoot.RelSubstitution
 import Whitefoot.Products
 import Whitefoot.StateSetting
@@ -160,6 +161,7 @@ import Whitefoot.StateProof.Extend.Join
 import Whitefoot.StateProof.ReadMap.Steps
 import Whitefoot.StateProof.ReadMap.Source
 import Whitefoot.StateProof.ReadMap.Norm
+import Whitefoot.StateProof.ReadMap.Through
 import Whitefoot.StateProof.ReadMap.Read
 import Whitefoot.StateProof.ReadMap.Clause
 import Whitefoot.StateProof.ReadMap.Measured
@@ -1787,6 +1789,7 @@ import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
+import Whitefoot.StateProof.FramesAlike
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments

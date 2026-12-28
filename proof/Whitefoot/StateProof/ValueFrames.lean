@@ -89,10 +89,15 @@ def Alike (a b : Option (ReadSoFar τ)) : Prop := StableRead a b ∧ Plain a ∧
 
 def alikeSim (f g : RelFrame τ) : ReadSim f g True where
   W := Alike
+  D := Alike
   S := Alike
   weak := fun h => h
+  strong := fun h => h
   empty := ⟨.same _, plain_none, plain_none⟩
   flag := by
+    intro _ a b h
+    exact ⟨h.1.flag, plain_flag true h.2.1, plain_flag true h.2.2⟩
+  flagged := by
     intro _ a b h
     exact ⟨h.1.flag, plain_flag true h.2.1, plain_flag true h.2.2⟩
   field := by
