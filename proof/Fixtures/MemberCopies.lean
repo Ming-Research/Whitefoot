@@ -366,7 +366,11 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
     !launch.pre.members.contains (writer, wk) && launchedAs c launch.pre true ([3], 1, .loop) &&
     (c.launchView pt).permits c.judges &&
     checkEvent code taking.unordered steps m writer first false &&
-    checkEvent code taking.unordered steps m caller second true
+    checkEvent code taking.unordered steps m caller second true &&
+    -- Neither member lists the other's write, and the source form matters.
+    !checkEvent code taking.unordered steps m writer second false &&
+    !checkEvent code taking.unordered steps m caller first true &&
+    !checkEvent code taking.unordered steps m writer first true
 
 #eval show IO Unit from do
   let errors := wrong afterLoop
