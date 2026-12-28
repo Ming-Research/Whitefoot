@@ -163,7 +163,7 @@ theorem says_bare {t t' : Store} {q : Place} {v : Held} (bare : v.handleList = [
 omit [Code C P] [DecidableEq Ty] in
 /-- A write of a value without a handle over a place that has none. -/
 theorem write_none {M M' : Machine P} {hs held : List ObjId} {d : Place} {v : Held} (unique : Unique M.store)
-    (ok : lifecycleWrite M s held d v = .ok M') (out : ∀ o ∈ hs, M.outstanding o ≠ 0) (sub : ∀ o ∈ held, o ∈ hs)
+    (ok : lifecycleWrite M s held d v = .ok M') (out : StatesHeld M hs) (sub : ∀ o ∈ held, o ∈ hs)
     (mine : ∀ a x, d.root = .binding a x → a.1 = s) (bare : v.handleList = [])
     (empty : ∀ o, heldCount o (M.store.get? d) = 0) :
     Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs) := by
@@ -181,7 +181,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- Writes of values without a handle over places that have none. -/
 theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
-      (∀ o ∈ hs, M.outstanding o ≠ 0) → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
+      StatesHeld M hs → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
       (∀ w ∈ ws, w.2.handleList = []) → (∀ w ∈ ws, ∀ o, heldCount o (M.store.get? w.1) = 0) →
       Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs)
   | [], M, _, _, ok, _, _, _, _ => by
@@ -195,8 +195,8 @@ theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
       have first := write_none (R := R) (hist := hist) (xs := xs) unique written out sub (mine _ List.mem_cons_self) (bare _ List.mem_cons_self)
         (empty _ List.mem_cons_self)
       have one : writePairs M s held [(d, v)] = .ok N := by simp only [writePairs, written]
-      have still : ∀ o ∈ hs, N.outstanding o ≠ 0 := by
-        intro o ho zero
+      have still : StatesHeld N hs := by
+        refine fun o ho => ⟨fun zero => ?_, first.shared (out o ho).2⟩
         have eq := first.balance o
         have count := put_count unique (StoreSame.lifecycleWrite_put written) o
         have none_ : heldCount o (some v) = 0 := by
@@ -204,7 +204,7 @@ theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
           rw [show v.handleList = [] from bare _ List.mem_cons_self]
           rfl
         have zero' : heldCount o (M.store.get? d) = 0 := empty _ List.mem_cons_self o
-        have := out o ho
+        have := (out o ho).1
         have eq : N.outstanding o + (storeHandles M.store).count o + 0 =
           M.outstanding o + (storeHandles N.store).count o + 0 := eq
         omega
@@ -466,7 +466,7 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
           ⟨fun r t root => (back.typed H eq).roots r t (strands ▸ root), fun o d h =>
             (back.typed H eq).binders o d (StatementBindings.names_congr strands.symm store.symm h),
             fun y hy v result a x to link t root =>
-              (back.typed H eq).results y hy v result a x to link t (strands ▸ root)⟩⟩
+              (back.typed H eq).results y hy v result a x to link t (strands ▸ root), (back.typed H eq).delivers⟩⟩
   refine ⟨by rw [done]; rfl, fun o ob found live => ?_, traced⟩
   have one := counted.counted o ob (by simpa only [Machine.obj?, objects] using found) live
   rw [one]
