@@ -33,69 +33,76 @@ theorem main_gives {act : Act σ} {x : String} (main : mainName act = some x) : 
   unfold mainName at main
   split at main <;> cases main <;> simp [Act.gives]
 
-/-- The state knows the name an act formed in it has given. -/
-theorem main_known (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {act : Act σ} {x : String}
-    (main : mainName act = some x) (formed : act.formedIn st = true) : Known (st.perform act) x := by
+/-- The name an act formed in a state has given has a type there. -/
+theorem main_typed (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {act : Act σ} {x : String}
+    (main : mainName act = some x) (formed : act.formedIn st = true) :
+    ∃ ty, RootTypes.valueTy (st.perform act) x = some ty := by
   have w := wellFormed_iff.1 wf
   cases act with
   | lit name v ty =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_lit formed)
+    exact ⟨_, RootTypes.value_lit formed⟩
   | read name root path =>
     have main : some name = some x := main
     cases main
     obtain ⟨_, _, _, _, value⟩ := RootTypes.value_read laws w formed
-    exact RootTypes.known_of_ty value
+    exact ⟨_, value⟩
   | readThrough name ref path =>
     have main : some name = some x := main
     cases main
     obtain ⟨_, _, value⟩ := RootTypes.value_readThrough laws w formed
-    exact RootTypes.known_of_ty value
+    exact ⟨_, value⟩
   | row name r args ty =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_row laws w formed)
+    exact ⟨_, RootTypes.value_row laws w formed⟩
   | construct name tag fields ty =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_construct formed)
+    exact ⟨_, RootTypes.value_construct formed⟩
   | measureThrough name ref path m =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_measureThrough laws w formed)
+    exact ⟨_, RootTypes.value_measureThrough laws w formed⟩
   | measureAt name root path m =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_measureAt laws w formed)
+    exact ⟨_, RootTypes.value_measureAt laws w formed⟩
   | lengthOf name ref =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_lengthOf laws w formed)
+    exact ⟨_, RootTypes.value_lengthOf laws w formed⟩
   | own name ty =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_own formed)
+    exact ⟨_, RootTypes.value_own formed⟩
   | refPart name ref path ty =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_refPart formed)
+    exact ⟨_, RootTypes.value_refPart formed⟩
   | formRange name len root path ty sel e =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_formRange formed)
+    exact ⟨_, RootTypes.value_formRange formed⟩
   | slice name len ref mode lo hi ty e =>
     have main : some name = some x := main
     cases main
-    exact RootTypes.known_of_ty (RootTypes.value_slice formed)
+    exact ⟨_, RootTypes.value_slice formed⟩
   | form name root path ty extent =>
     cases extent with
     | none =>
       have main : some name = some x := main
       cases main
-      exact RootTypes.known_of_ty (RootTypes.value_form formed)
+      exact ⟨_, RootTypes.value_form formed⟩
     | some _ => cases main
   | _ => cases main
+
+/-- So the state knows it. -/
+theorem main_known (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {act : Act σ} {x : String}
+    (main : mainName act = some x) (formed : act.formedIn st = true) : Known (st.perform act) x := by
+  obtain ⟨_, typed⟩ := main_typed laws wf main formed
+  exact RootTypes.known_of_ty typed
 
 /-- An act that writes through no reference gives no name the state it is formed in knows. -/
 theorem gives_fresh {st : State σ} {act : Act σ} (formed : act.formedIn st = true)
