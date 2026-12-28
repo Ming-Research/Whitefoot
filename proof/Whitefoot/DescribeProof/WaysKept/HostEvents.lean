@@ -218,7 +218,7 @@ theorem delayed_heads {R : Reader} {src : SourceProgram} {env : Env} {start : En
 
 /-- Validity can be read at an earlier point of the trace when the
 binding is the same. -/
-private theorem valid_prefix {a b : History} {r : Root} (pre : a.toList <+: b.toList)
+theorem valid_prefix {a b : History} {r : Root} (pre : a.toList <+: b.toList)
     (same : lastBind b r = lastBind a r) (valid : refValid b r = true) : refValid a r = true := by
   obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
   rw [same] at last

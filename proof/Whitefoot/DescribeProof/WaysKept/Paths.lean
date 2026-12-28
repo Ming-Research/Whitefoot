@@ -38,6 +38,12 @@ theorem HeadsKept.tags (heads : HeadsKept s t h) (z : Place) (mem : z ∈ heldPl
     (d : Place) (above : d.covers z = true) (ne : d ≠ z) : tagAt t d = tagAt s d :=
   StepHeads.head_tag (heads z d above (.inl ⟨mem, ne⟩))
 
+/-- Support includes the base even for an empty range. Its own tag
+and the tags above it are preserved. -/
+theorem HeadsKept.support_tags (heads : HeadsKept s t h) (z : Place) (mem : z ∈ h.support.places)
+    (d : Place) (above : d.covers z = true) : tagAt t d = tagAt s d :=
+  StepHeads.head_tag (heads z d above (.inr mem))
+
 /-- What the two walks compare at each place before taking a step. -/
 theorem head_eq {d : Place} (same : RowKept.SameHead (s.get? d) (t.get? d)) :
     (ownedAt t d).map (fun w => (w.tag?, w.partCount)) =
