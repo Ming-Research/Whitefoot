@@ -369,7 +369,7 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
         split at given
         · obtain ⟨⟨_, _⟩, expr, eq⟩ := Option.map_eq_some_iff.1 given
           cases eq
-          exact (expr_sources (guard_sources reads hf (pt := pt) hs bound) expr).append (.short (fun _ _ h => by cases h))
+          exact (expr_sources (guard_sources reads hf (pt := pt) hs original bound) expr).append (.short (fun _ _ h => by cases h))
         · cases given
           exact .nil
       · exact .nil

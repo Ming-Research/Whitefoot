@@ -186,18 +186,9 @@ def ProjectedElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (
     ∀ ver w, st.rootVer r = some ver → contentValue (evalAll σ v st) ver = some w →
       (w.at? [z.toNat]).isSome = true
 
-/-- Each subscript below a parameter's referent that already has a value has
-one of its type. The evaluation of the offset gives this (`StandsFor`),
-also where the offset names an older value again. The bound derived for the
-offset speaks of a value of its type. #2200 supplies this at the cut. -/
-def OffsetsTyped (σ : StateSetting) (st : State σ) (v : SValuation) (later : List (Act σ)) : Prop :=
-  ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ → (st.formal? r).isSome = true →
-    ∀ i ∈ path.subscripts, ∀ z, contentIndex (evalAll σ v st) (st.canon i) = some z → ValueTyped st v i
-
 /-- Along an edge of an activation, from the state before it and after some of its
 acts, the acts still to come are led below a parameter's referent as the store leads
-them (`ledAlike`). The version conditions come from #2199 and the types of
-the offsets from their evaluation (#2200). The actual row prefix at the
+them (`ledAlike`). The version conditions come from #2199. The actual row prefix at the
 read gives existence of populated roots (#2122), even after an atomic entry. A
 program that is accepted has the bound of each subscript there derived, and a derivation
 says nothing of a referent that the contract does not name: where the bound is a
@@ -212,7 +203,6 @@ def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m 
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
       ReferentsHeld (R.setting src) (st.applyAll pre) v a1 post →
       ProjectedElementsHeld (R.setting src) (st.applyAll pre) v a1 post →
-      OffsetsTyped (R.setting src) (st.applyAll pre) v post →
       (∀ r, (a1.store.root? r).isSome = true → a1.store.rootExists r = true) →
       ledAlike (R.setting src) (st.applyAll pre) v a1 post = true
 

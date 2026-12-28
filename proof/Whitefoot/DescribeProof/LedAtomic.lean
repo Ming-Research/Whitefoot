@@ -51,18 +51,21 @@ theorem state_sources :
 
 theorem guard_sources {prm : RowParams} {src : Source} {consts} {pt : SourcePt}
     (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) {s : Tree}
-    (hs : stmtAt f.body pt.pos = some s) {b bs} (bound : atomicBindings s.stmt pt.pos = b :: bs) :
+    (hs : stmtAt f.body pt.pos = some s) (is : s.stmt.prod = "atomic_stmt")
+    {b bs} (bound : atomicBindings s.stmt pt.pos = b :: bs) :
     EvaluationSources f (guardReadsAt sp f pt.pos s.stmt (RootTypes.scopeReads prm sp src f pt.pos)) := by
-  have nonempty : (atomicTargets s.stmt).isEmpty ≠ true := by
-    intro empty
+  have nonempty : (atomicTargets s.stmt).isEmpty = false := by
+    refine Bool.eq_false_iff.2 fun empty => ?_
     rw [atomicBindings, List.isEmpty_iff.1 empty] at bound
     cases bound
+  have guarded : (s.stmt.prod == "atomic_stmt" && !(atomicTargets s.stmt).isEmpty) = true := by
+    rw [is, nonempty]; rfl
   apply evaluation_row reads hf (pt := pt) (tree := s.stmt) (n := s.stmt.tokens.length * 4 + 8)
     (pos := pt.pos ++ [0, 0]) (w := id)
   rw [rowReads, hs]
   apply List.mem_cons_of_mem
   apply List.mem_append_right
-  rw [ite_eq_right nonempty]
+  rw [ite_eq_left guarded]
   exact List.mem_cons_self
 
 end Kernel.LedAlike

@@ -78,7 +78,7 @@ theorem evaluation_row {src : Source} {prm : RowParams} {sp : SourceStateParams 
       cases eq
       exact plain
     split at mem
-    · cases mem
+    case isFalse => cases mem
     cases List.mem_singleton.1 mem
     intro r rp hit
     let locals := boundIn s.stmt 0 (pt.pos ++ [0])

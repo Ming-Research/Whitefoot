@@ -294,32 +294,4 @@ example : ¬ (∀ r, (withoutActivation.root? r).isSome = true → withoutActiva
   have exists_ := live (rootOf "xs") rfl
   cases exists_
 
-/-! ## The type of an offset
-
-The filter of a node keeps an integer in the range of the node's type
-without comparing its width and sign. An evaluated offset has both. -/
-
-def offsetState : St :=
-  { projected with nodes := { name := "i", kind := .val .own, ty := u64 } :: projected.nodes.tail }
-
-def offsetValuation (w : Owned) : SValuation :=
-  witness atRead [("entry s", filled), ("now", filled)] [("cap", capture), ("i", .owned w)]
-
-example : OffsetsTyped stSetting offsetState (offsetValuation (u 0)) (remaining []) := by
-  intro act mem r path place _ i inside z _ h t content type
-  obtain rfl := List.mem_singleton.mp mem
-  cases place
-  obtain rfl : i = "i" := by simpa [SPath.subscripts] using inside
-  change some (Held.owned (u 0)) = some h at content
-  cases content
-  change some u64 = some t at type
-  cases type
-  rfl
-
-example : ¬ OffsetsTyped stSetting offsetState (offsetValuation (.int 128 true 0)) (remaining []) := by
-  intro typed
-  have bad := typed (.form "ref" "s" [.index "i"] (T.ref .pair) none) (by simp [remaining]) "s" [.index "i"]
-    rfl rfl "i" (by simp [SPath.subscripts]) 0 rfl (.owned (.int 128 true 0)) u64 rfl rfl
-  exact absurd bad (by decide)
-
 end LedAlike.Projected

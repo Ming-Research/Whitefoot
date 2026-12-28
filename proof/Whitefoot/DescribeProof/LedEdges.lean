@@ -70,7 +70,8 @@ theorem scope_sources {s : Tree} (hs : stmtAt f.body pt.pos = some s) :
 theorem held_sources {s : Tree} (hs : stmtAt f.body pt.pos = some s) {m : PartMove}
     (slot : m ∈ heldMoves prm src f pt.pos pt.phase) :
     EvaluationSources f (heldReads m pt.pos (scopeReads prm sp src f pt.pos)) := by
-  apply evaluation_row reads hf (pt := pt) (tree := m.stmt) (n := s.stmt.tokens.length * 4 + 8)
+  apply evaluation_row reads hf (pt := { fn := pt.fn, pos := pt.pos, phase := pt.phase })
+    (tree := m.stmt) (n := s.stmt.tokens.length * 4 + 8)
     (pos := pt.pos) (w := m.written)
   rw [rowReads, hs]
   exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map.2 ⟨m, slot, rfl⟩))

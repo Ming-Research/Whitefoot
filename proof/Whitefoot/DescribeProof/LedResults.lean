@@ -4,7 +4,8 @@ import Whitefoot.DescribeProof.LedCode
 # Comparing all paths at a reading cut (#2191)
 
 The transfer supplies the paths, the offset producers and the checks.
-The evaluation of an offset gives the type of its value.
+For a reused offset the remaining typing obligation concerns its
+producing action in the prefix already taken.
 -/
 
 namespace Kernel.LedAlike
@@ -33,7 +34,8 @@ theorem at_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (bases : ReferentsHeld (R.setting src) (st.applyAll done) v b uses)
     (projected : ProjectedElementsHeld (R.setting src) (st.applyAll done) v b uses)
     (live : ∀ r, (b.store.root? r).isSome = true → b.store.rootExists r = true)
-    (offsets : OffsetsTyped (R.setting src) (st.applyAll done) v uses) :
+    (reuse : ∀ i, Supplied done i → ∀ z, offsetAt (st.applyAll done) v i = some z →
+      Reused st done a inputs i z) :
     ledAlike (R.setting src) (st.applyAll done) v b uses = true := by
   obtain ⟨f, hf, part⟩ := RootTypes.transfers_parts R src transfer
   have fn : p.fn = f.name := ((RootTypes.part_coded R src pr.accepts pr.reads pr.laws hf).2 _ part).1
@@ -43,7 +45,7 @@ theorem at_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
   have folds := folds_at_point covered formed pr stands (acts_keepConstants taken held).1
   have entry := (entries_run (FormalsApart.runsKnown covered formed pr) hf (standing_run stands) fn st state).1
   have paths := PathInputs.of_transfer (pre := done) (later := uses) (tail := [])
-    pr.accepts pr.reads pr.laws hf fn (by rw [List.append_nil]; exact transfer) offsets
+    pr.accepts pr.reads pr.laws hf fn (by rw [List.append_nil]; exact transfer) taken held covers reuse
   exact on_transfer (done := done) (uses := uses) (rest := []) pr.accepts pr.reads pr.laws pr.sound pr.parts roots known hf
     (by rw [List.append_nil]; exact transfer) fn taken folds held covers types bases projected live entry paths
 
@@ -58,7 +60,11 @@ theorem at_edge (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (bases : ReferentsHeld (R.setting src) st v b uses)
     (projected : ProjectedElementsHeld (R.setting src) st v b uses)
     (live : ∀ r, (b.store.root? r).isSome = true → b.store.rootExists r = true)
-    (offsets : OffsetsTyped (R.setting src) st v uses) :
+    (reuse : ∀ initial a done rest inputs,
+      (SPt.of frame.point, some initial, done ++ uses ++ rest) ∈ (R.symbolic src).transfers (R.derives src) →
+      st = initial.applyAll done → EdgeFrom R src m prior s frame initial a inputs →
+      ActsTaken (R.setting src) initial done a b inputs out →
+      ∀ i, Supplied done i → ∀ z, offsetAt st v i = some z → Reused initial done a inputs i z) :
     ledAlike (R.setting src) st v b uses = true := by
   obtain ⟨initial, a, done, rest, inputs, transfer, rfl, from_, taken⟩ := edge
   obtain ⟨f, hf, part⟩ := RootTypes.transfers_parts R src transfer
@@ -66,22 +72,9 @@ theorem at_edge (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     ((RootTypes.part_coded R src pr.accepts pr.reads pr.laws hf).2 _ part).1
   have folds := folds_at_edge covered formed pr from_ (acts_keepConstants taken held).1
   have entry := entries_at_edge (FormalsApart.runsKnown covered formed pr) pr.accepts hf fn from_
-  have paths := PathInputs.of_transfer pr.accepts pr.reads pr.laws hf fn transfer offsets
+  have paths := PathInputs.of_transfer pr.accepts pr.reads pr.laws hf fn transfer taken held covers
+    (reuse initial a done rest inputs transfer rfl from_ taken)
   exact on_transfer pr.accepts pr.reads pr.laws pr.sound pr.parts roots known hf transfer fn taken
     folds held covers types bases projected live entry paths
 
 end Kernel.LedAlike
-
-namespace Kernel
-
-theorem referentsLedAlike : ReferentsLedAlike := by
-  intro covered formed roots ways selects typed known R w permits src env start received pr race m prior soFar
-    s act p a inputs stands st acts pre post transfer state split b out taken v held covers bases projected offsets live
-  subst split
-  exact LedAlike.at_point covered formed roots ways selects typed known pr race soFar stands transfer state taken
-    held covers bases projected live offsets
-
-#print axioms referentsLedAlike
-#print axioms LedAlike.at_edge
-
-end Kernel
