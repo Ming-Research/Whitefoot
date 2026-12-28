@@ -49,16 +49,17 @@ def stage (from_ to_ : Nat) (full : List String) : EdgesTaken.Step :=
     versions := true, slots := true }
 
 -- The row that holds an operand of a later call, and the last item's two rows,
--- keep the slots of the calls before them.
+-- keep the slots of the calls before them. A holding row ends the owner whose
+-- part it moved, and owes what is left of it.
 #eval EdgesTaken.expect "holding an operand" (EdgesTaken.stepsOf DeclaredPlaces.params twoParts "parts" [4] 22)
-  [some (stage 22 23 ["#list0"])]
+  [some { stage 22 23 ["#list0"] with owed := 1 }]
 #eval EdgesTaken.expect "holding the last item" (EdgesTaken.stepsOf DeclaredPlaces.params twoParts "parts" [4] 24)
-  [some (stage 24 25 ["#list0", "#list1"])]
+  [some { stage 24 25 ["#list0", "#list1"] with owed := 1 }]
 #eval EdgesTaken.expect "completing the last item" (EdgesTaken.stepsOf DeclaredPlaces.params twoParts "parts" [4] 25)
   [some (stage 25 17 ["#list0", "#list1", "#list2"])]
 #eval EdgesTaken.expect "another earlier result while an operand is held"
   (EdgesTaken.stepsOf DeclaredPlaces.params twoParts "parts" [4] 22 (store := EdgesTaken.other "#list0"))
-  [some { stage 22 23 ["#list0"] with slots := false }]
+  [some { stage 22 23 ["#list0"] with owed := 1, slots := false }]
 #eval EdgesTaken.expect "another earlier result when the last item completes"
   (EdgesTaken.stepsOf DeclaredPlaces.params twoParts "parts" [4] 25 (store := EdgesTaken.other "#list0"))
   [some { stage 25 17 ["#list0", "#list1", "#list2"] with slots := false }]
