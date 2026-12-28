@@ -182,7 +182,7 @@ theorem row_passes (reach : R.run.Reached m) (run : R.run.Running m s st f)
     (res : R.result m st f = .ok u evs ctl) :
     StackOrder.Passed m.counts f.origin ctl ∧ (ctl.realizable || ctl.concurrent) = true := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
-  have exec := res
+  have exec : R.run.result m st f = .ok u evs ctl := res
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, hat, acts, _⟩ := stepRealizes_ok hz
@@ -244,13 +244,14 @@ structure Pointed (R : Realized C P Ty) (held : List ObjId) (act : ActId) (rest 
   away : ∀ y, p.root ≠ .binding act y
   states : ∀ o, p.root = .state o → o ∈ held ∧ ∃ k ∈ rest, StateHeld.Opened R.run k
   bindings : ∀ a x, p.root = .binding a x → CallerAct R.run a ∨ ∃ k ∈ rest, k.act = a ∧ ValueAt R k x
-  constants : ∀ c, p.root = .constant c → ∃ u t, R.rootTy [] u (.constant c) = some t
+  constants : ∀ c, p.root = .constant c → ∃ u t, R.run.rootTy [] u (.constant c) = some t
 
 /-- A binding with a type is one that the function of a frame of the stack declares as
 a value, or one of the entry's caller. -/
 theorem typed_value (reach : R.run.Reached m) {frames : List (Frame P)} {t : Store} {a : ActId} {x : String} {T : Ty}
-    (ty : R.rootTy frames t (.binding a x) = some T) : CallerAct R.run a ∨ ∃ g ∈ frames, g.act = a ∧ ValueAt R g x := by
-  simp only [Realized.rootTy, stackRootTy] at ty
+    (ty : R.run.rootTy frames t (.binding a x) = some T) : CallerAct R.run a ∨ ∃ g ∈ frames, g.act = a ∧ ValueAt R g x := by
+  change stackRootTy R.prog R.nodeOf frames t (.binding a x) = some T at ty
+  simp only [stackRootTy] at ty
   cases found : frames.find? (·.act == a) with
   | none =>
     simp only [found] at ty
@@ -334,7 +335,7 @@ theorem call_row (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run : R
     ∃ fn j k fa cb, R.nodeOf f.point = some (fn, j) ∧ R.nodeOf q = some (fn, k) ∧ R.nodeOf entry = some (fa, 0) ∧
       R.prog[fa]? = some cb ∧ args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.sel? = some z ∧
-        argPlaced R.tc u (R.rootTy st.frames u) cb x t z = true := by
+        argPlaced R.tc u (R.run.rootTy st.frames u) cb x t z = true := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
   obtain ⟨k, fa, cb, next, enter, body, names, nodup, refs⟩ := call_binds d (entry := entry) (args := args)
@@ -349,9 +350,9 @@ theorem argument_typed (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (r
     {s' : StrandId} {st' : Strand P} {g : Frame P} (run' : R.run.Running n s' st' g) (point : g.point = entry)
     {x : String} {v : Held} {ts : List Place} (bound : n.store.root? (.binding g.act x) = some v)
     (targets : v.targets = some ts) (mem : (x, v) ∈ args) {r : Root} (sel : ExitHistory.Selects ts v.base r) :
-    ∃ T, R.rootTy st.frames u r = some T := by
+    ∃ T, R.run.rootTy st.frames u r = some T := by
   obtain ⟨_, _, _, fa, cb, _, _, enter, body, names, nodup, refs⟩ := call_row reach agreed run stack res
-  have given : ∀ y t, (y, t, BindMode.ref) ∈ cb.params → x = y ∨ x = entryName y → ∃ T, R.rootTy st.frames u r = some T := by
+  have given : ∀ y t, (y, t, BindMode.ref) ∈ cb.params → x = y ∨ x = entryName y → ∃ T, R.run.rootTy st.frames u r = some T := by
     intro y t param is
     obtain ⟨w, z, one, two, sel', typed⟩ := refs y t param
     have there : (x, w) ∈ args := by
