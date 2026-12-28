@@ -771,6 +771,7 @@ theorem tail_writes {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st₀
   obtain ⟨h, p, sel, mem, hsel, formed, passed, loc⟩ := passed_param hnames matched paired hk
   exact ⟨h, p, sel, k, t, mem, hsel, formed, substRow_mem passed (by simpa using hk) hr rfl, passed, hk, loc⟩
 
+omit [DecidableEq Ty] in
 /-- A step of a running frame that runs its row: the control it ends with,
 applied to the machine just after its row, committed. -/
 private theorem call_applied {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}

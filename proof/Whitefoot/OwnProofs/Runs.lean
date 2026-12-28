@@ -187,12 +187,21 @@ def Between (R : SeqRun C P Ty) (m : Machine P) : Prop :=
     ∀ s st, m.strand? s = some st → ∀ f rest, st.frames = f :: rest → R.idle f.point = false →
       ∃ n, R.Passes (Machine.start R.code) n ∧ R.Calm n ∧ n.ended = none ∧ n.strand? s = some st
 
+/-- A self-tail transfer replaces a frame in its own origin. A member
+running in a different origin can only make an ordinary call. For a run
+without shifts, equality of the two homes already gives this equality. -/
+def TailOrigins (R : SeqRun C P Ty) : Prop :=
+  ∀ m : Machine P, R.Passes (Machine.start R.code) m → R.Calm m → m.ended = none →
+    ∀ s st, m.strand? s = some st → st.pending = [] → st.mode = .run →
+      ∀ f rest, st.frames = f :: rest → R.order.home f.origin = R.order.home f.act.1 →
+        ∀ u es entry args rel, R.result m st f = .ok u es (.tail entry args rel) → f.origin = f.act.1
+
 /-- What the run's machines and steps are to the machine's own: each strand
 there runs the activations of its own origin, every step the run takes from
 there is the machine's or a shift, and the machine's own step is one of a
 machine of the execution. -/
 def Sound (R : SeqRun C P Ty) : Prop :=
-  (R.order.Lawful ∧ R.Idles) ∧ ∀ m : Machine P, R.Passes (Machine.start R.code) m →
+  (R.order.Lawful ∧ R.Idles ∧ R.TailOrigins) ∧ ∀ m : Machine P, R.Passes (Machine.start R.code) m →
     ((∀ x ∈ m.strands, R.order.home x.id = x.id) ∧ (R.Calm m ∨ R.Between m)) ∧
       ∀ src m', R.Goes m src m' → R.Steps m src m'
 
@@ -216,7 +225,7 @@ theorem At.root {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.order.home 
 
 theorem At.lawful {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.order.Lawful := h.1.1.1
 
-theorem At.idles {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.Idles := h.1.1.2
+theorem At.idles {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.Idles := h.1.1.2.1
 
 /-- A point whose row is defined is one at which the run executes rows. -/
 theorem At.busy_row {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) {pt : P} {act : ActId} {reach : StrandReach}

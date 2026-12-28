@@ -65,7 +65,8 @@ theorem run_calm {R : Realized C P Ty} {m : Machine P} : R.run.Calm m := fun _ _
 theorem run_at {R : Realized C P Ty} {m : Machine P} :
     R.run.At m ↔ Reaches R.code R.env (Machine.start R.code) m :=
   ⟨fun h => run_passes.mp h.2, fun h => ⟨⟨⟨⟨fun _ _ _ lt => lt⟩, ⟨fun _ _ no => (by cases no), fun _ no => (by cases no), rfl,
-      fun _ no => (by cases no)⟩⟩, fun _ _ => ⟨⟨fun _ _ => rfl, .inl run_calm⟩, fun _ _ goes => .honest goes⟩⟩, run_passes.mpr h⟩⟩
+      fun _ no => (by cases no)⟩,
+      fun _ _ _ _ _ _ _ _ _ _ _ _ same _ _ _ _ _ _ => same⟩, fun _ _ => ⟨⟨fun _ _ => rfl, .inl run_calm⟩, fun _ _ goes => .honest goes⟩⟩, run_passes.mpr h⟩⟩
 
 private theorem at_eq (R : Realized C P Ty) : R.run.At = Reaches R.code R.env (Machine.start R.code) :=
   funext fun _ => propext run_at

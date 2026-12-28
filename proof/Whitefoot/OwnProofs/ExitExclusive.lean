@@ -81,6 +81,19 @@ theorem Own.push {i : StrandId} {f g : Frame P} {fs : List (Frame P)} (own : Own
   · exact own
   · exact h.1 x hx
 
+/-- A self-tail transfer replaces the top frame without changing the
+origin of its activation, including when it is the strand's only frame. -/
+theorem Own.replace {i : StrandId} {f g : Frame P} {fs : List (Frame P)} (h : Own ord i (f :: fs))
+    (own : OwnFrame ord i g) (same : g.act.1 = f.act.1) : Own ord i (g :: fs) := by
+  cases fs with
+  | cons _ _ => exact .push own h.tail
+  | nil =>
+    refine ⟨fun k hk => ?_, fun k hk => ?_⟩
+    · rw [List.mem_singleton.mp hk]
+      exact own
+    · obtain rfl : g = k := by simpa using hk
+      exact same.trans (h.2 f rfl)
+
 /-- The first frame goes on in an origin the strand runs. -/
 theorem Own.head {i : StrandId} {f f' : Frame P} {callers : List (Frame P)} (h : Own ord i (f :: callers))
     (hact : f'.act = f.act) (horig : ord.home f'.origin = i) : Own ord i (f' :: callers) := by
@@ -204,9 +217,9 @@ strand's frames its own. -/
 theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
     (hreal : R.realizes)
     {m m' : Machine P} {s : StrandId} (hrm : R.At m)
-    (hsh : StrandsShape R.tc R.prog R.nodeOf m) (hinv : FramesKept ord m.strands)
-    (homes : ∀ x ∈ m'.strands, ord.home x.id = x.id)
-    (hstep : stepBy R.code R.env m s = some m') : FramesKept ord m'.strands := by
+    (hsh : StrandsShape R.tc R.prog R.nodeOf m) (hinv : FramesKept R.order m.strands)
+    (homes : ∀ x ∈ m'.strands, R.order.home x.id = x.id)
+    (hstep : stepBy R.code R.env m s = some m') : FramesKept R.order m'.strands := by
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m₂ e := by
     unfold stepBy at hstep
@@ -219,7 +232,7 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have hshape := hsh.2.2 st hmem
-  have hF : Own ord st.id st.frames := hinv st hmem
+  have hF : Own R.order st.id st.frames := hinv st hmem
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
@@ -266,7 +279,7 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
         | ok store evs ctl =>
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
-          have hFf : Own ord st.id (f :: callers) := by rw [← hfr]; exact hF
+          have hFf : Own R.order st.id (f :: callers) := by rw [← hfr]; exact hF
           have hf := hFf.1 f List.mem_cons_self
           rw [hex] at hrz
           simp only [hfr, hex] at hss
@@ -294,19 +307,14 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
           | call entry args dests resume =>
             have h2 := call_strands hss
             rw [h2, hM1s]
-            refine hinv.set (st := st) rfl ?_
-            intro g hg
-            rcases List.mem_cons.mp hg with hgn | hg
-            · rw [hgn]
-              exact ⟨hf.2, hf.2⟩
-            · exact own_head (f' := { f with point := resume }) hFf rfl rfl g hg
+            exact hinv.set (st := st) rfl
+              (.push ⟨hf.2, hf.2⟩ (own_head (f' := { f with point := resume }) hFf rfl rfl))
           | tail entry args rel =>
             rw [tail_strands hss, hM1s]
-            refine hinv.set (st := st) rfl fun g hg => ?_
-            rcases List.mem_cons.mp hg with hgn | hg
-            · rw [hgn]
-              exact ⟨hf.2, hf.2⟩
-            · exact hFf g (List.mem_cons_of_mem _ hg)
+            have same : f.origin = f.act.1 :=
+              hrm.1.1.2.2 m hrm.2 hrun.1.2.2 hend s st hs hp hmode f callers hfr
+                (hf.2.trans hf.1.symm) _ _ _ _ _ hex
+            exact hinv.set (st := st) rfl (hFf.replace ⟨hf.2, hf.2⟩ same)
           | ret r =>
             rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · rw [h2, hM1s]
@@ -330,8 +338,8 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
               start_strands hss
             rw [hM1s] at h2
             rw [h2]
-            have hSown : Own ord S.id S.frames := by
-              have own : ord.home S.id = S.id := by
+            have hSown : Own R.order S.id S.frames := by
+              have own : R.order.home S.id = S.id := by
                 rw [hSid]
                 exact started_home hss homes
               rw [hSfr]
@@ -377,11 +385,11 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       rw [h2]
-      have hFg : Own ord st.id (g :: rest) := by rw [← hfr]; exact hF
+      have hFg : Own R.order st.id (g :: rest) := by rw [← hfr]; exact hF
       exact hinv.set hid (by rw [hfr']; exact own_head hFg rfl rfl)
     · obtain ⟨st', h2, hid, hcase⟩ := atomic_frames hend hs hcomp hexh hp hmode hfr hss
       rw [h2]
-      have hFg : Own ord st.id (g :: rest) := by rw [← hfr]; exact hF
+      have hFg : Own R.order st.id (g :: rest) := by rw [← hfr]; exact hF
       rcases hcase with hf' | hf'
       · exact hinv.set hid (by rw [hf']; exact hF)
       · exact hinv.set hid (by rw [hf']; exact own_head hFg rfl rfl)

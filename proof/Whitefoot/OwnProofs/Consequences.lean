@@ -43,9 +43,9 @@ def OccupiedReleases : Prop := SeqRun.OnReleaseEdge fun store rel => ∀ pw ∈ 
 
 theorem releaseFixedPerEdge_of_parts (hd : DistinctReleases) (ho : OccupiedReleases) :
     SeqRun.ReleaseFixedPerEdge := by
-  intro C P Ty _ _ R m st f fn j hr he store es ends rel n hrow
-  exact ⟨hd C P Ty R m st f fn j hr he store es ends rel n hrow,
-    ho C P Ty R m st f fn j hr he store es ends rel n hrow⟩
+  intro C P Ty _ _ R m st f fn j hr he store es ctl rel hrow hc
+  exact ⟨hd C P Ty R m st f fn j hr he store es ctl rel hrow hc,
+    ho C P Ty R m st f fn j hr he store es ctl rel hrow hc⟩
 
 /-! ## The type of a present field or slot -/
 
