@@ -364,6 +364,16 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
 
+/-- The reference given by a direct borrow names a place at that moment.
+The next operand starts in exactly the store left by its predecessor. -/
+def OperandsPresent {σ : StateSetting} {act : ActId} (K : Walking σ Q act E) (prm : RowParams)
+    (source : Source) (names : List (String × String)) (fuel : Nat) : List Tree → Store → Prop
+  | [], _ => True
+  | n :: ns, s =>
+    BorrowPresent K (atomExpr n) (withAtom prm source act names fuel n) s ∧
+      ∀ t events x, K.Ends s (withAtom prm source act names fuel n) (.gives t events x) →
+        OperandsPresent K prm source names fuel ns t
+
 /-- The operands of an expression, in order: from an arrival the walker stands
 beside, their acts, the next of the edge, are taken, and after them each name
 stands for its operand's value. -/
