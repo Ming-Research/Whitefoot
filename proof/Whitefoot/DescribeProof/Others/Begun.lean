@@ -264,8 +264,8 @@ theorem begins_added {c : C} {env : Env} {k k1 : Machine P} (recording : k.recor
     refine ⟨_, RowKept.trace_after k recording s store evs, fun e mem => ?_, fun ev mem =>
       ⟨_, List.mem_map.2 ⟨_, List.mem_map.2 ⟨ev, mem, rfl⟩, rfl⟩, rfl⟩⟩
     obtain ⟨_, inside, rfl⟩ := List.mem_map.1 mem
-    obtain ⟨ev, mem, rfl⟩ := List.mem_map.1 inside
-    exact ⟨ev, mem, rfl⟩
+    obtain ⟨ev, was, rfl⟩ := List.mem_map.1 inside
+    exact ⟨ev, was, rfl⟩
   refine ⟨holds, ⟨_, there, holds⟩, new ++ more, ?_, fun e mem q ts b kind => ?_, fun ev mem => ?_⟩
   rotate_left 2
   · obtain ⟨e, inside, same⟩ := logs ev mem

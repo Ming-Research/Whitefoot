@@ -84,14 +84,14 @@ theorem opened_typed (laws : StateLaws σ) {name : String} {rty : σ.Ty} (versio
   obtain ⟨_, _, _, same⟩ := leads
   obtain ⟨_, refers, _⟩ := (Option.any_eq_true _ _).1 same
   let target : RefTarget :=
-    { cond := [], root, ver, path := ([] : SPath).canonical st.canon, projection := st.projectionOf root }
+    { cond := [], root, ver, path := SPath.canonical [] st.canon, projection := st.projectionOf root }
   have performs : st.perform (.form name root [] rty none) = st.addValue name (.ref [target]) rty := by
     show st.formRef name root [] rty none = _
     unfold State.formRef
-    rw [version]
+    rw [version] <;> rfl
   rw [performs]
   refine ⟨fun t type => ?_, addValue_roots _ _ _ _⟩
-  rw [addValue_canon_self (fresh_alias fresh), addValue_tyOf (fresh_parts fresh).1] at type
+  rw [addValue_canon_self (ValueActs.fresh_alias fresh), addValue_tyOf (fresh_parts fresh).1] at type
   cases type
   exact reference_typed laws refers p []
 
@@ -137,7 +137,8 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
       (.form (tag "reference") (referentName binder) [] rty none)).formalsRooted = true := rooted2
   have version : (S.perform (.atomic (referentName binder) (tag "state") sty (tag "atomic"))).rootVer
       (referentName binder) = some (tag "state") := by
-    show State.roots _ |>.lookup _ = _
+    show (S.perform (.atomic (referentName binder) (tag "state") sty (tag "atomic"))).roots.lookup
+      (referentName binder) = some (tag "state")
     rw [shape.roots]
     simp [List.lookup]
   obtain ⟨refType, sameRoots⟩ := opened_typed laws version form p
@@ -160,7 +161,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
         cases refers
   have entered : ActsTaken σ S [.atomic (referentName binder) (tag "state") sty (tag "atomic")] a a1 prior _ :=
     taken_one fun v _ covers => ⟨[(tag "state", some (.owned w))], (atomic_nodes well.wellFormed entry v typed).1,
-      atomic_taken laws well entry covers rooted (p := p) rfl apart read typed constants meets kept⟩
+      atomic_taken laws well entry covers rooted (p := p) rfl apart read typed constants kept meets⟩
   -- the reference to the whole state
   obtain ⟨last, opened, content⟩ := opened_formed laws well1.wellFormed shape (a := a1) (p := p)
     (show (if referentName binder = referentName binder then some p else a.place _) = some p from ite_eq_left rfl)
@@ -173,8 +174,8 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
     (some (.ref p [])) (Kernel.refValid t)
     ((S.applyAll (openingActs tag x binder sty rty)).roots.map fun r => .binding act r.1)
   let b : ArrivalAt σ := { a1 with store := s2, history := H }
-  have placement := bind
-  simp only [Act.formedIn, Bool.and_eq_true] at placement
+  have placement : ((_ && State.placementFresh _ binder) && _) = true := bind
+  simp only [Bool.and_eq_true] at placement
   have fresh : ∀ r ∈ ((S.perform (.atomic (referentName binder) (tag "state") sty (tag "atomic"))).perform
       (.form (tag "reference") (referentName binder) [] rty none)).roots, r.1 ≠ binder := by
     have gone := (placementFresh_parts placement.1.2).1
@@ -194,7 +195,8 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
       exact fun same => nomatch same
     · obtain ⟨older, apart'⟩ := List.mem_filter.1 older
       have at_ : (if r.1 = referentName binder then some p else a.place r.1) = some q := at_
-      rw [ite_eq_right (by simpa using apart')] at at_
+      have other : r.1 ≠ referentName binder := by simpa using apart'
+      rw [ite_eq_right other] at at_
       rcases named r older q at_ with rfl | ⟨away, _⟩
       · exact fun same => off (Root.binding.inj same).2
       · exact away binder
@@ -206,7 +208,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
       exact binding_taken laws well2 bind covers rooted2 (p := Place.binding act binder) (h := .ref p [])
         (show (if binder = referentName binder then some p else a.place binder) = _ from (ite_eq_right ne).trans at_binder)
         (content v holds) refType rfl rfl free put rfl rfl rfl (after b rfl)⟩
-  refine ⟨b, _, .append (xs := [_]) entered (.append (xs := [_]) opened bound_), ?_, rfl, rfl, fun _ => rfl,
+  refine ⟨b, _, entered.append (opened.append bound_), ?_, rfl, rfl, fun _ => rfl,
     fun r mem => ?_⟩
   · refine ⟨fun r _ => ?_, fun _ _ _ => Iff.rfl⟩
     by_cases same : r = .binding act binder
@@ -216,9 +218,10 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
   · refine (chosen _ (List.mem_map_of_mem mem)).trans ?_
     unfold validThere
     by_cases same : r.1 = binder
-    · rw [same, bound, Bool.or_true]
-      exact ite_eq_left rfl
-    · rw [ite_eq_right fun eq => same (Root.binding.inj (congrArg Place.root eq)).2.symm]
+    · rw [same, ite_eq_left (show Place.binding act binder = ⟨.binding act binder, []⟩ from rfl), bound,
+        Bool.or_true]
+    · rw [ite_eq_right (show ¬ Place.binding act binder = ⟨.binding act r.1, []⟩ from
+        fun eq => same (Root.binding.inj (congrArg Place.root eq)).2.symm)]
       cases there : a1.store.root? (.binding act r.1) with
       | none => rfl
       | some held =>
