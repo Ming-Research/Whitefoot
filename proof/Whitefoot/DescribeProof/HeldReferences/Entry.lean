@@ -409,6 +409,12 @@ theorem begins_outside {R : Reader} {src : SourceProgram} {w : Witness R} {permi
   obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
   exact ⟨by rw [entry]; exact place, EntryRecords.reading_outside h free before there ready⟩
 
+/-- The references each activation of an execution begins with are led to by steps of
+types, as `KeepsWays.enters` says of the newest machine. -/
+def EntersLed (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) : Prop :=
+  ∀ s act p sig a, SymCode.into (R.symbolic src) p = .entry sig → EntryArrival (R.setting src) sig a →
+    R.BeginsAt src s act ms p a → ArgumentsLed (R.setting src) sig a
+
 /-- The entry obligation of `RunKeeps`. Take the machine at which this
 activation arrived, even if it now stands in a much later machine. -/
 theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
@@ -417,7 +423,7 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
-    (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (know : FormalsApart.RunsKnown R src) (enters : EntersLed R src (m :: prior))
     {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrival : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) :
@@ -435,7 +441,7 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
   have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
     (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
   obtain ⟨_, types⟩ := h.places
-  refine lasts_entry know.laws types.apart arrival cover (ways.enters s act p sig a into arrival begins) own ?_
+  refine lasts_entry know.laws types.apart arrival cover (enters s act p sig a into arrival begins) own ?_
   obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
   exact FormalsApart.entry_separate arrival place outside own
 

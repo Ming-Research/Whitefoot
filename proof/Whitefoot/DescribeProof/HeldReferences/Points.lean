@@ -80,13 +80,13 @@ theorem entry_points {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
-    (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (know : FormalsApart.RunsKnown R src) (enters : EntersLed R src (m :: prior))
     {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrival : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) :
     HoldsInState R src (AtPoint P) p a (fun _ => True) := by
   intro S state v hv cover
-  obtain ⟨A, al, _⟩ := entry_holds h free noTail ex know ways into arrival begins S state v hv cover
+  obtain ⟨A, al, _⟩ := entry_holds h free noTail ex know enters into arrival begins S state v hv cover
   exact ⟨⟨A, al⟩, fun _ => typed_entry_holds know into arrival S state v hv cover⟩
 
 theorem settled_points (know : FormalsApart.RunsKnown R src)

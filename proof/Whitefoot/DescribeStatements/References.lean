@@ -188,6 +188,23 @@ theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} 
     cases Option.some.inj (at_.symm.trans at')
     exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result returned
 
+/-- Values of one tag and one number of parts have one tag. -/
+theorem tagAt_of_heads {s t : Store} {d : Place}
+    (same : (ownedAt t d).map (fun w => (w.tag?, w.partCount)) = (ownedAt s d).map (fun w => (w.tag?, w.partCount))) :
+    tagAt t d = tagAt s d := by
+  unfold tagAt
+  generalize ownedAt t d = x at same ⊢
+  generalize ownedAt s d = y at same ⊢
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some => simp at same
+  | some =>
+    cases y with
+    | none => simp at same
+    | some => exact congrArg Prod.fst (Option.some.inj same)
+
 /-- The same with the tags alone above the places the reference holds. The steps of
 types read no more of the values there. -/
 theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
@@ -216,20 +233,7 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
     valid1 valid2 content
   obtain ⟨target, there, heads⟩ := keeps.returned_heads s act p q a a1 a2 b inputs args out traced back ended before info after
     st into at_ v hv covers root ver h mem place holds valid1 valid2 content
-  refine ⟨target, there, fun z hz d over ne => ?_⟩
-  have same := heads z hz d over ne
-  unfold tagAt
-  generalize ownedAt a2.store d = x at same ⊢
-  generalize ownedAt a1.store d = y at same ⊢
-  cases x with
-  | none =>
-    cases y with
-    | none => rfl
-    | some => simp at same
-  | some =>
-    cases y with
-    | none => simp at same
-    | some => exact congrArg Prod.fst (Option.some.inj same)
+  exact ⟨target, there, fun z hz d over ne => tagAt_of_heads (heads z hz d over ne)⟩
 
 /-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
 of the store, and so takes no statement of what a row's acts are: those rest on
