@@ -63,21 +63,15 @@ def Kind.admitsAt (tc : TypeCells T) : Option (Kind T) → Held → Prop
 abbrev Tape (T : Type) := List (Option (Kind T))
 
 /-- What a binding of a body holds whole: a value of its declared type, a
-reference, or a reference to a run where `runs` says of its name which; the
-temporary of a self-tail call's argument holds what the parameter does
-[FN-10]. -/
+reference, or a reference to a run where `runs` says of its name which. -/
 def bindingKind (b : Body T) (runs : String → Option Bool) (x : String) : Option (Kind T) :=
-  let held : String → T × BindMode → Kind T := fun y d =>
+  (b.decl? x).map fun d =>
     match d.2 with
     | .own => .value d.1
     | .ref =>
-      match runs y with
+      match runs x with
       | some entries => .run entries
       | none => .ref
-  if isArgName x then
-    ((List.range b.params.length).find? fun i => tempName "arg" i == x).bind fun i =>
-      b.params[i]?.map fun p => held p.1 p.2
-  else (b.decl? x).map (held x)
 
 /-- The type of a place, its root's by the root's kind: the state an atomic
 statement's binding names has the binding's declared type [SHARE-2]. -/
@@ -978,7 +972,7 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
+        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
       else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 

@@ -93,6 +93,14 @@ theorem release_walks {w : Owned → List ObjId} {s : StrandId} {q : Place} {ps 
     | (cases h; exact emit_walks _ _ _)
     | (rw [ends_walks h]; simp [emit_walks])
 
+theorem close_walks {s : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
+    (h : Kernel.close m s hs p d = .ok (m', ps)) : m'.walks = m.walks := by
+  simp only [Kernel.close] at h
+  split at h
+  · rw [end_walks h, emit_walks]
+  · cases h
+  · cases h
+
 theorem life_walks {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
     (h : endOfLife m s o r = .ok (m', ps)) : m'.walks = m.walks := by
   simp only [endOfLife] at h
@@ -215,6 +223,14 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     simp only [applyControl] at h
     cases h
     simp [Machine.setStrand, Machine.setCounts, emit_walks]
+  case tail =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    cases h
+    simp [Machine.setStrand, Machine.setCounts, emit_walks]
   case ret =>
     cases callers <;> simp only [applyControl] at h
     all_goals repeat' split at h
@@ -261,6 +277,13 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     · rename_i m₂ hs
       cases h
       simp [Machine.setStrand, share_walks hs]
+    · cases h
+  case close =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i m₂ ps hs
+      cases h
+      simp [Machine.setStrand, close_walks hs]
     · cases h
   case atomicBegin =>
     simp only [applyControl] at h
@@ -495,7 +518,7 @@ theorem releaseWalkOrder : ReleaseWalkOrder := by
   · intro o w hw
     obtain ⟨t, _, eq⟩ := WalkOrder.objects (R := R) hp.1 hp.2.2.1 o w hw
     exact ⟨t, eq⟩
-  intro st f fn j hr store evs ends rel n hres b node a hb hn ha
-  exact releaseWalkOrder_edges hr hres hb hn ha
+  intro st f fn j hr store evs ctl rel hres hc b node a hb hn ha
+  exact releaseWalkOrder_edges hr hres hc hb hn ha
 
 end Kernel

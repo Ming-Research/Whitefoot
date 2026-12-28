@@ -35,9 +35,9 @@ theorem sound_start (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d
   rcases known with root | ⟨c, rfl⟩
   · exact typed.roots r T root
   · refine good_root fun v here => ?_
-    rcases registry.plain _ v here with ⟨_, _, eq⟩ | ⟨_, eq⟩ | empty
+    rcases registry.plain _ v here with ⟨_, _, eq⟩ | ⟨k, _, eq⟩ | empty
     · cases eq
-    · cases eq
+    · cases k <;> cases eq
     · cases v with
       | owned v => exact (bare_of_handles empty).good
       | _ => exact goodHeld_plain fun _ eq => nomatch eq
@@ -68,7 +68,7 @@ theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
   cases r with
   | binding a x =>
     rcases root_decl h with ⟨g, hg, act, fn, k, b, point, body, decl⟩ | outer
-    · exact .inl (.inl ⟨d.st, strand_mem d, g, hg, act, fn, k, point, .inl ⟨b, body, decl⟩⟩)
+    · exact .inl (.inl ⟨d.st, strand_mem d, g, hg, act, fn, k, point, b, body, decl⟩)
     · exact .inl (.inr outer)
   | state o =>
     have names := WaitingKept.named_binder (R := d.R) (strand_mem d) (fun _ mem => mem) h
@@ -93,7 +93,7 @@ theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H �
     · obtain ⟨_, rfl⟩ := ExitActs.frames_unique d.reached (strand_mem d) hy hg hc (act.trans act'.symm)
       rw [point] at point'
       obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj point')
-      exact (named.decl d.reached body decl).1
+      exact (named.decl body decl).1
     · rw [← act, StackOrder.callerTy_none d.reached (strand_mem d) hg x] at outer'
       cases outer'
     · rw [← act', StackOrder.callerTy_none d.reached hy hc x] at outer

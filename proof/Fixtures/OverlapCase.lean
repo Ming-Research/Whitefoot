@@ -53,20 +53,25 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
   [([{ use := .write, place := boundAt "right" 1 }], true),
    ([{ use := .write, place := boundAt "left" 0 }, { use := .read, place := boundAt "right" 1 }], true)]
 
+/-- The accesses of members' views, each by the place it names alone. -/
+def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePlace) × Bool) :=
+  ms.map fun (x, ok) =>
+    (x.accesses.map fun a => { a with place := a.place.map fun p => { place := p.place, mayHold := p.mayHold } }, ok)
+
 -- The views are what each statement reads and writes, with the stand-in
 -- proving their obligations: the case's calls write `left` and `right`
 -- through their callee's row, each with no other access, and the second
 -- control's later call writes `left` and reads `right` as its value
 -- argument.
-#guard (callViews overlapCaseSource).map (·.map fun (x, ok) => (x.accesses, ok)) == some caseViews
-#guard (callViews operandReadSource).map (·.map fun (x, ok) => (x.accesses, ok)) == some operandReadViews
+#guard (callViews overlapCaseSource).map named == some caseViews
+#guard (callViews operandReadSource).map named == some operandReadViews
 
 -- A node outside the atom's and the call's forms keeps the use its own row
 -- gives and loses only its place: a `place` row's read stays a read, an
 -- `ordinary_let_rhs` row's write a write.
 #guard (overlapCaseSource.fn? "main").map (fun f =>
     let c := MemberCtx.of overlapCaseParams overlapCaseSource f [] (.statement [2] [2])
-    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1)) ==
+    [Tree.node "place" [], .node "ordinary_let_rhs" []].map (c.treeAccesses [2] 1 true)) ==
   some [[{ use := .read, place := none }], [{ use := .write, place := none }]]
 
 -- No member may wait, leaves its statement or reaches a type other than a
@@ -102,12 +107,12 @@ def passedReference (argument row : String) (after : List String := []) : Source
 -- The callee declares no access, so only the read of what the reference may
 -- depend on can refuse the overlap [PAR-1]; a borrow of a binding with no step
 -- depends on no key set, by itself or as the reference a variable was formed
--- with, and its pair is a site. A variable that a statement rebinds has no
--- place here, so such a read refuses it. The two `let` statements of words are
--- a site too, and the statement that binds a reference is no member.
+-- with or was last bound to, and its pair is a site. The two `let` statements of
+-- words are a site too, and the statement that binds a reference is no member.
 #guard ["named", "&right"].all fun argument => sitesOf overlapCaseParams (passedReference argument "pure") ==
   [overlapCaseLets, { fn := "main", first := [3], count := 2 }]
-#guard sitesOf overlapCaseParams (passedReference "named" "pure" ["  set named = &right;"]) == [overlapCaseLets]
+#guard sitesOf overlapCaseParams (passedReference "named" "pure" ["  set named = &right;"]) ==
+  [overlapCaseLets, { fn := "main", first := [4], count := 2 }]
 
 /-! ## A call that writes a shared handle is no member -/
 
@@ -153,7 +158,7 @@ def contracted (clauses : List String) : Source :=
     (["  requires value <= 4_u64;", "  ensures slot^ == value;"], [true, false])]
   let problems := cases.filterMap fun (clauses, proved) =>
     let src := contracted clauses
-    let views := (callViews src).map (·.map fun (x, ok) => (x.accesses, ok))
+    let views := (callViews src).map named
     let sites := sitesOf overlapCaseParams src
     if views == some ((caseViews.map (·.1)).zip proved) &&
         sites == overlapCaseLets :: (if proved.all id then overlapCaseSites else []) then none

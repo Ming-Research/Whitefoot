@@ -181,12 +181,14 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
           | goto n => exact goto_inv hinv S hss
           | scopeExit es rs n => exact scopeExit_inv reach hinv hrun res S hss
           | call entry args dests resume => exact call_inv reach hinv S hss
+          | tail entry args rel => exact tail_inv reach hinv hrun res S hss
           | ret r => exact ret_inv reach hinv S hss
           | create kind w v dest n => exact create_inv hinv S hss
           | start entry args dest n walk => exact start_inv reach hinv S hss
           | join n => exact join_inv hinv S hss
           | joinOne dest n => exact joinOne_inv hinv S hss
           | share o dest n => exact share_inv hinv S hss
+          | close handle dest n => exact close_inv reach hinv S hss
           | atomicBegin o hd n => exact atomicBegin_inv reach hinv S hss
           | atomicEnd n => exact atomicEnd_inv hinv S hss
           | input dest n => exact input_inv hinv S hss

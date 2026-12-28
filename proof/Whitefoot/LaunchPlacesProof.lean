@@ -123,6 +123,7 @@ private theorem selected_apart {r : LaunchReading P Q T} {m₀ : Machine P} {f :
     (ey : l'.duringCall.select (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) = some y) :
     x.Apart y := by
   have compared : r.Compared J m₀ f p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
+  have judged := (own7 _ _ _ _ _ _ _ pair).resolve_left (Bool.eq_false_iff.mp (F.made _ _ _ _ _ _ _ compared))
   have left : ∀ s ∈ l.duringCall.syms, (r.joined p q v v' ∘ r.side p q false) s = v s := by
     rw [Loc.duringCall_syms]
     exact (F.joins _ _ _ _ _ _ _ compared).1
@@ -130,7 +131,7 @@ private theorem selected_apart {r : LaunchReading P Q T} {m₀ : Machine P} {f :
     rw [Loc.duringCall_syms]
     exact (F.joins _ _ _ _ _ _ _ compared).2
   refine ViewsProof.locationsApart_duringCall (val := r.joined p q v v') (targets := r.targets m₀ f) F.cells
-    (F.answers _ _ _ _ _ _ _ compared) F.references (own7 _ _ _ _ _ _ _ pair) (fun answered => ?_) ?_ ?_ ?_ ?_
+    (F.answers _ _ _ _ _ _ _ compared) F.references judged (fun answered => ?_) ?_ ?_ ?_ ?_
     (x := x) (y := y) ?_ ?_
   · by_cases same :
         comparedPaths (l.mapSyms (r.side p q false)).duringCall (l'.mapSyms (r.side p q true)).duringCall =

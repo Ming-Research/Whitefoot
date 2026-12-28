@@ -21,11 +21,11 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     AfterRaceFree (R.started src start received) env fun m =>
       StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
         (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
-  .of_parts h.covered
-    (launchWordsApart (c := R.started src start received) (r := w.launchReading src) h.own7 h.facts h.apart
-      h.spared)
+  let positions := launchWordsApart (c := R.started src start received) (r := w.launchReading src)
+    h.own7 h.facts h.apart h.spared
+  .of_parts h.covered positions
     (siteCode_launchesFit (c := R.started src start received) h.sites h.views
-      (launchDenotes (w.launchReading src))) h.waits h.places h.counted
+      (launchDenotes (w.launchReading src)) h.cells positions) h.waits h.places h.counted
     (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places)
 
 /-- No execution has a race, by induction on its steps: the start makes
@@ -99,13 +99,14 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
     (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
     (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
     (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
-    own.transfers own.named
+    own.named
     (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
 
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
 code is, for what acceptance judges (`siteCode_contextStops`), and where an
 atomic statement begins or at its guard, for that and what the bodies and
-their states say. No member waits, by the choice. -/
+their states say, and where a site's members are reduced, for what its cells
+hold (`ReductionsAreDefined`). No member waits, by the choice. -/
 theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises w src env start received)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
@@ -116,8 +117,9 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     StopsExcluded (R.started src start received) env .contexts := by
   intro m s why reach stuck owner
   rcases siteCode_contextStops (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts
-      once reach (noMemberWaits choice h plain free reach s) stuck owner with statement | guard
+      once reach (noMemberWaits choice h plain free reach s) stuck owner with statement | guard | reduce
   · exact statementsDefined accepts own h texts once free m s why reach stuck statement
   · exact guardsDefined accepts own h texts once free m s why reach stuck guard
+  · exact h.reduces free m s why reach stuck reduce
 
 end Kernel

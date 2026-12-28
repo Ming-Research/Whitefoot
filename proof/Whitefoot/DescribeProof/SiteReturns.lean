@@ -106,7 +106,8 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨place, entry⟩ := places_kept ex arrives point resumed.closed made earlier left fun _ h => h
   have tookBefore := took_left (R := R) (src := src) (g := g) own record record
   -- The run where the member returned.
-  obtain ⟨inputs, traced, follow, _, started⟩ := (so.before (made :: earlier) (List.suffix_refl _)).1 s g left.2.1
+  obtain ⟨inputs, traced, follow, _, started⟩ :=
+    (so.before (made :: earlier) (List.suffix_refl _)).1 s g left.2.1 resumed.source
   rw [own] at traced
   have state := run_stated accepts reads (traced_run traced)
   obtain ⟨st, at_⟩ := state
@@ -149,7 +150,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
     (derives := R.derives src) (q := SPt.of f.point) (a := { R.reading src made earlier s g with took := took })
     (a' := R.reading src m (made :: earlier) s f) (inputs := to_) (fun state found => wf _ state found) entry place
     tookOne stored (constants_kept (newest_reached earlierRun) (newest_reached ex))
-    fun x q found => by
+    fun _ _ _ _ q found => by
       have near := placed_local (R := R) (src := src) (stores_local rows earlierRun) s g found
       rw [own] at near
       exact near
