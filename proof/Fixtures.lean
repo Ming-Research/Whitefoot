@@ -428,6 +428,7 @@ import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.UnobservedReferent
+import Fixtures.EarlierContents
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
