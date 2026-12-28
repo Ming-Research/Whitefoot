@@ -17,7 +17,7 @@ handle's place or to fetch the handle there. -/
 theorem begin_read_at (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
     (only : d.node.evs = [.atomicBegin n p guard]) {before : List Access} {last a : Access}
     (events : RowEvent.accesses d.events = before ++ [last]) (mem : a ∈ before) :
-    a.kind = .read ∧ ∃ (x : RowAccess d) sa, x.access = a ∧
+    a.kind = .read ∧ ∃ (x : RowAccess d) (sa : SAccess Ty), x.access = a ∧
       x.atEvent [] (.atomicBegin n p guard) sa ∧
       (sa ∈ resolveAccesses d.widths d.context d.input p ∨
         sa = ⟨.read, resolve d.input p, false, some p, none⟩) := by
