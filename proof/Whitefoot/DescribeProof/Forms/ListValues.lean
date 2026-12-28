@@ -138,13 +138,16 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       m.store [] = .ok t evs ctl →
       ∀ z ∈ gone, (R.reading program m prior s f).place z = some (.binding f.readAct z) ∧
         referentBinding z = none ∧ Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z)) :
-    Continues R program env m prior s f strand := by
+    Continues R program env m prior s f strand ∧
+      WritesValue R program env m s f strand i es.length (rd.exprTy value) := by
   obtain ⟨is, from_⟩ := stage_phase stageAt
   have phase := from_
   unfold leavePhase at phase
   rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
   rotate_left
-  · exact blocked _ _
+  · refine ⟨blocked _ _, ?_⟩
+    intro t events ctl ran
+    exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmtEq, scope, fuels, _⟩ := position_info here.stands
   have atReads := here.atReads premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
   let fuel := s0.stmt.tokens.length * 4 + 8
@@ -247,6 +250,7 @@ theorem ordinary_source {rd : ActReads (R.setting program)}
       f.point.pos s0.stmt e second stmt rd written value gone)
     (undeclared : declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name e = none)
     (object : objectOf (R.params program) (R.source program) value = none) :
+    rd.exprTy value = (R.stateParams program).exprTy fn f.point.pos e ∧
     (f.point.pos, written value) ∈ typedExprs fn ∧
     (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point "value") := by
@@ -265,7 +269,11 @@ theorem ordinary_source {rd : ActReads (R.setting program)}
   suffices written value = e ∧ objectOf (R.params program) (R.source program) e = none by
     rw [this.1]
     rw [undeclared, this.2] at name
-    exact ⟨typed, name⟩
+    refine ⟨?_, typed, name⟩
+    have eq := this.1
+    cases form with
+    | direct => rfl
+    | held => exact congrArg ((R.stateParams program).exprTy fn f.point.pos) eq
   cases form with
   | direct => exact ⟨rfl, object⟩
   | held move moves later =>
@@ -334,8 +342,31 @@ theorem direct_noncall_row
     obtain ⟨a, rfl⟩ := object_arity here premises.accepts premises.reads stageAt item form object
     exact (object_row premises free reach within others here expressions writes jumps stageAt item form object).1
   | none =>
-    obtain ⟨inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
-    exact ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name
-      (fun _ _ _ _ _ _ mem => absurd mem List.not_mem_nil)
+    obtain ⟨_, inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
+    exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name
+      (fun _ _ _ _ _ _ mem => absurd mem List.not_mem_nil)).1
+
+/-- A direct ordinary item delivers the value at its original type. -/
+theorem value_filled
+    (premises : DescribePremises w permits program env start received)
+    (free : RaceFreeRuns (R.started program start received) env)
+    (reach : Reaches (R.started program start received) env (Machine.start (R.started program start received)) m)
+    (others : OthersKeep R program env m prior) (here : Here R program m prior s f strand fn s0 st0 inputs)
+    (expressions : ExpressionsTake R program env start m prior) (writes : WritesTake R program env start m prior)
+    (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (undeclared : declaredCall? (R.params program) (R.stateParams program) (R.source program) fn.name e = none)
+    (plain : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none)
+    (object : objectOf (R.params program) (R.source program) e = none) :
+    WritesValue R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) := by
+  intro t events ctl ran m1 st1 step found
+  have jumps : PlainJump R program m f strand :=
+    fun _ _ _ jump => here.ordinary premises free reach
+      ((stepBy_started (R.started program start received) env m s).trans step) jump
+  let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
+  have form : ValueRow base f.point.pos s0.stmt e second s0.stmt base id e [] := .direct plain
+  obtain ⟨_, inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
+  exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name
+    (fun _ _ _ _ _ _ mem => absurd mem List.not_mem_nil)).2 t events ctl ran m1 st1 step found
 
 end Kernel.FormsProof.ListStage

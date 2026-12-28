@@ -158,6 +158,38 @@ theorem write_slot {startRow next : Row SourcePt} {v : Held} {i : Nat}
     · exact go.1 _ _ _ eq
     · exact go.2 _ eq
 
+/-- The row writes the expression's Held value without inspecting its
+constructor. A later return checks for an owned value. -/
+def ValueFilled (σ : StateSetting) (act : ActId) (i : Nat) (before after : Store) (ty : Option σ.Ty) : Prop :=
+  Earlier act i before after ∧ ∃ h, after.get? (listSlot act i) = some h ∧
+    ∀ t, ty = some t → typedHeld σ h t = true
+
+theorem Filled.value {σ : StateSetting} {act : ActId} {i : Nat} {before after : Store} {ty : Option σ.Ty}
+    (filled : Filled σ act i before after ty) : ValueFilled σ act i before after ty := by
+  obtain ⟨same, w, read, typed⟩ := filled
+  exact ⟨same, .owned w, read, typed⟩
+
+theorem ValueFilled.kept {σ : StateSetting} {act : ActId} {i : Nat} {before written after : Store} {ty : Option σ.Ty}
+    (filled : ValueFilled σ act i before written ty)
+    (kept : ∀ j, j ≤ i → after.get? (listSlot act j) = written.get? (listSlot act j)) :
+    ValueFilled σ act i before after ty := by
+  obtain ⟨same, h, read, typed⟩ := filled
+  exact ⟨fun j lt => (kept j (Nat.le_of_lt lt)).trans (same j lt), h, (kept i (Nat.le_refl i)).trans read, typed⟩
+
+theorem ValueFilled.owned {σ : StateSetting} {act : ActId} {i : Nat} {before after : Store} {ty : Option σ.Ty}
+    (filled : ValueFilled σ act i before after ty) {v : Owned}
+    (got : after.get? (listSlot act i) = some (.owned v)) : Filled σ act i before after ty := by
+  obtain ⟨same, h, read, typed⟩ := filled
+  obtain rfl := Option.some.inj (read.symm.trans got)
+  exact ⟨same, v, got, typed⟩
+
+def WritesValue (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (s : StrandId)
+    (f : Frame SourcePt) (strand : Strand SourcePt) (i n : Nat) (ty : Option (R.setting src).Ty) : Prop :=
+  ∀ t events ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events ctl →
+    ∀ m1 st1, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 →
+      st1.goesOn = some { f with point := { f.point with phase := afterListed n i } } ∧
+      ValueFilled (R.setting src) f.readAct i m.store (m1.store.emptied st1.owedPlaces) ty
+
 /-- For an ordinary expression the row itself fills the slot. Keep
 the store just before that write to compare the earlier slots. -/
 theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x tag : String}
@@ -183,7 +215,8 @@ theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x ta
     (made : edge.acts = acts ++ gone.map .leave)
     (dst : edge.dst = { f.point with phase := afterListed es.length i })
     (noCall : edge.call = none) (noExit : edge.exit = none) (noState : edge.opens = []) :
-    Continues R src env m prior s f strand := by
+    Continues R src env m prior s f strand ∧
+      WritesValue R src env m s f strand i es.length (rd.exprTy value) := by
   have rootless := expr_rootless gives
   have onEdge : OnEdge R src f st0 acts := by
     obtain ⟨_, begins, mem⟩ := (here.listed premises.accepts premises.reads).2.1 edge member
@@ -195,34 +228,45 @@ theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x ta
         b.store.put (listSlot f.readAct i) (some h) = some u ∧
         RowLeaves m s f.readAct evs u (st0.applyAll acts) b [] [s!"#list{i}"] [] ∧
         ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll acts) b v →
-          contentIn (evalAll (R.setting src) v (st0.applyAll acts)) ((st0.applyAll acts).canon x) = some h)
+          StandsFor rd (st0.applyAll acts) value x v h)
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
     have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
       premises.validity
     rw [steps] at stood ⊢
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives here.along onEdge stood
+    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives here.along onEdge stood
       fun h b out acc along _ after says => ?_
     rw [List.nil_append] at along after says
     refine write_slot (f := f) (a := b) (strand := strand) (i := i) (machine_plain premises free reach)
       (SiteCode.rowAt_plain premises.contexts.names f.point f.act) here.reach_plain after.path after.valid ?_
-      fun u more put left => does_finish ⟨rfl, b, out, h, along, put, left, fun v hv cov => (says v hv cov).1⟩
+      fun u more put left => does_finish ⟨rfl, b, out, h, along, put, left, says⟩
     intro r mem
     obtain ⟨r', mem', eq⟩ := rootless_roots rootless st0 r mem
     rw [← eq]
     exact slot_absent premises here i r' mem'
-  refine ⟨fun u evs ctl ran => ?_, does.2⟩
-  obtain ⟨rfl, b, out, h, along, put, left, says⟩ := does.ok ran
-  refine ⟨fun _ eq => (nomatch eq), fun _ _ _ eq => (nomatch eq), ?_⟩
-  intro m1 st1 g step found on
-  refine jump_finished premises free reach row.writes others here ran step along onEdge rootless left
-    (spent _ _ _ ran) member made dst rfl noCall noExit noState ?_ found on
   obtain ⟨tail, transfer⟩ := onEdge
   have formed := here.formed _ transfer
   rw [actsFormed_append, Bool.and_eq_true] at formed
-  refine filled_slots (m1 := { m with store := u }) here premises.reads premises.laws stageAt item name along
-    ⟨tail, transfer⟩ (rootless_naming rootless) ?_ put (fun _ => rfl) says
-  intro j _
-  exact keeps_slot premises.laws along.taken here.wellFormed formed.1 along.admits rootless
-    (slot_unplaced premises others here j)
+  have same : ∀ {b out}, Along R src m prior s f st0 inputs acts b out →
+      Earlier f.readAct i m.store b.store := fun along j _ =>
+    keeps_slot premises.laws along.taken here.wellFormed formed.1 along.admits rootless
+      (slot_unplaced premises others here j)
+  refine ⟨⟨fun u evs ctl ran => ?_, does.2⟩, ?_⟩
+  rotate_left
+  · intro u evs ctl ran m1 st1 step found
+    obtain ⟨rfl, b, out, h, along, put, _, says⟩ := does.ok ran
+    obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := goto_step here.ready here.at_ ran step
+    obtain rfl := Option.some.inj (found.symm.trans at_)
+    refine ⟨by simp [Strand.goesOn, mode, frames], ?_⟩
+    rw [owes_none pending, store]
+    obtain ⟨v, hv, cov⟩ := (acts_covered premises.laws along.taken here.wellFormed formed.1 along.admits).2
+    exact ⟨fun j lt => (earlier_slot put lt).trans (same along j lt), h, StateProof.get?_put_self put,
+      (says v hv cov).2⟩
+  obtain ⟨rfl, b, out, h, along, put, left, says⟩ := does.ok ran
+  refine ⟨fun _ eq => (nomatch eq), fun _ _ _ eq => (nomatch eq), ?_⟩
+  intro m1 st1 g step found on
+  refine jump_finished premises free reach row.writes others here ran step along ⟨tail, transfer⟩ rootless left
+    (spent _ _ _ ran) member made dst rfl noCall noExit noState ?_ found on
+  exact filled_slots (m1 := { m with store := u }) here premises.reads premises.laws stageAt item name along
+    ⟨tail, transfer⟩ (rootless_naming rootless) (same along) put (fun _ => rfl) (fun v hv cov => (says v hv cov).1)
 
 end Kernel.FormsProof.ListStage
