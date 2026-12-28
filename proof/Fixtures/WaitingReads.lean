@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Fixtures.GuardEntry
 import Whitefoot.DescribeProof.Expressions.Handles
 
