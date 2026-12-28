@@ -43,7 +43,7 @@ theorem Here.slot_content (h : Here R src m prior s f strand fn s0 st0 inputs)
   have one := List.all_eq_true.1 agree _ mem
   dsimp only at one
   rw [got] at one
-  exact (sameHeld_eq one).symm
+  cases part <;> exact (sameHeld_eq one).symm
 
 /-- For a whole value, the type of the recorded content suffices to type
 the slot. One valuation admitted at this point witnesses the comparison. -/

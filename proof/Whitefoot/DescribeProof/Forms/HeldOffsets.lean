@@ -430,8 +430,10 @@ variable {scope : List (String × String)} {s e : Tree} {move : PartMove}
 
 /-- The actual operand list used to rebuild the statement. An in-place
 update retains its target at the front of the list. -/
-theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExprs s = [e]) :
+theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExprs s = [e])
+    (W : DescribeProof.RootTypes.Written e) :
     ∃ ops, move.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧
+      ops.length = (operandsOf e).length ∧ (∀ a ∈ ops, a.prod = "atom") ∧
       ∀ z ∈ move.held, ∃ a ∈ ops, UsesSlot z.1 a := by
   unfold partMove? at moves
   generalize endedOwners scope s = ended at moves
@@ -441,28 +443,42 @@ theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExpr
     have moves := Option.some.inj moves
     rw [one] at moves
     let I : List Tree → List Tree × List (String × Tree) → Prop :=
-      fun _ st => ∀ z ∈ st.2, ∃ a ∈ st.1, UsesSlot z.1 a
-    have slots := folded_along (I := I) ((operandsOf e).drop (updateOperands s)) []
-      ((operandsOf e).take (updateOperands s), []) (fun _ mem => absurd mem List.not_mem_nil)
+      fun pre st => st.1.length = pre.length ∧ (∀ a ∈ st.1, a.prod = "atom") ∧
+        ∀ z ∈ st.2, ∃ a ∈ st.1, UsesSlot z.1 a
+    have slots := folded_along (I := I) ((operandsOf e).drop (updateOperands s))
+      ((operandsOf e).take (updateOperands s))
+      ((operandsOf e).take (updateOperands s), [])
+      ⟨rfl, fun a mem => W.atoms a (List.mem_of_mem_take mem), fun _ mem => absurd mem List.not_mem_nil⟩
       (f := fun (done, held) a =>
         let (a', held) := holdOperand scope (owner :: owners) held a
         (done ++ [a'], held))
       (by
-        rintro _ ⟨done, held⟩ a _ prior
+        rintro pre ⟨done, held⟩ a ha ⟨len, atoms, prior⟩
+        have prod := (holdOperand_held (scope := scope) (ended := owner :: owners) held
+          (W.atoms a (List.mem_of_mem_drop ha))).1
+        change done.length = pre.length at len
         dsimp only [I]
         have uses := holdOperand_uses (scope := scope) (ended := owner :: owners) (held := held) a
-        revert uses
+        revert prod uses
         generalize holdOperand scope (owner :: owners) held a = next
         obtain ⟨arg, saved⟩ := next
-        intro uses z mem
+        intro prod uses
+        refine ⟨by simp [len], ?_, ?_⟩
+        · intro b mem
+          rcases List.mem_append.1 mem with old | last
+          · exact atoms b old
+          · rw [List.mem_singleton.1 last]
+            exact prod
+        intro z mem
         rcases uses z mem with old | new
         · obtain ⟨b, hb, used⟩ := prior z old
           exact ⟨b, List.mem_append_left _ hb, used⟩
         · exact ⟨arg, List.mem_append_right _ List.mem_cons_self, new⟩)
+    rw [List.take_append_drop] at slots
     subst moves
     exact ⟨_, rfl, slots⟩
 
-private theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
+theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
     (move.names pos ++ scope).lookup z.1 = some (binderName z.1 pos) := by
   unfold PartMove.names
   generalize move.held = held at mem ⊢

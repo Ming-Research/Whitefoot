@@ -96,7 +96,7 @@ theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨_, _, node, _⟩ := realizes_at (codeRealizes premises.accepts premises.ownership free) run
   have none_ := (noPercent (R := w.realized src env entryStart received)
     (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
-    (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree) premises.ownership.owners
+    (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree)
     (Others.owned_reached premises free reach).1 run node row start).2
   rw [h.own]
   rcases DescribeProof.RootsLive.emptied_or (.binding f.act x) ((RowEvent.accesses owed).map (·.place)) t with

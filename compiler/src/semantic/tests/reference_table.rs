@@ -1,9 +1,9 @@
-//! Every kind of step the new checker's paths have is a step kind of
-//! `tests/conformance/reference-table.jsonl`, the table of the cases that show
-//! which events end which references [REF-2], or is no way to form a reference.
-//! The draft names a selector such as `all` only in its prose, which the
-//! table's own check (`.github/check-reference-table.py`) does not read, so a
-//! selector is noticed here, when the checker gains its step.
+//! Every kind of step the checker's paths have is a step kind of
+//! `tests/conformance/reference-table.jsonl`, the table of the cases that show which events end
+//! which references [REF-2], or is no way to form a reference. The specification names a selector
+//! such as `all` only in its prose, which the table's own check
+//! (`.github/check-reference-table.py`) does not read, so a selector is noticed here, when the
+//! checker gains its step.
 
 use crate::semantic::kernel::state::values::Step;
 

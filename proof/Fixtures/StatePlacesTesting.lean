@@ -14,7 +14,7 @@ Each check decides, at sampled values, what a clause of `PlacesRead` asks,
 and the theorems before the programs say so: where a clause holds, its check
 does. So a check that fails on a true reading is a clause that refuses it,
 and a check that fails on an altered reading is a refusal. What is true is
-read off the draft: a field and a payload field are numbered in the order of
+read off the specification: a field and a payload field are numbered in the order of
 their declaration, a variant in its enum's [TYPE-5], an array's `len` is its
 `N` [TYPE-12], `v[i]` is the element at offset `i` [OP-4], `propagate`
 gives an `Ok`'s payload and passes an `Err` on [ERR-3], and an arm names a

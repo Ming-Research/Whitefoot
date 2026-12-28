@@ -145,11 +145,8 @@ theorem available_there (laws : StateLaws σ)
   | owned _ => exact False.elim there
   | ref p ks => exact available_place laws sel root valid referent rfl cap (typed_of_typedHeld there)
   | range b es ks =>
-    obtain ⟨distinct, covered, el, element, each⟩ := there
-    refine available_range laws sel root valid referent rfl distinct covered element (fun p hp => ?_)
-      (count_held counts laws counted)
-    obtain ⟨w, hw, typed⟩ := each p hp
-    exact ⟨w, hw, typed_of_typedHeld typed⟩
+    obtain ⟨distinct, covered, elements⟩ := there
+    exact available_range laws sel root valid referent rfl distinct covered elements (count_held counts laws counted)
 
 /-- Each use of a name the state has is available in the point frame of a
 state that covers the arrival, where the name's root is live. -/

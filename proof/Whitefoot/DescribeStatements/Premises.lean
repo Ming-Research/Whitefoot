@@ -10,6 +10,40 @@ namespace Kernel
 
 variable {R : Reader}
 
+/-- Chapter 7's callees are the functions the symbolic code names. Each node a
+point of the code stands at is of the point's function, which the source
+declares, by the name chapter 9's view gives it (`functions`); and where the
+node of a point ends with a call, the call the symbolic code makes there is of
+that callee (`calls`), as `sameNode` has it of chapter 9's node. -/
+structure CalleesNamed (w : Witness R) (src : SourceProgram) : Prop where
+  functions : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
+    ∃ f ∈ (R.source src).fns, f.name = w.views.name k ∧ p.fn = f.name
+  calls : ∀ (p : SourcePt) (k j : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (e : Ev R.BodyTy) (callee : Nat)
+    (writes : List (RPlace R.BodyTy)), w.nodeOf.node p = some (k, j) → (R.bodies src)[k]? = some b →
+    b.nodes[j]? = some node → node.evs.getLast? = some e → e.callee = some (callee, writes) →
+    ∀ q before (info : CallInfo (R.setting src)) after,
+      SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after → info.callee = w.views.name callee
+
+/-- What an activation of `b` receives in `args` keeps what the contract of
+`callee`, its boundary, reads apart from what the body's row writes, as EFF-5
+has it of a call: no place the row writes lies strictly above what a passed
+reference the contract reads through selects, or at or above its range's base
+or a key set it depends on. -/
+def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
+    (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
+  ∀ rd ∈ callee.contractReads, ∀ v ts,
+    (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
+      (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
+
+/-- What the implementation passes the entry function keeps the entry's contract
+reads apart from its writes (`ReadsKeptApart`). The row is chapter 7's, each
+path cut before its first position or window part, as the calls' are
+(`cutCallOk`). -/
+def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop :=
+  letI := R.bodyTypes src
+  ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
+    ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -38,6 +72,19 @@ does of the regions a caller compares at a function's entry (`EntryRegionsListed
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
 value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
 
+`paths` and `summaries` say of chapter 9's view what the reading of a program
+gives (#2170, #762): place resolution takes a path step by step
+(`PathsResolveByStep`), and no path of a row or a contract names an unknown
+descendant. With them EFF-5's judgment of a
+contract's read says what no write of the call lies above (`ReturnsReadThere`).
+
+`callees` says that the views name one callee at each call (`CalleesNamed`), so
+what the callee's clauses read is what EFF-5 compared; the reading of a program
+gives it (#2170). `typed` says that the setting's judgment of a value is
+chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
+entry's own arguments (`EntryReadsApart`), which no call in the program makes.
+It has the limit the calls have (#2018).
+
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
@@ -63,6 +110,12 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     ComparedCallsApart w src env start received m
+  paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
+  summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
+  callees : CalleesNamed w src
+  typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
+    ∀ u, (R.setting src).typed u t = fitsTy (R.cells src) s u
+  entryReads : EntryReadsApart w src start received
   apart : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     letI := R.bodyTypes src; RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
   ranges : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →

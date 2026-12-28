@@ -1,5 +1,6 @@
 import Whitefoot.Safety
 import Whitefoot.InvariantReads
+import Whitefoot.ContextParts
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
@@ -37,10 +38,11 @@ what the target of each loop-header summary is at each frame, in both views
 what the rows form of their own, a literal, an operation's result and a
 construction (`SourceTypes`); and, at each point a site is launched from, what
 OWN-7's judgment of two of its members reads: the location each place of the
-site's view names, the answers to the judgment's questions and the values each
-member's own run gives its symbols (`atLaunch`). What a view's place stands for
-is not chosen: `launchDenotes` reads it from these (`launchReading`). The
-reading of a program gives the last two (#762). -/
+site's view names, the answers to the judgment's questions and the values its
+symbols have for each member, from the member's own run or from what an outer
+reference holds at the launch (`atLaunch`). What a view's place stands for is
+not chosen: `launchDenotes` reads it from these (`launchReading`). The reading
+of a program gives the last two (#762). -/
 structure Witness (R : Reader) where
   nodeOf : NodeMap SourcePt R.BodyTy
   views : ViewMap

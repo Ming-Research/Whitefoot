@@ -60,7 +60,7 @@ pub(super) fn with_parsed<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -121,7 +121,7 @@ pub(super) fn rendered_bytes(source: &[u8]) -> Option<Vec<u8>> {
     };
     let classified = match classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -160,7 +160,7 @@ pub(super) fn reaches_canonical_syntax(source: &[u8]) -> bool {
     };
     let classified = match classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },

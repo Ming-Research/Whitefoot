@@ -136,7 +136,7 @@ theorem owed_unbinding (reach : R.Reached m) (found : m.strand? s = some st) (du
         rw [kind] at consume
         exact consume
     | drop a =>
-      obtain ⟨X, e, _, _, after⟩ := OwedRetire.drop_step_shape step found h
+      obtain ⟨X, e, _, _, _, after⟩ := OwedRetire.drop_step_shape step found h
       obtain ⟨new, trace, kinds⟩ := OtherSteps.emit_appends m s (activationEnd m a)
       refine ⟨new, by rw [after]; exact trace, fun x hx q ts b kind => ?_⟩
       obtain ⟨roots, eq⟩ := activationEnd_scope (kinds x hx)

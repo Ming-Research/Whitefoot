@@ -20,33 +20,45 @@
 //! the next judgment rejects, and each `let` its deletions leave with no
 //! read.
 //!
-//! The judgment is the caller's: until the new checker reports redundant
-//! rejections, only the compiler's tests call the request, and it has no
-//! command-line option.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the request is reached only by the compiler's tests until the new checker supplies its judgment"
-    )
-)]
+//! One judgment reads the first rejection of every function a stage rejects
+//! ([`Found::further`]) and, of a module program, of every module.
 
 use super::{CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar};
-use super::{canonical_format, canonical_syntax};
+use super::{ModuleCheck, canonical_format, canonical_syntax, check, module_syntax, with_library_records};
 use crate::resolution::{DeclarationRole, ResolvedTarget};
-use crate::semantic::kernel::redundancy::{Deletion, Repair};
+use crate::semantic::kernel::redundancy::{Deletion, Repair, entry_deletion, steps_deletion};
+use crate::semantic::{DerivedDisposition, SemanticIssue, SemanticIssueKind, SemanticLocation};
 use crate::syntax::NodeId;
 use crate::syntax::grammar::Production;
 use crate::syntax::kept_branch::{self, Bound, Left};
 use crate::syntax::views::{ConditionalAlternative, SyntaxView, SyntaxViewFailure};
-use crate::{ResolutionOutcome, RuleSet, SourceBundle, SourceInput, SyntaxCoordinate, resolve};
+use crate::{CanonicalSyntaxUnit, ModuleGraph, NodePath, ResolutionOutcome, SourceBundle, SourceInput, SyntaxCoordinate, resolve};
 
 /// The bytes `start..end` of the input whose ordinal is `source`.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Span {
     pub(crate) source: usize,
     pub(crate) start: usize,
     pub(crate) end: usize,
+}
+
+/// The bytes `start..end` of the source displayed as `path`: a module's check
+/// numbers its sources on its own, so a rejection names its source by path.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct Site {
+    path: String,
+    start: usize,
+    end: usize,
+}
+
+/// What the request reads of one semantic rejection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct Found {
+    /// The deletions that repair the rejection; none where its disposition is
+    /// neither redundant nor decided.
+    pub(super) repairs: Vec<Repair<Site>>,
+    /// The rejections of other functions the same judgment found.
+    pub(super) further: Vec<CompilationFailure>,
 }
 
 /// One judgment of the whole unit.
@@ -58,27 +70,27 @@ pub(crate) struct Judgment {
     pub(crate) other: Option<CompilationFailure>,
 }
 
-/// What one request did.
-pub(crate) struct Outcome {
+/// What one request that deletes redundant source did [DIAG-3].
+pub struct RedundantDeletion {
     /// Each input's bytes after the last round done: the canonical
     /// rendering of a changed source, the input's own bytes otherwise.
-    pub(crate) sources: Vec<Vec<u8>>,
+    pub sources: Vec<Vec<u8>>,
     /// The rounds done; none writes nothing.
-    pub(crate) rounds: usize,
+    pub rounds: usize,
     /// The rejection, neither redundant nor decided, that stopped it.
-    pub(crate) rejection: Option<CompilationFailure>,
+    pub rejection: Option<CompilationFailure>,
     /// Each statement a deletion left unreachable, as `path: statement`.
-    pub(crate) unreachable: Vec<String>,
+    pub unreachable: Vec<String>,
     /// Each `let` the deletions left with no read, as `path: name`; `None`
     /// where a round's sources do not resolve as one program, so no `let`
     /// could be listed.
-    pub(crate) unread: Option<Vec<String>>,
+    pub unread: Option<Vec<String>>,
     /// Each decided test left in place, as `path: if condition`: deleting it
     /// alone would leave its kept branch no form the `let` can take [GIVE-1],
     /// would declare a name twice [TYPE-6], or would lose a call the condition
     /// makes or delay a release that does work or a join [OP-5]. The last
     /// judgment's that no other rejection stopped.
-    pub(crate) undeleted: Vec<String>,
+    pub undeleted: Vec<String>,
 }
 
 /// What [`apply`] did.
@@ -107,6 +119,156 @@ pub(crate) enum Carried {
     Whole,
 }
 
+/// Runs the request over the sources of one source bundle [DIAG-3].
+///
+/// # Errors
+///
+/// As [`delete_redundant`].
+pub fn delete_redundant_sources(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+) -> Result<RedundantDeletion, CompilationFailure> {
+    delete_redundant(inputs, limits, &mut |current| judgment(current, check(current, limits).err()))
+}
+
+/// Runs the request over the records of a module program [DIAG-3], judging
+/// every module of the program's own package and of the packages it binds.
+///
+/// # Errors
+///
+/// As [`delete_redundant`].
+pub fn delete_redundant_in_program(
+    graph: &ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+) -> Result<RedundantDeletion, CompilationFailure> {
+    delete_redundant(inputs, limits, &mut |current| judgment(current, module_failures(graph, current, limits)))
+}
+
+/// The failure of each module's own check, in module order, or the syntax
+/// failure that comes before them all [MOD-8].
+fn module_failures(graph: &ModuleGraph, inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Vec<CompilationFailure> {
+    let inputs = &with_library_records(graph, inputs);
+    let checks = graph
+        .program_modules()
+        .map(|module| ModuleCheck::new(graph, inputs, module, false))
+        .collect::<Vec<_>>();
+    let prepared = match module_syntax::prepare(graph, inputs, &checks, limits, None) {
+        Ok(prepared) => prepared,
+        Err(failure) => return vec![failure],
+    };
+    let work = checks.iter().zip(prepared.into_iter().map(std::sync::Mutex::new)).collect::<Vec<_>>();
+    crate::in_parallel(&work, |(check, prepared)| {
+        let prepared = prepared.lock().expect("one owner per prepared module").take();
+        check.run_using(graph, limits, None, prepared).err()
+    })
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// The judgment `failures` make of `inputs`: the first of them that no
+/// deletion in `inputs` repairs, or else every deletion. A dependency's
+/// interface is judged by each module that reads it, so one rejection may
+/// come several times.
+pub(crate) fn judgment(
+    inputs: &[SourceInput<'_>],
+    failures: impl IntoIterator<Item = CompilationFailure>,
+) -> Judgment {
+    let span = |site: Site| {
+        let source = inputs.iter().position(|input| input.display_path() == site.path)?;
+        Some(Span { source, start: site.start, end: site.end })
+    };
+    let mut redundant = Vec::new();
+    for failure in failures {
+        let further = failure.redundant.as_ref().map_or(&[][..], |found| found.further.as_slice());
+        for rejection in std::iter::once(&failure).chain(further) {
+            let repairs = rejection
+                .redundant
+                .iter()
+                .flat_map(|found| &found.repairs)
+                .map(|repair| relocated(repair.clone(), span))
+                .collect::<Option<Vec<_>>>()
+                .filter(|repairs| !repairs.is_empty());
+            let Some(repairs) = repairs else {
+                return Judgment { redundant: Vec::new(), other: Some(rejection.clone()) };
+            };
+            for repair in repairs {
+                if !redundant.contains(&repair) {
+                    redundant.push(repair);
+                }
+            }
+        }
+    }
+    Judgment { redundant, other: None }
+}
+
+/// `repair` with each site as `at` gives it; `None` where it gives one none.
+fn relocated<S, T: Default>(repair: Repair<S>, at: impl Fn(S) -> Option<T>) -> Option<Repair<T>> {
+    let mut found = true;
+    let repair = repair.map(|site| {
+        at(site).unwrap_or_else(|| {
+            found = false;
+            T::default()
+        })
+    });
+    found.then_some(repair)
+}
+
+/// The deletions that repair `issue`, a rejection of `unit`: a decided
+/// condition's test [OP-5], a redundant certificate's steps [PRF-1], a
+/// covered row entry [EFF-1] or each entry no access exhibits, where none is
+/// missing [EFF-2]; none for any other rejection.
+pub(super) fn repairs(issue: &SemanticIssue, unit: &CanonicalSyntaxUnit, bundle: &SourceBundle) -> Vec<Repair<Site>> {
+    let Ok(view) = SyntaxView::new(unit) else {
+        return Vec::new();
+    };
+    let SemanticLocation::SourceNode(at, _) = issue.location();
+    repairs_at(issue, at, &view)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|repair| {
+            relocated(repair, |path: NodePath| {
+                let coordinate = view.coordinate(view.node_with_path(&path)?).ok()?;
+                Some(Site {
+                    path: bundle.file(coordinate.source())?.display_path().to_owned(),
+                    start: usize::try_from(coordinate.start().value()).ok()?,
+                    end: usize::try_from(coordinate.end().value()).ok()?,
+                })
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
+}
+
+/// [`repairs`] of a rejection at the node `at`, by the paths of their sites.
+fn repairs_at(issue: &SemanticIssue, at: &NodePath, view: &SyntaxView<'_>) -> Option<Vec<Repair<NodePath>>> {
+    Some(match &issue.kind {
+        SemanticIssueKind::RedundantCondition { repairs, .. } => repairs.clone(),
+        SemanticIssueKind::RejectedCertificate { disposition: Some(DerivedDisposition::Redundant), .. } => {
+            let mut node = view.node_with_path(at)?;
+            while !matches!(view.production(node).ok()?, Production::InvariantStmt | Production::ApartClause) {
+                node = view.parent(node).ok()??;
+            }
+            vec![steps_deletion(view.path(node).ok()?.clone())]
+        }
+        SemanticIssueKind::SubsumedEffectEntry { covering, .. } => {
+            vec![entry_deletion(at.clone(), Some(covering.clone())).repair]
+        }
+        SemanticIssueKind::EffectMismatch { missing, extra, .. } if missing.is_empty() => {
+            let row = view.node_with_path(at)?;
+            let mut found = Vec::new();
+            for entry in view.children(row).ok()? {
+                if view.production(*entry).ok()? == Production::Effect && extra.contains(&view.source_spelling(*entry).ok()?) {
+                    found.push(entry_deletion(view.path(*entry).ok()?.clone(), None).repair);
+                }
+            }
+            found
+        }
+        _ => Vec::new(),
+    })
+}
+
 /// Runs the request over `inputs`, with `judge` judging the whole unit
 /// before each round [DIAG-3].
 ///
@@ -122,8 +284,8 @@ pub(crate) fn delete_redundant(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
     judge: &mut dyn FnMut(&[SourceInput<'_>]) -> Judgment,
-) -> Result<Outcome, CompilationFailure> {
-    let mut outcome = Outcome {
+) -> Result<RedundantDeletion, CompilationFailure> {
+    let mut outcome = RedundantDeletion {
         sources: inputs.iter().map(|input| input.bytes().to_vec()).collect(),
         rounds: 0,
         rejection: None,
@@ -556,17 +718,19 @@ impl Sources<'_, '_, '_> {
                 let node = self.at(*link, &[Production::ValueIf])?;
                 Ok(self.test(*link, node, *keep, true)?.map(|edit| vec![(link.source, edit)]))
             }
-            Deletion::RemoveUseBlock { invariant } => {
-                let node = self.at(*invariant, &[Production::InvariantStmt])?;
-                let (start, end) = self.extent(invariant.source, node)?;
-                let bytes = self.bytes(invariant.source, node)?;
+            Deletion::RemoveUseBlock { target } => {
+                let node = self.at(*target, &[Production::InvariantStmt, Production::ApartClause])?;
+                let (start, end) = self.extent(target.source, node)?;
+                let bytes = self.bytes(target.source, node)?;
                 let open = bytes
                     .iter()
                     .position(|byte| *byte == b'{')
                     .ok_or_else(|| defect("an invariant with no certificate"))?;
+                // An `apart` clause keeps its braces when it holds no step.
+                let left: &[u8] = if self.production(target.source, node)? == Production::ApartClause { b" {}" } else { b";" };
                 Ok(Some(vec![(
-                    invariant.source,
-                    Edit::whole(start + bytes[..open].trim_ascii_end().len(), end, b";".to_vec()),
+                    target.source,
+                    Edit::whole(start + bytes[..open].trim_ascii_end().len(), end, left.to_vec()),
                 )]))
             }
             Deletion::RemoveRowEntry { entry } => self.row_entry(*entry).map(Some),
@@ -775,7 +939,7 @@ impl Sources<'_, '_, '_> {
 /// the sources do not resolve as one program. A `let` is told apart from
 /// another of its spelling by its declaration, not by its name.
 fn left_unread(inputs: &[SourceInput<'_>], removed: &[Span], limits: CompilerLimits) -> Option<Vec<String>> {
-    let bundle = SourceBundle::with_prelude_under(inputs, limits.source, RuleSet::Active).ok()?;
+    let bundle = SourceBundle::with_prelude(inputs, limits.source).ok()?;
     let canonical = canonical_syntax(&bundle, limits, false).ok()?;
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
         return None;

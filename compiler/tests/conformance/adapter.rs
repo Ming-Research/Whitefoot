@@ -18,9 +18,7 @@
 //! boundary of the ordinary compiler path. An `accept` case is also generated,
 //! with overlap off and with every permitted call offered, and LLVM's verifier
 //! reads each module; what stops there is reported beside the verdict and
-//! never changes it. On a target without snapshot export, generating a case
-//! that uses it is skipped, and the case is named on standard error. A `run`
-//! or `unsupported` case
+//! never changes it. A `run` or `unsupported` case
 //! continues through ordinary lowering and target compilation, and a `run`
 //! then reaches a real invocation: the emitted module is linked with the same
 //! host arguments every Whitefoot executable uses, the manifest's `arrange`
@@ -49,7 +47,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
-    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilationStage,
+    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind,
     CompilerLimits, DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule,
     ModuleEntry, ModuleProgramFailure, OverlapLowering, SourceInput, check,
     check_module_program_with_cache, check_ordered_receipt_batch, check_receipt_batch, compile,
@@ -68,7 +66,6 @@ use super::corpus::{
 };
 use super::json;
 
-mod ledger;
 mod uncalled_readers;
 
 static NEXT_INVOCATION: AtomicU64 = AtomicU64::new(0);
@@ -192,31 +189,10 @@ const GENERATED_MODES: [(&str, OverlapLowering); 2] =
 /// generation check.
 const NOTHING_TO_BUILD: &[&str] = &["mod8-pos-pending-declaration-checks"];
 
-/// Whether this target exports snapshots: the backend refuses a program that
-/// uses the export on any other triple than `x86_64-unknown-linux-gnu`
-/// (`emit_module` in `src/backend/emitter.rs`).
-const HOST_EXPORTS_SNAPSHOTS: bool = cfg!(all(
-    target_os = "linux",
-    target_arch = "x86_64",
-    target_env = "gnu"
-));
-
-/// Whether `failure` is this target's refusal to generate a snapshot export.
-fn snapshot_generation_unsupported(failure: &CompilationFailure) -> bool {
-    !HOST_EXPORTS_SNAPSHOTS
-        && failure.kind() == CompilationFailureKind::Unsupported
-        && failure.stage() == CompilationStage::Backend
-        && failure
-            .detail()
-            .contains("snapshot export requires Linux x86-64 with glibc")
-}
-
 /// What generating one `accept` case gave.
 struct Generation {
     directory: PathBuf,
     built: usize,
-    /// The builds this target cannot make, a snapshot export's.
-    skipped: usize,
     failures: Vec<String>,
 }
 
@@ -226,10 +202,6 @@ impl Generation {
     fn record(&mut self, what: &str, compiled: Result<LlvmModule, CompilationFailure>) {
         let module = match compiled {
             Ok(module) => module,
-            Err(failure) if snapshot_generation_unsupported(&failure) => {
-                self.skipped += 1;
-                return;
-            }
             Err(failure) => {
                 self.failures.push(format!("{what}: {failure}"));
                 return;
@@ -305,25 +277,13 @@ fn reach_generated(case: &Case) -> Reached {
                 let mut generation = Generation {
                     directory: directory.clone(),
                     built: 0,
-                    skipped: 0,
                     failures: Vec::new(),
                 };
                 if let Err(failure) = generate(case, &mut generation) {
                     return Reached::stopped(&failure);
                 }
-                if generation.skipped > 0 {
-                    // Written past libtest's capture, so that a passing run
-                    // shows what it did not generate.
-                    writeln!(
-                        std::io::stderr(),
-                        "conformance: {}: generation skipped: snapshot export requires Linux x86-64 with glibc",
-                        case.id
-                    )
-                    .expect("report the skipped generation");
-                }
                 let outside = NOTHING_TO_BUILD.contains(&case.id.as_str());
                 if generation.built == 0
-                    && generation.skipped == 0
                     && generation.failures.is_empty()
                     && !outside
                 {
@@ -595,6 +555,21 @@ fn executable_cases_with_unit_and_exit_status_keep_running() {
     }
 }
 
+/// A run case is held to the exit status its target names.
+#[test]
+fn a_map_program_with_another_exit_status_misses_its_target() {
+    let mut case = corpus::load()
+        .into_iter()
+        .find(|case| case.id == "share-pos-map-as-the-state-one-object")
+        .expect("the manifest has the case");
+    assert_eq!(case.expect, Expectation::Run(6));
+    let reached = reach(&case).verdict;
+    assert_eq!(outcome(&case, &reached), Outcome::Pass, "{reached:?}");
+    case.expect = Expectation::Run(5);
+    assert_eq!(outcome(&case, &reached), Outcome::Fail, "{reached:?}");
+    assert_eq!(reached, Verdict::Run(6));
+}
+
 /// One case's outcome, named as `runner.py` names it.
 ///
 /// x1 retires the readiness axis with the manifest statuses that carried it:
@@ -800,7 +775,7 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             };
             println!(
                 "{}",
-                corpus::result_line(&format!("conformance/{}", case.id), word, Some(took))
+                corpus::result_line(&format!("conformance/{}", case.id), word, took)
             );
         }
     }

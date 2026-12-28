@@ -47,10 +47,10 @@ theorem Rootless.within {acts : List (Act σ)} (h : Rootless acts) : Within acts
   have := h a mem
   cases a <;> first | rfl | exact absurd this (by simp [rooting])
 
-/-- An act an operand has: it reads, forms or constructs a value, or it takes a
-root's value and leaves the root empty. -/
+/-- An operand reads, forms or constructs a value, or takes a whole root.
+The first row of a part move reads its parts and ends the owner separately. -/
 def eats : Act σ → Bool
-  | .write _ _ .consumed _ => true
+  | .write _ path .consumed _ => path.isEmpty
   | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .branch .. | .arm ..
   | .constant .. => false
   | _ => true

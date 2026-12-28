@@ -145,6 +145,13 @@ def AtomsStep : Prop :=
 variable {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
+/-- A borrow of one place names a place in the store when the walk gives
+the reference. A run has its own formation step. -/
+def BorrowPresent {σ : StateSetting} {act : ActId} (K : Walking σ Q act E) (e : Tree)
+    (W : (Held → Row Q) → Row Q) (initial : Store) : Prop :=
+  borrowedOutright e ≠ none →
+    ∀ t events p keys, K.Ends initial W (.gives t events (.ref p keys)) → t.placeExists p = true
+
 /-- Without fuel every walk stops, for a reason that is none of an
 operation's. -/
 theorem placesTo_zero : PlacesTo K fn rd q written 0 := by

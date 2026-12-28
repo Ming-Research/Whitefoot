@@ -154,14 +154,6 @@ def stateType (inv : Inventory) (t : Ty) : Option Ty :=
   | .handle, .stateReached, .named _ (s :: _) _ _ => some s
   | _, _, _ => none
 
-/-- What a handle of another object than a shared one names: a frozen
-object's value, or the state of a decision cell's word [TYPE-12]. -/
-def contentType (inv : Inventory) (t : Ty) : Option (ObjKind × Ty) :=
-  match (rowOf inv t).release, (rowOf inv t).parts, (rowOf inv t).shared, t with
-  | .handle, .valueReached, _, .named _ (s :: _) _ _ => some (.frozen, s)
-  | .handle, _, .oneWordCell, _ => some (.word, Ty.prelude "DecisionState" [])
-  | _, _, _, _ => none
-
 /-- The const argument that a type's `len` or `cap` equals in every state,
 where its Measures cell gives a constant one: `Array<T, N>`, `Slots<T, N>` and
 `Ring<T, N>` [TYPE-12]. -/
@@ -171,6 +163,21 @@ def constantSize (inv : Inventory) (t : Ty) : Option Nat :=
     | .named _ _ [.lit n] _ => some n
     | _ => none
   else none
+
+/-- The types that have no value of their own: the run a reference to elements
+names, and an enum its declaration gives no variant [TYPE-12]. -/
+def rowNoValue (inv : Inventory) (t : Ty) : Bool :=
+  match t with
+  | .run .. => true
+  | _ => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
+
+/-- What a handle of another object than a shared one names: a frozen
+object's value, or the state of a decision cell's word [TYPE-12]. -/
+def contentType (inv : Inventory) (t : Ty) : Option (ObjKind × Ty) :=
+  match (rowOf inv t).release, (rowOf inv t).parts, (rowOf inv t).shared, t with
+  | .handle, .valueReached, _, .named _ (s :: _) _ _ => some (.frozen, s)
+  | .handle, _, .oneWordCell, _ => some (.word, Ty.prelude "DecisionState" [])
+  | _, _, _, _ => none
 
 /-- Whether a type is a read-only handle, a `SharedRead<T>` [SHARE-1]. -/
 def readOnlyHandle : Ty → Bool
@@ -195,6 +202,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     variants := payloadTypes inv
     elem := slotType inv
     canHoldElements := fun t => !hasZeroElementCapacity inv t
+    cell := isCell inv
     keyed := fun t => (rowOf inv t).parts == .entriesOwned
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     entryView := fun t => if (rowOf inv t).parts == .entriesReached then slotType inv t else none
@@ -202,8 +210,6 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     handle := rowHandle inv
     state := stateType inv
     content := contentType inv
-    size := constantSize inv
-    noValue := fun t => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
     readOnly := readOnlyHandle
     run := fun t => match t with
       | .run .. => true
@@ -212,6 +218,8 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     scalar := scalarOf
     releaseAction := releaseAction inv []
     word := Ty.u64
+    size := constantSize inv
+    noValue := rowNoValue inv
     subscript := fun t => slotCell (rowOf inv t)
     rangeKind := rowRange inv
     pageSize := fun t => if (rowOf inv t).subscript.contains .page then pageFor inv t else 0

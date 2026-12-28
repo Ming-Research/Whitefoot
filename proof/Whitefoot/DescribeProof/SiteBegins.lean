@@ -147,7 +147,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
   obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
   have reach0 := newest_reached earlier
   have reach := newest_reached ex
-  obtain ⟨x, f0, callers, site, fn, ms, next, at_⟩ :=
+  obtain ⟨x, f0, callers, site, fn, ms, cells, next, at_⟩ :=
     MemberStacks.launched_at known reach0 step none_ mem enter member
   obtain ⟨_, _, _, sound⟩ := sites site (List.mem_of_find?_eq_some at_.at_)
   simp only [at_.form] at sound

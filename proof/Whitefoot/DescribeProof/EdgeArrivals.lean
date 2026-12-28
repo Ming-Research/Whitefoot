@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ArrivalReads
+import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.Continued
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Forms.Start
@@ -130,7 +131,7 @@ theorem opens_row {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     exact Option.some.inj (at_.symm.trans here.stands)
   by_cases first : s0.stmt.prod = "atomic_stmt" ∧ g.point.phase = 0
   · obtain ⟨kind, phase⟩ := first
-    rcases here.row (by rw [phase]; decide) jumps with at_ | blocked
+    rcases here.row (by unfold runLeavePhase; omega) jumps with at_ | blocked
     · rw [at_] at row
       obtain ⟨p, v, ⟨x', target', targets', place, o, hd, next, control, value⟩, s1, put⟩ :=
         Began.binds_ran here.reach_plain (Began.atomicRow_binds here.fn_ here.caller here.stands kind phase) row alone
@@ -143,7 +144,7 @@ theorem opens_row {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       obtain rfl := (List.cons.inj (opens.symm.trans eq)).1
       subst place value
       exact ⟨o, hd, next, control, StateProof.get?_put_self put⟩
-    · exact False.elim ((blocked (fun _ _ _ => False) False).1 _ _ _ row)
+    · exact ((blocked (fun _ _ _ => False) False).1 store events ctl row).elim
   · have away : Formed.prodAt fn.body g.point.pos = some "atomic_stmt" → g.point.phase ≠ 0 := by
       intro kind phase
       refine first ⟨?_, phase⟩
@@ -411,28 +412,9 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits}
 
 /-! ## Every arrival after a row -/
 
-/-- A control after which the strand goes on in the activation only once a call it
-makes has returned, the host has given an outcome, or a context has given its
-result. -/
-def CallsOut {P : Type} : Control P → Prop
-  | .call .. | .joinOne .. => True
-  | .host _ _ waits _ _ _ => waits = true
-  | _ => False
-
 /-- The strand's next arrival after a row is reached from a run at the row's
-point. `calling` says that a row whose control calls out (`CallsOut`) stands
-where the code goes on by a call's return (`PassesCall`), of which this is
-not to speak. It is #1992's to prove. -/
-theorem edgesReachArrivals
-    (calling : ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
-      (entryStart : EntryStart) (received : entryStart.Formed),
-      DescribePremises w permits src env entryStart received → RaceFreeRuns (R.started src entryStart received) env →
-        ∀ m, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m →
-          ∀ (s : StrandId) (g : Frame SourcePt)
-          (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt),
-          Ready m s g → m.strand? s = some strand →
-            execRow strand.reach (Code.rowAt (R.code src) g.point g.act) m.store [] = .ok store events c →
-              CallsOut c → PassesCall (R.symbolic src) (SPt.of g.point)) : EdgesReachArrivals := by
+point. Calls have a continuation by `EntryCalls.row_passes`. -/
+theorem edgesReachArrivals : EdgesReachArrivals := by
   intro covered formed typed ways references referents alike keys writes expressions others started parts steps R w permits src env
       entryStart received h free m
     prior so s f ready arrives p last _ nocall
@@ -484,9 +466,9 @@ theorem edgesReachArrivals
     keep.apart s f stm callersM o foundM framesM no state at_
   by_cases once : GoesAtOnce ctl
   · -- The strand goes on in the activation, and makes the releases it owes.
-    obtain ⟨st1, g1, callers, found1, mode1, frames1, act1⟩ := runs_after left.2.1 running row step once
-    obtain ⟨z, foundZ, _, framesZ, holds, kept⟩ :=
-      store_since (R := w.realized src env entryStart received) good found1 mode1 frames1 prior m ex sub1 live
+    obtain ⟨st1, g1, callers, found1, mode1, frames1, act1, plain⟩ := runs_after left.2.1 running row step once
+    obtain ⟨z, foundZ, _, framesZ, holds, _, kept⟩ :=
+      store_since (R := w.realized src env entryStart received) good found1 mode1 frames1 plain prior m ex sub1 live
         fun n rest sub size there => quiet n rest sub size g1 act1 there
     obtain rfl : stm = z := Option.some.inj (foundM.symm.trans foundZ)
     obtain rfl : f = g1 := (List.cons.inj (framesM.symm.trans framesZ)).1
@@ -540,18 +522,11 @@ theorem edgesReachArrivals
     | ret => cases goes
     | tail => cases goes
     | endExecution => cases goes
-    | call =>
-      exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
-        left.2.1 running row True.intro) nocall
-    | joinOne =>
-      exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
-        left.2.1 running row True.intro) nocall
-    | host _ _ waits =>
-      cases waits with
-      | false => exact absurd rfl once
-      | true =>
-        exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
-          left.2.1 running row rfl) nocall
+    | call | joinOne | host =>
+      rcases start.finished row (by intro q eq; cases eq) with source | ⟨_, _, jump⟩
+      · rw [source] at row
+        exact False.elim (nocall (EntryCalls.row_passes h.accepts h.reads start.caller start.state row))
+      · cases jump
     | overlap =>
       obtain ⟨liveMade, y, foundY, _, owes, runs, callers, frames⟩ := left.2.1
       obtain rfl := Option.some.inj (running.symm.trans foundY)
