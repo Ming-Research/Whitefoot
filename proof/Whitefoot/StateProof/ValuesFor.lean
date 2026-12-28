@@ -922,7 +922,8 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
         exact ⟨observe htb hsame u hu, fun _ _ _ h => nomatch h⟩
       · intro bases _
         rw [htb]
-        refine Bool.and_eq_true.2 ⟨hin V hv, ?_⟩
+        simp only [typedHeld, Bool.and_eq_true]
+        refine ⟨hin V hv, ?_⟩
         apply bases _ _ _ _ hf0 hmode hr hb V
         unfold contentValue at hv ⊢
         rw [C.content tv (has_of_tyOf hb)] at hv
@@ -1315,7 +1316,7 @@ theorem values_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVe
 
 /-- At an arrival the state covers, the values made for the reads of its
 point keep it covered. -/
-theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
+theorem covered_with_selections (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
     (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs) (hsrc : ReadSources σ st v a us)
     (hr : st.valuesFor xs ev (some us) = (t, m))
     (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
@@ -1324,9 +1325,11 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
         u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
-    ∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
-      ReadMapAgrees σ m s (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history) := by
-  obtain ⟨⟨G, hwt, j1⟩, h2, h3, h4, _⟩ := values_of hl hw hev (frameOf_of_covers hc) (fun x hx r ver hxr hv => by
+    (∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
+      ReadMapAgrees σ m s (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none →
+      SingleBases st v → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true := by
+  obtain ⟨⟨G, hwt, j1⟩, h2, h3, h4, selected⟩ := values_of_versions hl hw hev (frameOf_of_covers hc) (fun x hx r ver hxr hv => by
       have h1 := List.all_eq_true.1 hheld x hx
       obtain ⟨p, hp, hag⟩ := hc.2.2.2.1 (r, ver) (mem_of_lookup _ hv)
       rw [hxr] at h1
@@ -1343,10 +1346,26 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
     (fun hne => by
       obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ hne
       exact (hsrc u hu).1) hr hown
-  refine ⟨kept_covers hw hwt G.mem G.kept (fun fact hf => ?_) hc, h2, h3, h4⟩
+  refine ⟨kept_covers hw hwt G.mem G.kept (fun fact hf => ?_) hc, h2, h3, h4,
+    fun u hu b y sel mapped len bases => selected u hu b y sel mapped len (.inr bases)⟩
   rcases j1 fact hf with h | ⟨n, hn, ⟨sv, hk⟩, hcn, hsn⟩
   · exact Or.inl h
   · exact Or.inr (typeFact_true hl hwt a hn hk hcn hsn)
+
+theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
+    (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs) (hsrc : ReadSources σ st v a us)
+    (hr : st.valuesFor xs ev (some us) = (t, m))
+    (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
+    CoversUnder σ t a v ∧
+    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots x y) ∧
+    (∀ u ∈ us, ∀ y, u.mapped m = some y →
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
+        u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    ∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
+      ReadMapAgrees σ m s (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history) := by
+  obtain ⟨covered, names, uses, agrees, _⟩ :=
+    covered_with_selections hl hw hev hc hheld hsrc hr hown
+  exact ⟨covered, names, uses, agrees⟩
 
 end Statement
 
