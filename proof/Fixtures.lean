@@ -25,6 +25,8 @@ import Fixtures.CallInvariantsTesting
 import Fixtures.RowLengthsTesting
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
+import Fixtures.LibraryValues
+import Fixtures.PassedValues
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
 import Fixtures.FirstCaseTyped
@@ -378,6 +380,7 @@ import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.WaitingArrivals
+import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.JoinInputs

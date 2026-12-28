@@ -22,6 +22,37 @@ and the code then has a transfer for each edge of it (`Here.listed`).
 
 namespace Kernel
 
+namespace DescribeProof.Formed
+
+private theorem listed_edge {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
+    {fn : SourceFn} {e : SymEdge σ} (he : e ∈ liveEdges prm sp source fn ∨ e ∈ exitEdges prm sp source fn) :
+    e ∈ (fnPoints fn).flatMap (symEdgesOf prm sp source fn) := by
+  rcases he with he | he <;>
+    · have mem := (List.mem_filter.1 he).1
+      rw [fnEdges_eq] at mem
+      exact (List.mem_filter.1 mem).1
+
+/-- The phase reserved for leaving a run of members is no statement phase. -/
+private theorem off_run_leave {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
+    {fn : SourceFn} {e : SymEdge σ} (he : e ∈ liveEdges prm sp source fn ∨ e ∈ exitEdges prm sp source fn) :
+    (e.src.phase == runLeavePhase) = false := by
+  obtain ⟨pt, mem, edge⟩ := List.mem_flatMap.1 (listed_edge he)
+  have srcEq : e.src = pt := ((symEdges_fine _ _ _).2.1 e edge).1
+  obtain ⟨pos, _, phases⟩ := List.mem_flatMap.1 mem
+  obtain ⟨ph, hph, eq⟩ := List.mem_map.1 phases
+  rw [srcEq, ← eq]
+  change (ph == runLeavePhase) = false
+  refine beq_eq_false_iff_ne.2 ?_
+  unfold runLeavePhase
+  simp only [stmtPhases, List.mem_append, List.mem_range, List.mem_map] at hph
+  rcases hph with (lt | ⟨j, _, rfl⟩) | ⟨j, _, rfl⟩
+  · omega
+  · omega
+  · unfold leavePhase
+    omega
+
+end DescribeProof.Formed
+
 namespace FormsProof
 
 open DescribeProof
@@ -114,6 +145,11 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
     Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
     ∀ post site, Does strand.reach post site (Code.rowAt (R.code src) f.point f.act) m.store []
+  finished : ∀ {store : Store} {events : List RowEvent} {ctl : Control SourcePt},
+    execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl →
+    (∀ q, ctl = .goto q → q.caller = none) →
+    Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
+      (f.point.phase = 2 ∧ ∃ q, ctl = .goto q)
 
 theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
@@ -126,7 +162,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨st0, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
     inputs h.laws h.sound h.accepts.headers formed (traced_run traced)
-  obtain ⟨fn, mem, named, s0, stands, _⟩ := Formed.point_edge h.accepts h.reads caller state
+  obtain ⟨fn, mem, named, s0, stands, e, he, source⟩ := Formed.point_edge h.accepts h.reads caller state
   obtain ⟨running, strand, at_, live, owes, mode, callers, frames⟩ := ready
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
@@ -138,7 +174,8 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     wellFormed := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
     formed := fun acts => DescribeProof.transfers_formed R src h.accepts h.reads _ _ _
     admits := ⟨v, holds, covers⟩
-    row := ?_ }⟩
+    row := ?_
+    finished := ?_ }⟩
   intro ph jumps
   cases site : (R.code src).siteAt f.point with
   | none =>
@@ -177,6 +214,41 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
           exact absurd owner normalExit_apart
         · cases stopped
       · exact absurd owner (launch_reads _ _ _ stopped)
+
+  intro store events ctl ran ordinary
+  change execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] = _ at ran
+  show (R.code src).rowAt f.point f.act = _ ∨ _
+  cases site : (R.code src).siteAt f.point with
+  | none =>
+    have row : (R.code src).rowAt f.point f.act = (R.code src).plainRow f.point f.act := by
+      simp only [SiteCode.rowAt, site, caller]
+    have found : (R.code src).base.source.fn? f.point.fn = some fn := by
+      rw [named]
+      exact Formed.found_fn h.reads mem
+    have leave := Formed.off_run_leave he
+    rw [source] at leave
+    rw [row] at ran ⊢
+    by_cases header : (f.point.phase == 2 && (R.code src).isLoop f.point.fn f.point.pos) = true
+    · simp only [SiteCode.plainRow, found, header, ↓reduceIte] at ran
+      simp only [Bool.and_eq_true, beq_iff_eq] at header
+      refine .inr ⟨header.1, ?_⟩
+      exact own_execRow_finishes strand.reach
+        (loopHeaderRow_finishes (Q := fun c => ∃ q, c = .goto q) (fun q => ⟨q, rfl⟩) _ _ _) ran
+    · left
+      show (R.code src).plainRow f.point f.act =
+        sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
+      simp only [SiteCode.plainRow, found, header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  | some z =>
+    have row : (R.code src).rowAt f.point f.act =
+        siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
+      simp only [SiteCode.rowAt, site]
+    have launch := ran
+    rw [row] at launch
+    rcases own_execRow_finishes strand.reach (RowReasons.siteRow_controls site f.act) launch with
+      ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩
+    · exact absurd ran (never_launches h free reach running at_ owes mode frames)
+    · have impossible := ordinary _ rfl
+      cases impossible
 
 namespace Here
 

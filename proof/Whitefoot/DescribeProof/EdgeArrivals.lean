@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ArrivalReads
+import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.Continued
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Forms.Start
@@ -411,28 +412,9 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits}
 
 /-! ## Every arrival after a row -/
 
-/-- A control after which the strand goes on in the activation only once a call it
-makes has returned, the host has given an outcome, or a context has given its
-result. -/
-def CallsOut {P : Type} : Control P → Prop
-  | .call .. | .joinOne .. => True
-  | .host _ _ waits _ _ _ => waits = true
-  | _ => False
-
 /-- The strand's next arrival after a row is reached from a run at the row's
-point. `calling` says that a row whose control calls out (`CallsOut`) stands
-where the code goes on by a call's return (`PassesCall`), of which this is
-not to speak. It is #1992's to prove. -/
-theorem edgesReachArrivals
-    (calling : ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
-      (entryStart : EntryStart) (received : entryStart.Formed),
-      DescribePremises w permits src env entryStart received → RaceFreeRuns (R.started src entryStart received) env →
-        ∀ m, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m →
-          ∀ (s : StrandId) (g : Frame SourcePt)
-          (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt),
-          Ready m s g → m.strand? s = some strand →
-            execRow strand.reach (Code.rowAt (R.code src) g.point g.act) m.store [] = .ok store events c →
-              CallsOut c → PassesCall (R.symbolic src) (SPt.of g.point)) : EdgesReachArrivals := by
+point. Calls have a continuation by `EntryCalls.row_passes`. -/
+theorem edgesReachArrivals : EdgesReachArrivals := by
   intro covered formed typed ways references referents alike keys writes expressions others started parts steps R w permits src env
       entryStart received h free m
     prior so s f ready arrives p last _ nocall
@@ -540,18 +522,11 @@ theorem edgesReachArrivals
     | ret => cases goes
     | tail => cases goes
     | endExecution => cases goes
-    | call =>
-      exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
-        left.2.1 running row True.intro) nocall
-    | joinOne =>
-      exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
-        left.2.1 running row True.intro) nocall
-    | host _ _ waits =>
-      cases waits with
-      | false => exact absurd rfl once
-      | true =>
-        exact absurd (calling R w permits src env entryStart received h free made reachMade s g strand store events _
-          left.2.1 running row rfl) nocall
+    | call | joinOne | host =>
+      rcases start.finished row (by intro q eq; cases eq) with source | ⟨_, _, jump⟩
+      · rw [source] at row
+        exact False.elim (nocall (EntryCalls.row_passes h.accepts h.reads start.caller start.state row))
+      · cases jump
     | overlap =>
       obtain ⟨liveMade, y, foundY, _, owes, runs, callers, frames⟩ := left.2.1
       obtain rfl := Option.some.inj (running.symm.trans foundY)
