@@ -37,7 +37,7 @@ theorem continuation_arguments {R : Reader} {w : Witness R} {permits : HostPermi
     ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args ∧
     (st.applyAll before).WellFormed = true ∧ StoresFold a1 ∧
     ∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v := by
-  have five := (InPlaceCalls.row_in_place h covered free so row (by intros _ _ eq; cases eq)
+  have five := (InPlaceCalls.row_in_place (h.lands free so.execution) covered so row (by intros _ _ eq; cases eq)
     ⟨k, before, info, after, at_.into⟩).1
   obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
   have gives := passes (so.before _ row.before) s g strand row.ready row.running st before info inputs at_.state
@@ -59,12 +59,12 @@ theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) :
     Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
   obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
-  have read := read_ready h free (newest_reached ex) ready
+  have read := read_ready (h.lands free ex) ready
   have missing : recordOf R src (made :: earlier) s f.readAct = none := by
     cases found : recordOf R src (made :: earlier) s f.readAct with
     | none => rfl
     | some r =>
-      have old := EntryRecords.recorded_numbered h free older found
+      have old := EntryRecords.recorded_numbered (h.lands free older) older found
       rw [read] at old
       exact (fresh old).elim
   have changed : next.strand? s ≠ made.strand? s := by
@@ -80,10 +80,13 @@ theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     exact fromStart_last made earlier
   have h1 : (fromStart (next :: made :: earlier))[earlier.length + 1]? = some next :=
     fromStart_last next (made :: earlier)
-  refine ⟨⟨a, ?_, strand, frame, ?_⟩, ?_⟩
+  have plain := ready_plain (h.runsAt free (newest_reached ex)) ready
+  refine ⟨⟨a, ?_, strand, frame, ?_, ?_⟩, ?_⟩
   · rw [← arrivalsAt_succ h0 h1] at mem
     exact mem
-  · simp [SourcePt.callAct?, ready_plain h free (newest_reached ex) ready]
+  · simp [SourcePt.callAct?, plain]
+  · rintro ⟨_, _, _, there⟩
+    exact Option.some_ne_none _ (there.symm.trans plain)
   · change (recordOf R src (made :: earlier) s f.readAct).map (·.last) = none
     rw [missing]
     rfl
@@ -140,22 +143,22 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have same : ∀ y l, (y :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready y s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro y l there g' now eq
-    rw [Others.read_ready h free (newest_reached (soFar_before so there).execution) now,
-      Others.read_ready h free reach row.ready, eq]
-  obtain ⟨next, step, path, segment⟩ := callee_segment so.execution (ClauseReads.direct_before h covered free so)
+    rw [Others.read_ready (h.lands free (soFar_before so there).execution) now,
+      Others.read_ready (h.runsAt free reach).toLandsAt row.ready, eq]
+  obtain ⟨next, step, path, segment⟩ := callee_segment so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
     row returns afterRow frames waits same
   have firstSo := soFar_before so (segment.starts.trans returns.before)
   have ex := firstSo.execution
   have apart := entries R w permits src env start received h free next (made :: earlier) firstSo
-  obtain ⟨owned, run⟩ := Others.owned_reached h free reach
+  obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
   obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
       made s strand g := ⟨reach, live, row.running, pending, mode, rest, stack⟩
   obtain ⟨i, j, b, node, ev, fa, ws, cb, _, here, body, atNode, last, called, enter, calleeBody, _⟩ :=
-    ClauseReads.call_sides h owned run running stack row.row
-  have nextOwned := (Others.owned_reached h free (newest_reached ex)).1
-  have lastOwned := (Others.owned_reached h free (newest_reached (soFar_before so returns.before).execution)).1
+    ClauseReads.call_sides h.static owned run running stack row.row
+  have nextOwned := (h.runsAt free (newest_reached ex)).source
+  have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns.before).execution)).source
   have from_ : (w.realized src env start received).StepFrom made s strand next :=
     ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
   have lastAct := CallWrites.callee_act from_ pending mode stack row.row here body atNode last called path
@@ -177,7 +180,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := w.realized src env start received)
       owned row.row absent, begun.valid⟩
   obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
-  have plain := Others.ready_plain h free reach row.ready
+  have plain := Others.ready_plain (h.runsAt free reach) row.ready
   have begins : ∃ name, EntryOf (R.params src) (R.source src) g.point.fn entry name ∧
       EntryCalls.Gives R src g.point false name :=
     EntryCalls.row_begins h.accepts h.reads plain at_.state
@@ -309,7 +312,7 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
   obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
     continuation_arguments h covered free so passes row at_ given
   refine ⟨InPlaceCalls.accesses_none declared, well, folds, someValue, ?_,
-    fun v hv cov => EntryRows.passed_selection h selects at_.state owed at_.traced
+    fun v hv cov => EntryRows.passed_selection h.static selects at_.state owed at_.traced
     at_.taken gives hv cov (values v hv cov)⟩
   obtain ⟨v, hv, cov⟩ := someValue
   intro sig

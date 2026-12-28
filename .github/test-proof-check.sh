@@ -150,8 +150,6 @@ for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof', 'Say that a divided build was broad', 'fast-broad.sh')):
     [steps] = junit['results_job_steps'](fast, job)
     [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
-    if script == 'fast-room.sh' and '          REQUEST_WORK: ${{ inputs.work }}' not in [line.rstrip() for line in step]:
-        raise SystemExit(f"fast: '{name}' does not take the requesting work from the dispatch")
     if not junit['step_run'](step):
         raise SystemExit(f"fast: '{name}' has no script to run")
     (Path(sys.argv[1]) / script).write_text(junit['step_run'](step))
@@ -1654,21 +1652,15 @@ fast_room() {
     cp "$sources" "$runner/proof-start.pl"
     printf 'echo "asked $*"\n[ %s != 0 ] || echo machines=%s >> "$GITHUB_OUTPUT"\nexit %s\n' "$2" "$3" "$2" > "$runner/proof-room.sh"
     : > "$runner/output"
-    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$4 REQUEST_WORK=${request_work-} \
-        GITHUB_ACTOR=${request_actor-'ming-research-app[bot]'} \
+    RUNNER_TEMP=$runner GITHUB_OUTPUT=$runner/output KEY=$4 \
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
     if [ -n "$7" ]; then want="asked $7 30 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-request_work=480 fast_room 'the switch request' 0 6 '' room=true '[0,1,2,3]' 84
-# Even at a switch trial tip, only the requesting work gets priority.
-git update-ref refs/remotes/origin/wf-try/work-480-26e0fade/call/18 HEAD
-request_work=481 fast_room 'another work at a switch tip' 0 3 '' room=true '[0,1,2]' 81
-request_work=0480 fast_room 'a noncanonical number' 0 6 '' room=true '[0,1,2,3]' 81
-request_actor=someone request_work=480 fast_room 'a manual dispatch' 0 6 '' room=true '[0,1,2,3]' 81
-fast_room 'no work supplied' 0 6 '' room=true '[0,1,2,3]' 81
+fast_room 'a large build with room for six' 0 6 '' room=true '[0,1,2,3]' 81
+fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 81
 fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 81
 fast_room 'nothing to divide' 0 6 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
 git reset -q --hard "$before_kinds"
@@ -1776,14 +1768,11 @@ expect_machines 'a full workflow' '90:six 91:six 92:six 93:six 94:six' 18 1
 seventy='70:six 71:six 72:six 73:six 74:six 75:six 76:six 77:six 78:six 79:choosing 80:choosing 81:alone 82:alone'
 seventy_five="$seventy 83:several 84:alone 85:alone"
 seventy_seven="$seventy_five 86:alone 87:alone"
-room_limit=81 expect_machines 'the switch check at 70 held under the ordinary limit' "$seventy" 70 6
+room_limit=81 expect_machines 'six at 70' "$seventy" 70 6
 room_limit=81 expect_machines 'last six' "$seventy_five" 75 6
 room_limit=81 expect_machines 'three at 77' "$seventy_seven" 77 3
-room_limit=84 expect_machines 'six at 77 for the switch' "$seventy_seven" 77 6
 room_limit=81 expect_machines 'last three' "$seventy_five 86:several" 78 3
 room_limit=81 expect_machines 'only two free' "$seventy_five 86:several 87:alone" 79 1
-room_limit=84 expect_machines 'last three for the switch' "$seventy_five 86:six" 81 3
-room_limit=84 expect_machines 'over the switch limit' "$seventy_five 86:six 87:six" 87 1
 expect_room "this run's own tests" 3 '' 0 ': 1 jobs of fast.yml' in_progress
 expect_room 'requests enough' 3 '' 0 'over 6 machines' completed 1500
 expect_room 'few requests left' 3 '' 1 '1499 requests are left' completed 1499

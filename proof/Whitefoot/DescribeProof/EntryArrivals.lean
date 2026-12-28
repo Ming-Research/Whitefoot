@@ -170,8 +170,7 @@ theorem Passed.arguments
   rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact given v hv cov
 
 /-- The first arrival of the activation a row began reads what the row passed. -/
-theorem passed_arrived (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
+theorem passed_arrived (h : LandsAt w permits src env entryStart received m)
     (ex : Execution (R.started src entryStart received) env (m :: made :: earlier)) (bound : Bound m store f.act args)
     (passed : Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values)
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store (entryOf fn) args a1 values)
@@ -184,8 +183,7 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
     EntryFrame.Arrived params sig (R.reading src m (made :: earlier) s f) ∧
       ∀ e ∈ params, ∀ q ∈ heldPlaces e.held,
         a1.store.get? q = (R.reading src m (made :: earlier) s f).store.get? q := by
-  have reach := newest_reached ex
-  have read : f.readAct = f.act := Others.read_ready h free reach ready
+  have read : f.readAct = f.act := Others.read_ready h ready
   obtain ⟨atEntry, place⟩ := first_places ex arrives first
   have formed := owed_formed h.accepts passed.owed passed.state
   have entered := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
@@ -245,7 +243,7 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
 
 /-- The capture of an argument has the source the caller selects. This
 uses only the calling row, so it applies to both entry and return clauses. -/
-theorem passed_selection {entry : SourcePt} (h : DescribePremises w permits src env entryStart received)
+theorem passed_selection {entry : SourcePt} (h : StaticPremises w permits src env entryStart received)
     (selects : SelectsReferences R src env entryStart made earlier)
     (state : R.stateAt src (SPt.of g.point) = some st)
     (owed : (SPt.of g.point, before, info) ∈ (R.symbolic src).owedCalls)
@@ -274,8 +272,7 @@ theorem passed_selection {entry : SourcePt} (h : DescribePremises w permits src 
 
 /-- The first arrival of the activation a row began meets what its function's
 entry asks, but for the comparison of its arguments. -/
-theorem passed_meets (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
+theorem passed_meets (h : LandsAt w permits src env entryStart received m)
     (ex : Execution (R.started src entryStart received) env (m :: made :: earlier))
     (selects : SelectsReferences R src env entryStart made earlier)
     (bound : Bound m store f.act args)
@@ -289,10 +286,10 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
       InvariantsAtEntry (R.setting src) sig (R.reading src m (made :: earlier) s f) := by
   obtain ⟨v, hv, cov⟩ := passed.covers
   obtain ⟨params, given, mem⟩ := passed.arguments hv cov
-  obtain ⟨arrived, kept⟩ := passed_arrived h free ex bound passed gives ready arrives first entry hv cov given mem
+  obtain ⟨arrived, kept⟩ := passed_arrived h ex bound passed gives ready arrives first entry hv cov given mem
   have formed := owed_formed h.accepts passed.owed passed.state
   have entered := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
-  have reach := newest_reached ex
+  have reach := h.reaches
   have before' := newest_reached (execution_tail ex).2
   -- The named constants are the program's in the store of the arguments too.
   have constants : ∀ x ty k, (R.setting src).constant x = some (ty, k) →
@@ -312,10 +309,10 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
     rfl
   · obtain ⟨w, one, other⟩ := constants x ty k hk
     exact one.trans other.symm
-  · exact (passed_selection h selects passed.state passed.owed passed.traced passed.taken.1 gives hv cov given
+  · exact (passed_selection h.static selects passed.state passed.owed passed.traced passed.taken.1 gives hv cov given
       e he r rty refs referent).1
   · obtain ⟨p, at_, held, -⟩ := arrived.placed e he
-    exact h.ownership.counted free m reach p e.held held
+    exact h.countedAt p e.held held
 
 end Passing
 

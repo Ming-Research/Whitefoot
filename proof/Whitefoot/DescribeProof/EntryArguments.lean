@@ -230,7 +230,7 @@ theorem edge_listed (reads : R.Reads src) {p q : SPt} {sig : EntrySig (R.setting
 
 /-- No entry of the row of a function that has a point goes on after a selection of many
 elements, since none of a state's does (`AllSelectionsEnd`). -/
-theorem entry_ends (h : DescribePremises w permits src env entryStart received) {g : SourceFn}
+theorem entry_ends (h : StaticPremises w permits src env entryStart received) {g : SourceFn}
     (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
     (formed : sig.formed = true) {passes : SPt → ArrivalAt (R.setting src) → Prop} {pt : SourcePt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -276,7 +276,8 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
           (RegionReads.entryIndex (R.setting src) sig m.store
             (entryFrame (R.setting src) sig (R.reading src m (made :: earlier) s f)).roots d) d ty t u e.held x := by
   letI := R.bodyTypes src
-  obtain ⟨i, j, body, fn, b, n, o, K⟩ := nodeRow_of h free so.execution so.inOrder ready
+  have runs := h.runsAt free (newest_reached so.execution)
+  obtain ⟨i, j, body, fn, b, n, o, K⟩ := nodeRow_of runs (h.rowsApart free so.inOrder) ready
   have source : R.InSource src f.point := by
     show ((R.source src).fn? f.point.fn).isSome = true
     rw [point, (Formed.entry_point g).1]
@@ -285,18 +286,18 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
   have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier
     before).calls
   obtain ⟨caller, k, strand, store, events, c, fn', args, st, acts, info, inputs, a1, values, point', bound, passed⟩ :=
-    EntryRows.entered h covered free so calls ready source first
+    EntryRows.entered runs.toLandsAt covered so calls ready source first
   obtain rfl : fn' = g := Formed.function_same h.reads passed.mem hg (by
     have same := congrArg SourcePt.fn (point'.symm.trans point)
     rwa [(Formed.entry_point fn').1, (Formed.entry_point g).1] at same)
   have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
     before (so.before _ (List.suffix_refl _)) caller k strand passed.ready passed.found st acts info inputs
     passed.state passed.owed passed.traced store events c (entryOf fn') args passed.ran passed.enters a1 values passed.taken
-  obtain ⟨given, -, -⟩ := passed_meets h free so.execution
+  obtain ⟨given, -, -⟩ := passed_meets runs.toLandsAt so.execution
     (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed
     gives ready arrives first entry
   have reach := newest_reached so.execution
-  have read : f.readAct = f.act := Others.read_ready h free reach ready
+  have read : f.readAct = f.act := Others.read_ready runs.toLandsAt ready
   obtain ⟨atEntry, places⟩ := first_places so.execution arrives first
   have signature := entry_formed h.accepts h.reads hg entry
   have entersAs := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
@@ -311,7 +312,7 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
   obtain rfl := Option.some.inj (found.symm.trans passed.found)
   have row : RanRow (R.started src entryStart received) made caller _ k callers store events c :=
     ⟨passed.ready, found, frames, passed.ran⟩
-  obtain ⟨_, _, _, real⟩ := row.realized h free (newest_reached (execution_tail so.execution).2)
+  obtain ⟨_, _, _, real⟩ := row.realized (h.runsAt free (newest_reached (execution_tail so.execution).2))
   -- What chapters 7 and 9 say where the activation begins.
   obtain ⟨reads, rt, leads⟩ := h.entered free m (made :: earlier) so.execution so.inOrder
     (List.cons_ne_nil _ _) s f ready arrives first _ hg point sig entry i j body fn b n o K.node K.code K.view
@@ -327,7 +328,7 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
   have inFrame := entryFrame_lookup signature mem place there
   obtain ⟨t, param, listed⟩ := h.entries f.point sig
     (List.mem_filterMap.2 ⟨fn', hg, by simp only [entry, Option.map_some, point]⟩) i j K.node body fn b n o K.code
-    K.view x ty rty mem referent (entry_ends h hg entry signature way mem)
+    K.view x ty rty mem referent (entry_ends h.static hg entry signature way mem)
   obtain ⟨v, one, two⟩ := entering_copies (i := i) (k := j) passed.enters real
     (by rw [← point]; exact K.node) K.code param
   have copy : m.store.root? (.binding f.act (entryName x)) = some v := by
@@ -384,7 +385,8 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
       f.point = entryOf g ∧ (R.stateParams src).entry g = some sig := by
     rcases entered with source | ⟨_, _, _, _, supplied, _⟩
     · exact source
-    · obtain ⟨i, j, _, _, _, _, _, K⟩ := nodeRow_of h free so.execution so.inOrder ready
+    · obtain ⟨i, j, _, _, _, _, _, K⟩ := nodeRow_of (h.runsAt free (newest_reached so.execution))
+        (h.rowsApart free so.inOrder) ready
       have noSite := h.base.supplied.1 f.point (by simp [supplied])
       cases noSite.symm.trans (h.runs.1 f.point i j K.node)
   cases prior with

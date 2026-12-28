@@ -52,12 +52,12 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro k l there g' now eq
-    rw [Others.read_ready h free (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
-      Others.read_ready h free reach₀ row.ready, eq]
+    rw [Others.read_ready (h.lands free (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior)))) now,
+      Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready, eq]
   obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns afterRow frames waits same
-  obtain ⟨owned₀, run₀⟩ := Others.owned_reached h free reach₀
-  have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
-  have ownedₙ := (Others.owned_reached h free reachₙ).1
+  obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
+  have owned₁ := (h.runsAt free (reach₀.tail (s := .strand s) step)).source
+  have ownedₙ := (h.runsAt free reachₙ).source
   have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
     ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 step⟩
   obtain ⟨live, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
@@ -70,11 +70,11 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have runₙ : RunningFrame (w.realized src env start received).code (w.realized src env start received).env n s
       under k := ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, at_, caller, atNode, last, called, enter, callee, ⟨_, bound⟩,
-    of_name, params, _⟩ := call_sides h owned₀ run₀ running stack row.row
+    of_name, params, _⟩ := call_sides h.static owned₀ run₀ running stack row.row
   have began := CallWrites.callee_act from_ pending mode stack row.row at_ caller atNode last called path ownedₙ
     returns.running frames waits
   -- The function the symbolic code declares, and its boundary.
-  have readyAt : g.point.caller = none := Others.ready_plain h free reach₀ row.ready
+  have readyAt : g.point.caller = none := Others.ready_plain (h.runsAt free reach₀) row.ready
   obtain ⟨calledName, enters, _⟩ := EntryCalls.row_begins h.accepts h.reads readyAt state
     (EntryRows.source_begins (ph := 0) readyAt (by exact fun no => no) row.row)
   have viewed : w.views.name fa = calledName := CalleeNames.entry_name h.callees h.declarations enter enters

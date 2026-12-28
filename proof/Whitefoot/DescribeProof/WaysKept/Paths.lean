@@ -93,25 +93,4 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
   rw [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some] at full
   exact full old
 
-/-- It suffices to keep the type at each selected place. The order and
-distinctness of a range belong to the capture itself. #2136 uses it for
-the references a caller keeps across a call. -/
-theorem referent_moves {ty : σ.Ty}
-    (keep : ∀ q el, (q, el) ∈ h.typedPlaces ty → ∀ a, ownedAt s q = some a → typedHeld σ (.owned a) el = true →
-      ∃ b, ownedAt t q = some b ∧ typedHeld σ (.owned b) el = true)
-    (there : ReferentThere σ s ty h) : ReferentThere σ t ty h := by
-  obtain ⟨w, at_, typed⟩ := there
-  cases h with
-  | owned => cases at_
-  | ref q ks =>
-    obtain ⟨b, found, fits⟩ := keep q ty List.mem_cons_self w at_ typed
-    exact ⟨b, found, fits⟩
-  | range base es ks =>
-    obtain ⟨unique, below, el, element, values⟩ := typed
-    refine ⟨projectRange t es, rfl, unique, below, el, element, fun q mem => ?_⟩
-    obtain ⟨a, ha, fa⟩ := values q mem
-    refine keep q el ?_ a ha fa
-    simp only [Held.typedPlaces, element, Option.toList_some, List.flatMap_singleton]
-    exact List.mem_map.mpr ⟨q, mem, rfl⟩
-
 end Kernel.WaysKept

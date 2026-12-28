@@ -153,7 +153,7 @@ theorem source_compared {R : Reader} {src : SourceProgram} {env : Env} {start : 
   obtain ⟨sig, entry, _⟩ := h.reads.entry fn passed.mem
   obtain ⟨v, hv, cov⟩ := passed.covers
   have given := return_args f.act bound.distinct (passed.arguments hv cov)
-  obtain ⟨arrived, kept⟩ := EntryRows.passed_arrived h free ex bound passed gives ready arrives first entry
+  obtain ⟨arrived, kept⟩ := EntryRows.passed_arrived (h.lands free ex) ex bound passed gives ready arrives first entry
     hv cov given (at_entry (info := info) (passed := args) f.act).2
   have checked := compared_from_entry h passed.mem entry passed.given passed.callee given arrived
     (apart (by simp) s f ready arrives first sig (.inl ⟨fn, passed.mem, point, entry⟩))

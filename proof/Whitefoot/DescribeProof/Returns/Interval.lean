@@ -22,7 +22,7 @@ private theorem handles_counted (h : DescribePremises w permits src env start re
     (free : RaceFreeRuns (R.started src start received) env) (m : Machine SourcePt) :
     ∀ u, PassesThrough (R.started src start received) env m u → HandlesCountedIn u := by
   intro u past
-  obtain ⟨own, run⟩ := Others.owned_reached h free past.1
+  obtain ⟨own, run⟩ := (h.runsAt free past.1).owned
   exact (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free)
     (h.ownership.walks free) (h.ownership.starts free) own run).elim StrandCount.Count.counted fun x => x.2.1
 
@@ -140,21 +140,21 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     rw [premises.run.1] at walk
     exact walk
   have reach := reaches j (Nat.le_of_lt (Nat.lt_trans after last))
-  obtain ⟨owned, run⟩ := Others.owned_reached h free reach
+  obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
   obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (R.started src start received) env (ms j) s strand g :=
     ⟨reach, live, row.running, pending, mode, rest, stack⟩
   obtain ⟨ci, cj, caller, callNode, ev, fa, ws, cb, boundary, here, body, atNode, final, called,
     enter, calleeBody, ⟨id, bindings⟩, ofName, layout, _⟩ :=
-    ClauseReads.call_sides h owned run running stack row.row
+    ClauseReads.call_sides h.static owned run running stack row.row
   have next := reaches (j + 1) (Nat.le_trans after (Nat.le_of_lt last))
-  have nextOwned := (Others.owned_reached h free next).1
+  have nextOwned := (h.runsAt free next).source
   have from_ : (w.realized src env start received).StepFrom (ms j) s strand (ms (j + 1)) :=
     ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
   obtain ⟨_, _, stackEnd, waits⟩ := frames
   have same := callee_act from_ pending mode stack row.row here body atNode final called path
-    (Others.owned_reached h free endFrame.1).1 endFrame.2.2.1 stackEnd waits
+    (h.runsAt free endFrame.1).source endFrame.2.2.1 stackEnd waits
   obtain ⟨_, begun, checked, clear, _⟩ :=
     call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode final called calleeBody
   obtain ⟨fn, i, site⟩ := source
@@ -165,9 +165,10 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   have node : AtNode (R.functions src) (w.realization src) k.point fn i f b := ⟨site, hf, hb⟩
   have F := CallTurns.of_begun (R := w.realized src env start received) premises
     (calls_untouched h free premises.run none_) standing
-    (Others.owned_reached h free (reaches p (Nat.le_refl _))).1
+    (h.runsAt free (reaches p (Nat.le_refl _))).source
     (SiteSteps.rows_local h.contexts.places free _) (fun t le => good_at h free (reaches t le))
-    running step begun direct (FormsProof.machine_plain h free next).store after last deep h.runs
+    running step begun direct (FormsProof.machine_plain h.static
+      (fun _ _ _ _ => SiteSteps.rows_local h.contexts.places free _) next).store after last deep h.runs
     waiting opens endFrame same node
   constructor
   · have callee := h.callees.calls g.point ci cj caller callNode ev fa ws here body atNode final called
@@ -195,7 +196,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
       exact begun.stored
     · intro name h' mem q hq
       rw [same]
-      exact (passed_roots begun checked path (Others.owned_reached h free endFrame.1).1
+      exact (passed_roots begun checked path (h.runsAt free endFrame.1).source
         endFrame.2.1 endFrame.2.2.1 clear mem q hq).1
     · rw [callee, ← eq]
       exact node

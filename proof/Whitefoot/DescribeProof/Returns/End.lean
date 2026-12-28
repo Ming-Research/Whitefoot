@@ -170,7 +170,7 @@ private theorem suspended_first (h : DescribePremises w permits src env start re
     intro other
     have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
     exact changed (record_kept (R := w.realized src env start received)
-      (owned_reached h free reach).1 row.running other away step live)
+      (h.runsAt free reach).source row.running other away step live)
   subst from_
   obtain ⟨_, st, found, _, due, mode, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
@@ -205,11 +205,11 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
   let saved := { g with point := resume }
   have good : ∀ y, Reaches (R.started src start received) env (Machine.start (R.started src start received)) y →
       (w.realized src env start received).Reached y ∧ (w.realized src env start received).AgreedRun y :=
-    fun _ reach => owned_reached h free reach
+    fun _ reach => (h.runsAt free reach).owned
   have reach := newest_reached ex
   have origin := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
-  have own : saved.act = f.readAct := (read_ready h free origin row.ready).symm.trans row.own
-  have back : f.act = saved.act := (read_ready h free reach ready).symm.trans own.symm
+  have own : saved.act = f.readAct := (read_ready (h.runsAt free origin).toLandsAt row.ready).symm.trans row.own
+  have back : f.act = saved.act := (read_ready (h.runsAt free reach).toLandsAt ready).symm.trans own.symm
   obtain ⟨x, sub, first⟩ := suspended_first h free ex ready arrives row
   have before : (x :: made :: earlier) <:+ prior := by
     rcases List.suffix_cons_iff.mp sub with eq | sub
@@ -232,7 +232,7 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
       intro y rest sub' size there
       have reached := newest_reached (execution_suffix _ y rest older sub')
       exact row.last y rest sub' (Nat.lt_trans (Nat.lt_succ_self _) size) _
-        ((read_ready h free reached there).trans own) there
+        ((read_ready (h.runsAt free reached).toLandsAt there).trans own) there
     obtain ⟨reached, run⟩ := good n (newest_reached older)
     rcases wait.step (direct n later (List.suffix_refl _)) reached run (good m reach).1 step ready.1 with still |
         ⟨_, taken, under, k, rest, store', events', rs, atRow, found, frames, ran⟩
@@ -267,14 +267,14 @@ theorem returning_turns (h : DescribePremises w permits src env start received)
       (∃ below rest, under.frames = k :: below :: rest ∧ below.act = g.act) ∧
       stepBy (R.started src start received) env n s = some (ms (later.length + 1)) ∧
       execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok out evs (.ret rs) := by
-  have direct := ClauseReads.direct_before h covered free so
+  have direct := ClauseReads.direct_before (h.lands free so.execution) covered so
   obtain ⟨n, later, under, k, rest, out, evs, rs, past, step, found, frames, ran, lt, ret⟩ :=
     callee_ends h free so.execution direct ready arrives row
   have same : ∀ y l, (y :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready y s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro y l there g' now eq
-    rw [read_ready h free (newest_reached (soFar_before so there).execution) now,
-      read_ready h free (newest_reached (soFar_before so row.before).execution) row.ready, eq]
+    rw [read_ready (h.lands free (soFar_before so there).execution) now,
+      read_ready (h.lands free (soFar_before so row.before).execution) row.ready, eq]
   obtain ⟨run, plain, first, last, finish, bound, _, call, path, deep⟩ :=
     call_turns so.execution direct row ret lt frames rfl same
   refine ⟨n, later, under, k, out, evs, rs, past,

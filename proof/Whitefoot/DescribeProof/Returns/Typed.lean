@@ -57,7 +57,7 @@ theorem fits_there (h : DescribePremises w permits src env start received) {s s'
     (same : ∀ p ∈ heldPlaces v, s'.get? p = s.get? p) (fit : selFitsExcept (R.cells src) s [] t v.sel? = true)
     (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) :
     ReferentThere (R.setting src) s' rty v := by
-  rcases ClauseReads.named_there h own same fit whole counted with
+  rcases ClauseReads.named_there h.static own same fit whole counted with
     ⟨p, ks, u, rfl, at_, typed⟩ | ⟨b, es, ks, rfl, nodup, under, held, _⟩
   · exact ⟨u, at_, typedHeld_of_typed h.laws typed⟩
   · exact ⟨_, rfl, nodup, under, held⟩
@@ -89,7 +89,7 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
   letI := R.bodyTypes src
   obtain ⟨counted, t, ts, own, targets, fits, shapes⟩ :=
     written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
-      (ClauseReads.direct_before h covered free so) row into state ends writes param referent given
+      (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given
   have places : heldPlaces v = ts := by
     cases v with
     | owned _ => cases targets
