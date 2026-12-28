@@ -1,4 +1,7 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.DescribeProof.Forms.Points
+import Whitefoot.DescribeProof.Headers.Carry
 import Whitefoot.DescribeProof.MeasuredEdges
 import Whitefoot.DescribeProof.MeasuredLoops
 
@@ -13,12 +16,54 @@ or the typing of measures.
 One valuation is carried. For each loop the activation is in, the evidence
 at the last visit of its header is kept with the valuation `u` chosen there
 and the stretch of the run since (`Reader.Since`), and the valuation carried
-now agrees with `u` on the state on entering the loop (`OpenLoop`). -/
+now agrees with `u` on the state on entering the loop (`Headers.Visits`). -/
 
 namespace Kernel.StateProof
 open Extend DescribeProof ReferentVersions
 
 variable {R : Reader} {src : SourceProgram}
+
+section HeaderPoints
+open DescribeProof.Formed
+
+private theorem header_class {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {code : Source}
+    {f : SourceFn} {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {y e : SPt} {acts : List (Act σ)} {info : HeaderInfo}
+    (mem : (y, .header e acts info) ∈ (buildFn prm sp code f settled).table) :
+    tagClass y.tag = 1 ∨ tagClass y.tag = 4 := by
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, _, mem⟩ | ⟨q, part, _, found, mem⟩ |
+    ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
+  · cases eq
+  · exact .inl (entryChain_class mem)
+  · cases eq
+  · rcases chainOf_kinds f (sp.localInvariant f) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
+  · rcases headerPart_point found mem with ⟨_, four, _⟩ | ⟨_, _, _, eq⟩
+    · exact .inr four
+    · cases eq
+  · rcases joined_form found with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [eq] at is <;> cases is
+  · cases eq
+  · cases eq
+
+/-- No machine stands at a loop's header, so other sources never change an
+arrival there. -/
+private theorem machine_no_header (reads : R.Reads src) (pt : SourcePt) {e : SPt}
+    {acts : List (Act (R.setting src))} {info : HeaderInfo}
+    (into : SymCode.into (R.symbolic src) (SPt.of pt) = .header e acts info) : False := by
+  have off : tagClass (SPt.of pt).tag = 0 ∨ tagClass (SPt.of pt).tag = 2 := by
+    unfold SPt.of
+    dsimp only
+    split
+    · exact .inr (by decide)
+    · exact .inl (by decide)
+  have mem := RootsLive.into_listed reads into (fun eq => by cases eq)
+  rw [symbolic_table] at mem
+  obtain ⟨f, hf, mem⟩ := List.mem_flatMap.mp mem
+  obtain ⟨_, table, _, _⟩ := part_nexts R src f
+  rw [table] at mem
+  obtain ⟨_, entry, _⟩ := reads.entry f hf
+  rcases header_class entry mem with c | c <;> rcases off with o | o <;> rw [o] at c <;> cases c
+
+end HeaderPoints
 
 /-- The same activation and execution, stopped at an earlier turn. -/
 abbrev MeasureHistory.cut (x : MeasureHistory R src) (k : Nat) (le : k ≤ x.n) : MeasureHistory R src :=
@@ -61,15 +106,6 @@ structure LoopRepeated {σ : StateSetting} (row : List RowEntry) (derive : State
   available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter s h a out)
   cuts : ∀ u, out u → CoversUnder σ s a u → HeaderCuts row enter s h nexts a u
 
-/-- The points `body q` inside the loop with header `q`. A run comes to one of
-them only from another or from the header, and goes back to the header only
-from one of them or from the header itself. This is of the code alone. -/
-structure LoopBodies {σ : StateSetting} (c : SrcCode σ) (body : SPt → SPt → Prop) : Prop where
-  entry : ∀ q p sig, SymCode.into c p = .entry sig → ¬ body q p
-  enters : ∀ q r p, body q r → (p ∈ (SymCode.into c r).incoming ∨ ∃ acts, (p, acts) ∈ SymCode.nextInputs c r) →
-    body q p ∨ p = q
-  again : ∀ q p acts, (p, acts) ∈ SymCode.nextInputs c q → body q p ∨ p = q
-
 /-- The facts of single edges that `MeasureSteps.measured` composes, each at
 an edge the trace took. `row` is the activation's effect row. What a further
 iteration keeps is asked of the visit any stretch since the header begins at. -/
@@ -110,115 +146,32 @@ structure MeasureSteps (x : MeasureHistory R src) (row : List RowEntry) : Prop w
         ActsSupport row x.act (callContinuation (R.setting src) (s.applyAll before) info) after a2
           (FromCall (s.applyAll before) info a1 a2 result.held args)
 
-/-- The evidence kept of a loop the activation is in, whose entering state is
-`enter`: the header at its last visit under the valuation `u` chosen there, the
-stretch since, and that `v` agrees with `u` on `enter`, whose nodes are all
-still in the state `s`. -/
-structure OpenLoop (x : MeasureHistory R src) (row : List RowEntry) (ms : List (Machine SourcePt)) (q : SPt)
-    (enter : State (R.setting src)) (h : HeaderInfo) (p : SPt) (a : ArrivalAt (R.setting src))
-    (prior : SValuation → Prop) (s : State (R.setting src)) (v : SValuation) : Prop where
-  nodes : ∀ n ∈ enter.nodes, n ∈ s.nodes
-  visit : ∃ visited prev last u first initial,
-    R.Since src x.strand x.act (· ≠ q) q visited prev last ms p a prior ∧
-    MeasuredHeader (R.derives src) enter h (MeasuredPoint.loopStates R src q) prev last u ∧
-    HeaderStart row enter u first initial ∧ KeepsInputs enter u v
+/-- What is kept of a visit of the loop's header `q` under the valuation `u`
+chosen there: the raw header, and the coverage kept from entering the loop. -/
+def HeaderSeen (R : Reader) (src : SourceProgram) (row : List RowEntry) (q : SPt) (a : ArrivalAt (R.setting src))
+    (prior : SValuation → Prop) (u : SValuation) : Prop :=
+  ∀ e acts h est, SymCode.into (R.symbolic src) q = .header e acts h →
+    stateAt (R.symbolic src) (R.derives src) e = some est →
+    ∃ first initial, MeasuredHeader (R.derives src) (est.applyAll acts) h (MeasuredPoint.loopStates R src q) a prior u ∧
+      HeaderStart row (est.applyAll acts) u first initial
 
 /-- The evidence the next edge takes, at one valuation: the point's, the
-contents of the parameters' versions, and that of each loop around it. -/
-structure MeasuredRun (x : MeasureHistory R src) (row : List RowEntry) (body : SPt → SPt → Prop) (p : SPt)
-    (a : ArrivalAt (R.setting src)) (prior : SValuation → Prop) (s : State (R.setting src)) (v : SValuation) :
-    Prop where
+contents of the parameters' versions, that of this visit where the point is a
+loop's header, and that of the last visit of each loop around it. -/
+structure MeasuredRun (x : MeasureHistory R src) (row : List RowEntry) (p : SPt) (a : ArrivalAt (R.setting src))
+    (prior : SValuation → Prop) (s : State (R.setting src)) (v : SValuation) : Prop where
   point : MeasuredPoint x p a prior s v
   values : AtFormals s v (ValueAt (R.setting src) row a.store)
-  loops : ∀ q e acts h est, SymCode.into (R.symbolic src) q = .header e acts h →
-    stateAt (R.symbolic src) (R.derives src) e = some est → (body q p ∨ p = q) →
-    OpenLoop x row x.turns q (est.applyAll acts) h p a prior s v
-  /-- A loop around `p` inside another keeps the nodes of the other's entering state. -/
-  nested : ∀ q e acts h est q' e' acts' h' est', SymCode.into (R.symbolic src) q = .header e acts h →
-    stateAt (R.symbolic src) (R.derives src) e = some est →
-    SymCode.into (R.symbolic src) q' = .header e' acts' h' →
-    stateAt (R.symbolic src) (R.derives src) e' = some est' → body q q' → (body q' p ∨ p = q') →
-    ∀ n ∈ (est.applyAll acts).nodes, n ∈ (est'.applyAll acts').nodes
+  seen : HeaderSeen R src row p a prior v
+  visits : Headers.Visits R src x.strand x.act (HeaderSeen R src row) x.turns p a prior v
 
-/-- The state on entering a loop is formed before any coverage is used. -/
-private theorem entering_wf (rules : MeasureRules R src) {q e : SPt} {acts : List (Act (R.setting src))}
-    {h : HeaderInfo} {est : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e acts h)
-    (enter : stateAt (R.symbolic src) (R.derives src) e = some est) : WF (est.applyAll acts) :=
-  wellFormed_iff.mp (Identities.acts_ok rules.laws acts est
-    (Formed.accepted_wellFormed R src rules.accepts rules.reads rules.laws e est enter)
-    ((acceptedTransfersFormed R src rules.accepts rules.reads rules.laws).header _ _ _ _ _ into enter)).2
+variable {x : MeasureHistory R src} {row : List RowEntry} {p : SPt} {a : ArrivalAt (R.setting src)}
+  {prior : SValuation → Prop}
 
-variable {x : MeasureHistory R src} {row : List RowEntry} {body : SPt → SPt → Prop} {p r : SPt}
-  {a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop} {s t : State (R.setting src)}
-  {v w : SValuation}
-
-/-- An edge to a point that is no loop's header stays in the loops it is in. -/
-private theorem MeasuredRun.goes (h : MeasuredRun x row body p a prior s v) (rules : MeasureRules R src)
-    (bodies : LoopBodies (R.symbolic src) body) (point : MeasuredPoint x r b out t w)
-    (values : AtFormals t w (ValueAt (R.setting src) row b.store)) (edge : EdgeKeeps s t v w)
-    (plain : ∀ e acts info, SymCode.into (R.symbolic src) r ≠ .header e acts info)
-    (inc : p ∈ (SymCode.into (R.symbolic src) r).incoming)
-    (goes : ∀ q visited prev last, r ≠ q →
-      R.Since src x.strand x.act (· ≠ q) q visited prev last x.turns p a prior →
-      R.Since src x.strand x.act (· ≠ q) q visited prev last x.turns r b out) :
-    MeasuredRun x row body r b out t w := by
-  have inside : ∀ {q e acts info}, SymCode.into (R.symbolic src) q = .header e acts info → (body q r ∨ r = q) →
-      r ≠ q ∧ (body q p ∨ p = q) := by
-    intro q e acts info into at_
-    have other : r ≠ q := by rintro rfl; exact plain _ _ _ into
-    exact ⟨other, bodies.enters q r p (at_.resolve_right other) (.inl inc)⟩
-  refine ⟨point, values, fun q e acts info est into enter at_ => ?_, ?_⟩
-  · obtain ⟨other, before⟩ := inside into at_
-    obtain ⟨nodes, visited, prev, last, u, first, initial, since, header, start, keep⟩ :=
-      h.loops q e acts info est into enter before
-    exact ⟨fun n hn => edge.nodes n (nodes n hn), visited, prev, last, u, first, initial,
-      goes q visited prev last other since, header, start, Identities.keeps_trans keep
-        (Identities.keeps_down (entering_wf rules into enter).wellFormed h.point.measured.wf.wellFormed nodes edge.keeps)⟩
-  · intro q e acts info est q' e' acts' info' est' into enter into' enter' within at_
-    exact h.nested q e acts info est q' e' acts' info' est' into enter into' enter' within (inside into' at_).2
-
-/-- An arrival at the header `r` opens its loop at the valuation chosen
-there, and stays in the loops around it. -/
-private theorem MeasuredRun.visits (h : MeasuredRun x row body p a prior s v) (rules : MeasureRules R src)
-    (bodies : LoopBodies (R.symbolic src) body) {e0 : SPt} {acts0 : List (Act (R.setting src))} {info0 : HeaderInfo}
-    {est0 : State (R.setting src)} (into0 : SymCode.into (R.symbolic src) r = .header e0 acts0 info0)
-    (enter0 : stateAt (R.symbolic src) (R.derives src) e0 = some est0)
-    (point : MeasuredPoint x r b out t w) (values : AtFormals t w (ValueAt (R.setting src) row b.store))
-    (nodes0 : ∀ n ∈ (est0.applyAll acts0).nodes, n ∈ t.nodes)
-    (inc : p ∈ (SymCode.into (R.symbolic src) r).incoming ∨ ∃ acts, (p, acts) ∈ SymCode.nextInputs (R.symbolic src) r)
-    (step : SymStep (R.symbolic src) (R.derives src) p a prior r b out) (run : R.Run src r b out)
-    {first : ArrivalAt (R.setting src)} {initial : SValuation}
-    (raw : MeasuredHeader (R.derives src) (est0.applyAll acts0) info0 (MeasuredPoint.loopStates R src r) b out w)
-    (start : HeaderStart row (est0.applyAll acts0) w first initial)
-    (inner : ∀ q e acts info est, SymCode.into (R.symbolic src) q = .header e acts info →
-      stateAt (R.symbolic src) (R.derives src) e = some est → body q r →
-      ∀ n ∈ (est.applyAll acts).nodes, n ∈ (est0.applyAll acts0).nodes)
-    (link : ∀ E : State (R.setting src), WF E → (∀ n ∈ E.nodes, n ∈ s.nodes) →
-      (∀ n ∈ E.nodes, n ∈ (est0.applyAll acts0).nodes) → KeepsInputs E v w) :
-    MeasuredRun x row body r b out t w := by
-  refine ⟨point, values, fun q e acts info est into enter at_ => ?_, ?_⟩
-  · by_cases same : r = q
-    · subst same
-      rw [into0] at into
-      cases into
-      obtain rfl := Option.some.inj (enter0.symm.trans enter)
-      exact ⟨nodes0, _, _, _, w, first, initial, .visit point.trace, raw, start, fun _ _ => rfl⟩
-    · have within := at_.resolve_right same
-      obtain ⟨nodes, visited, prev, last, u, first, initial, since, header, start, keep⟩ :=
-        h.loops q e acts info est into enter (bodies.enters q r p within inc)
-      have deep := inner q e acts info est into enter within
-      exact ⟨fun n hn => nodes0 n (deep n hn), visited, prev, last, u, first, initial,
-        .along _ _ _ _ _ _ _ since step run same, header, start,
-        Identities.keeps_trans keep (link _ (entering_wf rules into enter) nodes deep)⟩
-  · intro q e acts info est q' e' acts' info' est' into enter into' enter' within at_
-    by_cases same : r = q'
-    · subst same
-      rw [into0] at into'
-      cases into'
-      obtain rfl := Option.some.inj (enter0.symm.trans enter')
-      exact inner q e acts info est into enter within
-    · exact h.nested q e acts info est q' e' acts' info' est' into enter into' enter' within
-        (bodies.enters q' r p (at_.resolve_right same) inc)
+/-- No header is seen at a point of another kind. -/
+private theorem seen_other {b : ArrivalAt (R.setting src)} {w : SValuation}
+    (plain : ∀ e acts info, SymCode.into (R.symbolic src) p ≠ .header e acts info) : HeaderSeen R src row p b prior w :=
+  fun e acts info _ into _ => (plain e acts info into).elim
 
 private theorem traced_machine {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (trace : R.Traced src s act ms p a prior) :
@@ -234,9 +187,9 @@ private theorem traced_machine {s : StrandId} {act : ActId} {ms : List (Machine 
   | settles => exact List.cons_ne_nil _ _
 
 private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : MeasureRules R src)
-    (sound : DerivesSound (R.setting src) (R.derives src)) (bodies : LoopBodies (R.symbolic src) body)
+    (sound : DerivesSound (R.setting src) (R.derives src))
     (k : Nat) (le : k ≤ x.n) (trace : R.Traced src x.strand x.act (x.cut k le).turns p a prior) :
-    ∃ s v, MeasuredRun (x.cut k le) row body p a prior s v := by
+    ∃ s v, MeasuredRun (x.cut k le) row p a prior s v := by
   induction k using Nat.strongRecOn generalizing p a prior with
   | ind k past =>
     generalize eq : (x.cut k le).turns = ms at trace
@@ -244,76 +197,73 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : Measu
     | entry ms p sig a into arr atMachine begins =>
       subst eq
       obtain ⟨_, point, values⟩ := MeasuredPoint.entry (x := x.cut k le) rules into arr atMachine begins
-      have outside : ∀ {q e acts info}, SymCode.into (R.symbolic src) q = .header e acts info →
-          ¬ (body q p ∨ p = q) := by
-        rintro q e acts info header (within | rfl)
-        · exact bodies.entry _ _ _ into within
-        · rw [into] at header; cases header
-      exact ⟨_, _, point, values row, fun _ _ _ _ _ header _ at_ => (outside header at_).elim,
-        fun _ _ _ _ _ _ _ _ _ _ _ _ header _ _ at_ => (outside header at_).elim⟩
+      exact ⟨_, _, point, values row, seen_other (fun _ _ _ eq => by rw [into] at eq; cases eq),
+        Headers.visits_entry rules.reads into⟩
     | along ms p q a b prior after earlier step run ih =>
       subst eq
       obtain ⟨s, v, h⟩ := ih rfl
       have here := Reader.Traced.along _ _ _ _ _ _ _ earlier step run
       obtain ⟨acts, st, mid, out, found, taken, goes⟩ := FormsProof.arriving_of_step step
       obtain rfl := Option.some.inj (h.point.lookup.symm.trans found)
+      -- An edge that keeps the values of the state it leaves.
+      have on : ∀ {w}, KeepsInputs s v w → Headers.StepKeeps R src p q v w :=
+        fun keep => Headers.keeps_step h.point.lookup h.point.measured.wf.wellFormed keep
+      have carry_on : ∀ {w}, Headers.StepKeeps R src p q v w →
+          Headers.Visits R src x.strand x.act (HeaderSeen R src row) (x.cut k le).turns q b after w :=
+        fun keep => Headers.visits_edge rules.accepts rules.reads rules.laws earlier h.visits
+          (fun _ _ _ _ => h.seen) step run keep
       have support := steps.acts k _ _ _ _ ⟨le, earlier⟩ found _ _ _ taken _ _ _ goes ⟨le, here⟩
       cases goes with
       | step into =>
         obtain ⟨w, _, _, point, edge, values⟩ := h.point.step rules into taken
-        exact ⟨_, w, h.goes rules bodies point (values row h.values support) edge
-          (fun _ _ _ eq => by rw [into] at eq; cases eq) (by rw [into]; exact List.mem_singleton.2 rfl)
-          fun _ _ _ _ other since => .along _ _ _ _ _ _ _ since step run other⟩
+        exact ⟨_, w, point, values row h.values support,
+          seen_other (fun _ _ _ eq => by rw [into] at eq; cases eq), carry_on (on edge)⟩
       | join j fork inputs i into input =>
         obtain ⟨_, _, _, _, _, point, edge, _, _, values⟩ := h.point.joinEdge rules into input taken
-        exact ⟨_, _, h.goes rules bodies point (values row h.values support) edge
-          (fun _ _ _ eq => by rw [into] at eq; cases eq)
-          (by rw [into]; exact List.mem_map.2 ⟨_, List.mem_of_getElem? input, rfl⟩)
-          fun _ _ _ _ other since => .along _ _ _ _ _ _ _ since step run other⟩
+        exact ⟨_, _, point, values row h.values support,
+          seen_other (fun _ _ _ eq => by rw [into] at eq; cases eq), carry_on (on edge)⟩
       | invariant inv site into =>
         obtain ⟨apart, available, held⟩ := steps.invariant k _ _ _ _ ⟨le, earlier⟩ found _ _ _ taken _ _ _ into
           ⟨le, here⟩
         obtain ⟨_, _, _, _, _, point, edge, values⟩ := h.point.invariant rules sound into taken apart available held
           h.values support
-        exact ⟨_, _, h.goes rules bodies point values edge
-          (fun _ _ _ eq => by rw [into] at eq; cases eq) (by rw [into]; exact List.mem_singleton.2 rfl)
-          fun _ _ _ _ other since => .along _ _ _ _ _ _ _ since step run other⟩
+        exact ⟨_, _, point, values, seen_other (fun _ _ _ eq => by rw [into] at eq; cases eq), carry_on (on edge)⟩
       | headerEnter info into =>
         have fact := steps.enters k _ _ _ _ ⟨le, earlier⟩ found _ _ _ taken _ _ into ⟨le, here⟩
         obtain ⟨w, acted, _, carry, edge⟩ := h.point.headerActs (info := info) rules (.inl into) taken
         have values := carry h.values support
+        have wf := wellFormed_iff.mp (Headers.body_wf rules.accepts rules.reads rules.laws into found)
         obtain ⟨hist, start⟩ := LoopInput.first (nexts := MeasuredPoint.loopStates R src _) acted values fact.binder
           fact.summary fact.ends fact.batch fact.sources
         obtain ⟨z, raw, saved, point, kept, after⟩ := MeasuredPoint.headerEdge (x := x.cut k le) rules sound
           rules.accepts.headers into found here acted hist fact.available start values
           (fact.cuts w acted.input acted.covered)
-        have inc : p ∈ (SymCode.into (R.symbolic src) q).incoming := by rw [into]; exact List.mem_singleton.2 rfl
-        have all := edge.trans kept h.point.measured.wf acted.wf
-        refine ⟨_, z, h.visits rules bodies into found point after kept.nodes (.inl inc) step run raw saved ?_
-          fun E wf old _ => Identities.keeps_down wf.wellFormed h.point.measured.wf.wellFormed old all.keeps⟩
-        exact fun q' e acts' info' est into' enter within n hn =>
-          edge.nodes n ((h.loops q' e acts' info' est into' enter (bodies.enters q' _ _ within (.inl inc))).nodes n hn)
+        refine ⟨_, z, point, after, fun e' acts' h' est' into' enter => ?_,
+          carry_on (Headers.keeps_header h.point.lookup h.point.measured.wf.wellFormed into found wf.wellFormed edge kept)⟩
+        rw [into] at into'
+        cases into'
+        obtain rfl := Option.some.inj (found.symm.trans enter)
+        exact ⟨_, _, raw, saved⟩
       | headerNext e eacts info est into next entering =>
-        obtain ⟨old, visited, prev, last, u, first, initial, since, before, start, keep⟩ :=
-          h.loops _ _ _ _ _ into entering (bodies.again _ _ _ next)
+        obtain ⟨w, acted, _, carry, edge⟩ := h.point.headerActs (info := info) rules (.inr ⟨next, _, _, here⟩) taken
+        obtain ⟨visited, prev, last, u, since, seen, keep⟩ :=
+          Headers.visits_next rules.accepts rules.reads rules.laws h.visits into next entering (on edge)
+        obtain ⟨first, initial, before, start⟩ := seen _ _ _ _ into entering
         have fact := steps.repeats k _ _ _ _ ⟨le, earlier⟩ found _ _ _ taken _ _ _ _ _ into next entering ⟨le, here⟩
           visited prev last since
-        obtain ⟨w, acted, _, carry, edge⟩ :=
-          h.point.headerActs (info := info) rules (.inr ⟨next, _, _, here⟩) taken
         have values := carry h.values support
-        have wf := entering_wf rules into entering
+        have wf := wellFormed_iff.mp (Headers.body_wf rules.accepts rules.reads rules.laws into entering)
         obtain ⟨hist, start⟩ := before.next start wf acted (h.point.loopMember next) fact.unchanged fact.binder
-          fact.next fact.took fact.summary (Identities.keeps_trans keep
-            (Identities.keeps_down wf.wellFormed h.point.measured.wf.wellFormed old edge.keeps)) fact.batch fact.sources
+          fact.next fact.took fact.summary keep fact.batch fact.sources
         obtain ⟨z, raw, saved, point, kept, after⟩ := MeasuredPoint.headerEdge (x := x.cut k le) rules sound
           rules.accepts.headers into entering here acted hist fact.available start values
           (fact.cuts w acted.input acted.covered)
-        refine ⟨_, z, h.visits rules bodies into entering point after kept.nodes (.inr ⟨_, next⟩) step run raw saved
-          ?_ fun E wfE old deep => Identities.keeps_trans
-            (Identities.keeps_down wfE.wellFormed h.point.measured.wf.wellFormed old edge.keeps)
-            (Identities.keeps_down wfE.wellFormed wf.wellFormed deep kept.keeps)⟩
-        exact fun q' e' acts' info' est' into' enter within =>
-          h.nested q' e' acts' info' est' _ _ _ _ _ into' enter into entering within (bodies.again _ _ _ next)
+        refine ⟨_, z, point, after, fun e' acts' h' est' into' enter => ?_,
+          carry_on (Headers.keeps_header h.point.lookup h.point.measured.wf.wellFormed into entering wf.wellFormed edge kept)⟩
+        rw [into] at into'
+        cases into'
+        obtain rfl := Option.some.inj (entering.symm.trans enter)
+        exact ⟨_, _, raw, saved⟩
     | returned ms p q a b prior after a1 args a2 earlier back ended ih =>
       subst eq
       obtain ⟨s, v, h⟩ := ih rfl
@@ -322,9 +272,10 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : Measu
       obtain ⟨support, rest⟩ := steps.returned k _ _ _ _ ⟨le, earlier⟩ h.point.lookup _ _ _ _ _ _ back ended
         _ _ _ into
       obtain ⟨cuts, later⟩ := rest u params result arg.input arg.covered done
-      exact ⟨_, _, h.goes rules bodies point (values row h.values support cuts later) edge
-        (fun _ _ _ eq => by rw [into] at eq; cases eq) (by rw [into]; exact List.mem_singleton.2 rfl)
-        fun _ _ _ _ other since => .returned _ _ _ _ _ _ _ _ _ _ since back ended other⟩
+      exact ⟨_, _, point, values row h.values support cuts later,
+        seen_other (fun _ _ _ eq => by rw [into] at eq; cases eq),
+        Headers.visits_return rules.accepts rules.reads rules.laws earlier h.visits (fun _ _ _ _ => h.seen) back ended
+          (Headers.keeps_step h.point.lookup h.point.measured.wf.wellFormed edge)⟩
     | later m ms p a prior earlier ih =>
       cases k with
       | zero => exact absurd (List.cons.inj eq).2.symm (traced_machine earlier)
@@ -335,28 +286,25 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : Measu
             List.singleton_append, List.map_cons, List.cons.injEq] at eq
           exact eq.2
         obtain ⟨s, v, h⟩ := past j (Nat.lt_succ_self j) shorter (tail ▸ earlier)
-        refine ⟨s, v, h.point.later (x.cut (j + 1) le).run (x.cut (j + 1) le).noneTaken, h.values, ?_, h.nested⟩
-        intro q e acts info est into enter at_
-        obtain ⟨nodes, visited, prev, last, u, first, initial, since, rest⟩ := h.loops q e acts info est into enter at_
-        rw [tail] at since
-        refine ⟨nodes, visited, prev, last, u, first, initial, ?_, rest⟩
+        refine ⟨s, v, h.point.later (x.cut (j + 1) le).run (x.cut (j + 1) le).noneTaken, h.values, h.seen, ?_⟩
+        have visits := h.visits
+        rw [tail] at visits
         rw [eq]
-        exact .later _ _ _ _ _ since
+        exact Headers.visits_later visits _
     | settles m prior f a inputs earlier ready act settled valid took ih =>
       obtain ⟨s, v, h⟩ := ih eq
       obtain ⟨rfl, rfl⟩ := List.cons.inj eq
       obtain ⟨point, values⟩ := MeasuredPoint.settles rules h.point ready act rfl settled valid took
-      refine ⟨s, v, point, values row h.values, ?_, h.nested⟩
-      intro q e acts info est into enter at_
-      obtain ⟨nodes, visited, prev, last, u, first, initial, since, rest⟩ := h.loops q e acts info est into enter at_
-      exact ⟨nodes, visited, prev, last, u, first, initial, .settles _ _ _ _ _ since ready act settled valid took, rest⟩
+      refine ⟨s, v, point, values row h.values, seen_other (fun e acts info into => ?_),
+        Headers.visits_settles h.visits ready act settled valid took⟩
+      exact machine_no_header rules.reads f.point into
 
 /-- Every point the activation's trace reaches, up to the newest machine, has
 one valuation that covers the arrival and types what its plain facts
 measure. Read `MeasuredPoint.covered` only where no later edge follows. -/
 theorem MeasureSteps.measured (steps : MeasureSteps x row) (rules : MeasureRules R src)
-    (sound : DerivesSound (R.setting src) (R.derives src)) (bodies : LoopBodies (R.symbolic src) body)
-    (trace : R.Traced src x.strand x.act x.turns p a prior) : ∃ s v, MeasuredRun x row body p a prior s v :=
-  steps.at_turn rules sound bodies x.n (Nat.le_refl _) trace
+    (sound : DerivesSound (R.setting src) (R.derives src))
+    (trace : R.Traced src x.strand x.act x.turns p a prior) : ∃ s v, MeasuredRun x row p a prior s v :=
+  steps.at_turn rules sound x.n (Nat.le_refl _) trace
 
 end Kernel.StateProof

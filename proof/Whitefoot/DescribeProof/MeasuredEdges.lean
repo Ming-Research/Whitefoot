@@ -24,7 +24,7 @@ theorem invariant (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R sr
     let raw := t.localInvariant (R.derives src) inv site
     ∃ u w, ActInputs (R.setting src) s acts a b v u ∧ Measured t b out u ∧
       Measured raw b (FromInput t b out) w ∧ MeasuredPoint x q b (FromInput t b out) raw.readMeasures w ∧
-      EdgeKeeps s raw.readMeasures v w ∧ AtFormals raw.readMeasures w (ValueAt (R.setting src) row b.store) := by
+      KeepsInputs s v w ∧ AtFormals raw.readMeasures w (ValueAt (R.setting src) row b.store) := by
   have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
   have ok := forms.invariant _ _ _ _ _ _ edge h.lookup
   have shape := source_transfer_shape R src rules.reads q
@@ -36,9 +36,7 @@ theorem invariant (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R sr
   refine ⟨u,w,trace,mid,m,finish rules (.along _ _ _ _ _ _ _ h.trace
     (.invariant q p acts inv site s a b prior out edge h.lookup taken)
     (.invariant q p acts inv site s a b prior out edge h.lookup (traced_run h.trace) taken apart available held))
-    ?_ m,((EdgeKeeps.ofActs rules.laws trace h.measured.wf ok).trans
-      ⟨(localInvariantExtends _ _ rules.laws _ inv site mid.wf.wellFormed).1.1.1,keep⟩
-      h.measured.wf mid.wf).close rules.laws m.wf,
+    ?_ m,trace.keeps_after rules.laws h.measured.wf.wellFormed ok keep,
     values.invariant rules.laws mid.wf.wellFormed _ inv site keep⟩
   simp only [edge,transferRule,h.lookup,Option.map_some]
 
@@ -56,8 +54,7 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
       let t := callContinuation (R.setting src) (s.applyAll before) info
       Measured t a2 (FromCall (s.applyAll before) info a1 a2 result.held args) z ∧
       ActInputs (R.setting src) t after a2 b z w ∧ Measured (t.applyAll after) b out w ∧
-      MeasuredPoint x q b out (t.applyAll after).readMeasures w ∧
-      EdgeKeeps s (t.applyAll after).readMeasures v w ∧
+      MeasuredPoint x q b out (t.applyAll after).readMeasures w ∧ KeepsInputs s v w ∧
       ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s before a prior →
         ReturnCuts row (s.applyAll before) info u a1 a2 →
         ActsSupport row x.act t after a2 (FromCall (s.applyAll before) info a1 a2 result.held args) →
@@ -79,9 +76,9 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
       finish rules trace ?_ raw,?_,?_⟩
     · simp only [edge,transferRule,h.lookup,Option.map_some]
     · obtain ⟨adds,wf⟩ := callContinuation_wf rules.laws arg.wf ok
-      have back := EdgeKeeps.mk adds.nodes kept
-      exact ((EdgeKeeps.ofActs rules.laws left h.measured.wf pre).trans
-        (back.trans (EdgeKeeps.ofActs rules.laws right wf post) arg.wf wf) h.measured.wf arg.wf).close rules.laws raw.wf
+      exact left.keeps_after rules.laws h.measured.wf.wellFormed pre
+        (Identities.keeps_trans kept (Identities.keeps_down arg.wf.wellFormed wf.wellFormed adds.nodes
+          (right.keeps rules.laws wf.wellFormed post)))
     intro row start preSupport cuts postSupport
     have values := supply.values arg rules.laws ok done passed (argsBefore start preSupport) cuts
     exact (argsAfter values postSupport).measures rules.laws raw.wf.wellFormed
