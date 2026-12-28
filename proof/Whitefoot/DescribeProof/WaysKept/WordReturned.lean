@@ -37,10 +37,14 @@ private theorem unit_int {rest : Path} {b : Nat} {s : Bool} {z : Int} :
     Owned.unit.at? rest ≠ some (.int b s z) := by
   cases rest <;> simp [Owned.at?]
 
-private theorem word_int (law : LawfulCells tc) {w : Owned} (h : fitsF tc 1 tc.word w [] = true) :
+/-- A value of a descriptor word's type is a 64-bit integer. -/
+theorem word_int (law : LawfulCells tc) {n : Nat} {w : Owned} (h : fitsF tc n tc.word w [] = true) :
     w.isInt 64 false = true := by
   have prim := law.word_primitive
   have plain := law.primitive_not_handle _ prim
+  cases n with
+  | zero => simp [fitsF] at h
+  | succ n =>
   cases w with
   | int | float | unit => exact (law.word_scalar _).symm.trans (by simpa [fitsF, prim] using h)
   | agg | keyed | handle => simp [fitsF, prim, plain] at h
@@ -238,7 +242,8 @@ theorem step_or_word (cover : StepsCover σ tc placeTy) (law : LawfulCells tc) {
     simp only [el] at body
     by_cases keys : tc.variants T = [] ∧ (tc.keySet T && (tc.fields T).isEmpty) = true
     · obtain ⟨variants, keys⟩ := keys
-      simp only [variants, keys, ↓reduceIte, Bool.and_eq_true] at body
+      simp only [variants] at body
+      rw [if_pos (Bool.and_eq_true_iff.mp keys), Bool.and_eq_true] at body
       obtain ⟨_, _, _, rfl⟩ := only_int i ps w body.1 part
       obtain ⟨rfl, _⟩ := int_whole inside
       exact .inr (.inr fun m b d shape at_ => keySet_low law shape el variants keys (low rfl) at_)
@@ -246,8 +251,10 @@ theorem step_or_word (cover : StepsCover σ tc placeTy) (law : LawfulCells tc) {
         unfold partTy
         cases variants : tc.variants T with
         | nil =>
-          have no : (tc.keySet T && (tc.fields T).isEmpty) = false := Bool.eq_false_iff.2 fun yes => keys ⟨variants, yes⟩
-          simp only [variants, no, Bool.false_eq_true, ↓reduceIte] at body
+          have no : ¬ (tc.keySet T = true ∧ (tc.fields T).isEmpty = true) :=
+            fun yes => keys ⟨variants, Bool.and_eq_true_iff.mpr yes⟩
+          simp only [variants] at body
+          rw [if_neg no] at body
           exact partsFitF_ty 0 _ ps i w body part
         | cons vs more =>
           simp only [variants, Bool.and_eq_true] at body

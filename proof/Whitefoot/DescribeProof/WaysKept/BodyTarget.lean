@@ -156,6 +156,120 @@ theorem passed_place (h : DescribePremises w permits src env start received)
       List.mem_flatMap.mpr ⟨el, Option.mem_toList.mpr element, List.mem_map.mpr ⟨q, mem, rfl⟩⟩, type,
       (all q mem).fits, List.all_eq_true.mp found.2 q mem, .inl (all q mem).typed⟩
 
+/-- What the place `y` that a written argument names holds across a call to a function
+with a body. `store` is the store the calling row left and `last` the one the call ended
+in; `s` and `t` are those of the caller's arrivals.
+
+- `inA`: the place is in the set `A`, at the type `tp` its argument gives it.
+- `before`, `after`: the arrivals hold there what the machine did, `c` and then `d`.
+- `fits`, `fits'`: both are values of `U`, chapter 7's type of the place.
+- `typed`: a named constant, which keeps its value, a descriptor word, or a part of a
+  root, whose type `placeTy` knows. -/
+structure ArgumentPlace (R : Reader) (src : SourceProgram) (rt : Root → Option R.BodyTy)
+    (placeTy : (R.setting src).Ty → Option R.BodyTy) (store last s t : Store) (passed : List (String × Held))
+    (A : Place → (R.setting src).Ty → Prop) (y : Place) (tp : (R.setting src).Ty) (U : R.BodyTy) (c d : Owned) :
+    Prop where
+  inA : A y tp
+  own : R.ownType src tp = some U
+  passed : ∃ name arg, (name, arg) ∈ passed ∧ arg.targets = some (heldPlaces arg) ∧ y ∈ heldPlaces arg
+  before : ownedAt s y = some c
+  after : ownedAt t y = some d
+  row : store.get? y = some (.owned c)
+  ended : last.get? y = some (.owned d)
+  fits : fitsF (R.cells src) (c.size + 1) U c [] = true
+  fits' : fitsF (R.cells src) (d.size + 1) U d [] = true
+  typed : c = d ∨ U = (R.cells src).word ∨
+    (placeTy tp = some U ∧ RowEdit.addressTy (R.cells src) store rt y = some U)
+
+/-- **A place a call to a function with a body writes lies below one its argument names**,
+in the set `written` puts the places of the written arguments in. -/
+theorem argument_place (h : DescribePremises w permits src env start received)
+    (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
+    {s : StrandId} {act : ActId}
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
+    {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {k : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ends : CalleeEnds R src prior s act earlier k rs atEnd)
+    {q : SPt} {a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
+    (actual : R.BodyArguments src (SPt.of g.point) q a1 args store passed dests)
+    (kept : R.BodyStore src prior s earlier g (.call entry passed dests resume) store atEnd a2)
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : R.stateAt src (SPt.of g.point) = some st)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (places : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
+    {A : Place → (R.setting src).Ty → Prop}
+    (written : ∀ arg t rty, (R.setting src).referent t = some rty →
+      ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
+      ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
+    {x : String × Place} (hx : x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) :
+    ∃ y tp U c d, y.covers x.2 = true ∧ ArgumentPlace R src
+      ((w.realized src env start received).rootTy strand.frames store) placeTy store atEnd.store a1.store a2.store
+      passed A y tp U c d := by
+  obtain ⟨name, x⟩ := x
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
+  obtain ⟨_, _, well, _⟩ := call_continues know h.accepts into state
+  obtain ⟨sent, sentArgs, passedAt⟩ := actual.2 _ _ _ _ into state v admits covers
+  obtain ⟨e, he, region, writes, writing, ⟨y, hy, over⟩, _⟩ :=
+    written_region (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state) sentArgs hx
+  have param : (e.name, e.ty) ∈ info.ctx.params := by
+    rw [← sentArgs.1]
+    exact List.mem_map.mpr ⟨e, he, rfl⟩
+  obtain ⟨rty, referent⟩ : ∃ rty, (R.setting src).referent e.ty = some rty := by
+    rcases (sentArgs.2.2 e he).2 with ⟨_, _, _, eq, _⟩ | ⟨_, rty, _, _, _, refers, _⟩
+    · rw [eq] at hy
+      cases hy
+    · exact ⟨rty, refers⟩
+  have own : g.act = act := (Others.read_ready h free reach row.ready).symm.trans row.own
+  have ends' : CalleeEnds R src prior s g.act earlier k rs atEnd := by rw [own]; exact ends
+  obtain ⟨_, _, T, us, ownT, targets, fits, located⟩ := ClauseReads.compared_passed h know.formed free ex direct row
+    into state ends' (.inl ⟨region, writes⟩) param referent (passedAt e he)
+  have targets' : e.held.targets = some (heldPlaces e.held) := held_targets (List.mem_append_left _ hy)
+  obtain rfl : heldPlaces e.held = us := Option.some.inj (targets'.symm.trans targets)
+  obtain ⟨el, U, listed, ownU, fitCall, fitEnd, typed⟩ := passed_place h ownT fits located hy
+  have apartY : ∀ dest ∈ dests, store.get? dest = none → dest.overlaps y = false :=
+    fun dest hd gone => fits.taken dest hd gone y hy
+  have callY : a1.store.get? y = store.get? y := actual.1 y apartY
+  obtain ⟨endY, constY⟩ := body_end_store h free ex direct row kept (passedAt e he) targets' hy rfl apartY
+  obtain ⟨c, valC, shapeC⟩ := ClauseReads.fits_value fitCall
+  obtain ⟨d, valD, shapeD⟩ := ClauseReads.fits_value fitEnd
+  refine ⟨y, el, U, c, d, over, {
+    inA := written e.held e.ty rty referent x writing y el listed
+    own := ownU
+    passed := ⟨e.name, e.held, passedAt e he, targets', hy⟩
+    before := by
+      unfold ownedAt
+      rw [callY, valC]
+    after := by
+      unfold ownedAt
+      rw [endY, valD]
+    row := valC
+    ended := valD
+    fits := shapeC
+    fits' := shapeD
+    typed := ?_ }⟩
+  rcases typed with typed | word
+  · by_cases constant : ∃ n, y.root = .constant n
+    · have eq := constY constant
+      rw [valC, valD] at eq
+      cases eq
+      exact .inl rfl
+    have address := CallFill.address_of_typed (fun n eq => constant ⟨n, eq⟩) typed
+    have roots := DescribeProof.WaysKept.rootType_match (placeTy := placeTy)
+      (rt := (w.realized src env start received).rootTy strand.frames store) fun r s at_ =>
+        DescribeProof.WaysKept.root_typed places
+          (show stackRootTy (R.bodies src) w.nodeOf strand.frames store r = some s from at_)
+    obtain ⟨el', known, _⟩ := DescribeProof.WaysKept.addressTy_led places.steps roots address
+    obtain rfl := places.one el el' U ownU known
+    exact .inr (.inr ⟨known, address⟩)
+  · exact .inr (.inl word)
+
 open DescribeProof.HeldReferences DescribeProof.ReferencesSelect in
 /-- **A call to a function with a body keeps the target of a caller's reference
 that is still valid.** Steps lead from the aligned places to each storage on the way
@@ -241,26 +355,13 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     exact eq.symm
   obtain ⟨⟨name, x⟩, hx, hit⟩ := wrote
   change x.overlaps (p.below word) = true at hit
-  obtain ⟨sent, sentArgs, passedAt⟩ := actual.2 _ _ _ _ into state v admits covers
-  obtain ⟨e, he, region, writes, writing, ⟨y, hy, over⟩, _⟩ :=
-    written_region (wellFormed_iff.mp well) (ClauseReads.continuation_formed know.formed into state) sentArgs hx
-  have param : (e.name, e.ty) ∈ info.ctx.params := by
-    rw [← sentArgs.1]
-    exact List.mem_map.mpr ⟨e, he, rfl⟩
-  obtain ⟨rty, referent⟩ : ∃ rty, (R.setting src).referent e.ty = some rty := by
-    rcases (sentArgs.2.2 e he).2 with ⟨_, _, _, eq, _⟩ | ⟨_, rty, _, _, _, refers, _⟩
-    · rw [eq] at hy
-      cases hy
-    · exact ⟨rty, refers⟩
-  have own : g.act = act := (Others.read_ready h free reach row.ready).symm.trans row.own
-  have ends' : CalleeEnds R src prior s g.act earlier k rs atEnd := by rw [own]; exact ends
-  obtain ⟨_, _, T, us, ownT, targets, fits, located⟩ := ClauseReads.compared_passed h know.formed free ex direct row
-    into state ends' (.inl ⟨region, writes⟩) param referent (passedAt e he)
-  have targets' : e.held.targets = some (heldPlaces e.held) := held_targets (List.mem_append_left _ hy)
-  obtain rfl : heldPlaces e.held = us := Option.some.inj (targets'.symm.trans targets)
-  obtain ⟨el, U, listed, ownU, fitCall, fitEnd, typed⟩ := passed_place h ownT fits located hy
-  have atY : Reached (R.setting src) a1.store A y el :=
-    ⟨y, el, written e.held e.ty rty referent x writing y el listed, ledFrom_self _ _ _⟩
+  obtain ⟨y, el, U, c₀, d₀, over, at_⟩ :=
+    argument_place h know free ex direct row ends actual kept into state admits covers places written hx
+  have atY : Reached (R.setting src) a1.store A y el := ⟨y, el, at_.inA, ledFrom_self _ _ _⟩
+  have ownC := at_.before
+  have ownD := at_.after
+  have shapeC := at_.fits
+  have shapeD := at_.fits'
   -- The storage is at or below what the argument names.
   have aboveP : y.covers p = true := by
     have comparable : y.covers p = true ∨ p.covers y = true := by
@@ -275,19 +376,6 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     have off := led_beside_word h.laws element hw eq led
     rw [ov_apart_of_covers off over (ov_covers_refl _)] at hit
     cases hit
-  -- What the argument names, at the call and at the return.
-  have apartY : ∀ dest ∈ dests, store.get? dest = none → dest.overlaps y = false :=
-    fun dest hd gone => fits.taken dest hd gone y hy
-  have callY : a1.store.get? y = store.get? y := actual.1 y apartY
-  obtain ⟨endY, constY⟩ := body_end_store h free ex direct row kept (passedAt e he) targets' hy rfl apartY
-  obtain ⟨c₀, valC, shapeC⟩ := ClauseReads.fits_value fitCall
-  obtain ⟨d₀, valD, shapeD⟩ := ClauseReads.fits_value fitEnd
-  have ownC : ownedAt a1.store y = some c₀ := by
-    unfold ownedAt
-    rw [callY, valC]
-  have ownD : ownedAt a2.store y = some d₀ := by
-    unfold ownedAt
-    rw [endY, valD]
   obtain ⟨down, eqP, way⟩ := aligned_reached h.laws aligned y el p t atY reached aboveP
   subst eqP
   rw [tagsAt_owned ownC] at way
@@ -297,46 +385,37 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   have foundD : d₀.at? down = some d := by
     rw [owned_below, ownD, Option.bind_some] at right'
     exact right'
-  unfold fitsTy at shapeC shapeD
   obtain ⟨j, single⟩ : ∃ j, word = [j] := by
     rcases List.mem_append.mp hw with len | words
     · exact ⟨_, places.windows.len t c word (Option.mem_toList.mp len)⟩
     · rcases places.windows.support t c z word words with eq | eq <;> exact ⟨_, eq⟩
   subst single
-  rcases typed with typed | isWord
-  rotate_left
-  · subst isWord
-    cases down with
-    | nil =>
-      obtain rfl : c₀ = c := Option.some.inj ((StateProof.Writes.at_nil c₀).symm.trans foundC)
-      obtain rfl : d₀ = d := Option.some.inj ((StateProof.Writes.at_nil d₀).symm.trans foundD)
-      exact absurd ((word_whole law shapeC j []).trans (word_whole law shapeD j []).symm) diff
-    | cons x rest =>
-      rw [word_whole law shapeC] at foundC
-      cases foundC
-  by_cases constant : ∃ n, y.root = .constant n
-  · have eq := constY constant
-    rw [valC, valD] at eq
-    cases eq
-    obtain rfl := Option.some.inj (foundC.symm.trans foundD)
-    exact absurd rfl diff
-  have address := CallFill.address_of_typed (fun n eq => constant ⟨n, eq⟩) typed
-  have roots := DescribeProof.WaysKept.rootType_match (placeTy := placeTy)
-    (rt := (w.realized src env start received).rootTy strand.frames store) fun r s at_ =>
-      DescribeProof.WaysKept.root_typed places
-        (show stackRootTy (R.bodies src) w.nodeOf strand.frames store r = some s from at_)
-  obtain ⟨el', known, _⟩ := DescribeProof.WaysKept.addressTy_led places.steps roots address
-  obtain rfl := places.one el el' U ownU known
+  obtain ⟨known, address⟩ : placeTy el = some U ∧ RowEdit.addressTy (R.cells src) store
+      ((w.realized src env start received).rootTy strand.frames store) y = some U := by
+    rcases at_.typed with eq | isWord | part
+    · subst eq
+      obtain rfl := Option.some.inj (foundC.symm.trans foundD)
+      exact absurd rfl diff
+    · subst isWord
+      cases down with
+      | nil =>
+        obtain rfl : c₀ = c := Option.some.inj ((StateProof.Writes.at_nil c₀).symm.trans foundC)
+        obtain rfl : d₀ = d := Option.some.inj ((StateProof.Writes.at_nil d₀).symm.trans foundD)
+        exact absurd ((word_whole law shapeC j []).trans (word_whole law shapeD j []).symm) diff
+      | cons x rest =>
+        rw [word_whole law shapeC] at foundC
+        cases foundC
+    · exact part
   -- The storage's type and its shape at both.
   have getC : store.get? (y.below down) = some (.owned c) := by
-    rw [ov_get_path valC, foundC]
+    rw [ov_get_path at_.row, foundC]
     rfl
   have getD : atEnd.store.get? (y.below down) = some (.owned d) := by
-    rw [ov_get_path valD, foundD]
+    rw [ov_get_path at_.ended, foundD]
     rfl
-  have tagsY : tagsIn c₀ = tagsAt store y := (tagsAt_owned (by unfold ownedAt; rw [valC])).symm
+  have tagsY : tagsIn c₀ = tagsAt store y := (tagsAt_owned (by unfold ownedAt; rw [at_.row])).symm
   obtain ⟨V, knownV, addressV⟩ :=
-    led_address places.within law address fitCall way tagsY known address (ov_covers_refl y) ⟨c, getC⟩
+    led_address places.within law address (FitEdit.fit_of_get at_.row shapeC) way tagsY known address (ov_covers_refl y) ⟨c, getC⟩
   obtain ⟨V₁, _, knownV₁, fitC⟩ := led_fits places.within law way known shapeC foundC
   obtain rfl : V = V₁ := Option.some.inj (knownV.symm.trans knownV₁)
   have wayD : TypeLeads (R.setting src) (tagsIn d₀) el down t := by
@@ -413,9 +492,10 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
       unfold Store.holds
       rw [getC]
       rfl
+    obtain ⟨_, _, given, targets, hy⟩ := at_.passed
     have sameHead : RowKept.SameHead (store.get? ((y.below down).below [Layout.head]))
         (atEnd.store.get? ((y.below down).below [Layout.head])) :=
-      body_word h free ex direct row ends atRoot refers still (passedAt e he) targets' hy rfl holdsP storage above among
+      body_word h free ex direct row ends atRoot refers still given targets hy rfl holdsP storage above among
         (by decide) (by decide)
     rw [ov_get_path getC, ov_get_path getD, atC, atD, Option.map_some, Option.map_some] at sameHead
     have eq : zC = zD := by

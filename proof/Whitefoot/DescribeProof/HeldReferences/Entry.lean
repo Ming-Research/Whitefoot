@@ -53,7 +53,9 @@ theorem word_above_none (laws : StateLaws σ) (beside : WordsApart σ) {s : Stor
   refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_, type⟩
   intro u n eq le
   have paths : d.path ++ i :: rest = u.path ++ [n] := congrArg Place.path eq
-  have roots : d.root = u.root := congrArg Place.root eq
+  have roots : d.root = u.root := by
+    have same := congrArg Place.root eq
+    exact same
   cases rest with
   | nil =>
     have same := (List.append_inj' paths rfl).2

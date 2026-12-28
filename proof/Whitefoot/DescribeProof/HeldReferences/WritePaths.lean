@@ -172,7 +172,7 @@ theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
       · exact aligned_leads laws al.aligned spot reached above
       obtain rfl := Option.some.inj (formal.symm.trans other)
       exact False.elim (writes empty)
-    exact False.elim (writes (word off))
+    exact False.elim (writes (word off.beside))
   · intro g b hg hty
     obtain rfl := Option.some.inj (captured.symm.trans hg)
     obtain rfl := Option.some.inj (stand.typed.symm.trans hty)

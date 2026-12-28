@@ -6,30 +6,30 @@ import Whitefoot.DescribeProof.WaysKept.Returned
 # The outermost parts written below a caller's value [TYPE-12]
 
 The list of a call's writes can repeat a place or also name a place
-inside it. Only the outermost parts are needed to rebuild the value.
+inside it. Only the outermost parts are needed to rebuild the value. A part may lie
+above the write that changed it, as what a written argument names does, whose value
+after the call has its type as a whole.
 -/
 
 namespace Kernel.WaysKept
 
 open StateProof StateProof.CallWrites
 
-private def partsBelow (p : Place) (ws : List (String × Place)) : List Path :=
-  (ws.filter fun x => p.covers x.2).map fun x => x.2.path.drop p.path.length
+private def partsBelow (p : Place) (ws : List Place) : List Path :=
+  (ws.filter fun x => p.covers x).map fun x => x.path.drop p.path.length
 
-private theorem partsBelow_mem {p : Place} {ws : List (String × Place)} {q : Path} :
-    q ∈ partsBelow p ws ↔ ∃ name, (name, p.below q) ∈ ws := by
+private theorem partsBelow_mem {p : Place} {ws : List Place} {q : Path} : q ∈ partsBelow p ws ↔ p.below q ∈ ws := by
   constructor
   · intro mem
-    obtain ⟨⟨name, d⟩, hx, eq⟩ := List.mem_map.mp mem
+    obtain ⟨d, hx, eq⟩ := List.mem_map.mp mem
     obtain ⟨listed, over⟩ := List.mem_filter.mp hx
     obtain ⟨r, rfl⟩ := covers_split (show p.covers d = true from over)
     change (p.path ++ r).drop p.path.length = q at eq
     rw [List.drop_left] at eq
     subst r
-    exact ⟨name, listed⟩
-  · rintro ⟨name, mem⟩
-    exact List.mem_map.mpr ⟨(name, p.below q), List.mem_filter.mpr ⟨mem, ov_covers_below p q⟩,
-      List.drop_left⟩
+    exact listed
+  · intro mem
+    exact List.mem_map.mpr ⟨p.below q, List.mem_filter.mpr ⟨mem, ov_covers_below p q⟩, List.drop_left⟩
 
 private theorem outer_paths (ps : List Path) :
     ∃ qs : List Path, qs.Pairwise (fun p q => ¬ p <+: q ∧ ¬ q <+: p) ∧
@@ -53,42 +53,56 @@ private theorem outer_paths (ps : List Path) :
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
 
+/-- **A value changed only below typed parts keeps its type.** `parts` are the places
+`Y` below the value that a call's writes lie at or below: steps of the value's type
+lead to each, and what it holds after the call has that type. None is at or above the
+value itself. -/
 theorem returned_parts (laws : StateLaws σ) (returned : CallReturned σ st info v a b params result)
     {p : Place} {c d : Owned} {ty : σ.Ty} (left : ownedAt a.store p = some c)
-    (right : ownedAt b.store p = some d) (typed : σ.typed c ty = true)
-    (off : ∀ x ∈ callPlaces σ st info v a.store, x.2.covers p = false)
-    (parts : ∀ name q, (name, p.below q) ∈ callPlaces σ st info v a.store →
-      (∀ x ∈ callPlaces σ st info v a.store, x.2.covers (p.below q) = true → x.2 = p.below q) →
-      (c.at? q).isSome = true ∧ ∃ el w, TypeLeads σ (tagsIn c) ty q el ∧
-        d.at? q = some w ∧ σ.typed w el = true) : σ.typed d ty = true := by
-  let ws := callPlaces σ st info v a.store
+    (right : ownedAt b.store p = some d) (typed : σ.typed c ty = true) {Y : Place → Prop}
+    (cover : ∀ x ∈ callPlaces σ st info v a.store, ∃ y, Y y ∧ y.covers x.2 = true)
+    (off : ∀ y, Y y → y.covers p = false)
+    (parts : ∀ q, Y (p.below q) → (c.at? q).isSome = true ∧ ∃ el w, TypeLeads σ (tagsIn c) ty q el ∧
+      d.at? q = some w ∧ σ.typed w el = true) : σ.typed d ty = true := by
+  classical
+  let xs := callPlaces σ st info v a.store
+  let ws : List Place := xs.attach.map fun x => Classical.choose (cover x.1 x.2)
+  have made : ∀ w ∈ ws, Y w ∧ ∃ x ∈ xs, w.covers x.2 = true := by
+    intro w hw
+    obtain ⟨x, _, rfl⟩ := List.mem_map.mp hw
+    exact ⟨(Classical.choose_spec (cover x.1 x.2)).1, x.1, x.2, (Classical.choose_spec (cover x.1 x.2)).2⟩
+  have found : ∀ x ∈ xs, ∃ w ∈ ws, w.covers x.2 = true := fun x hx =>
+    ⟨Classical.choose (cover x hx), List.mem_map.mpr ⟨⟨x, hx⟩, List.mem_attach _ _, rfl⟩,
+      (Classical.choose_spec (cover x hx)).2⟩
   obtain ⟨qs, apart, outer, all⟩ := outer_paths (partsBelow p ws)
-  have below : ∀ x ∈ ws, x.2.overlaps p = true → ∃ r, x.2 = p.below r := by
-    intro x hx hit
-    rw [Place.overlaps, off x hx, Bool.false_or] at hit
+  have below : ∀ w ∈ ws, w.overlaps p = true → ∃ r, w = p.below r := by
+    intro w hw hit
+    rw [Place.overlaps, off w (made w hw).1, Bool.false_or] at hit
     exact covers_split hit
   refine replacements_typed laws typed qs apart ?_ ?_
   · intro q hq
     obtain ⟨mem, first⟩ := outer q hq
-    obtain ⟨name, written⟩ := partsBelow_mem.mp mem
-    have top : ∀ x ∈ ws, x.2.covers (p.below q) = true → x.2 = p.below q := by
-      rintro ⟨n, z⟩ hx over
-      obtain ⟨r, eq⟩ := below (n, z) hx (overlaps_of_common over (ov_covers_below p q))
-      change z = p.below r at eq
-      subst z
+    have listed := partsBelow_mem.mp mem
+    obtain ⟨isPart, x₀, hx₀, under⟩ := made _ listed
+    have top : ∀ w ∈ ws, w.covers (p.below q) = true → w = p.below q := by
+      intro w hw over
+      obtain ⟨r, eq⟩ := below w hw (overlaps_of_common over (ov_covers_below p q))
+      subst w
       have pre := (List.prefix_append_right_inj p.path).mp (ov_covers_iff.mp over).2
-      rw [first r (partsBelow_mem.mpr ⟨n, hx⟩) pre]
-    obtain ⟨present, good⟩ := parts name q written top
+      rw [first r (partsBelow_mem.mpr hw) pre]
+    obtain ⟨present, good⟩ := parts q isPart
     refine ⟨⟨?_, fun ne => ?_⟩, present, good⟩
     · intro y pre ne
       have above : (p.below y).covers (p.below q) = true :=
         ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj p.path).mpr pre⟩
-      have away : ∀ x ∈ ws, x.2.covers (p.below y) = false := by
+      have away : ∀ x ∈ xs, x.2.covers (p.below y) = false := by
         intro x hx
         refine Bool.eq_false_iff.mpr fun over => ?_
-        rw [top x hx (ov_covers_trans over above)] at over
-        exact ne (List.append_cancel_left (congrArg Place.path (covers_antisymm above over)))
-      obtain ⟨hp, tag, ps, ts, l, r, len⟩ := aggregate_unwritten returned away ⟨_, written, above⟩
+        obtain ⟨w, hw, up⟩ := found x hx
+        have down := ov_covers_trans up over
+        rw [top w hw (ov_covers_trans down above)] at down
+        exact ne (List.append_cancel_left (congrArg Place.path (covers_antisymm above down)))
+      obtain ⟨hp, tag, ps, ts, l, r, len⟩ := aggregate_unwritten returned away ⟨x₀, hx₀, ov_covers_trans above under⟩
       unfold Place.below at l r
       rw [ownedAt_suffix, left, Option.bind_some] at l
       rw [ownedAt_suffix, right, Option.bind_some] at r
@@ -97,14 +111,15 @@ theorem returned_parts (laws : StateLaws σ) (returned : CallReturned σ st info
       exact setAt_of_at ne hw
   · intro y away
     have same := held_unwritten (p := p.below y) returned (by
-      rintro ⟨name, z⟩ hx
-      cases hit : z.overlaps p with
+      intro x hx
+      obtain ⟨w, hw, up⟩ := found x hx
+      refine ov_apart_of_covers (x := w) (y := p.below y) ?_ up (ov_covers_refl _)
+      cases hit : w.overlaps p with
       | false => exact ov_apart_of_covers hit (ov_covers_refl _) (ov_covers_below _ _)
       | true =>
-        obtain ⟨r, eq⟩ := below (name, z) hx hit
-        change z = p.below r at eq
-        subst z
-        obtain ⟨q, hq, pre⟩ := all r (partsBelow_mem.mpr ⟨name, hx⟩)
+        obtain ⟨r, eq⟩ := below w hw hit
+        subst w
+        obtain ⟨q, hq, pre⟩ := all r (partsBelow_mem.mpr hw)
         obtain ⟨no, nor⟩ := away q hq
         apply ov_overlaps_false
         intro _

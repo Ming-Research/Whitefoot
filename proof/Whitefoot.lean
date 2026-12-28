@@ -1890,15 +1890,14 @@ import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
-import Whitefoot.DescribeProof.WaysKept.Addresses
 import Whitefoot.DescribeProof.WaysKept.Arguments
 import Whitefoot.DescribeProof.WaysKept.BelowArgument
+import Whitefoot.DescribeProof.WaysKept.BodyReferent
 import Whitefoot.DescribeProof.WaysKept.BodyTarget
 import Whitefoot.DescribeProof.WaysKept.Bridge
 import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.CallWords
-import Whitefoot.DescribeProof.WaysKept.CallerContents
 import Whitefoot.DescribeProof.WaysKept.CallerTarget
 import Whitefoot.DescribeProof.WaysKept.ContainerTypes
 import Whitefoot.DescribeProof.WaysKept.Enters

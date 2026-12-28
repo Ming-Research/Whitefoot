@@ -90,8 +90,10 @@ theorem host_referent (h : DescribePremises w permits src env start received)
       exact good
   have off : ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, x.2.covers z = false :=
     fun x hx => Bool.eq_false_iff.mpr fun over => hit ⟨x, hx, over⟩
-  refine returned_parts h.laws returned left right old off ?_
-  intro label r hx _
+  refine returned_parts h.laws returned left right old
+    (Y := fun y => ∃ label, (label, y) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store)
+    (fun x hx => ⟨x.2, ⟨x.1, hx⟩, ov_covers_refl _⟩) (fun y ⟨label, hy⟩ => off _ hy) ?_
+  rintro r ⟨label, hx⟩
   have over := ov_covers_below z r
   have at1 : ownedAt a1.store (z.below r) = c.at? r := by
     unfold Place.below
