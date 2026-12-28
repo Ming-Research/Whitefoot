@@ -235,8 +235,9 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
     st into at_ v hv covers root ver h mem place holds valid1 valid2 content
   exact ⟨target, there, fun z hz d over ne => tagAt_of_heads (heads z hz d over ne)⟩
 
-/-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
-of the store, and so takes no statement of what a row's acts are: those rest on
+/-- Each execution keeps the ways to what its valid references select. The proof
+(`waysKept`) is of the machine's own steps, from chapter 7's typing of the store,
+and takes no statement of what a row's acts are: those rest on
 `ReferencesSelect`, which takes this. -/
 def WaysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays

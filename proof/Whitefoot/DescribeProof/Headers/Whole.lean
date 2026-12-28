@@ -4,7 +4,7 @@ import Whitefoot.HeaderStatements
 # The parts give the statement about joins and headers (part L8, #2020)
 
 `JoinsAndHeaders` from `JoinsAndEntries` and `LoopsGoOn`
-(`HeaderStatements.lean`). Of what they take it leaves open `WaysKept`,
+(`HeaderStatements.lean`). It takes what they do: `WaysKept`,
 `ReferencesSelect`, `ReferentsTyped`, `HeadersLedAlike`, `SavedPlacesNamed` and
 `HeaderPartsFollow`.
 -/
