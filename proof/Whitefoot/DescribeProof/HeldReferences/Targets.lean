@@ -141,7 +141,7 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
         | some g =>
         rw [hc] at runs
         cases g with
-        | owned _ => simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_
+        | owned _ => simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] at at_
         | ref q' ks' =>
           have was : ((pathTy σ sourceTy way).any (σ.sameTy target) &&
               selectedPlace σ s (contentIndex (evalAll σ v st)) sourceTy (.ref q' ks') way == some q &&
