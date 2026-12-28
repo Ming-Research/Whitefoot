@@ -1,0 +1,105 @@
+import Fixtures.ReturnedWrites
+import Fixtures.SuppliedCallEnds
+
+/-!
+# Where an update writes the result a host call gives
+
+`HostCallsWriteBack` (`Whitefoot/EntryReturnStatements.lean`) says of an in-place
+update by a host function what `CallsWriteBack` says of one by a function with a
+body: the act after the call writes at the place the row located and its control
+carries (`WritesBackAt`), and the result has the type there (`Act.WritesTyped`).
+The programs here are run, and both are checked at the machine in which the
+host has written through the call's arguments and the result is still to be
+written (`HostWrote`). `ReturnedWrites.updateAt` decides the two.
+
+- `updating`: calls that do not wait, of a field and of a whole binding.
+- `field`, `element`, `reference`: a call that waits and writes beside its
+  target: another field, another element of the target's window, and another
+  field behind the reference the target is reached through.
+
+Each is refused where the control carries another place, and for that alone.
+-/
+
+namespace HostWriteBack
+
+open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
+
+private def u8 : Ty := .int 8 false
+private def pairOwn : List (String × Decl) := [("Pair", record [("low", u8), ("high", u8)])]
+private def pairDecl : List String := ["struct Pair {", "  low: u8;", "  high: u8;", "}", ""]
+
+/-- The host gives 7 and writes 50 through its reference. -/
+private def settled : Env := ends 0 57 [codeV 7] [.owned (codeV 50)]
+
+def field : Prog where
+  what := "a waiting update of a field"
+  text := FirstCaseCorners.textOf (pairDecl ++ mainOf ["  let pair = Pair(low: 3_u8, high: 4_u8);",
+    "  set pair.high = std::probe::settle(old: pair.high, into: &pair.low);",
+    "  let s = pair.low +wrap pair.high;", exits "s"] " waits")
+  env := settled
+  own := pairOwn
+  tys := [("pair", .owned (ownTy "Pair")), ("s", .owned u8)]
+
+def element : Prog where
+  what := "a waiting update of an element"
+  text := FirstCaseCorners.textOf (mainOf ["  let v = slots_new::<u8, 2>();", "  place_back(window: &v, value: 3_u8);",
+    "  place_back(window: &v, value: 4_u8);",
+    "  set v[0_u64] = std::probe::settle(old: v[0_u64], into: &v[1_u64]);",
+    "  let s = v[0_u64] +wrap v[1_u64];", exits "s"] " waits")
+  picks := [("slots_new", [u8], [.lit 2]), ("place_back", [slots2, u8], []), ("place_back", [slots2, u8], [])]
+  env := settled
+  tys := [("v", .owned slots2), ("s", .owned u8)]
+
+def reference : Prog where
+  what := "a waiting update through a reference"
+  text := FirstCaseCorners.textOf (pairDecl ++ mainOf ["  let pair = Pair(low: 3_u8, high: 4_u8);", "  let r = &pair;",
+    "  set r^.high = std::probe::settle(old: r^.high, into: &r^.low);",
+    "  let s = pair.low +wrap pair.high;", exits "s"] " waits")
+  env := settled
+  own := pairOwn
+  tys := [("pair", .owned (ownTy "Pair")), ("r", .ref (.one (ownTy "Pair"))), ("s", .owned u8)]
+
+def immediate : Prog := (forms.find? (·.what == "in-place updates by host functions")).getD { what := "", text := "" }
+
+/-- The updates by host functions of the run of a linked program, with the place
+of the control changed by `saved`. -/
+def updates (p : Prog) (saved : Place → Place := id) : List Update :=
+  p.linked.toList.flatMap fun l =>
+    let F := p.facts l (p.sym l)
+    let history : StatementInstances.HistoryOf p.setting := fun act place content (t : ValidityDigest) =>
+      (ArrivalMoments.eventsOf act place content).foldl ValidityDigest.step t
+    let ks := p.carried_ l F.sym (p.run l)
+    updatesIn F history ks
+      (fun m g => match rowOf l m [] g with
+        | some (.ok _ _ (.host _ _ _ q _ _)) => some q
+        | _ => none)
+      (fun act later => do
+        let made := (← ks[ks.length - later.length - 1]?).prev
+        let g ← StatementInstances.atPoint made
+        guard (g.act == act)
+        let some (.ok store events (.host ..)) := rowOf l made [] g | none
+        let size := (made.afterRow [] store events).trace.size
+        let call ← (SuppliedCallEnds.endsOf p l).find? fun c => c.kind.startsWith "host" && c.after.trace.size == size
+        let [atEnd] := call.ends | none
+        let .owned v := p.env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls | none
+        return ([v], atEnd)) saved
+
+private def held (pos : SPos) : Update := { pos, place := true, valid := true, typed := true, regions := true }
+
+/-- The place beside the target: the first field, or the element the host writes. -/
+private def low (q : Place) : Place := { q with path := [0] }
+
+#eval report "updates by a host function that waits" [field, element, reference]
+#eval StartedArguments.expect "updates by host functions that do not wait" (updates immediate) [held [2], held [3]]
+#eval StartedArguments.expect "a waiting update of a field" (updates field) [held [1]]
+#eval StartedArguments.expect "a waiting update of an element" (updates element) [held [3]]
+#eval StartedArguments.expect "a waiting update through a reference" (updates reference) [held [2]]
+
+-- The control carries another place, for the element the one the host writes:
+-- only the place is refused.
+#eval StartedArguments.expect "a result written beside the target"
+  ([updates immediate low, updates field low, updates element Appending.nextSlot, updates reference low].map fun us =>
+    us.map fun u => (u.place, u.valid, u.typed))
+  [[(false, true, true), (false, true, true)], [(false, true, true)], [(false, true, true)], [(false, true, true)]]
+
+end HostWriteBack

@@ -449,6 +449,7 @@ import Fixtures.JoinHistories
 import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
 import Fixtures.ReturnedWrites
+import Fixtures.HostWriteBack
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews

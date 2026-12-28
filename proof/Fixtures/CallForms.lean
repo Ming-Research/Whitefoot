@@ -44,12 +44,13 @@ private def hostFn (name : String) (params : List (BoundaryParam Ty)) (results :
                   row := reads.map (fun x => { cat := .reads, root := x, steps := [] }) ++
                     writes.map (fun x => { cat := .writes, root := x, steps := [] }) } }
 
-/-- The boundaries of appendix B's functions the programs call, and seven
+/-- The boundaries of appendix B's functions the programs call, and eight
 functions of no module: one whose three results and write no other has, one
 that writes through one of its two references and does not wait, one that
-gives the value `exit_now` takes, two that return their first argument's
-type, as an in-place update's callee does [OP-12], one whose outcome a
-propagation takes [ERR-3], and one that gives a condition. -/
+gives the value `exit_now` takes, three that return their first argument's
+type, as an in-place update's callee does [OP-12], one of which waits and
+writes through a reference beside it, one whose outcome a propagation takes
+[ERR-3], and one that gives a condition. -/
 def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::process::exit_status" [⟨"code", .owned, u8⟩] [statusTy],
   hostFn "std::process::exit_share" [⟨"exit", .ref, exitTy⟩] [exitTy] (reads := ["exit"]),
@@ -74,6 +75,7 @@ def hostFns : List (Fn Ty RelClause) := [
     (writes := ["into"]) (waits := true),
   hostFn "std::probe::below" [⟨"value", .owned, u8⟩, ⟨"by", .owned, u8⟩] [Ty.bool],
   hostFn "std::probe::step" [⟨"value", .owned, u8⟩, ⟨"by", .owned, u8⟩] [u8],
+  hostFn "std::probe::settle" [⟨"old", .owned, u8⟩, ⟨"into", .ref, u8⟩] [u8] (writes := ["into"]) (waits := true),
   hostFn "std::probe::renew" [⟨"ticket", .owned, .named (.program Kernel.bundleModule "Ticket") [] [] []⟩, ⟨"by", .owned, u8⟩]
     [.named (.program Kernel.bundleModule "Ticket") [] [] []]]
 
