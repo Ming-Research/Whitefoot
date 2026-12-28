@@ -260,8 +260,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       ⟨List.isEmpty_iff.1 noCond, Option.isNone_iff_eq_none.1 noChoice⟩
     rw [some_]
     refine NamesHeld.sliced (y := S.canon ref) wt hasT member cap (names.weaken ?_ fun _ h => h) ?_ _ _
-    · rw [Locations.locations_in u wf wt q.adds.nodes has]
-      refine List.Subset.trans ?_ (List.Subset.of_eq (Locations.locations_in tg wf wt q.adds.nodes has).symm)
+    · rw [Locations.locations_in u wf wt q.adds.nodes has, Locations.locations_in tg wf wt q.adds.nodes has]
       refine Locations.filtered_mono (f := State.onTargetPath u) (g := State.onTargetPath tg) wf has fun x ok => ?_
       simp only [State.onTargetPath, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem,
         fixedU.1, fixedU.2] at ok ⊢

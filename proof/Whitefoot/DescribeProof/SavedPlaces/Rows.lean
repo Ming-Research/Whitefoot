@@ -176,7 +176,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
   rw [← memo] at content names
   rw [← place] at names
   obtain ⟨y, now, type, held⟩ := valued_named laws wf formed cover back after keeps inputs hroot there tags post
-    (fun z _ _ _ h s hs => leads_on h mem known at_ still listed sel content hs) names
+    (fun z _ _ _ h s hs => Kernel.StateProof.NamedPlaces.leads_on h mem known at_ still listed sel content hs) names
   have hy : V.has y = true := has_of_isVer (wf_rootVer wv (t.root, y) (mem_of_lookup _ now))
   refine ⟨y, (q.rootVer t.root).trans now, (tyOf_cases wv wu q.adds.nodes (.inl hy)).trans type, ?_⟩
   have value : contentValue (evalAll σ w U) y = contentValue (evalAll σ w V) y := by
