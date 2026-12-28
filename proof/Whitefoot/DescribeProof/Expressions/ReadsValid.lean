@@ -386,7 +386,7 @@ theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
   obtain ⟨ready, parts, named, t, ty, _⟩ := pop_ready I.judged
-  have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc T.matched).1.trans write)
+  have kind : sa.kind ≠ .write := fun write => R.kind ((matched_kind T.matched).1.trans write)
   have whole := (pop_shape (c := d.context) (a := d.after pre) (x := y) ty d.widths _).symm.trans eq
   rcases resolve_split ready parts named (l₀ := []) rfl (by simp) whole (R.handles I owned eq count T) with
     done | ⟨l, before, rest⟩
@@ -440,8 +440,8 @@ theorem read_valid (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h) :
     HoldsValid d x h := by
-  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-  have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+  obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+  have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
     nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
   rw [Nat.zero_add] at inside
