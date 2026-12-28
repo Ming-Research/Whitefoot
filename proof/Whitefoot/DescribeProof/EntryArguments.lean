@@ -374,8 +374,10 @@ theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references 
     (passed : RowsPassArguments) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (writes : CallWritesApart) (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (back : CallsWriteBack)
-    (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) : EntriesAndReturns :=
+    (inPlace : InPlaceCallsDescribed) (hostBack : HostCallsWriteBack) (targets : ReferentsTyped)
+    (alike : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (written : EveryDescribed WritesTake)
+    (expressions : ExpressionsTakeActs) (started : StartedCallsPrecede) : EntriesAndReturns :=
   entriesAndReturns ways references passed entryArgumentsApart suppliedReads closed entriesDescribed writes store
-    guarantees windows back inPlace started
+    guarantees windows back inPlace hostBack targets alike keys written expressions started
 
 end Kernel

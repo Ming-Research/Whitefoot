@@ -318,7 +318,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
               host s f ready arrives made earlier g strand store_ events fn passed waits dest writes next callRow call'
             obtain ⟨closed, st, a1, args, at_, given⟩ :=
               argued rfl start before info after into
-            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
+            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ follow slots given
             exact ⟨start, before, info, after, into,
               reached_after known reads callRow at_ (fun _ => given) kept
                 (fun _ _ _ _ no => by cases no) goes (placesOf closed) tookOf⟩
@@ -329,7 +329,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
                 (fun fn passed waits dest writes next e => hosted ⟨fn, passed, waits, dest, writes, next, e⟩) call'
             obtain ⟨closed, st, a1, args, at_, given⟩ :=
               argued evaluates start before info after into
-            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
+            obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ follow slots given
             exact ⟨start, before, info, after, into,
               reached_after known reads callRow at_ (fun _ => given) kept
                 (fun entry passed dests resume e => absurd ⟨entry, passed, dests, resume, e⟩ body) goes (placesOf closed) tookOf⟩
@@ -356,6 +356,29 @@ theorem returnGives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 end DescribeProof
 
+/-- The calls that enter no body, from those a row makes in place and those of
+the host. -/
+theorem inPlaceCallsDescribed_of (rows : RowCallsDescribed) (hosts : HostCallsDescribed) : InPlaceCallsDescribed := by
+  intro suppliedReads back known alike keys written expressions writes covered formed typed others taken ways references
+    reads R w permits src env start received h free m prior so
+  exact ⟨rows known alike keys written expressions writes covered formed typed others taken ways references reads R w
+      permits src env start received h free m prior so,
+    hosts suppliedReads back writes covered formed typed others taken ways references reads R w permits src env start
+      received h free m prior so⟩
+
+/-- `CalleesGuarantee` has what a row that returns the result of a call it made
+in place needs: the end of the code there, from the premises it takes. -/
+theorem returned_in_place (inPlace : OfCalls BodilessCallDescribed) (writes : CallWritesApart) :
+    OfEntries fun R src env start m prior =>
+      R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+        PassesCall (R.symbolic src) (SPt.of f.point) →
+        ∀ store events rs,
+          execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
+          R.EndsAt src m prior s f rs (m.afterRow s store events) := by
+  intro covered formed typed others rows ways references reads R w permits src env start received h free m prior so
+  exact (inPlace writes covered formed typed others rows ways references reads R w permits src env start received h free
+    m prior so).1.ends
+
 /-- What returned calls guarantee, from what their callees guarantee, the way on
 from the return, and that a join is in the reach of its start. -/
 theorem returnsGiveGuarantees (passed : RowsPassArguments) (apart : EntryArgumentsApart)
@@ -378,16 +401,20 @@ open DescribeProof in
 from what other roots read, that the ways to what references select are kept,
 the target each reference selects, what a row passes the function it enters and
 that those arguments are apart, what the definitions the build supplies are given
-and give back, and what the code has of the calls that are started. -/
+and give back, what the walks and the writes in the middle of a row take, and
+what the code has of the calls that are started. -/
 theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (passed : RowsPassArguments)
     (apart : EntryArgumentsApart) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (entries : EntriesDescribed) (writes : CallWritesApart)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (back : CallsWriteBack)
-    (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) : EntriesAndReturns := by
+    (inPlace : InPlaceCallsDescribed) (hostBack : HostCallsWriteBack) (targets : ReferentsTyped)
+    (alike : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (written : EveryDescribed WritesTake)
+    (expressions : ExpressionsTakeActs) (started : StartedCallsPrecede) : EntriesAndReturns := by
   intro covered formed typed others rows reads parts R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h
   have ways := ways covered formed typed
+  have inPlace := inPlace suppliedReads hostBack targets alike keys written expressions
   exact entersAndReturns h free known so (reads covered formed R w permits src env start received h free m prior so)
     (fun p a inputs run => by
       obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound
@@ -400,9 +427,9 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
       so)
     (guarantees returnedReferencesValid suppliedReads closed inPlace parts windows back writes covered formed typed others rows
       ways references reads R w permits src env start received h free m prior so)
-    (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h
+    (inPlace writes covered formed typed others rows ways references reads R w permits src env start received h
       free m prior so).1
-    (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h
+    (inPlace writes covered formed typed others rows ways references reads R w permits src env start received h
       free m prior so).2
 
 end Kernel
