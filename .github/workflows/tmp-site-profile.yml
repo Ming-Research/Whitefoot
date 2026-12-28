@@ -10,7 +10,7 @@ jobs:
   profile:
     name: profile (${{ matrix.side }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -70,7 +70,7 @@ jobs:
           grep -rhE 'Site|Nested|MemberProbe|Accumul|RowReasons|DerivedSites|FormedRef|KeptFacts' proof/whitefoot-times | head -60 || true
       - name: Bring the build up to date
         working-directory: proof
-        run: WHITEFOOT_CHECK_TIMEOUT=1800 perl ../.github/run-check.pl profile-prepare lake build +Fixtures.AccumulatedForms +Fixtures.IndexedExecutions 2>&1 | grep -vE 'Replayed|:c.o|:dynlib' | tail -40
+        run: WHITEFOOT_CHECK_TIMEOUT=3300 perl ../.github/run-check.pl profile-prepare lake build +Fixtures.NestedSites 2>&1 | grep -vE 'Replayed|:c.o|:dynlib' | tail -40
       - name: Time each fixture alone
         working-directory: proof
         run: |
