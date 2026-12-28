@@ -107,4 +107,50 @@ theorem covered_reference (laws : StateLaws σ) (derives : State σ → Obligati
     rw [projection_known wf wi known.1, first, Option.bind_some, typed] at moved
     exact moved
 
+/-- A binding without a summary keeps its version name. Selection and
+the filtered locations both read only nodes already present on entry. -/
+theorem covered_unchanged (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (A : ClauseReads.Arrived E I h) (formed : h.formedIn E nexts = true)
+    (retained : I = E ∨ h.keptBy E I = true)
+    (cover : CoversUnder σ I a v) (inputs : HeaderInputs σ E h a v w)
+    (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts ∧ GrowthAt E I h a v))
+    (after : CoversUnder σ (header σ derives E h).readMeasures a w)
+    (named : PlacesNamed I v a)
+    {r x : String} {ty el : σ.Ty} {p : Place} {t : RefTarget} {g : Held}
+    (mem : (r, x) ∈ (headerSummaries E h).roots)
+    (hs : h.summaries.any (·.1 == r) = false)
+    (typed : (headerSummaries E h).tyOf x = some ty) (ref : σ.referent ty = some el)
+    (known : (headerSummaries E h).placesKnown x = true)
+    (pos : a.place r = some p) (valid : σ.refValid a.history p.root = true)
+    (one : ((header σ derives E h).readMeasures.targetsOf
+      (header σ derives E h).readMeasures.nodes.length x).filter
+        (RefTarget.selected w (evalAll σ w (header σ derives E h).readMeasures)) = [t])
+    (value : a.store.get? p = some g) :
+    NamedReference (header σ derives E h).readMeasures w a x t.root g
+      ((header σ derives E h).readMeasures.locationsOf t x) := by
+  obtain ⟨has, old, roots⟩ := HeldReferences.unchanged_version laws A formed retained mem hs typed ref known
+  have made := FormsProof.header_made laws derives A.wE formed
+  have reads := ClauseReads.headerReads laws derives A.wE formed
+  have sub := (headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)).rooted.adds.nodes
+  rw [HeldReferences.known_in A.wE reads.wfs sub has,
+    ← HeldReferences.known_in A.wE A.wI A.sub has] at known
+  rw [tyOf_cases A.wE reads.wfs sub (.inl has), ← tyOf_cases A.wE A.wI A.sub (.inl has)] at typed
+  rw [ClauseReads.targets_in A.wE made.wf made.enters has] at one
+  have among : t ∈ E.targetsOf E.nodes.length x := by
+    exact (List.mem_filter.1 (show t ∈ (E.targetsOf E.nodes.length x).filter
+      (RefTarget.selected w (evalAll σ w (header σ derives E h).readMeasures)) by
+        rw [one]; exact List.mem_cons_self)).1
+  have selected : (I.targetsOf I.nodes.length x).filter (RefTarget.selected v (evalAll σ v I)) = [t] := by
+    rw [ClauseReads.targets_in A.wE A.wI A.sub has, ← one]
+    exact List.filter_congr fun u hu => (ClauseReads.selected_alike A.wE A.wI made.wf A.sub made.enters
+      inputs.1 (after.1.trans cover.1.symm) (targetsOf_ok (wellFormed_iff.1 A.wE) _ _ u hu)).symm
+  have prior := named r x old known (by rw [typed, Option.bind_some, ref]; rfl) p pos valid t selected g value
+  obtain ⟨k, hk, names⟩ := prior
+  obtain ⟨ev, first⟩ := roots t among k hk
+  rw [Locations.locations_in t A.wE made.wf made.enters has, ← Locations.locations_in t A.wE A.wI A.sub has]
+  exact covered_reference laws derives A.wE A.wI formed cover inputs visit after first
+    (Locations.target_all A.wI (has_of_isVer (wf_rootVer A.wI (r, x) old)) t)
+    ((tyOf_cases A.wE made.wf made.enters (.inl has)).trans
+      (tyOf_cases A.wE A.wI A.sub (.inl has)).symm) ⟨k, hk, names⟩
+
 end Kernel.DescribeProof.SavedPlaces
