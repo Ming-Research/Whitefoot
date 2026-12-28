@@ -487,7 +487,7 @@ def Aside (home : StrandId → StrandId) (a : ActId) : Prop := a.2 = 0 ∧ home 
 end Owing
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂ : Machine P}
-  {hist hist' : Option (List (ObjId × Ty))}
+  {hist hist' : Option (List (ObjId × ObjKind × Ty))}
 
 /-- The entry has returned: its strand owes, joins and holds nothing, and
 its one frame is where a return's row left it. -/
@@ -512,7 +512,7 @@ theorem Edged.back (h : Edged R m₂) (more : m.trace.toList <+: m₂.trace.toLi
 statements hold open, the events before it, the activations of each other
 strand that owes a step, the strands that run their own origins after it, and the types of the handles it holds, where a list
 is given. -/
-structure Whole (R : SeqRun C P Ty) (s : StrandId) (m m₂ : Machine P) (hist : Option (List (ObjId × Ty))) :
+structure Whole (R : SeqRun C P Ty) (s : StrandId) (m m₂ : Machine P) (hist : Option (List (ObjId × ObjKind × Ty))) :
     Prop where
   names : StatementBindings.Back R m m₂
   homes : ∀ x ∈ m₂.strands, R.order.home x.id = x.id
@@ -527,7 +527,7 @@ theorem Whole.before {s : StrandId} (whole : Whole R s m m₂ hist) : (says R hi
 handles `k`; and of their types, where the list of the creations on a path to
 the machine is given. -/
 structure Count (R : SeqRun C P Ty) (k : ObjId → Nat) (m : Machine P)
-    (hist : Option (List (ObjId × Ty)) := none) : Prop where
+    (hist : Option (List (ObjId × ObjKind × Ty)) := none) : Prop where
   registry : Registry m
   active : Active m.store
   /-- An object a strand's statement holds is a shared one. -/

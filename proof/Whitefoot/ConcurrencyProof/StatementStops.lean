@@ -27,7 +27,7 @@ is stuck for (`guardStops_never`).
 Both are said of an execution that launches no parallel group
 (`Realized.MemberFree`). #2253 owes them where members run in order, and #2118
 after a launch takes a site's permission
-(`OwnershipPremises.afterLaunch`).
+(`OwnershipPremises.launched`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine and part L4's relation.

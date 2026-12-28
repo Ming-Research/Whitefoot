@@ -711,7 +711,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
   | handle x _ => exact .empty (Adds.bind c a x)
   | atomicBegin => exact .empty (Adds.of_live (AState.bindStates_live _ _))
   | atomicEnd => exact .empty (Adds.of_live rfl)
-  | read | test | branch | storeRef | join => exact .empty (Adds.same _ _)
+  | read | decide | test | branch | storeRef | join => exact .empty (Adds.same _ _)
   | formRef =>
     apply EventParts.empty
     simp only [evStep, formRef]

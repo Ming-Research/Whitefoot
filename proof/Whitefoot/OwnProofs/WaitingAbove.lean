@@ -469,7 +469,7 @@ theorem outsideState_of_unheld (unheld : BeginsUnheld R m) (reach : R.ReachedWit
       BinderSet.rootTy_none reach
         ⟨f, b, y, ⟨st, List.mem_of_find?_eq_some run.2.2.1, here, _, _, rf.point, rf.body, hy⟩, rfl⟩
         (List.mem_of_find?_eq_some run.2.2.1) s'
-    refine BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
+    refine BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped (fun _ eq => nomatch eq)
       (fun z eq => (Root.binding.inj eq).2 ▸ hy) (fun z _ e he begun => ?_)
     have no := clear o named
     obtain ⟨_, _, _, _, begin_, _⟩ := Ev.begin_of_begun begun

@@ -177,11 +177,11 @@ theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → B
 /-- Each access of a step at a place the activation was passed lies, in the store it
 is made in, under a place each cut of some path the node contributes reaches,
 a write under a written path. -/
-theorem access_covered [PointReading P] {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
+theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {m : Machine P} {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {v : BodyView T} {store : Store}
-    {evs : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m s st fr)
+    {evs : List RowEvent} {ctl : Control P} (run : OrderedFrame R.code R.env m s st fr)
     (site : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f) (hv : f.body = some v)
     (result : execRow st.reach (Code.rowAt R.code fr.point fr.act) m.store [] = .ok store evs ctl) {n : Nat}
     {a : Access} {now : Store} (at_ : (RowEvent.accesses evs)[n]? = some a)
@@ -196,15 +196,16 @@ theorem access_covered [PointReading P] {R : Realized C P T} {prog : Prog T K} {
   have named := runs.1 fr.point k j point
   rw [site] at named
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj named)
-  obtain ⟨k', j', point', step⟩ := real.running run
-  rw [point] at point'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
-  rw [result] at step
+  obtain ⟨_, _, _, ⟨_, saw⟩, step⟩ := real.running run point
+  rw [result] at saw
+  obtain ⟨_, _, rfl⟩ := seenResult_ok saw
   obtain ⟨c, st0, node, at', acts, _⟩ := stepRealizes_ok step
   have rows : rowsCover R.tc R.pr R.prog = true := real.2.2.2.2.2.1
   unfold stepActs at acts
   simp only [Bool.and_eq_true] at acts
-  obtain ⟨w, hw, kind, l, hl, _, now', before', selects, stored⟩ := matchedNodeAccess at' rows acts.1.2 at_
+  have off : a.atWord = false := Access.off_word fun o word => by
+    rcases passed with ⟨_, _, root, _⟩ | ⟨_, root, _⟩ <;> rw [word] at root <;> cases root
+  obtain ⟨w, hw, kind, l, hl, _, now', before', selects, stored⟩ := matchedNodeAccess at' rows acts.1.2 at_ off
   obtain rfl := Option.some.inj (before.symm.trans before')
   obtain ⟨b, hb, state, hn, same⟩ := nodeAt?_some at'
   have cells : c.tc = R.tc := by rw [same]
@@ -264,13 +265,13 @@ theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {
   simp only [steps, root]
 
 /-- One half of `RowCoverHyp` at a machine reached without taking a site. -/
-theorem rowKind_of_views [PointReading P] (write : Bool) {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
+theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     ∀ m, NoneTaken m → RowKindCoveredAt write R.code R.env prog r m := by
-  intro m _noneTaken s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind passed
+  intro m none_ s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind passed
   obtain ⟨bound, y, hy, written, x, root, covers⟩ :=
-    access_covered va runs real run site hf hv result at_ before passed
+    access_covered va runs real ⟨run, none_⟩ site hf hv result at_ before passed
   rw [kind] at written covers
   obtain ⟨e, member, same, cuts⟩ := exhibited_cut (self := f.boundary) bound hy root
   refine ⟨e, member, fun isWrite => same.trans (written isWrite), fun n len => ?_⟩
@@ -305,7 +306,7 @@ theorem entry_states {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (e
   · rw [← List.prefix_iff_eq_take.mp pre, root]
 
 /-- Both halves of the effect cover up to the first taken launch. -/
-theorem rowCover_of_views [PointReading P] {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
+theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (m : Machine P) (none_ : NoneTaken m) :
     RowKindCoveredAt true R.code R.env prog r m ∧ RowKindCoveredAt false R.code R.env prog r m :=
@@ -327,7 +328,7 @@ theorem entry_of_cuts {prog : Prog T K} {states : String → Nat → OverlapAt T
 frame of an accepted program makes at a place its activation was passed lies, in
 the store it is made in, under a place an entry of the function's declared row
 reaches, a write under one of a `writes` entry. -/
-theorem access_declared [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
+theorem access_declared {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
     (accepts : Accepted prog r.states) (cover : RowCoverHyp c env prog r)
     {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K}
     {v : BodyView T} {store : Store} {evs : List RowEvent} {ctl : Control P}

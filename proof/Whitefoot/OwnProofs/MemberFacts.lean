@@ -483,6 +483,30 @@ theorem Ordered.outsideState (h : Ordered R sizes last)
   obtain rfl := view_injective eq
   exact (k.outside (last := last) _ _).trans (outside s st f fn j k.running (k.node.symm.trans at_))
 
+/-- The types a stack gives are those its reading gives. -/
+theorem Ordered.types (h : Ordered R sizes last) (p : Passed R sizes last u) {st : Strand P} (mem : st ∈ u.strands) :
+    stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) =
+      stackRootTy R.prog (nodes R.nodeOf) (mapped st).frames :=
+  funext fun store => stackRootTy_keys (n := R.nodeOf) (n' := nodes R.nodeOf) R.prog store rfl
+    (standing_keys R.code (h.stood p st mem).1)
+
+/-- The words of the cells are there at a machine of the run where they are in
+the execution. -/
+theorem Ordered.wordsThere (h : Ordered R sizes last) (p : Passed R sizes last u) :
+    WordsThereOn R.tc R.prog (nodes R.nodeOf) (·.frames) (view u) ↔ WordsThere R.tc R.prog R.nodeOf u := by
+  constructor
+  · intro there live st mem q o t get address names
+    refine there live (mapped st) (List.mem_map.mpr ⟨st, mem, rfl⟩) q o t get ?_ names
+    dsimp only at address ⊢
+    rw [← h.types p mem]
+    exact address
+  · intro there live _ mem q o t get address names
+    obtain ⟨st, mem, rfl⟩ := List.mem_map.mp mem
+    refine there live st mem q o t get ?_ names
+    dsimp only at address ⊢
+    rw [h.types p mem]
+    exact address
+
 theorem Ordered.namesAlike (h : Ordered R sizes last) (facts : MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf u)
     {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)} {fn j : Nat} (running : (S).Running (view u) s t g)
     (at_ : (S).nodeOf g.point = some (fn, j)) :
@@ -534,7 +558,7 @@ theorem Ordered.passedFacts (h : Ordered R sizes last)
         · exact of_view ⟨start.tail timed, finish⟩
         · have p : Passed R sizes last u := ⟨start, .step _ _ _ _ timed.1 finish⟩
           exact mid_live mid (SeqRun.machinesWellFormed _ _ _ (S) _ at_).1 (facts u p.reach p.finish).statementsLive
-  refine ⟨live, fun s t g fn j running at' => ?_, ?_, fun s t g fn j running at' => ?_⟩
+  refine ⟨live, fun s t g fn j running at' => ?_, ?_, fun calm => ?_, fun s t g fn j running at' => ?_⟩
   · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
     exact h.outsideState (facts u p.reach p.finish).outsideState s t g fn j running at'
   · refine ⟨⟨fun alive calm => ?_, fun s t g fn j running at' => ?_, fun alive calm => ?_⟩, fun alive calm => ?_⟩
@@ -546,6 +570,8 @@ theorem Ordered.passedFacts (h : Ordered R sizes last)
       exact (h.contentsFit p (facts u p.reach p.finish).contents).closeFit alive calm
     · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
       exact (h.contentsFit p (facts u p.reach p.finish).contents).beginType alive calm
+  · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+    exact (h.wordsThere p).mpr (facts u p.reach p.finish).words
   · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
     exact h.namesAlike (facts u p.reach p.finish) running at'
 
@@ -677,7 +703,8 @@ theorem facts_of_runs
   have h := rows path
   have known := facts sizes h
   refine ⟨(live_view last).mp known.statementsLive, fun s st f fn j running at_ => ?_,
-    ⟨states, fun live st mem f after os begins o ho => ?_⟩, fun s st f fn j running at_ => ?_⟩
+    ⟨states, fun live st mem f after os begins o ho => ?_⟩,
+    (h.wordsThere h.passed_last).mp (known.words (Ordered.calm_view last)), fun s st f fn j running at_ => ?_⟩
   · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
     obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
       (h.speaks_at h.passed_last running frames (by rw [at_]; simp))

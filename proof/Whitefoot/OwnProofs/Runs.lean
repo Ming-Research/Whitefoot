@@ -490,6 +490,8 @@ structure MachineFacts (R : SeqRun C P Ty) (m : Machine P) : Prop where
   outsideState : R.outsideState m
   /-- The states of the objects fit their creation types. -/
   contents : R.ContentsFit m
+  /-- The word of each cell with a handle in the store is there. -/
+  words : R.Calm m → WordsThereOn R.tc R.prog R.nodeOf (·.frames) m
   /-- The statement bindings of a running frame that name one object are
   declared alike (`rowNamesAlike`). -/
   namesAlike : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), R.Running m s st f →

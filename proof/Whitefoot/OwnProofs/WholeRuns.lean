@@ -305,6 +305,11 @@ theorem run_machineFacts (free : R.MemberFree) (reach : Reaches R.code R.env (Ma
       have own := free.acts m reach st mem
       rw [readFrames_plain _ own, MemberFree.own_frame (own f (by rw [frames]; exact List.mem_cons_self))] at typed
       exact typed }
+  words _ live st mem q o t get address := by
+    refine facts.words live st mem q o t get ?_
+    dsimp only
+    rw [readFrames_plain _ (free.acts m reach st mem)]
+    exact address
   namesAlike s st f fn j running at_ := by
     have here := facts.namesAlike s st f fn j (run_running.mp running) at_
     rw [free.own running] at here
