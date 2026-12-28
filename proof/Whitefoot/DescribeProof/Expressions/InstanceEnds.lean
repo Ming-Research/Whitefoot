@@ -1,0 +1,96 @@
+import Whitefoot.DescribeProof.Expressions.InstanceStarts
+
+/-!
+# What a supplied or host call retains of its operands (#2154)
+
+The check of the modes leaves the operands in declaration order. A supplied
+entry gets the bindings and their entry copies. A host gets the owned values
+in order, and a returning host also gets the places its writes select.
+-/
+
+namespace Kernel.DescribeProof.CallTaken
+
+open Arguments
+
+def hostValues (args : List (String × Held)) : List Owned :=
+  (args.map (·.2)).filterMap fun h => match h with
+    | .owned v => some v
+    | _ => none
+
+def hostPlaces (t : CallTarget) (args : List (String × Held)) (writes : List String) : List Place :=
+  writes.flatMap fun x => (((boundArgs t.referenceParams args).lookup x).bind (·.targets)).getD []
+
+inductive TargetEnd (t : CallTarget) (args : List (String × Held)) : Control SourcePt → Prop
+  | supplied {entry dest next} (kind : t.kind = .supplied entry) :
+      TargetEnd t args (.call entry (boundArgs t.referenceParams args) [dest] next)
+  | host {fn writes dest next} (kind : t.kind = .host fn writes false) :
+      TargetEnd t args (.host fn (hostValues args) t.waits dest (hostPlaces t args writes) next)
+  | ends {fn writes dest status} (kind : t.kind = .host fn writes true)
+      (one : hostValues args = [status]) :
+      TargetEnd t args (.endExecution fn [status] (.owned status) (some dest))
+
+def TargetPassed (t : CallTarget) (args : List (String × Held)) (c : Control SourcePt) : Prop :=
+  passArgs t.params (args.map (·.2)) = .ok args ∧ TargetEnd t args c
+
+private theorem zip_parts (args : List (String × Held)) :
+    (args.map (·.1)).zip (args.map (·.2)) = args := by
+  induction args with
+  | nil => rfl
+  | cons a as ih => simp only [List.map_cons, List.zip_cons_cons, ih, Prod.mk.eta]
+
+/-- Choose the continuation only on the lists the walk actually produces. -/
+def finishTarget (t : CallTarget) (dest : Place) (resume : Option SourcePt)
+    (args : List (String × Held)) : Row SourcePt :=
+  if args.map (·.1) = t.params.map (·.1) then
+    enterTarget (fun q _ => q) t (args.map (·.2)) dest resume
+  else .outside whyNormalExit
+
+theorem finish_target {R : Reader} {src : SourceProgram} {r : StrandReach}
+    (t : CallTarget) (dest : Place) (resume : Option SourcePt) (args : List (String × Held))
+    (u : Store) (acc : List RowEvent) :
+    FormsProof.Does r (fun v events c => v = u ∧ events = acc ∧ TargetPassed t args c)
+      (R.SiteReached src) (finishTarget t dest resume args) u acc := by
+  unfold finishTarget
+  split
+  · rename_i names
+    unfold enterTarget withPassed
+    have pairs := passed_pairs t.params (args.map (·.2))
+    cases passed : passArgs t.params (args.map (·.2)) with
+    | error why =>
+      rw [passed] at pairs
+      exact FormsProof.does_outside fun owner => absurd owner pairs
+    | ok bindings =>
+      rw [passed] at pairs
+      change bindings = (t.params.map (·.1)).zip (args.map (·.2)) at pairs
+      rw [← names, zip_parts] at pairs
+      subst bindings
+      cases resume with
+      | none => exact FormsProof.does_outside fun owner => absurd owner FormsProof.normalExit_apart
+      | some next =>
+        cases kind : t.kind with
+        | supplied entry => exact FormsProof.does_finish ⟨rfl, rfl, passed, .supplied kind⟩
+        | host fn writes ends =>
+          cases ends with
+          | false => exact FormsProof.does_finish ⟨rfl, rfl, passed, .host kind⟩
+          | true =>
+            dsimp only [if_true]
+            split
+            · rename_i status one
+              exact FormsProof.does_finish ⟨rfl, rfl, passed, .ends kind one⟩
+            · exact FormsProof.does_outside fun owner => absurd owner (by decide +kernel)
+  · exact FormsProof.does_outside fun owner => absurd owner FormsProof.normalExit_apart
+
+theorem target_evaluates {R : Reader} {src : SourceProgram} {rd : ActReads (R.setting src)}
+    {r : StrandReach} {act : ActId} {fuel : Nat} {t : CallTarget} {ts : List Tree}
+    {dest : Place} {resume : Option SourcePt} (count : ts.length = t.params.length) :
+    Evaluates R src r rd act ((t.params.map (·.1)).zip ts) (TargetPassed t)
+      (targetRow (fun q _ => q) (R.params src) (R.source src) act rd.names fuel t ts dest resume) := by
+  refine ⟨fuel, finishTarget t dest resume, ?_, finish_target t dest resume⟩
+  unfold targetRow withArgs
+  rw [List.map_snd_zip (by simp [count]), List.map_fst_zip (by simp [count])]
+  apply atoms_continue
+  intro hs len
+  simp only [finishTarget, List.map_fst_zip (by simp [len, count] : (t.params.map (·.1)).length ≤ hs.length),
+    List.map_snd_zip (by simp [len, count] : hs.length ≤ (t.params.map (·.1)).length), if_true]
+
+end Kernel.DescribeProof.CallTaken
