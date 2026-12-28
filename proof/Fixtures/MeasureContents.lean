@@ -182,7 +182,7 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuatio
 -- The table uses the pre-call versions even if the region fold changed a
 -- window. Compare only the targets that yielded a reference operand.
 example {op : String} {k : Nat} {t : TableTarget} {old new : Owned}
-    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (wf : st.WellFormed = true) (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
     (returned : CallReturned σ st info v a b params result) (row : σ.rowOp info.callee = some op)
     (windows : ∀ target ∈ (tableCall st info op).targets, ∀ p q,
       target.place v (evalAll σ v st) = some (p, q) →
@@ -191,7 +191,22 @@ example {op : String} {k : Nat} {t : TableTarget} {old new : Owned}
     (put : (tableCall st info op).puts σ v (evalAll σ v st) st.tyOf k t old = some new) :
     ∃ p q, t.place v (evalAll σ v st) = some (p, q) ∧ (windowPlaces params)[k]? = some p ∧
       new.at? q = ownedAt b.store p ∧ ∀ r, ¬ q <+: r → ¬ r <+: q → new.at? r = old.at? r :=
-  stored_window_at formed args returned row windows member put
+  stored_window_at wf formed args returned row windows member put
+
+-- A failed put or an unselected path retains its prior content.
+example {op : String} {k : Nat} {t : TableTarget} {before name : String} {ty : σ.Ty}
+    {u : SValuation} (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (returned : CallReturned σ st info v a b params result) (row : σ.rowOp info.callee = some op)
+    (member : (k, t) ∈ (tableCall st info op).windows)
+    (supply : u = v.supply (CallWrites.newInputs st (callWritten σ st info) (rootContent st b)))
+    (node : (callValued σ st info).node? name =
+      some ⟨name, .ver (.stored before (tableCall st info op) k t), ty⟩) :
+    let memo := evalAll σ u (callValued σ st info)
+    contentIn memo name = match (contentValue memo before).bind
+        ((tableCall st info op).puts σ v (evalAll σ v st) st.tyOf k t) with
+      | some x => some (.owned x)
+      | none => contentIn memo before :=
+  stored_content_at wf formed returned row member supply node
 
 -- The frame at a cut includes vacant places, and other roots are
 -- separated only from this cut.
