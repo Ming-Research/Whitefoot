@@ -324,6 +324,39 @@ theorem withAtom_borrow (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : 
   · grind
   · grind
 
+/-- A place whose last step names a measure ends in a field step. -/
+theorem measured_last {b : Tree} {how : MeasureRead} (h : measured? prm source p = some (b, how)) :
+    ∃ l s u f, p.kids = l ++ [s] ∧ s.kids = [.leaf u, .leaf f] ∧ b = .node p.prod l := by
+  unfold measured? at h
+  obtain ⟨⟨base, s⟩, last, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
+  cases eq
+  unfold namedLast? at last
+  split at last
+  · next l hl =>
+    split at last
+    · next u v hk =>
+      cases last
+      obtain ⟨ks, e⟩ := List.getLast?_eq_some_iff.1 hl
+      exact ⟨ks, _, u, v, e, hk, by rw [e, List.dropLast_concat]⟩
+    · cases last
+  · cases last
+
+/-- A place that ends in a measure ends in no subscript, so no borrow of it selects
+entries by a key set. -/
+theorem measured_unselected {key : Tree → Option KeyOffset} {b : Tree} {how : MeasureRead}
+    (h : measured? prm source p = some (b, how)) : entriesBorrow? key p = none := by
+  cases found : entriesBorrow? key p with
+  | none => rfl
+  | some r =>
+    obtain ⟨l, s, _, _, last, pair, _⟩ := measured_last h
+    obtain ⟨s', _, _, _, last', three, _⟩ := entriesBorrow?_last found
+    have same : s = s' := by
+      rw [last, List.getLast?_append, List.getLast?_singleton, Option.some_or, Option.some.injEq] at last'
+      exact last'
+    subst same
+    cases pair.symm.trans three
+
 /-- Borrowing the declared length walks the holder and reads its capture.
 There is no read of an entry, even for a nonempty selection. -/
 theorem withAtom_entries (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : runBorrow? p = none)
@@ -340,7 +373,7 @@ theorem withAtom_entries (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ :
     simp only [List.cons.injEq, Tree.node.injEq, and_true, true_and] at same
     obtain ⟨_, rfl⟩ := same
     rw [none_]
-    simp only [measure, held]
+    simp only [measured_unselected (key := prm.key source) measure, measure, held]
   · grind
   · grind
 
@@ -524,7 +557,7 @@ theorem withAtom_unheld (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : 
     simp only [List.cons.injEq, Tree.node.injEq, and_true, true_and] at same
     obtain ⟨_, rfl⟩ := same
     rw [none_]
-    simp only [measure, unheld]
+    simp only [measured_unselected (key := prm.key source) measure, measure, unheld]
   · grind
   · grind
 
@@ -560,24 +593,6 @@ theorem entriesRow_name (scope : List.lookup t.text names = some r) :
   rw [withPlace_name scope]
 
 end Holder
-
-/-- A place whose last step names a measure ends in a field step. -/
-theorem measured_last {b : Tree} {how : MeasureRead} (h : measured? prm source p = some (b, how)) :
-    ∃ l s u f, p.kids = l ++ [s] ∧ s.kids = [.leaf u, .leaf f] ∧ b = .node p.prod l := by
-  unfold measured? at h
-  obtain ⟨⟨base, s⟩, last, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
-  cases eq
-  unfold namedLast? at last
-  split at last
-  · next l hl =>
-    split at last
-    · next u v hk =>
-      cases last
-      obtain ⟨ks, e⟩ := List.getLast?_eq_some_iff.1 hl
-      exact ⟨ks, _, u, v, e, hk, by rw [e, List.dropLast_concat]⟩
-    · cases last
-  · cases last
 
 theorem referent_kids {s : Tree} (h : isReferentStep s = true) : ∃ u, s.kids = [.leaf u] := by
   unfold isReferentStep at h
@@ -615,8 +630,10 @@ theorem steps_plain : ∀ (fuel j : Nat) (ss : List Tree) (as : List (Act σ)) (
       have tail : ∀ s' ∈ rest, isReferentStep s' = false := by
         split at h
         · split at h
-          · next as' i bs path' _ hs => exact steps_plain fuel _ _ _ _ hs
           · cases h
+          · split at h
+            · next as' i bs path' _ hs => exact steps_plain fuel _ _ _ _ hs
+            · cases h
         · split at h
           · cases h
           · cases h
@@ -1156,7 +1173,7 @@ theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
   rw [actsFormed_append, Bool.and_eq_true] at formed₂
   have kept := rootless_kept h.laws taken' wf₁ formed₁.1 rootless₂ (x := name ++ " map") (h := y.borrowed)
     fun v holds covers => (says v holds covers).1
-  have facts' := facts ty ((as ++ [toMap]) ++ (bs ++ [toSet])) (by rw [is, List.append_assoc]) d out'
+  have facts' := facts ty ((as ++ [toMap]) ++ (bs ++ [toSet])) (is.trans (List.append_assoc _ _ _).symm) d out'
     (taken.append taken') (evs ++ more) _ (by
       rw [← List.append_assoc, State.applyAll_append]
       exact row')

@@ -97,7 +97,7 @@ def StepsSelect (prm : RowParams) (src : Source) (σ : StateSetting) : σ.Ty →
     else StepSelects prm src σ t rest.isEmpty s ∧
       (hasNode s.kids "range_tail" = true → StepsSelect prm src σ t rest) ∧
       (hasNode s.kids "range_tail" = false → rest ≠ [] → ∀ step, wildStep s = some step →
-        ∃ u, stepTy σ t step = some u ∧ StepsSelect prm src σ u rest)
+        ∃ u, reachTy σ t step = some u ∧ StepsSelect prm src σ u rest)
 
 /-- The same of the steps after the page selector of the type `t`: the page
 count, which is the setting's measure and no length of a run, or a subscript,
@@ -134,7 +134,7 @@ theorem stepsSelect_cons {prm : RowParams} {src : Source} {t : σ.Ty} {s : Tree}
     StepsSelect prm src σ t (s :: rest) = (StepSelects prm src σ t rest.isEmpty s ∧
       (hasNode s.kids "range_tail" = true → StepsSelect prm src σ t rest) ∧
       (hasNode s.kids "range_tail" = false → rest ≠ [] → ∀ step, wildStep s = some step →
-        ∃ u, stepTy σ t step = some u ∧ StepsSelect prm src σ u rest)) := by
+        ∃ u, reachTy σ t step = some u ∧ StepsSelect prm src σ u rest)) := by
   rw [StepsSelect, ite_eq_right (by rw [plain]; decide)]
 
 /-- The binding in scope a place starts from, whether its first step selects

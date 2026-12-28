@@ -114,7 +114,7 @@ theorem reached_of_path {prm : RowParams} {src : Source} (pageTy : σ.Ty → Opt
     obtain ⟨page, plain⟩ := reached_no_page sel w (first.symm.trans hv)
     rw [anyOffset_cons, e, List.singleton_append, reachedPath.eq_def]
     dsimp only
-    rw [ite_eq_right (by rw [plain]; decide), stepTy_of_path (first.symm.trans hv), Option.bind_some]
+    rw [ite_eq_right (by rw [plain]; decide), reachTy_of_path (first.symm.trans hv), Option.bind_some]
     rw [stepsSelect_cons page] at sel
     cases ss with
     | nil =>
@@ -123,7 +123,7 @@ theorem reached_of_path {prm : RowParams} {src : Source} (pageTy : σ.Ty → Opt
       | cons _ _ => exact False.elim rest
     | cons s' ss =>
       obtain ⟨x, hx, sel⟩ := sel.2.2 as.1 (by simp) st' w
-      rw [stepTy_of_path (first.symm.trans hv)] at hx
+      rw [reachTy_of_path (first.symm.trans hv)] at hx
       cases hx
       exact reached_of_path pageTy sel rest h
   | [], _ :: _, _, _, _, h, _ => False.elim h
@@ -151,7 +151,7 @@ theorem untyped_last {prm : RowParams} {src : Source} {s : Tree}
       exact ends t v st' sel.1 w hv'
     | cons s' ss =>
       obtain ⟨x, hx, sel⟩ := sel.2.2 as.1 (by simp) st' w
-      rw [stepTy_of_path hv'] at hx
+      rw [reachTy_of_path hv'] at hx
       cases hx
       exact untyped_last ends sel rest (by simpa using last) h
 
@@ -246,7 +246,7 @@ theorem reached_index (pageTy : σ.Ty → Option σ.Ty) {u v : σ.Ty} (elem : σ
   rw [reachedPath.eq_def]
   dsimp only
   rw [ite_eq_right (fun h => by cases h),
-    stepTy_of_path (show pathTy σ u [.index "*"] = some v by simp only [pathTy, elem, Option.bind_some]),
+    reachTy_of_path (show pathTy σ u [.index "*"] = some v by simp only [pathTy, elem, Option.bind_some]),
     Option.bind_some]
 
 mutual
@@ -289,7 +289,7 @@ theorem after_range {prm : RowParams} {src : Source} {pageTy : σ.Ty → Option 
     | nil => rw [StepsSelect]; trivial
     | cons r rest =>
       obtain ⟨u, hu, sel⟩ := sel.2.2 sub.1 (by simp) _ sub.2.2.1
-      rw [stepTy_of_path (show pathTy σ t [.index "*"] = some e by simp only [pathTy, he, Option.bind_some])] at hu
+      rw [reachTy_of_path (show pathTy σ t [.index "*"] = some e by simp only [pathTy, he, Option.bind_some])] at hu
       cases hu
       exact sel
   | a :: above, st :: path, t, base, sel, ⟨as, steps⟩, h => by

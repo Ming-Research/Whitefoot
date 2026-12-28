@@ -112,7 +112,7 @@ theorem stepsSelect_of_read {src : Source} {prm : RowParams} {subscripted : σ.T
             | some u => stepsRead σ subscripted u rest
             | none => false) = true := h
           rw [hu] at h'
-          exact ⟨u, stepTy_of_path hu, stepsSelect_of_read keys fields measures slots rest u h'⟩
+          exact ⟨u, reachTy_of_path hu, stepsSelect_of_read keys fields measures slots rest u h'⟩
 
 /-- A place the kernel decides selects one place in both. -/
 theorem placeSelects_of_read {src : Source} {prm : RowParams} {subscripted : σ.Ty → Bool}

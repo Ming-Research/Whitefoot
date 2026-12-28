@@ -174,7 +174,7 @@ def stepsProblems : σ.Ty → List Tree → List String
       else if rest.isEmpty then []
       else match wildStep s with
         | none => []
-        | some step => match stepTy σ t step with
+        | some step => match reachTy σ t step with
           | some u => stepsProblems u rest
           | none => [s!"no type after {String.join (s.tokens.map (·.text))}"]
 

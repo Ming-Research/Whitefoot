@@ -193,15 +193,15 @@ def entryTy (σ : StateSetting) (t : σ.Ty) : Option σ.Ty :=
 
 /-- The type one step reaches from a type: the setting's, or a map's entry where
 the step is a subscript. -/
-def stepTy (σ : StateSetting) (t : σ.Ty) (s : SStep) : Option σ.Ty :=
+def reachTy (σ : StateSetting) (t : σ.Ty) (s : SStep) : Option σ.Ty :=
   (pathTy σ t [s]).or (match s with | .index _ => entryTy σ t | _ => none)
 
-theorem stepTy_of_path {t u : σ.Ty} {s : SStep} (h : pathTy σ t [s] = some u) : stepTy σ t s = some u := by
-  unfold stepTy
+theorem reachTy_of_path {t u : σ.Ty} {s : SStep} (h : pathTy σ t [s] = some u) : reachTy σ t s = some u := by
+  unfold reachTy
   rw [h]
   rfl
 
-/-- The type a path reaches from a type (`stepTy`), where a page selector is
+/-- The type a path reaches from a type (`reachTy`), where a page selector is
 read apart from a field [TYPE-10]: `.pages.len` is the page count, a measure
 that no field declares and that need not be stored [MSR-1], and `.pages[i]` is
 a page, whose type `pageTy` gives. The selector has no other use. -/
@@ -214,12 +214,12 @@ def reachedPath (pageTy : σ.Ty → Option σ.Ty) : σ.Ty → SPath → Option �
         if f == "len" && σ.hasMeasure t MeasureCell.pageCount.name then some (σ.int 64 false) else none
       | .index _ :: rest => (pageTy t).bind fun u => reachedPath pageTy u rest
       | _ => none
-    else (stepTy σ t s).bind fun u => reachedPath pageTy u rest
+    else (reachTy σ t s).bind fun u => reachedPath pageTy u rest
 
 /-- A path from a type meets no page selector and no entry of a map. -/
 def MeetsNoPage (σ : StateSetting) : σ.Ty → SPath → Prop
   | _, [] => True
-  | t, s :: rest => selectsPage σ t s = false ∧ stepTy σ t s = pathTy σ t [s] ∧
+  | t, s :: rest => selectsPage σ t s = false ∧ reachTy σ t s = pathTy σ t [s] ∧
       ∀ u, pathTy σ t [s] = some u → MeetsNoPage σ u rest
 
 theorem pathTy_cons (t : σ.Ty) (s : SStep) (rest : SPath) :

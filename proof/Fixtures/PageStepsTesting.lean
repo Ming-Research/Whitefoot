@@ -323,7 +323,7 @@ theorem nested_page_read :
     decide +kernel
   · have hs' : some (SStep.field "deep") = some step := hs
     cases hs'
-    refine ⟨paged, stepTy_of_path (by decide +kernel), ?_⟩
+    refine ⟨paged, reachTy_of_path (by decide +kernel), ?_⟩
     rw [at_selector paged_paged]
     exact ⟨by decide +kernel, rfl, page_of 60 rfl (cell_at 0 60) trivial⟩
 
