@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.WaysKept.Slots
 import Whitefoot.StateProof.Entry
 import Fixtures.StateCounterexamples
 import Fixtures.CallsTesting
@@ -228,6 +229,31 @@ which the two differ. -/
 -- Where the version has another number of parts than the store, it does.
 #guard !shownAlike (windows [element]) (body [element]) (values [element]) (holding [element] 0 [2, 3])
   (holding [element] 0 [2, 4]) (places [element] 0 "put_first" "a")
+
+/-! ### A shorter length
+
+A length that took `a[1]` from view is a change `WaysKept.LengthChange` admits
+only where the element was consumed since the reference was bound. -/
+
+/-- A history whose second event takes the element out of the slot. -/
+def removed : History :=
+  let took : Event := { strand := [], kind := .access { kind := .consume, place := slot 2 }, origin := [] }
+  #[took, took]
+
+theorem length_followed : WaysKept.LengthChange (windows [element]) removed 0 (slot 2) window
+    (projV [2, 3, 9]) (projV [1, 3, 9]) 1 :=
+  .inr ⟨2, 1, rfl, rfl, by decide, fun _ => ⟨1, _, by decide, rfl, rfl⟩⟩
+
+theorem length_lost : ¬ WaysKept.LengthChange (windows [element]) #[] 0 (slot 2) window
+    (projV [2, 3, 9]) (projV [1, 3, 9]) 1 := by
+  rintro (same | ⟨_, n, _, after, _, lost⟩)
+  · have eq : (some 2 : Option Int) = some 1 :=
+      congrArg (fun x : Option Owned => match x with | some (.int _ _ z) => some z | _ => none) (same [0] rfl)
+    exact absurd eq (by decide)
+  · have eq : (some 1 : Option Int) = some n := after
+    cases eq
+    obtain ⟨j, e, _, there, _⟩ := lost (by decide)
+    simp at there
 
 /-! ### A clause's read beside the growth
 

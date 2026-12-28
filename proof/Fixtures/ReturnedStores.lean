@@ -104,6 +104,18 @@ def writeFirst (x : Case) (k : Nat) (row : EffRow) : Case :=
 #eval check "slots after remove_at" (writeFirst removesFirst 0 [ent .writes "w" [.part .filled], writesLen])
   (fun w p => p == slot w 1)
 
+/-- `f(x, w)`, called with `x` at the element 3 of `w`, writes through `x` and then
+appends to `w`. Each reference reaches a part the other's entries do not name. -/
+def overlapping : Case :=
+  pairWith slots4
+    { name := fnName 1
+      boundary := bnd [refP "x" "u64", refP "w" slots4.ty] (ent .writes "x" [] :: appendRow)
+      body := bodyOf [node [1] [wr (par "x")], node [2] (appends (par "w")), finished] }
+    [into "x" fun x => .write x (.owned (u 9)) (goTo (1, 1)), into "w" fun w => appendTo w (goTo (1, 2)), leave]
+
+#eval check "a write through the reference into the window" overlapping (fun w p => p == slot w 3)
+#eval check "an append beside that reference" overlapping (fun w p => p == slot w 4)
+
 /-! `RowCovers` asks no bound of a path. A function whose row writes `w[j]` can be
 called with `j` at the length: the row then covers a free slot in the store the
 function begins in, though the function may only compare `j` with the length and
@@ -170,8 +182,8 @@ def writesPast : Case := indexAtLength (into "w" fun w => .write (slot w 4) (.ow
   [[some (true, false, 0)], [some (true, false, 1)]]
 #eval StartedArguments.expect "each write stands under the row at entry"
   ([passedOn, nestedLast, twiceThenTake, writeFirst takesFrontWhole 7 [writesAll],
-    writeFirst removesFirst 0 [ent .writes "w" [.part .filled], writesLen], testsIndex].map fun x =>
-      x.runs.map (unstanding x)) (List.replicate 6 [some 0])
+    writeFirst removesFirst 0 [ent .writes "w" [.part .filled], writesLen], overlapping, testsIndex].map fun x =>
+      x.runs.map (unstanding x)) (List.replicate 7 [some 0])
 #eval StartedArguments.expect "a write past the length stands under no entry" (writesPast.runs.map (unstanding writesPast))
   [some 1]
 
