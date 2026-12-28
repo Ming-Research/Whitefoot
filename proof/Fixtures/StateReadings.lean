@@ -7,7 +7,8 @@ import Whitefoot.StateReadingProof
 Each reading here is one the library proves true (`StateReadingProof.lean`)
 or the zero division's, with one field changed, or the rows with one changed,
 and `StateReading` refuses it. One is a small program's of its own, whose
-borrow no other condition reads, and two change the setting: `TypesRead`
+borrow no other condition reads, and one is of a small program that returns a
+borrow, of which no reading is true. Two change the setting: `TypesRead`
 refuses an unknown element and `PlacesRead` another slot.
 -/
 
@@ -152,6 +153,49 @@ theorem numbered_not_reading (bound : List (String × Owned)) :
     ¬ StateReading numbered firstCaseParams (stateParamsOf firstCaseParams numbered) bound := by
   intro reading
   have all := passed_of_reading reading
+  revert all
+  decide +kernel
+
+/-! ## Returned borrows -/
+
+/-- A function of two results that returns `first`, and a division that has no
+quotient after it. -/
+def returnedLines (first : String) : List String := [
+  "fn pair(x: u64) -> (first: u64, second: u64) pure {",
+  s!"  return {first}, x / 0_u64;",
+  "}"
+]
+
+/-- The items of its derivation tree where `first` borrows the parameter, as a
+literal. -/
+def returnedBorrowItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes (returnedLines "&x")))
+
+/-- The items where `first` is the parameter's value. -/
+def returnedValueItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes (returnedLines "x")))
+
+/-- The source that returns a borrow. -/
+def returnedBorrow : Source := readSource (.node "program" (CTree.toTreeList returnedBorrowItems))
+
+/-- The source that returns the value. -/
+def returnedValue : Source := readSource (.node "program" (CTree.toTreeList returnedValueItems))
+
+/-- The source that returns the value meets the condition. -/
+theorem returnedValue_owned :
+    returnedValue.fns.length = 1 ∧ returnedValue.fns.all returnsOwned = true := by
+  decide +kernel
+
+/-- No reading is true of a source that returns a borrow [REF-3], whatever its
+setting. The borrow is the first of two expressions, and the second one's row may
+stop before anything is returned. -/
+theorem returnedBorrow_not_reading {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (bound : List (String × Owned)) : ¬ StateReading returnedBorrow prm sp bound := by
+  intro reading
+  have all : returnedBorrow.fns.all returnsOwned = true := by
+    refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => ?_
+    by_cases kind : x.2.stmt.prod = "return_stmt"
+    · rw [kind, bne_self_eq_false, Bool.false_or, List.all_eq_true]
+      exact fun e he => Option.isNone_iff_eq_none.2 (reading.returned f hf x hx kind e he)
+    · rw [bne_iff_ne.2 kind, Bool.true_or]
   revert all
   decide +kernel
 

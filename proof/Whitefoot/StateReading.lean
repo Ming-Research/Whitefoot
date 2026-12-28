@@ -268,6 +268,8 @@ named constants hold at the start of an execution.
   of these, since a map takes a reference as its key [TYPE-12]. And no expression
   borrows the length of selected entries, which the acts would form a reference to as
   to a field, while it is a value of the reference to the entries (`MeasureSelects`).
+- `returned`: no expression of a return borrows a place, since a function returns
+  owned values only [REF-3].
 - `nullary`: a construction of a struct or variant without a field writes none
   [GRAM-8].
 - `total`: a call that resolves to an operation a declaration names is a call
@@ -338,6 +340,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
     (∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none) ∧
       ∀ p, borrowedOutright x.2 = some p → ∀ b, measured? prm src p ≠ some (b, .entries)
+  returned : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, x.2.stmt.prod = "return_stmt" →
+    ∀ e ∈ x.2.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none
   nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
     resolveCall prm src (.node "call" ck) = .construction tag [] → callArgs ck = []
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →
