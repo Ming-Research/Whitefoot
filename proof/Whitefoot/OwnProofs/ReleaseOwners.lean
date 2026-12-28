@@ -778,7 +778,7 @@ private theorem formation_names {prog : OwnProgram Ty} (hn : namesFormed prog = 
       | cases hx
       | exact h x (by simp [Ev.names, hx, SRoot.name?])
 
-private theorem good_in {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : R.prog[fn]? = some b)
+private theorem good_in {now : Prop} {K : Machine P → Prop} (hr : R.ReachedOver now K m) (hb : R.prog[fn]? = some b)
     (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) : Joins.Good (Joins.Allowed Written) a := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
@@ -789,7 +789,7 @@ private theorem good_in {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : 
   rw [(pass.atNode lt).before] at hi
   exact Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt lt).1
 
-private theorem good_before {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : R.prog[fn]? = some b)
+private theorem good_before {now : Prop} {K : Machine P → Prop} (hr : R.ReachedOver now K m) (hb : R.prog[fn]? = some b)
     (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) {pre post : List (Ev Ty)} (he : node.evs = pre ++ post) :
     Joins.Good (Joins.Allowed Written) (afterEvents (ctxAt R.tc (R.pr fn) b j) a pre) := by
@@ -963,7 +963,7 @@ variable {ok : String → Prop} {xs ys : List (SAccess Ty)} {kind : AccessKind}
 private theorem targets_nil : Targets (Ty := Ty) ok [] kind := by simp [Targets]
 
 private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} {pl : Option (RPlace Ty)}
-    {key : Option KeyRead} : Targets ok (⟨k, ls, mark, pl, key⟩ :: xs) kind ↔
+    {key : Option (Subject Ty)} : Targets ok (⟨k, ls, mark, pl, key⟩ :: xs) kind ↔
     (k = kind → ∀ l ∈ ls, Joins.Allowed ok l.root) ∧ Targets ok xs kind := by
   simp [Targets]
 
@@ -1116,7 +1116,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     simp only [evAccesses, targets_append, targets_flatMap]
     refine ⟨fun y _ => by simp, targets_bindings (name := Prod.fst) fun y hy => .source (hs _ ?_)⟩
     exact Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)
-  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
+  | read | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
   | close x y =>
@@ -1149,8 +1149,11 @@ private theorem recorded_write {dest : List Place} {before : Nat → Option Stor
   let c := ctxAt R.tc (R.pr fn) b j
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
     simp only [nodeAt?, hb, Realized.ins_of_stateAt hb ha, Option.bind_some, id, hj] <;> rfl
+  by_cases word : acc.atWord = true
+  · obtain ⟨o, place⟩ := Access.word_of word
+    exact .inl fun a x eq => by rw [place] at eq; cases eq
   obtain ⟨z, hz, hk, l, hl, hu, now, _, hc⟩ :=
-    matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw])
+    matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw]) (Bool.eq_false_iff.mpr word)
   have hentry : ∀ x, l.root = .refParam x →
       (formationStore m.store now f.act l.known.root).root? (.binding f.act (entryName x)) =
         m.store.root? (.binding f.act (entryName x)) := fun x h => by
@@ -2878,11 +2881,13 @@ end
 
 /-! ## Every prefix of the execution -/
 
-private theorem valid_start (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
+private theorem valid_start {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (first : R.EntryBody) :
     Valid R (Machine.start R.code) := by
   have names : namesFormed R.prog = true := real.2.2.2.2.2.2.2.2.1
   have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.1
-  have callee := callee_names (R := R) names point (StartState.names real)
+  have callee := callee_names (R := R) names point (StartState.names real first)
   -- a binding of the start with a name of the machine's is an argument
   have argument : ∀ a x, ¬ Written x → (Machine.start R.code : Machine P).store.root? (.binding a x) ≠ none →
       a = (Code.entryStart (P := P) R.code).act ∧ x ∈ (Code.entryStart (P := P) R.code).args.map Prod.fst := by
@@ -2936,14 +2941,14 @@ private theorem produced_sound {m' : Machine P} {k : Nat} {v : Held} {hs : List 
 
 private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     (hr : R.Reached m) : Valid R m ∧ WaitsSafe m := by
-  refine hr.invariant (fun m => Valid R m ∧ WaitsSafe m) ⟨valid_start hr.1, ?_⟩ ?_
+  refine hr.invariant (fun m => Valid R m ∧ WaitsSafe m) ⟨valid_start hr.1 hr.2.2.2.2.2, ?_⟩ ?_
   · intro y hy k d ws n v mode
     rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at mode
     have at_ : (Mode.run : Mode P) = .host k d ws n v := mode
     cases at_
   intro y y' src reached _ ⟨ih, waits⟩ step
   have hy := reached.2.2.1
-  obtain ⟨shape, own⟩ := reached_inv1 hr.1 hy
+  obtain ⟨shape, own⟩ := reached_inv1 reached.1 hy
   have inv := FrameStep.inv_reaches hy (FrameStep.inv_start R.code)
   cases src
   case host s =>
@@ -2985,13 +2990,13 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
   rotate_left
   · intro w hw k d ws n v mode
     have here : w.atHost := by simp [Strand.atHost, mode]
-    rcases HostCalls.step_waits hr.1 hy step (fun x hx hh => HostCalls.idle hr.1 hy hx hh) hw here with
+    rcases HostCalls.step_waits reached.1 hy step (fun x hx hh => HostCalls.idle reached.1 hy hx hh) hw here with
       ⟨hw, _⟩ | ⟨st, f, callers, store, evs, name, args, dest, writes, next, made, eq⟩
     · exact waits w hw _ _ _ _ _ mode
     · rw [eq] at mode
       have at_ : (Mode.host _ dest writes next none : Mode P) = .host k d ws n v := mode
       cases at_
-      obtain ⟨fn, j, hn, _⟩ := realizes_at hr.1 made.running
+      obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 made.running
       obtain ⟨_, _, _, facts⟩ := row_facts row frames reached made.running hn
         (ih made.running.2.1 st (List.mem_of_find?_eq_some made.running.2.2.1)).stack made.row
       obtain ⟨_, safe⟩ := facts.route
@@ -3029,7 +3034,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
       | nil => simp [hfr] at hss
       | cons f callers =>
         have run : RunningFrame R.code R.env y s st f := ⟨hy, hend, hs, hp, mode, callers, hfr⟩
-        obtain ⟨fn, j, hn, _⟩ := realizes_at hr.1 run
+        obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 run
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) y.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>

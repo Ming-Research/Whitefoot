@@ -296,7 +296,7 @@ private theorem root_test {r : Root} {test : Held → Bool}
 
 /-- What an entry target of a frame selects or depends on, the frame
 names. -/
-private theorem entry_named (reach : R.ReachedWith K m) {g : Frame P} {x : String} {v : Held}
+private theorem entry_named {now : Prop} (reach : R.ReachedOver now K m) {g : Frame P} {x : String} {v : Held}
     (get : m.store.root? (.binding g.act (entryName x)) = some v) :
     ∀ ts, v.targets = some ts → ∀ o, UsesState ts v.support o → StateHeld.Names m.trace g o := by
   intro ts ht o sel
@@ -305,7 +305,7 @@ private theorem entry_named (reach : R.ReachedWith K m) {g : Frame P} {x : Strin
 
 /-- No frame of a strand that holds nothing has a reference into state it can
 still use. -/
-private theorem refs_outside (reach : R.ReachedWith K m) (live : m.ended = none) (hs : m.strand? s = some st)
+private theorem refs_outside {now : Prop} (reach : R.ReachedOver now K m) (live : m.ended = none) (hs : m.strand? s = some st)
     (holding : st.holding = []) {g : Frame P} (hg : g ∈ st.frames) {fn j : Nat} {c : Ctx Ty} {a : AState Ty}
     {node : Node Ty} (point : R.nodeOf g.point = some (fn, j))
     (hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node)) :
@@ -468,7 +468,7 @@ theorem outsideState_of_unheld (unheld : BeginsUnheld R m) (reach : R.ReachedWit
       BinderSet.rootTy_none reach
         ⟨f, b, y, ⟨st, List.mem_of_find?_eq_some run.2.2.1, here, _, _, rf.point, rf.body, hy⟩, rfl⟩
         (List.mem_of_find?_eq_some run.2.2.1) s'
-    refine BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
+    refine BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped (fun _ eq => nomatch eq)
       (fun z eq => (Root.binding.inj eq).2 ▸ hy) (fun z _ e he begun => ?_)
     have no := clear o named
     obtain ⟨_, _, _, _, begin_, _⟩ := Ev.begin_of_begun begun

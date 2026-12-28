@@ -55,7 +55,7 @@ theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
     (K := fun r => RowFinishes Control.Straight r ∨
       ∃ s, c.siteAt pt = some s ∧ r = siteRow c.base.params c.base.source s pt act)
     (fun s site => .inr ⟨s, site, rfl⟩) (.inl (source pt)) (fun _ => .inl (plain pt))
-    (.inl (.finish _ True.intro))
+    (.inl (.finish _ True.intro)) (fun w => .inl (w.handBack_finishes act True.intro))
     (fun _ _ _ _ => .inl (memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro))
     fun w _ _ => .inl (w.row_finishes act (fun _ => w.control_straight act) (marked _))
 
@@ -69,7 +69,7 @@ def SourceSite.Launches (prm : RowParams) (src : Source) (s : SourceSite) (pt : 
     | .run => s.positions.mapM (siteMember prm src s f pt.inside act pt.refs) = .ok ms
     | _ => ∃ pi, posInfo f s.first = some pi ∧ ∀ e ∈ ms, ∃ v : Int,
         e.2 = (loopBinder pi.stmt s.first, Held.owned (.int 64 false v)) ::
-          ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)
+          ((loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)
 
 /-- The row of a site stops for a reason of its own, goes on to the point that
 holds what the members are given, or launches the site's members, with the
@@ -101,9 +101,9 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
         · obtain ⟨lower, upper, refs, inside, role⟩ := launch
           right
           refine ⟨(List.range (upper - lower).toNat).map fun (k : Nat) =>
-            ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).next { fn := s.fn, pos := first.1.1, phase := first.1.2 },
+            ((loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))).next { fn := s.fn, pos := first.1.1, phase := first.1.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) ::
-                ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)),
+                ((loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)),
             backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }, ⟨f, fn, ?_⟩, ?_⟩
           · cases kind : s.form with
             | run => exact absurd kind form
@@ -293,6 +293,7 @@ theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c SourcePt.OfMembe
       exact own.elim
     | some r =>
       refine c.rowAt_cases pt act (fun s site => ?_) ?_ (fun none => ?_) (.finish _ True.intro)
+        (fun w => w.handBack_finishes act True.intro)
         (fun a _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ q back => ?_) fun w _ _ => w.row_staysFirst act _
       · refine (siteRow_first _ _ _ _ _).mono fun _ h => h.2 ?_
         cases r with
@@ -377,14 +378,10 @@ theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite
   split at h
   · unfold cellsOf at h
     dsimp only at h
-    split at h
-    · cases h
-    · obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
-      obtain ⟨how, _, h⟩ := Option.bind_eq_some_iff.mp h
-      split at h
-      · obtain ⟨_, family, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact family
-      · cases h
+    obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
+    obtain ⟨how, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, family, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact family
   · cases h
 
 /-- Each launch of a source's code fits the view of the place it is made

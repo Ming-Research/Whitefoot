@@ -1,4 +1,5 @@
 import Whitefoot.CallProof.Answers
+import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.StateProof.ComparedCalls
 import Fixtures.CallReadings
 
@@ -444,6 +445,23 @@ def offsetsAtEntry : Valuation := (realization true 0 2).val (machine filled) fr
 #guard !(Query.apart leftPath rightPath).holds (answers true).tc offsetsAtEntry enteredStore act0
 #guard (Query.apart leftPath rightPath).answerHolds (answers true).tc offsetsAtEntry enteredStore act0
 #guard (Query.apart rightPath leftPath).answerHolds (answers true).tc offsetsAtEntry enteredStore act0
+
+-- A header key may vary without changing the two ordinary positions.
+def changedKeys : Valuation := fun i => if i.keyed then offsetsAtEntry i + 1 else offsetsAtEntry i
+
+#guard changedKeys (.header 0 "$keys" (.binding "r") [] 0) !=
+  offsetsAtEntry (.header 0 "$keys" (.binding "r") [] 0)
+
+example : ¬ KeyVals offsetsAtEntry (fun i => offsetsAtEntry i + 1) := by
+  intro h
+  exact Nat.succ_ne_self _ (h (.at 0) rfl)
+
+example : SamePositions changedKeys offsetsAtEntry leftPath.steps leftPath.steps ∧
+    (Query.apart leftPath rightPath).answerHolds (answers true).tc changedKeys enteredStore act0 = true := by
+  have keys : KeyVals offsetsAtEntry changedKeys := by
+    intro i plain
+    simp only [changedKeys, plain, Bool.false_eq_true, ite_false]
+  exact ⟨CallProof.samePositionsOfKeys keys (by decide +kernel), by decide +kernel⟩
 
 -- Live indices still have to select different slots.
 #guard !(Query.apart leftPath rightPath).answerHolds (answers true).tc

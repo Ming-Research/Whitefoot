@@ -497,6 +497,8 @@ a place judged after reads alone, a read of the place's resolution or the
 access of the place itself. -/
 structure Handles (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (left : List (SAccess Ty)) (sa : SAccess Ty)
     (Q : Prop) : Prop where
+  words : ∀ kind h claim, e = .decide h claim → sa = ⟨kind, [], false, none, some (.word h claim)⟩ →
+    (∀ s ∈ left, s.kind = .read) → Q
   writes : Whole sa → Q
   operands : ∀ (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAccess Ty)) (right : List (SAccess Ty)),
     (∀ kw k, evAccesses kw c a k e = xs.flatMap (RowOperands.argAccesses kw c a) ++ rest kw k) →
@@ -703,6 +705,23 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
       exact read (by simp [Ev.places]) ok here (by simp)
   | test p v => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | branch p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
+  | decide h claim =>
+    have ok : accessRejection c a h = none := by simpa [evStep] using clean
+    rcases take_split (FirstEvent.access ok) (no_part ok) (named h (by simp [Ev.places])) (l₀ := []) (by simp) rfl
+      (by simp) whole H with go | ⟨l, before, rest⟩
+    · exact go
+    cases l with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at rest
+      obtain ⟨rfl, _⟩ := rest
+      have quiet : ∀ s ∈ left, s.kind = .read := by
+        intro s hs
+        rw [before] at hs
+        rcases List.mem_append.mp hs with hs | hs
+        · exact resolveAccesses_read hs
+        · rw [List.mem_singleton.mp hs]
+      exact H.words _ _ _ rfl rfl quiet
+    | cons x l => simp at rest
   | handle x p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | atomicBegin x p g =>
     simp only [evStep, List.append_eq_nil_iff] at clean
@@ -1047,10 +1066,12 @@ omit [DecidableEq Ty] in
 theorem Struck.reads {xs : List (SAccess Ty)} (h : ∀ s ∈ xs, s.kind = .read) : Struck gone xs :=
   fun s hs nonread => absurd (h s hs) nonread
 
-/-- Each access an event that writes whole bindings only makes, but its writes,
-is of a judged place. -/
-theorem EventJudged.handles (J : EventJudged c a e) (nonwrite : sa.kind ≠ .write) :
-    Handles kw c a e left sa (OfJudged kw c a left sa) where
+/-- Each non-writing access to storage, apart from a cell’s word, is of a judged place. -/
+theorem EventJudged.handles (J : EventJudged c a e) (nonwrite : sa.kind ≠ .write)
+    (plain : sa.isWord = false) : Handles kw c a e left sa (OfJudged kw c a left sa) where
+  words := by
+    rintro _ _ _ _ rfl _
+    cases plain
   writes := fun w => absurd w.1 nonwrite
   operands := by
     intro xs rest right made clean places inside
@@ -1063,12 +1084,12 @@ theorem EventJudged.handles (J : EventJudged c a e) (nonwrite : sa.kind ≠ .wri
   takes := fun p kind mark nw ready _ named reads eq =>
     ⟨a, [], p, J.bare ready named, .took (Struck.reads reads), .itself kind mark nw eq⟩
 
-/-- Each read and each consumption an event makes is of a place the judgment
+/-- Each read or consumption outside a decision word is of a place the judgment
 judges, and before it the event has done no more than take operands and, in an
 update, its target. -/
 theorem judged_place (J : EventJudged c a e) (eq : evAccesses kw c a n e = left ++ sa :: right)
-    (nonwrite : sa.kind ≠ .write) : OfJudged kw c a left sa := by
-  have H : Handles kw c a e left sa (OfJudged kw c a left sa) := J.handles nonwrite
+    (nonwrite : sa.kind ≠ .write) (plain : sa.isWord = false) : OfJudged kw c a left sa := by
+  have H : Handles kw c a e left sa (OfJudged kw c a left sa) := J.handles nonwrite plain
   have quiet : ∀ {q : RPlace Ty} {xs : List (SAccess Ty)}, (∀ s ∈ xs, s.kind = .read) →
       ∀ s ∈ resolveAccesses kw c a q ++ xs, s.kind = .read := fun all s hs =>
     (List.mem_append.mp hs).elim resolveAccesses_read (all s)

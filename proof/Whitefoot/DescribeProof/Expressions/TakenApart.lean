@@ -37,7 +37,10 @@ theorem Usable.off_left {I : Inside d pre post e} {b : AState Ty} {gone left : L
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa) :
     Off d left acc.place.root := by
   intro y hy root
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched (by
+    rcases at_ with res | ⟨_, _, rfl⟩
+    · exact OffWord.resolve sa res
+    · rfl)
   have known := matched_root (d := d) (u := d.store) (I.under inside l hl) conc root
   have placed : Placed d.context left l := by
     rcases at_ with res | ⟨kind, _, rfl⟩
@@ -60,7 +63,7 @@ theorem struck_root {gone : List String}
   have same := (CutRow.access_made move eq).1
   rw [size, at_] at same
   obtain rfl := Option.some.inj same
-  obtain ⟨_, sb, index, matched, _, kind, _⟩ := CutRow.access_at d path₂ move
+  obtain ⟨sb, _, index, matched, _, kind, _⟩ := CutRow.access_at d path₂ move
   rw [size] at index
   obtain ⟨y, hy, q, locs, rooted, direct⟩ := strikes sb lt index (kind ▸ nonread)
   exact ⟨y, hy, RowShape.path_root matched locs rooted direct⟩

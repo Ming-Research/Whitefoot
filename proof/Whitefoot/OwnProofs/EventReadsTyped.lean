@@ -6,8 +6,8 @@ import Whitefoot.OwnProofs.StaticAccesses
 /-!
 # Each read of one event gives a value of its place's kind (part L4)
 
-`eventReadsTyped` proves `EventReadsTyped`. The judgment names, for each read
-and consumption an event makes, a place it judges and what the event has done
+`eventReadsTyped` proves `EventReadsTyped`. A decision word has no path or kind.
+For each other read or consumption the judgment names a place it judges and what the event has done
 before (`judged_place`). What the store still holds then of the store before
 the event (`Bridge`) gives the value (`read_kind`).
 
@@ -79,13 +79,13 @@ theorem event_judged (h : d.Entered) {pre post : List (Ev T)} {e : Ev T}
   exact EventJudged.of_node h.bodies.accepted h.bodies.formed h.bodies.argsApart h.bodies.calls h.bodies.names
     h.bodies.places h.body node ins split
 
-/-- Before a read or a consumption of an event, the place it is of is judged,
+/-- Before a read or consumption outside a decision word, the place it is of is judged,
 and the store holds what `Bridge` says of the store before the event. -/
 theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e : Ev T}
     {left right : List (SAccess T)} {sa : SAccess T} {r : StrandReach} {row row' : Row P} {s u : Store} {trace : History}
     {prior acc : List RowEvent} (split : d.node.evs = pre ++ e :: post) (F : BoundaryFacts d pre s trace prior)
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
-    (nw : sa.kind ≠ .write) (M : EventMoves d r row s prior left row' u acc) :
+    (nw : sa.kind ≠ .write) (plain : sa.isWord = false) (M : EventMoves d r row s prior left row' u acc) :
     EventCut.Holds d (d.after pre) s prior ∧ Joins.Good (RowBinding.StateRoot d.b) (d.after pre) ∧
       (∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) ∧
       ∃ b gone p, EventCut.Judges d.context (d.after pre) b gone p ∧ Bridge d gone p s u prior acc ∧
@@ -93,7 +93,7 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e
   have J := event_judged h split
   have under := fun {x : SAccess T} (mem : x ∈ left ++ sa :: right) => site_under h split (sa := x) (made ▸ mem)
   have H := EventCut.BoundaryFacts.holds F J.inv.own
-  obtain ⟨b, gone, p, U, since, names⟩ := judged_place J made nw
+  obtain ⟨b, gone, p, U, since, names⟩ := judged_place J made nw plain
   refine ⟨H, J.good, under (by simp), b, gone, p, U, ?_, names⟩
   cases since with
   | took struck => exact bridge_took H U.operands M struck
@@ -110,7 +110,14 @@ theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e :
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
     (nw : sa.kind ≠ .write) (M : EventMoves d r row s prior left row' u acc) (makes : Makes d u acc a sa)
     (get : u.get? a.place = some v) : Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
-  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made nw M
+  by_cases word : sa.isWord = true
+  · have mem : sa ∈ evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e := by
+      rw [made]
+      simp
+    obtain ⟨_, _, _, rfl⟩ := word_event mem word
+    exact True.intro
+  obtain ⟨H, good, under, _, _, _, U, B, names⟩ :=
+    event_stands h Ju split F made nw (Bool.eq_false_iff.mpr word) M
   exact read_kind h H U good B names under makes get
 
 /-! ## The guard of an atomic statement -/
@@ -303,7 +310,7 @@ theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p)
     have no := (law.2.2.2.2.2.1 d.tc.word law.2.2.2.2.2.2.1).1
     rw [handle] at no
     cases no
-  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made (by simp) M
+  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made (by simp) rfl M
   obtain ⟨w, rfl, fit⟩ := read_value h H U good B names under makes get rfl ty nb
   rcases fits_cases fit with ⟨primitive, _⟩ | ⟨_, o, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
   · have no := (law.2.2.2.2.2.1 th primitive).1
