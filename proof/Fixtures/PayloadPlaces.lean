@@ -18,6 +18,8 @@ namespace PayloadPlaces
 
 open Kernel RelProbe StateProbe StateCounter StatementInstances
 
+instance : DecidableEq cx.Ty := inferInstanceAs (DecidableEq T)
+
 def path : SPath := [.payload "Branch" "t"]
 def read : Act cx := .read "n" "op" path
 def start : Cx := stateAtEntry cx (sigOf [("op", T.insn, false)])
