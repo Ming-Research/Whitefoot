@@ -92,8 +92,9 @@ inductive Arg (Ty : Type) where
 - `storeRef r into`: a reference stored into an aggregate [REF-3].
 - `pop b x`: a window operation that removes the last element of `b` into
   `x` [OP-10].
-- `share x s t`: a shared object of state type `t` is created, holding `s`,
-  its handle bound to `x` [EXEC-2].
+- `share x s t`: an object is created, of the kind the type of `x` names, a
+  shared object, a frozen one or a one-word cell, with content of type `t`,
+  holding `s`, its handle bound to `x` [EXEC-2, SHARE-1, PRE-1].
 - `scopeExit scopes`: the bindings of `scopes` leave scope, innermost scope
   first, each listed in declaration order.
 - `branch p`: the node's first successor when the Bool at `p` is true.
@@ -111,6 +112,10 @@ inductive Arg (Ty : Type) where
   after the row.
 - `handle x h`: `x` is bound to a further handle to the object the handle at
   `h` names, a share of the object [EXEC-2].
+- `close x y`: the shared handle the binding `y` holds is closed, and `x`, a
+  binding of the option of the object's state type, is bound to the close's
+  result [EXEC-2, PRE-1]. The row writes `x` the result of a close that is not
+  the last end of a handle, and the control consumes `y`.
 - `atomicBegin x h guard`: an atomic statement begins on the object the
   handle at `h` names: it reads the handle once, and binds `x` to a reference
   to the object's whole state, the path `⟨.state x, []⟩` [SHARE-2]; `guard`
@@ -144,6 +149,7 @@ inductive Ev (Ty : Type) where
   | joinOne (x : String)
   | input (x : String) (t : Ty)
   | handle (x : String) (h : RPlace Ty)
+  | close (x y : String)
   | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
   | atomicEnd (x : String)
 

@@ -324,7 +324,15 @@ def machineNamed : EntryStart :=
 theorem machineNamed_formed : machineNamed.Formed := formed_of_check (by decide +kernel)
 example : ¬ StartFormed cells writesThrough.prog[0]? machineNamed := by
   intro ⟨_, _, _, _, typed, _⟩
-  exact absurd (typed.caller "$k" _ List.mem_cons_self).2 (by decide +kernel)
+  exact absurd (typed.caller "$k" _ List.mem_cons_self).2.1 (by decide +kernel)
+
+-- The same under the name of a temporary that no reference is formed of.
+def temporaryNamed : EntryStart :=
+  { args := passes "r" (lent "#result"), caller := [("#result", .int 8 false 4)] }
+theorem temporaryNamed_formed : temporaryNamed.Formed := formed_of_check (by decide +kernel)
+example : ¬ StartFormed cells writesThrough.prog[0]? temporaryNamed := by
+  intro ⟨_, _, _, _, typed, _⟩
+  exact (typed.caller "#result" _ List.mem_cons_self).2.2.apart "#result" (by decide +kernel) (List.prefix_refl _)
 
 -- A `u64` for a `u8` parameter.
 def wideNumber : EntryStart := { args := [("x", .owned (u 7))] }
@@ -456,7 +464,7 @@ def handleMap (cap : Owned) : Owned :=
 -- A handle of a frozen object is judged by its own cell, and refused where
 -- the cells give none.
 def frozenCells : TypeCells T :=
-  { cells with content := fun t => if t == "Shared<u8>" then some (.frozen, "u64") else none }
+  { cells with object := fun t => if t == "Shared<u8>" then some (.frozen, "u64") else none }
 #guard !judged cells .frozen "u64" "Shared<u8>" aHandle
 #guard judged frozenCells .frozen "u64" "Shared<u8>" aHandle
 #guard !judged frozenCells .word "u64" "Shared<u8>" aHandle
