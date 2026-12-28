@@ -201,7 +201,9 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
   | true =>
     obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
     cases e with
-    | atomicBegin n h guard => exact whole n (RowShares.begin_write d.toRowContext (d.toRowRun.atomic_only mem) x nr).1
+    | atomicBegin n h guard =>
+      obtain ⟨y, _, place, _⟩ := RowBegins.begin_record (d := d.toRowContext) (d.toRowRun.atomic_only mem) x nr
+      exact whole y place
     | _ => simp at isBegin
   | false =>
     have same := types begins

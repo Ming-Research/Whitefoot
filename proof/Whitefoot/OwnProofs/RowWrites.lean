@@ -106,7 +106,16 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | selectRef p v bs =>
     simp only [evWrites, evAccesses, List.filter_append, resolve, List.nil_append, List.length_map,
       binds _ Prod.fst bs]
-  | atomicBegin x h g => simp [evWrites, evAccesses, resolve]
+  | atomicBegin x h g =>
+    have reads : ((g.named x h).flatMap fun y => resolveAccesses kw c st y.2 ++
+        [(⟨.read, Kernel.resolve st y.2, false, some y.2, none⟩ : SAccess Ty)]).filter
+          (fun a => a.kind == .write) = [] := by
+      rw [List.filter_flatMap, List.flatMap_eq_nil_iff]
+      intro y _
+      rw [List.filter_append, resolve]
+      rfl
+    simp only [evWrites, evAccesses, List.filter_append, reads, List.nil_append, List.length_map,
+      binds _ Prod.fst (g.named x h)]
   | update p f as ws =>
     show 0 = ((resolveAccesses kw c st p ++
       [(⟨if targetConsumed c p then .consume else .read, Kernel.resolve st p, targetConsumed c p, some p, none⟩ :

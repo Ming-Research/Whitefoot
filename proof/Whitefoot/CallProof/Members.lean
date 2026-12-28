@@ -123,7 +123,7 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
     (from_ : BegunFrom c env ms n (y, 0) g.act) (le : t ≤ n) (run : RunningFrame c env (ms t) s st g)
     (at₀ : AtNode prog r g.point gn i gf gb) (bound : i < gb.nodes.length) (mem : a ∈ nodeContributes prog gb i)
     (write : k = true → a.write = true)
-    (opened : ∀ o, a.path.root = .state o → (r.states gn i).opened.contains o = true)
+    (opened : ∀ o, a.path.root = .state o → (r.states gn i).openedNames.contains o = true)
     (above : g.act ≠ (y, 0) → CoverTouches k gf.boundary (r.states gn i) (r.val (ms t) g)
       ((ms t).store.recall (ms n).store g.act) g.act w → MemberTouches k prog r c env ms n y w)
     (touches : PathTouches k (r.states gn i) (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act

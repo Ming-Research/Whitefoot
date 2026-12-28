@@ -891,6 +891,7 @@ import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
 import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.RowBoundary
+import Whitefoot.OwnProofs.RowBegins
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.Aliasing

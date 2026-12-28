@@ -558,13 +558,8 @@ theorem roots_exist (d : RowPart C P Ty) : RootsExist d.store :=
 /-- An atomic statement's binding is a reference variable. -/
 theorem binder_isRef {tc : TypeCells Ty} {prog : OwnProgram Ty} (calls : callsTyped tc prog = true) {fn : Nat}
     {b : Body Ty} (body : prog[fn]? = some b) {x : String} (atomic : x ∈ b.atomicBinders) : b.isRef x = true := by
-  obtain ⟨node, hn, p, g, mem⟩ := Guards.mem_atomicBinders atomic
-  have typed := (callsTyped_at calls body hn mem).1
-  simp only [evTyped] at typed
-  split at typed
-  · rename_i _ _ found _
-    simp [Body.isRef, found]
-  · cases typed
+  obtain ⟨_, found⟩ := Guards.binder_ref calls body atomic
+  simp [Body.isRef, found]
 
 /-- The same of a row's body. -/
 theorem binder_ref (d : RowPart C P Ty) {x : String} (atomic : x ∈ d.b.atomicBinders) : d.b.isRef x = true :=
@@ -660,7 +655,7 @@ named when the row started. -/
 theorem binder_before (S : CutRow.Standing d pre) {y : String} (binder : y ∈ d.b.atomicBinders) {q : Place}
     {ks : List Place} (bound : d.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     d.m.store.root? (.binding d.f.act y) = some (.ref q ks) := by
-  refine WriteSource.binder_start S.row.toRowRun binder (fun p guard mem => ?_) S.row.finalBoundary ?_
+  refine WriteSource.binder_start S.row.toRowRun binder (fun _ p guard mem => ?_) S.row.finalBoundary ?_
   · have goes := S.goes _ mem
     simp [Ev.endsStep] at goes
   · exact bound
@@ -762,7 +757,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
       have binder := placed.2 y kroot
       have start : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
         binder_before S binder ((binders y (binder_ref d binder)).symm.trans bound)
-      by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.m.store d.f.act).toList
+      by_cases opened : (⟨.state o, []⟩ : Place) ∈ d.b.openState d.j d.m.store d.f.act
       · have no := off _ (List.mem_append_right _ opened)
         rw [ov_covers_iff.mpr ⟨qr, List.nil_prefix⟩] at no
         cases no

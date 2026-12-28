@@ -111,10 +111,10 @@ private theorem at_guard (positions : GuardPositions source) (site : HeaderSite 
 
 /-- Two walks of a test can report different lists of events. Neither
 the value judgment nor the stop judgment uses those lists. -/
-private theorem test_end {W : (Held → Row Bool) → Row Bool} {o : ObjId} {a : ArrivalAt σ}
+private theorem test_end {W : (Held → Row Bool) → Row Bool} {objects : List ObjId} {a : ArrivalAt σ}
     {st : State σ} {acts : List (Act σ)} {held : SValuation → Prop}
     {says : ArrivalAt σ → SValuation → Held → Prop} {fin fin' : WalkEnd Held}
-    (walk : TestWalks [o] a.store W fin) (other : TestWalks [o] a.store W fin')
+    (walk : TestWalks objects a.store W fin) (other : TestWalks objects a.store W fin')
     (taken : WalkTaken st acts a held (fun _ _ => True) says [] fin) :
     WalkTaken st acts a held (fun _ _ => True) says [] fin' := by
   have same := TestWalks.unique walk other
@@ -151,7 +151,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
     K fn_ reads (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
     (fun edge => edge) (fun stands => ⟨[], GuardAt.valid stands⟩)
-  have stands : GuardAt R src m s f o check
+  have stands : GuardAt R src m s f (header.held o) check
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g guardResult) st a :=
     ⟨⟨[], checked⟩, ⟨fun r _ => roots r, fun i _ _ => active i⟩, row.2.1⟩
   have edge : EdgeOf R src m prior s f (acts ++ []) st a held := by

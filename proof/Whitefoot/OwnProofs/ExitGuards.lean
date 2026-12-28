@@ -57,27 +57,20 @@ variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 theorem mem_atomicBinders {b : Body Ty} {x : String} (hx : x ∈ b.atomicBinders) :
-    ∃ node ∈ b.nodes, ∃ (h : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin x h g ∈ node.evs := by
-  unfold Body.atomicBinders at hx
-  obtain ⟨node, hn, hx⟩ := List.mem_flatMap.mp hx
-  obtain ⟨e, he, hxe⟩ := List.mem_filterMap.mp hx
-  cases e with
-  | atomicBegin y h g =>
-    have hy : y = x := Option.some.inj hxe
-    subst hy
-    exact ⟨node, hn, h, g, he⟩
-  | _ => simp at hxe
+    ∃ node ∈ b.nodes, ∃ (y : String) (h : RPlace Ty) (g : AtomicHead Ty),
+      Ev.atomicBegin y h g ∈ node.evs ∧ x ∈ (Ev.atomicBegin y h g).begun := by
+  obtain ⟨node, hn, e, he, mem⟩ := Body.mem_atomicBinders.mp hx
+  obtain ⟨y, h, g, _, rfl, _⟩ := Ev.begin_of_begun mem
+  exact ⟨node, hn, y, h, g, he, mem⟩
 
 /-- A binder is a reference variable of its body. -/
 theorem binder_ref {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {x : String}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) (hx : x ∈ b.atomicBinders) :
     ∃ t, b.decl? x = some (t, BindMode.ref) := by
-  obtain ⟨node, hn, h, g, he⟩ := mem_atomicBinders hx
-  have hty := (callsTyped_at ht hb hn he).1
-  rcases hd : b.decl? x with _ | ⟨t, mode⟩
-  · simp [evTyped, hd] at hty
-  · refine ⟨t, ?_⟩
-    cases mode <;> first | rfl | (simp [evTyped, hd] at hty)
+  obtain ⟨node, hn, y, h, g, he, mem⟩ := mem_atomicBinders hx
+  obtain ⟨⟨_, q⟩, named, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨t, _, decl, _⟩ := Ev.begun_typed (callsTyped_at ht hb hn he).1 named
+  exact ⟨t, decl⟩
 
 omit [DecidableEq Ty] in
 theorem not_own_of_ref {b : Body Ty} {x : String} {t : Ty} (hd : b.decl? x = some (t, BindMode.ref)) :
@@ -89,13 +82,13 @@ omit [DecidableEq Ty] in
 theorem binder_not_machine {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {x : String}
     (hn : namesFormed prog = true) (hb : prog[fn]? = some b) (hx : x ∈ b.atomicBinders) :
     machineName x = false := by
-  obtain ⟨node, hnd, h, g, he⟩ := mem_atomicBinders hx
+  obtain ⟨node, hnd, y, h, g, he, mem⟩ := mem_atomicBinders hx
   have hbm : b ∈ prog := List.mem_of_getElem? hb
   unfold namesFormed at hn
   have h1 := List.all_eq_true.mp hn b hbm
   have h2 := (Bool.and_eq_true_iff.mp h1).2
   have := List.all_eq_true.mp h2 x
-    (List.mem_append_right _ (List.mem_flatMap.mpr ⟨node, hnd, List.mem_flatMap.mpr ⟨_, he, by simp [Ev.names]⟩⟩))
+    (List.mem_append_right _ (List.mem_flatMap.mpr ⟨node, hnd, List.mem_flatMap.mpr ⟨_, he, Ev.begun_names mem⟩⟩))
   simpa using this
 
 theorem atomicsFormed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
@@ -160,20 +153,20 @@ theorem own_of_formed {c : Ctx Ty} {st : AState Ty} {evs : List (Ev Ty)}
   intro e he x hx
   exact List.all_eq_true.mp (List.all_eq_true.mp hf.2.2.2.2.2.2.2.1 e he) x hx
 
-/-- A name an event writes whole is not a binder, unless the event is the
-statement's begin. -/
+/-- A name an event writes whole is not a binder, unless the event begins its
+statement. -/
 theorem wholeName_binder {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty}
     {node : Node Ty} {e : Ev Ty} {x : String}
     (fm : b.atomicsFormed = true) (hnames : namesFormed prog = true) (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (own : ∀ z ∈ e.valueWrites, b.isOwn z = true)
     (hn : node ∈ b.nodes) (he : e ∈ node.evs) (hx : x ∈ b.atomicBinders)
-    (w : WholeNames.Ev.WholeName e x) : ∃ h g, e = Ev.atomicBegin x h g := by
-  rcases w with hv | hr | ⟨h, g, heq⟩ | hm
+    (w : WholeNames.Ev.WholeName e x) : x ∈ e.begun := by
+  rcases w with hv | hr | hs | hm
   · obtain ⟨t, hd⟩ := binder_ref ht hb hx
     have := own x hv
     simp [not_own_of_ref hd] at this
   · exact (binder_not_boundRef fm hn he hr hx).elim
-  · exact ⟨h, g, heq⟩
+  · exact hs
   · rw [binder_not_machine hnames hb hx] at hm
     cases hm
 
@@ -181,7 +174,7 @@ theorem wholeName_binder {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {
 
 /-- An event that neither begins a statement nor returns. -/
 abbrev Quiet (e : Ev Ty) : Prop :=
-  (∀ y (h : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin y h g) ∧ ∀ s r, e ≠ Ev.ret s r
+  (∀ y (h : RPlace Ty) (g : AtomicHead Ty), e ≠ Ev.atomicBegin y h g) ∧ ∀ s r, e ≠ Ev.ret s r
 
 omit [DecidableEq Ty] in
 theorem quiet_of_not_ends {e : Ev Ty} (h : e.endsStep = false) : Quiet e := by
@@ -190,7 +183,7 @@ theorem quiet_of_not_ends {e : Ev Ty} (h : e.endsStep = false) : Quiet e := by
 
 omit [DecidableEq Ty] in
 theorem plain_of_not_ends {e : Ev Ty} (h : e.endsStep = false) :
-    (∀ x (hh : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin x hh g) ∧
+    (∀ x (hh : RPlace Ty) (g : AtomicHead Ty), e ≠ Ev.atomicBegin x hh g) ∧
       ∀ x, e ≠ Ev.atomicEnd x := by
   refine ⟨fun x hh g he => ?_, fun x he => ?_⟩ <;> subst he <;> simp [Ev.endsStep] at h
 
@@ -217,7 +210,7 @@ theorem dropLast_snoc {α : Type} (pre : List α) (a : α) : (pre ++ [a]).dropLa
 
 omit [DecidableEq Ty] in
 theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option String),
-    (∀ e ∈ pre, (∀ x (hh : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin x hh g) ∧
+    (∀ e ∈ pre, (∀ x (hh : RPlace Ty) (g : AtomicHead Ty), e ≠ Ev.atomicBegin x hh g) ∧
       ∀ x, e ≠ Ev.atomicEnd x) →
     (pre ++ [l]).foldlM (fun o e => Ev.openAfter o e) o = some out → Ev.openAfter o l = some out
   | [], l, o, out, _, h => by simpa [List.foldlM] using h
