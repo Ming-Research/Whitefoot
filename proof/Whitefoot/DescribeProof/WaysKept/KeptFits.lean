@@ -1,6 +1,6 @@
+import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.OwnProofs.PassedFits
-import Whitefoot.OwnProofs.TransferArguments
 
 /-!
 # What a call leaves where its caller's reference refers (#2136)
@@ -112,7 +112,7 @@ theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : F
     (stay q rfl (fun e he => passes e (by rw [parts]; exact List.mem_append_left _ he)) (.inl present))
   -- The root changes by the writes of the events, each at a place the call may write.
   have edits := all.edits q.root fun act name eq => ⟨stands act name eq, by
-    rw [Machine.afterRow_store, TransferArguments.row_acts res]
+    rw [Machine.afterRow_store, RowFormedStep.row_acts res]
     exact later act name eq⟩
   rw [Machine.afterRow_store] at edits
   have wrote : Edits (Under (Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs)))) q.root m₁.store store :=

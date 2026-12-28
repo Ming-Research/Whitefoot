@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.Stack
 import Whitefoot.DescribeProof.WaysKept.Waiting
@@ -136,7 +137,7 @@ theorem called_heads (h : DescribePremises w permits src env start received)
   have invAfter : Inv (n.afterRow s last events') := ((FrameStep.Rel.refl (s := s) invEnd).row (y := s) ran).now
   have acts : (n.afterRow s last events').store.acts = n.store.acts := by
     rw [Machine.afterRow_store]
-    exact TransferArguments.row_acts ran
+    exact RowFormedStep.row_acts ran
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reachedMade _ _ _ root refers
   have roots := StackOrder.targetsAt reachedMade root refers
   have reaches := mem.elim (fun h => roots.1 z h.1) (roots.2 z)

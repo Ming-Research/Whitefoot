@@ -444,7 +444,8 @@ bound. In that one chapter 7 types what each reference parameter was given, from
 roots of the caller's strand. -/
 theorem row_gave (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) (first : R.lastPoint src prior s f = none)
     {k n : Nat} {b : Body R.BodyTy} (point : w.nodeOf.node f.point = some (k, n))
     (body : (R.bodies src)[k]? = some b) :
@@ -489,7 +490,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     have reach0 := newest_reached ex0
     have bounds := (PlaceFrame.reached reach0).2.2
     have owned := Others.owned_reached h free reach0
-    have begun := first_began h free ex ready first
+    have begun := first_began h free ex ready noTail first
     have away : ∀ {store : Store} {act : ActId} {args : List (String × Held)}, m.store = bindArgs store act args →
         ∀ q : Place, (∀ x, q.root ≠ .binding act x) → m.store.get? q = store.get? q := by
       intro store act args stored q out
@@ -567,7 +568,8 @@ theorem row_gave (h : DescribePremises w permits src env start received)
 lead to. -/
 theorem enters (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId} {p : SPt}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {act : ActId} {p : SPt}
     {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLed (R.setting src) sig a := by
@@ -580,7 +582,11 @@ theorem enters (h : DescribePremises w permits src env start received)
   obtain ⟨placeTy, types⟩ := h.places
   obtain ⟨listed, spared⟩ := body_signature h hg entry body atNode ((h.points _ _ _ point).trans fn)
   obtain ⟨rootTy, pageTy, _, given, agree⟩ := h.bindings g hg f.point k n b fn point body
-  obtain ⟨s0, frames, fresh, same, passed⟩ := row_gave h free ex' ready first point body
+  have earlier : prior' <:+ prior := by
+    refine List.suffix_of_suffix_length_le ((List.suffix_cons _ _).trans sub) (List.suffix_cons _ _) ?_
+    exact Nat.le_of_succ_le_succ sub.length_le
+  obtain ⟨s0, frames, fresh, same, passed⟩ := row_gave h free ex'
+    (fun n later within => noTail n later (within.trans earlier)) ready first point body
   obtain ⟨atEntry, place⟩ := EntryRows.first_places ex' arrives first
   have acts : f.readAct = f.act := Others.read_ready h free reach ready
   obtain ⟨sig', entry', _, params, _⟩ := h.reads.entry g hg
