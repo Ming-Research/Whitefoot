@@ -571,7 +571,7 @@ theorem releases_go {pt next : SourcePt} {done : List (Act (R.setting src))} {sl
       obtain ⟨n, hn, eq⟩ := List.mem_map.1 there
       exact ⟨n, by rw [← eq]; rfl, (consumes_roots ver n rs (st0.applyAll done)).2 (rooted n hn)⟩
   refine ⟨b, out, tail, {
-    acts := by rw [acts]; exact (List.append_nil _).symm
+    acts := ⟨[], by rw [acts]; exact (List.append_nil _).symm, .refl _⟩
     early := fun root mem => ?_
     leaves := fun pre root post eq => ?_
     extras := fun _ h => by cases h

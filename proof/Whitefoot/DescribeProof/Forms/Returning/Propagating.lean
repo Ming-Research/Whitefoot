@@ -356,8 +356,9 @@ theorem returning_onEdge_any {k : Nat} {exit : Option SymExit}
           exact ⟨through _ _ there, _, List.append_assoc _ _ _⟩
   obtain ⟨passed, more, acts⟩ := begins
   obtain ⟨acts', starts, there⟩ := listed e mem
-  rw [starts.2 passed, acts] at there
-  exact ⟨more, there⟩
+  obtain ⟨after, same⟩ := starts.2 passed
+  rw [same, acts, List.append_assoc] at there
+  exact ⟨more ++ after, there⟩
 
 /-- A return with a value has an edge. -/
 theorem returningEdges_some {σ : StateSetting} {prm : RowParams} {src : Source} {pt : SourcePt} {stmt : Tree}
@@ -679,8 +680,8 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       · exact kept_own (List.mem_append_right (slotNames fn pos) mem)
     refine returning_does (k := 1) (aside := outcomeName pos ::
         (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
-      h.here row h.accepts h.reads h.history h.stands h.kind low h.each
-      (by rw [h.listed, edges, failure, exits]) listed
+      h.here row h.reads h.stands h.kind low h.each
+      (by have ends := h.ends; rw [edges, failure, exits] at ends; exact ends) listed
       (by
         rw [h.statement, ← exits]
         simp only [statementExit, kind, passed, ↓reduceIte]

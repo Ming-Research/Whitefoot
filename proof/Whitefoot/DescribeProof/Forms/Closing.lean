@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.EdgeEnd
+import Whitefoot.DescribeProof.Forms.HeldSlots
 import Whitefoot.DescribeProof.Forms.Start
 
 /-!
@@ -72,6 +73,18 @@ theorem owed_unreferred {x : Root} {owed : List RowEvent} (quiet : ∀ ev ∈ ow
   refine unreferred_append owed un fun q ts b mem => ?_
   obtain ⟨_, eq⟩ := quiet _ mem
   cases eq
+
+/-- They let no reference into a root that no valid one goes into. -/
+theorem owed_unselected {x : Root} (recording : m.record = true) {owed : List RowEvent}
+    (quiet : ∀ ev ∈ owed, ∃ b, ev = .access b none) (un : Unselected (m.afterRow s t events).trace x) :
+    Unselected (rowTrace m s t events owed) x := by
+  unfold rowTrace
+  rw [afterRow_more recording]
+  refine un.append _ fun ev mem => ?_
+  obtain ⟨old, there, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨b, rfl⟩ := quiet old there
+  intro _ _ _ kind
+  cases kind
 
 /-- No reference in the store a row leaves selects a place of a root that
 nothing in the trace refers into. -/

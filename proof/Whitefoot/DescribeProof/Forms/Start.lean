@@ -404,7 +404,7 @@ theorem listed (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R
   obtain ⟨acts, begins, transfer⟩ := coded e' he'
   have from_ : e'.src = f.point := ((Formed.symEdges_fine _ _ _).2.1 e' he').1
   rw [from_, h.state] at transfer
-  exact ⟨acts, begins, transfer⟩
+  exact ⟨acts, ⟨begins.1, fun passed => ⟨[], by rw [begins.2 passed, List.append_nil]⟩⟩, transfer⟩
 
 end Here
 

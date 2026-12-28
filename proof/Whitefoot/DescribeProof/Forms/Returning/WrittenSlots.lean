@@ -56,13 +56,14 @@ theorem Here.written_go (h : Here R src m prior s f strand fn s0 st0 inputs)
   have kept := slot_kept laws taken wf formed.2 (x := x.value)
     (part := if fn.results.length = 1 then none else some (i, fn.results.length)) (h := v)
     (fun u hu covered => (value x exit u hu covered).filled writes count i lt v (store _ v got)) w hw covers
-  have leaves : AllLeave ((extra ++ roots).map (Act.leave (σ := R.setting src))) := by
+  obtain ⟨order, ordered, _⟩ := going.acts
+  have leaves : AllLeave (order.map (Act.leave (σ := R.setting src))) := by
     intro act mem
     obtain ⟨r, _, rfl⟩ := List.mem_map.1 mem
     exact ⟨r, rfl⟩
   rw [eq]
   refine saved_content (fun z hz => ?_) kept
-  rw [going.acts, State.applyAll_append, leaves_content leaves, split_, State.applyAll_append]
+  rw [ordered, State.applyAll_append, leaves_content leaves, split_, State.applyAll_append]
   exact hz
 
 theorem after_jump {prm : RowParams} {act : ActId} {pos : SPos} {phase dst : Nat}

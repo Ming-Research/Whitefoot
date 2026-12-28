@@ -110,8 +110,9 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     have rootless : Rootless acts := expr_rootless gives
     have edge : OnEdge R src f st0 acts := by
       obtain ⟨acts', begins, there⟩ := coded _ (by rw [edges]; exact List.mem_singleton.2 rfl)
-      rw [begins.2 rfl] at there
-      exact ⟨[], by rw [List.append_nil]; exact there⟩
+      obtain ⟨after, same⟩ := begins.2 rfl
+      rw [same] at there
+      exact ⟨after, there⟩
     have formed : st0.actsFormed acts = true := by
       obtain ⟨after, there⟩ := edge
       have all := h.formed _ there
@@ -147,7 +148,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
         exact ⟨list_reserved 0, absent⟩), fun _ _ no => by cases no⟩
     refine does_finish ⟨_, List.mem_singleton.2 rfl, rfl, rfl, opens_none rootless.within.unopened, h.caller, acts, [], [], [],
       [s!"#list{0}"], b, out, {
-        acts := (List.append_nil _).symm
+        acts := ⟨[], (List.append_nil _).symm, .refl _⟩
         early := fun _ mem => (rootless.within.leaves mem).elim
         leaves := fun _ root _ eq => (rootless.within.leaves (root := root) (by rw [eq]; simp)).elim
         extras := fun _ h => by cases h

@@ -1660,6 +1660,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Ends
 import Whitefoot.DescribeProof.Forms.Returning.Roots
 import Whitefoot.DescribeProof.Forms.Returning.Slots
 import Whitefoot.DescribeProof.Forms.Returning.Direct
+import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
 import Whitefoot.DescribeProof.Forms.Returning.Suffix
 import Whitefoot.DescribeProof.Forms.Returning.Single
 import Whitefoot.DescribeProof.Forms.Returning.Packing
@@ -1675,6 +1676,7 @@ import Whitefoot.DescribeProof.Forms.Returning.CallSlots
 import Whitefoot.DescribeProof.Forms.Returning.Occupied
 import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.ListRows
+import Whitefoot.DescribeProof.Forms.Returning.SecondRow
 import Whitefoot.DescribeProof.Forms.Returning.ListTargets
 import Whitefoot.DescribeProof.Forms.Returning.ListArrived
 import Whitefoot.DescribeProof.Forms.Returning.CalleeEnded

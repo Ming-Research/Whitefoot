@@ -421,7 +421,7 @@ theorem hold_takes (row : AtReads R src env entryStart m prior s f st0 strand fn
   have owes : leftOwed strand.reach (st0.applyAll e.acts) f.readAct
       (.scopeExit [] left ({ pt with phase := second } : SourcePt)) = move.ended.map (consumeOf f.readAct) := owed
   refine ⟨e, mem, call, exit, opens, _, [], [], [], [], b', out', {
-    acts := by rw [acts_]; simp
+    acts := ⟨[], by rw [acts_]; simp, .refl _⟩
     early := fun _ mem => (within.leaves (by simpa using mem)).elim
     leaves := fun pre root post eq => (within.leaves (root := root) (by
       have there := List.mem_append_right pre (List.mem_cons_self (a := Act.leave root) (l := post))

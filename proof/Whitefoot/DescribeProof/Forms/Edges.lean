@@ -236,9 +236,11 @@ def Leads (own roots : List String) (q : SourcePt) (c : Control SourcePt) : Prop
   ((c = .goto q ∨ c = .join q) ∧ own ++ roots = []) ∨ ∃ rel, c = .scopeExit (own ++ roots) rel q
 
 variable (R src m prior s f st0 inputs) in
-/-- The row went on by the edge `e`, whose acts are `made` and then the leaving
-of the roots `extra`, which only the acts have (`ActsOnly`), and of `roots`, the
-bindings that leave scope. The acts `made` are taken to the arrival `a`, which
+/-- The row went on by the edge `e`, whose acts are `made` and then the leaving,
+in some order, of the roots `extra` and of `roots`, the bindings that leave
+scope. A root of `extra` is one only the acts have (`ActsOnly`), or a binding of
+the statement's own that the row took the value of, into which no valid
+reference goes any more, as those that hold what a part move saved. The acts `made` are taken to the arrival `a`, which
 has every root where the reading before the row has it. It agrees with the
 row once the releases the strand owes of owners the state after the edge still
 has are done (`RowLeaves`, `leftOwed`): the acts `made` have these releases. With
@@ -256,11 +258,11 @@ root after them is at an object's state (`bound`). -/
 structure Going (r : StrandReach) (e : SymEdge (R.setting src)) (t : Store) (events : List RowEvent)
     (c : Control SourcePt) (made : List (Act (R.setting src))) (own extra roots aside : List String)
     (a : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
-  acts : e.acts = made ++ (extra ++ roots).map Act.leave
+  acts : ∃ order : List String, e.acts = made ++ order.map Act.leave ∧ order.Perm (extra ++ roots)
   early : ∀ root, .leave root ∈ made → ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ pos, root ∉ rootsBefore fn pos
   leaves : ∀ pre root post, made = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none
   bound : ∀ root ∈ extra ++ roots, referentBinding root = none
-  extras : ∀ x ∈ extra, ActsOnly x
+  extras : ∀ x ∈ extra, ActsOnly x ∨ x ∉ aside ∧ Unselected (m.afterRow s t events).trace (.binding f.readAct x)
   leads : Leads own roots e.dst c
   hidden : ∀ x ∈ own, (¬ OpenName x ∧ ∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x) ∨
     (∃ y ∈ (st0.applyAll e.acts).roots, y.1 = x) ∧
@@ -381,8 +383,9 @@ theorem does_edge_by {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Sou
       intro c leads same
       refine ⟨e, mem, by rw [he], by rw [he], DescribeProof.Formed.opens_leaves unopened acts, mine, extra, gone,
         aside, {
-        acts, early, leaves, along, places
-        extras := only
+        early, leaves, along, places
+        acts := ⟨_, acts, .refl _⟩
+        extras := fun x mem => .inl (only x mem)
         bound := fun root mem => ?_
         leads := ?_
         hidden := fun x mem => .inl (absent x mem)
@@ -478,7 +481,8 @@ theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
       show done ++ (leavingRootsBy posInfo fn P.pos P.phase pos phase []).map Act.leave = _
       simp only [empty, List.append_nil]
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], [], [], [], a, held, {
-      acts, along, places
+      along, places
+      acts := ⟨_, acts, .refl _⟩
       early := fun _ mem => (within.leaves mem).elim
       leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun _ h => by simp at h
@@ -492,9 +496,12 @@ theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
 
 variable (R src f st0) in
 /-- The code has a transfer from the frame's point, whose acts begin as the
-edge's do. -/
+edge's do (`Formed.Begins`). They go on past those of an edge that passes
+nothing where the edge is one of a statement's first row and the point is that
+of its second, whose edges let what the first held leave last. -/
 def EdgeListed (e : SymEdge (R.setting src)) : Prop :=
-  ∃ acts, DescribeProof.Formed.Begins e acts ∧
+  ∃ acts, ((∀ xs ys, e.acts = xs ++ ys → DescribeProof.Formed.Plain xs → ∃ after, acts = xs ++ after) ∧
+      (e.passed = [] → ∃ after, acts = e.acts ++ after)) ∧
     (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src)
 
 /-- An edge of the point begins with the acts it was made of, none of which

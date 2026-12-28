@@ -91,11 +91,12 @@ theorem does_goOn_with {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : Sour
         (leavingRootsBy posInfo fn P.pos P.phase pos phase established).map Act.leave = _
       simp only [empty, List.append_nil, List.map_nil]
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], extra, [], aside, a, held, {
-      acts, along, places
+      along, places
+      acts := ⟨_, acts, .refl _⟩
       early := fun _ mem => (within.leaves mem).elim
       leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun x mem => bound x (by rwa [List.append_nil] at mem)
-      extras := only
+      extras := fun x mem => .inl (only x mem)
       leads := .inl ⟨.inl rfl, rfl⟩
       hidden := fun _ h => by cases h
       left }⟩

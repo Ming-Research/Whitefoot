@@ -1,0 +1,326 @@
+import Whitefoot.DescribeProof.Forms.Returning.Group
+import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
+import Whitefoot.DescribeProof.Forms.Returning.ListRows
+import Whitefoot.DescribeProof.Forms.SecondStatement
+
+/-!
+# Returning from the second row of a statement that moved a part (#2124)
+
+The second row and its edges are those of the statement at phase 0 over the
+held values, and the point's edges then let the held bindings leave
+(`Here.second_row`). So a return of such values goes on, or ends the
+activation, as one of the values the source wrote does, where no valid
+reference goes into a held binding after the row (`Here.second_return`).
+-/
+
+namespace Kernel.FormsProof
+
+open DescribeProof DescribeProof.Formed DescribeProof.RootTypes
+
+/-- The bindings that hold what a part move saved. -/
+def heldNames (move : PartMove) (pos : SPos) : List String := (move.names pos).map (·.2)
+
+theorem held_name {move : PartMove} {pos : SPos} {x : String} (mem : x ∈ heldNames move pos) :
+    ∃ z ∈ move.held, x = binderName z.1 pos := by
+  unfold heldNames PartMove.names at mem
+  rw [List.map_map] at mem
+  obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
+  exact ⟨z, there, eq.symm⟩
+
+/-- None of them is one that only acts have. -/
+theorem held_plain {move : PartMove} (numbered : Numbered move.held) {pos : SPos} {x : String}
+    (mem : x ∈ heldNames move pos) : ¬ ActsOnly x := by
+  obtain ⟨z, there, rfl⟩ := held_name mem
+  have head := numbered.head there
+  have first : (binderName z.1 pos).toList.head? = some '#' := by
+    rw [binder_chars, List.head?_append, head]
+    rfl
+  have other : ∀ (word : String) (q : SPos), word.toList.head? = some '%' →
+      binderName z.1 pos ≠ binderName word q := by
+    intro word q is eq
+    rw [eq, binder_chars, List.head?_append, is] at first
+    exact absurd (Option.some.inj first) (by decide)
+  rintro ⟨q, eq | eq | eq⟩
+  · exact other _ q (by decide +kernel) eq
+  · exact other _ q (by decide +kernel) eq
+  · exact other _ q (by decide +kernel) eq
+
+section Edges
+
+variable {σ : StateSetting}
+
+/-- An edge of the first row over the held values, at the point `p` of the
+second row, with the acts `leaves` after its own. -/
+def letLeave (p : SourcePt) (leaves : List (Act σ)) (e : SymEdge σ) : SymEdge σ :=
+  match e.call with
+  | some c => { e with src := p, call := some { c with after := c.after ++ leaves } }
+  | none => { e with src := p, acts := e.acts ++ leaves }
+
+theorem letLeave_plain {p : SourcePt} {leaves : List (Act σ)} {e : SymEdge σ} (none_ : e.call = none) :
+    letLeave p leaves e = { e with src := p, acts := e.acts ++ leaves } := by
+  unfold letLeave
+  rw [none_]
+
+end Edges
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
+  {st0 : State (R.setting src)} {inputs : SValuation → Prop} {move : PartMove}
+
+/-- What the acts of the second row read. -/
+def secondReads (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : SourcePt) (move : PartMove) :
+    ActReads (R.setting src) :=
+  { actReads (R.params src) (R.stateParams src) (R.source src) fn pt with
+    names := move.names pt.pos ++ scopeAt fn pt.pos
+    exprTy := fun e => (R.stateParams src).exprTy fn pt.pos (move.written e) }
+
+/-- **The second row is read as the statement at phase 0 over the held values**,
+and each edge of it is one of the point's once the held bindings leave. -/
+theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove) :
+    ∃ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt ∧
+      (∀ act, sourceRowOf (R.params src) (R.source src) posInfo f.point act =
+        stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, f.point.pos, 0, none⟩ act fn pi) ∧
+      AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
+        (secondReads R src fn f.point move) fuel move.written ∧
+      ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ pi.stmt
+          (secondReads R src fn f.point move) fuel, e.call = none →
+        ∃ e' ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point, e'.call = none ∧
+          e'.exit = e.exit ∧ e'.acts = e.acts ++ (heldNames move f.point.pos).map Act.leave ∧ e'.dst = e.dst := by
+  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info h.stands
+  have first : f.point.phase ≠ 0 := by
+    rw [second]
+    decide
+  have start_ : ({ f.point with phase := 0 } : SourcePt) = ⟨fn.name, f.point.pos, 0, none⟩ := by
+    rw [h.named, h.caller]
+  have stage : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
+    rw [← h.named]
+    exact none_
+  have edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
+      (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ move.stmt
+        (secondReads R src fn f.point move) (s0.stmt.tokens.length * 4 + 8)).map
+          (letLeave f.point ((move.names f.point.pos).map fun (_, r) => .leave r)) := by
+    unfold symEdgesOf
+    rw [h.stands]
+    dsimp only
+    rw [stage]
+    dsimp only
+    rw [moves]
+    dsimp only
+    rw [ite_eq_right (by rw [second]; decide), ite_eq_left (by rw [second]; rfl), start_]
+    rfl
+  have named : ((move.names f.point.pos).map fun (_, r) => (Act.leave r : Act (R.setting src))) =
+      (heldNames move f.point.pos).map Act.leave := by
+    unfold heldNames
+    rw [List.map_map]
+    rfl
+  rw [named] at edges
+  obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
+  refine ⟨{ pi with stmt := move.stmt, scope := move.names f.point.pos ++ pi.scope }, s0.stmt.tokens.length * 4 + 8, rfl,
+    fun act => ?_, {
+      ready := h.ready
+      at_ := h.at_
+      fn_ := h.fn_
+      plain := h.reach_plain
+      named := rfl
+      pos := rfl
+      released := fun pt gone _ mem => premises.reads.places.releases.leaving pt f.readAct gone mem
+      bindings := fun q ph => leaving_own (params_own premises.reads h.mem) _ _ q ph
+      scope := by
+        show move.names f.point.pos ++ pi.scope = move.names f.point.pos ++ scopeAt fn f.point.pos
+        rw [scope]
+      fuels
+      next
+      laws := premises.laws
+      wellFormed := h.wellFormed
+      formed := fun acts after mem => by
+        have all := h.formed _ mem
+        rw [actsFormed_append, Bool.and_eq_true] at all
+        exact all.1
+      listed := fun e mem => ?_
+      some_ := fun none_ => ?_
+      expressions
+      writes
+      reads := ?_ }, fun e mem call => ?_⟩
+  · unfold sourceRowOf sourceRowWith
+    simp only [h.caller, h.fn_, info, stmt, scope, none_, moves, first, ↓reduceIte]
+    rw [ite_eq_left second, h.named]
+  · -- The point's edge has the acts of this one first.
+    have mem' : letLeave f.point ((heldNames move f.point.pos).map Act.leave) e ∈
+        symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
+      rw [edges]
+      exact List.mem_map_of_mem mem
+    obtain ⟨acts, begins, there⟩ := listed _ mem'
+    refine ⟨acts, ?_, there⟩
+    unfold letLeave at begins
+    cases call : e.call with
+    | some c =>
+      rw [call] at begins
+      exact begins
+    | none =>
+      rw [call] at begins
+      dsimp only at begins
+      refine ⟨fun xs ys eq plain => begins.1 xs (ys ++ (heldNames move f.point.pos).map Act.leave) ?_ plain,
+        fun passed => ?_⟩
+      · rw [eq, List.append_assoc]
+      · obtain ⟨after, eq⟩ := begins.2 passed
+        exact ⟨_, eq.trans (List.append_assoc _ _ _)⟩
+  · refine some_ ?_
+    rw [edges, none_]
+    rfl
+  · unfold rowReads
+    rw [h.stands]
+    refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨move, ?_, rfl⟩))
+    unfold heldMoves
+    rw [h.stands]
+    simp [SPt.of_plain h.caller, stage, moves]
+  · refine ⟨letLeave f.point ((heldNames move f.point.pos).map Act.leave) e, ?_, ?_⟩
+    · rw [edges]
+      exact List.mem_map_of_mem mem
+    · rw [letLeave_plain call]
+      exact ⟨call, rfl, rfl, rfl⟩
+
+/-- Of a row that keeps to this reading, no valid reference goes into a held
+binding once it ends. -/
+def HeldSpent (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
+    (strand : Strand SourcePt) (move : PartMove) : Prop :=
+  ∀ t events c, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c →
+    ∀ x ∈ heldNames move f.point.pos, Unselected (m.afterRow s t events).trace (.binding f.readAct x)
+
+/-- The statement has one scope at its two rows. -/
+theorem second_scope {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
+    (plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt") :
+    pointScopeBy posInfo fn pos 0 = pointScopeBy posInfo fn pos afterPartMove :=
+  (level_scope_of (p := 0) stands plain rfl (by decide) (by decide)).trans
+    (level_scope_of (p := afterPartMove) stands plain rfl (by decide) (by decide)).symm
+
+/-- A return or a propagation takes its second row's step where the statement
+over the held values does, from what `Returns` gives. -/
+theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior)) (others : OthersKeep R src env m prior)
+    (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
+    (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt" ∧ hasNode s0.stmt.kids "propagate_let_rhs" = true)
+    (spent : HeldSpent R src m s f strand move) (jumps : PlainJump R src m f strand)
+    (takes : ∀ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt →
+      Returns R src m prior s f st0 inputs strand fn pi (secondReads R src fn f.point move) fuel fn.name f.point.pos 0
+        s0 →
+      AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
+        (secondReads R src fn f.point move) fuel move.written →
+      Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi []
+        (R.reading src m prior s f) inputs →
+      Does strand.reach (Reached R src m prior s f st0 inputs strand.reach
+        (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ pi.stmt
+          (secondReads R src fn f.point move) fuel))
+        (R.SiteReached src) (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
+          ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi) m.store []) :
+    ReturningStep R src m prior s f strand fn st0 inputs := by
+  have away : DescribeProof.Formed.prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0 := fun _ => by
+    rw [second]
+    decide
+  refine ⟨away, ?_⟩
+  have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
+    rw [second]
+    decide
+  rcases h.row ordinary jumps with source | blocked
+  case inr => exact blocked _ _
+  obtain ⟨pi, fuel, stmt, rowEq, row, image⟩ := h.second_row premises expressions writes none_ moves second
+  have plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" := by
+    rcases kind with k | ⟨k, _⟩ <;> rw [k] <;> decide
+  have statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt := (RootTypes.rowStmt_some moves).trans stmt.symm
+  have after := (Scope.row_binds premises.reads h.mem h.stands).after
+  rw [statement] at after
+  have point : f.point = ⟨fn.name, f.point.pos, afterPartMove, none⟩ :=
+    RootTypes.source_same h.named rfl second h.caller
+  have numbered : Numbered move.held :=
+    (partMove_restored moves fun e he => row_written (root_of (stmt_derived premises.reads h.mem h.stands)) he).1
+  have bound : ∀ x ∈ heldNames move f.point.pos, referentBinding x = none := fun x mem => by
+    obtain ⟨z, _, rfl⟩ := held_name mem
+    exact binder_own _ _
+  have ret := h.returns_at premises free ex point (by decide) (by decide) (by decide) (by decide)
+    (second_scope h.stands plain) kind statement after
+    (ends_held h premises free (newest_reached ex) others away image bound fun t acc rs ran => spent t acc _ ran)
+  have begun : Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi []
+      (R.reading src m prior s f) inputs := by
+    refine ⟨h.along, ?_⟩
+    have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) premises.validity
+    rw [source, rowEq f.act, ← h.own] at stood
+    exact stood
+  have ran := takes pi fuel stmt ret row begun
+  have code : Code.rowAt (R.code src) f.point f.act = stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
+      ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi := by
+    rw [source, rowEq f.act, ← h.own]
+  refine ⟨fun t events c ok _ => ?_, fun why stuck owner => ran.2 why (by rw [← code]; exact stuck) owner⟩
+  have ok' := ok
+  rw [code] at ok'
+  exact (ran.1 t events c ok').imp
+    (fun went => went_held h premises went image bound (fun x mem => held_plain numbered mem) (spent t events c ok)) id
+
+/-- The expressions of a return over the held values, and those the source
+wrote for them. -/
+theorem second_exprs {s : Tree} {scope : List (String × String)} (moves : partMove? scope s = some move)
+    (all : ∀ e ∈ rowExprs s, Written e) (kind : s.prod = "return_stmt") {es : List Tree}
+    (listed : move.stmt.kids.filter (·.prod == "expr") = es) :
+    es.map move.written = s.kids.filter (·.prod == "expr") := by
+  obtain ⟨_, es', stmt, back, exprs⟩ := partMove_restored moves all
+  have rows : rowExprs s = s.kids.filter (·.prod == "expr") := by simp [rowExprs, kind]
+  rw [rows] at back
+  have count : es'.length = (s.kids.filter (·.prod == "expr")).length := by rw [← back, List.length_map]
+  have same : es = es' := by
+    rw [← listed, stmt]
+    show (withRowExprs s es').kids.filter (·.prod == "expr") = es'
+    rw [SourceStarts.return_refill kind]
+    exact refill_filter _ _ count fun e mem => by simpa using exprs e mem
+  rw [same]
+  exact back
+
+/-- **A return of values that a part move held**, none of which is given by a
+call. -/
+theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior)) (others : OthersKeep R src env m prior)
+    (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
+    (kind : s0.stmt.prod = "return_stmt")
+    (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name move.stmt = .returning)
+    (calls : ∀ e, move.stmt.kids.filter (·.prod == "expr") = [e] → callOf (R.params src) (R.source src) e = none ∧
+      declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
+    (spent : HeldSpent R src m s f strand move) (jumps : PlainJump R src m f strand) :
+    ReturningStep R src m prior s f strand fn st0 inputs := by
+  have written := second_exprs moves
+    (fun e he => row_written (root_of (stmt_derived premises.reads h.mem h.stands)) he) kind rfl
+  have ret : move.stmt.prod = "return_stmt" := (partMove_prod moves).trans kind
+  have inside : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"), (f.point.pos, move.written e) ∈ typedExprs fn := by
+    intro e mem
+    refine h.return_typed premises.accepts premises.reads kind ?_
+    rw [← written]
+    exact List.mem_map_of_mem mem
+  refine h.second_step premises free ex others expressions writes none_ moves second (.inl kind) spent jumps
+    fun pi fuel stmt returns row begun => ?_
+  by_cases single : (move.stmt.kids.filter (·.prod == "expr")).length = 1
+  · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
+    refine one_takes returns row (by rw [stmt]; exact ret) (e := e) (by rw [stmt]; exact only)
+      (inside e (by rw [only]; exact List.mem_singleton.2 rfl)) (calls e only).1 (calls e only).2 ?_ begun
+    refine ((returning_opening opening).1 e ?_).1
+    simp [rowExprs, ret, only]
+  · refine several_takes returns row (by rw [stmt]; exact ret) (es := move.stmt.kids.filter (·.prod == "expr"))
+      (by rw [stmt]) (fun e is => single (by rw [is]; rfl)) inside (fun count d decl => ?_)
+      (h.stored_results premises free (newest_reached ex)) begun
+    have fields := return_fields premises.reads.types premises.reads.places h.mem
+      (h.listed premises.accepts premises.reads).2.2 h.stands kind written.symm
+      (by rw [List.length_map]; exact single) count decl
+    rintro ⟨e, r⟩ pair
+    refine fields (move.written e, r) ?_
+    rw [List.zip_map_left]
+    exact List.mem_map.2 ⟨(e, r), pair, rfl⟩
+
+end Kernel.FormsProof

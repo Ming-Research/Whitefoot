@@ -107,9 +107,11 @@ section Scope
 variable {fn : SourceFn} {pos : SPos} {s0 : Tree}
 
 /-- A statement that holds no block has one scope at the points where it
-evaluates, joins, releases and gives back, outside an atomic block. -/
-theorem level_scope {p : Nat} (stands : stmtAt fn.body pos = some s0)
-    (plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt") (none_ : atomicAround fn.body pos = none)
+evaluates, joins, releases and gives back, but at those where it goes on from
+inside an atomic block. -/
+theorem level_scope_of {p : Nat} (stands : stmtAt fn.body pos = some s0)
+    (plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt")
+    (away : (if [4, 9, 12, 13, 14].contains p then atomicAround fn.body pos else none) = none)
     (low : ¬ leavePhase 0 ≤ p) (site : p ≠ 5 ∧ p ≠ 6) : pointScopeBy posInfo fn pos p = scopeOfPoint fn pos 0 := by
   have one : (s0.stmt.prod == "for_stmt") = false := beq_eq_false_iff_ne.2 plain.1
   have two : (s0.stmt.prod == "atomic_stmt") = false := beq_eq_false_iff_ne.2 plain.2
@@ -118,9 +120,6 @@ theorem level_scope {p : Nat} (stands : stmtAt fn.body pos = some s0)
     unfold scopeOfPoint
     rw [stands]
     simp only [one, two, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  have away : (if [4, 9, 12, 13, 14].contains p then atomicAround fn.body pos else none) = none := by
-    rw [none_]
-    split <;> rfl
   have five : (p == 5 || p == 6) = false := by
     rw [beq_eq_false_iff_ne.2 site.1, beq_eq_false_iff_ne.2 site.2]
     rfl
@@ -138,6 +137,12 @@ theorem level_scope {p : Nat} (stands : stmtAt fn.body pos = some s0)
     split
     · exact same 2
     · rfl
+
+/-- Outside an atomic block it has one scope at all these points. -/
+theorem level_scope {p : Nat} (stands : stmtAt fn.body pos = some s0)
+    (plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt") (none_ : atomicAround fn.body pos = none)
+    (low : ¬ leavePhase 0 ≤ p) (site : p ≠ 5 ∧ p ≠ 6) : pointScopeBy posInfo fn pos p = scopeOfPoint fn pos 0 :=
+  level_scope_of stands plain (by rw [none_]; split <;> rfl) low site
 
 end Scope
 
@@ -281,6 +286,37 @@ theorem ended_along (h : Here R src m prior s f strand fn s0 st0 inputs) (laws :
     refine one.trans (Eq.trans ?_ (history _ _).1.symm)
     rw [afterRow_events]
 
+variable (R src m prior s f st0 inputs strand) in
+/-- Where an edge of `es` that ends the activation has acts that lead to the
+arrival `a`, which the row's store `t` differs from only at the bindings
+`aside`, a row that returns there ends it as the symbolic code does. The edges
+of the point do (`ends_listed`). So do those of a statement's first row at the
+point of its second, whose own edges let what the first held leave last. -/
+def EndsBy (es : List (SymEdge (R.setting src))) : Prop :=
+  ∀ e ∈ es, ∀ x, e.exit = some x → e.call = none → ∀ (a : ArrivalAt (R.setting src)) (held : SValuation → Prop)
+    (aside : List String) (t : Store) (acc : List RowEvent) (rs : List Owned),
+    Along R src m prior s f st0 inputs e.acts a held → st0.actsFormed e.acts = true →
+    Made R src m prior s f st0 e.acts a →
+    RowLeaves m s f.readAct acc t (st0.applyAll e.acts) a [] aside [] → GivenApart R src m prior s f aside →
+    EntriesValidAs m s f.readAct acc (st0.applyAll e.acts) a →
+    (∀ v, held v → CoversUnder (R.setting src) (st0.applyAll e.acts) a v →
+      contentIn (evalAll (R.setting src) v (st0.applyAll e.acts)) ((st0.applyAll e.acts).canon x.value) =
+        some (.owned (packResults rs))) →
+    execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t acc (.ret rs) →
+    R.EndsAt src m prior s f rs (m.afterRow s t acc)
+
+/-- The edges of the point end the activation so. -/
+theorem ends_listed (h : Here R src m prior s f strand fn s0 st0 inputs) (laws : StateLaws (R.setting src))
+    (accepts : R.Accepts src) (reads : R.Reads src) (history : ReadsTrace (R.setting src) (R.history src))
+    {es : List (SymEdge (R.setting src))}
+    (among : ∀ e ∈ es, e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) :
+    EndsBy R src m prior s f st0 inputs strand es := by
+  intro e mem x exit noCall a held aside t acc rs along formed made left outer entries value _
+  obtain ⟨y, there, at_, val, into⟩ := exit_end h accepts reads (among e mem) exit noCall
+  refine ended_along h laws accepts reads history there at_ into along formed made left.beside outer entries ?_
+  rw [val]
+  exact value
+
 /-- An edge of some is one of all. -/
 theorem went_among {r : StrandReach} {es es' : List (SymEdge (R.setting src))} (among : ∀ e ∈ es, e ∈ es') {t : Store}
     {events : List RowEvent} {c : Control SourcePt} (went : WentWithSlots R src m prior s f st0 inputs r es t events c) :
@@ -327,6 +363,7 @@ does.** The acts `done` made the values, and `exit` names the one value the
 activation returns.
 
 - `es`, `edges`: the edges of the point, those of a return among them.
+- `ends`: an end of the activation by one of them is one of the symbolic code.
 - `made`: what the acts are to the rest of the row.
 - `apart`, `off`: no reference selects a place of the bindings the row keeps
   the values in or took them from, and the state has none of them.
@@ -338,11 +375,11 @@ activation returns.
   it has released what is in scope has the bindings of the scope that the state here has. -/
 theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
-    (accepts : R.Accepts src) (reads : R.Reads src) (history : ReadsTrace (R.setting src) (R.history src))
+    (reads : R.Reads src)
     (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt")
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) (each : ReleasesEach (R.params src))
     {exit : Option SymExit} {k : Nat} {es : List (SymEdge (R.setting src))}
-    (listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point = es)
+    (ends : EndsBy R src m prior s f st0 inputs strand es)
     (given : ∀ e ∈ es, EdgeListed R src f st0 e)
     (namesExit : (statementExit (R.params src) (R.stateParams src) (R.source src) fn pos
       (RootTypes.rowStmt fn pos s0)).map (·.value) = exit.map (·.value))
@@ -480,7 +517,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       reads row.laws stands length writes saved (.nil _ _ _) (List.append_nil _).symm formed
       (List.mem_singleton.2 rfl) rfl rfl (DescribeProof.Formed.opens_none made.unopened)
       rfl named rfl (.inr (.inl rfl)) (fun _ _ got => got) {
-        acts := (List.append_nil _).symm
+        acts := ⟨[], (List.append_nil _).symm, .refl _⟩
         early := made.early
         leaves := made.leaves
         extras := fun _ h => by cases h
@@ -508,6 +545,10 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     cases values : ownedAll hs with
     | none => exact does_outside fun owner => absurd owner reference_apart
     | some rs =>
+      rw [values] at path
+      have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t acc (.ret rs) := by
+        rw [runs_from path]
+        rfl
       refine does_finish (.inr ⟨rs, rfl, ?_⟩)
       cases gives : exit with
       | none =>
@@ -531,20 +572,17 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
             acts := done
             call := none
             exit := some x } : SymEdge (R.setting src)) := List.mem_singleton.2 isE
-        have mem' : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
-          rw [listed]
+        have mem' : e ∈ es := by
           refine edges e ?_
           unfold returningEdges
           try dsimp only
           rw [ite_eq_right atomic, ite_eq_right joins, ← named, isSlots, split_,
             owes_same each ⟨name, pos, phase, none⟩ ([], 0) f.readAct, ite_eq_left owes, gives]
           exact mem
-        obtain ⟨y, there, at_, val, into⟩ := exit_end (x := x) h accepts reads mem' (by rw [isE]) (by rw [isE])
-        rw [isE] at into
-        refine ended_along h row.laws accepts reads history there at_ into along formed made beside outer entries
-          fun v holds covers => ?_
-        rw [val]
-        exact (value x gives v holds covers).owned (ownedAll_eq values)
+        subst isE
+        exact ends _ mem' x rfl rfl a held aside t acc rs along formed made
+          (by simpa only [List.append_nil] using left t [] (.refl _) (valid' [] fun _ _ => by rw [List.append_nil]))
+          outer entries (fun v holds covers => (value x gives v holds covers).owned (ownedAll_eq values)) ran
   · -- What is in scope is released.
     rw [ite_eq_right owes] at some_ mine ⊢
     rw [ite_eq_right owes]
@@ -582,9 +620,9 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     have acts_ : e.acts = done ++ rs.map fun r => Act.write r [] .consumed (ver r) := by rw [isE]
     have first : OnEdge R src f st0 (done ++ rs.map fun r => Act.write r [] .consumed (ver r)) := by
       obtain ⟨acts', begins, there⟩ := mine e (List.mem_singleton.2 rfl)
-      have same := begins.2 (by rw [isE])
+      obtain ⟨after, same⟩ := begins.2 (by rw [isE])
       rw [acts_] at same
-      exact ⟨[], by rw [List.append_nil, ← same]; exact there⟩
+      exact ⟨after, by rw [← same]; exact there⟩
     have shut : e.opens = [] := by
       refine DescribeProof.Formed.opens_none fun act mem => ?_
       rw [acts_] at mem

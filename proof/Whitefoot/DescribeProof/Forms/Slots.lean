@@ -193,7 +193,8 @@ theorem past_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
       show done ++ (leavingRootsBy posInfo fn P.pos P.phase pos phase []).map Act.leave = _
       simp only [empty, List.append_nil]
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], [], [], [x], a, held, {
-      acts, along, places
+      along, places
+      acts := ⟨_, acts, .refl _⟩
       early := fun _ mem => (within.leaves mem).elim
       leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun _ h => by simp at h

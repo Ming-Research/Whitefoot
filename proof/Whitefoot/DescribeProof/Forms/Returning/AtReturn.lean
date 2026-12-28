@@ -202,7 +202,58 @@ theorem Here.return_off (h : Here R src m prior s f strand fn s0 st0 inputs)
     cases first
 
 /-- Collect the facts about the machine and the state used after the row
-has evaluated its return value or selected the failure arm. -/
+has evaluated its return value or selected the failure arm. The row and the
+edges are those of the statement at `phase`, and the frame stands at `q`, which
+has the same scope: a statement that moved a part evaluates its values there. -/
+theorem Here.returns_at (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (ex : Execution (R.started src entryStart received) env (m :: prior))
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel q : Nat}
+    (point : f.point = ⟨fn.name, pos, q, none⟩) (early : [4, 9, 12, 13, 14].contains q = false) (lt : q < 20)
+    (five : q ≠ 5) (six : q ≠ 6) (scope : pointScopeBy posInfo fn pos phase = pointScopeBy posInfo fn pos q)
+    (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt" ∧ hasNode s0.stmt.kids "propagate_let_rhs" = true)
+    (statement : RootTypes.rowStmt fn pos s0 = pi.stmt) (after : bindsAfter pi.stmt = bindsAfter s0)
+    (ends : EndsBy R src m prior s f st0 inputs strand
+      (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, pos, phase, none⟩ pi.stmt rd fuel)) :
+    Returns R src m prior s f st0 inputs strand fn pi rd fuel fn.name pos phase s0 := by
+  have reach := newest_reached ex
+  have stands : stmtAt fn.body pos = some s0 := by simpa only [point] using h.stands
+  have state := h.state
+  rw [point] at state
+  have same : returnScope posInfo fn pi.stmt pos phase [] = returnScope posInfo fn pi.stmt pos q [] := by
+    unfold returnScope
+    rw [scope]
+  refine {
+    here := h
+    accepts := premises.accepts
+    reads := premises.reads
+    history := premises.validity
+    stands := stands
+    statement
+    kind := kind.imp_right And.left
+    each := premises.reads.places.releases
+    ends
+    apart := return_unselected premises (machine_plain premises free reach) (pos := pos) (fun _ mem => kept_own mem)
+    off := h.return_off premises
+    names := fun x mem => (pointScope_own (params_own premises.reads h.mem) pos phase x
+      (Scope.return_scope stands after mem).1).1
+    before := fun _ mem => by
+      rw [same] at mem
+      obtain ⟨pointScope, notOwn⟩ := Scope.return_scope stands after mem
+      exact (Scope.scope_due premises.reads h.mem stands kind lt five six pointScope notOwn).1
+    paramNames := fun _ _ begins same => entry_names h premises begins same
+    inScope := by
+      rw [same]
+      exact Scope.scope_has premises.accepts premises.reads premises.laws h.mem stands kind after lt five six state
+    stays := fun outside _ _ _ x mem _ _ found => by
+      rw [same] at mem
+      exact Scope.scope_stays premises.accepts premises.reads premises.laws h.mem stands outside kind after lt five six
+        found x mem
+    params := h.return_params premises point five six (.inl early)
+    outer := fun _ kept => h.given_apart premises free ex kept }
+
+/-- The same where the frame stands at the phase of the row. -/
 theorem Here.returns (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
@@ -213,37 +264,10 @@ theorem Here.returns (h : Here R src m prior s f strand fn s0 st0 inputs)
     (statement : RootTypes.rowStmt fn pos s0 = pi.stmt) (after : bindsAfter pi.stmt = bindsAfter s0)
     (listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
       stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, pos, phase, none⟩ pi.stmt rd fuel) :
-    Returns R src m prior s f st0 inputs strand fn pi rd fuel fn.name pos phase s0 := by
-  have reach := newest_reached ex
-  have stands : stmtAt fn.body pos = some s0 := by simpa only [point] using h.stands
-  have state := h.state
-  rw [point] at state
-  have lt : phase < 20 := by omega
-  have five : phase ≠ 5 := by omega
-  have six : phase ≠ 6 := by omega
-  have early : [4, 9, 12, 13, 14].contains phase = false := by rcases low with rfl | rfl | rfl <;> decide
-  refine {
-    here := h
-    accepts := premises.accepts
-    reads := premises.reads
-    history := premises.validity
-    stands := stands
-    statement
-    kind := kind.imp_right And.left
-    each := premises.reads.places.releases
-    listed := listed
-    apart := return_unselected premises (machine_plain premises free reach) (pos := pos) (fun _ mem => kept_own mem)
-    off := h.return_off premises
-    names := fun x mem => (pointScope_own (params_own premises.reads h.mem) pos phase x
-      (Scope.return_scope stands after mem).1).1
-    before := fun _ mem => by
-      obtain ⟨pointScope, notOwn⟩ := Scope.return_scope stands after mem
-      exact (Scope.scope_due premises.reads h.mem stands kind lt five six pointScope notOwn).1
-    paramNames := fun _ _ begins same => entry_names h premises begins same
-    inScope := Scope.scope_has premises.accepts premises.reads premises.laws h.mem stands kind after lt five six state
-    stays := fun outside _ _ _ x mem _ _ found =>
-      Scope.scope_stays premises.accepts premises.reads premises.laws h.mem stands outside kind after lt five six found x mem
-    params := h.return_params premises point five six (.inl early)
-    outer := fun _ kept => h.given_apart premises free ex kept }
+    Returns R src m prior s f st0 inputs strand fn pi rd fuel fn.name pos phase s0 :=
+  h.returns_at premises free ex point (by rcases low with rfl | rfl | rfl <;> decide) (by omega) (by omega) (by omega) rfl
+    kind statement after (ends_listed h premises.laws premises.accepts premises.reads premises.validity fun e mem => by
+      rw [listed]
+      exact mem)
 
 end Kernel.FormsProof

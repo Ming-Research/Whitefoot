@@ -189,8 +189,8 @@ structure Returns : Prop where
   statement : RootTypes.rowStmt fn pos s0 = pi.stmt
   kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt"
   each : ReleasesEach (R.params src)
-  listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
-    stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel
+  ends : EndsBy R src m prior s f st0 inputs strand
+    (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel)
   apart : ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct
     (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos)
   off : ∀ x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ HasRoot st0 x
@@ -278,7 +278,7 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc := by
   have edge : OnEdge R src f st0 done :=
     returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_) rootless
-  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind low h.each h.listed row.listed
+  exact returning_does h.here row h.reads h.stands h.kind low h.each h.ends row.listed
     (by rw [h.statement]; exact namesExit)
     (fun e mem => by rw [edges]; exact mem) (by rw [← edges]; exact row.some_)
     (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)

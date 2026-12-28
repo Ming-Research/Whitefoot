@@ -196,7 +196,7 @@ theorem joining_takes {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (kind 
   rw [steps, joining_edges, mkEdge_here stands (later_quiet stands kind (.inl rfl) (.inl rfl))]
   split
   · refine does_finish ⟨_, List.mem_singleton.2 rfl, rfl, rfl, rfl, [], [], [], [], [], a, held, {
-      acts := rfl
+      acts := ⟨[], rfl, .refl _⟩
       along := begun.along
       places := fun r => by rw [begun.along.begins]
       early := fun _ mem => by cases mem

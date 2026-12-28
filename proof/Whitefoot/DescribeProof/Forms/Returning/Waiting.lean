@@ -34,7 +34,9 @@ theorem Here.quiet_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
   refine ⟨e, mem, call, exit, opens, plain, made, own, extra, roots, aside, a, out, going, ?_⟩
   intro v hold covers
   obtain ⟨acts, begins, there⟩ := listed e mem
-  rw [begins.2 passed, going.acts] at there
+  obtain ⟨after, same⟩ := begins.2 passed
+  obtain ⟨order, ordered, _⟩ := going.acts
+  rw [same, ordered, List.append_assoc] at there
   have formed := h.formed _ there
   rw [actsFormed_append, Bool.and_eq_true] at formed
   have found : (R.source src).fn? e.dst.fn = some fn := by rw [name]; exact h.fn_
@@ -48,11 +50,11 @@ theorem Here.quiet_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
   have before := slot_kept premises.laws going.along.taken h.wellFormed formed.1
     (h.slot_content (slot_listed h.fn_ late there (named.trans name) (at_.trans pos) lt) old) v hold covers
   refine saved_content (fun z eq => ?_) before
-  have leaves : AllLeave ((extra ++ roots).map (Act.leave (σ := R.setting src))) := by
+  have leaves : AllLeave (order.map (Act.leave (σ := R.setting src))) := by
     intro act mem
     obtain ⟨r, _, rfl⟩ := List.mem_map.1 mem
     exact ⟨r, rfl⟩
-  rw [going.acts, State.applyAll_append, leaves_content leaves]
+  rw [ordered, State.applyAll_append, leaves_content leaves]
   exact eq
 
 theorem Here.past_step (h : Here R src m prior s f strand fn s0 st0 inputs)
