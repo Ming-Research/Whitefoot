@@ -1,6 +1,8 @@
 import Whitefoot.StateProof.PlainMeasures
 import Whitefoot.StateProof.ReadMap.Measured
 import Whitefoot.StateProof.MeasureInputs
+import Whitefoot.StateProof.Invariant
+import Whitefoot.StateProof.Untouched
 
 /-! # Measure demands of clauses at their actual input batch -/
 
@@ -190,5 +192,53 @@ theorem entry_measures {sig : EntrySig σ} (laws : StateLaws σ) (entry : EntryA
   exact ⟨raw, (uses.clauses laws (fun i => s!"entry invariant {i}") (entryInvariants σ sig) .entry
     (fun c hc => formed c (List.mem_append_right _ hc)) (fun c hc => sub c (List.mem_append_right _ hc))
     _ req).2⟩
+
+theorem singleBases_kept (bases : SingleBases s v) (keep : KeepsInputs s v w) : SingleBases s w := by
+  intro r d ver ty formal single root type x hx
+  obtain ⟨n, hn, _⟩ := node?_of_tyOf type
+  obtain ⟨mem, name⟩ := Growing.node_of_node? hn
+  have h := keep n mem
+  rw [name] at h
+  unfold contentValue at hx
+  rw [← h] at hx
+  exact bases r d ver ty formal single root type x hx
+
+theorem invariant_measures {out : SValuation → Prop}
+    {derive : State σ → Obligation → Bool} {inv : LocalInvariant} {site : String}
+    (laws : StateLaws σ) (sound : DerivesSound σ derive) (wf : s.WellFormed = true)
+    (apart : s.bindingsApart (Stated.rel inv.rel).names = true)
+    (available : ReadsAvailable σ s a [.rel inv.rel] out)
+    (held : ReadsHeld σ s a (s.readsFor [.rel inv.rel])) (fold : StoresFold a)
+    (input : out v) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v)
+    (bases : SingleBases s v) :
+    ∃ w, FromInput s a out w ∧ KeepsInputs s v w ∧
+      CoversUnder σ (s.localInvariant derive inv site) a w ∧
+      MeasuresTyped σ (s.localInvariant derive inv site) w := by
+  by_cases accepted : (owedAtInvariant inv).all (derive s) = true
+  · obtain ⟨w, raw, keep, batch⟩ :=
+      localInvariantAt transfersExtend valuesForCovered readMapMeans site laws sound wf apart available held fold input cov
+    refine ⟨w, ⟨v, input, cov, keep⟩, keep, raw, ?_⟩
+    let cl := Stated.rel inv.rel
+    let pair := s.valuesFor cl.names (requests := some cl.readUses)
+    obtain ⟨before, names, sources, own⟩ := batch accepted
+    have ev : EntryVers s (fun _ => none) := fun _ _ eq => by cases eq
+    obtain ⟨base, uses⟩ := point_measures laws (wellFormed_iff.mp wf) ev before names sources
+      (t := pair.1) (m := pair.2) rfl own (singleBases_kept bases keep) typed keep
+    obtain ⟨ctx, k, formed⟩ := available.1 cl List.mem_cons_self
+    rw [State.localInvariant, if_pos accepted]
+    exact uses.add base site cl .invariant none (shaped_of_formed laws formed) (fun _ h => h)
+  · have keep : KeepsInputs s v v := fun _ _ => rfl
+    rw [State.localInvariant, if_neg accepted]
+    exact ⟨v, ⟨v, input, cov, keep⟩, keep, cov, typed⟩
+
+theorem untouched_measures {b : ArrivalAt σ} {out : SValuation → Prop}
+    (laws : StateLaws σ) (wf : s.WellFormed = true) (input : out v)
+    (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v)
+    (carry : CarriedHold σ s v a.entry a.store a.history)
+    (entry : b.entry = a.entry) (place : b.place = a.place) (took : b.took = a.took)
+    (away : Untouched σ s v a b) :
+    out v ∧ CoversUnder σ s b v ∧ MeasuresTyped σ s v ∧ CarriedHold σ s v b.entry b.store b.history := by
+  obtain ⟨after, facts⟩ := untouchedKeepsCovered σ s a b v laws wf cov carry entry place took away
+  exact ⟨input, after, typed, facts⟩
 
 end Kernel.StateProof
