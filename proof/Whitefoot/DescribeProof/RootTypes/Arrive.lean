@@ -497,10 +497,10 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
         (throughCompletion f.body pt.pos pt.phase a).1.2 := by
     intro a h
     cases h
-    have away : ∀ p, p ≠ 1 → p ≠ 20 → p % 2 ≠ 1 →
+    have away : ∀ p, p ≠ 1 → p ≠ 20 → (20 ≤ p → p % 2 ≠ 1) →
         leavingSlots prm src f pt.pos p = false → Arrives prm src f pt σ pt.pos p :=
       fun p one skip even no => ⟨fun leaves => (by rw [no] at leaves; cases leaves), fun e => absurd e one,
-        fun _ _ => ⟨skip, fun odd => absurd odd even⟩⟩
+        fun large _ => ⟨skip, fun odd => absurd odd (even large)⟩⟩
     unfold throughCompletion
     split
     · refine away 12 (by decide) (by decide) (by decide) ?_
