@@ -110,7 +110,7 @@ structure CutFacts : Prop where
   those that give the reference; and a place the code knows it to be is of a run. -/
   elements : ∀ {p name fuel before as at_ later st b c held out ref rb es ks i tail}, p.prod = "place" →
     WalkedOn fn q written p → placeActs rd name fuel p = some (before ++ as, at_) → at_.through = some ref →
-    Makes before ref → OnEdge R src m prior s f (before ++ (as ++ later)) st b held →
+    ActsMake before ref → OnEdge R src m prior s f (before ++ (as ++ later)) st b held →
     NamesPlaced rd.names f.readAct st b held → ActsTaken (R.setting src) st before b c held out →
     (∀ v, out v → CoversUnder (R.setting src) (st.applyAll before) c v →
       contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon ref) =
@@ -241,7 +241,7 @@ theorem elements_past (given : OperandPremises env start received m prior s f K 
     {p : Tree} (is : p.prod = "place") (walked : WalkedOn fn q written p) {name : String} {fuel : Nat}
     {before as later : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (before ++ as, at_)) {ref : String} (through : at_.through = some ref)
-    (makes : Makes before ref) {target : List ActPath} (uses : UsesAt at_ target) {st : State (R.setting src)}
+    (makes : ActsMake before ref) {target : List ActPath} (uses : UsesAt at_ target) {st : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop} (edge : K.Edge (before ++ (as ++ later)) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held) (taken : ActsTaken (R.setting src) st before b c held out)
     {rb : RunBase} {es ks : List Place}
@@ -268,7 +268,7 @@ theorem elements_past (given : OperandPremises env start received m prior s f K 
         have same := (paths_path (among t mem)).2.2 ref' base
         rw [through] at same
         cases same
-        exact Makes.known prem.laws wf formed.1 makes)
+        exact ActsMake.known prem.laws wf formed.1 makes)
     (fun t mem => starts t (among t mem)) ak name' fuel' xs ys i tail z c' out' gives typed split_ path
 
 /-- The base of a run whose borrow the reading types is a place it walks. -/
@@ -354,7 +354,7 @@ theorem placeNeeds_of (given : OperandPremises env start received m prior s f K 
   have acts_ : bs ++ ((ls ++ us) ++ (form ++ tail)) = (bs ++ ((ls ++ us) ++ form)) ++ tail := by
     simp only [List.append_assoc]
   obtain ⟨init, last, formIs, main⟩ := parts.forms.last
-  have makes : Makes (bs ++ ((ls ++ us) ++ form)) (name ++ " run") :=
+  have makes : ActsMake (bs ++ ((ls ++ us) ++ form)) (name ++ " run") :=
     .right (.right ⟨last, by rw [formIs]; exact List.mem_append_right _ (List.mem_singleton_self _), main⟩)
   rw [← whole] at content ⊢
   rw [acts_] at found edge

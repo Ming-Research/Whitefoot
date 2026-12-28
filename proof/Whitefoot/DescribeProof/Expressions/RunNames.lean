@@ -154,18 +154,18 @@ theorem not_given (laws : StateLaws σ) {n : String} :
         ((keepsNames_act laws wf formed.1).known known) b mem
 
 /-- One of the acts makes a value of the name. -/
-def Makes (acts : List (Act σ)) (n : String) : Prop := ∃ act ∈ acts, mainName act = some n
+def ActsMake (acts : List (Act σ)) (n : String) : Prop := ∃ act ∈ acts, mainName act = some n
 
-theorem Makes.left {xs ys : List (Act σ)} {n : String} (h : Makes xs n) : Makes (xs ++ ys) n := by
+theorem ActsMake.left {xs ys : List (Act σ)} {n : String} (h : ActsMake xs n) : ActsMake (xs ++ ys) n := by
   obtain ⟨act, mem, main⟩ := h
   exact ⟨act, List.mem_append_left _ mem, main⟩
 
-theorem Makes.right {xs ys : List (Act σ)} {n : String} (h : Makes ys n) : Makes (xs ++ ys) n := by
+theorem ActsMake.right {xs ys : List (Act σ)} {n : String} (h : ActsMake ys n) : ActsMake (xs ++ ys) n := by
   obtain ⟨act, mem, main⟩ := h
   exact ⟨act, List.mem_append_right _ mem, main⟩
 
-theorem Makes.known (laws : StateLaws σ) {n : String} : ∀ {acts : List (Act σ)} {st : State σ}, st.WellFormed = true →
-    st.actsFormed acts = true → Makes acts n → Known (st.applyAll acts) n
+theorem ActsMake.known (laws : StateLaws σ) {n : String} : ∀ {acts : List (Act σ)} {st : State σ}, st.WellFormed = true →
+    st.actsFormed acts = true → ActsMake acts n → Known (st.applyAll acts) n
   | [], _, _, _, h => by
     obtain ⟨_, mem, _⟩ := h
     cases mem
@@ -175,7 +175,7 @@ theorem Makes.known (laws : StateLaws σ) {n : String} : ∀ {acts : List (Act �
     obtain ⟨one, mem, main⟩ := h
     rcases List.mem_cons.1 mem with rfl | mem
     · exact (keepsNames_acts laws rest wf' formed.2).known (main_known laws wf main formed.1)
-    · exact Makes.known laws (acts := rest) (st := st.perform act) wf' formed.2 ⟨one, mem, main⟩
+    · exact ActsMake.known laws (acts := rest) (st := st.perform act) wf' formed.2 ⟨one, mem, main⟩
 
 /-! ## What the acts of an atom end in -/
 
@@ -304,7 +304,7 @@ theorem atom_last {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} {
     · cases gives
 
 theorem atom_makes {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} {acts : List (Act σ)}
-    (gives : atomActs rd name fuel a = some (acts, x)) : Makes acts x := by
+    (gives : atomActs rd name fuel a = some (acts, x)) : ActsMake acts x := by
   obtain ⟨init, last, rest, rfl, main, _⟩ := atom_last gives
   exact ⟨last, List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self), main⟩
 
@@ -367,7 +367,7 @@ theorem source_cases {rd : ActReads σ} {run : RunBorrow} {q : PlaceAt} {ty : σ
 /-! ## The names of a place are those its acts give -/
 
 /-- The first step's offset, where it has one, is a name one of the acts gives. -/
-def FirstMade (acts : List (Act σ)) (path : SPath) : Prop := ∀ n ∈ SPath.subscripts (path.take 1), Makes acts n
+def FirstMade (acts : List (Act σ)) (path : SPath) : Prop := ∀ n ∈ SPath.subscripts (path.take 1), ActsMake acts n
 
 theorem FirstMade.nil (acts : List (Act σ)) : FirstMade acts [] := fun _ mem => by cases mem
 
@@ -409,7 +409,7 @@ theorem steps_first {rd : ActReads σ} {name : String} {fuel j : Nat} {steps : L
 
 /-- Each offset of a path is a name one of its acts makes a value of. -/
 theorem steps_made {rd : ActReads σ} {name : String} : ∀ {steps : List Tree} {fuel j : Nat} {acts : List (Act σ)}
-    {path : SPath}, stepsActs rd name fuel j steps = some (acts, path) → ∀ n ∈ SPath.subscripts path, Makes acts n
+    {path : SPath}, stepsActs rd name fuel j steps = some (acts, path) → ∀ n ∈ SPath.subscripts path, ActsMake acts n
   | steps, 0, _, _, _, gives => by
     unfold stepsActs at gives
     cases gives
@@ -435,7 +435,7 @@ theorem steps_made {rd : ActReads σ} {name : String} : ∀ {steps : List Tree} 
 through. -/
 theorem place_made {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (acts, at_)) :
-    (∀ n ∈ SPath.subscripts at_.path, Makes acts n) ∧ ∀ ref, at_.through = some ref → Makes acts ref := by
+    (∀ n ∈ SPath.subscripts at_.path, ActsMake acts n) ∧ ∀ ref, at_.through = some ref → ActsMake acts ref := by
   cases fuel with
   | zero =>
     unfold placeActs at found
@@ -456,7 +456,7 @@ theorem place_made {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {a
       rw [goes] at through
       cases through
       obtain ⟨init, last, rfl, main⟩ := run_last ran
-      exact Makes.left ⟨last, List.mem_append_right _ List.mem_cons_self, main⟩
+      exact ActsMake.left ⟨last, List.mem_append_right _ List.mem_cons_self, main⟩
 
 /-- The paths a reading gives the places its bindings refer to have no offset it knows. -/
 def WildPlaces (rd : ActReads σ) : Prop :=
@@ -487,7 +487,7 @@ theorem wild_first {rd : ActReads σ} (wild : WildPlaces rd) {r : String} {rp : 
 
 /-- The names the acts of a place give it. -/
 structure PlaceMade (acts : List (Act σ)) (q : PlaceAt) : Prop where
-  through : ∀ ref, q.through = some ref → Makes acts ref
+  through : ∀ ref, q.through = some ref → ActsMake acts ref
   path : FirstMade acts q.path
   referent : ∀ rp, q.referent = some rp → rp.path.contains (.index "*") = false → FirstMade acts rp.path
 
@@ -543,7 +543,7 @@ theorem names_made {rd : ActReads σ} (wild : WildPlaces rd) : ∀ fuel,
         · rw [through] at is
           cases is
           obtain ⟨init, last, rfl, main⟩ := run_last formed
-          exact Makes.left ⟨last, List.mem_append_right _ List.mem_cons_self, main⟩
+          exact ActsMake.left ⟨last, List.mem_append_right _ List.mem_cons_self, main⟩
         · rw [referent] at is
           obtain ⟨⟨root, path⟩, place, is⟩ := Option.map_eq_some_iff.1 is
           cases is
@@ -564,7 +564,7 @@ theorem form_apart (laws : StateLaws σ) {rd : ActReads σ} (wild : WildPlaces r
   rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨first, mid, _⟩ := formed
   have names := (names_made wild fuel).1 _ _ _ _ parts.base
-  have makes : Makes bs n := by
+  have makes : ActsMake bs n := by
     have forms := parts.forms
     cases forms with
     | known root path place =>

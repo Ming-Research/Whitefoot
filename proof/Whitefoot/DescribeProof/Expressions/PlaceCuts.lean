@@ -76,7 +76,7 @@ theorem evaluating_within {names : List String} {pre acts post : List (Act σ)}
 
 /-- What the acts have made has a type. -/
 theorem made_typed (laws : StateLaws σ) {n : String} {acts : List (Act σ)} {st : State σ} (wf : st.WellFormed = true)
-    (formed : st.actsFormed acts = true) (rootless : Formed.Rootless acts) (h : DescribeProof.Makes acts n) :
+    (formed : st.actsFormed acts = true) (rootless : Formed.Rootless acts) (h : DescribeProof.ActsMake acts n) :
     ∃ ty, (st.applyAll acts).tyOf ((st.applyAll acts).canon n) = some ty := by
   obtain ⟨act, mem, main⟩ := h
   obtain ⟨xs, ys, rfl⟩ := List.append_of_mem mem
@@ -315,7 +315,7 @@ structure JudgedCut (acts later : List (Act (R.setting src))) (st0 : State (R.se
   taken : ActsTaken (R.setting src) S rest c1 c mid out
   empties : EmptiesAll rd.names rest
   known : ∀ y ∈ SPath.subscripts front, ∃ ty, S.tyOf (S.canon y) = some ty
-  own : ∀ ref, base = .through ref → ∃ first, acts = first ++ rest ∧ Makes first ref ∧ S = st0.applyAll first ∧
+  own : ∀ ref, base = .through ref → ∃ first, acts = first ++ rest ∧ ActsMake first ref ∧ S = st0.applyAll first ∧
     ActsTaken (R.setting src) st0 first b c1 held mid
   use : ∃ l1 act l2 more, later = l1 ++ act :: l2 ∧ act.place? = some ⟨base, front ++ more⟩
 
@@ -431,7 +431,7 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
     exact cut
   -- Every name the judged step reads is made by the place's acts.
   have made : ∀ y ∈ baseNames base ++ SPath.subscripts (front ++ [.index i]),
-      Makes acts y := by
+      ActsMake acts y := by
     intro y hy
     rcases List.mem_append.1 hy with is_ref | is_offset
     · cases base with
@@ -448,7 +448,7 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
     (pre := before) (acts := acts) (post := l1) (by
       obtain ⟨one, inActs, main⟩ := made i lastName
       exact ⟨i, lastName, one, inActs, main_gives main⟩)
-    (fun x hx n' hn => not_given h.laws wf1 formed.2.1 (Makes.known h.laws wf0 formed.1 (made n' hn)) x hx)
+    (fun x hx n' hn => not_given h.laws wf1 formed.2.1 (ActsMake.known h.laws wf0 formed.1 (made n' hn)) x hx)
   subst cutActs
   have judged := h.accepts.states
   unfold stateRejections at judged
@@ -460,7 +460,7 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
   have formedDone := formed.1
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formedDone
   have inDone : ∀ y ∈ baseNames base ++ SPath.subscripts (front ++ [.index i]),
-      Makes done y := fun y hy => by
+      ActsMake done y := fun y hy => by
     obtain ⟨one, inActs, main⟩ := made y hy
     rcases List.mem_append.1 inActs with inside_ | outside_
     · exact ⟨one, inside_, main⟩
@@ -555,8 +555,8 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
     rw [names_upto, List.any_eq_false] at no
     exact Bool.eq_false_iff.2 (no y hy)
   -- So a name the place's acts make is made before the cut, which is then among them.
-  have within : ∀ y ∈ baseNames base ++ SPath.subscripts front, Makes acts y →
-      ∃ own, done = before ++ own ∧ acts = own ++ rest ∧ Makes own y := by
+  have within : ∀ y ∈ baseNames base ++ SPath.subscripts front, ActsMake acts y →
+      ∃ own, done = before ++ own ∧ acts = own ++ rest ∧ ActsMake own y := by
     rintro y hy ⟨one, inActs, main⟩
     have not_after : one ∉ rest := fun outside => by
       have no := silent one outside y hy

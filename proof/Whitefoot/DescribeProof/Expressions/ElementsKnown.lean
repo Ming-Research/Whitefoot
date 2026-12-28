@@ -80,7 +80,7 @@ theorem elements_known (given : OperandPremises env start received m prior s f K
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop} {ref : String} {rb : RunBase} {es ks : List Place}
     (is : p.prod = "place") (walked : WalkedOn fn q written p)
     (found : placeActs rd name fuel p = some (before ++ as, at_)) (through : at_.through = some ref)
-    (makes : Makes before ref) (edge : OnEdge R src m prior s f (before ++ (as ++ later)) st b held)
+    (makes : ActsMake before ref) (edge : OnEdge R src m prior s f (before ++ (as ++ later)) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held) (taken : ActsTaken (R.setting src) st before b c held out)
     (content : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll before) c v →
       contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon ref) =

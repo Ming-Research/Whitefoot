@@ -47,7 +47,7 @@ structure ThroughCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : Li
   is : p.prod = "place"
   walked : WalkedOn fn q written p
   through : at_.through = some ref
-  acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ Makes done ref ∧
+  acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ ActsMake done ref ∧
     OnEdge R src m prior s f (done ++ (after ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
       ActsTaken (R.setting src) st0 done b c held out ∧ st = st0.applyAll done
   use : at_.InUse (st.applyAll after) later
@@ -60,7 +60,7 @@ structure MadeCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List 
   is : p.prod = "place"
   walked : WalkedOn fn q written p
   through : at_.through = some ref
-  acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ Makes done ref ∧
+  acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ ActsMake done ref ∧
     OnEdge R src m prior s f (done ++ (after ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
       ActsTaken (R.setting src) st0 done b c held out ∧ st = st0.applyAll done
 
