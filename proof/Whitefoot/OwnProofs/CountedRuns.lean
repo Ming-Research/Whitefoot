@@ -86,8 +86,8 @@ private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHa
       ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
     have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
       trail passed live
-    HandleTypes.begin_typed rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl)
-      mem live cap ho
+    HandleTypes.begin_typed rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl) mem live
+      cap ho
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
     obtain ⟨u, listed, _⟩ := typed trail
