@@ -118,6 +118,27 @@ theorem base_cases (laws : StateLaws σ) (wf : E.WellFormed = true)
       rw [first]
       rfl
 
+theorem entering_mix (laws : StateLaws σ) (wf : E.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    {root ev bv : String} {ty : σ.Ty}
+    (first : E.rootVer root = some ev) (typed : E.tyOf ev = some ty)
+    (base : (headerBases E h).rootVer root = some bv)
+    (summed : h.summaries.any (·.1 == root) = false → (headerSummaries E h).rootVer root = some bv) :
+    OMix (contentValue (evalAll σ v E) ev) (ownedOf (rootContent E a root))
+      (contentValue (evalAll σ w (headerSummaries E h)) bv) := by
+  have ext := headerExtends σ (fun _ _ => false) laws E h nexts wf formed
+  have kept := FormsProof.content_carried wf ext.2.1 ext.1.1.1 inputs.1 (has_of_tyOf typed)
+  rcases base_cases laws wf formed inputs first typed base summed with ⟨rfl, _⟩ | ⟨own, node⟩
+  · left
+    unfold contentValue
+    rw [kept]
+  · have oldType := (tyOf_cases wf ext.2.1 ext.1.1.1 (.inl (has_of_tyOf typed))).trans typed
+    have result := version_mix ext.2.1 w node oldType
+    rw [own] at result
+    unfold contentValue at result ⊢
+    rw [kept] at result
+    exact result
+
 /-- The entry case of the comparison, for a single reference. -/
 theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g : Held}
     (n : NamedReference E v a x root g (E.allLocations x)) :
@@ -132,19 +153,7 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
   have wf := Extend.wellFormed_iff.1 A.wf
   obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed wf first
   obtain ⟨bv, base, type, summed⟩ := A.base_version first typed
-  have kept := A.kept (has_of_tyOf typed)
-  have mix : OMix (contentValue (evalAll σ v E) ev) (ownedOf (rootContent E a root))
-      (contentValue (evalAll σ w (headerSummaries E h)) bv) := by
-    rcases base_cases A.laws A.wf A.formed A.inputs first typed base summed with ⟨rfl, _⟩ | ⟨own, node⟩
-    · left
-      unfold contentValue
-      rw [kept]
-    · have oldType := (tyOf_cases A.wf A.wfS A.sub (.inl (has_of_tyOf typed))).trans typed
-      have result := version_mix A.wfS w node oldType
-      rw [own] at result
-      unfold contentValue at result ⊢
-      rw [kept] at result
-      exact result
+  have mix := entering_mix A.laws A.wf A.formed A.inputs first typed base summed
   have made := Extend.headerBases_made wf (Extend.headerOk_of A.formed)
   have proj := projection_known A.wf made.wf.wellFormed made.rooted.known root
   have parent : (E.projectionOf root).bind (contentIn (evalAll σ w (headerSummaries E h))) =
