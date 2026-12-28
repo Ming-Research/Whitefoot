@@ -265,7 +265,7 @@ theorem created_taken {k : ObjKind} {w : Witness R} {permits : HostPermits}
   have unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
       ExitFacts.rootsOf ts v.support (· ≠ k.root (f.origin, (m.counts f.origin).creations)) :=
     fun _ _ _ there targets => StackOrder.unmade_after (k := k) hfrom.1 (made_absent (f := f) hfrom) run row
-      (fun _ _ e => nomatch e) there targets
+      (fun _ _ _ e => nomatch e) there targets
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_created writes ready at_ along edge formed reads (typed _)
     valid refs unnamed binding place put trace
   have apart := created_root_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0

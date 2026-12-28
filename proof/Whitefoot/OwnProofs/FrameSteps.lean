@@ -1505,12 +1505,12 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
 
 /-- A last binding after a step of a strand is the one before it, or comes from
 the row the step runs: the trace after the row has it, or the row's control passes
-it to the activation it begins. A row begins an atomic statement only on an object
+it to the activation it begins. A row begins an atomic statement only on objects
 with a record. -/
 theorem step_binds (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m s = .next n e) {r : Root}
     {i : Nat} {ts : List Place} {b : RefSupport} (last : lastBind n.trace r = some (i, ts, b)) :
     lastBind m.trace r = some (i, ts, b) ∨ ∃ st f u es ctl, RunningFrame R.code R.env m s st f ∧
-      R.result m st f = .ok u es ctl ∧ (∀ o hd p, ctl = .atomicBegin o hd p → m.obj? o ≠ none) ∧
+      R.result m st f = .ok u es ctl ∧ (∀ o hd p, ctl = .atomicBegin o hd p → ∀ i ∈ hd.held o, m.obj? i ≠ none) ∧
       (lastBind (m.afterRow s u es).trace r = some (i, ts, b) ∨
         ∃ args, Begins ctl args ∧ ∃ z ∈ args, z.2.targets = some ts ∧ z.2.support = b) := by
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step
@@ -1544,9 +1544,9 @@ theorem step_binds (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m
           simp only [stepActs, Bool.and_eq_true] at acts
           have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
             (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
-          refine .inr ⟨st, f, store, es, ctl, run, res, fun o hd p eq => ?_, ?_⟩
+          refine .inr ⟨st, f, store, es, ctl, run, res, fun o hd p eq i held => ?_, ?_⟩
           · rw [eq] at step
-            exact StackOrder.noted_recorded (StackOrder.begun_recorded step)
+            exact StackOrder.noted_recorded (StackOrder.begun_recorded step held)
           · rcases control_records (m := m.afterRow st.id store es) (controlMatches_realizable acts.2) vals step
               with silent | ⟨_, args, passes, _, _, _, records⟩
             · exact .inl ((silent r).symm.trans last)
