@@ -40,7 +40,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (row : CallRow R src prior s act (ms j) earlier g strand store events (.call entry given dests resume))
     (stores : ArgumentStoresAgree a store events (.call entry given dests resume))
     (premises : letI := R.bodyTypes src
-      RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p)
+      CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p)
     (waiting : WaitsDeclared (R.bodies src) (R.functions src) w.views)
     (opens : OpensOnlyWhereWaiting (R.functions src) (w.realization src))
     (direct : ∀ i, i < p → Direct (R.started src start received) env (ms i))
@@ -84,7 +84,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   obtain ⟨_, begun, _⟩ :=
     call_checked_with_destinations from_ pending mode stack row.row here body atNode final called calleeBody
   obtain ⟨_, _, _, _, node⟩ := source
-  have F := CallTurns.of_begun premises (Others.owned_reached h free (reaches p (Nat.le_refl _))).1
+  have F := CallTurns.of_begun (R := w.realized src env start received) premises
+    (Others.owned_reached h free (reaches p (Nat.le_refl _))).1
     (SiteSteps.rows_local h.contexts.places free _) (fun t le => good_at h free (reaches t le))
     running step begun direct (FormsProof.machine_plain h free next).store after last deep h.runs
     waiting opens endFrame same node
