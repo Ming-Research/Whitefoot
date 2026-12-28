@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.MovedTarget
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.OwnProofs.RowPart
+import Whitefoot.OwnProofs.CutRow
 
 /-!
 # Borrowed arguments after taking the target of an update (#2122, #2154)
@@ -17,12 +17,6 @@ namespace Kernel.FormsProof
 open DescribeProof
 
 variable {P : Type} {r : StrandReach} {start : Row P} {initial : Store} {q : Place}
-
-private theorem cut_runs {row : Row P} {s : Store} {acc : List RowEvent}
-    (path : RowPrefix r start initial row s acc) : execRow r start initial [] = execRow r row s acc := by
-  induction path with
-  | entry => rfl
-  | step _ move ih => exact ih.trans (move.runs _)
 
 private def ReplayAt (r : StrandReach) (start : Row P) (initial : Store) (q : Place)
     (row marked : Row P) : Prop :=
@@ -84,7 +78,7 @@ theorem PrefixBorrows.replay (present : PrefixBorrows r prm src act names fuel a
   refine present.transfer (SameOff q) same (fun h => h.places) ?_
   intro a rest fin t evs before cut off after more h walk
   have actual := cut.prefix path
-  have stop := (cut_runs actual).symm.trans ((cut_runs path).trans ran)
+  have stop := (CutRow.path_runs actual).symm.trans ((CutRow.path_runs path).trans ran)
   have taken := cut_took cut took
   let cont := fun x => withAtoms prm src act names fuel rest (ArgumentTail fin x)
   let mark := fun x => Row.finish (heldMark (P := P) x)
@@ -124,6 +118,6 @@ theorem PrefixBorrows.success (present : PrefixBorrows r prm src act names fuel 
     (apart : ApartFrom r start initial q) (took : DescribeProof.Took q acc) (same : SameOff q s u)
     {store events c} (ran : execRow r start initial [] = .ok store events c) :
     PrefixBorrows r prm src act names fuel args k s acc :=
-  present.replay path apart took same ((cut_runs path).symm.trans ran) (by intro _ eq; cases eq)
+  present.replay path apart took same ((CutRow.path_runs path).symm.trans ran) (by intro _ eq; cases eq)
 
 end Kernel.FormsProof

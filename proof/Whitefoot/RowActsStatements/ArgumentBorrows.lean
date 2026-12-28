@@ -2,11 +2,11 @@ import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 import Whitefoot.DescribeProof.RowCalls
 
 /-!
-# Earlier direct borrows when a later argument stops (#2231)
+# The arguments a source statement evaluates (#2122)
 
-A call can stop before its ownership event is complete. The source
-identifies the argument list, even when a borrow adds no access to the
-prefix. Use the statement over held bindings for a part move's second row.
+The operands a row evaluates before a call, a start or an update enters its
+callee, read from the source at the row's point. They identify the argument
+walk even where a borrow adds no access to the prefix.
 -/
 
 namespace Kernel
@@ -62,32 +62,5 @@ def ArgumentPhase (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : Sourc
     | some (es, i, second) => u = entry ∧ acc = [] ∧ ∃ e,
         listedExpr pi.scope es i second = some e ∧
         ArgumentCall (R.params src) (R.stateParams src) (R.source src) pt.fn e args
-
-/-- The row actually executing the source statement, at the cut where
-it begins the arguments. The continuation is the one in the row, and
-the stop belongs to an operation. -/
-structure ArgumentSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
-    (s : StrandId) (f : Frame SourcePt) (strand : Strand SourcePt)
-    (names : List (String × String)) (fuel : Nat) (args : List Tree)
-    (k : List Held → Row SourcePt) (u : Store) (acc : List RowEvent) : Prop where
-  ready : Ready m s f
-  found : m.strand? s = some strand
-  source : ∃ fn tree, (R.source src).fn? f.point.fn = some fn ∧
-    statementRead (R.params src) (R.source src) fn f.point = some (tree, names, fuel) ∧
-    ArgumentPhase R src fn f.point tree m.store args u acc
-  path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-    (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc
-  stop : ∃ why, execRow strand.reach
-    (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc = .stuck why ∧
-    stuckOwner why = some .operations
-
-/-- Each earlier direct borrow gives a place in the store of its own
-cut, with no completion required of the argument list (#2231). -/
-def ArgumentBorrowsPresent : Prop :=
-  EveryDescribed fun R src env start m prior =>
-    R.Described src env start (m :: prior) →
-    ∀ s f strand names fuel args k u acc,
-      ArgumentSite R src m s f strand names fuel args k u acc →
-      PrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel args k u acc
 
 end Kernel
