@@ -100,11 +100,40 @@ def check (map : Bool) : Bool :=
   nested.formedIn st && covered st a v && sameHeld (a.store.get? q) (some (o 7)) &&
     ws == [("q^", q)] && (a.store.put q (some (o 9))).any fun t =>
       sameHeld (t.get? q) (some (o 9)) &&
-      ancestorsKept ws a.store a.store ("q^", q) == !map &&
-      ancestorsKept ws a.store t ("q^", q) == !map
+      ancestorsKept ws a.store a.store ("q^", q) &&
+      ancestorsKept ws a.store t ("q^", q) &&
+      sameHeld (t.get? ((pl "obj").below [1])) (some (o 2))
 
 #guard check false
 #guard check true
+
+def changed (obj : Owned) : Store :=
+  (start true).store.setRoot (rootOf "obj") (some (.owned obj))
+
+def cellParent (v : Owned) : Store :=
+  changed (.agg false 0 (.full v (.full (u 2) .nil)))
+
+-- Keep the payload but change the default, or replace the sparse parent
+-- by an aggregate with the same value at index 3.
+def differentDefault := changed (table (holding 7 (.nil true)))
+def dense := cellParent (.agg false 0 (Parts.ofList [none, none, none, some (.agg false 1 (.full (u 7) .nil))]))
+
+#guard
+  let s := (start true).store
+  let w := ("q^", target true)
+  let parent := (pl "obj").below [0]
+  sameHeld (differentDefault.get? w.2) (some (o 7)) &&
+    sameHeld (dense.get? w.2) (some (o 7)) &&
+    !ancestorsKept [w] s differentDefault w &&
+    !ancestorsKept [w] s dense w && !ancestorsKept [w] dense s w &&
+    ancestorsKept [w, ("q^", parent)] s differentDefault w &&
+    !ancestorsKept [w, ("other", parent)] s differentDefault w
+
+#guard
+  let w := ("q^", target false)
+  let s := (start false).store
+  let t := s.setRoot (rootOf "obj") (some (.owned (.agg false 1 (.full (u 7) (.full (u 2) .nil)))))
+  !ancestorsKept [w] s t w
 
 end Payload
 
