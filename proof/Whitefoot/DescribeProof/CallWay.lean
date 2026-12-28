@@ -80,7 +80,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
     (within : ∀ x h, m.store.get? (Place.binding f.readAct x) = some h →
       refValid m.trace (.binding f.readAct x) = true → ∀ q ∈ heldPlaces h, Z q.root)
     (left : ∀ a ∈ gone, ∃ x, a = .leave x ∧ b.place x = some (.binding f.readAct x) ∧
-      Unselected m.trace (.binding f.readAct x))
+      OwnUnselected m.trace f.readAct (.binding f.readAct x))
     (versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
       versionsFollow (R.setting src) (S.applyAll gone) v b = true)
     (slots : ∀ v, out v → CoversUnder (R.setting src) S b v →
@@ -93,7 +93,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
     leaves_first history
       fun _ mem => absurd (mem_ended.mp mem).1 List.not_mem_nil
   have all : AllLeave gone := fun a mem => (left a mem).imp fun _ h => h.1
-  refine ⟨fun rest perm => leaves_chain reads rest valid refs ?_, ?_, sameOn_fewer same ?_, versions, slots⟩
+  refine ⟨fun rest perm => leaves_chain_own reads rest valid refs ?_, ?_, sameOn_fewer same ?_, versions, slots⟩
   · intro a mem
     obtain ⟨x, eq, place, away⟩ := left a (perm.mem_iff.mp mem)
     exact ⟨x, eq, place, .inr away⟩

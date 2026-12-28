@@ -39,10 +39,10 @@ private theorem follow_leaves : ∀ {gone : List (Act σ)} {S : State σ},
 
 /-- A binding no valid reference selects a place of can end at the arrival:
 the history before is as good after. -/
-theorem unselected_leaves {S : State σ} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {act : ActId}
+theorem unselected_leaves {S : State σ} {act : ActId}
     {t : History} (valid : ∀ r ∈ S.roots, σ.refValid b.history (.binding act r.1) = refValid t (.binding act r.1))
     (refs : RefsLast S act t b) {x : String} (place : b.place x = some (.binding act x))
-    (away : Unselected t (.binding act x)) : historyLeft S b b x = true := by
+    (away : OwnUnselected t act (.binding act x)) : historyLeft S b b x = true := by
   refine history_left_at_return fun r mem _ p at_ h get ref ok q sel => ?_
   obtain ⟨rfl, bound⟩ := refs r mem p at_ h get ref
   have ok : refValid t (.binding act r.1) = true := (valid r mem).symm.trans ok
@@ -76,7 +76,7 @@ theorem finish (reads : ReadsTrace (R.setting src) (R.history src)) (laws : Stat
     (placed : ∀ r ∈ ((S.applyAll taken).applyAll late).roots, ∀ p, b.place r.1 = some p → Z p.root)
     (each : ∀ a ∈ taken ++ late, ∃ x pos, a = .leave (binderName x pos) ∧
       b.place (binderName x pos) = some (.binding f.readAct (binderName x pos)) ∧
-      Unselected m.trace (.binding f.readAct (binderName x pos)))
+      OwnUnselected m.trace f.readAct (.binding f.readAct (binderName x pos)))
     {inputs : SValuation → Prop}
     (follow : ∀ v, inputs v → CoversUnder (R.setting src) S b v → versionsFollow (R.setting src) S v b = true)
     (slots : ∀ out, ActsTaken (R.setting src) S taken b b inputs out → ∀ v, out v →
@@ -93,7 +93,7 @@ theorem finish (reads : ReadsTrace (R.setting src) (R.history src)) (laws : Stat
     exact ⟨_, eq⟩
   obtain ⟨out, took, follows⟩ := held_operands_leave (gone := taken) laws wf named (fun a mem => by
     obtain ⟨x, pos, eq, place, away⟩ := each a (List.mem_append_left _ mem)
-    exact ⟨x, pos, eq, unselected_leaves reads valid refs place away⟩) follow
+    exact ⟨x, pos, eq, unselected_leaves valid refs place away⟩) follow
   let T := (S.applyAll taken).readMeasures
   have kept := readMeasures_kept (S.applyAll taken)
   have old : ∀ r ∈ T.roots, r ∈ S.roots := fun r mem => by
@@ -102,7 +102,7 @@ theorem finish (reads : ReadsTrace (R.setting src) (R.history src)) (laws : Stat
   have namedT : FormalsNamed T := (named_leaves allTaken named).same kept.known
   refine ⟨out, took, ?_, ?_, ?_, ?_, fun v hv _ => slots out took v hv⟩
   · intro rest perm
-    refine leaves_chain reads rest (leaves_first (fun r mem => valid r (old r mem))
+    refine leaves_chain_own reads rest (leaves_first (fun r mem => valid r (old r mem))
       fun _ mem => absurd (mem_ended.mp mem).1 List.not_mem_nil) (fun r mem => refs r (old r mem)) ?_
     intro a mem
     obtain ⟨x, pos, eq, place, away⟩ := each a (List.mem_append_right _ (perm.mem_iff.mp mem))

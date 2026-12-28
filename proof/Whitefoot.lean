@@ -1706,7 +1706,10 @@ import Whitefoot.DescribeProof.WriteBackTaken
 import Whitefoot.DescribeProof.ReturnApart
 import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.BodyDelivery
+import Whitefoot.DescribeProof.HeldCalls
 import Whitefoot.DescribeProof.ReturnSlots
+import Whitefoot.DescribeProof.ResultTaken
+import Whitefoot.DescribeProof.ResumedSlots
 import Whitefoot.DescribeProof.ReturnFinish
 import Whitefoot.DescribeProof.CallerBack
 import Whitefoot.DescribeProof.ReturnLeaves

@@ -428,13 +428,37 @@ section Second
 
 variable {scope : List (String × String)} {s e : Tree} {move : PartMove}
 
+/-- What the second row reads for an operand before which none is held: the
+operand itself, a borrow of the same mark, or a move of the first held
+binding. -/
+theorem holdOperand_first (ended : List String) (a : Tree) :
+    (holdOperand scope ended [] a).1 = a ∨
+      (∃ amp p q, a.kids = [.node "borrow_expr" [amp, p]] ∧
+        (holdOperand scope ended [] a).1.kids = [.node "borrow_expr" [amp, q]]) ∨
+      (holdOperand scope ended [] a).1 = moveOf s!"#held{0}" := by
+  generalize eq : holdOperand scope ended [] a = r
+  unfold holdOperand at eq
+  split at eq
+  · next amp base steps kids =>
+    subst eq
+    exact .inr (.inl ⟨amp, _, _, kids, rfl⟩)
+  · unfold holdAtom at eq
+    split at eq
+    · subst eq
+      exact .inl rfl
+    · subst eq
+      exact .inr (.inr rfl)
+
 /-- The actual operand list used to rebuild the statement. An in-place
-update retains its target at the front of the list. -/
-theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExprs s = [e])
+update retains its target at the front of the list, and the operands after it
+use the held bindings. -/
+theorem second_uses_rest (moves : partMove? scope s = some move) (one : rowExprs s = [e])
     (W : DescribeProof.RootTypes.Written e) :
     ∃ ops, move.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧
       ops.length = (operandsOf e).length ∧ (∀ a ∈ ops, a.prod = "atom") ∧
-      ∀ z ∈ move.held, ∃ a ∈ ops, UsesSlot z.1 a := by
+      (∀ z ∈ move.held, ∃ a ∈ ops.drop (updateOperands s), UsesSlot z.1 a) ∧
+      (updateOperands s = 0 → ∀ a as, operandsOf e = a :: as →
+        ∃ ended bs, ops = (holdOperand scope ended [] a).1 :: bs) := by
   unfold partMove? at moves
   generalize endedOwners scope s = ended at moves
   cases ended with
@@ -442,41 +466,82 @@ theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExpr
   | cons owner owners =>
     have moves := Option.some.inj moves
     rw [one] at moves
+    let kept := ((operandsOf e).take (updateOperands s)).length
     let I : List Tree → List Tree × List (String × Tree) → Prop :=
-      fun pre st => st.1.length = pre.length ∧ (∀ a ∈ st.1, a.prod = "atom") ∧
-        ∀ z ∈ st.2, ∃ a ∈ st.1, UsesSlot z.1 a
+      fun pre st => st.1.length = pre.length ∧ (∀ a ∈ st.1, a.prod = "atom") ∧ kept ≤ st.1.length ∧
+        (∀ z ∈ st.2, ∃ a ∈ st.1.drop kept, UsesSlot z.1 a) ∧
+        (kept = 0 → (pre = [] ∧ st = ([], [])) ∨
+          ∃ a as bs, pre = a :: as ∧ st.1 = (holdOperand scope (owner :: owners) [] a).1 :: bs)
     have slots := folded_along (I := I) ((operandsOf e).drop (updateOperands s))
       ((operandsOf e).take (updateOperands s))
       ((operandsOf e).take (updateOperands s), [])
-      ⟨rfl, fun a mem => W.atoms a (List.mem_of_mem_take mem), fun _ mem => absurd mem List.not_mem_nil⟩
+      ⟨rfl, fun a mem => W.atoms a (List.mem_of_mem_take mem), Nat.le_refl _,
+        fun _ mem => absurd mem List.not_mem_nil,
+        fun none_ => .inl ⟨List.length_eq_zero_iff.1 none_, by rw [List.length_eq_zero_iff.1 none_]⟩⟩
       (f := fun (done, held) a =>
         let (a', held) := holdOperand scope (owner :: owners) held a
         (done ++ [a'], held))
       (by
-        rintro pre ⟨done, held⟩ a ha ⟨len, atoms, prior⟩
+        rintro pre ⟨done, held⟩ a ha ⟨len, atoms, low, prior, first⟩
         have prod := (holdOperand_held (scope := scope) (ended := owner :: owners) held
           (W.atoms a (List.mem_of_mem_drop ha))).1
         change done.length = pre.length at len
+        change kept ≤ done.length at low
         dsimp only [I]
+        have first : kept = 0 → ∃ b as bs, pre ++ [a] = b :: as ∧
+            done ++ [(holdOperand scope (owner :: owners) held a).1] =
+              (holdOperand scope (owner :: owners) [] b).1 :: bs := fun none_ => by
+          rcases first none_ with ⟨rfl, eq⟩ | ⟨b, as, bs, rfl, eq⟩
+          · cases eq
+            exact ⟨a, [], [], rfl, rfl⟩
+          · have eq : done = _ := eq
+            exact ⟨b, as ++ [a], bs ++ [(holdOperand scope (owner :: owners) held a).1], rfl, by rw [eq]; rfl⟩
         have uses := holdOperand_uses (scope := scope) (ended := owner :: owners) (held := held) a
-        revert prod uses
+        revert prod uses first
         generalize holdOperand scope (owner :: owners) held a = next
         obtain ⟨arg, saved⟩ := next
-        intro prod uses
-        refine ⟨by simp [len], ?_, ?_⟩
+        intro prod uses first
+        refine ⟨by simp [len], ?_, by rw [List.length_append]; omega, ?_, fun none_ => .inr (first none_)⟩
         · intro b mem
           rcases List.mem_append.1 mem with old | last
           · exact atoms b old
           · rw [List.mem_singleton.1 last]
             exact prod
         intro z mem
+        rw [List.drop_append_of_le_length low]
         rcases uses z mem with old | new
         · obtain ⟨b, hb, used⟩ := prior z old
           exact ⟨b, List.mem_append_left _ hb, used⟩
         · exact ⟨arg, List.mem_append_right _ List.mem_cons_self, new⟩)
     rw [List.take_append_drop] at slots
     subst moves
-    exact ⟨_, rfl, slots⟩
+    refine ⟨_, rfl, slots.1, slots.2.1, fun z mem => ?_, fun none_ a as eq => ?_⟩
+    rotate_left
+    · rcases slots.2.2.2.2 (by simp only [kept, none_, List.take_zero, List.length_nil]) with
+        ⟨empty, _⟩ | ⟨b, bs, cs, full, shape⟩
+      · rw [eq] at empty
+        cases empty
+      · rw [eq] at full
+        cases full
+        exact ⟨_, cs, shape⟩
+    obtain ⟨a, ha, used⟩ := slots.2.2.2.1 z mem
+    have full : kept = updateOperands s := by
+      have some_ := List.length_pos_of_mem ha
+      rw [List.length_drop, slots.1] at some_
+      simp only [kept, List.length_take] at some_ ⊢
+      omega
+    rw [full] at ha
+    exact ⟨a, ha, used⟩
+
+theorem second_uses_slots (moves : partMove? scope s = some move) (one : rowExprs s = [e])
+    (W : DescribeProof.RootTypes.Written e) :
+    ∃ ops, move.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧
+      ops.length = (operandsOf e).length ∧ (∀ a ∈ ops, a.prod = "atom") ∧
+      ∀ z ∈ move.held, ∃ a ∈ ops, UsesSlot z.1 a := by
+  obtain ⟨ops, stmt, len, atoms, uses, _⟩ := second_uses_rest moves one W
+  exact ⟨ops, stmt, len, atoms, fun z mem =>
+    let ⟨a, ha, used⟩ := uses z mem
+    ⟨a, List.mem_of_mem_drop ha, used⟩⟩
 
 theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
     (move.names pos ++ scope).lookup z.1 = some (binderName z.1 pos) := by

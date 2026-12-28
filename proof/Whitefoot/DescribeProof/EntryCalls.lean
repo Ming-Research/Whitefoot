@@ -49,30 +49,39 @@ theorem value_side {s v : Tree} (form : valueForm? s = some v) :
     exact ⟨List.mem_of_find?_eq_some form, (Bool.or_eq_true_iff.1 is).imp eq_of_beq eq_of_beq⟩
   · cases form
 
-theorem let_evaluates {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
-    ∃ k ∈ s.kids, letParts.contains k.prod = true ∧ sideExpr k = some e := by
+/-- The child of a `let` statement its row's expression is read from. -/
+theorem let_side {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
+    ∃ k ∈ s.kids, k.prod ≠ "place" ∧ letParts.contains k.prod = true ∧ sideExpr k = some e := by
   cases h with
   | @tuple c _ _ call =>
     have is := found_prod call
-    exact ⟨c, List.mem_of_find?_eq_some call, by rw [is]; decide, by simp [sideExpr, is]⟩
+    exact ⟨c, List.mem_of_find?_eq_some call, by rw [is]; decide, by rw [is]; decide, by simp [sideExpr, is]⟩
   | @value v e _ form expr =>
     obtain ⟨mem, is⟩ := value_side form
-    refine ⟨v, mem, ?_, ?_⟩
+    refine ⟨v, mem, ?_, ?_, ?_⟩
+    · rcases is with is | is <;>
+        · rw [is]
+          decide
     · rcases is with is | is <;>
         · rw [is]
           decide
     · rcases is with is | is <;> simp [sideExpr, is, expr]
   | @bound rhs e _ _ right expr =>
     have is := found_prod right
-    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
+    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
   | @passed rhs e _ _ right expr =>
     have is := found_prod right
-    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
+    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
   | tested other => rcases other with other | other | other | other <;> simp [kind] at other
   | assigned other => simp [kind] at other
   | given other => simp [kind] at other
   | alone other => simp [kind] at other
   | returned other => simp [kind] at other
+
+theorem let_evaluates {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
+    ∃ k ∈ s.kids, letParts.contains k.prod = true ∧ sideExpr k = some e :=
+  let ⟨k, mem, _, side, is⟩ := let_side kind h
+  ⟨k, mem, side, is⟩
 
 theorem other_evaluates {s e : Tree} (kind : s.prod ≠ "let_stmt") (h : RowCall s e) : otherExpr s = some e := by
   cases h with

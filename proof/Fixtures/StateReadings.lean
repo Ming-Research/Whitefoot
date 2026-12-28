@@ -155,6 +155,64 @@ theorem numbered_not_reading (bound : List (String × Owned)) :
   revert all
   decide +kernel
 
+/-! ## Arguments -/
+
+/-- The items of a program whose call passes one argument more than the function
+has parameters. -/
+def surplusItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn first(a: u64) -> r: u64 pure {",
+  "  return a;",
+  "}",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let x = first(a: 1_u64, b: 2_u64);",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"]))
+
+/-- Its source. -/
+def surplus : Source := readSource (.node "program" (CTree.toTreeList surplusItems))
+
+/-- How many arguments an expression writes to a function of the source, and how
+many of them its row evaluates. -/
+def passedArguments (src : Source) (e : Tree) : Option (Nat × Nat) :=
+  match e.kids with
+  | [.node "call" ck] => (callOf firstCaseParams src e).map fun (_, as) => ((callArgs ck).length, as.length)
+  | _ => none
+
+/-- The row leaves the second argument out. An owned part moved into it would
+stay in the binding that holds it over the call, though the edge ends the
+binding. -/
+theorem surplus_dropped :
+    (surplus.fns.any fun f => (typedExprs f).any fun x => passedArguments surplus x.2 == some (2, 1)) = true := by
+  decide +kernel
+
+/-- No condition on what is passed on sees the argument. -/
+theorem surplus_passed : (surplus.fns.all fun f =>
+    fixesB (passedEquations firstCaseParams (stateParamsOf firstCaseParams surplus) surplus f)) = true := by
+  decide +kernel
+
+/-- Each call of a true reading writes one argument for each parameter. -/
+theorem arguments_of_reading {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (reading : StateReading src prm sp bound) :
+    (src.fns.all fun f => (typedExprs f).all fun x => argumentsRead prm src x.2) = true := by
+  refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => ?_
+  unfold argumentsRead
+  split
+  · rename_i ck kids
+    split
+    · rename_i name target
+      refine Option.all_eq_true.mpr fun g found => ?_
+      exact beq_iff_eq.mpr (reading.arguments f hf x hx ck name g kids target found)
+    · rfl
+  · rfl
+
+/-- A reading of the program with the argument left over is not true. -/
+theorem surplus_not_reading (bound : List (String × Owned)) :
+    ¬ StateReading surplus firstCaseParams (stateParamsOf firstCaseParams surplus) bound := by
+  intro reading
+  have all := arguments_of_reading reading
+  revert all
+  decide +kernel
+
 /-! ## Borrows and places -/
 
 /-- The lines of a program that borrows a binding and does not use the

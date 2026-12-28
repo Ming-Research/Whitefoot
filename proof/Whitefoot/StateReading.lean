@@ -244,6 +244,9 @@ named constants hold at the start of an execution.
   to a field, while it is a value of the reference to the entries (`MeasureSelects`).
 - `nullary`: a construction of a struct or variant without a field writes none
   [GRAM-8].
+- `arguments`: a call of a function of the source writes one argument for each
+  parameter [GRAM-8]. The row and the acts pair the two lists (`callOf`), so an
+  argument past the last parameter would be evaluated by neither.
 - `total`: a call that resolves to an operation a declaration names is a call
   of the declaration, which owes its requirements and applies no row
   (`declaredCall?`), so the operation has no Domain of its own to stop at: a
@@ -313,6 +316,9 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
       ∀ p, borrowedOutright x.2 = some p → ∀ b, measured? prm src p ≠ some (b, .entries)
   nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
     resolveCall prm src (.node "call" ck) = .construction tag [] → callArgs ck = []
+  arguments : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (name : String) (g : SourceFn),
+    x.2.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .function name → src.fn? name = some g →
+      (callArgs ck).length = g.params.length
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →
     (sp.declared row).isSome = true → ∀ (targs : List String) (ws : List Owned) (why : String),
       prm.operation row targs ws = .error why → stuckOwner why ≠ some .operations

@@ -126,6 +126,16 @@ def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
+/-- Whether an expression that calls a function of the source writes one argument
+for each parameter. -/
+def argumentsRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .function name => (src.fn? name).all fun g => (callArgs ck).length == g.params.length
+    | _ => true
+  | _ => true
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -137,6 +147,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
   nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
+  arguments : (src.fns.all fun f => (typedExprs f).all fun p => argumentsRead prm src p.2) = true
   copied : src.fns.all referencesCopied = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
@@ -223,6 +234,18 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
         | _ => true) = true := h
     rw [target] at h
     exact List.isEmpty_iff.1 h
+  arguments := by
+    intro f hf x hx ck name g kids target found
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.arguments f hf) x hx
+    unfold argumentsRead at h
+    rw [kids] at h
+    have h : (match resolveCall prm (readSource tree) (.node "call" ck) with
+        | .function name => ((readSource tree).fn? name).all fun g => (callArgs ck).length == g.params.length
+        | _ => true) = true := h
+    rw [target] at h
+    dsimp only at h
+    rw [found] at h
+    exact eq_of_beq h
   total := total
   occurrence := occurrence
   always := always
@@ -615,6 +638,7 @@ theorem firstCaseReadingFacts :
   rowKeys := by decide +kernel
   borrows := by decide +kernel
   nullary := by decide +kernel
+  arguments := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
@@ -731,6 +755,7 @@ theorem secondCaseReadingFacts :
   rowKeys := by decide +kernel
   borrows := by decide +kernel
   nullary := by decide +kernel
+  arguments := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel

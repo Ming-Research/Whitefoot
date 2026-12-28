@@ -121,12 +121,17 @@ theorem first_instance {caller : String} {t : CallTarget} {rest : List Tree}
   obtain ⟨⟨n, arg⟩, tail, args, rfl, _⟩ := List.map_eq_cons_iff.1 eq.symm
   exact ⟨ck, n, tail, hk, args⟩
 
-theorem update_tokens {target : Tree}
+/-- Whether the written argument names the place whose tokens are the target's. -/
+def aimsAt (target : Tree) : Option Tree → Bool
+  | some (.node "atom" [t]) | some (.node "atom" [.leaf _, t]) =>
+    t.tokens.map (·.text) == target.tokens.map (·.text)
+  | _ => false
+
+/-- The update test reads the call's first argument. -/
+theorem update_reads {target : Tree}
     (atoms : HeldAtoms m.held) (is : e.prod = "expr") (d : Each RootTypes.Derived (m.written e))
     (found : s.kids.find? (·.prod == "expr") = some e) (left : s.kids.find? (·.prod == "place") = some target)
-    (first : FirstArgument e a) (update : isInPlaceUpdate s.kids = true)
-    (atom : a.prod = "atom") (read : a.kids = [p]) :
-    p.tokens.map (·.text) = target.tokens.map (·.text) := by
+    (first : FirstArgument e a) : isInPlaceUpdate s.kids = aimsAt target (some a) := by
   obtain ⟨ck, n, tail, hk, args⟩ := first
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
   have hk : ks = [.node "call" ck] := hk
@@ -136,16 +141,24 @@ theorem update_tokens {target : Tree}
   have kids : ∀ k ∈ ck, Each RootTypes.Derived (m.written k) := fun k mem =>
     (d.kid (k := .node "call" (ck.map m.written)) List.mem_cons_self).kid (List.mem_map_of_mem mem)
   have first := first_in_args atoms kids args
-  obtain ⟨ks, rfl⟩ := node_of atom (by decide)
-  have read : ks = [p] := read
-  subst ks
-  unfold isInPlaceUpdate at update
-  rw [left, found] at update
+  unfold isInPlaceUpdate
+  rw [left, found]
   change (match ck.findSome? firstIn with
     | some (.node "atom" [t]) | some (.node "atom" [.leaf _, t]) =>
       t.tokens.map (·.text) == target.tokens.map (·.text)
-    | _ => false) = true at update
-  rw [first] at update
+    | _ => false) = _
+  rw [first] <;> rfl
+
+theorem update_tokens {target : Tree}
+    (atoms : HeldAtoms m.held) (is : e.prod = "expr") (d : Each RootTypes.Derived (m.written e))
+    (found : s.kids.find? (·.prod == "expr") = some e) (left : s.kids.find? (·.prod == "place") = some target)
+    (first : FirstArgument e a) (update : isInPlaceUpdate s.kids = true)
+    (atom : a.prod = "atom") (read : a.kids = [p]) :
+    p.tokens.map (·.text) = target.tokens.map (·.text) := by
+  rw [update_reads atoms is d found left first] at update
+  obtain ⟨ks, rfl⟩ := node_of atom (by decide)
+  have read : ks = [p] := read
+  subst ks
   exact eq_of_beq update
 
 end Kernel.DescribeProof.KnownReferents
