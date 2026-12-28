@@ -46,6 +46,10 @@ theorem Here.outcome_spared (h : Here R src m prior s f strand fn s0 st0 inputs)
   exact open_root (Kept.reserved (pos := f.point.pos) (.inr (.inr (.inl rfl))))
     (plain.store.get (p := q) got p (List.mem_append.2 inside))
 
+theorem result_slot_name (pos : SPos) : s!"{pos}.0 result" = RootTypes.takenName pos := by
+  change toString pos ++ ".0 result" = (toString pos ++ ".0 ") ++ "result"
+  rw [String.append_assoc, show ".0 " ++ "result" = ".0 result" by decide]
+
 theorem Here.resumed_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -97,10 +101,7 @@ theorem Here.resumed_outcome (h : Here R src m prior s f strand fn s0 st0 inputs
     have slot := result_slot_listed (pt := f.point) (prm := R.params src) (source := R.source src)
       (c := R.symbolic src) (act := f.readAct) (row := Code.rowAt (R.code src) f.point f.act)
       (copy := copy) ((actual.trans same).trans steps)
-    have name : s!"{f.point.pos}.0 result" = RootTypes.takenName f.point.pos := by
-      change toString f.point.pos ++ ".0 result" = (toString f.point.pos ++ ".0 ") ++ "result"
-      rw [String.append_assoc, show ".0 " ++ "result" = ".0 result" by decide]
-    rw [name] at slot
+    rw [result_slot_name] at slot
     have plain := machine_plain premises free (newest_reached ex)
     refine propagates_after ret row kind form noValue kids ordinary found prop binds taken
       (return_slot_free premises plain (Kept.reserved (pos := f.point.pos) (.inr (.inl rfl))))

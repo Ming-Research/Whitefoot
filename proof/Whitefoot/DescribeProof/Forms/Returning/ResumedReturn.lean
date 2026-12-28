@@ -141,6 +141,7 @@ theorem Here.resumed_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     have slot := result_slot_listed (pt := f.point) (prm := R.params src) (source := R.source src)
       (c := R.symbolic src) (act := f.readAct) (row := Code.rowAt (R.code src) f.point f.act)
       (copy := copy) ((actual.trans same).trans steps)
+    rw [result_slot_name] at slot
     exact returns_after ret row kind single named taken
       (return_slot_free premises (machine_plain premises free (newest_reached ex))
         (Kept.reserved (pos := f.point.pos) (.inr (.inl rfl))))
