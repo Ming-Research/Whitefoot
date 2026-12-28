@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.BodyKept
+import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.WaysKept.BelowArgument
 import Whitefoot.DescribeProof.WaysKept.CallerTarget
 import Whitefoot.DescribeProof.WaysKept.ContainerTypes
@@ -495,7 +496,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     obtain ⟨_, _, given, targets, hy⟩ := at_.passed
     have sameHead : RowKept.SameHead (store.get? ((y.below down).below [Layout.head]))
         (atEnd.store.get? ((y.below down).below [Layout.head])) :=
-      body_word h free ex direct row ends atRoot refers still given targets hy rfl holdsP storage above among
+      body_word (p := y.below down) h free ex direct row ends atRoot refers still given targets hy rfl holdsP storage above among
         (by decide) (by decide)
     rw [ov_get_path getC, ov_get_path getD, atC, atD, Option.map_some, Option.map_some] at sameHead
     have eq : zC = zD := by

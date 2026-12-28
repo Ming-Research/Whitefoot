@@ -243,7 +243,7 @@ theorem step_or_word (cover : StepsCover σ tc placeTy) (law : LawfulCells tc) {
     by_cases keys : tc.variants T = [] ∧ (tc.keySet T && (tc.fields T).isEmpty) = true
     · obtain ⟨variants, keys⟩ := keys
       simp only [variants] at body
-      rw [if_pos (Bool.and_eq_true_iff.mp keys), Bool.and_eq_true] at body
+      rw [ite_eq_left (Bool.and_eq_true_iff.mp keys), Bool.and_eq_true] at body
       obtain ⟨_, _, _, rfl⟩ := only_int i ps w body.1 part
       obtain ⟨rfl, _⟩ := int_whole inside
       exact .inr (.inr fun m b d shape at_ => keySet_low law shape el variants keys (low rfl) at_)
@@ -254,7 +254,7 @@ theorem step_or_word (cover : StepsCover σ tc placeTy) (law : LawfulCells tc) {
           have no : ¬ (tc.keySet T = true ∧ (tc.fields T).isEmpty = true) :=
             fun yes => keys ⟨variants, Bool.and_eq_true_iff.mpr yes⟩
           simp only [variants] at body
-          rw [if_neg no] at body
+          rw [ite_eq_right no] at body
           exact partsFitF_ty 0 _ ps i w body part
         | cons vs more =>
           simp only [variants, Bool.and_eq_true] at body
