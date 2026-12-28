@@ -164,7 +164,8 @@ theorem fresh_holder (L : Law (P := P) c env J R) (running : n.ended = none) (ab
 
 /-- The cleanup of a shared object that a strand owes after a step it owed
 before, or the step was that strand's and left the object no handle. -/
-theorem owed_before_of_counts (before : Good c env u) (after : Good c env n) (live : src ≠ .terminate) (shared : OfShared n o)
+theorem owed_before_of_counts (before : MemberStands.Good c env u) (after : MemberStands.Good c env n)
+    (live : src ≠ .terminate) (shared : OfShared n o)
     (mem : x ∈ n.strands) (owes : Owes n x o) :
     (∃ y ∈ u.strands, y.id = x.id ∧ OfShared u o ∧ Owes u y o) ∨
       (x.id = src.concerns ∧ OtherStep.Zero n o ∧ ¬ OtherStep.Zero u o) := by
