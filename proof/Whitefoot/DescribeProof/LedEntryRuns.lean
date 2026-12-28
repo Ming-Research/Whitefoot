@@ -54,7 +54,7 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
       EntryAt T a inputs f.params ∧ LoopEntries R src p inputs f.params := by
   have laws := know.laws
   have wf := know.states
-  obtain ⟨_, _, _, headerWF, callWF, invWF, joinWF⟩ := transfersExtend _ (R.derives src) laws
+  obtain ⟨_, _, _, _, callWF, invWF, joinWF⟩ := transfersExtend _ (R.derives src) laws
   induction run with
   | entry p sig a into arrival =>
     intro fn T state
@@ -145,23 +145,19 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
     rw [found] at origin
     cases origin
     exact vals
-  | headerNext q p e acts xs info st est prev a b last prior out into _ entering _ first _ _ _ _ _ _ _ same _ _ ih _ =>
+  | headerNext q p e acts xs info st est prev a b last prior out into _ entering _ _ _ _ _ _ _ _ _ same _ _ ih _ =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made know.formed.1 state)
     have ok := FormalsApart.formed_nexts know.formed state
     have old := (ih fn T state).2 e xs info est into entering
-    obtain ⟨_, u, before, hu, cover⟩ := know.covered _ _ _ first
-    rw [state] at before
-    cases before
     rw [into] at made ok
     simp only [transferRule, entering, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, entering, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok
     subst made
     subst eq
     have well := acts_wellFormed laws (wf _ _ entering) ok.1.1.1
-    have hw := (headerWF _ info _ well ok.1.1.2).2.2.2.2.2
     have vals := entry_next (input := st.applyAll acts) (prior := out) (a := b) (prev := prev)
-      (info := info) (derives := R.derives src) old ⟨u, hu, covers_down laws hw cover⟩
+      (info := info) (derives := R.derives src) old
       (fun v hv cv => (same v hv cv).2)
     refine ⟨header_entries laws _ well ok.1.1.2 vals, ?_⟩
     intro e' ys h s head origin

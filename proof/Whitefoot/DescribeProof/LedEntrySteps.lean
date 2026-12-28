@@ -97,15 +97,14 @@ body, supplies the parameter versions from outside the loop. -/
 theorem entry_next {input : State σ} {info : HeaderInfo} {last : SValuation → Prop}
     {prev : ArrivalAt σ} {derives : State σ → Obligation → Bool}
     (values : ∀ u, last u → EntryValues st u params)
-    (previous : ∃ u, last u ∧ CoversUnder σ (header σ derives st info) prev u)
     (same : ∀ v, prior v → CoversUnder σ input a v →
-      ∀ u, last u → CoversUnder σ (header σ derives st info) prev u → KeepsInputs st u v) :
+      ∃ u, last u ∧ CoversUnder σ (header σ derives st info) prev u ∧ KeepsInputs st u v) :
     ∀ w, FromHeader st input info a prior w → EntryValues st w params := by
-  obtain ⟨u, held, covered⟩ := previous
   rintro w ⟨v, hv, cv, kept, _⟩ x mem
+  obtain ⟨u, held, _, keeps⟩ := same v hv cv
   obtain ⟨h, t, value, ty, typed⟩ := values u held x mem
   obtain ⟨n, hn, eq⟩ := node_of_has (Iterations.has_of_content value)
-  have equal := (same v hv cv u held covered n hn).trans (kept n hn)
+  have equal := (keeps n hn).trans (kept n hn)
   rw [eq] at equal
   exact ⟨h, t, equal.symm.trans value, ty, typed⟩
 
