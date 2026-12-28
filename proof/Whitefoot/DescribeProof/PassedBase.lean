@@ -56,7 +56,7 @@ theorem base_present (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
   have still := notMoved pairs whole pass loc under
   rcases Ev.callee_some callee with ⟨xs, names, rfl⟩ | ⟨p, xs, rfl⟩
   · have there := Occupancy.present_at_call d (StructuralRow.split_last last)
-      (no_tail_of_ends (e := .call fa xs ws names false) rfl rfl d.toRowWhole.tail_ends last) alive fun q hq => still q hq
+      (no_tail_of_ends (e := .call fa xs ws names false) rfl rfl (StateLanding.tail_ends d.toRowWhole) last) alive fun q hq => still q hq
     simp only [Store.holds, empty, Option.isSome_none] at there
     cases there
   · have args := (stepLeaves_parts d.stepChecks.2).callArgsMatch
@@ -78,7 +78,8 @@ theorem base_present (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
     have fit := fit y live
     simp only [decl, alone, holdsFitExcept, empty, Bool.or_false, exemptUnder, List.contains_iff_mem, List.mem_filterMap,
       List.mem_singleton] at fit
-    obtain ⟨_, rfl, cut⟩ := fit
+    obtain ⟨_, same, cut⟩ := fit
+    rw [same] at cut
     have here : dest = Place.binding d.f.act y := by
       obtain ⟨r, path⟩ := dest
       split at cut

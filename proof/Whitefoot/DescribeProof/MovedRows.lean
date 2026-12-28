@@ -212,10 +212,10 @@ section Trees
 variable (prm : RowParams) (src : Source) (names : List (String × String)) (root : String)
 
 /-- A row that evaluates the atom `a` consumes the binding `root` before it goes on,
-or stops. -/
+or stops, and a name in scope is of the binding. -/
 def Moves (a : Tree) : Prop :=
-  a.kids ≠ [] ∧ ∀ (act : ActId) (fuel : Nat) (k : Held → Row SourcePt),
-    Taken (Place.binding act root) (withAtom prm src act names fuel a k)
+  a.kids ≠ [] ∧ (∀ (act : ActId) (fuel : Nat) (k : Held → Row SourcePt),
+    Taken (Place.binding act root) (withAtom prm src act names fuel a k)) ∧ ∃ y, List.lookup y names = some root
 
 /-- One of the offsets of the step `s` does. -/
 def StepMoves (s : Tree) : Prop :=
@@ -377,7 +377,7 @@ theorem steps_taken (act : ActId) : ∀ (fuel : Nat),
           · exact range _ _ _ _ key
           · rename_i plain
             rcases key with here | later
-            · exact (here.offset kids (Bool.eq_false_iff.2 plain)).2 act fuel _
+            · exact (here.offset kids (Bool.eq_false_iff.2 plain)).2.1 act fuel _
             · refine Taken.of_withAtom fun h => ?_
               simp only [withSlot]
               repeat' first
@@ -392,8 +392,8 @@ theorem steps_taken (act : ActId) : ∀ (fuel : Nat),
       · rename_i lo hi ends
         rcases key with here | later
         · rcases here.ends ends with moves | moves
-          · exact moves.2 act fuel _
-          · exact Taken.of_withAtom fun _ => moves.2 act fuel _
+          · exact moves.2.1 act fuel _
+          · exact Taken.of_withAtom fun _ => moves.2.1 act fuel _
         · exact Taken.of_withAtom fun _ => Taken.of_withAtom fun _ =>
             (Taken.related _).run _ _ _ _ _ (fun run => withElement prm src act names fuel run ss k)
               fun _ => element _ _ _ later
@@ -412,7 +412,7 @@ theorem steps_taken (act : ActId) : ∀ (fuel : Nat),
             · exact .outside _
             · rename_i plain
               rcases key with here | later
-              · exact (here.offset kids (Bool.eq_false_iff.2 plain)).2 act fuel _
+              · exact (here.offset kids (Bool.eq_false_iff.2 plain)).2.1 act fuel _
               · refine Taken.of_withAtom fun i => ?_
                 repeat' first
                   | exact .outside _
@@ -522,8 +522,8 @@ theorem run_taken {p : Tree} {run : RunBorrow} (is : runBorrow? p = some run) (h
       refine (Taken.related _).runBase _ _ _ (fun base => withAtom prm src act names fuel run.lo fun lo =>
         withAtom prm src act names fuel run.hi fun hi => withRun (prm.subscript src run.step) base lo hi k) fun _ => ?_
       rcases moves.ends ends with moves | moves
-      · exact moves.2 act fuel _
-      · exact Taken.of_withAtom fun _ => moves.2 act fuel _
+      · exact moves.2.1 act fuel _
+      · exact Taken.of_withAtom fun _ => moves.2.1 act fuel _
     · have there : Reaches prm src names root run.base := by
         rw [base]
         exact h.shorter hl moves _
@@ -558,7 +558,9 @@ move, a borrow, a read of it and of its measure. -/
 theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (∃ o, a.kids = [.leaf o, p]) ∨
     (∃ o, a.kids = [.node "borrow_expr" [o, p]]) ∨ a.kids = [p]) : Moves prm src names root a := by
   obtain ⟨x0, steps0, kids0, s0, mem0, moves0⟩ := id h
-  refine ⟨by rcases form with ⟨_, eq⟩ | ⟨_, eq⟩ | eq <;> simp [eq], fun act fuel k => ?_⟩
+  have named : ∃ y, List.lookup y names = some root := by
+    rcases id moves0 with ⟨_, _, _, _, m⟩ | ⟨_, _, _, m⟩ <;> exact m.2.2
+  refine ⟨by rcases form with ⟨_, eq⟩ | ⟨_, eq⟩ | eq <;> simp [eq], fun act fuel k => ?_, named⟩
   cases fuel with
   | zero => rw [withAtom]; exact .outside _
   | succ fuel =>
@@ -701,7 +703,7 @@ theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (bas
       cases fuel with
       | zero => rw [withSteps]; exact .outside _
       | succ fuel => rw [withSteps]; exact hk _ rfl
-  refine ⟨⟨by simp [kids], fun act fuel k => ?_⟩, fun q m updated act fuel enter => ?_⟩
+  refine ⟨⟨by simp [kids], fun act fuel k => ?_, x.text, names_⟩, fun q m updated act fuel enter => ?_⟩
   · cases fuel with
     | zero => rw [withAtom]; exact .outside _
     | succ fuel =>
@@ -1053,7 +1055,7 @@ theorem taken_atoms {ns : List Tree} (moves : ∃ a ∈ ns, ArgMoves prm src nam
     obtain ⟨a, mem, moves⟩ := moves
     simp only [withAtoms]
     rcases List.mem_cons.1 mem with rfl | mem
-    · exact moves.1.2 act fuel _
+    · exact moves.1.2.1 act fuel _
     · exact Taken.of_withAtom fun _ => ih ⟨a, mem, moves⟩ _
 
 theorem taken_args {as : List (String × Tree)} (moves : ∃ x ∈ as, ArgMoves prm src names root x.2)

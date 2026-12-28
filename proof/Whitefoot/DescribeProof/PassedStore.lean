@@ -1,5 +1,9 @@
 import Whitefoot.OwnProofs.ReferenceTracking
 import Whitefoot.OwnProofs.CallCover
+import Whitefoot.OwnProofs.OwnedMoves
+import Whitefoot.OwnProofs.ReferenceNames
+import Whitefoot.OwnProofs.SharesBound
+import Whitefoot.DescribeProof.PassedBase
 import Whitefoot.DescribeProof.PassedEntry
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 
@@ -8,6 +12,8 @@ import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 
 The entry node and the parameter declaration are read at the caller.
 Agreement of the mode with the actual value is used only for the capture.
+A binding the row consumed holds no reference (`moved_owned`), and the one the
+base of a passed range lies in still holds a value.
 -/
 
 namespace Kernel.DescribeProof.EntryRows
@@ -76,6 +82,18 @@ private theorem passed_mode (h : DescribePremises w permits src env start receiv
       rw [h.types.ranges rty t el own elem] at has
       cases has
 
+/-- A binding of the activation that a completed row consumed whole is declared
+to own its value, so it held no reference before the row. -/
+private theorem moved_owned {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
+    (names : ReferenceNames.Names d.m.store d.f.act d.b) {y : String}
+    (moved : ∃ a ∈ RowEvent.accesses d.events, a.kind = .consume ∧ a.place = Place.binding d.f.act y) {held : Held}
+    (root : d.m.store.root? (.binding d.f.act y) = some held) : held.targets = none := by
+  obtain ⟨a, mem, take, at_⟩ := moved
+  obtain ⟨t, decl⟩ := OwnedMoves.moved_own d mem take at_
+  cases targets : held.targets with
+  | none => rfl
+  | some ts => exact absurd rfl (SharesKept.own_free d.reached d.body decl names y held ts root targets)
+
 theorem passed_store (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -98,6 +116,9 @@ theorem passed_store (h : DescribePremises w permits src env start received)
     (referent : (R.setting src).referent ty = some rty) :
     u.targets = some (heldPlaces u) ∧ selectorRootsLive store u = true ∧
     (∀ q ∈ heldPlaces u, a1.store.get? q = store.get? q) ∧
+    (∀ y, (∃ a ∈ RowEvent.accesses events, a.kind = .consume ∧ a.place = Place.binding f.act y) →
+      ∀ held, m.store.root? (.binding f.act y) = some held → held.targets = none) ∧
+    (∀ b, u.base = some b → ∀ y, b.toPlace.root = .binding f.act y → store.root? (.binding f.act y) ≠ none) ∧
     ∃ boundary p, boundaryOf (R.functions src) info.callee = some boundary ∧ p ∈ boundary.params ∧
       p.name = x ∧ (∃ rt, ReferenceAt (R.cells src) store rt p.type u) ∧
       (∀ sig, R.SignatureOf src pt info.callee sig →
@@ -132,7 +153,19 @@ theorem passed_store (h : DescribePremises w permits src env start received)
   obtain ⟨targets, fit, kind, selectors, kept⟩ :=
     passed_contents d rfl enter body inBody passed given.2.2.2.2.1
   rw [name] at of_g
-  refine ⟨targets, selectors, kept, boundary, p, of_g, hp, pname, ⟨_, fit⟩, ?_⟩
+  have names : ReferenceNames.NamesAt (w.realized src env start received) m.store f := by
+    have held := FrameSteps.ready (ReferenceNames.nameTracking (w.realized src env start received)) owned live
+      (List.mem_of_find?_eq_some found)
+    unfold FrameSteps.Ready at held
+    simp only [mode, stack] at held
+    exact held.1.2.2
+  refine ⟨targets, selectors, kept, fun y moved held root =>
+      moved_owned d (names d.fn d.j d.b d.point d.body) moved root,
+    fun b base y root => ?_, boundary, p, of_g, hp, pname, ⟨_, fit⟩, ?_⟩
+  · obtain ⟨v', one, two, _⟩ := entry_pair bind.names bind.copies inBody
+    have eq : u = v' := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup one))
+    rw [← eq] at two
+    exact base_present d rfl last' called' body bind.fresh inBody two base root
   intro other actual
   rw [(unique other).1 actual]
   have initial := ReferenceKinds.held_before h.ownership.named (h.ownership.counted free)

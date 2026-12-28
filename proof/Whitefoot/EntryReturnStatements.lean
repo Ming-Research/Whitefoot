@@ -15,7 +15,7 @@ proved.
 - `EntriesDescribed` (#1992): the first arrival of an activation meets what
   its function's entry asks (`EntryArrival`). It takes that the row that enters
   a function passes it live references to typed places (`RowsPassArguments`,
-  #2162), and that the places a callee's effects select from its arguments are
+  proved in `DescribeProof/PassedRows.lean`), and that the places a callee's effects select from its arguments are
   apart where one is written (`EntryArgumentsApart`, #2165).
   `SuppliedEntriesMeet` (#2176) says of the first arrival in a definition the
   build supplies what the trusted base asks of it (`EntryMeets`).
@@ -406,7 +406,7 @@ to `a1`, and `store` is the row's own store.
   writes nothing below it after.
 
 What the row was accepted by, chapter 7's judgment of its call, says this of
-the places the call names; #2162 proves it of the step. -/
+the places the call names; `rowsPassArguments` proves it of the step. -/
 structure ArgumentsPassed (R : Reader) (src : SourceProgram) (st : State (R.setting src))
     (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (store : Store) (entry : SourcePt) (args : List (String × Held))

@@ -1684,6 +1684,8 @@ import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.OwedMoves
 import Whitefoot.DescribeProof.CalmRows
+import Whitefoot.DescribeProof.RangeOrigins
+import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.EntryFrame

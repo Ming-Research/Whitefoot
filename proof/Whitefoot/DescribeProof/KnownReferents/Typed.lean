@@ -76,7 +76,7 @@ theorem arm_refers {payload : SPath} (hs : stmtAt f.body pos = some s0) (h : Fro
       dsimp only
       rw [found]
       exact List.mem_flatMap.2 ⟨(a, k), ha, List.mem_map.2 ⟨(field, b), hb, rfl⟩⟩)
-  rw [through, ite_eq_left rfl] at typed
+  rw [through, ite_eq_left (show (some p).isSome = true from rfl)] at typed
   obtain ⟨t, _, ref⟩ := Option.bind_eq_some_iff.1 typed
   unfold Refers
   rw [fixed _ _ map, Option.bind_some, reads.references t u ref] <;> rfl
