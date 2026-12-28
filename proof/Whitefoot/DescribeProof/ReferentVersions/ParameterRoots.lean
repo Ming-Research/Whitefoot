@@ -229,7 +229,7 @@ theorem states_params (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     · show ((entryRoots (R.setting src) sig).rootVer (referentName x)).isSome = true
       rw [entryRoots_rootVer_ref formed param]
       rfl
-    · show ((entryRoots (R.setting src) sig).rootVer x).isSome = true
+    · show ((entryRoots (R.setting src) sig).rootVer y).isSome = true
       rw [entryRoots_rootVer_param formed param]
       rfl
   | step q acts =>

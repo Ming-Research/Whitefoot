@@ -47,7 +47,7 @@ theorem written_renews (root : st.rootVer x = some ver) (there : st.has ver = tr
   | some ty =>
     rw [type] at kept
     dsimp only at kept
-    rw [Growing.setRoot_rootVer_self] at kept
+    rw [setRoot_rootVer_self] at kept
     have same := Option.some.inj kept
     subst same
     rw [(Growing.fresh_parts fresh).1] at there
