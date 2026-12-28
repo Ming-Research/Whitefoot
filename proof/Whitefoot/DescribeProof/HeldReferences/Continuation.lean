@@ -102,6 +102,45 @@ theorem transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     obtain rfl := List.mem_singleton.1 hx
     exact result_follows know.laws wf call v a.store A
 
+/-- Starting with more temporaries keeps all those formed on the prefix itself. -/
+theorem madeAfter_mono (acts : List (Act σ)) (S : State σ) {xs ys : List String} (sub : xs ⊆ ys) :
+    madeAfter S xs acts ⊆ madeAfter S ys acts := by
+  induction acts generalizing S xs ys with
+  | nil => exact sub
+  | cons act acts ih =>
+    apply ih (S.perform act) (xs := madeNext S xs act) (ys := madeNext S ys act)
+    unfold madeNext
+    split
+    · intro x hx; exact hx
+    intro x hx
+    exact List.mem_append.2 ((List.mem_append.1 hx).imp_right fun h => sub h)
+
+/-- A single prefix induction gives the same set of aligned places
+for every held argument and every temporary still on the list. -/
+theorem transfer_tracked (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
+    (mem : (p, some S, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (wf : S.WellFormed = true) (taken : ActsTaken (R.setting src) S pre a b inputs out)
+    (start : ∀ v, inputs v → CoversUnder (R.setting src) S a v → ∃ A, Alive (R.setting src) S v a A)
+    {w : SValuation} (holds : out w) (cover : CoversUnder (R.setting src) (S.applyAll pre) b w) :
+    let T := S.applyAll pre
+    ∃ A, Alive (R.setting src) T w b A ∧
+      ∀ ref, (heldReferenceValid T b w ref = true ∧ T.holdersOf ref ≠ [] ∨
+        T.canon ref ∈ madeAfter S [] pre) → Tracked (R.setting src) T w b.store A (T.canon ref) := by
+  obtain ⟨made, kept, _, init⟩ := transfer_kept know accepts mem
+  have lasts : ∀ v, inputs v → CoversUnder (R.setting src) S a v → Lasts (R.setting src) S v a made := by
+    intro v hv cov
+    obtain ⟨A, al⟩ := start v hv cov
+    exact init v a A al
+  have ok := (actsKept_append (xs := pre) kept).1
+  obtain ⟨A, al, follows⟩ := acts_alive know.laws taken wf ok lasts w holds cover
+  refine ⟨A, al, ?_⟩
+  intro ref source
+  rcases source with ⟨valid, held⟩ | madeHere
+  · exact tracked_ref know.laws (kept_wf know.laws wf ok) cover al valid held
+  exact (follows _ (madeAfter_mono pre S (List.nil_subset made) madeHere)).2
+
 /-- Stop at the actual read. The remaining acts need only be listed. -/
 theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     {p : SPt} {S : State (R.setting src)} {pre post : List (Act (R.setting src))}
@@ -111,12 +150,7 @@ theorem transfer_alive (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
     (start : ∀ v, inputs v → CoversUnder (R.setting src) S a v → ∃ A, Alive (R.setting src) S v a A)
     {w : SValuation} (holds : out w) (cover : CoversUnder (R.setting src) (S.applyAll pre) b w) :
     ∃ A, Alive (R.setting src) (S.applyAll pre) w b A := by
-  obtain ⟨made, kept, _, init⟩ := transfer_kept know accepts mem
-  have lasts : ∀ v, inputs v → CoversUnder (R.setting src) S a v → Lasts (R.setting src) S v a made := by
-    intro v hv cov
-    obtain ⟨A, al⟩ := start v hv cov
-    exact init v a A al
-  obtain ⟨A, al, _⟩ := acts_alive know.laws taken wf (actsKept_append (xs := pre) kept).1 lasts w holds cover
+  obtain ⟨A, al, _⟩ := transfer_tracked know accepts mem wf taken start holds cover
   exact ⟨A, al⟩
 
 /-- The same root is a binding of this activation both at the point
