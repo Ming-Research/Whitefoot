@@ -1,0 +1,105 @@
+import Whitefoot.OwnProofs.MemberActions
+
+/-!
+# Calling a function from a member
+
+The member supplies the origin of the new activation. While the callee
+runs, the starter's destinations and children stay in the waiting frame.
+The projected return point also remembers the remaining members.
+-/
+
+namespace Kernel.InOrder
+
+variable {P Ty : Type} [PointReading P]
+
+section
+variable {n : NodeMap P Ty}
+
+private def resumePoint (k : Option (ActId × List (Frame P))) (p : P) : Point P :=
+  match k with
+  | none => .own p
+  | some (a, fs) => .returning p a fs
+
+private theorem checked_resume {b : Body Ty} {fn k : Nat} {node : Node Ty}
+    {f : Frame P} {rest : List (Frame P)} {entry args dests resume seen}
+    (member : f.readAct ≠ f.act)
+    (read : MemberControl.read b fn n f rest k node (.call entry args dests resume) = some seen) :
+    ({ f with point := resume } : Frame P).readAct = f.readAct ∧ (n.memberEnd resume).isSome = true := by
+  have different := beq_eq_false_iff_ne.mpr member
+  cases dests with
+  | cons => simp [MemberControl.read, different] at read
+  | nil =>
+    cases rest with
+    | nil => simp [MemberControl.read, different] at read
+    | cons below tail =>
+      simp only [MemberControl.read, different, Bool.false_eq_true, ↓reduceIte] at read
+      split at read
+      · rename_i ok
+        obtain ⟨same, endAt⟩ := Bool.and_eq_true_iff.mp ok
+        obtain ⟨p, atEnd, _⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp endAt).2
+        exact ⟨beq_iff_eq.mp same, Option.isSome_iff_exists.mpr ⟨p, atEnd⟩⟩
+      · cases read
+
+private theorem resume_stack {b : Body Ty} {fn k : Nat} {node : Node Ty}
+    {f : Frame P} {rest : List (Frame P)} {entry args dests resume seen}
+    (top : speaks n f rest)
+    (read : MemberControl.read b fn n f rest k node (.call entry args dests resume) = some seen)
+    (ordinary : f.readAct = f.act → ({ f with point := resume } : Frame P).readAct = f.act)
+    {g : Frame (Point P)} {gs : List (Frame (Point P))}
+    (shape : stack n (f :: rest) = g :: gs) :
+    g.origin = f.origin ∧ stack n ({ f with point := resume } :: rest) =
+      { g with point := resumePoint (saved n f rest) resume } :: gs := by
+  change push n f (stack n rest) = _ at shape
+  change _ ∧ push n { f with point := resume } (stack n rest) = _
+  rcases top with same | ⟨diff, ds, cs, _, h, hs, tail, act⟩
+  · rw [own_push n f _ same] at shape
+    obtain ⟨rfl, rfl⟩ := List.cons.inj shape
+    rw [own_push n _ _ (ordinary same), show saved n f rest = none by simp [saved, same]]
+    exact ⟨rfl, rfl⟩
+  · obtain ⟨reads, ends⟩ := checked_resume diff.symm read
+    rw [tail, member_push n f h hs diff act ds cs] at shape
+    obtain ⟨rfl, rfl⟩ := List.cons.inj shape
+    have keep : saved n f rest = some (f.act, expand h) := by simp [saved, diff.symm, tail]
+    rw [tail, member_push n { f with point := resume } h hs
+      (fun eq => diff (eq.trans reads)) (reads.trans act) ds cs, keep]
+    refine ⟨rfl, ?_⟩
+    simp only [represent, ends, ↓reduceIte, reads, resumePoint]
+
+end
+
+variable (clock : Numbering) (n : NodeMap P Ty)
+
+local notation "projected" => project clock n
+
+theorem project_counts (m : Machine P) (o : StrandId) (c : Counts) :
+    projected (m.setCounts o c) = (projected m).setCounts o c := rfl
+
+theorem same_call (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
+    (rest : List (Frame P)) (entry : P) (args : List (String × Held)) (dests : List Place)
+    (resume : P) (accs : List Access) (eff : List Effect)
+    {b : Body Ty} {fn k : Nat} {node : Node Ty} {seen : Control P}
+    (top : speaks n f rest)
+    (read : MemberControl.read b fn n f rest k node (.call entry args dests resume) = some seen)
+    (ordinary : f.readAct = f.act → ({ f with point := resume } : Frame P).readAct = f.act)
+    (callee : PointReading.act entry (f.origin, (m.counts f.origin).acts) =
+      (f.origin, (m.counts f.origin).acts)) :
+    SameControl clock n env m st f rest (.call entry args dests resume) accs eff := by
+  intro g gs shape
+  obtain ⟨origin, wait⟩ := resume_stack top read ordinary shape
+  let a : ActId := (f.origin, (m.counts f.origin).acts)
+  let child : Frame P := { point := entry, act := a, dests, origin := f.origin }
+  have frames : stack n (child :: { f with point := resume } :: rest) =
+      own child :: { g with point := resumePoint (saved n f rest) resume } :: gs := by
+    change push n child (stack n _) = _
+    rw [own_push n child _ callee, wait]
+  have ctrl : control (saved n f rest) (.call entry args dests resume) =
+      .call (.own entry) args dests (resumePoint (saved n f rest) resume) := by
+    cases saved n f rest <;> rfl
+  have emit := project_emit clock n { m with store := bindArgs m.store a args } st.id (bindEvents a args)
+  simp only [ctrl, applyControl, projectStep, project_set, project_counts, origin, strand]
+  unfold child a at frames
+  unfold a at emit
+  rw [frames, ← emit]
+  rfl
+
+end Kernel.InOrder
