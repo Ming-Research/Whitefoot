@@ -92,7 +92,7 @@ private theorem operand_value (wf : st.WellFormed = true) (formed : info.formedI
     let ts := (st.targetsOf st.nodes.length (st.canon r)).filterMap fun tg =>
       (st.rootVer tg.root).map fun ver =>
         (⟨tg, st.writeSource (st.locationsOf tg) tg.root (st.canon r), ver⟩ : TableTarget)
-    refine ⟨.ref ts, by rw [operandFor, bound]; rfl, fun x hit => ?_⟩
+    refine ⟨.ref ts, by rw [operandFor, bound], fun x hit => ?_⟩
     rw [TableOperand.operand] at hit
     obtain ⟨t, mem, selected⟩ := List.exists_of_findSome?_eq_some hit
     have member : t ∈ (tableCall st info op).targets := by
@@ -101,7 +101,7 @@ private theorem operand_value (wf : st.WellFormed = true) (formed : info.formedI
         exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨e, he, rfl⟩, rfl⟩
       apply List.mem_flatMap.2
       refine ⟨.ref ts, List.mem_filterMap.2 ⟨e.name, name, ?_⟩, mem⟩
-      rw [bound]; rfl
+      rw [bound]
     have canon : t.src.ref = st.canon r := by
       obtain ⟨tg, _, mk⟩ := List.mem_filterMap.1 mem
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 mk
@@ -187,7 +187,7 @@ theorem stored_window_at {op : String} {k : Nat} {t : TableTarget} {old new : Ow
       rw [after]
       by_cases unchanged : old.at? q = some w
       · unfold Owned.putPart at wrote
-        rw [if_pos unchanged] at wrote
+        rw [ite_eq_left unchanged] at wrote
         cases wrote
         exact ⟨unchanged, fun _ _ _ => rfl⟩
       · have parts := putPart_reads wrote unchanged
