@@ -71,8 +71,9 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
     | some pair =>
       obtain ⟨cl, dest⟩ := pair
       rw [found] at eq
-      exact ⟨cl, dest, look, plain, original,
-        found, List.find?_some found, congrArg Place.root eq⟩
+      have covered := List.find?_some found
+      have sameRoot := congrArg Place.root eq
+      exact ⟨cl, dest, look, plain, original, rfl, covered, sameRoot⟩
     | none =>
       rw [found] at eq
       change a.place = q at eq
