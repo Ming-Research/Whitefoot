@@ -945,6 +945,9 @@ import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
+import Whitefoot.OwnProofs.AtomicEnds
+import Whitefoot.OwnProofs.AtomicBegins
+import Whitefoot.OwnProofs.HoldingEnds
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.HostWrites
@@ -957,6 +960,7 @@ import Whitefoot.OwnProofs.HostWaits
 import Whitefoot.OwnProofs.HostSteps
 import Whitefoot.OwnProofs.HostLeft
 import Whitefoot.OwnProofs.OtherRoots
+import Whitefoot.OwnProofs.UnheldStates
 import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
@@ -1610,6 +1614,7 @@ import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.FormedUses
 import Whitefoot.DescribeProof.ClauseReads.Selected
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.ClauseReads.Carried
 import Whitefoot.DescribeProof.ClauseReads.ReturnUses
 import Whitefoot.DescribeProof.ClauseReads.Joined
 import Whitefoot.DescribeProof.ClauseReads.Declared
@@ -1806,6 +1811,17 @@ import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.UnheldStates
+import Whitefoot.DescribeProof.LeftStates
+import Whitefoot.DescribeProof.ObjectRoots
+import Whitefoot.DescribeProof.EndedStates
+import Whitefoot.DescribeProof.ListedActs
+import Whitefoot.DescribeProof.ObjectRows
+import Whitefoot.DescribeProof.ObjectSites
+import Whitefoot.DescribeProof.ObjectsMade
+import Whitefoot.DescribeProof.GuardedStates
+import Whitefoot.DescribeProof.CreatedStates
+import Whitefoot.DescribeProof.ObjectStates
 import Whitefoot.DescribeProof.Others.Begun
 import Whitefoot.DescribeProof.Others.Proved
 import Whitefoot.DescribeProof.SiteRows
@@ -1883,6 +1899,8 @@ import Whitefoot.DescribeProof.Expressions.GuardSite
 import Whitefoot.DescribeProof.Expressions.Guards
 import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.StateProof.JudgedViews
+import Whitefoot.StateProof.ValueFrames
+import Whitefoot.StateProof.NamedClauses
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
