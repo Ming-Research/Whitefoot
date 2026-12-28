@@ -15,10 +15,60 @@ open StateProof
 
 variable {σ : StateSetting} {idx : String → Option Int} {ty : σ.Ty} {row : RowRegion} {a : Owned}
 
+/-- An observation consisting entirely of ordinary field selections. -/
+def FieldsOnly : ObservationPath → Prop
+  | [] => True
+  | .field _ :: rest => FieldsOnly rest
+  | _ => False
+
+private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int) :
+    ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned),
+      FieldsOnly o → (∀ b, w = some b → typedHeld σ (.owned b) ty = true) →
+      ∀ x ∈ observePath σ idx o base ty w false, x.typed = true ∧ x.backed = true
+  | [], base, ty, w, _, typed, x, mem => by
+    rw [observe_nil, List.mem_singleton] at mem
+    subst x
+    cases w with
+    | none => exact ⟨rfl, rfl⟩
+    | some b => exact ⟨typed b rfl, rfl⟩
+  | .field f :: rest, base, ty, w, fields, typed, x, mem => by
+    cases field : σ.field ty f with
+    | none =>
+      rw [observePath] at mem
+      simp only [field, List.mem_singleton] at mem
+      subst x
+      exact ⟨rfl, rfl⟩
+    | some pair =>
+      obtain ⟨k, el⟩ := pair
+      rw [observe_field idx f rest base ty el k w field] at mem
+      cases w with
+      | none =>
+        change x ∈ [absentPart base] at mem
+        rw [List.mem_singleton] at mem
+        subst x
+        exact ⟨rfl, rfl⟩
+      | some b =>
+        refine fields_typed laws idx rest (base ++ [k]) el (b.at? [k]) fields ?_ x mem
+        intro child present
+        have walk : walkPath σ idx b ty [.field f] = some ([k], el) := by
+          rw [walkPath, field, present]
+          rfl
+        have valid := laws.parts idx b ty [.field f] [k] el child
+          (Bool.and_eq_true_iff.mp (typed b rfl)).2 walk present
+        exact Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws valid, valid⟩
+  | .every :: _, _, _, _, fields, _, _, _ => False.elim fields
+  | .payload _ _ :: _, _, _, _, fields, _, _, _ => False.elim fields
+  | .index _ :: _, _, _, _, fields, _, _, _ => False.elim fields
+  | .missing :: _, _, _, _, fields, _, _, _ => False.elim fields
+  | .measure _ :: _, _, _, _, fields, _, _, _ => False.elim fields
+  | .group _ :: _, _, _, _, fields, _, _, _ => False.elim fields
+
 /-- The checks on an observation before assigning physical places. -/
 def PhysicalRow (σ : StateSetting) (row : RowRegion) (idx : String → Option Int)
     (ty : σ.Ty) (a : Owned) : Prop :=
-  ∀ x ∈ row.parts σ idx ty (some a) false, x.typed = true ∧ x.backed = true ∧
+  ∀ x ∈ row.parts σ idx ty (some a) false,
+    (¬ FieldsOnly (row.region fun t => match t with | .name y => idx y | _ => none) →
+      x.typed = true ∧ x.backed = true) ∧
     (x.support = false → a.unmapped x.path = true ∧
       (a.at? x.path = none → (a.setAt x.path none).isSome = true))
 
@@ -45,16 +95,22 @@ private theorem takes_part {r : Path} (clear : a.unmapped r = true)
     | keyed m => exact absurd found (notMap m)
     | _ => cases step
 
-theorem PhysicalRow.places (good : PhysicalRow σ row idx ty a) (q : Place) (ks : List Place) :
+theorem PhysicalRow.places (good : PhysicalRow σ row idx ty a) (laws : StateLaws σ)
+    (typed : typedHeld σ (.owned a) ty = true) (q : Place) (ks : List Place) :
     ∃ ps, row.places σ idx ty (.ref q ks) (some a) = some ps ∧
       ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes a a tail := by
+  have checked : ∀ x ∈ row.parts σ idx ty (some a) false, x.typed = true ∧ x.backed = true := by
+    intro x mem
+    by_cases fields : FieldsOnly (row.region fun t => match t with | .name y => idx y | _ => none)
+    · exact fields_typed laws idx _ [] ty (some a) fields (by rintro _ rfl; exact typed) x mem
+    exact (good x mem).1 fields
   obtain ⟨ps, places, _⟩ := RowPlaces.row_placed (σ := σ) (row := row) (idx := idx)
     (ty := ty) (h := .ref q ks) (w := some a) fun x mem =>
-      ⟨(good x mem).1, (good x mem).2.1, fun _ => rfl⟩
+      ⟨(checked x mem).1, (checked x mem).2, fun _ => rfl⟩
   refine ⟨ps, places, ?_⟩
   intro z hz
   obtain ⟨x, mem, terminal, atPlace⟩ := HeaderPlaces.places_part places hz
-  obtain ⟨clear, empty⟩ := (good x mem).2.2 terminal
+  obtain ⟨clear, empty⟩ := (good x mem).2 terminal
   change some (⟨q.root, q.path ++ x.path⟩ : Place) = some z at atPlace
   exact ⟨x.path, (Option.some.inj atPlace).symm, takes_part clear empty⟩
 

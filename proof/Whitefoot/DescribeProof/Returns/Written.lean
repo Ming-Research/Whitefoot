@@ -465,7 +465,7 @@ def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × Row
 
 theorem ResolveParts.written {a : ArrivalAt σ} {p : Place} {mode : Option RangeMode}
     {t : RefTarget} {ty : σ.Ty} {h : Held} {actual : Owned}
-    (parts : ResolveParts st v a.store x t h ty actual)
+    (parts : ResolveParts st v a.store x t h ty actual) (laws : StateLaws σ)
     (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some h)
     (cover : CoversUnder σ st a v) (target : targetAt σ st v a.store t h ty = true)
     (typed : captureTyped σ ty mode a.store p h = true) (here : captureContents a.store h = some actual) :
@@ -487,7 +487,13 @@ theorem ResolveParts.written {a : ArrivalAt σ} {p : Place} {mode : Option Range
           · intro z hz
             obtain rfl := List.mem_singleton.mp hz
             exact ⟨[], by simp, StateProof.CallWrites.Takes.whole _ _⟩
-        obtain ⟨ps, physical, below⟩ := (rest whole).places q ks
+        have valid : typedHeld σ (.owned actual) ty = true := by
+          rw [captureTyped, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at typed
+          obtain ⟨⟨_, eq⟩, good⟩ := typed
+          change ownedAt a.store q = some actual at here
+          rw [eq, here, Option.any_some] at good
+          exact good
+        obtain ⟨ps, physical, below⟩ := (rest whole).places laws valid q ks
         exact WriteParts.plain cover ordinary held plain target here physical within above below
       all_goals exact parts
   | _ => exact parts
