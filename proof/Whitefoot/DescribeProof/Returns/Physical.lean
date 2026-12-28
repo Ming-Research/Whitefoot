@@ -15,7 +15,7 @@ open StateProof
 
 variable {σ : StateSetting} {idx : String → Option Int} {ty : σ.Ty} {row : RowRegion} {a : Owned}
 
-/-- An observation consisting of fields and variant payloads. -/
+/-- An observation along fields, variant payloads and resolved indices. -/
 def DirectObservation : ObservationPath → Prop
   | [] => True
   | .field _ :: rest | .payload _ _ :: rest | .index _ :: rest => DirectObservation rest
