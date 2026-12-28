@@ -227,3 +227,60 @@ The paired trials time test execution only. One cold build followed by
 reuse cannot price a new Gate. Compare the implementation with a cold
 control at the same scope, identifying the machines, slowest jobs and
 queues separately. Do not project a saving for every job from unit 1.
+
+## Cold Gate replays with the root witness
+
+[Control 52203654733](https://github.com/Ming-Research/Whitefoot/actions/runs/52203654733)
+checked `8280f6fcff`. [Candidate 52203654769](https://github.com/Ming-Research/Whitefoot/actions/runs/52203654769)
+checked `1dcf2a60d5` against the same base. Both replayed the full
+Linux Gate on `ubuntu-24.04`, with the same Makefile recipes,
+non-incremental gate builds and 1,320-second Linux command limit.
+All 14 jobs passed on both sides, including both native adapter parts.
+Job start, creation and completion times come from the GitHub Jobs
+API. The unit stages come from the command logs and exited zero.
+
+| Reading | Control | Candidate |
+|---|---:|---:|
+| Unit 1 CPU | EPYC 9V74 | EPYC 7763 |
+| Unit 1 Rust build (s) | 156.22 | 175.99 |
+| Unit 1 tests (s) | 683.14 | 178.24 |
+| Unit 1 job (s) | 870 | 380 |
+| Longest job (s) | 870 (unit 1) | 656 (unit 2) |
+| Elapsed including queues (s) | 936 | 738 |
+| Summed queue time (s) | 40 | 30 |
+| Summed runner occupancy (s) | 3,568 | 3,045 |
+
+The maximum queue for either replay was 3 seconds. Candidate
+[unit 2](https://github.com/Ming-Research/Whitefoot/actions/runs/52203654769/job/161431294934)
+spent 355 seconds in checkout and 284 seconds in its unit step.
+Both unit 2 jobs ran on EPYC 9V74. Their Rust build and test times
+were 162.81 and 119.30 seconds on the control and 156.04 and
+128.08 seconds on the candidate. The recorded checkout accounts
+for the candidate job's longer elapsed time. The release of the
+critical job and lower runner occupancy are observed for this pair.
+Job-to-job savings outside unit 1 include host and checkout
+variation.
+
+## Same-host cold unit part 1 on the newer main
+
+[Run 52205665208](https://github.com/Ming-Research/Whitefoot/actions/runs/52205665208/job/161437457517)
+ran `make check-group GROUP=unit SHARD=1/5` with fresh targets on one
+four-vCPU Xeon 6973P-C, candidate `19e65117dc` first and control
+`6d2e7c26ad` second. Both used the gate profile, nightly-2026-12-11,
+LLVM 22.1.8 and the 1,320-second command limit. The toolchain was ready
+before either timed command. The build, test and group commands all
+exited zero, and all six selected readers passed in each arm.
+
+| Stage (s) | Control | Candidate |
+|---|---:|---:|
+| Cold Rust build | 156.88 | 154.78 |
+| Unit 1 tests | 606.95 | 124.48 |
+| Build plus tests | 763.83 | 279.26 |
+| Unit 1 recipe | 763.90 | 279.34 |
+
+The focused [native adapter run 52205665188](https://github.com/Ming-Research/Whitefoot/actions/runs/52205665188)
+on the same candidate confirmed acceptance at the two-round instance
+ceiling and the REL-6 rejection beyond it. The whole-Gate comparison
+above covers the prior base; the newer main adds static-check and Lean
+changes outside the unit recipe. This unit 1 result supplies the
+evidence for item #2164's unit 1 investigation.
