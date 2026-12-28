@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.MemberCaptures
 import Whitefoot.OwnProofs.MemberFacts
+import Whitefoot.OwnProofs.MemberRelation
 import Whitefoot.OwnProofs.MemberStops
 import Whitefoot.OwnProofs.WholeRuns
 
@@ -140,6 +141,7 @@ end Kernel.InOrder
 namespace Kernel.Reading
 
 open InOrder
+open _root_.Kernel.InOrder.Numbering
 
 variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty}
   {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}

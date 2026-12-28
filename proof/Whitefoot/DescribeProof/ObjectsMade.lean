@@ -2,7 +2,7 @@ import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.CleanupOwned
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.OwnProofs.WalkOrder
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Where in an execution an object is made (#2011)
@@ -99,10 +99,10 @@ theorem first_step (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeO
     exact (kept ((WalkOrder.writes_walks written).trans (WalkOrder.emit_walks m0 _ _))).elim
   | terminate => exact (kept (WalkOrder.terminate_walks step)).elim
   | strand s =>
-    rcases WalkOrder.step_walks real reach0 step with ⟨same, _⟩ |
+    rcases WalkOrder.step_walks (Realized.run_realizes.mpr real) (Realized.run_at.mpr reach0) step with ⟨same, _⟩ |
         ⟨st, f, store, es, k, w, v, d, n, run, row, added⟩
     · exact (kept same).elim
-    · refine ⟨s, rfl, step, st, f, store, es, k, w, v, d, n, run, row,
+    · refine ⟨s, rfl, step, st, f, store, es, k, w, v, d, n, Realized.run_running.mp run, row,
         Classical.byContradiction fun other => walk ?_⟩
       unfold Machine.walk? at bare ⊢
       rw [added, FrameObjects.find?_new, bare, Option.none_or, ite_eq_right fun e => other e.symm]

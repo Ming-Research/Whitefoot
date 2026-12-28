@@ -405,7 +405,8 @@ theorem piecesDescribe : PiecesDescribe := by
       enters := enters covered formed typed others rows reads parts R w permits src env start received h free m prior so
       joins := joins covered formed typed others rows R w permits src env start received h free m prior so
       since := fun _ _ ready arrives _ _ moment _ valid => moment_from h free so.execution ready arrives moment valid
-      sites := sites formed parts R w permits src env start received h free m prior so }
+      sites := sites formed parts R w permits src env start received h.toSitePremises (.inr h.unlaunched) free m prior
+        so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described known (pieces free) prior m ex none_)
