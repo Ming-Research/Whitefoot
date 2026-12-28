@@ -40,12 +40,12 @@ def element (c : SiteCode) : Option SitePlace :=
     ((c.launchView f.point).member 0).accesses.findSome? fun a => a.place.filter (·.ranged)
 
 /-- What strand `y`, run alone, has read of each offset of a place where it
-reads the last one. -/
+makes the access. -/
 def alone (c : SiteCode) (y : StrandId) (p : SitePlace) : Nat → Machine SourcePt → List (Option Nat) →
     Option (List (Option Nat))
   | 0, _, _ => none
   | n + 1, m, seen =>
-    if lastRead y p.fn p.offsets m then some seen
+    if standsAt y p.fn p.here m then some seen
     else (stepBy c env.solo m y).bind fun m' => alone c y p n m' (seenAt y p.fn p.offsets m' seen)
 
 /-- What iteration `k` reads of the offsets of its element. -/
