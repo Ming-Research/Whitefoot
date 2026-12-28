@@ -154,8 +154,9 @@ theorem opened_header {fn : SourceFn} {tree : Tree} {entry : Arrival} {state : S
   have eq : pi' = pi := Option.some.inj (info'.symm.trans info)
   rw [eq] at stmt scope fuel
   refine ⟨pi, ro, stmt, scope, fuel, ?_⟩
-  have tests : hd.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test :=
-    congrArg Atomic.test same
+  have tests : hd.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test := by
+    have both := congrArg Atomic.test same
+    exact both
   rw [tests]
   simp only [atomicHeaderAt, atomicHeaderBy, O.fn_, info, choice]
 
