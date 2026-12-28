@@ -132,7 +132,7 @@ theorem opens_row {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     exact Option.some.inj (at_.symm.trans here.stands)
   by_cases first : s0.stmt.prod = "atomic_stmt" ∧ g.point.phase = 0
   · obtain ⟨kind, phase⟩ := first
-    rcases here.row (by unfold runLeavePhase; omega) jumps with at_ | blocked
+    rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with at_ | blocked
     · rw [at_] at row
       obtain ⟨p, v, ⟨x', target', targets', place, o, hd, next, control, value⟩, s1, put⟩ :=
         Began.binds_ran here.reach_plain (Began.atomicRow_binds here.fn_ here.caller here.stands kind phase) row alone
@@ -535,7 +535,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     | tail => cases goes
     | endExecution => cases goes
     | call | joinOne | host =>
-      rcases start.finished row (by intro q eq; cases eq) with source | ⟨_, _, jump⟩
+      rcases start.row row (by intro q eq; cases eq) with source | ⟨_, _, jump⟩
       · rw [source] at row
         exact False.elim (nocall (EntryCalls.row_passes h.accepts h.reads start.caller start.state row))
       · cases jump

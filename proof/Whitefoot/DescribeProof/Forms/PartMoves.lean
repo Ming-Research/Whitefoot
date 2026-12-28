@@ -440,7 +440,7 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases h.row (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
   rotate_left
   · exact blocked _ _
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
@@ -598,7 +598,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   have phase := (stage_phase stage).2
   unfold leavePhase at phase
-  rcases h.row (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
   rotate_left
   · exact blocked _ _
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
