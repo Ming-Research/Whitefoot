@@ -566,6 +566,10 @@ Each member that accumulates elements of an array has one sparse copy in the Lea
 Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
+### decision lean-key-set-selection-is-an-act-of-its-own
+In the Lean model one symbolic act of its own selects a map's entries by a key set, from a reference to the map and a reference to the set.
+- rejected: an agent proposed extending the two acts that form a run between integer endpoints to take a key set too; the architect rejected it for the owner, because the key set rules would be written twice and the proofs about endpoints redone.
+
 ### decision update-target-is-marked-on-the-access
 An update's take is marked on its access, which realization matches to the destination and first argument; the trace reads it as a write, the later arguments' analysis as a consumption.
 - rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.

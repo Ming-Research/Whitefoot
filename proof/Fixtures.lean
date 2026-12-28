@@ -419,6 +419,7 @@ import Fixtures.NumberChecks
 import Fixtures.ReferenceKeys
 import Fixtures.KeySelections
 import Fixtures.SelectionLoop
+import Fixtures.SelectionTaken
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting

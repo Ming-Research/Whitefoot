@@ -156,10 +156,11 @@ The map's place is evaluated before the set's, so where neither can be, the map'
 stops the row. -/
 
 #eval OwnFixture.expectEq "stops"
-  (["&table^[s.none]", "&s.none[table^]", "&s.users[s.none]", "&s.users[far^]", "&s.users[bad]", "s.users[s.chosen]"].map stops)
+  (["&table^[s.none]", "&s.none[table^]", "&s.users[s.none]", "&s.users[far^]", "&s.users[bad]", "s.users[s.chosen]",
+    "&s.users[s.chosen][0_u64]"].map stops)
   ["a referent step of a value that is no reference", "a field place waits for part L4",
    "a field place waits for part L4", "a read of a place that does not exist, holds no value or does not admit it",
-   "the selecting key set is malformed", "entries selected outside a borrow"]
+   "the selecting key set is malformed", "entries selected outside a borrow", "entries selected outside a borrow"]
 
 /-! ## The types at a bracket [OP-4] -/
 
