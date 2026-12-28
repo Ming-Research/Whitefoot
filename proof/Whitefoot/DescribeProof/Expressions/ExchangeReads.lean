@@ -150,7 +150,7 @@ theorem exchange_saved {R : Reader} {src : SourceProgram} {env : Env} {start : E
     intro z hz c
     obtain ⟨v, hv, cv, step⟩ := later z hz c
     obtain ⟨lp, rq, _⟩ := first v hv cv
-    exact ⟨step.is_later lp, step.is_later rq⟩
+    exact ⟨FormsProof.is_later step lp, FormsProof.is_later step rq⟩
   obtain ⟨out, two, sy, valid', done, later'⟩ := exchange_read h next rj qy runs' fun z hz c =>
     let rq := (both z hz c).2
     ⟨rq, second mid next z hz c rq⟩
@@ -158,11 +158,15 @@ theorem exchange_saved {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have fj : (st.perform i).actsFormed [j] = true :=
     Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp formed').1, rfl⟩
   rw [List.append_assoc] at done
-  refine ⟨out, one.append two, FormsProof.valued_kept h.laws two wf fj
-    (rootless_one (reading_rootless _ _ _ rj)) sx, sy, validOn_after valid valid', done, ?_⟩
+  have saved : Saved ((st.perform i).perform j) a out left (.owned x) :=
+    FormsProof.valued_kept h.laws two wf fj (rootless_one (reading_rootless _ _ _ rj))
+      (x := left) (h := .owned x) sx
+  have taken := one.append two
+  have reads := validOn_after valid valid'
+  refine ⟨out, taken, saved, sy, reads, done, ?_⟩
   intro z hz c
   obtain ⟨v, hv, cv, step⟩ := later' z hz c
   obtain ⟨lp, rq⟩ := both v hv cv
-  exact ⟨step.is_later lp, step.is_later rq⟩
+  exact ⟨FormsProof.is_later step lp, FormsProof.is_later step rq⟩
 
 end Kernel.DescribeProof
