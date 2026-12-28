@@ -70,3 +70,7 @@ end MeasureCuts
 #print axioms Kernel.StateProof.single_edit_at
 #print axioms Kernel.StateProof.range_edit_at
 #print axioms Kernel.StateProof.returned_cut_at
+
+#print axioms Kernel.StateProof.header_bases_at
+#print axioms Kernel.StateProof.header_selection_at
+#print axioms Kernel.StateProof.projected_cut_at
