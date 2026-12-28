@@ -82,7 +82,7 @@ jobs:
           retention-days: 4
   users:
     needs: low
-    if: ${{ !cancelled() }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     steps:
