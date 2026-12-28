@@ -31,7 +31,7 @@ theorem OperandPremises.namesPlaced (given : OperandPremises env start received 
   obtain ⟨_, _, h⟩ := given.premises
   obtain ⟨_, _, listed⟩ := given.reads
   intro v holds covers x r scope
-  have own := (row.1.named h.accepts h.reads h.laws given.fn_ listed scope).2.1
+  have own := (row.1.named h.accepts h.reads h.laws given.fn_ listed scope).2
   exact ((row.2.2 v holds covers r).resolve_right fun other => other.1 own).trans (FormsProof.reading_place own)
 
 /-- Every expression with acts has one of the four evaluations. -/

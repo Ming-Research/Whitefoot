@@ -298,7 +298,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands, .nil _ _ _⟩,
       fun _ _ _ _ => .inl rfl⟩
   have placed : NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs := fun _ _ _ x r scope =>
-    FormsProof.reading_place (edge.on.named H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2.1
+    FormsProof.reading_place (edge.on.named H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2
   have atRow : RowAt R src m s f strand True (takeUpdated (R.params src) (R.source src) f.readAct rd.names
       fuel' u.place u.moves enter) [] st (R.reading src m prior s f) := by
     rw [← actual]

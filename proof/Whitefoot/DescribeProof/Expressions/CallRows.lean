@@ -201,7 +201,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
       fun _ _ _ _ => .inl rfl⟩
   obtain ⟨tree, n, listed⟩ := given.reads
   have placed : NamesPlaced rd.names f.readAct st0 (R.reading src m prior s f) inputs := fun _ _ _ x r scope =>
-    FormsProof.reading_place (on.on.named h.accepts h.reads h.laws given.fn_ listed scope).2.1
+    FormsProof.reading_place (on.on.named h.accepts h.reads h.laws given.fn_ listed scope).2
   have valid : ValidAs m s f.readAct [] st0 (R.reading src m prior s f) :=
     (FormsProof.Stood.start (R := R) (src := src) (m := m) (s := s) (f := f) (st0 := st0) (strand := strand)
       (prior := prior) h.validity).valid
