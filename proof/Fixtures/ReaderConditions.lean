@@ -97,7 +97,7 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
 call start, so no reader gives one. -/
 theorem started_host (src : Source) : ¬ ReaderTexts
     { listedParams with
-      target := fun _ _ => some { params := [], waits := true, copy := true, kind := .host "f" [] false } }
+      target := fun _ _ => some { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false } }
     src := fun h => h.host "" 0 _ "f" [] false rfl rfl rfl rfl
 
 /-- The case's own parameters give a reason that is not listed. -/

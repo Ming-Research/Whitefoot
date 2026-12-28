@@ -35,12 +35,12 @@ def ownerFor (m : Machine SourcePt) (y : StrandId) (r : String) : Option ActId :
     | some (.call act) => act
     | _ => ((f.point.inside.bind (·.outer.lookup r))).getD f.act
 
-/-- A captured offset comes from the outer reference. The running frame
+/-- A captured offset comes from the reference ledger. The running frame
 supplies a binding that the statement at `pt` evaluates. -/
-def offsetValue (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) : SiteOffset → Option Nat
+def offsetValue (L : Ledger) (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) : SiteOffset → Option Nat
   | .lit n => some n
-  | o@(.captured _ _ holder _ _) =>
-    (ownerFor m y holder).bind fun act => launchOffset m.store act o
+  | o@(.captured _ _ holder) | o@(.header _ holder _ _) =>
+    (ownerFor m y holder).bind fun act => launchOffset L act o
   | .value r here => do
     guard (pt.any (·.pos == here))
     let f ← (m.memberLine y s).find? fun f => f.act == (y, 0) || f.point.inside.isSome
@@ -50,7 +50,7 @@ def offsetValue (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) :
 
 /-- The place a view's place stands for at a step of strand `s`: below its root
 as far as its offsets have a value there. -/
-def stands (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) (q : SitePlace) : Option Place := do
+def stands (L : Ledger) (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) (q : SitePlace) : Option Place := do
   let root ← match q.place.root with
     | .binding r => (ownerFor m y r).map fun act => Place.binding act r
     | .refParam r => (ownerFor m y r).bind fun act =>
@@ -60,7 +60,7 @@ def stands (m : Machine SourcePt) (y s : StrandId) (pt : Option SourcePt) (q : S
     | _ => none
   let paths := q.place.steps.map fun
     | .field i => some [i]
-    | .index _ (.at n) => (q.offsets[n]?.bind (offsetValue m y s pt)).map Layout.slotPath
+    | .index _ (.at n) => (q.offsets[n]?.bind (offsetValue L m y s pt)).map Layout.slotPath
     | _ => none
   return root.below ((paths.takeWhile (·.isSome)).filterMap id).flatten
 
@@ -114,14 +114,14 @@ def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
     (y, m'.strands.filterMap fun st => (now st.id).map (st.id, ·))
 
 /-- The step of strand `s` from `m` to `m'`, for each member. -/
-def judge (c : SiteCode) (forced : List String) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
+def judge (L : Ledger) (c : SiteCode) (forced : List String) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
   (m.members.filter fun (y, _) => (m.baseFrame? y).isSome).foldl (init := {}) fun found (y, k) =>
     let pt := (t.now y).next y m s
     let accs := memberStepAccesses m m' y
     let outside := (accs.filter fun a => !ownRootB y (m.standsFor a.place).root).length
     let own := (m.ownRow? y s).isSome
-    let bad := accs.filter fun a => !accessCoveredTest c (stands m y s pt) m y s k pt a
-    let operand := if operandCoversTest c (stands m y s pt) m y s then [] else
+    let bad := accs.filter fun a => !accessCoveredTest c (stands L m y s pt) m y s k pt a
+    let operand := if operandCoversTest c (stands L m y s pt) m y s then [] else
       [s!"member {y} at {reprStr (pt.map (·.pos))}: an operand touches a cell or storage told of nothing"]
     found ++ {
       wrong := operand ++ bad.map fun a =>
@@ -133,27 +133,29 @@ def judge (c : SiteCode) (forced : List String) (t : Table) (m m' : Machine Sour
       laterAll := if own then 0 else accs.length }
 
 /-- Member `y` alone from its launch. -/
-def alone (c : SiteCode) (forced : List String) (env : Env) (y : StrandId) : Nat → Table → Machine SourcePt → Found
-  | 0, _, _ => { wrong := ["out of steps"] }
-  | n + 1, t, m =>
+def alone (c : SiteCode) (forced : List String) (env : Env) (y : StrandId) : Nat → Ledger → Table → Machine SourcePt → Found
+  | 0, _, _, _ => { wrong := ["out of steps"] }
+  | n + 1, L, t, m =>
     match stepBy c env.solo m y with
-    | some m' => judge c forced t m m' y ++ alone c forced env y n (t.after m m' y) m'
+    | some m' => judge L c forced t m m' y ++
+        alone c forced env y n (L.step c.base.params c.base.source m (.strand y) m') (t.after m m' y) m'
     | none => {}
 
 /-- An execution, and each member it launches overlapped, alone. -/
 def follow (c : SiteCode) (forced : List String) (env : Env) (pick : Nat → Nat → Nat) :
-    Nat → Table → Machine SourcePt → Found
-  | 0, _, _ => { wrong := ["out of steps"] }
-  | n + 1, t, m =>
+    Nat → Ledger → Table → Machine SourcePt → Found
+  | 0, _, _, _ => { wrong := ["out of steps"] }
+  | n + 1, L, t, m =>
     let steps := m.strands.filterMap fun st => (stepBy c env m st.id).map (st.id, ·)
     match steps[pick n steps.length]? with
     | none => if m.ended.isSome then {} else { wrong := ["no step before the end"] }
     | some (s, m') =>
       let t' := t.after m m' s
       let started := (m'.members.drop m.members.length).filter (·.2.taken)
-      judge c forced t m m' s ++
-        started.foldl (fun found (y, _) => found ++ alone c forced env y fuel t' m') {} ++
-        follow c forced env pick n t' m'
+      let L' := L.step c.base.params c.base.source m (.strand s) m'
+      judge L c forced t m m' s ++
+        started.foldl (fun found (y, _) => found ++ alone c forced env y fuel L' t' m') {} ++
+        follow c forced env pick n L' t' m'
 
 /-- A program in order, and with its sites taken on two schedules. -/
 def run (c : SiteCode) (forced : List String) : List (String × Found) :=
@@ -161,7 +163,7 @@ def run (c : SiteCode) (forced : List String) : List (String × Found) :=
     [("in order", {}, fun _ _ => 0), ("taken, first strand", MemberProbe.taking, fun _ _ => 0),
       ("taken, last strand", MemberProbe.taking, fun _ k => k - 1)]
   choices.map fun (what, env, pick) =>
-      (what, follow c forced env.unordered pick fuel [] (Machine.start c))
+      (what, follow c forced env.unordered pick fuel {} [] (Machine.start c))
 
 /-! ## The programs -/
 
@@ -231,10 +233,12 @@ def listedCells (m : Machine SourcePt) : List Cell :=
 
 /-- The first machine on an execution with its sites taken where the site just
 launched lists a cell. -/
-def launched (c : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt)
-  | 0, _ => none
-  | n + 1, m =>
-    if (listedCells m).isEmpty then (nextMachines c MemberProbe.taking.unordered m)[0]?.bind (launched c n) else some m
+def launched (c : SiteCode) : Nat → Ledger → Machine SourcePt → Option (Ledger × Machine SourcePt)
+  | 0, _, _ => none
+  | n + 1, L, m => do
+    if !(listedCells m).isEmpty then return (L, m)
+    let (s, m') ← (stepSources m).findSome? fun s => (stepAt c MemberProbe.taking.unordered m s).map (s, ·)
+    launched c n (L.step c.base.params c.base.source m s m') m'
 
 /-- The members a machine runs. -/
 def running (m : Machine SourcePt) : List StrandId :=
@@ -245,13 +249,13 @@ access told of cell `i` that stands for another place, and one of storage
 outside the member told of no cell that stands for a place overlapping one. Each
 is given by its member and whether it is told of a cell. An offset not evaluated
 yet stands for every element. -/
-def misplaced (c : SiteCode) (m : Machine SourcePt) (places : List Place) :
+def misplaced (L : Ledger) (c : SiteCode) (m : Machine SourcePt) (places : List Place) :
     List (StrandId × Bool × String) :=
   (running m).flatMap fun y =>
     match c.ctxOf? m y with
     | none => [(y, false, "no reading")]
     | some x => (x.view.accesses.filter fun a => !a.own).filterMap fun a =>
-      let at_ := a.place.bind (stands m y y none)
+      let at_ := a.place.bind (stands L m y y none)
       let right := match a.use.cell?, at_ with
         | some i, some p => places[i]? == some p
         | none, some p => places.all fun q => !p.overlaps q
@@ -260,16 +264,16 @@ def misplaced (c : SiteCode) (m : Machine SourcePt) (places : List Place) :
 
 #eval show IO Unit from do
   let c := siteCodeOf (codeOf (summing [array "a" 4] [add, "    set a[i] = i;"]))
-  let some m := launched c fuel (Machine.start c) | throw <| IO.userError "no launch"
+  let some (L, m) := launched c fuel {} (Machine.start c) | throw <| IO.userError "no launch"
   let places := (listedCells m).map (·.cell)
   let sum := Place.binding ([], 0) (binderName "s" [1])
   unless places == [sum] && (running m).length == 4 do
     throw <| IO.userError s!"the launch: {reprStr places}, {running m}"
   unless m.store.get? sum == some (MemberProbe.u64V 10) do throw <| IO.userError "the cell holds no value"
-  unless (misplaced c m places).isEmpty do
-    throw <| IO.userError s!"places that stand for others: {misplaced c m places}"
+  unless (misplaced L c m places).isEmpty do
+    throw <| IO.userError s!"places that stand for others: {misplaced L c m places}"
   -- With the array in the place of the sum, both kinds of access are wrong in every member.
-  let other := misplaced c m [Place.binding ([], 0) (binderName "a" [0])]
+  let other := misplaced L c m [Place.binding ([], 0) (binderName "a" [0])]
   unless (running m).all (fun y => [true, false].all fun cell => other.any fun x => x.1 == y && x.2.1 == cell) do
     throw <| IO.userError s!"the array taken for the cell: {other}"
 
@@ -283,7 +287,7 @@ def readSum : SiteCode :=
 -- one that touches it otherwise; the judgment lists no cell.
 #eval show IO Unit from do
   let sum := binderName "s" [1]
-  let found := follow readSum [sum] ({} : Env).unordered (fun _ _ => 0) fuel [] (Machine.start readSum)
+  let found := follow readSum [sum] ({} : Env).unordered (fun _ _ => 0) fuel {} [] (Machine.start readSum)
   unless (readSum.sites.flatMap (·.cells readSum.base.params readSum.base.source)).isEmpty do
     throw <| IO.userError "the judgment lists a cell"
   unless found.wrong.isEmpty && found.touches.eraseDups == [[2, 0, 1]] do

@@ -62,7 +62,9 @@ begun evaluates it: what the binding held that the running frame of the
 activation, or of a member of a site inside it, names. -/
 def Begun.offset (b : Begun) (y : StrandId) (a : ActId) : SiteOffset → Option Nat
   | .lit n => some n
-  | o@(.captured ..) => launchOffset b.machine.store a o
+  -- The whole body has no enclosing member's launch ledger. Stop at
+  -- the known prefix for an offset held at a reference formation or header.
+  | .captured .. | .header .. => none
   | .value r here =>
     if b.point.pos != here then none
     else
