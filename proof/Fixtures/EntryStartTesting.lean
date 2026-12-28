@@ -450,8 +450,7 @@ def readsAfterRelease : Lowered :=
 /-- The cells where `Shared` stands for a handle of a frozen `u64`. -/
 def frozenCells : TypeCells T :=
   { cells with
-    state := fun _ => none
-    content := fun t => if t == "Shared" then some (.frozen, "u64") else none }
+    object := fun t => if t == "Shared" then some (.frozen, "u64") else none }
 
 /-- The value of the frozen object. -/
 def frozenValue : Place := ⟨.frozen ([], 0), []⟩
