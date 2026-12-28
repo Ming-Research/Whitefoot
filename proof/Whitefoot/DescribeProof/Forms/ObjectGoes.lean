@@ -486,10 +486,10 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   obtain ⟨stays, quiet⟩ := goes q there
   have steps := makes.row f.readAct _ q object there
   rw [open_.scope, open_.fuels] at steps
-  have actual := source.trans (open_.row f.act)
-  rw [← H.own] at actual
-  refine ⟨ak, acts, x, ty, q, there, open_.reads, actual.trans steps, argued, gives, handle_typed h.laws (handles ty typed), ?_,
+  refine ⟨ak, acts, x, ty, q, there, open_.reads, ?_, argued, gives, handle_typed h.laws (handles ty typed), ?_,
     plain, fun y mem => ?_, fun y mem => ?_⟩
+  · rw [source, open_.row, ← H.own]
+    exact steps
   · refine open_.edges _ (makes.edges.trans (edges.trans (handle_edges (pt := opening f.point) stays quiet)))
       fun e mem => ?_
     rw [List.mem_singleton.1 mem]
