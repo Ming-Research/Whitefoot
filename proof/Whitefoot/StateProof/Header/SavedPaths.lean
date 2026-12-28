@@ -541,7 +541,7 @@ theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj
     have within : p.covers q = true := covers_trans (known_covers hpar hk) hcov
     refine ⟨_, hin, ⟨q0, hk, hcov⟩, fun r => ?_⟩
     rw [owned hn]
-    simp [RangeSource.versionPath, within]
+    simp [RangeSource.versionPath, within, guard]
   · rcases h4 with ⟨b, es, ks', rfl, hrun, _⟩ | ⟨q', ks', rfl, g, h5, ⟨q0, h6, h7⟩, h8⟩
     · obtain ⟨_, _, g, h5, ⟨q0, h6, h7⟩, _, h8⟩ := hrun
       rcases selected_covers h3 with ⟨_, _, he, _⟩ | ⟨_, _, _, e, he, hm, hc⟩
