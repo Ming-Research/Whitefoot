@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Untouched
 import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.Extend.Call
@@ -292,6 +293,62 @@ def WriteParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRe
     ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
     ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
       ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y
+
+/-- For a plain capture from an ordinary root, the physical walk
+also selects the version's value. Only the physical row needs to be
+resolved, even if the argument points inside the root. -/
+theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
+    {q : Place} {ks : List Place} {actual : Owned} {ps : List Place}
+    (cover : CoversUnder σ st a v) (ordinary : st.formal? t.root = none)
+    (plain : t.capture = .plain) (target : targetAt σ st v a.store t (.ref q ks) ty = true)
+    (here : ownedAt a.store q = some actual)
+    (physical :
+      let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
+      x.2.places σ idx ty (.ref q ks) (some actual) = some ps)
+    (within : (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true)
+    (room : ∀ p w, v.place t.root = some p → ownedAt a.store p = some w →
+      ∀ z ∈ ps, ∃ r, z = ⟨p.root, p.path ++ r⟩ ∧ StateProof.CallWrites.Takes w w r) :
+    WriteParts st v a.store x t (.ref q ks) ty actual := by
+  obtain ⟨p, ver, baseTy, hp, root, _, _, src⟩ := sourceAt_of_targetAt
+    (v' := v) (memo := evalAll σ v st) (tyOf := st.tyOf) target
+    (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  have proj : st.projectionOf t.root = none := by
+    unfold State.projectionOf
+    rw [ordinary]
+    rfl
+  have selected : selectedPlace σ a.store (contentIndex (evalAll σ v st)) baseTy (.ref p) t.path = some q := by
+    rcases src with ⟨_, _, parent, par, sel⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, elem, _⟩
+    · rw [proj, parentIn] at par
+      cases par
+      exact sel
+    · rw [plain] at saved
+      cases saved
+    · rw [plain] at elem
+      cases elem
+  obtain ⟨w, r, _, stored, rfl, _, part⟩ := selected_ref selected here
+  obtain ⟨b, hb, agree⟩ := cover.2.2.2.1 (t.root, ver) (mem_of_lookup _ root)
+  change a.place t.root = some b at hb
+  rw [← cover.2.1, hp] at hb
+  cases hb
+  change RootAgreement st _ _ _ t.root ver p at agree
+  unfold RootAgreement at agree
+  rw [ordinary] at agree
+  have value : contentValue (evalAll σ v st) ver = some w := by
+    unfold contentValue
+    rw [← agree.1]
+    exact stored
+  have projection : (st.rangeSource t.root x.1).projection = none := proj
+  refine ⟨w, w, actual, ps, ?_, ?_, ?_, physical, physical, within, ?_⟩
+  · rw [root]
+    exact value
+  · rw [RangeSource.stored, projection, hp]
+    exact stored
+  · rw [RangeSource.selected, hp, versionPath_plain projection]
+    exact part
+  · intro z hz
+    obtain ⟨tail, rfl, takes⟩ := room p w hp stored z hz
+    refine ⟨tail, ?_, takes, fun _ _ _ => rfl⟩
+    rw [pathOf, hp, versionPath_plain projection]
 
 theorem WriteParts.resolve {t : RefTarget} {h : Held} {ty : σ.Ty} {actual : Owned}
     (parts : WriteParts st v s x t h ty actual)
