@@ -155,7 +155,10 @@ theorem evaluated_arm_sources {prm : RowParams} {sp : SourceStateParams σ} {src
     {rd : ActReads σ} {name : String} {fuel : Nat} {c : Tree}
     (source : EvaluationSources f rd)
     (made : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr c) = some (as, v))
-    (plain : ∀ p, (dispatchedExpr c).kids = [.node "atom" [p]] → (rd.measure p).isSome ≠ true)
+    {P : Prop} {B : String → Option σ.Ty} (laws : StateLaws σ)
+    (types : RootTypes.RowTypes prm sp src f pos P rd B s) (now : P)
+    (kind : (testKind? s).getD s.prod = "match_stmt")
+    (found : (matched s).kids.find? (·.prod == "expr") = some c)
     (last : after = (as.drop (as.length - 1)).filter RootTypes.writesRoot)
     (arm : RootTypes.ArmStep s pos v after (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pos) v c) steps) :
     PathSources f (as.take (as.length - after.length) ++ steps) := by
@@ -163,11 +166,43 @@ theorem evaluated_arm_sources {prm : RowParams} {sp : SourceStateParams σ} {src
     rcases RootTypes.cut_last as after last with ⟨e, t⟩ | ⟨_, _, e, _, e', t⟩
     · rw [t, e, List.append_nil]
     · rw [t, e', ← e]
-  refine arm_sources ?_ ?_ arm
-  · rw [whole]
-    exact expr_sources source made
-  · intro m h
+  by_cases bound : ∃ (k : Nat) (a : Tree) b, (armsOf s)[k]? = some a ∧ b ∈ armBinders a
+  · obtain ⟨k, a, b, hk, hb⟩ := bound
+    obtain ⟨ty, u, ev, path, _⟩ := types.arms kind c found k a hk b hb
+    have plain : ∀ p, (dispatchedExpr c).kids = [.node "atom" [p]] → (rd.measure p).isSome ≠ true := by
+      intro p one measured
+      have int := RootTypes.scrutinee_measured (ev.typed now) one measured
+      cases int.symm.trans ev.reads
+      obtain ⟨y, hy, _⟩ := Option.bind_eq_some_iff.1 path
+      rw [laws.int_no_payload] at hy
+      cases hy
+    refine arm_sources ?_ ?_ arm
+    · rw [whole]
+      exact expr_sources source made
+    · intro m h
+      rw [whole]
+      exact matched_sources source made plain h
+  have old : PathSources f (as.take (as.length - after.length) ++ after) := by
     rw [whole]
-    exact matched_sources source made plain h
+    exact expr_sources source made
+  obtain ⟨a, k, pats, n, hk, eq | ⟨m, t, rest, takes, from_, kids, eq, each⟩⟩ := arm
+  · exact arm_sources (opt := none) old (fun _ h => nomatch h)
+      (s := s) (pos := pos) (v := v) ⟨a, k, pats, n, hk, .inl eq⟩
+  have empty : takes = [] := by
+    cases takes with
+    | nil => rfl
+    | cons x xs =>
+      obtain ⟨b, hb, _⟩ := each x List.mem_cons_self
+      exact absurd ⟨k, a, b, hk, hb⟩ bound
+  rcases RootTypes.matched_from from_ with ⟨value, _⟩ | ⟨_, _, _, _, _, hold, drop, _⟩
+  · subst m
+    refine arm_sources (opt := some (.value (binderName "%scrutinee" pos) v)) old ?_
+      (s := s) (pos := pos) (v := v) ⟨a, k, pats, n, hk, .inr ⟨_, t, rest, takes, rfl, kids, eq, each⟩⟩
+    intro m h
+    cases h
+    exact value_sources _ _ _
+  · simp only [hold, drop, empty, List.map_nil, List.nil_append, List.append_nil] at eq
+    exact arm_sources (opt := none) old (fun _ h => nomatch h)
+      (s := s) (pos := pos) (v := v) ⟨a, k, pats, n, hk, .inl eq⟩
 
 end Kernel.LedAlike
