@@ -18,6 +18,16 @@ namespace OwnFixture
 
 open Kernel
 
+-- The count needed for ordering is available before the next row is read.
+example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {u m : Machine P} {src : StepSource}
+    (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (source : R.Reached u) (run : R.AgreedRun u)
+    (step : stepAt R.code R.env u src = some m) : HandlesCountedIn m := by
+  have result := CountSteps.counted (m := m) keeps bare exits starts source run
+  exact result.elim StrandCount.Count.counted fun done => done.2.1
+
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
