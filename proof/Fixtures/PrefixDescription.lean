@@ -135,15 +135,16 @@ example (ended : m.ended.isSome = true) (ex : Execution (R.started src start rec
       st.mode = .atomic primary header seen next → st.frames = f :: callers →
         ObjectPrefix.GuardOpens R src env start m prior f st (header.held primary)) :
     (∀ s f, ¬ Ready m s f) ∧ GuardedStates R src m :=
-  ⟨fun _ _ ready => by
-    rw [ready.1] at ended
-    cases ended, ObjectPrefix.guarded_at ex objects counted guards⟩
+  ⟨fun _ _ ready => absurd (ended.symm.trans (congrArg Option.isSome ready.1)) (by simp),
+    ObjectPrefix.guarded_at ex objects counted guards⟩
 
 end Objects
 
 /-! ## The overlap case's site -/
 
 open MemberStacks SiteHistory Probe.ReaderConditions
+open StrandLocal (SameOn)
+open SitePlaces (AboveOrigin)
 
 def code : SiteCode := ⟨{ source := overlapCaseSource, params := listedParams }, overlapCaseSites⟩
 
@@ -170,7 +171,8 @@ theorem calls : CallRuns code := by
   · obtain rfl := List.mem_singleton.mp (show s ∈ [({ fn := "main", first := [2], count := 2 } : SourceSite)] from hs)
     rfl
   · have here := all_some (List.all_eq_true.mp all_calls s hs) fn
-    exact all_some (List.all_eq_true.mp here p hp) info
+    exact all_some (p := fun pi => callStatement listedParams overlapCaseSource pi.stmt)
+      (List.all_eq_true.mp here p hp) info
 
 private theorem derived : ∀ s ∈ overlapCaseSites, s ∈ sitesOf listedParams overlapCaseSource := by
   decide +kernel
@@ -182,9 +184,8 @@ private theorem accepts : sourceRejections listedParams overlapCaseSource firstC
 
 private theorem once : firstCaseTyping.SettlesAsRows listedParams overlapCaseSource := by
   intro pt k b h
-  have h : some false = some b := h
+  have h : none = some b := h
   cases h
-  rfl
 
 theorem rows (env : Env) : SourceRows subject env :=
   .of_calls (ty := firstCaseTyping) calls accepts formed (listed_texts _) once
@@ -403,7 +404,8 @@ example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {prog
     execRow st.reach (Code.rowAt subject f.point f.act) a.store [] = out ∧
     ∀ fn j before frames, ¬ stepRealizes tc val prog nodeOf pr fn j a.store f.act before frames out = true := by
   obtain ⟨a, _, s, f, st, store, events, ms, cells, next, _, _, _, _, _, _, _, _, _, running, ran, _⟩ := first_permission
-  obtain rfl : st.id = s := beq_iff_eq.mp (List.find?_some running.2.2.1)
+  have look : a.strands.find? (·.id == s) = some st := running.2.2.1
+  obtain rfl : st.id = s := beq_iff_eq.mp (List.find?_some look)
   exact ⟨a, st, f, _, running, ran, fun _ _ _ _ real => PlainPoints.overlap_unrealized real⟩
 
 -- The controls: no step in order takes the permission, and no member's frame
