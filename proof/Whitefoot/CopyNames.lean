@@ -114,8 +114,8 @@ theorem binder_open {x : String} (h : OpenName x) (pos : SPos) : OpenName (binde
   have no : ∀ w ∈ copyPrefix :: temporaryStarts, '@' ∉ w.toList := by decide +kernel
   obtain ⟨u, closed⟩ := position_closed pos
   have last : (binderName x pos).toList.getLast? = some ']' := by
-    rw [binderName, String.toList_append, closed, ← List.append_assoc]
-    simp
+    rw [binderName, String.toList_append, closed, ← List.append_assoc,
+      List.getLast?_concat]
   refine ⟨fun w mem => binder_start (no w mem) (h.apart w mem) pos, ?_⟩
   unfold namesOpened
   rw [last, show (some ']' == some '^') = false by decide, Bool.and_false]

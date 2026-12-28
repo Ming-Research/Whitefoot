@@ -23,8 +23,7 @@ theorem opened_reserved (x : String) (pos : SPos) : ¬ OpenName (referentName (b
     rw [chars, RootTypes.binder_chars]
     exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
   have last : (referentName (binderName x pos)).toList.getLast? = some '^' := by
-    rw [chars]
-    simp
+    rw [chars, List.getLast?_concat]
   have named : namesOpened (referentName (binderName x pos)) = true := by
     unfold namesOpened
     rw [last, List.contains_iff_mem.mpr marked]
