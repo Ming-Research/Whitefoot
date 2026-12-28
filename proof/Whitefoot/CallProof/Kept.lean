@@ -99,6 +99,15 @@ theorem recalled_formed {s : Store} {act : ActId} (h : heldWellFormed (s.recall 
 section
 variable [Code C P] {c : C} {env : Env} {m : Machine P} {ms : Nat → Machine P} {p : Nat} {act : ActId}
 
+/-- The activation itself is among the descendants for which the passed
+state stays outside any state opened by the running frame. -/
+theorem missOpened {prog : Prog T K} {r : Realization T P} (held : PassedStatesHeldAt c env r ms p) :
+    ParametersMissOpenedStatesAt c env prog r (ms p) := by
+  intro s st fr fn i f x a u v run site _ _ opened hu hv
+  obtain ⟨hs, hf⟩ := running_mem run
+  exact (held p fr.act x u (Nat.le_refl _) (running_has run) hu st hs fr hf .self).2
+    s fn i a v run site opened hv
+
 /-- The entry's frame is there as an execution starts. -/
 theorem start_has (run : RunTo c env ms p) : (ms 0).hasFrame (startFrame (P := P) c).act := by
   rw [run.1]
@@ -224,7 +233,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 /-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
 structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
-  laid : Laid prog c r env
+  laid : Laid prog c r
   consts : ConstArgsUnwritten prog
   paths : PathsResolveByStep prog r
   cells : ∀ fn i, LawfulCells (r.states fn i).tc
@@ -466,7 +475,7 @@ theorem Given.named_context (G : Given prog c r J R env e ms p) {t : Nat} (le : 
     · cases hv
 
 /-- A point of a supplied definition is of a function with no body. -/
-theorem supplied_bodiless (laid : Laid prog c r env) {pt : P} {fn fn' : String} (at_ : At prog r pt fn)
+theorem supplied_bodiless (laid : Laid prog c r) {pt : P} {fn fn' : String} (at_ : At prog r pt fn)
     (supplied : r.supplied pt = some fn') : ∃ f, prog.fn? fn = some f ∧ f.body = none := by
   cases at_ with
   | node _ _ site _ =>
@@ -943,9 +952,7 @@ theorem Given.rowsAt (G : Given prog c r J R env e ms p) (selected : ArgumentsSt
     (ordered : NoneTaken (ms p)) : RowsAt c env prog r (ms p) := by
   have H : Setting prog c r env e ms p :=
     ⟨G.run, G.laid, G.consts, G.paths, G.cells, G.nodes, G.answers, G.made, selected⟩
-  exact ⟨(rowApartSound T K C P prog c r env e ms p G.laid.accepted G.laid.realized G.laid.structural
-    G.laid.members G.laid.supplied G.consts G.paths G.cells G.run G.nodes G.answers G.made selected).all ordered,
-    H.ranges ordered, ownEntriesApart H⟩
+  exact ⟨H.rows.all ordered, H.ranges ordered, ownEntriesApart H⟩
 
 theorem Given.initialRows (G : Given prog c r J R env e ms 0) (ordered : NoneTaken (ms 0)) :
     PathsKept prog c r env e ms 0 ∧ RowsAt c env prog r (ms 0) :=
@@ -976,7 +983,7 @@ theorem argumentsStillSelect : ArgumentsStillSelect := by
     have ok := permitted g.origin _ choice
     rwa [launch_view run site step lt] at ok
   have G : Given prog c r J R env e ms p :=
-    { laid := ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, written, values, made,
+    { laid := ⟨accepted, realized.1, structural, members, supplied⟩, consts, paths, cells, written, values, made,
       run, rows, refs, launched, runs, passed, states, changes, formed, nodes, answers }
   exact G.select G.kept
 
