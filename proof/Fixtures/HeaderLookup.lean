@@ -178,7 +178,7 @@ private def variants (control : Control) (ok : Bool) : IO Unit := do
         (actual.filter (· == .unselected)).length != 3 then throw (IO.userError s!"variant: {repr actual}")
 
 #eval variants .original true
-#eval variants .tag true
-#eval variants .omit true
+#eval variants .tag false
+#eval variants .omit false
 
 end HeaderLookupTesting
