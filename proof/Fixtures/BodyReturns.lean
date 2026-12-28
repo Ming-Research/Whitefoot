@@ -20,6 +20,10 @@ the same in the two stores, and `kept` and the reads of the clauses are.
 
 A joined call is checked for what `JoinKept` adds to `StoreKept`, and for what
 `JoinsReachTheirStarts` says of its start.
+
+The result has the name and the type the callee declares (`BodyKept.named`,
+`JoinKept.named`). A result of another name or type is refused by that alone:
+`StoreKept` and the other fields hold of it where no clause reads the result.
 -/
 
 namespace BodyReturns
@@ -86,6 +90,17 @@ theorem readsThroughB_iff {info : CallInfo σ} {x : String} : readsThroughB info
 def leadAlike (held : List Held) (t u : Store) : Bool :=
   held.all fun h => (heldPlaces h).all fun p => sameHeld (t.get? p) (u.get? p)
 
+/-- `BodyKept.named` and `JoinKept.named`, decided. -/
+def namedB (info : CallInfo σ) (result : RootEntry σ.toRelSetting) : Bool :=
+  result.name == info.contract.result && σ.sameTy result.ty info.resultTy
+
+/-- The frame's entries of the parameters of a call that activation `act` of the
+callee runs, each with what its argument evaluates to. -/
+def paramsOf (st : State σ) (info : CallInfo σ) (v : SValuation) (act : ActId) : List (RootEntry σ.toRelSetting) :=
+  info.ctx.params.filterMap fun (x, ty) =>
+    (((info.values.lookup x).or (info.refs.lookup x)).bind fun y => contentIn (evalAll σ v st) (st.canon y)).map
+      fun held => { name := x, root := .binding act x, held, ty }
+
 /-- Whether an act changes no store. -/
 def readsOnly : Act σ → Bool
   | .write .. | .through .. | .declare .. | .atomic .. | .leave .. => false
@@ -103,7 +118,10 @@ end Checks
 - `reads`: the two stores hold the same where each reference parameter leads,
   and `through` where those lead that a clause reads through, `clauses` being
   their names.
-- `kept`: `BodyKept.kept`. -/
+- `kept`: `BodyKept.kept`.
+- `stored`: what `StoreKept.call` asks of the result and the two stores, by
+  `CallReturned`.
+- `named`: `BodyKept.named`. -/
 structure Seen where
   pos : SPos
   empty : List Place
@@ -113,6 +131,8 @@ structure Seen where
   reads : Bool
   through : Bool
   kept : Bool
+  stored : Bool := true
+  named : Bool := true
   deriving BEq, Repr
 
 /-- The callee's end of a call that activation `act` made at the first of these
@@ -127,10 +147,11 @@ def calleeEnd (code : SourceCode) (act : ActId) (ks : List FactsCarry) : Option 
     | _ => none
 
 /-- What is compared at each call of a body in the first strand of a run.
-`after` changes the caller's store after the call, and `emptied` the places the
-row left empty. -/
+`after` changes the caller's store after the call, `emptied` the places the
+row left empty, `rename` the result's name, and `retype` gives the result the
+type `Bool`. -/
 def seen (text : String) (after : ActId → Store → Store := fun _ s => s)
-    (emptied : List Place → List Place := id) : List Seen :=
+    (emptied : List Place → List Place := id) (rename : String → String := id) (retype : Bool := false) : List Seen :=
   (treeOf text).toList.flatMap fun tree =>
     let σ := sourceStateSettingOf (typeDeclsOf tree)
     let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
@@ -168,6 +189,9 @@ def seen (text : String) (after : ActId → Store → Store := fun _ s => s)
       let empty := (Control.call entry passed dests resume).vacated store
       let refs := info.refs.map (·.1)
       let through := refs.filter (readsThroughB info)
+      let result : RootEntry σ.toRelSetting :=
+        { name := rename info.contract.result, root := .binding h.act info.contract.result,
+          held := .owned (packResults rs), ty := if retype then σ.truth else info.resultTy }
       let held := fun (names : List String) => (passed.filter fun b => names.contains b.1).map (·.2)
       return {
         pos := g.point.pos, empty
@@ -178,7 +202,9 @@ def seen (text : String) (after : ActId → Store → Store := fun _ s => s)
         settled := untouchedB σ (callContinuation σ st info) v2 a2 { a2 with store := atEnd.store }
         reads := leadAlike (held refs) s2 atEnd.store
         through := leadAlike (held through) s2 atEnd.store
-        kept := keptB [] strand.holding h.act atEnd.store (s2.emptied (emptied empty)) }
+        kept := keptB [] strand.holding h.act atEnd.store (s2.emptied (emptied empty))
+        stored := EntryReturnInstances.returnedB st info v1 a1 a2 (paramsOf st info v1 h.act) result
+        named := namedB info result }
 
 def tokenDecl := "nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
   "fn bump(old: Token) -> made: Token pure {\n  let Token(number: n, mark: m) = move old;\n" ++
@@ -258,6 +284,12 @@ def altered (x : String) (act : ActId) (s : Store) : Store :=
 #eval StartedArguments.expect "the emptied target left filled"
   ([moved, movedField].map fun t => (seen t (emptied := fun _ => [])).map (·.kept)) [[false], [false]]
 
+-- Another name or another type of the result, which no clause of `bump` reads.
+#eval StartedArguments.expect "a result of another name"
+  ((seen moved (rename := (· ++ "_"))).map fun s => (s.kept, s.stored, s.named)) [(true, true, false)]
+#eval StartedArguments.expect "a result of another type"
+  ((seen moved (retype := true)).map fun s => (s.kept, s.stored, s.named)) [(true, true, false)]
+
 /-! ## A joined call -/
 
 /-- What is seen of the join of a started call that a binding takes.
@@ -271,7 +303,9 @@ def altered (x : String) (act : ActId) (s : Store) : Store :=
 - `reach`: every row after the start is in its reach (`Reader.InReach`).
 - `named`: the start and the join have one callee and one list of values and
   of references.
-- `argued`: at the join the names of the arguments stand for what the start gave. -/
+- `argued`: at the join the names of the arguments stand for what the start gave.
+- `declared`: the result has the name and the type the callee declares
+  (`JoinKept.named`). -/
 structure Joined where
   kept : Bool
   child : Bool
@@ -283,12 +317,15 @@ structure Joined where
   reach : Bool
   named : Bool
   argued : Bool
+  declared : Bool
   deriving BEq, Repr
 
-def Joined.all : Joined := ⟨true, true, true, true, true, true, true, true, true, true⟩
+def Joined.all : Joined := ⟨true, true, true, true, true, true, true, true, true, true, true⟩
 
-/-- The joins of a run's first strand, each result as `value` changes it. -/
-def joins (text : String) (value : Owned → Owned := id) : List Joined :=
+/-- The joins of a run's first strand, each result as `value` changes it,
+`rename` its name, and `retype`, which gives it the type `Bool`. -/
+def joins (text : String) (value : Owned → Owned := id) (rename : String → String := id) (retype : Bool := false) :
+    List Joined :=
   (treeOf text).toList.flatMap fun tree =>
     let σ := sourceStateSettingOf (typeDeclsOf tree)
     let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
@@ -326,12 +363,10 @@ def joins (text : String) (value : Owned → Owned := id) : List Joined :=
       let st ← stateAt F.sym F.derives (SPt.of g.point)
       let a := arrivalRead σ F.hist F.referent (some k.records) [] g k.prev
       let v := witnessValuation F.src a g.act g.point ((k.wits.lookup g.act).getD { last := g.point })
-      let params : List (RootEntry σ.toRelSetting) := info.ctx.params.filterMap fun (x, ty) =>
-        ((info.values.lookup x).bind fun y => contentIn (evalAll σ v st) (st.canon y)).map fun held =>
-          { name := x, root := .binding under_.act x, held, ty }
+      let params := paramsOf st info v under_.act
       let result : RootEntry σ.toRelSetting :=
-        { name := info.contract.result, root := .binding g.act info.contract.result,
-          held := .owned (value (packResults rs)), ty := info.resultTy }
+        { name := rename info.contract.result, root := .binding g.act info.contract.result,
+          held := .owned (value (packResults rs)), ty := if retype then σ.truth else info.resultTy }
       return {
         kept := EntryReturnInstances.returnedB st info v a a params result
         child := g.children.contains t
@@ -344,7 +379,8 @@ def joins (text : String) (value : Owned → Owned := id) : List Joined :=
         reach := ((ks.drop (i + 1)).take (j - i)).all fun n => (StartedArguments.ready n.prev).all fun x =>
           x.act != g.act || Reader.startReach (SPt.of g0.point) (SPt.of x.point)
         named := info0.callee == info.callee && info0.values == info.values && info0.refs == info.refs
-        argued := StartedArguments.argumentsKept st v info.values args }
+        argued := StartedArguments.argumentsKept st v info.values args
+        declared := namedB info result }
 
 -- The argument is assigned before the join; the two starts are joined in another order.
 #eval StartedArguments.expect "the join of `assigned`" (joins StartedArguments.assigned) [.all]
@@ -353,5 +389,10 @@ def joins (text : String) (value : Owned → Owned := id) : List Joined :=
 -- Another value than the one returned: `StoreKept` does not tell it, and `JoinKept` does.
 #eval StartedArguments.expect "the join of `assigned`, another result"
   (joins StartedArguments.assigned (value := fun _ => .int 8 false 9)) [{ Joined.all with returned := false }]
+-- Another name or another type of the result, which no clause of the callee reads.
+#eval StartedArguments.expect "the join of `assigned`, a result of another name"
+  (joins StartedArguments.assigned (rename := (· ++ "_"))) [{ Joined.all with declared := false }]
+#eval StartedArguments.expect "the join of `assigned`, a result of another type"
+  (joins StartedArguments.assigned (retype := true)) [{ Joined.all with declared := false }]
 
 end BodyReturns

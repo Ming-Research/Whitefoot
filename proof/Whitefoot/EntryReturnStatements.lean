@@ -172,8 +172,9 @@ def KeptRoot (s : StrandId) (held : List ObjId) (act : ActId) (r : Root) : Prop 
   StrandLocal.Readable s held r ∧ ∀ x, r ≠ .binding act x
 
 /-- `StoreKept` for a call that ran a body, `h` being its callee's frame at
-the end: the result is what the callee returned, and at every root the caller's
-strand can read (`KeptRoot`) the caller's store, with the destinations the call
+the end: the result is what the callee returned, under the name and the type
+the callee declares (`StoreKept` holds of a result of any name that no clause
+reads), and at every root the caller's strand can read (`KeptRoot`) the caller's store, with the destinations the call
 left empty emptied (`Control.vacated`), is the store when the callee's last row
 has run. So the caller reads the same in the two, a value in a hidden slot
 among it. The return writes the destinations after that. -/
@@ -187,13 +188,16 @@ structure BodyKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     extends StoreKept R src ms s made earlier g store events c st info a1 args a2 params result atEnd where
   ends : CalleeEnds R src ms.tail s g.act earlier h rs atEnd
   returned : result.held = .owned (packResults rs)
+  named : result.name = info.contract.result ∧ result.ty = info.resultTy
   kept : ∀ under, atEnd.strand? s = some under →
     StrandLocal.SameOn (KeptRoot s under.holding h.act) atEnd.store (a2.store.emptied (c.vacated store))
 
 /-- `StoreKept` for a started call that a row joined by its destination
 `dest`: `t` is the strand it ran in, whose only frame `h` returned `rs`
-(`FrameReturns`), and the result is what it returned. `StoreKept` alone leaves
-open which value `result` is, since no row of a table gives it. -/
+(`FrameReturns`), and the result is what it returned, under the name and the
+type the callee declares. `StoreKept` alone leaves open which value `result`
+is, since no row of a table gives it, and what a clause does not read of its
+name and type. -/
 structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (dest : Place) (next : SourcePt) (st : State (R.setting src))
@@ -210,6 +214,7 @@ structure JoinKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
   into : under.resultTo = some dest
   atEntry : ParametersAtEntry h.act params
   returned : result.held = .owned (packResults rs)
+  named : result.name = info.contract.result ∧ result.ty = info.resultTy
 
 /-! ## What each part takes -/
 
