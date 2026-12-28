@@ -43,10 +43,8 @@ theorem at_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     rcases (calls st (List.mem_of_find?_eq_some found) f frame).1 with plain | ⟨act, call⟩
     · exact plain
     · rcases bare with none_ | ⟨_, _, launch, _⟩
-      · rw [call] at none_
-        contradiction
-      · rw [call] at launch
-        contradiction
+      · exact none_
+      · cases Option.some.inj (call.symm.trans launch)
   exact ⟨(SourcePt.reading_plain plain).1 f.act, by simp [SPt.of, SourcePt.callAct?, SourcePt.sourcePhase, plain]⟩
 
 /-- The same of the frame a strand executes a row of next. -/
