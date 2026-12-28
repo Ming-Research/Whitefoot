@@ -298,7 +298,7 @@ theorem selected_ordinary (laws : StateLaws σ) {s : Store} {idx : String → Op
       simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at sel
       obtain ⟨w, _, sel⟩ := Option.bind_eq_some_iff.1 sel
       obtain ⟨⟨r, t⟩, walk, _⟩ := Option.bind_eq_some_iff.1 sel
-      have typed := walk_type walk
+      have typed := Writes.walk_type walk
       rw [pathTy, laws.entries_no_field ty el "len" view] at typed
       cases typed
 
