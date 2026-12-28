@@ -122,6 +122,41 @@ theorem Setting.kept_passed {e : EntryCall T} (H : Setting prog c r env e ms p) 
 
 /-- An activation in use that a call began, at a turn at which its frame runs,
 is linked to the call in the store of turn `p`. -/
+theorem linked_at (execution : RunTo c env ms p) (paths : PathsResolveByStep prog r) {j n : Nat} {s₀ s : StrandId}
+    {st₀ st : Strand P} {g fr : Frame P} {gn : String} {k i : Nat} {gf f : Fn T K} {gb b : BodyView T}
+    {site : CallSite} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act)
+    (at₀ : AtNode prog r g.point gn k gf gb) (reached₀ : k ∈ reachableVertices gb)
+    (node : (gb.node k).callSite? = some site) (after : j < n) (path : n ≤ p)
+    (kept : CoverPositionsKeptAt c env prog r (ms n))
+    (passed : ActivationKeepsArguments c env prog r ms p fr.act)
+    (run : RunningFrame c env (ms n) s st fr) (at' : AtNode prog r fr.point site.callee i f b)
+    (reached : i ∈ reachableVertices b) :
+    heldWellFormed ((ms j).store.recall (ms p).store g.act) g.act = true ∧ ∃ ch,
+      Linked (ParamKept (ms p) f.boundary) (r.states gn k) (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
+        (r.targets (ms j) g) f.boundary site.args (r.states site.callee i) (r.val (ms n) fr)
+        ((ms n).store.recall (ms p).store fr.act) fr.act ch := by
+  have to_ : Reaches c env (ms (j + 1)) (ms n) := execution.reaches after path
+  obtain ⟨held, ch, named, through⟩ :=
+    (passed n s st fr site.callee i f b path run rfl at').1 j s₀ st₀ g gn k gf gb site begins after at₀
+      node rfl
+  have chosen : ∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths :=
+    fun y paths arg => (named y paths arg).1
+  refine ⟨held, ch, paths.cells _ _ _ _, chosen, ?_, ?_⟩
+  · intro w cv x u mem root hu
+    rw [rootSel_recall] at hu
+    obtain ⟨arg, roots, selected⟩ := through w cv x u mem root hu
+    refine ⟨arg, roots_imp roots fun R miss => ?_, selected⟩
+    rw [recall_other miss.1, recall_other miss.2]
+  · intro w cv q x ts l' compared mem root res hq
+    obtain ⟨l, us, hl, eq, shapes⟩ := paths.call gn gf gb k site f b i ch w cv q x ts l' at₀.fn at₀.body
+      reached₀ node at'.fn at'.body reached compared root chosen res hq
+    subst eq
+    refine ⟨(deref_of (p := ⟨.refParam x, ts⟩)).mp (paths.resolved _ _ _ _ res), l, us, hl, rfl, shapes, ?_⟩
+    exact (kept s st fr site.callee i f b run at').1 _ s₀ st₀ g _ gn k gf gb site ch w cv q x ts l
+      us begins to_ at₀ node rfl named compared root res hl hq
+
+/-- An activation in use that a call began, at a turn at which its frame runs,
+is linked to the call in the store of turn `p`. -/
 theorem Setting.linked {e : EntryCall T} (H : Setting prog c r env e ms p) {j n : Nat} {s₀ s : StrandId}
     {st₀ st : Strand P} {g fr : Frame P} {gn : String} {k i : Nat} {gf f : Fn T K} {gb b : BodyView T}
     {site : CallSite} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act)
@@ -132,27 +167,9 @@ theorem Setting.linked {e : EntryCall T} (H : Setting prog c r env e ms p) {j n 
     heldWellFormed ((ms j).store.recall (ms p).store g.act) g.act = true ∧ ∃ ch,
       Linked (ParamKept (ms p) f.boundary) (r.states gn k) (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
         (r.targets (ms j) g) f.boundary site.args (r.states site.callee i) (r.val (ms n) fr)
-        ((ms n).store.recall (ms p).store fr.act) fr.act ch := by
-  have here₀ : Reaches c env (ms n) (ms p) := H.run.reaches path (Nat.le_refl _)
-  have to_ : Reaches c env (ms (j + 1)) (ms n) := H.run.reaches after path
-  obtain ⟨held, ch, named, through⟩ :=
-    (H.passed.called _ used n s st fr site.callee i f b path run rfl at').1 j s₀ st₀ g gn k gf gb site begins after at₀
-      node rfl
-  have chosen : ∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths :=
-    fun y paths arg => (named y paths arg).1
-  refine ⟨held, ch, H.paths.cells _ _ _ _, chosen, ?_, ?_⟩
-  · intro w cv x u mem root hu
-    rw [rootSel_recall] at hu
-    obtain ⟨arg, roots, selected⟩ := through w cv x u mem root hu
-    refine ⟨arg, roots_imp roots fun R miss => ?_, selected⟩
-    rw [recall_other miss.1, recall_other miss.2]
-  · intro w cv q x ts l' compared mem root res hq
-    obtain ⟨l, us, hl, eq, shapes⟩ := H.paths.call gn gf gb k site f b i ch w cv q x ts l' at₀.fn at₀.body
-      reached₀ node at'.fn at'.body reached compared root chosen res hq
-    subst eq
-    refine ⟨(deref_of (p := ⟨.refParam x, ts⟩)).mp (H.paths.resolved _ _ _ _ res), l, us, hl, rfl, shapes, ?_⟩
-    exact ((H.kept _ here₀).1 s st fr site.callee i f b run at').1 _ s₀ st₀ g _ gn k gf gb site ch w cv q x ts l
-      us begins to_ at₀ node rfl named compared root res hl hq
+        ((ms n).store.recall (ms p).store fr.act) fr.act ch  :=
+  linked_at H.run H.paths begins at₀ reached₀ node after path
+    (H.kept _ (H.run.reaches path (Nat.le_refl _))).1 (H.passed.called _ used) run at' reached
 
 /-- Where a function's covers are apart, a pair of locations that true answers
 separated at an earlier turn is separated on grounds that are true in the store
