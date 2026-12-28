@@ -222,7 +222,7 @@ def FitsAs (R : Realized C P Ty) (types : ObjId → Ty → Prop) (m₂ : Machine
   ∀ y ∈ m₂.strands, StackStatesFit R types m₂.store y.frames y.holding y.awaited ∧ HeaderFit R y.frames y.readOnly
 
 /-- A step keeps the types of the objects strands hold. -/
-theorem fits_named (reach : R.Reached m) {m' : Machine P} (after : R.Reached m')
+theorem fits_named (reach : R.Reached m) {m' : Machine P} (after : R.Arrived m')
     (back : StatementBindings.Back R m m') (h : FitsAs R (R.StateNamed m) m') : OpenFit R m' := by
   refine fun y hy => ⟨fun younger g older split opened o ho => ?_, (h y hy).2⟩
   obtain ⟨t, named, fit⟩ := (h y hy).1 younger g older split opened o ho
@@ -1306,15 +1306,15 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} {src : StepSource} (aft
       (fun st f callers store evs name args waits d ws n from_ running stack res =>
         back (call s st f callers store evs name args waits d ws n from_ running stack res))
       fun st from_ owes waits => back (resume s st from_ owes waits)
-    refine fits_named reach after (StatementBindings.back_congr
+    refine fits_named reach after.arrived (StatementBindings.back_congr
       (StatementBindings.step_back reach (StatementBindings.bindersTyped_reached reach) hu) (by rw [eq]; rfl)
       (by rw [eq]; rfl)) ?_
     rw [eq]
     exact carry (x := u) rfl rfl now
-  | host s => exact fits_named reach after (StatementBindings.production_back reach step) (produce s rfl)
+  | host s => exact fits_named reach after.arrived (StatementBindings.production_back reach step) (produce s rfl)
   | terminate =>
     obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-    exact fits_named reach after (StatementBindings.back_congr (u := m)
+    exact fits_named reach after.arrived (StatementBindings.back_congr (u := m)
       ⟨fun _ hy _ hc => .inl (StatementBindings.Old.self hy hc), fun _ _ h => .inl h⟩ hs ht) (carry hs ht run.fits)
 
 /-- A strand that is read-only is inside statements on read-only handles only
