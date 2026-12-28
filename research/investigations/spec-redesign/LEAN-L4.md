@@ -10727,8 +10727,9 @@ object that is written.
   entry returns with the handle left. `Fixtures/OwnershipHandleCycle.lean`
   reports 3 handles given, 2 ended and 1 in the state; with the state left
   empty, 3, 3 and 0. `HandlesEndedOrKept` says that the handles given are
-  those ended and those the states of shared objects hold, and that an object
-  whose state is there to hold one has a handle left. A trace that loses a
+  those ended and those the states and values of objects hold, frozen values
+  included ([1899.md](LEAN-L4/1899.md)), and that an object
+  whose state or value is there to hold one has a handle left. A trace that loses a
   handle no state holds is still refused (`lostHandle`). Where no object leads
   back to itself through the states left, every handle has ended
   (`HandlesEndedOrKept.allEnded`), and in every sequential program
@@ -12254,7 +12255,7 @@ a lemma about rows. It needed new facts, which the invariant carries:
    `ExitHoldEnd`, `ExitHoldCall`, `ExitHolding`): one lemma for each kind of
    step, a release or end of life the strand owes, a join, the guard's read or
    the statement taking effect, and each control of a row: goto, scope exit,
-   creation of a shared object, share, join, begin, end, call, return, start.
+   creation of an object, share, close, join, begin, end, call, return, start.
 
 **Premises used.** `RealizesProgram` (the formed graph, `callsTyped`, the
 entry node and the running-frame clause, which also gives the start state its
@@ -12382,7 +12383,7 @@ the releases and ends of life these statements are about
 | `ConsumeKeepsFrames` | the consumed place's root holds no reference (`NoRef`); where only a part is consumed, another owed release under the root (`hpart`); no frame reads the root (`RootUnheld`) |
 | `ReleaseOfBindingKeepsFrames` | `ExitStackOrigins`; the head frame's release of one of its bindings (`ExitFacts.bindingRelease`); `NoRef` |
 | `ReleaseOfObjectKeepsFrames` | `ExitStackOrigins`, `StateRootsHeld`; the place is the root of an object |
-| `EndOfLifeKeepsFrames` | `PendingHeadOrigin` (which gives the end of life no receiver) |
+| `EndOfLifeKeepsFrames` | `PendingHeadOrigin` (which gave the end of life no receiver). Since a close is admitted this is a lemma of the end of life without one (`ConsumeKeeps.allAgree_endOfLife`); [1899.md](LEAN-L4/1899.md) has the end of life that delivers |
 
 The conclusion of each is `(R.valuedAt m).AllAgree m'`: every strand of the
 machine after the step agrees, the running frame but at the places the strand
@@ -12539,6 +12540,9 @@ and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
   ([below](#the-steps-a-strand-owes-assembled-1630)).
 
 ### The owed step that changes no store (#1632): `OwedEndOfLifeAgrees`
+
+The statement held while no close was admitted. An end of life that a close owes
+writes the store, and [1899.md](LEAN-L4/1899.md) says how both are proved since.
 
 `OwnProofs/OwedNoStore.lean`. The statements of #1631 conclude
 `(R.valuedAt m).AllAgree m'`; `OwedStepAgrees` concludes `R.AllAgree m'`, each
@@ -14938,7 +14942,7 @@ leave of the store, the record, the strands and the counts; that a strand
 without redirections reaches each place itself (`Strand.reached_nil`), so a
 creation's handle lands on its node's binding; at a step from a realized
 machine, its row step (`rowStep_of_stepFrom`); the machine after a `goto` and
-after a shared creation (`goto_machine`, `create_machine`) and the store the
+after a creation (`goto_machine`, `create_machine`) and the store the
 creation leaves (`create_ok_store`); the analysis's state at the running
 frame (`stateAt_running`); that a waiting frame's agreement and what it holds
 do not change when the frame above moves within its function
@@ -16268,11 +16272,11 @@ its site and its text. `stopSites` gives each with its rules, and
 | group | reasons and sites | state |
 |---|---|---|
 | rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [three statements](#the-rows-stops-in-four-parts-1934) |
-| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
+| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release, a close or an atomic statement's completion; a close of a place that holds no handle, or whose place does not admit the state's write; an end of life with a receiver whose place does not exist or names no part, or whose object's root holds no value | `HandleStopsExcluded`, proved (#1894; the close and its end of life, [#1899](LEAN-L4/1899.md)) |
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's or a self-tail call's place that does not admit its consumption; release work left in an activation a self-tail call replaced; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, [#1895](LEAN-L4/1895.md)) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | hosts | an undefined write of a host call, at its step or at its resume, or of an input | `HostStopsExcluded`, proved (#1876) |
-| unadmitted | the five reasons of a close; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
+| unadmitted | an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits no reduction |
 
 An item that has `controlMatches` admit one of the last group's controls owes
 the exclusion of its reasons: #1890 for overlapped members. #1889 did so for
