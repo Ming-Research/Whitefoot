@@ -245,19 +245,17 @@ theorem no_value (h : testKind? s = none) : valueForm? s = none := by
     simp only [Option.getD_some] at h
     rcases Bool.or_eq_true_iff.1 is with is | is <;> rw [eq_of_beq is] at h <;> simp at h
 
-/-! Where the edges find a call of a declared function, the statement's row
-evaluates it. -/
+/-! The expression an edge's acts evaluate, by the facts the edges' dispatch
+leaves, is the one the statement's row evaluates. -/
 
-section Making
+section Evaluating
 
-variable {e : Tree} {dc : DeclaredCall σ}
+variable {e : Tree}
 
-theorem make_tuple (kind : (testKind? s).getD s.prod = "let_stmt")
-    (tuple : (formOf s).any (·.2 == "tuple") = true)
-    (h : ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src caller (.node "expr" [c])) = some dc) :
-    Placing prm sp src caller s dc := by
-  obtain ⟨c, found, h⟩ := Option.bind_eq_some_iff.1 h
-  refine ⟨⟨_, .tuple (kind_of kind (by decide) (by decide)).1 ?_ found, h⟩, no_update kind (by decide)⟩
+theorem call_tuple {c : Tree} (kind : (testKind? s).getD s.prod = "let_stmt")
+    (tuple : (formOf s).any (·.2 == "tuple") = true) (found : s.kids.find? (·.prod == "call") = some c) :
+    RowCall s (.node "expr" [c]) := by
+  refine .tuple (kind_of kind (by decide) (by decide)).1 ?_ found
   cases form : formOf s with
   | none =>
     rw [form] at tuple
@@ -266,60 +264,36 @@ theorem make_tuple (kind : (testKind? s).getD s.prod = "let_stmt")
     rw [form] at tuple
     exact congrArg some (eq_of_beq (show (x.2 == "tuple") = true from tuple))
 
-theorem make_passed (kind : (testKind? s).getD s.prod = "let_stmt") (pass : propagated? s = some e)
-    (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc := by
-  have other := no_update (prm := prm) (src := src) (caller := caller) kind (by decide)
+theorem call_passed (kind : (testKind? s).getD s.prod = "let_stmt") (pass : propagated? s = some e) : RowCall s e := by
   have kind := kind_of kind (by decide) (by decide)
   unfold propagated? at pass
   obtain ⟨rhs, right, inside⟩ := Option.bind_eq_some_iff.1 pass
-  exact ⟨⟨e, .passed kind.1 (no_value kind.2) right inside, h⟩, other⟩
+  exact .passed kind.1 (no_value kind.2) right inside
 
-theorem make_bound (kind : (testKind? s).getD s.prod = "let_stmt")
-    (found : ((s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun n => n.kids.find? (·.prod == "expr")) = some e)
-    (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc := by
-  have other := no_update (prm := prm) (src := src) (caller := caller) kind (by decide)
+theorem call_bound (kind : (testKind? s).getD s.prod = "let_stmt")
+    (found : ((s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun n => n.kids.find? (·.prod == "expr")) = some e) :
+    RowCall s e := by
   have kind := kind_of kind (by decide) (by decide)
   obtain ⟨rhs, right, inside⟩ := Option.bind_eq_some_iff.1 found
-  exact ⟨⟨e, .bound kind.1 (no_value kind.2) right inside, h⟩, other⟩
+  exact .bound kind.1 (no_value kind.2) right inside
 
-theorem make_assigned (kind : (testKind? s).getD s.prod = "set_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
-    (h : declaredCall? prm sp src caller e = some dc) (none_ : updatedBy? prm src caller s = none) : Placing prm sp src caller s dc :=
-  ⟨⟨e, .assigned (kind_of kind (by decide) (by decide)).1 expr, h⟩, fun _ => none_⟩
+theorem call_assigned (kind : (testKind? s).getD s.prod = "set_stmt")
+    (expr : s.kids.find? (·.prod == "expr") = some e) : RowCall s e :=
+  .assigned (kind_of kind (by decide) (by decide)).1 expr
 
-private theorem argument_names (pt : SourcePt) (x y : String)
-    (eq : s!"{pt.pos}.{pt.phase} {s!"argument {x}"}" = s!"{pt.pos}.{pt.phase} {s!"argument {y}"}") : x = y := by
-  have chars := congrArg String.toList eq
-  simp only [String.toList_append, List.append_cancel_left_eq] at chars
-  change ("argument " ++ x).toList = ("argument " ++ y).toList at chars
-  rw [String.toList_append, String.toList_append, List.append_cancel_left_eq] at chars
-  exact String.toList_injective chars
+theorem call_given (kind : (testKind? s).getD s.prod = "give_stmt")
+    (expr : s.kids.find? (·.prod == "expr") = some e) : RowCall s e :=
+  .given (kind_of kind (by decide) (by decide)).1 expr
 
-theorem make_update {u : String × Tree} {nm : String → String} {result site ver : String}
-    {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ} (kind : (testKind? s).getD s.prod = "set_stmt")
-    (expr : s.kids.find? (·.prod == "expr") = some e) (h : declaredCall? prm sp src caller e = some dc)
-    (is : updatedBy? prm src caller s = some u)
-    (given : updateActs rd fuel dc u.1 u.2 nm result site ver = some (acts, info, write))
-    (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y) :
-    ∃ dc, Making prm sp src caller s dc ∧ ReadBy prm src caller rd fuel s dc acts info :=
-  have kind := (kind_of kind (by decide) (by decide)).1
-  ⟨dc, ⟨e, .assigned kind expr, h⟩, .inr ⟨u, nm, result, site, ver, write, kind, is, given, names⟩⟩
+theorem call_alone {c : Tree} {rest : List Tree} (kind : (testKind? s).getD s.prod = "expr_stmt")
+    (kids : s.kids = c :: rest) : RowCall s (.node "expr" [c]) :=
+  .alone (kind_of kind (by decide) (by decide)).1 kids
 
-theorem make_given (kind : (testKind? s).getD s.prod = "give_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
-    (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc :=
-  ⟨⟨e, .given (kind_of kind (by decide) (by decide)).1 expr, h⟩, no_update kind (by decide)⟩
+theorem call_returned (kind : (testKind? s).getD s.prod = "return_stmt")
+    (exprs : s.kids.filter (·.prod == "expr") = [e]) : RowCall s e :=
+  .returned (kind_of kind (by decide) (by decide)).1 exprs
 
-theorem make_alone {c : Tree} {rest : List Tree} (kind : (testKind? s).getD s.prod = "expr_stmt")
-    (kids : s.kids = c :: rest) (h : declaredCall? prm sp src caller (.node "expr" [c]) = some dc) : Placing prm sp src caller s dc :=
-  ⟨⟨_, .alone (kind_of kind (by decide) (by decide)).1 kids, h⟩, no_update kind (by decide)⟩
-
-theorem make_returned (kind : (testKind? s).getD s.prod = "return_stmt")
-    (exprs : s.kids.filter (·.prod == "expr") = [e]) (h : declaredCall? prm sp src caller e = some dc) :
-    Placing prm sp src caller s dc :=
-  ⟨⟨e, .returned (kind_of kind (by decide) (by decide)).1 exprs, h⟩, no_update kind (by decide)⟩
-
-/-- The expression a test dispatches on is one the statement's row evaluates. -/
-theorem tested_call {k : String} {e : Tree} (kind : (testKind? s).getD s.prod = k)
-    (test : k = "if_stmt" ∨ k = "match_stmt")
+theorem call_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : k = "if_stmt" ∨ k = "match_stmt")
     (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e) : RowCall s e := by
   cases form : valueForm? s with
   | some v =>
@@ -345,10 +319,70 @@ theorem tested_call {k : String} {e : Tree} (kind : (testKind? s).getD s.prod = 
     · have kind : s.prod = k := kind
       exact test.elim (fun is => .inl (kind.trans is)) fun is => .inr (.inl (kind.trans is))
 
+end Evaluating
+
+/-! Where the edges find a call of a declared function, the statement's row
+evaluates it. -/
+
+section Making
+
+variable {e : Tree} {dc : DeclaredCall σ}
+
+theorem make_tuple (kind : (testKind? s).getD s.prod = "let_stmt")
+    (tuple : (formOf s).any (·.2 == "tuple") = true)
+    (h : ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src caller (.node "expr" [c])) = some dc) :
+    Placing prm sp src caller s dc := by
+  obtain ⟨c, found, h⟩ := Option.bind_eq_some_iff.1 h
+  exact ⟨⟨_, call_tuple kind tuple found, h⟩, no_update kind (by decide)⟩
+
+theorem make_passed (kind : (testKind? s).getD s.prod = "let_stmt") (pass : propagated? s = some e)
+    (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc :=
+  ⟨⟨e, call_passed kind pass, h⟩, no_update kind (by decide)⟩
+
+theorem make_bound (kind : (testKind? s).getD s.prod = "let_stmt")
+    (found : ((s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun n => n.kids.find? (·.prod == "expr")) = some e)
+    (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc :=
+  ⟨⟨e, call_bound kind found, h⟩, no_update kind (by decide)⟩
+
+theorem make_assigned (kind : (testKind? s).getD s.prod = "set_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
+    (h : declaredCall? prm sp src caller e = some dc) (none_ : updatedBy? prm src caller s = none) : Placing prm sp src caller s dc :=
+  ⟨⟨e, call_assigned kind expr, h⟩, fun _ => none_⟩
+
+private theorem argument_names (pt : SourcePt) (x y : String)
+    (eq : s!"{pt.pos}.{pt.phase} {s!"argument {x}"}" = s!"{pt.pos}.{pt.phase} {s!"argument {y}"}") : x = y := by
+  have chars := congrArg String.toList eq
+  simp only [String.toList_append, List.append_cancel_left_eq] at chars
+  change ("argument " ++ x).toList = ("argument " ++ y).toList at chars
+  rw [String.toList_append, String.toList_append, List.append_cancel_left_eq] at chars
+  exact String.toList_injective chars
+
+theorem make_update {u : String × Tree} {nm : String → String} {result site ver : String}
+    {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ} (kind : (testKind? s).getD s.prod = "set_stmt")
+    (expr : s.kids.find? (·.prod == "expr") = some e) (h : declaredCall? prm sp src caller e = some dc)
+    (is : updatedBy? prm src caller s = some u)
+    (given : updateActs rd fuel dc u.1 u.2 nm result site ver = some (acts, info, write))
+    (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y) :
+    ∃ dc, Making prm sp src caller s dc ∧ ReadBy prm src caller rd fuel s dc acts info :=
+  ⟨dc, ⟨e, call_assigned kind expr, h⟩, .inr ⟨u, nm, result, site, ver, write,
+    (kind_of kind (by decide) (by decide)).1, is, given, names⟩⟩
+
+theorem make_given (kind : (testKind? s).getD s.prod = "give_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
+    (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc :=
+  ⟨⟨e, call_given kind expr, h⟩, no_update kind (by decide)⟩
+
+theorem make_alone {c : Tree} {rest : List Tree} (kind : (testKind? s).getD s.prod = "expr_stmt")
+    (kids : s.kids = c :: rest) (h : declaredCall? prm sp src caller (.node "expr" [c]) = some dc) : Placing prm sp src caller s dc :=
+  ⟨⟨_, call_alone kind kids, h⟩, no_update kind (by decide)⟩
+
+theorem make_returned (kind : (testKind? s).getD s.prod = "return_stmt")
+    (exprs : s.kids.filter (·.prod == "expr") = [e]) (h : declaredCall? prm sp src caller e = some dc) :
+    Placing prm sp src caller s dc :=
+  ⟨⟨e, call_returned kind exprs, h⟩, no_update kind (by decide)⟩
+
 theorem make_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : k = "if_stmt" ∨ k = "match_stmt")
     (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e)
     (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc :=
-  ⟨⟨e, tested_call kind test expr, h⟩, no_update kind (by rcases test with rfl | rfl <;> decide)⟩
+  ⟨⟨e, call_tested kind test expr, h⟩, no_update kind (by rcases test with rfl | rfl <;> decide)⟩
 
 end Making
 

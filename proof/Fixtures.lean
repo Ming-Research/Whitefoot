@@ -87,6 +87,8 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.AccumulatedForms
+import Fixtures.CalleeCover
 import Fixtures.MemberCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
@@ -97,6 +99,7 @@ import Fixtures.SiteCertificates
 import Fixtures.SiteComparisons
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
+import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.SharedOffsets
 import Fixtures.OverlapStall
@@ -146,7 +149,6 @@ import Fixtures.Interface
 import Fixtures.OverlapOracle
 import Fixtures.LaunchArguments
 import Fixtures.LaunchPlaces
-import Fixtures.LaunchReferences
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
@@ -359,6 +361,7 @@ import Fixtures.OwnershipHostCornersTesting
 import Fixtures.HostCallRealizes
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.ObjectStates
 import Fixtures.EntryArguments
 import Fixtures.EntryStartTesting
 import Fixtures.SiteViews
@@ -491,3 +494,4 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.RootKeys

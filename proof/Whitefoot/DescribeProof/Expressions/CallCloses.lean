@@ -208,7 +208,7 @@ theorem call_shut {e : Tree} (one : s.prod = "let_stmt" → (among letParts s.ki
     cases h : s.kids.find? (·.prod == "place") with
     | none => rfl
     | some p => exact (CallShape.no_place is one h at_).elim
-  · obtain rfl := rowCall_same one (tested_call is (.inr rfl) expr) at_
+  · obtain rfl := rowCall_same one (call_tested is (.inr rfl) expr) at_
     exact some_
 
 /-- No edge from the row of a start opens a state. -/
