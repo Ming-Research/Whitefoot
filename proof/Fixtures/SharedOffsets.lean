@@ -142,7 +142,7 @@ def copySlots : Option Bool := do
   let .one other ← concretize siteCells (fun _ => i) st f.act q.place | none
   guard (other == a.below (Layout.slotPath 0) && apart p.place q.place)
   guard (!apart slots p.place && apart slots q.place)
-  guard (apart (p.place.take 0) empty && apart (q.place.take 0) empty)
+  guard (!apart (p.place.take 0) empty && apart (q.place.take 0) empty)
   return x == b.below (Layout.slotPath 0) && y == a.below (Layout.slotPath 1) &&
     (Query.apart ps.1 ps.2).holds siteCells v st f.act
 
