@@ -574,33 +574,29 @@ the state the statement works on, with the binding's own. -/
 def openedAt (c : SPos) (x : String) : String × String :=
   (referentName (binderName x (c ++ [0])), binderName x (c ++ [0]))
 
-private theorem binds_all {sp : SourceStateParams σ} {rd : ActReads σ} {nm : Nat → String → String}
-    (ts : List (String × Tree)) (pos : SPos) (i : Nat) {acts : List (Act σ)}
-    (made : stateBinds sp rd nm (((ts.map (·.2)).zip
-      (ts.map fun t => (t.1, binderName t.1 (pos ++ [0])))).zipIdx i) = some acts) :
-    opensOf acts = ts.map fun t => openedAt pos t.1 := by
-  induction ts generalizing i acts with
-  | nil =>
-    simp [stateBinds] at made
-    subst acts
+/-- Each target contributes its state root and the binding that names it. -/
+theorem binds_open {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String} :
+    ∀ (l : List ((Tree × String × String) × Nat)) {acts : List (Act σ)}, stateBinds sp rd tag l = some acts →
+      opensOf acts = (l.map Prod.fst).map fun y => (referentName y.2.2, y.2.2)
+  | [], _, h => by
+    rw [stateBinds] at h
+    obtain rfl := Option.some.inj h
     rfl
-  | cons t ts ih =>
-    obtain ⟨x, target⟩ := t
-    simp only [List.map_cons, List.zip_cons_cons, List.zipIdx_cons] at made
-    rw [stateBinds] at made
-    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
-    obtain ⟨more, rest, made⟩ := Option.bind_eq_some_iff.1 made
-    cases made
-    rw [opensOf_append, ih _ rest]
-    simp [opensOf, openedAt, referentBinding_referentName]
+  | ((target, x, binder), i) :: rest, _, h => by
+    rw [stateBinds] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain rfl := Option.some.inj h
+    rw [opensOf_append, binds_open rest hr]
+    simp [opensOf, referentBinding_referentName]
 
 theorem stmtEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s : Tree} {rd : ActReads σ}
     {fuel : Nat} (phase : pt.phase = 0) (kind : s.prod = "atomic_stmt") :
     ∀ e ∈ stmtEdges prm sp src f pt s rd fuel,
-      e.opens = ((atomicTargets s).map fun t => openedAt pt.pos t.1) ∧ e.exit = none := by
+      e.opens = (atomicTargets s).map (fun t => openedAt pt.pos t.1) ∧ e.exit = none := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at phase ⊢
   subst phase
@@ -608,20 +604,19 @@ theorem stmtEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
   intro e he
   simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte] at he
   split at he
-  · rename_i b bs handles binds gs entry _ read made guarded _
+  · rename_i b bs handles binds gs entry _ read made guard_ _
     obtain ⟨opens, exit⟩ := mkEdge_opens e he
-    have quiet : Closed gs := by
-      split at guarded
-      · obtain ⟨⟨_, _⟩, found, eq⟩ := Option.map_eq_some_iff.1 guarded
-        cases eq
-        exact closed_append (closed_rootless (expr_rootless found)) (closed_cons rfl closed_nil)
-      · cases guarded
-        exact closed_nil
+    have closed : Closed gs := by
+      refine gives_use (Q := Closed) guard_ ?_
+      split
+      · exact gives_map (Q := fun x => Closed x.1) (fun ⟨_, _⟩ found => closed_rootless (expr_rootless found))
+          fun ⟨_, _⟩ h => closed_append h (closed_cons rfl closed_nil)
+      · exact gives_some closed_nil
     refine ⟨?_, exit⟩
-    rw [opens, opensOf_append, opensOf_append,
-      opensOf_closed (closed_rootless (RootTypes.reads_rootless _ read)), List.nil_append,
-      opensOf_closed quiet, List.append_nil]
-    exact binds_all (atomicTargets s) pos 0 made
+    rw [opens, opensOf_append, opensOf_append, opensOf_closed (closed_rootless (RootTypes.reads_rootless _ read)),
+      List.nil_append, opensOf_closed closed, List.append_nil, binds_open _ made, List.zipIdx_map_fst,
+      atomicBindings, List.zip_map', List.map_map]
+    rfl
   · cases he
 
 /-- The first edge opens one root per binding in source order. -/

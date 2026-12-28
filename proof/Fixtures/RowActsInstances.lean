@@ -249,7 +249,7 @@ def tests : List Tested := carried.filterMap tested
 -- so the store has the same contents in another order.
 #guard tests.any fun t => t.value && !t.sameList
 
-/-- What `OthersKeep.guarded` says at one machine of the object the started
+/-- What `GuardedStates` says at one machine of the object the started
 context waits for: none where the context does not wait or another strand holds
 the object; else the integer its state is there, and whether the state, with
 `content` read in its place, is a value of the type the statement's act names

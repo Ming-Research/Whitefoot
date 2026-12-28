@@ -285,7 +285,7 @@ theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
 
 /-- Updating the record once per binding preserves earlier updates at other
 names. Repeated names agree because each is checked against the same place map. -/
-private theorem opened_many {store : Store} {act : ActId} {place : String → Option Place}
+theorem opened_many {store : Store} {act : ActId} {place : String → Option Place}
     {pairs : List (String × String)}
     (bound : ∀ r ∈ pairs, ∃ q, referredPlace store act r.2 = some q ∧ place r.1 = some q)
     (os : List (String × Place)) (y : String) :

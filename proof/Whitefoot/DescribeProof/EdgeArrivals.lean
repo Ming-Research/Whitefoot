@@ -128,9 +128,8 @@ theorem closed_row {w : Witness R} {permits : HostPermits} (h : DescribePremises
   have atomicKind : s0.stmt.prod = "atomic_stmt" := Option.some.inj kind
   rcases here.row row ordinary with at_ | ⟨header, _⟩
   · rw [at_] at row
-    obtain ⟨_, _, ⟨_, _, _, _, o, hd, next, control, _⟩, _⟩ :=
-      Began.binds_ran here.reach_plain (Began.atomicRow_binds here.fn_ here.caller here.stands atomicKind phase)
-        row (fun o hd next eq => absurd eq (other o hd next))
+    obtain ⟨_, ⟨o, hd, next, control, _⟩, _⟩ :=
+      Began.binds_ran here.reach_plain (Began.atomicRow_binds here.fn_ here.caller here.stands atomicKind phase) row
     exact other o hd next control
   · omega
 
