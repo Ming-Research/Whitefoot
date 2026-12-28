@@ -81,7 +81,7 @@ theorem began_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
   obtain ⟨some_, all, here⟩ := H.listed h.accepts h.reads
   obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ some_
   obtain ⟨xs, v, ty, site, ys, plain, acts⟩ := symEdges_opens stands zero kind targets e he
-  obtain ⟨taken, begins, transfer⟩ := all e he
+  obtain ⟨taken, begins, _, transfer⟩ := all e he
   obtain ⟨after, eq⟩ := begins.1 (xs ++ [.atomic (rootOf g.point.pos x) v ty site]) ys
     (by rw [acts]; simp only [List.append_assoc, List.cons_append, List.nil_append])
     (Formed.plain_append plain (Formed.plain_cons rfl Formed.plain_nil))
@@ -325,7 +325,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     rfl
   have here : b ∈ fnPositions fn := mem_bodyPositions stands
   -- The state the edge leaves from, and the type of its root.
-  obtain ⟨taken, begins, transfer⟩ := all e he
+  obtain ⟨taken, begins, _, transfer⟩ := all e he
   obtain ⟨pre, left, acts⟩ := first.acts
   rw [begins.2 first.passed, acts] at transfer
   have formed := H.formed _ transfer
