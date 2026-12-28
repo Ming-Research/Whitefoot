@@ -50,9 +50,9 @@ theorem NamedValue.heldWithin (laws : StateLaws σ) {ref : String} {t : RefTarge
     (named : NamedValue S v a (S.canon ref)) (known : S.placesKnown (S.canon ref) = true)
     (refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true)
     (one : (S.targetsOf S.nodes.length (S.canon ref)).filter (RefTarget.selected v (evalAll σ v S)) = [t])
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) :
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) (ordinary : t.entriesLength = false) :
     heldWithin σ S v t ref = true :=
-  (named known refer t one g content).heldWithin laws content
+  (named known refer t one g content).heldWithin laws content ordinary
 
 theorem NamedValue.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (q : Quiet S T) (keeps : KeepsInputs S v w) (took : w.took = v.took) (place : w.place = v.place)

@@ -30,7 +30,8 @@ theorem NamedWith.source_within (laws : StateLaws σ) {S : State σ} (wf : S.Wel
     (refer : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true)
     (one : (S.targetsOf S.nodes.length (S.canon x)).filter (RefTarget.selected v (evalAll σ v S)) = [parent])
     (content : contentIn (evalAll σ v S) (S.canon x) = some g)
-    (root : parent.root = t.root) (path : State.onTargetPath t parent = true) :
+    (root : parent.root = t.root) (path : State.onTargetPath t parent = true)
+    (ordinary : t.entriesLength = false) :
     heldWithin σ S v t (t.capture.source (S.canon ref)) = true := by
   rw [source]
   have value : NamedValue S v a (S.canon x) := by
@@ -50,7 +51,7 @@ theorem NamedWith.source_within (laws : StateLaws σ) {S : State σ} (wf : S.Wel
     simp only [State.onTargetPath, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
       List.contains_iff_mem] at path ok ⊢
     exact ⟨ok.1.trans path.1, fun l h => path.2 l (ok.2 l h)⟩
-  exact NamedReference.heldWithin (a := a) laws ⟨ev, ver, names.weaken inc (fun _ h => h)⟩ content
+  exact NamedReference.heldWithin (a := a) laws ⟨ev, ver, names.weaken inc (fun _ h => h)⟩ content ordinary
 
 /-- Both kinds of edge supply the names at the end of the actual
 prefix. The argument acts precede a call. Only the listed continuation

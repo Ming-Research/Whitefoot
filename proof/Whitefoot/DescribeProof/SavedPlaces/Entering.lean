@@ -32,15 +32,16 @@ def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
       (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
 
 /-- A write needs a witness on the selected arm. A location from
-another arm at the same offset cannot justify a payload write. -/
+another arm at the same offset cannot justify a payload write, and the length of
+selected entries is no place a write has. -/
 theorem NamedReference.heldWithin (laws : StateLaws σ) {ref : String} {t : RefTarget} {g : Held}
     (n : NamedReference E v a (E.canon ref) t.root g (E.locationsOf t (E.canon ref)))
-    (value : contentIn (evalAll σ v E) (E.canon ref) = some g) :
+    (value : contentIn (evalAll σ v E) (E.canon ref) = some g) (ordinary : t.entriesLength = false) :
     Kernel.heldWithin σ E v t ref = true := by
   obtain ⟨ev, ver, named⟩ := n
   unfold Kernel.heldWithin
   dsimp only [State.writeSource, State.rangeSource]
-  rw [ver, Option.any_some, value]
+  rw [ver, Option.any_some, value, ordinary]
   exact named.within laws (E.canon ref) List.mem_cons_self
 
 /-- The assertion at a point of a run. Only a reference actually held
