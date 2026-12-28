@@ -1771,6 +1771,7 @@ import Whitefoot.DescribeProof.Expressions.WaitingEdge
 import Whitefoot.DescribeProof.Expressions.WaitingLookup
 import Whitefoot.DescribeProof.Expressions.WaitingMachine
 import Whitefoot.DescribeProof.Expressions.WaitingOperands
+import Whitefoot.DescribeProof.Expressions.WaitingRecords
 import Whitefoot.DescribeProof.Expressions.WaitingStore
 import Whitefoot.DescribeProof.Expressions.WaitingTransfer
 import Whitefoot.DescribeProof.Expressions.WaitingCuts
