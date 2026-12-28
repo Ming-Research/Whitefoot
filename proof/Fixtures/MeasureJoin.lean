@@ -81,12 +81,16 @@ private def slotZero (value : Option Held) : Option Owned := do
   guard (secondCaseTyped arr ty && lengthOf? ty arr == some 4)
   arr.at? [Layout.slots, 0]
 
-private def seen (src : Source) (sym : SrcCode secondCaseStateSetting) (k : FactsCarry) : Option Seen := do
-  let [(s, f)] := readyOf k.prev | none
+-- What the arrival of the step from `before` finds. A machine whose step
+-- arrives nowhere gives nothing.
+private def seen (src : Source) (sym : SrcCode secondCaseStateSetting) (before : Machine SourcePt)
+    (k : FactsCarry) : Option Seen := do
+  let [arrival] := stepArrivals before k.prev | none
+  let (s, f) := (arrival.strand, arrival.frame)
   let (place, root) ← match f.point.fn, f.point.pos, f.point.phase with
     | "fill", [0], 0 => some ("entry", referentName "values")
     | "fill", [0], 2 => some ("header", referentName "values")
-    | "fill", [3], _ => some ("join", referentName "values")
+    | "fill", [3], _ => (sym.joinOf f.point).map fun _ => ("join", referentName "values")
     | "main", [3], 0 => some ("return", binderName "values" [0])
     | _, _, _ => none
   let st ← stateAt sym secondCaseDerives (SPt.of f.point)
@@ -107,7 +111,7 @@ private def composed (base : Nat) (kept : Bool) : Option (List Seen) := do
   let start := factsStart { SecondCaseWalk.spec sym with src := src } m
   let (last, found) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
-    (after, xs ++ (seen src sym after).toList)) (start, [])
+    (after, xs ++ (seen src sym k.prev after).toList)) (start, [])
   guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
   return found
 
@@ -118,6 +122,22 @@ private def path (written atJoin : Nat) : List Seen :=
   [⟨"entry", u64V 0, u64V 0⟩, ⟨"header", u64V 0, u64V 0⟩] ++
     List.replicate 4 ⟨"header", u64V written, u64V 0⟩ ++ [⟨"join", u64V atJoin, u64V 0⟩]
 
+private def visited (base : Nat) (kept : Bool) : Option (List (String × List Nat × Nat × Bool × Bool)) := do
+  let src ← source base kept
+  let code : SourceCodeK := { source := src, params := secondCaseParams }
+  let sym := srcCode secondCaseParams
+    { secondCaseStateParams src with localInvariant := localRead secondCaseParams src } src
+  let ms := FirstCaseProbe.picked code {} 100 (Machine.start code)
+  return (ms.zip (ms.drop 1)).flatMap fun (m, m') => (stepArrivals m m').map fun a =>
+    (a.frame.point.fn, a.frame.point.pos, a.frame.point.phase, (sym.joinOf a.frame.point).isSome,
+      (stateAt sym secondCaseDerives (SPt.of a.frame.point)).isSome)
+private def shown (x : Option (List Seen)) : Option (List (String × List Nat × List Nat)) :=
+  let digits := fun (o : Owned) => (List.range 12).filter fun n => o == u64V n
+  x.map (·.map fun y => (y.place, digits y.now, digits y.measured))
+#eval visited 3 true
+#eval shown (composed 3 true)
+#eval shown (composed 4 true)
+#eval shown (composed 3 false)
 #guard composed 3 true == some (path 3 9 ++ [⟨"return", u64V 9, u64V 9⟩])
 #guard composed 4 true == some (path 4 4 ++ [⟨"return", u64V 4, u64V 4⟩])
 -- Without the clause nothing measures main's array.
