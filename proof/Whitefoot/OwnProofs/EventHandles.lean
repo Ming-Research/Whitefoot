@@ -23,19 +23,19 @@ open RowShape
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The typed handles the event `e` after `pre` hands on. -/
-abbrev Handed (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) : List (ObjId × Ty) :=
+abbrev Handed (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) : List (ObjId × ObjKind × Ty) :=
   handlesHandedOn d.widths d.context d.R.prog (d.captures pre).input d.snapshot (RowEvent.accesses d.events) d.ctl
     pre.length (d.captures pre).accesses e
 
 /-- The typed handles the accesses of the event `e` after `pre` found. -/
-abbrev FoundBy (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) : List (ObjId × Ty) :=
+abbrev FoundBy (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) : List (ObjId × ObjKind × Ty) :=
   handlesFound d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
     (d.captures pre).accesses e
 
 /-! ## The values of operands -/
 
 section Found
-variable {d : RowRun C P Ty} {H : List (ObjId × Ty)} {pre : List (Ev Ty)}
+variable {d : RowRun C P Ty} {H : List (ObjId × ObjKind × Ty)} {pre : List (Ev Ty)}
 
 theorem Founds.left {left A B : List (SAccess Ty)} (h : Founds d H pre left (A ++ B)) : Founds d H pre left A :=
   fun i sa hi => h i sa (by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hi).1]; exact hi)
@@ -95,7 +95,7 @@ end Found
 
 /-! ## The writes of an event -/
 
-variable {d : RowContext C P Ty} {H : List (ObjId × Ty)} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+variable {d : RowContext C P Ty} {H : List (ObjId × ObjKind × Ty)} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
   {prior : List RowEvent}
 
 /-- A name the body does not declare has no type. -/
@@ -118,7 +118,7 @@ theorem lit_bare (S : Here d pre e post s prior) (plain : literalsWithoutHandles
 /-- What an access that writes may leave: at a written place, only handles of
 the list at the place's type; in a binding, at the type its function gives it;
 or no handle. -/
-def Takes (d : RowContext C P Ty) (H : List (ObjId × Ty)) (pre : List (Ev Ty)) (sa : SAccess Ty) (h : Held) :
+def Takes (d : RowContext C P Ty) (H : List (ObjId × ObjKind × Ty)) (pre : List (Ev Ty)) (sa : SAccess Ty) (h : Held) :
     Prop :=
   (∃ p, sa.place = some p ∧ RowEditEvents.Kept d.context (d.captures pre).input p ∧
     sa.locs = resolve (d.captures pre).input p ∧ ∀ t, d.b.placeTy d.R.tc p = some t → GoodHeld d.R.tc H t h) ∨
@@ -661,6 +661,27 @@ theorem event_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandl
   | atomicBegin x h g =>
     have no := List.any_eq_false.mp S.before.noBegin _ S.mem
     exact (no rfl).elim
+  | decide h claim =>
+    cases claim with
+    | false => exact (event_quiet S typed once sound rfl kept cut').1
+    | true =>
+      refine (event_sound S typed once sound
+        (L := resolveAccesses d.widths d.context (d.captures pre).input h ++
+          [⟨.read, resolve (d.captures pre).input h, false, some h, none⟩])
+        (W := [⟨.write, [], false, none, some (.word h true)⟩]) (by simp [evAccesses])
+        (RowOwners.noWrites_append.mpr ⟨RowOwners.noWrites_resolve _ _ _, fun z hz => by
+          rw [List.mem_singleton.mp hz]
+          exact fun h => nomatch h⟩)
+        (fun sa h => by
+          cases List.mem_singleton.mp h
+          rfl) kept (fun _ _ i sa w v hi hw leaves _ => ?_) cut').1
+      obtain ⟨rfl, rfl⟩ := at_one hi
+      obtain rfl : Written.word (d.context.body.wordTy d.context.tc h) = w := by simpa [evWrites] using hw
+      -- what a claim leaves in the word holds no handle
+      refine .inr (.inr fun u eq => ?_)
+      subst eq
+      simp only [Written.leaves, Bool.and_eq_true, Bool.not_eq_true'] at leaves
+      exact bare_of_handles (HandleCount.no_handles leaves.2)
   | close x _ =>
     refine (event_sound S typed once sound (L := []) (W := [bindWrite x]) rfl
       (fun _ h => nomatch h) (fun _ h => by rw [List.mem_singleton.mp h]; rfl) kept
