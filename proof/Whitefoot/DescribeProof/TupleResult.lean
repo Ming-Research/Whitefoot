@@ -194,7 +194,7 @@ theorem Stands.read (laws : StateLaws σ) (S : Stands hist act T b t prior) (pla
       rfl
     have off : ¬ (SPath.canonical [.field r] T.canon).isEmpty = true := Bool.false_ne_true
     have reach : (Owned.agg false 0 ps).partAt [k] = true := rfl
-    rw [placeUnder_eq, cover.2.1, S.own tmp plain, at_]
+    rw [ValueActs.placeUnder_eq, cover.2.1, S.own tmp plain, at_]
     dsimp only
     rw [projection]
     dsimp only
@@ -230,7 +230,8 @@ theorem Stands.read (laws : StateLaws σ) (S : Stands hist act T b t prior) (pla
     rw [Option.some.inj (top.symm.trans typed), leads] at way
     have is : g = el := (Option.some.inj (ht.symm.trans made)).trans (Option.some.inj way).symm
     rw [Option.some.inj (hg.symm.trans content), is]
-    exact typedHeld_of_typed laws (version_holds laws cov none_ at_ has leads (places _ cov) got).2.1
+    exact typedHeld_of_typed laws (version_holds laws cov none_ at_ has
+      (show pathTy σ ty (SPath.canonical [.field r] T.canon) = some el from leads) (places _ cov) got).2.1
 
 /-- The acts that bind one field of the list at `tmp`. -/
 def fieldActs (tmp : String) (val new root : String → String) : String × String → List (Act σ) := fun (r, x) =>
@@ -244,6 +245,11 @@ variable {val new root : String → String}
 private theorem same_trans {a b c : ArrivalAt σ} (h : a.sameBut b) (h' : b.sameBut c) : a.sameBut c :=
   ⟨h'.1.trans h.1, h'.2.1.trans h.2.1, h'.2.2.1.trans h.2.2.1,
     fun x ty k at_ => (h.2.2.2 x ty k at_).trans (h'.2.2.2 x ty k at_)⟩
+
+/-- Binding an owned value changes nothing the comparison leaves out. -/
+private theorem same_bound {b : ArrivalAt σ} {x : String} {h : Option Held} {past : σ.History} :
+    b.sameBut { b with store := b.store.setRoot (.binding act x) h, history := past } :=
+  ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants (p := Place.binding act x) (h := h) rfl rfl⟩
 
 /-- Every field in turn: the arrival ends with the results at their bindings,
 and its trace with the machine's writes of them. -/
@@ -308,8 +314,7 @@ theorem Stands.fields (laws : StateLaws σ) (trace : ReadsTrace σ hist) (plain 
         (fun z mem => each z (List.mem_cons_of_mem _ mem)) es kinds
       rw [eq, State.applyAll_append, ConsumeKeeps.append_cons_toArray]
       refine ⟨b', out, (took1.append took2).append took, S',
-        same_trans ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants (s := b.store) (p := Place.binding act (root x))
-          (h := some (.owned u)) rfl rfl⟩ alike, stored, fun y mem => ?_⟩
+        same_trans same_bound alike, stored, fun y mem => ?_⟩
       rcases roots y mem with ⟨y', mem', is⟩ | named
       · obtain ⟨_, _, _, now, _⟩ := declare_state second
         have mem' : y' ∈ (root x, new x) :: (T.perform (.read (val x) tmp [.field r])).roots.filter (·.1 != root x) :=
@@ -439,8 +444,7 @@ theorem tuple_taken (laws : StateLaws σ) (trace : ReadsTrace σ hist) {st : Sta
   rw [firsts] at took' S' roots
   rw [targets, seconds] at stored
   refine ⟨b, out, took.append (xs := [_]) took', S',
-    same_trans ⟨rfl, rfl, rfl, OwnWriteTaken.kept_constants (s := a.store) (p := Place.binding act tmp)
-      (h := some (.owned (.agg false 0 (Parts.ofList (rs.map some))))) rfl rfl⟩ alike, stored, fun y mem => ?_⟩
+    same_trans same_bound alike, stored, fun y mem => ?_⟩
   rcases roots y mem with ⟨y', mem', is⟩ | named
   · obtain ⟨_, _, _, now, _⟩ := declare_state decl
     have mem' : y' ∈ (tmp, whole) :: S0.roots.filter (·.1 != tmp) := Eq.mp (congrArg (y' ∈ ·) now) mem'
