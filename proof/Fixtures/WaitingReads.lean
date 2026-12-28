@@ -13,6 +13,13 @@ open Kernel Kernel.DescribeProof
 example : ∀ (R : Reader) src, R.Reads src → GuardPositions (R.source src) :=
   guardPositions_of_reads
 
+example (places : PlacesStep) (forms : ReferencesForm)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
+    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
+    EveryDescribed GuardsTake :=
+  guards_of_reads places forms covered formed typed ways selects refs led keys others
+
 -- The two occurrences spell the same expression. Only their positions
 -- differ. This probes the parsed tree, independently of type acceptance.
 private def sameSpelling : Option (Bool × Bool × Bool × Bool) := do

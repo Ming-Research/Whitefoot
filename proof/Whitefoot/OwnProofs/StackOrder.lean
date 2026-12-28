@@ -2533,7 +2533,7 @@ theorem entry_accessible {m : Machine P} {K : Machine P → Prop} (h : R.Reached
       intro v hv
       exact refs _ _ (ov_root?_mem hv)
     | _ => exact refs
-  exact Before.accessible (place_of ((formed.closed act).path (Le.refl act) l.known) hit)
+  exact place_of ((formed.closed act).path (Le.refl act) l.known) hit
 
 /-- Moving an object's contents at the end of its life cannot install a
 reference without a binding event. -/

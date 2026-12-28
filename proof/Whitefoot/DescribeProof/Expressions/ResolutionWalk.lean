@@ -76,6 +76,23 @@ theorem resolution_prefix (d : RowPart C P Ty) (headers : HeadersMatchTheirState
     change u.get? (Place.binding d.f.act x) = some h
     rwa [same, ← at_]
 
+/-- Separate the state binding written by the begin from roots preserved
+by the steps while the strand waits. -/
+theorem resolution_unchanged (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
+    {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n p guard])
+    {row : Row P} {s t : Store} {es : List RowEvent}
+    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s es)
+    (bound : (RowEvent.accesses es).length ≤ (resolveAccesses d.widths d.context d.input p).length)
+    (unheld : d.st.reach.holding = []) {z : Root}
+    (kept : StrandLocal.SameOn (fun r => StrandLocal.Readable d.f.act.1 [] r ∧ r ≠ z) d.m.store t)
+    (apart : ∀ a ∈ RowEvent.accesses es, a.place.root ≠ z) :
+    ∀ a ∈ RowEvent.accesses es, t.get? a.place = d.m.store.get? a.place := by
+  intro a mem
+  have readable := ((resolution_prefix d headers named states only path bound).2 a mem).2.1 unheld
+  exact kept.get? a.place.path ⟨readable, apart a mem⟩
+
 variable {m : Machine SourcePt} {act : ActId} {t : Store}
 
 /-- Transfer only successful lookups. In particular, this does not
