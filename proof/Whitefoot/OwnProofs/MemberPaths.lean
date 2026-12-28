@@ -1,0 +1,148 @@
+import Whitefoot.OwnProofs.MemberTails
+import Whitefoot.OwnProofs.MemberOrder
+import Whitefoot.OwnProofs.MemberClock
+import Whitefoot.ConcurrencyProof.MemberRestrict
+
+/-!
+# From individual simulations to a run
+
+Fix the last machine and one numbering chosen for the path to it.
+A split step remembers its starting boundary. This lets the proof recover
+the other strands there even when the advancing strand has already made
+several shifts.
+-/
+
+namespace Kernel.InOrder
+
+open Numbering
+
+variable {C P Ty : Type} [Code C P] [PointReading P]
+  (R : Realized C P Ty) (extra : Extra) (last : Machine P)
+  (goes : Machine (Point P) → StepSource → Machine (Point P) → Prop)
+
+local notation "S" => run R (ofExtra extra) (order last) goes
+local notation "view" => project (ofExtra extra) R.nodeOf
+local notation "prefixOf" => StepPath (Timed R.code R.env extra) (Machine.start R.code)
+
+/-- The strand at an intermediate point has a count strictly inside
+one interval of the numbering. -/
+def Inside (u : Machine P) (v : Machine (Point P)) : Prop :=
+  u.ended = none ∧ ∃ s st f rest i,
+    (∃ before, (view u).strand? s = some before ∧ before.steps = boundary extra s i) ∧
+    v.strand? s = some st ∧ st.completed = false ∧ st.frames = f :: rest ∧
+    moving R f.point = true ∧ boundary extra s i < st.steps ∧
+    st.steps < boundary extra s (i + 1) ∧
+    ∀ t, t ≠ s → v.strand? t = (view u).strand? t
+
+def Position (v : Machine (Point P)) : Prop :=
+  ∃ u, prefixOf u ∧ Reaches R.code R.env u last ∧ (v = view u ∨ Inside R extra u v)
+
+/-- Local obligations for simulating one step and identifying each edge
+of its expansion. -/
+structure Simulation : Prop where
+  lift : ∀ u src w, prefixOf u → Timed R.code R.env extra u src w →
+    Reaches R.code R.env w last → (S).Passes (view u) (view w)
+  edge : ∀ v src w, goes v src w → (S).Steps v src w ∧ Position R extra last w
+
+private theorem originalPath {a b : Machine P} (p : StepPath (Timed R.code R.env extra) a b) :
+    Reaches R.code R.env a b := by
+  induction p with
+  | refl => exact .refl _
+  | step _ _ _ _ h _ ih => exact .step _ _ _ _ h.1 ih
+
+theorem Simulation.passes (sim : Simulation R extra last goes) {u : Machine P}
+    (p : prefixOf u) (endPath : Reaches R.code R.env u last) :
+    (S).Passes (Machine.start (S).code) (view u) := by
+  have walk : ∀ {a b}, StepPath (Timed R.code R.env extra) a b → prefixOf a →
+      Reaches R.code R.env b last → (S).Passes (view a) (view b) := by
+    intro a b path
+    induction path with
+    | refl => exact fun _ _ => .refl _
+    | step x y z src step tail ih =>
+      intro start finish
+      have suffixPath : Reaches R.code R.env y last := by
+        have append : ∀ {l r}, Reaches R.code R.env l r → Reaches R.code R.env r last →
+            Reaches R.code R.env l last := by
+          intro l r h
+          induction h with
+          | refl => exact id
+          | step _ _ _ _ head _ rest => exact fun h => .step _ _ _ _ head (rest h)
+        exact append (originalPath R extra tail) finish
+      have first := sim.lift x src y start step suffixPath
+      have rest := ih (start.tail step) finish
+      have join : ∀ {l r t}, StepPath goes l r → StepPath goes r t → StepPath goes l t := by
+        intro l r t h
+        induction h with
+        | refl => exact id
+        | step _ _ _ _ head _ more => exact fun h => .step _ _ _ _ head (more h)
+      exact join first rest
+  have lifted := walk p (.refl _) endPath
+  rw [project_start] at lifted
+  exact lifted
+
+theorem Simulation.position (sim : Simulation R extra last goes) (reach : prefixOf last)
+    {v : Machine (Point P)} (path : (S).Passes (Machine.start (S).code) v) :
+    Position R extra last v := by
+  have walk : ∀ {a b}, StepPath goes a b → Position R extra last a → Position R extra last b := by
+    intro a b h
+    induction h with
+    | refl => exact id
+    | step _ _ _ _ first _ ih => exact fun _ => ih (sim.edge _ _ _ first).2
+  exact walk path ⟨_, .refl _, originalPath R extra reach, .inl (project_start _ _ _).symm⟩
+
+omit [Code C P] [PointReading P] in
+private theorem presentOfMem {v : Machine (Point P)} {x : Strand (Point P)}
+    (mem : x ∈ v.strands) : ∃ st, v.strand? x.id = some st := by
+  unfold Machine.strand?
+  exact Option.isSome_iff_exists.mp (List.find?_isSome.mpr ⟨x, mem, by simp⟩)
+
+private theorem homes {u : Machine P} {v : Machine (Point P)}
+    (start : prefixOf u) (finish : Reaches R.code R.env u last)
+    (pos : v = view u ∨ Inside R extra u v) :
+    ∀ x ∈ v.strands, (order last).home x.id = x.id := by
+  intro x mem
+  have present : ∃ st, (view u).strand? x.id = some st := by
+    obtain ⟨y, found⟩ := presentOfMem (v := v) mem
+    rcases pos with rfl | ⟨_, s, st, f, rest, i, ⟨before, atStart, _⟩, _, _, _, _, _, _, others⟩
+    · exact ⟨_, found⟩
+    by_cases eq : x.id = s
+    · subst s
+      exact ⟨_, atStart⟩
+    · exact ⟨_, (others _ eq).symm.trans found⟩
+  obtain ⟨st, found⟩ := present
+  unfold project at found
+  rw [lookup] at found
+  apply home_present (StrandTrace.growth (originalPath R extra start) finish)
+  cases h : u.strand? x.id with
+  | none => rw [h] at found; cases found
+  | some t => exact ⟨t, h⟩
+
+/-- A calm machine is an actual boundary, including the last machine
+if the next step would take a site. -/
+theorem Simulation.boundaryAt (sim : Simulation R extra last goes) (reach : prefixOf last)
+    {v : Machine (Point P)} (path : (S).Passes (Machine.start (S).code) v) (calm : (S).Calm v) :
+    ∃ u, v = view u ∧ prefixOf u ∧ Reaches R.code R.env u last := by
+  obtain ⟨u, start, finish, eq | inside⟩ := sim.position reach path
+  · exact ⟨u, eq, start, finish⟩
+  obtain ⟨_, _, st, f, rest, _, _, found, _, top, moves, _⟩ := inside
+  exact False.elim (Bool.false_ne_true
+    ((calm st (List.mem_of_find?_eq_some found) f rest top).symm.trans moves))
+
+theorem Simulation.sound [DecidableEq Ty] (sim : Simulation R extra last goes)
+    (reach : prefixOf last) (limit : NoneTaken last)
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u) :
+    (S).Sound := by
+  refine ⟨⟨lawful last, idles R _ _ _, tailOrigins (R := R) (ofExtra extra) (order last) goes ?_⟩, ?_⟩
+  · intro v path calm
+    obtain ⟨u, eq, start, finish⟩ := sim.boundaryAt reach path calm
+    have real := originalPath R extra start
+    exact ⟨u, eq, real, rows u real (limit.before real finish)⟩
+  · intro v path
+    obtain ⟨u, start, finish, pos⟩ := sim.position reach path
+    refine ⟨⟨homes R extra last start finish pos, ?_⟩, fun src w h => (sim.edge v src w h).1⟩
+    rcases pos with rfl | ⟨live, s, st, f, rest, i, _, found, active, top, moves, lo, hi, others⟩
+    · exact .inl (calm_project R _ _ _ _)
+    · exact .inr (between_steps R _ _ extra u v (sim.passes start finish) live s st f rest
+        found active top ((idles R (ofExtra extra) (order last) goes).moves _ moves) i lo hi others)
+
+end Kernel.InOrder
