@@ -4850,12 +4850,12 @@ def StrictlyBefore {C P : Type} [Code C P] (c : C) (env : Env) (m u : Machine P)
 
 /-- The machines stepped from before `m` was reached and, where `now` holds,
 `m` itself. An arrival at `m` has only the former; a step from `m` needs both. -/
-def Passed {C P : Type} [Code C P] (c : C) (env : Env) (now : Prop) (m u : Machine P) : Prop :=
+def PassedBy {C P : Type} [Code C P] (c : C) (env : Env) (now : Prop) (m u : Machine P) : Prop :=
   StrictlyBefore c env m u ∨ (now ∧ u = m)
 
 /-- Every machine on a path from the start to `m`, `m` included. -/
 abbrev UpTo {C P : Type} [Code C P] (c : C) (env : Env) (m u : Machine P) : Prop :=
-  Passed c env True m u
+  PassedBy c env True m u
 
 theorem UpTo.of_path {C P : Type} [Code C P] {c : C} {env : Env} {m u : Machine P}
     (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u m) : UpTo c env m u := by

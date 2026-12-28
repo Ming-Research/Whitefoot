@@ -1110,7 +1110,7 @@ nodes and the edges crossed carry their valuations; its own row does so where
 `now` holds. `K` is known of it and of every machine before it, on every path.
 Nothing is asked of a later machine. -/
 def ReachedOver (R : Realized C P Ty) (now : Prop) (K : Machine P → Prop) (m : Machine P) : Prop :=
-  RealizesOn (Passed R.code R.env now m) (Crossed R.code R.env m) R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
+  RealizesOn (PassedBy R.code R.env now m) (Crossed R.code R.env m) R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
     K m ∧ Reaches R.code R.env (Machine.start R.code) m ∧
     constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧ R.Before K m ∧ R.EntryBody
 
