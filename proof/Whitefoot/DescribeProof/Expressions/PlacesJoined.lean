@@ -163,11 +163,20 @@ theorem base_uses {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel :
     {bs ls us form : List (Act σ)} {at1 : PlaceAt} {lo hi : String} {ty : σ.Ty} {made : RunSource}
     (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form) : UsesAt at1 (formTarget form) := by
   intro ref i tail through path
-  refine ⟨parts.forms.target, fun known => ?_⟩
-  suffices both : formTarget form ≠ [] ∧ ∀ t ∈ formTarget form, t ∈ at1.paths from both.2
   have steps : at1.path ≠ [] := by
     rw [path]
     exact List.cons_ne_nil _ _
+  refine ⟨parts.forms.target fun nowhere => ?_, fun known => ?_⟩
+  · obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
+    rcases ways with ⟨_, none_, _⟩ | ⟨_, ⟨_, _, place, _⟩ | ⟨_, _, _, _, _, _, place⟩ | ⟨_, _, below, _⟩⟩
+    · exact absurd none_ steps
+    · rw [place] at nowhere
+      cases nowhere
+    · rw [place] at nowhere
+      cases nowhere
+    · rw [below]
+      exact steps
+  suffices both : formTarget form ≠ [] ∧ ∀ t ∈ formTarget form, t ∈ at1.paths from both.2
   have by_root : ∀ r, at1.root = some r → (⟨.root r, at1.path⟩ : ActPath) ∈ at1.paths := by
     intro r root
     unfold PlaceAt.paths

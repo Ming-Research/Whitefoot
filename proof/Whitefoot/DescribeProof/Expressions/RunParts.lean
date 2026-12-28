@@ -100,10 +100,14 @@ theorem run_cases {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorr
 /-- The place the first of the acts that form a run uses, where it uses one. -/
 def formTarget (form : List (Act σ)) : List ActPath := (form.head?.bind Act.place?).toList
 
-/-- The acts that form a run use a place first. -/
+/-- The acts that form a run use a place first, but where they take a part of a whole run. -/
 theorem RunForm.target {rd : ActReads σ} {name : String} {run : RunBorrow} {made : RunSource} {lo hi : String}
-    {ty : σ.Ty} {form : List (Act σ)} (h : RunForm rd name run made lo hi ty form) : formTarget form ≠ [] := by
-  cases h <;> exact List.cons_ne_nil _ _
+    {ty : σ.Ty} {form : List (Act σ)} (h : RunForm rd name run made lo hi ty form)
+    (steps : made.place = none → made.below ≠ []) : formTarget form ≠ [] := by
+  cases h with
+  | known => exact List.cons_ne_nil _ _
+  | part _ none_ _ empty => exact absurd empty (steps none_)
+  | below => exact List.cons_ne_nil _ _
 
 /-- An act that only reads a place. -/
 def probe (p : ActPath) : Act σ :=
