@@ -388,7 +388,10 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
       result := res }) rfl before (f.origin, (m.counts f.origin).acts)
   obtain ⟨e, he, hw, v, root, mem⟩ := writeEntry_iff.mp hq
   obtain ⟨p, ⟨id, x, at_, lent⟩, cover⟩ := passed e he hw v root q mem
-  exact ⟨(StateRuns.top_frame reach run).1.symm.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
+  obtain ⟨rest, frames⟩ := run.2.2.2.2.2
+  have same := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f
+    (by rw [frames]; exact List.mem_cons_self)
+  exact ⟨same.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
 
 /-- The saved call as a fact of the induction over a run. -/
 private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.facts where

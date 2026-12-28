@@ -113,7 +113,7 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
     · refine one eq (.inl fun x mem => ⟨x, ?_, rfl⟩)
       rw [stack, below]
       exact List.mem_cons_of_mem _ mem
-  case call => exact one (call_strands hc) (.inr ⟨_, _, rfl, origin.symm, mode, owes, goes, call_unnumbered _, head rfl⟩)
+  case call => exact one (call_strands hc) (.inr ⟨_, _, rfl, mode, owes, goes, call_unnumbered _, head rfl⟩)
   case tail => exact (noTail _ _ _ rfl).elim
   case start entry args dest p walk =>
     simp only [applyControl] at hc
@@ -197,7 +197,7 @@ theorem step_frames (reach : R.ReachedWith K m)
         rcases control_frames (m := m.afterRow x.id store es)
             (st := { x with steps := x.steps + 1, frames := f :: callers })
             (fun _ _ _ is => noTail run goes (by rw [← is]; exact res)) (controlMatches_realizable acts.2) rfl owes
-            mode goes origin raw y mem with old | inside | ⟨g, rest, eq, id, run', none_, goes', new, inside⟩
+            mode goes raw y mem with old | inside | ⟨g, rest, eq, run', none_, goes', new, inside⟩
         · rw [Machine.afterRow_strands] at old
           exact .inl fun g hg => ⟨y, old, g, hg, rfl⟩
         · exact .inl (within inside)

@@ -287,7 +287,7 @@ theorem replaced_stack_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
             have acc := near.1
             rw [root] at acc
             exact ⟨acc.1.trans ((ExitHistory.frame_ids reach hend hmem up (by rw [frames]; exact .tail _ low)).trans
-              (strand?_id hst)), Nat.le_of_lt (Nat.lt_of_le_of_lt acc.le (above up low))⟩
+              (strand?_id hst)), .inr (Nat.lt_of_le_of_lt acc.le (above up low))⟩
           | constant _ => exact trivial
           | state _ => exact trivial
           | frozen _ => have acc := near.1; rw [root] at acc; exact acc.elim
