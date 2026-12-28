@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Forms.Destructured
 import Whitefoot.DescribeProof.Forms.ResumedMatch
 import Whitefoot.DescribeProof.Forms.ResumedRows
 import Whitefoot.DescribeProof.Forms.ResumedSet
+import Whitefoot.DescribeProof.Forms.RowRead
 import Whitefoot.DescribeProof.Forms.TupleAfter
 
 /-!
@@ -130,13 +131,6 @@ theorem row_back (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (
     have mem : pm ∈ heldMoves prm src fn pos 1 := by simp [heldMoves, hs, unstaged_one, move]
     have held := held_reads (body_derived reads hf) hs mem
     exact ⟨pm, second_back root (fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩) move apart⟩
-
-/-- What the source's statement has, the row's has. -/
-theorem back_found {m : PartMove} {s : Tree} (b : Back s0 m s) {q : String} {c : Tree}
-    (there : s0.stmt.kids.find? (·.prod == q) = some c) :
-    ∃ c', s.kids.find? (·.prod == q) = some c' ∧ m.written c' = c := by
-  rw [b.kids, find_back b.atoms] at there
-  exact Option.map_eq_some_iff.1 there
 
 /-! ## A destructuring that moves a part -/
 
