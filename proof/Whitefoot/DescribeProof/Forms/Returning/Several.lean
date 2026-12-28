@@ -205,7 +205,7 @@ private theorem delayed_components {hs : List Held} {t : Store} {next : Row Sour
   obtain ⟨ctl, rfl⟩ := ends
   have pairs := slots_pairs f.readAct (fun i => hiddenName s!"ret{i}" pos) (List.range fn.results.length) hs
   rw [show ((List.range fn.results.length).map (returnedSlot f.readAct pos)).zip hs = _ from pairs] at path ⊢
-  refine does_slots (s := s) plain apart _ (slots_inside fn pos hs) path fun u more finished _ writes _ => ?_
+  refine does_slots (s := strand.id) plain apart _ (slots_inside fn pos hs) path fun u more finished _ writes _ => ?_
   have ran := prefix_runs finished
   simp only [execRow] at ran
   apply False.elim
@@ -245,14 +245,14 @@ theorem return_components {pt : SourcePt} {stmt : Tree} {hs : List Held} {t : St
   split at path
   · next atomic =>
       rw [ite_eq_left atomic]
-      refine delayed_components (s := s) plain apart owned count many ok path ?_
+      refine delayed_components plain apart owned count many ok path ?_
       split <;> exact atomic_finish _ _ _ _
   · next atomic =>
     rw [ite_eq_right atomic]
     split at path
     · next starts =>
       rw [ite_eq_left starts]
-      exact delayed_components (s := s) plain apart owned count many ok path ⟨_, rfl⟩
+      exact delayed_components plain apart owned count many ok path ⟨_, rfl⟩
     · next starts =>
       rw [ite_eq_right starts]
       split at path
@@ -263,7 +263,7 @@ theorem return_components {pt : SourcePt} {stmt : Tree} {hs : List Held} {t : St
         | none => exact does_outside fun owner => absurd owner reference_apart
       · next owes =>
         rw [ite_eq_right owes]
-        exact delayed_components (s := s) plain apart owned count many ok path ⟨_, rfl⟩
+        exact delayed_components plain apart owned count many ok path ⟨_, rfl⟩
 
 /-- **A return of several expressions, each evaluated where it stands.** -/
 theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
@@ -353,7 +353,8 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
       have many : es.length ≠ 1 := fun eq => by
         obtain ⟨e, is⟩ := List.length_eq_one_iff.1 eq
         exact several e is
-      refine return_components (s := s) row.plain (h.apart.fewer fun _ mem => List.mem_append_left _ mem)
+      refine return_components (pt := ⟨name, pos, 0, none⟩) (stmt := pi.stmt) (hs := hs)
+        row.plain (h.apart.fewer fun _ mem => List.mem_append_left _ mem)
         owned results (by omega) stood.path fun ws values => ?_
       have sizes : ws.length = hs.length := by rw [values, List.length_map]
       obtain ⟨d, decl, eq⟩ := Option.map_eq_some_iff.1 declared

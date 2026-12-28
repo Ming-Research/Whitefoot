@@ -100,4 +100,39 @@ def listedAt (agree : Bool) (n : Nat := 2) : Found :=
 -- So is a list of the two values where the return has three results.
 #guard found (releasing ["s"]) listed id (fun _ => 3) == [listedAt false 3]
 
+/-! ## The delayed write suffix in isolation (#2124)
+
+The row machine can write a reference before a join. Whether a source
+program can run that row depends on additional checks. In particular
+namesFormed alone does not choose the mode of a result binding. -/
+
+private def resultBody (mode : BindMode) : Body Nat :=
+  { locals := [(hiddenName "ret0" [1], 0, mode), (hiddenName "ret1" [1], 0, .own)] }
+
+#guard namesFormed [resultBody .own]
+#guard namesFormed [resultBody .ref]
+#guard (resultBody .own).decl? (hiddenName "ret0" [1]) == some (0, .own)
+#guard (resultBody .ref).decl? (hiddenName "ret0" [1]) == some (0, .ref)
+
+private def delayedWrites (reference : Bool) : Bool :=
+  let a : ActId := ([], 0)
+  let x := Place.binding a "x"
+  let first := Place.binding a (hiddenName "ret0" [1])
+  let second := Place.binding a (hiddenName "ret1" [1])
+  let st : Store := { acts := [a], roots := [(x.root, .owned (.int 64 false 6))] }
+  let v : Held := if reference then .ref x else .owned (.int 64 false 6)
+  let w : Held := .owned (.int 64 false 9)
+  let row : Row Nat := writeAll [(first, v), (second, w)] (.finish (.join 9))
+  match execRow {} row st [] with
+  | .ok u events (.join 9) =>
+    u.get? first == some v && u.get? second == some w &&
+    (ownedAll [v, w]).isNone == reference &&
+    (events.any fun
+      | .refBind root [target] _ => root == first.root && target == x
+      | _ => false) == reference
+  | _ => false
+
+#guard delayedWrites false
+#guard delayedWrites true
+
 end HiddenSlots

@@ -304,7 +304,8 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       intro single
       obtain ⟨e, eq⟩ := List.length_eq_one_iff.1 (show es.length = 1 by omega)
       exact several e eq
-    refine return_components (s := s) row.plain (h.apart.fewer fun _ mem => List.mem_append_left _ mem)
+    refine return_components (pt := ⟨name, pos, 17, none⟩) (stmt := pi.stmt) (hs := hs)
+      row.plain (h.apart.fewer fun _ mem => List.mem_append_left _ mem)
       owned results severalResults path fun ws values => ?_
     have sizes : ws.length = hs.length := by rw [values, List.length_map]
     have typed := whole ws (sizes.trans len) (sizes.trans results) fun i w atw =>
