@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.HeldReferences.TypedRuns
 
 /-!
@@ -13,6 +14,45 @@ open StateProof StateProof.Growing StateProof.Extend
 
 variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {a b : ArrivalAt σ}
   {made : List String} {A : Place → σ.Ty → Prop} {root ver : String}
+
+/-- Entry versions with known places are exactly the case for which
+the entry arrival gives a typed capture. Reading measures preserves
+both the original version and its content. -/
+theorem typed_entry (laws : StateLaws σ) {sig : EntrySig σ} (ha : EntryArrival σ sig a)
+    (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) :
+    TypedAt (stateAtEntry σ sig).readMeasures v a := by
+  have like := entry_state laws ha.1
+  have initial := entry_cover laws ha.1 like cover
+  intro r k p h t ty mem _ _
+  rw [like.1.roots] at mem
+  obtain ⟨rfl, isVer⟩ := entryRoots_root_mem ha.1 mem
+  refine typed_name_move (entryRoots_wellFormed laws ha.1) like.2.wellFormed like.1.adds.nodes
+    (v := v) (fun _ _ => rfl) (has_of_isVer isVer) ?_ h t ty
+  intro g tr el content typed refers known
+  obtain ⟨tx, hp⟩ := entry_known ha.1 mem known
+  obtain ⟨q, arg, at_, held, _, _, isRef⟩ := ha.2.2.2.1 r tx true hp
+  obtain ⟨_, _, _, _, ref, captured⟩ := isRef rfl
+  obtain rfl := Option.some.inj (content.symm.trans (entryRoots_root_content ha v initial hp at_ held))
+  have node : (⟨entryVerName r, .ver (.value ("&" ++ r)), tx⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+    entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
+  have eq : (entryRoots σ sig).tyOf (entryVerName r) = some tx := entry_tyOf laws ha.1 node
+  obtain rfl := Option.some.inj (typed.symm.trans eq)
+  obtain rfl := Option.some.inj (refers.symm.trans ref)
+  rw [ha.2.1] at captured
+  exact EntryArguments.there_of_captured captured
+
+theorem typed_entry_holds {R : Reader} {src : SourceProgram}
+    (know : FormalsApart.RunsKnown R src) {p : SPt} {sig : EntrySig (R.setting src)}
+    {a : ArrivalAt (R.setting src)} (into : SymCode.into (R.symbolic src) p = .entry sig)
+    (arrival : EntryArrival (R.setting src) sig a) :
+    HoldsInState R src TypedAt p a (fun _ => True) := by
+  intro st state v _ cover
+  obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (FormsProof.state_made know.formed.1 state)
+  rw [into] at made
+  simp only [transferRule, Option.some.injEq] at made
+  subst made
+  subst eq
+  exact typed_entry know.laws arrival cover
 
 theorem Opening.there (op : Opening S a T b root ver) (cover : CoversUnder σ S a v)
     {tg : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A tg h ty)
