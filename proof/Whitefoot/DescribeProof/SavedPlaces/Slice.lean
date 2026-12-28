@@ -96,7 +96,7 @@ theorem slice_type (laws : StateLaws σ) (wf : S.WellFormed = true)
 disjoint. This also applies to a reference below one of those slots. -/
 theorem capture_apart (laws : StateLaws σ) (cover : CoversUnder σ S a v)
     {root ev : String} (ver : S.rootVer root = some ev) :
-    Apart (S.projectionOf root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) := by
+    StateProof.SavedInput.Apart (S.projectionOf root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) := by
   intro c hp b es ks value
   obtain ⟨d, formal, _, rfl⟩ := projection_formal hp
   rw [hp] at value
