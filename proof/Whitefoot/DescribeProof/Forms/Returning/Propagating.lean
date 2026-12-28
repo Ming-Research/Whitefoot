@@ -470,7 +470,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
     (spares : Spares (st0.applyAll done) f.readAct a (outcomeName pos))
     (unset : ¬ HasRoot (st0.applyAll done) (outcomeName pos))
-    (late : ∀ fn' pos', outcomeName pos ∉ rootsBefore fn' pos')
+    (late : ∀ pos', outcomeName pos ∉ rootsBefore fn pos')
     (vacant : ∀ y ∈ aside, ∀ h, a.store.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x pos ∧ y ≠ outcomeName pos) :
@@ -687,7 +687,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         simp only [statementExit, kind, passed, ↓reduceIte]
         rfl)
       (fun e mem => List.mem_append_right _ mem) returningEdges_some
-      ⟨edge5, fun root mem fn' _ pos' => ?_, fun pre root post eq => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,
+      ⟨edge5, fun root mem fn' found pos' => ?_, fun pre root post eq => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,
         fun start sig begins same z param => ?_⟩
       (fun z mem => List.mem_cons_of_mem _ (List.mem_append_left _ mem)) h.apart (fun z mem has => ?_)
       (fun z mem => (among' z mem).reserved)
@@ -696,7 +696,8 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       (fun outside z mem has => h.stays outside done edge rootless z mem ((roots z).1 has).2) along2 path ?_ back.1 back.2
       fun z isExit u holds _ => ?_
     · rw [(stayed _ mem).1 root rfl]
-      exact late fn' pos'
+      obtain rfl := Option.some.inj (h.here.fn_.symm.trans found)
+      exact late pos'
     · -- The binding only the acts have was declared, so it is the function's own.
       obtain ⟨_, _, _, _, _, _, _, plain, _, _⟩ := outcome_held row.atReads h.history (heap := false)
         edge5'.before.before.before along rfl typed variants index value fits (binder_own _ _) at_ spares valid
@@ -760,7 +761,7 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
       Spares (st0.applyAll acts) f.readAct b (outcomeName pos))
     (unset : ∀ acts, OnEdge R src f st0 acts → Rootless acts → ¬ HasRoot (st0.applyAll acts) (outcomeName pos))
-    (late : ∀ fn' pos', outcomeName pos ∉ rootsBefore fn' pos')
+    (late : ∀ pos', outcomeName pos ∉ rootsBefore fn pos')
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x.text pos ∧ y ≠ outcomeName pos)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :

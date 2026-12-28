@@ -190,7 +190,7 @@ theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi 
     (read : ∀ w, (R.setting src).typed w ty = true → OutcomeRead (R.setting src) (R.params src) (R.source src) ty
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
     (spares : Spares st0 f.readAct a (outcomeName pos)) (unset : ¬ HasRoot st0 (outcomeName pos))
-    (late : ∀ fn' pos', outcomeName pos ∉ rootsBefore fn' pos')
+    (late : ∀ pos', outcomeName pos ∉ rootsBefore fn pos')
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x.text pos ∧ y ≠ outcomeName pos)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, none⟩ pi acc a held) :
