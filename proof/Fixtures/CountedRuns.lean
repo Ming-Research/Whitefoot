@@ -18,6 +18,50 @@ namespace OwnFixture
 
 open Kernel
 
+/-- Keep the entry node of the generated program and omit every later node.
+The machine still takes its first step. -/
+private def entryOnly : Realized SourceCodeK SourcePt String :=
+  { firstCaseRun firstCaseEnv with
+    nodeOf := { node := fun p => if firstCaseNodeOf p == some (0, 0) then some (0, 0) else none } }
+
+private def nextFrame (m : Machine SourcePt) : Bool :=
+  match m.strand? [] with
+  | none => false
+  | some st =>
+    match st.frames with
+    | [] => false
+    | f :: _ => m.ended.isNone && st.pending.isEmpty && st.mode == .run && (entryOnly.nodeOf f.point).isNone
+
+example : ¬ RealizesProgram entryOnly.code entryOnly.env entryOnly.tc entryOnly.pr entryOnly.prog
+    entryOnly.nodeOf entryOnly.val := by
+  intro real
+  have runs : (stepBy entryOnly.code entryOnly.env (Machine.start entryOnly.code) []).any nextFrame = true := by
+    decide +kernel
+  cases step : stepBy entryOnly.code entryOnly.env (Machine.start entryOnly.code) [] with
+  | none => rw [step] at runs; cases runs
+  | some m =>
+    rw [step] at runs
+    change nextFrame m = true at runs
+    unfold nextFrame at runs
+    split at runs
+    · cases runs
+    · rename_i st found
+      split at runs
+      · cases runs
+      · rename_i f rest stack
+        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, List.isEmpty_iff, beq_iff_eq] at runs
+        obtain ⟨⟨⟨live, pending⟩, mode⟩, missing⟩ := runs
+        have running : RunningFrame entryOnly.code entryOnly.env m [] st f :=
+          ⟨Reaches.tail (s := .strand []) (.refl _) step, live, found, pending, mode, rest, stack⟩
+        obtain ⟨_, _, here, _⟩ := realizes_at real running
+        rw [missing] at here
+        cases here
+
+example : entryOnly.AgreedRun (Machine.start entryOnly.code) := by
+  apply Realized.AgreedRun.start
+  · apply startAgrees
+  · apply startShares
+
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
