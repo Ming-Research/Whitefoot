@@ -361,10 +361,8 @@ theorem ListLanding.inside {xs : List Tree} {i : Nat} {second : Bool}
   have twelve : afterListed xs.length i ≠ 12 := by unfold afterListed; split <;> omega
   have one : afterListed xs.length i ≠ 1 := by unfold afterListed; split <;> omega
   have notTwelve : pt.phase ≠ 12 := by have := (RootTypes.stage_return stage).2.1; omega
-  have empty : (rootsBefore f pt.pos).filter (fun b => !(rootsBefore f pt.pos).contains b) = [] :=
-    List.filter_eq_nil_iff.mpr fun b hb => by simpa using hb
   rw [land.destination]
-  simp [leavingRootsBy, start, finish, posInfo, stands, valueForm?, kind, nz, twelve, one, notTwelve, empty]
+  simp [leavingRootsBy, start, finish, posInfo, stands, valueForm?, kind, nz, twelve, one, notTwelve]
 
 /-- No block ends on this edge. Only the names holding moved operands
 leave, and all of those leaves are taken at the continuation itself. -/
