@@ -1,18 +1,21 @@
 import Whitefoot.DescribeProof.SavedPlaces.Returns
 import Whitefoot.StateProof.CallWrites
+import Whitefoot.StateProof.Header.WindowPlaces
 import Whitefoot.StateProof.Follows
 
 /-!
-# A call whose row supplies the final versions [STATE-6]
+# The versions a call leaves [STATE-6]
 
 Use the valuation actually chosen by FromCall. CallInputs supplies
 the contents of all fresh region nodes under this valuation, including
-when several entries write through the same root.
+when several entries write through the same root. A table row then gives the
+windows it was passed values of their own, one after another.
 -/
 
 namespace Kernel.DescribeProof.SavedPlaces
 
-open StateProof StateProof.Growing StateProof.Extend StateProof.CallWrites HeldReferences
+open StateProof StateProof.Growing StateProof.Extend StateProof.CallWrites StateProof.SavedInput
+  StateProof.NamedPlaces HeldReferences
 
 variable {σ : StateSetting} {S : State σ} {info : CallInfo σ} {a b : ArrivalAt σ}
   {v w : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
@@ -30,45 +33,159 @@ theorem reached_row (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : i
   exact written_reached laws ok (callFormed_of formed) (FollowsProof.coversUnder_same memo took place cover)
     (rooted_call formed) (returned_of memo place took back) inputs
 
-theorem PlacesNamed.row {A : Place → σ.Ty → Prop} {P : Prop}
+/-- What holds of one valid reference in the state the call's writes and its row's windows
+make. Each window is taken with the version before the call and the store after it, which
+the row's comparison of its operands speaks of (`leadsBelow`). -/
+theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : info.formedIn S = true)
+    (cover : CoversUnder σ S a v) (back : CallReturned σ S info v a b params result)
+    (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
+    (inputs : CallInputs S info b w) {root ev : String} (hroot : S.rootVer root = some ev) {refTy : Option σ.Ty}
+    {g : Held} {locs : List HeaderLoc} {ty : σ.Ty} (there : ReferentThere σ b.store ty g)
+    (tags : ∀ p ∈ heldPlaces g, Above a.store b.store p)
+    (post : ownedOf (rootContent S b root) = storeView (S.projectionOf root) (w.place root)
+      ((S.projectionOf root).bind (contentIn (evalAll σ w S))) b.store)
+    (leads : ∀ z x y w', leadsBelow σ S w b root z x y w' = true →
+      ∀ s, (⟨z.root, z.path ++ s⟩ : Place) ∈ heldPlaces g → LeadsOn x y w' s)
+    (n : NamesHeld σ locs root (S.projectionOf root) (w.place root)
+      ((S.projectionOf root).bind (contentIn (evalAll σ w S))) (S.tyOf ev) refTy g
+      [contentValue (evalAll σ w S) ev, ownedOf (rootContent S a root)]) :
+    NamedAfter S (callValued σ S info) w root ev refTy g locs
+      [ownedOf (rootContent S b root), contentValue (evalAll σ w S) ev] := by
+  have ok := wellFormed_iff.1 wf
+  have cf := callFormed_of formed
+  have memo := FollowsProof.evalAll_kept ok keeps
+  have place := after.2.1.trans (back.1.2.1.trans cover.2.1.symm)
+  have took := after.1.trans (back.1.2.2.1.trans cover.1.symm)
+  have cw : CoversUnder σ S a w := FollowsProof.coversUnder_same memo took place cover
+  have rooted := rooted_call formed
+  obtain ⟨c, K, _⟩ := root_capture laws cw rooted back.1 (mem_of_lookup _ hroot)
+  have reached := reached_row laws wf formed cover back after keeps inputs
+  have hev : S.has ev = true := has_of_isVer (wf_rootVer wf (root, ev) (mem_of_lookup _ hroot))
+  have wt : (callWritten σ S info).WellFormed = true := reached.inv.wf.wellFormed
+  have sub : ∀ k ∈ S.nodes, k ∈ (callWritten σ S info).nodes := reached.inv.rooted.adds.nodes
+  have start : NamedAfter S (callWritten σ S info) w root ev refTy g locs
+      [ownedOf (rootContent S b root), contentValue (evalAll σ w S) ev] := by
+    obtain ⟨y, now⟩ := Option.isSome_iff_exists.1 (reached.rooted root (by rw [hroot]; rfl))
+    obtain ⟨o, prior, type, wrote⟩ := reached.ver root y now
+    have eq : o = ev := Option.some.inj (prior.symm.trans hroot)
+    rw [eq] at type wrote
+    rw [tyOf_cases wf wt sub (.inl hev)] at type
+    rw [content_cases w wf wt sub (.inl hev)] at wrote
+    rw [Writes.contentValue_eq, root_storeView cw (captured_rooted cw rooted) hroot] at n
+    have all := n.returned there tags post wrote
+    refine ⟨y, now, type, ?_⟩
+    rw [Writes.contentValue_eq, Writes.contentValue_eq, post]
+    refine all.weaken (fun _ h => h) fun d hd => ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hd ⊢
+    rcases hd with h | h | h
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
+  unfold callValued
+  cases hop : σ.rowOp info.callee with
+  | none => exact start
+  | some op =>
+    have hran : rowExecuted σ info.callee params result a.store b.store = true := back.2.2.2.2.2.2.2.2.2.1
+    have hrow : rowAgrees σ S info w a b params = true := by
+      rw [rowAgrees_same memo place took]
+      exact back.2.2.2.2.2.2.2.2.2.2
+    have both := Extend.foldl_inv (fun X => ThroughInv S X ∧ NamedAfter S X w root ev refTy g locs
+        [ownedOf (rootContent S b root), contentValue (evalAll σ w S) ev])
+      (g := storedStep info.site (tableCall S info op)) (tableCall S info op).windows
+      (fun X x hx hX => ⟨storedStep_inv laws cf (tableCall_has ok cf op) hX.1 hx,
+        hX.2.window laws ok cf hX.1 hop hran hrow (k := x.1) (t := x.2) hx hroot K
+          (List.mem_cons_of_mem _ List.mem_cons_self) List.mem_cons_self leads⟩)
+      (callWritten σ S info) ⟨reached.inv, start⟩
+    exact both.2
+
+/-- A call and its continuation keep the places named, whether or not its row gives values
+to the windows it was passed. -/
+theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
     (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : info.formedIn S = true)
     (cover : CoversUnder σ S a v) (back : CallReturned σ S info v a b params result)
     (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
-    (inputs : CallInputs S info b w) (row : callValued σ S info = callWritten σ S info)
+    (inputs : CallInputs S info b w)
     (al : Alive σ S v a A) (valid : ValidBefore S a b) (kept : Survives P S v a b A) (hp : P)
     (n : PlacesNamed S v a) : PlacesNamed (callContinuation σ S info) w b := by
-  let T := callWritten σ S info
+  let V := callValued σ S info
   let U := callContinuation σ S info
-  have reached := reached_row laws wf formed cover back after keeps inputs
+  have ok := wellFormed_iff.1 wf
+  have cf := callFormed_of formed
   have rooted := rooted_call formed
-  have quiet := callContinuation_quiet laws (wellFormed_iff.1 wf) formed
-  rw [row] at quiet
-  have q : Quiet T U := quiet.1
-  have wt : T.WellFormed = true := reached.inv.wf.wellFormed
+  have quiet := callContinuation_quiet laws ok formed
+  have q : Quiet V U := quiet.1
+  have inv : ThroughInv S V := callValued_inv laws ok cf
+  have wv : V.WellFormed = true := inv.wf.wellFormed
   have wu : U.WellFormed = true := quiet.2.wellFormed
-  have sub : ∀ k ∈ S.nodes, k ∈ T.nodes := reached.inv.rooted.adds.nodes
+  have versions := CallReads.callValued_versions wf info cf.formed.nodes
+  have subV : ∀ k ∈ S.nodes, k ∈ V.nodes := inv.rooted.adds.nodes
+  have sub : ∀ k ∈ S.nodes, k ∈ U.nodes := fun k hk => q.adds.nodes k (subV k hk)
   have same : ∀ r, U.formal? r = S.formal? r :=
-    JoinCovered.formal_same wf wu (q.known.trans reached.inv.rooted.known)
+    JoinCovered.formal_same wf wu (q.known.trans versions.known)
+  have still_ : ∀ r, (S.rootVer r).isSome = true → (U.rootVer r).isSome = true := by
+    intro r has
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 has
+    obtain ⟨t, ht⟩ := HeaderInvariants.root_typed ok hk
+    have eq := versions.types r
+    rw [hk, Option.bind_some, ht] at eq
+    obtain ⟨y, hy, _⟩ := Option.bind_eq_some_iff.1 eq
+    rw [q.rootVer]
+    exact Option.isSome_iff_exists.2 ⟨y, hy⟩
   have ready : U.formalsRooted = true := by
     simp only [State.formalsRooted, List.all_eq_true, Option.all_eq_true, Bool.and_eq_true] at rooted ⊢
     rintro ⟨r, x⟩ mem d hd z hz
-    rw [q.roots] at mem
-    obtain ⟨old, before, _⟩ := reached.mem (r, x) mem
+    obtain ⟨old, before⟩ : ∃ old, (r, old) ∈ S.roots := by
+      rcases call_root_version laws wf formed mem with old | ⟨_, _, y, root, _⟩
+      · exact ⟨x, old⟩
+      · exact ⟨y, mem_of_lookup _ root⟩
     obtain ⟨⟨has, plain⟩, entry⟩ := rooted (r, old) before d ((same r).symm.trans hd) z hz
-    rw [q.rootVer, same z]
-    exact ⟨⟨reached.rooted z has, plain⟩, has_of_sub q.adds.nodes (has_of_sub sub entry)⟩
-  refine n.returned laws wf formed cover after rooted ready keeps back.1.2.1 back.1.2.2.1 al valid kept hp ?_
-  intro r old ver
-  obtain ⟨y, now⟩ := Option.isSome_iff_exists.1 (reached.rooted r (by rw [ver]; rfl))
-  obtain ⟨x, prior, type, wrote⟩ := reached.ver r y now
-  have eq := Option.some.inj (prior.symm.trans ver)
-  subst old
-  have hx := has_of_isVer (wf_rootVer wf (r, x) (mem_of_lookup _ prior))
-  have hy := has_of_isVer (wf_rootVer wt (r, y) (mem_of_lookup _ now))
-  refine ⟨y, PathAt S info w a.store r, (q.rootVer r).trans now, ?_, ?_⟩
-  · exact (tyOf_cases wt wu q.adds.nodes (.inl hy)).trans (type.trans (tyOf_cases wf wt sub (.inl hx)))
-  · have store : rootContent U b r = rootContent S b r := by unfold rootContent; rw [same]
-    rw [store, content_cases w wt wu q.adds.nodes (.inl hy), ← content_kept wf wt sub keeps hx]
-    exact wrote
+    rw [same z]
+    exact ⟨⟨still_ z has, plain⟩, has_of_sub sub entry⟩
+  have memo := FollowsProof.evalAll_kept ok keeps
+  have place := after.2.1.trans (back.1.2.1.trans cover.2.1.symm)
+  have took := after.1.trans (back.1.2.2.1.trans cover.1.symm)
+  refine n.returned laws wf formed cover after keeps back.1.2.1 back.1.2.2.1 al valid kept hp ?_
+  intro r x p t g ty ev mem known at_ still one content there tags hroot names
+  have store : rootContent U b t.root = rootContent S b t.root := by
+    unfold rootContent
+    rw [same]
+  have post : ownedOf (rootContent S b t.root) = storeView (S.projectionOf t.root) (w.place t.root)
+      ((S.projectionOf t.root).bind (contentIn (evalAll σ w S))) b.store := by
+    obtain ⟨y, now⟩ := Option.isSome_iff_exists.1 (still_ t.root (by rw [hroot]; rfl))
+    have proj : U.projectionOf t.root = S.projectionOf t.root := by
+      unfold State.projectionOf
+      rw [same]
+    have parent : (S.projectionOf t.root).bind (contentIn (evalAll σ w U)) =
+        (S.projectionOf t.root).bind (contentIn (evalAll σ w S)) := by
+      cases hc : S.projectionOf t.root with
+      | none => rfl
+      | some c =>
+        obtain ⟨d, found, _, rfl⟩ := projection_formal hc
+        exact content_cases w wf wu sub (.inl (has_of_isVal (wf_known wf (t.root, d) (known_of_formal found)).2))
+    have view := root_storeView after (captured_rooted after ready) now
+    change ownedOf (rootContent U b t.root) = storeView (U.projectionOf t.root) (w.place t.root)
+      ((U.projectionOf t.root).bind (contentIn (evalAll σ w U))) b.store at view
+    rw [store, proj, parent] at view
+    exact view
+  obtain ⟨listed, sel⟩ := List.mem_filter.1 (show t ∈ (S.targetsOf S.nodes.length x).filter
+    (RefTarget.selected v (evalAll σ v S)) by rw [one]; exact List.mem_cons_self)
+  have sel : RefTarget.selected w (evalAll σ w S) t = true := by
+    rw [memo, ← sel]
+    unfold RefTarget.selected SValuation.holds
+    rw [took]
+  rw [← memo] at content names
+  rw [← place] at names
+  obtain ⟨y, now, type, held⟩ := valued_named laws wf formed cover back after keeps inputs hroot there tags post
+    (fun z _ _ _ h s hs => leads_on h mem known at_ still listed sel content hs) names
+  have hy : V.has y = true := has_of_isVer (wf_rootVer wv (t.root, y) (mem_of_lookup _ now))
+  refine ⟨y, (q.rootVer t.root).trans now, (tyOf_cases wv wu q.adds.nodes (.inl hy)).trans type, ?_⟩
+  have value : contentValue (evalAll σ w U) y = contentValue (evalAll σ w V) y := by
+    rw [Writes.contentValue_eq, Writes.contentValue_eq, content_cases w wv wu q.adds.nodes (.inl hy)]
+  rw [store, value, ← memo, ← place]
+  refine held.weaken (fun _ h => h) fun d hd => ?_
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hd ⊢
+  rcases hd with h | h
+  · exact .inl h
+  · exact .inr (.inl h)
 
 end Kernel.DescribeProof.SavedPlaces

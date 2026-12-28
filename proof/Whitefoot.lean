@@ -217,6 +217,7 @@ import Whitefoot.StateProof.Header.SavedInput
 import Whitefoot.StateProof.Header.HeldPlaces
 import Whitefoot.StateProof.Header.KeptPlaces
 import Whitefoot.StateProof.Header.ReturnedPlaces
+import Whitefoot.StateProof.Header.WindowPlaces
 import Whitefoot.StateProof.Header.WrittenPlaces
 import Whitefoot.StateProof.CallWrites.Places
 import Whitefoot.StateProof.CallWrites.Fold

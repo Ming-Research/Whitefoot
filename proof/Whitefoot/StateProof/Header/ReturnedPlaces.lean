@@ -8,8 +8,8 @@ import Whitefoot.StateProof.CallWrites.Observed
 Use the description of the complete row in `CallWrites.Became`. A path
 under a written place has the shapes of the returned store all the way
 from the root. Other paths have their old shapes. This includes overlapping
-entries of the row, in either order. A table's later substitution of its
-computed windows is a separate step.
+entries of the row, in either order. The windows a table row then gives are
+followed in `WindowPlaces.lean`.
 -/
 
 namespace Kernel.StateProof
@@ -31,23 +31,28 @@ def ShapesAbove (o y : Owned) (q : Path) : Prop :=
 theorem ShapesOn.above (h : ShapesOn o y q) : ShapesAbove o y q :=
   fun r _ _ eq => h r ⟨_, eq.symm⟩
 
+/-- An aggregate stays one of the same tag and size where the shape is the same. -/
+theorem shape_agg {o y : Owned} {r : Path} {hp : Bool} {t : Nat} {ps : Parts} (old : o.at? r = some (.agg hp t ps))
+    (same : shapeAt (some y) r = shapeAt (some o) r) :
+    ∃ k xs, y.at? r = some (.agg k t xs) ∧ ps.length = xs.length := by
+  rw [shapeAt_some, shapeAt_some, old] at same
+  cases now : y.at? r with
+  | none => rw [now] at same; cases same
+  | some v =>
+    rw [now] at same
+    have shape : v.shape = (Owned.agg hp t ps).shape := Option.some.inj same
+    obtain ⟨k, xs, rfl, len⟩ := header_agg
+      (show SameHeader (.agg hp t ps) v from shape_parts shape.symm)
+    exact ⟨k, xs, rfl, len⟩
+
 theorem ShapesAbove.ancestor (h : ShapesAbove o y q) (st : Stands (some o) q)
     {r s : Path} {i : Nat} (eq : q = r ++ i :: s) :
     ∃ hp t ps, y.at? r = some (.agg hp t ps) ∧ i < ps.length ∧
       (y.at? r).bind Owned.tag? = (o.at? r).bind Owned.tag? := by
   obtain ⟨hp, t, ps, old, lt⟩ := st r i s eq
   change o.at? r = some (.agg hp t ps) at old
-  have same := h r i s eq
-  rw [shapeAt_some, shapeAt_some, old] at same
-  rw [old]
-  cases now : y.at? r with
-  | none => rw [now] at same; cases same
-  | some v =>
-    rw [now] at same
-    have shape : v.shape = (Owned.agg hp t ps).shape := Option.some.inj same
-    obtain ⟨k, ys, rfl, len⟩ := header_agg
-      (show SameHeader (.agg hp t ps) v from shape_parts shape.symm)
-    exact ⟨k, t, ys, rfl, len ▸ lt, rfl⟩
+  obtain ⟨k, ys, now, len⟩ := shape_agg old (h r i s eq)
+  exact ⟨k, t, ys, now, len ▸ lt, (congrArg (·.bind Owned.tag?) now).trans (congrArg (·.bind Owned.tag?) old).symm⟩
 
 theorem ShapesAbove.tags (h : ShapesAbove o y q) (st : Stands (some o) q) : TagsKept (some o) (some y) q := by
   intro r i s eq
@@ -130,24 +135,18 @@ theorem NamesHeld.written {input old new : Option Held} {Q : Path → Prop}
   · exact all c h
 
 /-- Combine what a return keeps in storage with what the row changes
-in the version. This only needs validity for the reference being kept. -/
+in the version. This only needs validity for the reference being kept.
+The contents before the call are kept too, for the windows of a table row. -/
 theorem NamesHeld.returned {s t : Store} {input old new : Option Held} {Q : Path → Prop}
     (n : NamesHeld σ locs root projection base parent ty refTy g
       [ownedOf old, storeView projection base parent s])
     {u : σ.Ty} (there : ReferentThere σ t u g) (same : ∀ p ∈ heldPlaces g, Above s t p)
     (post : ownedOf input = storeView projection base parent t) (became : Became Q Q input new old) :
     NamesHeld σ locs root projection base parent ty refTy g
-      [ownedOf new, storeView projection base parent t] := by
+      [ownedOf new, storeView projection base parent t, ownedOf old, storeView projection base parent s] := by
   have kept := n.kept (s := s) (List.mem_cons_of_mem _ List.mem_cons_self) (present_of_there there) same
-  have after := kept.written (input := input) (old := old) (List.mem_cons_of_mem _ List.mem_cons_self)
+  exact kept.written (input := input) (old := old) (List.mem_cons_of_mem _ List.mem_cons_self)
     (by rw [post]; exact List.mem_cons_self) became
-  exact after.weaken (fun _ h => h) (by
-    intro v hv
-    rcases List.mem_cons.1 hv with rfl | h
-    · exact List.mem_cons_self
-    · rw [List.mem_singleton] at h
-      rw [h]
-      exact List.mem_cons_of_mem _ List.mem_cons_self)
 
 end SavedInput
 end Kernel.StateProof

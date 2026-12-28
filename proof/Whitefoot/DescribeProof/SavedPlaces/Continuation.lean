@@ -7,8 +7,7 @@ import Whitefoot.DescribeProof.SavedPlaces.Runs
 
 The argument list and the continuation are separate transfers. Only
 the bindings cross between them. The result starts with no known
-target. A table substitution needs a comparison of its own only if
-it actually adds version nodes after the row writes.
+target.
 -/
 
 namespace Kernel.DescribeProof.SavedPlaces
@@ -35,21 +34,10 @@ theorem transfer_saved (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
     (by rw [List.append_nil]; exact mem) wf (fun xs op ys eq => step p S xs op ys (eq ▸ mem)) taken initial w hw cw
   exact ⟨⟨A, al⟩, saved.captured, saved.typed.1, saved.named.1⟩
 
-def WindowNames (R : Reader) (src : SourceProgram) : Prop :=
-  let σ := R.setting src
-  ∀ (S : State σ) (info : CallInfo σ) (a b : ArrivalAt σ) v w params result A,
-    callValued σ S info ≠ callWritten σ S info →
-    S.WellFormed = true → info.formedIn S = true →
-    CoversUnder σ S a v → CallReturned σ S info v a b params result →
-    ReturnArgs σ S info v params → ResultEntry σ info result →
-    CoversUnder σ (callContinuation σ S info) b w → KeepsInputs S v w → CallInputs S info b w →
-    Alive σ S v a A → ValidBefore S a b → Survives True S v a b A → PlacesNamed S v a →
-    PlacesNamed (callContinuation σ S info) w b
-
 theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (types : TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
-    (windows : WindowNames R src) {s : StrandId} {act : ActId}
+    {s : StrandId} {act : ActId}
     (live : RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True))
     (p q : SPt) (a b a1 a2 : ArrivalAt (R.setting src)) (inputs args out : SValuation → Prop)
     (trace : R.Traced src s act (m :: prior) p a inputs)
@@ -98,10 +86,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
             v hv cv r x z g root place before still content).2.2)
       exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
         (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
-    · by_cases row : callValued (R.setting src) (S.applyAll pre) info = callWritten (R.setting src) (S.applyAll pre) info
-      · exact named.row laws grown call cv callBack cu keeps hu.2.2 row al valid kept trivial
-      exact windows _ info a1 a2 v u params result A row grown call cv callBack given entry cu keeps hu.2.2
-        al valid kept named
+    · exact named.call laws grown call cv callBack cu keeps hu.2.2 al valid kept trivial
 
 /-- A previously visited header has coverage. Recover the live input
 from the transfer ending there and use the actual summary choices. -/
@@ -155,11 +140,10 @@ transfer, before choosing any valuation for the new header. -/
 theorem inputs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (types : TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
-    (windows : WindowNames R src)
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :
     NamedInputs R src m prior := by
   have keep := actsKeep_of know accepts types live step
   refine namedInputs_of keep fun s act => run_named know keep (live s act) (header_names know accepts types live) ?_
-  exact return_named know accepts ways types step validity resume windows (live s act)
+  exact return_named know accepts ways types step validity resume (live s act)
 
 end Kernel.DescribeProof.SavedPlaces

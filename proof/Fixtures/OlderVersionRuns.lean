@@ -86,6 +86,43 @@ def vacated : Option (List Bool × Bool) := do
 #guard [false, true].all fun parent => judged parent 2 4 == none
 #guard versionHas 0 2 == some true && versionHas 2 4 == some false && versionHas 1 3 == some false
 
+/-! ## The tags above a place formed, and below a window a row gives -/
+
+/-- The same parts under another tag. -/
+def retagged : Owned → Owned
+  | .agg hp t ps => .agg hp (t + 1) ps
+  | w => w
+
+/-- The state and the arrival after the run of the first two slots is bound to `s`. -/
+def atRun : Option (State σ × ArrivalAt σ × SValuation) := do
+  let acts := bound false 0 2
+  let (b, w) ← takeActsWith history (given 0 2) start acts entered (given 0 2)
+  return (start.applyAll acts, b, w)
+
+/-- Whether the version has the store's tags above the first two slots, where the store
+holds `now`. -/
+def alikeTags (now : Owned) : Option Bool := do
+  let (st, b, w) ← atRun
+  return tagsAlike σ st w { b with store := b.store.setRoot (rootOf "obj") (some (.owned now)) } "r^"
+    (some (elements 0 2))
+
+-- The sizes may differ, as the array was replaced by a longer one. The tags may not.
+#guard alikeTags (arrV [5, 6, 7, 8]) == some true
+#guard alikeTags (retagged (arrV [5, 6, 7, 8])) == some false
+
+/-- Whether a window given at the place of the array leads to the elements the valid `s`
+holds, where the version before the call and the store after it have these windows. -/
+def leads (before after given : Owned) : Option Bool := do
+  let (st, b, w) ← atRun
+  return leadsBelow σ st w b "r^" (pl "obj") (some before) (some after) (some given)
+
+#guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1, 2]) == some true
+#guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1]) == some false
+#guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (retagged (arrV [1, 2])) == some false
+#guard leads (retagged (arrV [5, 6])) (arrV [5, 6, 7, 8]) (retagged (arrV [1, 2])) == some true
+-- Nothing is asked where one of the two windows has no such place already.
+#guard leads (arrV [5]) (arrV [5, 6, 7, 8]) (arrV [1]) == some true
+
 /-! ## The judgments the acts alone do not make -/
 
 /-- Ask REF-4 in exactly the state before taking the run. The fixture

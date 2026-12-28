@@ -4,9 +4,9 @@ import Whitefoot.HeaderStatements
 # The parts give the statement about joins and headers (part L8, #2020)
 
 `JoinsAndHeaders` from `JoinsAndEntries` and `LoopsGoOn`
-(`HeaderStatements.lean`). Of what they take it leaves open `WaysKept`,
-`ReferencesSelect`, `ReferentsTyped`, `HeadersLedAlike`, `SavedPlacesNamed` and
-`HeaderPartsFollow`.
+(`HeaderStatements.lean`). Of what they take, `HeaderPartsFollow` and
+`SavedPlacesNamed` are proved, and `WaysKept`, `ReferencesSelect`, `ReferentsTyped`
+and `HeadersLedAlike` are open.
 -/
 
 namespace Kernel
