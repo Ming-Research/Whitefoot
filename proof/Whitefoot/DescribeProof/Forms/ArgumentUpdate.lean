@@ -89,7 +89,9 @@ theorem PrefixBorrows.update (present : PrefixBorrows r prm src act names fuel a
     change RowResult.ok b pre (heldMark x) = RowResult.ok last events ctl at done
     cases done
     exact ⟨c, rfl, same'⟩
-  have both := ((replay_operands apart).operands prm src act names fuel).1 a.2 cont mark rel
+  have both : ReplayAt r start initial q (withAtom prm src act names fuel a.2 cont)
+      (withAtom prm src act names fuel a.2 mark) :=
+    ((replay_operands apart).operands prm src act names fuel).1 a.2 cont mark rel
   have done : execRow r (withAtom prm src act names fuel a.2 mark) before [] =
       .ok after more (heldMark h) := walk mark []
   obtain ⟨last, read, same'⟩ := both actual taken off stop owner done
