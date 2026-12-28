@@ -35,15 +35,25 @@ namespace ChapterInput
 
 variable {I : ChapterInput}
 
-/-- A type of elements that a value has is a nominal one whose row owns them. -/
-theorem element_named {t : Ty} {el : MT} {w : Owned} (element : I.element (.owned t) = some el)
-    (typed : I.typed w (.owned t) = true) :
+/-- A type a run is formed of, that a value has, is a nominal one whose row owns the elements. -/
+theorem element_named {t : Ty} {el : MT} {w : Owned} (kind : I.cells.rangeKind t ≠ none)
+    (element : I.element (.owned t) = some el) (typed : I.typed w (.owned t) = true) :
     (∃ d ts cs fs, t = .named d ts cs fs) ∧ (rowOf I.inv t).parts = .elementsOwned := by
   obtain ⟨elements, e, elem, _⟩ := element_spec element
   have noRun := typed_no_run typed
   have elem : L3.slotType I.inv t = some e := elem
+  have entries : ((rowOf I.inv t).parts == .entriesReached) = false := by
+    have all := rowOf_all (P := fun r => decide (r.origin = .noOrigin) || !(r.parts == .entriesReached))
+      (by decide +kernel) I.inv t
+    have origin : (rowOf I.inv t).origin ≠ .noOrigin := by
+      intro e
+      refine kind ?_
+      show L3.rowRange I.inv t = none
+      unfold L3.rowRange
+      rw [e]
+    simpa only [decide_eq_false origin, Bool.false_or, Bool.not_eq_true'] using all
   unfold L3.slotType elementType at elem
-  generalize (rowOf I.inv t).parts = parts at elements elem ⊢
+  generalize (rowOf I.inv t).parts = parts at elements elem entries ⊢
   cases t with
   | run p u => cases noRun
   | named d ts cs fs =>
@@ -51,13 +61,14 @@ theorem element_named {t : Ty} {el : MT} {w : Owned} (element : I.element (.owne
     cases parts <;> first
       | rfl
       | exact absurd elements (by decide)
+      | exact absurd entries (by decide)
       | (cases ts <;> cases elem)
   | _ => cases parts <;> cases elem
 
-/-- A typed value of a type of elements is described by its words. -/
-theorem describes_of_typed {t : Ty} {el : MT} {w : Owned} (element : I.element (.owned t) = some el)
-    (typed : I.typed w (.owned t) = true) : I.describes t w = true := by
-  obtain ⟨⟨d, ts, cs, fs, named⟩, owned⟩ := element_named element typed
+/-- A typed value of a type a run is formed of is described by its words. -/
+theorem describes_of_typed {t : Ty} {el : MT} {w : Owned} (kind : I.cells.rangeKind t ≠ none)
+    (element : I.element (.owned t) = some el) (typed : I.typed w (.owned t) = true) : I.describes t w = true := by
+  obtain ⟨⟨d, ts, cs, fs, named⟩, owned⟩ := element_named kind element typed
   obtain ⟨_, e, elem, _⟩ := element_spec element
   have keyed : I.cells.keyed t = false := by
     show ((rowOf I.inv t).parts == .entriesOwned) = false
@@ -145,7 +156,7 @@ theorem range_words (I : ChapterInput) : RangeWords I.chapterSetting := by
     have element : I.element (.owned t) = some el := element
     have typed : I.typed w (.owned t) = true := typed
     have kind : I.cells.rangeKind t ≠ none := kind
-    have words := describes_of_typed element typed
+    have words := describes_of_typed kind element typed
     unfold describes at words
     simp only [Bool.and_eq_true] at words
     obtain ⟨⟨⟨len, rest⟩, admits⟩, _⟩ := words
@@ -156,7 +167,7 @@ theorem range_words (I : ChapterInput) : RangeWords I.chapterSetting := by
     have read : I.measureNat (.owned t) "len" w = some n := by
       show ((I.measureCell (.owned t) "len").bind fun c =>
         c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w) = some n
-      rcases range_len kind (element_named element typed).2 with cell | cell
+      rcases range_len kind (element_named kind element typed).2 with cell | cell
       · have within := List.all_eq_true.1 admits _
           (List.mem_of_find?_eq_some (show (measuresOf I.inv t).find? (·.name == "len") = some .lenConstant from cell))
         have within : ((w.wordAt Layout.len).any fun k => (constCapacityOf t).getD k == k) = true := within
