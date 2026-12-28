@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.ConcurrencyProof.FrameObjects
 import Whitefoot.ConcurrencyProof.CleanupOwned
 import Whitefoot.ConcurrencyProof.HeldLive
@@ -80,10 +81,10 @@ def MadeBy (R : Realized C P Ty) (n : Machine P) (s : StrandId) (o : ObjId) : Pr
     o = (f.origin, (n.counts f.origin).creations)
 
 /-- The step at which an object first appears is its creating strand's step. -/
-theorem first_step (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {o : ObjId}
-    {m0 m : Machine P} {from_ : StepSource} (reach0 : Reaches R.code R.env (Machine.start R.code) m0)
-    (step : stepAt R.code R.env m0 from_ = some m) (was : m0.obj? o = none) (there : m.obj? o ≠ none) :
+theorem first_step {K : Machine P → Prop} {o : ObjId} {m0 m : Machine P} {from_ : StepSource}
+    (reached : R.ReachedWith K m0) (step : stepAt R.code R.env m0 from_ = some m) (was : m0.obj? o = none) (there : m.obj? o ≠ none) :
     ∃ s, from_ = .strand s ∧ stepBy R.code R.env m0 s = some m ∧ MadeBy R m0 s o := by
+  have reach0 : Reaches R.code R.env (Machine.start R.code) m0 := reached.2.2.1
   have keyed0 := ObjectWalks.reached reach0
   have keyed := ObjectWalks.reached (reach0.tail step)
   have walk := (walked keyed).1 there
@@ -99,7 +100,7 @@ theorem first_step (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeO
     exact (kept ((WalkOrder.writes_walks written).trans (WalkOrder.emit_walks m0 _ _))).elim
   | terminate => exact (kept (WalkOrder.terminate_walks step)).elim
   | strand s =>
-    rcases WalkOrder.step_walks real reach0 step with ⟨same, _⟩ |
+    rcases WalkOrder.step_walks reached.1 reach0 step with ⟨same, _⟩ |
         ⟨st, f, store, es, k, w, v, d, n, run, row, added⟩
     · exact (kept same).elim
     · refine ⟨s, rfl, step, st, f, store, es, k, w, v, d, n, run, row,
@@ -107,23 +108,30 @@ theorem first_step (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeO
       unfold Machine.walk? at bare ⊢
       rw [added, FrameObjects.find?_new, bare, Option.none_or, ite_eq_right fun e => other e.symm]
 
+/-- Each creation of a machine whose row was executed walks its type. -/
+theorem creates_at {K : Machine P → Prop} {n : Machine P} (reached : R.ReachedWith K n) :
+    CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf n := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨walks, _⟩, _⟩ := reached.1
+  exact walks n (.inr ⟨trivial, rfl⟩)
+
 /-- An object the newest machine of an execution records is one of the start, or a
 row of the execution made it. -/
-theorem born (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {o : ObjId} :
-    ∀ (before : List (Machine P)) (m : Machine P), Execution R.code R.env (m :: before) → m.obj? o ≠ none →
+theorem born {o : ObjId} :
+    ∀ (before : List (Machine P)) (m : Machine P), Execution R.code R.env (m :: before) → R.Landed m →
+      m.obj? o ≠ none →
       (Machine.start R.code : Machine P).obj? o ≠ none ∨
         ∃ n n' later s, (n' :: n :: later) <:+ (m :: before) ∧ n.obj? o = none ∧ n'.obj? o ≠ none ∧
           stepBy R.code R.env n s = some n' ∧ MadeBy R n s o
-  | [], m, ex, there => by
+  | [], m, ex, _, there => by
     have start : m = Machine.start R.code := ex
     exact .inl (start ▸ there)
-  | m0 :: before, m, ex, there => by
+  | m0 :: before, m, ex, lands, there => by
     obtain ⟨⟨from_, step⟩, earlier⟩ := DescribeProof.execution_tail ex
     have reach0 := DescribeProof.newest_reached earlier
     by_cases was : m0.obj? o = none
-    · obtain ⟨s, _, taken, made⟩ := first_step (R := R) real reach0 step was there
+    · obtain ⟨s, _, taken, made⟩ := first_step (R := R) (lands.back reach0 step).2.1 step was there
       exact .inr ⟨m0, m, before, s, List.suffix_refl _, was, there, taken, made⟩
-    · rcases born real before m0 earlier was with start | ⟨n, n', later, s, sub, rest⟩
+    · rcases born before m0 earlier (lands.back reach0 step).1 was with start | ⟨n, n', later, s, sub, rest⟩
       · exact .inl start
       · exact .inr ⟨n, n', later, s, sub.trans (List.suffix_cons _ _), rest⟩
 

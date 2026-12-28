@@ -181,7 +181,7 @@ theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (
       exact (ih.run _ _ _ _ made).1
     · obtain ⟨⟨_, q⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      dsimp only at h
+      unfold PlaceAt.forming at h
       split at h
       · next r hr =>
         obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
@@ -189,7 +189,7 @@ theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (
         cases h
         apply (ih.place _ _ _ made).1.snoc
         intro _ _ e; cases e
-        exact src.direct made hr
+        exact src.direct made (PlaceAt.formationRoot_known hr)
       · obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 form
         cases h

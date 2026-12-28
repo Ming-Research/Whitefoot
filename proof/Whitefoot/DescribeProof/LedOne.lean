@@ -101,7 +101,7 @@ theorem address_at_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   obtain ⟨initial, origin, done, rest, initialInputs, transfer, rfl, from_, first⟩ := edge
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
   have name : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn fn).symm
-  have know := FormalsApart.runsKnown covered formed pr
+  have know := FormalsApart.runsKnown covered formed pr.static
   have entry := entries_at_edge know pr.accepts hf name from_
   have all := first.append taken
   have folds := folds_at_edge covered formed pr from_ (acts_keepConstants all held).1
