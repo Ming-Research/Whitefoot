@@ -17,7 +17,7 @@ returns an owned value, and an operation on an object wrote its handle there
 namespace Kernel.FormsProof
 
 open DescribeProof DescribeProof.RootTypes
-open DescribeProof.Formed (live_edge)
+open DescribeProof.Formed (live_edge early1)
 
 section Resumed
 
@@ -47,11 +47,12 @@ theorem Here.set_read (h : Here R src m prior s f strand fn s0 st0 inputs) (read
     · obtain ⟨pm, held, same⟩ := List.mem_map.1 mem
       simp only [Prod.mk.injEq] at same
       obtain ⟨rfl, rfl, _, _, rfl⟩ := same
+      rw [SPt.of_plain h.caller] at held
       have held : pm ∈ heldMoves (R.params src) (R.source src) fn f.point.pos f.point.phase := held
       rw [unstaged_held h.stands (by rw [one]; exact unstaged_one)] at held
       obtain ⟨p, e, S⟩ := set_second reads h.mem h.stands kind (Option.mem_toList.1 held)
       exact ⟨pm, p, e, S⟩
-  · rw [ite_eq_right (by rw [kind]; decide)] at mem
+  · rw [ite_eq_right (by simp [kind])] at mem
     cases mem
 
 /-- What the acts of the target write has the target's type. -/
@@ -81,13 +82,13 @@ theorem Here.target_fits (h : Here R src m prior s f strand fn s0 st0 inputs) (a
   obtain ⟨rfl, same⟩ := List.append_inj' last rfl
   cases same
   -- No slot of a held value is left at phase 1.
-  have noSlots : slotsAt (R.params src) (R.source src) fn f.point.pos f.point.phase = [] := by
+  have noSlots : RootTypes.slotsAt (R.params src) (R.source src) fn f.point.pos f.point.phase = [] := by
     have stage : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
       rw [one]
       exact unstaged_one
-    unfold slotsAt
+    unfold RootTypes.slotsAt
     refine ite_eq_right ?_
-    unfold hasSlots
+    unfold RootTypes.hasSlots
     rw [unstaged_leaving h.stands stage, h.stands, Option.bind_some, stage, one]
     decide
   have rooted : Rooted rd (nameTy (R.stateParams src) fn f.point.pos pm rootTy) st0 := by
@@ -141,7 +142,7 @@ theorem Here.set_owned (h : Here R src m prior s f strand fn s0 st0 inputs)
       cases undeclared
   · obtain ⟨⟨op, as⟩, object⟩ := Option.isSome_iff_exists.1 object
     obtain ⟨o, holds⟩ := SetSlot.handle_held premises covered free h.fn_ one h.stands kind update
-      (by rw [h.named]; exact updated) right (object_only object fn.name).1 object prior m f so h.ready rfl
+      (by rw [h.named]; exact updated) right (ListStage.object_only object fn.name).1 object prior m f so h.ready rfl
     have got : m.store.get? (Place.binding f.readAct (hiddenName "result" f.point.pos)) = some found := got
     rw [holds] at got
     rw [← Option.some.inj got]
