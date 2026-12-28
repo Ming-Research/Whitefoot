@@ -82,7 +82,8 @@ private def fromMap (ks : Prelude.KeySet) : Bool :=
   t.given setting v initial types "made" == some word &&
     t.given setting v changed types "next" == some (.ref (m.below [Layout.lengths, 1]) [other]) &&
     src.read setting v changed types "map" [] == some (.owned (.int 64 false n)) &&
-    (src.address setting (fun _ => none) (some m) none (some word) (types "saved") (some value) []).isNone &&
+    (src.address setting (fun _ => none) (some m) none (some word) (types "saved") (some value) []).all
+      (fun a => !value.partAt a.2) &&
     !value.partAt [Layout.lengths, n] &&
     (src.number setting (some m) none (some before) (types "before") (some (.owned view))
       (some value) [.field "len"]).isNone
@@ -154,6 +155,7 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
   let read := st.perform (.read "held" "r" [])
   let act : Act (ctx observes) := .readThrough "count" "held" []
   if act.formedIn read != observes then return "observation"
+  if (throughPlace (ctx observes) read v store "held" t []).isSome then return "write"
   if observes then
     let after := read.perform act
     if contentIn (evalAll (ctx observes) v after) (after.canon "count") !=

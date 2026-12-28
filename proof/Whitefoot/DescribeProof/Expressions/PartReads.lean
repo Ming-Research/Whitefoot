@@ -433,7 +433,7 @@ the reference's referent. -/
 theorem source_type (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {v : SValuation} {S : Store}
     {ref : String} {t : RefTarget} {h : Held} {rty : σ.Ty} (operands : ∀ y ∈ t.operands, st.has y = true)
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v S t h rty = true)
-    (other : t.capture ≠ .plain) :
+    (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false) :
     (((st.tyOf (st.canon (t.capture.source ref))).bind σ.referent).bind fun u => pathTy σ u t.capture.below) =
       some rty := by
   obtain ⟨_, _, _, _, _, _, _, source⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
@@ -447,10 +447,11 @@ theorem source_type (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       rw [capture] at run
       simp [Capture.isRun, Capture.mode?] at run
     | ref q ks =>
-      rcases source with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨par', below', _, ty', same, _, refers', ⟨ty'', leads, sameTy⟩, _⟩
+      rcases source with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨number, _⟩ | ⟨par', below', _, ty', same, _, refers', ⟨ty'', leads, sameTy⟩, _⟩
       · exact absurd plain other
       · rw [capture] at saved
         simp [Capture.isSaved] at saved
+      · rw [ordinary] at number; cases number
       · rw [capture] at same
         cases same
         have eq := laws.same_ty _ _ sameTy
@@ -510,10 +511,11 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         rw [plain] at run
         simp [Capture.isRun, Capture.mode?] at run
       | ref q0 ks =>
-        rcases source with ⟨_, ⟨ty', leads0, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, element, _⟩
+        rcases source with ⟨_, ⟨ty', leads0, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, notPlain, _⟩ | ⟨_, _, _, _, element, _⟩
         rotate_left
         · rw [plain] at saved
           simp [Capture.isSaved] at saved
+        · exact absurd plain notPlain
         · rw [plain] at element
           cases element
         have eq := laws.same_ty _ _ sameTy
@@ -555,12 +557,12 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           exact placed
     · next other =>
       have other : t.capture ≠ .plain := by simpa using other
-      rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, _, k, address⟩
+      rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, k, address⟩
       · exact absurd (by simpa using plain) other
       rw [source_canon well content] at address ⊢
       have short := (rangeAddress_spec address).1
-      obtain ⟨V, value, here⟩ := saved_held laws well covers operands content resolves other (known other) held short
-      have source := source_type laws well ok.operands refers resolves other
+      obtain ⟨V, value, here⟩ := saved_held laws well covers operands content resolves other (heldWithin_ordinary inside) (known other) held short
+      have source := source_type laws well ok.operands refers resolves other (heldWithin_ordinary inside)
       obtain ⟨u, from_, below⟩ := Option.bind_eq_some_iff.1 source
       have version : (st.rootVer (st.rangeSource t.root (t.capture.source ref)).root).bind
           (contentValue (evalAll σ v st)) = some V := value

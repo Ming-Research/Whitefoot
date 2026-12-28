@@ -202,9 +202,13 @@ def heldWithin (σ : StateSetting) (st : State σ) (v : SValuation) (t : RefTarg
   let root := t.root
   let memo := evalAll σ v st
   let src := st.writeSource (st.locationsOf t) root ref
-  (st.rootVer root).any fun ver =>
+  !t.entriesLength && (st.rootVer root).any fun ver =>
     src.within σ (v.place root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref)
       (st.tyOf ver) (contentValue memo ver)
+
+theorem heldWithin_ordinary {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store}
+    {t : RefTarget} {ref : String} (h : heldWithin σ st v t ref = true) : t.entriesLength = false :=
+  by simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
 
 /-- Resolve both the symbolic path and the actual capture. A difference
 in the offset, the layout or the suffix cannot justify a write, and neither
@@ -814,7 +818,8 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     if t.entriesLength then
       return σ.entriesLength sourceTy below && σ.sameTy ty (σ.int 64 false) &&
         (src.number σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
-          (some held) (st.tyOf source) (some baseTy) (contentValue memo ver) below).any fun w =>
+          (some held) (st.tyOf source) (some baseTy)
+          (src.stored (some p) (some parent) s) below).any fun w =>
           w.held == h && (ownedAt s w.map).any w.inMap
     return (pathTy σ sourceTy below).any (σ.sameTy ty) &&
       selectedPlace σ s (contentIndex memo) sourceTy held below == some q &&

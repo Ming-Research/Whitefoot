@@ -263,6 +263,7 @@ theorem heldWithin_at {st : State σ} {v : SValuation} {t : RefTarget} {ref ver 
       (contentIn (evalAll σ v st) (st.rangeSource t.root ref).ref) (st.tyOf (st.rangeSource t.root ref).ref)
       (st.tyOf ver) (contentValue (evalAll σ v st) ver) = true := by
   dsimp only [heldWithin] at h
+  replace h := (Bool.and_eq_true_iff.1 h).2
   rw [hr] at h
   exact h
 

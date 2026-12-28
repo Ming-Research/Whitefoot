@@ -1402,11 +1402,7 @@ def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (orig
     let path := target.capture.below ++ suffix
     guard ((!target.capture.isRun || startsAtOffset suffix) && st.isVer version && path.subscripts.all st.isVal &&
       (st.versionRead target.root target.path ||
-        (suffix.isEmpty && m.isNone && st.measureKnown target.root target.path "len" &&
-          (target.entriesLength || match target.capture with
-            | .element parent below =>
-              ((st.tyOf parent).bind σ.referent).any fun base => σ.entriesLength base below
-            | _ => false))))
+        (suffix.isEmpty && m.isNone && st.measureKnown target.root target.path "len" && target.entriesLength)))
     return { target, version, path, origin, source := some (st.rangeSource target.root (target.capture.source ref)) }
 
 /-- Resolve a path through the reference as it is now, then pair

@@ -859,7 +859,8 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
   if t.entriesLength then
     let keys := (parent.map Held.selectors).getD []
-    l.root == t.root && l.entriesLength && (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
+    t.path.isEmpty && ty.isSome && (base.any fun b => b.covers p) &&
+      l.root == t.root && l.entriesLength && (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
       t.projection.isSome == parent.isSome &&
       (EntriesWord.saved σ base parent ty (.ref p keys)).any fun word =>
         w.any fun value => if parent.isSome then value.partCount == word.count else word.inMap value

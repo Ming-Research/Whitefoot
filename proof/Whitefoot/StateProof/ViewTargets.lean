@@ -65,12 +65,9 @@ theorem targetAt_same {t s : State σ} {v v' : SValuation} {S : Store} {tg : Ref
     cases hc : t.projectionOf tg.root with
     | none => rfl
     | some c => exact contents c (captured c hc)
-  have version : contentValue (evalAll σ v' s) ver = contentValue (evalAll σ v t) ver := by
-    unfold contentValue
-    rw [contents ver hver]
   have same : targetAt σ s v' S tg h ty = targetAt σ t v S tg h ty := by
     unfold targetAt
-    simp only [hp, hp', hr, hr', hv, hv', hty, hty', hproj, hsrc, hpar, hsel, projected, version]
+    simp only [hp, hp', hr, hr', hv, hv', hty, hty', hproj, hsrc, hpar, hsel, projected]
     cases hc : tg.capture with
     | element par below =>
       have held : t.has par = true := reads par (List.mem_append_right _ (by
