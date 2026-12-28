@@ -1981,6 +1981,9 @@ import Whitefoot.ReadRecords.ItemsProof
 import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.ReadBodies.Body
+import Whitefoot.ReadBodies.Exprs
+import Whitefoot.ReadBodies.Stmts
 import Whitefoot.ReadBodies.Types
 
 /-!
