@@ -109,7 +109,7 @@ theorem identityVal_keeps {s : State σ} {v w : SValuation} (h : KeepsInputs s v
     rw [Option.bind_some, Option.bind_some, he]
 
 theorem headIdentitiesKept : HeadIdentitiesKept := by
-  intro C P σ _ _ c derives q a inputs hl hf covered hrun
+  intro C P σ _ _ c derives q a inputs hl hf hrun
   have pack : ∀ {p : P} {b : ArrivalAt σ} {prior : SValuation → Prop} {s : State σ} {v w : SValuation},
       SymRun σ c derives p b prior → prior v → ComesFrom σ c derives q p s → KeepsInputs s v w →
       ∃ p b prior s v, SymRun σ c derives p b prior ∧ prior v ∧ ComesFrom σ c derives q p s ∧
@@ -148,8 +148,8 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
   | headerNext _ p e acts eacts h st est prev b _ last prior out hinto _ hest _ hprev _ _ _ _ _ _ _ hsum =>
     refine Or.inr fun w hw => ?_
     obtain ⟨v, hv, hcov, hk, _⟩ := hw
-    obtain ⟨u, hu, hcu⟩ := covered _ _ _ _ _ _ _ hinto hest hprev
-    exact pack hprev hu (.again e eacts h est hinto hest) (keeps_trans ((hsum v hv hcov).2 u hu hcu) hk)
+    obtain ⟨_, u, hu, _, hkeep⟩ := hsum v hv hcov
+    exact pack hprev hu (.again e eacts h est hinto hest) (keeps_trans hkeep hk)
   | continuation _ p before after info st b a1 a2 _ prior args out params result hinto hst hr hb _ _ _ _ hafter =>
     refine Or.inr fun w hw => ?_
     obtain ⟨h1, h2, h3⟩ := hf.call _ _ _ _ _ _ hinto hst

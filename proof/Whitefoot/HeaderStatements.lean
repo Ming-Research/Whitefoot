@@ -132,8 +132,8 @@ structure JoinsEnter (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ∀ previous earlier, R.Run src q previous earlier →
     UnwrittenKept (R.setting src) (est.applyAll eacts) h previous a' →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
-      (∀ u, earlier u →
-        CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u →
+      (∃ u, earlier u ∧
+        CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
         KeepsInputs (est.applyAll eacts) u v) →
       SummaryInputs (R.setting src) (est.applyAll eacts) (st.applyAll acts) h v a'
   apart : ∀ q p acts (inv : LocalInvariant) site st,
@@ -148,10 +148,14 @@ def JoinsAndEntries : Prop :=
     EveryDescribed KeepsWays → ReferencesSelect → ReferentsTyped → HeadersLedAlike → SavedPlacesNamed →
       EveryDescribed fun R src _ _ m prior => JoinsEnter R src m prior
 
-/-- What a loop's further iteration keeps of an arrival at its header before
-it: every part the loop does not change (`UnwrittenKept`), the counted binder's
-sequence, the inputs the joins before the loop took, and the values of what is
-outside the loop. -/
+/-- What a loop's further iteration keeps of the last arrival at its header
+before it. There is a stretch of the run since such an arrival, and what is
+kept holds of every one (`Reader.Since`): each part the loop does not change
+(`UnwrittenKept`), the counted binder's sequence and the inputs the joins before
+the loop took. Each valuation admitted now has, on what is outside the loop, the
+values of some valuation admitted at that arrival. It need not have those of
+every one: no value of the execution settles what an arm it did not take left
+to the state (`Fixtures/IterationInputs.lean`). -/
 def IterationKeeps (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
     ∀ q p e acts eacts h st est (a a' : ArrivalAt (R.setting src)) inputs out,
@@ -159,14 +163,15 @@ def IterationKeeps (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
     R.stateAt src e = some est → R.stateAt src p = some st →
     ActsTaken (R.setting src) st acts a a' inputs out →
     R.OnTheWay src m prior s f p a inputs q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out) →
-    ∃ previous earlier, R.Run src q previous earlier ∧
-      UnwrittenKept (R.setting src) (est.applyAll eacts) h previous a' ∧
-      BinderHolds (R.setting src) h (est.applyAll eacts) a' true ∧
-      NextBinder (est.applyAll eacts) h previous a' ∧ TookKept (est.applyAll eacts) previous a' ∧
-      ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
-        ∀ u, earlier u →
-          CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u →
-          KeepsInputs (est.applyAll eacts) u v
+    (∃ visited previous earlier, R.Since src s f.readAct (· ≠ q) q visited previous earlier (m :: prior) p a inputs) ∧
+      ∀ visited previous earlier, R.Since src s f.readAct (· ≠ q) q visited previous earlier (m :: prior) p a inputs →
+        UnwrittenKept (R.setting src) (est.applyAll eacts) h previous a' ∧
+        BinderHolds (R.setting src) h (est.applyAll eacts) a' true ∧
+        NextBinder (est.applyAll eacts) h previous a' ∧ TookKept (est.applyAll eacts) previous a' ∧
+        ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
+          ∃ u, earlier u ∧
+            CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
+            KeepsInputs (est.applyAll eacts) u v
 
 /-- #2183. It is to be proved along the activation's own steps from the last
 arrival at the header (`Runs.lean`): the rows of the loop's body take the acts

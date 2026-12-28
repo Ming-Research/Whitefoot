@@ -22,17 +22,20 @@ theorem headerActs (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R s
         ∃ prev last, R.Traced src x.strand x.act x.turns q prev last))
     (taken : ActsTaken (R.setting src) s acts a b prior out) :
     ∃ w, Measured (s.applyAll acts) b out w ∧ ActInputs (R.setting src) s acts a b v w ∧
-      Measured.ActValues s acts a b prior v w := by
+      Measured.ActValues s acts a b prior v w ∧ KeepsInputs s v w := by
   have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
   rcases route with edge | ⟨mem,prev,last,old⟩
   · have shape := source_transfer_shape R src rules.reads q
     rw [edge] at shape
-    exact h.measured.afterActs rules.laws rules.cells taken (forms.header _ _ _ _ _ edge h.lookup) shape
+    have ok := forms.header _ _ _ _ _ edge h.lookup
+    obtain ⟨w,m,trace,values⟩ := h.measured.afterActs rules.laws rules.cells taken ok shape
+    exact ⟨w,m,trace,values,trace.keeps rules.laws h.measured.wf.wellFormed ok⟩
   · obtain ⟨t,here,_⟩ := forms.state q prev last (traced_run old)
     have code := acceptedCodeFormed R src rules.accepts rules.reads
-    exact h.measured.afterActs rules.laws rules.cells taken
-      ((FormsProof.formed_into code here).1 p acts mem s h.lookup)
+    have ok := (FormsProof.formed_into code here).1 p acts mem s h.lookup
+    obtain ⟨w,m,trace,values⟩ := h.measured.afterActs rules.laws rules.cells taken ok
       ((source_call_and_next R src rules.reads q).1 (p,acts) mem)
+    exact ⟨w,m,trace,values,trace.keeps rules.laws h.measured.wf.wellFormed ok⟩
 
 theorem loopMember (h : MeasuredPoint x p a prior s v)
     (mem : (p,acts) ∈ SymCode.nextInputs (R.symbolic src) q) :
@@ -60,7 +63,7 @@ theorem headerEdge (rules : MeasureRules R src)
     let raw := header (R.setting src) (R.derives src) enter info
     ∃ z, MeasuredHeader (R.derives src) enter info (loopStates R src q) b done z ∧
       HeaderStart row enter z first initial ∧ MeasuredPoint x q b done raw.readMeasures z ∧
-      AtFormals raw.readMeasures z (ValueAt (R.setting src) row b.store) := by
+      KeepsInputs enter v z ∧ AtFormals raw.readMeasures z (ValueAt (R.setting src) row b.store) := by
   have code := acceptedCodeFormed R src rules.accepts rules.reads
   obtain ⟨t,here,_⟩ := (acceptedTransfersFormed R src rules.accepts rules.reads rules.laws).state
     _ _ _ (traced_run trace)
@@ -75,10 +78,10 @@ theorem headerEdge (rules : MeasureRules R src)
     obtain ⟨st,atP,rfl⟩ := Option.map_eq_some_iff.mp found
     exact (Identities.acts_ok rules.laws xs st (wf point st atP)
       ((FormsProof.formed_into code here).1 point xs mem st atP)).2
-  obtain ⟨z,raw,saved,values⟩ := hist.withValues rules.laws sound (wellFormed_iff.mp enter)
+  obtain ⟨z,raw,saved,keep,values⟩ := hist.withValues rules.laws sound (wellFormed_iff.mp enter)
     every ok.1.1.2 ok.1.2 (headers q e eacts info est edge lookup) m.input available
     ok.2.2 start incoming cuts
   exact ⟨z,raw,saved,finish rules trace (by simp only [edge,transferRule,lookup,Option.map_some])
-    raw.raw,values.measures rules.laws raw.raw.wf.wellFormed⟩
+    raw.raw,keep,values.measures rules.laws raw.raw.wf.wellFormed⟩
 
 end Kernel.StateProof.MeasuredPoint

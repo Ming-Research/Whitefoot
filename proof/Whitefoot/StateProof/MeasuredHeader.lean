@@ -37,28 +37,27 @@ theorem LoopInput.first {row : List RowEntry} (m : Measured enter a prior v)
   ⟨⟨.base a v m.covered m.holds binder (summary v m.input m.covered) ends batch m.stores
     (sources v m.input m.covered), m.typed, m.carried⟩, ⟨m.covered, fun _ _ => rfl, values⟩⟩
 
+/-- `w` is the valuation chosen at the previous visit and `v` the one carried
+from it to the edge back. Only these two have to agree on entering values. -/
 theorem MeasuredHeader.next (old : MeasuredHeader derive enter h nexts prev last w)
     {row : List RowEntry} {first : ArrivalAt σ} {initial : SValuation}
     (start : HeaderStart row enter w first initial)
     (wf : WF enter) (m : Measured s a prior v) (mem : s ∈ nexts)
     (unchanged : UnwrittenKept σ enter h prev a) (binder : BinderHolds σ h enter a true)
     (next : NextBinder enter h prev a) (took : TookKept enter prev a)
-    (step : ∀ u, prior u → CoversUnder σ s a u →
-      SummaryInputs σ enter s h u a ∧
-      ∀ z, last z → CoversUnder σ (header σ derive enter h) prev z → KeepsInputs enter z u)
+    (summary : ∀ u, prior u → CoversUnder σ s a u → SummaryInputs σ enter s h u a)
+    (since : KeepsInputs enter w v)
     (batch : ReadsHeld σ (nextBatchState s h) a
       ((nextBatchState s h).readsFor h.stated ++ (nextBatchState s h).valueReads h.endpoints))
     (sources : ∀ u, prior u → CoversUnder σ s a u →
       ReadSources σ (nextBatchState s h) u a (h.stated.flatMap Stated.readUses)) :
     LoopInput enter h nexts s a v ∧ HeaderStart row enter v first initial := by
   obtain ⟨t,u,earlier,keep⟩ := old.earlier
-  obtain ⟨summary,preserve⟩ := step v m.input m.covered
-  refine ⟨?_, ⟨start.cover, fun n hn =>
-    (start.keeps n hn).trans (preserve w old.raw.input old.raw.covered n hn), start.values⟩⟩
+  refine ⟨?_, ⟨start.cover, fun n hn => (start.keeps n hn).trans (since n hn), start.values⟩⟩
   have kept : KeepsInputs enter u v := fun n hn =>
-    (keep n hn).trans (preserve w old.raw.input old.raw.covered n hn)
-  exact ⟨.next t prev a s u v earlier.arrival mem m.covered kept unchanged binder next took summary
-    batch m.stores (sources v m.input m.covered),
+    (keep n hn).trans (since n hn)
+  exact ⟨.next t prev a s u v earlier.arrival mem m.covered kept unchanged binder next took
+    (summary v m.input m.covered) batch m.stores (sources v m.input m.covered),
     fun p hp => earlier.typed.inherited wf wf (fun _ hx => hx) kept (p := p) hp,
     earlier.carried.inherited wf wf (fun _ hx => hx) kept rfl⟩
 
@@ -104,7 +103,8 @@ theorem LoopInput.withValues (hist : LoopInput enter h nexts s a v)
     (start : HeaderStart row enter v first initial)
     (incoming : AtFormals s v (ValueAt σ row a.store)) (cuts : HeaderCuts row enter s h nexts a v) :
     ∃ z, MeasuredHeader derive enter h nexts a (FromHeader enter s h a prior) z ∧
-      HeaderStart row enter z first initial ∧ AtFormals (header σ derive enter h) z (ValueAt σ row a.store) := by
+      HeaderStart row enter z first initial ∧ KeepsInputs enter v z ∧
+      AtFormals (header σ derive enter h) z (ValueAt σ row a.store) := by
   obtain ⟨u,mid,z,inputs,_,_,same,_,batch,binder,keep,finish⟩ :=
     hist.prepare laws sound wf every formed apart accepted input available
   have arrived : ArrivesAtHeader σ enter h nexts s a v :=
@@ -113,7 +113,7 @@ theorem LoopInput.withValues (hist : LoopInput enter h nexts s a v)
   have wb := (headerValues_wf laws derive wf (headerOk_of formed)).2
   have q := (header_wf laws derive wb).1
   have raw := finish (raw_bases laws binder values).1
-  exact ⟨z,raw,⟨start.cover,fun n hn => (start.keeps n hn).trans (keep n hn),start.values⟩,
+  exact ⟨z,raw,⟨start.cover,fun n hn => (start.keeps n hn).trans (keep n hn),start.values⟩,keep,
     values.kept wb.wellFormed raw.raw.wf.wellFormed q.adds.nodes q.roots q.known batch⟩
 
 end Kernel.StateProof

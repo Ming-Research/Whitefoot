@@ -142,25 +142,6 @@ theorem binder (s : State σ) (derive : State σ → Obligation → Bool) (h : H
     · exact old
 end NoDemand
 
-/-- On a back edge the universal premise of SymRun.headerNext applies to
-the previous raw header and the actual incoming witness. Only the entering
-state is shared across iterations. -/
-theorem header_next_measures {enter incoming : State σ} {h : HeaderInfo}
-    {derive : State σ → Obligation → Bool} {prev a : ArrivalAt σ}
-    {last out : SValuation → Prop} {u v : SValuation}
-    (prior : last u) (covered : CoversUnder σ (header σ derive enter h) prev u)
-    (typed : MeasuresTyped σ enter u)
-    (input : out v) (after : CoversUnder σ incoming a v)
-    (step : ∀ w, out w → CoversUnder σ incoming a w →
-      SummaryInputs σ enter incoming h w a ∧
-      ∀ z, last z → CoversUnder σ (header σ derive enter h) prev z → KeepsInputs enter z w) :
-    SummaryInputs σ enter incoming h v a ∧ MeasuresTyped σ enter v := by
-  obtain ⟨summary,keep⟩ := step v input after
-  refine ⟨summary, ?_⟩
-  intro pair hp n hn name c value
-  rw [← keep u prior covered n hn] at value
-  exact typed pair hp n hn name c value
-
 /-- Keep the summary and binder witnesses available at the exact valuation
 where the completed version proof supplies SingleBases. The entering
 demands remain available for the next iteration at the raw witness. -/
