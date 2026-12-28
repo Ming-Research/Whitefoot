@@ -105,8 +105,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
       | owned _ => cases hq
       | ref | range => rfl
     obtain rfl := whole r mem p place h there refers
-    rw [history r mem] at ok
-    exact within r.1 h there ok q hq
+    exact within r.1 h there ((history r mem).symm.trans ok) q hq
   · rintro _ (⟨k, rfl⟩ | ⟨r, mem, p, place, rfl⟩)
     · exact constants k
     · exact placed r (leaves_roots all r mem) p place
