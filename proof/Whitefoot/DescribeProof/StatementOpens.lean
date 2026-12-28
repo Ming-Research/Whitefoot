@@ -163,6 +163,9 @@ theorem listEdges_closed (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : N
     simp only [value]
     split
     · split
+      · exact mkEdge_closed (closed_rootless (call_rootless (by assumption)))
+      · exact edges_nil
+    · split
       · next made _ =>
         exact edges_map (fun _ => rfl) (mkEdge_closed
           (closed_append (closed_append (closed_rootless (atom_rootless made)) (closed_one rfl)) h))
@@ -198,7 +201,7 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, Closed acts → EdgesClosed (edge k q acts call owns) :=
     fun _ _ _ _ _ h => mkEdge_closed h
@@ -303,7 +306,7 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
       · exact edges_nil
     · cases h
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding succeeded failed
+    startEdge edge apart site listed discarding alone succeeded failed
   have early : ¬ leavePhase 0 ≤ pt.phase := by
     rw [zero]
     decide

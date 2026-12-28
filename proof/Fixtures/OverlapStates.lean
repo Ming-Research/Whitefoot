@@ -1006,11 +1006,23 @@ def selectedReferences : List (String × List String × Target) :=
       { loopAt "main" [4, 0, 0, 0, 0, 0, 0] with repeats := 4 }),
     ("what it led to in the outer loop's round beside another array", [], runAt "main" [4, 0, 1, 0, 0, 0, 0] none 2 4),
     ("the elements of a parameter that is a run", slice, loopAt "pour" [0]),
-    ("the elements of a parameter whose run may cross pages", slice, loopAt "pour" [0]),
     ("the elements of a run of arrays, each written whole", grid, loopAt "pour" [0] [0, 1]),
     ("an element of it through a reference beside another", grid, runAt "pour" [1]),
     ("the elements of one such parameter from another's first",
       [array "a" 6, array "b" 6, "  pour(a: &a[1_u64..4_u64], b: &b[2_u64..5_u64]);"], loopAt "pour" [0])]
+
+-- The state fixture's arrayCells constructs contiguous slices only. The
+-- paged formal has the same loop, but passing this array slice to it must
+-- fail at entry. The contiguous formal above must pass at every arrival.
+#eval show IO Unit from do
+  let some (_, src, _) := DerivedSites.expected.find? (·.1 == "the elements of a parameter whose run may cross pages")
+    | throw (IO.userError "missing paged run fixture")
+  let caller := DerivedSites.mainOf [DerivedSites.array "a" 6, "  pour(r: &a[2_u64..5_u64]);"]
+  let S := subject (declarationTree (src.decls ++ caller.decls))
+  let target := (loopAt "pour" [0]).check S.code S.run.visits
+  unless target.isEmpty && S.projectionFailures.isEmpty &&
+      S.failures.head? == some "the entry does not lead to pour [0], 0" do
+    throw (IO.userError s!"contiguous slice at a paged formal: {target ++ S.projectionFailures ++ S.failures}")
 
 #eval show IO Unit from do
   let runs := scheduledReferences.flatMap fun (what, target) =>

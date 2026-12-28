@@ -280,7 +280,18 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) &&
       (hasRange (contentIn (evalAll σ v st) (st.canon ref)) ||
         slotsB σ ((st.tyOf (st.canon ref)).bind σ.referent) ty (v.own name)) then some a else none
-  | .constant .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
+  | .measureThrough name ref path m =>
+    let next := st.perform (.measureThrough name ref path m)
+    match st.selectedReadTargets ref v (evalAll σ v st) with
+    | [_] =>
+      if newNodesB st v (.measureThrough name ref path m) && referenceValid st a v ref &&
+        (contentIn (evalAll σ v next) (next.canon name)).isSome then some a else none
+    | _ => none
+  | .lengthOf name ref =>
+    let next := st.perform (.lengthOf name ref)
+    if newNodesB st v (.lengthOf name ref) && referenceValid st a v ref &&
+      (contentIn (evalAll σ v next) (next.canon name)).isSome then some a else none
+  | .constant .. | .measureAt .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -448,7 +459,26 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
         exact (noRun b es ks hb).elim
       · exact slotsB_sound slots
     · cases h
-  | constant | measureAt | measureThrough | lengthOf => simp [takeAct] at h
+  | measureThrough name ref path m =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i t selected
+      split at h
+      · rename_i e
+        cases h
+        simp only [Bool.and_eq_true] at e
+        exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, ⟨t, selected⟩, e.2⟩
+      · cases h
+    · cases h
+  | lengthOf name ref =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, e.2⟩
+    · cases h
+  | constant | measureAt => simp [takeAct] at h
   | leave root =>
     simp only [takeAct] at h
     split at h

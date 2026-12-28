@@ -846,18 +846,13 @@ theorem of_siteRow {s : SourceSite} (keeps : s.KeepsReferences prm src) (fn : s.
           rw [← first]
           rw [← enters]
           exact FlowRows.first_onward (c := FnReads.of prm src f0) tests
-        have outward : (FnReads.of prm src f0).node f.point.pos (leavePhase 1) ∈
+        have outward : (FnReads.of prm src f0).node f.point.pos loopLaunchPhase ∈
             (FnReads.of prm src f0).flowEdges (f.point.pos, 3) := by
-          rcases FlowRows.node_leaves (c := FnReads.of prm src f0) (p := f.point.pos) (ph := leavePhase 1)
-            (by unfold leavePhase; omega) with eq | eq
-          · rw [eq]
-            exact FlowRows.to_other (c := FnReads.of prm src f0) at'
-          · rw [eq]
-            exact FlowRows.to_leaving (c := FnReads.of prm src f0) at' row (.inl rfl) tests
-              (FlowRows.two_edges (FlowRows.binary_stmt kind (by decide)) (by decide))
+          rw [FlowRows.node_other (by decide)]
+          exact FlowRows.to_other (c := FnReads.of prm src f0) at'
         refine .finish _ ⟨?_, fun e he act hb => ?_⟩
         · refine listed_back (fun v eq => inside v eq) (listed (by exact fnS) (rooted_plain rfl) ?_) rfl
-          rw [show ({ fn := s.fn, pos := s.first, phase := leavePhase 1 } : SourcePt).pos = f.point.pos from first]
+          rw [show ({ fn := s.fn, pos := s.first, phase := loopLaunchPhase } : SourcePt).pos = f.point.pos from first]
           exact M.goes holds (by rw [node3]; exact outward)
         · obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
           refine listed_next (by rfl) (listed (by exact fnS) (rooted_plain rfl) ?_) (fun _ e => by cases e)
@@ -949,28 +944,53 @@ theorem of_plainRow {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences
               (FlowRows.two_edges (FlowRows.binary_stmt kind (by decide)) (by decide))
       · exact .outside _
   · split
-    · rename_i leaving
-      obtain ⟨eighteen, run⟩ := Bool.and_eq_true_iff.mp leaving
-      have eighteen : f.point.phase = runLeavePhase := eq_of_beq eighteen
-      obtain ⟨s, hs, here⟩ := List.any_eq_true.mp run
-      simp only [Bool.and_eq_true, beq_iff_eq] at here
-      obtain ⟨⟨sameFn, form⟩, mem⟩ := here
-      have keeps := sites s hs f0 (by rw [sameFn]; exact M.fn)
-      rw [form] at keeps
-      obtain ⟨_, t, at', _⟩ := keeps.2.2 _ (List.mem_of_elem_eq_true mem)
-      have node4 : (FnReads.of prm src f0).node f.point.pos f.point.phase = (f.point.pos, 4) := by
-        rw [eighteen, FlowRows.node_plain (by decide)]
-        rfl
-      have flows := FlowRows.of_edge (c := FnReads.of prm src f0) (src := src) (info := posInfo) (prm := c.base.params) (act := f.act)
-        (f := f0) (p := f.point.pos) (ph := 0) (est := []) (own := []) (first := []) (n := (f.point.pos, 4))
-        (target := followingWith f0.body f.point.pos) rfl (FlowRows.to_other (c := FnReads.of prm src f0) at')
-        fun a eq => FlowRows.to_after (c := FnReads.of prm src f0) at' eq
-      refine flows.mono fun ctl h => ?_
-      refine Control.LeadsTo.mono (fun q h => ?_) (fun q h act hf => M.enters h hf) (fun _ no => no) h
-      obtain ⟨plain, fn, edge⟩ := h
-      have fn : q.fn = f.point.fn := fn.trans name
-      exact outside plain fn (listed (by rw [fn]; exact M.fn) (rooted_plain plain) (M.goes holds (by rw [node4]; exact edge)))
-    · exact of_source
+    · rename_i resume
+      obtain ⟨phase, loop⟩ := Bool.and_eq_true_iff.mp resume
+      have phase : f.point.phase = loopLaunchPhase := eq_of_beq phase
+      obtain ⟨s, hs, here⟩ := List.any_eq_true.mp loop
+      simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at here
+      obtain ⟨⟨sameFn, notRun⟩, first⟩ := here
+      have counted := sites s hs f0 (by rw [sameFn]; exact M.fn)
+      have at_ : ∃ t, stmtAt f0.body f.point.pos = some t ∧ t.stmt.prod = "for_stmt" := by
+        rw [← first]
+        cases form : s.form with
+        | run => exact absurd form notRun
+        | loop | certified => rw [form] at counted; exact counted
+      obtain ⟨t, at', _⟩ := at_
+      unfold loopEndRow
+      split
+      · exact .outside _
+      · refine .read _ _ fun _ => ?_
+        split
+        · refine .write _ _ _ (.finish _ (outside rfl rfl (listed (by exact M.fn) (rooted_plain rfl) (M.goes holds ?_))))
+          show (FnReads.of prm src f0).node f.point.pos 2 ∈
+            (FnReads.of prm src f0).flowEdges ((FnReads.of prm src f0).node f.point.pos f.point.phase)
+          rw [phase, FlowRows.node_other (by decide), FlowRows.node_other (by decide)]
+          exact FlowRows.to_other (c := FnReads.of prm src f0) at'
+        · exact .outside _
+    · split
+      · rename_i leaving
+        obtain ⟨eighteen, run⟩ := Bool.and_eq_true_iff.mp leaving
+        have eighteen : f.point.phase = runLeavePhase := eq_of_beq eighteen
+        obtain ⟨s, hs, here⟩ := List.any_eq_true.mp run
+        simp only [Bool.and_eq_true, beq_iff_eq] at here
+        obtain ⟨⟨sameFn, form⟩, mem⟩ := here
+        have keeps := sites s hs f0 (by rw [sameFn]; exact M.fn)
+        rw [form] at keeps
+        obtain ⟨_, t, at', _⟩ := keeps.2.2 _ (List.mem_of_elem_eq_true mem)
+        have node4 : (FnReads.of prm src f0).node f.point.pos f.point.phase = (f.point.pos, 4) := by
+          rw [eighteen, FlowRows.node_plain (by decide)]
+          rfl
+        have flows := FlowRows.of_edge (c := FnReads.of prm src f0) (src := src) (info := posInfo) (prm := c.base.params) (act := f.act)
+          (f := f0) (p := f.point.pos) (ph := 0) (est := []) (own := []) (first := []) (n := (f.point.pos, 4))
+          (target := followingWith f0.body f.point.pos) rfl (FlowRows.to_other (c := FnReads.of prm src f0) at')
+          fun a eq => FlowRows.to_after (c := FnReads.of prm src f0) at' eq
+        refine flows.mono fun ctl h => ?_
+        refine Control.LeadsTo.mono (fun q h => ?_) (fun q h act hf => M.enters h hf) (fun _ no => no) h
+        obtain ⟨plain, fn, edge⟩ := h
+        have fn : q.fn = f.point.fn := fn.trans name
+        exact outside plain fn (listed (by rw [fn]; exact M.fn) (rooted_plain plain) (M.goes holds (by rw [node4]; exact edge)))
+      · exact of_source
 
 /-- The row of a member that is a call, evaluated in the launching
 activation. -/
