@@ -1596,6 +1596,7 @@ import Whitefoot.DescribeProof.Forms.Completed
 import Whitefoot.DescribeProof.Forms.AtomicNodes
 import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.AtomicStops
+import Whitefoot.DescribeProof.Forms.AtomicStore
 import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Forms.Came
