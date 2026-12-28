@@ -157,20 +157,6 @@ structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
     extends ResultGiven R src info a1 a2 params result where
   goes : WayOn R src m prior s f start st info after a1 args a2 result
 
-/-- The destinations a row that enters a body left empty, `store` being the
-store after its own accesses: an in-place update takes its target's value, and
-the return writes the result there [OP-12]. The state gives the target its old
-value until that write, and the machine holds nothing there. -/
-def Control.vacated {P : Type} (store : Store) : Control P → List Place
-  | .call _ _ dests _ => dests.filter fun d => (store.get? d).isNone
-  | _ => []
-
-/-- The roots that a strand's frames can read (`StrandLocal.Readable`) and that
-the end of the activation `act` leaves: `held` are the objects the strand
-holds. -/
-def KeptRoot (s : StrandId) (held : List ObjId) (act : ActId) (r : Root) : Prop :=
-  StrandLocal.Readable s held r ∧ ∀ x, r ≠ .binding act x
-
 /-- `StoreKept` for a call that ran a body, `h` being its callee's frame at
 the end: the result is what the callee returned, and at every root the caller's
 strand can read (`KeptRoot`) the caller's store, with the destinations the call

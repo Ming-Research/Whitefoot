@@ -8,6 +8,7 @@ import Whitefoot.LedPlaces
 import Whitefoot.PlaceTypes
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
+import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -617,6 +618,20 @@ def Control.goesOnFrom {P : Type} (made atEnd : Machine P) : Control P → Machi
   | .joinOne _ _ => made
   | _ => atEnd
 
+/-- The destinations a row that enters a body left empty, `store` being the
+store after its own accesses: an in-place update takes its target's value, and
+the return writes the result there [OP-12]. The state gives the target its old
+value until that write, and the machine holds nothing there. -/
+def Control.vacated {P : Type} (store : Store) : Control P → List Place
+  | .call _ _ dests _ => dests.filter fun d => (store.get? d).isNone
+  | _ => []
+
+/-- The roots that a strand's frames can read (`StrandLocal.Readable`) and that
+the end of the activation `act` leaves: `held` are the objects the strand
+holds. -/
+def KeptRoot (s : StrandId) (held : List ObjId) (act : ActId) (r : Root) : Prop :=
+  StrandLocal.Readable s held r ∧ ∀ x, r ≠ .binding act x
+
 namespace Reader
 
 variable (R : Reader)
@@ -646,6 +661,17 @@ def BodyArguments (src : SourceProgram) (p q : SPt) (a1 : ArrivalAt (R.setting s
     R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∃ sent, ReturnArgs (R.setting src) (st.applyAll before) info v sent ∧ ∀ e ∈ sent, (e.name, e.held) ∈ passed
 
+/-- Where a call that entered a body ended, in the frame `h`, the caller's store
+with the destinations the call left empty emptied (`Control.vacated`) is the one its
+last row left, at every root the caller's strand can read (`KeptRoot`). A
+destination left empty holds its old value in the one and nothing in the other
+until the return writes it [OP-12]. -/
+def BodyStore (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (c : Control SourcePt) (store : Store)
+    (atEnd : Machine SourcePt) (a2 : ArrivalAt (R.setting src)) : Prop :=
+  ∃ h rs, CalleeEnds R src prior s g.act earlier h rs atEnd ∧ ∀ under, atEnd.strand? s = some under →
+    StrandLocal.SameOn (KeptRoot s under.holding h.act) atEnd.store (a2.store.emptied (c.vacated store))
+
 /-- At a host call the row store precedes the host's writes. Only a vacant
 result destination can interrupt the store comparison. The call name
 is read at the same valuation as the arguments. -/
@@ -665,7 +691,8 @@ valid. The arrival `a2` after it has what the machine in which it ended
 (`CallLeaves`). The parameters of that end are the arguments the state
 gives the call (`ReturnArgs`). In particular, when the row itself computes
 the result, it is those arguments that are all values. A call that enters
-a body retains its actual bindings and the comparison of the two stores.
+a body retains its actual bindings and the comparison of the two stores at the
+call (`BodyArguments`) and at the return (`BodyStore`).
 The row and the return are both earlier than `now`. -/
 def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p q : SPt)
     (a a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
@@ -678,7 +705,7 @@ def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Mac
         ReturnArgs (R.setting src) (st.applyAll before) info v params) ∧
     R.CallLeaves src (c.goesOnFrom made atEnd) atEnd p q a1 args a2 ∧
     (∀ entry passed dests resume, c = .call entry passed dests resume →
-      R.BodyArguments src p q a1 args store passed dests) ∧
+      R.BodyArguments src p q a1 args store passed dests ∧ R.BodyStore src prior s earlier g c store atEnd a2) ∧
     ∀ fn inputs waits dest writes next, c = .host fn inputs waits dest writes next →
       R.HostArguments src p q a1 args store fn dest
 

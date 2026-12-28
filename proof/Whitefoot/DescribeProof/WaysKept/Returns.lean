@@ -247,7 +247,8 @@ theorem return_cases (h : DescribePremises w permits src env start received)
         (now :: prior) <:+ ms ∧ CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) ∧
         SPt.of g.point = p ∧ a = R.reading src made earlier s g ∧
         CalleeEnds R src prior s act earlier top rs atEnd ∧ R.CallLeaves src atEnd atEnd p q a1 args a2 ∧
-        R.BodyArguments src p q a1 args store passed dests) := by
+        R.BodyArguments src p q a1 args store passed dests ∧
+        R.BodyStore src prior s earlier g (.call entry passed dests resume) store atEnd a2) := by
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, passedArgs, within, row, rfl, rfl,
     ends, given, leaves, body, hostArgs⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
@@ -260,7 +261,8 @@ theorem return_cases (h : DescribePremises w permits src env start received)
     rw [← Others.read_ready h free reach row.ready, row.own] at ends
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
     refine ⟨fun z d above hz => ?_, .inr ⟨now, prior, made, earlier, g, strand, store, events, entry, passed, dests,
-      resume, top, rs, atEnd, within, row, rfl, rfl, ends, leaves, body _ _ _ _ rfl⟩⟩
+      resume, top, rs, atEnd, within, row, rfl, rfl, ends, leaves,
+      (body _ _ _ _ rfl).1, (body _ _ _ _ rfl).2⟩⟩
     exact body_heads h free ex sub row ends (a := R.reading src made earlier s g) rfl taken
       (wellFormed_iff.1 (know.states _ _ state)) acts
       (call_operands h.reads into) admits covers returned leaves.1 (leaves.2 _ _ _ _ into state v admits covers)
