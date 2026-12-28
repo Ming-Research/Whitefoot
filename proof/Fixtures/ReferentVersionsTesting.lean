@@ -254,3 +254,58 @@ example (tail : List (Act stSetting)) :
   cases impossible
 
 end ReferentVersionsTesting
+
+namespace ReferentVersionsTesting.Through
+open Kernel LedAlike.Projected RelProbe StateProbe
+
+def target : RefTarget :=
+  { root := "s", ver := "entry s", path := [], cond := [], capture := .formal .contiguous }
+
+def via : St := { projected with nodes :=
+  { name := "holder", kind := .val (.ref [target]), ty := T.ref (.projection .pair) } :: projected.nodes }
+
+def edit (tail : SPath) : Act stSetting :=
+  .through "holder" (.index "i" :: tail) (.value "x") "written"
+
+-- A direct-use check says nothing about this selected target.
+example : ProjectedElementsHeld stSetting via (valuation vacant) atRead [edit [.field "lo"]] := by
+  intro act mem r i rest place
+  obtain rfl := List.mem_singleton.mp mem
+  cases place
+
+example : ¬ ThroughElementsHeld stSetting via (valuation vacant) atRead [edit [.field "lo"]] := by
+  intro holds
+  have bad := holds _ List.mem_cons_self "holder" [.index "i", .field "lo"] rfl
+    target List.mem_cons_self rfl "i" [.field "lo"] rfl (by simp)
+    formal rfl rfl (pl "xs").run [slot] [] rfl 0 slot rfl "now" vacant rfl rfl
+  cases bad
+
+example : ThroughElementsHeld stSetting via (valuation vacant) atRead [edit []] := by
+  intro act mem ref path place t member _ i rest eq more
+  obtain rfl := List.mem_singleton.mp mem
+  cases place
+  change t ∈ [target] at member
+  obtain rfl := List.mem_singleton.mp member
+  cases eq
+  exact more rfl
+
+example : ThroughElementsHeld stSetting via (valuation filled) atRead [edit [.field "lo"]] := by
+  intro act mem ref path place t member _ i rest eq more d found _ b es ks cap j p slotAt ver w root value
+  obtain rfl := List.mem_singleton.mp mem
+  cases place
+  change t ∈ [target] at member
+  obtain rfl := List.mem_singleton.mp member
+  change some formal = some d at found
+  cases found
+  change some capture = some (.range b es ks) at cap
+  cases cap
+  cases j with
+  | succ n => cases slotAt
+  | zero =>
+    change some "now" = some ver at root
+    cases root
+    change some filled = some w at value
+    cases value
+    rfl
+
+end ReferentVersionsTesting.Through
