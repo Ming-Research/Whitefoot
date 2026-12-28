@@ -56,7 +56,7 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
   obtain ⟨fn', mem, named, _, _, e, edge, source⟩ := point_edge h.accepts h.reads here.caller here.state
   have eqName : fn' = fn := same_of_nodup_map h.reads.functionKeys fn' mem fn here.mem (named.symm.trans here.named)
   subst fn'
-  have from_ := (CallEdges.edge_from edge).1
+  have from_ := (edge_from edge).1
   rw [source] at from_
   obtain ⟨finish, phases, goes, acts, passed, info, ver, caller, rd, fuel, expr, launch, r, site, args, call, read⟩ :=
     takes_one (act := g.act) here.caller five here.fn_ here.stands binds from_

@@ -361,7 +361,7 @@ theorem body_edge {R : Reader} {program : SourceProgram} (accepts : R.Accepts pr
           .continuation (SPt.of g.point) edge.acts call.info (walkLeaves edge call.after).2 := by
   obtain ⟨_, _, _, _, into⟩ := passes
   obtain ⟨fn, mem, edge, listed, from_, _, call, called, _⟩ := InPlaceCalls.continuation_edge reads into
-  obtain ⟨at_, named, plain⟩ := CallEdges.edge_from listed
+  obtain ⟨at_, named, plain⟩ := edge_from listed
   have source : edge.src = g.point := of_inj plain here.caller (congrArg SPt.fn from_).symm from_.symm
   rw [source] at at_ named
   have same := same_of_nodup_map reads.functionKeys fn mem f here.mem (named.symm.trans here.named)
