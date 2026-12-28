@@ -56,6 +56,7 @@ theorem checked {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {v : SValu
     return Result.selected further t.projection.isSome
       (decide (t.given σ w (evalAll σ w S) S.tyOf (h.summaryName r) = some actual))) = _
   change (S.formal? l.root).isSome = true at formal
+  unfold memo at sel bad
   simp [plain, formal, sel, hg, bad, guard]
 
 /-- On the inner loop the reference is not rebound. Replay the outer path
