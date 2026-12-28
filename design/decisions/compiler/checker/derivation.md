@@ -66,6 +66,10 @@ The derivation first runs its own decision on the given literals connected to th
 The theory step finds an exclusion and the negation of the same exclusion contradictory, in DER-1 step 3, its Lean model and the derivation alike.
 - replaced: the draft not finding the two contradictory was on main; the overseer changed it for the owner, because following it would add a special case to the checker and the Lean model, which took a known inclusion as holding, and would change no program's verdict.
 
+### decision a-root-integer-point-can-witness-non-refutation
+A problem with rules can return non-refutation before settling when a root integer point verifies every given, one full case per choice, every rule's implication and read congruence.
+- replaced: always settling before trying cases was on main; the architect changed it for the owner, because a whole-problem witness kept both slow cases' judgments and cut unit part 1's test time (data: `research/investigations/test-economy/kernel-switch-unit-part-1.md`).
+
 ### decision join-choices-are-probed-never-split
 A join's choice is probed and never split into cases, in DER-1 step 4, its Lean model and the derivation alike.
 - rejected: an agent proposed trying a join's cases nested up to k levels like other open items; the architect rejected it for the owner, because the draft's rule and Lean proof would change and the checking work would grow.

@@ -22,7 +22,7 @@
 //! stays true as literals are added, so neither the order of the steps nor
 //! a further literal takes a refutation away.
 //!
-//! Four things answer sooner and change no answer. An item is closed, and
+//! Several checks answer sooner and change no answer. An item is closed, and
 //! not tried, once one of its cases holds: that case is refuted only where
 //! the set is, and adds nothing. Before the trials of a level, one branch is
 //! followed down, the first case that settles taken at each item: a set with
@@ -31,7 +31,8 @@
 //! so a case refuted without its own literals refutes the set it was tried
 //! against. And integer points at which every literal is true show literals
 //! consistent that the theory step then need not be asked of
-//! ([`super::points`]).
+//! ([`super::points`]). A root point that also satisfies every choice and
+//! rule witnesses non-refutation of the whole problem.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
@@ -410,9 +411,30 @@ impl Problem {
         let mut run = self.run();
         let refuted = match run.root() {
             Err(_) => true,
+            Ok(root) if !self.rules.is_empty()
+                && root.points.iter().flatten().any(|point| self.holds_at(point)) => false,
             Ok(mut root) => run.refuted(&mut root, level, 0).is_err(),
         };
         (refuted, run.work)
+    }
+
+    /// A point satisfying the givens and read congruence survives the theory
+    /// step. Settling preserves it: entailed premises hold there, each
+    /// triggered rule's conclusions hold, and probing leaves a true case of
+    /// each choice. Every trial item has a true case there too, which survives
+    /// by induction on the trial level. Thus the point witnesses only
+    /// non-refutation. We require each implication even under an inactive
+    /// join condition, which may miss a witness.
+    pub(super) fn holds_at(&self, point: &Point) -> bool {
+        self.given.iter().all(|given| point.holds(&given.literal) == Some(true))
+            && self.choices.iter().all(|choice| {
+                choice.alternatives.iter().any(|case| point.holds_all(case))
+            })
+            && self.rules.iter().all(|rule| {
+                rule.guards.iter().any(|guard| point.holds(guard) == Some(false))
+                    || point.holds_all(&rule.conclusions)
+            })
+            && point.clash(&self.atoms).is_none()
     }
 
     /// [`Self::contradictory_within`] with no point kept, no branch followed
