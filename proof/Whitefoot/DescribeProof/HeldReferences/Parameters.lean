@@ -21,6 +21,19 @@ def HasEntry (S : State σ) : Prop :=
     (∀ n ∈ (entryRoots σ sig).nodes, n ∈ S.nodes) ∧
     (∀ e ∈ S.known, e ∈ (entryRoots σ sig).known)
 
+/-- A retained formal names a reference parameter even when the
+arrival at which its entry version was created is no longer available. -/
+theorem HasEntry.parameter (h : HasEntry S) {r : String} {d : FormalReads}
+    (formal : S.formal? r = some d) :
+    ∃ t, S.tyOf (entryVerName d.parameter) = some t ∧ (σ.referent t).isSome = true := by
+  obtain ⟨wf, sig, hf, nodes, known⟩ := h
+  obtain ⟨x, t, hp, rfl, rfl⟩ := entry_observed_of_mem hf (known _ (Growing.known_of_formal formal))
+  have refers : (σ.referent t).isSome = true := ((params_apart hf).2.2 _ hp).2
+  obtain ⟨_, ref⟩ := Option.isSome_iff_exists.1 refers
+  have param : (⟨entryVerName x, .ver (.value ("&" ++ x)), t⟩ : SNode σ) ∈ S.nodes :=
+    nodes _ (entryRoots_node_of hf hp (by simp [paramNodes, ref]))
+  exact ⟨t, tyOf_of_mem (wellFormed_iff.1 wf).nodup param, refers⟩
+
 theorem HasEntry.move (h : HasEntry S) (wf : T.WellFormed = true)
     (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (records : ∀ e ∈ T.known, e ∈ S.known) : HasEntry T := by
   obtain ⟨_, sig, hf, nodes, known⟩ := h
