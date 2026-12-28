@@ -88,6 +88,13 @@ def beside (part : Bool) : Lowered :=
       nodes := nodes (take ++ [[.init "k" (.leaf (bare (via "slot")))],
         [.scopeExit [["slot", param.1] ++ locals.map Prod.fst]], [.ret [.leaf (bare (B "k"))] none]]) }
 
+def writeBeside (moved : String) : Lowered :=
+  caller [("s", "Purse", .own), ("o", "Purse", .own), num "a"]
+    [init "s" (purse 6), init "o" (purse 7), [.call 1 [.ref left, .own (mv (B moved))] [left] ["a"] false]]
+    { params := [ref "slot", ("purse", "Purse", .own)], locals := parts, row := [rowWrites "slot"], results := ["u64"],
+      nodes := nodes ([[.assign (via "slot") (.leaf (lit (u 9))), .scopeExit []]] ++ unpack ++
+        [[.scopeExit [["slot", "purse", "t", "n", "m"]]], [.ret [.leaf (bare (B "c"))] none]]) }
+
 def update (other : RPlace T) : Lowered :=
   caller [("s", "Purse", .own), num "k", num "e"]
     [init "s" (purse 6), init "k" (u 5), [.update (at_ "s" [.field 1]) 1 [.ref other] []],

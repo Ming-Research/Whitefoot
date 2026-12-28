@@ -111,7 +111,7 @@ private def consumedPath (m : Machine SourcePt) (f : Frame SourcePt) (events : L
   pathOf a.place
 
 /-- Read the boundary from the declaration and the argument paths from
-the executed row. All effects in this fragment are whole reads. No pair
+the executed row. All effects in this fragment name whole parameters. No pair
 depends on comparing the endpoints of two runs. -/
 private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt) (fn : String)
     (args : List (String × Held)) (events : List RowEvent) (arrayProbe : Bool) : Except String (Bool × Bool) := do
@@ -119,11 +119,13 @@ private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt)
     | throw s!"missing declaration {fn}"
   let g := readFn decl
   let reads := writtenEffects decl "reads"
-  unless (writtenEffects decl "writes").isEmpty && reads.all (·.2.isEmpty) do
+  let writes := writtenEffects decl "writes"
+  unless (reads ++ writes).all (·.2.isEmpty) do
     throw "unsupported effect"
   let ps := g.modes.map fun (x, mode) =>
     { name := x, mode, type := if mode == .ref && !arrayProbe then FTy.u64 else .record : BoundaryParam FTy }
-  let target := bnd ps (reads.map fun (x, _) => ent .reads x []) g.waits
+  let target := bnd ps ((reads.map fun (x, _) => ent .reads x []) ++
+    (writes.map fun (x, _) => ent .writes x [])) g.waits
   let actuals ← g.modes.mapM fun (x, mode) => do
     let some v := args.lookup x | throw s!"missing {fn}.{x}"
     match mode, v with
@@ -282,7 +284,7 @@ state and the expected reference argument. -/
 def inspectCall {α : Type} (prm : RowParams) (text callee param : String)
     (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)))
     (inspect : (tree : Tree) → let σ := tracedOf (typeDeclsOf tree); SrcCode σ → List (SPt × State σ) → SPt → State σ →
-      CallInfo σ → String → Except String α) : Except String α := do
+      List (Act σ) → CallInfo σ → String → Except String α) : Except String α := do
   let some tree := treeOf text | throw "no tree"
   let σ := tracedOf (typeDeclsOf tree)
   let c : SrcCode σ := Kernel.srcCode prm (readParams tree) (readSource tree)
@@ -292,11 +294,11 @@ def inspectCall {α : Type} (prm : RowParams) (text callee param : String)
   let [(p, before, info)] := calls | throw s!"{callee}: {calls.length} calls"
   let some st := states.lookup p | throw s!"{callee}: missing state"
   let some r := info.refs.lookup param | throw s!"{callee}: missing argument {param}"
-  inspect tree c states p (st.applyAll before) info r
+  inspect tree c states p st before info r
 
 def formation (prm : RowParams) (text callee param : String)
     (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)) := tracedParams) : Except String (List String) := do
-  inspectCall prm text callee param readParams fun _ c states _ _ _ _ => do
+  inspectCall prm text callee param readParams fun _ c states _ _ _ _ _ => do
     return (unformedSteps c ObligationProblem.derives states).map (fun q => s!"step {q.fn} {q.pos} {q.phase} {q.tag}") ++
       (unformedCalls c states).map (fun (q, fn) => s!"call {fn} at {q.fn} {q.pos} {q.phase}")
 
@@ -453,7 +455,8 @@ structure ArrayCall where
 
 def arrayCall (text : String) (reading : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree))) :
     Except String ArrayCall :=
-  inspectCall DeclaredPlaces.params text "first" "run" reading fun tree c states p here info r => do
+  inspectCall DeclaredPlaces.params text "first" "run" reading fun tree c states p st before info r => do
+    let here := st.applyAll before
     let σ := tracedOf (typeDeclsOf tree)
     let some formal := info.ctx.params.lookup "run" | throw "missing formal"
     let some actual := here.tyOf (here.canon r) | throw "missing actual type"
@@ -608,5 +611,71 @@ def firstStop (text : String) : String := Id.run do
 #guard firstStop run_ == "no stuck row"
 #guard firstStop oneEntry == "main [0] 0: the callee map_new is outside the provisional resolution"
 #guard firstStop ofEntries == "main [0] 0: the callee map_new is outside the provisional resolution"
+
+/-! ## A temporary write argument followed by a move (#2161)
+
+Replay the accumulator of State.temporariesKept without depending on
+the tracking proof. It forgets even a temporary spared by a move. -/
+
+private def madeAfter {σ : StateSetting} : State σ → List String → List (Act σ) → List String
+  | _, made, [] => made
+  | st, made, act :: rest =>
+    let next := st.perform act
+    madeAfter next (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) rest
+
+def writeBeside (moved : String) := program (purseDecl ++
+  "fn put(slot: &u64, purse: Purse) -> made: u64 writes(slot) {\n" ++
+  "  set slot^ = 9_u64;\n  let Purse(count: c, token: t) = move purse;\n" ++
+  "  let Token(number: n, mark: m) = move t;\n  return c;\n}\n\n")
+  ["  let s = make_purse(first: 6_u64);", "  let o = make_purse(first: 7_u64);",
+   s!"  let a = put(slot: &s.count, purse: move {moved});", "  let e = a;"]
+
+private def forgotten (text fn x : String) : Except String Bool :=
+  inspectCall DeclaredPlaces.params text fn x tracedParams fun tree _ _ _ st pre info r => do
+    let here := st.applyAll pre
+    let name := here.canon r
+    if fn == "put" then
+      let [w] := (tracedOf (typeDeclsOf tree)).rowWrites info.callee | throw "missing write"
+      let some (ref, _) := info.actualWrite here.canon w | throw "no actual write"
+      unless ref == name && w.1 == x do throw "wrong write reference"
+    let .write _ [] .consumed _ :: rev := pre.reverse | throw "no final consumption"
+    unless rev.any (fun a => a.givesReference && a.makesReference? == some r) &&
+        (madeAfter st [] rev.reverse).contains name do throw "no temporary before consumption"
+    return (here.holdersOf r).isEmpty && (madeAfter st [] pre).isEmpty
+
+private def writtenSlot (moved : String) : Except String (Bool × Bool × Bool × Bool) := do
+  let some tree := treeOf (writeBeside moved) | throw "no tree"
+  let src := readSource tree
+  let code : SourceCode := { source := src, params := DeclaredPlaces.params }
+  let ms := machines code
+  for m in ms do
+    let some f := atPoint m | continue
+    let some strand := m.strand? [] | continue
+    let .ok _ events (.call pt args _ _) := execRow strand.reach (Code.rowAt code f.point f.act) m.store []
+      | continue
+    unless pt.fn == "put" do continue
+    let some (.ref q ks) := args.lookup "slot" | throw "not one selected place"
+    let [a] := (RowEvent.accesses events).filter (·.kind == .consume) | throw "no unique move"
+    let (ok, coarse) ← effectsAt src m f "put" args events false
+    let ended := (Held.ref q ks).endedBy (.consume a.place)
+    unless sameHeld (m.store.get? q) (some (.owned (.int 64 false 8))) do throw "wrong initial slot"
+    let wrote := ms.any fun n => n.trace.toList.any fun e => match e.kind with
+      | .access acc => acc.kind == .write && acc.place == q &&
+          sameHeld (n.store.get? q) (some (.owned (.int 64 false 9)))
+      | _ => false
+    return (ok, coarse, ended, wrote)
+  throw "no call of put"
+
+#eval expectRun "put beside o" (· == (true, true, false, true)) (writtenSlot "o")
+#eval expectRun "put beside s" (· == (false, false, true, false)) (writtenSlot "s")
+#eval expectRun "slot then move o" id (forgotten (writeBeside "o") "put" "slot")
+#eval expectRun "slot then move s" id (forgotten (writeBeside "s") "put" "slot")
+#eval expectRun "empty run then move s" id (forgotten emptyBeside "drain" "run")
+#eval formed (PassedOwnership.writeBeside "o") "writing beside another owner" (writeBeside "o") "put"
+#eval expectRules "writing beside its own owner" (PassedOwnership.writeBeside "s") []
+#eval expectRun "writing beside its own owner: formation" List.isEmpty
+  (formation DeclaredPlaces.params (writeBeside "s") "put" "slot")
+#eval expectRun "writing beside its own owner: stop" (· == "no stuck row") (.ok (firstStop (writeBeside "s")))
+#guard firstStop (writeBeside "o") == "no stuck row"
 
 end PassedReferences
