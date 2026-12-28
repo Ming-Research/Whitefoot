@@ -13,6 +13,8 @@ has content at a cut, or that a parameter is valid at one.
 
 namespace Kernel.ReferentVersions
 
+open DescribeProof DescribeProof.FormalsApart
+
 /-- A fact of the runs of one activation, for the function it runs and the row
 checked at that function's entry. -/
 abbrev RunFact : Type _ :=
@@ -39,7 +41,8 @@ def LoopsPassTheirEntry : Prop :=
 def LoopHeadersUnderCuts : Prop := EveryRun HeadersUnderCuts
 
 /-- What a call writes under a parameter is under the cuts of the row. -/
-def CallWritesUnderCuts : Prop := EveryRun CallsUnderCuts
+def CallWritesUnderCuts : Prop :=
+  EveryRun fun R src s id fn row _ _ history => CallsUnderCuts R src s id fn row history
 
 /-- A parameter that ended before a call is not valid after it. -/
 def EndedStayEnded : Prop :=
@@ -70,13 +73,13 @@ theorem run_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : Sou
     (so : DescribedSoFar (R := R) src env start received m prior) (s : StrandId) (id : ActId) (g : SourceFn)
     (hg : g ∈ (R.source src).fns) (body : Body R.BodyTy) (row : FnRow R w src g body) :
     RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) where
-  entered := entries covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start
+  entered := entries covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-  header := headers covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start
+  header := headers covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-  kept := ended covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start
+  kept := ended covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-  returned := calls covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start
+  returned := calls covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
 
 variable (written : WrittenReferentsThere)
@@ -86,7 +89,7 @@ include written
 transfer, and its content where the parameter is valid. -/
 theorem versionsAndContents :
     EveryDescribed ReferentVersionsHeld ∧ EveryDescribed ReferentContentsHeld := by
-  have filled := written covered DescribeProof.acceptedCodeFormed roots ways selects refs
+  have filled := written covered acceptedCodeFormed roots ways selects refs
   have both : ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
       (start : EntryStart) (received : start.Formed), DescribePremises w permits src env start received →
       RaceFreeRuns (R.started src start received) env → ∀ m prior,
@@ -112,11 +115,11 @@ include uses
 that waits at an atomic statement. -/
 theorem evaluatingParametersValid : EveryDescribed EvaluatingParametersValid := by
   intro R w permits src env start received h free m prior so
-  have filled := written covered DescribeProof.acceptedCodeFormed roots ways selects refs
-  exact parameters_from_origins (runsKnown covered DescribeProof.acceptedCodeFormed h) h.accepts h.validity
+  have filled := written covered acceptedCodeFormed roots ways selects refs
+  exact parameters_from_origins (runsKnown covered acceptedCodeFormed h) h.accepts h.validity
     (origin_cases h covered free so filled
       (run_cuts covered roots ways selects refs entries headers calls ended h free so))
-    (uses covered DescribeProof.acceptedCodeFormed roots ways selects refs R w permits src env start received h free
+    (uses covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free
       m prior so) env start
 
 theorem parametersValid : EveryDescribed ParametersValid :=

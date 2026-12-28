@@ -98,8 +98,7 @@ def CallsBringNoneBack (R : Reader) (src : SourceProgram) (s : StrandId) (id : A
 /-- The places a call wrote under each parameter are under typed cuts of the row
 (`ReturnWrites`). -/
 def CallsUnderCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String)
-    (row : List RowEntry) (known : List (String × FormalReads)) (used : String → Prop)
-    (history : List (Machine SourcePt)) : Prop :=
+    (row : List RowEntry) (history : List (Machine SourcePt)) : Prop :=
   ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → p.fn = fn → ∀ q a1 args a2,
     R.CallEnded src s id ms p q a a1 args a2 →
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
@@ -120,7 +119,7 @@ structure RunCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId)
   entered : LoopEntryPassed R src s id fn known used history
   header : HeadersUnderCuts R src s id fn row known used history
   kept : CallsBringNoneBack R src s id fn known used history
-  returned : CallsUnderCuts R src s id fn row known used history
+  returned : CallsUnderCuts R src s id fn row history
 
 section Cases
 
