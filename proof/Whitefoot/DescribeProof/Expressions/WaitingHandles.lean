@@ -94,12 +94,12 @@ theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed Han
       trivial
 
 /-- `handles_of_reads` with the reads given by its own coverage. -/
-theorem handles_of_waiting (places : PlacesStep) (forms : ReferencesForm)
+theorem handles_of_waiting (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
     EveryDescribed HandlesTake :=
-  handles_of_reads places forms covered formed typed ways selects refs led keys others
+  handles_of_reads places forms entries covered formed typed ways selects refs led keys others
     (handlesRead_of_waiting covered)
 
 end Kernel.DescribeProof
