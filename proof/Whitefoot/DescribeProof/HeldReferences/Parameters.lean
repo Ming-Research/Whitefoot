@@ -135,12 +135,10 @@ theorem transfer_entry (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
   · exact point_entry know p S state
   · exact ((point_entry know p T state).acts know.laws ok).call know.laws call
 
-/-- Only the two kinds of writes still need a proof about the new store. -/
-theorem typed_steps (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (writes : ∀ p S pre act post, (p, some S, pre ++ act :: post) ∈ (R.symbolic src).transfers (R.derives src) →
-      WriteStep (S.applyAll pre) act) : TypesStep R src := by
+/-- Each act of an edge leaves a value of its type where a valid reference refers. -/
+theorem typed_steps (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src) : TypesStep R src := by
   intro p S pre act post mem
   have h := transfer_entry know accepts (pre := pre) mem
-  exact typed_step know.laws (fun cover => h.params know.laws cover) act (writes p S pre act post mem)
+  exact typed_step know.laws (fun cover => h.params know.laws cover) act
 
 end Kernel.DescribeProof.HeldReferences

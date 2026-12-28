@@ -245,7 +245,7 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
     TypedWith (S.perform (.write root path wk ver)) w b (madeNext S made (.write root path wk ver)) := by
   have well := wellFormed_iff.1 wf
   obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
-  obtain ⟨p, y, valid, under, gives, put, same, attr, apart, _, hist, alike⟩ := taken
+  obtain ⟨p, y, valid, under, gives, put, same, attr, apart, _, hist, alike, _⟩ := taken
   obtain ⟨tp, led⟩ := write_led wf al cover formed valid under attr alike
   refine ⟨typed_put laws wf after.wellFormed adds.nodes output.1 cover same al was.1 led put apart
     (gone_of_gives coded gives) hist (part p y tp under gives put led) ?_, fun _ h => nomatch h⟩
@@ -315,7 +315,7 @@ theorem typed_through (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   have well := wellFormed_iff.1 wf
   obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
   obtain ⟨all, passed, past⟩ := past_through (place := path) (wk := k) well (Writes.through_formed well formed)
-  obtain ⟨t, p, y, among, _, one, valid, under, gives, put, same, attr, apart, _, hist, resolves⟩ := taken
+  obtain ⟨t, p, y, among, _, one, valid, under, gives, put, same, attr, apart, _, hist, resolves, _⟩ := taken
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨has, _⟩, _⟩, _⟩, _⟩, _⟩, known⟩ := formed
   obtain ⟨tp, led⟩ := through_led laws wf cover al (has_of_isVal has) valid resolves known one under attr

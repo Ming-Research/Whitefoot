@@ -54,7 +54,10 @@ theorem reference_added (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     rw [inRange, Bool.true_and]
     cases h with
     | owned w => exact absurd rfl (reference w)
-    | _ => rfl
+    | _ =>
+      show (σ.referent ty).isSome = true
+      rw [refers]
+      rfl
   rw [performs] at next ⊢
   have older : ∀ y ∈ (⟨name, .val sv, ty⟩ : SNode σ).reads, st.has y = true := by
     intro y inside

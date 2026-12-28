@@ -67,7 +67,7 @@ theorem header_input_type (laws : StateLaws σ) (derives : State σ → Obligati
     have has := has_of_isVer (wf_rootVer H.wf (b.root, b.ver) mem)
     rw [tyOf_cases H.wf final.wf (quiet.trans more.quiet).adds.nodes (.inl has), C.type] at typed
     unfold HeaderInfo.keptByNexts at stay
-    have binder := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 stay).1).2
+    have binder := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 stay).1).2).1
     rw [hc, Option.all_some] at binder
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 binder
     obtain ⟨u, hu⟩ := HeaderInvariants.root_typed (wellFormed_iff.1 A.wE) he
@@ -79,6 +79,17 @@ theorem header_input_type (laws : StateLaws σ) (derives : State σ → Obligati
     have has := has_of_isVer (wf_rootVer H.wfs (r, x) old)
     rw [tyOf_cases H.wfs final.wf final.sub (.inl has)] at typed
     exact summary_input_type laws A formed shares old typed
+
+/-- A whole value a root has as the loop is entered is its version's own. -/
+theorem entered_plain (stay : h.keptByNexts E nexts = true) :
+    ∀ r ver n old y, (r, ver) ∈ E.roots → E.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y)) := by
+  intro r ver n old y mem found kind
+  unfold HeaderInfo.keptByNexts at stay
+  have whole := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 stay).1).2).2
+  have one := List.all_eq_true.1 whole (r, ver) mem
+  dsimp only at one
+  rw [found, Option.all_some, kind] at one
+  cases one
 
 /-- At a header, a whole value comes from a counter, a summary, or
 the entering version. An overlay has its own version kind. -/
@@ -237,9 +248,7 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     (apart : FormalsApart.Separate I a)
     (entered : ∀ r d, I.formal? r = some d →
       (header σ derives E h).readMeasures.rootVer d.parameter = some (entryVerName d.parameter) →
-      I.rootVer d.parameter = some (entryVerName d.parameter))
-    (plain : ∀ r ver n old y, (r, ver) ∈ E.roots →
-      E.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))) :
+      I.rootVer d.parameter = some (entryVerName d.parameter)) :
     Alive σ (header σ derives E h).readMeasures w a (retainedPlaces (header σ derives E h).readMeasures a P) := by
   have final := FormsProof.header_made laws derives A.wE formed
   have formal := JoinCovered.formal_same A.wI final.wf (final.known.trans A.known.symm)
@@ -250,7 +259,7 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     rw [name] at typed
     exact (al.root r x p _ mem ordinary place typed).1
   refine ⟨fun u tu x tx hu hx => al.aligned u tu x tx hu.1 hx.1,
-    ?_, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed plain, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed (entered_plain stay), ?_, ?_⟩
   · intro x tx spot
     obtain ⟨y, mem, covers⟩ := al.inside x tx spot.1
     exact ⟨y, header_covers laws derives A formed stay keeps apart
@@ -314,7 +323,7 @@ theorem entering_header (laws : StateLaws σ) (derives : State σ → Obligation
   have shares : Iterations.SharesRoots E E :=
     ⟨wf, rfl, fun rv mem => ⟨rv.2, mem, rfl⟩, fun _ _ _ _ => rfl⟩
   refine ⟨⟨_, alive_header laws derives arrived formed own described (.inl rfl) shares stay cover al keeps
-    summary after apart ?_ al.plain⟩, fun hp =>
+    summary after apart ?_⟩, fun hp =>
       typed_header laws derives arrived formed own described (.inl rfl) cover al (typed hp) after⟩
   · exact fun _ _ _ entry => (header_entry laws derives wf formed entry).1
 
@@ -338,8 +347,6 @@ theorem returning_header (laws : StateLaws σ) (derives : State σ → Obligatio
     (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
     (mem : I ∈ nexts) (kept : h.keptBy E I = true) (described : h.describesInput I = true)
     (stay : h.keptByNexts E nexts = true)
-    (plain : ∀ r ver n old y, (r, ver) ∈ E.roots →
-      E.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y)))
     {a : ArrivalAt σ} {prior : SValuation → Prop} {w : SValuation} {P : Prop}
     (apart : FormalsApart.Separate I a)
     (before : ∀ v, prior v → CoversUnder σ I a v → (∃ A, Alive σ I v a A) ∧ (P → TypedAt I v a))
@@ -353,7 +360,7 @@ theorem returning_header (laws : StateLaws σ) (derives : State σ → Obligatio
   have shares : Iterations.SharesRoots E I :=
     ⟨wi, arrived.known, parts.roots _ mem, fun e he x hx => (parts.params e he x hx).2.2 _ mem⟩
   exact ⟨⟨_, alive_header laws derives arrived formed own described (.inr kept) shares stay cover al keeps
-    summary after apart (fun _ _ hd => parameter_on_return laws derives arrived formed origin hd) plain⟩,
+    summary after apart (fun _ _ hd => parameter_on_return laws derives arrived formed origin hd)⟩,
     fun hp => typed_header laws derives arrived formed own described (.inr kept) cover al (typed hp) after⟩
 
 end Kernel.DescribeProof.HeldReferences

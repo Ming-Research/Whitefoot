@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.HeldReferences.TypedRuns
+import Whitefoot.DescribeProof.HeldReferences.WriteTyped
 
 /-!
 # Referent types at entry, after waiting and when a root comes into scope
@@ -219,21 +220,8 @@ theorem typed_supply (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
     rw [contents]
     exact was.2 x mem
 
-/-- For writes the act changes the store and may end older references. -/
-def TypesWrite (S : State σ) (act : Act σ) : Prop :=
-  ∀ made, S.WellFormed = true → act.formedIn S = true → Coded S act → ActKept S made act →
-    ∀ a b v w, CoversUnder σ S a v → Lasts σ S v a made → TypedWith S v a made →
-      ActTaken σ S v a b act → ActOutput S act v w → CoversUnder σ (S.perform act) b w →
-      TypedWith (S.perform act) w b (madeNext S made act)
-
-def WriteStep (S : State σ) (act : Act σ) : Prop :=
-  match act with
-  | .write .. | .through .. => TypesWrite S act
-  | _ => True
-
 theorem typed_step (laws : StateLaws σ)
-    (params : ∀ {a v}, CoversUnder σ S a v → FormalTypes S) (act : Act σ)
-    (writes : WriteStep S act) : StepAt TypedWith S act := by
+    (params : ∀ {a v}, CoversUnder σ S a v → FormalTypes S) (act : Act σ) : StepAt TypedWith S act := by
   intro made wf formed coded kept a b v w cover lasts was from_ coverT
   obtain ⟨u, batch, eq, _, fresh, taken, output⟩ := from_
   change u = v at eq
@@ -242,7 +230,8 @@ theorem typed_step (laws : StateLaws σ)
   have cv := coversUnder_supply batch fresh cover
   cases act with
   | constant => exact False.elim coded
-  | write | through => exact writes made wf formed coded kept a b _ w cv lasts' was' taken output coverT
+  | write => exact write_typed laws wf (params cv) formed coded kept cv lasts' was' taken output
+  | through => exact through_typed laws wf formed coded cv lasts' was' taken output
   | declare => exact typed_declare laws wf formed coded kept cv lasts' was' taken output coverT
   | atomic => exact typed_atomic laws wf formed cv lasts' was' taken output coverT
   | leave => exact typed_leave laws wf formed cv lasts' was' taken output

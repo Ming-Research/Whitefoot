@@ -2249,14 +2249,14 @@ end VacatedRoot
 
 /-! ## HeaderCoversEveryIteration: a root that holds a reference and is written below
 
-`typedHeld` holds of a reference at every type with neither a range nor
-variants, so a state may cover an arrival at which a root of a struct type
-holds a reference. The loop writes `x.hi`. The entering state covers the
+`typedHeld` held of a reference at every type with neither a range nor
+variants, so a state could cover an arrival at which a root of a struct type
+holds a reference. The loop writes `x.hi`. The entering state covered the
 arrival on entering the loop. A header version's content was an overlay of
 owned values only, so it was no content or an owned one whatever own value
-the valuation gave it, while the store holds the reference. A reference has
-no part for a changed place to name, so the version now holds the entering
-content, and every valuation covers the arrival. -/
+the valuation gave it, while the store holds the reference. A reference is now a
+content of reference types alone, so neither state covers the arrival. A struct
+there is covered. -/
 
 namespace StoredReference
 
@@ -2269,8 +2269,13 @@ def v (own : Option Held) : SValuation :=
   val a [] (("z", held) :: own.toList.map fun w => ("L x", w))
 
 #guard entering.WellFormed && h.formedIn entering [entering]
-#guard covers entering a (v none)
-#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => covers hdr a (v own)
+#guard !typedHeld cx held T.pair
+#guard !covers entering a (v none)
+#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => !covers hdr a (v own)
+
+/-- The arrival with a struct at `x`. -/
+def aPair : ArrivalAt cx := arriveCx [("x", .owned (pairV 4 5 6)), ("y", .owned (pairV 1 2 3))]
+#guard covers entering aPair (val aPair [] [("z", .owned (pairV 4 5 6))])
 
 end StoredReference
 
@@ -5723,7 +5728,11 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves, ?leaves⟩
+  case leaves =>
+    intro g eq
+    obtain rfl := Option.some.inj eq
+    exact ⟨u64, by cases r <;> rfl, by decide +kernel⟩
   case resolves =>
     intro none_ h t ty content type referent
     cases r <;> first

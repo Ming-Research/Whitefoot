@@ -257,6 +257,12 @@ def WriteGives {σ : StateSetting} (st : State σ) (memo : List (String × Optio
   | .effect => True
   | .consumed => h = none
 
+/-- What a write leaves at a place of the type `ty` is a value of that type, where it
+leaves one [TYPE-12]. The name of a value written says what the state gives it, and
+nothing carries the value's type from where the value was made. -/
+def LeavesTyped (σ : StateSetting) (ty : Option σ.Ty) (h : Option Held) : Prop :=
+  ∀ g, h = some g → ∃ t, ty = some t ∧ typedHeld σ g t = true
+
 /-- The actual arguments at this activation's entry. Used before any
 symbolic valuation is constructed, including at a loop header. -/
 def ArrivalAt.inputs {σ : StateSetting} (a : ArrivalAt σ) (d : FormalReads) :
@@ -535,9 +541,12 @@ def State.bindsWhole {σ : StateSetting} (st : State σ) : Act σ → Bool
 call leaves and is the call's own [EFF-1]. A constant's name gives its value, and no root
 of the state comes to be with it. No scope ends a parameter's referent, which is there
 from the function's entry [STATE-6] to its end [STATE-3], and no binding that comes to
-exist has the name of a referent's root (`referentName`). -/
+exist has the name of a referent's root (`referentName`). A consumption takes a binding of
+the function's own whole: a part is moved by a write of what is left, and nothing is moved
+out through a reference but in an update in place [OWN-1]. -/
 def State.edgeAct {σ : StateSetting} (st : State σ) : Act σ → Bool
-  | .write _ _ .effect _ | .through _ _ .effect _ | .constant .. => false
+  | .write _ _ .effect _ | .through _ _ .effect _ | .through _ _ .consumed _ | .constant .. => false
+  | .write root path .consumed _ => path.isEmpty && (st.formal? root).isNone
   | .leave root => (st.formal? root).isNone
   | .declare _ root .. => (referentBinding root).isNone
   | _ => true
@@ -902,16 +911,19 @@ def rootSpots (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalA
     | _, _, _ => []
 
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`), its join inputs are recorded (`InputsKept`), and steps
-of types lead to each place it holds from one it is taken from (`rootSpots`). The target
-of a reference that a loop's header saved says only that it lies somewhere below, so
-without the steps a write could pass that follows one of a whole variant above the place. -/
+a binding does (`SelectedSource`), its join inputs are recorded (`InputsKept`), and each
+place it holds has a value and is one that steps of types lead to from a place it is taken
+from (`rootSpots`). The target of a reference that a loop's header saved says only that it
+lies somewhere below, so without the steps a write could pass that follows one of a whole
+variant above the place. The steps lead to each slot of a window, with a value or without,
+so they do not say that the place has one after a write of a shorter window. -/
 def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
     st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
     ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       targetAt σ st v a.store t h ty = true ∧ InputsKept st t.cond ∧
-      ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
+      ∀ x ∈ h.typedPlaces ty, (ownedAt a.store x.1).isSome = true ∧
+        ∃ u ∈ rootSpots σ st v a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -924,9 +936,10 @@ counts as valid the references this change of the store leaves valid
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
 version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`), and those of a run taken of another run are elements of that one. A write through a reference no binding holds, such as one of the
+(`TakesSlots`), and those of a run taken of another run are elements of that one. What a write leaves is a value of the type
+of the place it names (`LeavesTyped`). A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still and that steps of types lead to
-it still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
+a value there still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
 whatever was written since it was formed. A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
@@ -952,7 +965,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a root p true = true ∧ PlaceApart st a root p ∧
       StoreTyped σ (st.perform (.write root place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
-      leadsAlike σ st v a root place = true
+      leadsAlike σ st v a root place = true ∧ LeavesTyped σ (st.versionType root place) h
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true ∧
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
@@ -961,7 +974,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
-      TemporaryResolves σ st v a ref
+      TemporaryResolves σ st v a ref ∧
+      LeavesTyped σ (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)) h
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
@@ -2382,17 +2396,33 @@ def State.knownRooted {σ : StateSetting} (st : State σ) : Bool :=
 def State.hasRootsOf {σ : StateSetting} (st T : State σ) : Bool :=
   T.roots.all fun x => (st.rootVer x.1).isSome
 
+/-- Whether two states have the same roots. -/
+def State.sameRoots {σ : StateSetting} (st T : State σ) : Bool := st.hasRootsOf T && T.hasRootsOf st
+
+/-- Whether no root is at a version that writes a value to a whole older one: a
+value written to a whole root is that root's version itself (`State.write`),
+and a write through a reference makes such versions only for the root's own
+version to choose among [STATE-3]. -/
+def State.wholeValues {σ : StateSetting} (st : State σ) : Bool :=
+  st.roots.all fun x => (st.node? x.2).all fun n =>
+    match n.kind with
+    | .ver (.write _ [] (.value _)) => false
+    | _ => true
+
 /-- Whether each next-header input keeps what the header takes from the
 entering state: its nodes, and the version of each formal's referent the loop
 does not write [STATE-5]; and that the entering state has the root of each such
 referent, so that both read the referents through the same parameters.
 A counted loop's entering state has the binder's root, which its preheader
-declares, so the header has no root an arrival comes without. The header
+declares, so the header has no root an arrival comes without. A whole value
+a root has as the loop is entered is its version's own (`State.wholeValues`),
+which a further iteration does not show again. The header
 lists every write an input's versions show (`HeaderInfo.unlisted`) so it
 can keep the entering content elsewhere. -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
-  entering.knownRooted && h.counted.all (fun b => (entering.rootVer b.root).isSome) && nexts.all fun s =>
+  entering.knownRooted && (h.counted.all (fun b => (entering.rootVer b.root).isSome) && entering.wholeValues) &&
+    nexts.all fun s =>
     entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
       s.roots.contains x) &&
       State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes &&
@@ -2400,8 +2430,9 @@ def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : Stat
 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, each
-with the referents' roots (`State.knownRooted`) and the roots the join has,
-which an input left out as contradictory (`joinRemaining`) has too, a loop's
+with the referents' roots (`State.knownRooted`) and the same roots as the join,
+which an input left out as contradictory (`joinRemaining`) has too, since every
+way to a point has one scope there, a loop's
 header with its next-header inputs' states and what they keep of the entering state
 (`HeaderInfo.keptByNexts`, `HeaderInfo.keptBy`) and the references its
 summaries describe there (`HeaderInfo.describesInput`), and a call. A further
@@ -2417,7 +2448,7 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
     ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
       match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
       | some fs, some sts =>
-        joinFormed j fs sts && sts.all (·.knownRooted) && sts.all (·.hasRootsOf (Kernel.join σ j fs sts))
+        joinFormed j fs sts && sts.all (·.knownRooted) && sts.all (·.sameRoots (Kernel.join σ j fs sts))
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups
