@@ -136,14 +136,15 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
   rw [← start] at path
   let part := RowPart.ofPrefix d.reached attempts d.running d.point d.body d.toRowWhole.atNode d.state path
   have count := resolution_count d.toRowRun only events
-  have same := resolution_unchanged part headers named states only path (Nat.le_of_eq count) unheld
-    (kept.trans later) (fun a mem => begin_apart d named only split (List.mem_append_left _ mem))
-  have reads := (resolution_prefix part headers named states only path (Nat.le_of_eq count)).2
+  have near : ∀ a ∈ RowEvent.accesses es, a.kind = .read ∧ Readable d.f.act.1 [] a.place.root :=
+    fun a mem => begin_readable d.toRowRun only split (List.mem_append_left _ mem) unheld
+  have apart : ∀ a ∈ RowEvent.accesses es, a.place.root ≠ .binding d.f.act b :=
+    fun a mem => begin_apart d named only split (List.mem_append_left _ mem)
   have opened := (prefix_open (passes fun _ => .outside "end of handle resolution") plain within store
-    fun a mem => (reads a mem).1).2.2
+    fun a mem => (near a mem).1).2.2
   exact resolution_walk part headers named states only reach live hs hp hm hf rfl localAct localAct
     plain start passes (Nat.le_of_eq count) fun a mem h got =>
-      (same a mem).symm.trans (cut a.place ((reads a mem).2.1 unheld)
-        (begin_apart d named only split (List.mem_append_left _ mem)) (opened a mem) h got)
+      ((kept.trans later).get? a.place.path ⟨(near a mem).2, apart a mem⟩).symm.trans
+        (cut a.place (near a mem).2 (apart a mem) (opened a mem) h got)
 
 end Kernel.DescribeProof

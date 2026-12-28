@@ -57,13 +57,6 @@ theorem resolution_count (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard
   have count := d.access_count
   simpa [events, only, nodeAccesses, nodeAccessesFrom, evAccesses] using count
 
-private theorem read_admitted {r : StrandReach} {u v : Store} {row next : Row P}
-    {a : Access} {added : List RowEvent} (step : RowAdvance r row u a added next v)
-    (read : a.kind = .read) : a.admitted r.holding = true := by
-  cases step with
-  | read _ defined _ => exact (Bool.and_eq_true_iff.mp defined).2
-  | consume eq _ _ _ | write eq _ _ | claim eq _ _ _ _ => rw [eq] at read; cases read
-
 theorem resolution_prefix (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
@@ -72,7 +65,6 @@ theorem resolution_prefix (d : RowPart C P Ty) (headers : HeadersMatchTheirState
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s es)
     (bound : (RowEvent.accesses es).length ≤ (resolveAccesses d.widths d.context d.input p).length) :
     s = d.m.store ∧ ∀ a ∈ RowEvent.accesses es, a.kind = .read ∧
-      (d.st.reach.holding = [] → StrandLocal.Readable d.f.act.1 [] a.place.root) ∧
       ∀ x h, a.place = Place.binding d.f.act x → d.m.store.get? a.place = some h →
         h.targets = none ∨ FirstEvent.Valid d.input.holders x := by
   induction path with
@@ -91,40 +83,10 @@ theorem resolution_prefix (d : RowPart C P Ty) (headers : HeadersMatchTheirState
     · exact previous b old
     have equal := List.mem_singleton.mp last
     subst b
-    have accessible : d.st.reach.holding = [] → StrandLocal.Readable d.f.act.1 [] a.place.root := by
-      intro unheld
-      have matched := tried.matched
-      change accessMatches d.R.tc (d.R.val d.m d.f) d.m.store u d.f.act [a.place] a sa = true at matched
-      rw [same] at matched
-      obtain ⟨_, _, _, hit⟩ := RowOwners.match_loc matched
-      refine StrandLocal.readable_of_accessible (act := d.f.act) rfl _
-        (StackOrder.entry_accessible d.reached hit) ?_
-      have admitted := read_admitted move read
-      rw [Access.admitted, unheld] at admitted
-      cases eq : a.place.root with
-      | state o => rw [eq] at admitted; cases admitted
-      | _ => trivial
-    refine ⟨read, accessible, fun x h at_ holds => resolution_holder (d.cut path) headers named states only bound starts
+    refine ⟨read, fun x h at_ holds => resolution_holder (d.cut path) headers named states only bound starts
       (acc := a) ⟨by simp [read], at_, ?_⟩⟩
     change u.get? (Place.binding d.f.act x) = some h
     rwa [same, ← at_]
-
-/-- Separate the state binding written by the begin from roots preserved
-by the steps while the strand waits. -/
-theorem resolution_unchanged (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
-    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n p guard])
-    {row : Row P} {s t : Store} {es : List RowEvent}
-    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s es)
-    (bound : (RowEvent.accesses es).length ≤ (resolveAccesses d.widths d.context d.input p).length)
-    (unheld : d.st.reach.holding = []) {z : Root}
-    (kept : StrandLocal.SameOn (fun r => StrandLocal.Readable d.f.act.1 [] r ∧ r ≠ z) d.m.store t)
-    (apart : ∀ a ∈ RowEvent.accesses es, a.place.root ≠ z) :
-    ∀ a ∈ RowEvent.accesses es, t.get? a.place = d.m.store.get? a.place := by
-  intro a mem
-  have readable := ((resolution_prefix d headers named states only path bound).2 a mem).2.1 unheld
-  exact kept.get? a.place.path ⟨readable, apart a mem⟩
 
 variable {m : Machine SourcePt} {act : ActId} {t : Store}
 
@@ -181,7 +143,7 @@ theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty)
   intro a mem
   refine ⟨(reads a mem).1, fun h got => ⟨same a mem h got, fun y loc => ?_⟩⟩
   rw [activation] at loc
-  rcases (reads a mem).2.2 y h loc (same a mem h got) with owned | valid
+  rcases (reads a mem).2 y h loc (same a mem h got) with owned | valid
   · exact .inl owned
   · right
     have now := waiting_holder d reach live hs hp hm hf point valid
