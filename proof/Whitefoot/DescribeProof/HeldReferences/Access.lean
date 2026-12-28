@@ -336,7 +336,7 @@ theorem numberAtMap_none {src : RangeSource} {base : Option Place} {parent captu
     unfold EntriesWord.ofView
     rw [no]
     rfl
-  cases hg : (src.projection.isSome == parent.isSome) <;> simp [guard, hg, ne, view]
+  cases hg : (src.projection.isSome == parent.isSome) <;> simp [guard, ne, view]
 
 /-- Only a path to the length of a selection reads the number of one. -/
 theorem number_none {src : RangeSource} {base : Option Place} {parent capture : Option Held} {ty rootTy : Option σ.Ty}
