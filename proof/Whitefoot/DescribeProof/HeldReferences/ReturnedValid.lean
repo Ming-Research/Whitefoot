@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.FrameRows
+import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.HeldReferences.Arguments
 import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
@@ -122,14 +124,14 @@ theorem afterRow_grows (record : m.record = true) : m.trace.toList <+: (m.afterR
 /-- What a row recorded is among the events up to a later machine. -/
 theorem row_logged (record : m.record = true)
     (logs : (m.afterRow s t evs).trace.toList <+: last.trace.toList) {k : RowEvent} (mem : k ∈ evs) :
-    ∃ e ∈ FrameStep.stepEvents m last, e.kind = k.toEvKind := by
+    ∃ e ∈ stepEvents m last, e.kind = k.toEvKind := by
   have there := FrameRows.kind_emit (y := s) (List.prefix_refl m.trace.toList) record
     (List.mem_map_of_mem (f := RowEvent.toEvKind) mem)
   obtain ⟨e, he, kind⟩ := List.mem_map.1 there
   obtain ⟨more, eq⟩ := logs
   have grown := (FrameSample.emit_grows record s (evs.map RowEvent.toEvKind)).length_le
   refine ⟨e, ?_, kind⟩
-  unfold FrameStep.stepEvents at he ⊢
+  unfold stepEvents at he ⊢
   rw [← eq, FormsProof.afterRow_events, List.drop_append_of_le_length (by simpa using grown)]
   exact List.mem_append_left _ he
 
@@ -137,7 +139,7 @@ theorem row_logged (record : m.record = true)
 not end the reference. -/
 theorem consumed_spares {r : Root} {i : Nat} {g : Held} (valid : refValid last.trace r = true)
     (bound : lastBind last.trace r = some (i, heldPlaces g, g.support)) (old : i < m.trace.size)
-    (targets : g.targets = some (heldPlaces g)) {p : Place} {e : Event} (he : e ∈ FrameStep.stepEvents m last)
+    (targets : g.targets = some (heldPlaces g)) {p : Place} {e : Event} (he : e ∈ stepEvents m last)
     (kind : e.kind = .access { kind := .consume, place := p }) : g.endedBy (.consume p) = false := by
   have is : invEvOf (fun _ => none) e = some (.consume p) := by
     unfold invEvOf
@@ -213,8 +215,9 @@ theorem called_logs (h : DescribePremises w permits src env start received)
     obtain ⟨n', e, control, eq⟩ := rowStep_of_stepFrom from_ pending mode frames row.row
     have record := ExitHistory.recording reached
     have first : (made.afterRow s store events).trace.toList <+: n1.trace.toList := by
+      have grown := control_grows ((Machine.afterRow_record _ _ _ _).trans record) suspended control
       rw [eq]
-      exact control_grows ((Machine.afterRow_record _ _ _ _).trans record) suspended control
+      exact grown
     have inv := FrameStep.inv_reaches (newest_reached (execution_suffix (n :: later) n1 (made :: earlier) exn sub1))
       (FrameStep.inv_start (R.started src start received))
     exact first.trans
@@ -278,7 +281,7 @@ theorem moved_called (h : DescribePremises w permits src env start received)
   have takes := edge_takes (act := g.act) (ends := Entering) stands here called ⟨ver, mem⟩
     (root_at (FormsProof.params_own h.reads hf) at_)
     fun s rowed => EntryCalls.rowed_side (stmt_derived h.reads hf stands) rowed
-  have begins : ¬ EntryCalls.BeginsNone 0 c := by
+  have begins : ¬ BeginsNone 0 c := by
     cases c <;> first
       | exact id
       | exact (calls : False).elim
@@ -382,7 +385,7 @@ structure Recorded (pre : List (Act (R.setting src))) (act : ActId) (a : Arrival
   logs : made.trace.toList <+: last.trace.toList
   quiet : FrameSteps.Quiet act made.trace last.trace
   moves : ∀ r ver p, Act.write r [] .consumed ver ∈ pre → a.place r = some p →
-    ∃ e ∈ FrameStep.stepEvents made last, e.kind = .access { kind := .consume, place := p }
+    ∃ e ∈ stepEvents made last, e.kind = EvKind.access { kind := .consume, place := p }
 
 theorem call_recorded (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)

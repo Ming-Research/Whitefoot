@@ -11,7 +11,7 @@ that expression therefore consumes each binding the acts of the edge consume
 namespace Kernel.DescribeProof.HeldReferences
 
 open CallEdges EntryCalls
-open RootTypes (among letParts)
+open RootTypes (among letParts one_among)
 
 section Forms
 
@@ -160,12 +160,12 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
     rw [stands] at info
     obtain rfl := Option.some.inj info
     exact ⟨rfl, rfl⟩
-  obtain ⟨stmt0, staged, read⟩ := Option.bind_eq_some_iff.1 read
-  rw [st, named] at staged
-  rw [sc] at read
+  dsimp only at read
+  rw [st, named, sc] at read
   cases stage : listStage? prm src f.name s0.stmt pt.phase with
   | none =>
-    rw [stage] at staged
+    rw [stage] at read
+    obtain ⟨stmt0, staged, read⟩ := Option.bind_eq_some_iff.1 read
     obtain rfl : s0.stmt = stmt0 := Option.some.inj staged
     obtain ⟨s, rowed, e', aty⟩ : ∃ s, Rowed f pt s0 s ∧ ∃ e', RowCall s e' := by
       rcases symEdges_sited stands h (.inl (by rw [called]; exact Option.some_ne_none _)) with
@@ -208,7 +208,8 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
         cases found.symm.trans found'
   | some x =>
     obtain ⟨es, i, second⟩ := x
-    rw [stage] at staged
+    rw [stage] at read
+    obtain ⟨stmt0, staged, read⟩ := Option.bind_eq_some_iff.1 read
     have staged : (es[i]?.map fun e => Tree.node "return_stmt" [e]) = some stmt0 := staged
     obtain ⟨e0, there, rfl⟩ := Option.map_eq_some_iff.1 staged
     have expr0 : e0.prod = "expr" := by
