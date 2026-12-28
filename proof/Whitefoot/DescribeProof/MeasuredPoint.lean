@@ -41,29 +41,6 @@ structure MeasuredPoint (x : MeasureHistory R src) (p : SPt) (a : ArrivalAt (R.s
   lookup : stateAt (R.symbolic src) (R.derives src) p = some s
   measured : Measured s a prior v
 
-/-- Acts keep the value of every node there before them. -/
-theorem ActInputs.keeps {σ : StateSetting} (laws : StateLaws σ) {s : State σ} {acts : List (Act σ)}
-    {a b : ArrivalAt σ} {v w : SValuation} (trace : ActInputs σ s acts a b v w) :
-    s.WellFormed = true → s.actsFormed acts = true → KeepsInputs s v w := by
-  induction trace with
-  | nil => exact fun _ _ _ _ => rfl
-  | cons fresh _ output _ _ ih =>
-    intro wf ok
-    simp only [State.actsFormed, Bool.and_eq_true] at ok
-    obtain ⟨sub, next⟩ := Identities.perform_ok laws wf ok.1
-    intro n hn
-    have eq := output.1 n hn
-    rw [evalAll_supply _ _ _ fresh] at eq
-    exact eq.trans (Identities.keeps_down wf next sub (ih next ok.2) n hn)
-
-/-- What an edge keeps of the state after its acts, it keeps of the state
-it left. -/
-theorem ActInputs.keeps_after {σ : StateSetting} (laws : StateLaws σ) {s : State σ} {acts : List (Act σ)}
-    {a b : ArrivalAt σ} {v w z : SValuation} (trace : ActInputs σ s acts a b v w) (wf : s.WellFormed = true)
-    (ok : s.actsFormed acts = true) (after : KeepsInputs (s.applyAll acts) w z) : KeepsInputs s v z := by
-  obtain ⟨sub, next⟩ := Identities.acts_ok laws acts s wf ok
-  exact Identities.keeps_trans (trace.keeps laws wf ok) (Identities.keeps_down wf next sub after)
-
 namespace MeasuredPoint
 
 variable {x : MeasureHistory R src} {p q : SPt} {a b : ArrivalAt (R.setting src)}
@@ -117,7 +94,8 @@ theorem step (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
     (edge : SymCode.into (R.symbolic src) q = .step p acts)
     (taken : ActsTaken (R.setting src) s acts a b prior out) :
     ∃ w, ActInputs (R.setting src) s acts a b v w ∧ Measured (s.applyAll acts) b out w ∧
-      MeasuredPoint x q b out (s.applyAll acts).readMeasures w ∧ KeepsInputs s v w ∧
+      MeasuredPoint x q b out (s.applyAll acts).readMeasures w ∧
+      EdgeKeeps s (s.applyAll acts).readMeasures v w ∧
       ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s acts a prior →
         AtFormals (s.applyAll acts).readMeasures w (ValueAt (R.setting src) row b.store) := by
   have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
@@ -128,7 +106,7 @@ theorem step (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
   refine ⟨w,trace,m,finish rules (.along _ _ _ _ _ _ _ h.trace
     (.step _ _ _ _ _ _ _ _ edge h.lookup taken)
     (.step _ _ _ _ _ _ _ _ edge h.lookup (traced_run h.trace) taken)) ?_ m,
-    trace.keeps rules.laws h.measured.wf.wellFormed (forms.step _ _ _ _ edge h.lookup),
+    (EdgeKeeps.acts rules.laws trace h.measured.wf (forms.step _ _ _ _ edge h.lookup)).close rules.laws m.wf,
     fun _ start support => (values start support).measures rules.laws m.wf.wellFormed⟩
   simp only [edge,transferRule,h.lookup,Option.map_some]
 
@@ -142,21 +120,22 @@ theorem joinEdge (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
     ∃ w raw, ActInputs (R.setting src) s acts a b v w ∧ Measured st b out w ∧
       Measured raw (joinArrival b j i) done (w.atJoin st b j i) ∧
       MeasuredPoint x q (joinArrival b j i) done raw.readMeasures (w.atJoin st b j i) ∧
-      KeepsInputs s v (w.atJoin st b j i) ∧
+      EdgeKeeps s raw.readMeasures v (w.atJoin st b j i) ∧
       FormsProof.JoinedContents st raw.readMeasures w (w.atJoin st b j i) ∧
       (VersionsTyped st w → VersionsTyped raw.readMeasures (w.atJoin st b j i)) ∧
       ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s acts a prior →
         AtFormals raw.readMeasures (w.atJoin st b j i) (ValueAt (R.setting src) row b.store) := by
   have run := traced_run h.trace
-  obtain ⟨ok,fresh⟩ := (acceptedTransfersFormed R src rules.accepts rules.reads rules.laws).join
+  obtain ⟨ok,_⟩ := (acceptedTransfersFormed R src rules.accepts rules.reads rules.laws).join
     _ _ _ _ _ _ _ edge (List.mem_of_getElem? selected) h.lookup
-  obtain ⟨w,raw,trace,post,values,_,lookup,m,closed,contents,versions⟩ :=
+  obtain ⟨w,raw,trace,post,values,_,lookup,m,closed,contents,versions,edgeKeeps⟩ :=
     h.measured.sourceJoin rules.accepts rules.reads rules.laws rules.cells rules.sources rules.theory
       edge selected h.lookup run taken
   exact ⟨w,raw,trace,post,m,⟨.along _ _ _ _ _ _ _ h.trace
     (.join q j fork inputs i p acts s a b prior out edge selected h.lookup taken)
     (.join q j fork inputs i p acts s a b prior out edge selected h.lookup run taken),lookup,closed⟩,
-    trace.keeps_after rules.laws h.measured.wf.wellFormed ok (Identities.keeps_atJoin fresh w b i),contents,versions,
+    ((EdgeKeeps.acts rules.laws trace h.measured.wf ok).trans edgeKeeps h.measured.wf post.wf).close rules.laws m.wf,
+    contents,versions,
     fun _ start support => (values start support).joined contents⟩
 
 /-- Project only when the next consumer has no further valuation obligation. -/

@@ -52,7 +52,8 @@ theorem Measured.sourceJoin (m : Measured s a prior v)
       Measured raw (joinArrival b j i) done (w.atJoin st b j i) ∧
       Measured raw.readMeasures (joinArrival b j i) done (w.atJoin st b j i) ∧
       FormsProof.JoinedContents st raw.readMeasures w (w.atJoin st b j i) ∧
-      (VersionsTyped st w → VersionsTyped raw.readMeasures (w.atJoin st b j i)) := by
+      (VersionsTyped st w → VersionsTyped raw.readMeasures (w.atJoin st b j i)) ∧
+      EdgeKeeps st raw w (w.atJoin st b j i) := by
   have forms := acceptedTransfersFormed R src accepts reads laws
   have code := acceptedCodeFormed R src accepts reads
   obtain ⟨ok,fresh⟩ := forms.join _ _ _ _ _ _ _ edge (List.mem_of_getElem? selected) here
@@ -89,9 +90,10 @@ theorem Measured.sourceJoin (m : Measured s a prior v)
     rw [here,Option.map_some,Option.some.injEq] at eq
     subst t
     obtain ⟨facts,carried⟩ := fork_kept check (List.mem_of_getElem? place)
-    obtain ⟨result,_,versions,contents⟩ := post.joined laws cells theory check wfs place fresh facts carried
+    obtain ⟨result,_,versions,contents,edgeKeeps⟩ := post.joined laws cells theory check wfs place fresh facts carried
       (List.all_eq_true.1 (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp joined).1).2)
     have more := readMeasures_more laws result.wf
-    exact ⟨result,result.close laws sources,contents,fun hv => (versions hv).quiet result.wf more.wf more.quiet⟩
+    exact ⟨result,result.close laws sources,contents,fun hv => (versions hv).quiet result.wf more.wf more.quiet,
+      edgeKeeps⟩
 
 end Kernel.StateProof

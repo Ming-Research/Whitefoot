@@ -22,6 +22,38 @@ structure Measured (s : State σ) (a : ArrivalAt σ) (prior : SValuation → Pro
   holds : CarriedHold σ s v a.entry a.store a.history
   carried : CarriedTyped s v
 
+/-- An edge to `t` keeps every node of `s` and the value it has. -/
+structure EdgeKeeps (s t : State σ) (v w : SValuation) : Prop where
+  nodes : ∀ n ∈ s.nodes, n ∈ t.nodes
+  keeps : KeepsInputs s v w
+
+namespace EdgeKeeps
+
+theorem trans {m : State σ} {u : SValuation} (one : EdgeKeeps s m v u) (two : EdgeKeeps m t u w) (wf : WF s)
+    (mid : WF m) : EdgeKeeps s t v w :=
+  ⟨fun n hn => two.nodes n (one.nodes n hn),
+    Identities.keeps_trans one.keeps (Identities.keeps_down wf.wellFormed mid.wellFormed one.nodes two.keeps)⟩
+
+theorem close (edge : EdgeKeeps s t v w) (laws : StateLaws σ) (wf : WF t) : EdgeKeeps s t.readMeasures v w :=
+  ⟨fun n hn => (readMeasures_more laws wf).quiet.adds.nodes n (edge.nodes n hn), edge.keeps⟩
+
+theorem acts (laws : StateLaws σ) (trace : ActInputs σ s acts a b v w) :
+    WF s → s.actsFormed acts = true → EdgeKeeps s (s.applyAll acts) v w := by
+  induction trace with
+  | nil => exact fun _ _ => ⟨fun _ h => h, fun _ _ => rfl⟩
+  | @cons s act acts a b c v u w batch fresh one output raw rest ih =>
+    intro wf ok
+    simp only [State.actsFormed, Bool.and_eq_true] at ok
+    obtain ⟨sub, next⟩ := Identities.perform_ok laws wf.wellFormed ok.1
+    have first : EdgeKeeps s (s.perform act) v u := by
+      refine ⟨sub, fun n hn => ?_⟩
+      have eq := output.1 n hn
+      rw [evalAll_supply v s batch fresh] at eq
+      exact eq
+    exact first.trans (ih (wellFormed_iff.mp next) ok.2) wf (wellFormed_iff.mp next)
+
+end EdgeKeeps
+
 namespace Measured
 
 theorem entry (laws : StateLaws σ) {sig : EntrySig σ} (arr : EntryArrival σ sig a) :
@@ -121,12 +153,14 @@ theorem joined (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceC
     Measured (join σ j fork inputs) (joinArrival a j i)
       (fun z => ∃ y, prior y ∧ CoversUnder σ s a y ∧ z = y.atJoin s a j i) u ∧
       KeepsInputs s v u ∧ (VersionsTyped s v → VersionsTyped (join σ j fork inputs) u) ∧
-      FormsProof.JoinedContents s (join σ j fork inputs).readMeasures v u := by
+      FormsProof.JoinedContents s (join σ j fork inputs).readMeasures v u ∧
+      EdgeKeeps s (join σ j fork inputs) v u := by
   obtain ⟨keep,cov,holds,versions,typed,ct,_,_,take⟩ := join_input laws formed wfs input fresh facts forms
     h.covered h.holds (constantsInStore_stores h.stores rfl rfl) cells theory h.typed h.carried
   exact ⟨⟨wellFormed_iff.mp (joinExtends σ laws j fork inputs formed wfs).1,
     ⟨v,h.input,h.covered,rfl⟩,h.stores,cov,typed,holds,ct⟩,keep,versions,
-    FormsProof.contents_of_take take rooted keep⟩
+    FormsProof.contents_of_take take rooted keep,
+    fun n hn => (join_parts_wf laws (wellFormed_iff.mp take.jwf)).1.adds.nodes n (take.sub n hn), keep⟩
 
 theorem invariant (h : Measured s a prior v) (laws : StateLaws σ)
     {derive : State σ → Obligation → Bool} {inv : LocalInvariant} (site : String)
