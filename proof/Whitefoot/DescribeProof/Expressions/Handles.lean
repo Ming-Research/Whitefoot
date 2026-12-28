@@ -43,7 +43,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
       event_not_rejected reach.1.1
         (show nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) by
           simp [nodeAt?, body, input, atNode, ctxAt]) [] (.atomicBegin x target guard) [] only
-    have ok : accessRejection (ctxAt R.tc (R.pr fn) b j) a p = none := by
+    have ok : accessRejection (ctxAt R.tc (R.pr fn) b j) a p = none :=
       List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).1 (binder, p) handle
     have checked := RowOwners.evs_check _ named body atNode input (pre := []) (post := []) only
     simp only [Bool.and_eq_true, List.all_eq_true] at checked
