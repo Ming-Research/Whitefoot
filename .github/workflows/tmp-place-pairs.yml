@@ -16,56 +16,13 @@ jobs:
         run: |
           for job in 161858692171; do
             gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job" --jq '{name, run_id, head_sha, conclusion, runner_name, completed_at}'
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > log.txt
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > log.txt
             grep -n -B14 -A4 'two_iterations_through_a_descent\|levels: Work\|panicked' log.txt | head -80
           done
           echo "--- run 52295315691"
           for job in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/52295315691/jobs?per_page=100&filter=all" --jq '.jobs[] | select(.conclusion=="failure") | .id'); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > log.txt
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > log.txt
             echo "job $job"; grep -n 'levels: Work\|panicked\|Work {' log.txt | head -20
-          done
-  count:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - run: sudo sysctl -w kernel.core_pattern=core
-      - run: nproc; cargo fetch --manifest-path compiler/Cargo.toml --locked
-      - name: Count on every thread beside the calling thread
-        run: |
-          python3 - <<'PY'
-          p='compiler/src/semantic/place_graph.rs'
-          s=open(p).read()
-          a='    pub(crate) fn add(pairs: usize, problems: usize) {\n'
-          s=s.replace(a, a+'        ALL[0].fetch_add(pairs, std::sync::atomic::Ordering::SeqCst);\n        ALL[1].fetch_add(problems, std::sync::atomic::Ordering::SeqCst);\n',1)
-          b='    /// Counts `nodes` more nodes passed'
-          s=s.replace(b,'    pub(crate) static ALL: [std::sync::atomic::AtomicUsize; 2] = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];\n\n'+b,1)
-          open(p,'w').write(s)
-          total='counted::ALL.each_ref().map(|all| all.swap(0, std::sync::atomic::Ordering::SeqCst))'
-          for p,after in [('compiler/src/semantic/tests/kernel_permission/shared.rs','        let work = counted::take();\n'),('compiler/src/semantic/tests/kernel_permission/key_sets.rs','            let work = counted::take().pairs;\n')]:
-              s=open(p).read()
-              assert after in s
-              s=s.replace(after, after+'        eprintln!("COUNT {levels} caller={work:?} all={:?}", '+total+');\n')
-              open(p,'w').write(s)
-          PY
-          build() { perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run 2>&1 | tail -3; }
-          build
-          run() { cargo test -q --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib "$1" -- --exact --nocapture 2>&1; }
-          for test in \
-            semantic::tests::kernel_permission::shared::two_iterations_through_a_descent_grow_with_its_levels \
-            semantic::tests::kernel_permission::shared::two_statements_through_a_descent_grow_with_its_levels \
-            semantic::tests::kernel_permission::key_sets::the_key_sets_of_entries_are_found_with_work_that_grows_with_the_levels_above_them; do
-            for cpus in 0-3 0; do
-              echo "=== $test cpus=$cpus"
-              : > all.txt
-              failed=0
-              for i in $(seq 1 60); do
-                out=$(taskset -c $cpus bash -c "$(declare -f run); run $test") || failed=$((failed+1))
-                echo "$out" | grep '^COUNT' >> all.txt || true
-              done
-              echo "failed $failed of 60"
-              sort all.txt | uniq -c
-            done
           done
   audit:
     runs-on: ubuntu-24.04
@@ -87,7 +44,7 @@ jobs:
               open(path,'w').write(s)
           probe(src+'place_graph.rs', r'pub\(crate\) fn add\(pairs: usize, problems: usize\) \{\n', 'place_graph')
           probe(src+'places/sets.rs', r'fn change\(change: impl FnOnce\(&mut Work\)\) \{\n', 'sets')
-          probe(src+'kernel/permission/alone.rs', r'pub\(crate\) fn add\([^)]*\) \{\n', 'alone')
+          probe(src+'kernel/permission/alone.rs', r'fn add\(instructions: usize, values: usize\) \{\n', 'alone')
           probe(src+'kernel/state/facts.rs', r'pub\(super\) fn add\(more: \[usize; 3\]\) \{\n', 'facts')
           probe(src+'kernel/state/conditions.rs', r'pub\(crate\) fn add\(more: usize\) \{\n', 'conditions')
           probe(src+'kernel/derive/theory.rs', r'pub\(super\) fn add\(literals: usize\) \{\n', 'theory')
