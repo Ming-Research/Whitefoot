@@ -1609,6 +1609,7 @@ import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Completed
+import Whitefoot.DescribeProof.Forms.AtomicFacts
 import Whitefoot.DescribeProof.Forms.AtomicNodes
 import Whitefoot.DescribeProof.Forms.ParameterActs
 import Whitefoot.DescribeProof.Forms.ParameterRoots

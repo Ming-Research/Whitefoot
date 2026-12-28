@@ -49,7 +49,7 @@ private theorem reads_on_edge (H : Here R src m prior s f strand fn s0 st inputs
       OnEdge R src f st acts := by
   obtain ⟨some_, listed, _⟩ := H.listed accepts reads
   obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ some_
-  obtain ⟨acts, begins, transfer⟩ := listed e he
+  obtain ⟨acts, begins, _, transfer⟩ := listed e he
   have stage : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
     simp [listStage?, kind]
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]

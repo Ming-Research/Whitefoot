@@ -382,7 +382,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         exact List.mem_singleton.2 rfl
       have rootless := argued.rootless
       have onEdge : OnEdge R src f st0 (argumentActs ps) := by
-        obtain ⟨acts', begins, transfer⟩ := (H.listed h.accepts h.reads).2.1 _ edge_
+        obtain ⟨acts', begins, _, transfer⟩ := (H.listed h.accepts h.reads).2.1 _ edge_
         obtain ⟨more, eq⟩ := begins.1 _ (gone.map .leave) rfl rootless.plain
         obtain rfl : acts' = argumentActs ps ++ more := eq
         exact ⟨more, transfer⟩

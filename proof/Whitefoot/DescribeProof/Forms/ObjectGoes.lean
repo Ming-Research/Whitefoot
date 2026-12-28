@@ -117,7 +117,7 @@ include h H
 
 /-- The code has a transfer that begins with the edge's acts. -/
 theorem Making.onEdge : OnEdge R src f st0 (acts ++ [.own name ty] ++ after) := by
-  obtain ⟨acts', begins, transfer⟩ := (H.listed h.accepts h.reads).2.1 _ making.mem
+  obtain ⟨acts', begins, _, transfer⟩ := (H.listed h.accepts h.reads).2.1 _ making.mem
   obtain ⟨more, eq⟩ := begins.1 _ (gone.map .leave) rfl making.quiet
   obtain rfl : acts' = (acts ++ [.own name ty] ++ after) ++ more := eq
   exact ⟨more, transfer⟩

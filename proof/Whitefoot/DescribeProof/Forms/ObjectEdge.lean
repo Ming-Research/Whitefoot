@@ -567,7 +567,7 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
   have mine : f.readAct.1 = s := by
     rw [H.own, ExitHistory.frame_ids (Others.owned_reached h free reach).1 run.2.1 (List.mem_of_find?_eq_some H.at_) f
       (by rw [frames]; exact List.mem_cons_self), ExitOthers.strand_id H.at_]
-  obtain ⟨acts', begins, transfer⟩ := (H.listed h.accepts h.reads).2.1 e edge_
+  obtain ⟨acts', begins, _, transfer⟩ := (H.listed h.accepts h.reads).2.1 e edge_
   rw [begins.2 passed, acts] at transfer
   have formed := H.formed _ transfer
   have known : (st0.rootVer (referentName b)).isSome = true := by
