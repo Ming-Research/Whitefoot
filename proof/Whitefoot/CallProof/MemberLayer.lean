@@ -1,4 +1,4 @@
-import Whitefoot.CallProof.MemberRoots
+import Whitefoot.CallProof.MemberInherited
 
 /-! # Reading one call layer of a mixed launch [PAR-1, EFF-2] -/
 
@@ -24,7 +24,7 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
     ∃ (z : Strand SourcePt) (q : Place) (cl : CellPlaces) (dest : Place), (ms t).strand? s = some z ∧ q.outsideCopies = true ∧
       a.place = q.redirectBy z.reach.redirect ∧
       z.reach.redirect.find? (fun entry => entry.1.covers q) = some (cl, dest) ∧
-      cl.covers q = true ∧ a.place.root = dest.root := by
+      cl.covers q = true ∧ a.place.root = dest.root ∧ (cl, dest) ∈ st.redirect := by
   obtain ⟨act, i, root⟩ := copy
   obtain ⟨z, look, _⟩ := made.actor
   obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
@@ -73,7 +73,13 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
       rw [found] at eq
       have covered := List.find?_some found
       have sameRoot := congrArg Place.root eq
-      exact ⟨cl, dest, look, plain, original, rfl, covered, sameRoot⟩
+      have destRoot : a.place.root = dest.root := sameRoot
+      have sid := Lineage.foundId look
+      have inherited := L.inherited run jt le z (by rw [sid]; exact look)
+        (by rw [sid]; exact ys) (cl, dest)
+        (by rw [← ReplayPlaces.redirectOf]; exact List.mem_of_find?_eq_some found)
+        (by change ¬ OwnRoot y dest.root; rw [← destRoot]; exact outside)
+      exact ⟨cl, dest, look, plain, original, rfl, covered, destRoot, inherited⟩
     | none =>
       rw [found] at eq
       change a.place = q at eq
@@ -102,6 +108,13 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
   summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
     AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a
 
+/-- Separation at the starter, on the named side of redirection.
+Only inherited targets matter. Cells added in this call or below it
+have private copies at this layer. -/
+def InheritedApart (m : Machine SourcePt) (st : Strand SourcePt) (s : StrandId) (p : Place) : Prop :=
+  ∀ z, m.strand? s = some z → ∀ q : Place, q.outsideCopies = true →
+    p = q.redirectBy z.reach.redirect → ∀ entry ∈ st.redirect, entry.1.covers q ≠ true
+
 /-- Intermediate obligations for an external mutable access at one
 call layer. The same access can be private to an enclosing iteration. -/
 def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)
@@ -113,7 +126,7 @@ def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)
     ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
       j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
       FreshIn ms j t n y a → OuterReads c env view ms p t y a → ¬ OwnRoot y a.place.root →
-      ¬ CopyRoot a.place.root ∧
+      InheritedApart (ms t) st s a.place ∧
       (∀ o, a.place.root = .state o → ¬ OpenedUnder c env r ms p (y, 0) t o) ∧
       CallFrameFacts prog c env r view ms p j t n g y k.index s x a
 
@@ -132,7 +145,7 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
   intro j st g members cells next y k L jt free ys form fresh outer
   by_cases own : OwnRoot y a.place.root
   · exact ⟨⟨a, ov_covers_refl _, .inl own⟩, fun _ => .inl own⟩
-  obtain ⟨plain, closed, frame⟩ := inputs t n s x a lt made named history mutable
+  obtain ⟨apart, closed, frame⟩ := inputs t n s x a lt made named history mutable
     _ _ _ _ _ _ _ _ L jt free ys form fresh outer own
   rcases end_.classify R L jt lt made named ys with listed | passed | copy | ⟨o, root, opened⟩ |
       ⟨o, root, _⟩
@@ -141,7 +154,9 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
       frame.calls frame.frames frame.keeps frame.readings frame.join
       (fun z o h seen pc look mode => (end_.no_guard R.run L jt (Nat.le_of_lt lt) ys
         z o h seen pc look mode).elim) frame.summary
-  · exact absurd copy plain
+  · obtain ⟨z, q, cl, dest, look, plain, eq, _, hit, _, inherited⟩ :=
+      end_.copy_source R.run L jt lt ys made own copy
+    exact (apart z look q plain eq (cl, dest) inherited hit).elim
   · exact absurd opened (closed o root)
   · rw [root] at mutable
     cases mutable
