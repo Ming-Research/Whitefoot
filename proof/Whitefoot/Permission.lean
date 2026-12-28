@@ -54,10 +54,11 @@ read and this write) and to a value whose definition reads no cell the
 members accumulate (`clean`). `markWrite cell value clean` writes the one
 value `value`, whose definition reads no storage when `clean`; `value` is that
 value's spelling as value equality [EXEC-1] decides it, with no proof.
-`cellRead cell onlyOld` reads the cell, `onlyOld` when its value reaches only
-the member's accumulating writes of the cell as their old value; the read a
-call makes through a reference argument whose callee accumulates the referent
-(`Judges.bodyAcc`) is such a read.
+`cellRead cell onlyOld` is a read the member itself makes of the cell, `onlyOld`
+when its value is the old value that one of the member's accumulating writes of
+the cell takes and reaches only such writes. A reading tells no read a call makes
+through a reference argument as such a read, so the model permits no member
+whose call declares a read of a cell, fewer than [PAR-4] does.
 `callWrite cell callee param` writes the cell through the argument of a call
 of `callee` for its reference parameter `param`. Every other access is a `read`, a `write` or a
 `consume`. -/
@@ -78,6 +79,11 @@ def Use.writes : Use → Bool
   | .cellRead _ _ => false
   | _ => true
 
+/-- Whether an access is a read of cell `i`. -/
+def Use.readsCell (i : Nat) : Use → Bool
+  | .cellRead c _ => c == i
+  | _ => false
+
 /-- The cell an access touches as an accumulation, if any. -/
 def Use.cell? : Use → Option Nat
   | .opWrite c _ _ _ => some c
@@ -97,11 +103,11 @@ theorem Use.byCall_some {u : Use} {i : Nat} (call : u.byCall = true) (cell : u.c
   cases cell
   exact ⟨_, _, rfl⟩
 
--- spec PAR-4 1f1578d67fbb5441
+-- spec PAR-4 2226004888b2524f
 /-- What a callee's body does with the referent of a reference parameter,
 read with that referent in place of the cell's root: an operation
-accumulation by a row, a mark, a read of the old value (`onlyOld` when it
-reaches only those writes), a read of a measure of the referent or of a part
+accumulation by a row, a mark, a read of the old value (`onlyOld` when an
+accumulating write takes it and it reaches only those writes), a read of a measure of the referent or of a part
 of it (`reached` when the type of a value that these writes write there, those
 of a call that passes the referent on among them, or a part of that type, has
 a measure [TYPE-12]), any other access, or a call that passes the
@@ -334,8 +340,17 @@ def combine : Option AccBy → Option AccBy → Option (Option AccBy)
   | none, w | w, none => some w
   | some a, some b => if a == b then some (some a) else none
 
+/-- Whether a way is a mark, whose writes take no old value. -/
+def marks : Option AccBy → Bool
+  | some (.mark _) => true
+  | _ => false
+
+def reads : BodyUse → Bool
+  | .oldRead _ => true
+  | _ => false
+
 def summarize (table : Table) (uses : List BodyUse) : Option (Option AccBy) :=
-  uses.foldl (fun acc u =>
+  (uses.foldl (fun acc u =>
     match acc, u with
     | none, _ => none
     | some w, .op row old clean => if old && clean then combine w (some (.op row)) else none
@@ -343,7 +358,8 @@ def summarize (table : Table) (uses : List BodyUse) : Option (Option AccBy) :=
     | some w, .oldRead onlyOld => if onlyOld then some w else none
     | some w, .measureRead reached => if reached then none else some w
     | some _, .other => none
-    | some w, .call g y => (get table (g, y)).bind (combine w)) (some none)
+    | some w, .call g y => (get table (g, y)).bind (combine w)) (some none)).bind
+    fun w => if marks w && uses.any reads then none else some w
 
 /-- Every new entry reads only earlier rounds, so no cycle can supply its
 own justification. Each round scans at most the recorded uses. -/
@@ -361,7 +377,7 @@ def reached (body : Reading) (inventory roots : List Key) : List (Recorded body)
 
 end BodyAcc
 
--- spec PAR-4 1f1578d67fbb5441
+-- spec PAR-4 2226004888b2524f
 /-- The summaries for all calls on a cell. Each nonempty discovery round
 finds a new parameter. Each productive resolution round completes a new one.
 The distinct declared pairs therefore bound both passes. -/
@@ -374,14 +390,16 @@ def Judges.bodyAcc (J : Judges Q) (roots : List BodyAcc.Key) : BodyAcc.Table :=
 -- spec PAR-4 9fb1d4e60b6897bc
 -- spec PAR-4 fa3119702ff83fab
 -- spec PAR-4 bdba961fbb0be3ff
--- spec PAR-4 3c7645369f9200e7
--- spec PAR-4 1f1578d67fbb5441
+-- spec PAR-4 73d8389359c75c4a
+-- spec PAR-4 ccf52301590f41ef
+-- spec PAR-4 2226004888b2524f
 /-- How the members, whose accesses are `uses`, accumulate cell `cell`:
 `some` the one row with an accumulation identity at the cell's type, or the
 one marked value, when every write of the cell is such an accumulation and
-every other access of it a read whose value reaches only the member's
-accumulating writes as their old value; `none` when it accumulates by
-neither, a cell written both by a row and by a mark among them. A write
+every other access of it a read of the old value one of the member's
+accumulating writes takes, reaching only such writes; a mark takes no old
+value, so a marked cell has no read. `none` when it accumulates by neither, a
+cell written both by a row and by a mark among them. A write
 through a call accumulates only for a loop's iterations. -/
 def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Nat) : Option AccBy :=
   let lawful : AccBy → Bool := fun
@@ -410,14 +428,15 @@ def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Na
         | _ => some xs)
     (some [])
   match ways with
-  | some (w :: ws) => if ws.all (· == w) then some w else none
+  | some (w :: ws) =>
+    if ws.all (· == w) && !(BodyAcc.marks (some w) && uses.any (·.readsCell cell)) then some w else none
   | _ => none
 
 /-- The accumulation of each cell by a list of members. -/
 def Judges.accOf (J : Judges Q) (serves : Serves) (members : List (Member Q)) : Nat → Option AccBy :=
   J.cellAcc serves (members.flatMap fun m => m.accesses.map (·.use))
 
--- spec PAR-1 a47a8870fe0cc33b
+-- spec PAR-1 2716062be4c1d280
 /-- Whether two accesses are a pair of accumulating accesses of one cell:
 each touches one cell that the members accumulate, a write that accumulates
 it or a read whose value reaches only such writes. -/
@@ -428,7 +447,7 @@ def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
 
 -- spec PAR-1 2c5f21deeda384ab
 -- spec PAR-1 05ed2fa8ed9332c8
--- spec PAR-1 a47a8870fe0cc33b
+-- spec PAR-1 2716062be4c1d280
 /-- Whether a pair of accesses of two members leaves them free to overlap:
 read and read never conflict; a pair of which one writes is a pair of
 accumulating accesses of one cell, or the derivation proves its places

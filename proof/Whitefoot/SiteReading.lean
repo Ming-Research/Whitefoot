@@ -734,6 +734,31 @@ def body (prm : RowParams) (src : Source) (f : SourceFn) (x : String) : MemberCt
 none where that is not known. -/
 def stateAt (i : Nat) (p : SPos) : Option HeldState := ((c.held[i]?).bind id).bind (·.lookup p)
 
+/-! ## Which writes left the value of a cell -/
+
+/-- The writes of cell `i` that may have written the value it holds before each
+statement of the member that control reaches, `none` for the value the member
+finds there. Each pass adds to a statement what the statements before it on an
+edge leave, so the lists only grow and the fuel covers every change. -/
+def lastWrites (i : Nat) : List (SPos × List (Option SPos)) :=
+  let positions := c.member.positions c.f
+  let meet := fun (states : List (SPos × List (Option SPos))) (p : SPos) =>
+    match states.lookup p with
+    | none => states
+    | some here =>
+      let out := if c.writesCell i p then [some p] else here
+      ((c.goesTo p).filterMap c.reaches).foldl (init := states) fun states q =>
+        match q with
+        | none => states
+        | some q =>
+          let old := (states.lookup q).getD []
+          (q, old ++ out.filter fun w => !old.contains w) :: states.filter (·.1 != q)
+  let start : List (SPos × List (Option SPos)) := match c.reaches c.entry with
+    | some (some q) => [(q, [none])]
+    | _ => []
+  (List.range (positions.length * positions.length + 1)).foldl
+    (fun states _ => positions.foldl meet states) start
+
 /-! ## The view of a member -/
 
 /-- What a statement does with the value of a cell [PAR-4]: `how` it
@@ -744,6 +769,30 @@ structure Accumulation where
   cell : Nat
   how : Option CellBy
   clean : Bool
+  /-- Whether the value the statement reads of the cell is the old value an
+  accumulating write of it takes [PAR-4]. -/
+  taken : Bool := true
+
+/-- Whether the statement at a position writes cell `i` with a row's result over
+the value the cell holds there. -/
+def takesOld (i : Nat) (p : SPos) : Bool :=
+  (c.stateAt i p).any fun σ =>
+    (c.stmt? p).any fun n =>
+      n.prod == "set_stmt" && (c.assigned? p n).any fun (r, e) =>
+        c.isCell r == some i && (constant? c.prm c.src e).isNone &&
+          match c.valueAt i σ p e with
+          | some (.result _) => true
+          | _ => false
+
+/-- Whether the value cell `i` holds before the statement at a position is the old
+value an accumulating write of the member takes: the value the same writes of
+the cell left. A write that stores a constant takes none. -/
+def valueTaken (i : Nat) (p : SPos) : Bool :=
+  let writes := c.lastWrites i
+  (writes.lookup p).any fun here =>
+    (c.member.positions c.f).any fun q =>
+      c.takesOld i q &&
+        (writes.lookup q).any fun there => here.all there.contains && there.all here.contains
 
 /-- What a statement that gives a whole place a value does with cell `i`:
 accumulates it, by a row or a constant, or takes its value into a temporary. -/
@@ -761,8 +810,10 @@ def accumulatesCell (p : SPos) (n : Tree) (i : Nat) : Option Accumulation :=
           | _, _ => none
       else
         match r, c.valueAt i σ p e with
-        | .binding x, some .old => if c.kept.contains x then some { cell := i, how := none, clean } else none
-        | .binding x, some (.result _) => if c.kept.contains x then some { cell := i, how := none, clean } else none
+        | .binding x, some .old =>
+          if c.kept.contains x then some { cell := i, how := none, clean, taken := c.valueTaken i p } else none
+        | .binding x, some (.result _) =>
+          if c.kept.contains x then some { cell := i, how := none, clean, taken := c.valueTaken i p } else none
         | _, _ => none
 
 /-- What a statement does with the value of each of the cells. -/
@@ -797,7 +848,7 @@ def misuses (p : SPos) (n : Tree) (i : Nat) : Bool :=
 
 /-- An access of a statement that accumulates a cell or keeps its value, told as
 such: its write of the cell, and its read of the present value, which reaches
-that write or that temporary alone. -/
+that write or that temporary alone and is one an accumulating write takes. -/
 def Accumulation.tell (x : Accumulation) (a : FootAccess SitePlace) : FootAccess SitePlace :=
   match a.use with
   | .markWrite i _ _ =>
@@ -809,7 +860,7 @@ def Accumulation.tell (x : Accumulation) (a : FootAccess SitePlace) : FootAccess
             | .op _ _ => .opWrite i how.key true x.clean
             | .mark _ => .markWrite i how.key true }
       else a
-  | .cellRead i _ => if i == x.cell then { a with use := .cellRead i true } else a
+  | .cellRead i _ => if i == x.cell && x.taken then { a with use := .cellRead i true } else a
   | _ => a
 
 /-- A read of the cell of name `r` whose value may reach anything. -/

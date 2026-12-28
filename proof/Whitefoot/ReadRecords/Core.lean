@@ -19,7 +19,8 @@ namespace Kernel.ReadRecords
 open Modules (FileId Site Use Role WTok ArgumentSites)
 
 /-- A form of the source that the record view does not hold. A program with
-one gets no verdict: the entry refuses acceptance and is no rejection. -/
+one gets no verdict: the entry refuses acceptance and is no rejection, but for
+a form the specification itself rejects (`Form.rule?`). -/
 inductive Form where
   /-- An `atomic` statement [GRAM-4]. -/
   | atomicStmt
@@ -39,6 +40,13 @@ structure Unread where
   site : Site
   form : Form
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- The rule that rejects a program holding the form. The entry former in a
+body's place reads a referent with one version, so it is written outside a
+relation [REL-5, MSR-3]. -/
+def Form.rule? : Form → Option String
+  | .entryPlace => some "REL-5"
+  | _ => none
 
 /-- A token of a written type with its spans, and the span of the group
 application that qualifies a function argument. -/

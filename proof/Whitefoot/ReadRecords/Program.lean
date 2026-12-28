@@ -88,4 +88,10 @@ def unreadProgram (src : SourceProgram) : List Unread :=
       else [{ site := ⟨f, 0, 0⟩, form := .missingRecord }]
   | _ => []
 
+/-- The rejections among what the readers met, each with its rule. A verdict
+composed from the records rejects a program with one, whatever else is
+unread. -/
+def rejectedProgram (src : SourceProgram) : List (String × Modules.Site) :=
+  (unreadProgram src).filterMap fun u => u.form.rule?.map (·, u.site)
+
 end Kernel.ReadRecords

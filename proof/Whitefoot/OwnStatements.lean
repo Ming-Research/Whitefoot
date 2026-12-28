@@ -76,6 +76,7 @@ end
 section
 variable {Ty : Type}
 
+-- spec WIN-2 bc91ec8c82903150
 /-- The part a call that names a window's part may reach: where it names the
 slot after the last element it may append, so it reaches each free slot in
 turn, and where it names the last element it may remove, so it reaches each

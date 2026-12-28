@@ -14,7 +14,7 @@ instances.
 namespace Kernel.Modules.Fixtures.Forms
 
 open Kernel.Modules
-open Kernel.ReadRecords (readProgram unreadProgram instanceName unitName calledInstance)
+open Kernel.ReadRecords (readProgram unreadProgram rejectedProgram instanceName unitName calledInstance)
 
 /-! ## The bound unit's unread forms -/
 
@@ -78,6 +78,18 @@ def moduleInput (present : List (FileId × String) → List (FileId × String) :
 #guard (unreadProgram (moduleInput (without (["b"], "b.wf")))).map (·.form) == [.missingRecord]
 #guard (readProgram moduleInput).graphs.map (·.1) == [[], Reader.stdDir]
 #guard (readProgram moduleInput).records.length == 7
+
+/-- A bundle whose `main.wf` is a function with `entry(p)` in its body, the
+program of the case `rel5-neg-an-entry-former-in-a-body`'s kind. -/
+def entryInBody : SourceProgram :=
+  inputOf (.bundle [mainFile]) libraryDirs
+    ((mainFile, "fn bump(p: &u32) -> old: u32 reads(p), writes(p) {\n  set p^ = 1_u32;\n  return entry(p)^;\n}\n" ++
+      "fn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
+
+-- the specification rejects the form [REL-5], and the program stays unaccepted
+#guard (rejectedProgram entryInBody).map (·.1) == ["REL-5"]
+#guard (unreadProgram entryInBody).map (·.form) == [.entryPlace]
+#guard (rejectedProgram moduleInput).isEmpty
 
 /-- A file at the place of the bundle's interface is no record of it
 [MOD-2]. -/
