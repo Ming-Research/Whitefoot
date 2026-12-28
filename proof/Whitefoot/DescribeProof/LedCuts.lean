@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.LedLengths
-import Whitefoot.DescribeProof.Forms.Names
+import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Transfers
 
 /-!
@@ -103,27 +103,6 @@ theorem evaluating_done {names : List String} {done future : List (Act σ)}
   unfold evaluating
   rw [List.reverse_append, List.dropWhile_append_of_pos none_]
 
-/-- Over acts of an expression, a known name retains its canonical
-node. An alias can be present even when there is no node of that name. -/
-theorem canon_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
-    (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
-    (named : ∀ act ∈ acts, naming act = true) {i : String} (known : Known st i) :
-    (st.applyAll acts).canon i = st.canon i ∧ Known (st.applyAll acts) i := by
-  induction acts generalizing st with
-  | nil => exact ⟨rfl, known⟩
-  | cons act acts ih =>
-    simp only [State.actsFormed, Bool.and_eq_true] at formed
-    obtain ⟨extends_, wf⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act well formed.1
-    have alias_ := act_names laws well formed.1 (named act List.mem_cons_self) known
-    have next : Known (st.perform act) i := by
-      unfold Known
-      rw [alias_]
-      exact known.imp_left (has_of_sub extends_.1.1)
-    obtain ⟨eq, last⟩ := ih wf formed.2 (fun a h => named a (List.mem_cons_of_mem _ h)) next
-    refine ⟨eq.trans ?_, last⟩
-    unfold State.canon
-    rw [alias_]
-
 /-- A through-write uses its version name as a stem for the versions
 of its alternatives. Its formation checks those suffixed names. -/
 theorem gives_fresh {st : State σ} {act : Act σ} (formed : act.formedIn st = true)
@@ -139,7 +118,7 @@ theorem gives_fresh {st : State σ} {act : Act σ} (formed : act.formedIn st = t
 /-- No later act can give a name already in use. -/
 theorem not_given (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
     (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
-    (named : ∀ act ∈ acts, naming act = true) {i : String} (known : Known st i)
+    {i : String} (known : Known st i)
     (apart : ∀ act ∈ acts, ∀ r path w, act ≠ .through r path w i) :
     ∀ act ∈ acts, act.gives i = false := by
   intro act mem
@@ -148,7 +127,7 @@ theorem not_given (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)}
   have next := formed.2
   rw [State.actsFormed, Bool.and_eq_true] at next
   have first := next.1
-  have still := (canon_kept laws well formed.1 (fun a h => named a (List.mem_append_left _ h)) known).2
+  have still := (keepsNames_acts laws pre well formed.1).known known
   exact Bool.eq_false_iff.2 fun given_ => fresh_unknown (gives_fresh first given_
     (apart act (List.mem_append_right _ List.mem_cons_self))) still
 
@@ -171,7 +150,6 @@ theorem checked_before (laws : StateLaws σ) {c : SrcCode σ} {derives : State �
     (folds : StoresFold a) (formed : st.actsFormed (done ++ future) = true)
     (held : out w) (covers : CoversUnder σ (st.applyAll done) b w)
     (indexed : Indexed (st.applyAll done) w (front ++ [s]))
-    (named : ∀ x ∈ future, naming x = true)
     (apart : ∀ i ∈ (front ++ [s]).subscripts, ∀ x ∈ future, ∀ r path what, x ≠ .through r path what i) :
     ∃ pre rest, done = pre ++ rest ∧
       (∀ x ∈ rest, ∀ i ∈ (front ++ [s]).subscripts, x.gives i = false) ∧
@@ -184,7 +162,7 @@ theorem checked_before (laws : StateLaws σ) {c : SrcCode σ} {derives : State �
   have past : ∀ x ∈ future, ∀ i ∈ (front ++ [s]).subscripts, x.gives i = false := by
     intro x mem i inside
     obtain ⟨_, offset⟩ := indexed i inside
-    exact not_given laws (acts_wellFormed laws well formed.1) formed.2 named (known_offset offset)
+    exact not_given laws (acts_wellFormed laws well formed.1) formed.2 (known_offset offset)
       (apart i inside) x mem
   have names : (⟨.root root, front ++ s :: tail⟩ : ActPath).namesTo (front.length + 1) =
       (front ++ [s]).subscripts := by

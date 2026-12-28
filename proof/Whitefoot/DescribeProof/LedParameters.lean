@@ -11,7 +11,7 @@ actual cut. No other parameter needs to have kept its binding.
 
 namespace Kernel.LedAlike
 
-open StateProof StateProof.Extend DescribeProof DescribeProof.KnownReferents
+open StateProof StateProof.ValueActs StateProof.Growing StateProof.Extend DescribeProof DescribeProof.KnownReferents
 
 variable {σ : StateSetting}
 
@@ -76,45 +76,71 @@ theorem capture_on_transfer {R : Reader} {src : SourceProgram}
     (known_param reads hf entry (RootTypes.entry_formed placed entry) (root, d) descriptor).2
   have exactRoot : referentAt f p.pos d.parameter = some root := by rw [name, fixed]
   have knows := known R src accepts reads laws f hf p st _ pre post transfer fn rfl
-  have kept := parameter_kept knows (good.passed _ passed) formal exactRoot
+  have kept := parameter_kept knows (good.passed d.parameter ⟨param, point⟩) formal exactRoot
   have places := fixed_places wf (good.held d.parameter (referentName d.parameter) _ point kept).2
   have ordinary : (st.applyAll pre).formal? d.parameter = none := by
     rw [formal_known wf, good.known]
     cases hit : (sourceFixes (R.stateParams src) f).known.lookup d.parameter with
     | none => rfl
-    | some other => exact absurd ((sound f hf).whole _ passed) ((sound f hf).apart _ (mem_of_lookup _ hit))
+    | some other => exact absurd ((sound f hf).whole d.parameter ⟨param, point⟩) ((sound f hf).apart _ (mem_of_lookup _ hit))
   obtain ⟨rootTy, pageTy, pages, given⟩ := reads.types.expressions f hf
   have equations := roots R src accepts reads laws f hf rootTy pageTy pages given p st _ pre post transfer fn rfl
   exact capture_at laws covers ordinary equations types formal at_ typed valid
     (List.mem_append_left _ param) (.inl name) kept places
 
 
-/-- Different versions of a parameter's referent still have the same
-type and descriptor at any two cuts of a transfer. -/
+/-- A root with an entry version cannot have been introduced by a
+declaration, the opening of an object or a constant read in this prefix. -/
+theorem type_back (laws : StateLaws σ) {root : String} {ty : σ.Ty}
+    {st : State σ} {acts : List (Act σ)} (wf : WF st) (formed : st.actsFormed acts = true)
+    (entry : st.has (entryVerName root) = true) (typed : (st.applyAll acts).rootTyOf root = some ty) :
+    st.rootTyOf root = some ty := by
+  induction acts generalizing st with
+  | nil => exact typed
+  | cons act acts ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨sub, well⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act
+      (wellFormed_iff.2 wf) formed.1
+    have before := ih (wellFormed_iff.1 well) formed.2 (has_of_sub sub.1.1 entry) typed
+    rcases RootTypes.rootTyOf_perform laws wf formed.1 before with h | h
+    · exact h
+    have first := formed.1
+    cases act with
+    | declare _ _ _ _ | atomic _ _ _ _ =>
+      simp only [RootTypes.Gives] at h
+      rw [h.1] at entry
+      simp [Act.formedIn, State.placementFresh, entry] at first
+    | constant _ k =>
+      change root = State.constRootName k at h
+      rw [h] at entry
+      simp only [Act.formedIn, Bool.and_eq_true] at first
+      obtain ⟨_, _, _, _, no, _⟩ := constantFormed_spec first.2
+      exact absurd entry (Bool.eq_false_iff.1 no)
+    | _ => exact False.elim h
+
+/-- Recover the version at the earlier check, even across a write that
+replaced the version while keeping the type. -/
 theorem same_parameter {R : Reader} {src : SourceProgram}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (roots : SourceRootsTyped) {f : SourceFn} (hf : f ∈ (R.source src).fns)
-    {p : SPt} {st : State (R.setting src)} {pre post done rest : List (Act (R.setting src))}
-    (transfer : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
-    (fn : p.fn = f.name) (split : pre ++ post = done ++ rest)
-    {root ver old : String} {d : FormalReads}
-    (formal : (st.applyAll pre).formal? root = some d) (at_ : (st.applyAll pre).rootVer root = some ver)
-    (before : (st.applyAll done).rootVer root = some old) :
-    (st.applyAll done).formal? root = some d ∧
-    (st.applyAll done).tyOf old = (st.applyAll pre).tyOf ver := by
+    {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {p : SPt} {st : State (R.setting src)} {pre post rest : List (Act (R.setting src))}
+    (transfer : (p, some st, (pre ++ rest) ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (fn : p.fn = f.name) (formed : (st.applyAll pre).actsFormed rest = true)
+    {root ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
+    (formal : (st.applyAll (pre ++ rest)).formal? root = some d)
+    (at_ : (st.applyAll (pre ++ rest)).rootVer root = some ver)
+    (typed : (st.applyAll (pre ++ rest)).tyOf ver = some ty) :
+    (st.applyAll pre).formal? root = some d ∧
+      ∃ old, (st.applyAll pre).rootVer root = some old ∧ (st.applyAll pre).tyOf old = some ty := by
   have along := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
-    (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p st (pre ++ post)
-  obtain ⟨wf, good⟩ := along pre post transfer fn rfl
-  obtain ⟨wf', good'⟩ := along done rest transfer fn split
+    (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p st ((pre ++ rest) ++ post)
+  obtain ⟨wf, good⟩ := along (pre ++ rest) post transfer fn rfl
+  obtain ⟨wf', good'⟩ := along pre (rest ++ post) transfer fn (List.append_assoc _ _ _)
   rw [formal_known wf, good.known] at formal
-  refine ⟨by rw [formal_known wf', good'.known, formal], ?_⟩
-  obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf
-  obtain ⟨param, name⟩ := known_param reads hf entry (RootTypes.entry_formed placed entry)
-    (root, d) (mem_of_lookup _ formal)
-  have binding : d.parameter ∈ bindingRoots f := List.mem_append_left _ param
-  obtain ⟨rootTy, pageTy, pages, given⟩ := reads.types.expressions f hf
-  have equations := roots R src accepts reads laws f hf rootTy pageTy pages given p st (pre ++ post)
-  exact ((equations done rest transfer fn split).referents _ binding root (.inl name) old before).trans
-    ((equations pre post transfer fn rfl).referents _ binding root (.inl name) ver at_).symm
+  have here : (st.applyAll pre).formal? root = some d := by rw [formal_known wf', good'.known, formal]
+  have entry := has_of_isVer (wf'.known _ (known_of_formal here)).entry
+  have current := RootTypes.rootTyOf_some at_ typed
+  rw [State.applyAll_append] at current
+  exact ⟨here, Option.bind_eq_some_iff.1 (type_back laws wf' formed entry current)⟩
 
 end Kernel.LedAlike
