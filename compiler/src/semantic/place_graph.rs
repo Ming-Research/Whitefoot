@@ -1620,22 +1620,14 @@ fn other<T>(point: &Point<T>, side: Side) -> PlaceId {
     }
 }
 
-/// How much this thread compared, which tests hold to the size of the graphs.
+/// How much was compared, which tests hold to the size of the graphs.
 #[cfg(test)]
 pub(crate) mod counted {
     use std::cell::Cell;
 
-    /// The pairs of nodes met, with the nodes passed to name a slice's
-    /// elements in its base, and the problems posed to the derivation on
-    /// whether two places meet.
-    #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-    pub(crate) struct Work {
-        pub(crate) pairs: usize,
-        pub(crate) problems: usize,
-    }
+    use crate::semantic::kernel::tallies::{self, Tally};
 
     thread_local! {
-        static WORK: Cell<Work> = const { Cell::new(Work { pairs: 0, problems: 0 }) };
         static PASSED: Cell<usize> = const { Cell::new(0) };
     }
 
@@ -1649,21 +1641,12 @@ pub(crate) mod counted {
         PASSED.with(Cell::take)
     }
 
+    /// Counts, for the [`tallies::Counting`] this thread has joined, the
+    /// pairs of nodes met, with the nodes passed to name a slice's elements
+    /// in its base, and the problems posed to the derivation on whether two
+    /// places meet.
     pub(crate) fn add(pairs: usize, problems: usize) {
-        WORK.with(|work| {
-            let Work {
-                pairs: one,
-                problems: other,
-            } = work.get();
-            work.set(Work {
-                pairs: one + pairs,
-                problems: other + problems,
-            });
-        });
-    }
-
-    /// The work since it was last taken.
-    pub(crate) fn take() -> Work {
-        WORK.with(Cell::take)
+        tallies::add_many(Tally::PlacePair, pairs);
+        tallies::add_many(Tally::PlaceProblem, problems);
     }
 }

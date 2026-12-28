@@ -580,6 +580,7 @@ theorem SiteCode.rowAt_guardReads {c : SiteCode} {ty : SourceTyping}
     c.marking.plainRow_finishes q act (source _ (RowReasons.marking_texts texts) accepted q) (fun _ => True.intro)
       fun _ _ _ _ => True.intro
   refine c.rowAt_cases pt act (fun s site => ?_) (source _ texts accepted pt) (fun _ => plain pt) (.finish _ True.intro)
+    (fun w => w.handBack_finishes act True.intro)
     (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
     fun w _ _ => w.row_finishes act (fun _ => w.control_guardReads act) (marked _)
   refine (RowReasons.siteRow_controls site act).mono fun ctl h => ?_

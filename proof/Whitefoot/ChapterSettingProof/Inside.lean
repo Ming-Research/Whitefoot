@@ -95,9 +95,7 @@ theorem part_inside (ty el : MT) (a : Owned) (s : ObservationStep) (p : Path)
           dsimp only at element
           split at element
           · cases element
-          · next no =>
-            rw [Bool.not_eq_true, Bool.or_eq_false_iff] at no
-            exact no.1
+          · next no => exact Bool.eq_false_iff.2 no
         cases t with
         | named id ts cs fs =>
           obtain ⟨hp, tag, ps, rfl⟩ := named_aggregate typed
