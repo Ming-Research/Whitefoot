@@ -252,6 +252,6 @@ theorem call_operands {R : Reader} {src : SourceProgram} (reads : R.Reads src) {
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after) : Operands before := by
   obtain ⟨_, _, e, he, _, acts, c, called, _⟩ := InPlaceCalls.continuation_edge reads into
   rw [acts]
-  exact symEdges_read e (CallEdges.edge_from he).1 c called
+  exact symEdges_read e (edge_from he).1 c called
 
 end Kernel.WaysKept
