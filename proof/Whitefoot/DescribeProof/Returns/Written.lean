@@ -80,7 +80,7 @@ theorem named_argument (formed : info.formedIn st = true) (args : ReturnArgs σ 
   · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, mem_of_lookup _ lookup, rfl⟩)
   · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, mem_of_lookup _ lookup, rfl⟩)
 
-private theorem reference_entry (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+theorem reference_entry (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
     {name r : String} (ref : info.refs.lookup name = some r) :
     ∃ e ∈ params, e.name = name ∧ ∃ ty, σ.referent e.ty = some ty ∧ st.tyOf (st.canon r) = some e.ty ∧
       contentIn (evalAll σ v st) (st.canon r) = some e.held := by

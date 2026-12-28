@@ -7,6 +7,7 @@ import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.EntryRegions
 import Whitefoot.RowCover
 import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.Writes.Contents
 import Whitefoot.StateProof.CallAttributed
 
 /-!
@@ -233,6 +234,34 @@ theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
     obtain ⟨k, read⟩ := nat n hn
     exact (position_value args (position_local formed args valid same written n hn) read).trans read.symm
 
+/-- The written reference belongs to the actual entry signature. Recover
+its argument and the name of the entry copy before choosing any node. -/
+theorem written_formal {K : Type} [TypeSys T] [ContractReads K]
+    {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {sig : EntrySig σ} {own : Boundary T K}
+    {tyOf : T → σ.Ty} (agree : CallViewsAgree info.callee sig tyOf own)
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (valid : sig.formed = true) (same : info.sig.params = sig.params)
+    (mem : e ∈ own.row) (kind : e.cat = .writes) :
+    (referentName e.root, formalReads σ sig e.root) ∈ (entryRoots σ sig).known ∧
+    ∃ a ∈ params, a.name = e.root ∧ (e.root, a.ty, true) ∈ sig.params ∧
+      ∃ r ty, info.refs.lookup e.root = some r ∧ σ.referent a.ty = some ty ∧
+        st.tyOf (st.canon r) = some a.ty ∧ contentIn (evalAll σ v st) (st.canon r) = some a.held := by
+  obtain ⟨_, _, _, r, _, ref, _⟩ := entry_write agree formed mem kind
+  obtain ⟨a, ha, name, ty, refers, tp, held⟩ := reference_entry formed args ref
+  have inCtx : (e.root, a.ty) ∈ info.ctx.params := by
+    rw [← args.1, ← name]
+    exact List.mem_map.mpr ⟨a, ha, rfl⟩
+  have param : (e.root, a.ty, true) ∈ sig.params := by
+    rw [← same]
+    refine List.mem_map.mpr ⟨_, inCtx, ?_⟩
+    change (e.root, a.ty, (σ.referent a.ty).isSome) = _
+    rw [refers]
+    rfl
+  refine ⟨?_, a, ha, name, param, r, ty, ref, refers, tp, held⟩
+  rw [(entryRoots_shape valid).known]
+  exact List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨List.mem_reverse.mpr param, rfl⟩, rfl⟩
+
 open CallProof
 
 /-- The node witnessing a write may precede the return node. Both
@@ -254,6 +283,14 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
       rowPlaces σ st v a1.store w.1 t w.2 = some qs)
     (name : sig.fn = info.callee)
     (valid : sig.formed = true) (sameParams : info.sig.params = sig.params)
+    {tyOf : T → σ.Ty} (agree : CallViewsAgree info.callee sig tyOf f.boundary)
+    (copies : ∀ a ∈ params, ∀ name ref ty, a.name = name → (name, a.ty, true) ∈ sig.params →
+      info.refs.lookup name = some ref → σ.referent a.ty = some ty → st.tyOf (st.canon ref) = some a.ty →
+      contentIn (evalAll σ v st) (st.canon ref) = some a.held →
+      let first := (ms (j + 1)).store
+      first.root? (.binding k.act (entryName name)) = some a.held ∧
+      (∃ p, captureTyped σ ty (sig.ranges.lookup name) a1.store p a.held = true) ∧
+      StoresAlike.HeldAgree a1.store first a.held)
     (matched : ∀ q, j < q → q ≤ last → ∀ s y fr n,
       RunningFrame c env (ms q) s y fr → fr.act = k.act → AtNode prog r fr.point fn n f b →
       let o := r.states fn n
@@ -264,11 +301,8 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
         ∀ d, o.CoversDuring val first k.act (r.targets (ms q) fr) true ⟨.refParam e.root, e.steps⟩ d →
         ParentsThere first d → KeptRoot s₁ under.holding k.act d.root → (∀ x, d.root ≠ .constant x) →
         ∀ x, rootSel first k.act (.refParam e.root) = some x →
-        (∃ key, (key, formalReads σ sig e.root) ∈ (entryRoots σ sig).known) ∧
-        (∃ ty u, ParameterListed σ o.tc f.boundary o (formalReads σ sig e.root) ty u ∧
-          ∀ a ∈ params, a.name = e.root → ∀ t, σ.referent a.ty = some t →
-            a.held.sel? = some x ∧ heldRange a.held = (sig.ranges.lookup e.root).isSome ∧
-            captureContents a1.store a.held = captureContents first a.held ∧ t = ty) ∧
+        ∀ t ty, (e.root, t, true) ∈ sig.params → σ.referent t = some ty →
+        (∃ u, ParameterListed σ o.tc f.boundary o (formalReads σ sig e.root) ty u) ∧
         FitsAlong o.tc val first (Shaped o.tc) x (stepsDuringCall ts) ∧
         stepsHeld o.tc val first x (stepsDuringCall ts) = true ∧
         VariantsHeld o.tc val first x (stepsDuringCall ts)) :
@@ -289,9 +323,25 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
   obtain ⟨ts, offset, path⟩ := facts.entry qp run at_ mem
   obtain ⟨x, root, _⟩ := entry_root path hit
   obtain ⟨positions, each⟩ := matched q later le s y fr n run same at_
-  obtain ⟨⟨_, known⟩, ⟨_, _, listed, param⟩, fits, held, vs⟩ :=
-    each e mem (write rfl) ts offset path d hit above kept mutableRoot x root
-  exact listed_parameter body well formed args one name mem (write rfl) known positions
-    valid sameParams listed hit path.whole root param fits held vs above
+  obtain ⟨known, a, ha, key, param, ref, ty, lookup, refers, tp, held⟩ :=
+    written_formal agree formed args valid sameParams mem (write rfl)
+  obtain ⟨copy, ⟨_, typed⟩, equal⟩ := copies a ha _ ref ty key param lookup refers tp held
+  obtain ⟨⟨_, listed⟩, fits, stands, vs⟩ :=
+    each e mem (write rfl) ts offset path d hit above kept mutableRoot x root a.ty ty param refers
+  refine listed_parameter body well formed args one name mem (write rfl) known positions
+    valid sameParams listed hit path.whole root ?_ fits stands vs above
+  intro other ho key' t ht
+  have distinct := (List.nodup_cons.mp args.2.1).2
+  have ha' := CallReads.lookup_named distinct ha
+  have ho' := CallReads.lookup_named distinct ho
+  rw [key] at ha'
+  rw [key'] at ho'
+  have eq : other = a := Option.some.inj (ho'.symm.trans ha')
+  subst other
+  refine ⟨?_, ?_, captureContents_agree _ equal, Option.some.inj (ht.symm.trans refers)⟩
+  · rw [rootSel, copy] at root
+    cases h : a.held <;> rw [h] at root <;> exact root
+  · have mode := Writes.capture_mode typed
+    cases h : a.held <;> rw [h] at mode <;> exact mode
 
 end Kernel.DescribeProof.Returns
