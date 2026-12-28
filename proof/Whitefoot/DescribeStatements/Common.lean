@@ -390,6 +390,18 @@ def Launches (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) 
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
     a.how = .enter ∧ f.point.callAct?.isSome = true
 
+/-- Frame `f` stands where a site is launched from the values its members are
+given: a run whose outer references have been read, or a counted loop whose
+range has. -/
+def AtLaunch (f : Frame SourcePt) : Prop :=
+  ∃ range refs inside, f.point.caller = some (.launch range refs inside)
+
+/-- Strand `s` comes to a launch in frame `f`, in an execution's newest machine.
+The step to it read what the site's members are given. A run's strand is at the
+statement it was at, whose edge is not taken yet. -/
+def Prepares (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  (∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f) ∧ AtLaunch f
+
 /-- The edges the joins took that activation `act` of strand `s` had recorded
 before the newest machine: none where it had not arrived. -/
 def tookBefore (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId) (act : ActId) :
@@ -409,10 +421,11 @@ def StartsFrom (src : SourceProgram) (prior : List (Machine SourcePt)) (s : Stra
 /-- Strand `s` arrives at frame `f` in an execution's newest machine: by its
 last step, or at its start. The beginning of a site's members is no arrival of
 the activation that reached it (`Launches`), so a loop's iteration whose body
-begins with a site is counted once. -/
+begins with a site is counted once, and neither is the step that reads what the
+members are given (`Prepares`). -/
 def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true)
+    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true) ∧ ¬ AtLaunch f
 
 /-- An arrival of a run reads a machine of the execution: its store, its
 history and where the activation's roots are there. -/

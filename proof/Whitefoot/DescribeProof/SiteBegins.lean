@@ -125,18 +125,7 @@ theorem launches {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
     (formed : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (validity : ReadsTrace (R.setting src) (R.history src)) (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (launch : Reader.Launches (m :: prior) s f) :
-    ∃ m0 before f0, prior = m0 :: before ∧ Ready m0 s f0 ∧ f0.readAct = f.readAct ∧
-      SPt.of f0.point = SPt.of f.point ∧
-      ∀ inputs, R.Traced src s f0.readAct (m0 :: before) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
-        Settles (R.symbolic src) (R.derives src) (SPt.of f0.point) inputs (R.reading src m0 before s f0)
-            (R.reading src m prior s f) ∧
-          R.ValidFrom src f0.readAct (SPt.of f0.point) (R.reading src m0 before s f0) (R.reading src m prior s f) ∧
-          (R.reading src m prior s f).took = (R.reading src m0 before s f0).took ∧
-          (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
-            VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m prior s f) inputs) ∧
-          (R.SlotsHold src f0 (R.reading src m0 before s f0) inputs →
-            R.SlotsHold src f (R.reading src m prior s f) inputs) ∧
-          (R.StartedHold src (m0 :: before) s f0 inputs → R.StartedHold src (m :: prior) s f inputs) := by
+    StepKeepsArrival R src m prior s f := by
   obtain ⟨arr, mem, rfl, rfl, enter, member⟩ := launch
   cases prior with
   | nil =>

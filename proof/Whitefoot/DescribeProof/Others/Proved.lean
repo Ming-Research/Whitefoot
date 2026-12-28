@@ -156,7 +156,7 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
       fun r store evs ctl ran o hd n eq =>
         ((ready_turns ranAt covered described ready staged ctl ⟨r, made.store, store, evs, ran⟩).first o hd n eq).imp_right
           fun all => all fn H.fn_
-  obtain ⟨q, at_⟩ := placed_at ranAt.toLandsAt (plainReady ranAt) covered before running stack
+  obtain ⟨q, at_⟩ := placed_at ranAt.toLandsAt covered before running stack
   have readable := at_.readable H.state
   rw [holds] at readable
   have away : ∀ r ∈ st0.roots, ¬ BoundAt f s0 (.binding f.act r.1) := by
@@ -194,9 +194,10 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
   exact away x mem written
 
 /-- **What the steps up to a landed machine leave of the strands they did not
-move.** No strand of it stands ready to launch a site: the record of the names an
-atomic statement opened is read at the frame's own statement. -/
-theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (plain : PlainReady m)
+move**, whether or not one of its strands stands before a launch: a run that reads
+its references before it launches keeps the record of the names an atomic statement
+opened. -/
+theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
     (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env entryStart received m prior) :
     OthersLocal R src m prior where
   kept := by
@@ -206,13 +207,13 @@ theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entry
     refine (edge_leaves h so.execution).kept (fun s f st ready same found state state_ x mem p place => .inl ?_) ready same
     obtain ⟨_, st', found', _, _, _, rest, frames⟩ := ready_of_same (running_of_stepAt step) ready same
     obtain rfl := Option.some.inj (found.symm.trans found')
-    obtain ⟨q, at_⟩ := placed_at ran.toLandsAt (plainReady ran) covered (soFar_before so (List.suffix_refl _)) found frames
+    obtain ⟨q, at_⟩ := placed_at ran.toLandsAt covered (soFar_before so (List.suffix_refl _)) found frames
     exact at_.readable state_ x mem p place
   waited := fun _ _ sub _ _ _ _ _ _ _ _ ready look _ mode frames idle =>
     waited_since h covered so sub ready look mode frames idle
   sits := by
     intro s f st callers look frames
-    obtain ⟨q, at_⟩ := placed_at h plain covered so look frames
+    obtain ⟨q, at_⟩ := placed_at h covered so look frames
     have point := (Home.at_home (f := f) h look (by rw [frames]; exact List.mem_cons_self)).2
     refine at_.sits (fun _ st_ => FormsProof.states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
       (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ st_) fun st1 st_ => ?_
@@ -221,16 +222,16 @@ theorem others_local {m : Machine SourcePt} (h : LandsAt w permits src env entry
   bare := by
     intro s f ready state state_
     obtain ⟨live, st, found, _, owes, run, rest, frames⟩ := id ready
-    obtain ⟨q, at_⟩ := placed_at h plain covered so found frames
+    obtain ⟨q, at_⟩ := placed_at h covered so found frames
     exact at_.bare h.landed.arrived ⟨h.reaches, live, found, owes, run, rest, frames⟩ frames state_
 
 /-- What the steps of other sources and the atomic statements keep, at each machine of
 a described execution. -/
-theorem keeps_arrivals {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (plain : PlainReady m)
+theorem keeps_arrivals {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
     (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env entryStart received m prior) :
     OthersKeep R src env m prior :=
   others_at (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) h.validity so.execution
-    (others_local h plain covered so)
+    (others_local h covered so)
 
 end DescribeProof.Others
 
@@ -239,6 +240,6 @@ from the objects it does not hold. -/
 theorem othersAndAtomic : OthersAndAtomic :=
   fun covered _ _ _ _ _ _ _ _ premises free _ _ so =>
     have runs := premises.runsAt free (DescribeProof.newest_reached so.execution)
-    DescribeProof.Others.keeps_arrivals runs.toLandsAt (DescribeProof.Others.plainReady runs) covered so
+    DescribeProof.Others.keeps_arrivals runs.toLandsAt covered so
 
 end Kernel

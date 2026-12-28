@@ -848,7 +848,7 @@ theorem act_own {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
 /-- Where a strand's top frame is in the statement at `b`, the strand holds the
 object whose state the activation's record gives for the selected binding. -/
 theorem open_held {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (plain : PlainReady m) (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
     {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) {fn : SourceFn}
     (found : (R.source src).fn? f.point.fn = some fn) {s0 : Tree} (at_ : stmtAt fn.body f.point.pos = some s0)
@@ -894,11 +894,6 @@ theorem open_held {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
     rw [same, found] at found'
     obtain rfl := Option.some.inj found'
     have hN := h.suffix so.execution sub
-    have plainN : PlainReady n := by
-      rcases List.suffix_cons_iff.1 sub with eq | shorter
-      · cases eq
-        exact plain
-      · exact plainReady (h.earlier so.execution shorter)
     have soN : DescribedSoFar (R := R) src env entryStart received n later := by
       rcases List.suffix_cons_iff.1 sub with eq | shorter
       · cases eq
@@ -906,7 +901,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
       · exact soFar_before so shorter
     suffices inside : AtomicInside.Inside b (g.point.pos, g.point.phase) by
       obtain ⟨r, i, record, place, bound⟩ := opened_inside covered later.length later n (Nat.le_refl _)
-        hN plainN soN s g ready fn b t x target (by rw [same]; exact found) stands kind targets_ inside
+        hN soN s g ready fn b t x target (by rw [same]; exact found) stands kind targets_ inside
       exact ⟨r, i, record, place, bound.named⟩
     rcases o'.2 with around | ⟨eq, seven, _⟩
     · exact .inl ((around.inBlock at').trans (List.dropLast_prefix _))

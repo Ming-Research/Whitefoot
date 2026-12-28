@@ -389,23 +389,22 @@ theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : Host
       (fun no => by cases no) plain
       (fun S stateS => by rw [counter_next h.reads inTable b hb]; exact (keeps S stateS).2 b hb)
 
-/-- **The roots the invariants read at a landed machine are live there**, where no
-strand stands ready to launch a site. -/
+/-- **The roots the invariants read at a landed machine are live there**. -/
 theorem invariant_roots (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
-    (h : LandsAt w permits src env start received m) (plain : Others.PlainReady m) {prior : List (Machine SourcePt)}
+    (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     (selects : TypesReferents R src env start m prior) : InvariantRoots R src m prior := by
   refine ⟨?_, ?_, ?_⟩
   · intro s f ready arrives q p acts i st a a' inputs out into state taken way
-    obtain ⟨uses, ends, _⟩ := header_live covered h so selects ready (plain s f ready) arrives into (.inl rfl)
+    obtain ⟨uses, ends, _⟩ := header_live covered h so selects ready (Others.arrives_plain h ready arrives) arrives into (.inl rfl)
       state state taken way
     exact ⟨uses, ends⟩
   · intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way
-    obtain ⟨uses, ends, counter⟩ := header_live covered h so selects ready (plain s f ready) arrives into (.inr next)
+    obtain ⟨uses, ends, counter⟩ := header_live covered h so selects ready (Others.arrives_plain h ready arrives) arrives into (.inr next)
       stateE state taken way
     exact ⟨uses, ends, counter next⟩
   · intro s f ready arrives q p acts inv site st a a' inputs out into state taken way
-    exact invariant_live covered h so selects ready (plain s f ready) arrives into state taken way
+    exact invariant_live covered h so selects ready (Others.arrives_plain h ready arrives) arrives into state taken way
 
 end DescribeProof.RootsLive
 
@@ -414,7 +413,7 @@ open DescribeProof.RootsLive in
 theorem invariantRootsLive : InvariantRootsLive := by
   intro covered formed typed _ _ ways references referents _ R w permits src env start received h free m prior so
   have runs := h.runsAt free (DescribeProof.newest_reached so.execution)
-  exact invariant_roots covered runs.toLandsAt (DescribeProof.Others.plainReady runs) so
+  exact invariant_roots covered runs.toLandsAt so
     (referents covered formed typed ways references R w permits src env start received h free m prior so)
 
 end Kernel

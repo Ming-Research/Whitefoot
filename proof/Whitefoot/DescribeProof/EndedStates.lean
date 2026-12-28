@@ -38,13 +38,13 @@ store root (the last conjunct of `ActTaken` for that act). This holds at
 the first point of the block and throughout it, even if its reference
 binding has since changed. -/
 theorem atomic_whole {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) (plain : PlainReady m) {s : StrandId}
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {b : SPos} {t target : Tree} {x : String}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body b = some t)
     (kind : t.stmt.prod = "atomic_stmt") (mem : (x, target) ∈ atomicTargets t.stmt)
     (inside : AtomicInside.Inside b (f.point.pos, f.point.phase)) {p : Place}
     (placed : (R.reading src m prior s f).place (rootOf b x) = some p) : p.path = [] := by
-  obtain ⟨o, place, _⟩ := placed_inside h covered so plain ready found stands kind mem inside
+  obtain ⟨o, place, _⟩ := placed_inside h covered so ready found stands kind mem inside
   have eq : p = ⟨.state o, []⟩ := Option.some.inj (placed.symm.trans place)
   cases eq
   rfl
@@ -118,12 +118,15 @@ theorem one_function {w : Witness R} {permits : HostPermits} (covered : StepStay
       have homeF := Home.ready_home h ready
       have homeK := Home.ready_home (h.suffix so.execution sub) there
       have own : k.readAct = f.readAct := homeK.1.trans (same.trans homeF.1.symm)
-      rcases same_or_arrives so.execution ready with ⟨m0', before', eq, ready0, _⟩ | launches | arrives
+      rcases same_or_arrives so.execution ready with ⟨m0', before', eq, ready0, _⟩ | launches | ⟨_, _, _, _, there⟩ | arrives
       · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
         exact ih before m0 size (h.earlier so.execution (List.suffix_refl _)) (soFar_before so (List.suffix_refl _)) s f ready0 n later k shorter there same
       · obtain ⟨_, _, _, _, _, launch⟩ := launches
         rw [SourcePt.callAct?, homeF.2] at launch
         cases launch
+      · -- No row executed next launches.
+        rw [homeF.2] at there
+        cases there
       · obtain ⟨r, record⟩ := record_of_ready (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
           (opens := (R.symbolic src).opens) before m0 (execution_tail so.execution).2 n later s k shorter there
         obtain ⟨made, earlier, g, left, _, _⟩ := left_from (joinOf := (R.symbolic src).joinOf)
@@ -309,7 +312,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
     rcases opened.2 with around | ⟨eq, seven, _⟩
     · exact .inl ((around.inBlock H.stands).trans (List.dropLast_prefix _))
     · exact .inr ⟨eq.symm, .inl seven⟩
-  obtain ⟨o', place, began⟩ := placed_inside ran.toLandsAt covered so (Others.plainReady ran) ready H.fn_ stands kind targets inside
+  obtain ⟨o', place, began⟩ := placed_inside ran.toLandsAt covered so ready H.fn_ stands kind targets inside
   have place : (R.reading src m prior s f).place (rootOf b x) = some ⟨.state o', []⟩ := place
   obtain rfl : o = o' := by
     obtain ⟨_, other, last, _, get⟩ := began

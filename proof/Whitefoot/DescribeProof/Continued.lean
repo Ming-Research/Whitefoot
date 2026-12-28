@@ -260,11 +260,12 @@ end Steps
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- An activation comes to its next row at a point where the control of its last
-row goes on. `n1` is the machine after the step of that row. -/
-theorem next_point {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+row goes on, by an arrival of any kind. `n1` is the machine after the step of that
+row. -/
+theorem next_point_any {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
-    {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g) :
+    (arrives : ∃ a ∈ arrivalsAt (fromStart (m :: prior)) ((m :: prior).length - 1), a.strand = s ∧ a.frame = f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g) :
     ∃ n1 strand store events ctl, (n1 :: made :: earlier) <:+ (m :: prior) ∧
       stepBy (R.started src start received) env made s = some n1 ∧ n1.ended = none ∧ made.strand? s = some strand ∧
       execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl ∧
@@ -275,7 +276,7 @@ theorem next_point {w : Witness R} {permits : HostPermits} {m : Machine SourcePt
   have sub0 := left.1.trans (List.suffix_cons m prior)
   have own : g.act = f.act := ((coming made earlier sub0 g left.2.1).symm.trans left.2.2.1).trans
     (coming m prior (List.suffix_refl _) f ready)
-  obtain ⟨n1, from_, sub, step, live1, changed⟩ := left_changed ex left (arrives_any arrives) ready.1
+  obtain ⟨n1, from_, sub, step, live1, changed⟩ := left_changed ex left arrives ready.1
   have owned := (h.earlier ex left.1).source
   obtain ⟨_, strand, running, _, due, mode, callers, frames⟩ := id left.2.1
   have mine : stepBy (R.started src start received) env made s = some n1 := by
@@ -304,6 +305,16 @@ theorem next_point {w : Witness R} {permits : HostPermits} {m : Machine SourcePt
   obtain rfl := Option.some.inj (found2.symm.trans found3)
   rw [mode3, frames3] at on2
   exact on2 _ List.mem_cons_self own.symm
+
+theorem next_point {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g) :
+    ∃ n1 strand store events ctl, (n1 :: made :: earlier) <:+ (m :: prior) ∧
+      stepBy (R.started src start received) env made s = some n1 ∧ n1.ended = none ∧ made.strand? s = some strand ∧
+      execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl ∧
+      f.point ∈ ctl.continuations :=
+  next_point_any h ex ready (arrives_any arrives) left
 
 end DescribeProof
 

@@ -197,7 +197,7 @@ structure PlacedAt (R : Reader) (src : SourceProgram) {C Ty : Type} [Code C Sour
     (R.reading src m prior s f).place x.1 = some p →
       p = Place.binding f.readAct x.1 ∨ (∃ o, o ∈ holding ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo q.entry f.readAct z p
 
-theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (plain_ : PlainReady m) (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
+theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
     {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) :
     ∃ q, PlacedAt R src (w.realized src env entryStart received) m prior s y.holding f rest q := by
@@ -248,7 +248,7 @@ theorem placed_at {m : Machine SourcePt} (h : LandsAt w permits src env entrySta
           simpa [declaredInBody] using this
         rw [opened, undeclared] at at_
         exact .inr (.inr ⟨z, referred_points at_⟩)
-    · obtain ⟨obj, q', holding, record', opened⟩ := open_held h plain_ covered so look frames found stands o stands' targets
+    · obtain ⟨obj, q', holding, record', opened⟩ := open_held h covered so look frames found stands o stands' targets
       obtain rfl := Option.some.inj (record.symm.trans record')
       rw [show x.1 = (Opening.openedAt b a).1 from eq, opened] at at_
       exact .inr (.inl ⟨obj, holding, (Option.some.inj at_).symm⟩)

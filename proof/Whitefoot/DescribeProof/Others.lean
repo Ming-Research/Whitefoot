@@ -711,6 +711,14 @@ theorem ready_bare {w : Witness R} {permits : HostPermits} {m : Machine SourcePt
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once h.reaches h.launchFree st
     (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
 
+/-- It is no member's call, whether or not it stands before a launch. -/
+theorem ready_uncalled {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    f.point.callAct? = none := by
+  rcases ready_bare h ready with plain | ⟨_, _, role, _⟩
+  · simp only [SourcePt.callAct?, plain]
+  · simp only [SourcePt.callAct?, role]
+
 /-- The frame whose row a strand executed stands at a point without a caller. -/
 theorem ready_plain {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.point.caller = none := by
@@ -719,10 +727,18 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once h.launchFree h.noLaunch (s := s) (st := st)
     ⟨h.reaches, live, found, pending, mode, rest⟩
 
+/-- A frame that arrives stands at a point without a caller: the step to a launch
+is no arrival (`Reader.Prepares`). -/
+theorem arrives_plain {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {ms : List (Machine SourcePt)}
+    (h : LandsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (arrives : Reader.Arrives ms s f) : f.point.caller = none := by
+  obtain ⟨_, _, _, _, _, away⟩ := arrives
+  rcases ready_bare h ready with plain | ⟨range, refs, role, _⟩
+  · exact plain
+  · exact absurd ⟨range, refs, none, role⟩ away
+
 /-- No strand of `m` stands ready where a site would be launched. A machine whose
-row was executed is one of these (`plainReady`). Of a machine that only landed it
-is a condition of its own: preparing a launch moves the frame to the launch point,
-and no edge of the code arrives there (`SiteRows`). -/
+row was executed is one of these (`plainReady`). -/
 def PlainReady (m : Machine SourcePt) : Prop := ∀ s f, Ready m s f → f.point.caller = none
 
 theorem plainReady {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}

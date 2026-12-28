@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.ObjectPrefix
 import Whitefoot.DescribeProof.ObjectStates
 import Whitefoot.DescribeProof.Others.Proved
 import Whitefoot.DescribeProof.Rows
+import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturns
 
 /-! # Description at one execution prefix
@@ -23,8 +24,9 @@ outgoing row does is asked separately, once its machine is described
 (`prefix_pieces`).
 
 `local_of_prefix` proves the ownership part of `LocalAt` from what the executed
-rows give (`LandsAt`), where no row launched a site and none is about to. Past a
-launch those fields are inputs, since a launch realizes no node (#1890). -/
+rows give (`LandsAt`), where no row launched a site: up to and including the
+machine at which a strand first stands before a launch. Past a launch those
+fields are inputs, since a launch realizes no node (#1890). -/
 
 namespace Kernel.DescribeProof
 
@@ -89,6 +91,8 @@ structure ProgramFacts (R : Reader) (src : SourceProgram) : Prop where
 - `back`: that a binding valid now was valid at the arrival's moment;
 - `others`: what the last step left of a strand it did not move;
 - `incoming`: the edge of the row that led to the arrival;
+- `prepares`: that the step which read what a site's members are given left its
+  activation's arrival as it was;
 - `objects`: what the last step did to the shared objects;
 - `rows`, `local_`: the rows whose steps were taken, and their places. -/
 structure LocalAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
@@ -110,6 +114,7 @@ structure LocalAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryS
     ∀ state : State (R.setting src), ∀ x, BindingBack m f t ends state x
   others : Others.OthersLocal R src m prior
   incoming : ArrivalsReached R src env start m prior
+  prepares : ∀ s f, Ready m s f → Reader.Prepares (m :: prior) s f → StepKeepsArrival R src m prior s f
   objects : ∀ n rest, prior = n :: rest → ObjectPrefix.ObjectStep R src env m n rest
   rows : MemberStacks.SourceRowsTo (R.started src start received) env m
   local_ : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n
@@ -144,7 +149,7 @@ theorem since_field : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f �
 
 theorem sites_field : SiteStepsTake R src env start m prior :=
   SiteSteps.site_steps facts.accepts facts.reads facts.known.laws facts.validity facts.sites facts.known.formed facts.parts
-    here.rows here.local_ so
+    here.rows here.local_ here.prepares so
 
 include calls
 
@@ -241,18 +246,19 @@ theorem prefixes_described (facts : ProgramFacts R src) : ∀ (prior : List (Mac
       exact outgoing _ _ (List.suffix_refl _) so
     · exact calls n later shorter
 
-/-! ## The ownership part of the local facts, before any launch -/
+/-! ## The ownership part of the local facts, where no row launched a site -/
 
 /-- The fields of `LocalAt` that other parts' proofs give, and what
 `local_of_prefix` takes of earlier rows.
 
-- `plain`: no strand of `m` stands ready to launch a site. At such a machine no
-  row's edge arrived at the site, and `SiteStepsTake` speaks of it;
+- `launch`: of a strand that stands where a site is launched from values already
+  read, that the site is a run whose first statement does not wait (`RunLaunch`).
+  It is asked of that strand's frame alone, and of no other strand;
 - `steps`: the edges the rows already executed took;
 - `expressions`: what the last row evaluated. -/
 structure PartsAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
-  plain : Others.PlainReady m
+  launch : ∀ s f, Ready m s f → Reader.AtLaunch f → SiteSteps.RunLaunch R src f
   steps : ∀ n later, (n :: later) <:+ prior → StepsTakeEdges R src env start n later
   expressions : ∀ n later, prior = n :: later → ExpressionsTake R src env start n later
   localReturns : ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior
@@ -269,8 +275,8 @@ structure PartsAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryS
 
 /-- **What the executed rows give of a machine's local facts.** The kept roots,
 the bindings valid at an arrival's moment, the arrivals of the last row and what
-the last step did to the shared objects are proved; `parts` has the rest. Of the
-row of `m` nothing is taken but that it launches no site. -/
+the last step did to the shared objects are proved, for every strand, also for one
+that has just read what a run's members are given; `parts` has the rest. -/
 theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
     (h : LandsAt w permits src env start received m)
     (so : DescribedSoFar (R := R) src env start received m prior) (parts : PartsAt R src env start received m prior) :
@@ -291,16 +297,18 @@ theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : Program
   entry := parts.entry
   further := parts.further
   back := fun _ _ ready arrives _ _ moment state x => moment_back h so.execution ready arrives moment state x
-  others := Others.others_local h parts.plain covered so
-  incoming := Arrivals.arrivals_reached covered facts.known facts.parts h parts.plain so
-    (Others.keeps_arrivals h parts.plain covered so) parts.steps
+  others := Others.others_local h covered so
+  incoming := Arrivals.arrivals_reached covered facts.known facts.parts h so
+    (Others.keeps_arrivals h covered so) parts.steps
+  prepares := fun s f ready comes => SiteSteps.prepares h covered so ready comes (parts.launch s f ready comes.2)
   objects := by
     rintro n rest rfl
     exact ObjectStates.objectStep h covered (parts.expressions n rest rfl) so
   rows := .of_launchFree (b := R.started src start received) (sourceJudged h.accepts) h.contexts.sites h.rows.texts h.rows.once h.launchFree
   local_ := parts.local_
 
-/-- The description of a machine from its executed prefix, before any launch. -/
+/-- The description of a machine from its executed prefix, up to and including
+one at which a site is about to be launched. -/
 theorem landed_description {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
     (h : LandsAt w permits src env start received m)
     (so : DescribedSoFar (R := R) src env start received m prior)
