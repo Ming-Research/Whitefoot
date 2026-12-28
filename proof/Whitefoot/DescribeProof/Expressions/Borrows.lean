@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.DescribeProof.Expressions.BindingKeys
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.LaterUses
@@ -9,7 +10,7 @@ import Whitefoot.DescribeProof.Expressions.SelectedEntries
 
 A borrow of a run of elements is the run (`PlacesTo.runs`). A borrow of a place
 finds the place and forms a reference to it (`borrow_taken`): the acts find it
-too, where the store has one there, and one more act forms the reference below
+too, where the store has one there and a whole root holds an owned value, and one more act forms the reference below
 its root or through the reference it is reached by. What that act takes of the
 state beside the place is `ReferencesForm`.
 
@@ -213,7 +214,7 @@ def ReferencesForm : Prop :=
     ∀ c out, ActsTaken (R.setting src) st acts b c held out →
     ∀ acc events first next, K.Stands first acc st b → K.Stands next (acc ++ events) (st.applyAll acts) c →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
-    ∀ place keys, c.store.placeExists place = true → at_.Is (st.applyAll acts) c v place →
+    ∀ place keys, c.store.borrowedThere place = true → at_.Is (st.applyAll acts) c v place →
       at_.Keys (st.applyAll acts) v keys → FormationFacts st b (st.applyAll acts) c v at_ keys
 
 /-- What remains to be supplied for a reference to the length of selected entries:
@@ -245,9 +246,10 @@ def EntriesForm : Prop :=
 /-- What remains to be supplied for a borrow of the entries that a key set selects,
 beside `ReferencesForm`, which gives the two references.
 
-- The map's place exists where the walk finds it. The entries of an empty selection
-  need no value there, so the row does not read it, and what the ownership judgment
-  says of a formed place is said at the end of the row.
+- A reference can be formed of the map's place where the walk finds it
+  (`Store.borrowedThere`). The entries of an empty selection need no value there, so
+  the row does not read it, and what the ownership judgment says of a formed place is
+  said at the end of the row.
 - In the state in which both references are formed and before the set is read again:
   `SelectionFacts`, where the store holds a key set at the set's place.
 
@@ -266,7 +268,7 @@ def SelectionForm : Prop :=
         (.node "atom" [.node "borrow_expr" [o, p]]) k) acc st b →
       (∀ t evs y, K.Ends b.store (withPlace (R.params src) (R.source src) f.readAct rd.names steps map)
         (.gives t evs y) →
-        t.placeExists y.place = true) ∧
+        t.borrowedThere y.place = true) ∧
       ∀ ty pre, acts = pre ++ selectionActs name (name ++ " map") (name ++ " set") ty →
         ∀ c out, ActsTaken (R.setting src) st pre b c held out →
         ∀ events next, K.Stands next (acc ++ events) (st.applyAll pre) c →
@@ -817,7 +819,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
     (placed : NamesPlaced rd.names f.readAct st b held)
     (stands : K.Stands (entriesRow (R.params src) (R.source src) f.readAct rd.names fuel holder k) acc st b) :
     (∃ t evs word ks, K.Ends b.store (entriesRow (R.params src) (R.source src) f.readAct rd.names fuel holder)
-        (.gives t evs (.ref word ks)) ∧ t.placeExists word = false) ∨
+        (.gives t evs (.ref word ks)) ∧ t.borrowedThere word = false) ∨
       Evaluated K (entriesRow (R.params src) (R.source src) f.readAct rd.names fuel holder) k (as ++ [form])
         (fun st _ v h => StandsFor rd st e name v h) (Alike E) [] acc st b held := by
   obtain ⟨w, permits, h⟩ := given.premises
@@ -894,7 +896,9 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
     exact K.bind (V := fun y (k : Held → Row Q) => withEntriesLength (fun word keys => k (.ref word keys)) y) walk
       (K.here b.store (Held.ref (map.below [Layout.lengths, es.length]) ks))
   cases present : b.store.placeExists (map.below [Layout.lengths, es.length]) with
-  | false => exact .inl ⟨b.store, evs, _, _, ends, present⟩
+  | false =>
+    exact .inl ⟨b.store, evs, _, _, ends,
+      (PlaceFrame.borrowed_of_steps (by simp [Place.below])).trans present⟩
   | true =>
     obtain ⟨wf', formed'⟩ := (given.edge (K.edge_after (DescribeProof.Formed.rootless_one rfl) edge_ taken)).formed
       h.accepts h.reads h.laws
@@ -1011,8 +1015,8 @@ theorem set_read (given : OperandPremises env start received m prior s f K fn rd
       simpa only [WalkEnd.after, List.append_nil] using both
 
 /-- A place whose steps the reading speaks of is walked and a reference to it formed.
-Where the walk finds no place in the store, no more is said than that the walker stands
-beside the arrival after the place's acts. -/
+Where no reference can be formed of what the walk finds (`Store.borrowedThere`), no
+more is said than that the walker stands beside the arrival after the place's acts. -/
 theorem formation_taken (forms : ReferencesForm)
     (given : OperandPremises env start received m prior s f K fn rd q written)
     {n fuel : Nat} (le : fuel ≤ n) (places : PlacesTo K fn rd q written n) {p : Tree} (isPlace : p.prod = "place")
@@ -1022,7 +1026,7 @@ theorem formation_taken (forms : ReferencesForm)
     (edge : K.Edge (as ++ form :: later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (stands : K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc st b) :
     (∃ c events y, K.Ends b.store (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p)
-        (.gives c.store events y) ∧ c.store.placeExists y.place = false ∧
+        (.gives c.store events y) ∧ c.store.borrowedThere y.place = false ∧
         K.Stands (k y) (acc ++ events) (st.applyAll as) c) ∨
       Evaluated K (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) k (as ++ [form])
         (fun st _ v y => contentIn (evalAll (R.setting src) v st) (st.canon name) = some y.borrowed ∧
@@ -1037,7 +1041,7 @@ theorem formation_taken (forms : ReferencesForm)
     exact .inr (.stops why ends (undefined.used at_place mem _ _ _))
   | gives events y z c out ends taken left value alike row =>
     subst alike
-    cases there : c.store.placeExists y.place with
+    cases there : c.store.borrowedThere y.place with
     | false => exact .inl ⟨c, events, y, ends, there, row⟩
     | true =>
       obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).formed h.accepts h.reads h.laws
@@ -1048,7 +1052,7 @@ theorem formation_taken (forms : ReferencesForm)
       obtain ⟨last, acts, names⟩ := place_formed h.laws wf forming formed (prior := out) (p := y.place)
         (keys := y.keys) fun v holds covers => by
           have says := value v holds covers
-          rcases says.1 there (forming_inUse forming formed) with is | number
+          rcases says.1 (Bool.and_eq_true_iff.mp there).1 (forming_inUse forming formed) with is | number
           rotate_left
           · exact .inr number
           have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace walked fuel' name as at_
@@ -1153,12 +1157,12 @@ theorem selection_taken (forms : ReferencesForm) (selections : SelectionForm)
     (by simpa only [List.append_assoc, List.singleton_append] using edge₂) placed₂
     (k := fun z => Row.mapEntries y.borrowed z.borrowed k) row with ⟨d, more, z, ends, absent, next⟩ | second
   · have next : K.Stands (Row.readKeySet z.place fun keys => k (sel z keys)) _ _ _ := next
-    rcases set_read given next with ⟨why, owner, stop⟩ | ⟨_, _, _, _, exists_, _⟩
+    rcases set_read given next with ⟨why, owner, stop⟩ | ⟨_, _, _, got, exists_, _⟩
     · have stop' : K.Ends (α := Held) d.store (fun k => Row.mapEntries y.borrowed z.borrowed k) (.stops why) :=
         K.bind_stops (V := fun keys (k : Held → Row Q) => k (sel z keys)) stop
       have stopped := K.bind (V := fun z (k : Held → Row Q) => Row.mapEntries y.borrowed z.borrowed k) ends stop'
       exact .stops why stopped fun operation => absurd operation owner
-    · rw [exists_] at absent
+    · rw [(PlaceFrame.borrowed_iff _ _).2 ⟨exists_, fun _ => by simp [Store.ownsValue, got]⟩] at absent
       cases absent
   refine Evaluated.bind (V := fun z (k : Held → Row Q) => Row.mapEntries y.borrowed z.borrowed k) second
     fun more z z' d out' taken' _ says' same row' => ?_
