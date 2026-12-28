@@ -72,6 +72,25 @@ def owesHandleFree (m : Machine SourcePt) : Bool :=
 #guard (machinesOf overlapCaseCode {}).all fun m => m.members.all fun (_, k) => k.origin.isEmpty
 #guard (machinesOf overlapCaseCode overlapTaken).all fun m => m.members.all fun (_, k) => k.origin.isEmpty
 #guard (machinesOf overlapCaseCode overlapTaken).any fun m => m.members.any (·.2.taken)
+
+-- The launch source still admits in-order facts under either choice.
+-- The first member record distinguishes an in-order launch from a taken one.
+def firstLaunch (env : Env) (taken : Bool) : Bool :=
+  (machinesOf overlapCaseCode env).any fun m =>
+    m.members.isEmpty && (stepsFrom overlapCaseCode env m).any fun (_, next) =>
+      !next.members.isEmpty && next.members.all fun x => x.2.taken == taken
+
+#guard firstLaunch {} false
+#guard firstLaunch overlapTaken true
+
+-- Joining the children does not restore NoneTaken.
+#guard (machinesOf overlapCaseCode overlapTaken).any fun m =>
+  !m.members.isEmpty && m.members.all fun x =>
+    x.2.taken && m.trace.any fun e =>
+      match e.kind with
+      | .join child => child == x.1
+      | _ => false
+
 #guard (classesOf overlapCaseCode overlapTaken).contains .rows
 #guard (classesOf overlapCaseCode overlapTaken).contains .sites
 #guard (classesOf overlapCaseCode overlapTaken).contains .objects
