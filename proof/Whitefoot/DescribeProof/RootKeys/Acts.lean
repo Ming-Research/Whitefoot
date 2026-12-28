@@ -272,11 +272,10 @@ theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk :
     | nil => cases taken; exact held
     | cons head pre =>
       obtain ⟨rfl, rest⟩ := List.cons.inj eq
-      cases taken with
-      | cons _ _ _ _ _ _ _ _ _ tail =>
-        obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (act.formedIn st && (st.perform act).actsFormed acts) = true from formed)
-        exact ih (RootTypes.perform_wf laws wf h1) (calm_good laws S wf g calm h1)
-          (calm_keeps laws S wf g held calm h1) h2 pre post rest tail
+      obtain ⟨_, _, from_, tail⟩ := FormsProof.taken_cons taken
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (act.formedIn st && (st.perform act).actsFormed acts) = true from formed)
+      exact ih (RootTypes.perform_wf laws wf h1) (calm_good laws S wf g calm h1)
+        (fun w admit => calm_keeps laws S wf g held calm h1 w (from_ w admit)) h2 pre post rest tail
   | @pair act d acts calm pair _ ih =>
     intro st a b prior out wf g held formed pre post eq taken
     cases pre with
@@ -285,20 +284,19 @@ theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk :
       obtain ⟨rfl, rest⟩ := List.cons.inj eq
       obtain ⟨h1, more⟩ := Bool.and_eq_true_iff.1
         (show (act.formedIn st && (st.perform act).actsFormed (d :: acts)) = true from formed)
-      cases taken with
-      | cons _ _ _ _ _ _ _ _ _ tail =>
-        cases pre with
-        | nil =>
-          cases tail
-          exact calm_keeps laws S wf g held calm h1
-        | cons next pre =>
-          obtain ⟨rfl, last⟩ := List.cons.inj rest
-          obtain ⟨h2, h3⟩ := Bool.and_eq_true_iff.1
-            (show (d.formedIn (st.perform act) && ((st.perform act).perform d).actsFormed acts) = true from more)
-          cases tail with
-          | cons _ _ _ _ _ _ _ _ _ final =>
-            exact ih (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf h1) h2)
-              (pair_good laws S wf g calm pair h1 h2) (pair_keeps laws S wf g held calm pair h1 h2)
-              h3 pre post last final
+      obtain ⟨_, _, from_, tail⟩ := FormsProof.taken_cons taken
+      cases pre with
+      | nil =>
+        cases tail
+        exact fun w admit => calm_keeps laws S wf g held calm h1 w (from_ w admit)
+      | cons next pre =>
+        obtain ⟨rfl, last⟩ := List.cons.inj rest
+        obtain ⟨h2, h3⟩ := Bool.and_eq_true_iff.1
+          (show (d.formedIn (st.perform act) && ((st.perform act).perform d).actsFormed acts) = true from more)
+        obtain ⟨_, _, from', final⟩ := FormsProof.taken_cons tail
+        exact ih (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf h1) h2)
+          (pair_good laws S wf g calm pair h1 h2)
+          (fun w admit => pair_keeps laws S wf g held calm pair h1 h2 w (FormsProof.fromAct_mono from_ (from' w admit)))
+          h3 pre post last final
 
 end Kernel.DescribeProof.RootKeys

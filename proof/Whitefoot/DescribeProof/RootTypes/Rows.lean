@@ -716,6 +716,181 @@ theorem back_counted (is : s.prod = "for_stmt") {fb lo hi : Tree} {x : String}
       Bound prm sp src f (binderName x (pos ++ [0])) t := by
   obtain ⟨same, eq⟩ := same_back b (.inl is)
   have R := root_of (stmt_derived reads hf hs)
+  have found0 : s0.stmt.kids.find? (·.prod == "for_binding") = some fb := by rw [eq]; exact found
+  have is0 : s0.stmt.prod = "for_stmt" := by rw [eq]; exact is
+  have one0 : bindsIn s0 0 = [x] := by
+    rw [← one, ← eq]
+    unfold bindsIn
+    dsimp only
+    rw [stmt_same (s := s0.stmt) (by rw [is0]; decide)]
+  have isBinding := found_prod found0
+  have ownB : Own s0.stmt fb := by
+    refine own_child R.small (Own.self (t := s0.stmt) (by rw [is0]; decide)) (List.mem_of_find?_eq_some found0)
+      (by rw [isBinding]; decide) ?_
+    unfold Listed.nestedIn
+    rw [isBinding, is0] <;> rfl
+  have whole : beforeGuard s0 = s0.stmt :=
+    Listed.no_guard (by rw [is0]; decide) (no_when R.derived (by rw [is0]; decide))
+  have each : ∀ a ∈ [lo, hi], (pos, atomExpr a) ∈ typedExprs f ∧ ∃ ak, a = .node "atom" ak := fun a ha => by
+    rw [← two] at ha
+    obtain ⟨mem, atom⟩ := List.mem_filter.1 ha
+    have atom := eq_of_beq atom
+    refine ⟨Listed.typed_at here hs ?_, node_of atom (by decide)⟩
+    rw [whole]
+    exact Listed.trees_atom (ownB.kid R mem (by rw [atom]; decide)) (.inl atom)
+  have typed : P → ∀ a ∈ [lo, hi], AtomTyped rd (nameTy sp f pos m rootTy) a := fun p a ha => by
+    obtain ⟨mem, ak, rfl⟩ := each a ha
+    exact atom_typed reads laws hf map (w.walks p).types (by rw [same]; exact mem)
+  have ask : ∀ {r : String} {ty : Option σ.Ty}, (r, ty) ∈
+      (bindsIn s0 0).map (fun x => (binderName x (pos ++ [0]), operandTy sp f pos lo)) ++
+        [(hiddenName "lower" pos, operandTy sp f pos lo), (hiddenName "upper" pos, operandTy sp f pos hi)] →
+      ∃ t, ty = some t ∧ Fixed prm sp src f r t := fun mem => map.binding here hs (by
+    unfold introduced
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
+    rw [is0, found0]
+    show _ ∈ (match some (fb.kids.filter (·.prod == "atom")) with
+      | some [lo, hi] => (bindsIn s0 0).map (fun x => (binderName x (pos ++ [0]), operandTy sp f pos lo)) ++
+          [(hiddenName "lower" pos, operandTy sp f pos lo), (hiddenName "upper" pos, operandTy sp f pos hi)]
+      | _ => [])
+    rw [two]
+    exact mem)
+  obtain ⟨t, h1, root1⟩ := ask (r := hiddenName "lower" pos) (ty := operandTy sp f pos lo)
+    (List.mem_append_right _ List.mem_cons_self)
+  obtain ⟨u, h2, root2⟩ := ask (r := hiddenName "upper" pos) (ty := operandTy sp f pos hi)
+    (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  obtain ⟨t', h3, root3⟩ := ask (r := binderName x (pos ++ [0])) (ty := operandTy sp f pos lo)
+    (List.mem_append_left _ (by rw [one0]; exact List.mem_singleton.2 rfl))
+  rw [h1] at h3
+  cases h3
+  have capture : ∀ r ∈ countedCaptures pos, r ∈ bindingRoots f := fun r hr => by
+    unfold bindingRoots
+    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨pos, here, ?_⟩)
+    rw [hs]
+    dsimp only
+    refine List.mem_append_right _ ?_
+    rw [is0]
+    exact hr
+  have blocks : 0 < (blocksOf s0).length := by simp [blocksOf, valueForm?, formBlocks, is0]
+  refine ⟨t, u, fun p => ⟨typed p lo (by simp), typed p hi (by simp)⟩, ?_, ?_, ⟨capture _ (by simp [countedCaptures]), root1⟩,
+    ⟨capture _ (by simp [countedCaptures]), root2⟩, ?_, root3⟩
+  · rw [w.exprs, same]
+    exact h1
+  · rw [w.exprs, same]
+    exact h2
+  · refine introduced_root (e := (x, binderName x (pos ++ [0]))) here hs (.inr ⟨0, blocks, ?_, rfl⟩)
+    rw [one0]
+    exact List.mem_singleton.2 rfl
+
+omit laws hf in
+theorem back_atomic (is : s.prod = "atomic_stmt") {x : String} {p : Tree} (one : (x, p) ∈ atomicTargets s) :
+    ∃ hty sty rty, rd.exprTy (placeExpr p) = some hty ∧ sp.stateOf hty = some sty ∧ sp.refOf sty = some rty ∧
+      Bound prm sp src f (binderName x (pos ++ [0])) rty ∧ σ.referent rty = some sty := by
+  obtain ⟨same, eq⟩ := same_back b (.inr is)
+  have is0 : s0.stmt.prod = "atomic_stmt" := by rw [eq]; exact is
+  have own : atomicTargets s0.stmt = atomicTargets s0 := by
+    unfold atomicTargets
+    dsimp only
+    rw [stmt_same (s := s0.stmt) (by rw [is0]; decide)]
+  have one0 : (x, p) ∈ atomicTargets s0 := by
+    rw [← own, eq]
+    exact one
+  obtain ⟨rty, typed, root⟩ := map.binding here hs (b := binderName x (pos ++ [0]))
+    (ty := ((sp.exprTy f pos (placeExpr p)).bind sp.stateOf).bind sp.refOf) (by
+      unfold introduced
+      refine List.mem_append_left _ (List.mem_append_right _ ?_)
+      dsimp only
+      rw [is0, ite_eq_right (by decide)]
+      exact List.mem_map.2 ⟨(x, p), one0, rfl⟩)
+  obtain ⟨sty, typed, refers⟩ := Option.bind_eq_some_iff.1 typed
+  obtain ⟨hty, typed, states⟩ := Option.bind_eq_some_iff.1 typed
+  have blocks : 0 < (blocksOf s0).length := by simp [blocksOf, valueForm?, formBlocks, is0]
+  have binds : x ∈ bindsIn s0 0 := by
+    unfold bindsIn
+    dsimp only
+    rw [is0, own, ite_eq_right (by decide), ite_eq_left (by decide)]
+    exact List.mem_map.2 ⟨(x, p), one0, rfl⟩
+  refine ⟨hty, sty, rty, ?_, states, refers, ⟨?_, root⟩, reads.references sty rty refers⟩
+  · rw [w.exprs, same]
+    exact typed
+  · exact introduced_root (e := (x, binderName x (pos ++ [0]))) here hs (.inr ⟨0, blocks, binds, rfl⟩)
+
+/-! ## The two kinds of rows -/
+
+/-- What the source says of a statement that destructures no place. -/
+theorem types_apart (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place") :
+    RowTypes prm sp src f pos P rd (nameTy sp f pos m rootTy) s where
+  lets is _ _ _ _ _ hk right expr := back_lets reads laws hf map here hs b w is hk right expr
+  outcome is _ h := back_outcome reads laws hf map here hs b w is h
+  listed is list _ _ found called _ _ mem := back_listed reads laws hf map here hs b w is list found called mem
+  parts is p found := by
+    have found0 := b.find found
+    exact absurd (found_prod found0) (apart (b.prod.symm.trans is) _ (List.mem_of_find?_eq_some found0))
+  gives is _ _ _ init expr := back_gives reads laws hf map here hs b w is init expr
+  arms kind _ expr _ _ ha _ hp := back_arms reads laws hf map here hs b w kind expr ha hp
+  dispatch kind _ expr _ through := (back_dispatch reads hf hs b kind expr through).1
+  counted is _ _ _ _ found two one := back_counted reads laws hf map here hs b w is found two one
+  atomic is _ _ one := back_atomic reads map here hs b w is one
+
+omit reads laws hf map here hs b w in
+/-- A replacement of the place in a destructuring keeps its field
+bindings and introduces no other kind of initializer. -/
+theorem replaced_place {p p' : Tree} (R : Root s0.stmt) (is0 : s0.stmt.prod = "let_stmt")
+    (mem : p ∈ s0.stmt.kids) (place : p.prod = "place")
+    (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then p' else k) (place' : p'.prod = "place") :
+    (∀ {n : String}, letParts.contains n = true → n ≠ "place" → s.kids.find? (·.prod == n) = none) ∧
+    valueForm? s = none ∧ (∀ p1, s.kids.find? (·.prod == "place") = some p1 → p1 = p') ∧
+    ∀ fb ∈ (s.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids,
+      fb ∈ (s0.stmt.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids := by
+  have alone : ∀ {n : String}, letParts.contains n = true → n ≠ "place" →
+      s0.stmt.kids.find? (·.prod == n) = none := fun hn ne =>
+    let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)
+  have from0 : ∀ k ∈ s.kids, k = p' ∨ k ∈ s0.stmt.kids ∧ k.prod ≠ "place" := fun k hk => by
+    rw [kids] at hk
+    obtain ⟨k0, hk0, rfl⟩ := List.mem_map.1 hk
+    split
+    · exact .inl rfl
+    · next no => exact .inr ⟨hk0, fun e => no (beq_iff_eq.2 e)⟩
+  have gone : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → ∀ k ∈ s.kids, k.prod ≠ n :=
+    fun hn ne k hk e => by
+      rcases from0 k hk with rfl | ⟨hk0, _⟩
+      · exact ne (e.symm.trans place')
+      · exact absurd (beq_iff_eq.2 e) (List.find?_eq_none.1 (alone hn ne) k hk0)
+  have none_ : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → s.kids.find? (·.prod == n) = none :=
+    fun hn ne => List.find?_eq_none.2 fun k hk e => gone hn ne k hk (eq_of_beq e)
+  refine ⟨none_, ?_, ?_, ?_⟩
+  · cases v : valueForm? s with
+    | none => rfl
+    | some t =>
+      obtain ⟨_, ht, right⟩ := value_right v
+      have ne : t.prod ≠ "place" := fun e => by
+        rw [e] at right
+        exact absurd right (by decide)
+      exact absurd rfl (gone (right_part _ right) ne t ht)
+  · intro p1 found
+    rcases from0 p1 (List.mem_of_find?_eq_some found) with e | ⟨_, no⟩
+    · exact e
+    · exact absurd (found_prod found) no
+  · intro fb hb
+    obtain ⟨fl, hl, hfb⟩ := List.mem_flatMap.1 hb
+    obtain ⟨hl, isList⟩ := List.mem_filter.1 hl
+    refine List.mem_flatMap.2 ⟨fl, List.mem_filter.2 ⟨?_, isList⟩, hfb⟩
+    rcases from0 fl hl with rfl | ⟨h, _⟩
+    · rw [place'] at isList
+      exact absurd isList (by decide)
+    · exact h
+
+omit laws b w in
+/-- Each binder of a statement that destructures the place `p` takes the field
+it names, and the source gives it that field's type. -/
+theorem part_typed {p fb y : Tree} {fld bt : Tok} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids)
+    (place : p.prod = "place") (hb0 : fb ∈ (s0.stmt.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids)
+    (hk : fb.kids = [.leaf fld, y, .leaf bt]) :
+    ∃ t u, sp.exprTy f pos (placeExpr p) = some t ∧ pathTy σ t [.field fld.text] = some u ∧
+      Bound prm sp src f (binderName bt.text pos) u := by
+  have R := root_of (stmt_derived reads hf hs)
+  have alone : ∀ {n : String}, letParts.contains n = true → n ≠ "place" →
+      s0.stmt.kids.find? (·.prod == n) = none := fun hn ne =>
+    let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)
   have found0 := place_found R is0 mem place
   obtain ⟨u, asked, root⟩ := map.binding here hs (b := binderName bt.text pos)
     (ty := fieldTyOf (sp.exprTy f pos (placeExpr p)) fld.text) (by

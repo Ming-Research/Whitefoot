@@ -272,7 +272,10 @@ theorem Usable.off_dead {I : Inside d pre post e} {b : AState Ty} {gone left : L
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa) :
     acc.place.root ≠ .binding d.f.act y := by
   intro root
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched (by
+    rcases at_ with res | ⟨_, _, rfl⟩
+    · exact OffWord.resolve sa res
+    · rfl)
   have known := matched_root (d := d) (u := d.store) (I.under inside l hl) conc root
   have gone' : ∀ z ∈ [y], z ∉ b.live := by
     intro z hz live
@@ -309,7 +312,7 @@ theorem off_handles (I : Inside d pre post e) {y : String} (own : d.context.body
     (reads : acc.kind ≠ .write) : Handles d.widths d.context (d.after pre) e left sa (acc.place.root ≠ .binding d.f.act y) where
   writes := by
     rintro ⟨write, _⟩
-    exact absurd ((RowOwners.match_loc T.matched).1.trans write) reads
+    exact absurd ((matched_kind T.matched).1.trans write) reads
   operands := by
     intro xs rest right' made clean places inside
     obtain ⟨l, x, r, left', p, hx, before, quiet, hp, at_⟩ := attempted_operand inside
@@ -462,7 +465,7 @@ theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.i
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (reads : acc.kind ≠ .write) : acc.place.root ≠ .binding d.f.act y := by
   have H := off_handles I own dead eq count T reads
-  have kind : sa.kind ≠ .write := fun write => reads ((RowOwners.match_loc T.matched).1.trans write)
+  have kind : sa.kind ≠ .write := fun write => reads ((matched_kind T.matched).1.trans write)
   have mem : sa ∈ accs d pre e := by rw [eq]; simp
   cases e with
   | assign p s => exact assign_handled I eq count kind H fun U _ at_ => U.off_dead own dead at_ mem T
@@ -473,7 +476,7 @@ theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.i
     subst same
     have U := bare_usable I eq count quiet ready parts named
     intro root
-    obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched
+    obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched rfl
     have through : holderOf d.context (b.extend [.part t .last]) = holderOf d.context b :=
       FirstEvent.holder_extend _ _ _ (by simp)
     have plain : holderOf d.context b = none → .deref ∉ b.steps := fun none_ inside =>
@@ -517,7 +520,7 @@ theorem record_at (d : RowPart C P Ty) {i : Nat} {a : Access} (at_ : (RowEvent.a
   have same := (CutRow.access_made move eq).1
   rw [size, at_] at same
   obtain rfl := Option.some.inj same
-  obtain ⟨_, sb, index, matched, held, kind, _⟩ := CutRow.access_at d path₂ move
+  obtain ⟨sb, _, index, matched, held, kind, _⟩ := CutRow.access_at d path₂ move
   rw [size] at index
   exact ⟨sb, s₂, acc₂, index, kind, matched, held⟩
 
@@ -528,7 +531,7 @@ theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa ::
     (reads : acc.kind ≠ .write) {i : Nat} {a : Access} (low : (RowEvent.accesses I.acc₁).length ≤ i)
     (at_ : (RowEvent.accesses d.events)[i]? = some a) (nonread : a.kind ≠ .read) :
     a.place.overlaps acc.place = false := by
-  have kind : sa.kind ≠ .write := fun write => reads ((RowOwners.match_loc T.matched).1.trans write)
+  have kind : sa.kind ≠ .write := fun write => reads ((matched_kind T.matched).1.trans write)
   have mem : sa ∈ accs d pre e := by rw [eq]; simp
   have quiet : (∀ s ∈ left, s.kind = .read) → a.place.overlaps acc.place = false := by
     intro all
@@ -552,7 +555,7 @@ theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa ::
       rcases here with res | ⟨kind', mark, same⟩
       · exact U.off_left (fun z hz => (U.operands.dead z hz).1) (.inl res) mem T y hy
       · intro at_y
-        obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched
+        obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched (by rw [same]; rfl)
         have known := matched_root (d := d) (u := d.store) (I.under mem l hl) conc at_y
         subst same
         exact (U.located hl (Usable.plain T.held)).1 y known own hy
@@ -629,8 +632,8 @@ theorem parts_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements 
     (starts : d.row.attempt d.st.reach = .access acc value) (reads : acc.kind ≠ .write) {x : Access} {v : Option Held}
     (made : RowEvent.access x v ∈ d.events) (kind : x.kind = .consume) (part : x.place.path ≠ []) :
     x.place.overlaps acc.place = false := by
-  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-  have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+  obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+  have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   obtain ⟨i, at_⟩ := List.getElem?_of_mem (show x ∈ RowEvent.accesses d.events from
     List.mem_filterMap.mpr ⟨_, made, rfl⟩)
   obtain ⟨sb, s₂, _, index₂, kind₂, matched₂, _⟩ := record_at d at_

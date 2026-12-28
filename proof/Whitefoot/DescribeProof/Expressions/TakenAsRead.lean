@@ -40,8 +40,8 @@ theorem taken_owned (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements 
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {acc : Access} {value : Option Held}
     (starts : d.row.attempt d.st.reach = .access acc value) (kind : acc.kind = .consume)
     (mark : acc.updateTarget = true) : ∃ w, d.store.get? acc.place = some (.owned w) := by
-  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-  have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+  obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+  have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   have marks := matched
   simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at marks
   have kind' : sa.kind = .consume := marks.1.1.1.symm.trans kind

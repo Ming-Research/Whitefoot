@@ -27,7 +27,7 @@ theorem begin_kinds (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p g
     exact shape
   obtain ⟨_, _, sa, at'⟩ := x.positions.1
   have inside := List.mem_of_getElem? (RowAccess.static_at at')
-  rw [(RowOwners.match_loc (x.positions.2 _ _ _ at').2.1).1]
+  rw [(matched_kind (x.positions.2 _ _ _ at').2.1).1]
   rw [whole] at inside
   rcases List.mem_append.mp inside with early | late
   · exact .inl (reads sa early)
@@ -58,7 +58,7 @@ theorem begin_read_at (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p
     rfl
   obtain ⟨pre, e, sa, at'⟩ := x.positions.1
   have loc := RowAccess.static_at at'
-  have kind : sa.kind = .read := (RowOwners.match_loc (x.positions.2 _ _ _ at').2.1).1.symm.trans read
+  have kind : sa.kind = .read := (matched_kind (x.positions.2 _ _ _ at').2.1).1.symm.trans read
   have lt : (RowEvent.accesses x.prior).length < reads.length := by
     refine Nat.lt_of_not_ge fun le => ?_
     rw [shape, List.getElem?_append_right le, List.getElem?_map] at loc
@@ -106,10 +106,14 @@ and constants, including when it follows a parameter's reference. -/
 theorem begin_readable (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p guard]) {a : Access}
     (mem : a ∈ RowEvent.accesses d.events) (read : a.kind = .read) (unheld : d.st.reach.holding = []) :
     StrandLocal.Readable d.f.act.1 [] a.place.root := by
-  obtain ⟨x, sa, rfl, same, _, at', _⟩ := begin_read_at d only mem read
+  obtain ⟨x, sa, rfl, same, _, at', handle, _, source⟩ := begin_read_at d only mem read
+  have plain : sa.isWord = false := by
+    rcases source with res | rfl
+    · exact OffWord.resolve sa res
+    · rfl
   have matched := (x.positions.2 _ _ _ at').2.1
   rw [same] at matched
-  obtain ⟨_, l, _, hit⟩ := RowOwners.match_loc matched
+  obtain ⟨_, l, _, hit⟩ := RowOwners.match_loc matched plain
   refine StrandLocal.readable_of_accessible (act := d.f.act) rfl _
     (StackOrder.entry_accessible d.runs hit) ?_
   have admitted := read_admitted x.advance read
