@@ -27,6 +27,15 @@ section Edges
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
   {name : String} {pos : SPos} {caller : Option SiteCaller} {s : Tree} {es : List Tree} {rd : ActReads σ} {fuel : Nat}
 
+theorem several_exit (kind : s.prod = "return_stmt") (listed : s.kids.filter (·.prod == "expr") = es)
+    (several : ∀ e, es ≠ [e]) :
+    statementExit prm sp src fn pos s = (((sp.declared fn.name).map (·.resultTy)).map fun _ =>
+      { value := s!"{pos}.0 {"values"}", info := { mayHold := none } }) := by
+  rcases es with _ | ⟨e, _ | ⟨_, _⟩⟩
+  · simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, listed]
+  · exact absurd rfl (several e)
+  · simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, listed]
+
 theorem several_edges (kind : s.prod = "return_stmt") (listed : s.kids.filter (·.prod == "expr") = es)
     (several : ∀ e, es ≠ [e]) {parts : List (List (Act σ) × String)}
     (gives : (es.zipIdx.mapM fun (e, i) => exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {s!"value {i}"}" e) =
@@ -255,7 +264,7 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
       rw [declared] at isPacked edges
       obtain rfl : [] = packed := isPacked
       rw [List.append_nil] at edges
-      exact h.does row (.inl rfl) edges flat along stood fun _ is => by cases is
+      exact h.does row (.inl rfl) edges (by rw [several_exit kind listed several, declared]) flat along stood fun _ is => by cases is
     | some ty =>
       rw [declared] at isPacked edges
       obtain rfl : [packing fn s!"{pos}.{0} {"values"}" parts ty] = packed := isPacked
@@ -282,7 +291,7 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
         exact StateProof.addValue_roots _ _ _ _
       have before : ∀ r ∈ (st0.applyAll (parts.flatMap (·.1) ++ [packing fn s!"{pos}.{0} {"values"}" parts ty])).roots,
           r ∈ (st0.applyAll (parts.flatMap (·.1))).roots := fun r mem => by rw [← roots]; exact mem
-      refine h.does row (.inl rfl) edges rootless (along.step taken fun _ => rfl)
+      refine h.does row (.inl rfl) edges (by rw [several_exit kind listed several, declared]) rootless (along.step taken fun _ => rfl)
         ⟨stood.path, fun r mem => stood.valid r (before r mem), fun r mem => stood.entries r (before r mem)⟩
         fun x is v holds _ => ?_
       obtain rfl := Option.some.inj is

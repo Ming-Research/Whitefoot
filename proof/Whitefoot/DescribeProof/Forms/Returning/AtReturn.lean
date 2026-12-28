@@ -210,7 +210,7 @@ theorem Here.returns (h : Here R src m prior s f strand fn s0 st0 inputs)
     {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
     (point : f.point = ⟨fn.name, pos, phase, none⟩) (low : phase = 0 ∨ phase = 1 ∨ phase = 17)
     (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt" ∧ hasNode s0.stmt.kids "propagate_let_rhs" = true)
-    (after : bindsAfter pi.stmt = bindsAfter s0)
+    (statement : RootTypes.rowStmt fn pos s0 = pi.stmt) (after : bindsAfter pi.stmt = bindsAfter s0)
     (listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
       stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, pos, phase, none⟩ pi.stmt rd fuel) :
     Returns R src m prior s f st0 inputs strand fn pi rd fuel fn.name pos phase s0 := by
@@ -228,6 +228,7 @@ theorem Here.returns (h : Here R src m prior s f strand fn s0 st0 inputs)
     reads := premises.reads
     history := premises.validity
     stands := stands
+    statement
     kind := kind.imp_right And.left
     each := premises.reads.places.releases
     listed := listed

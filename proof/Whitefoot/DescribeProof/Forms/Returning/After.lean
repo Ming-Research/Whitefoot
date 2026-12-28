@@ -161,7 +161,9 @@ theorem returns_after (h : Returns R src m prior s f st0 inputs strand fn pi rd 
   have stood := begun.stood
   rw [steps] at stood ⊢
   refine does_take row.plain free owned stood fun h' t acc got past => ?_
-  refine h.does_beside row (.inr (.inl rfl)) edges rootless_nil begun.along past.path
+  refine h.does_beside row (.inr (.inl rfl)) edges (by
+    simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, one, named]
+    rfl) rootless_nil begun.along past.path
     (sameOn_fewer past.aside fun r off z mem => off z (List.mem_append_right _ (by rw [taken]; exact mem)))
     past.valid past.entries fun y is v holds covers => ?_
   obtain rfl := Option.some.inj is
@@ -218,7 +220,7 @@ theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi 
   refine does_take row.plain free owned stood fun o t acc got past => ?_
   cases o with
   | owned w =>
-    refine settles h row (.inr (.inl rfl)) edges rootless_nil edge begun.along (aside := [hiddenName "result" pos])
+    refine settles h row (.inr (.inl rfl)) kind passed edges rootless_nil edge begun.along (aside := [hiddenName "result" pos])
       (fun y mem => by rw [taken]; exact mem) past.path past.aside past.valid typed (slot _ got) (fits w got)
       (read w (Bool.and_eq_true_iff.1 (fits w got)).2)
       spares unset late (fun y mem h' at_ => ?_) fresh

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Returning.WrittenSlots
 import Whitefoot.DescribeProof.Forms.Returning.Filled
 import Whitefoot.DescribeProof.Forms.Returning.Ends
 import Whitefoot.DescribeProof.Forms.Returning.Roots
@@ -197,7 +198,7 @@ variable (R src m prior s f st0 inputs) in
 the symbolic code has an end. -/
 def Reached (r : StrandReach) (es : List (SymEdge (R.setting src))) (t : Store) (events : List RowEvent)
     (c : Control SourcePt) : Prop :=
-  Went R src m prior s f st0 inputs r es t events c ∨
+  WentWithSlots R src m prior s f st0 inputs r es t events c ∨
     ∃ rs, c = .ret rs ∧ R.EndsAt src m prior s f rs (m.afterRow s t events)
 
 variable (R src m prior s f st0) in
@@ -282,10 +283,44 @@ theorem ended_along (h : Here R src m prior s f strand fn s0 st0 inputs) (laws :
 
 /-- An edge of some is one of all. -/
 theorem went_among {r : StrandReach} {es es' : List (SymEdge (R.setting src))} (among : ∀ e ∈ es, e ∈ es') {t : Store}
-    {events : List RowEvent} {c : Control SourcePt} (went : Went R src m prior s f st0 inputs r es t events c) :
-    Went R src m prior s f st0 inputs r es' t events c := by
+    {events : List RowEvent} {c : Control SourcePt} (went : WentWithSlots R src m prior s f st0 inputs r es t events c) :
+    WentWithSlots R src m prior s f st0 inputs r es' t events c := by
   obtain ⟨e, mem, rest⟩ := went
   exact ⟨e, among e mem, rest⟩
+
+/-- At an atomic exit, the edge can clear bindings after the slot writes. -/
+private theorem atomic_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (reads : R.Reads src) (laws : StateLaws (R.setting src)) (stands : stmtAt fn.body pos = some s0)
+    (named : name = fn.name) (release : ReleasesLeaving (R.params src) f.readAct)
+    {hs : List Held} {u t : Store} (count : hs.length = fn.results.length)
+    (writes : SlotWrites f.readAct (((List.range fn.results.length).zip hs).map fun q =>
+      (hiddenName s!"ret{q.1}" pos, q.2)) u t)
+    (value : ∀ x, statementExit (R.params src) (R.stateParams src) (R.source src) fn pos
+        (RootTypes.rowStmt fn pos s0) = some x →
+      ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+        ReturnContents (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) hs)
+    (formed : st0.actsFormed done = true) {k : Nat} {hidden : List String}
+    (step : Does strand.reach (WentBy R src m prior s f st0 inputs done a held strand.reach
+      (mkEdge fn ⟨name, pos, phase, none⟩ [] k (some ((pos, 12), [])) done none [])) (R.SiteReached src)
+      (edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase hidden (some ((pos, 12), []))) t acc) :
+    Does strand.reach (Reached R src m prior s f st0 inputs strand.reach
+      (mkEdge fn ⟨name, pos, phase, none⟩ [] k (some ((pos, 12), [])) done none [])) (R.SiteReached src)
+      (edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase hidden (some ((pos, 12), []))) t acc := by
+  refine ⟨?_, step.2⟩
+  intro t' events c ran
+  obtain ⟨e, mem, call, exit, opens, own, extra, roots, aside, going⟩ := step.1 _ _ _ ran
+  have shape := mem
+  simp only [mkEdge, Option.map_some, Formed.stays_here stands, Option.toList_some, List.map_cons,
+    List.map_nil, List.mem_singleton] at shape
+  have store := after_jump stands release ran
+  unfold edge at ran
+  rw [Option.map_some, Formed.stays_here stands] at ran
+  dsimp only [List.nil_append] at ran
+  have same : t' = t := by split at ran <;> cases ran <;> rfl
+  subst t'
+  subst e
+  exact .inl (h.written_go reads laws stands count writes value (.nil _ _ _) (List.append_nil _).symm
+    formed mem call exit opens rfl named rfl (.inr (.inr (.inl rfl))) store going)
 
 /-- **A return that has its values goes on, or ends, as an edge of its point
 does.** The acts `done` made the values, and `exit` names the one value the
@@ -309,6 +344,8 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     {exit : Option SymExit} {k : Nat} {es : List (SymEdge (R.setting src))}
     (listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point = es)
     (given : ∀ e ∈ es, EdgeListed R src f st0 e)
+    (namesExit : (statementExit (R.params src) (R.stateParams src) (R.source src) fn pos
+      (RootTypes.rowStmt fn pos s0)).map (·.value) = exit.map (·.value))
     (edges : ∀ e ∈ returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k, e ∈ es)
     (some_ : returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k ≠ [])
     (made : Made R src m prior s f st0 done a) {aside : List String} (kept_ : ∀ x ∈ slotNames fn pos, x ∈ aside)
@@ -381,6 +418,16 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
   · rw [ite_eq_left count]
     exact fun _ => does_outside fun owner => absurd owner count_apart
   rw [ite_eq_right count, kept]
+  have length : hs.length = fn.results.length := by simpa using count
+  have saved : ∀ x, statementExit (R.params src) (R.stateParams src) (R.source src) fn pos
+        (RootTypes.rowStmt fn pos s0) = some x →
+      ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+        ReturnContents (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) hs := by
+    intro x hx
+    rw [hx, Option.map_some] at namesExit
+    obtain ⟨y, hy, eq⟩ := Option.map_eq_some_iff.1 namesExit.symm
+    rw [← eq]
+    exact value y hy
   by_cases atomic : (atomicAround fn.body pos).isSome = true
   · -- To the completion of the block it leaves.
     rw [ite_eq_left atomic] at some_ mine ⊢
@@ -396,9 +443,9 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       rw [← isHidden, List.append_nil]
       split <;> rfl
     rw [jumps] at path ⊢
-    refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside _ same => ?_
-    refine Does.weaken ?_ fun _ _ _ went => .inl went
-    refine does_edge_past (pt := ⟨name, pos, phase, none⟩) (k := k) (owns := []) (hidden := hidden) (established := [])
+    refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside writes same => ?_
+    refine atomic_slots h reads row.laws stands named row.released length writes saved formed ?_
+    refine does_edge_by (pt := ⟨name, pos, phase, none⟩) (k := k) (owns := []) (hidden := hidden) (established := [])
       (extra := []) (first := []) (aside := aside) row.named rfl row.released (fun x mem => ?_)
       (fun _ h => by cases h)
       (fun q ph x mem => (row.bindings q ph x mem).1) (fun _ h => by cases h) made.early made.leaves made.unopened places
@@ -427,10 +474,12 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [ite_eq_left joins] at some_ mine ⊢
     rw [ite_eq_left joins]
     intro path
-    refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside _ same => ?_
+    refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside writes same => ?_
     rw [mkEdge_here stands (quiet 9 (.inl rfl))]
-    refine does_finish (.inl ⟨_, List.mem_singleton.2 rfl, rfl, rfl,
-      DescribeProof.Formed.opens_none made.unopened, done, [], [], [], aside, a, held, {
+    refine does_finish (.inl (h.written_go (own := []) (extra := []) (roots := []) (aside := aside)
+      reads row.laws stands length writes saved (.nil _ _ _) (List.append_nil _).symm formed
+      (List.mem_singleton.2 rfl) rfl rfl (DescribeProof.Formed.opens_none made.unopened)
+      rfl named rfl (.inr (.inl rfl)) (fun _ _ got => got) {
         acts := (List.append_nil _).symm
         early := made.early
         leaves := made.leaves
@@ -440,7 +489,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
         hidden := fun _ mem => by cases mem
         along
         places
-        left := left t more beside (valid' more same) }⟩)
+        left := left t more beside (valid' more same) }))
   rw [ite_eq_right joins] at some_ mine ⊢
   rw [ite_eq_right joins]
   obtain ⟨slots, isSlots⟩ : ∃ slots, takenAt (R.params src) (R.source src) name fn.body pi.stmt pos phase = slots :=
@@ -500,7 +549,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [ite_eq_right owes] at some_ mine ⊢
     rw [ite_eq_right owes]
     intro path
-    refine does_slots (s := s) row.plain spare _ inside path fun t more path beside _ same => ?_
+    refine does_slots (s := s) row.plain spare _ inside path fun t more path beside writes same => ?_
     obtain ⟨ver, isVer⟩ : ∃ ver : String → String, ver = fun r => s!"{pos}.{phase} {s!"{r} released"}" := ⟨_, rfl⟩
     obtain ⟨rs, isRs⟩ : ∃ rs, releasedRoots (R.params src) ⟨name, pos, phase, none⟩ scope = rs := ⟨_, rfl⟩
     have acts : (releasingActs (R.params src) fn ⟨name, pos, phase, none⟩ pi.stmt : List (Act (R.setting src))) =
@@ -543,14 +592,25 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       · exact made.unopened act mem
       · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
         rfl
-    obtain ⟨b, out, _, going⟩ := releases_go (aside := aside) (ver := ver) row.writes row.ready row.at_
+    obtain ⟨b, out, tail, going⟩ := releases_go (aside := aside) (ver := ver) row.writes row.ready row.at_
       row.plain row.formed each rfl isRs ran acts_ (by rw [isE]) first
       made.early made.leaves along places (valid' more same) (total beside) (fun x mem => off x (List.mem_append_left _ mem))
       (fun x mem => off x (List.mem_append_right _ (within_slots x mem)))
       (fun x mem => reserved x ((List.mem_append.1 mem).elim (List.mem_append_left _) fun mem =>
         List.mem_append_right _ (within_slots x mem))) inScope
       (fun x mem => apart.after path x (List.mem_append_right _ (within_slots x mem))) names stays
-    exact does_finish (.inl ⟨e, List.mem_singleton.2 rfl, by rw [isE], by rw [isE], shut, _, _, _, _, _, b, out, going⟩)
+    obtain ⟨after, there⟩ := first
+    refine does_finish (.inl (h.written_go reads row.laws stands length writes saved tail rfl
+      (row.formed _ after there) (List.mem_singleton.2 rfl) (by rw [isE]) (by rw [isE]) shut
+      (by rw [isE]) (by rw [isE]; exact named) (by rw [isE]) (by rw [isE]; exact .inl rfl)
+      ?_ going))
+    intro r v
+    refine saved_before _ ?_
+    intro p mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨_, _, eq⟩ := row.released _ _ x hx
+    rw [eq]
+    rfl
 
 end Direct
 

@@ -186,6 +186,7 @@ structure Returns : Prop where
   reads : R.Reads src
   history : ReadsTrace (R.setting src) (R.history src)
   stands : stmtAt fn.body pos = some s0
+  statement : RootTypes.rowStmt fn pos s0 = pi.stmt
   kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt"
   each : ReleasesEach (R.params src)
   listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
@@ -253,6 +254,8 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {done : List (Act (R.setting src))} {exit : Option SymExit}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
       returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done)
+    (namesExit : (statementExit (R.params src) (R.stateParams src) (R.source src) fn pos pi.stmt).map (·.value) =
+      exit.map (·.value))
     (rootless : DescribeProof.Formed.Rootless done) {hs : List Held}
     (along : Along R src m prior s f st0 inputs done a held) {t : Store}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
@@ -273,6 +276,7 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
   have edge : OnEdge R src f st0 done :=
     returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_) rootless
   exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind low h.each h.listed row.listed
+    (by rw [h.statement]; exact namesExit)
     (fun e mem => by rw [edges]; exact mem) (by rw [← edges]; exact row.some_)
     (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)
     (fun x mem => wide x (List.mem_append_left _ mem)) h.apart
@@ -288,6 +292,8 @@ theorem Returns.does_beside (h : Returns R src m prior s f st0 inputs strand fn 
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {done : List (Act (R.setting src))} {exit : Option SymExit}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
       returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done)
+    (namesExit : (statementExit (R.params src) (R.stateParams src) (R.source src) fn pos pi.stmt).map (·.value) =
+      exit.map (·.value))
     (rootless : DescribeProof.Formed.Rootless done) {hs : List Held}
     (along : Along R src m prior s f st0 inputs done a held) {t : Store}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
@@ -303,7 +309,7 @@ theorem Returns.does_beside (h : Returns R src m prior s f st0 inputs strand fn 
         (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
       (R.SiteReached src)
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc :=
-  h.does_wide row low edges rootless along path (fun _ mem => mem) (fun _ mem => kept_own mem)
+  h.does_wide row low edges namesExit rootless along path (fun _ mem => mem) (fun _ mem => kept_own mem)
     (h.absent rootless) beside valid entries value
 
 /-- The same of a row that stands with the arrival's store. -/
@@ -312,6 +318,8 @@ theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd f
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {done : List (Act (R.setting src))} {exit : Option SymExit}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
       returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done)
+    (namesExit : (statementExit (R.params src) (R.stateParams src) (R.source src) fn pos pi.stmt).map (·.value) =
+      exit.map (·.value))
     (rootless : DescribeProof.Formed.Rootless done) {hs : List Held}
     (along : Along R src m prior s f st0 inputs done a held)
     (stood : Stood R src m s f st0 strand
@@ -323,7 +331,7 @@ theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd f
         (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
       (R.SiteReached src)
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) a.store acc :=
-  h.does_beside row low edges rootless along stood.path (.refl _) stood.valid stood.entries value
+  h.does_beside row low edges namesExit rootless along stood.path (.refl _) stood.valid stood.entries value
 
 /-- **A return of one expression that enters no function.** -/
 theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
@@ -356,7 +364,9 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
     rw [one_row kind one (no_tail gives fn) call object (no_instance gives name none), row.scope, row.fuels] at stood ⊢
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood ?_
     intro w b out acc along _ stood says
-    refine h.does row (.inl rfl) edges rootless along stood fun y is v holds covers => ?_
+    refine h.does row (.inl rfl) edges (by
+      simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, one, declared, object]
+      rfl) rootless along stood fun y is v holds covers => ?_
     obtain rfl := Option.some.inj is
     have said := (says v holds covers).1
     rw [expr_named gives, zero_name] at said

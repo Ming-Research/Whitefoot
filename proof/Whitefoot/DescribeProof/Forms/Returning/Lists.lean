@@ -295,7 +295,7 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
   cases declared : ((R.stateParams src).declared fn.name).map (·.resultTy) with
   | none =>
     rw [declared] at edges
-    exact h.does_wide row (.inr (.inr rfl)) edges rootless_nil begun.along path wide kept (absent rootless_nil) beside
+    exact h.does_wide row (.inr (.inr rfl)) edges (by rw [several_exit kind listed several, declared]) rootless_nil begun.along path wide kept (absent rootless_nil) beside
       valid entries fun _ is => by cases is
   | some ty =>
     rw [declared] at edges
@@ -313,7 +313,7 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       StateProof.addValue_roots _ _ _ _
     have along : Along R src m prior s f st0 inputs [listing (R.params src) (R.source src) fn pos ty] a _ :=
       begun.along.step taken fun _ => rfl
-    refine h.does_wide row (.inr (.inr rfl)) edges rootless along path wide kept (absent rootless) beside
+    refine h.does_wide row (.inr (.inr rfl)) edges (by rw [several_exit kind listed several, declared]) rootless along path wide kept (absent rootless) beside
       (fun r mem => valid r (by rw [roots] at mem; exact mem)) (fun r mem => entries r (by rw [roots] at mem; exact mem))
       fun x is v holds _ => ?_
     obtain rfl := Option.some.inj is

@@ -450,7 +450,8 @@ most at the binding it took the outcome from.
   Its name differs from those of the payload and the outcome (`fresh`). -/
 theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
-    (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {x v : String}
+    (low : phase = 0 ∨ phase = 1 ∨ phase = 17) (kind : pi.stmt.prod = "let_stmt")
+    (passed : (propagated? pi.stmt).isSome = true) {x v : String}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
       mkEdge fn ⟨name, pos, phase, none⟩ [] 0 pi.next (done ++ succeeding pos phase x v) none [] ++
         returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt
@@ -582,7 +583,8 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         rw [State.applyAll_append] at there
         obtain ⟨r2, there, is2⟩ := rootless_roots (rootless_one rfl) _ r1 there
         exact h.absent rootless z (List.mem_append_right _ mem) ⟨r2, there, is2.trans (is1.trans same)⟩
-      refine Does.weaken ?_ fun _ _ _ went => .inl went
+      refine Does.weaken ?_ fun _ _ _ went =>
+        .inl (h.here.following_slots (phase := phase) h.reads h.stands row.named (row.next.symm.trans next) went _)
       refine does_edge (pt := ⟨name, pos, phase, none⟩) (k := 0) (owns := []) (hidden := hidden) (established := [])
         (extra := [outcomeName pos]) (first := []) (aside := outcomeName pos :: aside) row.named rfl row.released
         (fun z mem => ⟨(kept_own (List.mem_append_right (slotNames fn pos) (ofTaken z mem))).reserved,
@@ -592,7 +594,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         (fun r => by rw [placed2, placed]; exact row.places along edge rootless r) along2
         ⟨show ValidAs m s f.readAct (acc' ++ []) _ _ by rw [List.append_nil]; exact valid2, beside2, fun z mem => ?_,
           fun z _ mem held at_ => ?_⟩
-        fun e mem => List.mem_append_left _ mem
+        fun _ mem => mem
       rotate_left
       · -- The binding only the acts have holds the outcome, or the payload if it were the one bound.
         rw [List.mem_singleton.1 mem, store2] at at_
@@ -679,7 +681,12 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
     refine returning_does (k := 1) (aside := outcomeName pos ::
         (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
       h.here row h.accepts h.reads h.history h.stands h.kind low h.each
-      (by rw [h.listed, edges, failure, exits]) listed (fun e mem => List.mem_append_right _ mem) returningEdges_some
+      (by rw [h.listed, edges, failure, exits]) listed
+      (by
+        rw [h.statement, ← exits]
+        simp only [statementExit, kind, passed, Bool.false_eq_true, ↓reduceIte]
+        rfl)
+      (fun e mem => List.mem_append_right _ mem) returningEdges_some
       ⟨edge5, fun root mem fn' _ pos' => ?_, fun pre root post eq => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,
         fun start sig begins same z param => ?_⟩
       (fun z mem => List.mem_cons_of_mem _ (List.mem_append_left _ mem)) h.apart (fun z mem has => ?_)
@@ -804,7 +811,7 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
         obtain ⟨_, u, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed
           (row.formed _ after there) along.admits
         exact (says u holds covers).2 ty type
-      exact settles h row (.inl rfl) edges rootless edge along (aside := []) (fun _ mem => by cases mem) stood.path
+      exact settles h row (.inl rfl) kind (by rw [passed]; rfl) edges rootless edge along (aside := []) (fun _ mem => by cases mem) stood.path
         (.refl _) stood.valid typed
         (fun u holds covers => (says u holds covers).1) fits (read w (Bool.and_eq_true_iff.1 fits).2)
         (spares acts b out edge rootless along) (unset acts edge rootless) late
