@@ -1606,6 +1606,7 @@ import Whitefoot.DescribeProof.HeldReferences.Typed
 import Whitefoot.DescribeProof.HeldReferences.TypedRuns
 import Whitefoot.DescribeProof.HeldReferences.TypedOpen
 import Whitefoot.DescribeProof.HeldReferences.Parameters
+import Whitefoot.DescribeProof.HeldReferences.Points
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain
