@@ -810,7 +810,7 @@ theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back
     · obtain ⟨t, hd, hc⟩ := inv.created o d old
       exact ⟨t, hd, carry o t hc⟩
     · exact ⟨t, hd, carry o t hc⟩
-  · rcases hb o d (names_congr hs hst h) with old | ⟨t, hd, _, _, all, only⟩ <;>
+  · rcases hb o d (names_congr hs hst h) with old | ⟨t, hd, _, _, all, only, _⟩ <;>
       rcases hb o d' (names_congr hs hst h') with old' | ⟨t', hd', made, _, all', _⟩
     · exact inv.agree o d d' old old'
     · exact all' d old
