@@ -51,17 +51,17 @@ theorem aggregates_stand {w : Option Owned} {s : Path} : aggregatesAbove w s = t
 
 /-- Where two contents both have a place, so has a third, with each tag above it from one of
 the two. -/
-def LeadsOn (before after given : Option Owned) (s : Path) : Prop :=
-  Stands before s → Stands after s → Stands given s ∧ TagsFrom before after given s
+def LeadsOn (old new out : Option Owned) (s : Path) : Prop :=
+  Stands old s → Stands new s → Stands out s ∧ TagsFrom old new out s
 
 /-- The condition on a row's window, for one valid reference. -/
 theorem leads_on {st : State σ} {v : SValuation} {a' : ArrivalAt σ} {z p : Place}
-    {before after given : Option Owned} {r x : String} {t : RefTarget} {g : Held}
-    (h : leadsBelow σ st v a' t.root z before after given = true) (mem : (r, x) ∈ st.roots)
+    {old new out : Option Owned} {r x : String} {t : RefTarget} {g : Held}
+    (h : leadsBelow σ st v a' t.root z old new out = true) (mem : (r, x) ∈ st.roots)
     (known : st.placesKnown x = true) (at_ : a'.place r = some p) (still : σ.refValid a'.history p.root = true)
     (listed : t ∈ st.targetsOf st.nodes.length x) (sel : RefTarget.selected v (evalAll σ v st) t = true)
     (content : contentIn (evalAll σ v st) x = some g) {s : Path}
-    (held : (⟨z.root, z.path ++ s⟩ : Place) ∈ heldPlaces g) : LeadsOn before after given s := by
+    (held : (⟨z.root, z.path ++ s⟩ : Place) ∈ heldPlaces g) : LeadsOn old new out s := by
   intro hb ha
   unfold leadsBelow at h
   have one := List.all_eq_true.1 h (r, x) mem
@@ -174,8 +174,8 @@ theorem NamedAfter.window (laws : StateLaws σ) {st X : State σ} {info : CallIn
     (K : CallWrites.Captured st u a a' root c) {refTy : Option σ.Ty} {g : Held} {locs : List HeaderLoc}
     {rest : List (Option Owned)} (hb : contentValue (evalAll σ u st) ev ∈ rest)
     (ha : ownedOf (rootContent st a' root) ∈ rest)
-    (leads : ∀ z before after given, leadsBelow σ st u a' root z before after given = true →
-      ∀ s, (⟨z.root, z.path ++ s⟩ : Place) ∈ heldPlaces g → LeadsOn before after given s)
+    (leads : ∀ z old new out, leadsBelow σ st u a' root z old new out = true →
+      ∀ s, (⟨z.root, z.path ++ s⟩ : Place) ∈ heldPlaces g → LeadsOn old new out s)
     (n : NamedAfter st X u root ev refTy g locs rest) :
     NamedAfter st (storedStep info.site (tableCall st info op) X (k, t)) u root ev refTy g locs rest := by
   obtain ⟨y, now, type, names⟩ := n

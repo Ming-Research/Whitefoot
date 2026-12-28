@@ -112,9 +112,9 @@ def alikeTags (now : Owned) : Option Bool := do
 
 /-- Whether a window given at the place of the array leads to the elements the valid `s`
 holds, where the version before the call and the store after it have these windows. -/
-def leads (before after given : Owned) : Option Bool := do
+def leads (old new out : Owned) : Option Bool := do
   let (st, b, w) ← atRun
-  return leadsBelow σ st w b "r^" (pl "obj") (some before) (some after) (some given)
+  return leadsBelow σ st w b "r^" (pl "obj") (some old) (some new) (some out)
 
 #guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1, 2]) == some true
 #guard leads (arrV [5, 6]) (arrV [5, 6, 7, 8]) (arrV [1]) == some false
