@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.MeasureHeaders
 import Whitefoot.DescribeProof.MeasureReturns
 import Whitefoot.DescribeProof.MeasureActs
 import Whitefoot.DescribeProof.MeasureCallInputs
+import Whitefoot.DescribeProof.MeasureSources
 import Whitefoot.DescribeProof.MeasurePrefixes
 
 /-! # Using the completed versions at a measure read -/
