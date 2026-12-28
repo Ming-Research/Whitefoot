@@ -197,7 +197,7 @@ theorem _root_.Kernel.CoversApart.spares {ok : String → Prop} (H : CoversApart
     rcases names with ⟨X, hX, there⟩ | ⟨ts', t, p, rfl, last, hW⟩
     · obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp there
       have clear : X.holds u.storage = false := (H.reached k true x y xs ts _ _ cx cy
-        (.inl rfl) (.inl rfl) same kx ky write X hX).2 0 u start
+        (.inl rfl) (.inl rfl) same kx ky write X (.inl hX)).2 0 u start
       rw [ov_holds_iff.mpr ⟨q, hq, ov_covers_trans cov inside.2⟩] at clear
       cases clear
     · refine inside.within ((H.removed k true x y xs ts' t p cx cy same kx ky write last w hW).1 0 u ?_ start)

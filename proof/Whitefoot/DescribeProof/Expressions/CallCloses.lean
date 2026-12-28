@@ -195,34 +195,6 @@ theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod �
 
 /-! ## The statement of a call -/
 
-/-- The expression a test dispatches on is one the statement's row evaluates. -/
-theorem tested_call {k : String} {e : Tree} (kind : (testKind? s).getD s.prod = k)
-    (test : k = "if_stmt" ∨ k = "match_stmt")
-    (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e) : RowCall s e := by
-  cases form : valueForm? s with
-  | some v =>
-    rw [form] at expr
-    have kind : s.prod = "let_stmt" := by
-      unfold valueForm? at form
-      split at form
-      · rename_i is
-        simpa using is
-      · cases form
-    exact .value kind form expr
-  | none =>
-    rw [form] at expr
-    refine .tested ?_ expr
-    unfold testKind? at kind
-    rw [form] at kind
-    simp only [Option.getD_none] at kind
-    split at kind
-    · exact .inl (by assumption)
-    · exact .inr (.inr (.inl (by assumption)))
-    · exact .inr (.inl (by assumption))
-    · exact .inr (.inr (.inr (by assumption)))
-    · have kind : s.prod = k := kind
-      exact test.elim (fun is => .inl (kind.trans is)) fun is => .inr (.inl (kind.trans is))
-
 /-- No edge from the row of a declared call opens a state. -/
 theorem call_shut {e : Tree} (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (at_ : RowCall s e)
     (some_ : declaredCall? prm sp src f.name e ≠ none) (zero : pt.phase = 0) : Shut (stmtEdges prm sp src f pt s rd fuel) := by
@@ -236,7 +208,7 @@ theorem call_shut {e : Tree} (one : s.prod = "let_stmt" → (among letParts s.ki
     cases h : s.kids.find? (·.prod == "place") with
     | none => rfl
     | some p => exact (CallShape.no_place is one h at_).elim
-  · obtain rfl := rowCall_same one (tested_call is (.inr rfl) expr) at_
+  · obtain rfl := rowCall_same one (call_tested is (.inr rfl) expr) at_
     exact some_
 
 /-- No edge from the row of a start opens a state. -/

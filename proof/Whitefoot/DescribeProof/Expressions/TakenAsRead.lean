@@ -269,12 +269,6 @@ theorem measured_stops (measures : ∀ s how, prm.measure src s = some how → p
       · exact .outside _
     · exact .outside _
 
-/-- A walk that gives a value lets the row end. -/
-theorem gives_ends {r : StrandReach} {α : Type} {W : (α → Row P) → Row P} {t t' : Store} {evs : List RowEvent} {x : α}
-    (walk : Walks r t W (.gives t' evs x)) (none_ : ∀ k, NoEnd (W k)) : False := by
-  have ran := walk (fun _ => .finish (.ret [])) []
-  exact own_execRow_finishes r (none_ _) (ran.trans rfl)
-
 end Measured
 
 /-! ## The atom that reads what the row takes -/

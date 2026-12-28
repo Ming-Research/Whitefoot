@@ -64,8 +64,6 @@ theorem call_typed (reads : StateReading source prm sp bound) (hf : fn ∈ sourc
 
 end Typed
 
-/-! ## The arguments of a row -/
-
 /-! ## A place passed by reference existed when borrowed -/
 
 section Presence
@@ -124,6 +122,8 @@ theorem arguments_present {σ : StateSetting} {act : ActId} {E : Prop} {K : Walk
         present ((a.1, x) :: args) t' acc' h y p keys (List.mem_cons_of_mem _ mem)
 
 end Presence
+
+/-! ## The arguments of a row -/
 
 section Row
 
