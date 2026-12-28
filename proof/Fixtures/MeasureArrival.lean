@@ -4,6 +4,8 @@ import Whitefoot.DescribeProof.TransfersFormed
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.Measures
 
+/-! # The value measured at entry and after a write through the reference -/
+
 namespace MeasureArrival
 open Kernel
 
@@ -39,14 +41,15 @@ private structure Sample where
   name : String
   first : Owned
 
-
 private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : FactsCarry) :
     Option Sample := do
   let (s, f) ← (readyOf k.prev).find? fun sf => sf.2.point.fn == "fill"
   let p := SPt.of f.point
+  -- The machine points after the symbolic entry and header transfers.
   guard (p.pos == [0] && (p.phase == 0 || p.phase == 2))
   let st ← stateAt sym secondCaseDerives p
   let [(name, "len")] := demanded st | none
+  guard (name == "v entry values^")
   let a := arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) s f k.prev
   let v := witnessValuation src a f.act f.point (← k.wits.lookup f.act)
   let n ← st.node? name
@@ -67,15 +70,34 @@ private def probe : Option (List Sample) := do
   let start := factsStart { SecondCaseWalk.spec sym with src := src } m
   let (last, samples) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
-    (after, xs ++ (sample src sym after).toList)) (start, ([] : List Sample))
+    (after, (sample src sym after).toList ++ xs)) (start, ([] : List Sample))
   guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
-  return samples
+  return samples.reverse
 
 #guard match probe with
   | some [entry, head, back, _, _, _] =>
     entry.act == head.act && head.act == back.act && entry.name == head.name && head.name == back.name &&
     entry.first == u64V 0 && head.first == u64V 0 && back.first == u64V 3
   | _ => false
+
+-- The identity argument takes exactly the formation supplied here.
+example (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
+    (laws : StateLaws (R.setting src)) (q : SPt) (a : ArrivalAt (R.setting src)) (ins : SValuation → Prop) :
+    (∀ p e acts h st b prior, SymCode.into (R.symbolic src) p = .header e acts h →
+      R.stateAt src e = some st → SymRun (R.setting src) (R.symbolic src) (R.derives src) p b prior →
+        ∃ u, prior u ∧ CoversUnder (R.setting src) (header _ (R.derives src) (st.applyAll acts) h) b u) →
+    SymRun (R.setting src) (R.symbolic src) (R.derives src) q a ins →
+    (∃ sig, SymCode.into (R.symbolic src) q = .entry sig) ∨
+      ∀ w, ins w → ∃ p b prior s v, SymRun (R.setting src) (R.symbolic src) (R.derives src) p b prior ∧
+        prior v ∧ ComesFrom (R.setting src) (R.symbolic src) (R.derives src) q p s ∧ KeepsInputs s v w := by
+  intro covered run
+  rcases StateProof.Identities.headIdentitiesKept _ _ _ q a ins laws
+    (DescribeProof.acceptedTransfersFormed R src accepts reads laws) covered run with entry | kept
+  · exact .inl entry
+  right
+  intro w hw
+  obtain ⟨p, b, prior, s, v, reached, old, from_, same, _⟩ := kept w hw
+  exact ⟨p, b, prior, s, v, reached, old, from_, same⟩
 
 example (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) :
@@ -118,5 +140,9 @@ example {st : State secondCaseStateSetting} {v : SValuation} (laws : StateLaws s
     (wf : st.WellFormed = true) (raw : StateProof.Extend.MeasuresTyped secondCaseStateSetting st v) :
     StateProof.Extend.MeasuresTyped secondCaseStateSetting st.readMeasures v :=
   StateProof.measuresTypedForward laws secondCaseMeasureSources wf raw
+
+#print axioms DescribeProof.acceptedTransfersFormed
+#print axioms StateProof.measuresTypedForward
+#print axioms StateProof.measuresCoverOfRaw
 
 end MeasureArrival

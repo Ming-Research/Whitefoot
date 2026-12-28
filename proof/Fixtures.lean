@@ -64,6 +64,7 @@ import Fixtures.FirstCase
 import Fixtures.FirstCaseExecution
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
+import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
 import Fixtures.FirstPlainMeasure
 import Fixtures.SecondCaseWalk
@@ -470,4 +471,3 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
-import Fixtures.MeasureArrival
