@@ -82,7 +82,7 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
       next = {fn := f.point.fn, pos := entry.1.1, phase := entry.1.2} ∧
       m.store.get? (Place.binding f.readAct (binderName name (f.point.pos ++ [0]))) =
         some (.ref ⟨.state o, []⟩) ∧
-      Walks (Q := SourcePt) st.reach m.store
+      (∀ e ∈ events, e.IsRead) ∧ Walks (Q := SourcePt) st.reach m.store
         (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
           (tree.stmt.tokens.length * 4 + 8) p) (.gives m.store events place) ∧
       m.store.placeExists place = true ∧ m.store.get? place = some (.owned (.handle o)) := by

@@ -1630,6 +1630,7 @@ import Whitefoot.DescribeProof.Forms.BeginReplay
 import Whitefoot.DescribeProof.Forms.WaitingHandle
 import Whitefoot.DescribeProof.Forms.WaitingOrigin
 import Whitefoot.DescribeProof.Forms.WaitingEdge
+import Whitefoot.DescribeProof.Forms.WaitingRead
 import Whitefoot.DescribeProof.Forms.Closed
 import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.Forms.HeldSlots

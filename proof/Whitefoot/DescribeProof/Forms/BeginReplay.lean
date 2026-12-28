@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.RowReads
 import Whitefoot.DescribeProof.Forms.BeginApart
 import Whitefoot.DescribeProof.Forms.FoundHandle
 import Whitefoot.OwnProofs.ExitOthers
@@ -66,6 +67,23 @@ private theorem begin_prefix (hfrom : R.StepFrom m s st m')
   exact ⟨read, id ▸ (show Readable f.act.1 [] access.place.root from near), begin_apart d named only events mem⟩
 
 
+private theorem prefix_reads {r : StrandReach} {start row : Row P} {u t : Store}
+    {events : List RowEvent} (path : RowPrefix r start u row t events)
+    (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read) : ∀ e ∈ events, e.IsRead := by
+  induction path with
+  | entry => exact fun _ mem => by cases mem
+  | @step before v prior a added next last path move ih =>
+    rw [RowEvent.accesses_append, move.one_access] at reads
+    intro e mem
+    rcases List.mem_append.mp mem with old | new
+    · exact ih (fun b hb => reads b (List.mem_append_left _ hb)) e old
+    have read := reads a (List.mem_append_right _ List.mem_cons_self)
+    cases move with
+    | read _ _ _ =>
+      rw [List.mem_singleton.mp new]
+      exact read
+    | consume eq _ _ _ | write eq _ _ | claim eq _ _ _ _ => rw [eq] at read; cases read
+
 /-- The frame can repeat the original handle walk at the guard test
 given agreement since the end of the row on the strand's local roots. -/
 theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {m m' : Machine SourcePt}
@@ -83,7 +101,7 @@ theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {
       RowEvent.ofWrite {kind := .write, place := Place.binding f.act y}
         (Place.binding f.act y) (.ref ⟨.state o, []⟩))
     (since : SameOn (Readable s []) store t) (redirect : r.redirect = st.reach.redirect) :
-    Walks r t W (.gives t events p) ∧ t.placeExists p = true ∧ t.get? p = some (.owned (.handle o)) := by
+    (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧ t.placeExists p = true ∧ t.get? p = some (.owned (.handle o)) := by
   have split : RowEvent.accesses evs =
       (RowEvent.accesses events ++ [{kind := .read, place := p}]) ++
         [{kind := .write, place := Place.binding f.act y}] := by
@@ -103,6 +121,8 @@ theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {
       exact fun h => h.2 rfl
   have later : SameOn Z store t :=
     ⟨fun root h => since.root root h.1, fun act name h => since.act act name h.1⟩
+  refine ⟨prefix_reads (passes (fun _ => .outside "")) (fun a mem =>
+    (reads a (List.mem_append_left _ mem)).1), ?_⟩
   refine handle_again (id := s) passes defined got (kept.trans later) redirect ?_ ?_
   · intro a mem
     obtain ⟨read, near, apart⟩ := reads a (List.mem_append_left _ mem)
