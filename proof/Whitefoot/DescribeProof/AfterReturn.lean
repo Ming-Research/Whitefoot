@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.FrameStep
+import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Continued
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.EntryReturnStatements
@@ -508,6 +510,38 @@ theorem returned_writes {w : Witness R} {permits : HostPermits} (h : DescribePre
     exact running
   · rw [Machine.afterRow_store]
     exact stored
+
+/-- At the first arrival after a result-list call the machine has written
+just its own slot. Compare earlier slots with the store after the final
+row's events, before dropping the callee. No symbolic step is needed. -/
+theorem returned_list_slot {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {entry resume : SourcePt} {given : List (String × Held)} {i : Nat} (plain : g.point.caller = none)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given [listSlot g.act i] resume))
+    {k : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) :
+    m.store.get? (listSlot f.readAct i) = some (.owned (packResults rs)) ∧
+      ∀ j < i, m.store.get? (listSlot f.readAct j) = atEnd.store.get? (listSlot f.readAct j) := by
+  obtain ⟨_, higher, _, puts, size, _⟩ := returned_writes h free ex ready arrives row ends
+  obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp (size (List.cons_ne_nil _ _))
+  obtain ⟨u, _, put, rest⟩ := puts
+  change m.store = u at rest
+  have own : f.readAct = g.act := row.own.symm.trans ((SourcePt.reading_plain plain).1 _)
+  rw [own, rest]
+  refine ⟨StateProof.get?_put_self put, ?_⟩
+  intro j lt
+  have apart : (listSlot g.act i).root ≠ (listSlot g.act j).root := by
+    intro eq
+    have names := (Root.binding.inj eq).2
+    exact (Nat.ne_of_lt lt).symm (Nat.repr_inj.mp (Formed.append_cancel "#list" names))
+  rw [FrameStep.get?_put_apart put (ov_overlaps_of_root apart)]
+  apply FrameStep.get?_of_root
+  apply FrameStep.root?_drop_other
+  intro name eq
+  exact (Nat.ne_of_lt higher) (congrArg Prod.snd (Root.binding.inj eq).1)
 
 end Source
 
