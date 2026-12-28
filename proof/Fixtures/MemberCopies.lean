@@ -142,4 +142,64 @@ def earlierAssignment (c : SiteCode) (m : Machine SourcePt) : Bool := Id.run do
     let permissions := m.launches.map fun (_, pt) => (pt.pos, (c.launchView pt).permits c.judges)
     throw <| IO.userError s!"expected assignment then call {reprStr (calls, permissions, events)}"
 
+/-- This control checks every access below every member, including
+callee locals and the steps that discard them. -/
+def privateTrace (m : Machine SourcePt) : Bool :=
+  m.members.all fun pair => m.trace.toList.all fun e =>
+    match e.kind with
+    | .access a => !pair.1.isPrefixOf e.strand || ownRootB pair.1 a.place.root
+    | _ => true
+
+theorem private_calls {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
+    {view : LaunchReading SourcePt Q T} {ms p}
+    (run : RunTo c env ms p) (checked : privateTrace (ms p) = true) :
+    CallLocal prog c env r view ms p ∧ CallStep prog c env r view ms p := by
+  have own : ∀ t n s x a, t < p → MadeAt ms t n s x a →
+      ∀ j st g xs cs next y k, MemberLaunch c env ms p j st g xs cs next y k →
+      y <+: s → OwnRoot y a.place.root := by
+    intro t n s x a lt made j st g xs cs next y k L below
+    have member := members_of_reaches (run.started L.begins.lt)
+      (run.reaches L.begins.lt (Nat.le_refl _)) L.begins.listed
+    obtain ⟨e, mem, kind, strand⟩ := made_event made
+    have pre := prefix_of_reaches (run.started lt) (run.reaches lt (Nat.le_refl _))
+    have seen := List.all_eq_true.mp (List.all_eq_true.mp checked (y, k) member)
+      e (pre.subset (List.mem_of_mem_drop mem))
+    have under := List.isPrefixOf_iff_prefix.mpr below
+    simpa [kind, strand, under, OwnRoot] using seen
+  constructor
+  · intro t n s x a lt made _ _ _ j st g xs cs next y k L _ _ below _ _ _ outside
+    exact False.elim (outside (own t n s x a lt made j st g xs cs next y k L below))
+  · intro t n s x a lt made _ _ j st g xs cs next y k L _ _ below _ _ _
+    have here := own t n s x a lt made j st g xs cs next y k L below
+    exact ⟨⟨a, ov_covers_refl _, .inl here⟩, fun _ => .inl here⟩
+
+#print axioms private_calls
+
+def privatePair : Program :=
+  { name := "two calls with private parameters"
+    source := programOf ["fn keep(v: u64) -> result: unit pure {", "  let t = v;",
+      "  return unit;", "}", "fn main() -> result: u64 pure {", "  keep(v: 1_u64);",
+      "  keep(v: 2_u64);", "  return 0_u64;", "}"]
+    watch := []
+    among := [([0], 2, .run)] }
+
+#eval show IO Unit from do
+  let errors := wrong privatePair
+  unless errors.isEmpty do throw <| IO.userError (reprStr errors)
+  let c := privatePair.code
+  for pick in picks do
+    let some (_, _, m) := along c taking.unordered pick (fun _ => true) [] fuel true [] (Machine.start c)
+      | throw <| IO.userError "private calls ran out of steps"
+    let some (key, pt) := m.launches.find? (fun (_, pt) => pt.fn == "main" && pt.pos == [0])
+      | throw <| IO.userError "missing call group"
+    let group := m.members.filter fun (_, k) => (k.origin, k.site) == key
+    let active := group.all fun (y, k) => k.taken && isCall c m k == some true &&
+      m.trace.toList.any fun e => e.strand == y && match e.kind with
+        | .access a => a.kind == .read
+        | _ => false
+    unless group.length == 2 && active && (c.launchView pt).permits c.judges && privateTrace m do
+      throw <| IO.userError s!"private calls failed {reprStr (group.length, active,
+        (c.launchView pt).permits c.judges, privateTrace m)}"
+
 end MemberProbe.CopyCases
