@@ -343,7 +343,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
       exact ⟨t', replay, .inr ⟨kept, by rw [more]; exact took.more extra⟩⟩
   obtain ⟨last, replay, same⟩ := replay
   obtain ⟨b', out', args', captured, agree, entered⟩ :=
-    update_tail H ready found (param := param) at_ (H.begin_walk state stands) (a := a) (head := head) (ps := ps)
+    update_tail H ready found (store := store) (param := param) at_ (H.begin_walk state stands) (a := a) (head := head) (ps := ps)
       one typed more rest on edge placed first says (fuel' := fuel') (fin := fin q y) (Q := Q) next replay
       (present q y b.store t acc path off last replay (same.imp id And.left)) (fun xs t' acc' ended => by
         obtain ⟨eq, passed⟩ := ends q y xs t' acc' last ended

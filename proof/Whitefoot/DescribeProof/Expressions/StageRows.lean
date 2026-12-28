@@ -100,7 +100,7 @@ theorem moved_returned {scope : List (String × String)} (w : RootTypes.Written 
     show (refill (·.prod == "expr") [e0] [k]).filter (·.prod == "expr") = [k]
     simp [refill, w.prod, is]
   rw [again]
-  exact ⟨rfl, back⟩
+  exact ⟨rfl, by simpa using back⟩
 
 end Trees
 
@@ -174,9 +174,10 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
     unfold symEdgesOf at hx
     simp only [stands, stage] at hx
     exact hx
-  have item := listed
-  unfold listedExpr at item
-  obtain ⟨e0, there, item⟩ := Option.bind_eq_some_iff.1 item
+  have read := listed
+  unfold listedExpr at read
+  obtain ⟨e0, there, item⟩ := Option.bind_eq_some_iff.1 read
+  clear read
   obtain ⟨mem0, is0⟩ : e0 ∈ s0.stmt.kids ∧ e0.prod = "expr" := by
     have h := List.mem_of_getElem? there
     rw [list] at h
