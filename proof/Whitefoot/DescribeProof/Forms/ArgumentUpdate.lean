@@ -20,7 +20,7 @@ variable {P : Type} {r : StrandReach} {start : Row P} {initial : Store} {q : Pla
 
 private def ReplayAt (r : StrandReach) (start : Row P) (initial : Store) (q : Place)
     (row marked : Row P) : Prop :=
-  ∀ {s t acc}, RowPrefix r start initial row t acc → Took q acc → SameOff q s t →
+  ∀ {s t acc}, RowPrefix r start initial row t acc → DescribeProof.Took q acc → SameOff q s t →
     ∀ {why}, execRow r row t acc = .stuck why → stuckOwner why = some .operations →
     ∀ {pre s' events ctl}, execRow r marked s pre = .ok s' events ctl →
       ∃ t', execRow r marked t pre = .ok t' events ctl ∧ SameOff q s' t'
@@ -64,7 +64,7 @@ variable {prm : RowParams} {src : Source} {act : ActId} {names : List (String ×
 
 private theorem cut_took {left cont t events}
     (cut : ArgumentCut r prm src act names fuel args k u acc left cont t events)
-    (took : Took q acc) : Took q events := by
+    (took : DescribeProof.Took q acc) : DescribeProof.Took q events := by
   induction cut with
   | first => exact took
   | next _ _ ih => exact ih.more _
@@ -73,7 +73,7 @@ private theorem cut_took {left cont t events}
 walk keeps the target that the actual update has taken. -/
 theorem PrefixBorrows.update (present : PrefixBorrows r prm src act names fuel args k u acc)
     (path : RowPrefix r start initial (withArgs prm src act names fuel args k) u acc)
-    (apart : ApartFrom r start initial q) (took : Took q acc) (same : SameOff q s u)
+    (apart : ApartFrom r start initial q) (took : DescribeProof.Took q acc) (same : SameOff q s u)
     {why : String} (ran : execRow r (withArgs prm src act names fuel args k) u acc = .stuck why)
     (owner : stuckOwner why = some .operations) :
     PrefixBorrows r prm src act names fuel args k s acc := by
@@ -85,7 +85,7 @@ theorem PrefixBorrows.update (present : PrefixBorrows r prm src act names fuel a
   let cont := fun x => withArgs prm src act names fuel rest (ArgumentTail fin a.1 x)
   let mark := fun x => Row.finish (heldMark (P := P) x)
   have rel : ∀ x, ReplayAt r start initial q (cont x) (mark x) := by
-    intro x b c records prefix moved same' reason result op pre last events ctl done
+    intro x b c records reached moved same' reason result op pre last events ctl done
     change RowResult.ok b pre (heldMark x) = RowResult.ok last events ctl at done
     cases done
     exact ⟨c, rfl, same'⟩
