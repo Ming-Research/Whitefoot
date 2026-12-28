@@ -67,7 +67,8 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
       rcases StepReasons.stop_operations stop owner with
         ⟨f, st, ready, at_, row⟩ | ⟨st, o, header, seen, next, at_, active, owes, mode, _, test⟩
       · exact (each _).stops described s f st why ready rfl at_ row owner
-      · have shape := reached_strands (codeRealizes h.accepts h.ownership free) (DescribeProof.newest_reached so.execution)
+      · have owned := (DescribeProof.Others.owned_reached h free (DescribeProof.newest_reached so.execution)).1
+        have shape := reached_strands owned.1 owned.2.2.1
         rw [shape.held_alone at_ mode] at test
         exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
 

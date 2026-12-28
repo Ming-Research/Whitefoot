@@ -193,7 +193,7 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePre
       exact ⟨r', record', by rw [entry]; exact outside⟩
     have stays : ∀ {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {u : Store} {es : List RowEvent}
         {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))},
-        RunningFrame (w.realized src env start received).code (w.realized src env start received).env m0 s st f →
+        (w.realized src env start received).run.Running m0 s st f →
         st.completed = false →
         (w.realized src env start received).result m0 st f ≠ .ok u es (.tail entry args rel) := by
       intro s st f u es entry args rel run goes res
@@ -201,7 +201,7 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePre
       have row : RanRow (R.started src start received) m0 s st f rest u es (.tail entry args rel) :=
         { ready := ⟨live0, st, found, goes, owes, mode, rest, frames⟩, found, frames, ran := res }
       exact noTail m0 before (List.suffix_refl _) row
-    rcases BegunFrames.step_frames owned0 stays step y hy with all | ⟨g', rest, eq, id, mode, owes, goes, new, inside⟩
+    rcases BegunFrames.step_frames owned0 stays step y hy with all | ⟨g', rest, eq, mode, owes, goes, new, inside⟩
     · exact old _ (all g hg)
     · rw [eq] at hg
       rcases List.mem_cons.mp hg with here | later

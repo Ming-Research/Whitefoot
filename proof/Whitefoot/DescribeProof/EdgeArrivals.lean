@@ -464,7 +464,8 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     rintro o hd next rfl
     obtain ⟨_, st, _, found, _, _, mode, _⟩ := Began.begins_after left.2.1 running row step
     have reach := newest_reached (execution_suffix (m :: prior) n1 (made :: earlier) ex sub1)
-    have shape := reached_strands (codeRealizes h.accepts h.ownership free) reach
+    have owned := (owned_reached h free reach).1
+    have shape := reached_strands owned.1 owned.2.2.1
     exact (shape.2.2 st (List.mem_of_find?_eq_some found)).alone _ _ _ _ mode
   obtain ⟨single, opens⟩ := opens_row h here row ordinary alone
   obtain ⟨live, stm, foundM, goingM, pendM, modeM, callersM, framesM⟩ := id ready

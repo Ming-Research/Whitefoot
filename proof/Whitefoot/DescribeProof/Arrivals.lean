@@ -101,14 +101,14 @@ theorem own_keeps (reach : R.run.Reached m) (after : R.run.Reached m') (found : 
   | nil => exact absurd ⟨live, st, found, running, due, mode, callers, frames⟩ waits
   | cons head tail =>
     rw [due] at plain
-    have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found due
+    have origin := pendingHeadOrigin C P Ty R.run m s st head tail reach live found due
     cases head with
     | endOfLife o receiver =>
       have none_ : receiver = none := origin
       subst none_
       obtain ⟨m₁, pend, ends, eq⟩ := ConsumeKeeps.endOfLife_step_shape step found due
       have extends' := (ConsumeKeeps.endOfLife_shape ends).1
-      have fresh := (OtherStep.endOfLife_ended reach.2.2.1 mem due ends).2
+      have fresh := (OtherStep.endOfLife_ended reach.2.2.1.owes mem due ends).2
       have there : m'.strand? s = some { st with steps := st.steps + 1, pending := pend ++ tail } := by
         rw [eq]
         exact set _ _ _ extends'.strands sid
@@ -270,7 +270,7 @@ theorem join_ends (hfrom : R.run.StepFrom m s st m') (pend : st.pending = []) {i
     simp [frames]
   · show n.store.root? r = _
     rw [stored, untouched, Machine.emit_store]
-    exact dropped_reads m.store notMine reads
+    exact dropped_reads (home := ActOrder.machine.home) (fun _ _ => rfl) m.store notMine reads
   · show a ∈ n.store.acts ↔ _
     rw [stored, untouched, Machine.emit_store]
     refine dropped_kept _ _ fun ended => ?_

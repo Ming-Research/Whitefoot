@@ -239,8 +239,8 @@ theorem never_launches {w : Witness R} {permits : HostPermits}
   intro row
   have row : execRow st.reach (Code.rowAt (R.started src entryStart received) f.point f.act) m.store [] =
     .ok store events (.overlap ms cells next) := row
-  obtain ⟨fn, j, _, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
-    (show RunningFrame (R.started src entryStart received) env m s st f from ⟨reach, live, found, owes, runs, callers, frames⟩)
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := codeRealizes h.accepts h.ownership free
+  obtain ⟨fn, j, _, real, _⟩ := steps m s st f ⟨reach, live, found, owes, runs, callers, frames⟩
   rw [row] at real
   exact PlainPoints.overlap_unrealized real
 
@@ -279,6 +279,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     (so : DescribedSoFar (R := R) src env entryStart received m prior) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
   have reach := newest_reached so.execution
+  have owned := (Others.owned_reached h free reach).1
   have caller := Others.ready_plain h free reach ready
   obtain ⟨inputs, traced, follows, slots, started⟩ := described.1 s f ready
   have formed := acceptedCodeFormed R src h.accepts h.reads
@@ -289,7 +290,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
     ready, at_, mem, named, caller, stands, state, traced, follows, slots, started
-    plain := ((reached_strands (codeRealizes h.accepts h.ownership free) reach).2.2 strand
+    plain := ((reached_strands owned.1 owned.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some at_)).redirect
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
     own := (SourcePt.reading_plain caller).1 f.act
