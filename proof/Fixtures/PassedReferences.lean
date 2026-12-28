@@ -1,3 +1,5 @@
+import Whitefoot.StateTypesProof
+import Whitefoot.EventReads
 import Fixtures.PassedOwnership
 import Fixtures.OwnershipCases
 import Fixtures.TakenParts
@@ -373,11 +375,58 @@ def arrayReading (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree))
   { sp with exprTy := fun f pos e =>
       if (borrowedRun e).isSome then refTy (.array .u64 2) else sp.exprTy f pos e }
 
+/-- The chapter 7 view. The range table records the shape the caller
+gave the parameter. It is not read from the chapter 9 boundary here. -/
+def arrayBody : OwnFixture.Lowered :=
+  let low := PassedOwnership.run 1 3 false false
+  { low with prog := low.prog.map fun b =>
+      { b with params := b.params.map fun p =>
+          if p.1 == "run" then ("run", "Array<u64>", .ref) else p } }
+
+#guard accepted PassedOwnership.types arrayBody.pr arrayBody.prog
+#guard referencesFormed arrayBody.prog (fun i x => if i == 1 && x == "run" then some false else none) []
+#guard !referencesFormed arrayBody.prog (fun _ _ => none) []
+#guard match arrayBody.prog with
+  | [b, cb] => argsTyped PassedOwnership.types b cb
+      [.ref (OwnFixture.at_ "v" [.range "Array<u64>" 1 3])] 0
+  | _ => false
+
+/-- Check the declaration and argument equations and the element test
+in TypesRead.runs. Do not infer the rest of DescribePremises from this. -/
+def arrayChecks : Except String (List String) := do
+  let some tree := treeOf arrayFormal | throw "no tree"
+  let src := readSource tree
+  let some f := src.fn? "main" | throw "no main"
+  let some g := src.fn? "first" | throw "no first"
+  let some decl := src.decls.find? (fun d => d.prod == "fn_decl" && (readFn d).name == "first")
+    | throw "no declaration"
+  let sp := arrayReading tree
+  let some sig := sp.entry g | throw "no signature"
+  let σ := tracedOf (typeDeclsOf tree)
+  let runs := (typedExprs f).filterMap fun (pos, e) => (borrowedRun e).map fun run => (pos, e, run)
+  if runs.isEmpty then throw "no range expression"
+  let info := fnInfos tree src (typeDeclsOf tree)
+  let roots := fun (fn : SourceFn) x => (info.find? (·.fn.name == fn.name)).bind (fun fi => fi.tys.lookup x)
+  let checks := [
+    ("signature", signatureRead sp (fun n => some (tyOfNode n)) decl),
+    ("mode", g.modes.lookup "run" == some .ref && (sig.ranges.lookup "run").isNone && (writtenRanges decl).isEmpty),
+    ("arguments", fixesB (passedEquations DeclaredPlaces.params sp src f)),
+    ("expressions", givesB (typeEquations DeclaredPlaces.params sp src f (roots f) (fun _ => none))),
+    ("borrows", (typedExprs f).all (borrowRead sp f)),
+    ("elements", runs.all fun (pos, e, run) =>
+      let target := (sp.exprTy f pos e).bind σ.referent
+      let base := sp.exprTy f pos (placeExpr run.base)
+      (target.bind σ.element).isSome && decide (target.bind σ.element = base.bind σ.element))]
+  return (checks.filter (!·.2)).map Prod.fst
+
+#eval expectRun "array reading: type equations" List.isEmpty arrayChecks
+
 #eval expectRun "ordinary reading rejects a range for an array" (fun errors => !errors.isEmpty)
   (formation DeclaredPlaces.params arrayFormal "first" "run")
 #eval expectRun "array reading: formation" List.isEmpty
   (formation DeclaredPlaces.params arrayFormal "first" "run" arrayReading)
-#eval expectPassed "array reading: a run at an ordinary parameter" [("first", [made "run"])] (do
+#eval expectPassed "array reading: a run at an ordinary parameter"
+    [("first", [{ made "run" with typed := false }])] (do
   let r ← followRunWith arrayReading DeclaredPlaces.params arrayFormal
   passedIn DeclaredPlaces.params r {} true)
 
