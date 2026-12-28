@@ -54,4 +54,82 @@ theorem return_slots (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
     exact (more.trans (Grows.measures laws more.two)).holds keeps
       (ResultDeclaration.result_value laws wf formed typed from_).1
 
+
+/-- A covered valuation after evaluating arguments comes from a covered
+one before evaluation. In the nonempty case the first act supplies coverage. -/
+private theorem covered_input (laws : StateLaws σ) {st : State σ} {before : List (Act σ)}
+    {a1 : ArrivalAt σ} {inputs args : SValuation → Prop} {u : SValuation}
+    (taken : ActsTaken σ st before a a1 inputs args) (wf : st.WellFormed = true)
+    (formed : st.actsFormed before = true) (given : args u) (cov : CoversUnder σ (st.applyAll before) a1 u) :
+    ∃ v, inputs v ∧ CoversUnder σ st a v ∧ KeepsInputs st v u := by
+  cases taken with
+  | nil => exact ⟨u, given, cov, Identities.keeps_refl _ _⟩
+  | cons st act acts a a' a'' prior out here rest =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.1
+    obtain ⟨w, from_, keep⟩ := Identities.acts_keep laws rest next formed.2 u given
+    obtain ⟨v, hv, covers, first⟩ := fromAct_keeps from_
+    exact ⟨v, hv, covers, fun n hn => (first n hn).trans (Identities.keeps_down wf next sub keep n hn)⟩
+
+/-- At expression i the earlier slots still have their old names. The
+new slot takes the result of this call. This also covers the last call,
+when the next row takes the whole list. -/
+theorem listed_slots (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
+    {before after : List (Act σ)} {a1 a2 b now : ArrivalAt σ} {inputs args out : SValuation → Prop}
+    {result : RootEntry σ.toRelSetting} {i : Nat} {names : List String}
+    {old : List (String × String × Option Nat)}
+    (wf : st.WellFormed = true) (pre : st.actsFormed before = true)
+    (formed : info.formedIn (st.applyAll before) = true)
+    (post : (callContinuation σ (st.applyAll before) info).actsFormed after = true)
+    (taken : ActsTaken σ st before a a1 inputs args)
+    (typed : ResultEntry σ info result)
+    (rest : ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 b
+      (FromCall (st.applyAll before) info a1 a2 result.held args) out)
+    (slots : ∀ v, inputs v → CoversUnder σ st a v → slotsAgree σ st v a act old = true)
+    (prior : ∀ j < i, ∀ x, names[j]? = some x → (s!"#list{j}", x, none) ∈ old)
+    (name : names[i]? = some info.result)
+    (kept : ∀ j < i, now.store.get? (listSlot act j) = a.store.get? (listSlot act j))
+    (written : now.store.get? (listSlot act i) = some result.held)
+    {w : SValuation} (admitted : out w) :
+    slotsAgree σ ((callContinuation σ (st.applyAll before) info).applyAll after).readMeasures w now act
+      ((names.take (i + 1)).zipIdx.map fun (x, j) => (s!"#list{j}", x, none)) = true := by
+  have grown := Grows.acts laws wf pre
+  have called := (transfersExtend σ (fun _ _ => false) laws).2.2.2.2.1 (st.applyAll before) info grown.two formed
+  have call : Grows (st.applyAll before) (callContinuation σ (st.applyAll before) info) :=
+    ⟨grown.two, called.2, called.1.1.1, keepsNames_call _ info⟩
+  obtain ⟨u, from_, last⟩ := Identities.acts_keep laws rest call.two post w admitted
+  have more := Grows.acts laws call.two post
+  have final := more.trans (Grows.measures laws more.two)
+  have resultValue := final.holds last (ResultDeclaration.result_value laws grown.two formed typed from_).1
+  obtain ⟨v1, hv1, cov1, keep⟩ := from_.1
+  obtain ⟨v, hv, cov, first⟩ := covered_input laws taken wf pre hv1 cov1
+  have agree := slots v hv cov
+  unfold slotsAgree at agree ⊢
+  refine List.all_eq_true.2 ?_
+  intro slot mem
+  obtain ⟨⟨x, j⟩, member, rfl⟩ := List.mem_map.1 mem
+  have at_ := List.mk_mem_zipIdx_iff_getElem?.1 member
+  have lt : j < i + 1 := by
+    have len := (List.getElem?_eq_some_iff.1 at_).1
+    rw [List.length_take] at len
+    omega
+  rw [List.getElem?_take_of_lt lt] at at_
+  dsimp only
+  rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ lt) with earlier | rfl
+  · have one := List.all_eq_true.1 agree _ (prior j earlier x at_)
+    have same := kept j earlier
+    unfold listSlot at same
+    rw [same]
+    cases held : a.store.get? (Place.binding act s!"#list{j}") with
+    | none => rfl
+    | some h =>
+      dsimp only at one
+      rw [held] at one
+      have oldValue : contentIn (evalAll σ v st) (st.canon x) = some h := (sameHeld_eq one).symm
+      have value := final.holds last (call.holds keep (grown.holds first oldValue))
+      simp only [value, sameHeld_self]
+  · have eq := Option.some.inj (at_.symm.trans name)
+    unfold listSlot at written
+    simp only [eq, written, resultValue, sameHeld_self]
+
 end Kernel.DescribeProof
