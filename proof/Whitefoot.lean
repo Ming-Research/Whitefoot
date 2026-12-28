@@ -172,6 +172,7 @@ import Whitefoot.StateProof.MeasureInputs
 import Whitefoot.DescribeProof.MeasureCalls
 import Whitefoot.DescribeProof.MeasureCuts
 import Whitefoot.DescribeProof.MeasureEdits
+import Whitefoot.DescribeProof.MeasureHeaders
 import Whitefoot.DescribeProof.MeasurePrefixes
 import Whitefoot.DescribeProof.MeasureRanges
 import Whitefoot.DescribeProof.MeasureTransfers
