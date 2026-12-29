@@ -106,9 +106,9 @@ theorem result_after_writes {R : Reader} {src : SourceProgram} {ms earlier : Lis
 
 /-- A supplied declaration has invariant requirements, but contributes
 no carried postconditions to the caller's continuation. -/
-theorem supplied_invariants {σ : StateSetting} {info : CallInfo σ}
-    (supplied : info.ctx.supplied = true) (frame : RelFrame σ.toRelSetting) :
-    InvariantsAtReturn σ info frame := by
+theorem supplied_posts_empty {σ : StateSetting} {info : CallInfo σ}
+    (supplied : info.ctx.supplied = true) : info.carriedPosts = [] := by
+  apply List.eq_nil_iff_forall_not_mem.mpr
   intro clause mem
   obtain ⟨p, hp, _⟩ := List.mem_map.1 mem
   obtain ⟨pos, post⟩ := List.mem_filter.1 hp
@@ -118,6 +118,27 @@ theorem supplied_invariants {σ : StateSetting} {info : CallInfo σ}
   · obtain ⟨_, _, found⟩ := List.mem_flatMap.1 pos
     obtain ⟨_, _, rfl⟩ := List.mem_map.1 found
     cases post
+
+theorem supplied_invariants {σ : StateSetting} {info : CallInfo σ}
+    (supplied : info.ctx.supplied = true) (frame : RelFrame σ.toRelSetting) :
+    InvariantsAtReturn σ info frame := by
+  intro clause mem
+  rw [supplied_posts_empty supplied] at mem
+  cases mem
+
+/-- The return clauses include the variant substitutions. The absence of
+selections is needed on those clauses, after substituting the payloads. -/
+theorem host_no_reads {σ : StateSetting} {info : CallInfo σ} {sig : EntrySig σ}
+    (supplied : info.ctx.supplied = true) (contract : info.contract = sig.contract)
+    (plain : ∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses,
+      u.selection = none) (name : String) : ¬ info.readsThrough name := by
+  rintro ⟨body, tag, clause, u, used, _, selected⟩
+  rw [CallInfo.returnClauses, supplied_posts_empty supplied, List.map_nil, List.append_nil, contract] at clause
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp clause
+  have bodyEq : (e.atResult sig.contract.result).1 = body := congrArg Prod.fst eq
+  rw [← bodyEq] at used
+  rw [plain e he u used] at selected
+  cases selected
 
 /-- The host result in the frame of the caller. A host target cannot
 close a shared object, so its contract adds no close clauses. -/
