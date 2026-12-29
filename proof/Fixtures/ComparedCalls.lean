@@ -684,6 +684,22 @@ theorem writesListed :
       exact ⟨rfl, trivial⟩
   ranges := by intro h; cases h
 
+theorem listed : SuppliedRegions (signature reads) typeOf (callee row) atCall where
+  views := sameDeclaration
+  listed := by
+    intro x ty mem
+    change (x, ty, true) ∈ [("a", T.ref window, true), ("b", T.ref window, true),
+      ("i", u64, false), ("j", u64, false)] at mem
+    simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, Bool.true_eq_false, and_false,
+      and_true, or_false] at mem
+    rcases mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact ⟨FTy.record, ⟨refP "a", List.mem_cons_self, rfl, rfl⟩, rfl, indexListed⟩
+    · exact ⟨FTy.record, ⟨refP "b", List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl⟩, rfl, writesListed⟩
+
+theorem length_not_listed : ¬ SuppliedRegions (signature lengthRead) typeOf (callee row) atCall := by
+  intro bad
+  exact absurd (bad.views.reads "a") (by decide +kernel)
+
 end CheckedWindow
 end Grow
 
