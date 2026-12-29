@@ -2034,6 +2034,7 @@ import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.SuppliedComparison
 import Whitefoot.DescribeProof.Returns.SuppliedRegions
+import Whitefoot.DescribeProof.Returns.SuppliedEdits
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.Returns.Source

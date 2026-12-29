@@ -26,9 +26,10 @@ structure SuppliedInput (b : BodyReturn R src m prior) (env : Env) (start : Entr
   strand : Strand SourcePt
   result : (R.setting src).Ty
   written : List (R.setting src).Ty
+  named : sig.fn = b.info.callee
   atCall : (next :: b.made :: b.earlier) <:+ prior
   same : first.act = b.k.act
-  bound : Bound next b.store first.act b.passed
+  bound : EntryRows.Bound next b.store first.act b.passed
   run : SuppliedRuns (R := R) src env start next b.s strand first next b.s strand first
     b.info.callee sig result written
   parts : comparisonParts (R.setting src) sig next.store (R.enteredWith src sig next b.s first) =
@@ -65,7 +66,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
   have firstSo := soFar_before so (sub.trans ret.before)
   have ex := firstSo.execution
   have apart := entries R w permits src env start received h free next (b.made :: b.earlier) firstSo
-  obtain ⟨_, _, strand, sig, ty, written, _, _, _, signed, _, run⟩ :=
+  obtain ⟨_, _, strand, sig, ty, written, target, _, callee, signed, _, run⟩ :=
     supplied_entry h free ex selects apart bound (show
       EntryRows.PassedTo R src b.made b.earlier b.s b.g b.strand b.store b.events b.control f.point
         b.passed b.st b.before b.info b.inputs b.a1 b.args from by rw [point]; exact passed)
@@ -96,7 +97,12 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
     unfold comparedApart at checked ⊢
     rw [parts]
     exact checked
-  · refine ⟨⟨next, f, strand, ty, written, sub.trans ret.before, act, bound, run, ?_⟩⟩
+  · obtain ⟨_, _, _, _, decl, _, agrees⟩ := h.declarations _ _ _ target
+    rw [callee] at decl
+    have sigEq := (Prod.mk.inj (Option.some.inj (decl.symm.trans run.declared))).1
+    have namedSig := agrees.name.trans callee
+    rw [sigEq] at namedSig
+    refine ⟨⟨next, f, strand, ty, written, namedSig, sub.trans ret.before, act, bound, run, ?_⟩⟩
     unfold Reader.enteredWith BodyReturn.params
     rw [← entry_reading ex arrives first, entry_roots signed.entered args arrived, comparison_rebind,
       ← act, parts]
