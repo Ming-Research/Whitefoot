@@ -287,6 +287,7 @@ theorem RefFlow.outsideRoot.formed {w : RefFlow} {first p : SPos} {pi : PosInfo}
     let h := v.held own (.ref ⟨.binding own name, path⟩)
     ∀ place ∈ h.places, ∀ n, place.root ≠ .binding own n := by
   have home := RefFlow.outsideRoot.home allowed target root ok info fn inside starter own given
+  dsimp only
   intro place mem n
   change place ∈ [(runMember fn w.reads.f inside starter p pi given).place own
     ⟨.binding own name, path⟩] at mem
