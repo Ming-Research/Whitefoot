@@ -354,11 +354,14 @@ def bodiesAgree : Bool :=
           (decide ((states (vm.name k) (vm.node k j)).openedNames = b.atomicBinders) &&
             (states (vm.name k) (vm.node k j)).opened.all fun (x, t) => decide (b.decl? x = some (t, .ref)))
 
-/-- The rows are the same at each node (`OverlapAt.sameRow`). -/
+/-- Compare the rows at every node. For a declaration without a body,
+use the function's resolver at index zero once. Only path resolution is
+read there, with no node, site or analysis answers required. -/
 def rowsAgree : Bool :=
   functionsAll bodies prog vm fun k b f =>
-    (List.range b.nodes.length).all fun j =>
-      (states (vm.name k) (vm.node k j)).sameRow f.boundary.row b.row
+    ((List.range b.nodes.length).all fun j =>
+      (states (vm.name k) (vm.node k j)).sameRow f.boundary.row b.row) &&
+    (f.body.isSome || (states (vm.name k) 0).sameRow f.boundary.row b.row)
 
 /-- Whether node `n` of chapter 9 is one an event of function `fn` makes: a
 call of the same function, begun as a start where the event starts it, with
