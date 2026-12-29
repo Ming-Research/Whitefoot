@@ -169,6 +169,69 @@ theorem known_param {σ : StateSetting} {sig : EntrySig σ} (formed : sig.formed
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
   exact ⟨x, ty, rty, mem, referent, rfl⟩
 
+/-! ## Reading the actual declaration at the caller -/
+
+section Supplied
+
+open RegionReads EntryApart
+
+variable {σ : StateSetting} {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)} {s : Store}
+
+/-- A start has no reference observations, independently of what the
+entry bindings are called and which other bindings the store contains. -/
+theorem values_only (formed : sig.formed = true) (values : ∀ x ty, (x, ty, true) ∉ sig.params) :
+    comparisonParts σ sig s params = some [] := by
+  have empty : (entryRoots σ sig).known = [] := by
+    cases h : (entryRoots σ sig).known with
+    | nil => rfl
+    | cons a rest =>
+      obtain ⟨r, d⟩ := a
+      obtain ⟨x, ty, _, mem, _⟩ := known_param (r := r) (d := d) formed (by rw [h]; exact List.mem_cons_self)
+      exact absurd mem (values x ty)
+  unfold comparisonParts
+  simp only [empty, List.mapM_nil]
+  rfl
+
+/-- Use the reference actually evaluated for this parameter, before the
+new activation has any bindings. -/
+def targetOf (args : List (RootEntry σ.toRelSetting)) (name : String) : Option Sel :=
+  (args.find? fun e => e.name == name).bind fun e => e.held.sel?
+
+/-- The declaration determines the regions and the caller supplies
+typed operands and the valuation of the positions in those regions.
+No state or program point of the supplied body occurs here. -/
+theorem supplied_parts {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {tyOf : T → σ.Ty} {actual : Boundary T K} {o : OverlapAt T} {val : Valuation}
+    {rt : Root → Option T} (laws : StateLaws σ) (lawful : LawfulCells o.tc)
+    (formed : sig.formed = true) (regions : SuppliedRegions sig tyOf actual o)
+    (positions : EntryPositionsRead σ actual o val sig params s)
+    (operands : ∀ x ty, (x, ty, true) ∈ sig.params → ∀ p ∈ actual.params, p.name = x →
+      ∃ e u y q, params.find? (fun a => a.name == x) = some e ∧ e.ty = ty ∧
+        captureTyped σ (tyOf p.type) (sig.ranges.lookup x) s q e.held = true ∧ e.held.sel? = some y ∧
+        (if (sig.ranges.lookup x).isSome then o.tc.elem p.type = some u else p.type = u) ∧
+        (∀ b es ks, e.held = .range b es ks → o.tc.entryView p.type = none → b.keyed = false) ∧
+        (∀ z ∈ y.places, ∀ c b v, z.covers c = true → RowEdit.addressTy o.tc s rt c = some b →
+          ownedAt s c = some v → ∃ n, fitsF o.tc n b v [] = true) ∧
+        ∀ z ∈ y.places, TypedPath.Comes o.tc rt s s z u) :
+    ∃ parts, comparisonParts σ sig s params = some parts ∧
+      ∀ a ∈ parts, ArgumentOrigin actual o val s (targetOf (σ := σ) params) a := by
+  apply argument_parts (rt := rt) laws lawful
+  intro r d known
+  obtain ⟨x, ty, _, mem, _, rfl⟩ := known_param formed known
+  obtain ⟨t, ⟨p, hp, name, rfl⟩, ref, listed⟩ := regions.listed x ty mem
+  obtain ⟨e, u, y, q, found, eq, cap, sel, elem, keyed, fit, comes⟩ := operands x ty mem p hp name
+  refine ⟨e, _, p.type, u, y, found, by rw [eq]; exact ref, listed, positions.positions _ _ known,
+    positions.counted _ _ known, positions.known _ _ known, sel, ?_, ?_, elem, keyed, fit, comes,
+    there_of_captured cap⟩
+  · change targetOf (σ := σ) params x = some y
+    rw [targetOf, found, Option.bind_some]
+    exact sel
+  · have mode := Writes.capture_mode cap
+    revert mode
+    cases e.held <;> exact id
+
+end Supplied
+
 section Source
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
