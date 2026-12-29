@@ -38,16 +38,19 @@ private theorem footprintSound {s t : Store} {act upper : ActId} (ok : footprint
     | none => rfl
     | some v => exact ht.symm.trans ((present v (List.mem_append_right _ (StrandLocal.mem_of_root? ht))).trans hs)
 
-private theorem machineFixed (act upper : ActId) (x : String) (h : machineName x = true) :
+private def sourceNames := !machineName (binderName "w" [0]) && !machineName "value"
+
+private theorem machineFixed (ok : sourceNames = true) (act upper : ActId) (x : String) (h : machineName x = true) :
     fixed act upper (.binding act x) = true := by
+  simp only [sourceNames, Bool.and_eq_true, Bool.not_eq_true'] at ok
   have w : x ≠ binderName "w" [0] := by
     intro eq
     subst x
-    exact Bool.false_ne_true h
+    exact Bool.false_ne_true (ok.1.symm.trans h)
   have v : x ≠ "value" := by
     intro eq
     subst x
-    exact Bool.false_ne_true h
+    exact Bool.false_ne_true (ok.2.symm.trans h)
   simp [fixed, w, v]
 
 private def holdersKept (s t : Store) (act : ActId) (a : AState Ty) :=
@@ -77,15 +80,17 @@ private def proveWait (tc : TypeCells Ty) (s t : Store) (act upper : ActId) (des
     (b ba : Body Ty) (a : AState Ty)
     (state : (analyzeBody tc (noProof 0) b).pass.ins[2]? = some (some a)) :
     Option (PLift (waitsHeld tc [b, ba] noProof t 0 2 act 1 upper dests = true)) :=
-  if hm : footprint s t act upper then
-    if hh : a.holders.all (fun z => z.invalid.isSome || fixed act upper (.binding act z.name)) then
-      if hs : ba.row.all (fun e => e.cat != .writes || fixed act upper (.binding upper (entryName e.path.param))) then
-        if old : waitsHeld tc [b, ba] noProof s 0 2 act 1 upper dests then
-          some ⟨Kernel.SuppliedWaiting.waits (fixed := fun r => fixed act upper r = true)
-            (b := b) (ba := ba) rfl rfl state
-            (footprintSound hm) (machineFixed act upper)
-            (fun z mem valid => by simpa [valid] using List.all_eq_true.mp hh z mem)
-            (fun e mem written => by simpa [written] using List.all_eq_true.mp hs e mem) old⟩
+  if names : sourceNames then
+    if hm : footprint s t act upper then
+      if hh : a.holders.all (fun z => z.invalid.isSome || fixed act upper (.binding act z.name)) then
+        if hs : ba.row.all (fun e => e.cat != .writes || fixed act upper (.binding upper (entryName e.path.param))) then
+          if old : waitsHeld tc [b, ba] noProof s 0 2 act 1 upper dests then
+            some ⟨Kernel.SuppliedWaiting.waits (fixed := fun r => fixed act upper r = true)
+              (b := b) (ba := ba) rfl rfl state
+              (footprintSound hm) (machineFixed names act upper)
+              (fun z mem valid => by simpa [valid] using List.all_eq_true.mp hh z mem)
+              (fun e mem written => by simpa [written] using List.all_eq_true.mp hs e mem) old⟩
+          else none
         else none
       else none
     else none
