@@ -24,7 +24,8 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
       (Machine.start (R.started src start received))) :
     AfterRaceFree (R.started src start received) env fun m =>
       StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
-        (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
+        (denotesAt (R.started src start received) env
+          (CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src))) m) m :=
   by
     letI := R.bodyTypes src
     have positions := launchWordsApart (c := R.started src start received) (r := w.launchReading src)
@@ -40,7 +41,13 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
       (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch))
       h.spared h.members
-    exact .of_parts covered positions fits h.waits h.places h.counted tails copies
+    let den := CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src))
+    have words : LaunchWordsApart (R.started src start received) env (R.judges src) (R.views src) den :=
+      fun m n s past free step => Physical.words (positions m n s past free step)
+    have cells : CellsStandForThemselves (R.started src start received) env (R.views src) den :=
+      fun m n s past free step => CallProof.physical_cells (h.cells m n s past free step)
+    exact .of_parts covered words (siteCode_launchesFit h.sites h.views den cells words)
+      h.waits h.places h.counted tails copies
 
 #print axioms ContextPremises.faithful
 
@@ -65,8 +72,9 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
       have next := past.tail hs
       exact ih next (races (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
         (viewsAt (R.started src start received) (R.views src) m')
-        (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m') m'
-        (separate m m' s past free hs) (LaunchViews.permittedChoice_viewsAt choice next)
+        (denotesAt (R.started src start received) env
+          (CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src))) m') m'
+        (Physical.separate (separate m m' s past free hs)) (LaunchViews.permittedChoice_viewsAt choice next)
         (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain choice m m' s past free hs))
   intro m reach
   exact along _ m reach (.refl _) (start_raceFree _)
@@ -87,7 +95,8 @@ theorem noMemberWaits
   · have faithful := h.faithful plain choice u m taken before (free u before) step
     exact membersNeverWait (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
       (viewsAt (R.started src start received) (R.views src) m)
-      (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m
+      (denotesAt (R.started src start received) env
+          (CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src))) m) m
       (LaunchViews.permittedChoice_viewsAt choice reach) reach faithful.sites faithful.stayLocal s
 
 /-- Chapter 12's judgments reject nothing of the source the code is of. -/

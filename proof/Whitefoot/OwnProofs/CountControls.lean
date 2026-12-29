@@ -180,7 +180,7 @@ theorem goto {n : P} (T : Taken R m st f callers u evs (.goto n) M1 fn j b node 
     simp only [applyControl] at hss
     cases hss
     exact .setStrand _ _
-  exact T.onward (T.moves.trans mv) strands (fun o => by simp [Control.carriedHandles]) back
+  exact T.onward (T.moves.trans mv) strands (fun o => by simp [Control.carriedHandles, Control.handles, Control.passes]) back
 
 /-- A row that creates an object ends in the event that shares it. -/
 theorem Taken.creation {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
@@ -288,7 +288,8 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m
         ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=
       (new.trans (.emit _ _ _)).weaken (fun _ h => h) (fun _ h => h) fun q => by
-        show 0 + v.handles.count q + 0 + _ = 0 + (v.handles.count q + _ + 0)
+        simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_nil,
+          List.nil_append, List.append_nil]
         omega
     have after := T.write before wrote (fun a x eq => T.act_of root eq) (by
       rw [Machine.emit_store]
@@ -329,7 +330,7 @@ theorem share {o : ObjId} {dest : Place} {n : P}
         have before : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun q => [o].count q) m
             ((M1.setObj o { ob with handles := ob.handles + 1 }).emit st.id [.share o]) (says R hist' _) :=
           ((T.moves.trans (.more found (by simpa using some_))).trans (.emit _ _ _)).weaken (fun _ h => h)
-            (fun _ h => h) fun q => by simp [Control.carriedHandles]
+            (fun _ h => h) fun q => by simp [Control.carriedHandles, Control.handles, Control.passes]
         have after := T.write before made (fun a x eq => T.act_of root eq) (by
           rw [Machine.emit_store]
           show Quiet M1.store dest
@@ -387,7 +388,7 @@ theorem join {n : P} (T : Taken R m st f callers u evs (.join n) M1 fn j b node 
   rw [res] at free
   have free : (f.children.all fun i => ((m.strand? i).bind (·.resultTo)).isNone) = true := free
   refine waits T (x := fun _ => 0) ((T.moves.trans mv).weaken (fun _ h => h) (fun _ h => h) fun o => by
-    simp [Control.carriedHandles]) strands (by rw [List.append_nil]) (fun i hi y hy eq d to => ?_) back
+    simp [Control.carriedHandles, Control.handles, Control.passes]) strands (by rw [List.append_nil]) (fun i hi y hy eq d to => ?_) back
   have none_ := List.all_eq_true.mp free i hi
   rw [← eq, strand?_of_nodup T.nodup hy] at none_
   simp [to] at none_
@@ -417,7 +418,7 @@ theorem joinOne {dest : Place} {n : P} (T : Taken R m st f callers u evs (.joinO
     rw [← once.erase_eq_filter i]
     exact (List.perm_cons_erase hi).symm
   refine waits T (x := fun _ => 0) ((T.moves.trans mv).weaken (fun _ h => h) (fun _ h => h) fun o => by
-    simp [Control.carriedHandles]) strands one (fun i' hi' z hz eq d to' => ?_) back
+    simp [Control.carriedHandles, Control.handles, Control.passes]) strands one (fun i' hi' z hz eq d to' => ?_) back
   obtain ⟨hy, yid⟩ := strandAt_some at_
   have same : z = y := strand_eq_of_id T.reach hz hy (eq.trans ((List.mem_singleton.mp hi').trans yid.symm))
   rw [same, to] at to'
@@ -452,7 +453,7 @@ theorem atomicBegin {o : ObjId} {hd : Atomic} {n : P}
     simp [kids, awaited]
   · rw [T.unmarked]
     have one := nodup_count (hd.held_nodup o) q
-    simp [mark, Mode.begun, free, Control.carriedHandles, one]
+    simp [mark, Mode.begun, free, Control.carriedHandles, Control.handles, Control.passes, one]
   · rw [T.row.hfr] at hg
     exact ⟨g, hg, rfl⟩
 
@@ -530,7 +531,7 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
     generalize says R hist' m₂.strands = Θ at row ⊢
     rw [eq]
     exact ((row.trans (.ends ends)).trans (.setStrand _ _)).weaken (fun _ h => h)
-      (fun _ h => by simpa using h) fun q => by simp [Control.carriedHandles]
+      (fun _ h => by simpa using h) fun q => by simp [Control.carriedHandles, Control.handles, Control.passes]
   refine T.count.one T.live T.nodup mv T.row.hmem rfl id
     (by rw [eq, setStrand_strands, ends.strands, T.row.hM1s]) (by rw [def_]) (fun q => ?_)
     (fun q hq _ => ?_) ⟨?_, fun p hp => ?_⟩ (fun p hp => by rw [owes]; exact hp)
@@ -734,7 +735,7 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
       cases eq)
   · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
-    simp [Control.carriedHandles]
+    simp [Control.carriedHandles, Control.handles, Control.passes]
   · have ready : StrandCount.Ready (Edged R m₂) R.order.home st.id u (rs.map fun (p, w) => Pending.release p w) := by
       refine ready_exit (fun pw hpw => ?_) (fun edge => ?_) fun k q w hk v hv => ?_
       · obtain ⟨x, root⟩ := places pw hpw
@@ -880,7 +881,9 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
   have nil : m.strands ++ [] = m.strands := List.append_nil _
   have strands' := strands
   rw [← nil] at strands'
-  refine T.count.next (extra := []) T.live (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands'
+  have moves := T.moves
+  rw [Control.carried_call] at moves
+  refine T.count.next (extra := []) T.live (moves.trans mv) T.row.hmem rfl (by exact rfl) strands'
     (by rw [nil]; exact T.nodup) rfl (fun _ h => by cases h) (fun q => ?_) (fun _ h no => (no h).elim)
     (.empty T.row.hpend0) (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
     (fun x hx => ?_) (fun x hx ne => ?_) (fun x _ _ c => ?_) (fun i hi => ?_) (.empty T.row.hpend0) back
@@ -894,7 +897,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
     (fun _ _ => .empty T.row.hpend0)
   · rw [strands, hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
-    simp [Control.carriedHandles]
+    simp
   · rw [List.nil_append] at hx
     rw [List.mem_singleton.mp hx]
     exact .inl T.origin
@@ -1006,7 +1009,9 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
   have nil : m.strands ++ [] = m.strands := List.append_nil _
   have strands' := strands
   rw [← nil] at strands'
-  refine T.count.next (extra := []) T.live (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands'
+  have moves := T.moves
+  rw [Control.carried_tail] at moves
+  refine T.count.next (extra := []) T.live (moves.trans mv) T.row.hmem rfl (by exact rfl) strands'
     (by rw [nil]; exact T.nodup) rfl (fun _ h => by cases h) (fun q => ?_) (fun _ h no => (no h).elim)
     ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
     (fun x hx => ?_) (fun x hx ne => ?_) (fun x _ _ c => ?_) (fun i hi => ?_)
@@ -1022,7 +1027,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
       rcases left _ mem with eq | ⟨_, _, _, eq, _⟩ <;> cases eq)
   · rw [strands, hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq, childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
-    simp [Control.carriedHandles]
+    simp
   · rw [← owes] at ready
     refine ready_among id ready fun a x _ named => ?_
     have same : a = f.act := by
@@ -1119,7 +1124,9 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
   have unclaimed : child ∉ claimed m.strands := fun h => by
     obtain ⟨y, hy, eq⟩ := claimed_strand T.reach h
     exact apart y hy eq
-  refine T.count.next T.live (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands nd rfl (fun S hS => ?_) (fun q => ?_)
+  have moves := T.moves
+  rw [Control.carried_start] at moves
+  refine T.count.next T.live (moves.trans mv) T.row.hmem rfl (by exact rfl) strands nd rfl (fun S hS => ?_) (fun q => ?_)
     (fun _ h no => (no h).elim) (.empty T.row.hpend0) (fun _ h => by cases h)
     (fun q _ owes => (owes.not_empty T.row.hpend0).elim) (fun x hx => ?_) (fun x hx ne => ?_) (fun x _ eq c => ?_)
     (fun i hi => ?_) (.empty T.row.hpend0) back ⟨fun S hS => ?_, fun a i link => ?_⟩ (fun _ _ _ h => .inl h)

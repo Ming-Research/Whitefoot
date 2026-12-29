@@ -105,7 +105,7 @@ theorem waiting_heads {made atEnd : Machine SourcePt} {act : ActId} {x : String}
     (invMade : Inv made) (invAfter : Inv atEnd) (path : StepHeads.Path made atEnd)
     (allocated : Allocated made act)
     (stays : ∀ {a : ActId}, a.1 = act.1 → a ∈ made.store.acts → a ∈ atEnd.store.acts)
-    (roots : ExitFacts.rootsOf ts held.support (ExitFacts.accessible act))
+    (roots : ExitFacts.rootsOf ts held.support (ExitFacts.accessible .machine act))
     (valid : refValid atEnd.trace (.binding act x) = true)
     (initial : lastBind made.trace (.binding act x) = some (i, ts, held.support))
     (bound : lastBind atEnd.trace (.binding act x) = some (i, ts, held.support))

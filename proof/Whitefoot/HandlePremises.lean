@@ -29,16 +29,6 @@ from, each a fact of one step the execution took, over any code:
 
 namespace Kernel
 
-/-- The handles the values a control carries out of its row are or hold,
-counted as `handlesHeld` counts the store: what it passes on
-(`Control.passes`), the arguments of a tail transfer and of a site's members
-among them, and the value a creation moves into its object. -/
-def Control.handles {P : Type} (ctl : Control P) : List ObjId :=
-  ctl.passes.flatMap Held.handleList ++
-    match ctl with
-    | .create _ _ v _ _ => v.handles
-    | _ => []
-
 /-- The cells a control's site accumulates. -/
 def Control.cells {P : Type} : Control P → List Cell
   | .overlap _ cells _ => cells
@@ -223,22 +213,14 @@ def HandlesFaithfulFollows : Prop :=
 
 /-! ## What part L4's premises give of these -/
 
-/-- Whether `Control.carriedHandles` lists the handles a control carries out
-of its row. It lists none of a site's members' arguments, though the site
-carries them. -/
-def Control.countsCarried {P : Type} : Control P → Bool
-  | .overlap _ _ _ => false
-  | _ => true
-
-/-- `RowsKeepHandles` gives the first part of `HandlesNotMade.rows` at every
-control whose handles it counts, up to the first launch that takes a site's
-permission. #2118 owes it afterwards. -/
+/-- The handle permutation of a realized row implies the count bound for
+every control, including launches, up to the first taken permission. -/
 def KeptRowsMakeNoHandle : Prop :=
   ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m m₀ : Machine P) (st : Strand P)
     (f : Frame P) (callers : List (Frame P)) (fn j : Nat) (s' : Store) (evs : List RowEvent) (ctl : Control P),
     RowsKeepHandles R → NoneTaken m₀ → StepTaken R.code R.env m m₀ st.id → st ∈ m₀.strands → st.mode = .run →
     st.pending = [] → st.frames = f :: callers → R.nodeOf f.point = some (fn, j) →
-    R.result m₀ st f = .ok s' evs ctl → ctl.countsCarried = true →
+    R.result m₀ st f = .ok s' evs ctl →
     ∀ o, (storeHandles s' ++ ctl.handles).count o ≤ (storeHandles m₀.store).count o
 
 /-- The derived release's walk lists what `CreationsListHandles` asks of a
