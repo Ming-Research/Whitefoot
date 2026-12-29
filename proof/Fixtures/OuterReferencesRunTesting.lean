@@ -2,6 +2,7 @@ import Fixtures.MemberProbe
 import Fixtures.OuterReferencesTesting
 import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceListing
+import Whitefoot.ReferenceHistory
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
@@ -264,6 +265,19 @@ theorem reboundFiveChecks : ReferenceChecks (rebound 5).code :=
 
 theorem indexedChecks : ReferenceChecks indexed.code :=
   ⟨indexedOutputs, indexedCopies, indexedTransfers, indexedEntries⟩
+
+theorem reboundFourSteps : ReferenceChecks.RunSteps (rebound 4).code :=
+  reboundFourChecks.runSteps (by decide +kernel)
+
+theorem reboundFiveSteps : ReferenceChecks.RunSteps (rebound 5).code :=
+  reboundFiveChecks.runSteps (by decide +kernel)
+
+theorem indexedSteps : ReferenceChecks.RunSteps indexed.code :=
+  indexedChecks.runSteps (by decide +kernel)
+
+#print axioms reboundFourSteps
+#print axioms reboundFiveSteps
+#print axioms indexedSteps
 
 /-- Control groups differ only in the sibling beside the assignment. -/
 def siblingControl (stmt : String) : SiteCode :=
