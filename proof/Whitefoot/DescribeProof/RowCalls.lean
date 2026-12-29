@@ -362,7 +362,7 @@ theorem stmtRow_called :
       {target : Option Arrival}, RowFinishes (Called prm src pt.fn pt.phase pi.stmt)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
     | with_reducible exact .outside _
@@ -472,7 +472,7 @@ theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
       {target : Option Arrival}, RowFinishes (BeginsNone pt.phase)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jump) (fun low => ?_)
   repeat' first
     | with_reducible exact .outside _
